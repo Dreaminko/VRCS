@@ -598,6 +598,7 @@ impl SurfaceLayout {
     }
 }
 
+#[cfg(windows)]
 pub const READER_DRAG_REGION: u8 = 8;
 
 #[cfg(windows)]
