@@ -127,7 +127,10 @@ impl ModelAssets {
         let Ok(_guard) = self.prepare_lock.try_lock() else {
             return Ok(self.snapshot());
         };
-        if self.snapshot().state == ModelState::Missing {
+        if matches!(
+            self.snapshot().state,
+            ModelState::Missing | ModelState::Error
+        ) {
             let assets = self.clone();
             let bytes = tokio::task::spawn_blocking(move || assets.verified_bytes())
                 .await
@@ -136,6 +139,7 @@ impl ModelAssets {
             status.downloaded_bytes = bytes;
             if bytes == status.total_bytes {
                 status.state = ModelState::Ready;
+                status.error = None;
             }
         }
         Ok(self.snapshot())
@@ -268,6 +272,21 @@ impl ModelAssets {
         if self.verified_bytes()? != ASSETS.iter().map(|asset| asset.bytes).sum::<u64>() {
             return Err(
                 "OCR models are missing or invalid; download the local models in settings".into(),
+            );
+        }
+        Ok(())
+    }
+
+    pub fn has_detector(&self) -> bool {
+        self.verify_asset(&self.directory().join(ASSETS[0].name), &ASSETS[0])
+            .unwrap_or(false)
+    }
+
+    pub fn verify_detector(&self) -> Result<(), String> {
+        if !self.has_detector() {
+            return Err(
+                "OCR detector model is missing or invalid; download the local models in settings"
+                    .into(),
             );
         }
         Ok(())

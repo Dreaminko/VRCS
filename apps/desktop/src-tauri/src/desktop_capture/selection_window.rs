@@ -39,11 +39,10 @@ pub fn cancel_active(cancelled: &AtomicBool) {
     }
 }
 
-struct Picker {
+struct Picker<'a> {
     width: u32,
     height: u32,
-    bgra: Vec<u8>,
-    dimmed: Vec<u8>,
+    rgba: &'a [u8],
     hint: Vec<u16>,
     dpi: u32,
     start: Option<(i32, i32)>,
@@ -230,12 +229,10 @@ pub fn select_region_reserved(
         }) {
             return Err("desktop_ocr.unavailable".into());
         }
-        let (bgra, dimmed) = picker_pixels(pixels);
         let mut picker = Picker {
             width,
             height,
-            bgra,
-            dimmed,
+            rgba: pixels,
             hint: hint.encode_utf16().collect(),
             dpi: 96,
             start: None,
@@ -334,7 +331,7 @@ fn mouse_point(position: LPARAM) -> (i32, i32) {
     (position as i16 as i32, (position >> 16) as i16 as i32)
 }
 
-fn selection_rect(picker: &Picker) -> Option<RECT> {
+fn selection_rect(picker: &Picker<'_>) -> Option<RECT> {
     picker
         .start
         .and_then(|start| Region::from_drag(start, picker.end, picker.width, picker.height))
@@ -389,7 +386,7 @@ fn dirty_union_inflated(
     )
 }
 
-fn hint_rect_for(picker: &Picker) -> RECT {
+fn hint_rect_for(picker: &Picker<'_>) -> RECT {
     let scale = |value: i32| value * picker.dpi as i32 / 96;
     RECT {
         left: scale(16),
@@ -433,7 +430,7 @@ unsafe extern "system" fn window_proc(
             SetWindowLongPtrW(window, GWLP_USERDATA, create.lpCreateParams as isize);
             return 1;
         }
-        let picker = GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Picker;
+        let picker = GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Picker<'_>;
         if picker.is_null() {
             return DefWindowProcW(window, message, wparam, lparam);
         }
@@ -522,13 +519,32 @@ unsafe extern "system" fn window_proc(
     }
 }
 
-unsafe fn ensure_paint_cache(dc: HDC, picker: &mut Picker) -> Option<&mut PaintCache> {
+unsafe fn ensure_paint_cache<'a>(
+    dc: HDC,
+    picker: &'a mut Picker<'_>,
+) -> Option<&'a mut PaintCache> {
     if picker.cache.is_none() {
         let (width, height) = (picker.width as i32, picker.height as i32);
+        let mut scratch = vec![0u8; picker.rgba.len()];
+        for (source, normal) in picker
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(scratch.as_chunks_mut::<4>().0)
+        {
+            let [r, g, b, a] = *source;
+            *normal = [b, g, r, a];
+        }
         unsafe {
             let buffer = CachedSurface::new(dc, width, height, None)?;
-            let dimmed = CachedSurface::new(dc, width, height, Some(&picker.dimmed))?;
-            let bgra = CachedSurface::new(dc, width, height, Some(&picker.bgra))?;
+            let bgra = CachedSurface::new(dc, width, height, Some(&scratch))?;
+            for px in scratch.as_chunks_mut::<4>().0 {
+                px[0] >>= 1;
+                px[1] >>= 1;
+                px[2] >>= 1;
+            }
+            let dimmed = CachedSurface::new(dc, width, height, Some(&scratch))?;
             let border_brush = CreateSolidBrush(0x00f0bf80);
             if border_brush.is_null() {
                 return None;
@@ -543,13 +559,11 @@ unsafe fn ensure_paint_cache(dc: HDC, picker: &mut Picker) -> Option<&mut PaintC
                 font_dpi: picker.dpi,
             });
         }
-        picker.bgra = Vec::new();
-        picker.dimmed = Vec::new();
     }
     picker.cache.as_mut()
 }
 
-unsafe fn paint_cached_dirty(dc: HDC, picker: &mut Picker, dirty: RECT) -> bool {
+unsafe fn paint_cached_dirty(dc: HDC, picker: &mut Picker<'_>, dirty: RECT) -> bool {
     let selection = selection_rect(picker);
     let hint_empty = picker.hint.is_empty();
     let hint_box = hint_rect_for(picker);
@@ -623,7 +637,7 @@ unsafe fn paint_cached_dirty(dc: HDC, picker: &mut Picker, dirty: RECT) -> bool 
     true
 }
 
-unsafe fn paint(window: HWND, picker: &mut Picker) {
+unsafe fn paint(window: HWND, picker: &mut Picker<'_>) {
     unsafe {
         let mut paint: PAINTSTRUCT = zeroed();
         let dc = BeginPaint(window, &mut paint);
@@ -643,7 +657,8 @@ unsafe fn paint(window: HWND, picker: &mut Picker) {
     }
 }
 
-unsafe fn paint_frame(dc: HDC, picker: &Picker) {
+unsafe fn paint_frame(dc: HDC, picker: &Picker<'_>) {
+    let (bgra, dimmed) = picker_pixels(picker.rgba);
     unsafe {
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
@@ -674,7 +689,7 @@ unsafe fn paint_frame(dc: HDC, picker: &Picker) {
                 SRCCOPY,
             );
         };
-        draw(&picker.dimmed);
+        draw(&dimmed);
         if let Some(region) = picker
             .start
             .and_then(|start| Region::from_drag(start, picker.end, picker.width, picker.height))
@@ -687,7 +702,7 @@ unsafe fn paint_frame(dc: HDC, picker: &Picker) {
             };
             let saved = SaveDC(dc);
             IntersectClipRect(dc, rect.left, rect.top, rect.right, rect.bottom);
-            draw(&picker.bgra);
+            draw(&bgra);
             RestoreDC(dc, saved);
             let brush = CreateSolidBrush(0x00f0bf80);
             FrameRect(dc, &rect, brush);
@@ -773,11 +788,11 @@ mod tests {
                 (WM_DISPLAYCHANGE, 0),
                 (WM_KEYDOWN, VK_ESCAPE as usize),
             ] {
+                let rgba = vec![0; 40000];
                 let mut picker = Picker {
                     width: 100,
                     height: 100,
-                    bgra: vec![0; 40000],
-                    dimmed: vec![0; 40000],
+                    rgba: &rgba,
                     hint: Vec::new(),
                     dpi: 96,
                     start: Some((20, 70)),
@@ -814,11 +829,11 @@ mod tests {
     #[test]
     fn completed_drag_survives_focused_window_destruction() {
         unsafe {
+            let rgba = vec![0; 40000];
             let mut picker = Picker {
                 width: 100,
                 height: 100,
-                bgra: vec![0; 40000],
-                dimmed: vec![0; 40000],
+                rgba: &rgba,
                 hint: Vec::new(),
                 dpi: 96,
                 start: None,
@@ -898,11 +913,14 @@ mod tests {
     #[test]
     fn drawing_preserves_selected_pixels_and_dims_the_rest() {
         unsafe {
+            let mut rgba = vec![0; 100 * 100 * 4];
+            for (index, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                pixel.copy_from_slice(&[160, 80, (index / 100) as u8, 255]);
+            }
             let mut picker = Picker {
                 width: 100,
                 height: 100,
-                bgra: vec![0; 100 * 100 * 4],
-                dimmed: vec![0; 100 * 100 * 4],
+                rgba: &rgba,
                 hint: Vec::new(),
                 dpi: 96,
                 start: Some((20, 70)),
@@ -912,12 +930,6 @@ mod tests {
                 selected: None,
                 finished: false,
             };
-            for (index, pixel) in picker.bgra.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                pixel.copy_from_slice(&[(index / 100) as u8, 80, 160, 255]);
-            }
-            for (index, pixel) in picker.dimmed.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                pixel.copy_from_slice(&[(index / 100 / 2) as u8, 40, 80, 255]);
-            }
             let dc = CreateCompatibleDC(null_mut());
             assert!(!dc.is_null());
             let info = BITMAPINFO {

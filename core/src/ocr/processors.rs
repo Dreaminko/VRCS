@@ -18,6 +18,12 @@ pub fn det_input(rgba: &[u8], width: u32, height: u32) -> Result<Array4<f32>, St
     let (w, h) = (resize(width), resize(height));
     let mean = [0.485_f32, 0.456, 0.406];
     let inv_std = [1.0 / 0.229_f32, 1.0 / 0.224, 1.0 / 0.225];
+    let scale = [inv_std[0] / 255.0, inv_std[1] / 255.0, inv_std[2] / 255.0];
+    let bias = [
+        -mean[0] * inv_std[0],
+        -mean[1] * inv_std[1],
+        -mean[2] * inv_std[2],
+    ];
     let max_x = width as isize - 1;
     let max_y = height as isize - 1;
     let x_table: Vec<(usize, usize, f32, f32)> = (0..w)
@@ -71,9 +77,9 @@ pub fn det_input(rgba: &[u8], width: u32, height: u32) -> Result<Array4<f32>, St
                 + rgba[o01 + 2] as f32 * w01
                 + rgba[o10 + 2] as f32 * w10
                 + rgba[o11 + 2] as f32 * w11;
-            dst_b[x] = (b.round() / 255.0 - mean[0]) * inv_std[0];
-            dst_g[x] = (g.round() / 255.0 - mean[1]) * inv_std[1];
-            dst_r[x] = (r.round() / 255.0 - mean[2]) * inv_std[2];
+            dst_b[x] = b.round().mul_add(scale[0], bias[0]);
+            dst_g[x] = g.round().mul_add(scale[1], bias[1]);
+            dst_r[x] = r.round().mul_add(scale[2], bias[2]);
         }
     }
     Ok(input)
@@ -103,59 +109,83 @@ pub fn det_boxes(
     }
     let mut visited = vec![false; prob.len()];
     let mut queue = VecDeque::new();
+    let mut row_min = vec![u32::MAX; map_height];
+    let mut row_max = vec![0u32; map_height];
+    let mut points = Vec::new();
     let mut boxes = Vec::new();
-    let mut candidates = 0;
+    let mut total_seeds = 0usize;
+    let mut candidates = 0usize;
     for seed in 0..prob.len() {
         if visited[seed] || !bitmap[seed] {
             continue;
         }
-        candidates += 1;
-        if candidates > 3000 || boxes.len() == 256 {
+        total_seeds += 1;
+        if total_seeds > 50_000 || candidates >= 3000 || boxes.len() == 256 {
             break;
         }
+        let (sx, sy) = (seed % map_width, seed / map_width);
         queue.clear();
-        queue.push_back(seed);
+        queue.push_back((sx, sy));
         visited[seed] = true;
-        let mut count = 0;
-        while let Some(index) = queue.pop_front() {
+        let mut count = 0usize;
+        let mut min_y = sy;
+        let mut max_y = sy;
+        while let Some((x, y)) = queue.pop_front() {
             count += 1;
-            let (x, y) = ((index % map_width) as isize, (index / map_width) as isize);
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+            let xu = x as u32;
+            row_min[y] = row_min[y].min(xu);
+            row_max[y] = row_max[y].max(xu);
+            let xi = x as isize;
+            let yi = y as isize;
             for [dx, dy] in NEIGHBORS {
-                let (nx, ny) = (x + dx, y + dy);
+                let (nx, ny) = (xi + dx, yi + dy);
                 if nx < 0 || ny < 0 || nx >= map_width as isize || ny >= map_height as isize {
                     continue;
                 }
-                let next = ny as usize * map_width + nx as usize;
+                let (nx, ny) = (nx as usize, ny as usize);
+                let next = ny * map_width + nx;
                 if bitmap[next] && !visited[next] {
                     visited[next] = true;
-                    queue.push_back(next);
+                    queue.push_back((nx, ny));
+                }
+            }
+        }
+        points.clear();
+        for y in min_y..=max_y {
+            let lo = row_min[y];
+            let hi = row_max[y];
+            row_min[y] = u32::MAX;
+            row_max[y] = 0;
+            if count >= 9 && lo <= hi {
+                points.push([lo as f32, y as f32]);
+                if hi != lo {
+                    points.push([hi as f32, y as f32]);
                 }
             }
         }
         if count < 9 {
             continue;
         }
-        let contour = trace_contour(&bitmap, map_width, map_height, seed, count);
-        let Some((quad, short)) = minimum_rect(&contour) else {
+        candidates += 1;
+        let Some((quad, short)) = minimum_rect(&points) else {
             continue;
         };
         if short < 3.0 || box_score(prob, map_width, map_height, quad) < 0.45 {
             continue;
         }
-        let expanded = round_offset(quad, 1.4);
-        let Some((mut quad, short)) = minimum_rect(&expanded) else {
+        let Some((mut quad, short)) = expand_rect(quad, 1.4) else {
             continue;
         };
         if short < 5.0 {
             continue;
         }
         for point in &mut quad {
-            point[0] = (point[0] * width as f32 / map_width as f32)
-                .round()
-                .clamp(0.0, (width - 1) as f32);
-            point[1] = (point[1] * height as f32 / map_height as f32)
-                .round()
-                .clamp(0.0, (height - 1) as f32);
+            point[0] =
+                ((point[0] + 0.5) * width as f32 / map_width as f32).clamp(0.0, width as f32);
+            point[1] =
+                ((point[1] + 0.5) * height as f32 / map_height as f32).clamp(0.0, height as f32);
         }
         if distance(quad[0], quad[1]) > 3.0 && distance(quad[0], quad[3]) > 3.0 {
             boxes.push(quad);
@@ -180,6 +210,14 @@ pub fn det_boxes(
     Ok(boxes)
 }
 
+pub(super) struct PreparedCrop {
+    transform: [f32; 8],
+    w: usize,
+    h: usize,
+    rotated: bool,
+    pub resized_w: usize,
+}
+
 #[cfg(test)]
 fn crop_and_rec_input(
     rgba: &[u8],
@@ -191,12 +229,22 @@ fn crop_and_rec_input(
     crop_and_rec_input_validated(rgba, width, height, quad)
 }
 
+#[cfg(test)]
 pub(super) fn crop_and_rec_input_validated(
     rgba: &[u8],
     width: u32,
     height: u32,
     quad: Quad,
 ) -> Result<Array4<f32>, String> {
+    let prepared = prepare_rec_crop(width, height, quad)?;
+    Ok(crop_and_rec_batch(rgba, width, height, &[&prepared]))
+}
+
+pub(super) fn prepare_rec_crop(
+    width: u32,
+    height: u32,
+    quad: Quad,
+) -> Result<PreparedCrop, String> {
     if quad.iter().flatten().any(|p| !p.is_finite()) {
         return Err("Invalid OCR text polygon".into());
     }
@@ -216,85 +264,91 @@ pub(super) fn crop_and_rec_input_validated(
     )?;
     let rotated = h as f32 / w as f32 >= 1.5;
     let (crop_w, crop_h) = if rotated { (h, w) } else { (w, h) };
-    let mut crop = vec![0u8; crop_w * crop_h * 3];
-    for y in 0..crop_h {
-        for x in 0..crop_w {
-            // np.rot90 performs a counterclockwise quarter turn for tall crops.
-            let (px, py) = if rotated {
-                ((w - 1 - y) as f32, x as f32)
-            } else {
-                (x as f32, y as f32)
-            };
-            let [sx, sy] = project(transform, px, py);
-            let color = bicubic(rgba, width as usize, height as usize, sx, sy);
-            for (c, value) in color.into_iter().rev().enumerate() {
-                crop[(y * crop_w + x) * 3 + c] = value.round().clamp(0.0, 255.0) as u8;
-            }
-        }
-    }
     let resized_w = (48.0 * crop_w as f32 / crop_h as f32)
         .ceil()
         .clamp(1.0, 3200.0) as usize;
-    let input_w = resized_w.max(320);
-    let mut input = Array4::zeros((1, 3, 48, input_w));
+    Ok(PreparedCrop {
+        transform,
+        w,
+        h,
+        rotated,
+        resized_w,
+    })
+}
+
+pub(super) fn crop_and_rec_batch(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    crops: &[&PreparedCrop],
+) -> Array4<f32> {
+    let max_w = crops.iter().map(|c| c.resized_w).max().unwrap_or(1);
+    let input_w = max_w.max(320).next_multiple_of(32).min(3200);
+    let mut input = Array4::zeros((crops.len(), 3, 48, input_w));
     let data = input.as_slice_mut().expect("OCR input is contiguous");
-    let max_x = crop_w as isize - 1;
-    let max_y = crop_h as isize - 1;
-    let x_table: Vec<(usize, usize, f32, f32)> = (0..resized_w)
-        .map(|x| {
-            let sx = (x as f32 + 0.5) * crop_w as f32 / resized_w as f32 - 0.5;
-            let ix = sx.floor() as isize;
-            let fx = sx - sx.floor();
-            (
-                ix.clamp(0, max_x) as usize * 3,
-                (ix + 1).clamp(0, max_x) as usize * 3,
-                1.0 - fx,
-                fx,
-            )
-        })
-        .collect();
     let plane = 48 * input_w;
-    let (plane0, rest) = data.split_at_mut(plane);
-    let (plane1, plane2) = rest.split_at_mut(plane);
-    let row_stride = crop_w * 3;
-    for y in 0..48 {
-        let sy = (y as f32 + 0.5) * crop_h as f32 / 48.0 - 0.5;
-        let iy = sy.floor() as isize;
-        let fy = sy - sy.floor();
-        let inv_fy = 1.0 - fy;
-        let row0 = iy.clamp(0, max_y) as usize * row_stride;
-        let row1 = (iy + 1).clamp(0, max_y) as usize * row_stride;
-        let out_row = y * input_w;
-        let dst0 = &mut plane0[out_row..out_row + resized_w];
-        let dst1 = &mut plane1[out_row..out_row + resized_w];
-        let dst2 = &mut plane2[out_row..out_row + resized_w];
-        for (x, &(x0, x1, inv_fx, fx)) in x_table.iter().enumerate() {
-            let w00 = inv_fx * inv_fy;
-            let w01 = fx * inv_fy;
-            let w10 = inv_fx * fy;
-            let w11 = fx * fy;
-            let o00 = row0 + x0;
-            let o01 = row0 + x1;
-            let o10 = row1 + x0;
-            let o11 = row1 + x1;
-            let c0 = crop[o00] as f32 * w00
-                + crop[o01] as f32 * w01
-                + crop[o10] as f32 * w10
-                + crop[o11] as f32 * w11;
-            let c1 = crop[o00 + 1] as f32 * w00
-                + crop[o01 + 1] as f32 * w01
-                + crop[o10 + 1] as f32 * w10
-                + crop[o11 + 1] as f32 * w11;
-            let c2 = crop[o00 + 2] as f32 * w00
-                + crop[o01 + 2] as f32 * w01
-                + crop[o10 + 2] as f32 * w10
-                + crop[o11 + 2] as f32 * w11;
-            dst0[x] = c0.round() / 127.5 - 1.0;
-            dst1[x] = c1.round() / 127.5 - 1.0;
-            dst2[x] = c2.round() / 127.5 - 1.0;
+    let batch_stride = 3 * plane;
+    let img_w = width as usize;
+    let img_h = height as usize;
+
+    for (b, crop) in crops.iter().enumerate() {
+        let base = b * batch_stride;
+        let (plane0, rest) = data[base..base + batch_stride].split_at_mut(plane);
+        let (plane1, plane2) = rest.split_at_mut(plane);
+        let (crop_w, crop_h) = if crop.rotated {
+            (crop.h, crop.w)
+        } else {
+            (crop.w, crop.h)
+        };
+        let scale_x = crop_w as f32 / crop.resized_w as f32;
+        let scale_y = crop_h as f32 / 48.0;
+        let max_cx = (crop_w - 1) as f32;
+        let max_cy = (crop_h - 1) as f32;
+        let dx = 0.25 * scale_x;
+        let dy = 0.25 * scale_y;
+        let supersample = crop_h > 96;
+        let sample_src = |cx: f32, cy: f32| {
+            let (px, py) = if crop.rotated {
+                ((crop.w - 1) as f32 - cy, cx)
+            } else {
+                (cx, cy)
+            };
+            project(crop.transform, px, py)
+        };
+
+        for y in 0..48 {
+            let cy = ((y as f32 + 0.5) * scale_y - 0.5).clamp(0.0, max_cy);
+            let out_row = y * input_w;
+            let dst0 = &mut plane0[out_row..out_row + crop.resized_w];
+            let dst1 = &mut plane1[out_row..out_row + crop.resized_w];
+            let dst2 = &mut plane2[out_row..out_row + crop.resized_w];
+            for x in 0..crop.resized_w {
+                let cx = ((x as f32 + 0.5) * scale_x - 0.5).clamp(0.0, max_cx);
+                let color = if !supersample {
+                    let [sx, sy] = sample_src(cx, cy);
+                    bicubic(rgba, img_w, img_h, sx, sy)
+                } else {
+                    let cxs = [(cx - dx).max(0.0), (cx + dx).min(max_cx)];
+                    let cys = [(cy - dy).max(0.0), (cy + dy).min(max_cy)];
+                    let mut sum = [0.0_f32; 3];
+                    for sy_c in cys {
+                        for sx_c in cxs {
+                            let [sx, sy] = sample_src(sx_c, sy_c);
+                            let sample = bilinear(rgba, img_w, img_h, 4, sx, sy);
+                            sum[0] += sample[0];
+                            sum[1] += sample[1];
+                            sum[2] += sample[2];
+                        }
+                    }
+                    [sum[0] * 0.25, sum[1] * 0.25, sum[2] * 0.25]
+                };
+                dst0[x] = color[2].round().clamp(0.0, 255.0) / 127.5 - 1.0;
+                dst1[x] = color[1].round().clamp(0.0, 255.0) / 127.5 - 1.0;
+                dst2[x] = color[0].round().clamp(0.0, 255.0) / 127.5 - 1.0;
+            }
         }
     }
-    Ok(input)
+    input
 }
 
 pub fn ctc_decode(
@@ -354,7 +408,6 @@ pub(super) fn validate_image(rgba: &[u8], width: u32, height: u32) -> Result<(),
     Ok(())
 }
 
-#[cfg(test)]
 fn bilinear(
     image: &[u8],
     width: usize,
@@ -390,18 +443,31 @@ fn bicubic(image: &[u8], width: usize, height: usize, x: f32, y: f32) -> [f32; 3
         }
     };
     let (ix, iy) = (x.floor() as isize, y.floor() as isize);
+    let wxs: [f32; 4] = std::array::from_fn(|i| weight(x - (ix + i as isize - 1) as f32));
+    let wys: [f32; 4] = std::array::from_fn(|i| weight(y - (iy + i as isize - 1) as f32));
+    if ix >= 1 && ix + 2 < width as isize && iy >= 1 && iy + 2 < height as isize {
+        let mut result = [0.0; 3];
+        for (i, wy) in wys.into_iter().enumerate() {
+            let row_base = ((iy - 1) as usize + i) * width + (ix - 1) as usize;
+            for (j, wx) in wxs.into_iter().enumerate() {
+                let w = wx * wy;
+                let offset = (row_base + j) * 4;
+                result[0] += image[offset] as f32 * w;
+                result[1] += image[offset + 1] as f32 * w;
+                result[2] += image[offset + 2] as f32 * w;
+            }
+        }
+        return result;
+    }
     let xs: [_; 4] = std::array::from_fn(|i| {
         let source = ix + i as isize - 1;
-        (
-            source.clamp(0, width as isize - 1) as usize,
-            weight(x - source as f32),
-        )
+        (source.clamp(0, width as isize - 1) as usize, wxs[i])
     });
     let ys: [_; 4] = std::array::from_fn(|i| {
         let source = iy + i as isize - 1;
         (
             source.clamp(0, height as isize - 1) as usize * width,
-            weight(y - source as f32),
+            wys[i],
         )
     });
     let mut result = [0.0; 3];
@@ -427,47 +493,6 @@ const NEIGHBORS: [[isize; 2]; 8] = [
     [0, 1],
     [-1, 1],
 ];
-
-fn trace_contour(
-    bitmap: &[bool],
-    width: usize,
-    height: usize,
-    seed: usize,
-    count: usize,
-) -> Vec<[f32; 2]> {
-    let start = [(seed % width) as isize, (seed / width) as isize];
-    let mut current = start;
-    let mut back = [start[0] - 1, start[1]];
-    let mut first = None;
-    let mut contour = Vec::new();
-    for _ in 0..count.saturating_mul(16) {
-        let relative = [back[0] - current[0], back[1] - current[1]];
-        let origin = NEIGHBORS.iter().position(|&n| n == relative).unwrap_or(0);
-        let next = (0..8).find_map(|offset| {
-            let index = (origin + offset) % 8;
-            let [dx, dy] = NEIGHBORS[index];
-            let p = [current[0] + dx, current[1] + dy];
-            (p[0] >= 0
-                && p[1] >= 0
-                && p[0] < width as isize
-                && p[1] < height as isize
-                && bitmap[p[1] as usize * width + p[0] as usize])
-                .then_some((index, p))
-        });
-        let Some((direction, next)) = next else {
-            break;
-        };
-        if current == start && first == Some(next) {
-            break;
-        }
-        first.get_or_insert(next);
-        contour.push([current[0] as f32, current[1] as f32]);
-        let [dx, dy] = NEIGHBORS[(direction + 7) % 8];
-        back = [current[0] + dx, current[1] + dy];
-        current = next;
-    }
-    contour
-}
 
 fn cross(o: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
@@ -501,6 +526,22 @@ fn convex_hull(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
     hull
 }
 
+fn order_quad(mut q: Quad) -> Quad {
+    // Match Paddle's left-pair/right-pair point ordering.
+    q.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let (tl, bl) = if q[0][1] <= q[1][1] {
+        (q[0], q[1])
+    } else {
+        (q[1], q[0])
+    };
+    let (tr, br) = if q[2][1] <= q[3][1] {
+        (q[2], q[3])
+    } else {
+        (q[3], q[2])
+    };
+    [tl, tr, br, bl]
+}
+
 fn minimum_rect(points: &[[f32; 2]]) -> Option<(Quad, f32)> {
     let hull = convex_hull(points);
     if hull.len() < 3 {
@@ -529,21 +570,9 @@ fn minimum_rect(points: &[[f32; 2]]) -> Option<(Quad, f32)> {
         let area = (hi_u - lo_u) * (hi_v - lo_v);
         if area < best_area {
             best_area = area;
-            let mut q = [[lo_u, lo_v], [hi_u, lo_v], [hi_u, hi_v], [lo_u, hi_v]]
+            let q = [[lo_u, lo_v], [hi_u, lo_v], [hi_u, hi_v], [lo_u, hi_v]]
                 .map(|p| [p[0] * u[0] + p[1] * v[0], p[0] * u[1] + p[1] * v[1]]);
-            // Match Paddle's left-pair/right-pair point ordering.
-            q.sort_by(|a, b| a[0].total_cmp(&b[0]));
-            let (tl, bl) = if q[0][1] <= q[1][1] {
-                (q[0], q[1])
-            } else {
-                (q[1], q[0])
-            };
-            let (tr, br) = if q[2][1] <= q[3][1] {
-                (q[2], q[3])
-            } else {
-                (q[3], q[2])
-            };
-            best = Some(([tl, tr, br, bl], (hi_u - lo_u).min(hi_v - lo_v)));
+            best = Some((order_quad(q), (hi_u - lo_u).min(hi_v - lo_v)));
         }
     }
     best
@@ -555,13 +584,13 @@ fn box_score(prob: &[f32], width: usize, height: usize, q: Quad) -> f32 {
         .map(|p| p[0].floor() as isize)
         .min()
         .unwrap()
-        .clamp(0, width as isize - 1) as usize;
+        .clamp(0, width as isize - 1);
     let xmax = q
         .iter()
         .map(|p| p[0].ceil() as isize)
         .max()
         .unwrap()
-        .clamp(0, width as isize - 1) as usize;
+        .clamp(0, width as isize - 1);
     let ymin = q
         .iter()
         .map(|p| p[1].floor() as isize)
@@ -576,12 +605,38 @@ fn box_score(prob: &[f32], width: usize, height: usize, q: Quad) -> f32 {
         .clamp(0, height as isize - 1) as usize;
     let (mut score, mut count) = (0.0, 0);
     for y in ymin..=ymax {
-        for x in xmin..=xmax {
-            let point = [x as f32, y as f32];
-            if (0..4).all(|i| cross(q[i], q[(i + 1) % 4], point) >= -1e-3) {
-                score += prob[y * width + x];
-                count += 1;
+        let yf = y as f32;
+        let mut x_lo_f = xmin as f32;
+        let mut x_hi_f = xmax as f32;
+        let mut empty = false;
+        for i in 0..4 {
+            let a = q[i];
+            let b = q[(i + 1) % 4];
+            let dx = b[0] - a[0];
+            let dy = b[1] - a[1];
+            let rhs = dx * (yf - a[1]) + 1e-3;
+            if dy.abs() < 1e-6 {
+                if rhs < 0.0 {
+                    empty = true;
+                    break;
+                }
+            } else if dy > 0.0 {
+                x_hi_f = x_hi_f.min(a[0] + rhs / dy);
+            } else {
+                x_lo_f = x_lo_f.max(a[0] + rhs / dy);
             }
+        }
+        if empty {
+            continue;
+        }
+        let x_lo = (x_lo_f.ceil() as isize).max(xmin);
+        let x_hi = (x_hi_f.floor() as isize).min(xmax);
+        if x_lo <= x_hi {
+            let row = y * width;
+            score += prob[row + x_lo as usize..=row + x_hi as usize]
+                .iter()
+                .sum::<f32>();
+            count += (x_hi - x_lo + 1) as usize;
         }
     }
     if count == 0 {
@@ -591,31 +646,34 @@ fn box_score(prob: &[f32], width: usize, height: usize, q: Quad) -> f32 {
     }
 }
 
-fn round_offset(q: Quad, ratio: f32) -> Vec<[f32; 2]> {
-    let area = (0..4)
-        .map(|i| q[i][0] * q[(i + 1) % 4][1] - q[i][1] * q[(i + 1) % 4][0])
-        .sum::<f32>()
-        .abs()
-        / 2.0;
-    let perimeter = (0..4).map(|i| distance(q[i], q[(i + 1) % 4])).sum::<f32>();
-    let radius = area * ratio / perimeter;
-    let mut points = Vec::with_capacity(68);
-    for i in 0..4 {
-        let previous = q[(i + 3) % 4];
-        let current = q[i];
-        let next = q[(i + 1) % 4];
-        let from = (previous[0] - current[0]).atan2(current[1] - previous[1]);
-        let to = (current[0] - next[0]).atan2(next[1] - current[1]);
-        let angle = (to - from).rem_euclid(std::f32::consts::TAU);
-        for step in 0..=16 {
-            let theta = from + angle * step as f32 / 16.0;
-            points.push([
-                current[0] + radius * theta.cos(),
-                current[1] + radius * theta.sin(),
-            ]);
-        }
+fn expand_rect(q: Quad, ratio: f32) -> Option<(Quad, f32)> {
+    let w = distance(q[0], q[1]);
+    let h = distance(q[0], q[3]);
+    if w <= 1e-6 || h <= 1e-6 {
+        return None;
     }
-    points
+    let u = [(q[1][0] - q[0][0]) / w, (q[1][1] - q[0][1]) / w];
+    let v = [(q[3][0] - q[0][0]) / h, (q[3][1] - q[0][1]) / h];
+    let radius = (w * h * ratio) / (2.0 * (w + h));
+    let expanded = [
+        [
+            q[0][0] - (u[0] + v[0]) * radius,
+            q[0][1] - (u[1] + v[1]) * radius,
+        ],
+        [
+            q[1][0] + (u[0] - v[0]) * radius,
+            q[1][1] + (u[1] - v[1]) * radius,
+        ],
+        [
+            q[2][0] + (u[0] + v[0]) * radius,
+            q[2][1] + (u[1] + v[1]) * radius,
+        ],
+        [
+            q[3][0] - (u[0] - v[0]) * radius,
+            q[3][1] - (u[1] - v[1]) * radius,
+        ],
+    ];
+    Some((order_quad(expanded), w.min(h) + 2.0 * radius))
 }
 
 fn homography(from: Quad, to: Quad) -> Result<[f32; 8], String> {
@@ -736,7 +794,7 @@ mod tests {
     #[test]
     fn round_offset_expands_a_rotated_rectangle_by_area_over_perimeter() {
         let quad = [[0.0, 0.0], [20.0, 20.0], [16.0, 24.0], [-4.0, 4.0]];
-        let (expanded, short) = minimum_rect(&round_offset(quad, 1.4)).unwrap();
+        let (expanded, short) = expand_rect(quad, 1.4).unwrap();
         let original_short = 32.0_f32.sqrt();
         let original_long = 800.0_f32.sqrt();
         let radius =
@@ -837,5 +895,25 @@ mod tests {
         assert!(det_boxes(&[f32::NAN], 1, 1, 1, 1).is_err());
         assert!(ctc_decode(&[0.0], 1, 2, &[String::new(), "a".into()]).is_err());
         assert!(crop_and_rec_input(&[0; 4], 1, 1, [[0.0, 0.0]; 4]).is_err());
+    }
+
+    #[test]
+    fn det_boxes_preserves_subpixel_coordinates() {
+        let mut prob = vec![0.0_f32; 32 * 32];
+        for y in 10..16 {
+            for x in 5..15 {
+                prob[y * 32 + x] = 0.95;
+            }
+        }
+        let boxes = det_boxes(&prob, 32, 32, 100, 100).unwrap();
+        assert_eq!(boxes.len(), 1);
+        assert!(
+            boxes[0]
+                .iter()
+                .flatten()
+                .any(|v| (v - v.round()).abs() > 0.01),
+            "expected sub-pixel coordinates, got {:?}",
+            boxes[0]
+        );
     }
 }
