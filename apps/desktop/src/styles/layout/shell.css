@@ -32,6 +32,10 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
 .app-shell.sidebar-resizing,
 .app-shell.sidebar-resizing * { cursor: col-resize; user-select: none; }
 
+[data-tauri-drag-region] {
+  touch-action: none;
+}
+
 .window-chrome {
   position: relative;
   z-index: 100;
