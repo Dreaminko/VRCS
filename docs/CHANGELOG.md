@@ -8,6 +8,62 @@
 
 # Changelog
 
+## [0.4.5] - 2026-11-29
+
+#### Features & Improvements
+
+- **Stereo ZNCC depth estimation & multi-plane VR OCR overlays**: Added stereo ZNCC depth estimation (`ocr_stereo`), multi-plane in-world OCR overlays (`ocr_plane`), and direct GPU rendering (`ocr_scene`). Unified the VR OCR reader's placement rules (world-space anchoring around selection, header drag, wrist attach, and follow-view) with Vision Q&A and floated the bottom capsule toolbar over scrollable content.
+- **VR Vision Q&A floating card mode & draft capsule**: Added world-space floating card mode and a draft capsule for Vision Q&A in VR, expanded `vr-preview` with layout edit, vision draft, and consent panels, and placed layout edit toolbar target toggles on a dedicated row.
+- **Multimodal vision-model mode for OCR**: Added **Use vision model** in OCR settings to perform OCR recognition and translation directly with a multimodal vision LLM, supporting multiple target languages (or source-only extraction when empty) and wrist-reader fallback when local OCR models are not downloaded.
+- **OpenAI-compatible segmented ASR service**: Added an **OpenAI-compatible Transcription** service (`SegmentedUpload` via `/audio/transcriptions`) with dynamic model listing and custom model ID support.
+- **Unlimited Vision output limit & streamlined settings**: Made LLM `max_output_tokens` optional across providers by dropping forced output caps, migrated Vision `max_output_tokens` default to `0` (unlimited) and `image_max_edge` to `2048` (schema v49 → v50), standardized slider step sizes, aligned default VR overlay and OCR wrist opacity to `0.90`, and simplified OCR and Vision settings layout and terminology.
+- **In-app Release Changelog & unified UI motion**: Added an in-app **Release Changelog** dialog with bundled release notes, live GitHub Releases fetching, and localized section switching, and unified UI motion tokens and animated presence transitions across dialogs, popovers, and panels.
+- **Detailed translation model errors & settings jump**: Surfaced specific readiness and validation error details (missing default model, missing/unavailable profile, missing model name, or unsupported language) when enabling translation fails, with a **Go to Model Assignments** quick-jump action ([@Sorakage033](https://github.com/Sorakage033), [#26](https://github.com/Dreaminko/VRCS/pull/26)).
+
+#### Bug Fixes & Improvements
+
+- **Touch & pen window dragging**: Added touch and pen window dragging support on drag regions across desktop, OCR, and Vision windows, tracking OS cursor position during touch drag to eliminate jitter ([@Sorakage033](https://github.com/Sorakage033), [#28](https://github.com/Dreaminko/VRCS/pull/28)).
+- **Capture, OCR, translation & player-audio performance**: Optimized desktop capture, local OCR batching, and LLM batch translation; reduced allocations, batched packet IPC, and coalesced status locks in the player-audio pipeline.
+- **Validation, model switching & build polish**: Clarified conversation title validation errors, buffered pending default model switches until save, fixed Linux `cfg(windows)` gating and Rust 1.100 clippy warnings, configured NSIS installer/uninstaller icons, and switched dev Cargo debug info to `line-tables-only`.
+
+---
+
+#### 新功能与体验优化
+
+- **立体 ZNCC 深度估计与多平面 VR OCR 贴图**：新增双目立体 ZNCC 深度估计（`ocr_stereo`）、空间多平面 OCR 贴图（`ocr_plane`）及原生 GPU 直接渲染（`ocr_scene`）。统一 VR OCR 阅读器与视觉问答的面板定位规则（围绕选区的世界空间锚定、标题栏拖拽、绑定手腕与跟随视角），并将底部胶囊工具栏悬浮于可滚动内容之上。
+- **VR 视觉问答悬浮卡片与草稿胶囊**：为 VR 视觉问答新增世界空间悬浮卡片模式与草稿胶囊；在 `vr-preview` 中补齐布局编辑、视觉草稿与玩家音频授权确认面板，并将布局编辑工具栏的面板显隐切换拆分为独立行。
+- **OCR 多模态视觉模型模式**：在 OCR 设置中新增 **使用视觉模型** 模式，支持直接通过多模态视觉 LLM 完成文本识别与翻译，支持配置多个目标语言（留空则仅提取原文），并在未下载本地 OCR 模型时自动回退至手腕面板展示。
+- **OpenAI 兼容分段语音识别服务**：新增 OpenAI 兼容分段上传 ASR 转写服务（`/audio/transcriptions`），支持动态拉取模型列表与自定义模型名称。
+- **视觉输出上限默认无限制与设置精简**：将核心 LLM 的 `max_output_tokens` 改为可选并移除硬编码输出上限；配置架构升级至 v49 → v50，将视觉默认 `max_output_tokens` 迁移为 `0`（无限制）、默认 `image_max_edge` 提升至 `2048`；统一滑块步长并将 VR 覆盖层与 OCR 手腕默认不透明度对齐为 `0.90`，同时精简 OCR 与视觉设置卡片布局与用语。
+- **应用内更新日志与统一动效系统**：新增应用内 **更新日志** 弹窗，支持离线内置日志、实时拉取 GitHub Releases 与按界面语言自动切换说明，并统一全桌面端的动效令牌与出入场过渡动画。
+- **翻译模型错误详情与设置跳转引导**：在启用翻译失败时展示具体的模型或配置就绪错误原因（缺少默认翻译模型、未选择配置、未填写模型名、配置不可用或不支持目标语言），并提供 **前往模型分配** 一键跳转按钮（[@Sorakage033](https://github.com/Sorakage033)，[#26](https://github.com/Dreaminko/VRCS/pull/26)）。
+
+#### 问题修复与体验改进
+
+- **触控与手写笔窗口拖拽**：为主窗口、OCR 与视觉窗口的拖拽区域添加触控和手写笔拖拽支持，并在触控拖拽期间跟踪系统光标位置以消除抖动（[@Sorakage033](https://github.com/Sorakage033)，[#28](https://github.com/Dreaminko/VRCS/pull/28)）。
+- **采集、OCR、翻译与玩家音频性能优化**：优化桌面捕获、本地 OCR 批处理与 LLM 批量翻译吞吐；在玩家音频管线中减少内存分配、合并数据包 IPC 并优化状态锁竞争。
+- **校验、模型切换与构建改进**：明确对话标题校验错误提示，缓存未保存的默认模型切换操作，修复 Linux 编译条件门控与 Rust 1.100 Clippy 警告，配置 NSIS 安装／卸载程序图标，并将 Cargo 开发调试信息调整为 `line-tables-only`。
+
+---
+
+#### 新機能と改善
+
+- **ステレオ ZNCC 深度推定とマルチプレーン VR OCR オーバーレイ**: ステレオ ZNCC 深度推定（`ocr_stereo`）、空間マルチプレーン OCR オーバーレイ（`ocr_plane`）、および直接 GPU 描画（`ocr_scene`）を追加しました。VR OCR リーダーの配置ルール（選択範囲周辺のワールド空間アンカー・ヘッダードラッグ・手首追従・視界追従）を視覚 Q&A と統一し、下部カプセルツールバーをスクロール可能な本文の上にフローティング配置しました。
+- **VR 視覚 Q&A フローティングカードと下書きカプセル**: VR の視覚 Q&A にワールド空間フローティングカードモードと下書きカプセルを追加しました。また `vr-preview` にレイアウト編集・視覚下書き・プレイヤー音声同意パネルを追加し、レイアウト編集ツールバーの対象切り替えボタンを専用行へ分離しました。
+- **OCR マルチモーダルビジョンモデルモード**: OCR 設定に **ビジョンモデルを使用** モードを追加し、マルチモーダル LLM で文字認識と翻訳を一括実行できるようになりました。複数の翻訳先言語（空の場合は原文抽出のみ）や、ローカル OCR モデル未ダウンロード時の手首パネルフォールバックに対応しています。
+- **OpenAI 互換セグメント ASR 文字起こしサービス**: 動的モデル一覧取得およびカスタムモデル名指定に対応した OpenAI 互換の分割アップロード音声認識サービス（`/audio/transcriptions`）を追加しました。
+- **視覚 Q&A 出力上限の無制限化と設定 UI の整理**: コア LLM の `max_output_tokens` を任意指定に変更して強制出力上限を撤廃し、設定スキーマを v49 → v50 へ移行して視覚設定の既定 `max_output_tokens` を `0`（無制限）、`image_max_edge` を `2048` に引き上げました。さらにスライダー刻み幅の標準化、VR オーバーレイ／OCR 手首の既定不透明度 `0.90` 統一、OCR・視覚設定のレイアウトと表記の簡素化を行いました。
+- **アプリ内変更履歴ダイアログとモーションシステム統一**: バンドル済み変更履歴・GitHub Releases のライブ取得・表示言語別の自動切り替えに対応したアプリ内 **変更履歴** ダイアログを追加し、ダイアログ・ポップオーバー・パネル全体の UI モーショントークンと表示／非表示アニメーションを統一しました。
+- **翻訳モデルエラーの詳細表示と設定ジャンプ導線**: 翻訳の有効化に失敗した際の具体的な原因（既定モデル未設定、プロファイル未選択、モデル名未入力、プロファイル利用不可、非対応言語）を通知・設定画面に表示し、「モデルの割り当て」へ直接移動できる導線を追加しました（[@Sorakage033](https://github.com/Sorakage033)、[#26](https://github.com/Dreaminko/VRCS/pull/26)）。
+
+#### 不具合修正と改善
+
+- **タッチおよびペンでのウィンドウドラッグ対応**: デスクトップ・OCR・視覚ウィンドウのドラッグ領域でタッチとペンによるウィンドウ移動に対応し、タッチドラッグ中の OS カーソル位置追跡によりガタつきを解消しました（[@Sorakage033](https://github.com/Sorakage033)、[#28](https://github.com/Dreaminko/VRCS/pull/28)）。
+- **キャプチャ・OCR・翻訳・プレイヤー別音声の高速化**: デスクトップキャプチャ、ローカル OCR バッチ処理、LLM バッチ翻訳を最適化し、プレイヤー別音声パイプラインのメモリ割り当て削減・パケット IPC バッチ化・状態ロック統合を実施しました。
+- **検証・モデル切り替え・ビルド周りの改善**: 会話タイトル検証エラーの明確化、未保存の既定モデル切り替えの保持、Linux 向け `cfg(windows)` ガードと Rust 1.100 Clippy 警告の修正、NSIS インストーラー／アンインストーラーアイコンの設定、Cargo 開発ビルドのデバッグ情報 `line-tables-only` 化を行いました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.4.4...0.4.5](https://github.com/Dreaminko/VRCS/compare/0.4.4...0.4.5)
+
 ## [0.4.4] - 2026-11-28
 
 #### Features & Improvements
