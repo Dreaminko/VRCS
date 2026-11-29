@@ -43,7 +43,6 @@ export function ChatboxComposer({
   expanded: controlledExpanded,
   onExpandedChange,
   onClose,
-  onCloseComplete,
 }: {
   draft: ChatboxDraft;
   preferredTarget: string;
@@ -63,7 +62,6 @@ export function ChatboxComposer({
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
   onClose?: () => void;
-  onCloseComplete?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const originalRef = useRef<HTMLTextAreaElement | null>(null);
@@ -132,8 +130,13 @@ export function ChatboxComposer({
   };
 
   const detailsPanel = (
-    <div className="chatbox-details-reveal" aria-hidden={!expanded} inert={!expanded}>
-      <div className="chatbox-details-clip">
+    <div
+      className="motion-reveal chatbox-details-reveal"
+      data-open={expanded ? "true" : undefined}
+      aria-hidden={!expanded}
+      inert={!expanded}
+    >
+      <div className="motion-reveal-clip chatbox-details-clip">
         <div className="chatbox-details" id="chatbox-details">
           <header className="chatbox-details-header">
             <h2>{t("chatbox.detailsTitle")}</h2>
@@ -250,11 +253,6 @@ export function ChatboxComposer({
       aria-hidden={closing || undefined}
       aria-busy={busy === "translate" || busy === "send"}
       inert={closing}
-      onAnimationEnd={(event) => {
-        if (closing && event.target === event.currentTarget && event.animationName === "chatbox-composer-out") {
-          onCloseComplete?.();
-        }
-      }}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
         if (event.key === "Escape" && (expanded || onClose)) {

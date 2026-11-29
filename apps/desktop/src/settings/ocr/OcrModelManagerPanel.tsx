@@ -65,7 +65,8 @@ export function OcrModelManagerPanel({ locale, disabled }: {
         </div>
       </article>
     </div>
-    {confirmDelete && <ConfirmDialog
+    <ConfirmDialog
+      open={confirmDelete}
       title={t("common.delete")}
       message={t("settings.recognition.confirmDelete", { name: "PP-OCRv6 small" })}
       confirmLabel={t("common.delete")}
@@ -75,6 +76,6 @@ export function OcrModelManagerPanel({ locale, disabled }: {
       onClose={() => setConfirmDelete(false)}
       onConfirm={() => {
         void remove().finally(() => setConfirmDelete(false));
-      }} />}
+      }} />
   </section>;
 }

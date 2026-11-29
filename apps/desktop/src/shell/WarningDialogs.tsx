@@ -2,10 +2,15 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { TriangleAlert } from "lucide-react";
 
-export function VrchatNotRunningDialog({ onClose }: { onClose: () => void }) {
+import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
+
+const WARNING_DIALOG_CLOSE_MS = 160;
+
+export function VrchatNotRunningDialog({ open = true, onClose }: { open?: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   return (
     <WarningDialog
+      open={open}
       id="vrchat-warning"
       title={t("warnings.vrchat.title")}
       description={t("warnings.vrchat.description")}
@@ -14,7 +19,8 @@ export function VrchatNotRunningDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function WarningDialog({ id, title, description, onClose }: {
+function WarningDialog({ open = true, id, title, description, onClose }: {
+  open?: boolean;
   id: string;
   title: string;
   description: string;
@@ -22,13 +28,18 @@ function WarningDialog({ id, title, description, onClose }: {
 }) {
   const { t } = useTranslation();
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
   const onCloseRef = useRef(onClose);
+  const presence = useAnimatedPresence(open, WARNING_DIALOG_CLOSE_MS);
+  const isActive = open && !presence.closing;
 
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
 
   useEffect(() => {
+    if (!isActive) return;
+    const dialog = dialogRef.current;
     const previousFocus = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
@@ -43,18 +54,26 @@ function WarningDialog({ id, title, description, onClose }: {
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
-      previousFocus?.focus();
+      const activeElement = document.activeElement;
+      if (!activeElement || activeElement === document.body || Boolean(dialog?.contains(activeElement))) {
+        previousFocus?.focus();
+      }
     };
-  }, []);
+  }, [isActive]);
+
+  if (!presence.mounted) return null;
 
   return (
     <div
-      className="warning-dialog-backdrop"
+      className={["warning-dialog-backdrop", presence.closing ? "closing" : ""].filter(Boolean).join(" ")}
+      aria-hidden={presence.closing || undefined}
+      inert={presence.closing || undefined}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (!presence.closing && event.target === event.currentTarget) onClose();
       }}
     >
       <section
+        ref={dialogRef}
         className="warning-dialog"
         role="alertdialog"
         aria-modal="true"
@@ -66,7 +85,7 @@ function WarningDialog({ id, title, description, onClose }: {
           <h2 id={`${id}-title`}>{title}</h2>
           <p id={`${id}-description`}>{description}</p>
         </div>
-        <button ref={confirmRef} className="primary-button" type="button" onClick={onClose}>{t("common.understood")}</button>
+        <button ref={confirmRef} className="primary-button" type="button" disabled={presence.closing} onClick={onClose}>{t("common.understood")}</button>
       </section>
     </div>
   );

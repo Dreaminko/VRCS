@@ -14,6 +14,7 @@ type ContextMenuPosition = {
 
 export function SubtitleContextMenu({
   position,
+  closing = false,
   selectedText,
   translation,
   translating,
@@ -33,6 +34,7 @@ export function SubtitleContextMenu({
   onClose,
 }: {
   position: ContextMenuPosition;
+  closing?: boolean;
   selectedText: string;
   translation: string | null;
   translating: boolean;
@@ -55,9 +57,10 @@ export function SubtitleContextMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const selectionMode = selectionCount !== undefined;
 
-  useDismissibleLayer(true, menuRef, onClose);
+  useDismissibleLayer(!closing, menuRef, onClose);
 
   useEffect(() => {
+    if (closing) return;
     menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
     const closeForViewportChange = () => onClose();
     window.addEventListener("resize", closeForViewportChange);
@@ -66,9 +69,10 @@ export function SubtitleContextMenu({
       window.removeEventListener("resize", closeForViewportChange);
       window.removeEventListener("scroll", closeForViewportChange, true);
     };
-  }, [onClose]);
+  }, [closing, onClose]);
 
   const choose = (action: () => void) => {
+    if (closing) return;
     onClose();
     action();
   };
@@ -76,9 +80,11 @@ export function SubtitleContextMenu({
   return createPortal(
     <div
       ref={menuRef}
-      className={`subtitle-context-menu ${position.side === "above" ? "above" : ""}`}
+      className={`subtitle-context-menu ${position.side === "above" ? "above" : ""}${closing ? " closing" : ""}`}
       role="menu"
       aria-label={t("live.contextMenu.label")}
+      aria-hidden={closing || undefined}
+      inert={closing || undefined}
       style={{ top: position.top, left: position.left } as CSSProperties}
       onKeyDown={moveMenuFocus}
     >

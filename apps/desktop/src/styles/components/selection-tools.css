@@ -13,7 +13,7 @@
   transition: color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
 }
 .selection-panel-header > button:active { transform: scale(0.94); }
-.selection-ai-popover .spinning { animation: subtitle-context-menu-spin 850ms linear infinite; }
+.selection-ai-popover .spinning { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 
 .selection-ai-popover { padding: 14px; }
 .selection-panel-header {

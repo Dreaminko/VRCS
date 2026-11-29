@@ -14,11 +14,13 @@ const ANALYSIS_POPOVER_HEIGHT = 520;
 export function SubtitleAnalysisPopover({
   anchorRef,
   analysis,
+  closing = false,
   onOpenLearning,
   onClose,
 }: {
   anchorRef: RefObject<HTMLElement | null>;
   analysis: LearningAnalysis;
+  closing?: boolean;
   onOpenLearning?: () => void;
   onClose: () => void;
 }) {
@@ -41,6 +43,7 @@ export function SubtitleAnalysisPopover({
   const arrowLeft = Math.min(Math.max(22, anchor.centerX - left - 8), width - 38);
 
   useEffect(() => {
+    if (closing) return;
     const updateAnchor = () => {
       const rect = anchorRef.current?.getBoundingClientRect();
       if (!rect || !isLookupAnchorVisible(rect, window.innerWidth, window.innerHeight, 40)) {
@@ -56,16 +59,18 @@ export function SubtitleAnalysisPopover({
       window.removeEventListener("scroll", updateAnchor, true);
       window.removeEventListener("resize", updateAnchor);
     };
-  }, [anchorRef, onClose]);
+  }, [anchorRef, closing, onClose]);
 
-  useDismissibleLayer(true, popoverRef, onClose);
+  useDismissibleLayer(!closing, popoverRef, onClose);
 
   return createPortal(
     <div
       ref={popoverRef}
-      className={`subtitle-analysis-popover popover-${placement.side}`}
+      className={`subtitle-analysis-popover popover-${placement.side}${closing ? " closing" : ""}`}
       role="dialog"
       aria-label={t("live.contextMenu.quickAnalysisTitle")}
+      aria-hidden={closing || undefined}
+      inert={closing || undefined}
       style={{
         top: placement.top,
         left,

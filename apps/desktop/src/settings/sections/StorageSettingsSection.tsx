@@ -186,18 +186,17 @@ export function StorageSettingsSection({
         </button>
       </div>
 
-      {confirmClear && (
-        <ConfirmDialog
-          title={t("settings.storage.clearHistory")}
-          message={t("settings.storage.clearConfirm")}
-          confirmLabel={t("settings.storage.clearAction")}
-          busy={busy === "clear"}
-          busyLabel={t("settings.storage.clearing")}
-          icon={<Trash2 size={16} />}
-          onClose={() => setConfirmClear(false)}
-          onConfirm={clearHistory}
-        />
-      )}
+      <ConfirmDialog
+        open={confirmClear}
+        title={t("settings.storage.clearHistory")}
+        message={t("settings.storage.clearConfirm")}
+        confirmLabel={t("settings.storage.clearAction")}
+        busy={busy === "clear"}
+        busyLabel={t("settings.storage.clearing")}
+        icon={<Trash2 size={16} />}
+        onClose={() => setConfirmClear(false)}
+        onConfirm={clearHistory}
+      />
       {message && <p className={messageError ? "storage-feedback is-error" : "storage-feedback"} role={messageError ? "alert" : "status"}>{message}</p>}
     </section>
   );

@@ -42,8 +42,7 @@
   background: var(--surface-subtle);
 }
 .vr-overlay-runtime-bar .secondary-button { min-height: var(--settings-control-compact-height); padding: 0 12px; }
-.vr-overlay-runtime-bar .spinning { animation: vr-overlay-spin 850ms linear infinite; }
-@keyframes vr-overlay-spin { to { transform: rotate(360deg); } }
+.vr-overlay-runtime-bar .spinning { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 .vr-overlay-runtime-facts {
   display: flex;
   min-width: 0;

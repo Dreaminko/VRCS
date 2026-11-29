@@ -221,6 +221,10 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.editable-dropdown-menu::-webkit-scrollbar-track,
+.dropdown-menu-floating::-webkit-scrollbar-track {
+  margin: var(--radius-md) 0;
+}
 .dropdown-menu-floating .dropdown-option > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dropdown-menu-floating-dialog { z-index: 1700; }
 .dropdown-menu-searchable {
@@ -306,6 +310,9 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.dropdown-options::-webkit-scrollbar-track {
+  margin: 2px 0 4px;
 }
 .dropdown-option-copy { display: grid; min-width: 0; gap: 2px; }
 .dropdown-option-copy > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

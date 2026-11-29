@@ -362,10 +362,11 @@ export function CaptureSettingsSection({
                 player_audio: { ...(current.audio.output.player_audio ?? DEFAULT_PLAYER_AUDIO), ...patch },
               } },
             }))} />
-          {networkRequiredOpen && <ConfirmDialog
+          <ConfirmDialog
+            open={networkRequiredOpen}
             title={t("settings.capture.networkTitle")}
             message={t(networkSupported ? "settings.capture.networkRequired" : "settings.capture.unsupported")}
-            onClose={() => setNetworkRequiredOpen(false)} />}
+            onClose={() => setNetworkRequiredOpen(false)} />
         </div>
   );
 }

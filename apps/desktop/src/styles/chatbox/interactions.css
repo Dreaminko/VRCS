@@ -46,7 +46,3 @@
   to { opacity: 0; transform: translateX(calc(-50% + var(--dock-sidebar-offset))) translateY(7px) scale(0.98); }
 }
 
-@keyframes chatbox-spinner {
-  to { transform: rotate(360deg); }
-}
-

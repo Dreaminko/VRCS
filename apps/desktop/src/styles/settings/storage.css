@@ -22,7 +22,7 @@
 .storage-usage-heading strong { color: var(--text); font-size: var(--settings-text-group-title); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-tight); }
 
 .storage-refresh-button { flex: none; }
-.storage-refresh-button .spinning { animation: storage-spin 800ms linear infinite; }
+.storage-refresh-button .spinning { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 .storage-meter { height: 8px; overflow: hidden; border-radius: var(--radius-pill); background: var(--surface-subtle); }
 .storage-meter > span {
   display: block;
@@ -63,7 +63,6 @@
 .storage-clear-button:hover:not(:disabled) { border-color: var(--error); color: var(--error); background: var(--error-soft); }
 .storage-feedback { padding-top: 12px; color: var(--text-secondary); }
 .storage-feedback.is-error { color: var(--error); }
-@keyframes storage-spin { to { transform: rotate(360deg); } }
 @media (max-width: 680px) {
   .storage-setting-row, .storage-clear-row { grid-template-columns: 1fr; gap: 8px; padding-block: 9px; }
   .storage-quota-input,

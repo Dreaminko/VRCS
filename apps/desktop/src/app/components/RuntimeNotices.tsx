@@ -8,10 +8,6 @@ export function RuntimeWarningDialogs({
   onCloseVrchatWarning: () => void;
 }) {
   return (
-    <>
-      {vrchatWarningOpen && (
-        <VrchatNotRunningDialog onClose={onCloseVrchatWarning} />
-      )}
-    </>
+    <VrchatNotRunningDialog open={vrchatWarningOpen} onClose={onCloseVrchatWarning} />
   );
 }

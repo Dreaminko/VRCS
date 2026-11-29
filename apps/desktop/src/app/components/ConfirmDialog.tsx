@@ -5,6 +5,7 @@ import { SettingsDialog } from "../../settings/components/SettingsDialog";
 
 // In-app replacement for the native window.confirm/window.alert prompts.
 export function ConfirmDialog({
+  open = true,
   title,
   message,
   confirmLabel,
@@ -15,6 +16,7 @@ export function ConfirmDialog({
   onClose,
   onConfirm,
 }: {
+  open?: boolean;
   title: string;
   message: ReactNode;
   confirmLabel?: string;
@@ -27,12 +29,16 @@ export function ConfirmDialog({
 }) {
   const { t } = useTranslation();
   // Dialogs open from a click, so the focused element is the trigger button by default.
-  const capturedFocusRef = useRef<HTMLButtonElement | null>(
-    document.activeElement instanceof HTMLButtonElement ? document.activeElement : null,
-  );
+  const wasOpenRef = useRef(false);
+  const capturedFocusRef = useRef<HTMLButtonElement | null>(null);
+  if (open && !wasOpenRef.current) {
+    capturedFocusRef.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+  }
+  wasOpenRef.current = open;
   const confirmText = confirmLabel ?? t("common.understood");
   return (
     <SettingsDialog
+      open={open}
       label={title}
       saving={busy}
       returnFocusRef={returnFocusRef ?? capturedFocusRef}

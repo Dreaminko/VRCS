@@ -11,6 +11,7 @@ import { useDismissibleLayer } from "../shared/hooks/use-dismissible-layer";
 export function SelectionPopoverSurface({
   target,
   compact = false,
+  closing = false,
   className,
   width,
   height,
@@ -20,6 +21,7 @@ export function SelectionPopoverSurface({
 }: {
   target: SelectionTarget;
   compact?: boolean;
+  closing?: boolean;
   className: string;
   width: number;
   height: number;
@@ -59,7 +61,7 @@ export function SelectionPopoverSurface({
   }, [target]);
 
   useEffect(() => {
-    if (compact) return;
+    if (compact || closing) return;
     const updateAnchor = () => {
       const rect = target.range.getBoundingClientRect();
       if (!isLookupAnchorVisible(rect, window.innerWidth, window.innerHeight, 40)) {
@@ -79,26 +81,28 @@ export function SelectionPopoverSurface({
       window.removeEventListener("scroll", updateAnchor, true);
       window.removeEventListener("resize", updateAnchor);
     };
-  }, [compact, onClose, target.range]);
+  }, [closing, compact, onClose, target.range]);
 
-  useDismissibleLayer(!compact, ref, onClose);
+  useDismissibleLayer(!compact && !closing, ref, onClose);
 
   useEffect(() => {
-    if (!compact) return;
+    if (!compact || closing) return;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [compact, onClose]);
+  }, [closing, compact, onClose]);
 
   return (
     <div
       ref={ref}
-      className={`selection-popover-surface ${className} ${compact ? "compact-inline-selection" : `popover-${placement.side}`}`}
+      className={`selection-popover-surface ${className} ${compact ? "compact-inline-selection" : `popover-${placement.side}`}${closing ? " closing" : ""}`}
       style={style as CSSProperties}
       role="dialog"
       aria-label={label}
+      aria-hidden={closing || undefined}
+      inert={closing || undefined}
     >
       {children}
       {!compact && <i className="popover-arrow" aria-hidden="true" />}

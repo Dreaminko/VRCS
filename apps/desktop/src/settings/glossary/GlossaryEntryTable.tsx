@@ -333,16 +333,15 @@ export function GlossaryEntryTable({
           <small>{t("settings.glossary.glossaryEntryLimit", { count: MAX_GLOSSARY_ENTRIES })}</small>
         )}
       </div>
-      {pendingRemoval && (
-        <ConfirmDialog
-          title={t("common.delete")}
-          message={t("settings.glossary.table.confirmDeleteEntries", { count: pendingRemoval.size })}
-          confirmLabel={t("settings.glossary.table.deleteSelected")}
-          icon={<Trash2 size={16} />}
-          onClose={() => setPendingRemoval(null)}
-          onConfirm={confirmRemoval}
-        />
-      )}
+      <ConfirmDialog
+        open={Boolean(pendingRemoval)}
+        title={t("common.delete")}
+        message={t("settings.glossary.table.confirmDeleteEntries", { count: pendingRemoval?.size ?? 0 })}
+        confirmLabel={t("settings.glossary.table.deleteSelected")}
+        icon={<Trash2 size={16} />}
+        onClose={() => setPendingRemoval(null)}
+        onConfirm={confirmRemoval}
+      />
     </div>
   );
 }

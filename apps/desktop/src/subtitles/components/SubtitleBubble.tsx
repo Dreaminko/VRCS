@@ -15,6 +15,7 @@ import {
 import type { Subtitle } from "../types";
 import { useSpeakerIdentity } from "../speaker-state";
 import { isAudioTrack, isOtherPlayerSource } from "../player-history";
+import { useAnimatedPresence } from "../../shared/hooks/use-animated-presence";
 import { SubtitleAnalysisPopover } from "./SubtitleAnalysisPopover";
 import { SubtitleContextMenu } from "./SubtitleContextMenu";
 import { MessageSourceIcon } from "./MessageSourceIcon";
@@ -112,6 +113,11 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   analysisAvailableRef.current = analysisAvailable;
   const analysisTargetRef = useRef(actionTargetKey);
   analysisTargetRef.current = actionTargetKey;
+  const analysisPresence = useAnimatedPresence(
+    analysisAvailable && analysisPopoverOpen && analysisResult ? analysisResult : null,
+    140,
+  );
+  const menuPresence = useAnimatedPresence(menuPosition, 120);
   const origin: LookupOrigin = {
     id: subtitle.id,
     language: subtitle.language,
@@ -262,17 +268,19 @@ export const SubtitleBubble = memo(function SubtitleBubble({
           </button>
         )}
       </div>
-      {analysisAvailable && analysisPopoverOpen && analysisResult && (
+      {analysisPresence.mounted && analysisPresence.value && (
         <SubtitleAnalysisPopover
           anchorRef={bubbleRef}
-          analysis={analysisResult.analysis}
-          onOpenLearning={onOpenLearningItem ? () => onOpenLearningItem(analysisResult.itemId) : undefined}
+          analysis={analysisPresence.value.analysis}
+          closing={analysisPresence.closing}
+          onOpenLearning={onOpenLearningItem ? () => onOpenLearningItem(analysisPresence.value!.itemId) : undefined}
           onClose={() => setAnalysisPopoverOpen(false)}
         />
       )}
-      {menuPosition && (
+      {menuPresence.mounted && menuPresence.value && (
         <SubtitleContextMenu
-          position={menuPosition}
+          position={menuPresence.value}
+          closing={menuPresence.closing}
           selectedText={selectedText}
           translation={actionTranslation}
           translating={selectionMode ? false : translating}

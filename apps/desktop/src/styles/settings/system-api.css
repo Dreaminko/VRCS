@@ -79,6 +79,5 @@
 .vrcx-port-grid { grid-template-columns: minmax(180px, 240px); }
 .vrcx-port-grid input[aria-invalid="true"] { border-color: var(--error); }
 .vrcx-port-grid .field > small.error { color: var(--error); }
-.vrcx-settings .spin { animation: model-spin 900ms linear infinite; }
+.vrcx-settings .spin { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 @keyframes external-api-pulse { 50% { opacity: 0.35; transform: scale(0.82); } }
-@keyframes model-spin { to { transform: rotate(360deg); } }

@@ -2,6 +2,7 @@ import { memo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MessageSquare, PanelLeftClose, Plus, Search, Trash2, X } from "lucide-react";
 import type { RefObject } from "react";
+import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
 import { ConfirmDialog } from "../app/components/ConfirmDialog";
 import type { ConversationIcon, ConversationSummary } from "./conversations";
 import {
@@ -139,6 +140,12 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   };
 
   const menuConversation = conversations.find((conversation) => conversation.id === actionsId);
+  const actionsPresence = useAnimatedPresence(
+    menuConversation && actionsPopoverPosition
+      ? { conversation: menuConversation, position: actionsPopoverPosition, choosingIcon }
+      : null,
+    120,
+  );
 
   const confirmDelete = async () => {
     if (!pendingDelete || deleting) return;
@@ -280,24 +287,25 @@ export const ConversationSidebar = memo(function ConversationSidebar({
         </section>
         </>}
       </div>
-      {menuConversation && actionsPopoverPosition && (
+      {actionsPresence.mounted && actionsPresence.value && (
         <ConversationActionsPopover
-          conversation={menuConversation}
-          position={actionsPopoverPosition}
-          choosingIcon={choosingIcon}
+          conversation={actionsPresence.value.conversation}
+          position={actionsPresence.value.position}
+          closing={actionsPresence.closing}
+          choosingIcon={actionsPresence.value.choosingIcon}
           onChooseIcon={(icon) => {
-            onIconChange(menuConversation.id, icon);
+            onIconChange(actionsPresence.value!.conversation.id, icon);
             closeActions();
           }}
-          onStartRename={() => startRename(menuConversation)}
+          onStartRename={() => startRename(actionsPresence.value!.conversation)}
           onShowIconPicker={() => setChoosingIcon(true)}
           onResetCustomization={() => {
-            onResetCustomization(menuConversation.id);
+            onResetCustomization(actionsPresence.value!.conversation.id);
             closeActions();
           }}
           titleConfigured={titleConfigured}
           onGenerateTitle={() => {
-            void onGenerateTitle(menuConversation.id, Boolean(menuConversation.summaryTitle));
+            void onGenerateTitle(actionsPresence.value!.conversation.id, Boolean(actionsPresence.value!.conversation.summaryTitle));
             closeActions();
           }}
           onOpenTitleSettings={() => {
@@ -305,24 +313,24 @@ export const ConversationSidebar = memo(function ConversationSidebar({
             onOpenTitleSettings();
           }}
           onDelete={() => {
+            const target = actionsPresence.value!.conversation;
             closeActions();
-            setPendingDelete(menuConversation);
+            setPendingDelete(target);
           }}
           onClose={closeActions}
         />
       )}
-      {pendingDelete && (
-        <ConfirmDialog
-          title={t("conversations.delete")}
-          message={t("conversations.deleteConfirm", { title: pendingDelete.title })}
-          confirmLabel={t("conversations.delete")}
-          busy={deleting}
-          icon={<Trash2 size={16} />}
-          returnFocusRef={actionsTriggerRef}
-          onClose={() => setPendingDelete(null)}
-          onConfirm={confirmDelete}
-        />
-      )}
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title={t("conversations.delete")}
+        message={t("conversations.deleteConfirm", { title: pendingDelete?.title ?? "" })}
+        confirmLabel={t("conversations.delete")}
+        busy={deleting}
+        icon={<Trash2 size={16} />}
+        returnFocusRef={actionsTriggerRef}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={confirmDelete}
+      />
       </>}
     </aside>
   );

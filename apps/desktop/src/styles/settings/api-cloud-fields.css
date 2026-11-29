@@ -32,7 +32,7 @@
   line-height: 1;
   box-shadow: var(--control-shadow);
   cursor: pointer;
-  animation: asr-fade-in 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: vrcs-fade-in 150ms var(--motion-ease-enter);
   transition: border-color 120ms ease-out, background-color 120ms ease-out, color 120ms ease-out, transform 120ms ease-out;
 }
 .asr-language-clear:hover:not(:disabled) {
@@ -67,18 +67,18 @@
   color: var(--text);
   font-size: var(--settings-text-label);
   line-height: var(--settings-leading-label);
-  animation: asr-fade-in 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: vrcs-fade-in 150ms var(--motion-ease-enter);
 }
 .asr-language-box.is-disabled .asr-language-auto { color: var(--text-quiet); }
 .asr-language-chip {
   gap: 5px;
   min-height: 24px;
   padding: 2px 6px 2px 8px;
-  animation: asr-chip-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: vrcs-chip-in var(--motion-duration-normal) var(--motion-ease-enter);
 }
 .asr-language-chip.is-removing {
   pointer-events: none;
-  animation: asr-chip-out 115ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: vrcs-chip-out 115ms var(--motion-ease-exit) forwards;
 }
 .asr-language-rank {
   display: inline-flex;
@@ -93,7 +93,7 @@
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  animation: asr-chip-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: vrcs-chip-in 140ms var(--motion-ease-enter);
 }
 .asr-language-chip button {
   display: inline-flex;
@@ -137,19 +137,7 @@
   background: var(--primary-soft);
 }
 .asr-language-add .dropdown-trigger:disabled { color: var(--text-quiet); background: transparent; cursor: not-allowed; }
-.asr-language-field > small { animation: asr-fade-in 150ms cubic-bezier(0.16, 1, 0.3, 1); }
-@keyframes asr-chip-in {
-  from { opacity: 0; transform: scale(0.88); }
-  to { opacity: 1; transform: scale(1); }
-}
-@keyframes asr-chip-out {
-  from { opacity: 1; transform: scale(1); }
-  to { opacity: 0; transform: scale(0.86); }
-}
-@keyframes asr-fade-in {
-  from { opacity: 0; transform: translateY(-2px); }
-  to { opacity: 1; transform: translateY(0); }
-}
+.asr-language-field > small { animation: vrcs-fade-in 150ms var(--motion-ease-enter); }
 @media (prefers-reduced-motion: reduce) {
   .asr-language-box,
   .asr-language-clear,

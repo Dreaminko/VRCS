@@ -36,11 +36,17 @@ export function MemoryCompressionControls({ memory }: { memory: Memory }) {
 
 export function MemoryCompressionDialog({ memory }: { memory: Memory }) {
   const { t } = useTranslation();
-  const focus = useRef<HTMLButtonElement | null>(document.activeElement instanceof HTMLButtonElement ? document.activeElement : null);
+  const open = Boolean(memory.dialog);
+  const wasOpenRef = useRef(false);
+  const focus = useRef<HTMLButtonElement | null>(null);
+  if (open && !wasOpenRef.current) {
+    focus.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+  }
+  wasOpenRef.current = open;
   const confirming = memory.dialog === "enable" || memory.dialog === "disable";
   const enable = memory.dialog === "enable";
   const title = t(confirming ? `settings.audio.memory.${enable ? "enableTitle" : "disableTitle"}` : "settings.audio.memory.title");
-  return <SettingsDialog label={title} saving={memory.changing} returnFocusRef={focus} autoFocus
+  return <SettingsDialog open={open} label={title} saving={memory.changing} returnFocusRef={focus} autoFocus
     className="player-audio-start-dialog memory-compression-dialog" onClose={memory.close}>
     <div className="api-profile-editor">
       <div className="api-profile-editor-heading"><MemoryStick size={20} /><strong>{title}</strong></div>

@@ -11,6 +11,10 @@
   box-shadow: var(--overlay-shadow), 0 1px 3px rgba(0, 0, 0, 0.055);
   animation: popover-in 160ms ease-out both;
 }
+.subtitle-analysis-popover.closing {
+  pointer-events: none;
+  animation: popover-out 140ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
 .subtitle-analysis-popover-header {
   display: flex;
   flex: 0 0 auto;

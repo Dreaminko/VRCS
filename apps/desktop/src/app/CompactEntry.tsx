@@ -349,7 +349,7 @@ export function CompactEntry({
       />
       {chatboxMounted && (
         <div
-          className={`compact-chatbox-reveal${chatboxOpen ? " open" : ""}`}
+          className={`motion-reveal compact-chatbox-reveal${chatboxOpen ? " open" : ""}`}
           aria-hidden={!chatboxVisible}
           inert={!chatboxVisible}
           onTransitionEnd={handleRevealTransitionEnd}

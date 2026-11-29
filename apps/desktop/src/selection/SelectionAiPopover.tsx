@@ -26,6 +26,7 @@ export function SelectionAiPopover({
   target,
   preferences,
   compact = false,
+  closing = false,
   onBack,
   onAddLearning,
   onConfigure,
@@ -34,6 +35,7 @@ export function SelectionAiPopover({
   target: SelectionTarget;
   preferences: LearningPreferences;
   compact?: boolean;
+  closing?: boolean;
   onBack?: () => void;
   onAddLearning?: () => Promise<unknown>;
   onConfigure: () => void;
@@ -89,6 +91,7 @@ export function SelectionAiPopover({
     <SelectionPopoverSurface
       target={target}
       compact={compact}
+      closing={closing}
       className="selection-ai-popover"
       width={440}
       height={460}

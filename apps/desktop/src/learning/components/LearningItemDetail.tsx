@@ -262,9 +262,7 @@ export function LearningItemDetail({
           <LearningCardEditor item={item} workspace={workspace} ankiEnabled={ankiEnabled} ankiAvailable={ankiAvailable} workingText={workingText} prepareWorkingText={prepareWorkingText} />
         </div>
       </div>
-      {confirmDelete && (
-        <ConfirmDialog title={t("learning.actions.delete")} message={t("learning.actions.deleteConfirm")} confirmLabel={t("learning.actions.delete")} busy={deleting} icon={<Trash2 size={16} />} onClose={() => setConfirmDelete(false)} onConfirm={deleteItem} />
-      )}
+      <ConfirmDialog open={confirmDelete} title={t("learning.actions.delete")} message={t("learning.actions.deleteConfirm")} confirmLabel={t("learning.actions.delete")} busy={deleting} icon={<Trash2 size={16} />} onClose={() => setConfirmDelete(false)} onConfirm={deleteItem} />
     </div>
   );
 }

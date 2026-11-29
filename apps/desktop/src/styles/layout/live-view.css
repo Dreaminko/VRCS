@@ -164,7 +164,7 @@
 .subtitle-analysis-feedback.success { color: var(--primary-ink); }
 .subtitle-analysis-feedback.error { color: var(--error); }
 .subtitle-analysis-feedback.analyzing { color: var(--text-quiet); cursor: default; }
-.subtitle-analysis-feedback .spinning { animation: subtitle-context-menu-spin 850ms linear infinite; }
+.subtitle-analysis-feedback .spinning { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 .subtitle-copy-toast {
   position: fixed;
   z-index: 90;

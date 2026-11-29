@@ -11,7 +11,7 @@ import { ankiDictionaryContent, definitionGlosses, groupDictionaryEntries } from
 import { LOOKUP_POPOVER_HEIGHT } from "../shared/lib/popover-placement";
 import { SelectionPopoverSurface } from "../selection/SelectionPopoverSurface";
 
-export function DictionaryPopover({ lookup, loading = false, ankiEnabled, compact = false, onAskAi, onAddLearning, onClose }: { lookup: Lookup; loading?: boolean; ankiEnabled: boolean; compact?: boolean; onAskAi: () => void; onAddLearning?: (lookup: Lookup) => Promise<unknown>; onClose: () => void }) {
+export function DictionaryPopover({ lookup, loading = false, ankiEnabled, compact = false, closing = false, onAskAi, onAddLearning, onClose }: { lookup: Lookup; loading?: boolean; ankiEnabled: boolean; compact?: boolean; closing?: boolean; onAskAi: () => void; onAddLearning?: (lookup: Lookup) => Promise<unknown>; onClose: () => void }) {
   const { t } = useTranslation();
   const [ankiState, setAnkiState] = useState<AnkiAddState>("idle");
   const [ankiFeedback, setAnkiFeedback] = useState("");
@@ -79,6 +79,7 @@ export function DictionaryPopover({ lookup, loading = false, ankiEnabled, compac
     <SelectionPopoverSurface
       target={lookup}
       compact={compact}
+      closing={closing}
       className="dictionary-popover"
       width={340}
       height={LOOKUP_POPOVER_HEIGHT}

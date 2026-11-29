@@ -102,18 +102,17 @@ export function DictionarySettingsSection({
             <strong>{t("settings.dictionary.noneImported")}</strong>
             <small>{t("settings.dictionary.emptyHint")}</small>
           </div>}
-          {pendingRemoval && (
-            <ConfirmDialog
-              title={t("settings.dictionary.remove")}
-              message={t("settings.dictionary.confirmRemove", { title: pendingRemoval.title })}
-              confirmLabel={t("settings.dictionary.remove")}
-              busy={removing}
-              icon={<Trash2 size={16} />}
-              returnFocusRef={removalTriggerRef}
-              onClose={() => setPendingRemoval(null)}
-              onConfirm={confirmRemoval}
-            />
-          )}
+          <ConfirmDialog
+            open={Boolean(pendingRemoval)}
+            title={t("settings.dictionary.remove")}
+            message={t("settings.dictionary.confirmRemove", { title: pendingRemoval?.title ?? "" })}
+            confirmLabel={t("settings.dictionary.remove")}
+            busy={removing}
+            icon={<Trash2 size={16} />}
+            returnFocusRef={removalTriggerRef}
+            onClose={() => setPendingRemoval(null)}
+            onConfirm={confirmRemoval}
+          />
           {dictionaryMessage && <p className={messageError ? "dictionary-feedback is-error" : "dictionary-feedback"} role={messageError ? "alert" : "status"}>{dictionaryMessage}</p>}
           {dictionaryBusy && dictionaryProgress !== null && progressPercentage !== null && (
             <div className="dictionary-import-progress">

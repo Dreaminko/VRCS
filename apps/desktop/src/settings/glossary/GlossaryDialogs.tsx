@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "../../app/components/ConfirmDialog";
@@ -17,6 +17,7 @@ import {
 } from "./glossary-utils";
 
 export function LocalGlossaryDialog({
+  open = true,
   draft,
   saving,
   error,
@@ -26,7 +27,8 @@ export function LocalGlossaryDialog({
   onSave,
   onClose,
 }: {
-  draft: LocalGlossaryDraft;
+  open?: boolean;
+  draft: LocalGlossaryDraft | null;
   saving: boolean;
   error: string;
   returnFocusRef: RefObject<HTMLButtonElement | null>;
@@ -38,15 +40,26 @@ export function LocalGlossaryDialog({
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const initialSnapshotRef = useRef(JSON.stringify({
+  const isOpen = open && Boolean(draft);
+  const wasOpenRef = useRef(false);
+  const initialSnapshotRef = useRef("");
+  if (isOpen && !wasOpenRef.current && draft) {
+    initialSnapshotRef.current = JSON.stringify({
+      name: draft.name,
+      entries: draft.entries.map(glossaryEntryValue),
+    });
+  }
+  wasOpenRef.current = isOpen;
+
+  useEffect(() => {
+    if (!isOpen) setConfirmDiscard(false);
+  }, [isOpen]);
+
+  const dirty = draft ? initialSnapshotRef.current !== JSON.stringify({
     name: draft.name,
     entries: draft.entries.map(glossaryEntryValue),
-  }));
-  const dirty = initialSnapshotRef.current !== JSON.stringify({
-    name: draft.name,
-    entries: draft.entries.map(glossaryEntryValue),
-  });
-  const entryValidationError = validateEntries(draft.entries, t);
+  }) : false;
+  const entryValidationError = draft ? validateEntries(draft.entries, t) : "";
 
   const requestClose = () => {
     if (dirty) {
@@ -57,6 +70,7 @@ export function LocalGlossaryDialog({
   };
 
   const importJson = async (event: ChangeEvent<HTMLInputElement>) => {
+    if (!draft) return;
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
@@ -96,13 +110,15 @@ export function LocalGlossaryDialog({
   return (
     <>
     <SettingsDialog
-      label={t(draft.id ? "settings.glossary.editGlossary" : "settings.glossary.addGlossary")}
+      open={isOpen}
+      label={t(draft?.id ? "settings.glossary.editGlossary" : "settings.glossary.addGlossary")}
       saving={saving}
       returnFocusRef={returnFocusRef}
       className="glossary-dialog glossary-local-dialog"
       autoFocus
       onClose={requestClose}
     >
+      {draft && (
       <form
         className="api-profile-editor glossary-dialog-form"
         onSubmit={(event) => {
@@ -153,21 +169,22 @@ export function LocalGlossaryDialog({
           </div>
         </div>
       </form>
+      )}
     </SettingsDialog>
-    {confirmDiscard && (
-      <ConfirmDialog
-        title={t("settings.glossary.table.discardChanges")}
-        message={t("settings.glossary.table.confirmDiscardChanges")}
-        confirmLabel={t("settings.glossary.table.discardChanges")}
-        onClose={() => setConfirmDiscard(false)}
-        onConfirm={onClose}
-      />
-    )}
+    <ConfirmDialog
+      open={confirmDiscard}
+      title={t("settings.glossary.table.discardChanges")}
+      message={t("settings.glossary.table.confirmDiscardChanges")}
+      confirmLabel={t("settings.glossary.table.discardChanges")}
+      onClose={() => setConfirmDiscard(false)}
+      onConfirm={onClose}
+    />
     </>
   );
 }
 
 export function SubscriptionGlossaryDialog({
+  open = true,
   draft,
   saving,
   error,
@@ -176,7 +193,8 @@ export function SubscriptionGlossaryDialog({
   onSave,
   onClose,
 }: {
-  draft: SubscriptionGlossaryDraft;
+  open?: boolean;
+  draft: SubscriptionGlossaryDraft | null;
   saving: boolean;
   error: string;
   returnFocusRef: RefObject<HTMLButtonElement | null>;
@@ -187,13 +205,15 @@ export function SubscriptionGlossaryDialog({
   const { t } = useTranslation();
   return (
     <SettingsDialog
-      label={t(draft.id ? "settings.glossary.editSubscription" : "settings.glossary.addSubscription")}
+      open={open && Boolean(draft)}
+      label={t(draft?.id ? "settings.glossary.editSubscription" : "settings.glossary.addSubscription")}
       saving={saving}
       returnFocusRef={returnFocusRef}
       className="glossary-dialog"
       autoFocus
       onClose={onClose}
     >
+      {draft && (
       <form
         className="api-profile-editor glossary-dialog-form glossary-subscription-dialog-form"
         onSubmit={(event) => {
@@ -241,6 +261,7 @@ export function SubscriptionGlossaryDialog({
           </div>
         </div>
       </form>
+      )}
     </SettingsDialog>
   );
 }

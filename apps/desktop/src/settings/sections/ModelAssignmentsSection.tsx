@@ -121,9 +121,9 @@ export function ModelAssignmentsSection({ settings, profiles, applySettings }: {
         </div>
       </div>
     </section>
-    {confirmBatch && <ConfirmDialog title={t("settings.modelAssignments.useDefaults")}
+    <ConfirmDialog open={confirmBatch} title={t("settings.modelAssignments.useDefaults")}
       message={t("settings.modelAssignments.confirmDefaults", { tasks: batchTasks })} confirmLabel={t("settings.modelAssignments.useDefaults")}
       busy={false} returnFocusRef={batchRef} onClose={() => setConfirmBatch(false)}
-      onConfirm={() => { followDefaults(); setConfirmBatch(false); }} />}
+      onConfirm={() => { followDefaults(); setConfirmBatch(false); }} />
   </div>;
 }

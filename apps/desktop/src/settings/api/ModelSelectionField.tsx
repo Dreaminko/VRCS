@@ -302,7 +302,7 @@ export function ModelSelectionField({ label, dialogLabel, icon, code, value, fal
     <button ref={triggerRef} className="secondary-button model-selection-change" type="button" disabled={disabled}
       aria-label={`${t("common.edit")} · ${targetTitle}`} data-tooltip={t("settings.modelAssignments.changeModel")}
       onClick={() => { setDraft(value); setOpen(true); }}><Pencil size={14} /><span>{t("common.edit")}</span></button>
-    {open && <SettingsDialog label={targetTitle} saving={false} returnFocusRef={triggerRef} autoFocus
+    <SettingsDialog open={open} label={targetTitle} saving={false} returnFocusRef={triggerRef} autoFocus
       className="model-selection-dialog" onClose={() => setOpen(false)}>
       <div className="model-selection-dialog-shell">
         <div className="model-selection-dialog-heading">
@@ -329,6 +329,6 @@ export function ModelSelectionField({ label, dialogLabel, icon, code, value, fal
             onClick={() => { onChange(draftResolved); setOpen(false); }}>{t("common.save")}</button>
         </div>
       </div>
-    </SettingsDialog>}
+    </SettingsDialog>
   </div>;
 }

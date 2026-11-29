@@ -10,6 +10,7 @@ import {
   Volume2,
 } from "lucide-react";
 
+import { prefersReducedMotion } from "../app/app-motion";
 import { localizedError } from "../app/app-utils";
 import type { UiLanguagePreference } from "../app/ui-language";
 import { changeUiLanguage, currentUiLanguagePreference } from "../i18n";
@@ -27,6 +28,7 @@ import { RecognitionStep } from "./steps/RecognitionStep";
 import { WelcomeStep } from "./steps/WelcomeStep";
 
 const STEP_COUNT = 5;
+const ONBOARDING_CLOSE_MS = 160;
 
 export function OnboardingWizard({
   initialStep,
@@ -69,6 +71,8 @@ export function OnboardingWizard({
   const [message, setMessage] = useState("");
   const [messageTone, setMessageTone] = useState<"info" | "error">("error");
   const [busy, setBusy] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const exitTimerRef = useRef<number | null>(null);
   const [featureBusy, setFeatureBusy] = useState(false);
   const [pendingFeatures, setPendingFeatures] = useState<FeatureSettings | null>(null);
   const [languagePreference, setLanguagePreference] = useState<UiLanguagePreference>(
@@ -79,6 +83,10 @@ export function OnboardingWizard({
   playerIdRef.current = playerId;
   const playerIdSaveRef = useRef<{ value: string; promise: Promise<boolean> } | null>(null);
   const progressPendingRef = useRef(false);
+
+  useEffect(() => () => {
+    if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
+  }, []);
 
   useEffect(() => {
     setPlayerId(settings.vrchat_player_id ?? "");
@@ -230,13 +238,26 @@ export function OnboardingWizard({
     }
   };
 
+  const waitForExit = () => {
+    if (prefersReducedMotion()) return Promise.resolve();
+    setClosing(true);
+    return new Promise<void>((resolve) => {
+      exitTimerRef.current = window.setTimeout(() => {
+        exitTimerRef.current = null;
+        resolve();
+      }, ONBOARDING_CLOSE_MS);
+    });
+  };
+
   const leaveWizard = async () => {
     setBusy(true);
     setMessage("");
     try {
       await microphone.stopAndReset();
+      await waitForExit();
       await onComplete(false);
     } catch (reason) {
+      setClosing(false);
       showError(reason, "onboarding.errors.finish");
       setBusy(false);
     }
@@ -247,8 +268,10 @@ export function OnboardingWizard({
     setMessage("");
     try {
       await microphone.stopAndReset();
+      await waitForExit();
       await onSkip();
     } catch (reason) {
+      setClosing(false);
       showError(reason, "onboarding.errors.finish");
       setBusy(false);
     }
@@ -273,7 +296,12 @@ export function OnboardingWizard({
 
   return (
     <div className="onboarding-scroll-region">
-      <section className="onboarding-surface" aria-label={t("onboarding.title")}>
+      <section
+        className={`onboarding-surface${closing ? " closing" : ""}`}
+        aria-label={t("onboarding.title")}
+        aria-hidden={closing || undefined}
+        inert={closing || undefined}
+      >
         <aside className="onboarding-sidebar">
           <div className="onboarding-brand">
             <img src="/logos/VRCS_Logo.svg" alt="VRCS" />

@@ -13,6 +13,7 @@ import { MessageSourceIcon } from "../subtitles/components/MessageSourceIcon";
 import { selectPlayerHistory, selectPlayerPreviews } from "./player-previews";
 import { compactLivePreview, type CompactDisplayMode } from "./compact-mode";
 import { useBatchedPreview } from "../shared/hooks/streaming-preview";
+import { useDropdownMenuMotion } from "../shared/hooks/use-dropdown-menu-motion";
 import { playerCaptionMinimumHeight, type CompactFontSize, type CompactTextBudget } from "./compact-layout";
 import { useCompactLayout, type CompactGroup } from "./useCompactLayout";
 import { CompactBackgroundControls, CompactWindowIcon } from "./CompactBackgroundControls";
@@ -297,7 +298,7 @@ function CompactFontMenu({ value, onChange }: { value: CompactFontSize; onChange
   const [open, setOpen] = useState(false);
   const controlRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const { menuRef, mounted: menuMounted } = useDropdownMenuMotion(open);
   const label = t("window.subtitleFontSizeCurrent", { size: t(FONT_LABELS[value]) });
   const close = () => { setOpen(false); buttonRef.current?.focus({ preventScroll: true }); };
 
@@ -336,7 +337,8 @@ function CompactFontMenu({ value, onChange }: { value: CompactFontSize; onChange
         onClick={() => setOpen((previous) => !previous)} onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setOpen(true); }
         }}>Aa</button>
-      {open && <div ref={menuRef} id="compact-font-menu" className="compact-font-menu" role="menu" aria-label={t("window.subtitleFontSize")}
+      {menuMounted && <div ref={menuRef} id="compact-font-menu" className="compact-font-menu" role="menu" aria-label={t("window.subtitleFontSize")}
+        aria-hidden={!open || undefined} inert={!open || undefined}
         onKeyDown={(event) => {
           const options = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? []);
           const index = options.indexOf(document.activeElement as HTMLButtonElement);

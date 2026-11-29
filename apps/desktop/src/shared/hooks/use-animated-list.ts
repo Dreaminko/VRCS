@@ -1,13 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { prefersReducedMotion } from "../../app/app-motion";
 
 const EXIT_MS = 115;
 const MOTION_MS = 190;
 const MOTION_EASING = "cubic-bezier(0.16, 1, 0.3, 1)";
-
-export function prefersReducedMotion(): boolean {
-  return typeof window !== "undefined"
-    && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-}
 
 /** Animates container height changes, item FLIP reordering, and delayed item exits. */
 export function useAnimatedList(keys: readonly string[], enabled = true) {

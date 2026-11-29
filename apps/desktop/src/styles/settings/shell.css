@@ -109,7 +109,7 @@
   z-index: 360;
   pointer-events: none;
   transform-origin: top center;
-  animation: settings-tooltip-in 150ms 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: vrcs-tooltip-in 150ms 180ms var(--motion-ease-enter) both;
 }
 .settings-tab-tooltip::before {
   position: absolute;
@@ -124,10 +124,6 @@
   content: "";
 }
 .settings-tab-tooltip.keyboard { animation: none; }
-@keyframes settings-tooltip-in {
-  from { opacity: 0; transform: translateY(-3px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
 @media (prefers-reduced-motion: reduce) {
   .settings-tab-tooltip { animation: none; }
 }

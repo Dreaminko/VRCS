@@ -83,7 +83,7 @@
 }
 
 .chatbox-spinner {
-  animation: chatbox-spinner 900ms linear infinite;
+  animation: vrcs-spin var(--motion-spin-duration) linear infinite;
 }
 
 .chatbox-composer .sr-only {

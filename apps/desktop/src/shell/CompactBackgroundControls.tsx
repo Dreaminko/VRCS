@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { Blend, SquareDashed, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { useDropdownMenuMotion } from "../shared/hooks/use-dropdown-menu-motion";
+
 export function CompactBackgroundControls({ transparentBackground, onToggleBackground, opacity, onOpacityChange }: {
   transparentBackground: boolean;
   onToggleBackground: () => void;
@@ -27,6 +29,7 @@ function CompactOpacityControl({ value, onChange }: { value: number; onChange: (
   const controlRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const sliderRef = useRef<HTMLInputElement>(null);
+  const { menuRef: popoverRef, mounted: popoverMounted } = useDropdownMenuMotion(open);
   const id = useId();
   const label = t("window.backgroundOpacity");
   const currentLabel = t("window.backgroundOpacityCurrent", { percent: value });
@@ -69,7 +72,8 @@ function CompactOpacityControl({ value, onChange }: { value: number; onChange: (
         }}>
         <CompactWindowIcon icon={Blend} />
       </button>
-      {open && <div id={id} className="compact-opacity-popover" role="dialog" aria-labelledby={`${id}-label`}
+      {popoverMounted && <div ref={popoverRef} id={id} className="compact-opacity-popover" role="dialog" aria-labelledby={`${id}-label`}
+        aria-hidden={!open || undefined} inert={!open || undefined}
         onKeyDown={(event) => {
           if (event.key === "Tab") { event.preventDefault(); close(); }
         }}>

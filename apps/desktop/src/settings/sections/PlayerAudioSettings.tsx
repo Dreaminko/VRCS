@@ -91,6 +91,6 @@ export function PlayerAudioSettings({ value, status, memory, disabled, showUnsup
       </p>}
       {status?.detail && <p className="settings-validation-error">{status.detail}</p>}
     </div>
-    {disclaimerOpen && <PlayerAudioStartDialog readOnly os={os} onDecision={() => setDisclaimerOpen(false)} />}
+    <PlayerAudioStartDialog open={disclaimerOpen} readOnly os={os} onDecision={() => setDisclaimerOpen(false)} />
   </section>;
 }

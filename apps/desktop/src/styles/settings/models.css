@@ -36,7 +36,7 @@
   font-size: var(--settings-text-body);
   line-height: var(--settings-leading-reading);
 }
-.model-list-pending svg { animation: model-spin 900ms linear infinite; }
+.model-list-pending svg { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 .model-row {
   display: grid;
   min-height: 94px;
@@ -128,7 +128,7 @@
   white-space: normal;
 }
 .model-download-state { color: var(--primary-ink); }
-.model-download-state svg { animation: model-spin 900ms linear infinite; }
+.model-download-state svg { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 .model-manager-feedback { margin: 12px 2px 0; overflow-wrap: anywhere; color: var(--text-secondary); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
 .model-manager-feedback[role="alert"],
 .model-manager-feedback.is-error { color: var(--error); }

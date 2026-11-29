@@ -240,6 +240,7 @@
 }
 .conversation-search-field > button:active { transform: scale(0.96); }
 .conversation-sidebar-list { min-height: 0; margin-top: 16px; overflow-y: auto; overscroll-behavior: contain; }
+.conversation-sidebar-list::-webkit-scrollbar-track { margin: 2px 0 10px; }
 .conversation-sidebar-list.search-active { margin-top: 10px; }
 .conversation-search-status {
   display: flex;
@@ -385,12 +386,16 @@
   border-radius: var(--radius-md);
   background: var(--surface);
   box-shadow: var(--overlay-shadow), 0 1px 3px rgba(0, 0, 0, 0.055);
-  animation: conversation-popover-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: vrcs-menu-pop-in 140ms var(--motion-ease-enter);
   transform-origin: top right;
 }
 .conversation-actions-popover { display: grid; width: 176px; gap: 2px; padding: 6px; }
 .conversation-actions-popover.choosing-icon { width: 186px; }
 .conversation-actions-popover.above { transform: translateY(-100%); transform-origin: bottom right; }
+.conversation-actions-popover.closing {
+  pointer-events: none;
+  animation: vrcs-menu-pop-out var(--motion-duration-fast) var(--motion-ease-exit) forwards;
+}
 .conversation-actions-popover > button {
   display: flex;
   width: 100%;
@@ -432,10 +437,6 @@
   transition: color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
 }
 .conversation-icon-picker button.selected { color: var(--primary-ink); background: var(--primary-softer); }
-@keyframes conversation-popover-in {
-  from { opacity: 0; scale: 0.985; }
-  to { opacity: 1; scale: 1; }
-}
 
 .conversation-action-note {
   margin: 4px 10px 8px;

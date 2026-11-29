@@ -294,7 +294,8 @@
 :is(.learning-dictionary-snapshot, .learning-disclosure)[open] > summary svg { transform: rotate(180deg); }
 .learning-disclosure-body { display: grid; gap: 10px; padding: 2px 12px 12px; }
 .learning-dictionary-count { min-width: 20px; padding: 2px 6px; border-radius: var(--radius-pill); color: var(--text-quiet); background: var(--surface-subtle); text-align: center; font-size: 9px; font-variant-numeric: tabular-nums; }
-.learning-dictionary-entries { display: grid; max-height: min(320px, 42vh); gap: 8px; padding: 2px 12px 12px; overflow-y: auto; overscroll-behavior: contain; }
+.learning-dictionary-entries { display: grid; max-height: min(320px, 42vh); gap: 8px; margin-bottom: 4px; padding: 2px 12px 8px; overflow-y: auto; overscroll-behavior: contain; }
+.learning-dictionary-entries::-webkit-scrollbar-track { margin: 2px 0 6px; }
 .learning-dictionary-entries p { display: grid; gap: 3px; margin: 0; color: var(--text-secondary); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
 .learning-dictionary-entries strong { color: var(--text); }
 
@@ -719,7 +720,7 @@
 
 .learning-empty { display: grid; min-height: 220px; place-items: center; align-content: center; gap: 9px; color: var(--text-quiet); text-align: center; }
 .learning-empty p { margin: 0; font-size: 11px; }
-.learning-spin { animation: learning-spin 1s linear infinite; }
+.learning-spin { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 @keyframes learning-view-in {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
@@ -742,7 +743,6 @@
   0% { opacity: 1; transform: translateX(0) scale(1); }
   100% { opacity: 0; transform: translateX(10px) scale(0.992); }
 }
-@keyframes learning-spin { to { transform: rotate(360deg); } }
 
 @container (max-width: 860px) {
   .learning-inbox { grid-template-columns: minmax(0, 1fr); }

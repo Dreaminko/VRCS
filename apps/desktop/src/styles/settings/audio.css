@@ -160,8 +160,7 @@
   line-height: var(--settings-leading-reading);
 }
 .device-empty > svg { flex: 0 0 auto; }
-.device-empty > .spinning { color: var(--primary-ink); animation: device-spin 850ms linear infinite; }
-@keyframes device-spin { to { transform: rotate(360deg); } }
+.device-empty > .spinning { color: var(--primary-ink); animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 @keyframes settings-panel-in {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }

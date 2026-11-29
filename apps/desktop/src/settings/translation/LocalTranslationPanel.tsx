@@ -213,12 +213,12 @@ export function LocalTranslationPanel({
     {(statusError || actionMessage) && <p className="model-manager-feedback" role="alert">
       {statusError || actionMessage}
     </p>}
-    {confirmDelete && <ConfirmDialog title={t("settings.translation.deleteLocalModel")}
+    <ConfirmDialog open={confirmDelete} title={t("settings.translation.deleteLocalModel")}
       message={t("settings.translation.confirmDeleteLocalModel")} confirmLabel={t("common.delete")}
       busy={busy} returnFocusRef={deleteButton} onClose={() => setConfirmDelete(false)}
       onConfirm={() => {
         setConfirmDelete(false);
         if (model) void run(() => localTranslationApi.delete(model.id));
-      }} />}
+      }} />
   </section>;
 }

@@ -197,7 +197,7 @@
 }
 .anki-section .spin,
 .translation-model-input-row .spin,
-.api-profile-actions .spin { animation: model-spin 900ms linear infinite; }
+.api-profile-actions .spin { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 .anki-endpoint-row,
 .osc-endpoint-row {
   display: grid;

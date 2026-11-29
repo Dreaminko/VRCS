@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import type { ComponentProps, CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, LoaderCircle } from "lucide-react";
@@ -6,7 +6,7 @@ import { ChevronDown, LoaderCircle } from "lucide-react";
 import { useHealth } from "../core-client/health-store";
 
 import type { Page } from "./app-types";
-import { prefersReducedMotion } from "./app-motion";
+import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
 import { ErrorBanner } from "./components/ErrorBanner";
 import { PastConversationNotice } from "./components/PastConversationNotice";
 import { WorkspaceFrame } from "./components/WorkspaceFrame";
@@ -147,6 +147,10 @@ export function DesktopShell({
     selectedConversationUpdatedAt: displayedConversation?.updatedAt ?? null,
     focusedSubtitleId: liveStage.displayedData.focusedSubtitleId,
   });
+  const scrollButtonPresence = useAnimatedPresence(
+    page === "live" && !stageTransitioning && !liveScroll.followingLiveSubtitles && !chatbox.open,
+    140,
+  );
   const features = settings.value?.features;
   const titleConfig = settings.value?.conversation_titles;
   const titleConfigured = Boolean(titleConfig?.model.trim()
@@ -236,23 +240,8 @@ export function DesktopShell({
     requestAnimationFrame(() => chatboxButtonRef.current?.focus());
   }, [chatbox.close]);
   const chatboxVisible = !hidden && page === "live" && chatbox.open;
-  const [chatboxRetained, setChatboxRetained] = useState(false);
-  const chatboxClosing = !chatboxVisible && chatboxRetained;
-  const chatboxMounted = !hidden && (chatboxVisible || (page === "live" && chatboxRetained));
-  const finishChatboxClose = useCallback(() => setChatboxRetained(false), []);
-  useEffect(() => {
-    if (chatboxVisible) {
-      setChatboxRetained(true);
-      return;
-    }
-    if (hidden || page !== "live" || prefersReducedMotion()) {
-      setChatboxRetained(false);
-      return;
-    }
-    if (!chatboxRetained) return;
-    const timer = window.setTimeout(finishChatboxClose, 180);
-    return () => window.clearTimeout(timer);
-  }, [chatboxVisible, finishChatboxClose, hidden, page, chatboxRetained]);
+  const chatboxPresence = useAnimatedPresence(chatboxVisible, hidden || page !== "live" ? 0 : 130);
+  const chatboxMounted = !hidden && page === "live" && chatboxPresence.mounted;
 
   return (
     <div
@@ -471,10 +460,13 @@ export function DesktopShell({
         </WorkspaceFrame>
       </div>
 
-      {page === "live" && !stageTransitioning && !liveScroll.followingLiveSubtitles && !chatbox.open && (
+      {scrollButtonPresence.mounted && (
         <button
-          className="live-scroll-to-bottom"
+          className={`live-scroll-to-bottom${scrollButtonPresence.closing ? " closing" : ""}`}
           type="button"
+          disabled={scrollButtonPresence.closing}
+          aria-hidden={scrollButtonPresence.closing || undefined}
+          tabIndex={scrollButtonPresence.closing ? -1 : undefined}
           aria-label={t(subtitles.focusedSubtitleId !== null
             ? "live.returnToLatest"
             : "live.returnToBottom")}
@@ -482,6 +474,7 @@ export function DesktopShell({
             ? "live.returnToLatestShort"
             : "live.returnToBottomShort")}
           onClick={() => {
+            if (scrollButtonPresence.closing) return;
             if (subtitles.focusedSubtitleId !== null && conversations.selectedConversation) {
               void subtitles.openConversation(conversations.selectedConversation.id);
             } else {
@@ -544,8 +537,7 @@ export function DesktopShell({
           unitextEnabled={settings.value?.unitext?.enabled ?? false}
           languageCodes={providers.translationLanguageCodes}
           allowCustomLanguage={providers.allowCustomTranslationLanguage}
-          closing={chatboxClosing}
-          onCloseComplete={finishChatboxClose}
+          closing={chatboxPresence.closing}
           onDraftChange={chatbox.setDraft}
           onTranslate={chatbox.translate}
           onSend={chatbox.send}

@@ -32,7 +32,7 @@
   scrollbar-gutter: stable;
 }
 .vision-window-content > * { flex-shrink: 0; }
-.vision-window .spinning { animation: subtitle-context-menu-spin 850ms linear infinite; }
+.vision-window .spinning { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 
 
 .vision-window-error { margin: 0; justify-content: flex-start; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.6; }

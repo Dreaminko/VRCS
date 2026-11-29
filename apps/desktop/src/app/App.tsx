@@ -106,9 +106,13 @@ function App() {
           providers={workspace.providers}
         />
       )}
-      {workspace.capture.playerAudioStart.notice && <PlayerAudioStartDialog
-        openedAt={workspace.capture.playerAudioStart.notice.openedAt} os={platformOs} onDecision={workspace.capture.playerAudioStart.decide} />}
-      {workspace.capture.playerAudioStart.memory.dialog && <MemoryCompressionDialog memory={workspace.capture.playerAudioStart.memory} />}
+      <PlayerAudioStartDialog
+        open={Boolean(workspace.capture.playerAudioStart.notice)}
+        openedAt={workspace.capture.playerAudioStart.notice?.openedAt ?? 0}
+        os={platformOs}
+        onDecision={workspace.capture.playerAudioStart.decide}
+      />
+      <MemoryCompressionDialog memory={workspace.capture.playerAudioStart.memory} />
       <RuntimeWarningDialogs
         vrchatWarningOpen={workspace.capture.vrchatWarningOpen}
         onCloseVrchatWarning={workspace.capture.closeVrchatWarning}
