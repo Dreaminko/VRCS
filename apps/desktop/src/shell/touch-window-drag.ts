@@ -47,38 +47,52 @@ export function exceedsTouchDragThreshold(
 
 export function computeDraggedWindowPosition(
   origin: ScreenPoint,
-  startPointer: ScreenPoint,
-  currentPointer: ScreenPoint,
+  startCursor: ScreenPoint,
+  currentCursor: ScreenPoint,
+): ScreenPoint {
+  return {
+    x: Math.round(origin.x + (currentCursor.x - startCursor.x)),
+    y: Math.round(origin.y + (currentCursor.y - startCursor.y)),
+  };
+}
+
+export function computeClientDeltaWindowPosition(
+  currentOrigin: ScreenPoint,
+  anchorClient: ScreenPoint,
+  currentClient: ScreenPoint,
   scaleFactor: number,
 ): ScreenPoint {
   const scale = Number.isFinite(scaleFactor) && scaleFactor > 0 ? scaleFactor : 1;
   return {
-    x: Math.round(origin.x + (currentPointer.x - startPointer.x) * scale),
-    y: Math.round(origin.y + (currentPointer.y - startPointer.y) * scale),
+    x: Math.round(currentOrigin.x + (currentClient.x - anchorClient.x) * scale),
+    y: Math.round(currentOrigin.y + (currentClient.y - anchorClient.y) * scale),
   };
 }
 
 interface TouchDragSession {
   pointerId: number;
   region: HTMLElement;
-  startPointer: ScreenPoint;
-  latestPointer: ScreenPoint;
+  anchorClient: ScreenPoint;
+  latestClient: ScreenPoint;
+  latestEventTime: number;
+  ignoreFallbackBefore: number;
   origin: ScreenPoint | null;
+  lastApplied: ScreenPoint | null;
+  startCursor: ScreenPoint | null;
+  cursorTracked: boolean;
   scaleFactor: number;
   wasMaximized: boolean;
   unmaximizing: boolean;
   moved: boolean;
   cancelled: boolean;
-  rafId: number | null;
   inFlight: boolean;
-  pendingPosition: ScreenPoint | null;
-  appWindow: Awaited<ReturnType<typeof loadWindowApi>>["appWindow"] | null;
-  PhysicalPosition: Awaited<ReturnType<typeof loadWindowApi>>["PhysicalPosition"] | null;
+  dirty: boolean;
+  windowApi: Awaited<ReturnType<typeof loadWindowApi>> | null;
 }
 
 async function loadWindowApi() {
-  const { getCurrentWindow, PhysicalPosition } = await import("@tauri-apps/api/window");
-  return { appWindow: getCurrentWindow(), PhysicalPosition };
+  const { cursorPosition, getCurrentWindow, PhysicalPosition } = await import("@tauri-apps/api/window");
+  return { appWindow: getCurrentWindow(), cursorPosition, PhysicalPosition };
 }
 
 export function installTouchWindowDrag(): () => void {
@@ -91,11 +105,7 @@ export function installTouchWindowDrag(): () => void {
   const endSession = (session: TouchDragSession | null) => {
     if (!session) return;
     session.cancelled = true;
-    session.pendingPosition = null;
-    if (session.rafId !== null) {
-      window.cancelAnimationFrame(session.rafId);
-      session.rafId = null;
-    }
+    session.dirty = false;
     try {
       if (session.region.hasPointerCapture(session.pointerId)) {
         session.region.releasePointerCapture(session.pointerId);
@@ -108,68 +118,107 @@ export function installTouchWindowDrag(): () => void {
     }
   };
 
-  const flushPosition = (session: TouchDragSession) => {
-    if (session.cancelled || session.inFlight || !session.pendingPosition) return;
-    if (!session.appWindow || !session.PhysicalPosition) return;
+  const pumpMove = (session: TouchDragSession) => {
+    if (session.cancelled || session.inFlight || !session.dirty) return;
+    if (!session.windowApi || !session.origin || !session.lastApplied || !session.startCursor) return;
 
-    const target = session.pendingPosition;
-    session.pendingPosition = null;
-    session.inFlight = true;
-    void session.appWindow
-      .setPosition(new session.PhysicalPosition(target.x, target.y))
-      .catch(() => undefined)
-      .finally(() => {
-        session.inFlight = false;
-        if (!session.cancelled && session.pendingPosition) {
-          flushPosition(session);
-        }
-      });
-  };
+    session.dirty = false;
+    const { appWindow, cursorPosition, PhysicalPosition } = session.windowApi;
 
-  const scheduleDragUpdate = (session: TouchDragSession) => {
-    if (session.cancelled || !session.origin || !session.appWindow || !session.PhysicalPosition) return;
-    if (!session.moved) {
-      if (!exceedsTouchDragThreshold(session.startPointer, session.latestPointer)) return;
-      session.moved = true;
-    }
     if (session.wasMaximized) {
       if (session.unmaximizing) return;
       session.unmaximizing = true;
-      void session.appWindow
+      session.inFlight = true;
+      void appWindow
         .unmaximize()
         .then(async () => {
-          if (session.cancelled || !session.appWindow) return;
-          const size = await session.appWindow.outerSize();
+          if (session.cancelled) return;
+          const [size, cursor] = await Promise.all([
+            appWindow.outerSize(),
+            cursorPosition().catch(() => null),
+          ]);
           if (session.cancelled) return;
           const scale = session.scaleFactor;
+          const nextOrigin = cursor
+            ? {
+                x: Math.round(cursor.x - size.width / 2),
+                y: Math.round(cursor.y - Math.min(20 * scale, size.height / 2)),
+              }
+            : await appWindow.outerPosition().then((pos) => ({ x: pos.x, y: pos.y }));
+          if (session.cancelled) return;
           session.wasMaximized = false;
           session.unmaximizing = false;
-          session.startPointer = { ...session.latestPointer };
-          session.origin = {
-            x: Math.round(session.latestPointer.x * scale - size.width / 2),
-            y: Math.round(session.latestPointer.y * scale - Math.min(20 * scale, size.height / 2)),
-          };
-          session.pendingPosition = { ...session.origin };
-          flushPosition(session);
+          session.origin = nextOrigin;
+          session.lastApplied = nextOrigin;
+          if (cursor) {
+            session.startCursor = { x: cursor.x, y: cursor.y };
+            session.cursorTracked = true;
+          }
+          await appWindow.setPosition(new PhysicalPosition(nextOrigin.x, nextOrigin.y));
+          session.ignoreFallbackBefore = performance.now();
         })
         .catch(() => {
           session.wasMaximized = false;
           session.unmaximizing = false;
+        })
+        .finally(() => {
+          session.inFlight = false;
+          if (!session.cancelled && session.dirty) {
+            pumpMove(session);
+          }
         });
       return;
     }
 
-    session.pendingPosition = computeDraggedWindowPosition(
-      session.origin,
-      session.startPointer,
-      session.latestPointer,
-      session.scaleFactor,
-    );
-    if (session.rafId !== null) return;
-    session.rafId = window.requestAnimationFrame(() => {
-      session.rafId = null;
-      flushPosition(session);
-    });
+    session.inFlight = true;
+    const eventTime = session.latestEventTime;
+    const clientSnapshot = { ...session.latestClient };
+
+    void (async () => {
+      const cursor = await cursorPosition().catch(() => null);
+      if (session.cancelled || !session.origin || !session.lastApplied || !session.startCursor) return;
+
+      let target: ScreenPoint | null = null;
+      if (
+        cursor
+        && (
+          session.cursorTracked
+          || cursor.x !== session.startCursor.x
+          || cursor.y !== session.startCursor.y
+        )
+      ) {
+        session.cursorTracked = true;
+        target = computeDraggedWindowPosition(
+          session.origin,
+          session.startCursor,
+          { x: cursor.x, y: cursor.y },
+        );
+      } else if (eventTime > session.ignoreFallbackBefore) {
+        target = computeClientDeltaWindowPosition(
+          session.lastApplied,
+          session.anchorClient,
+          clientSnapshot,
+          session.scaleFactor,
+        );
+      }
+
+      if (!target) return;
+      if (target.x === session.lastApplied.x && target.y === session.lastApplied.y) return;
+
+      await appWindow.setPosition(new PhysicalPosition(target.x, target.y));
+      if (session.cancelled) return;
+      session.lastApplied = target;
+      if (!session.cursorTracked) {
+        session.ignoreFallbackBefore = performance.now();
+      }
+    })()
+      .catch(() => undefined)
+      .finally(() => {
+        session.inFlight = false;
+        if (!session.cancelled && session.dirty) {
+          pumpMove(session);
+        }
+      });
   };
 
   const handlePointerDown = (event: PointerEvent) => {
@@ -185,41 +234,49 @@ export function installTouchWindowDrag(): () => void {
       // Continue tracking on window even if capture is rejected.
     }
 
-    const startPoint: ScreenPoint = { x: event.screenX, y: event.screenY };
+    const anchor: ScreenPoint = { x: event.clientX, y: event.clientY };
     const session: TouchDragSession = {
       pointerId: event.pointerId,
       region,
-      startPointer: startPoint,
-      latestPointer: { ...startPoint },
+      anchorClient: anchor,
+      latestClient: { ...anchor },
+      latestEventTime: event.timeStamp,
+      ignoreFallbackBefore: 0,
       origin: null,
+      lastApplied: null,
+      startCursor: null,
+      cursorTracked: false,
       scaleFactor: window.devicePixelRatio || 1,
       wasMaximized: false,
       unmaximizing: false,
       moved: false,
       cancelled: false,
-      rafId: null,
       inFlight: false,
-      pendingPosition: null,
-      appWindow: null,
-      PhysicalPosition: null,
+      dirty: false,
+      windowApi: null,
     };
     activeSession = session;
 
     void loadWindowApi()
-      .then(async ({ appWindow, PhysicalPosition }) => {
+      .then(async (windowApi) => {
         if (session.cancelled) return;
-        const [position, scaleFactor, maximized] = await Promise.all([
-          appWindow.outerPosition(),
-          appWindow.scaleFactor(),
-          appWindow.isMaximized().catch(() => false),
+        const [position, cursor, scaleFactor, maximized] = await Promise.all([
+          windowApi.appWindow.outerPosition(),
+          windowApi.cursorPosition(),
+          windowApi.appWindow.scaleFactor(),
+          windowApi.appWindow.isMaximized().catch(() => false),
         ]);
         if (session.cancelled) return;
-        session.appWindow = appWindow;
-        session.PhysicalPosition = PhysicalPosition;
+        session.windowApi = windowApi;
         session.origin = { x: position.x, y: position.y };
+        session.lastApplied = { x: position.x, y: position.y };
+        session.startCursor = { x: cursor.x, y: cursor.y };
         session.scaleFactor = scaleFactor;
         session.wasMaximized = maximized;
-        scheduleDragUpdate(session);
+        if (session.moved) {
+          session.dirty = true;
+          pumpMove(session);
+        }
       })
       .catch(() => {
         endSession(session);
@@ -229,8 +286,14 @@ export function installTouchWindowDrag(): () => void {
   const handlePointerMove = (event: PointerEvent) => {
     const session = activeSession;
     if (!session || event.pointerId !== session.pointerId) return;
-    session.latestPointer = { x: event.screenX, y: event.screenY };
-    scheduleDragUpdate(session);
+    session.latestClient = { x: event.clientX, y: event.clientY };
+    session.latestEventTime = event.timeStamp;
+    if (!session.moved) {
+      if (!exceedsTouchDragThreshold(session.anchorClient, session.latestClient)) return;
+      session.moved = true;
+    }
+    session.dirty = true;
+    pumpMove(session);
   };
 
   const handlePointerEnd = (event: PointerEvent) => {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  computeClientDeltaWindowPosition,
   computeDraggedWindowPosition,
   exceedsTouchDragThreshold,
   shouldUseTouchWindowDrag,
@@ -24,13 +25,12 @@ test("requires movement beyond threshold before dragging", () => {
   assert.equal(exceedsTouchDragThreshold(start, { x: 102, y: 53 }), true);
 });
 
-test("computes physical window coordinates across DPI scale factors", () => {
+test("computes physical window position directly from OS cursor coordinates", () => {
   assert.deepEqual(
     computeDraggedWindowPosition(
       { x: 200, y: 120 },
       { x: 300, y: 140 },
-      { x: 360, y: 110 },
-      1.5,
+      { x: 390, y: 95 },
     ),
     { x: 290, y: 75 },
   );
@@ -39,14 +39,25 @@ test("computes physical window coordinates across DPI scale factors", () => {
     computeDraggedWindowPosition(
       { x: -1920, y: 0 },
       { x: -1500, y: 20 },
-      { x: -1450, y: 45 },
-      1.25,
+      { x: -1437.4, y: 51.2 },
     ),
     { x: -1857, y: 31 },
   );
+});
+
+test("computes fallback client-delta window coordinates across DPI scale factors", () => {
+  assert.deepEqual(
+    computeClientDeltaWindowPosition(
+      { x: 200, y: 120 },
+      { x: 50, y: 20 },
+      { x: 70, y: 10 },
+      1.5,
+    ),
+    { x: 230, y: 105 },
+  );
 
   assert.deepEqual(
-    computeDraggedWindowPosition(
+    computeClientDeltaWindowPosition(
       { x: 10, y: 20 },
       { x: 50, y: 50 },
       { x: 60, y: 70 },
