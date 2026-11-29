@@ -30,9 +30,16 @@ for (const width of [1100, 380]) {
         document.documentElement.dataset.reducedMotion = 'true';
         await i18next.use(initReactI18next).init({ lng: 'en-US', resources: { 'en-US': en } });
         const binding = (model, use_default_model = true) => ({ profile_id: 'shared', model, use_default_model });
-        const profiles = [{ id: 'shared', name: 'Shared API', provider: 'openai_compatible', provider_display_name: 'Custom API',
-          enabled_capabilities: ['text_generation','text_translation','image_understanding'], credential: { configured: true },
-          capabilities: { supports_model_listing: true, supports_text_generation: true, supported_languages: [] } },
+        const profiles = [
+          { id: 'shared', name: 'Shared API', provider: 'openai_compatible', provider_display_name: 'Custom API',
+            enabled_capabilities: ['text_generation','text_translation','image_understanding'], credential: { configured: true },
+            capabilities: { supports_model_listing: true, supports_text_generation: true, supported_languages: [] } },
+          { id: 'alternate', name: 'Alternate API', provider: 'openai_compatible', provider_display_name: 'Custom API',
+            enabled_capabilities: ['text_generation','text_translation'], credential: { configured: true },
+            capabilities: { supports_model_listing: true, supports_text_generation: true, supported_languages: [] } },
+          { id: 'manual', name: 'Manual API', provider: 'openai_compatible', provider_display_name: 'Custom API',
+            enabled_capabilities: ['text_generation'], credential: { configured: true },
+            capabilities: { supports_model_listing: true, supports_text_generation: true, supported_languages: [] } },
         ];
         const catalogResponse = { models: ['translation-one', 'text-one', 'text-two', 'image-one'], model_details: {
           'text-one': { input_modalities: ['text'], output_modalities: ['text'] },
@@ -40,20 +47,27 @@ for (const width of [1100, 380]) {
           'translation-one': { input_modalities: ['text'], output_modalities: ['text'] },
           'image-one': { input_modalities: ['text','image'], output_modalities: ['text'] },
         } };
+        const catalogsByProfile = {
+          shared: catalogResponse,
+          alternate: { models: ['alt-text'], model_details: { 'alt-text': { input_modalities: ['text'], output_modalities: ['text'] } } },
+          manual: { models: [], model_details: {} },
+        };
         let holdCatalog = false;
         let catalogHeld = false;
         let releaseCatalog;
         let catalogRequestCount = 0;
-        window.fetch = async () => {
+        window.fetch = async (url) => {
           catalogRequestCount++;
           if (holdCatalog) {
             catalogHeld = true;
             await new Promise(resolve => { releaseCatalog = resolve; });
           }
-          return Response.json(catalogResponse);
+          const profileId = String(url).match(/\\/profile\\/([^/]+)/)?.[1] ?? 'shared';
+          return Response.json(catalogsByProfile[profileId] ?? catalogResponse);
         };
         let draft;
         let emptyTranslationSaves = 0;
+        let emptyTitleSaves = 0;
         function Harness() {
           const [value, setValue] = useState(() => applyModelDefaults({
             model_defaults: { text: binding('text-one'), vision: binding('image-one'), translation: {
@@ -68,7 +82,7 @@ for (const width of [1100, 380]) {
             ocr: { model_selection: binding('text-one'), targets: [
               { ...binding('text-one'), target_language: 'zh-Hans', thinking_enabled: false },
             ] },
-            conversation_titles: binding('text-one'), vision: { ...binding('image-one'), thinking_enabled: false },
+            conversation_titles: { ...binding('text-one'), auto_generate: true }, vision: { ...binding('image-one'), thinking_enabled: false },
             learning_ai: { ...binding('text-one'), thinking_enabled: false },
           }));
           draft = value;
@@ -79,6 +93,11 @@ for (const width of [1100, 380]) {
               if (next.translation.model_selection.backend === 'api'
                 && !next.translation.model_selection.model.trim()) {
                 emptyTranslationSaves++;
+                return current;
+              }
+              if (next.conversation_titles.auto_generate
+                && (!next.conversation_titles.profile_id || !next.conversation_titles.model.trim())) {
+                emptyTitleSaves++;
                 return current;
               }
               return next;
@@ -255,6 +274,29 @@ for (const width of [1100, 380]) {
           check(draft.learning_ai.model === 'custom-learning' && !draft.learning_ai.use_default_model, 'Tasks can override the default in the shared dialog');
           await fill(textInput(), 'text-one');
           check(draft.learning_ai.model === 'custom-learning' && draft.conversation_titles.model === 'text-one', 'Later default changes preserve task overrides');
+          const textProfileTrigger = () => document.querySelectorAll('.model-default-card .dropdown-trigger')[0];
+          const selectTextProfile = async (name) => {
+            textProfileTrigger().click();
+            await wait(() => [...document.querySelectorAll('[role="option"]')].some(option => option.textContent.includes(name)));
+            [...document.querySelectorAll('[role="option"]')].find(option => option.textContent.includes(name)).click();
+          };
+          await selectTextProfile('Alternate API');
+          await wait(() => draft.model_defaults.text.profile_id === 'alternate'
+            && draft.model_defaults.text.model === 'alt-text');
+          check(draft.conversation_titles.profile_id === 'alternate'
+            && draft.conversation_titles.model === 'alt-text', 'Switching default text profile auto-selects a model without saving empty titles');
+          check(emptyTitleSaves === 0, 'Switching default text profile never saves an empty model');
+          await selectTextProfile('Manual API');
+          await wait(() => textProfileTrigger().textContent.includes('Manual API'));
+          await settle();
+          check(textProfileTrigger().textContent.includes('Manual API'), 'Switching to a profile without listed models keeps the pending profile selected');
+          check(emptyTitleSaves === 0 && draft.model_defaults.text.profile_id === 'alternate', 'Pending profile waits for a manual model before saving');
+          await fill(textInput(), 'manual-model');
+          await wait(() => draft.model_defaults.text.profile_id === 'manual'
+            && draft.model_defaults.text.model === 'manual-model');
+          check(draft.conversation_titles.profile_id === 'manual'
+            && draft.conversation_titles.model === 'manual-model', 'Entering a manual model commits the pending default text profile');
+          check(emptyTitleSaves === 0, 'Manual model entry never saves an empty model');
           editLearning().dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
           await wait(() => document.querySelector('.control-tooltip'));
           check(document.querySelector('.control-tooltip').textContent === 'Change model', 'Hover uses the shared custom tooltip');

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyModelDefaults, learningModelSelection } from "../src/settings/model-selection.ts";
+import { applyModelDefaults, defaultBindingNeedsModel, learningModelSelection } from "../src/settings/model-selection.ts";
+import type { ApiProfileView } from "../src/providers/types.ts";
 import type { Settings } from "../src/settings/types.ts";
 
 const binding = (model: string, use_default_model = true) => ({ profile_id: "profile", model, use_default_model });
@@ -80,4 +81,60 @@ test("inherited local translation disables thinking", () => {
   assert.equal(resolved.backend, "plamo_local");
   assert.equal(resolved.thinking_enabled, false);
   assert.equal(resolved.reasoning_control, null);
+});
+
+test("defaultBindingNeedsModel buffers incomplete API profile switches across capabilities", () => {
+  const profiles: ApiProfileView[] = [
+    {
+      id: "llm",
+      name: "LLM",
+      provider: "openai_compatible",
+      provider_display_name: "OpenAI Compatible",
+      enabled_capabilities: ["text_generation", "text_translation", "image_understanding"],
+      credential: { configured: true },
+      capabilities: {
+        supports_model_listing: true,
+        supports_text_generation: true,
+        supported_languages: [],
+      },
+    } as unknown as ApiProfileView,
+    {
+      id: "translator",
+      name: "Translator",
+      provider: "deepl",
+      provider_display_name: "DeepL",
+      enabled_capabilities: ["text_translation"],
+      credential: { configured: true },
+      capabilities: {
+        supports_model_listing: false,
+        supports_text_generation: false,
+        supported_languages: ["en", "ja"],
+      },
+    } as unknown as ApiProfileView,
+  ];
+
+  assert.equal(
+    defaultBindingNeedsModel("text_generation", { backend: "api", profile_id: "llm", model: "" }, profiles),
+    true,
+  );
+  assert.equal(
+    defaultBindingNeedsModel("text_generation", { backend: "api", profile_id: "llm", model: "gpt-4o" }, profiles),
+    false,
+  );
+  assert.equal(
+    defaultBindingNeedsModel("text_generation", { backend: "api", profile_id: null, model: "" }, profiles),
+    false,
+  );
+  assert.equal(
+    defaultBindingNeedsModel("image_understanding", { backend: "api", profile_id: "llm", model: "  " }, profiles),
+    true,
+  );
+  assert.equal(
+    defaultBindingNeedsModel("text_translation", { backend: "api", profile_id: "translator", model: "" }, profiles),
+    false,
+  );
+  assert.equal(
+    defaultBindingNeedsModel("text_translation", { backend: "plamo_local", profile_id: null, model: "plamo-3-translate-0.8b-q4_k_m" }, profiles),
+    false,
+  );
 });

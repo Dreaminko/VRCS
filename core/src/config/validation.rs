@@ -268,7 +268,7 @@ impl AppConfig {
     }
 }
 
-fn validate_conversation_titles(config: &AppConfig) -> Result<(), String> {
+fn validate_conversation_titles(config: &AppConfig) -> Result<(), SettingsValidationError> {
     let titles = &config.conversation_titles;
     if titles.model.len() > 256 || contains_control(&titles.model) {
         return Err(
@@ -289,19 +289,45 @@ fn validate_conversation_titles(config: &AppConfig) -> Result<(), String> {
         return Err("Invalid conversation_titles.profile_id".into());
     }
     if titles.auto_generate {
+        let Some(profile_id) = titles.profile_id.as_deref() else {
+            let code = if titles.use_default_model {
+                "settings.conversation_titles_default_model_missing"
+            } else {
+                "settings.conversation_titles_profile_missing"
+            };
+            return Err(SettingsValidationError::coded(
+                code,
+                "Select a text generation profile for conversation titles",
+            ));
+        };
         let profile = config
             .asr
             .api_profiles
             .iter()
-            .find(|profile| Some(&profile.id) == titles.profile_id.as_ref())
-            .ok_or("Select a text generation profile for conversation titles")?;
-        providers::resolve_profile_capability(profile, providers::CAPABILITY_TEXT_GENERATION)?;
+            .find(|profile| profile.id == profile_id)
+            .ok_or_else(|| {
+                SettingsValidationError::coded(
+                    "settings.conversation_titles_profile_unavailable",
+                    "Select a text generation profile for conversation titles",
+                )
+            })?;
+        providers::resolve_profile_capability(profile, providers::CAPABILITY_TEXT_GENERATION)
+            .map_err(|detail| {
+                SettingsValidationError::coded(
+                    "settings.conversation_titles_profile_unavailable",
+                    detail,
+                )
+            })?;
         if titles.model.trim().is_empty() {
-            return Err("Select a model for conversation titles".into());
+            return Err(SettingsValidationError::coded(
+                "settings.conversation_titles_model_required",
+                "Select a model for conversation titles",
+            ));
         }
     }
     Ok(())
 }
+
 
 fn validate_vision(config: &AppConfig) -> Result<(), String> {
     let vision = &config.vision;

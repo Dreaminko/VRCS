@@ -1,6 +1,6 @@
 import { profileSupportsCapability } from "../providers/provider-catalog.ts";
 import { liveTranslationServiceName } from "../providers/recognition-services.ts";
-import type { ApiProfileView } from "../providers/types";
+import type { ApiCapability, ApiProfileView } from "../providers/types";
 import {
   PLAMO_LOCAL_MODEL_ID,
   PLAMO_TRANSLATION_LANGUAGE_CODES,
@@ -50,6 +50,19 @@ export function translationSelectionReady(selection: ModelBinding, profiles: Api
   const profile = profiles.find((item) => item.id === selection.profile_id);
   return Boolean(profile && profileSupportsCapability(profile, "text_translation")
     && (!profile.capabilities.supports_model_listing || selection.model.trim()));
+}
+
+export function defaultBindingNeedsModel(
+  capability: ApiCapability,
+  binding: ModelBinding,
+  profiles: ApiProfileView[],
+): boolean {
+  if (capability === "text_translation") {
+    return binding.backend === "api" && !translationSelectionReady(binding, profiles);
+  }
+  if (!binding.profile_id || binding.model.trim()) return false;
+  const profile = profiles.find((item) => item.id === binding.profile_id);
+  return Boolean(profile && profileSupportsCapability(profile, capability));
 }
 
 export function translationPromptBackend(
