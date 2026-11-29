@@ -28,6 +28,7 @@ pub struct InputActions {
     pub available: bool,
     pub gesture_available: bool,
     pub frame: Option<Frame>,
+    pub frame_confirming: bool,
     pub frame_confirmed: bool,
     pub frame_cancelled: bool,
     pub navigation: Vec<Action>,
@@ -535,7 +536,7 @@ impl OcrInput {
             FrameTracking {
                 origin: gesture_origin.unwrap_or(0),
                 corners: frame.unwrap_or(FrameCorners {
-                    corners: [hands[0].wrist, hands[1].wrist],
+                    corners: [hands[0].corner(), hands[1].corner()],
                 }),
                 activating: camera_frame(hands),
                 dragging: frame.is_some(),
@@ -588,9 +589,11 @@ impl OcrInput {
             )
             .pressed;
         let clear = self.clear_hold.update(origin(&clear), clear.bState, now);
+        let confirm_hold = scan && !(vision_enabled && vision_trigger.down);
+        let frame_confirming = self.scan_hold.holding() && !(vision_enabled && vision_trigger.down);
         let frame = self.frame_session.update(
             [gesture_tracking, controllers],
-            scan && !(vision_enabled && vision_trigger.down),
+            confirm_hold,
             cancel || (clear && !vision_enabled),
             now,
         );
@@ -605,6 +608,7 @@ impl OcrInput {
                 .frame
                 .zip(tracking)
                 .map(|(corners, (head, origin))| Frame::from_head_corners(corners, head, origin)),
+            frame_confirming: frame_confirming && frame.frame.is_some() && !frame.cancelled,
             frame_confirmed: frame.confirmed,
             frame_cancelled: frame.cancelled,
             navigation,
@@ -779,9 +783,9 @@ fn read_hand(
         origin: data.activeOrigin,
         curls: summary.flFingerCurl,
         wrist: point(1),
-        thumb_base: point(2),
+        thumb_base: point(3),
         thumb_tip: point(5),
-        index_base: point(6),
+        index_base: point(7),
         index_tip: point(10),
     })
 }
@@ -1736,9 +1740,9 @@ mod tests {
             }
             for (index, point) in [
                 (1, [-0.18, -0.12, -0.45, 1.]),
-                (2, [-0.18, -0.12, -0.45, 1.]),
+                (3, [-0.18, -0.12, -0.45, 1.]),
                 (5, [-0.11, -0.12, -0.45, 1.]),
-                (6, [-0.18, -0.12, -0.45, 1.]),
+                (7, [-0.18, -0.12, -0.45, 1.]),
                 (10, [-0.18, -0.02, -0.45, 1.]),
             ] {
                 (*data.add(index)).position.v = point;

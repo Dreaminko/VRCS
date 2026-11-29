@@ -160,6 +160,10 @@ pub struct HoldAction {
 }
 
 impl HoldAction {
+    pub fn holding(&self) -> bool {
+        self.origin.is_some() && self.armed && !self.fired && self.pressed_at.is_some()
+    }
+
     pub fn update(&mut self, origin: Option<u64>, pressed: bool, now: Instant) -> bool {
         if origin != self.origin || origin.is_none() {
             *self = Self {

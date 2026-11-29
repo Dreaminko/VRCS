@@ -2,6 +2,12 @@ use super::pose::SpaceId;
 use super::renderer::Texture;
 use std::time::Instant;
 
+#[derive(Clone, Copy, Default)]
+pub struct CaptureMotion {
+    pub velocity_m_s: [f32; 3],
+    pub angular_vel_rad_s: [f32; 3],
+}
+
 #[derive(Clone)]
 pub struct EyeCapture {
     pub image: Texture,
@@ -31,6 +37,94 @@ impl EyeCapture {
     }
 }
 
+pub fn eye_ray(eye: &EyeCapture, pixel: [f32; 2]) -> Option<[f32; 3]> {
+    let [l, r, t, b] = eye.projection;
+    if eye.image.width == 0
+        || eye.image.height == 0
+        || l >= r
+        || t >= b
+        || !eye
+            .projection
+            .iter()
+            .chain(pixel.iter())
+            .all(|v| v.is_finite())
+        || pixel[0] < 0.
+        || pixel[1] < 0.
+        || pixel[0] > eye.image.width as f32
+        || pixel[1] > eye.image.height as f32
+    {
+        return None;
+    }
+    Some([
+        l + (r - l) * pixel[0] / eye.image.width as f32,
+        -(t + (b - t) * pixel[1] / eye.image.height as f32),
+        -1.,
+    ])
+}
+
+/// Computes the right/secondary eye pixel ROI covering the entire `[0.30m, 20.0m]`
+/// epipolar envelope of `primary_bounds` in `primary`.
+pub fn epipolar_crop_bounds(
+    primary: &EyeCapture,
+    primary_bounds: [u32; 4],
+    secondary: &EyeCapture,
+    secondary_size: [u32; 2],
+) -> Option<[u32; 4]> {
+    let [pl, pt, pr, pb] = primary_bounds;
+    let [sw, sh] = secondary_size;
+    if pl >= pr || pt >= pb || sw < 4 || sh < 4 {
+        return None;
+    }
+    let [sl, sr, st, sb] = secondary.projection;
+    if !secondary.projection.iter().all(|v| v.is_finite()) || sl >= sr || st >= sb {
+        return None;
+    }
+    let primary_to_secondary = super::transform::compose(
+        secondary.tracking_to_eye(),
+        super::transform::compose(primary.head_pose, primary.eye_to_head),
+    );
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    let corners = [
+        [pl as f32, pt as f32],
+        [pr as f32, pt as f32],
+        [pr as f32, pb as f32],
+        [pl as f32, pb as f32],
+    ];
+    for corner in corners {
+        let ray = eye_ray(primary, corner)?;
+        for depth in [0.30_f32, 20.0_f32] {
+            let p0 = [ray[0] * depth, ray[1] * depth, ray[2] * depth];
+            let p1: [f32; 3] = std::array::from_fn(|r| {
+                primary_to_secondary[r][3]
+                    + (0..3)
+                        .map(|c| primary_to_secondary[r][c] * p0[c])
+                        .sum::<f32>()
+            });
+            if p1[2] >= -0.05 || !p1.iter().all(|v| v.is_finite()) {
+                continue;
+            }
+            let px = (p1[0] / -p1[2] - sl) / (sr - sl) * sw as f32;
+            let py = (-p1[1] / -p1[2] - st) / (sb - st) * sh as f32;
+            min_x = min_x.min(px);
+            min_y = min_y.min(py);
+            max_x = max_x.max(px);
+            max_y = max_y.max(py);
+        }
+    }
+    if !min_x.is_finite() || !min_y.is_finite() || !max_x.is_finite() || !max_y.is_finite() {
+        return None;
+    }
+    const PAD: f32 = 16.0;
+    let l = (min_x - PAD).floor().clamp(0.0, sw as f32) as u32;
+    let t = (min_y - PAD).floor().clamp(0.0, sh as f32) as u32;
+    let r = (max_x + PAD).ceil().clamp(0.0, sw as f32) as u32;
+    let b = (max_y + PAD).ceil().clamp(0.0, sh as f32) as u32;
+    (r > l + 2 && b > t + 2).then_some([l, t, r, b])
+}
+
 pub fn projection_from_openvr([left, right, top, bottom]: [f32; 4]) -> [f32; 4] {
     // OpenVR's "top" is the lower Y bound; "bottom" is the upper Y bound.
     [left, right, -bottom, -top]
@@ -51,25 +145,38 @@ pub fn crop_projection(
     ]
 }
 
-pub const OCR_MOVEMENT_LIMIT_M: f32 = 0.10;
+pub const OCR_MOVEMENT_LIMIT_M: f32 = 0.05;
+pub const OCR_ROTATION_LIMIT_DEG: f32 = 2.5;
 
-pub fn pose_within_translation_limit_m(
+pub fn pose_within_capture_limit(
     before: [[f32; 4]; 3],
     after: [[f32; 4]; 3],
     limit_m: f32,
+    limit_deg: f32,
 ) -> bool {
-    if !limit_m.is_finite() || limit_m < 0. {
+    if !limit_m.is_finite()
+        || limit_m < 0.
+        || !limit_deg.is_finite()
+        || !(0.0..=180.0).contains(&limit_deg)
+    {
         return false;
     }
-    before
+    if !before
         .iter()
         .flatten()
         .chain(after.iter().flatten())
         .all(|v| v.is_finite())
-        && (0..3)
-            .map(|r| (before[r][3] - after[r][3]).powi(2))
-            .sum::<f32>()
-            <= limit_m.powi(2)
+    {
+        return false;
+    }
+    let moved_sq: f32 = (0..3).map(|r| (before[r][3] - after[r][3]).powi(2)).sum();
+    if moved_sq > limit_m.powi(2) {
+        return false;
+    }
+    let trace: f32 = (0..3)
+        .map(|c| (0..3).map(|r| before[r][c] * after[r][c]).sum::<f32>())
+        .sum();
+    ((trace - 1.0) * 0.5).clamp(-1.0, 1.0) >= limit_deg.to_radians().cos()
 }
 
 #[derive(Clone)]
@@ -80,6 +187,7 @@ pub struct StereoCapture {
     pub scene_pid: u32,
     pub captured_at: Instant,
     pub origin: SpaceId,
+    pub motion: CaptureMotion,
 }
 
 impl StereoCapture {
@@ -91,8 +199,71 @@ impl StereoCapture {
             scene_pid: self.scene_pid,
             captured_at: self.captured_at,
             origin: self.origin,
+            motion: self.motion,
         }
     }
+}
+
+pub fn dump_debug_capture(
+    scan_id: u64,
+    capture: &StereoCapture,
+    vertical_residual_px: f32,
+    plane_count: usize,
+    block_count: usize,
+) {
+    let Some(dir) = std::env::var_os("VRCS_OCR_DEBUG_DIR").filter(|d| !d.is_empty()) else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let capture = capture.clone();
+    std::thread::spawn(move || {
+        if std::fs::create_dir_all(&dir).is_err() {
+            return;
+        }
+        let eyes_meta: Vec<_> = capture
+            .eyes
+            .iter()
+            .enumerate()
+            .map(|(i, eye)| {
+                serde_json::json!({
+                    "eye": i,
+                    "width": eye.image.width,
+                    "height": eye.image.height,
+                    "projection": eye.projection,
+                    "eye_to_head": eye.eye_to_head,
+                    "head_pose": eye.head_pose,
+                })
+            })
+            .collect();
+        let meta = serde_json::json!({
+            "scan_id": scan_id,
+            "scene_pid": capture.scene_pid,
+            "origin": capture.origin.0,
+            "velocity_m_s": capture.motion.velocity_m_s,
+            "angular_vel_rad_s": capture.motion.angular_vel_rad_s,
+            "vertical_residual_px": vertical_residual_px,
+            "plane_count": plane_count,
+            "block_count": block_count,
+            "eyes": eyes_meta,
+        });
+        if let Ok(json) = serde_json::to_vec_pretty(&meta) {
+            let _ = std::fs::write(dir.join(format!("scan_{scan_id}.json")), json);
+        }
+        for (idx, suffix) in [(0usize, "left"), (1usize, "right")] {
+            if let Some(eye) = capture.eyes.get(idx)
+                && !eye.image.pixels.is_empty()
+                && let Ok(bytes) = crate::desktop_capture::image::encode_png(
+                    &crate::desktop_capture::image::Image {
+                        width: eye.image.width,
+                        height: eye.image.height,
+                        pixels: eye.image.pixels.clone(),
+                    },
+                )
+            {
+                let _ = std::fs::write(dir.join(format!("scan_{scan_id}_{suffix}.png")), bytes);
+            }
+        }
+    });
 }
 
 pub struct CaptureCrop {
@@ -127,6 +298,15 @@ impl CropTransform {
             *y = *y * self.scale[1] + self.offset[1];
         }
     }
+
+    pub fn to_crop_quad(self, polygon: [[f32; 2]; 4]) -> [[f32; 2]; 4] {
+        polygon.map(|[x, y]| {
+            [
+                (x - self.offset[0]) / self.scale[0],
+                (y - self.offset[1]) / self.scale[1],
+            ]
+        })
+    }
 }
 
 pub fn center_crop(image: &Texture, fraction: f32) -> Result<CaptureCrop, String> {
@@ -147,9 +327,14 @@ pub fn center_bounds(width: u32, height: u32, fraction: f32) -> Result<[u32; 4],
     Ok([x, y, x + crop_width, y + crop_height])
 }
 
-pub fn region_crop(
+pub fn region_crop(image: &Texture, bounds: [u32; 4]) -> Result<CaptureCrop, String> {
+    region_crop_max_edge(image, bounds, 1536)
+}
+
+pub fn region_crop_max_edge(
     image: &Texture,
     [x, y, right, bottom]: [u32; 4],
+    max_edge: u32,
 ) -> Result<CaptureCrop, String> {
     if image.width == 0
         || image.height == 0
@@ -166,11 +351,11 @@ pub fn region_crop(
     }
     let width = right - x;
     let height = bottom - y;
-    let factor = (1536.0 / width.max(height) as f32).min(1.0);
+    let factor = (max_edge.max(1) as f32 / width.max(height) as f32).min(1.0);
     let output_width = ((width as f32 * factor).round() as u32).max(1);
     let output_height = ((height as f32 * factor).round() as u32).max(1);
-    let scale_x = width as f64 / output_width as f64;
-    let scale_y = height as f64 / output_height as f64;
+    let scale_x = width as f32 / output_width as f32;
+    let scale_y = height as f32 / output_height as f32;
     let out_row_len = output_width as usize * 4;
     if output_width == width && output_height == height {
         let mut pixels = Vec::with_capacity(out_row_len * output_height as usize);
@@ -194,42 +379,42 @@ pub fn region_crop(
     let mut col_offsets_weights = Vec::with_capacity(output_width as usize * 2);
     let mut col_spans = Vec::with_capacity(output_width as usize);
     for column in 0..output_width {
-        let left = x as f64 + column as f64 * scale_x;
-        let right = x as f64 + (column + 1) as f64 * scale_x;
+        let left = x as f32 + column as f32 * scale_x;
+        let right = x as f32 + (column + 1) as f32 * scale_x;
         let start = col_offsets_weights.len();
         for source_x in left.floor() as u32..(right.ceil() as u32).min(x + width) {
-            let weight_x = (right.min(source_x as f64 + 1.0) - left.max(source_x as f64)) / scale_x;
+            let weight_x = (right.min(source_x as f32 + 1.0) - left.max(source_x as f32)) / scale_x;
             col_offsets_weights.push((source_x as usize * 4, weight_x));
         }
         col_spans.push((start, col_offsets_weights.len()));
     }
     let mut pixels = vec![0u8; out_row_len * output_height as usize];
-    let mut horiz_row = vec![0.0_f64; out_row_len];
-    let mut accum = vec![0.0_f64; out_row_len];
+    let mut horiz_row = vec![0.0_f32; out_row_len];
+    let mut accum = vec![0.0_f32; out_row_len];
     let mut cached_y: Option<u32> = None;
     let src_stride = image.width as usize * 4;
     let max_y = y + height;
     for row in 0..output_height {
         accum.fill(0.0);
-        let top = y as f64 + row as f64 * scale_y;
-        let bottom = y as f64 + (row + 1) as f64 * scale_y;
+        let top = y as f32 + row as f32 * scale_y;
+        let bottom = y as f32 + (row + 1) as f32 * scale_y;
         for source_y in top.floor() as u32..(bottom.ceil() as u32).min(max_y) {
             if cached_y != Some(source_y) {
                 let row_offset = source_y as usize * src_stride;
                 for (col_idx, &(start, end)) in col_spans.iter().enumerate() {
-                    let mut sum = [0.0_f64; 4];
+                    let mut sum = [0.0_f32; 4];
                     for &(col_offset, weight_x) in &col_offsets_weights[start..end] {
                         let offset = row_offset + col_offset;
-                        sum[0] += image.pixels[offset] as f64 * weight_x;
-                        sum[1] += image.pixels[offset + 1] as f64 * weight_x;
-                        sum[2] += image.pixels[offset + 2] as f64 * weight_x;
-                        sum[3] += image.pixels[offset + 3] as f64 * weight_x;
+                        sum[0] += image.pixels[offset] as f32 * weight_x;
+                        sum[1] += image.pixels[offset + 1] as f32 * weight_x;
+                        sum[2] += image.pixels[offset + 2] as f32 * weight_x;
+                        sum[3] += image.pixels[offset + 3] as f32 * weight_x;
                     }
                     horiz_row[col_idx * 4..col_idx * 4 + 4].copy_from_slice(&sum);
                 }
                 cached_y = Some(source_y);
             }
-            let weight_y = (bottom.min(source_y as f64 + 1.0) - top.max(source_y as f64)) / scale_y;
+            let weight_y = (bottom.min(source_y as f32 + 1.0) - top.max(source_y as f32)) / scale_y;
             for (acc, &val) in accum.iter_mut().zip(&horiz_row) {
                 *acc += val * weight_y;
             }
@@ -239,7 +424,7 @@ pub fn region_crop(
             .iter_mut()
             .zip(&accum)
         {
-            *dst = val.round() as u8;
+            *dst = val.round().clamp(0.0, 255.0) as u8;
         }
     }
     Ok(CaptureCrop {
@@ -364,23 +549,29 @@ mod tests {
     }
 
     #[test]
-    fn normal_head_rotation_and_small_translation_are_allowed() {
+    fn small_translation_and_rotation_are_allowed_while_large_motion_is_rejected() {
         let before = super::super::transform::matrix(0., 0., 0., [0.; 3]);
-        let rotated = super::super::transform::matrix(0., 20., 0., [0.01, 0., 0.]);
-        assert!(pose_within_translation_limit_m(before, rotated, 0.03));
-        assert!(pose_within_translation_limit_m(
+        assert!(pose_within_capture_limit(
             before,
-            super::super::transform::matrix(0., 0., 0., [0.02, 0., 0.]),
-            0.03,
+            super::super::transform::matrix(0., 1.5, 0., [0.02, 0., 0.]),
+            0.05,
+            2.5,
         ));
-        assert!(!pose_within_translation_limit_m(
+        assert!(!pose_within_capture_limit(
             before,
-            super::super::transform::matrix(0., 0., 0., [0.04, 0., 0.]),
-            0.03,
+            super::super::transform::matrix(0., 4.0, 0., [0., 0., 0.]),
+            0.05,
+            2.5,
+        ));
+        assert!(!pose_within_capture_limit(
+            before,
+            super::super::transform::matrix(0., 0., 0., [0.06, 0., 0.]),
+            0.05,
+            2.5,
         ));
         let mut invalid = before;
         invalid[0][0] = f32::NAN;
-        assert!(!pose_within_translation_limit_m(before, invalid, 0.03));
+        assert!(!pose_within_capture_limit(before, invalid, 0.05, 2.5));
     }
 
     #[test]
@@ -523,5 +714,28 @@ mod tests {
         let output = decoder.next_frame(&mut decoded).unwrap();
         assert_eq!((output.width, output.height), (3, 2));
         assert_eq!(&decoded[..output.buffer_size()], &pixels);
+    }
+
+    #[test]
+    fn epipolar_crop_bounds_covers_near_and_far_depths() {
+        let head = super::super::transform::matrix(0., 0., 0., [0.; 3]);
+        let eye0 = EyeCapture {
+            image: Texture {
+                width: 400,
+                height: 400,
+                pixels: vec![],
+            },
+            projection: [-1., 1., -1., 1.],
+            eye_to_head: super::super::transform::matrix(0., 0., 0., [-0.032, 0., 0.]),
+            head_pose: head,
+        };
+        let eye1 = EyeCapture {
+            eye_to_head: super::super::transform::matrix(0., 0., 0., [0.032, 0., 0.]),
+            ..eye0.clone()
+        };
+        let bounds = epipolar_crop_bounds(&eye0, [150, 150, 250, 250], &eye1, [400, 400]).unwrap();
+        // At 0.30m depth, disparity is ~0.064 / 0.30 * 200 ≈ 42.7px leftward in eye1.
+        assert!(bounds[0] < 105 && bounds[2] >= 250, "{bounds:?}");
+        assert!(bounds[1] <= 140 && bounds[3] >= 260, "{bounds:?}");
     }
 }

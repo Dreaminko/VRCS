@@ -1,19 +1,20 @@
-//! Rust port of `apps/desktop/src/vr-surface/ocr-scene.ts`.
+//! In-place perspective OCR card layout on dynamically aspect-matched square-texel surfaces.
 
 #[cfg(windows)]
 use std::collections::HashSet;
 
 #[cfg(windows)]
-use crate::vr_overlay::ocr_plane::{OcrScene, Quad};
+use crate::vr_overlay::ocr_plane::{OcrScene, Quad, scene_texture_size};
 #[cfg(not(windows))]
 type Quad = [[f32; 2]; 4];
 
 #[cfg(windows)]
-const WIDTH: f32 = 2048.0;
+pub const LINE_HEIGHT: f32 = 1.25;
+
 #[cfg(windows)]
-const PADDING: f32 = 12.0;
-#[cfg(windows)]
-const LINE_HEIGHT: f32 = 1.4;
+pub fn card_padding(font_size: f32) -> f32 {
+    (font_size * 0.18).clamp(2.0, 10.0).round()
+}
 
 #[cfg(windows)]
 type Bounds = [f32; 4];
@@ -23,12 +24,10 @@ type Bounds = [f32; 4];
 pub struct OcrCard {
     pub id: usize,
     pub quad: Quad,
-    pub source: Quad,
     pub width: f32,
     pub height: f32,
     pub font_size: f32,
     pub lines: Vec<String>,
-    pub connected: bool,
 }
 
 #[cfg(windows)]
@@ -36,7 +35,8 @@ pub struct OcrCard {
 pub struct OcrSceneLayout {
     pub cards: Vec<OcrCard>,
     pub unplaced: Vec<usize>,
-    pub height: f32,
+    pub tex_width: u32,
+    pub tex_height: u32,
     pub capture_bounds: [u32; 4],
 }
 
@@ -51,11 +51,6 @@ fn bounds(quad: &Quad) -> Bounds {
 }
 
 #[cfg(windows)]
-fn bounds_overlap(a: Bounds, b: Bounds) -> bool {
-    a[2] > b[0] && b[2] > a[0] && a[3] > b[1] && b[3] > a[1]
-}
-
-#[cfg(windows)]
 fn rectangle([l, t, r, b]: Bounds) -> Quad {
     [[l, t], [r, t], [r, b], [l, b]]
 }
@@ -66,32 +61,27 @@ fn edge(a: [f32; 2], b: [f32; 2]) -> f32 {
 }
 
 #[cfg(windows)]
-fn separated_on_axes(source: &Quad, a: &Quad, b: &Quad) -> bool {
-    for index in 0..4 {
-        let from = source[index];
-        let to = source[(index + 1) % 4];
-        let axis_x = to[1] - from[1];
-        let axis_y = from[0] - to[0];
-        let (mut a_min, mut a_max) = (f32::INFINITY, f32::NEG_INFINITY);
-        let (mut b_min, mut b_max) = (f32::INFINITY, f32::NEG_INFINITY);
-        for i in 0..4 {
-            let ap = a[i][0] * axis_x + a[i][1] * axis_y;
-            a_min = a_min.min(ap);
-            a_max = a_max.max(ap);
-            let bp = b[i][0] * axis_x + b[i][1] * axis_y;
-            b_min = b_min.min(bp);
-            b_max = b_max.max(bp);
-        }
-        if a_max <= b_min + 0.01 || b_max <= a_min + 0.01 {
-            return true;
-        }
+fn clamp_quad_to_surface(mut quad: Quad, tex_w: f32, tex_h: f32) -> Quad {
+    let [l, t, r, b] = bounds(&quad);
+    let dx = if l < 4.0 {
+        4.0 - l
+    } else if r > tex_w - 4.0 {
+        (tex_w - 4.0) - r
+    } else {
+        0.0
+    };
+    let dy = if t < 4.0 {
+        4.0 - t
+    } else if b > tex_h - 4.0 {
+        (tex_h - 4.0) - b
+    } else {
+        0.0
+    };
+    for p in &mut quad {
+        p[0] = (p[0] + dx).clamp(4.0, tex_w - 4.0);
+        p[1] = (p[1] + dy).clamp(4.0, tex_h - 4.0);
     }
-    false
-}
-
-#[cfg(windows)]
-fn overlaps(a: &Quad, b: &Quad) -> bool {
-    !separated_on_axes(a, a, b) && !separated_on_axes(b, a, b)
+    quad
 }
 
 #[cfg(windows)]
@@ -129,11 +119,12 @@ fn wrap_text(
     for paragraph in text.split('\n') {
         let mut line = String::new();
         for token in tokenize(paragraph) {
-            let candidate = format!("{line}{token}");
-            if measure(&candidate, font_size) <= width {
-                line = candidate;
+            let prev_len = line.len();
+            line.push_str(token);
+            if measure(&line, font_size) <= width {
                 continue;
             }
+            line.truncate(prev_len);
             if !line.trim().is_empty() {
                 lines.push(line.trim_end().to_owned());
                 line.clear();
@@ -144,16 +135,31 @@ fn wrap_text(
             if token.trim().is_empty() {
                 continue;
             }
-            for ch in token.chars() {
-                let mut cand = line.clone();
-                cand.push(ch);
-                if measure(&cand, font_size) > width {
-                    if line.is_empty() || lines.len() + 1 >= max_lines {
-                        return None;
-                    }
-                    lines.push(std::mem::take(&mut line));
+            let mut offsets: Vec<usize> = token.char_indices().map(|(i, _)| i).collect();
+            offsets.push(token.len());
+            let mut start = 0usize;
+            while start + 1 < offsets.len() {
+                let tail = &token[offsets[start]..];
+                if measure(tail, font_size) <= width {
+                    line.push_str(tail);
+                    break;
                 }
-                line.push(ch);
+                let (mut lo, mut hi) = (start + 1, offsets.len() - 1);
+                let mut fit = start;
+                while lo <= hi {
+                    let mid = (lo + hi) / 2;
+                    if measure(&token[offsets[start]..offsets[mid]], font_size) <= width {
+                        fit = mid;
+                        lo = mid + 1;
+                    } else {
+                        hi = mid - 1;
+                    }
+                }
+                if fit == start || lines.len() + 1 >= max_lines {
+                    return None;
+                }
+                lines.push(token[offsets[start]..offsets[fit]].to_owned());
+                start = fit;
             }
         }
         lines.push(line.trim_end().to_owned());
@@ -172,30 +178,54 @@ struct FittedText {
 }
 
 #[cfg(windows)]
-fn fit_text(
+fn fit_at_size(
+    text: &str,
+    width: f32,
+    max_height: f32,
+    font_size: f32,
+    measure: &mut impl FnMut(&str, f32) -> f32,
+) -> Option<FittedText> {
+    let pad = card_padding(font_size);
+    if width <= pad * 2.0 || max_height <= pad * 2.0 {
+        return None;
+    }
+    let max_lines = ((max_height - pad * 2.0) / (font_size * LINE_HEIGHT)).floor() as usize;
+    if max_lines < 1 {
+        return None;
+    }
+    let lines = wrap_text(text, width - pad * 2.0, font_size, max_lines, measure)?;
+    Some(FittedText {
+        font_size,
+        height: lines.len() as f32 * font_size * LINE_HEIGHT + pad * 2.0,
+        lines,
+    })
+}
+
+#[cfg(windows)]
+fn fit_text_continuous(
     text: &str,
     width: f32,
     height: f32,
+    min_font: f32,
+    max_font: f32,
     measure: &mut impl FnMut(&str, f32) -> f32,
 ) -> Option<FittedText> {
-    if width <= PADDING * 2.0 || height <= PADDING * 2.0 {
-        return None;
+    let mut lo = min_font;
+    let mut hi = max_font.max(min_font);
+    let mut best = fit_at_size(text, width, height, lo, measure)?;
+    if let Some(top) = fit_at_size(text, width, height, hi, measure) {
+        return Some(top);
     }
-    for size in (24..=48).rev().step_by(4) {
-        let font_size = size as f32;
-        let max_lines = ((height - PADDING * 2.0) / (font_size * LINE_HEIGHT)).floor() as usize;
-        if max_lines < 1 {
-            continue;
-        }
-        if let Some(lines) = wrap_text(text, width - PADDING * 2.0, font_size, max_lines, measure) {
-            return Some(FittedText {
-                font_size,
-                height: lines.len() as f32 * font_size * LINE_HEIGHT + PADDING * 2.0,
-                lines,
-            });
+    for _ in 0..7 {
+        let mid = (lo + hi) * 0.5;
+        if let Some(cand) = fit_at_size(text, width, height, mid, measure) {
+            best = cand;
+            lo = mid;
+        } else {
+            hi = mid;
         }
     }
-    None
+    Some(best)
 }
 
 /// Validates and computes a 3x3 projective homography mapping `[0..width, 0..height]` -> `quad`.
@@ -245,8 +275,9 @@ pub fn layout_ocr_scene(
     scene: &OcrScene,
     measure: &mut impl FnMut(&str, f32) -> f32,
 ) -> OcrSceneLayout {
-    let height = WIDTH / scene.aspect;
-    if !height.is_finite() || height <= 0.0 || scene.blocks.len() > 256 {
+    let (tex_width, tex_height) = scene_texture_size(scene.aspect);
+    let (tw, th) = (tex_width as f32, tex_height as f32);
+    if scene.blocks.len() > 256 {
         let mut seen = HashSet::new();
         let unplaced = scene
             .blocks
@@ -256,170 +287,96 @@ pub fn layout_ocr_scene(
         return OcrSceneLayout {
             cards: Vec::new(),
             unplaced,
-            height: WIDTH,
-            capture_bounds: [0, 0, WIDTH as u32, WIDTH as u32],
+            tex_width,
+            tex_height,
+            capture_bounds: [0, 0, tex_width, tex_height],
         };
     }
 
-    let scale_quad = |quad: &Quad| -> Quad { quad.map(|[x, y]| [x * WIDTH, y * height]) };
-
-    struct ScaledBlock {
-        id: usize,
-        text: String,
-        quad: Quad,
-        masks: Vec<Quad>,
-    }
-    let blocks: Vec<ScaledBlock> = scene
-        .blocks
-        .iter()
-        .map(|b| ScaledBlock {
-            id: b.id,
-            text: b.text.clone(),
-            quad: scale_quad(&b.quad),
-            masks: b.masks.iter().map(scale_quad).collect(),
-        })
-        .collect();
-
-    struct Occupied {
-        id: Option<usize>,
-        quad: Quad,
-        box_: Bounds,
-    }
-    let mut occupied: Vec<Occupied> = scene
-        .excluded
-        .iter()
-        .map(|q| {
-            let scaled = scale_quad(q);
-            Occupied {
-                id: None,
-                quad: scaled,
-                box_: bounds(&scaled),
-            }
-        })
-        .collect();
-    for b in &blocks {
-        for mask in &b.masks {
-            occupied.push(Occupied {
-                id: Some(b.id),
-                quad: *mask,
-                box_: bounds(mask),
-            });
-        }
-    }
+    let scale_quad = |quad: &Quad| -> Quad { quad.map(|[x, y]| [x * tw, y * th]) };
 
     let mut cards = Vec::new();
     let mut unplaced = Vec::new();
-    let mut pending = Vec::new();
+    let mut orig_centers = Vec::new();
 
-    let is_free = |occupied: &[Occupied], quad: &Quad, id: usize| -> bool {
-        let box_ = bounds(quad);
-        let [l, t, r, b] = box_;
-        l >= 4.0
-            && t >= 4.0
-            && r <= WIDTH - 4.0
-            && b <= height - 4.0
-            && !occupied.iter().any(|other| {
-                other.id != Some(id)
-                    && bounds_overlap(box_, other.box_)
-                    && overlaps(quad, &other.quad)
-            })
-    };
+    for b in &scene.blocks {
+        let raw_quad = scale_quad(&b.quad);
+        let src_w = ((edge(raw_quad[0], raw_quad[1]) + edge(raw_quad[3], raw_quad[2])) * 0.5)
+            .clamp(1.0, tw - 8.0);
+        let src_h = ((edge(raw_quad[0], raw_quad[3]) + edge(raw_quad[1], raw_quad[2])) * 0.5)
+            .clamp(1.0, th - 8.0);
+        let [l, t, r, bt] = bounds(&raw_quad);
+        let cx = (l + r) * 0.5;
+        let cy = (t + bt) * 0.5;
 
-    for b in &blocks {
-        let width = (edge(b.quad[0], b.quad[1]) + edge(b.quad[3], b.quad[2])) / 2.0;
-        let card_height = (edge(b.quad[0], b.quad[3]) + edge(b.quad[1], b.quad[2])) / 2.0;
-        let fitted = quad_homography(&b.quad, width, card_height)
-            .and_then(|_| fit_text(&b.text, width, card_height, measure));
-        if let Some(text) = fitted
-            && is_free(&occupied, &b.quad, b.id)
-        {
+        // Vertical strip adaptation: widen narrow vertical boxes gently so horizontal translations stay centered.
+        let is_vertical_strip = src_h > src_w * 1.8 && src_w < 80.0;
+        let (try_quad, try_w, try_h) = if is_vertical_strip {
+            let expanded_w = (src_w * 2.4).min(220.0).min(tw - 8.0);
+            let q = clamp_quad_to_surface(
+                rectangle([
+                    cx - expanded_w * 0.5,
+                    cy - src_h * 0.5,
+                    cx + expanded_w * 0.5,
+                    cy + src_h * 0.5,
+                ]),
+                tw,
+                th,
+            );
+            (q, expanded_w, src_h)
+        } else {
+            (clamp_quad_to_surface(raw_quad, tw, th), src_w, src_h)
+        };
+
+        let max_font = (try_h * 0.82).clamp(12.0, 96.0);
+        let in_place = quad_homography(&try_quad, try_w, try_h)
+            .and_then(|_| fit_text_continuous(&b.text, try_w, try_h, 10.0, max_font, measure));
+
+        if let Some(fitted) = in_place {
+            orig_centers.push(cy);
             cards.push(OcrCard {
                 id: b.id,
-                quad: b.quad,
-                source: b.quad,
-                width,
-                height: card_height,
-                font_size: text.font_size,
-                lines: text.lines,
-                connected: false,
+                quad: try_quad,
+                width: try_w,
+                height: try_h,
+                font_size: fitted.font_size,
+                lines: fitted.lines,
             });
-            occupied.push(Occupied {
-                id: Some(b.id),
-                quad: b.quad,
-                box_: bounds(&b.quad),
-            });
-        } else {
-            pending.push(b);
+            continue;
         }
-    }
 
-    let mut connected_count = 0usize;
-    for b in pending {
-        let [l, t, r, bt] = bounds(&b.quad);
+        // Level 2: Grow card height (and up to +25% width) centered in-place on the source quad.
         let mut placed = false;
-        for width in [(r - l).max(192.0), 320.0, 480.0, 720.0] {
-            if width > WIDTH - 8.0 {
-                continue;
-            }
-            let Some(text) = fit_text(&b.text, width, (height - 8.0).min(600.0), measure) else {
-                continue;
-            };
-            let x = (l + r - width) / 2.0;
-            let y = (t + bt - text.height) / 2.0;
-            let quad = rectangle([x, y, x + width, y + text.height]);
-            if is_free(&occupied, &quad, b.id) {
-                cards.push(OcrCard {
-                    id: b.id,
-                    quad,
-                    source: b.quad,
-                    width,
-                    height: text.height,
-                    font_size: text.font_size,
-                    lines: text.lines,
-                    connected: false,
-                });
-                occupied.push(Occupied {
-                    id: Some(b.id),
-                    quad,
-                    box_: bounds(&quad),
-                });
-                placed = true;
-                break;
-            }
-            if connected_count >= 8 {
-                continue;
-            }
-            for [cx, cy] in [
-                [r + 20.0, (t + bt - text.height) / 2.0],
-                [l - width - 20.0, (t + bt - text.height) / 2.0],
-                [(l + r - width) / 2.0, bt + 20.0],
-                [(l + r - width) / 2.0, t - text.height - 20.0],
-            ] {
-                let card = rectangle([cx, cy, cx + width, cy + text.height]);
-                if !is_free(&occupied, &card, b.id) {
-                    continue;
+        let max_h = (th - 8.0).max(16.0);
+        for (grow_w, font) in [
+            ((try_w * 1.25).clamp(try_w.max(120.0), tw - 8.0), 14.0),
+            ((try_w * 1.25).clamp(try_w.max(120.0), tw - 8.0), 12.0),
+        ] {
+            if let Some(fitted) = fit_at_size(&b.text, grow_w, max_h, font, measure) {
+                let card_h = fitted.height.max(try_h).min(max_h);
+                let q = clamp_quad_to_surface(
+                    rectangle([
+                        cx - grow_w * 0.5,
+                        cy - card_h * 0.5,
+                        cx + grow_w * 0.5,
+                        cy + card_h * 0.5,
+                    ]),
+                    tw,
+                    th,
+                );
+                if quad_homography(&q, grow_w, card_h).is_some() {
+                    orig_centers.push(cy);
+                    cards.push(OcrCard {
+                        id: b.id,
+                        quad: q,
+                        width: grow_w,
+                        height: card_h,
+                        font_size: fitted.font_size,
+                        lines: fitted.lines,
+                    });
+                    placed = true;
+                    break;
                 }
-                cards.push(OcrCard {
-                    id: b.id,
-                    quad: card,
-                    source: b.quad,
-                    width,
-                    height: text.height,
-                    font_size: text.font_size,
-                    lines: text.lines,
-                    connected: true,
-                });
-                occupied.push(Occupied {
-                    id: Some(b.id),
-                    quad: card,
-                    box_: bounds(&card),
-                });
-                connected_count += 1;
-                placed = true;
-                break;
-            }
-            if placed {
-                break;
             }
         }
         if !placed {
@@ -427,37 +384,67 @@ pub fn layout_ocr_scene(
         }
     }
 
-    let placed_ids: HashSet<usize> = cards.iter().map(|c| c.id).collect();
-    let mut points: Vec<[f32; 2]> = Vec::new();
-    for card in &cards {
-        points.extend_from_slice(&card.quad);
-        if card.connected {
-            points.extend_from_slice(&card.source);
-            for quad in [card.source, card.quad] {
-                let x = quad.iter().map(|p| p[0]).sum::<f32>() / 4.0;
-                let y = quad.iter().map(|p| p[1]).sum::<f32>() / 4.0;
-                points.push([x - 1.5, y - 1.5]);
-                points.push([x + 1.5, y + 1.5]);
+    // Local 1D vertical spring relaxation: separate overlapping cards without horizontal drift.
+    const GAP: f32 = 4.0;
+    for _ in 0..12 {
+        let mut moved = false;
+        for i in 0..cards.len() {
+            for j in (i + 1)..cards.len() {
+                let bi = bounds(&cards[i].quad);
+                let bj = bounds(&cards[j].quad);
+                if bi[2] <= bj[0] || bj[2] <= bi[0] {
+                    continue;
+                }
+                let ci = (bi[1] + bi[3]) * 0.5;
+                let cj = (bj[1] + bj[3]) * 0.5;
+                let (top_idx, bot_idx, b_top, b_bot) = if ci <= cj {
+                    (i, j, bi, bj)
+                } else {
+                    (j, i, bj, bi)
+                };
+                let overlap = (b_top[3] + GAP) - b_bot[1];
+                if overlap <= 0.5 {
+                    continue;
+                }
+                let half = overlap * 0.5;
+                let max_shift_top = (cards[top_idx].height * 1.2).max(72.0);
+                let max_shift_bot = (cards[bot_idx].height * 1.2).max(72.0);
+
+                let top_min_dy = (4.0 - b_top[1])
+                    .max((orig_centers[top_idx] - max_shift_top) - (b_top[1] + b_top[3]) * 0.5);
+                let dy_top = (-half).max(top_min_dy).min(0.0);
+
+                let bot_max_dy = ((th - 4.0) - b_bot[3])
+                    .min((orig_centers[bot_idx] + max_shift_bot) - (b_bot[1] + b_bot[3]) * 0.5);
+                let dy_bot = half.min(bot_max_dy).max(0.0);
+
+                if dy_top.abs() > 0.1 || dy_bot.abs() > 0.1 {
+                    for p in &mut cards[top_idx].quad {
+                        p[1] += dy_top;
+                    }
+                    for p in &mut cards[bot_idx].quad {
+                        p[1] += dy_bot;
+                    }
+                    moved = true;
+                }
             }
         }
-    }
-    for b in &blocks {
-        if placed_ids.contains(&b.id) {
-            for mask in &b.masks {
-                points.extend_from_slice(mask);
-            }
+        if !moved {
+            break;
         }
     }
 
-    let capture_bounds = if points.is_empty() {
+    let capture_bounds = if cards.is_empty() {
         [0, 0, 1, 1]
     } else {
-        let mut cb = [WIDTH as u32, WIDTH as u32, 0u32, 0u32];
-        for [x, y] in points {
-            cb[0] = cb[0].min((x.floor() as i32 - 4).max(0) as u32);
-            cb[1] = cb[1].min(((y * scene.aspect).floor() as i32 - 4).max(0) as u32);
-            cb[2] = cb[2].max((x.ceil() as i32 + 4).min(WIDTH as i32) as u32);
-            cb[3] = cb[3].max(((y * scene.aspect).ceil() as i32 + 4).min(WIDTH as i32) as u32);
+        let mut cb = [tex_width, tex_height, 0u32, 0u32];
+        for card in &cards {
+            for [x, y] in card.quad {
+                cb[0] = cb[0].min((x.floor() as i32 - 4).max(0) as u32);
+                cb[1] = cb[1].min((y.floor() as i32 - 4).max(0) as u32);
+                cb[2] = cb[2].max((x.ceil() as i32 + 4).min(tex_width as i32) as u32);
+                cb[3] = cb[3].max((y.ceil() as i32 + 4).min(tex_height as i32) as u32);
+            }
         }
         cb
     };
@@ -468,7 +455,8 @@ pub fn layout_ocr_scene(
     OcrSceneLayout {
         cards,
         unplaced,
-        height,
+        tex_width,
+        tex_height,
         capture_bounds,
     }
 }

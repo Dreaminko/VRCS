@@ -204,6 +204,10 @@ pub enum SurfaceView {
     #[cfg(windows)]
     OcrSelection { dark: bool },
     #[cfg(windows)]
+    #[cfg_attr(
+        not(any(test, all(windows, debug_assertions, feature = "vr-preview"))),
+        allow(dead_code)
+    )]
     OcrResult { dark: bool, scene: Arc<OcrScene> },
 }
 

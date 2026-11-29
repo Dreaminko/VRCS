@@ -32,6 +32,8 @@ mod ocr_runtime;
 #[cfg(windows)]
 mod ocr_selection;
 mod ocr_status;
+#[cfg(windows)]
+mod ocr_stereo;
 #[cfg(any(windows, linux_vr))]
 mod ocr_wrist;
 #[cfg(all(linux_vr, target_arch = "x86_64"))]

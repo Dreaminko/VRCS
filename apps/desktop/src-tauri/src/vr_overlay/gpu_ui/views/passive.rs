@@ -14,11 +14,13 @@ use crate::vr_overlay::gpu_ui::SurfaceRuntimeState;
 use crate::vr_overlay::gpu_ui::caption::{visible_caption_messages, visible_tail};
 use crate::vr_overlay::gpu_ui::draw::DrawList;
 #[cfg(windows)]
-use crate::vr_overlay::gpu_ui::draw::{Instance, MaskVertex, OcrCardDraw};
+use crate::vr_overlay::gpu_ui::draw::{Instance, OcrCardDraw};
 use crate::vr_overlay::gpu_ui::icons::IconId;
 use crate::vr_overlay::gpu_ui::layout::{BoxPaint, UiBuilder, length, percent};
 #[cfg(windows)]
-use crate::vr_overlay::gpu_ui::ocr_scene::{layout_ocr_scene, quad_homography};
+use crate::vr_overlay::gpu_ui::ocr_scene::{
+    LINE_HEIGHT, card_padding, layout_ocr_scene, quad_homography,
+};
 use crate::vr_overlay::gpu_ui::text::{TextEngine, TextStyle};
 #[cfg(windows)]
 use crate::vr_overlay::gpu_ui::theme::Color;
@@ -701,75 +703,41 @@ pub fn render_ocr_result(
     dark: bool,
     scene: &OcrScene,
 ) -> (SurfaceLayout, DrawList) {
-    use std::collections::HashSet;
-
-    let (w, h) = surface_size(SurfaceId::OcrResult);
     let theme = Theme::of(dark);
     let scene_layout = layout_ocr_scene(scene, &mut |s, font_size| {
         text.measure_line_width(s, font_size, 600)
     });
-    let placed: HashSet<usize> = scene_layout.cards.iter().map(|c| c.id).collect();
-    let aspect = scene.aspect;
-    let mask_color = theme
-        .surface
-        .with_alpha(scene.opacity.clamp(0.0, 1.0))
-        .premultiplied();
+    let (w, h) = (scene_layout.tex_width, scene_layout.tex_height);
     let card_bg = theme.surface.with_alpha(scene.opacity.clamp(0.0, 1.0));
 
     let mut draw = DrawList::new(w, h);
     draw.capture_bounds = scene_layout.capture_bounds;
-    let root_clip = [0.0, 0.0, w as f32, h as f32];
-
-    for block in scene.blocks.iter().filter(|b| placed.contains(&b.id)) {
-        for mask in &block.masks {
-            let scaled = mask.map(|[x, y]| [x * 2048.0, y * scene_layout.height * aspect]);
-            // Triangulate convex quad [0,1,2,3] -> (0,1,2) and (0,2,3).
-            for idx in [0usize, 1, 2, 0, 2, 3] {
-                draw.mask_vertices.push(MaskVertex {
-                    pos: scaled[idx],
-                    color: mask_color,
-                });
-            }
-        }
-    }
+    let mut unplaced = scene_layout.unplaced;
 
     for card in &scene_layout.cards {
-        if card.connected {
-            let center = |q: [[f32; 2]; 4]| -> [f32; 2] {
-                [
-                    q.iter().map(|p| p[0]).sum::<f32>() / 4.0,
-                    q.iter().map(|p| p[1]).sum::<f32>() / 4.0 * aspect,
-                ]
-            };
-            draw.instances.push(Instance::line(
-                center(card.source),
-                center(card.quad),
-                3.0,
-                theme.primary,
-                root_clip,
-            ));
-        }
-
-        let aspect_quad = card.quad.map(|[x, y]| [x, y * aspect]);
-        if quad_homography(&aspect_quad, card.width, card.height).is_none() {
+        if quad_homography(&card.quad, card.width, card.height).is_none() {
+            if !unplaced.contains(&card.id) {
+                unplaced.push(card.id);
+            }
             continue;
         }
+        let pad = card_padding(card.font_size);
         let local_clip = [0.0, 0.0, card.width, card.height];
         let mut instances = Vec::new();
-        // Card box: padding 12px, border-radius 16px, inset shadow 1px var(--border).
+        // Single pass rounded background over source text (avoids double alpha blending).
         instances.push(Instance::rect(
             [0.0, 0.0, card.width, card.height],
-            [16.0; 4],
+            [12.0; 4],
             card_bg,
             1.0,
             theme.border,
             local_clip,
-            16.0,
+            12.0,
         ));
-        let line_h = (card.font_size * 1.4).round();
+        let line_h = (card.font_size * LINE_HEIGHT).round();
         let shaped = text.shape_text(
             &card.lines.join("\n"),
-            Some((card.width - 24.0).max(1.0)),
+            Some((card.width - pad * 2.0).max(1.0)),
             TextStyle {
                 font_size: card.font_size,
                 line_height: line_h,
@@ -780,23 +748,23 @@ pub fn render_ocr_result(
             },
         );
         for g in &shaped.glyphs {
-            let rect = [12.0 + g.x, 12.0 + g.y, g.w, g.h];
+            let rect = [pad + g.x, pad + g.y, g.w, g.h];
             if g.is_rgba {
                 instances.push(Instance::sprite_rgba8(
                     rect,
                     g.uv,
                     Color::WHITE.with_alpha(g.color.a),
                     local_clip,
-                    16.0,
+                    12.0,
                 ));
             } else {
-                instances.push(Instance::mask_r8(rect, g.uv, g.color, local_clip, 16.0));
+                instances.push(Instance::mask_r8(rect, g.uv, g.color, local_clip, 12.0));
             }
         }
         draw.ocr_cards.push(OcrCardDraw {
             width: card.width,
             height: card.height,
-            quad: aspect_quad,
+            quad: card.quad,
             instances,
         });
     }
@@ -807,7 +775,7 @@ pub fn render_ocr_result(
         menu_bounds: None,
         panels: Vec::new(),
         page_count: 1,
-        unplaced: scene_layout.unplaced,
+        unplaced,
         capture_bounds: Some(scene_layout.capture_bounds),
     };
     (layout, draw)

@@ -14,18 +14,25 @@ pub struct HandSample {
     pub index_tip: [f32; 3],
 }
 
+impl HandSample {
+    pub fn corner(&self) -> [f32; 3] {
+        std::array::from_fn(|axis| (self.thumb_base[axis] + self.index_base[axis]) * 0.5)
+    }
+}
+
 pub fn camera_frame(hands: &[HandSample; 2]) -> bool {
-    let span_x = hands[1].wrist[0] - hands[0].wrist[0];
-    let span_y = hands[1].wrist[1] - hands[0].wrist[1];
+    let corners = [hands[0].corner(), hands[1].corner()];
+    let span_x = corners[1][0] - corners[0][0];
+    let span_y = corners[1][1] - corners[0][1];
     if hands[0].origin == 0
         || hands[0].origin == hands[1].origin
         || !(0.12..=0.7).contains(&span_x)
         || !(0.08..=0.5).contains(&span_y.abs())
-        || (hands[0].wrist[2] - hands[1].wrist[2]).abs() > 0.12
+        || (corners[0][2] - corners[1][2]).abs() > 0.12
     {
         return false;
     }
-    for (index, hand) in hands.iter().enumerate() {
+    for (index, (hand, corner)) in hands.iter().zip(corners).enumerate() {
         if hand
             .curls
             .iter()
@@ -33,9 +40,9 @@ pub fn camera_frame(hands: &[HandSample; 2]) -> bool {
             || hand.curls[0] > 0.35
             || hand.curls[1] > 0.35
             || hand.curls[2..].iter().any(|curl| *curl < 0.5)
-            || !(-1.0..=-0.15).contains(&hand.wrist[2])
-            || hand.wrist[0].abs() > 0.6
-            || hand.wrist[1].abs() > 0.5
+            || !(-1.0..=-0.15).contains(&corner[2])
+            || corner[0].abs() > 0.6
+            || corner[1].abs() > 0.5
             || [
                 hand.wrist,
                 hand.thumb_base,
@@ -100,7 +107,7 @@ pub fn drag_frame(hands: &[HandSample; 2]) -> Option<FrameCorners> {
         }
     }
     Some(FrameCorners {
-        corners: [hands[0].wrist, hands[1].wrist],
+        corners: [hands[0].corner(), hands[1].corner()],
     })
 }
 
@@ -111,14 +118,17 @@ pub fn gesture_frame(hands: &[HandSample; 2], confirm_pressed: bool) -> Option<F
     if hands[0].origin == 0
         || hands[1].origin == 0
         || hands[0].origin == hands[1].origin
-        || hands
-            .iter()
-            .any(|hand| hand.wrist.iter().any(|value| !value.is_finite()))
+        || hands.iter().any(|hand| {
+            hand.thumb_base
+                .iter()
+                .chain(&hand.index_base)
+                .any(|value| !value.is_finite())
+        })
     {
         return None;
     }
     Some(FrameCorners {
-        corners: [hands[0].wrist, hands[1].wrist],
+        corners: [hands[0].corner(), hands[1].corner()],
     })
 }
 
@@ -186,6 +196,10 @@ mod tests {
     fn dragging_keeps_extended_fingers_without_requiring_the_activation_orientation() {
         let mut hands = frame();
         hands[1].wrist = [-0.1, 0.03, -1.4];
+        hands[1].thumb_base = [-0.1, 0.03, -1.4];
+        hands[1].thumb_tip = [-0.17, 0.03, -1.4];
+        hands[1].index_base = [-0.1, 0.03, -1.4];
+        hands[1].index_tip = [-0.1, -0.07, -1.4];
         hands[0].thumb_tip = [-0.18, -0.12, -0.38];
         hands[0].curls[2] = 0.1;
         assert!(!camera_frame(&hands));
@@ -196,7 +210,7 @@ mod tests {
         hands[0].curls[1] = 0.8;
         assert!(drag_frame(&hands).is_none());
         hands[0].curls[1] = 0.1;
-        hands[1].wrist[0] = f32::NAN;
+        hands[1].thumb_base[0] = f32::NAN;
         assert!(drag_frame(&hands).is_none());
     }
 
@@ -230,10 +244,12 @@ mod tests {
             gesture_frame(&hands, true).unwrap().corners,
             [[-0.18, -0.12, -0.45], [0.18, 0.12, -0.45]]
         );
-        hands[1].wrist[2] = 0.1;
+        hands[1].thumb_base[2] = 0.1;
+        hands[1].index_base[2] = 0.1;
         assert!(gesture_frame(&hands, true).is_some());
-        hands[1].wrist[2] = -0.45;
-        hands[1].wrist[0] = f32::NAN;
+        hands[1].thumb_base[2] = -0.45;
+        hands[1].index_base[2] = -0.45;
+        hands[1].thumb_base[0] = f32::NAN;
         assert!(gesture_frame(&hands, true).is_none());
     }
 
@@ -246,8 +262,14 @@ mod tests {
                 1 => hands[0].curls[2] = 0.1,
                 2 => hands[0].thumb_tip = hands[0].thumb_base,
                 3 => hands[0].index_tip[1] = -0.22,
-                4 => hands[0].wrist[2] = 0.45,
-                5 => hands[1].wrist[2] = -0.8,
+                4 => {
+                    hands[0].thumb_base[2] = 0.45;
+                    hands[0].index_base[2] = 0.45;
+                }
+                5 => {
+                    hands[1].thumb_base[2] = -0.8;
+                    hands[1].index_base[2] = -0.8;
+                }
                 _ => hands[0].index_tip[0] = f32::NAN,
             }
             assert!(

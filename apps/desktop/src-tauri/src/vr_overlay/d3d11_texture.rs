@@ -64,6 +64,12 @@ impl Device {
         self.device.as_raw()
     }
 
+    pub fn flush(&self) {
+        unsafe {
+            self.context.Flush();
+        }
+    }
+
     #[cfg(test)]
     pub unsafe fn read_shader_resource_region(
         &mut self,
@@ -71,6 +77,7 @@ impl Device {
         region: impl FnOnce(u32, u32) -> Result<[u32; 4], String>,
     ) -> Result<(Texture, [u32; 4], [u32; 2]), String> {
         let readback = unsafe { self.begin_readback(0, view, region)? };
+        self.flush();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         loop {
             if let Some(image) = self.poll_readback(&readback)? {
@@ -172,7 +179,6 @@ impl Device {
                 0,
                 Some(&source_box),
             );
-            self.context.Flush();
         }
         Ok(Readback {
             staging,
@@ -397,6 +403,7 @@ mod tests {
         );
         let readback =
             unsafe { device.begin_readback(0, view.as_raw(), |_, _| Ok([1, 0, 2, 2])) }.unwrap();
+        device.flush();
         let staging = readback.staging.texture.as_raw();
         let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
         let pixels = loop {
@@ -413,6 +420,7 @@ mod tests {
         drop(readback);
         let reused =
             unsafe { device.begin_readback(0, view.as_raw(), |_, _| Ok([1, 0, 2, 2])) }.unwrap();
+        device.flush();
         assert_eq!(reused.staging.texture.as_raw(), staging);
     }
 }

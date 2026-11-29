@@ -21,11 +21,10 @@ pub(crate) mod frame {
 
     pub(crate) struct Captured {
         pub shared_handle: usize,
-        pub bounds: [u32; 4],
     }
 
     impl Capture {
-        pub(super) fn new(width: u32, height: u32) -> Self {
+        pub(crate) fn new(width: u32, height: u32) -> Self {
             Self {
                 target: D3d11SurfaceTarget::new(width, height),
             }
@@ -45,7 +44,6 @@ pub(crate) mod frame {
 
     pub(crate) struct Captured {
         pub texture: Texture,
-        pub bounds: [u32; 4],
     }
 
     impl Capture {
@@ -332,7 +330,6 @@ pub struct SurfaceRenderer {
     pending_frame: Option<PendingFrame>,
     published_key: Option<SurfaceKey>,
     retained_key: Option<SurfaceKey>,
-    output_bounds: Option<[u32; 4]>,
 }
 
 impl SurfaceRenderer {
@@ -346,7 +343,6 @@ impl SurfaceRenderer {
             pending_frame: None,
             published_key: None,
             retained_key: None,
-            output_bounds: None,
         }
     }
 
@@ -357,7 +353,6 @@ impl SurfaceRenderer {
         self.hidden_since = None;
         self.published_key = None;
         self.retained_key = None;
-        self.output_bounds = None;
     }
 
     pub fn finish_tick(
@@ -507,12 +502,9 @@ impl SurfaceRenderer {
                         *slot = Some((adapter_index, painter));
                     }
                     let (_, painter) = slot.as_mut().expect("painter initialized");
-                    let (shared_handle, bounds) =
+                    let (shared_handle, _) =
                         painter.render(&mut cap.target, &engine.text.atlas, &draw)?;
-                    Ok::<_, String>(frame::Captured {
-                        shared_handle,
-                        bounds,
-                    })
+                    Ok::<_, String>(frame::Captured { shared_handle })
                 })?
             };
 
@@ -524,15 +516,13 @@ impl SurfaceRenderer {
                 }
                 let painter = slot.as_mut().expect("vulkan painter");
                 let texture = painter.render_rgba(&engine.text.atlas, &draw)?;
-                let bounds = draw.capture_bounds;
-                Ok::<_, String>(frame::Captured { texture, bounds })
+                Ok::<_, String>(frame::Captured { texture })
             })?;
 
             (key, captured)
         };
 
         backend.upload_surface(kind, &captured, Rc::clone(&capture))?;
-        let bounds = captured.bounds;
         if backend.defers_submission() {
             self.pending_frame = Some(PendingFrame {
                 key,
@@ -544,7 +534,6 @@ impl SurfaceRenderer {
         capture.borrow_mut().submitted(&captured)?;
         self.visible_frame = true;
         self.retained_key = Some(key);
-        self.output_bounds = Some(bounds);
         Ok(true)
     }
 
@@ -592,17 +581,43 @@ impl SurfaceRenderer {
         {
             self.visible_frame = true;
             self.retained_key = Some(pending.key);
-            self.output_bounds = Some(pending.frame.bounds);
         } else {
             self.visible_frame = false;
         }
     }
+}
 
-    #[cfg(windows)]
-    pub fn output_bounds(&self) -> [u32; 4] {
-        self.output_bounds
-            .unwrap_or([0, 0, self.surface.size().0, self.surface.size().1])
-    }
+#[cfg(windows)]
+pub(crate) fn render_ocr_result_direct(
+    app: &AppHandle,
+    adapter_index: u32,
+    target: &mut frame::Capture,
+    key: SurfaceKey,
+    dark: bool,
+    scene: &crate::vr_overlay::ocr_plane::OcrScene,
+) -> Result<(SurfaceLayout, frame::Captured), String> {
+    let hub = app.state::<SurfaceHub>();
+    let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&hub.0);
+    let (layout, draw) = crate::vr_overlay::gpu_ui::views::passive::render_ocr_result(
+        &mut inner.engine.text,
+        key,
+        dark,
+        scene,
+    );
+    layout.validate(SurfaceId::OcrResult)?;
+    let shared_handle = D3D11_PAINTER.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.as_ref().is_none_or(|(idx, _)| *idx != adapter_index) {
+            let painter =
+                crate::vr_overlay::gpu_ui::painter_d3d11::D3d11Painter::new(adapter_index)?;
+            *slot = Some((adapter_index, painter));
+        }
+        let (_, painter) = slot.as_mut().expect("painter initialized");
+        let (shared_handle, _) =
+            painter.render(&mut target.target, &inner.engine.text.atlas, &draw)?;
+        Ok::<_, String>(shared_handle)
+    })?;
+    Ok((layout, frame::Captured { shared_handle }))
 }
 
 #[cfg(all(windows, debug_assertions, feature = "vr-preview"))]

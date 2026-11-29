@@ -1,27 +1,20 @@
-use super::{ocr_capture::EyeCapture, ocr_geometry::Homography, transform};
+use super::{
+    ocr_capture::{EyeCapture, eye_ray},
+    ocr_geometry::Homography,
+    ocr_stereo::{StereoPoint, estimate_block_depths},
+    transform,
+};
 use serde::Serialize;
 use std::sync::Arc;
 use vrcs_core::ocr::{TextBlock, TranslatedBlock};
+
+pub const MAX_OCR_PLANES: usize = 4;
 
 #[derive(Clone, PartialEq)]
 pub struct PlaneOverlay {
     pub pose: [[f32; 4]; 3],
     pub width_m: f32,
     pub texel_aspect: f32,
-}
-
-impl PlaneOverlay {
-    pub fn cropped(&self, [l, t, r, b]: [u32; 4], [width, height]: [u32; 2]) -> Self {
-        let mut plane = self.clone();
-        let dx = ((l + r) as f32 / (2. * width as f32) - 0.5) * self.width_m;
-        let dy = (0.5 - (t + b) as f32 / (2. * height as f32)) * self.width_m * height as f32
-            / (width as f32 * self.texel_aspect);
-        for row in &mut plane.pose {
-            row[3] += row[0] * dx + row[1] * dy;
-        }
-        plane.width_m *= (r - l) as f32 / width as f32;
-        plane
-    }
 }
 
 pub type Quad = [[f32; 2]; 4];
@@ -48,155 +41,114 @@ pub struct OcrPresentation {
     pub blocks: Vec<TranslatedBlock>,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StereoDiagnostics {
+    pub vertical_residual_median_px: f32,
+    pub total_samples: usize,
+    pub total_matched: usize,
+}
+
+pub fn scene_texture_size(aspect: f32) -> (u32, u32) {
+    let aspect = if aspect.is_finite() && aspect > 0.0 {
+        aspect.clamp(0.15, 6.67)
+    } else {
+        1.0
+    };
+    let align16 = |v: f32| (((v.round() as u32).clamp(256, 2048) + 15) & !15).min(2048);
+    if aspect >= 1.0 {
+        (2048, align16(2048.0 / aspect))
+    } else {
+        (align16(2048.0 * aspect), 2048)
+    }
+}
+
 #[derive(Default)]
 pub struct PlaneRenderer {
     geometry: Option<Geometry>,
 }
 
-struct GroupMatch {
-    matched: bool,
-    translation_peer: Option<usize>,
-    on_plane: bool,
+struct PlaneSpec {
+    center: [f32; 3],
+    normal: [f32; 3],
+    block_indices: Vec<usize>,
 }
 
 struct Geometry {
     eyes: [EyeCapture; 2],
-    sources: [Vec<(TextBlock, Vec<TextBlock>)>; 2],
-    primary: usize,
-    right_id_offset: usize,
-    plane: Option<([f32; 3], [f32; 3])>,
-    groups: Vec<GroupMatch>,
-    paired_right: Vec<bool>,
+    sources: Vec<(TextBlock, Vec<TextBlock>)>,
+    planes: Vec<PlaneSpec>,
+    diagnostics: StereoDiagnostics,
 }
 
 impl Geometry {
-    fn matches(&self, eyes: &[EyeCapture; 2], blocks: &[Vec<TranslatedBlock>; 2]) -> bool {
+    fn matches(&self, eyes: &[EyeCapture; 2], blocks: &[TranslatedBlock]) -> bool {
         self.eyes.iter().zip(eyes).all(|(a, b)| {
             a.image.width == b.image.width
                 && a.image.height == b.image.height
                 && a.projection == b.projection
                 && a.eye_to_head == b.eye_to_head
                 && a.head_pose == b.head_pose
-        }) && self.sources.iter().zip(blocks).all(|(sources, groups)| {
-            sources.len() == groups.len()
-                && sources
-                    .iter()
-                    .zip(groups)
-                    .all(|((source, fragments), group)| {
-                        source == &group.source && fragments == &group.fragments
-                    })
-        })
+        }) && self.sources.len() == blocks.len()
+            && self
+                .sources
+                .iter()
+                .zip(blocks)
+                .all(|((source, fragments), group)| {
+                    source == &group.source && fragments == &group.fragments
+                })
     }
 
-    fn new(eyes: &[EyeCapture; 2], blocks: &[Vec<TranslatedBlock>; 2]) -> Self {
-        let completeness = blocks.each_ref().map(|groups| {
-            (
-                groups
-                    .iter()
-                    .map(|group| group.fragments().len())
-                    .sum::<usize>(),
-                groups
-                    .iter()
-                    .map(|group| group.fragments().len())
-                    .max()
-                    .unwrap_or(0),
-            )
-        });
-        let primary = usize::from(completeness[1] > completeness[0]);
-        let ordered_eyes = &[&eyes[primary], &eyes[1 - primary]];
-        let ordered_blocks = &[&blocks[primary], &blocks[1 - primary]];
-        let eye_pose = transform::compose(ordered_eyes[0].head_pose, ordered_eyes[0].eye_to_head);
-        let to_reference = transform::inverse(eye_pose);
-        let fragments: [Vec<_>; 2] = ordered_blocks.each_ref().map(|groups| {
-            groups
-                .iter()
-                .enumerate()
-                .flat_map(|(index, group)| {
-                    group
-                        .fragments()
-                        .iter()
-                        .map(move |fragment| (index, fragment))
-                })
-                .collect()
-        });
-        let matches = match_blocks(ordered_eyes, &fragments, to_reference);
-        let points: Vec<_> = matches.iter().map(|(_, _, point)| *point).collect();
-        let other_pose = transform::compose(
-            to_reference,
-            transform::compose(ordered_eyes[1].head_pose, ordered_eyes[1].eye_to_head),
-        );
-        let baseline = other_pose.map(|row| row[3]);
-        // Cache source geometry independently of streamed translations.
-        let error_per_m2 = ordered_eyes
+    fn new(eyes: &[EyeCapture; 2], blocks: &[TranslatedBlock]) -> Self {
+        let block_fragments: Vec<Vec<Quad>> = blocks
             .iter()
-            .map(|eye| (eye.projection[1] - eye.projection[0]) / eye.image.width as f32)
-            .sum::<f32>()
-            * 0.5
-            / dot(baseline, baseline).sqrt();
-        let plane = fit_plane(&points, error_per_m2);
-        let mut paired_right = vec![false; ordered_blocks[1].len()];
-        let groups = ordered_blocks[0]
-            .iter()
-            .enumerate()
-            .map(|(left, group)| {
-                let member_matches: Vec<_> = matches
-                    .iter()
-                    .filter(|(member, _, _)| fragments[0][*member].0 == left)
-                    .collect();
-                let text = normalized_text(&group.source.text);
-                let related: Vec<_> = ordered_blocks[1]
-                    .iter()
-                    .enumerate()
-                    .filter(|(right, other)| {
-                        member_matches
-                            .iter()
-                            .any(|(_, member, _)| fragments[1][*member].0 == *right)
-                            && (text == normalized_text(&other.source.text)
-                                || member_matches
-                                    .iter()
-                                    .filter(|(_, member, _)| fragments[1][*member].0 == *right)
-                                    .count()
-                                    == other.fragments().len())
-                    })
-                    .map(|(right, _)| right)
-                    .collect();
-                for &right in &related {
-                    paired_right[right] = true;
-                }
-                let translation_peer = related
-                    .iter()
-                    .copied()
-                    .find(|&right| text == normalized_text(&ordered_blocks[1][right].source.text));
-                let on_plane = plane.is_some_and(|(center, normal)| {
-                    member_matches.iter().all(|(_, _, point)| {
-                        dot(sub(*point, center), normal).abs()
-                            <= plane_tolerance(-center[2], error_per_m2)
-                    })
-                });
-                GroupMatch {
-                    matched: !related.is_empty(),
-                    translation_peer,
-                    on_plane,
-                }
-            })
+            .map(|b| b.fragments().iter().map(|f| f.polygon).collect())
             .collect();
+        let depth_map = estimate_block_depths(&[&eyes[0], &eyes[1]], &block_fragments);
+        let diagnostics = StereoDiagnostics {
+            vertical_residual_median_px: depth_map.vertical_residual_median_px,
+            total_samples: depth_map.total_samples,
+            total_matched: depth_map.total_matched,
+        };
+
+        let eye0_pose = transform::compose(eyes[0].head_pose, eyes[0].eye_to_head);
+        let to_eye0 = transform::inverse(eye0_pose);
+        let eye1_pose = transform::compose(eyes[1].head_pose, eyes[1].eye_to_head);
+        let eye1_in_eye0 = transform::compose(to_eye0, eye1_pose);
+        let baseline_vec = eye1_in_eye0.map(|row| row[3]);
+        let baseline = dot(baseline_vec, baseline_vec).sqrt().max(0.01);
+        let pixel_rad = eyes
+            .iter()
+            .map(|eye| (eye.projection[1] - eye.projection[0]) / eye.image.width.max(1) as f32)
+            .sum::<f32>()
+            * 0.5;
+        let err_per_m2 = pixel_rad / baseline;
+
+        let world_up_eye0 =
+            normalize([to_eye0[0][1], to_eye0[1][1], to_eye0[2][1]]).unwrap_or([0.0, 1.0, 0.0]);
+
+        let clean_blocks: Vec<Vec<InvPoint>> = depth_map
+            .block_points
+            .iter()
+            .map(|pts| clean_block_points(pts, err_per_m2))
+            .collect();
+
+        let planes = extract_planes(
+            eyes[0].image.width,
+            eyes[0].image.height,
+            blocks,
+            &clean_blocks,
+            err_per_m2,
+            world_up_eye0,
+        );
+
         Self {
             eyes: eyes.each_ref().map(EyeCapture::calibration),
-            sources: blocks.each_ref().map(|groups| {
-                groups
-                    .iter()
-                    .map(|group| (group.source.clone(), group.fragments.clone()))
-                    .collect()
-            }),
-            primary,
-            right_id_offset: ordered_blocks[0]
+            sources: blocks
                 .iter()
-                .map(|block| block.source.id)
-                .max()
-                .map_or(0, |id| id + 1),
-            plane,
-            groups,
-            paired_right,
+                .map(|g| (g.source.clone(), g.fragments.clone()))
+                .collect(),
+            planes,
+            diagnostics,
         }
     }
 }
@@ -205,11 +157,18 @@ impl PlaneRenderer {
     pub fn render(
         &mut self,
         eyes: &[EyeCapture; 2],
-        blocks: &[Vec<TranslatedBlock>; 2],
+        blocks: &[TranslatedBlock],
         opacity: f32,
         source_view: bool,
-    ) -> Result<(Option<OcrPresentation>, Vec<TranslatedBlock>), String> {
-        if blocks.iter().any(|eye| eye.len() > 256) {
+    ) -> Result<
+        (
+            Vec<OcrPresentation>,
+            Vec<TranslatedBlock>,
+            StereoDiagnostics,
+        ),
+        String,
+    > {
+        if blocks.len() > 256 {
             return Err("OCR render exceeds the block limit".into());
         }
         if self
@@ -220,315 +179,511 @@ impl PlaneRenderer {
             self.geometry = Some(Geometry::new(eyes, blocks));
         }
         let geometry = self.geometry.as_ref().unwrap();
-        let blocks = &[&blocks[geometry.primary], &blocks[1 - geometry.primary]];
-        let Some((center, normal)) = geometry.plane else {
-            let fallback = blocks
-                .iter()
-                .enumerate()
-                .flat_map(|(eye, groups)| {
-                    groups.iter().cloned().map(move |mut group| {
-                        if eye == 1 {
-                            group.source.id += geometry.right_id_offset;
-                        }
-                        group
-                    })
-                })
-                .collect();
-            return Ok((None, fallback));
-        };
-        let mut selected = Vec::new();
-        let mut fallback = Vec::new();
-        for (group, matched) in blocks[0].iter().zip(&geometry.groups) {
-            if !matched.matched {
-                fallback.push(group.clone());
-                continue;
-            }
-            let mut block = group.clone();
-            let other = matched.translation_peer.map(|right| &blocks[1][right]);
-            for (target, translation) in block.translations.iter_mut().enumerate() {
-                if translation
-                    .text
-                    .as_deref()
-                    .is_some_and(|text| !text.trim().is_empty())
-                {
-                    continue;
-                }
-                if let Some(ready) = other
-                    .and_then(|other| other.translations.get(target))
-                    .filter(|other| {
-                        other.target_language == translation.target_language
-                            && other
-                                .text
-                                .as_deref()
-                                .is_some_and(|text| !text.trim().is_empty())
-                    })
-                {
-                    *translation = ready.clone();
-                }
-            }
-            if matched.on_plane {
-                selected.push(block);
-            } else {
-                fallback.push(block);
-            }
-        }
-        fallback.extend(
-            blocks[1]
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| !geometry.paired_right[*index])
-                .map(|(_, block)| {
-                    let mut block = block.clone();
-                    block.source.id += geometry.right_id_offset;
-                    block
-                }),
-        );
-        let excluded: Vec<_> = blocks[0]
-            .iter()
-            .filter(|group| {
-                !selected
-                    .iter()
-                    .any(|block| block.source.id == group.source.id)
-            })
-            .cloned()
-            .collect();
-        let eye = &geometry.eyes[geometry.primary];
+        let eye = &geometry.eyes[0];
         let eye_pose = transform::compose(eye.head_pose, eye.eye_to_head);
-        let (presentation, unplaced) = build_scene(
-            eye,
-            eye_pose,
-            &selected,
-            &excluded,
-            center,
-            normal,
-            opacity,
-            source_view,
-        );
-        fallback.extend(
-            selected
-                .into_iter()
-                .filter(|block| unplaced.contains(&block.source.id)),
-        );
-        Ok((presentation, fallback))
+
+        let mut assigned = vec![false; blocks.len()];
+        let mut presentations = Vec::new();
+        let mut fallback = Vec::new();
+
+        for spec in &geometry.planes {
+            let mut selected = Vec::with_capacity(spec.block_indices.len());
+            for &bi in &spec.block_indices {
+                assigned[bi] = true;
+                selected.push(blocks[bi].clone());
+            }
+            let (presentation, unplaced) = build_scene(
+                eye,
+                eye_pose,
+                &selected,
+                &[],
+                spec.center,
+                spec.normal,
+                opacity,
+                source_view,
+            );
+            if let Some(presentation) = presentation {
+                presentations.push(presentation);
+                fallback.extend(
+                    selected
+                        .into_iter()
+                        .filter(|b| unplaced.contains(&b.source.id)),
+                );
+            } else {
+                fallback.extend(selected);
+            }
+        }
+
+        for (bi, is_assigned) in assigned.iter().enumerate() {
+            if !is_assigned {
+                fallback.push(blocks[bi].clone());
+            }
+        }
+
+        Ok((presentations, fallback, geometry.diagnostics))
     }
 }
 
-#[cfg(test)]
-fn render(
-    eyes: &[EyeCapture; 2],
-    blocks: &[Vec<TranslatedBlock>; 2],
-    opacity: f32,
-    source_view: bool,
-) -> Result<(Option<OcrPresentation>, Vec<TranslatedBlock>), String> {
-    PlaneRenderer::default().render(eyes, blocks, opacity, source_view)
+#[derive(Clone, Copy)]
+struct InvPoint {
+    tx: f32,
+    ty: f32,
+    rho: f32,
+    weight: f32,
 }
 
-fn match_blocks(
-    eyes: &[&EyeCapture; 2],
-    blocks: &[Vec<(usize, &TextBlock)>; 2],
-    to_reference: [[f32; 4]; 3],
-) -> Vec<(usize, usize, [f32; 3])> {
-    let texts = blocks.each_ref().map(|blocks| {
-        blocks
-            .iter()
-            .map(|(_, block)| normalized_text(&block.text))
-            .collect::<Vec<_>>()
-    });
-    let centers = blocks.each_ref().map(|blocks| {
-        blocks
-            .iter()
-            .map(|(_, block)| {
-                std::array::from_fn(|c| block.polygon.iter().map(|p| p[c]).sum::<f32>() * 0.25)
-            })
-            .collect::<Vec<[f32; 2]>>()
-    });
-    let mut left_best = vec![None::<(usize, [f32; 3], f32)>; blocks[0].len()];
-    let mut right_best = vec![None::<(usize, f32)>; blocks[1].len()];
-    for (left, text) in texts[0].iter().enumerate() {
-        if text.is_empty() {
-            continue;
+impl InvPoint {
+    fn from_stereo(pt: &StereoPoint) -> Option<Self> {
+        let z = -pt.point_eye0[2];
+        if !z.is_finite() || !(0.20..=20.0).contains(&z) {
+            return None;
         }
-        for (right, other) in texts[1].iter().enumerate() {
-            if text != other {
-                continue;
-            }
-            let Some((point, score)) =
-                triangulate(eyes, [centers[0][left], centers[1][right]], to_reference)
-            else {
-                continue;
-            };
-            if left_best[left].is_none_or(|(_, _, best)| score < best) {
-                left_best[left] = Some((right, point, score));
-            }
-            if right_best[right].is_none_or(|(_, best)| score < best) {
-                right_best[right] = Some((left, score));
-            }
-        }
-    }
-    // Mutual nearest rays disambiguate repeated labels without reusing a block.
-    left_best
-        .into_iter()
-        .enumerate()
-        .filter_map(|(left, best)| {
-            let (right, point, _) = best?;
-            (right_best[right]?.0 == left).then_some((left, right, point))
+        let rho = 1.0 / z;
+        Some(Self {
+            tx: pt.point_eye0[0] * rho,
+            ty: pt.point_eye0[1] * rho,
+            rho,
+            weight: pt.confidence.clamp(0.5, 1.0),
         })
-        .collect()
+    }
 }
 
-fn normalized_text(text: &str) -> String {
-    text.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
+fn rho_tolerance(rho: f32, err_per_m2: f32) -> f32 {
+    (0.45 * err_per_m2).min(0.045) + 0.015 * rho.max(0.05)
 }
 
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    (0..3).map(|i| a[i] * b[i]).sum()
-}
-fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    std::array::from_fn(|i| a[i] - b[i])
-}
-fn scaled_add(a: [f32; 3], b: [f32; 3], scale: f32) -> [f32; 3] {
-    std::array::from_fn(|i| a[i] + b[i] * scale)
-}
-fn normalize(v: [f32; 3]) -> Option<[f32; 3]> {
-    let length = dot(v, v).sqrt();
-    (length.is_finite() && length > 1e-6).then(|| v.map(|x| x / length))
+fn clean_block_points(pts: &[StereoPoint], err_per_m2: f32) -> Vec<InvPoint> {
+    let mut inv: Vec<InvPoint> = pts.iter().filter_map(InvPoint::from_stereo).collect();
+    if inv.len() < 3 {
+        return inv;
+    }
+    let mut rhos: Vec<f32> = inv.iter().map(|p| p.rho).collect();
+    rhos.sort_by(f32::total_cmp);
+    let med = rhos[rhos.len() / 2];
+    let tol = 2.0 * rho_tolerance(med, err_per_m2);
+    inv.retain(|p| (p.rho - med).abs() <= tol);
+    inv
 }
 
-fn ray(eye: &EyeCapture, pixel: [f32; 2]) -> Option<[f32; 3]> {
-    let [l, r, t, b] = eye.projection;
-    if eye.image.width == 0
-        || eye.image.height == 0
-        || l >= r
-        || t >= b
-        || !eye
-            .projection
-            .iter()
-            .chain(pixel.iter())
-            .all(|v| v.is_finite())
-        || pixel[0] < 0.
-        || pixel[1] < 0.
-        || pixel[0] > eye.image.width as f32
-        || pixel[1] > eye.image.height as f32
-    {
+#[derive(Clone, Copy)]
+struct InvPlane {
+    a: f32,
+    b: f32,
+    c: f32,
+}
+
+impl InvPlane {
+    #[inline]
+    fn eval(&self, tx: f32, ty: f32) -> f32 {
+        self.a * tx + self.b * ty + self.c
+    }
+
+    fn to_center_normal(self, points: &[InvPoint]) -> Option<([f32; 3], [f32; 3])> {
+        let normal = normalize([-self.a, -self.b, self.c])?;
+        if normal[2] < 0.35 {
+            return None;
+        }
+        let mean_tx = points.iter().map(|p| p.tx).sum::<f32>() / points.len().max(1) as f32;
+        let mean_ty = points.iter().map(|p| p.ty).sum::<f32>() / points.len().max(1) as f32;
+        let rho_center = self.eval(mean_tx, mean_ty);
+        if !rho_center.is_finite() || !(0.05..=5.0).contains(&rho_center) {
+            return None;
+        }
+        let z = -1.0 / rho_center;
+        let center = [mean_tx * -z, mean_ty * -z, z];
+        Some((center, normal))
+    }
+}
+
+fn solve_3x3(mut m: [[f64; 4]; 3]) -> Option<[f32; 3]> {
+    for col in 0..3 {
+        let pivot = (col..3).max_by(|&a, &b| m[a][col].abs().total_cmp(&m[b][col].abs()))?;
+        if m[pivot][col].abs() < 1e-10 {
+            return None;
+        }
+        m.swap(col, pivot);
+        let div = m[col][col];
+        for v in &mut m[col][col..] {
+            *v /= div;
+        }
+        let prow = m[col];
+        for (r, row) in m.iter_mut().enumerate() {
+            if r == col {
+                continue;
+            }
+            let f = row[col];
+            for (v, pv) in row[col..].iter_mut().zip(&prow[col..]) {
+                *v -= f * pv;
+            }
+        }
+    }
+    Some([m[0][3] as f32, m[1][3] as f32, m[2][3] as f32])
+}
+
+fn solve_2x2(m: [[f64; 3]; 2]) -> Option<[f32; 2]> {
+    let det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
+    if det.abs() < 1e-10 {
         return None;
     }
     Some([
-        l + (r - l) * pixel[0] / eye.image.width as f32,
-        -(t + (b - t) * pixel[1] / eye.image.height as f32),
-        -1.,
+        ((m[0][2] * m[1][1] - m[0][1] * m[1][2]) / det) as f32,
+        ((m[0][0] * m[1][2] - m[0][2] * m[1][0]) / det) as f32,
     ])
 }
 
-fn triangulate(
-    eyes: &[&EyeCapture; 2],
-    pixels: [[f32; 2]; 2],
-    to_reference: [[f32; 4]; 3],
-) -> Option<([f32; 3], f32)> {
-    let mut origins = [[0.; 3]; 2];
-    let mut directions = [[0.; 3]; 2];
-    for index in 0..2 {
-        let pose = transform::compose(
-            to_reference,
-            transform::compose(eyes[index].head_pose, eyes[index].eye_to_head),
-        );
-        let local = ray(eyes[index], pixels[index])?;
-        origins[index] = pose.map(|row| row[3]);
-        directions[index] = normalize(std::array::from_fn(|r| {
-            (0..3).map(|c| pose[r][c] * local[c]).sum()
-        }))?;
-    }
-    let between = sub(origins[1], origins[0]);
-    let cosine = dot(directions[0], directions[1]);
-    let denominator = 1. - cosine * cosine;
-    if denominator <= 1e-6 {
+fn fit_yaw_only_plane(points: &[InvPoint], weights: &[f32], up: [f32; 3]) -> Option<InvPlane> {
+    if up[1].abs() < 0.25 {
         return None;
     }
-    let distance =
-        (dot(between, directions[0]) - cosine * dot(between, directions[1])) / denominator;
-    let other_distance = cosine * distance - dot(between, directions[1]);
-    if distance <= 0. || other_distance <= 0. {
-        return None;
+    let kx = up[0] / up[1];
+    let kz = up[2] / up[1];
+    let mut m = [[0.0_f64; 3]; 2];
+    for (p, &w) in points.iter().zip(weights) {
+        let w = w as f64;
+        let x = (p.tx - p.ty * kx) as f64;
+        let y = (1.0 + p.ty * kz) as f64;
+        let r = p.rho as f64;
+        m[0][0] += w * x * x;
+        m[0][1] += w * x * y;
+        m[0][2] += w * x * r;
+        m[1][1] += w * y * y;
+        m[1][2] += w * y * r;
     }
-    let a = scaled_add(origins[0], directions[0], distance);
-    let b = scaled_add(origins[1], directions[1], other_distance);
-    let gap = sub(a, b);
-    if dot(gap, gap).sqrt() > 0.02 + distance * 0.005 {
-        return None;
-    }
-    let point = std::array::from_fn(|i| (a[i] + b[i]) * 0.5);
-    (point.iter().all(|v| v.is_finite()) && (0.15..=20.).contains(&-point[2])).then_some((
-        point,
-        denominator + dot(gap, gap) / (distance * other_distance),
-    ))
+    m[1][0] = m[0][1];
+    let [a, c] = solve_2x2(m)?;
+    let b = c * kz - a * kx;
+    Some(InvPlane { a, b, c })
 }
 
-fn plane_tolerance(depth: f32, error_per_m2: f32) -> f32 {
-    0.03 + depth * 0.01 + (depth * depth * error_per_m2).min(depth * 0.2)
+fn fit_full_plane(points: &[InvPoint], weights: &[f32]) -> Option<InvPlane> {
+    let mut m = [[0.0_f64; 4]; 3];
+    for (p, &w) in points.iter().zip(weights) {
+        let w = w as f64;
+        let x = p.tx as f64;
+        let y = p.ty as f64;
+        let r = p.rho as f64;
+        m[0][0] += w * x * x;
+        m[0][1] += w * x * y;
+        m[0][2] += w * x;
+        m[0][3] += w * x * r;
+        m[1][1] += w * y * y;
+        m[1][2] += w * y;
+        m[1][3] += w * y * r;
+        m[2][2] += w;
+        m[2][3] += w * r;
+    }
+    m[1][0] = m[0][1];
+    m[2][0] = m[0][2];
+    m[2][1] = m[1][2];
+    let [a, b, c] = solve_3x3(m)?;
+    Some(InvPlane { a, b, c })
 }
 
-fn fit_plane(points: &[[f32; 3]], error_per_m2: f32) -> Option<([f32; 3], [f32; 3])> {
-    if let Some(plane) = least_squares_plane(points, error_per_m2) {
-        return Some(plane);
+fn fit_flat_plane(points: &[InvPoint], weights: &[f32]) -> Option<InvPlane> {
+    let mut w_sum = 0.0_f32;
+    let mut r_sum = 0.0_f32;
+    for (p, &w) in points.iter().zip(weights) {
+        w_sum += w;
+        r_sum += w * p.rho;
     }
+    (w_sum > 1e-6).then_some(InvPlane {
+        a: 0.0,
+        b: 0.0,
+        c: r_sum / w_sum,
+    })
+}
+
+fn refine_irls(
+    points: &[InvPoint],
+    err_per_m2: f32,
+    up: [f32; 3],
+) -> Option<(InvPlane, [f32; 3], [f32; 3])> {
     if points.is_empty() {
         return None;
     }
-    let mut depths: Vec<_> = points.iter().map(|p| -p[2]).collect();
-    depths.sort_by(f32::total_cmp);
-    let depth = depths[depths.len() / 2];
-    let inliers: Vec<_> = points
+    let mut weights: Vec<f32> = points.iter().map(|p| p.weight).collect();
+    let n = points.len() as f32;
+    let mean_tx = points.iter().map(|p| p.tx).sum::<f32>() / n;
+    let mean_ty = points.iter().map(|p| p.ty).sum::<f32>() / n;
+    let var_tx = points.iter().map(|p| (p.tx - mean_tx).powi(2)).sum::<f32>() / n;
+    let var_ty = points.iter().map(|p| (p.ty - mean_ty).powi(2)).sum::<f32>() / n;
+    let cov_xy = points
         .iter()
-        .copied()
-        .filter(|p| (-p[2] - depth).abs() <= plane_tolerance(depth, error_per_m2))
-        .collect();
-    if inliers.len() < (points.len() * 2).div_ceil(3) {
-        return None;
+        .map(|p| (p.tx - mean_tx) * (p.ty - mean_ty))
+        .sum::<f32>()
+        / n;
+    let det_xy = var_tx * var_ty - cov_xy * cov_xy;
+
+    let mut rhos: Vec<f32> = points.iter().map(|p| p.rho).collect();
+    rhos.sort_by(f32::total_cmp);
+    let huber_delta = (rho_tolerance(rhos[rhos.len() / 2], err_per_m2) * 0.5).max(0.005);
+
+    let fit_once = |w: &[f32]| -> Option<InvPlane> {
+        if points.len() >= 4
+            && var_ty >= 0.035_f32.powi(2)
+            && det_xy > 1e-8
+            && let Some(pl) = fit_full_plane(points, w)
+            && pl.to_center_normal(points).is_some()
+        {
+            return Some(pl);
+        }
+        if points.len() >= 3
+            && var_tx >= 0.035_f32.powi(2)
+            && let Some(pl) = fit_yaw_only_plane(points, w, up)
+            && pl.to_center_normal(points).is_some()
+        {
+            return Some(pl);
+        }
+        fit_flat_plane(points, w)
+    };
+
+    let mut plane = fit_once(&weights)?;
+    for _ in 0..3 {
+        for (i, p) in points.iter().enumerate() {
+            let err = (p.rho - plane.eval(p.tx, p.ty)).abs();
+            let huber = if err <= huber_delta {
+                1.0
+            } else {
+                huber_delta / err
+            };
+            weights[i] = p.weight * huber;
+        }
+        if let Some(next) = fit_once(&weights) {
+            plane = next;
+        }
     }
-    least_squares_plane(&inliers, error_per_m2)
+    let (center, normal) = plane.to_center_normal(points)?;
+    Some((plane, center, normal))
 }
 
-fn least_squares_plane(points: &[[f32; 3]], error_per_m2: f32) -> Option<([f32; 3], [f32; 3])> {
-    if points.is_empty() {
+fn ransac_plane(
+    points: &[InvPoint],
+    block_slices: &[&[InvPoint]],
+    err_per_m2: f32,
+    up: [f32; 3],
+) -> Option<(InvPlane, [f32; 3], [f32; 3])> {
+    if points.len() < 3 {
         return None;
     }
-    let center: [f32; 3] =
-        std::array::from_fn(|i| points.iter().map(|p| p[i]).sum::<f32>() / points.len() as f32);
-    let depth = -center[2];
-    let (mut xx, mut xy, mut yy, mut xz, mut yz) = (0., 0., 0., 0., 0.);
-    for p in points {
-        let [x, y, z] = sub(*p, center);
-        xx += x * x;
-        xy += x * y;
-        yy += y * y;
-        xz += x * z;
-        yz += y * z;
-    }
-    let denominator = xx * yy - xy * xy;
-    // A single word or collinear rows determine depth, but not a surface tilt.
-    let mut normal = if points.len() >= 3 && denominator > 1e-8 {
-        normalize([
-            -(xz * yy - yz * xy) / denominator,
-            -(yz * xx - xz * xy) / denominator,
-            1.,
-        ])?
-    } else {
-        [0., 0., 1.]
-    };
-    let fits = |normal: [f32; 3]| {
-        points
-            .iter()
-            .all(|p| dot(sub(*p, center), normal).abs() <= plane_tolerance(depth, error_per_m2))
-    };
-    if normal[2] < 0.25 || !fits(normal) {
-        if !fits([0., 0., 1.]) {
-            return None;
+    let mut rhos: Vec<f32> = points.iter().map(|p| p.rho).collect();
+    rhos.sort_by(f32::total_cmp);
+    let med_rho = rhos[rhos.len() / 2];
+    let tol = rho_tolerance(med_rho, err_per_m2);
+
+    let mut candidates = vec![InvPlane {
+        a: 0.0,
+        b: 0.0,
+        c: med_rho,
+    }];
+    for &blk in block_slices {
+        if blk.is_empty() {
+            continue;
         }
-        normal = [0., 0., 1.];
+        let mut br: Vec<f32> = blk.iter().map(|p| p.rho).collect();
+        br.sort_by(f32::total_cmp);
+        candidates.push(InvPlane {
+            a: 0.0,
+            b: 0.0,
+            c: br[br.len() / 2],
+        });
+        if blk.len() >= 3
+            && let Some((pl, _, _)) = refine_irls(blk, err_per_m2, up)
+        {
+            candidates.push(pl);
+        }
     }
-    Some((center, normal))
+
+    // Stratified 2-point yaw-only candidates (for single-line horizontal banners).
+    let n = points.len();
+    let step2 = (n / 12).max(1);
+    'yaw_loop: for i in (0..n).step_by(step2) {
+        for j in (i + 1..n).step_by(step2) {
+            if (points[i].tx - points[j].tx).abs() < 0.04 {
+                continue;
+            }
+            if let Some(pl) = fit_yaw_only_plane(&[points[i], points[j]], &[1.0, 1.0], up)
+                && pl.to_center_normal(points).is_some()
+            {
+                candidates.push(pl);
+                if candidates.len() >= 25 {
+                    break 'yaw_loop;
+                }
+            }
+        }
+    }
+
+    // Stratified 3-point plane candidates distributed across all unassigned points.
+    let step3 = (n / 8).max(1);
+    'full_loop: for i in (0..n).step_by(step3) {
+        for j in (i + step3..n).step_by(step3) {
+            for k in (j + step3..n).step_by(step3) {
+                if let Some(pl) =
+                    fit_full_plane(&[points[i], points[j], points[k]], &[1.0, 1.0, 1.0])
+                    && pl.to_center_normal(points).is_some()
+                {
+                    candidates.push(pl);
+                    if candidates.len() >= 72 {
+                        break 'full_loop;
+                    }
+                }
+            }
+        }
+    }
+
+    let mut best_count = 0usize;
+    let mut best_cost = f32::INFINITY;
+    let mut best_inliers = Vec::new();
+    let tol_sq = tol * tol;
+    for cand in candidates {
+        let mut inliers = Vec::new();
+        let mut cost = 0.0_f32;
+        for &p in points {
+            let d = (p.rho - cand.eval(p.tx, p.ty)).abs();
+            if d <= tol {
+                inliers.push(p);
+                cost += d * d;
+            } else {
+                cost += tol_sq;
+            }
+        }
+        if inliers.len() > best_count || (inliers.len() == best_count && cost < best_cost) {
+            best_count = inliers.len();
+            best_cost = cost;
+            best_inliers = inliers;
+        }
+    }
+    if best_inliers.len() < 3 {
+        return None;
+    }
+    refine_irls(&best_inliers, err_per_m2, up)
+}
+
+fn quad_center(quad: Quad) -> [f32; 2] {
+    [
+        quad.iter().map(|p| p[0]).sum::<f32>() * 0.25,
+        quad.iter().map(|p| p[1]).sum::<f32>() * 0.25,
+    ]
+}
+
+fn extract_planes(
+    img_w: u32,
+    img_h: u32,
+    blocks: &[TranslatedBlock],
+    clean_blocks: &[Vec<InvPoint>],
+    err_per_m2: f32,
+    up: [f32; 3],
+) -> Vec<PlaneSpec> {
+    let mut assigned = vec![false; blocks.len()];
+    let mut planes: Vec<PlaneSpec> = Vec::new();
+
+    for _ in 0..MAX_OCR_PLANES {
+        let block_slices: Vec<&[InvPoint]> = clean_blocks
+            .iter()
+            .enumerate()
+            .filter(|(bi, pts)| !assigned[*bi] && pts.len() >= 3)
+            .map(|(_, pts)| pts.as_slice())
+            .collect();
+        let pool: Vec<InvPoint> = block_slices
+            .iter()
+            .flat_map(|pts| pts.iter().copied())
+            .collect();
+        let Some((inv_plane, center, normal)) = ransac_plane(&pool, &block_slices, err_per_m2, up)
+        else {
+            break;
+        };
+
+        let mut members = Vec::new();
+        for (bi, pts) in clean_blocks.iter().enumerate() {
+            if assigned[bi] || pts.len() < 3 {
+                continue;
+            }
+            let inliers = pts
+                .iter()
+                .filter(|p| {
+                    let pred = inv_plane.eval(p.tx, p.ty);
+                    pred > 0.05 && (p.rho - pred).abs() <= rho_tolerance(pred, err_per_m2)
+                })
+                .count();
+            if inliers * 2 >= pts.len() && inliers >= 2 {
+                members.push(bi);
+            }
+        }
+        if members.is_empty() {
+            break;
+        }
+        // Final refit using all clean points from the assigned member blocks.
+        let member_pts: Vec<InvPoint> = members
+            .iter()
+            .flat_map(|&bi| clean_blocks[bi].iter().copied())
+            .collect();
+        let (final_center, final_normal) = refine_irls(&member_pts, err_per_m2, up)
+            .map(|(_, c, n)| (c, n))
+            .unwrap_or((center, normal));
+
+        for &bi in &members {
+            assigned[bi] = true;
+        }
+        planes.push(PlaneSpec {
+            center: final_center,
+            normal: final_normal,
+            block_indices: members,
+        });
+    }
+
+    // Soft inheritance: attach remaining blocks (e.g., low-texture or <3 points) to the nearest plane.
+    if !planes.is_empty() {
+        let diag = (img_w as f32).hypot(img_h as f32);
+        let max_dist_sq = (diag * 0.30).powi(2);
+        let centers: Vec<[f32; 2]> = blocks
+            .iter()
+            .map(|b| quad_center(b.source.polygon))
+            .collect();
+        for bi in 0..blocks.len() {
+            if assigned[bi] {
+                continue;
+            }
+            let c = centers[bi];
+            let best_plane = planes
+                .iter()
+                .enumerate()
+                .filter_map(|(pi, plane)| {
+                    let min_d2 = plane
+                        .block_indices
+                        .iter()
+                        .map(|&mi| {
+                            let mc = centers[mi];
+                            (mc[0] - c[0]).powi(2) + (mc[1] - c[1]).powi(2)
+                        })
+                        .fold(f32::INFINITY, f32::min);
+                    (min_d2 <= max_dist_sq).then_some((pi, min_d2))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(pi, _)| pi);
+            if let Some(pi) = best_plane {
+                assigned[bi] = true;
+                planes[pi].block_indices.push(bi);
+            }
+        }
+    }
+
+    planes
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn scaled_add(a: [f32; 3], b: [f32; 3], scale: f32) -> [f32; 3] {
+    [
+        a[0] + b[0] * scale,
+        a[1] + b[1] * scale,
+        a[2] + b[2] * scale,
+    ]
+}
+
+fn normalize(v: [f32; 3]) -> Option<[f32; 3]> {
+    let length = dot(v, v).sqrt();
+    (length.is_finite() && length > 1e-6).then(|| v.map(|x| x / length))
 }
 
 fn display_text(block: &TranslatedBlock, source_view: bool) -> String {
@@ -573,12 +728,20 @@ fn build_scene(
         Homography::from_quad(quad).and_then(Homography::inverse)?;
         let mut projected = [[0.; 2]; 4];
         for (pixel, point) in quad.into_iter().zip(&mut projected) {
-            let direction = ray(eye, pixel)?;
-            let distance = dot(normal, center) / dot(normal, direction);
-            if !distance.is_finite() || distance <= 0. {
+            let direction = eye_ray(eye, pixel)?;
+            let denom = dot(normal, direction);
+            if denom.abs() < 1e-4 {
                 return None;
             }
-            let relative = sub(direction.map(|v| v * distance), center);
+            let distance = dot(normal, center) / denom;
+            if !distance.is_finite() || !(0.15..=25.0).contains(&distance) {
+                return None;
+            }
+            let relative = [
+                direction[0] * distance - center[0],
+                direction[1] * distance - center[1],
+                direction[2] * distance - center[2],
+            ];
             *point = [dot(relative, axis_x), dot(relative, axis_y)];
         }
         Some(projected)
@@ -631,9 +794,8 @@ fn build_scene(
         unplaced.extend(blocks.iter().map(|block| block.id));
         return (None, unplaced);
     }
-    // Leave nearby space for readable cards without changing source positions.
-    let margin_x = (width * 0.15).max(height / 8.).max(0.04);
-    let margin_y = (height * 0.2).max(width / 8.).max(0.035);
+    let margin_x = (width * 0.06).clamp(0.015, 0.08);
+    let margin_y = (height * 0.08).clamp(0.015, 0.08);
     let [x0, y0, x1, y1] = [
         extent[0] - margin_x,
         extent[1] - margin_y,
@@ -661,12 +823,14 @@ fn build_scene(
     );
     let local_pose = std::array::from_fn(|r| [axis_x[r], axis_y[r], normal[r], position[r]]);
     let aspect = width_m / height_m;
+    let (tex_w, tex_h) = scene_texture_size(aspect);
+    let texel_aspect = aspect / (tex_w as f32 / tex_h as f32);
     (
         Some(OcrPresentation {
             plane: PlaneOverlay {
                 pose: transform::compose(eye_pose, local_pose),
                 width_m,
-                texel_aspect: aspect,
+                texel_aspect,
             },
             blocks: selected
                 .iter()
@@ -687,424 +851,131 @@ fn build_scene(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vr_overlay::{renderer::Texture, transform};
+    use crate::vr_overlay::ocr_stereo::tests::make_textured_stereo;
     use vrcs_core::ocr::{BlockTranslation, TextBlock};
 
-    #[test]
-    fn cropped_plane_preserves_world_pixel_positions_and_texel_density() {
-        let plane = PlaneOverlay {
-            pose: transform::matrix(10., 25., 5., [1., 2., -3.]),
-            width_m: 2.,
-            texel_aspect: 2.,
-        };
-        for (bottom, pixel_height, height_m) in [(1536, 1024., 0.5), (1024, 512., 0.25)] {
-            let cropped = plane.cropped([256, 512, 1280, bottom], [2048, 2048]);
-            assert_eq!(cropped.width_m, 1.);
-            assert_eq!(cropped.texel_aspect, 2.);
-            for (u, v) in [(0., 0.), (1., 1.), (0.5, 0.5)] {
-                let point = |pose, xyz| {
-                    transform::compose(pose, transform::matrix(0., 0., 0., xyz)).map(|row| row[3])
-                };
-                let original = point(
-                    plane.pose,
-                    [
-                        ((256. + u * 1024.) / 2048. - 0.5) * 2.,
-                        0.5 - (512. + v * pixel_height) / 2048.,
-                        0.,
-                    ],
-                );
-                let actual = point(cropped.pose, [u - 0.5, (0.5 - v) * height_m, 0.]);
-                for i in 0..3 {
-                    assert!((actual[i] - original[i]).abs() < 1e-5);
-                }
-            }
-        }
-    }
-
-    fn fixture(depth: f32, head: [[f32; 4]; 3]) -> ([EyeCapture; 2], [Vec<TranslatedBlock>; 2]) {
-        fixture_with_tilt(depth, head, [0.; 2])
-    }
-
-    #[test]
-    fn cached_geometry_reuses_sources_but_updates_translations_from_either_eye() {
-        let (eyes, mut blocks) = fixture(2., transform::matrix(0., 0., 0., [0.; 3]));
-        let mut renderer = PlaneRenderer::default();
-        let original = renderer
-            .render(&eyes, &blocks, 0.8, false)
-            .unwrap()
-            .0
-            .unwrap();
-        blocks[0][0].translations[0].text = None;
-        blocks[1][0].translations[0].text = Some("updated".into());
-        assert!(renderer.geometry.as_ref().unwrap().matches(&eyes, &blocks));
-        let updated = renderer
-            .render(&eyes, &blocks, 0.8, false)
-            .unwrap()
-            .0
-            .unwrap();
-        assert_eq!(updated.scene.blocks[0].text, "updated");
-        assert_eq!(updated.plane.pose, original.plane.pose);
-        blocks[0][0].source.polygon[0][0] += 1.;
-        assert!(!renderer.geometry.as_ref().unwrap().matches(&eyes, &blocks));
-        let (other_eyes, other_blocks) = fixture(3., transform::matrix(0., 0., 0., [0.; 3]));
-        let changed = renderer
-            .render(&other_eyes, &other_blocks, 0.8, false)
-            .unwrap()
-            .0
-            .unwrap();
-        assert!((changed.plane.pose[2][3] + 3.).abs() < 0.01);
-    }
-
-    fn fixture_with_tilt(
-        depth: f32,
-        head: [[f32; 4]; 3],
-        tilt: [f32; 2],
-    ) -> ([EyeCapture; 2], [Vec<TranslatedBlock>; 2]) {
-        let raw_projections = [[-1.2, 0.8, -0.9, 1.1], [-0.8, 1.2, -0.9, 1.1]];
-        let eyes = std::array::from_fn(|index| EyeCapture {
-            image: Texture {
-                width: 320,
-                height: 240,
-                pixels: vec![],
+    fn block_at(id: usize, quad: Quad, text: &str, tr: Option<&str>) -> TranslatedBlock {
+        TranslatedBlock {
+            fragments: vec![],
+            source: TextBlock {
+                id,
+                text: text.into(),
+                confidence: 0.95,
+                polygon: quad,
             },
-            projection: super::super::ocr_capture::projection_from_openvr(raw_projections[index]),
-            eye_to_head: transform::matrix(
-                0.,
-                0.,
-                0.,
-                [if index == 0 { -0.032 } else { 0.032 }, 0., 0.],
-            ),
-            head_pose: head,
-        });
-        let project = |index: usize, point: [f32; 3]| {
-            let eye = &eyes[index];
-            let [l, r, t, b] = raw_projections[index];
-            [
-                (point[0] - eye.eye_to_head[0][3]) / -point[2] - l,
-                b - point[1] / -point[2],
-            ]
-            .into_iter()
-            .zip([r - l, b - t])
-            .zip([320., 240.])
-            .map(|((v, span), size)| v / span * size)
-            .collect::<Vec<_>>()
-            .try_into()
-            .unwrap()
-        };
-        let points = [
-            [-0.3, 0.15, -depth],
-            [0.3, 0.15, -depth],
-            [0., -0.2, -depth],
-        ]
-        .map(|[x, y, z]| [x, y, z + tilt[0] * x + tilt[1] * y]);
-        let blocks = std::array::from_fn(|index| {
-            points
-                .iter()
-                .enumerate()
-                .map(|(id, p)| {
-                    let center: [f32; 2] = project(index, *p);
-                    TranslatedBlock {
-                        fragments: vec![],
-                        source: TextBlock {
-                            id,
-                            text: format!("word {id}"),
-                            confidence: 0.95,
-                            polygon: [
-                                [center[0] - 20., center[1] - 8.],
-                                [center[0] + 20., center[1] - 8.],
-                                [center[0] + 20., center[1] + 8.],
-                                [center[0] - 20., center[1] + 8.],
-                            ],
-                        },
-                        translations: vec![BlockTranslation {
-                            target_language: "en".into(),
-                            text: Some("VR".into()),
-                            error_code: None,
-                        }],
-                    }
-                })
-                .collect()
-        });
-        (eyes, blocks)
-    }
-
-    #[test]
-    fn asymmetric_openvr_projection_preserves_image_edge_rays() {
-        let (mut eyes, _) = fixture(2., transform::matrix(0., 0., 0., [0.; 3]));
-        for raw in [
-            [-1.2, 0.8, -1.3, 0.7],
-            [-0.8, 1.2, -0.7, 1.3],
-            [-1., 1., -1., 1.],
-        ] {
-            eyes[0].projection = super::super::ocr_capture::projection_from_openvr(raw);
-            for (pixel, expected) in [
-                ([0., 0.], [raw[0], raw[3], -1.]),
-                ([320., 240.], [raw[1], raw[2], -1.]),
-            ] {
-                for (actual, expected) in ray(&eyes[0], pixel).unwrap().into_iter().zip(expected) {
-                    assert!(
-                        (actual - expected).abs() < 0.00001,
-                        "{actual} != {expected}"
-                    );
-                }
-            }
+            translations: vec![BlockTranslation {
+                target_language: "zh-Hans".into(),
+                text: tr.map(str::to_string),
+                error_code: None,
+            }],
         }
     }
 
     #[test]
-    fn grouped_text_uses_original_fragment_centers_for_depth() {
-        let (eyes, blocks) = fixture(2., transform::matrix(0., 0., 0., [0.; 3]));
-        let groups = blocks.map(|blocks| {
-            let mut group = blocks[0].clone();
-            group.fragments = blocks.iter().map(|block| block.source.clone()).collect();
-            group.source.text = "word 0 word 1 word 2".into();
-            // Equal display envelopes have no stereo disparity. Raw fragments still do.
-            group.source.polygon = [[20., 20.], [200., 20.], [200., 100.], [20., 100.]];
-            vec![group]
-        });
-        let (overlay, fallback) = render(&eyes, &groups, 0.8, false).unwrap();
-        let overlay = overlay.expect("source plane");
-        assert!((overlay.plane.pose[2][3] + 2.).abs() < 0.01);
-        assert!(fallback.is_empty());
+    fn cached_geometry_reuses_planes_when_streaming_translations_arrive() {
+        let quad = [[80.0, 70.0], [240.0, 70.0], [240.0, 150.0], [80.0, 150.0]];
+        let eyes = make_textured_stereo(2.0, [0.0, 0.0], quad, false);
+        let mut blocks = vec![block_at(0, quad, "Settings", None)];
+        let mut renderer = PlaneRenderer::default();
+        let (first, fb0, _) = renderer.render(&eyes, &blocks, 0.9, false).unwrap();
+        assert_eq!(first.len(), 1);
+        assert!(fb0.is_empty());
+        assert!((first[0].plane.pose[2][3] + 2.0).abs() < 0.05);
+
+        blocks[0].translations[0].text = Some("设置".into());
+        assert!(renderer.geometry.as_ref().unwrap().matches(&eyes, &blocks));
+        let (updated, _, _) = renderer.render(&eyes, &blocks, 0.9, false).unwrap();
+        assert_eq!(updated[0].plane.pose, first[0].plane.pose);
+        assert_eq!(updated[0].scene.blocks[0].text, "设置");
     }
 
     #[test]
-    fn partially_matched_groups_stay_on_the_source_plane() {
-        let (eyes, blocks) = fixture(2., transform::matrix(0., 0., 0., [0.; 3]));
-        let mut groups = blocks.each_ref().map(|blocks| {
-            let mut group = blocks[0].clone();
-            group.source.text = "first complete group".into();
-            group.fragments = blocks[..2]
-                .iter()
-                .map(|block| block.source.clone())
-                .collect();
-            vec![group, blocks[2].clone()]
-        });
-        groups[1][0].fragments[1].text = "unmatched fragment".into();
-        let (plane, fallback) = render(&eyes, &groups, 0.8, false).unwrap();
-        assert!(plane.is_some());
+    fn single_line_angled_banner_recovers_yaw_tilt_instead_of_falling_back() {
+        let quad = [[60.0, 108.0], [260.0, 108.0], [260.0, 128.0], [60.0, 128.0]];
+        let eyes = make_textured_stereo(2.0, [0.45, 0.0], quad, false);
+        let blocks = vec![block_at(
+            0,
+            quad,
+            "Welcome to VRChat",
+            Some("欢迎来到 VRChat"),
+        )];
+        let (planes, fallback, _) = PlaneRenderer::default()
+            .render(&eyes, &blocks, 0.9, false)
+            .unwrap();
+        assert_eq!(planes.len(), 1);
+        assert!(fallback.is_empty());
+        let expected_n = normalize([-0.45, 0.0, 1.0]).unwrap();
+        let actual_n = planes[0].plane.pose.map(|r| r[2]);
         assert!(
-            fallback.is_empty(),
-            "one OCR mismatch must not discard a paragraph"
+            dot(expected_n, actual_n) > 0.97,
+            "expected yaw tilt {expected_n:?}, got {actual_n:?}"
         );
     }
 
     #[test]
-    fn different_eye_grouping_does_not_discard_a_complete_paragraph() {
-        let (eyes, mut blocks) = fixture(2., transform::matrix(0., 0., 0., [0.; 3]));
-        let mut group = blocks[0][0].clone();
-        group.fragments = blocks[0].iter().map(|block| block.source.clone()).collect();
-        group.source.text = "word 0 word 1 word 2".into();
-        group.source.polygon = [[100., 100.], [230., 100.], [230., 160.], [100., 160.]];
-        blocks[0] = vec![group];
-        let (plane, fallback) = render(&eyes, &blocks, 0.8, false).unwrap();
-        assert!(plane.is_some());
-        assert!(
-            fallback.is_empty(),
-            "right-eye lines are already represented by the paragraph"
-        );
-    }
+    fn multi_plane_clustering_separates_distinct_depths_and_inherits_nearby_low_texture_block() {
+        let near_q = [[40.0, 50.0], [150.0, 50.0], [150.0, 100.0], [40.0, 100.0]];
+        let near_neighbor = [[40.0, 110.0], [120.0, 110.0], [120.0, 130.0], [40.0, 130.0]];
+        let far_q = [
+            [180.0, 130.0],
+            [290.0, 130.0],
+            [290.0, 190.0],
+            [180.0, 190.0],
+        ];
 
-    #[test]
-    fn a_missing_line_in_one_eye_keeps_the_complete_eye_paragraph() {
-        let (eyes, blocks) = fixture(2., transform::matrix(0., 0., 0., [0.; 3]));
-        let mut groups = blocks.map(|blocks| {
-            let mut group = blocks[0].clone();
-            group.fragments = blocks.iter().map(|block| block.source.clone()).collect();
-            group.source.text = "word 0 word 1 word 2".into();
-            group.source.polygon = [[100., 100.], [230., 100.], [230., 160.], [100., 160.]];
-            vec![group]
-        });
-        groups[1][0].fragments.pop();
-        groups[1][0].source.text = "word 0 word 1".into();
-        for (eyes, groups) in [
-            (&eyes, &groups),
-            (
-                &[eyes[1].clone(), eyes[0].clone()],
-                &[groups[1].clone(), groups[0].clone()],
-            ),
-        ] {
-            let (plane, fallback) = render(eyes, groups, 0.8, false).unwrap();
-            assert!((plane.expect("source plane").plane.pose[2][3] + 2.).abs() < 0.01);
-            assert!(fallback.is_empty());
-        }
-    }
-
-    #[test]
-    fn result_plane_uses_source_depth_instead_of_hand_depth() {
-        for depth in [1., 4.] {
-            let (eyes, blocks) = fixture(depth, transform::matrix(0., 0., 0., [0.; 3]));
-            let (overlay, limited) = render(&eyes, &blocks, 1., false).unwrap();
-            let overlay = overlay.expect("source plane");
-            assert!(limited.is_empty());
-            assert!((overlay.plane.pose[2][3] + depth).abs() < 0.01);
-            assert!(overlay.plane.width_m > 0. && overlay.plane.texel_aspect > 0.);
-            let position = overlay.plane.pose.map(|r| r[3]);
-            let tangents = eyes.each_ref().map(|eye| {
-                let view = eye.tracking_to_eye();
-                let local: [f32; 3] = std::array::from_fn(|r| {
-                    view[r][3] + (0..3).map(|c| view[r][c] * position[c]).sum::<f32>()
-                });
-                local[0] / -local[2]
-            });
-            assert!((tangents[0] - tangents[1] - 0.064 / depth).abs() < 0.0004);
-        }
-    }
-
-    #[test]
-    fn result_plane_keeps_capture_tracking_pose_after_head_rotation() {
-        let head = transform::matrix(0., 45., 0., [1., 2., 3.]);
-        let (eyes, blocks) = fixture(2., head);
-        let (overlay, _) = render(&eyes, &blocks, 1., false).unwrap();
-        let overlay = overlay.expect("source plane");
-        let local = transform::compose(transform::inverse(head), overlay.plane.pose);
-        assert!((local[2][3] + 2.).abs() < 0.01);
-        assert!((local[0][0] - 1.).abs() < 0.01);
-    }
-
-    #[test]
-    fn tilted_source_plane_sets_surface_orientation() {
-        let (eyes, blocks) =
-            fixture_with_tilt(2., transform::matrix(0., 0., 0., [0.; 3]), [0.5, 0.2]);
-        let (overlay, _) = render(&eyes, &blocks, 1., false).unwrap();
-        let overlay = overlay.expect("source plane");
-        let expected = normalize([-0.5, -0.2, 1.]).unwrap();
-        let actual = overlay.plane.pose.map(|r| r[2]);
-        assert!(dot(expected, actual) > 0.999);
-        let [x, y, z] = overlay.plane.pose.map(|r| r[3]);
-        assert!((z - 0.5 * x - 0.2 * y + 2.).abs() < 0.01);
-    }
-
-    #[test]
-    fn scene_quads_keep_source_coordinates_and_physical_aspect() {
-        let (eyes, blocks) =
-            fixture_with_tilt(2., transform::matrix(0., 0., 0., [0.; 3]), [0.5, 0.2]);
-        let (presentation, fallback) = render(&eyes, &blocks, 0.8, false).unwrap();
-        let presentation = presentation.unwrap();
-        assert!(fallback.is_empty());
-        let plane = &presentation.plane;
-        let scene = &presentation.scene;
-        assert!((scene.aspect - plane.texel_aspect).abs() < 0.00001);
-        let height_m = plane.width_m / plane.texel_aspect;
-        let to_eye = eyes[0].tracking_to_eye();
-        for block in &scene.blocks {
-            for ([u, v], expected) in block
-                .quad
-                .into_iter()
-                .zip(blocks[0][block.id].source.polygon)
-            {
-                let local = [(u - 0.5) * plane.width_m, (0.5 - v) * height_m, 0.];
-                let world: [f32; 3] = std::array::from_fn(|r| {
-                    plane.pose[r][3] + (0..3).map(|c| plane.pose[r][c] * local[c]).sum::<f32>()
-                });
-                let eye: [f32; 3] = std::array::from_fn(|r| {
-                    to_eye[r][3] + (0..3).map(|c| to_eye[r][c] * world[c]).sum::<f32>()
-                });
-                let [l, r, t, b] = eyes[0].projection;
-                let actual = [
-                    (eye[0] / -eye[2] - l) / (r - l) * 320.,
-                    (-eye[1] / -eye[2] - t) / (b - t) * 240.,
-                ];
-                for (actual, expected) in actual.into_iter().zip(expected) {
-                    assert!((actual - expected).abs() < 0.001, "{actual} != {expected}");
+        let mut eyes = make_textured_stereo(1.4, [0.0, 0.0], near_q, false);
+        let far_eyes = make_textured_stereo(3.4, [0.0, 0.0], far_q, false);
+        let w = eyes[0].image.width as usize;
+        // Composite far_q region from far_eyes into eyes, leaving near_neighbor uniform so it must soft-inherit.
+        for ei in 0..2 {
+            for y in 115..210 {
+                for x in 160..310 {
+                    let off = (y * w + x) * 4;
+                    eyes[ei].image.pixels[off..off + 4]
+                        .copy_from_slice(&far_eyes[ei].image.pixels[off..off + 4]);
                 }
             }
         }
-    }
-
-    #[test]
-    fn invalid_scene_quad_falls_back_without_losing_the_translation() {
-        let (eyes, mut blocks) = fixture(2., transform::matrix(0., 0., 0., [0.; 3]));
-        blocks[0][0].source.polygon[0][0] = -20.;
-        let (presentation, fallback) = render(&eyes, &blocks, 1., false).unwrap();
-        assert!(presentation.is_some());
-        assert!(fallback.iter().any(|block| block.source.id == 0));
-    }
-
-    #[test]
-    fn incompatible_source_depths_do_not_produce_an_invalid_plane() {
-        assert!(fit_plane(&[[0., 0., -1.], [0.3, 0., -4.]], 0.).is_none());
-        assert!(fit_plane(&[[0., 0., -1.], [0.3, 0., -4.]], 0.03125).is_none());
-    }
-
-    #[test]
-    fn repeated_labels_and_punctuation_differences_keep_the_source_plane() {
-        let (eyes, mut blocks) = fixture(2., transform::matrix(0., 0., 0., [0.; 3]));
-        for block in &mut blocks[0] {
-            block.source.text = "Open menu".into();
-        }
-        for block in &mut blocks[1] {
-            block.source.text = "OPEN\nMENU!".into();
-        }
-        blocks[1].reverse();
-        let (plane, _) = render(&eyes, &blocks, 1., false).unwrap();
-        let plane = plane.expect("source plane");
-        assert!((plane.plane.pose[2][3] + 2.).abs() < 0.01);
-    }
-
-    #[test]
-    fn one_depth_outlier_does_not_discard_a_consistent_plane() {
-        let points = [[-0.3, 0., -2.], [0., 0., -2.], [0.3, 0., -2.13]];
-        let (center, normal) = fit_plane(&points, 0.).expect("consistent majority");
-        assert!((center[2] + 2.).abs() < 0.001);
-        assert_eq!(normal, [0., 0., 1.]);
-    }
-
-    #[test]
-    fn uncertain_tilt_uses_consistent_depth_instead_of_discarding_the_plane() {
-        let points = [[0., 0., -2.], [0.003, 0., -2.02], [0., 0.2, -2.]];
-        let (center, normal) = fit_plane(&points, 0.).expect("depth without reliable tilt");
-        assert!((center[2] + 2.).abs() < 0.01);
-        assert_eq!(normal, [0., 0., 1.]);
-    }
-
-    #[test]
-    fn one_pixel_disparity_error_keeps_collinear_labels_on_the_source_plane() {
-        let (mut eyes, mut blocks) = fixture(2., transform::matrix(0., 0., 0., [0.; 3]));
-        for eye in &mut eyes {
-            eye.image.width = 1024;
-            eye.image.height = 1024;
-        }
-        for eye_blocks in &mut blocks {
-            for block in eye_blocks {
-                block.source.polygon = std::array::from_fn(|index| {
-                    [
-                        block.source.polygon[index][0] * 1024. / 320.,
-                        if index < 2 { 448.8 } else { 472.8 },
-                    ]
-                });
+        for y in 104..138 {
+            for x in 32..128 {
+                let off = (y * w + x) * 4;
+                eyes[0].image.pixels[off..off + 4].copy_from_slice(&[128, 128, 128, 255]);
             }
         }
-        for pixel in &mut blocks[1][2].source.polygon {
-            pixel[0] += 1.;
-        }
-        let (plane, fallback) = render(&eyes, &blocks, 1., false).unwrap();
-        let plane = plane.expect("noisy plane");
-        assert!((plane.plane.pose[2][3] + 2.).abs() < 0.06);
+
+        let blocks = vec![
+            block_at(0, near_q, "Near", Some("近处")),
+            block_at(1, near_neighbor, "Sub", Some("邻近")),
+            block_at(2, far_q, "Far", Some("远处")),
+        ];
+        let (planes, fallback, _) = PlaneRenderer::default()
+            .render(&eyes, &blocks, 0.9, false)
+            .unwrap();
+        assert_eq!(planes.len(), 2, "expected 2 distinct depth planes");
         assert!(fallback.is_empty());
+        let mut by_depth: Vec<(f32, usize)> = planes
+            .iter()
+            .map(|p| (-p.plane.pose[2][3], p.blocks.len()))
+            .collect();
+        by_depth.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!((by_depth[0].0 - 1.4).abs() < 0.08, "{by_depth:?}");
+        assert_eq!(
+            by_depth[0].1, 2,
+            "expected near_neighbor to soft-inherit onto near plane"
+        );
+        assert!((by_depth[1].0 - 3.4).abs() < 0.15, "{by_depth:?}");
+        assert_eq!(by_depth[1].1, 1);
     }
 
     #[test]
-    fn an_unmatched_block_falls_back_without_duplicating_placed_blocks() {
-        let (eyes, mut blocks) = fixture(2., transform::matrix(0., 0., 0., [0.; 3]));
-        let mut unmatched = blocks[0][0].clone();
-        unmatched.source.id = 10;
-        unmatched.source.text = "left only".into();
-        unmatched.translations[0].text = Some("unplaced translation".into());
-        blocks[0].push(unmatched);
-        let (plane, fallback) = render(&eyes, &blocks, 1., false).unwrap();
-        let plane = plane.expect("source plane");
-        assert!((plane.plane.pose[2][3] + 2.).abs() < 0.01);
+    fn uniform_or_pixel_less_capture_falls_back_cleanly() {
+        let quad = [[80.0, 70.0], [240.0, 70.0], [240.0, 150.0], [80.0, 150.0]];
+        let eyes = make_textured_stereo(2.0, [0.0, 0.0], quad, true);
+        let blocks = vec![block_at(0, quad, "Blank", Some("空白"))];
+        let (planes, fallback, _) = PlaneRenderer::default()
+            .render(&eyes, &blocks, 0.9, false)
+            .unwrap();
+        assert!(planes.is_empty());
         assert_eq!(fallback.len(), 1);
-        assert_eq!(fallback[0].source.id, 10);
-    }
-
-    #[test]
-    fn invalid_stereo_correspondence_does_not_place_a_result_at_arbitrary_depth() {
-        let (eyes, mut blocks) = fixture(2., transform::matrix(0., 0., 0., [0.; 3]));
-        for block in &mut blocks[1] {
-            block.source.text = "unmatched".into();
-        }
-        assert!(render(&eyes, &blocks, 1., false).unwrap().0.is_none());
     }
 }

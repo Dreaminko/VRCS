@@ -413,6 +413,64 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn ocr_scene_places_compact_card_in_place() {
+        use crate::vr_overlay::ocr_plane::{OcrScene, OcrSceneBlock};
+
+        let mut engine = TextEngine::new();
+        let scene = OcrScene {
+            aspect: 1.6,
+            opacity: 0.94,
+            blocks: vec![OcrSceneBlock {
+                id: 0,
+                text: "Compact label".into(),
+                quad: [[0.10, 0.20], [0.30, 0.20], [0.30, 0.225], [0.10, 0.225]],
+                masks: vec![[[0.10, 0.20], [0.30, 0.20], [0.30, 0.225], [0.10, 0.225]]],
+            }],
+            excluded: vec![],
+        };
+        let laid =
+            ocr_scene::layout_ocr_scene(&scene, &mut |s, sz| engine.measure_line_width(s, sz, 600));
+        assert_eq!(laid.cards.len(), 1);
+        assert!(laid.cards[0].font_size <= 28.0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ocr_scene_keeps_dense_lines_and_vertical_strips_in_place() {
+        use crate::vr_overlay::ocr_plane::{OcrScene, OcrSceneBlock};
+
+        let mut engine = TextEngine::new();
+        let blocks: Vec<_> = (0..12)
+            .map(|id| {
+                let y = 0.08 + id as f32 * 0.05;
+                OcrSceneBlock {
+                    id,
+                    text: format!("Translated line number {id}"),
+                    quad: [[0.10, y], [0.50, y], [0.50, y + 0.025], [0.10, y + 0.025]],
+                    masks: vec![],
+                }
+            })
+            .chain(std::iter::once(OcrSceneBlock {
+                id: 99,
+                text: "Vertical sign translation".into(),
+                quad: [[0.75, 0.15], [0.78, 0.15], [0.78, 0.65], [0.75, 0.65]],
+                masks: vec![],
+            }))
+            .collect();
+        let scene = OcrScene {
+            aspect: 1.5,
+            opacity: 0.94,
+            blocks,
+            excluded: vec![],
+        };
+        let laid =
+            ocr_scene::layout_ocr_scene(&scene, &mut |s, sz| engine.measure_line_width(s, sz, 600));
+        assert!(laid.unplaced.is_empty(), "unplaced: {:?}", laid.unplaced);
+        assert_eq!(laid.cards.len(), 13);
+    }
+
     #[test]
     fn all_surfaces_render_valid_layouts() {
         let mut engine = GpuUiEngine::new();
