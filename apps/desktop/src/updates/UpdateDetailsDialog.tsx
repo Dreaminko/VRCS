@@ -1,14 +1,15 @@
 import { ExternalLink } from "lucide-react";
-import { useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { SettingsDialog } from "../settings/components/SettingsDialog";
 import { openReleasePage } from "./app-updater";
 import { UpdateDownloadProgress } from "./UpdateDownloadProgress";
-import { UpdateNotesMarkdown } from "./UpdateNotesMarkdown";
+import { ReleaseNotesLanguageSwitch, UpdateNotesMarkdown } from "./UpdateNotesMarkdown";
 import {
+  parseLocalizedReleaseNotes,
+  resolveReleaseNotesLocale,
   resolveUpdateErrorKey,
-  stripPlatformNotesSection,
 } from "./update-notes";
 import type { AppUpdaterState } from "./useAppUpdater";
 
@@ -19,32 +20,51 @@ export function UpdateDetailsDialog({
   updater: AppUpdaterState;
   transcriptionRunning: boolean;
 }) {
-  const { t } = useTranslation();
-  const capturedFocusRef = useRef<HTMLButtonElement | null>(
-    document.activeElement instanceof HTMLButtonElement ? document.activeElement : null,
-  );
+  const { t, i18n } = useTranslation();
+  const open = updater.detailsOpen && Boolean(updater.update);
+  const wasOpenRef = useRef(false);
+  const capturedFocusRef = useRef<HTMLButtonElement | null>(null);
+  if (open && !wasOpenRef.current) {
+    capturedFocusRef.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+  }
+  wasOpenRef.current = open;
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const [selectedLang, setSelectedLang] = useState<string | null>(null);
 
-  if (!updater.detailsOpen || !updater.update) return null;
+  const rawNotes = updater.update ? (updater.liveNotes ?? updater.update.notes ?? "") : "";
+  const parsedNotes = useMemo(() => parseLocalizedReleaseNotes(rawNotes), [rawNotes]);
 
-  const { update } = updater;
+  useEffect(() => {
+    setSelectedLang(null);
+  }, [updater.detailsOpen, updater.update?.version, i18n.language]);
+
+  const update = updater.update;
   const checking = updater.phase === "checking";
   const busy = updater.phase === "downloading" || updater.phase === "installing";
   const canInstall = updater.buildInfo?.canInstall ?? false;
-  const rawNotes = updater.liveNotes ?? update.notes ?? "";
-  const cleanedNotes = stripPlatformNotesSection(rawNotes);
+  const defaultLang = resolveReleaseNotesLocale(parsedNotes, i18n.language);
+  const activeLang = selectedLang && parsedNotes.sections.some((section) => section.code === selectedLang)
+    ? selectedLang
+    : defaultLang;
+  const activeSection = parsedNotes.sections.find((section) => section.code === activeLang)
+    ?? parsedNotes.sections[0]
+    ?? null;
+  const displayedNotes = activeSection?.markdown ?? "";
   const errorKey = resolveUpdateErrorKey(updater.errorCode);
-  const isSkipped = updater.skippedVersion === update.version;
+  const isSkipped = update ? updater.skippedVersion === update.version : false;
 
   return (
     <SettingsDialog
-      label={t("updates.availableTitle", { version: update.version })}
+      open={open}
+      label={update ? t("updates.availableTitle", { version: update.version }) : ""}
       saving={busy}
       returnFocusRef={capturedFocusRef}
       className="update-details-dialog"
       autoFocus
       onClose={updater.closeDetails}
     >
-      <div className="api-profile-editor">
+      {update && (
+        <div className="api-profile-editor">
         <div className="api-profile-editor-heading update-details-heading">
           <div className="update-details-title-row">
             <span className={`update-channel-badge ${update.channel}`}>
@@ -69,12 +89,21 @@ export function UpdateDetailsDialog({
               <ExternalLink size={12} aria-hidden="true" />
               {t("updates.viewOnGitHub")}
             </button>
+            <ReleaseNotesLanguageSwitch
+              sections={parsedNotes.sections}
+              activeCode={activeLang}
+              ariaLabel={t("updates.notesLanguage")}
+              onSelect={(code) => {
+                setSelectedLang(code);
+                if (contentRef.current) contentRef.current.scrollTop = 0;
+              }}
+            />
           </div>
         </div>
 
-        <div className="api-profile-editor-content update-details-content">
-          {cleanedNotes ? (
-            <UpdateNotesMarkdown>{cleanedNotes}</UpdateNotesMarkdown>
+        <div ref={contentRef} className="api-profile-editor-content update-details-content">
+          {displayedNotes ? (
+            <UpdateNotesMarkdown>{displayedNotes}</UpdateNotesMarkdown>
           ) : updater.liveNotesLoading ? (
             <p className="update-details-empty">{t("updates.loadingNotes")}</p>
           ) : (
@@ -147,7 +176,8 @@ export function UpdateDetailsDialog({
             </button>
           </div>
         </div>
-      </div>
+        </div>
+      )}
     </SettingsDialog>
   );
 }

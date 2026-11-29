@@ -1,10 +1,18 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 
-import { resolveUpdateErrorKey, stripPlatformNotesSection } from "./update-notes.ts";
+import {
+  defaultReleaseTagUrl,
+  isNightlyVersion,
+  resolveUpdateErrorKey,
+  stripPlatformNotesSection,
+  type ChangelogVersionEntry,
+} from "./update-notes.ts";
 
 const RELEASE_PAGE_URL = "https://github.com/Dreaminko/VRCS/releases/latest";
 const RELEASE_API_BASE = "https://api.github.com/repos/Dreaminko/VRCS/releases/tags";
+const RELEASES_API_URL = "https://api.github.com/repos/Dreaminko/VRCS/releases?per_page=15";
 const RELEASE_TAG_PATTERN = /^[0-9A-Za-z._-]+$/;
+const SAFE_RELEASE_URL_PATTERN = /^https:\/\/github\.com\/Dreaminko\/VRCS\/releases\//i;
 
 export interface AppBuildInfo {
   version: string;
@@ -72,6 +80,67 @@ export async function fetchGitHubReleaseNotes(
     if (typeof body !== "string") return null;
     const stripped = stripPlatformNotesSection(body);
     return stripped || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchGitHubReleases(
+  signal?: AbortSignal,
+): Promise<ChangelogVersionEntry[] | null> {
+  try {
+    const timeoutSignal = AbortSignal.timeout(8_000);
+    const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    const response = await fetch(RELEASES_API_URL, {
+      headers: { Accept: "application/vnd.github+json" },
+      signal: requestSignal,
+    });
+    if (!response.ok) return null;
+    const payload: unknown = await response.json();
+    if (!Array.isArray(payload)) return null;
+
+    const entries: ChangelogVersionEntry[] = [];
+    for (const item of payload) {
+      if (!item || typeof item !== "object") continue;
+      const record = item as {
+        draft?: unknown;
+        prerelease?: unknown;
+        tag_name?: unknown;
+        name?: unknown;
+        body?: unknown;
+        published_at?: unknown;
+        html_url?: unknown;
+      };
+      if (record.draft === true) continue;
+      if (typeof record.tag_name !== "string") continue;
+      const tagName = record.tag_name.trim();
+      if (!tagName) continue;
+
+      let version = tagName.replace(/^v(?=\d)/i, "");
+      if (/^nightly-/i.test(tagName)) {
+        const nameMatch = typeof record.name === "string"
+          ? /\b(\d+\.\d+\.\d+-nightly\.\d{8})\b/.exec(record.name)
+          : null;
+        if (nameMatch) version = nameMatch[1];
+      }
+
+      const notes = typeof record.body === "string" ? stripPlatformNotesSection(record.body) : "";
+      if (!notes) continue;
+
+      const channel: "stable" | "nightly" =
+        record.prerelease === true || isNightlyVersion(version) || /^nightly-/i.test(tagName)
+          ? "nightly"
+          : "stable";
+      const publishedAt = typeof record.published_at === "string" && record.published_at.trim()
+        ? record.published_at.trim()
+        : null;
+      const releaseUrl = typeof record.html_url === "string" && SAFE_RELEASE_URL_PATTERN.test(record.html_url.trim())
+        ? record.html_url.trim()
+        : defaultReleaseTagUrl(tagName);
+
+      entries.push({ version, publishedAt, channel, notes, releaseUrl });
+    }
+    return entries;
   } catch {
     return null;
   }

@@ -5,7 +5,7 @@
   gap: 16px;
   padding: 8px 4px;
 }
-.software-update-summary > div { display: grid; min-width: 0; gap: 3px; }
+.software-update-summary > div:first-child { display: grid; min-width: 0; gap: 3px; }
 .software-update-version-row {
   display: flex;
   flex-wrap: wrap;
@@ -16,8 +16,20 @@
 .software-update-summary small { color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
 .software-update-summary p { margin: 2px 0 0; color: var(--text-secondary); font-size: var(--settings-text-caption); line-height: var(--settings-leading-reading); }
 .software-update-summary p.error { color: var(--error); }
-.software-update-summary .secondary-button { justify-self: end; }
-.software-update-settings .spin { animation: model-spin 900ms linear infinite; }
+.software-update-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  justify-self: end;
+}
+.software-update-summary-actions .secondary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.software-update-settings .spin { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 
 .software-update-available {
   display: grid;
@@ -85,5 +97,5 @@
 
 @media (max-width: 680px) {
   .software-update-summary { grid-template-columns: 1fr; }
-  .software-update-summary .secondary-button { justify-self: start; }
+  .software-update-summary-actions { justify-content: flex-start; justify-self: start; }
 }

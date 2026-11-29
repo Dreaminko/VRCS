@@ -1,10 +1,13 @@
 import { Download, ExternalLink, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
 import { openReleasePage } from "./app-updater";
 import { UpdateDownloadProgress } from "./UpdateDownloadProgress";
 import { resolveUpdateErrorKey } from "./update-notes";
 import type { AppUpdaterState } from "./useAppUpdater";
+
+const NOTICE_CLOSE_MS = 160;
 
 export function UpdateNotice({
   updater,
@@ -16,16 +19,25 @@ export function UpdateNotice({
   hideError?: boolean;
 }) {
   const { t } = useTranslation();
-  if (!updater.noticeVisible || !updater.update || updater.detailsOpen) return null;
+  const activeUpdate = updater.noticeVisible && updater.update && !updater.detailsOpen
+    ? updater.update
+    : null;
+  const presence = useAnimatedPresence(activeUpdate, NOTICE_CLOSE_MS);
+  if (!presence.mounted || !presence.value) return null;
 
-  const { update } = updater;
+  const update = presence.value;
   const checking = updater.phase === "checking";
   const busy = updater.phase === "downloading" || updater.phase === "installing";
   const canInstall = updater.buildInfo?.canInstall ?? false;
   const errorKey = resolveUpdateErrorKey(updater.errorCode);
 
   return (
-    <aside className="update-notice" aria-labelledby="update-notice-title">
+    <aside
+      className={`update-notice${presence.closing ? " closing" : ""}`}
+      aria-labelledby="update-notice-title"
+      aria-hidden={presence.closing || undefined}
+      inert={presence.closing || undefined}
+    >
       <div className="update-notice-icon" aria-hidden="true"><Download size={18} /></div>
       <div className="update-notice-copy">
         <div className="update-notice-header">
