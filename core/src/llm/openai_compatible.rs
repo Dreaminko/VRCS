@@ -615,6 +615,7 @@ pub(super) fn models_url(profile: &ApiProfile) -> Result<String, LlmError> {
     let base_url = base_url.trim_end_matches('/');
     let base_url = base_url
         .strip_suffix("/chat/completions")
+        .or_else(|| base_url.strip_suffix("/audio/transcriptions"))
         .unwrap_or(base_url)
         .trim_end_matches('/');
     if base_url.ends_with("/models") {

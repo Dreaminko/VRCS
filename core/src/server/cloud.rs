@@ -1914,6 +1914,15 @@ mod tests {
         assert_eq!(value["services"][1]["id"], SERVICE_GROQ_TRANSCRIPTION);
         assert_eq!(value["services"][1]["model_listing"], false);
         assert!(value["services"][1]["adapter"].is_string());
+
+        let custom = provider_value(providers::definition(OPENAI_COMPATIBLE_PROVIDER).unwrap());
+        assert_eq!(custom["connection"]["base_url"]["mode"], "editable");
+        assert_eq!(
+            custom["services"][1]["id"],
+            providers::SERVICE_OPENAI_COMPATIBLE_TRANSCRIPTION
+        );
+        assert_eq!(custom["services"][1]["model_listing"], true);
+        assert_eq!(custom["services"][1]["supports_context"], true);
     }
 
     #[test]

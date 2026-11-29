@@ -100,7 +100,7 @@ export function RecognitionStep({
                 value={selectedProfileId}
                 options={recognitionProfiles.map((profile) => ({
                   value: profile.id,
-                  label: `${profile.name} · ${profile.credential.configured ? t("settings.apiManagement.configured") : t("settings.apiManagement.notConfigured")}`,
+                  label: `${profile.name} · ${!profile.capabilities.requires_api_key || profile.credential.configured ? t("settings.apiManagement.configured") : t("settings.apiManagement.notConfigured")}`,
                 }))}
                 disabled={operationBusy}
                 onChange={onSelectProfile}
@@ -149,7 +149,7 @@ export function RecognitionStep({
               <div className={`onboarding-connection ${connectionReady ? "ready" : ""}`}>
                 <span className="recognition-runtime-dot" />
                 <div><strong>{selectedService.display_name}</strong><small>{connectionReady ? t("onboarding.recognition.connectionReady") : t("onboarding.recognition.testRequired")}</small></div>
-                <button className="primary-button" type="button" disabled={operationBusy || !selectedProfile.credential.configured} onClick={onTestAndApplyCloud}>
+                <button className="primary-button" type="button" disabled={operationBusy || (selectedProfile.capabilities.requires_api_key && !selectedProfile.credential.configured)} onClick={onTestAndApplyCloud}>
                   {busy ? <RefreshCw className="spin" size={15} /> : <ShieldCheck size={15} />}
                   {t("settings.apiManagement.testAsr")}
                 </button>

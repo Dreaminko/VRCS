@@ -75,6 +75,7 @@ pub const SERVICE_OPENAI_REALTIME_TRANSLATE: &str = "openai_realtime_translate";
 pub const SERVICE_GROQ_TRANSCRIPTION: &str = "groq_transcription";
 pub const SERVICE_MIMO_TRANSCRIPTION: &str = "mimo_transcription";
 pub const SERVICE_OPENROUTER_TRANSCRIPTION: &str = "openrouter_transcription";
+pub const SERVICE_OPENAI_COMPATIBLE_TRANSCRIPTION: &str = "openai_compatible_transcription";
 pub const SERVICE_GEMINI_TRANSCRIBE: &str = "gemini_transcribe";
 pub const SERVICE_GEMINI_LIVE_TRANSLATE: &str = "gemini_live_translate";
 pub const SERVICE_QWEN_LOCAL_TRANSCRIPTION: &str = "qwen_local_transcription";
@@ -200,6 +201,8 @@ const OPENROUTER_ASR_MODELS: &[&str] = &[
     "openai/whisper-large-v3",
     "openai/whisper-1",
 ];
+const OPENAI_COMPATIBLE_ASR_MODELS: &[&str] =
+    &["whisper-1", "gpt-4o-mini-transcribe", "gpt-4o-transcribe"];
 const GEMINI_ASR_MODELS: &[&str] = &["gemini-3.5-transcribe-live"];
 const QWEN_LOCAL_ASR_MODELS: &[&str] = &["Qwen/Qwen3-ASR-0.6B", "Qwen/Qwen3-ASR-1.7B"];
 const OPENAI_DIAGNOSTIC_MODELS: &[&str] = &["gpt-4.1-mini", "gpt-4o-mini", "gpt-5-mini"];
@@ -539,14 +542,32 @@ const GEMINI_SERVICES: &[ProviderServiceDefinition] = &[
     ),
 ];
 
-const CUSTOM_SERVICES: &[ProviderServiceDefinition] = &[multimodal_service(
-    "custom_openai_chat_completions",
-    "OpenAI-compatible Chat Completions",
-    ServiceAdapter::OpenAiChatCompletions {
-        behavior: OpenAiProtocolBehavior::Standard,
+const CUSTOM_SERVICES: &[ProviderServiceDefinition] = &[
+    multimodal_service(
+        "custom_openai_chat_completions",
+        "OpenAI-compatible Chat Completions",
+        ServiceAdapter::OpenAiChatCompletions {
+            behavior: OpenAiProtocolBehavior::Standard,
+        },
+        SupportLevel::ProtocolCompatible,
+    ),
+    ProviderServiceDefinition {
+        supports_model_listing: true,
+        ..recognition_service_definition(
+            SERVICE_OPENAI_COMPATIBLE_TRANSCRIPTION,
+            "OpenAI-compatible Transcription",
+            ServiceAdapter::OpenAiAudioTranscriptions,
+            RecognitionServiceSpec {
+                transport: RecognitionTransport::SegmentedUpload,
+                language_mode: RecognitionLanguageSupport::Single,
+                partial_results: false,
+                models: OPENAI_COMPATIBLE_ASR_MODELS,
+                context_max_chars: Some(400),
+                support: SupportLevel::ProtocolCompatible,
+            },
+        )
     },
-    SupportLevel::ProtocolCompatible,
-)];
+];
 
 const DEEPL_SERVICES: &[ProviderServiceDefinition] = &[translation_service(
     "deepl_text_translation",
@@ -1036,7 +1057,7 @@ pub fn definition(provider: &str) -> Option<ProviderDefinition> {
                     true,
                 ),
                 CUSTOM_SERVICES,
-                LLM_PURPOSES,
+                SHARED_PURPOSES,
                 LLM_TRANSLATION_LANGUAGES,
                 true,
             ),
@@ -1236,6 +1257,9 @@ pub fn openai_asr_wire_language(language: &str) -> &str {
 fn recognition_catalog_model_supported(service: &ProviderServiceDefinition, model: &str) -> bool {
     if !recognition_model_supported(service, model) {
         return false;
+    }
+    if service.id == SERVICE_OPENAI_COMPATIBLE_TRANSCRIPTION {
+        return true;
     }
     match service.adapter {
         ServiceAdapter::QwenRealtime => versioned_model(model, "qwen3-asr-flash-realtime"),
@@ -1730,6 +1754,44 @@ mod tests {
             resolve_profile_service(
                 &profile(OPENROUTER_PROVIDER, TEXT_CAPABILITIES),
                 "openrouter_transcription"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn openai_compatible_transcription_exposes_segmented_asr_and_dynamic_models() {
+        let speech_profile = profile(OPENAI_COMPATIBLE_PROVIDER, &[CAPABILITY_SPEECH_TO_TEXT]);
+        let resolved =
+            resolve_profile_service(&speech_profile, SERVICE_OPENAI_COMPATIBLE_TRANSCRIPTION)
+                .unwrap();
+        assert_eq!(
+            resolved.service.adapter,
+            ServiceAdapter::OpenAiAudioTranscriptions
+        );
+        assert_eq!(
+            resolved.service.recognition_transport,
+            Some(RecognitionTransport::SegmentedUpload)
+        );
+        assert!(resolved.service.supports_model_listing);
+        assert!(!resolved.service.partial_results);
+        assert_eq!(resolved.service.context_max_chars, Some(400));
+        assert_eq!(
+            resolved.service.asr_support,
+            Some(SupportLevel::ProtocolCompatible)
+        );
+        assert_eq!(resolved.provider.purposes, SHARED_PURPOSES);
+        assert_eq!(
+            compatible_service_models(
+                resolved.service,
+                vec!["whisper-1".into(), "custom/faster-whisper-large-v3".into()],
+            ),
+            vec!["whisper-1", "custom/faster-whisper-large-v3"]
+        );
+        assert!(
+            resolve_profile_service(
+                &profile(OPENAI_COMPATIBLE_PROVIDER, TEXT_CAPABILITIES),
+                SERVICE_OPENAI_COMPATIBLE_TRANSCRIPTION,
             )
             .is_err()
         );

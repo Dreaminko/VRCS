@@ -1027,6 +1027,57 @@ fn openrouter_transcription_validates_defaults_and_speech_capability() {
 }
 
 #[test]
+fn openai_compatible_transcription_validates_defaults_and_speech_capability() {
+    let service = providers::SERVICE_OPENAI_COMPATIBLE_TRANSCRIPTION;
+    let mut config = AppConfig::default();
+    config.asr.backend = service.into();
+    config.asr.active_profile_id = Some("custom-asr".into());
+    config.asr.api_profiles.push(ApiProfile {
+        id: "custom-asr".into(),
+        name: "Custom ASR".into(),
+        provider: OPENAI_COMPATIBLE_PROVIDER.into(),
+        base_url: Some("https://example.com/v1".into()),
+        enabled_capabilities: vec![CAPABILITY_SPEECH_TO_TEXT.into()],
+        ..ApiProfile::default()
+    });
+    assert_eq!(config.asr.service_settings[service].model, "whisper-1");
+    assert!(config.validate_settings().is_ok());
+
+    let settings = config.asr.service_settings.get_mut(service).unwrap();
+    settings.model = "faster-whisper-large-v3".into();
+    settings.context = "a".repeat(400);
+    assert!(config.validate_settings().is_ok());
+
+    config
+        .asr
+        .service_settings
+        .get_mut(service)
+        .unwrap()
+        .context
+        .push('a');
+    assert!(config.validate_settings().is_err());
+
+    config
+        .asr
+        .service_settings
+        .get_mut(service)
+        .unwrap()
+        .context
+        .pop();
+    config.asr.api_profiles[0].auth_mode = crate::config::ApiAuthMode::None;
+    config.asr.api_profiles[0].base_url = Some("http://192.0.2.1:8080/v1".into());
+    assert!(config.validate_settings().is_ok());
+
+    config.asr.api_profiles[0].enabled_capabilities = text_capabilities();
+    assert!(
+        config
+            .validate_settings()
+            .unwrap_err()
+            .contains("has not enabled speech recognition")
+    );
+}
+
+#[test]
 fn local_qwen_transcription_uses_its_own_profile_and_default_model() {
     let mut config = AppConfig::default();
     config.asr.backend = crate::providers::SERVICE_QWEN_LOCAL_TRANSCRIPTION.into();
