@@ -10,7 +10,7 @@ import type { ApiProfileView, ProviderDefinition } from "../src/providers/types.
 import { VR_OVERLAY_POSITION_RANGES, type VrOverlayPositionField } from "../src/settings/vr-overlay-settings.ts";
 
 const settings = {
-  schema_version: 49,
+  schema_version: 50,
   vrchat_chatbox: { enabled: false },
   conversation_titles: { auto_generate: false, profile_id: null, model: "", output_language: "auto" },
   features: { ...DEFAULT_FEATURE_SETTINGS },

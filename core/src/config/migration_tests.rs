@@ -1394,3 +1394,24 @@ fn retired_wrist_menu_fields_are_stripped_while_preserving_unknown_field_checks(
     let error = config_from_value(&raw).unwrap_err();
     assert!(error.contains("unrecognized_setting"), "{error}");
 }
+
+#[test]
+fn migrates_v49_default_vision_max_output_tokens_to_unlimited_while_preserving_custom_limits() {
+    let mut raw = serde_json::to_value(AppConfig::default()).unwrap();
+    raw["schema_version"] = serde_json::json!(49);
+    raw["vision"]["max_output_tokens"] = serde_json::json!(1024);
+    raw["vision"]["image_max_edge"] = serde_json::json!(512);
+    raw["vision"]["image_max_bytes"] = serde_json::json!(102_400);
+
+    let migrated_default = config_from_value(&raw).unwrap();
+    assert_eq!(migrated_default.schema_version, SCHEMA_VERSION);
+    assert_eq!(migrated_default.vision.max_output_tokens, 0);
+    assert_eq!(migrated_default.vision.image_max_edge, 2048);
+    assert_eq!(migrated_default.vision.image_max_bytes, 4_194_304);
+
+    raw["vision"]["max_output_tokens"] = serde_json::json!(2048);
+    let migrated_custom = config_from_value(&raw).unwrap();
+    assert_eq!(migrated_custom.vision.max_output_tokens, 2048);
+    assert_eq!(migrated_custom.vision.image_max_edge, 2048);
+    assert_eq!(migrated_custom.vision.image_max_bytes, 4_194_304);
+}

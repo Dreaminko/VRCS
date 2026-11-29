@@ -16,21 +16,19 @@ export const DEFAULT_VISION_SETTINGS: VisionSettings = {
   max_capture_seconds: 30,
   asr_finalize_timeout_ms: 10000,
   request_timeout_seconds: 60,
-  max_output_tokens: 1024,
-  image_max_edge: 1536,
+  max_output_tokens: 0,
+  image_max_edge: 2048,
   image_max_bytes: 4194304,
   display_seconds: 30,
   wrist: { ...DEFAULT_OCR_WRIST_SETTINGS },
 };
 
 export const VISION_LIMITS = {
-  max_capture_seconds: { min: 1, max: 120, step: 1 },
-  asr_finalize_timeout_ms: { min: 100, max: 120000, step: 100 },
-  request_timeout_seconds: { min: 1, max: 600, step: 1 },
-  max_output_tokens: { min: 1, max: 32768, step: 1 },
-  image_max_edge: { min: 64, max: 8192, step: 64 },
-  image_max_bytes: { min: 1024, max: 20971520, step: 1024 },
-  display_seconds: { min: 1, max: 120, step: 1 },
+  max_capture_seconds: { min: 5, max: 120, step: 5 },
+  asr_finalize_timeout_ms: { min: 1000, max: 120000, step: 1000 },
+  request_timeout_seconds: { min: 10, max: 600, step: 10 },
+  max_output_tokens: { min: 0, max: 32768, step: 2048 },
+  display_seconds: { min: 5, max: 120, step: 5 },
 } as const;
 
 // Protocol support does not guarantee that the selected model accepts images.

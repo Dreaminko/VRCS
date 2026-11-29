@@ -203,6 +203,16 @@ fn vision_defaults_and_limits_are_validated_even_when_disabled() {
             .contains("vision.wrist")
     );
     config.vision = super::ocr::VisionConfig::default();
+    config.vision.max_output_tokens = 0;
+    assert!(config.validate_settings().is_ok());
+    config.vision.max_output_tokens = 32_769;
+    assert!(
+        config
+            .validate_settings()
+            .unwrap_err()
+            .contains("vision.max_output_tokens")
+    );
+    config.vision = super::ocr::VisionConfig::default();
     config.vision.enabled = true;
     assert!(config.validate_settings().is_ok());
 }

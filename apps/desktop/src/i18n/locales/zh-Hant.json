@@ -849,8 +849,7 @@
         "asr_finalize_timeout_ms": "ASR 收尾逾時（毫秒）",
         "request_timeout_seconds": "請求逾時（秒）",
         "max_output_tokens": "總生成 token 上限（含思考）",
-        "image_max_edge": "圖片最長邊（像素）",
-        "image_max_bytes": "圖片大小上限",
+        "unlimited": "無限制",
         "display_seconds": "回答顯示時間（秒）",
         "displayMode": "VR 回答顯示方式",
         "displayModes": {

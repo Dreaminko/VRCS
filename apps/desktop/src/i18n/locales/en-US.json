@@ -849,8 +849,7 @@
         "asr_finalize_timeout_ms": "ASR finalization timeout (ms)",
         "request_timeout_seconds": "Request timeout (s)",
         "max_output_tokens": "Total generation token limit (including thinking)",
-        "image_max_edge": "Maximum image edge (px)",
-        "image_max_bytes": "Maximum image size",
+        "unlimited": "Unlimited",
         "display_seconds": "Answer display time (s)",
         "displayMode": "VR answer display",
         "displayModes": {

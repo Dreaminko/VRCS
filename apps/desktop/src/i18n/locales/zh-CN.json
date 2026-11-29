@@ -849,8 +849,7 @@
         "asr_finalize_timeout_ms": "语音识别收尾超时（毫秒）",
         "request_timeout_seconds": "请求超时（秒）",
         "max_output_tokens": "总生成 token 上限（含思考）",
-        "image_max_edge": "图片最长边（像素）",
-        "image_max_bytes": "图片大小上限",
+        "unlimited": "无限制",
         "display_seconds": "回答显示时间（秒）",
         "displayMode": "VR 回答显示方式",
         "displayModes": {

@@ -424,7 +424,7 @@ fn validate_vision(config: &AppConfig) -> Result<(), String> {
         (
             "max_output_tokens",
             vision.max_output_tokens as u64,
-            1,
+            0,
             32_768,
         ),
         ("image_max_edge", vision.image_max_edge as u64, 64, 8192),

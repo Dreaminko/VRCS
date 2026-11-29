@@ -9,7 +9,6 @@ import type { VisionDisplayMode, VisionSettings } from "../types";
 import { PreferenceToggle, RangeField, Select } from "../SettingsControls";
 import { DEFAULT_OCR_WRIST_SETTINGS } from "../vr-overlay-settings";
 import { VISION_LIMITS } from "../vision-settings";
-import { formatBytes } from "../settings-derived";
 import { openDesktopVision } from "../../vision/api";
 import { useDesktopVisionSession } from "../../vision/useDesktopVisionSession";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
@@ -22,9 +21,8 @@ export function VisionSettingsCard({ config, vrAvailable, disabled, hideVrSceneC
   hideVrSceneCaptureNotice?: boolean;
   onChange: (patch: Partial<VisionSettings>) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { desktop } = usePlatformCapabilities();
-  const locale = i18n.resolvedLanguage ?? "en-US";
   const { status: desktopStatus, statusError } = useDesktopVisionSession();
 
   const [openError, setOpenError] = useState(false);
@@ -65,7 +63,7 @@ export function VisionSettingsCard({ config, vrAvailable, disabled, hideVrSceneC
         <div className="vr-overlay-range-grid">
           {Object.entries(VISION_LIMITS).filter(([field]) => field !== "display_seconds").map(([field, range]) => <RangeField key={field}
             label={t(`settings.vision.${field}`)} value={config[field as keyof typeof VISION_LIMITS]} {...range}
-            disabled={disabled} formatValue={(value) => field === "image_max_bytes" ? formatBytes(value, locale)
+            disabled={disabled} formatValue={(value) => field === "max_output_tokens" && value === 0 ? t("settings.vision.unlimited")
               : field === "asr_finalize_timeout_ms" ? `${value} ms` : field.endsWith("seconds") ? `${value} s` : String(value)}
             onCommit={(value) => onChange({ [field]: value })} />)}
         </div>

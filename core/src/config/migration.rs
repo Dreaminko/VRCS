@@ -984,7 +984,7 @@ pub fn config_from_value(raw: &serde_json::Value) -> Result<AppConfig, String> {
         version if version == SCHEMA_VERSION as u64 => {
             serde_json::from_value(raw.clone()).map_err(|error| error.to_string())?
         }
-        26..=48 => serde_json::from_value(raw.clone()).map_err(|error| error.to_string())?,
+        26..=49 => serde_json::from_value(raw.clone()).map_err(|error| error.to_string())?,
         23..=25 => deserialize_v24(raw.clone())?,
         22 => migrate_v22(raw)?,
         21 => migrate_v21(raw)?,
@@ -1001,6 +1001,13 @@ pub fn config_from_value(raw: &serde_json::Value) -> Result<AppConfig, String> {
         other => return Err(format!("Unsupported configuration schema v{other}")),
     };
     config.schema_version = SCHEMA_VERSION;
+    if version < 50 {
+        if config.vision.max_output_tokens == 1024 {
+            config.vision.max_output_tokens = 0;
+        }
+        config.vision.image_max_edge = 2048;
+        config.vision.image_max_bytes = 4_194_304;
+    }
     config.vision.legacy_asr = None;
     if config.ocr.wrist.is_none() {
         config.ocr.wrist = Some(super::VrOcrWristConfig::from(&config.vr_overlay.wrist));

@@ -849,8 +849,7 @@
         "asr_finalize_timeout_ms": "ASR 確定のタイムアウト（ミリ秒）",
         "request_timeout_seconds": "リクエストのタイムアウト（秒）",
         "max_output_tokens": "総生成トークン上限（思考を含む）",
-        "image_max_edge": "画像の最大辺（ピクセル）",
-        "image_max_bytes": "画像サイズの上限",
+        "unlimited": "無制限",
         "display_seconds": "回答の表示時間（秒）",
         "displayMode": "VR 回答の表示方法",
         "displayModes": {

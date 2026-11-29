@@ -42,15 +42,20 @@ test("vision defaults are explicit, flat and opt-in", () => {
   assert.equal(DEFAULT_VISION_SETTINGS.max_capture_seconds, 30);
   assert.equal(DEFAULT_VISION_SETTINGS.asr_finalize_timeout_ms, 10000);
   assert.equal(DEFAULT_VISION_SETTINGS.request_timeout_seconds, 60);
-  assert.equal(DEFAULT_VISION_SETTINGS.max_output_tokens, 1024);
-  assert.equal(DEFAULT_VISION_SETTINGS.image_max_edge, 1536);
+  assert.equal(DEFAULT_VISION_SETTINGS.max_output_tokens, 0);
+  assert.equal(DEFAULT_VISION_SETTINGS.image_max_edge, 2048);
   assert.equal(DEFAULT_VISION_SETTINGS.image_max_bytes, 4194304);
+  assert.equal("image_max_edge" in VISION_LIMITS, false);
+  assert.equal("image_max_bytes" in VISION_LIMITS, false);
   assert.equal(DEFAULT_VISION_SETTINGS.display_seconds, 30);
   assert.deepEqual(DEFAULT_VISION_SETTINGS.wrist, DEFAULT_OCR_WRIST_SETTINGS);
   assert.notEqual(DEFAULT_VISION_SETTINGS.wrist, DEFAULT_OCR_SETTINGS.wrist);
-  for (const [field, { min, max }] of Object.entries(VISION_LIMITS)) {
+  assert.equal(VISION_LIMITS.max_output_tokens.step, 2048);
+  for (const [field, { min, max, step }] of Object.entries(VISION_LIMITS)) {
     const value = DEFAULT_VISION_SETTINGS[field as keyof typeof VISION_LIMITS];
     assert.ok(value >= min && value <= max, field);
+    assert.equal((max - min) % step, 0, `${field} range aligns with step`);
+    assert.equal((value - min) % step, 0, `${field} default aligns with step`);
   }
 });
 

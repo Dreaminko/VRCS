@@ -7,7 +7,7 @@ use super::{
     VrchatContextConfig, VrcxConfig,
 };
 
-pub const SCHEMA_VERSION: u32 = 49;
+pub const SCHEMA_VERSION: u32 = 50;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -470,6 +470,7 @@ mod tests {
         assert_eq!(value["vision"]["vr_enabled"], true);
         assert_eq!(value["vision"]["desktop_enabled"], false);
         assert_eq!(value["vision"]["desktop_shortcut"], "Ctrl+Alt+V");
+        assert_eq!(value["vision"]["image_max_edge"], 2048);
         assert_eq!(value["vision"]["image_max_bytes"], 4_194_304);
         assert_eq!(value["vision"]["wrist"], value["ocr"]["wrist"]);
         assert_eq!(value["schema_version"], SCHEMA_VERSION);
