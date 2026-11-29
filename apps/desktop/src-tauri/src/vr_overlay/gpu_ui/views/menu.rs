@@ -23,7 +23,7 @@ const PROXIMITY_SLIDER: Slider = Slider {
     action: SliderAction::ProximityRadius,
     min: 0.0,
     max: 10.0,
-    step: 0.1,
+    step: 0.5,
 };
 const VIEW_ANGLE_SLIDER: Slider = Slider {
     action: SliderAction::ViewHorizontalFov,
@@ -1565,7 +1565,7 @@ fn build_player_display_panel(
             if let Some(prox) = &view.proximity {
                 let prox_avail = view.proximity_available || view.player_mode;
                 let restore = if prox.radius_m > 0.0 {
-                    (prox.radius_m.clamp(0.1, 10.0) * 10.0).round() / 10.0
+                    (prox.radius_m.clamp(0.5, 10.0) * 2.0).round() / 2.0
                 } else {
                     5.0
                 };

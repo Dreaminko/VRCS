@@ -354,9 +354,9 @@ test("dashboard appearance adjustments and wrist follow-view toggle clamp and re
   const fontCoarse = applyVrDashboardAction(settings, { adjust_display_appearance: { kind: "headset", field: "font_size_px", direction: 1, coarse: true } });
   assert.equal(fontCoarse.vr_overlay.headset.font_size_px, 59);
   const opacity = applyVrDashboardAction(font, { adjust_display_appearance: { kind: "wrist", field: "opacity", direction: -1 } });
-  assert.equal(opacity.vr_overlay.wrist.opacity, 0.89);
+  assert.equal(opacity.vr_overlay.wrist.opacity, 0.85);
   const opacityCoarse = applyVrDashboardAction(settings, { adjust_display_appearance: { kind: "wrist", field: "opacity", direction: -1, coarse: true } });
-  assert.equal(opacityCoarse.vr_overlay.wrist.opacity, 0.84);
+  assert.equal(opacityCoarse.vr_overlay.wrist.opacity, 0.8);
   const widthCoarse = applyVrDashboardAction(settings, { adjust_display_appearance: { kind: "headset", field: "width_m", direction: 1, coarse: true } });
   assert.equal(widthCoarse.vr_overlay.headset.width_m, 1.35);
   assert.equal(

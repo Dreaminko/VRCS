@@ -45,7 +45,7 @@ import {
   resetVrOverlayPosition,
   resetVrOverlayWrist,
   setVrOverlayHeadsetDisplaySeconds,
-  VR_OVERLAY_POSITION_RANGES,
+  VR_OVERLAY_POSITION_SLIDER_RANGES,
 } from "../vr-overlay-settings";
 
 function statusTone(state: VrOverlayRuntimeState | VrOverlayResourceState): string {
@@ -476,17 +476,17 @@ export function VrOverlaySettingsSection({
                 <div className="vr-overlay-range-group">
                   <h3>{t("settings.vrOverlay.position")}</h3>
                   <div className="vr-overlay-range-grid is-triple">
-                    <MeterRange label={t("settings.vrOverlay.horizontal")} value={headset.offset_x_m} {...VR_OVERLAY_POSITION_RANGES.headset.offset_x_m} digits={2} unit=" m" disabled={headsetDisabled} onCommit={(value) => updateHeadset("offset_x_m", value)} />
-                    <MeterRange label={t("settings.vrOverlay.vertical")} value={headset.offset_y_m} {...VR_OVERLAY_POSITION_RANGES.headset.offset_y_m} digits={2} unit=" m" disabled={headsetDisabled} onCommit={(value) => updateHeadset("offset_y_m", value)} />
-                    <MeterRange label={t("settings.vrOverlay.distance")} value={headset.distance_m} {...VR_OVERLAY_POSITION_RANGES.headset.distance_m} digits={2} unit=" m" disabled={headsetDisabled} onCommit={(value) => updateHeadset("distance_m", value)} />
+                    <MeterRange label={t("settings.vrOverlay.horizontal")} value={headset.offset_x_m} {...VR_OVERLAY_POSITION_SLIDER_RANGES.headset.offset_x_m} digits={2} unit=" m" disabled={headsetDisabled} onCommit={(value) => updateHeadset("offset_x_m", value)} />
+                    <MeterRange label={t("settings.vrOverlay.vertical")} value={headset.offset_y_m} {...VR_OVERLAY_POSITION_SLIDER_RANGES.headset.offset_y_m} digits={2} unit=" m" disabled={headsetDisabled} onCommit={(value) => updateHeadset("offset_y_m", value)} />
+                    <MeterRange label={t("settings.vrOverlay.distance")} value={headset.distance_m} {...VR_OVERLAY_POSITION_SLIDER_RANGES.headset.distance_m} digits={2} unit=" m" disabled={headsetDisabled} onCommit={(value) => updateHeadset("distance_m", value)} />
                   </div>
                 </div>
                 <div className="vr-overlay-range-group">
                   <h3>{t("settings.vrOverlay.rotation")}</h3>
                   <div className="vr-overlay-range-grid is-triple">
-                    <MeterRange label={t("settings.vrOverlay.pitch")} value={headset.pitch_deg} {...VR_OVERLAY_POSITION_RANGES.headset.pitch_deg} unit="°" disabled={headsetDisabled} onCommit={(value) => updateHeadset("pitch_deg", value)} />
-                    <MeterRange label={t("settings.vrOverlay.yaw")} value={headset.yaw_deg} {...VR_OVERLAY_POSITION_RANGES.headset.yaw_deg} unit="°" disabled={headsetDisabled} onCommit={(value) => updateHeadset("yaw_deg", value)} />
-                    <MeterRange label={t("settings.vrOverlay.roll")} value={headset.roll_deg} {...VR_OVERLAY_POSITION_RANGES.headset.roll_deg} unit="°" disabled={headsetDisabled} onCommit={(value) => updateHeadset("roll_deg", value)} />
+                    <MeterRange label={t("settings.vrOverlay.pitch")} value={headset.pitch_deg} {...VR_OVERLAY_POSITION_SLIDER_RANGES.headset.pitch_deg} unit="°" disabled={headsetDisabled} onCommit={(value) => updateHeadset("pitch_deg", value)} />
+                    <MeterRange label={t("settings.vrOverlay.yaw")} value={headset.yaw_deg} {...VR_OVERLAY_POSITION_SLIDER_RANGES.headset.yaw_deg} unit="°" disabled={headsetDisabled} onCommit={(value) => updateHeadset("yaw_deg", value)} />
+                    <MeterRange label={t("settings.vrOverlay.roll")} value={headset.roll_deg} {...VR_OVERLAY_POSITION_SLIDER_RANGES.headset.roll_deg} unit="°" disabled={headsetDisabled} onCommit={(value) => updateHeadset("roll_deg", value)} />
                   </div>
                 </div>
                 <div className="vr-overlay-details-actions">
@@ -604,17 +604,17 @@ export function VrOverlaySettingsSection({
                 <div className="vr-overlay-range-group">
                   <h3>{t("settings.vrOverlay.position")}</h3>
                   <div className="vr-overlay-range-grid is-triple">
-                    <MeterRange label={t("settings.vrOverlay.horizontal")} value={wrist.offset_x_m} {...VR_OVERLAY_POSITION_RANGES.wrist.offset_x_m} digits={2} unit=" m" disabled={wristDisabled} onCommit={(value) => updateWrist("offset_x_m", value)} />
-                    <MeterRange label={t("settings.vrOverlay.vertical")} value={wrist.offset_y_m} {...VR_OVERLAY_POSITION_RANGES.wrist.offset_y_m} digits={2} unit=" m" disabled={wristDisabled} onCommit={(value) => updateWrist("offset_y_m", value)} />
-                    <MeterRange label={t("settings.vrOverlay.depth")} value={wrist.offset_z_m} {...VR_OVERLAY_POSITION_RANGES.wrist.offset_z_m} digits={2} unit=" m" disabled={wristDisabled} onCommit={(value) => updateWrist("offset_z_m", value)} />
+                    <MeterRange label={t("settings.vrOverlay.horizontal")} value={wrist.offset_x_m} {...VR_OVERLAY_POSITION_SLIDER_RANGES.wrist.offset_x_m} digits={2} unit=" m" disabled={wristDisabled} onCommit={(value) => updateWrist("offset_x_m", value)} />
+                    <MeterRange label={t("settings.vrOverlay.vertical")} value={wrist.offset_y_m} {...VR_OVERLAY_POSITION_SLIDER_RANGES.wrist.offset_y_m} digits={2} unit=" m" disabled={wristDisabled} onCommit={(value) => updateWrist("offset_y_m", value)} />
+                    <MeterRange label={t("settings.vrOverlay.depth")} value={wrist.offset_z_m} {...VR_OVERLAY_POSITION_SLIDER_RANGES.wrist.offset_z_m} digits={2} unit=" m" disabled={wristDisabled} onCommit={(value) => updateWrist("offset_z_m", value)} />
                   </div>
                 </div>
                 <div className="vr-overlay-range-group">
                   <h3>{t("settings.vrOverlay.rotation")}</h3>
                   <div className="vr-overlay-range-grid is-triple">
-                    <MeterRange label={t("settings.vrOverlay.pitch")} value={wrist.pitch_deg} {...VR_OVERLAY_POSITION_RANGES.wrist.pitch_deg} unit="°" disabled={wristDisabled} onCommit={(value) => updateWrist("pitch_deg", value)} />
-                    <MeterRange label={t("settings.vrOverlay.yaw")} value={wrist.yaw_deg} {...VR_OVERLAY_POSITION_RANGES.wrist.yaw_deg} unit="°" disabled={wristDisabled} onCommit={(value) => updateWrist("yaw_deg", value)} />
-                    <MeterRange label={t("settings.vrOverlay.roll")} value={wrist.roll_deg} {...VR_OVERLAY_POSITION_RANGES.wrist.roll_deg} unit="°" disabled={wristDisabled} onCommit={(value) => updateWrist("roll_deg", value)} />
+                    <MeterRange label={t("settings.vrOverlay.pitch")} value={wrist.pitch_deg} {...VR_OVERLAY_POSITION_SLIDER_RANGES.wrist.pitch_deg} unit="°" disabled={wristDisabled} onCommit={(value) => updateWrist("pitch_deg", value)} />
+                    <MeterRange label={t("settings.vrOverlay.yaw")} value={wrist.yaw_deg} {...VR_OVERLAY_POSITION_SLIDER_RANGES.wrist.yaw_deg} unit="°" disabled={wristDisabled} onCommit={(value) => updateWrist("yaw_deg", value)} />
+                    <MeterRange label={t("settings.vrOverlay.roll")} value={wrist.roll_deg} {...VR_OVERLAY_POSITION_SLIDER_RANGES.wrist.roll_deg} unit="°" disabled={wristDisabled} onCommit={(value) => updateWrist("roll_deg", value)} />
                   </div>
                 </div>
                 <div className="vr-overlay-details-actions">

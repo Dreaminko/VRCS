@@ -6,7 +6,9 @@ import {
   DEFAULT_VR_OVERLAY_HEADSET_SETTINGS,
   DEFAULT_VR_OVERLAY_SETTINGS,
   DEFAULT_OCR_SETTINGS,
+  DEFAULT_OCR_WRIST_SETTINGS,
   DEFAULT_VR_OVERLAY_WRIST_SETTINGS,
+  VR_OVERLAY_POSITION_SLIDER_RANGES,
   patchVrOverlay,
   patchOcr,
   patchVrOverlayHeadset,
@@ -76,6 +78,21 @@ test("VR Overlay defaults keep OCR settings separate", () => {
   assert.equal(DEFAULT_VR_OVERLAY_WRIST_SETTINGS.show_translation_partials, true);
   assert.equal(DEFAULT_VR_OVERLAY_WRIST_SETTINGS.idle_hide_seconds, 15);
   assert.equal(DEFAULT_VR_OVERLAY_WRIST_SETTINGS.follow_view, false);
+  assert.equal(DEFAULT_VR_OVERLAY_HEADSET_SETTINGS.opacity, 0.9);
+  assert.equal(DEFAULT_VR_OVERLAY_WRIST_SETTINGS.opacity, 0.9);
+  assert.equal(DEFAULT_OCR_WRIST_SETTINGS.opacity, 0.9);
+  for (const [kind, defaults] of [
+    ["headset", DEFAULT_VR_OVERLAY_HEADSET_SETTINGS],
+    ["wrist", DEFAULT_VR_OVERLAY_WRIST_SETTINGS],
+  ] as const) {
+    assert.equal(Math.round(((defaults.opacity - 0.1) / 0.05) * 1e6) % 1e6, 0, `${kind} opacity aligns with 0.05 step`);
+    for (const [field, { min, max, step }] of Object.entries(VR_OVERLAY_POSITION_SLIDER_RANGES[kind])) {
+      const value = (defaults as unknown as Record<string, number>)[field];
+      assert.ok(value >= min && value <= max, `${kind}.${field} in range`);
+      assert.equal(Math.round(((max - min) / step) * 1e6) % 1e6, 0, `${kind}.${field} range aligns with step`);
+      assert.equal(Math.round(((value - min) / step) * 1e6) % 1e6, 0, `${kind}.${field} default aligns with step`);
+    }
+  }
   assert.deepEqual(Object.keys(DEFAULT_VR_OVERLAY_WRIST_SETTINGS).sort(), [
     "anchor_mode",
     "background_opacity",

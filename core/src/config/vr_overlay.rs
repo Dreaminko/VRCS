@@ -200,7 +200,7 @@ fn default_headset_width_m() -> f32 {
 }
 
 fn default_headset_opacity() -> f32 {
-    0.92
+    0.9
 }
 
 fn default_headset_display_seconds() -> f32 {
@@ -260,7 +260,7 @@ fn default_wrist_width_m() -> f32 {
 }
 
 fn default_wrist_opacity() -> f32 {
-    0.94
+    0.9
 }
 
 fn default_wrist_font_size_px() -> u32 {

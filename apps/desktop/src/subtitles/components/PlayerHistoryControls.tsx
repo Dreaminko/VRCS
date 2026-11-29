@@ -166,7 +166,7 @@ export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth
         <div className="player-history-rules-content">
           {proximity && <div className="player-history-proximity" role="group" aria-label={t("live.players.proximityRadius")}>
             <RangeField label={t("live.players.proximityRadius")} value={displayedRadius}
-              min={0} max={10} step={0.1} disabled={!distanceEnabled || !onProximityChange}
+              min={0} max={10} step={0.5} disabled={!distanceEnabled || !onProximityChange}
               formatValue={(radius) => radius > 0 ? `${radius.toFixed(1)} m` : t("live.players.proximityOff")}
               onCommit={(radius_m) => void onProximityChange?.(radius_m)} />
           </div>}
@@ -175,7 +175,7 @@ export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth
               checked={viewPriority.enabled} disabled={!enabled || !onViewPriorityChange}
               onChange={(checked) => void onViewPriorityChange?.(checked, viewPriority.horizontal_fov_deg)} />
             <RangeField label={t("live.players.viewAngle")} value={viewPriority.horizontal_fov_deg}
-              min={30} max={180} step={1} disabled={!enabled || !viewPriority.enabled || !onViewPriorityChange}
+              min={30} max={180} step={5} disabled={!enabled || !viewPriority.enabled || !onViewPriorityChange}
               formatValue={(degrees) => `${degrees}°`}
               onCommit={(horizontal_fov_deg) => void onViewPriorityChange?.(true, horizontal_fov_deg)} />
             {effectiveStatus?.proximity?.view_enabled && !effectiveStatus.proximity.local_view && <div className="player-history-note" role="status">

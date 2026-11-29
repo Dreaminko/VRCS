@@ -82,7 +82,7 @@ function CompactOpacityControl({ value, onChange }: { value: number; onChange: (
           <output htmlFor={`${id}-slider`}>{value}%</output>
         </div>
         <input ref={sliderRef} id={`${id}-slider`} className="range-input compact-opacity-slider" type="range"
-          min={30} max={100} step={1} value={value} aria-valuetext={currentLabel}
+          min={30} max={100} step={5} value={value} aria-valuetext={currentLabel}
           style={{ "--range-progress": `${(value - 30) / 70 * 100}%` } as CSSProperties}
           onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
         <div className="compact-opacity-bounds" aria-hidden="true"><span>30%</span><span>100%</span></div>

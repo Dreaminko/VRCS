@@ -36,6 +36,25 @@ export const VR_OVERLAY_POSITION_RANGES = {
   },
 } as const;
 
+export const VR_OVERLAY_POSITION_SLIDER_RANGES = {
+  headset: {
+    offset_x_m: { min: -2, max: 2, step: 0.02 },
+    offset_y_m: { min: -2, max: 2, step: 0.02 },
+    distance_m: { min: 0.25, max: 5, step: 0.05 },
+    pitch_deg: { min: -90, max: 90, step: 2 },
+    yaw_deg: { min: -180, max: 180, step: 5 },
+    roll_deg: { min: -180, max: 180, step: 5 },
+  },
+  wrist: {
+    offset_x_m: { min: -0.5, max: 0.5, step: 0.01 },
+    offset_y_m: { min: -0.5, max: 0.5, step: 0.01 },
+    offset_z_m: { min: -0.5, max: 0.5, step: 0.01 },
+    pitch_deg: { min: -180, max: 180, step: 5 },
+    yaw_deg: { min: -180, max: 180, step: 5 },
+    roll_deg: { min: -180, max: 180, step: 5 },
+  },
+} as const;
+
 export const VR_OVERLAY_APPEARANCE_RANGES = {
   headset: {
     width_m: { min: 0.25, max: 3, step: 0.05, coarseStep: 0.15 },
@@ -100,7 +119,7 @@ export const DEFAULT_VR_OVERLAY_HEADSET_SETTINGS: VrOverlayHeadsetSettings = {
   yaw_deg: 0,
   roll_deg: 0,
   width_m: 1.2,
-  opacity: 0.92,
+  opacity: 0.9,
   display_seconds: 6,
   fade_seconds: 1,
   font_size_px: 54,
@@ -129,7 +148,7 @@ export const DEFAULT_VR_OVERLAY_WRIST_SETTINGS: VrOverlayWristSettings = {
   yaw_deg: 0,
   roll_deg: 0,
   width_m: 0.32,
-  opacity: 0.94,
+  opacity: 0.9,
   font_size_px: 32,
   background_opacity: 0.65,
 };
@@ -144,7 +163,7 @@ export const DEFAULT_OCR_WRIST_SETTINGS: VrOcrWristSettings = {
   yaw_deg: 0,
   roll_deg: 0,
   width_m: 0.32,
-  opacity: 0.94,
+  opacity: 0.9,
   font_size_px: 32,
 };
 

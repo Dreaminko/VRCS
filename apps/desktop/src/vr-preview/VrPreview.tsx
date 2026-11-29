@@ -362,7 +362,7 @@ export function VrPreview() {
               type="range"
               min="0.2"
               max="3"
-              step="0.01"
+              step="0.05"
               value={depth}
               onChange={(e) => {
                 const next = Number(e.target.value);

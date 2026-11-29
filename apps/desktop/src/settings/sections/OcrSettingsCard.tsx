@@ -250,7 +250,7 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
             </p>}
             {runtime?.layout_limited && <p className="vr-overlay-native-error" role="status">{t("settings.vrOcr.layoutLimited")}</p>}
             <div className="vr-overlay-range-grid">
-              <RangeField label={t("settings.vrOcr.lifetime")} value={config.display_seconds} min={1} max={120} step={1}
+              <RangeField label={t("settings.vrOcr.lifetime")} value={config.display_seconds} min={5} max={120} step={5}
                 disabled={disabled} formatValue={(value) => `${value}s`} onCommit={(display_seconds) => onChange({ display_seconds })} />
               <RangeField label={t("settings.vrOcr.background")} value={config.background_opacity} min={0} max={1} step={0.05}
                 disabled={disabled} formatValue={(value) => `${Math.round(value * 100)}%`} onCommit={(background_opacity) => onChange({ background_opacity })} />
