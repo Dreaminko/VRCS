@@ -448,6 +448,7 @@ mod tests {
                 "asr_finalize_timeout_ms",
                 "desktop_enabled",
                 "desktop_shortcut",
+                "display_mode",
                 "display_seconds",
                 "enabled",
                 "image_max_bytes",
@@ -464,6 +465,7 @@ mod tests {
                 "wrist",
             ],
         );
+        assert_eq!(value["vision"]["display_mode"], "world");
         assert_eq!(value["vision"]["answer_language"], "zh-Hans");
         assert_eq!(value["vision"]["vr_enabled"], true);
         assert_eq!(value["vision"]["desktop_enabled"], false);

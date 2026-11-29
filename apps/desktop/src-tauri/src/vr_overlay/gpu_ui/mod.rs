@@ -304,6 +304,8 @@ mod tests {
                         block_count: 2,
                         page: 0,
                         pinned: false,
+                        world_anchored: false,
+                        follow_view: false,
                         source_only: false,
                         language_count: 1,
                         hovered: None,
@@ -655,6 +657,8 @@ mod tests {
                 block_count: 3,
                 page: 0,
                 pinned: false,
+                world_anchored: false,
+                follow_view: false,
                 source_only: false,
                 language_count: 1,
                 hovered: None,
@@ -840,6 +844,8 @@ mod tests {
                     block_count: 1,
                     page: 1,
                     pinned: false,
+                    world_anchored: false,
+                    follow_view: false,
                     source_only: false,
                     language_count: 1,
                     hovered: None,
@@ -1215,5 +1221,168 @@ mod tests {
         assert_eq!(menu_layout.regions[0].id, 60);
         let [ml, mt, mr, mb] = menu_layout.regions[0].bounds;
         assert!(menu_layout.pointer_contains([(ml + mr) * 0.5, (mt + mb) * 0.5]));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn vision_draft_renders_pure_text_single_line_capsule() {
+        use super::draw::InstanceKind;
+        use super::theme::Theme;
+
+        let mut engine = GpuUiEngine::new();
+        let mut rt = SurfaceRuntimeState::default();
+        let now = Instant::now();
+        let theme = Theme::of(false);
+
+        let placeholder_state = sample_state(SurfaceView::VisionDraft {
+            dark: false,
+            text: "   \n  ".into(),
+            placeholder: "Listening · release to send".into(),
+            font_size: 28,
+            opacity: 0.92,
+        });
+        let (ph_layout, ph_draw) = engine.render_surface(&placeholder_state, &mut rt, now);
+        ph_layout.validate(SurfaceId::Headset).unwrap();
+        assert!(ph_layout.regions.is_empty());
+        assert!(ph_layout.panels.is_empty());
+        let ph_rects: Vec<_> = ph_draw
+            .instances
+            .iter()
+            .filter(|i| i.kind == InstanceKind::Rect as u32)
+            .collect();
+        assert_eq!(ph_rects.len(), 1);
+        assert_eq!(ph_rects[0].radii, [999.0; 4]);
+        assert_eq!(ph_rects[0].border_color, theme.border.premultiplied());
+        let ph_glyphs: Vec<_> = ph_draw
+            .instances
+            .iter()
+            .filter(|i| i.kind == InstanceKind::MaskR8 as u32)
+            .collect();
+        assert!(!ph_glyphs.is_empty());
+        assert!(
+            ph_glyphs
+                .iter()
+                .all(|g| g.color == theme.text_secondary.premultiplied())
+        );
+
+        let short_state = sample_state(SurfaceView::VisionDraft {
+            dark: false,
+            text: "What is this?".into(),
+            placeholder: "Listening · release to send".into(),
+            font_size: 28,
+            opacity: 0.92,
+        });
+        let (short_layout, short_draw) = engine.render_surface(&short_state, &mut rt, now);
+        short_layout.validate(SurfaceId::Headset).unwrap();
+        let short_rect = short_draw
+            .instances
+            .iter()
+            .find(|i| i.kind == InstanceKind::Rect as u32)
+            .expect("capsule rect");
+        assert_eq!(short_rect.radii, [999.0; 4]);
+        let short_glyphs: Vec<_> = short_draw
+            .instances
+            .iter()
+            .filter(|i| i.kind == InstanceKind::MaskR8 as u32)
+            .collect();
+        assert!(!short_glyphs.is_empty());
+        assert!(
+            short_glyphs
+                .iter()
+                .all(|g| g.color == theme.text.premultiplied())
+        );
+
+        let headset_state = sample_state(SurfaceView::Headset {
+            visibility: CaptionVisibility::default(),
+            max_visible_players: None,
+            dark: false,
+            messages: vec![WristMessage {
+                speaker: None,
+                text: "What is this?".into(),
+                side: MessageSide::Left,
+                original: None,
+            }],
+            notice: None,
+            notice_error: false,
+            labels: CaptionLabels::default(),
+            lines_per_language: 2,
+            font_size: 28,
+            opacity: 0.92,
+            edit_mode: None,
+        });
+        let (_, headset_draw) = engine.render_surface(&headset_state, &mut rt, now);
+        let headset_rect = headset_draw
+            .instances
+            .iter()
+            .find(|i| i.kind == InstanceKind::Rect as u32)
+            .expect("headset rect");
+        assert!(short_rect.rect[3] < headset_rect.rect[3]);
+
+        let long_state = sample_state(SurfaceView::VisionDraft {
+            dark: false,
+            text: "line1\nline2 ".repeat(40),
+            placeholder: "Listening · release to send".into(),
+            font_size: 28,
+            opacity: 0.92,
+        });
+        let (long_layout, long_draw) = engine.render_surface(&long_state, &mut rt, now);
+        long_layout.validate(SurfaceId::Headset).unwrap();
+        let long_rect = long_draw
+            .instances
+            .iter()
+            .find(|i| i.kind == InstanceKind::Rect as u32)
+            .expect("long capsule rect");
+        assert_eq!(long_rect.radii, [999.0; 4]);
+        assert!((long_rect.rect[3] - short_rect.rect[3]).abs() < 0.5);
+        assert!(long_rect.rect[2] > short_rect.rect[2]);
+        assert!(long_rect.rect[2] <= SurfaceId::Headset.size().0 as f32 - 32.0 + 0.5);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn vision_reader_toolbar_omits_question_button() {
+        use crate::vr_overlay::ocr_wrist::{View as ReaderView, ViewMode};
+        use crate::vr_overlay::wrist_labels::WristLabels;
+
+        let mut engine = GpuUiEngine::new();
+        let mut rt = SurfaceRuntimeState::default();
+        let now = Instant::now();
+        let state = sample_state(SurfaceView::Reader {
+            dark: false,
+            labels: WristLabels::default(),
+            reader: ReaderView {
+                mode: ViewMode::Vision,
+                source: "What does this menu say?".into(),
+                translation: "It opens the audio settings.".into(),
+                translation_label: "answer".into(),
+                title: "visionTitle".into(),
+                status: "complete".into(),
+                detail: String::new(),
+                block_index: 0,
+                block_count: 0,
+                page: 0,
+                pinned: false,
+                world_anchored: false,
+                follow_view: false,
+                source_only: false,
+                language_count: 0,
+                hovered: None,
+            },
+            font_size: 26,
+            opacity: 0.94,
+        });
+        let (layout, _) = engine.render_surface(&state, &mut rt, now);
+        layout.validate(SurfaceId::Reader).unwrap();
+        let ids: Vec<u8> = layout.regions.iter().map(|r| r.id).collect();
+        assert_eq!(ids, vec![8, 9, 6, 7]);
+
+        let mut world_state = state;
+        if let SurfaceView::Reader { reader, .. } = &mut world_state.view {
+            reader.world_anchored = true;
+        }
+        let (world_layout, _) = engine.render_surface(&world_state, &mut rt, now);
+        world_layout.validate(SurfaceId::Reader).unwrap();
+        let world_ids: Vec<u8> = world_layout.regions.iter().map(|r| r.id).collect();
+        assert_eq!(world_ids, vec![8, 9, 10, 6, 7]);
     }
 }

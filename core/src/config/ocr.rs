@@ -2,11 +2,20 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_VISION_SYSTEM_PROMPT: &str = "Answer the user's question about the image concisely. Use the requested answer language. If the image does not provide enough information, say so. Do not invent details.";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VisionDisplayMode {
+    Wrist,
+    #[default]
+    World,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct VisionConfig {
     pub enabled: bool,
     pub vr_enabled: bool,
+    pub display_mode: VisionDisplayMode,
     pub desktop_enabled: bool,
     pub desktop_shortcut: String,
     /// Deprecated question-specific ASR retained only to read older config files.
@@ -36,6 +45,7 @@ impl Default for VisionConfig {
         Self {
             enabled: false,
             vr_enabled: true,
+            display_mode: VisionDisplayMode::World,
             desktop_enabled: false,
             desktop_shortcut: "Ctrl+Alt+V".into(),
             legacy_asr: None,

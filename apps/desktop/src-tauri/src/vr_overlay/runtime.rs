@@ -478,7 +478,7 @@ struct HeadsetPublishCache {
     edit_active: bool,
     sample: bool,
     dark: bool,
-    draft: Option<String>,
+    draft: Option<(String, String)>,
     notice: Option<String>,
     notice_error: bool,
     frame_opacity: Option<f32>,
@@ -1161,7 +1161,10 @@ fn worker_loop(
                     state.dialogue_policy += 1;
                 }
                 #[cfg(windows)]
-                if state.ocr_config != ocr_config && !state.ocr.vision.visible() {
+                if state.ocr_config != ocr_config
+                    && !state.ocr.vision.visible()
+                    && !state.ocr.vision.busy()
+                {
                     state.ocr.clear();
                 }
                 state.wrist.set_max_entries(config.wrist.max_entries);
@@ -1217,6 +1220,7 @@ fn worker_loop(
                     previous.caption_visibility != view.caption_visibility
                         || previous.max_visible_players != view.max_visible_players
                         || previous.labels.captions != view.labels.captions
+                        || previous.labels.wrist_reader != view.labels.wrist_reader
                 }) {
                     state.dashboard_caption_revision =
                         state.dashboard_caption_revision.wrapping_add(1);
@@ -1815,10 +1819,10 @@ fn tick(
                     OverlayKind::OcrWrist,
                     OverlayKind::OcrProgress,
                     OverlayKind::OcrFrame,
-                    OverlayKind::OcrResult,
                 ]
                 .into_iter()
-                .any(|kind| backend.visible(kind));
+                .any(|kind| backend.visible(kind))
+                || backend.any_ocr_result_visible();
             if ocr_active {
                 state.ocr.clear();
                 backend.hide_ocr();
@@ -2349,18 +2353,6 @@ fn update_dashboard(
     status.dashboard.visible = false;
 }
 
-#[cfg(any(windows, linux_vr, test))]
-fn question_draft_frame(draft: &str) -> PresentationFrame {
-    PresentationFrame::headset(
-        if draft.trim().is_empty() {
-            "Listening · release trigger to ask"
-        } else {
-            draft
-        },
-        1.0,
-    )
-}
-
 fn update_headset(
     app: &AppHandle,
     state: &mut WorkerState,
@@ -2370,9 +2362,13 @@ fn update_headset(
     #[cfg(all(not(windows), not(linux_vr)))]
     let _ = app;
     #[cfg(windows)]
-    let question_draft = state.ocr.vision.draft();
+    let question_draft = state
+        .ocr
+        .vision
+        .draft()
+        .map(|text| (text, state.ocr.vision.listening_label().to_owned()));
     #[cfg(not(windows))]
-    let question_draft: Option<String> = None;
+    let question_draft: Option<(String, String)> = None;
     #[cfg(any(windows, linux_vr))]
     let (edit_active, edit_revision, edit_visible, headset_cfg, world_override, edit_overlay) = {
         let edit = lock_unpoisoned(&state.layout_edit);
@@ -2440,8 +2436,12 @@ fn update_headset(
     let presented = (|| {
         use super::surface_protocol::SurfaceView;
         let now = Instant::now();
-        let draft = question_draft.as_deref();
-        let (notice, notice_error) = active_caption_notice(state, now);
+        let active_draft = (!edit_active).then_some(question_draft).flatten();
+        let (notice, notice_error) = if active_draft.is_some() {
+            (None, false)
+        } else {
+            active_caption_notice(state, now)
+        };
         let dark = lock_unpoisoned(&state.controls).dark();
         let headset_revision = state.headset.revision();
         if let Some(cache) = state.headset_cache.as_ref().filter(|cache| {
@@ -2452,7 +2452,7 @@ fn update_headset(
                 && (!edit_active || cache.edit_revision == edit_revision)
                 && cache.sample == state.headset_sample
                 && cache.dark == dark
-                && cache.draft.as_deref() == draft
+                && cache.draft == active_draft
                 && cache.notice.as_deref() == notice.as_deref()
                 && cache.notice_error == notice_error
                 && cache.next_change.is_none_or(|at| now < at)
@@ -2495,67 +2495,80 @@ fn update_headset(
             return Ok(Some((visible, frame_opacity)));
         }
 
-        let frame = if !edit_active && let Some(ref draft) = question_draft {
-            Some(question_draft_frame(draft))
-        } else if state.headset_sample {
-            Some(PresentationFrame::headset(
-                "VRCS Headset Overlay Sample / 视野字幕预览",
-                1.0,
-            ))
-        } else {
-            state.headset.frame_with_translation_display(
-                now,
-                &headset_cfg,
-                &state.config.translation_display,
-            )
-        };
-        let frame = frame
-            .or_else(|| {
-                notice.as_ref().map(|_| PresentationFrame {
-                    content: PresentationContent::Headset(Vec::new()),
-                    opacity: 1.0,
-                })
-            })
-            .or_else(|| {
-                edit_active.then(|| {
-                    PresentationFrame::headset("VRCS Headset Overlay Sample / 视野字幕预览", 1.0)
-                })
-            });
-        let next_change = if edit_active || draft.is_some() || state.headset_sample {
-            None
-        } else {
-            state.headset.next_change(now, &headset_cfg)
-        };
-        let Some(frame) = frame else {
-            state.headset_cache = Some(HeadsetPublishCache {
-                headset_revision,
-                config_revision: state.config_revision,
-                dashboard_revision: state.dashboard_caption_revision,
-                edit_revision,
-                edit_active,
-                sample: state.headset_sample,
-                dark,
-                draft: None,
-                notice,
-                notice_error,
-                frame_opacity: None,
-                next_change,
-            });
-            backend.hide(OverlayKind::Headset);
-            status.headset.state = ResourceState::ReadyHidden;
-            status.headset.last_error_code = None;
-            return Ok(None);
-        };
+        #[cfg(windows)]
+        let vision_view =
+            active_draft
+                .as_ref()
+                .map(|(text, placeholder)| SurfaceView::VisionDraft {
+                    dark,
+                    text: text.clone(),
+                    placeholder: placeholder.clone(),
+                    font_size: headset_cfg.font_size_px,
+                    opacity: headset_cfg.background_opacity,
+                });
+        #[cfg(not(windows))]
+        let vision_view: Option<SurfaceView> = None;
 
-        let PresentationContent::Headset(messages) = frame.content else {
-            return Err("Invalid headset content".into());
-        };
-        let frame_opacity = frame.opacity;
-        let visible = state.headset_surface.present(
-            app,
-            backend,
-            OverlayKind::Headset,
-            SurfaceView::Headset {
+        let (view, frame_opacity, next_change) = if let Some(view) = vision_view {
+            (view, 1.0_f32, None)
+        } else {
+            let frame = if state.headset_sample {
+                Some(PresentationFrame::headset(
+                    "VRCS Headset Overlay Sample / 视野字幕预览",
+                    1.0,
+                ))
+            } else {
+                state.headset.frame_with_translation_display(
+                    now,
+                    &headset_cfg,
+                    &state.config.translation_display,
+                )
+            };
+            let frame = frame
+                .or_else(|| {
+                    notice.as_ref().map(|_| PresentationFrame {
+                        content: PresentationContent::Headset(Vec::new()),
+                        opacity: 1.0,
+                    })
+                })
+                .or_else(|| {
+                    edit_active.then(|| {
+                        PresentationFrame::headset(
+                            "VRCS Headset Overlay Sample / 视野字幕预览",
+                            1.0,
+                        )
+                    })
+                });
+            let next_change = if edit_active || state.headset_sample {
+                None
+            } else {
+                state.headset.next_change(now, &headset_cfg)
+            };
+            let Some(frame) = frame else {
+                state.headset_cache = Some(HeadsetPublishCache {
+                    headset_revision,
+                    config_revision: state.config_revision,
+                    dashboard_revision: state.dashboard_caption_revision,
+                    edit_revision,
+                    edit_active,
+                    sample: state.headset_sample,
+                    dark,
+                    draft: None,
+                    notice,
+                    notice_error,
+                    frame_opacity: None,
+                    next_change,
+                });
+                backend.hide(OverlayKind::Headset);
+                status.headset.state = ResourceState::ReadyHidden;
+                status.headset.last_error_code = None;
+                return Ok(None);
+            };
+
+            let PresentationContent::Headset(messages) = frame.content else {
+                return Err("Invalid headset content".into());
+            };
+            let view = SurfaceView::Headset {
                 visibility: state
                     .dashboard_view
                     .as_ref()
@@ -2578,7 +2591,14 @@ fn update_headset(
                 font_size: headset_cfg.font_size_px,
                 opacity: headset_cfg.background_opacity,
                 edit_mode: edit_overlay,
-            },
+            };
+            (view, frame.opacity, next_change)
+        };
+        let visible = state.headset_surface.present(
+            app,
+            backend,
+            OverlayKind::Headset,
+            view,
             state.ui.headset_hover,
             state.ui.headset_pressed,
         )?;
@@ -2616,7 +2636,7 @@ fn update_headset(
                     edit_active,
                     sample: state.headset_sample,
                     dark,
-                    draft: question_draft,
+                    draft: active_draft,
                     notice,
                     notice_error,
                     frame_opacity: Some(frame_opacity),
@@ -3148,15 +3168,23 @@ mod tests {
     }
 
     #[test]
-    fn question_draft_uses_the_headset_subtitle_frame() {
+    fn vision_draft_normalizes_whitespace_and_uses_localized_listening_label() {
         assert_eq!(
-            question_draft_frame("updated question"),
-            PresentationFrame::headset("updated question", 1.0)
+            crate::vr_overlay::gpu_ui::views::passive::normalize_vision_draft(
+                "  hello\n  world\t "
+            ),
+            "hello world"
         );
         assert_eq!(
-            question_draft_frame("  "),
-            PresentationFrame::headset("Listening · release trigger to ask", 1.0)
+            crate::vr_overlay::gpu_ui::views::passive::normalize_vision_draft("  \n\t "),
+            ""
         );
+        #[cfg(windows)]
+        {
+            let vision = crate::vr_overlay::vision_runtime::VisionRuntime::new();
+            assert!(!vision.listening_label().is_empty());
+            assert_ne!(vision.listening_label(), "listening");
+        }
     }
 
     #[test]

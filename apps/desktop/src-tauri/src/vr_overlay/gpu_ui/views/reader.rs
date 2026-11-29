@@ -119,6 +119,26 @@ pub fn render_reader(
         },
         BoxPaint::new(),
     );
+    let drag_region = crate::vr_overlay::surface_protocol::READER_DRAG_REGION;
+    let grip_hover = vision && state.hovered == Some(drag_region);
+    let grip_press = vision && state.pressed == Some(drag_region);
+    let title_bg = if grip_hover {
+        theme.primary_softer
+    } else {
+        Color::TRANSPARENT
+    };
+    let title_fg = if grip_hover || grip_press {
+        theme.primary_ink
+    } else {
+        theme.text
+    };
+    let title_icon_fg = if grip_hover || grip_press {
+        theme.primary_ink
+    } else if vision {
+        theme.text_secondary
+    } else {
+        theme.primary_ink
+    };
     let title_row = ui.add_box(
         header,
         Style {
@@ -131,13 +151,39 @@ pub fn render_reader(
             flex_grow: 1.0,
             min_size: Size {
                 width: length(0.0),
-                height: auto(),
+                height: if vision { length(52.0) } else { auto() },
+            },
+            padding: if vision {
+                Rect {
+                    left: length(14.0),
+                    right: length(14.0),
+                    top: length(0.0),
+                    bottom: length(0.0),
+                }
+            } else {
+                Rect::zero()
             },
             ..Default::default()
         },
-        BoxPaint::new(),
+        BoxPaint::new().bg(title_bg).radius(26.0),
     );
-    ui.add_icon(title_row, IconId::ScanEye, 32.0, 1.8, theme.primary_ink);
+    if vision {
+        ui.set_region(title_row, RegionPayload::Simple(drag_region, false));
+        if grip_hover {
+            ui.set_tooltip(title_row, labels.text("dragHint"), true);
+        }
+    }
+    ui.add_icon(
+        title_row,
+        if vision {
+            IconId::GripHorizontal
+        } else {
+            IconId::ScanEye
+        },
+        32.0,
+        1.8,
+        title_icon_fg,
+    );
     ui.add_text(
         title_row,
         labels.text(&reader.title),
@@ -149,7 +195,7 @@ pub fn render_reader(
             },
             ..Default::default()
         },
-        single_line_style(30.0, 650, theme.text, Align::Left),
+        single_line_style(30.0, 650, title_fg, Align::Left),
     );
     if !vision && reader.block_count > 0 {
         let meta = format!(
@@ -474,32 +520,9 @@ pub fn render_reader(
                 RegionPayload::Simple(4, true),
             );
         }
-    } else if !reader.source.is_empty() {
-        add_circle_button(
-            &mut ui,
-            toolbar,
-            state,
-            5,
-            68.0,
-            IconId::MessageSquare,
-            40.0,
-            1.8,
-            reader.source_only,
-            false,
-            false,
-            Some((
-                labels.text(if reader.source_only {
-                    "backToAnswer"
-                } else {
-                    "question"
-                }),
-                false,
-            )),
-            RegionPayload::Simple(5, true),
-        );
     }
 
-    if !vision || !reader.source.is_empty() {
+    if !vision {
         ui.add_box(
             toolbar,
             Style {
@@ -516,6 +539,39 @@ pub fn render_reader(
                 ..Default::default()
             },
             BoxPaint::new().bg(theme.border),
+        );
+    }
+
+    if vision {
+        add_circle_button(
+            &mut ui,
+            toolbar,
+            state,
+            9,
+            68.0,
+            IconId::Hand,
+            40.0,
+            1.8,
+            !reader.world_anchored,
+            false,
+            false,
+            Some((labels.text("anchorWrist"), false)),
+            RegionPayload::Simple(9, true),
+        );
+        add_circle_button(
+            &mut ui,
+            toolbar,
+            state,
+            10,
+            68.0,
+            IconId::Eye,
+            40.0,
+            1.8,
+            reader.world_anchored && reader.follow_view,
+            false,
+            !reader.world_anchored,
+            Some((labels.text("followView"), false)),
+            RegionPayload::Simple(10, true),
         );
     }
 

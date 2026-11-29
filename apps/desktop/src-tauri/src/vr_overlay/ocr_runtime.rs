@@ -405,14 +405,16 @@ impl OcrRuntime {
             }
             return;
         }
-        let result = self.update(app, backend, config, business).and_then(|_| {
-            if self.update_result(app, backend, config, business)? {
-                let blocks = self.reading_blocks(config.display_mode);
-                self.reader.sync(self.status.scan_id, &blocks);
-                self.reader_dirty = true;
-            }
-            Ok(())
-        });
+        let result = self
+            .update(app, backend, config, wrist, business)
+            .and_then(|_| {
+                if self.update_result(app, backend, config, business)? {
+                    let blocks = self.reading_blocks(config.display_mode);
+                    self.reader.sync(self.status.scan_id, &blocks);
+                    self.reader_dirty = true;
+                }
+                Ok(())
+            });
         if let Err(error) = result {
             let feedback = self.feedback.take();
             // clear() bumps the scan id and drops the previous error, so read both first.
@@ -650,7 +652,10 @@ impl OcrRuntime {
     }
 
     pub fn needs_fast_tick(&self) -> bool {
-        self.selecting || self.vision.busy() || self.pending_capture.is_some()
+        self.selecting
+            || self.vision.busy()
+            || self.vision.needs_fast_tick()
+            || self.pending_capture.is_some()
     }
 
     pub fn input_revision(&self) -> u64 {
@@ -666,13 +671,14 @@ impl OcrRuntime {
         app: &AppHandle,
         backend: &mut Backend,
         config: &VrOcrConfig,
+        wrist: &vrcs_core::VrOverlayWristConfig,
         business: bool,
     ) -> Result<(), String> {
         let events = std::mem::take(&mut self.ui_events);
         let focused = self.ui_focus;
         let reading_focus = if self.vision.visible() {
-            self.vision.pointer(&events, focused);
-            focused || events.iter().any(|event| event.point().is_some())
+            self.vision.pointer(&events, focused, backend, wrist);
+            focused || self.vision.dragging() || events.iter().any(|event| event.point().is_some())
         } else {
             self.update_wrist_pointer(&events, focused)
         };
@@ -680,6 +686,7 @@ impl OcrRuntime {
             && !focused
             && !self.selecting
             && !self.vision.busy()
+            && !self.vision.dragging()
             && self.pending_capture.is_none()
             && !events.iter().any(|e| !matches!(e, LaserEvent::Leave))
         {

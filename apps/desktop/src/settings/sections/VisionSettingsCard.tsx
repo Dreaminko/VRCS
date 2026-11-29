@@ -1,26 +1,22 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Eye, FlaskConical, Monitor, RectangleGoggles, RefreshCw } from "lucide-react";
-import { request } from "../../core-client/transport";
-import { localizedError } from "../../app/app-utils";
+import { useState } from "react";
+import { ChevronDown, Eye, Monitor, RectangleGoggles } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { ApiProfileView } from "../../providers/types";
 import type { VrOcrWristSettings } from "../../integrations/types";
 import { TRANSLATION_LANGUAGE_CODES } from "../../translation/translation-languages";
 import { LanguagePicker } from "../../shared/ui/LanguagePicker";
 import { ShortcutField } from "../../shared/ui/ShortcutField";
-import type { VisionSettings } from "../types";
-import { PreferenceToggle, RangeField } from "../SettingsControls";
+import type { VisionDisplayMode, VisionSettings } from "../types";
+import { PreferenceToggle, RangeField, Select } from "../SettingsControls";
 import { DEFAULT_OCR_WRIST_SETTINGS } from "../vr-overlay-settings";
-import { supportsVision, VISION_LIMITS } from "../vision-settings";
+import { VISION_LIMITS } from "../vision-settings";
 import { formatBytes } from "../settings-derived";
 import { openDesktopVision } from "../../vision/api";
 import { useDesktopVisionSession } from "../../vision/useDesktopVisionSession";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import { usePlatformCapabilities } from "../../core-client/capabilities";
 
-export function VisionSettingsCard({ config, profiles, vrAvailable, disabled, hideVrSceneCaptureNotice = false, onChange }: {
+export function VisionSettingsCard({ config, vrAvailable, disabled, hideVrSceneCaptureNotice = false, onChange }: {
   config: VisionSettings;
-  profiles: ApiProfileView[];
   vrAvailable: boolean;
   disabled: boolean;
   hideVrSceneCaptureNotice?: boolean;
@@ -33,66 +29,8 @@ export function VisionSettingsCard({ config, profiles, vrAvailable, disabled, hi
 
   const [openError, setOpenError] = useState(false);
 
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState("");
-  const [testError, setTestError] = useState("");
-  const testController = useRef<AbortController | null>(null);
-  useEffect(() => {
-    const cancelTest = () => {
-      const controller = testController.current;
-      testController.current = null;
-      controller?.abort();
-    };
-    cancelTest();
-    setTesting(false);
-    setTestResult("");
-    setTestError("");
-    return cancelTest;
-  }, [config.profile_id, config.model, config.thinking_enabled, config.reasoning_control?.type, config.reasoning_control?.value]);
-  const testImage = async () => {
-    if (testController.current) return;
-    const controller = new AbortController();
-    testController.current = controller;
-    setTesting(true);
-    setTestResult("");
-    setTestError("");
-    try {
-      const result = await request<{ answer: string }>("/api/vision/test", {
-        method: "POST", signal: controller.signal,
-        timeoutMs: config.request_timeout_seconds * 1000 + 2000,
-      });
-      if (testController.current === controller && !controller.signal.aborted) setTestResult(result.answer);
-    } catch (error) {
-      if (testController.current === controller && !controller.signal.aborted) {
-        setTestError(localizedError(error, t, "settings.vision.testFailed"));
-      }
-    } finally {
-      if (testController.current === controller) {
-        testController.current = null;
-        setTesting(false);
-      }
-    }
-  };
-  const compatibleProfiles = profiles.filter(supportsVision);
-  const selected = compatibleProfiles.find((profile) => profile.id === config.profile_id);
   const wrist = config.wrist ?? DEFAULT_OCR_WRIST_SETTINGS;
   const updateWrist = (patch: Partial<VrOcrWristSettings>) => onChange({ wrist: { ...wrist, ...patch } });
-  const connectionSettings = <>
-    <LanguagePicker label={t("settings.vision.answerLanguage")} value={config.answer_language}
-      languageCodes={TRANSLATION_LANGUAGE_CODES} disabled={disabled}
-      onChange={(answer_language) => onChange({ answer_language })} />
-    <div className="field vision-settings-model-field">
-      <button className="secondary-button" type="button"
-        aria-label={t(testing ? "settings.vision.testing" : "settings.vision.testButton")}
-        data-tooltip={`${t("settings.vision.testButton")}\n${t("settings.vision.testDescription")}`}
-        disabled={disabled || testing || !selected || !config.model.trim()} onClick={() => void testImage()}>
-        {testing ? <RefreshCw size={15} className="spin" /> : <FlaskConical size={15} />}
-        {t("settings.vision.testButton")}
-      </button>
-      {testResult && <p className="vision-settings-note vision-settings-result" role="status">{testResult}</p>}
-      {testError && <p className="vr-overlay-native-error" role="alert">{testError}</p>}
-    </div>
-  </>;
   return <section className="vr-overlay-card vision-settings-card" id="vision-question-answering" aria-labelledby="vision-heading">
     <header className="vr-overlay-card-heading vr-overlay-feature-heading">
       <div><Eye size={18} /><span>
@@ -103,8 +41,16 @@ export function VisionSettingsCard({ config, profiles, vrAvailable, disabled, hi
         disabled={disabled} onChange={(enabled) => onChange({ enabled })} />
     </header>
     <SettingsDisclosure open={config.enabled}>
-      <div className="vr-overlay-field-grid">
-        {connectionSettings}
+      <div className="system-select-setting">
+        <div><strong>{t("settings.vision.answerLanguage")}</strong></div>
+        <LanguagePicker
+          label={t("settings.vision.answerLanguage")}
+          hideLabel
+          value={config.answer_language}
+          languageCodes={TRANSLATION_LANGUAGE_CODES}
+          disabled={disabled}
+          onChange={(answer_language) => onChange({ answer_language })}
+        />
       </div>
       <details className="vision-settings-details">
         <summary><span>{t("settings.vision.systemPrompt")}</span><ChevronDown size={16} /></summary>
@@ -165,10 +111,16 @@ export function VisionSettingsCard({ config, profiles, vrAvailable, disabled, hi
             disabled={disabled || !config.enabled || !vrAvailable} onChange={(vr_enabled) => onChange({ vr_enabled })} />
         </header>
         <SettingsDisclosure open={config.vr_enabled}>
+          <Select label={t("settings.vision.displayMode")} value={config.display_mode ?? "world"}
+            options={[
+              { value: "world", label: t("settings.vision.displayModes.world") },
+              { value: "wrist", label: t("settings.vision.displayModes.wrist") },
+            ]}
+            disabled={disabled || !vrAvailable} onChange={(display_mode) => onChange({ display_mode: display_mode as VisionDisplayMode })} />
           <RangeField label={t("settings.vision.display_seconds")} value={config.display_seconds}
             {...VISION_LIMITS.display_seconds} disabled={disabled || !vrAvailable} formatValue={(value) => `${value}s`}
             onCommit={(display_seconds) => onChange({ display_seconds })} />
-          <p className="vision-settings-note">{t("settings.vrOcr.wristSharedPositionHint")}</p>
+          {(config.display_mode ?? "world") === "wrist" && <p className="vision-settings-note">{t("settings.vrOcr.wristSharedPositionHint")}</p>}
           <div className="vr-overlay-field-grid">
             <RangeField label={t("settings.vrOverlay.fontSize")} value={wrist.font_size_px} min={18} max={72} step={1}
               disabled={disabled} formatValue={(value) => `${value}px`} onCommit={(font_size_px) => updateWrist({ font_size_px })} />

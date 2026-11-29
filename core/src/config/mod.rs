@@ -65,6 +65,6 @@ pub use vrchat_chatbox::VrchatChatboxConfig;
 pub use vrchat_context::VrchatContextConfig;
 
 pub use ocr::{
-    OcrDevice, OcrVisionModelConfig, VisionConfig, VrOcrConfig,
+    OcrDevice, OcrVisionModelConfig, VisionConfig, VisionDisplayMode, VrOcrConfig,
     VrOcrDisplayMode, VrOcrWristConfig,
 };

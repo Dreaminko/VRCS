@@ -43,6 +43,9 @@
       "pin": "Pin",
       "unpin": "Unpin",
       "pinned": "Pinned",
+      "dragHint": "Point at the handle and hold grip to drag",
+      "anchorWrist": "Attach to wrist",
+      "followView": "Follow view",
       "close": "Close",
       "cancel": "Cancel",
       "expand": "Expand",
@@ -844,7 +847,12 @@
         "max_output_tokens": "Total generation token limit (including thinking)",
         "image_max_edge": "Maximum image edge (px)",
         "image_max_bytes": "Maximum image size",
-        "display_seconds": "Answer display time (s)"
+        "display_seconds": "Answer display time (s)",
+        "displayMode": "VR answer display",
+        "displayModes": {
+          "world": "World-space floating card",
+          "wrist": "Wrist panel"
+        }
       },
       "features": {
         "title": "Features",

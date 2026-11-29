@@ -1348,6 +1348,54 @@ mod platform {
             Ok(binding)
         }
 
+        #[cfg(windows)]
+        pub fn ensure_ocr_wrist_world(
+            &mut self,
+            origin: i32,
+            pose: [[f32; 4]; 3],
+            width_m: f32,
+            interactive: bool,
+        ) -> Result<(), String> {
+            self.ocr_wrist_device = None;
+            if self.ocr_wrist.is_none() {
+                let handle = self
+                    .overlay
+                    .create_overlay("org.vrcs.overlay.ocr.wrist\0", "VRCS OCR Reader\0")
+                    .map_err(|error| format!("Create wrist overlay failed: {error:?}"))?;
+                configure_ocr_wrist_input(unsafe { &*self.raw_overlay }, handle)?;
+                self.ocr_wrist = Some(handle);
+            }
+            let handle = self.ocr_wrist.expect("OCR wrist overlay exists");
+            if self.state(OverlayKind::OcrWrist).interactive.is_none() {
+                configure_ocr_wrist_input(unsafe { &*self.raw_overlay }, handle)?;
+            }
+            self.state_mut(OverlayKind::OcrWrist).interactive = Some(interactive);
+            if self.state(OverlayKind::OcrWrist).width_m != Some(width_m) {
+                self.overlay
+                    .set_width(handle, width_m)
+                    .map_err(|error| format!("Configure OCR world card width failed: {error:?}"))?;
+                self.state_mut(OverlayKind::OcrWrist).width_m = Some(width_m);
+            }
+            let target_transform = OverlayTransform::Absolute(origin, pose);
+            if self.state(OverlayKind::OcrWrist).transform != Some(target_transform) {
+                let mut matrix = openvr_sys::HmdMatrix34_t { m: pose };
+                let error = unsafe {
+                    (*self.raw_overlay)
+                        .SetOverlayTransformAbsolute
+                        .ok_or("OCR absolute overlays are unavailable")?(
+                        handle.0,
+                        origin,
+                        &mut matrix,
+                    )
+                };
+                if error != openvr_sys::EVROverlayError_VROverlayError_None {
+                    return Err(format!("Position OCR world card failed: {error}"));
+                }
+                self.state_mut(OverlayKind::OcrWrist).transform = Some(target_transform);
+            }
+            Ok(())
+        }
+
         pub fn ocr_wrist_on_same_hand(&self, config: &VrOverlayWristConfig) -> bool {
             self.system
                 .tracked_device_index_for_controller_role(controller_role(config).1)
@@ -3396,6 +3444,17 @@ impl Backend {
         interactive: bool,
     ) -> Result<ControllerBinding, String> {
         self.vr().ensure_ocr_wrist(config, interactive)
+    }
+
+    pub fn ensure_ocr_wrist_world(
+        &mut self,
+        origin: SpaceId,
+        pose: [[f32; 4]; 3],
+        width_m: f32,
+        interactive: bool,
+    ) -> Result<(), String> {
+        self.vr()
+            .ensure_ocr_wrist_world(origin.0 as i32, pose, width_m, interactive)
     }
 }
 

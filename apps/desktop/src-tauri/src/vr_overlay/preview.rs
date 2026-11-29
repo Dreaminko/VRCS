@@ -243,6 +243,8 @@ impl Preview {
                 block_count: 1,
                 page: 0,
                 pinned: false,
+                world_anchored: false,
+                follow_view: false,
                 source_only: false,
                 language_count: 1,
                 hovered: None,
@@ -760,7 +762,6 @@ impl Preview {
                     self.vision.page = (self.vision.page + 1).min(self.page_count.saturating_sub(1))
                 }
                 Action::TogglePin => self.vision.pinned = !self.vision.pinned,
-                Action::ToggleQuestion => self.vision.source_only = !self.vision.source_only,
                 _ => {}
             }
         }

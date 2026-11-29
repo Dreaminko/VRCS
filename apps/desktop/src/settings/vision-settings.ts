@@ -5,6 +5,7 @@ import { DEFAULT_OCR_WRIST_SETTINGS } from "./vr-overlay-settings.ts";
 export const DEFAULT_VISION_SETTINGS: VisionSettings = {
   enabled: false,
   vr_enabled: true,
+  display_mode: "world",
   desktop_enabled: false,
   desktop_shortcut: "Ctrl+Alt+V",
   profile_id: null,

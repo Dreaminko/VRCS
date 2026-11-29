@@ -37,16 +37,8 @@
   line-height: var(--settings-leading-reading);
   overflow-wrap: anywhere;
 }
-.vision-settings-result {
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-elevated);
-  white-space: pre-wrap;
-}
 .vision-settings-card .field { min-width: 0; }
 .vision-settings-card .translation-model-input-row { grid-template-columns: minmax(0, 1fr) auto auto; }
-.vision-settings-card .spin { animation: model-spin 900ms linear infinite; }
 
 @media (prefers-reduced-motion: reduce) {
   .vision-settings-details > summary > svg { transition: none; }

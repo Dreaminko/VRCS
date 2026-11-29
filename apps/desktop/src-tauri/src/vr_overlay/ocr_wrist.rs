@@ -14,6 +14,7 @@ pub fn input_revision(view: Option<&View>, session: u64) -> u64 {
     if let Some(view) = view {
         let mut view = view.clone();
         view.hovered = None;
+        view.detail.clear();
         view.hash(&mut hash);
     }
     hash.finish()
@@ -28,9 +29,11 @@ pub enum Action {
     PreviousPage,
     NextPage,
     NextLanguage,
-    ToggleQuestion,
     TogglePin,
     Close,
+    DragHandle,
+    AnchorWrist,
+    ToggleFollowView,
 }
 
 #[cfg(windows)]
@@ -61,6 +64,8 @@ pub struct View {
     pub block_count: usize,
     pub page: usize,
     pub pinned: bool,
+    pub world_anchored: bool,
+    pub follow_view: bool,
     pub source_only: bool,
     pub language_count: usize,
     pub hovered: Option<Action>,
@@ -181,6 +186,8 @@ impl Reader {
             block_count: self.blocks.len(),
             page: self.page,
             pinned: self.pinned,
+            world_anchored: false,
+            follow_view: false,
             source_only,
             language_count: block.map(|block| block.translations.len()).unwrap_or(0),
             hovered: None,
@@ -213,7 +220,8 @@ impl Reader {
                 self.page = 0;
             }
             Action::TogglePin => self.pinned = !self.pinned,
-            Action::Close | Action::ToggleQuestion => {}
+            Action::Close | Action::DragHandle | Action::AnchorWrist | Action::ToggleFollowView => {
+            }
         }
     }
 
@@ -245,6 +253,9 @@ pub enum LaserEvent {
     Move { device: u32, point: [f32; 2] },
     Down { device: u32, point: [f32; 2] },
     Up { device: u32, point: [f32; 2] },
+    Grab { device: u32 },
+    Release { device: u32 },
+    Cancel { device: u32 },
     Leave,
 }
 
@@ -255,7 +266,7 @@ impl LaserEvent {
             Self::Move { point, .. } | Self::Down { point, .. } | Self::Up { point, .. } => {
                 Some(point)
             }
-            Self::Leave => None,
+            Self::Grab { .. } | Self::Release { .. } | Self::Cancel { .. } | Self::Leave => None,
         }
     }
 }
@@ -288,6 +299,9 @@ impl Pointer {
             }
             LaserEvent::Up { .. } | LaserEvent::Leave => {
                 *self = Self::default();
+                return None;
+            }
+            LaserEvent::Grab { .. } | LaserEvent::Release { .. } | LaserEvent::Cancel { .. } => {
                 return None;
             }
         };

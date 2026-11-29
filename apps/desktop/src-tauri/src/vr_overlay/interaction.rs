@@ -221,7 +221,10 @@ impl Router {
                 } else {
                     (None, None)
                 }
-            } else if hit.key.surface == Surface::Dialogue && hit.region == 0 && grip_down {
+            } else if ((hit.key.surface == Surface::Dialogue && hit.region == 0)
+                || (hit.key.surface == Surface::Reader && hit.region == 8))
+                && grip_down
+            {
                 (Some(Kind::Grab), Some(GrabButton::Grip))
             } else if trigger_down {
                 (Some(Kind::Down), None)
@@ -350,6 +353,16 @@ mod tests {
         assert!(router.step(&[away], &keys).events.is_empty());
         away.grip = Some(false);
         assert_eq!(router.step(&[away], &keys).events[0].kind, Kind::Release);
+
+        let reader_keys = [key(Surface::Reader)];
+        let mut reader_hit = sample(false, true, Surface::Reader);
+        if let Some(hit) = &mut reader_hit.hit {
+            hit.region = 8;
+        }
+        assert_eq!(
+            router.step(&[reader_hit], &reader_keys).events[0].kind,
+            Kind::Grab
+        );
     }
     #[test]
     fn hidden_surface_and_tracking_loss_cancel_without_release() {

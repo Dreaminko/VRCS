@@ -22,6 +22,7 @@ export function LanguagePicker({
   disabled = false,
   compact = false,
   floating = false,
+  hideLabel = false,
   icon,
   iconOnly = false,
   onChange,
@@ -36,6 +37,7 @@ export function LanguagePicker({
   disabled?: boolean;
   compact?: boolean;
   floating?: boolean;
+  hideLabel?: boolean;
   icon?: ReactNode;
   iconOnly?: boolean;
   onChange: (value: string) => void;
@@ -84,7 +86,7 @@ export function LanguagePicker({
   if (compact) return picker;
   return (
     <div className="field language-picker-field">
-      <span>{label}</span>
+      {!hideLabel && <span>{label}</span>}
       {picker}
       {helper && <small>{helper}</small>}
     </div>

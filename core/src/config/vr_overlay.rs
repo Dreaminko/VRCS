@@ -431,6 +431,28 @@ mod tests {
     }
 
     #[test]
+    fn missing_vision_display_uses_world_and_saved_display_choices_round_trip() {
+        let mut value = serde_json::to_value(super::super::VisionConfig::default()).unwrap();
+        value.as_object_mut().unwrap().remove("display_mode");
+        let config: super::super::VisionConfig = serde_json::from_value(value).unwrap();
+        assert_eq!(
+            serde_json::to_value(&config).unwrap()["display_mode"],
+            "world"
+        );
+        for mode in ["world", "wrist"] {
+            let parsed: super::super::VisionConfig =
+                serde_json::from_value(serde_json::json!({ "display_mode": mode })).unwrap();
+            assert_eq!(serde_json::to_value(&parsed).unwrap()["display_mode"], mode);
+        }
+        assert!(
+            serde_json::from_value::<super::super::VisionConfig>(
+                serde_json::json!({ "display_mode": "unknown" })
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn recognition_partials_can_be_enabled_explicitly() {
         let mut value = serde_json::to_value(VrOverlayConfig::default()).unwrap();
         value["headset"]["show_partials"] = serde_json::json!(true);

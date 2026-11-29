@@ -54,7 +54,7 @@ use crate::server::AppState;
 use crate::startup::{RuntimeAssembly, RuntimeTasks, StartupPlan};
 
 pub use crate::config::{
-    FeatureConfig, FeatureKey, OcrVisionModelConfig, VisionConfig, VrOcrConfig,
+    FeatureConfig, FeatureKey, OcrVisionModelConfig, VisionConfig, VisionDisplayMode, VrOcrConfig,
     VrOcrDisplayMode, VrOcrWristConfig, VrOverlayConfig, VrOverlayHeadsetConfig,
     VrOverlayWristConfig, VrOverlayWristMenuConfig,
 };

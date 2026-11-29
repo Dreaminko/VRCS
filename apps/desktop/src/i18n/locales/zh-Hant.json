@@ -43,6 +43,9 @@
       "pin": "固定",
       "unpin": "取消固定",
       "pinned": "已固定",
+      "dragHint": "指向把手，按住握持鍵拖動",
+      "anchorWrist": "固定在手上",
+      "followView": "跟隨視角",
       "close": "關閉",
       "cancel": "取消",
       "expand": "展開問題",
@@ -844,7 +847,12 @@
         "max_output_tokens": "總生成 token 上限（含思考）",
         "image_max_edge": "圖片最長邊（像素）",
         "image_max_bytes": "圖片大小上限",
-        "display_seconds": "回答顯示時間（秒）"
+        "display_seconds": "回答顯示時間（秒）",
+        "displayMode": "VR 回答顯示方式",
+        "displayModes": {
+          "world": "世界空間懸浮卡片",
+          "wrist": "手腕面板"
+        }
       },
       "features": {
         "title": "功能選項",

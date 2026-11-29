@@ -696,6 +696,130 @@ pub fn render_headset(
     ui.emit(SurfaceId::Headset, state.key, 1)
 }
 
+#[cfg(any(windows, test))]
+pub fn normalize_vision_draft(raw: &str) -> String {
+    raw.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(windows)]
+#[allow(clippy::too_many_arguments)]
+pub fn render_vision_draft(
+    text: &mut TextEngine,
+    state: &SurfaceState,
+    dark: bool,
+    draft: &str,
+    placeholder: &str,
+    font_size: u32,
+    opacity: f32,
+) -> (SurfaceLayout, DrawList) {
+    let (w, h) = surface_size(SurfaceId::Headset);
+    let theme = Theme::of(dark);
+    let normalized = normalize_vision_draft(draft);
+    let is_placeholder = normalized.is_empty();
+    let display_raw = if is_placeholder {
+        normalize_vision_draft(placeholder)
+    } else {
+        normalized
+    };
+    if display_raw.is_empty() {
+        let mut ui = UiBuilder::new(text, theme, w, h);
+        ui.compute_layout();
+        return ui.emit(SurfaceId::Headset, state.key, 1);
+    }
+
+    let size = (font_size as f32).clamp(16.0, 68.0);
+    let line_h = (size * 1.3).round().max(1.0);
+    let outer_pad = 16.0;
+    let pad_x = (size * 1.0).clamp(28.0, 48.0);
+    let pad_y = (size * 0.45).clamp(12.0, 24.0);
+    let max_text_w = (w as f32 - outer_pad * 2.0 - pad_x * 2.0 - 4.0).max(16.0);
+
+    let fitted = visible_tail(&display_raw, |cand| {
+        text.measure_line_width(cand, size, 600) <= max_text_w - 1.0
+    });
+
+    let mut ui = UiBuilder::new(text, theme, w, h);
+    ui.set_root_style(Style {
+        size: Size {
+            width: length(w as f32),
+            height: length(h as f32),
+        },
+        padding: Rect {
+            left: length(outer_pad),
+            right: length(outer_pad),
+            top: length(outer_pad),
+            bottom: length(outer_pad),
+        },
+        align_items: Some(AlignItems::Center),
+        justify_content: Some(JustifyContent::Center),
+        ..Default::default()
+    });
+
+    let root = ui.root();
+    let panel = ui.add_box(
+        root,
+        Style {
+            size: Size {
+                width: auto(),
+                height: auto(),
+            },
+            max_size: Size {
+                width: percent(1.0),
+                height: auto(),
+            },
+            align_items: Some(AlignItems::Center),
+            justify_content: Some(JustifyContent::Center),
+            padding: Rect {
+                left: length(pad_x),
+                right: length(pad_x),
+                top: length(pad_y),
+                bottom: length(pad_y),
+            },
+            ..Default::default()
+        },
+        BoxPaint::new()
+            .bg(theme.panel_bg(opacity))
+            .border(2.0, theme.border)
+            .radius(999.0),
+    );
+    ui.mark_clip(panel);
+
+    ui.add_text(
+        panel,
+        fitted,
+        Style {
+            max_size: Size {
+                width: length(max_text_w),
+                height: auto(),
+            },
+            flex_shrink: 1.0,
+            min_size: Size {
+                width: length(0.0),
+                height: auto(),
+            },
+            ..Default::default()
+        },
+        TextStyle {
+            font_size: size,
+            line_height: line_h,
+            weight: 600,
+            align: Align::Center,
+            wrap: Wrap::None,
+            max_lines: Some(1),
+            ellipsis: false,
+            color: if is_placeholder {
+                theme.text_secondary
+            } else {
+                theme.text
+            },
+            ..Default::default()
+        },
+    );
+
+    ui.compute_layout();
+    ui.emit(SurfaceId::Headset, state.key, 1)
+}
+
 #[cfg(windows)]
 pub fn render_ocr_result(
     text: &mut TextEngine,

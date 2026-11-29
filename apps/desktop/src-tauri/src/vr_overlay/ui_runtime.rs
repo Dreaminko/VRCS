@@ -1309,6 +1309,15 @@ impl UiRuntime {
                                 device: event.device,
                                 point,
                             },
+                            Kind::Grab => LaserEvent::Grab {
+                                device: event.device,
+                            },
+                            Kind::Release => LaserEvent::Release {
+                                device: event.device,
+                            },
+                            Kind::Cancel => LaserEvent::Cancel {
+                                device: event.device,
+                            },
                             _ => LaserEvent::Leave,
                         });
                     }

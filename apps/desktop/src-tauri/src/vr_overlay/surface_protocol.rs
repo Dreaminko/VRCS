@@ -77,7 +77,7 @@ impl SurfaceId {
         match self {
             Self::Menu => 64,
             Self::Dialogue => 4,
-            Self::Reader => 8,
+            Self::Reader => 12,
             Self::PlayerAudio => 4,
             Self::Dashboard => 192,
             Self::Headset => 2,
@@ -184,6 +184,14 @@ pub enum SurfaceView {
         font_size: u32,
         opacity: f32,
         edit_mode: Option<EditSurfaceOverlay>,
+    },
+    #[cfg(windows)]
+    VisionDraft {
+        dark: bool,
+        text: String,
+        placeholder: String,
+        font_size: u32,
+        opacity: f32,
     },
     #[cfg(windows)]
     OcrProgress {
@@ -590,6 +598,8 @@ impl SurfaceLayout {
     }
 }
 
+pub const READER_DRAG_REGION: u8 = 8;
+
 #[cfg(windows)]
 pub fn reader_action(id: u8) -> Option<Action> {
     Some(match id {
@@ -598,16 +608,18 @@ pub fn reader_action(id: u8) -> Option<Action> {
         2 => Action::PreviousPage,
         3 => Action::NextPage,
         4 => Action::NextLanguage,
-        5 => Action::ToggleQuestion,
         6 => Action::TogglePin,
         7 => Action::Close,
+        8 => Action::DragHandle,
+        9 => Action::AnchorWrist,
+        10 => Action::ToggleFollowView,
         _ => return None,
     })
 }
 
 #[cfg(windows)]
 pub fn reader_hover(action: Option<Action>) -> Option<u8> {
-    (0..8).find(|&id| reader_action(id) == action)
+    (0..=10).find(|&id| reader_action(id) == action)
 }
 
 #[cfg(test)]

@@ -68,6 +68,22 @@ pub fn render_surface(
             edit_mode.as_ref(),
         ),
         #[cfg(windows)]
+        SurfaceView::VisionDraft {
+            dark,
+            text: draft,
+            placeholder,
+            font_size,
+            opacity,
+        } => passive::render_vision_draft(
+            text,
+            state,
+            *dark,
+            draft,
+            placeholder,
+            *font_size,
+            *opacity,
+        ),
+        #[cfg(windows)]
         SurfaceView::OcrResult { dark, scene } => {
             passive::render_ocr_result(text, state.key, *dark, scene)
         }

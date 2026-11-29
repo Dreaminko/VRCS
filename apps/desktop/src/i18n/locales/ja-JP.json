@@ -43,6 +43,9 @@
       "pin": "固定",
       "unpin": "固定解除",
       "pinned": "固定中",
+      "dragHint": "ハンドルを指してグリップを押しながら移動",
+      "anchorWrist": "手首に固定",
+      "followView": "視点に追従",
       "close": "閉じる",
       "cancel": "キャンセル",
       "expand": "質問を展開",
@@ -844,7 +847,12 @@
         "max_output_tokens": "総生成トークン上限（思考を含む）",
         "image_max_edge": "画像の最大辺（ピクセル）",
         "image_max_bytes": "画像サイズの上限",
-        "display_seconds": "回答の表示時間（秒）"
+        "display_seconds": "回答の表示時間（秒）",
+        "displayMode": "VR 回答の表示方法",
+        "displayModes": {
+          "world": "ワールド空間フローティングカード",
+          "wrist": "手首パネル"
+        }
       },
       "features": {
         "title": "機能の選択",

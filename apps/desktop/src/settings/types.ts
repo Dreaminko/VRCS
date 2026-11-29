@@ -99,10 +99,13 @@ export interface FeatureSettings {
 
 export type FeatureKey = keyof FeatureSettings;
 
+export type VisionDisplayMode = "wrist" | "world";
+
 export interface VisionSettings {
   use_default_model?: boolean;
   enabled: boolean;
   vr_enabled: boolean;
+  display_mode: VisionDisplayMode;
   desktop_enabled: boolean;
   desktop_shortcut: string;
   profile_id: string | null;
