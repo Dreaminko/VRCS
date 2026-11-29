@@ -13,8 +13,12 @@ pub(super) struct Network {
     bound_ips: HashSet<Ipv4Addr>,
     pid: u32,
     ports: HashSet<u16>,
+    udp_table_buf: Vec<u32>,
     buffer: Vec<u8>,
     last_packet_at: std::time::Instant,
+    ready_index: Option<usize>,
+    poll_offset: usize,
+    scan_all: bool,
 }
 
 unsafe fn open_interface_socket(address: Ipv4Addr) -> Option<(SOCKET, WSAEVENT)> {
@@ -24,7 +28,7 @@ unsafe fn open_interface_socket(address: Ipv4Addr) -> Option<(SOCKET, WSAEVENT)>
         };
         // Join/property snapshots arrive in bursts and are much larger
         // than voice frames. Preserve them while the scanner is active.
-        let receive_buffer = (4 * 1024 * 1024i32).to_ne_bytes();
+        let receive_buffer = (8 * 1024 * 1024i32).to_ne_bytes();
         let _ = setsockopt(socket, SOL_SOCKET, SO_RCVBUF, Some(&receive_buffer));
         let addr = SOCKADDR_IN {
             sin_family: AF_INET,
@@ -79,7 +83,8 @@ impl Network {
             if WSAStartup(0x0202, &mut data) != 0 {
                 return Err("Winsock startup failed".into());
             }
-            let ports = match game_ports(owner.pid) {
+            let mut udp_table_buf = Vec::new();
+            let ports = match game_ports_into(owner.pid, &mut udp_table_buf) {
                 Ok(ports) => ports,
                 Err(error) => {
                     WSACleanup();
@@ -93,8 +98,12 @@ impl Network {
                 bound_ips: HashSet::new(),
                 pid: owner.pid,
                 ports,
+                udp_table_buf,
                 buffer: vec![0u8; 65_535],
                 last_packet_at: std::time::Instant::now(),
+                ready_index: None,
+                poll_offset: 0,
+                scan_all: true,
             };
             let addresses = interfaces()?;
             for address in addresses {
@@ -112,12 +121,13 @@ impl Network {
         }
     }
     pub(super) fn refresh(&mut self) -> Result<(), String> {
-        self.ports = game_ports(self.pid)?;
+        self.ports = game_ports_into(self.pid, &mut self.udp_table_buf)?;
         if (self.sockets.is_empty()
             || self.last_packet_at.elapsed() >= std::time::Duration::from_secs(5))
             && let Ok(addresses) = interfaces()
         {
             let active: HashSet<Ipv4Addr> = addresses.iter().copied().collect();
+            let mut changed = false;
             let mut index = 0;
             while index < self.socket_ips.len() {
                 if active.contains(&self.socket_ips[index]) {
@@ -128,6 +138,7 @@ impl Network {
                 let socket = self.sockets.swap_remove(index);
                 let event = self.events.swap_remove(index);
                 self.bound_ips.remove(&ip);
+                changed = true;
                 unsafe {
                     closesocket(socket);
                     let _ = WSACloseEvent(event);
@@ -141,13 +152,18 @@ impl Network {
                     self.events.push(event);
                     self.socket_ips.push(address);
                     self.bound_ips.insert(address);
+                    changed = true;
                 }
+            }
+            if changed {
+                self.scan_all = true;
+                self.ready_index = None;
             }
         }
         Ok(())
     }
 
-    pub(super) fn wait(&self, timeout: std::time::Duration) {
+    pub(super) fn wait(&mut self, timeout: std::time::Duration) {
         if timeout.is_zero() {
             return;
         }
@@ -156,53 +172,102 @@ impl Network {
             return;
         }
         let timeout_ms = timeout.as_millis().clamp(1, u32::MAX as u128 - 1) as u32;
-        let count = self.events.len().min(64);
+        let total = self.events.len();
         let mut handles = [windows::Win32::Foundation::HANDLE::default(); 64];
-        for (slot, event) in handles[..count].iter_mut().zip(&self.events[..count]) {
-            *slot = windows::Win32::Foundation::HANDLE(event.0 as *mut std::ffi::c_void);
+        if total > 64 {
+            for (slot, event) in handles.iter_mut().zip(&self.events[..64]) {
+                *slot = windows::Win32::Foundation::HANDLE(event.0 as *mut std::ffi::c_void);
+            }
+            unsafe {
+                let _ = WSAWaitForMultipleEvents(&handles, false, timeout_ms, false);
+            }
+            self.scan_all = true;
+            self.ready_index = None;
+            return;
         }
-        unsafe {
-            let _ = WSAWaitForMultipleEvents(&handles[..count], false, timeout_ms, false);
+        let offset = self.poll_offset % total;
+        for i in 0..total {
+            let idx = (offset + i) % total;
+            handles[i] =
+                windows::Win32::Foundation::HANDLE(self.events[idx].0 as *mut std::ffi::c_void);
+        }
+        let waited =
+            unsafe { WSAWaitForMultipleEvents(&handles[..total], false, timeout_ms, false) };
+        self.scan_all = false;
+        let base = WSA_WAIT_EVENT_0.0 as u32;
+        if waited.0 >= base && waited.0 < base + total as u32 {
+            let idx = (offset + (waited.0 - base) as usize) % total;
+            self.ready_index = Some(idx);
+            self.poll_offset = (idx + 1) % total;
+        } else {
+            self.ready_index = None;
         }
     }
 
     pub(super) fn receive(
         &mut self,
-        mut callback: impl FnMut(super::connection::Datagram),
+        mut callback: impl FnMut(Connection, bool, &[u8], std::time::Instant),
     ) -> Result<(), String> {
-        for (socket, event) in self.sockets.iter().zip(&self.events) {
-            let _ = unsafe { WSAResetEvent(*event) };
-            let mut drained = false;
-            // Bound work per interface so an active adapter cannot starve cancellation.
-            for _ in 0..64 {
-                let count = unsafe { recv(*socket, &mut self.buffer, SEND_RECV_FLAGS(0)) };
-                if count == SOCKET_ERROR {
-                    let error = unsafe { WSAGetLastError() };
-                    if error == WSAEWOULDBLOCK {
-                        drained = true;
-                        break;
-                    }
-                    return Err(format!("Raw audio capture failed ({})", error.0));
-                }
-                if count <= 0 {
+        if self.scan_all {
+            self.scan_all = false;
+            self.ready_index = None;
+            for index in 0..self.sockets.len() {
+                self.receive_socket(index, &mut callback)?;
+            }
+        } else if let Some(index) = self.ready_index.take()
+            && index < self.sockets.len()
+        {
+            self.receive_socket(index, &mut callback)?;
+        }
+        Ok(())
+    }
+
+    fn receive_socket(
+        &mut self,
+        index: usize,
+        callback: &mut impl FnMut(Connection, bool, &[u8], std::time::Instant),
+    ) -> Result<(), String> {
+        let socket = self.sockets[index];
+        let event = self.events[index];
+        let _ = unsafe { WSAResetEvent(event) };
+        let mut drained = false;
+        let mut matched = 0usize;
+        let mut any_received = false;
+        let mut now = std::time::Instant::now();
+        // Bound work per interface so an active adapter cannot starve cancellation.
+        for raw in 0..512 {
+            let count = unsafe { recv(socket, &mut self.buffer, SEND_RECV_FLAGS(0)) };
+            if count == SOCKET_ERROR {
+                let error = unsafe { WSAGetLastError() };
+                if error == WSAEWOULDBLOCK {
                     drained = true;
                     break;
                 }
-                self.last_packet_at = std::time::Instant::now();
-                if let Some((connection, incoming, packet)) =
-                    datagram(&self.buffer[..count as usize], &self.ports)
-                {
-                    callback(super::connection::Datagram {
-                        connection,
-                        incoming,
-                        payload: packet.to_vec(),
-                        at: std::time::Instant::now(),
-                    });
+                return Err(format!("Raw audio capture failed ({})", error.0));
+            }
+            if count <= 0 {
+                drained = true;
+                break;
+            }
+            any_received = true;
+            if raw & 63 == 63 {
+                now = std::time::Instant::now();
+            }
+            if let Some((connection, incoming, packet)) =
+                datagram(&self.buffer[..count as usize], &self.ports)
+            {
+                callback(connection, incoming, packet, now);
+                matched += 1;
+                if matched >= 64 {
+                    break;
                 }
             }
-            if !drained {
-                let _ = unsafe { WSASetEvent(*event) };
-            }
+        }
+        if any_received {
+            self.last_packet_at = now;
+        }
+        if !drained {
+            let _ = unsafe { WSASetEvent(event) };
         }
         Ok(())
     }
@@ -268,22 +333,25 @@ fn interfaces() -> Result<Vec<Ipv4Addr>, String> {
     Err("Capture interface list changed repeatedly".into())
 }
 
-pub(super) fn game_ports(pid: u32) -> Result<HashSet<u16>, String> {
+fn game_ports_into(pid: u32, buffer: &mut Vec<u32>) -> Result<HashSet<u16>, String> {
     unsafe {
-        let mut length = 0;
-        let result = GetExtendedUdpTable(
-            None,
-            &mut length,
-            false,
-            AF_INET.0 as u32,
-            UDP_TABLE_OWNER_PID,
-            0,
-        );
-        if result != ERROR_INSUFFICIENT_BUFFER.0 || length > 4 * 1024 * 1024 {
-            return Err("Cannot enumerate game UDP endpoints".into());
+        if buffer.is_empty() {
+            let mut length = 0;
+            let result = GetExtendedUdpTable(
+                None,
+                &mut length,
+                false,
+                AF_INET.0 as u32,
+                UDP_TABLE_OWNER_PID,
+                0,
+            );
+            if result != ERROR_INSUFFICIENT_BUFFER.0 || length > 4 * 1024 * 1024 {
+                return Err("Cannot enumerate game UDP endpoints".into());
+            }
+            buffer.resize((length as usize).div_ceil(4), 0);
         }
         for _ in 0..3 {
-            let mut buffer = vec![0u32; (length as usize).div_ceil(4)];
+            let mut length = (buffer.len() * 4) as u32;
             let result = GetExtendedUdpTable(
                 Some(buffer.as_mut_ptr().cast()),
                 &mut length,
@@ -293,6 +361,7 @@ pub(super) fn game_ports(pid: u32) -> Result<HashSet<u16>, String> {
                 0,
             );
             if result == ERROR_INSUFFICIENT_BUFFER.0 && length <= 4 * 1024 * 1024 {
+                buffer.resize((length as usize).div_ceil(4), 0);
                 continue;
             }
             if result != 0 {

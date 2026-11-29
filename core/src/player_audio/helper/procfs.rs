@@ -238,7 +238,7 @@ fn nlmsg_align(len: usize) -> usize {
     (len + 3) & !3
 }
 
-fn query_netlink_udp(family: u8, mut on_msg: impl FnMut(&InetDiagMsg)) -> io::Result<()> {
+fn open_netlink() -> io::Result<NetlinkFd> {
     let fd = unsafe {
         libc::socket(
             libc::AF_NETLINK,
@@ -275,13 +275,21 @@ fn query_netlink_udp(family: u8, mut on_msg: impl FnMut(&InetDiagMsg)) -> io::Re
     {
         return Err(io::Error::last_os_error());
     }
+    Ok(sock)
+}
 
+fn query_netlink_udp_on(
+    fd: libc::c_int,
+    family: u8,
+    seq: u32,
+    mut on_msg: impl FnMut(&InetDiagMsg),
+) -> io::Result<()> {
     let req = DiagRequest {
         hdr: libc::nlmsghdr {
             nlmsg_len: std::mem::size_of::<DiagRequest>() as u32,
             nlmsg_type: SOCK_DIAG_BY_FAMILY,
             nlmsg_flags: (libc::NLM_F_REQUEST | libc::NLM_F_DUMP) as u16,
-            nlmsg_seq: 1,
+            nlmsg_seq: seq,
             nlmsg_pid: 0,
         },
         req: InetDiagReqV2 {
@@ -304,7 +312,7 @@ fn query_netlink_udp(family: u8, mut on_msg: impl FnMut(&InetDiagMsg)) -> io::Re
     kernel.nl_family = libc::AF_NETLINK as u16;
     let sent = unsafe {
         libc::sendto(
-            sock.0,
+            fd,
             (&req as *const DiagRequest).cast(),
             std::mem::size_of::<DiagRequest>(),
             0,
@@ -320,7 +328,7 @@ fn query_netlink_udp(family: u8, mut on_msg: impl FnMut(&InetDiagMsg)) -> io::Re
     let hdr_len = std::mem::size_of::<libc::nlmsghdr>();
     let msg_len = std::mem::size_of::<InetDiagMsg>();
     loop {
-        let count = unsafe { libc::recv(sock.0, buffer.as_mut_ptr().cast(), buffer.len(), 0) };
+        let count = unsafe { libc::recv(fd, buffer.as_mut_ptr().cast(), buffer.len(), 0) };
         if count < 0 {
             let err = io::Error::last_os_error();
             if err.kind() == io::ErrorKind::Interrupted {
@@ -375,28 +383,50 @@ fn query_netlink_udp(family: u8, mut on_msg: impl FnMut(&InetDiagMsg)) -> io::Re
     Ok(())
 }
 
-fn read_udp_snapshot(
+fn read_udp_snapshot_unowned(
     pid: u32,
-    inodes: &HashMap<u64, u32>,
+    netlink: &mut Option<NetlinkFd>,
+    nl_seq: &mut u32,
 ) -> io::Result<(Vec<Endpoint>, HashSet<u16>)> {
     let mut endpoints = Vec::new();
     let mut ipv6_ports = HashSet::new();
-    let v4_ok = query_netlink_udp(libc::AF_INET as u8, |msg| {
-        let inode = u64::from(msg.idiag_inode);
-        let fd = inodes.get(&inode).copied();
-        endpoints.push(Endpoint {
-            local_ip: msg.id.idiag_src[0],
-            local_port: u16::from_be_bytes(msg.id.idiag_sport),
-            remote_ip: msg.id.idiag_dst[0],
-            remote_port: u16::from_be_bytes(msg.id.idiag_dport),
-            inode,
-            fd,
-            owned: fd.is_some(),
-        });
-    });
-    let v6_ok = query_netlink_udp(libc::AF_INET6 as u8, |msg| {
-        ipv6_ports.insert(u16::from_be_bytes(msg.id.idiag_sport));
-    });
+    let v4_ok = (|| -> io::Result<()> {
+        let fd = match netlink {
+            Some(sock) => sock.0,
+            None => {
+                let sock = open_netlink()?;
+                netlink.insert(sock).0
+            }
+        };
+        *nl_seq = nl_seq.wrapping_add(1).max(1);
+        query_netlink_udp_on(fd, libc::AF_INET as u8, *nl_seq, |msg| {
+            let inode = u64::from(msg.idiag_inode);
+            endpoints.push(Endpoint {
+                local_ip: msg.id.idiag_src[0],
+                local_port: u16::from_be_bytes(msg.id.idiag_sport),
+                remote_ip: msg.id.idiag_dst[0],
+                remote_port: u16::from_be_bytes(msg.id.idiag_dport),
+                inode,
+                fd: None,
+                owned: false,
+            });
+        })
+    })();
+    if v4_ok.is_err() {
+        *netlink = None;
+    }
+    let v6_ok = if v4_ok.is_ok() {
+        if let Some(sock) = netlink.as_ref() {
+            *nl_seq = nl_seq.wrapping_add(1).max(1);
+            query_netlink_udp_on(sock.0, libc::AF_INET6 as u8, *nl_seq, |msg| {
+                ipv6_ports.insert(u16::from_be_bytes(msg.id.idiag_sport));
+            })
+        } else {
+            Err(io::Error::other("netlink unavailable"))
+        }
+    } else {
+        Err(io::Error::other("netlink v4 failed"))
+    };
     if v4_ok.is_ok() {
         if v6_ok.is_err()
             && let Ok(table6) = fs::read_to_string(format!("/proc/{pid}/net/udp6"))
@@ -420,7 +450,7 @@ fn read_udp_snapshot(
     let table = fs::read_to_string(format!("/proc/{pid}/net/udp"))?;
     for line in table.lines().skip(1) {
         endpoints.push(
-            parse_udp_row(line, inodes).ok_or_else(|| {
+            parse_udp_row(line, None).ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidData, "Invalid UDP socket row")
             })?,
         );
@@ -451,7 +481,15 @@ fn read_udp_snapshot(
 #[cfg(test)]
 fn read_udp_endpoints(pid: u32) -> io::Result<Vec<Endpoint>> {
     let inodes = socket_inodes(pid)?;
-    let (endpoints, _) = read_udp_snapshot(pid, &inodes)?;
+    let mut netlink = None;
+    let mut seq = 0;
+    let (mut endpoints, _) = read_udp_snapshot_unowned(pid, &mut netlink, &mut seq)?;
+    for endpoint in &mut endpoints {
+        if let Some(&fd) = inodes.get(&endpoint.inode) {
+            endpoint.fd = Some(fd);
+            endpoint.owned = true;
+        }
+    }
     Ok(endpoints)
 }
 
@@ -474,6 +512,22 @@ pub(crate) struct FlowCache {
     endpoints: Vec<Endpoint>,
     ipv6_ports: HashSet<u16>,
     flows: HashMap<FlowKey, CachedFlow>,
+    netlink: Option<NetlinkFd>,
+    nl_seq: u32,
+    known_owned: HashMap<u64, u32>,
+    known_unowned: HashSet<u64>,
+}
+
+fn fd_matches_inode(pid: u32, fd: u32, inode: u64) -> bool {
+    let Ok(target) = fs::read_link(format!("/proc/{pid}/fd/{fd}")) else {
+        return false;
+    };
+    target
+        .to_str()
+        .and_then(|path| path.strip_prefix("socket:["))
+        .and_then(|path| path.strip_suffix(']'))
+        .and_then(|value| value.parse::<u64>().ok())
+        == Some(inode)
 }
 
 impl FlowCache {
@@ -485,8 +539,39 @@ impl FlowCache {
     }
 
     fn refresh(&mut self, pid: u32) -> io::Result<bool> {
-        let inodes = socket_inodes(pid)?;
-        let (updated, ipv6_ports) = read_udp_snapshot(pid, &inodes)?;
+        let (mut updated, ipv6_ports) =
+            read_udp_snapshot_unowned(pid, &mut self.netlink, &mut self.nl_seq)?;
+        let fast_ok = self.snapshot_at.is_some()
+            && self
+                .known_owned
+                .iter()
+                .all(|(&inode, &fd)| fd_matches_inode(pid, fd, inode))
+            && updated.iter().all(|endpoint| {
+                endpoint.inode != 0
+                    && (self.known_owned.contains_key(&endpoint.inode)
+                        || self.known_unowned.contains(&endpoint.inode))
+            });
+        if fast_ok {
+            for endpoint in &mut updated {
+                if let Some(&fd) = self.known_owned.get(&endpoint.inode) {
+                    endpoint.fd = Some(fd);
+                    endpoint.owned = true;
+                }
+            }
+        } else {
+            let inodes = socket_inodes(pid)?;
+            self.known_owned.clear();
+            self.known_unowned.clear();
+            for endpoint in &mut updated {
+                if let Some(&fd) = inodes.get(&endpoint.inode) {
+                    endpoint.fd = Some(fd);
+                    endpoint.owned = true;
+                    self.known_owned.insert(endpoint.inode, fd);
+                } else if endpoint.inode != 0 {
+                    self.known_unowned.insert(endpoint.inode);
+                }
+            }
+        }
         let changed = owned_keys(&self.endpoints) != owned_keys(&updated);
         self.endpoints = updated;
         self.ipv6_ports = ipv6_ports;
@@ -588,7 +673,7 @@ fn owned_keys(endpoints: &[Endpoint]) -> Vec<OwnedEndpointKey> {
     keys
 }
 
-fn parse_udp_row(line: &str, inodes: &HashMap<u64, u32>) -> Option<Endpoint> {
+fn parse_udp_row(line: &str, inodes: Option<&HashMap<u64, u32>>) -> Option<Endpoint> {
     let mut fields = line.split_whitespace();
     let _slot = fields.next()?;
     let (local_ip, local_port) = parse_endpoint(fields.next()?)?;
@@ -598,7 +683,7 @@ fn parse_udp_row(line: &str, inodes: &HashMap<u64, u32>) -> Option<Endpoint> {
         fields.next()?;
     }
     let inode = fields.next()?.parse().ok()?;
-    let fd = inodes.get(&inode).copied();
+    let fd = inodes.and_then(|map| map.get(&inode).copied());
     Some(Endpoint {
         local_ip,
         local_port,
@@ -622,9 +707,8 @@ fn confirms_flow(pid: u32, starttime: u64, flow: &Endpoint) -> bool {
         return false;
     };
     let mut found = false;
-    let inodes = HashMap::new();
     for line in table.lines().skip(1) {
-        let Some(endpoint) = parse_udp_row(line, &inodes) else {
+        let Some(endpoint) = parse_udp_row(line, None) else {
             return false;
         };
         if endpoint.matches(

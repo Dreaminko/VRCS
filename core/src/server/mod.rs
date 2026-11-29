@@ -461,10 +461,7 @@ async fn health(State(state): State<HealthContext>) -> Json<Value> {
     ) = {
         let network = state.capture.network_session.lock().await;
         let running = network.running();
-        let net_status = network.network_status();
-        let voice = network.voice_status();
-        let text = network.chatbox_status();
-        let players = network.roster();
+        let (net_status, voice, text, players) = network.health_snapshot();
         let receiving_text = text
             .as_ref()
             .is_some_and(|status| status.phase != "failed" && status.phase != "stopped");

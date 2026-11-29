@@ -79,10 +79,11 @@ pub fn scan_candidates(
     {
         return Ok(None);
     }
-    let mut scratch = Zeroizing::new(Vec::with_capacity(
-        packets.iter().map(Vec::len).max().unwrap(),
-    ));
-    for (index, offset) in memchr::memmem::find_iter(data, &[32, 0, 0, 0, 0, 0, 0, 0]).enumerate() {
+    let mut ordered: Vec<&[u8]> = packets.iter().map(Vec::as_slice).collect();
+    ordered.sort_unstable_by_key(|p| p.len());
+    let mut scratch = Zeroizing::new(Vec::with_capacity(ordered.last().unwrap().len()));
+    let finder = memchr::memmem::Finder::new(&[32, 0, 0, 0, 0, 0, 0, 0]);
+    for (index, offset) in finder.find_iter(data).enumerate() {
         // Avoid a clock query on every rejected object, while bounding CPU work
         // between cancellation/deadline checks even on a dense synthetic page.
         if index & 1023 == 0 {
@@ -96,7 +97,7 @@ pub fn scan_candidates(
         }
         control.candidates += 1;
         let key = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, bytes).expect("AES key length"));
-        let authenticated = packets.iter().all(|packet| {
+        let authenticated = ordered.iter().all(|packet| {
             let length = packet.len() - 19;
             if scratch.len() < length {
                 scratch.resize(length, 0);

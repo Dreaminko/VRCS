@@ -190,7 +190,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-pub(super) fn event_parameters(message: &[u8], event_code: u8) -> Option<Vec<(u8, Value<'_>)>> {
+pub(super) fn event_payload(message: &[u8], event_code: u8) -> Option<(Option<u16>, &[u8])> {
     if message.len() > 1024 * 1024 {
         return None;
     }
@@ -212,22 +212,37 @@ pub(super) fn event_parameters(message: &[u8], event_code: u8) -> Option<Vec<(u8
         nodes: 0,
     };
     let count = reader.byte()?;
-    let mut parameters = Vec::with_capacity(usize::from(count));
+    let mut actor = None;
+    let mut seen_actor = false;
+    let mut payload = None;
+    let mut seen_payload = false;
+    let mut actual_event = None;
+    let mut seen_event = false;
     for _ in 0..count {
-        parameters.push((reader.byte()?, reader.dynamic(0)?));
-    }
-    if header == 2 {
-        let actual_event: u8 = parameters
-            .iter()
-            .find(|(code, _)| *code == 244)
-            .and_then(|(_, value)| value.actor())?
-            .try_into()
-            .ok()?;
-        if actual_event != event_code {
-            return None;
+        let code = reader.byte()?;
+        let value = reader.dynamic(0)?;
+        match code {
+            254 if !seen_actor => {
+                seen_actor = true;
+                actor = value.actor();
+            }
+            245 if !seen_payload => {
+                seen_payload = true;
+                if let Value::Bytes(bytes) = value {
+                    payload = Some(bytes);
+                }
+            }
+            244 if header == 2 && !seen_event => {
+                seen_event = true;
+                actual_event = value.actor().and_then(|v| u8::try_from(v).ok());
+            }
+            _ => {}
         }
     }
-    reader.finished().then_some(parameters)
+    if header == 2 && actual_event != Some(event_code) {
+        return None;
+    }
+    reader.finished().then_some((actor, payload?))
 }
 
 fn name(actor: u16, properties: &Value<'_>) -> Option<Update> {

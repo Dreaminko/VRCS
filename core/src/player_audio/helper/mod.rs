@@ -21,7 +21,7 @@ pub(crate) use runner::run;
 #[cfg(any(target_os = "linux", test))]
 mod wire {
     use std::io::{self, Read, Write};
-    use zeroize::Zeroizing;
+    use zeroize::{Zeroize, Zeroizing};
 
     pub(crate) const VERSION: u16 = 1;
     const MAX_FRAME: usize = 1024 * 1024;
@@ -137,12 +137,65 @@ mod wire {
     }
 
     pub(crate) fn write_event(writer: &mut impl Write, event: &Event) -> io::Result<()> {
+        if let Event::Packet(packet) = event {
+            let mut frame = Vec::with_capacity(4 + 27 + packet.payload.len());
+            encode_packet_into(
+                &mut frame,
+                packet.monotonic_us,
+                packet.incoming,
+                packet.local_ip,
+                packet.local_port,
+                packet.remote_ip,
+                packet.remote_port,
+                packet.challenge,
+                &packet.payload,
+            )?;
+            writer.write_all(&frame)?;
+            return writer.flush();
+        }
         let capacity = match event {
             Event::ScanResult(result) => 70 + result.error.as_ref().map_or(0, String::len),
             _ => 64,
         };
         let mut frame = Zeroizing::new(Vec::with_capacity(4 + capacity));
         frame.extend_from_slice(&[0; 4]);
+        write_event_body(&mut frame, event)?;
+        write_coalesced_frame(writer, &mut frame)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn encode_packet_into(
+        out: &mut Vec<u8>,
+        monotonic_us: u64,
+        incoming: bool,
+        local_ip: [u8; 4],
+        local_port: u16,
+        remote_ip: [u8; 4],
+        remote_port: u16,
+        challenge: [u8; 4],
+        payload: &[u8],
+    ) -> io::Result<()> {
+        let start = out.len();
+        out.extend_from_slice(&[0; 4]);
+        out.push(11);
+        out.extend_from_slice(&monotonic_us.to_le_bytes());
+        out.push(u8::from(incoming));
+        out.extend_from_slice(&local_ip);
+        out.extend_from_slice(&local_port.to_be_bytes());
+        out.extend_from_slice(&remote_ip);
+        out.extend_from_slice(&remote_port.to_be_bytes());
+        out.extend_from_slice(&challenge);
+        let length = u32::try_from(payload.len())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "packet too large"))?;
+        out.extend_from_slice(&length.to_le_bytes());
+        out.extend_from_slice(payload);
+        let frame_length = u32::try_from(out.len() - start - 4)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "frame too large"))?;
+        out[start..start + 4].copy_from_slice(&frame_length.to_le_bytes());
+        Ok(())
+    }
+
+    fn write_event_body(frame: &mut Vec<u8>, event: &Event) -> io::Result<()> {
         match event {
             Event::Hello {
                 version,
@@ -153,25 +206,12 @@ mod wire {
             } => {
                 frame.push(10);
                 frame.extend_from_slice(&version.to_be_bytes());
-                put_string(&mut frame, token)?;
+                put_string(frame, token)?;
                 frame.extend_from_slice(&pid.to_le_bytes());
                 frame.extend_from_slice(&starttime.to_le_bytes());
                 frame.extend_from_slice(&monotonic_us.to_le_bytes());
             }
-            Event::Packet(packet) => {
-                frame.push(11);
-                frame.extend_from_slice(&packet.monotonic_us.to_le_bytes());
-                frame.push(u8::from(packet.incoming));
-                frame.extend_from_slice(&packet.local_ip);
-                frame.extend_from_slice(&packet.local_port.to_be_bytes());
-                frame.extend_from_slice(&packet.remote_ip);
-                frame.extend_from_slice(&packet.remote_port.to_be_bytes());
-                frame.extend_from_slice(&packet.challenge);
-                let length = u32::try_from(packet.payload.len())
-                    .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "packet too large"))?;
-                frame.extend_from_slice(&length.to_le_bytes());
-                frame.extend_from_slice(&packet.payload);
-            }
+            Event::Packet(_) => unreachable!("Packet events use encode_packet_into"),
             Event::ScanProgress(progress) => {
                 frame.push(12);
                 frame.extend_from_slice(&progress.request.to_le_bytes());
@@ -192,84 +232,99 @@ mod wire {
                 frame.extend_from_slice(&result.candidates.to_le_bytes());
                 frame.extend_from_slice(&result.elapsed_ms.to_le_bytes());
                 frame.extend_from_slice(result.key.as_deref().unwrap_or(&[0; 32]));
-                put_string(&mut frame, result.error.as_deref().unwrap_or(""))?;
+                put_string(frame, result.error.as_deref().unwrap_or(""))?;
             }
             Event::Status { fatal, detail } => {
                 frame.push(14);
                 frame.push(u8::from(*fatal));
-                put_string(&mut frame, detail)?;
+                put_string(frame, detail)?;
             }
         }
-        write_coalesced_frame(writer, &mut frame)
+        Ok(())
     }
 
     pub(crate) fn read_event(reader: &mut impl Read) -> io::Result<Option<Event>> {
-        let Some(body) = read_frame(reader)? else {
+        let mut scratch = Zeroizing::new(Vec::new());
+        read_event_with_buf(reader, &mut scratch)
+    }
+
+    pub(crate) fn read_event_with_buf(
+        reader: &mut impl Read,
+        scratch: &mut Vec<u8>,
+    ) -> io::Result<Option<Event>> {
+        if !read_frame_into(reader, scratch)? {
             return Ok(None);
-        };
-        let mut cursor = Cursor::new(&body);
-        let event = match cursor.byte()? {
-            10 => Event::Hello {
-                version: cursor.u16()?,
-                token: cursor.string()?,
-                pid: cursor.u32()?,
-                starttime: cursor.u64()?,
-                monotonic_us: cursor.u64()?,
-            },
-            11 => {
-                let monotonic_us = cursor.u64()?;
-                let incoming = cursor.byte()? != 0;
-                let local_ip = cursor.array()?;
-                let local_port = cursor.u16()?;
-                let remote_ip = cursor.array()?;
-                let remote_port = cursor.u16()?;
-                let challenge = cursor.array()?;
-                let payload = cursor.bytes()?.to_vec();
-                Event::Packet(Packet {
-                    monotonic_us,
-                    incoming,
-                    local_ip,
-                    local_port,
-                    remote_ip,
-                    remote_port,
-                    challenge,
-                    payload,
-                })
-            }
-            12 => Event::ScanProgress(ScanProgress {
-                request: cursor.u64()?,
-                scanned: cursor.u64()?,
-                total: cursor.u64()?,
-                candidates: cursor.u64()?,
-                elapsed_ms: cursor.u64()?,
-            }),
-            13 => {
-                let request = cursor.u64()?;
-                let present = cursor.byte()? != 0;
-                let scanned = cursor.u64()?;
-                let candidates = cursor.u64()?;
-                let elapsed_ms = cursor.u64()?;
-                let key = Zeroizing::new(cursor.array()?);
-                let error = cursor.string()?;
-                Event::ScanResult(ScanResult {
-                    request,
-                    key: present.then_some(key),
-                    scanned,
-                    candidates,
-                    elapsed_ms,
-                    error: (!error.is_empty()).then_some(error),
-                })
-            }
-            14 => Event::Status {
-                fatal: cursor.byte()? != 0,
-                detail: cursor.string()?,
-            },
-            _ => return Err(invalid("unknown event")),
-        };
-        if cursor.remaining() != 0 {
-            return Err(invalid("trailing event bytes"));
         }
-        Ok(Some(event))
+        let tag = scratch.first().copied();
+        let event = (|| -> io::Result<Event> {
+            let mut cursor = Cursor::new(scratch.as_slice());
+            let event = match cursor.byte()? {
+                10 => Event::Hello {
+                    version: cursor.u16()?,
+                    token: cursor.string()?,
+                    pid: cursor.u32()?,
+                    starttime: cursor.u64()?,
+                    monotonic_us: cursor.u64()?,
+                },
+                11 => {
+                    let monotonic_us = cursor.u64()?;
+                    let incoming = cursor.byte()? != 0;
+                    let local_ip = cursor.array()?;
+                    let local_port = cursor.u16()?;
+                    let remote_ip = cursor.array()?;
+                    let remote_port = cursor.u16()?;
+                    let challenge = cursor.array()?;
+                    let payload = cursor.bytes()?.to_vec();
+                    Event::Packet(Packet {
+                        monotonic_us,
+                        incoming,
+                        local_ip,
+                        local_port,
+                        remote_ip,
+                        remote_port,
+                        challenge,
+                        payload,
+                    })
+                }
+                12 => Event::ScanProgress(ScanProgress {
+                    request: cursor.u64()?,
+                    scanned: cursor.u64()?,
+                    total: cursor.u64()?,
+                    candidates: cursor.u64()?,
+                    elapsed_ms: cursor.u64()?,
+                }),
+                13 => {
+                    let request = cursor.u64()?;
+                    let present = cursor.byte()? != 0;
+                    let scanned = cursor.u64()?;
+                    let candidates = cursor.u64()?;
+                    let elapsed_ms = cursor.u64()?;
+                    let key = Zeroizing::new(cursor.array()?);
+                    let error = cursor.string()?;
+                    Event::ScanResult(ScanResult {
+                        request,
+                        key: present.then_some(key),
+                        scanned,
+                        candidates,
+                        elapsed_ms,
+                        error: (!error.is_empty()).then_some(error),
+                    })
+                }
+                14 => Event::Status {
+                    fatal: cursor.byte()? != 0,
+                    detail: cursor.string()?,
+                },
+                _ => return Err(invalid("unknown event")),
+            };
+            if cursor.remaining() != 0 {
+                return Err(invalid("trailing event bytes"));
+            }
+            Ok(event)
+        })();
+        if matches!(tag, Some(10 | 13)) {
+            scratch.zeroize();
+        }
+        event.map(Some)
     }
 
     fn write_coalesced_frame(writer: &mut impl Write, frame: &mut [u8]) -> io::Result<()> {
@@ -283,12 +338,12 @@ mod wire {
         writer.flush()
     }
 
-    fn read_frame(reader: &mut impl Read) -> io::Result<Option<Zeroizing<Vec<u8>>>> {
+    fn read_frame_into(reader: &mut impl Read, body: &mut Vec<u8>) -> io::Result<bool> {
         let mut header = [0; 4];
         let mut read = 0;
         while read < header.len() {
             match reader.read(&mut header[read..])? {
-                0 if read == 0 => return Ok(None),
+                0 if read == 0 => return Ok(false),
                 0 => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "short frame")),
                 count => read += count,
             }
@@ -297,9 +352,18 @@ mod wire {
         if length > MAX_FRAME {
             return Err(invalid("frame too large"));
         }
-        let mut body = Zeroizing::new(vec![0; length]);
-        reader.read_exact(&mut body)?;
-        Ok(Some(body))
+        body.resize(length, 0);
+        reader.read_exact(body)?;
+        Ok(true)
+    }
+
+    fn read_frame(reader: &mut impl Read) -> io::Result<Option<Zeroizing<Vec<u8>>>> {
+        let mut body = Zeroizing::new(Vec::new());
+        if read_frame_into(reader, &mut body)? {
+            Ok(Some(body))
+        } else {
+            Ok(None)
+        }
     }
 
     fn put_string(body: &mut Vec<u8>, value: &str) -> io::Result<()> {
@@ -407,6 +471,8 @@ mod wire {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) use wire::{Command, Event, ScanResult, VERSION, read_event, write_command};
+pub(crate) use wire::{
+    Command, Event, ScanResult, VERSION, read_event, read_event_with_buf, write_command,
+};
 #[cfg(target_os = "linux")]
-use wire::{Packet, ScanProgress, read_command, write_event};
+use wire::{ScanProgress, encode_packet_into, read_command, write_event};

@@ -231,11 +231,8 @@ impl<R: Read + Seek> Ntfs<R> {
         length: usize,
     ) -> Result<Zeroizing<Vec<u8>>, String> {
         let mut data = Zeroizing::new(Vec::new());
-        let skip = (offset % self.sector as u64) as usize;
-        self.read_at_into(offset, length, &mut data)?;
-        data.copy_within(skip..skip + length, 0);
-        data.truncate(length);
-        Ok(data)
+        let bytes = self.read_at_into(offset, length, &mut data)?.to_vec();
+        Ok(Zeroizing::new(bytes))
     }
 
     /// Reuse the pagefile scan buffer; allocating and wiping it per chunk is
@@ -253,16 +250,21 @@ impl<R: Read + Seek> Ntfs<R> {
         let start = offset / self.sector as u64 * self.sector as u64;
         let skip = (offset - start) as usize;
         let aligned = (length + skip).div_ceil(self.sector) * self.sector;
-        if data.len() < aligned {
-            data.resize(aligned, 0);
+        let mut pad = data.as_ptr().align_offset(self.sector);
+        if pad == usize::MAX || data.len() < pad.saturating_add(aligned) {
+            data.resize(aligned + self.sector, 0);
+            pad = data.as_ptr().align_offset(self.sector);
+        }
+        if pad == usize::MAX || pad.saturating_add(aligned) > data.len() {
+            return Err(BAD.into());
         }
         self.disk
             .seek(SeekFrom::Start(start))
             .map_err(|e| format!("Cannot seek pagefile volume: {e}"))?;
         self.disk
-            .read_exact(&mut data[..aligned])
+            .read_exact(&mut data[pad..pad + aligned])
             .map_err(|e| format!("Cannot read pagefile volume: {e}"))?;
-        Ok(&data[skip..skip + length])
+        Ok(&data[pad + skip..pad + skip + length])
     }
 
     pub(super) fn range_is_sparse(&self, list: &[Run], offset: u64, length: u64) -> bool {

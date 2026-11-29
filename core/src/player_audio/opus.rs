@@ -125,6 +125,7 @@ impl Opus {
         Ok(Decoder {
             opus: Arc::clone(self),
             handle,
+            scratch: Box::new([0.0; 1920]),
         })
     }
 }
@@ -132,6 +133,7 @@ impl Opus {
 pub(super) struct Decoder {
     opus: Arc<Opus>,
     handle: *mut c_void,
+    scratch: Box<[f32; 1920]>,
 }
 // Each decoder has one owner, always used sequentially by its audio worker.
 unsafe impl Send for Decoder {}
@@ -147,14 +149,13 @@ impl Decoder {
         if packet.is_empty() || packet.len() > 1275 {
             return Err("Invalid Opus packet length".into());
         }
-        let mut samples = [0.0f32; 1920];
         let count = unsafe {
             (self.opus.decode)(
                 self.handle,
                 packet.as_ptr(),
                 packet.len() as i32,
-                samples.as_mut_ptr(),
-                samples.len() as i32,
+                self.scratch.as_mut_ptr(),
+                self.scratch.len() as i32,
                 0,
             )
         };
@@ -163,7 +164,7 @@ impl Decoder {
                 "Expected a 20 ms USpeak frame, Opus returned {count}"
             ));
         }
-        let frame = &samples[..320];
+        let frame = &self.scratch[..320];
         if frame.iter().any(|v| !v.is_finite()) {
             return Err("Invalid Opus audio samples".into());
         }

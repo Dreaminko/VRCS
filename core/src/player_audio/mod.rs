@@ -79,7 +79,7 @@ pub(crate) struct ProximityStatus {
     pub in_view_players: usize,
     #[cfg(any(windows, target_os = "linux"))]
     #[serde(skip)]
-    pub blocked_players: HashSet<String>,
+    pub blocked_players: Arc<Mutex<HashSet<String>>>,
 }
 
 #[derive(Clone, Debug, Serialize)]

@@ -200,6 +200,7 @@ impl VrchatNetworkSession {
         Arc::clone(&self.status)
     }
 
+    #[cfg(test)]
     pub(crate) fn network_status(&self) -> Option<Status> {
         (self.session_active || self.consumers.any()).then(|| {
             let mut status = self.status.lock().expect("network status").clone();
@@ -225,6 +226,7 @@ impl VrchatNetworkSession {
     }
 
     /// Player identities are published independently of the voice subscription.
+    #[cfg(test)]
     pub(crate) fn roster(&self) -> Vec<super::PlayerInfo> {
         if !self.session_active && !self.consumers.any() {
             return Vec::new();
@@ -234,17 +236,64 @@ impl VrchatNetworkSession {
 
     pub(crate) fn chatbox_status(&self) -> Option<ChatboxStatus> {
         self.consumers.chatbox.then(|| {
-            let status = self.status.lock().expect("network status").clone();
+            let (phase, detail) = {
+                let status = self.status.lock().expect("network status");
+                (status.phase, status.detail.clone())
+            };
             let mut text = self
                 .outputs
                 .lock()
                 .expect("network outputs")
                 .chatbox_status
                 .clone();
-            text.phase = status.phase;
-            text.detail = status.detail;
+            text.phase = phase;
+            text.detail = detail;
             text
         })
+    }
+
+    pub(crate) fn health_snapshot(
+        &self,
+    ) -> (
+        Option<Status>,
+        Option<Status>,
+        Option<ChatboxStatus>,
+        Vec<super::PlayerInfo>,
+    ) {
+        let include_roster = self.session_active || self.consumers.any();
+        if !include_roster && !self.consumers.voice && !self.consumers.chatbox {
+            return (None, None, None, Vec::new());
+        }
+        let status = self.status.lock().expect("network status").clone();
+        let (voice_error, chatbox) = {
+            let outputs = self.outputs.lock().expect("network outputs");
+            let chatbox = self.consumers.chatbox.then(|| {
+                let mut text = outputs.chatbox_status.clone();
+                text.phase = status.phase;
+                text.detail = status.detail.clone();
+                text
+            });
+            (outputs.voice_error.clone(), chatbox)
+        };
+        let players = status.players.clone();
+        let mut net_status = status;
+        let voice = self.consumers.voice.then(|| {
+            if let Some(error) = &voice_error {
+                let mut voice_status = net_status.clone();
+                voice_status.phase = "failed";
+                voice_status.detail = Some(error.clone());
+                voice_status
+            } else {
+                net_status.clone()
+            }
+        });
+        if self.consumers.voice
+            && let Some(error) = voice_error
+        {
+            net_status.phase = "failed";
+            net_status.detail = Some(error);
+        }
+        (Some(net_status), voice, chatbox, players)
     }
 
     pub(crate) async fn reconcile(
@@ -293,7 +342,13 @@ impl VrchatNetworkSession {
         }
         let subscriptions = self.attach_with_keepalive(consumers, keep_alive);
         if (keep_alive || consumers.any()) && self.capture.is_none() {
-            *self.status.lock().expect("network status") = Status::default();
+            {
+                let mut status = self.status.lock().expect("network status");
+                let blocked_players = Arc::clone(&status.proximity.blocked_players);
+                blocked_players.lock().expect("blocked players").clear();
+                *status = Status::default();
+                status.proximity.blocked_players = blocked_players;
+            }
             let result = start(Arc::clone(&self.status), Arc::clone(&self.outputs));
             match result {
                 Ok(capture) => self.capture = Some(capture),

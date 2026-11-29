@@ -12,18 +12,29 @@ impl SessionKey {
     }
 
     pub(super) fn decrypt(&self, packet: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+        let mut output = Zeroizing::new(Vec::new());
+        self.decrypt_into(packet, &mut output)?;
+        Some(output)
+    }
+
+    pub(super) fn decrypt_into<'a>(
+        &self,
+        packet: &[u8],
+        output: &'a mut Zeroizing<Vec<u8>>,
+    ) -> Option<&'a [u8]> {
         if !encrypted(packet) {
             return None;
         }
         let nonce = Nonce::try_assume_unique_for_key(&packet[7..19]).ok()?;
-        let mut output = Zeroizing::new(packet[19..].to_vec());
+        output.clear();
+        output.extend_from_slice(&packet[19..]);
         let length = self
             .0
-            .open_in_place(nonce, Aad::from(&packet[..19]), &mut output)
+            .open_in_place(nonce, Aad::from(&packet[..19]), output)
             .ok()?
             .len();
         output.truncate(length);
-        Some(output)
+        Some(&output[..length])
     }
 }
 

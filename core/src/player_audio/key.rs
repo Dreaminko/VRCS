@@ -208,20 +208,47 @@ pub(super) fn acquire(
     if bytes.len() != 2 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' {
         return Err("Invalid pagefile drive".into());
     }
-    let open = || {
+    #[derive(Clone, Copy)]
+    enum VolumeOpenMode {
+        NoBufferingSequential,
+        Sequential,
+        Plain,
+    }
+    let open_with = |mode: VolumeOpenMode| -> Result<std::fs::File, String> {
         let path = format!("\\\\.\\{drive}");
-        // Same sequential-I/O hint as the reference; some volume drivers reject it.
-        OpenOptions::new()
-            .read(true)
-            .share_mode(3)
-            .custom_flags(0x0800_0000)
-            .open(&path)
-            .or_else(|_| OpenOptions::new().read(true).share_mode(3).open(&path))
-            .map_err(|e| {
-                format!("Cannot open pagefile volume; administrator access is required: {e}")
-            })
+        let mut options = OpenOptions::new();
+        options.read(true).share_mode(3);
+        match mode {
+            // Sector-aligned buffers allow unbuffered reads without polluting OS cache.
+            VolumeOpenMode::NoBufferingSequential => {
+                options.custom_flags(0x2800_0000);
+            }
+            VolumeOpenMode::Sequential => {
+                options.custom_flags(0x0800_0000);
+            }
+            VolumeOpenMode::Plain => {}
+        }
+        options.open(&path).map_err(|e| {
+            format!("Cannot open pagefile volume; administrator access is required: {e}")
+        })
     };
-    let mut ntfs = Ntfs::new(open()?)?;
+    let (open_mode, mut ntfs) = [
+        VolumeOpenMode::NoBufferingSequential,
+        VolumeOpenMode::Sequential,
+        VolumeOpenMode::Plain,
+    ]
+    .into_iter()
+    .find_map(|mode| {
+        let file = open_with(mode).ok()?;
+        Ntfs::new(file).ok().map(|ntfs| (mode, ntfs))
+    })
+    .ok_or_else(|| {
+        open_with(VolumeOpenMode::Plain)
+            .and_then(Ntfs::new)
+            .err()
+            .unwrap_or_else(|| "Cannot open pagefile volume".into())
+    })?;
+    let open = || open_with(open_mode);
     let mut paging = KeyScanProgress {
         stage: "paging",
         scanned_bytes: 0,
@@ -268,7 +295,7 @@ pub(super) fn acquire(
     let (file_size, extents) = ntfs.pagefile()?;
     let worker_count = std::thread::available_parallelism()
         .map_or(1, usize::from)
-        .clamp(1, 4)
+        .clamp(1, 8)
         .min(file_size.div_ceil(SCAN_CHUNK) as usize)
         .max(1);
     let mut readers = Vec::with_capacity(worker_count);
@@ -371,7 +398,7 @@ impl Pager {
             }
             // Check relative to the pre-trim baseline instead of waiting for
             // every unrelated application's dirty pages to drain to zero.
-            wait_cancellable(stop, Duration::from_millis(150));
+            wait_cancellable(stop, Duration::from_millis(50));
             match self.modified_pages() {
                 Some(current) if current <= baseline.saturating_add(8192) => break,
                 Some(_) => {}
@@ -380,7 +407,6 @@ impl Pager {
                     break;
                 }
             }
-            wait_cancellable(stop, Duration::from_millis(150));
         }
     }
 }

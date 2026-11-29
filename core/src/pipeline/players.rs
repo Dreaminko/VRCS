@@ -125,6 +125,14 @@ async fn run_players(
 ) -> Result<(), String> {
     let keep_warm = crate::asr::connection_rate_controlled(&input.asr);
     let mut tasks: HashMap<String, PlayerTask> = HashMap::new();
+    let blocked_players = Arc::clone(
+        &input
+            .status
+            .lock()
+            .expect("player status")
+            .proximity
+            .blocked_players,
+    );
     let mut retired = tokio::task::JoinSet::new();
     let mut retiring: HashMap<String, usize> = HashMap::new();
     let mut retry_after: HashMap<String, Instant> = HashMap::new();
@@ -152,14 +160,14 @@ async fn run_players(
                         Duration::from_secs(16)
                     };
                     let expired: Vec<_> = {
-                        let status = input.status.lock().expect("player status");
+                        let blocked = blocked_players.lock().expect("blocked players");
                         tasks
                             .iter()
                             .filter_map(|(id, t)| {
-                                let blocked = status.proximity.blocked_players.contains(id.as_str());
+                                let is_blocked = blocked.contains(id.as_str());
                                 let deselected = !t.dependencies.current_player_selected();
-                                (deselected || blocked || t.last_frame.elapsed() > max_idle)
-                                    .then(|| (id.clone(), deselected || blocked))
+                                (deselected || is_blocked || t.last_frame.elapsed() > max_idle)
+                                    .then(|| (id.clone(), deselected || is_blocked))
                             })
                             .collect()
                     };
@@ -209,13 +217,7 @@ async fn run_players(
             }
             AudioEvent::Admitted(id) => {
                 let task = tasks.remove(&id);
-                input
-                    .status
-                    .lock()
-                    .expect("player status")
-                    .proximity
-                    .blocked_players
-                    .remove(&id);
+                blocked_players.lock().expect("blocked players").remove(&id);
                 if let Some(task) = task {
                     task.dependencies.invalidate_player();
                     task.discard.store(true, Ordering::SeqCst);
@@ -242,12 +244,9 @@ async fn run_players(
             } => {
                 let id = speaker.id.clone();
                 // Discard frames already queued when the selection or source policy changed too.
-                let proximity_blocked = input
-                    .status
+                let proximity_blocked = blocked_players
                     .lock()
-                    .expect("player status")
-                    .proximity
-                    .blocked_players
+                    .expect("blocked players")
                     .contains(&id);
                 if proximity_blocked {
                     if let Some(task) = tasks.remove(&id) {

@@ -30,12 +30,25 @@ pub(super) struct Parser {
 }
 
 impl Parser {
+    #[cfg(test)]
     pub(super) fn messages(&mut self, plaintext: &[u8], now: Instant) -> Vec<Vec<u8>> {
-        self.fragments
-            .retain(|_, v| now.saturating_duration_since(v.created) < FRAGMENT_TTL);
         let mut messages = Vec::new();
+        self.for_each_message(plaintext, now, |message| messages.push(message.to_vec()));
+        messages
+    }
+
+    pub(super) fn for_each_message(
+        &mut self,
+        plaintext: &[u8],
+        now: Instant,
+        mut on_message: impl FnMut(&[u8]),
+    ) {
+        if !self.fragments.is_empty() {
+            self.fragments
+                .retain(|_, v| now.saturating_duration_since(v.created) < FRAGMENT_TTL);
+        }
         if plaintext.len() < 5 {
-            return messages;
+            return;
         }
         let mut offset = 5;
         for _ in 0..plaintext[0] {
@@ -57,7 +70,7 @@ impl Parser {
             };
             offset += length;
             if header[0] != 8 {
-                messages.push(payload.to_vec());
+                on_message(payload);
                 continue;
             }
             if payload.len() < 20 {
@@ -108,10 +121,9 @@ impl Parser {
                 data.extend(bytes);
             }
             if data.len() == total {
-                messages.push(data);
+                on_message(&data);
             }
         }
-        messages
     }
 }
 

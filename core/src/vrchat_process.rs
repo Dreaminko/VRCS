@@ -118,6 +118,7 @@ fn matches_exe_name(units: &[u16], expected: &[u8]) -> bool {
 #[cfg(target_os = "linux")]
 pub(crate) fn game() -> Result<Option<(ProcessIdentity, PathBuf)>, String> {
     use std::io::{BufRead, BufReader};
+    use std::os::unix::fs::MetadataExt;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     static EACCES_LOGGED: AtomicBool = AtomicBool::new(false);
@@ -142,6 +143,7 @@ pub(crate) fn game() -> Result<Option<(ProcessIdentity, PathBuf)>, String> {
             .any(|window| window.eq_ignore_ascii_case(needle))
     }
 
+    let my_uid = unsafe { libc::geteuid() };
     let mut found = None;
     let entries = fs::read_dir("/proc").map_err(|error| error.to_string())?;
     let mut line = Vec::with_capacity(256);
@@ -153,7 +155,12 @@ pub(crate) fn game() -> Result<Option<(ProcessIdentity, PathBuf)>, String> {
         else {
             continue;
         };
-        if pid == std::process::id() || !same_uid(pid) {
+        if pid == std::process::id()
+            || entry
+                .metadata()
+                .ok()
+                .is_none_or(|meta| meta.uid() != my_uid)
+        {
             continue;
         }
         let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
@@ -228,11 +235,6 @@ pub(crate) fn game() -> Result<Option<(ProcessIdentity, PathBuf)>, String> {
 #[cfg(target_os = "linux")]
 fn executable(pid: u32) -> PathBuf {
     fs::read_link(format!("/proc/{pid}/exe")).unwrap_or_default()
-}
-
-#[cfg(target_os = "linux")]
-fn same_uid(pid: u32) -> bool {
-    procfs::uids(pid).is_ok_and(|uids| uids[0] == unsafe { libc::geteuid() })
 }
 
 #[cfg(target_os = "linux")]

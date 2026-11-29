@@ -123,11 +123,16 @@ impl Registry {
         now: Instant,
     ) {
         let scope = Scope { flow, epoch };
-        if !newer(self.players.get(id), scope, position.tick) {
+        if let Some(existing) = self.players.get_mut(id) {
+            if !newer(Some(existing), scope, position.tick) {
+                return;
+            }
+            existing.scope = scope;
+            existing.position = position;
+            existing.observed = now;
             return;
         }
         if self.players.len() >= 512
-            && !self.players.contains_key(id)
             && let Some(oldest) = self
                 .players
                 .iter()
@@ -156,14 +161,15 @@ impl Registry {
         if !enabled {
             return Admission::Disabled;
         }
-        match self.distance(id, now) {
-            Some(distance) if distance <= f64::from(radius_m) => Admission::InRange,
+        let radius = f64::from(radius_m);
+        match self.distance_sq(id, now) {
+            Some(distance_sq) if distance_sq <= radius * radius => Admission::InRange,
             Some(_) => Admission::OutOfRange,
             None => Admission::Unknown,
         }
     }
 
-    pub(super) fn distance(&self, id: &str, now: Instant) -> Option<f64> {
+    pub(super) fn distance_sq(&self, id: &str, now: Instant) -> Option<f64> {
         let local = self.local.as_ref().filter(|value| fresh(value, now))?;
         let player = self.players.get(id).filter(|value| fresh(value, now))?;
         if local.scope != player.scope {
@@ -172,7 +178,11 @@ impl Registry {
         let delta_x = f64::from(local.position.x) - f64::from(player.position.x);
         let delta_y = f64::from(local.position.y) - f64::from(player.position.y);
         let delta_z = f64::from(local.position.z) - f64::from(player.position.z);
-        Some((delta_x * delta_x + delta_y * delta_y + delta_z * delta_z).sqrt())
+        Some(delta_x * delta_x + delta_y * delta_y + delta_z * delta_z)
+    }
+
+    pub(super) fn distance(&self, id: &str, now: Instant) -> Option<f64> {
+        self.distance_sq(id, now).map(f64::sqrt)
     }
 
     /// Returns the current horizontal-view set. Positions and heading remain
@@ -266,19 +276,7 @@ pub(super) fn newer_tick(tick: u32, previous: u32) -> bool {
 }
 
 pub(super) fn decode_message(message: &[u8]) -> Option<DecodedMessage> {
-    let parameters = super::names::event_parameters(message, 12)?;
-    let actor = parameters
-        .iter()
-        .find(|(code, _)| *code == 254)
-        .and_then(|(_, value)| value.actor());
-    let payload = parameters.iter().find_map(|(code, value)| {
-        (*code == 245)
-            .then_some(value)
-            .and_then(|value| match value {
-                super::names::Value::Bytes(bytes) => Some(*bytes),
-                _ => None,
-            })
-    })?;
+    let (actor, payload) = super::names::event_payload(message, 12)?;
     let (position, yaw_deg) = decode_payload(payload);
     Some(DecodedMessage {
         actor,

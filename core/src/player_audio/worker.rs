@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::buffer::JitterBuffer;
 use super::cache::{self, Lookup, SessionCache, Verification};
-use super::connection::{Connection, Datagram};
+use super::connection::Connection;
 use super::crypto::SessionKey;
 use super::opus::{Decoder, Opus};
 use super::platform::{self, Network};
@@ -110,7 +110,7 @@ fn wait_for_game(
         if let Some(game) = discover()? {
             return Ok(Some(game));
         }
-        wait_cancellable(stop, Duration::from_millis(250));
+        wait_cancellable(stop, Duration::from_millis(500));
     }
     Ok(None)
 }
@@ -218,7 +218,7 @@ fn acquisition_samples(
         return Vec::new();
     };
     let mut seen = HashSet::new();
-    pending
+    let mut samples: Vec<Vec<u8>> = pending
         .iter()
         .rev()
         .filter(|p| {
@@ -228,7 +228,9 @@ fn acquisition_samples(
         .filter(|p| seen.insert(<[u8; 12]>::try_from(&p.2[7..19]).unwrap()))
         .take(8)
         .map(|p| p.2.clone())
-        .collect()
+        .collect();
+    samples.sort_unstable_by_key(Vec::len);
+    samples
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -272,28 +274,62 @@ fn run(
     let mut retry_delay = Duration::from_secs(5);
     let mut selection_poll = started - Duration::from_secs(1);
     let mut room_restored = false;
+    let mut decrypt_buf = zeroize::Zeroizing::new(Vec::with_capacity(2048));
     let result = (|| {
         while !stop.load(Ordering::Relaxed) {
             engine.reconcile_voice(&opus_path);
             engine.reconcile_text();
             if selection_poll.elapsed() >= Duration::from_millis(50) {
-                let (selection, proximity, view_priority, overrides, allowlist, self_player_id) = {
+                let (
+                    selection_update,
+                    proximity,
+                    view_priority,
+                    overrides_update,
+                    allowlist,
+                    self_player_id,
+                ) = {
                     let config = settings.read().expect("config lock");
                     let player_audio = &config.audio.output.player_audio;
+                    let selection_update = (!engine
+                        .selection_matches(player_audio.selected_tracks.as_deref()))
+                    .then(|| player_audio.selected_tracks.clone());
+                    let proximity = (engine.proximity_config != player_audio.proximity)
+                        .then(|| player_audio.proximity.clone());
+                    let view_priority = (engine.view_priority_config != player_audio.view_priority)
+                        .then(|| player_audio.view_priority.clone());
+                    let allowlist = player_audio.source_mode != "everyone";
+                    let overrides_update = (engine.source_allowlist != allowlist
+                        || engine.source_overrides != player_audio.source_overrides)
+                        .then(|| player_audio.source_overrides.clone());
+                    let self_player_id = (!engine.self_player_id_matches(&config.vrchat_player_id))
+                        .then(|| config.vrchat_player_id.clone());
                     (
-                        player_audio.selected_tracks.clone(),
-                        player_audio.proximity.clone(),
-                        player_audio.view_priority.clone(),
-                        player_audio.source_overrides.clone(),
-                        player_audio.source_mode != "everyone",
-                        config.vrchat_player_id.clone(),
+                        selection_update,
+                        proximity,
+                        view_priority,
+                        overrides_update,
+                        allowlist,
+                        self_player_id,
                     )
                 };
-                engine.set_selection(selection);
-                engine.set_proximity(proximity);
-                engine.set_view_priority(view_priority);
-                engine.set_source_policy(overrides, allowlist);
-                engine.set_self_player_id(self_player_id);
+                if let Some(selection) = selection_update {
+                    engine.set_selection(selection);
+                }
+                if let Some(proximity) = proximity {
+                    engine.set_proximity(proximity);
+                }
+                if let Some(view_priority) = view_priority {
+                    engine.set_view_priority(view_priority);
+                }
+                if let Some(overrides) = overrides_update {
+                    engine.set_source_policy(overrides, allowlist);
+                } else if engine.source_allowlist != allowlist {
+                    let overrides = engine.source_overrides.clone();
+                    engine.set_source_policy(overrides, allowlist);
+                }
+                if let Some(self_player_id) = self_player_id {
+                    engine.set_self_player_id(self_player_id);
+                }
                 selection_poll = Instant::now();
             }
             if refresh.elapsed()
@@ -356,63 +392,55 @@ fn run(
                     }
                 }
             }
-            network.receive(
-                |Datagram {
-                     connection,
-                     incoming,
-                     payload: packet,
-                     at: now,
-                 }| {
-                    engine.reconcile_text();
-                    status.lock().expect("player status").captured_packets += 1;
-                    if let Some(plaintext) = key
-                        .as_ref()
-                        .and_then(|key: &SessionKey| key.decrypt(&packet))
+            engine.begin_batch();
+            network.receive(|connection, incoming, packet, now| {
+                engine.note_captured_packet();
+                if let Some(plaintext) = key
+                    .as_ref()
+                    .and_then(|key: &SessionKey| key.decrypt_into(packet, &mut decrypt_buf))
+                {
+                    last_decrypted = now;
+                    let voice_since = engine.voice_enabled_at;
+                    let text_since = engine.text_enabled_at;
+                    engine.receive_packet(
+                        connection,
+                        incoming,
+                        packet,
+                        plaintext,
+                        now,
+                        world_ready
+                            && now.elapsed() <= Duration::from_millis(300)
+                            && now >= voice_since,
+                        world_ready && now.elapsed() < Duration::from_secs(8) && now >= text_since,
+                    );
+                } else {
+                    pending_bytes += packet.len();
+                    pending.push_back((connection, incoming, packet.to_vec(), now));
+                    // Keep join/property messages received during acquisition;
+                    // voice older than 300 ms is discarded only after decrypting.
+                    while pending.len() > 4096
+                        || pending_bytes > 16 * 1024 * 1024
+                        || pending
+                            .front()
+                            .is_some_and(|p| world_ready && p.3.elapsed() > Duration::from_secs(10))
                     {
-                        last_decrypted = now;
-                        let voice_since = engine.voice_enabled_at;
-                        let text_since = engine.text_enabled_at;
-                        engine.receive_packet(
-                            connection,
-                            incoming,
-                            &packet,
-                            &plaintext,
-                            now,
-                            world_ready
-                                && now.elapsed() <= Duration::from_millis(300)
-                                && now >= voice_since,
-                            world_ready
-                                && now.elapsed() < Duration::from_secs(8)
-                                && now >= text_since,
-                        );
-                    } else {
-                        pending_bytes += packet.len();
-                        pending.push_back((connection, incoming, packet, now));
-                        // Keep join/property messages received during acquisition;
-                        // voice older than 300 ms is discarded only after decrypting.
-                        while pending.len() > 4096
-                            || pending_bytes > 16 * 1024 * 1024
-                            || pending.front().is_some_and(|p| {
-                                world_ready && p.3.elapsed() > Duration::from_secs(10)
-                            })
-                        {
-                            if let Some(packet) = pending.pop_front() {
-                                pending_bytes -= packet.2.len();
-                                // Retain a bounded prefix of the join handshake even
-                                // when a long world load pushes it out of the recent
-                                // packet queue. Only metadata will be replayed later.
-                                if key.is_none()
-                                    && startup_packets.len() < 512
-                                    && startup_bytes + packet.2.len() <= 2 * 1024 * 1024
-                                {
-                                    startup_bytes += packet.2.len();
-                                    startup_packets.push_back(packet);
-                                }
+                        if let Some(packet) = pending.pop_front() {
+                            pending_bytes -= packet.2.len();
+                            // Retain a bounded prefix of the join handshake even
+                            // when a long world load pushes it out of the recent
+                            // packet queue. Only metadata will be replayed later.
+                            if key.is_none()
+                                && startup_packets.len() < 512
+                                && startup_bytes + packet.2.len() <= 2 * 1024 * 1024
+                            {
+                                startup_bytes += packet.2.len();
+                                startup_packets.push_back(packet);
                             }
                         }
                     }
-                },
-            )?;
+                }
+            })?;
+            engine.end_batch(Instant::now());
             #[cfg(windows)]
             if let Ok(result) = key_rx.try_recv() {
                 if let Some(thread) = scanner.take() {
@@ -500,14 +528,16 @@ fn run(
                             for (connection, incoming, packet, at) in
                                 startup_packets.drain(..).chain(pending.drain(..))
                             {
-                                if let Some(plaintext) = acquired.decrypt(&packet) {
+                                if let Some(plaintext) =
+                                    acquired.decrypt_into(&packet, &mut decrypt_buf)
+                                {
                                     let voice_since = engine.voice_enabled_at;
                                     let text_since = engine.text_enabled_at;
                                     engine.receive_packet(
                                         connection,
                                         incoming,
                                         &packet,
-                                        &plaintext,
+                                        plaintext,
                                         at,
                                         world_ready
                                             && at.elapsed() <= Duration::from_millis(300)
@@ -671,25 +701,39 @@ struct Flow {
 
 #[derive(Clone)]
 struct Participant {
-    generation: u64,
+    speaker_id: Arc<str>,
     display_name: Option<String>,
     user_id: Option<String>,
 }
 
-impl Flow {
-    fn participant(&mut self, actor: u16) -> Option<&mut Participant> {
-        if !self.participants.contains_key(&actor) && self.participants.len() >= 512 {
-            return None;
-        }
-        Some(self.participants.entry(actor).or_insert_with(|| {
-            self.next_participant += 1;
-            Participant {
-                generation: self.next_participant,
-                display_name: None,
-                user_id: None,
-            }
-        }))
+fn get_or_insert_participant<'a>(
+    participants: &'a mut HashMap<u16, Participant>,
+    next_participant: &mut u64,
+    actor: u16,
+    session: &str,
+    flow_number: u64,
+    epoch: u64,
+) -> Option<&'a mut Participant> {
+    if !participants.contains_key(&actor) && participants.len() >= 512 {
+        return None;
     }
+    Some(participants.entry(actor).or_insert_with(|| {
+        *next_participant += 1;
+        let generation = *next_participant;
+        Participant {
+            speaker_id: format!("{session}:{flow_number}:{epoch}:{actor}:{generation}").into(),
+            display_name: None,
+            user_id: None,
+        }
+    }))
+}
+
+fn photon_header(message: &[u8]) -> Option<(u8, u8)> {
+    let at = message
+        .windows(2)
+        .take(9)
+        .position(|bytes| matches!(bytes, [0xf3, 2] | [0xf3, 4]))?;
+    Some((message[at + 1], *message.get(at + 2)?))
 }
 
 struct Track {
@@ -724,6 +768,7 @@ struct Engine {
     active_world: Option<String>,
     tx: EventSender,
     status: SharedStatus,
+    blocked_players: Arc<std::sync::Mutex<HashSet<String>>>,
     proximity: super::proximity::Registry,
     proximity_config: PlayerProximityConfig,
     view_priority_config: PlayerViewPriorityConfig,
@@ -734,6 +779,16 @@ struct Engine {
     room_context_resync: bool,
     voice_spatial_active: bool,
     proximity_active: bool,
+    batching: bool,
+    cached_outputs: (bool, bool, bool),
+    pending_captured: u64,
+    pending_decrypted: u64,
+    pending_excluded: u64,
+    pending_unknown: u64,
+    spatial_dirty: bool,
+    spatial_voice_flag: bool,
+    last_spatial_publish: Instant,
+    potentially_blocked: HashSet<String>,
 }
 
 impl Engine {
@@ -841,11 +896,19 @@ impl Engine {
                     outputs.chatbox_enabled() && outputs.text_generation == self.text_generation
                 };
                 if active {
-                    let mut status = self.status.lock().expect("player status");
-                    if admission == super::proximity::Admission::Unknown {
-                        status.proximity.unknown_packets += 1;
+                    if self.batching {
+                        if admission == super::proximity::Admission::Unknown {
+                            self.pending_unknown += 1;
+                        } else {
+                            self.pending_excluded += 1;
+                        }
                     } else {
-                        status.proximity.excluded_packets += 1;
+                        let mut status = self.status.lock().expect("player status");
+                        if admission == super::proximity::Admission::Unknown {
+                            status.proximity.unknown_packets += 1;
+                        } else {
+                            status.proximity.excluded_packets += 1;
+                        }
                     }
                 }
                 return;
@@ -924,6 +987,13 @@ impl Engine {
         tx: impl Into<EventSender>,
         status: SharedStatus,
     ) -> Self {
+        let blocked_players = Arc::clone(
+            &status
+                .lock()
+                .expect("player status")
+                .proximity
+                .blocked_players,
+        );
         Self {
             opus: opus.into(),
             voice_generation: 0,
@@ -947,6 +1017,7 @@ impl Engine {
             active_world: None,
             tx: tx.into(),
             status,
+            blocked_players,
             proximity: super::proximity::Registry::default(),
             proximity_config: PlayerProximityConfig::default(),
             view_priority_config: PlayerViewPriorityConfig::default(),
@@ -957,6 +1028,76 @@ impl Engine {
             room_context_resync: false,
             voice_spatial_active: false,
             proximity_active: false,
+            batching: false,
+            cached_outputs: (false, false, false),
+            pending_captured: 0,
+            pending_decrypted: 0,
+            pending_excluded: 0,
+            pending_unknown: 0,
+            spatial_dirty: false,
+            spatial_voice_flag: false,
+            last_spatial_publish: Instant::now() - Duration::from_secs(1),
+            potentially_blocked: HashSet::new(),
+        }
+    }
+
+    fn begin_batch(&mut self) {
+        let outputs = self.tx.0.lock().expect("network outputs");
+        self.cached_outputs = (
+            outputs.voice_enabled(),
+            outputs.chatbox_enabled(),
+            outputs.standby_active,
+        );
+        self.batching = true;
+    }
+
+    fn note_captured_packet(&mut self) {
+        if self.batching {
+            self.pending_captured += 1;
+        } else {
+            self.status.lock().expect("player status").captured_packets += 1;
+        }
+    }
+
+    fn end_batch(&mut self, now: Instant) {
+        self.batching = false;
+        if self.pending_captured != 0
+            || self.pending_decrypted != 0
+            || self.pending_excluded != 0
+            || self.pending_unknown != 0
+        {
+            let mut status = self.status.lock().expect("player status");
+            status.captured_packets += std::mem::take(&mut self.pending_captured);
+            status.decrypted_packets += std::mem::take(&mut self.pending_decrypted);
+            status.proximity.excluded_packets += std::mem::take(&mut self.pending_excluded);
+            status.proximity.unknown_packets += std::mem::take(&mut self.pending_unknown);
+        }
+        if self.spatial_dirty
+            && now.saturating_duration_since(self.last_spatial_publish) >= Duration::from_millis(50)
+        {
+            self.spatial_dirty = false;
+            self.last_spatial_publish = now;
+            self.publish_spatial_state(now, self.spatial_voice_flag, true);
+        }
+    }
+
+    fn selection_matches(&self, ids: Option<&[String]>) -> bool {
+        match (&self.selection, ids) {
+            (None, None) => true,
+            (Some(set), Some(list)) => {
+                list.iter().all(|id| set.contains(id))
+                    && (set.len() == list.len()
+                        || set.iter().all(|id| list.iter().any(|item| item == id)))
+            }
+            _ => false,
+        }
+    }
+
+    fn self_player_id_matches(&self, player_id: &str) -> bool {
+        let trimmed = player_id.trim();
+        match &self.self_player_id {
+            None => trimmed.is_empty(),
+            Some(current) => current == trimmed,
         }
     }
 
@@ -1113,11 +1254,9 @@ impl Engine {
         }
         if disabling {
             let blocked = self
-                .status
-                .lock()
-                .expect("player status")
-                .proximity
                 .blocked_players
+                .lock()
+                .expect("blocked players")
                 .iter()
                 .cloned()
                 .collect::<Vec<_>>();
@@ -1190,7 +1329,11 @@ impl Engine {
         allow_voice: bool,
         allow_text: bool,
     ) {
-        self.status.lock().expect("player status").decrypted_packets += 1;
+        if self.batching {
+            self.pending_decrypted += 1;
+        } else {
+            self.status.lock().expect("player status").decrypted_packets += 1;
+        }
         if !self.flows.contains_key(&connection) {
             if self.flows.len() >= 32 {
                 self.flows
@@ -1216,7 +1359,9 @@ impl Engine {
                 },
             );
         }
-        let (voice_enabled, chatbox_enabled, standby) = {
+        let (voice_enabled, chatbox_enabled, standby) = if self.batching {
+            self.cached_outputs
+        } else {
             let outputs = self.tx.0.lock().expect("network outputs");
             (
                 outputs.voice_enabled(),
@@ -1228,6 +1373,9 @@ impl Engine {
         let text_spatial = self.text_enabled && allow_text && chatbox_enabled;
         let spatial_enabled =
             voice_spatial || text_spatial || (standby && self.proximity_config.enabled);
+        let session = &self.session;
+        let text_enabled = self.text_enabled;
+        let opus_loaded = self.opus.is_some();
         let flow = self.flows.get_mut(&connection).unwrap();
         let nonce: [u8; 12] = packet[7..19].try_into().unwrap();
         if !flow.nonce_set.insert((incoming, nonce)) {
@@ -1240,119 +1388,164 @@ impl Engine {
             flow.nonce_set.remove(&evicted);
         }
         flow.last_seen = now;
-        let parser = if incoming {
-            &mut flow.inbound
-        } else {
-            &mut flow.outbound
-        };
-        let messages = parser.messages(plaintext, now);
+        let flow_number = flow.number;
         let mut voices = Vec::new();
         let mut texts = Vec::new();
         let mut updates = Vec::new();
-        let mut departures = Vec::new();
+        let mut departures: Vec<Arc<str>> = Vec::new();
         let mut local_position: Option<super::proximity::Position> = None;
         let mut local_yaw: Option<(u32, f32)> = None;
         let mut player_positions = Vec::new();
         let mut changed = false;
         let mut joined_room = None;
-        for message in messages {
-            let position = spatial_enabled
-                .then(|| super::proximity::decode_message(&message))
-                .flatten();
-            if !incoming {
-                if let Some(world) = protocol::joined_world(&message) {
-                    joined_room = Some(world.clone());
-                    if flow.world.as_ref() != Some(&world) {
-                        flow.world = Some(world);
-                        flow.epoch += 1;
-                        flow.inbound = Parser::default();
-                        flow.participants.clear();
-                        changed = true;
+        if !incoming {
+            let Flow {
+                outbound,
+                world: flow_world,
+                epoch,
+                inbound,
+                participants,
+                ..
+            } = flow;
+            outbound.for_each_message(plaintext, now, |message| match photon_header(message) {
+                Some((2, 226)) => {
+                    if let Some(world) = protocol::joined_world(message) {
+                        joined_room = Some(world.clone());
+                        if flow_world.as_ref() != Some(&world) {
+                            *flow_world = Some(world);
+                            *epoch += 1;
+                            *inbound = Parser::default();
+                            participants.clear();
+                            changed = true;
+                        }
                     }
                 }
-                if let Some(decoded) = position
-                    && let super::proximity::PositionDecode::Sample(position) = decoded.position
-                {
-                    if local_position.is_none_or(|previous| {
-                        super::proximity::newer_tick(position.tick, previous.tick)
-                    }) {
-                        local_position = Some(position);
-                    }
-                    if voice_spatial
-                        && let Some(yaw) = decoded.yaw_deg
-                        && local_yaw.is_none_or(|(tick, _)| {
-                            super::proximity::newer_tick(position.tick, tick)
-                        })
+                Some((2, 0xfd)) if spatial_enabled => {
+                    if let Some(decoded) = super::proximity::decode_message(message)
+                        && let super::proximity::PositionDecode::Sample(position) = decoded.position
                     {
-                        local_yaw = Some((position.tick, yaw));
+                        if local_position.is_none_or(|previous| {
+                            super::proximity::newer_tick(position.tick, previous.tick)
+                        }) {
+                            local_position = Some(position);
+                        }
+                        if voice_spatial
+                            && let Some(yaw) = decoded.yaw_deg
+                            && local_yaw.is_none_or(|(tick, _)| {
+                                super::proximity::newer_tick(position.tick, tick)
+                            })
+                        {
+                            local_yaw = Some((position.tick, yaw));
+                        }
                     }
                 }
-            } else {
-                if let Some(super::proximity::DecodedMessage {
-                    actor: Some(actor),
-                    position: super::proximity::PositionDecode::Sample(position),
-                    ..
-                }) = position
-                    && let Some(participant) = flow.participant(actor)
-                {
-                    player_positions.push((actor, participant.generation, position));
-                }
-                for update in super::names::updates(&message) {
-                    match update {
-                        super::names::Update::Name {
+                _ => {}
+            });
+        } else {
+            let Flow {
+                inbound,
+                epoch,
+                participants,
+                next_participant,
+                ..
+            } = flow;
+            let epoch_val = *epoch;
+            inbound.for_each_message(plaintext, now, |message| match photon_header(message) {
+                Some((4, 12)) if spatial_enabled => {
+                    if let Some(super::proximity::DecodedMessage {
+                        actor: Some(actor),
+                        position: super::proximity::PositionDecode::Sample(position),
+                        ..
+                    }) = super::proximity::decode_message(message)
+                        && let Some(participant) = get_or_insert_participant(
+                            participants,
+                            next_participant,
                             actor,
-                            display_name,
-                            user_id,
-                        } => {
-                            if flow.participants.get(&actor).is_some_and(|participant| {
-                                participant.user_id.is_some()
-                                    && user_id.is_some()
-                                    && participant.user_id != user_id
-                            }) && let Some(previous) = flow.participants.remove(&actor)
-                            {
-                                departures.push((actor, previous.generation));
-                            }
-                            if let Some(participant) = flow.participant(actor)
-                                && ((display_name.is_some()
+                            session,
+                            flow_number,
+                            epoch_val,
+                        )
+                    {
+                        player_positions.push((Arc::clone(&participant.speaker_id), position));
+                    }
+                }
+                Some((4, 42 | 253..=255)) => {
+                    for update in super::names::updates(message) {
+                        match update {
+                            super::names::Update::Name {
+                                actor,
+                                display_name,
+                                user_id,
+                            } => {
+                                if participants.get(&actor).is_some_and(|participant| {
+                                    participant.user_id.is_some()
+                                        && user_id.is_some()
+                                        && participant.user_id != user_id
+                                }) && let Some(previous) = participants.remove(&actor)
+                                {
+                                    departures.push(previous.speaker_id);
+                                }
+                                if let Some(participant) = get_or_insert_participant(
+                                    participants,
+                                    next_participant,
+                                    actor,
+                                    session,
+                                    flow_number,
+                                    epoch_val,
+                                ) && ((display_name.is_some()
                                     && participant.display_name != display_name)
                                     || (user_id.is_some() && participant.user_id != user_id))
-                            {
-                                if display_name.is_some() {
-                                    participant.display_name = display_name;
+                                {
+                                    if display_name.is_some() {
+                                        participant.display_name = display_name;
+                                    }
+                                    if user_id.is_some() {
+                                        participant.user_id = user_id;
+                                    }
+                                    updates.push(participant.clone());
                                 }
-                                if user_id.is_some() {
-                                    participant.user_id = user_id;
-                                }
-                                updates.push((actor, participant.clone()));
                             }
-                        }
-                        super::names::Update::Left(actor) => {
-                            if let Some(participant) = flow.participants.remove(&actor) {
-                                departures.push((actor, participant.generation));
+                            super::names::Update::Left(actor) => {
+                                if let Some(participant) = participants.remove(&actor) {
+                                    departures.push(participant.speaker_id);
+                                }
                             }
                         }
                     }
                 }
-                if self.text_enabled
-                    && allow_text
-                    && let Some((actor, text)) = super::chatbox::parse(&message)
-                    && let Some(participant) = flow.participant(actor)
-                {
-                    texts.push((actor, text, participant.clone()));
+                Some((4, 43)) if text_enabled && allow_text => {
+                    if let Some((actor, text)) = super::chatbox::parse(message)
+                        && let Some(participant) = get_or_insert_participant(
+                            participants,
+                            next_participant,
+                            actor,
+                            session,
+                            flow_number,
+                            epoch_val,
+                        )
+                    {
+                        texts.push((text, participant.clone()));
+                    }
                 }
-                if allow_voice
-                    && self.opus.is_some()
-                    && let Some(packets) = protocol::voice(&message)
-                {
-                    for packet in packets {
-                        if let Some(participant) = flow.participant(packet.actor) {
-                            voices.push((packet, participant.clone()));
+                Some((4, 1)) if allow_voice && opus_loaded => {
+                    if let Some(packets) = protocol::voice(message) {
+                        for packet in packets {
+                            if let Some(participant) = get_or_insert_participant(
+                                participants,
+                                next_participant,
+                                packet.actor,
+                                session,
+                                flow_number,
+                                epoch_val,
+                            ) {
+                                voices.push((packet, Arc::clone(&participant.speaker_id)));
+                            }
                         }
                     }
                 }
-            }
+                _ => {}
+            });
         }
-        let flow_number = flow.number;
         let epoch = flow.epoch;
         if let Some(world) = joined_room
             && self.active_world.as_ref() != Some(&world)
@@ -1392,53 +1585,61 @@ impl Engine {
             self.proximity
                 .observe_local_yaw(flow_number, epoch, tick, yaw, now);
         }
-        for (actor, generation, position) in player_positions {
-            let id = self.speaker_id(flow_number, epoch, actor, generation);
+        for (id, position) in player_positions {
             self.proximity
                 .observe_player(&id, flow_number, epoch, position, now);
         }
         if spatial_changed {
             self.proximity_active = true;
-            self.publish_spatial_state(now, voice_spatial, true);
+            if self.batching {
+                self.spatial_dirty = true;
+                self.spatial_voice_flag = voice_spatial;
+            } else {
+                self.publish_spatial_state(now, voice_spatial, true);
+            }
         }
-        for (voice, participant) in voices {
-            self.voice(flow_number, epoch, voice, participant, now);
-        }
-        for (actor, text, participant) in texts {
-            let id = self.speaker_id(flow_number, epoch, actor, participant.generation);
-            let speaker = self.remember(id, participant.display_name, participant.user_id);
-            self.text(speaker, text, now);
-        }
-        for (actor, participant) in updates {
-            let id = self.speaker_id(flow_number, epoch, actor, participant.generation);
-            let speaker = self.remember(id.clone(), participant.display_name, participant.user_id);
-            if let Some(track) = self.tracks.get_mut(&id) {
+        for participant in updates {
+            let speaker = self.remember(
+                participant.speaker_id.to_string(),
+                participant.display_name,
+                participant.user_id,
+            );
+            if let Some(track) = self.tracks.get_mut(&*participant.speaker_id) {
                 track.speaker = speaker;
             }
-            if !self.selected(&id) {
-                self.close(&id);
+            if !self.selected(&participant.speaker_id) {
+                self.close(&participant.speaker_id);
             }
         }
+        for (voice, id) in voices {
+            self.voice(id, voice, None, now);
+        }
+        for (text, participant) in texts {
+            let speaker = self.remember(
+                participant.speaker_id.to_string(),
+                participant.display_name,
+                participant.user_id,
+            );
+            self.text(speaker, text, now);
+        }
         let departed = !departures.is_empty();
-        for (actor, generation) in departures {
-            let id = self.speaker_id(flow_number, epoch, actor, generation);
+        for id in departures {
             self.close(&id);
             self.recent_text.remove(&id);
             self.proximity.remove(&id);
-            self.admitted_proximity.remove(&id);
-            self.admission_pending.remove(&id);
-            self.status
+            self.admitted_proximity.remove(&*id);
+            self.admission_pending.remove(&*id);
+            self.potentially_blocked.remove(&*id);
+            self.blocked_players
                 .lock()
-                .expect("player status")
-                .proximity
-                .blocked_players
-                .remove(&id);
+                .expect("blocked players")
+                .remove(&*id);
             self.tx
                 .0
                 .lock()
                 .expect("network outputs")
                 .invalidate_scope(&id);
-            self.identities.remove(&id);
+            self.identities.remove(&*id);
             self.roster_dirty = true;
         }
         if departed {
@@ -1446,20 +1647,22 @@ impl Engine {
         }
     }
 
+    #[cfg(test)]
     fn speaker_id(&self, flow: u64, epoch: u64, actor: u16, generation: u64) -> String {
         format!("{}:{flow}:{epoch}:{actor}:{generation}", self.session)
     }
 
     fn voice(
         &mut self,
-        flow: u64,
-        epoch: u64,
+        id: Arc<str>,
         packet: VoicePacket,
-        participant: Participant,
+        fallback: Option<(Option<String>, Option<String>)>,
         now: Instant,
     ) {
-        let id = self.speaker_id(flow, epoch, packet.actor, participant.generation);
-        let speaker = self.remember(id.clone(), participant.display_name, participant.user_id);
+        if !self.identities.contains_key(&*id) {
+            let (display_name, user_id) = fallback.unwrap_or((None, None));
+            self.remember(id.to_string(), display_name, user_id);
+        }
         if self.source_blocked(&id).0 {
             return;
         }
@@ -1475,33 +1678,43 @@ impl Engine {
             now,
         ) {
             super::proximity::Admission::Disabled => {
-                self.admitted_proximity.remove(&id);
+                self.admitted_proximity.remove(&*id);
                 self.notify_admitted(&id);
             }
             super::proximity::Admission::InRange => {
-                self.admitted_proximity.insert(id.clone());
+                if !self.admitted_proximity.contains(&*id) {
+                    self.admitted_proximity.insert(id.to_string());
+                }
                 self.notify_admitted(&id);
             }
             super::proximity::Admission::OutOfRange => {
-                self.status
-                    .lock()
-                    .expect("player status")
-                    .proximity
-                    .excluded_packets += 1;
+                if self.batching {
+                    self.pending_excluded += 1;
+                } else {
+                    self.status
+                        .lock()
+                        .expect("player status")
+                        .proximity
+                        .excluded_packets += 1;
+                }
                 self.close_excluded(&id);
                 return;
             }
             super::proximity::Admission::Unknown => {
-                self.status
-                    .lock()
-                    .expect("player status")
-                    .proximity
-                    .unknown_packets += 1;
+                if self.batching {
+                    self.pending_unknown += 1;
+                } else {
+                    self.status
+                        .lock()
+                        .expect("player status")
+                        .proximity
+                        .unknown_packets += 1;
+                }
                 self.close_excluded(&id);
                 return;
             }
         }
-        if !self.tracks.contains_key(&id) {
+        if !self.tracks.contains_key(&*id) {
             if self.maximum > 0 && self.tracks.len() >= self.maximum {
                 let evict = self
                     .tracks
@@ -1509,8 +1722,8 @@ impl Engine {
                     .filter(|(_, t)| t.received.elapsed() > Duration::from_secs(1))
                     .min_by_key(|(_, t)| t.received)
                     .map(|(id, _)| id.clone());
-                if let Some(id) = evict {
-                    self.close(&id);
+                if let Some(evict_id) = evict {
+                    self.close(&evict_id);
                 } else {
                     self.status.lock().expect("player status").dropped_frames += 1;
                     return;
@@ -1524,8 +1737,9 @@ impl Engine {
                     return;
                 }
             };
+            let speaker = self.identities.get(&*id).unwrap().clone();
             self.tracks.insert(
-                id.clone(),
+                id.to_string(),
                 Track {
                     speaker,
                     buffer: JitterBuffer::new(packet.sequence),
@@ -1538,7 +1752,7 @@ impl Engine {
             );
             self.roster_dirty = true;
         }
-        let track = self.tracks.get_mut(&id).unwrap();
+        let track = self.tracks.get_mut(&*id).unwrap();
         if now.saturating_duration_since(track.received) > Duration::from_millis(150) {
             track.buffer.resume_after_idle(packet.sequence);
         }
@@ -1552,6 +1766,14 @@ impl Engine {
         if now.saturating_duration_since(self.proximity_status_at) >= Duration::from_millis(250) {
             self.refresh_proximity(now);
             self.proximity_status_at = now;
+            self.spatial_dirty = false;
+            self.last_spatial_publish = now;
+        } else if self.spatial_dirty
+            && now.saturating_duration_since(self.last_spatial_publish) >= Duration::from_millis(50)
+        {
+            self.spatial_dirty = false;
+            self.last_spatial_publish = now;
+            self.publish_spatial_state(now, self.spatial_voice_flag, true);
         }
         let expired: Vec<_> = self
             .tracks
@@ -1564,6 +1786,9 @@ impl Engine {
             self.roster_dirty = true;
             let _ = self.tx.try_send(AudioEvent::Idle(id));
         }
+        let mut sent_frames = 0u64;
+        let mut dropped_frames = 0u64;
+        let mut decode_errors = 0u64;
         for track in self.tracks.values_mut() {
             for _ in 0..5 {
                 if now < track.next_playout {
@@ -1580,7 +1805,7 @@ impl Engine {
                     Some(packet) => match track.decoder.decode(&packet) {
                         Ok(samples) => samples,
                         Err(_) => {
-                            self.status.lock().expect("player status").decode_errors += 1;
+                            decode_errors += 1;
                             [0.0; 320]
                         }
                     },
@@ -1595,11 +1820,10 @@ impl Engine {
                         position: track.position,
                     };
                     track.position += 512;
-                    let mut status = self.status.lock().expect("player status");
                     if self.tx.try_send(event).is_ok() {
-                        status.pcm_frames += 1;
+                        sent_frames += 1;
                     } else {
-                        status.dropped_frames += 1;
+                        dropped_frames += 1;
                     }
                 }
             }
@@ -1610,10 +1834,16 @@ impl Engine {
                 track.position += 512;
                 track.pending.clear();
                 track.next_playout = now + Duration::from_millis(20);
-                self.status.lock().expect("player status").dropped_frames += 1;
+                dropped_frames += 1;
             }
         }
-        self.status.lock().expect("player status").active_players = self.tracks.len();
+        {
+            let mut status = self.status.lock().expect("player status");
+            status.pcm_frames += sent_frames;
+            status.dropped_frames += dropped_frames;
+            status.decode_errors += decode_errors;
+            status.active_players = self.tracks.len();
+        }
         self.publish_roster(now);
     }
     fn publish_roster(&mut self, now: Instant) {
@@ -1662,34 +1892,51 @@ impl Engine {
         self.publish_spatial_state(now, voice_enabled, false);
     }
     fn refresh_proximity(&mut self, now: Instant) {
-        let mut ids = self.admitted_proximity.clone();
-        ids.extend(self.proximity.player_ids().map(str::to_owned));
-        let mut blocked = self
-            .status
-            .lock()
-            .expect("player status")
-            .proximity
-            .blocked_players
-            .clone();
+        let voice_enabled = self.tx.0.lock().expect("network outputs").voice_enabled();
+        let (view_enabled, local_view, visible, valid_until) = self.proximity.visibility(
+            self.view_priority_config.enabled && voice_enabled,
+            self.view_priority_config.horizontal_fov_deg,
+            now,
+        );
+        let in_view_players = visible.len();
+        if voice_enabled && (view_enabled || local_view || in_view_players > 0) {
+            self.voice_spatial_active = true;
+        }
+        super::publish_view_priority(view_enabled, visible, valid_until);
+        let mut to_retire = Vec::new();
+        let mut excluded_delta = 0u64;
+        let mut unknown_delta = 0u64;
         if self.proximity_config.enabled {
-            for id in ids {
+            let mut blocked = self.blocked_players.lock().expect("blocked players");
+            for id in self
+                .admitted_proximity
+                .iter()
+                .map(String::as_str)
+                .chain(self.proximity.player_ids())
+            {
                 let admission =
                     self.proximity
-                        .admission(&id, true, self.proximity_config.radius_m, now);
+                        .admission(id, true, self.proximity_config.radius_m, now);
                 if matches!(
                     admission,
                     super::proximity::Admission::OutOfRange | super::proximity::Admission::Unknown
                 ) {
-                    blocked.insert(id.clone());
-                    if self.admitted_proximity.remove(&id) {
-                        let mut status = self.status.lock().expect("player status");
+                    if blocked.len() >= 2048 && !blocked.contains(id) {
+                        blocked.clear();
+                        self.potentially_blocked.clear();
+                    }
+                    let newly_blocked = blocked.insert(id.to_owned());
+                    if newly_blocked {
+                        self.potentially_blocked.insert(id.to_owned());
+                    }
+                    if self.admitted_proximity.contains(id) {
                         if admission == super::proximity::Admission::Unknown {
-                            status.proximity.unknown_packets += 1;
+                            unknown_delta += 1;
                         } else {
-                            status.proximity.excluded_packets += 1;
+                            excluded_delta += 1;
                         }
-                        drop(status);
-                        self.close_excluded(&id);
+                        let had_pending = self.admission_pending.remove(id);
+                        to_retire.push((id.to_owned(), newly_blocked || had_pending));
                     }
                 }
             }
@@ -1698,29 +1945,37 @@ impl Engine {
         }
         {
             let mut status = self.status.lock().expect("player status");
+            status.proximity.unknown_packets += unknown_delta;
+            status.proximity.excluded_packets += excluded_delta;
             status.proximity.enabled = self.proximity_config.enabled;
             status.proximity.local_position = self.proximity.local_fresh(now);
             status.proximity.tracked_players = self.proximity.fresh_players(now);
-            status.proximity.blocked_players = blocked;
+            status.proximity.view_enabled = view_enabled;
+            status.proximity.local_view = local_view && voice_enabled;
+            status.proximity.in_view_players = in_view_players;
+            for player in &mut status.players {
+                player.distance_m = self.proximity.distance(&player.speaker.id, now);
+            }
         }
-        self.publish_view_priority(now);
-        self.refresh_player_distances(now);
-    }
-    fn refresh_player_distances(&mut self, now: Instant) {
-        let mut status = self.status.lock().expect("player status");
-        for player in &mut status.players {
-            player.distance_m = self.proximity.distance(&player.speaker.id, now);
+        for (id, retire) in to_retire {
+            self.admitted_proximity.remove(&id);
+            if retire {
+                self.retire_excluded(&id);
+            }
         }
     }
     fn notify_admitted(&mut self, id: &str) {
+        if !self.potentially_blocked.contains(id) {
+            self.admission_pending.remove(id);
+            return;
+        }
         let blocked = self
-            .status
-            .lock()
-            .expect("player status")
-            .proximity
             .blocked_players
+            .lock()
+            .expect("blocked players")
             .contains(id);
         if !blocked {
+            self.potentially_blocked.remove(id);
             self.admission_pending.remove(id);
             return;
         }
@@ -1731,6 +1986,7 @@ impl Engine {
         }
     }
     fn clear_voice_spatial(&mut self) {
+        self.spatial_dirty = false;
         if !self.voice_spatial_active
             && self.admitted_proximity.is_empty()
             && self.admission_pending.is_empty()
@@ -1747,6 +2003,7 @@ impl Engine {
         status.proximity.in_view_players = 0;
     }
     fn clear_proximity(&mut self) {
+        self.spatial_dirty = false;
         if !self.proximity_active
             && !self.voice_spatial_active
             && self.admitted_proximity.is_empty()
@@ -1779,14 +2036,16 @@ impl Engine {
     fn close_excluded(&mut self, id: &str) {
         self.admitted_proximity.remove(id);
         let had_pending_admission = self.admission_pending.remove(id);
-        let mut status = self.status.lock().expect("player status");
-        if status.proximity.blocked_players.len() >= 2048
-            && !status.proximity.blocked_players.contains(id)
-        {
-            status.proximity.blocked_players.clear();
+        let mut blocked = self.blocked_players.lock().expect("blocked players");
+        if blocked.len() >= 2048 && !blocked.contains(id) {
+            blocked.clear();
+            self.potentially_blocked.clear();
         }
-        let newly_blocked = status.proximity.blocked_players.insert(id.into());
-        drop(status);
+        let newly_blocked = blocked.insert(id.into());
+        if newly_blocked {
+            self.potentially_blocked.insert(id.into());
+        }
+        drop(blocked);
         if newly_blocked || had_pending_admission {
             self.retire_excluded(id);
         }
@@ -1980,53 +2239,39 @@ mod tests {
             );
         };
 
+        let speaker_id: Arc<str> = engine.speaker_id(1, 0, 7, 1).into();
         receive(&mut engine, event_12(Some(7), [20.0, 0.0, 0.0]), true);
         engine.voice(
-            1,
-            0,
+            Arc::clone(&speaker_id),
             VoicePacket {
                 actor: 7,
                 sequence: 1,
                 opus: vec![255; 1275],
             },
-            Participant {
-                generation: 1,
-                display_name: None,
-                user_id: None,
-            },
+            None,
             now,
         );
         receive(&mut engine, event_12(None, [0.0, 0.0, 0.0]), false);
         engine.voice(
-            1,
-            0,
+            Arc::clone(&speaker_id),
             VoicePacket {
                 actor: 7,
                 sequence: 2,
                 opus: vec![255; 1275],
             },
-            Participant {
-                generation: 1,
-                display_name: None,
-                user_id: None,
-            },
+            None,
             now,
         );
         receive(&mut engine, event_12_at(Some(7), 1, [5.0, 0.0, 0.0]), true);
         for sequence in [3, 4] {
             engine.voice(
-                1,
-                0,
+                Arc::clone(&speaker_id),
                 VoicePacket {
                     actor: 7,
                     sequence,
                     opus: vec![255; 1275],
                 },
-                Participant {
-                    generation: 1,
-                    display_name: None,
-                    user_id: None,
-                },
+                None,
                 now,
             );
         }
@@ -2034,7 +2279,7 @@ mod tests {
         assert!(engine.tracks.is_empty());
         let status = status.lock().unwrap();
         assert!(status.proximity.local_position);
-        assert_eq!(status.proximity.blocked_players.len(), 1);
+        assert_eq!(status.proximity.blocked_players.lock().unwrap().len(), 1);
         assert_eq!(status.proximity.unknown_packets, 1);
         assert_eq!(status.proximity.excluded_packets, 1);
         assert!(matches!(voice_rx.try_recv(), Ok(AudioEvent::Speaker(_))));

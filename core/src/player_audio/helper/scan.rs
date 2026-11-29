@@ -10,9 +10,10 @@ use super::procfs;
 
 const CHUNK: usize = 4 * 1024 * 1024;
 const OVERLAP: usize = 32 + 8;
+const MAX_REGION_SLICE: usize = 16 * 1024 * 1024;
 const SMALL_ANON_LIMIT: usize = 64 * 1024 * 1024;
-const MAX_WORKERS: usize = 4;
-const PAGEMAP_BATCH: usize = 512;
+const MAX_WORKERS: usize = 8;
+const PAGEMAP_BATCH: usize = 2048;
 const PAGEMAP_PRESENT_OR_SWAPPED: u64 = (1 << 63) | (1 << 62);
 
 struct Region {
@@ -75,6 +76,7 @@ pub(super) fn scan(
     let pagemap = File::open(format!("/proc/{pid}/pagemap")).ok();
     procfs::validate_target(pid, starttime, expected_uid)?;
     let total: u64 = regions.iter().map(|r| (r.end - r.start) as u64).sum();
+    let regions = split_regions(regions);
     let started = Instant::now();
     if regions.is_empty() {
         progress(0, 0, 0);
@@ -131,7 +133,7 @@ pub(super) fn scan(
                             record_error(&error_slot, scan_abort(abort));
                             break;
                         }
-                        if last_identity.elapsed() >= Duration::from_millis(64) {
+                        if last_identity.elapsed() >= Duration::from_millis(250) {
                             if let Err(err) = procfs::check_identity(pid, starttime) {
                                 record_error(&error_slot, err);
                                 break;
@@ -383,6 +385,32 @@ fn regions(pid: u32) -> io::Result<Vec<Region>> {
         (tier, size)
     });
     Ok(regions)
+}
+
+fn split_regions(regions: Vec<Region>) -> Vec<Region> {
+    let mut slices = Vec::with_capacity(regions.len());
+    for region in regions {
+        if region.end - region.start <= MAX_REGION_SLICE {
+            slices.push(region);
+            continue;
+        }
+        let mut pos = region.start;
+        while pos < region.end {
+            let slice_start = if pos == region.start {
+                pos
+            } else {
+                pos.saturating_sub(OVERLAP).max(region.start)
+            };
+            let slice_end = pos.saturating_add(MAX_REGION_SLICE).min(region.end);
+            slices.push(Region {
+                start: slice_start,
+                end: slice_end,
+                anonymous: region.anonymous,
+            });
+            pos = slice_end;
+        }
+    }
+    slices
 }
 
 fn read_memory(memory: &File, address: usize, output: &mut [u8]) -> io::Result<Option<usize>> {

@@ -3,9 +3,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use super::encode_packet_into;
 use super::packet::{self, PHOTON_PORT};
 use super::procfs;
-use super::{Event, Packet, write_event};
 
 pub(super) struct Capture {
     fd: libc::c_int,
@@ -124,6 +124,7 @@ impl Capture {
 
     pub fn run(&self, writer: &Mutex<std::os::unix::net::UnixStream>) -> Result<(), String> {
         let mut buffer = vec![0u8; 65_536];
+        let mut out_batch = Vec::with_capacity(16 * 1024);
         let mut flow_cache = procfs::FlowCache::default();
         let mut alive_checked = Instant::now() - Duration::from_secs(2);
         let mut draining = true;
@@ -157,18 +158,21 @@ impl Capture {
                             continue;
                         };
                         let flow = &candidate.flow;
-                        let packet = Packet {
-                            monotonic_us: procfs::monotonic_us(),
-                            incoming: candidate.incoming,
-                            local_ip: flow.local_ip,
-                            local_port: flow.local_port,
-                            remote_ip: flow.remote_ip,
-                            remote_port: flow.remote_port,
-                            challenge: candidate.payload[3..7].try_into().unwrap(),
-                            payload: candidate.payload.to_vec(),
-                        };
-                        let mut writer = writer.lock().unwrap();
-                        if write_event(&mut *writer, &Event::Packet(packet)).is_err() {
+                        encode_packet_into(
+                            &mut out_batch,
+                            procfs::monotonic_us(),
+                            candidate.incoming,
+                            flow.local_ip,
+                            flow.local_port,
+                            flow.remote_ip,
+                            flow.remote_port,
+                            candidate.payload[3..7].try_into().unwrap(),
+                            candidate.payload,
+                        )
+                        .map_err(|error| format!("Packet encode failed: {error}"))?;
+                        if out_batch.len() >= 16 * 1024
+                            && flush_packet_batch(writer, &mut out_batch).is_err()
+                        {
                             return Err("Packet event channel closed".into());
                         }
                     }
@@ -179,6 +183,9 @@ impl Capture {
                         break;
                     }
                 }
+            }
+            if !out_batch.is_empty() && flush_packet_batch(writer, &mut out_batch).is_err() {
+                return Err("Packet event channel closed".into());
             }
             if empty {
                 wait_readable(self.fd, 200)?;
@@ -196,6 +203,18 @@ impl Drop for Capture {
     fn drop(&mut self) {
         unsafe { libc::close(self.fd) };
     }
+}
+
+fn flush_packet_batch(
+    writer: &Mutex<std::os::unix::net::UnixStream>,
+    batch: &mut Vec<u8>,
+) -> io::Result<()> {
+    use std::io::Write;
+    let mut guard = writer.lock().unwrap();
+    guard.write_all(batch)?;
+    guard.flush()?;
+    batch.clear();
+    Ok(())
 }
 
 fn filter(code: u32, jt: u8, jf: u8, k: u32) -> libc::sock_filter {

@@ -10,7 +10,8 @@ use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use super::helper::{
-    Command as HelperCommand, Event, ScanResult, VERSION, procfs, read_event, write_command,
+    Command as HelperCommand, Event, ScanResult, VERSION, procfs, read_event, read_event_with_buf,
+    write_command,
 };
 
 use super::SharedStatus;
@@ -392,7 +393,7 @@ impl Network {
             .set_write_timeout(Some(Duration::from_secs(2)))
             .map_err(|error| error.to_string())?;
         let writer = hello.try_clone().map_err(|error| error.to_string())?;
-        let mut reader_stream = hello;
+        let mut reader_stream = std::io::BufReader::with_capacity(64 * 1024, hello);
         let (packet_tx, packets) = mpsc::sync_channel(8192);
         let wake = Arc::new((Mutex::new(false), Condvar::new()));
         let waiter = Arc::new(Mutex::new(None::<Waiter>));
@@ -407,11 +408,15 @@ impl Network {
             .spawn(move || {
                 let notify = || {
                     let (lock, cvar) = &*thread_wake;
-                    *lock.lock().expect("network wake") = true;
-                    cvar.notify_one();
+                    let mut pending = lock.lock().expect("network wake");
+                    if !*pending {
+                        *pending = true;
+                        cvar.notify_one();
+                    }
                 };
+                let mut read_buf = zeroize::Zeroizing::new(Vec::with_capacity(2048));
                 loop {
-                    match read_event(&mut reader_stream) {
+                    match read_event_with_buf(&mut reader_stream, &mut read_buf) {
                         Ok(Some(Event::Packet(packet))) => {
                             let at = anchor
                                 + Duration::from_micros(
@@ -520,7 +525,7 @@ impl Network {
         Ok(())
     }
 
-    pub(super) fn wait(&self, timeout: Duration) {
+    pub(super) fn wait(&mut self, timeout: Duration) {
         if timeout.is_zero() {
             return;
         }
@@ -533,14 +538,22 @@ impl Network {
         *pending = false;
     }
 
-    pub(super) fn receive(&self, mut callback: impl FnMut(Datagram)) -> Result<(), String> {
+    pub(super) fn receive(
+        &self,
+        mut callback: impl FnMut(Connection, bool, &[u8], Instant),
+    ) -> Result<(), String> {
         *self.wake.0.lock().expect("network wake") = false;
         if let Some(detail) = self.fatal.lock().expect("helper fatal").take() {
             return Err(detail);
         }
         loop {
             match self.packets.try_recv() {
-                Ok(packet) => callback(packet),
+                Ok(packet) => callback(
+                    packet.connection,
+                    packet.incoming,
+                    &packet.payload,
+                    packet.at,
+                ),
                 Err(mpsc::TryRecvError::Empty) => return Ok(()),
                 Err(mpsc::TryRecvError::Disconnected) => {
                     return Err("The network helper connection closed".into());
