@@ -558,7 +558,7 @@ impl VrOcrService {
             model: &vm.model,
             instructions,
             input,
-            max_output_tokens: 4096,
+            max_output_tokens: None,
             thinking_enabled: vm.thinking_enabled,
             reasoning_control: vm.reasoning_control.clone(),
         };

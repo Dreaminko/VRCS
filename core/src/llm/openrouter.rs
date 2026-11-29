@@ -228,24 +228,6 @@ pub(super) fn apply_reasoning(body: &mut Value, details: Option<&ModelDetails>, 
     body["reasoning"] = reasoning;
 }
 
-pub fn needs_reasoning_budget(details: Option<&ModelDetails>, enabled: bool, model: &str) -> bool {
-    let details = details.filter(|details| {
-        !details.stale
-            || details
-                .field_sources
-                .get("reasoning")
-                .is_some_and(|s| s == "provider_api")
-    });
-    match details {
-        Some(details) => {
-            details.reasoning.as_ref().is_some_and(|options| {
-                options.supported != Some(false) && (enabled || options.mandatory != Some(false))
-            }) || model.starts_with("openrouter/")
-        }
-        None => true,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,16 +342,6 @@ mod tests {
             json!({"exclude": true, "effort": "minimal"})
         );
         assert_eq!(body["max_tokens"], 256);
-        assert!(needs_reasoning_budget(
-            catalog.model_details.get("vision"),
-            false,
-            "vision"
-        ));
-        assert!(!needs_reasoning_budget(
-            catalog.model_details.get("text"),
-            false,
-            "text"
-        ));
     }
 
     #[test]
@@ -391,6 +363,5 @@ mod tests {
         assert_eq!(body["reasoning"], json!({"exclude": true}));
         apply_reasoning(&mut body, Some(&optional), true);
         assert_eq!(body["reasoning"], json!({"exclude": true, "enabled": true}));
-        assert!(needs_reasoning_budget(None, false, "unknown"));
     }
 }

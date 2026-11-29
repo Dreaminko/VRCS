@@ -266,10 +266,11 @@ pub(super) fn apply_explicit_control(
         return Ok(false);
     }
     if provider == "gemini"
+        && let Some(request_limit) = request.max_output_tokens
         && let Some(limit) = body.pointer_mut("/generationConfig/maxOutputTokens")
         && let Some(current) = limit.as_u64()
     {
-        *limit = json!(current.min(u64::from(request.max_output_tokens)));
+        *limit = json!(current.min(u64::from(request_limit)));
     }
     setting.validate().map_err(|detail| {
         control_error(
@@ -411,16 +412,16 @@ pub(super) fn apply_explicit_control(
                     "Thinking budget is outside the supported model range",
                 ));
             }
-            let limit = if provider == "gemini" {
-                body.pointer("/generationConfig/maxOutputTokens")
-            } else {
-                body.get("max_tokens")
+            let limit = match provider {
+                "gemini" => body.pointer("/generationConfig/maxOutputTokens"),
+                "mimo" => body.get("max_completion_tokens"),
+                _ => body.get("max_tokens"),
             };
-            if !dynamic
-                && limit
-                    .and_then(Value::as_i64)
-                    .is_none_or(|limit| *budget >= limit)
-            {
+            let limit_violation = match limit.and_then(Value::as_i64) {
+                Some(limit) => *budget >= limit,
+                None => request.max_output_tokens.is_some(),
+            };
+            if !dynamic && limit_violation {
                 return Err(control_error(
                     "llm.reasoning_budget_invalid",
                     "Thinking budget must be smaller than the final total output token limit",
@@ -767,7 +768,7 @@ mod tests {
                     model,
                     instructions: "Answer",
                     input: "Hello",
-                    max_output_tokens: 1024,
+                    max_output_tokens: Some(1024),
                     thinking_enabled: true,
                     reasoning_control: Some(ReasoningSetting::Effort(effort.into())),
                 };
@@ -825,7 +826,7 @@ mod tests {
                 model,
                 instructions: "Answer",
                 input: "Hello",
-                max_output_tokens: 1024,
+                max_output_tokens: Some(1024),
                 thinking_enabled: false,
                 reasoning_control: Some(setting),
             };
@@ -851,7 +852,7 @@ mod tests {
             model: "gpt-5-mini-2025-08-07",
             instructions: "Answer",
             input: "Hello",
-            max_output_tokens: 1024,
+            max_output_tokens: Some(1024),
             thinking_enabled: false,
             reasoning_control: Some(ReasoningSetting::Effort("high".into())),
         };
@@ -896,7 +897,7 @@ mod tests {
             model: "gateway-model",
             instructions: "Answer",
             input: "Hello",
-            max_output_tokens: 1024,
+            max_output_tokens: Some(1024),
             thinking_enabled: false,
             reasoning_control: Some(ReasoningSetting::Effort("high".into())),
         };
@@ -922,7 +923,7 @@ mod tests {
             model: "qwen/qwen3.8-27b",
             instructions: "Answer",
             input: "Hello",
-            max_output_tokens: 1024,
+            max_output_tokens: Some(1024),
             thinking_enabled: false,
             reasoning_control: Some(crate::config::ReasoningSetting::Effort("invalid".into())),
         };
@@ -944,7 +945,7 @@ mod tests {
             model: "gemini-2.5-flash-lite",
             instructions: "Answer",
             input: "Hello",
-            max_output_tokens: 1024,
+            max_output_tokens: Some(1024),
             thinking_enabled: true,
             reasoning_control: Some(crate::config::ReasoningSetting::BudgetTokens(128)),
         };
@@ -972,6 +973,20 @@ mod tests {
         body["generationConfig"]["maxOutputTokens"] = json!(513);
         apply_explicit_control(&mut body, "gemini", &request, None).unwrap();
         assert_eq!(body["generationConfig"]["maxOutputTokens"], 513);
+
+        request.max_output_tokens = None;
+        request.reasoning_control = Some(crate::config::ReasoningSetting::BudgetTokens(512));
+        let mut unlimited_body = json!({"generationConfig": {}});
+        apply_explicit_control(&mut unlimited_body, "gemini", &request, None).unwrap();
+        assert_eq!(
+            unlimited_body.pointer("/generationConfig/thinkingConfig/thinkingBudget"),
+            Some(&json!(512))
+        );
+        assert!(
+            unlimited_body["generationConfig"]
+                .get("maxOutputTokens")
+                .is_none()
+        );
     }
 
     #[test]
@@ -997,7 +1012,7 @@ mod tests {
             model: "verified-model",
             instructions: "Answer",
             input: "Hello",
-            max_output_tokens: 1024,
+            max_output_tokens: Some(1024),
             thinking_enabled: true,
             reasoning_control: Some(crate::config::ReasoningSetting::Effort("high".into())),
         };

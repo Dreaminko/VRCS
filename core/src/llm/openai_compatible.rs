@@ -251,12 +251,14 @@ fn chat_completion_body(
             { "role": "system", "content": request.instructions },
             { "role": "user", "content": request.input }
         ],
-        "max_tokens": request.max_output_tokens,
         "stream": stream
     });
-    if behavior == OpenAiProtocolBehavior::Mimo {
-        body.as_object_mut().unwrap().remove("max_tokens");
-        body["max_completion_tokens"] = json!(request.max_output_tokens);
+    if let Some(limit) = request.max_output_tokens {
+        if behavior == OpenAiProtocolBehavior::Mimo {
+            body["max_completion_tokens"] = json!(limit);
+        } else {
+            body["max_tokens"] = json!(limit);
+        }
     }
     reasoning::apply_chat_completion_reasoning(
         &mut body,
@@ -774,7 +776,7 @@ mod tests {
                             model: "openai/gpt-5-mini",
                             instructions: "Reply",
                             input: "hello",
-                            max_output_tokens: 256,
+                            max_output_tokens: Some(256),
                             thinking_enabled: false,
                             reasoning_control: setting.clone(),
                         },
@@ -854,7 +856,7 @@ mod tests {
                 model,
                 instructions: "Answer briefly",
                 input: "What is visible?",
-                max_output_tokens: 256,
+                max_output_tokens: Some(256),
                 thinking_enabled: false,
                 reasoning_control: None,
             };
@@ -1073,7 +1075,7 @@ mod tests {
                     model,
                     instructions: "Answer briefly",
                     input: "What is visible?",
-                    max_output_tokens: 256,
+                    max_output_tokens: Some(256),
                     thinking_enabled: enabled,
                     reasoning_control: None,
                 };
@@ -1168,7 +1170,7 @@ mod tests {
             model: "deepseek-v4-flash",
             instructions: "Translate",
             input: "hello",
-            max_output_tokens: 128,
+            max_output_tokens: Some(128),
             thinking_enabled: false,
             reasoning_control: None,
         };
@@ -1211,7 +1213,7 @@ mod tests {
                 model: "mimo-v2.6-flash",
                 instructions: "Translate",
                 input: "hello",
-                max_output_tokens: 128,
+                max_output_tokens: Some(128),
                 thinking_enabled: enabled,
                 reasoning_control: None,
             };
@@ -1227,6 +1229,22 @@ mod tests {
             assert!(body.get("temperature").is_none());
             assert!(body.get("reasoning_effort").is_none());
         }
+
+        let unlimited = LlmRequest {
+            model: "mimo-v2.6-flash",
+            instructions: "Translate",
+            input: "hello",
+            max_output_tokens: None,
+            thinking_enabled: false,
+            reasoning_control: None,
+        };
+        let mimo_unlimited = chat_completion_body(&unlimited, behavior, false);
+        assert!(mimo_unlimited.get("max_completion_tokens").is_none());
+        assert!(mimo_unlimited.get("max_tokens").is_none());
+        let std_unlimited =
+            chat_completion_body(&unlimited, OpenAiProtocolBehavior::Standard, false);
+        assert!(std_unlimited.get("max_completion_tokens").is_none());
+        assert!(std_unlimited.get("max_tokens").is_none());
     }
 
     #[test]
@@ -1235,7 +1253,7 @@ mod tests {
             model,
             instructions: "Translate",
             input: "hello",
-            max_output_tokens: 128,
+            max_output_tokens: Some(128),
             thinking_enabled,
             reasoning_control: None,
         };
@@ -1286,7 +1304,7 @@ mod tests {
             model,
             instructions: "Translate",
             input: "hello",
-            max_output_tokens: 128,
+            max_output_tokens: Some(128),
             thinking_enabled: false,
             reasoning_control: None,
         };
@@ -1325,7 +1343,7 @@ mod tests {
                         model,
                         instructions: "Translate",
                         input: "hello",
-                        max_output_tokens: 4096,
+                        max_output_tokens: Some(4096),
                         thinking_enabled: enabled,
                         reasoning_control: None,
                     },
@@ -1375,7 +1393,7 @@ mod tests {
                 model: "deepseek-v4.1-flash",
                 instructions: "Translate",
                 input: "hello",
-                max_output_tokens: 128,
+                max_output_tokens: Some(128),
                 thinking_enabled: true,
                 reasoning_control: None,
             },

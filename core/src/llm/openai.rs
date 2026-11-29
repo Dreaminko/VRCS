@@ -54,7 +54,11 @@ async fn generate_response(
     let details = super::models_dev::model_details(profile, request.model);
     let mut max_output_tokens = request.max_output_tokens;
     for attempt in 0..=1 {
-        body["max_output_tokens"] = json!(max_output_tokens);
+        if let Some(limit) = max_output_tokens {
+            body["max_output_tokens"] = json!(limit);
+        } else if let Some(fields) = body.as_object_mut() {
+            fields.remove("max_output_tokens");
+        }
         if let Some(details) = &details {
             details.apply_request(&mut body, &profile.provider, request.thinking_enabled);
         }
@@ -72,19 +76,20 @@ async fn generate_response(
             ParsedResponse::Complete(text) => return Ok(text),
             ParsedResponse::Incomplete(reason) => {
                 if attempt == 0
+                    && let Some(current) = max_output_tokens
                     && let Some(retry_limit) = retry_output_token_limit(
                         &reason,
-                        max_output_tokens,
+                        current,
                         allow_budget_retry && !explicit_reasoning,
                     )
                 {
                     tracing::warn!(
                         model = request.model,
-                        initial_limit = max_output_tokens,
+                        initial_limit = current,
                         retry_limit,
                         "Retrying incomplete OpenAI response with a larger output budget"
                     );
-                    max_output_tokens = retry_limit;
+                    max_output_tokens = Some(retry_limit);
                     continue;
                 }
                 return Err(incomplete_error(&reason));
@@ -111,7 +116,11 @@ fn generation_request(
     }
 }
 
-fn image_request_body(request: &LlmRequest<'_>, max_output_tokens: u32, image: &[u8]) -> Value {
+fn image_request_body(
+    request: &LlmRequest<'_>,
+    max_output_tokens: Option<u32>,
+    image: &[u8],
+) -> Value {
     let mut body = request_body(request, max_output_tokens);
     body["input"] = json!([{ "role": "user", "content": [
         { "type": "input_text", "text": request.input },
@@ -120,13 +129,15 @@ fn image_request_body(request: &LlmRequest<'_>, max_output_tokens: u32, image: &
     body
 }
 
-fn request_body(request: &LlmRequest<'_>, max_output_tokens: u32) -> Value {
+fn request_body(request: &LlmRequest<'_>, max_output_tokens: Option<u32>) -> Value {
     let mut body = json!({
         "model": request.model,
         "instructions": request.instructions,
         "input": request.input,
-        "max_output_tokens": max_output_tokens
     });
+    if let Some(limit) = max_output_tokens {
+        body["max_output_tokens"] = json!(limit);
+    }
     if let Some(effort) = reasoning_effort(request.model, request.thinking_enabled) {
         body["reasoning"] = json!({ "effort": effort });
     }
@@ -274,7 +285,7 @@ mod tests {
             model: "gpt-5.4-mini",
             instructions: "Describe the image",
             input: "What is visible?",
-            max_output_tokens: 1_024,
+            max_output_tokens: Some(1_024),
             thinking_enabled: false,
             reasoning_control: None,
         };
@@ -325,20 +336,39 @@ mod tests {
                 model,
                 instructions: "Describe the image",
                 input: "What is visible?",
-                max_output_tokens: 1_024,
+                max_output_tokens: Some(1_024),
                 thinking_enabled,
                 reasoning_control: None,
             };
-            let body = image_request_body(&request, 1_024, b"png");
+            let body = image_request_body(&request, Some(1_024), b"png");
             assert_eq!(body["max_output_tokens"], 1_024);
             assert_eq!(
                 retry_output_token_limit("max_output_tokens", 1_024, false),
                 None
             );
-            let mut text_body = request_body(&request, 1_024);
+            let mut text_body = request_body(&request, Some(1_024));
             text_body["input"] = body["input"].clone();
             assert_eq!(body, text_body);
         }
+
+        let unlimited = LlmRequest {
+            model: "gpt-5-mini",
+            instructions: "Describe the image",
+            input: "What is visible?",
+            max_output_tokens: None,
+            thinking_enabled: false,
+            reasoning_control: None,
+        };
+        assert!(
+            request_body(&unlimited, unlimited.max_output_tokens)
+                .get("max_output_tokens")
+                .is_none()
+        );
+        assert!(
+            image_request_body(&unlimited, unlimited.max_output_tokens, b"png")
+                .get("max_output_tokens")
+                .is_none()
+        );
     }
 
     #[test]
@@ -531,31 +561,31 @@ mod tests {
             model,
             instructions: "Translate",
             input: "hello",
-            max_output_tokens: 1_024,
+            max_output_tokens: Some(1_024),
             thinking_enabled,
             reasoning_control: None,
         };
 
         assert_eq!(
-            request_body(&request("gpt-5-mini", false), 1_024)
+            request_body(&request("gpt-5-mini", false), Some(1_024))
                 .pointer("/reasoning/effort")
                 .and_then(Value::as_str),
             Some("minimal")
         );
         assert_eq!(
-            request_body(&request("gpt-5.4-mini", false), 1_024)
+            request_body(&request("gpt-5.4-mini", false), Some(1_024))
                 .pointer("/reasoning/effort")
                 .and_then(Value::as_str),
             Some("none")
         );
         assert_eq!(
-            request_body(&request("gpt-5-mini", true), 1_024)
+            request_body(&request("gpt-5-mini", true), Some(1_024))
                 .pointer("/reasoning/effort")
                 .and_then(Value::as_str),
             Some("medium")
         );
         assert!(
-            request_body(&request("gpt-4o-mini", false), 1_024)
+            request_body(&request("gpt-4o-mini", false), Some(1_024))
                 .get("reasoning")
                 .is_none()
         );

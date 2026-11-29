@@ -190,7 +190,7 @@ async fn generate(
         model: &config.model,
         instructions: &instructions,
         input,
-        max_output_tokens: 512,
+        max_output_tokens: None,
         thinking_enabled: false,
         reasoning_control: None,
     };
@@ -403,7 +403,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(body["model"], "title-model");
-        assert_eq!(body["max_tokens"], 512);
+        assert!(body.get("max_tokens").is_none());
         assert!(body.get("reasoning_effort").is_none());
         assert!(body.get("enable_thinking").is_none());
         let input = body["messages"][1]["content"].as_str().unwrap();

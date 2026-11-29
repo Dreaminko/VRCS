@@ -721,7 +721,7 @@ impl LearningService {
             model: &request.model,
             instructions: &instructions,
             input: &input,
-            max_output_tokens: 8_192,
+            max_output_tokens: None,
             thinking_enabled: request.thinking_enabled,
             reasoning_control: request.reasoning_control.clone(),
         };
@@ -776,7 +776,7 @@ impl LearningService {
                     model: &request.model,
                     instructions: &instructions,
                     input: &input,
-                    max_output_tokens: 2_048,
+                    max_output_tokens: None,
                     thinking_enabled: request.thinking_enabled,
                     reasoning_control: request.reasoning_control.clone(),
                 },

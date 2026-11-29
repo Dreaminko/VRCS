@@ -24,7 +24,7 @@ pub struct LlmRequest<'a> {
     pub model: &'a str,
     pub instructions: &'a str,
     pub input: &'a str,
-    pub max_output_tokens: u32,
+    pub max_output_tokens: Option<u32>,
     pub thinking_enabled: bool,
     pub reasoning_control: Option<ReasoningSetting>,
 }
@@ -103,7 +103,8 @@ impl LlmClient {
 
     /// Generates a non-streaming text answer from text and PNG bytes.
     /// The caller validates the image. Adapters enforce known encoded request limits.
-    /// `max_output_tokens` is a hard total generation limit, including thinking.
+    /// `max_output_tokens`, when `Some`, is a hard total generation limit, including thinking;
+    /// when `None`, the provider output limit parameter is omitted.
     pub async fn generate_with_image(
         &self,
         profile: &ApiProfile,
@@ -440,7 +441,7 @@ mod tests {
             model: "vision-model",
             instructions: "Answer briefly",
             input: "What is visible?",
-            max_output_tokens: 256,
+            max_output_tokens: Some(256),
             thinking_enabled: false,
             reasoning_control: None,
         }

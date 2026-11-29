@@ -162,8 +162,20 @@ pub(super) async fn list_model_catalog(
 
 fn image_request_body(request: &LlmRequest<'_>, image: &[u8]) -> Value {
     let mut body = request_body(request);
-    // Vision uses a hard total generation limit, including thinking tokens.
-    body["generationConfig"]["maxOutputTokens"] = json!(request.max_output_tokens);
+    if let Some(limit) = request.max_output_tokens {
+        // Vision uses a hard total generation limit, including thinking tokens.
+        body["generationConfig"]["maxOutputTokens"] = json!(limit);
+    } else if let Some(config) = body
+        .get_mut("generationConfig")
+        .and_then(Value::as_object_mut)
+    {
+        config.remove("maxOutputTokens");
+        if config.is_empty()
+            && let Some(fields) = body.as_object_mut()
+        {
+            fields.remove("generationConfig");
+        }
+    }
     body["contents"][0]["parts"] = json!([
         { "text": request.input },
         { "inlineData": { "mimeType": "image/png", "data": STANDARD.encode(image) } }
@@ -175,7 +187,6 @@ fn request_body(request: &LlmRequest<'_>) -> Value {
     let mut body = json!({
         "systemInstruction": { "parts": [{ "text": request.instructions }] },
         "contents": [{ "role": "user", "parts": [{ "text": request.input }] }],
-        "generationConfig": { "maxOutputTokens": request.max_output_tokens }
     });
     let model = request.model.trim().trim_start_matches("models/");
     let (thinking, reserve) = if model.starts_with("gemini-2.5-flash") {
@@ -194,12 +205,20 @@ fn request_body(request: &LlmRequest<'_>) -> Value {
     } else {
         (None, 0)
     };
+    let mut generation_config = serde_json::Map::new();
     if let Some(thinking) = thinking {
-        body["generationConfig"]["thinkingConfig"] = thinking;
+        generation_config.insert("thinkingConfig".into(), thinking);
     }
-    // Thinking and visible text share the output limit. Levels are not hard budgets.
-    body["generationConfig"]["maxOutputTokens"] =
-        json!(request.max_output_tokens.max(512).saturating_add(reserve));
+    if let Some(limit) = request.max_output_tokens {
+        // Thinking and visible text share the output limit. Levels are not hard budgets.
+        generation_config.insert(
+            "maxOutputTokens".into(),
+            json!(limit.max(512).saturating_add(reserve)),
+        );
+    }
+    if !generation_config.is_empty() {
+        body["generationConfig"] = Value::Object(generation_config);
+    }
     body
 }
 
@@ -456,7 +475,7 @@ mod tests {
             model: "models/gemini-2.5-flash",
             instructions: "Describe the image",
             input: "What is visible?",
-            max_output_tokens: 256,
+            max_output_tokens: Some(256),
             thinking_enabled: false,
             reasoning_control: None,
         };
@@ -526,7 +545,7 @@ mod tests {
                 model,
                 instructions: "Describe the image",
                 input: "What is visible?",
-                max_output_tokens: 256,
+                max_output_tokens: Some(256),
                 thinking_enabled,
                 reasoning_control: None,
             };
@@ -552,7 +571,7 @@ mod tests {
             model: "gemini-2.5-flash",
             instructions: "Describe",
             input: "",
-            max_output_tokens: 256,
+            max_output_tokens: Some(256),
             thinking_enabled: false,
             reasoning_control: None,
         };
@@ -692,7 +711,7 @@ mod tests {
                 model,
                 instructions: "Translate",
                 input: "Hello",
-                max_output_tokens: 256,
+                max_output_tokens: Some(256),
                 thinking_enabled: thinking,
                 reasoning_control: None,
             });
@@ -710,13 +729,50 @@ mod tests {
             model: "gemini-2.5-flash",
             instructions: "Translate",
             input: "こんにちは",
-            max_output_tokens: 256,
+            max_output_tokens: Some(256),
             thinking_enabled: false,
             reasoning_control: None,
         });
         assert_eq!(body["systemInstruction"]["parts"][0]["text"], "Translate");
         assert_eq!(body["contents"][0]["parts"][0]["text"], "こんにちは");
         assert_eq!(body["generationConfig"]["maxOutputTokens"], 512);
+
+        let unlimited = LlmRequest {
+            model: "gemini-2.5-flash",
+            instructions: "Translate",
+            input: "こんにちは",
+            max_output_tokens: None,
+            thinking_enabled: true,
+            reasoning_control: None,
+        };
+        let text_body = request_body(&unlimited);
+        assert!(
+            text_body["generationConfig"]
+                .get("maxOutputTokens")
+                .is_none()
+        );
+        assert_eq!(
+            text_body["generationConfig"]["thinkingConfig"],
+            json!({"thinkingBudget": 1024})
+        );
+        let image_body = image_request_body(&unlimited, b"png");
+        assert!(
+            image_body["generationConfig"]
+                .get("maxOutputTokens")
+                .is_none()
+        );
+        assert_eq!(
+            image_body["generationConfig"]["thinkingConfig"],
+            json!({"thinkingBudget": 1024})
+        );
+        let plain_image_body = image_request_body(
+            &LlmRequest {
+                model: "gemini-2.0-flash",
+                ..unlimited
+            },
+            b"png",
+        );
+        assert!(plain_image_body.get("generationConfig").is_none());
     }
 
     #[test]

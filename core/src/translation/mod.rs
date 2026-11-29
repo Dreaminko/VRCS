@@ -11,7 +11,7 @@ use crate::config::{
 use crate::credentials;
 use crate::llm::{LlmClient, LlmProgress, LlmRequest};
 use crate::models::{SubtitleTranslation, now_iso8601};
-use crate::providers::{self, CAPABILITY_TEXT_TRANSLATION, OPENAI_PROVIDER, ServiceAdapter};
+use crate::providers::{self, CAPABILITY_TEXT_TRANSLATION, ServiceAdapter};
 
 pub(crate) mod context;
 mod deepl;
@@ -367,16 +367,6 @@ Return ONLY a valid JSON array of translated strings in the exact same order and
             )
         })?;
         let model = target_config.model.as_str();
-        let details = self
-            .llm
-            .openrouter_model_details(profile, &api_key, model)
-            .await;
-        let needs_reasoning = profile.provider == providers::OPENROUTER_PROVIDER
-            && crate::llm::openrouter::needs_reasoning_budget(
-                details.as_ref(),
-                target_config.thinking_enabled,
-                model,
-            );
         let raw = self
             .llm
             .generate_for_capability(
@@ -387,11 +377,7 @@ Return ONLY a valid JSON array of translated strings in the exact same order and
                     model,
                     instructions: &prompt.instructions,
                     input: &input,
-                    max_output_tokens: translation_output_token_limit(
-                        &input,
-                        &profile.provider,
-                        target_config.thinking_enabled || needs_reasoning,
-                    ),
+                    max_output_tokens: None,
                     thinking_enabled: target_config.thinking_enabled,
                     reasoning_control: target_config.reasoning_control.clone(),
                 },
@@ -586,16 +572,6 @@ Return ONLY a valid JSON array of translated strings in the exact same order and
             None => builder,
         };
         let prompt = builder.build(source, target, context, text);
-        let details = self
-            .llm
-            .openrouter_model_details(profile, api_key, model)
-            .await;
-        let needs_reasoning = profile.provider == providers::OPENROUTER_PROVIDER
-            && crate::llm::openrouter::needs_reasoning_budget(
-                details.as_ref(),
-                thinking_enabled,
-                model,
-            );
         let translated = self
             .llm
             .generate_for_capability(
@@ -606,11 +582,7 @@ Return ONLY a valid JSON array of translated strings in the exact same order and
                     model,
                     instructions: &prompt.instructions,
                     input: &prompt.input,
-                    max_output_tokens: translation_output_token_limit(
-                        text,
-                        &profile.provider,
-                        thinking_enabled || needs_reasoning,
-                    ),
+                    max_output_tokens: None,
                     thinking_enabled,
                     reasoning_control: reasoning_control.cloned(),
                 },
@@ -674,32 +646,6 @@ fn parse_batch_translations(raw: &str, expected: usize) -> Option<Vec<String>> {
         return None;
     }
     Some(items)
-}
-
-fn translation_output_token_limit(text: &str, provider: &str, thinking_enabled: bool) -> u32 {
-    let estimated = text.chars().count().saturating_mul(2).saturating_add(64);
-    let visible = estimated.clamp(128, 8_192) as u32;
-    let openai = provider == OPENAI_PROVIDER;
-    let alibaba = matches!(
-        provider,
-        providers::ALIBABA_PROVIDER
-            | providers::QWEN_AI_PROVIDER
-            | providers::QWEN_CLOUD_PROVIDER
-            | providers::ALIBABA_TOKEN_PLAN_PROVIDER
-    );
-    let openrouter = provider == providers::OPENROUTER_PROVIDER;
-    if !(openai || (alibaba || openrouter) && thinking_enabled) {
-        return visible;
-    }
-    let (minimum, reasoning_reserve) = if thinking_enabled {
-        (4_096, 2_048)
-    } else {
-        (1_024, 512)
-    };
-    visible
-        .saturating_add(reasoning_reserve)
-        .max(minimum)
-        .min(16_384)
 }
 
 pub fn same_translation_language(source: &str, target: &str) -> bool {
@@ -918,72 +864,5 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(error.code, "translation.not_configured");
-    }
-
-    #[test]
-    fn translation_output_limit_scales_without_unbounded_generation() {
-        assert_eq!(
-            translation_output_token_limit("こんにちは", providers::OPENROUTER_PROVIDER, true),
-            4096
-        );
-        assert_eq!(
-            translation_output_token_limit("こんにちは", providers::OPENROUTER_PROVIDER, false),
-            128
-        );
-        assert_eq!(
-            translation_output_token_limit("hello", providers::DEEPSEEK_PROVIDER, false),
-            128
-        );
-        assert_eq!(
-            translation_output_token_limit(&"あ".repeat(200), providers::DEEPSEEK_PROVIDER, false),
-            464
-        );
-        assert_eq!(
-            translation_output_token_limit(
-                &"あ".repeat(5_000),
-                providers::DEEPSEEK_PROVIDER,
-                false
-            ),
-            8_192
-        );
-        assert_eq!(
-            translation_output_token_limit("hello", OPENAI_PROVIDER, false),
-            1_024
-        );
-        assert_eq!(
-            translation_output_token_limit("hello", OPENAI_PROVIDER, true),
-            4_096
-        );
-        assert_eq!(
-            translation_output_token_limit(&"あ".repeat(5_000), OPENAI_PROVIDER, true),
-            10_240
-        );
-    }
-
-    #[test]
-    fn alibaba_thinking_translation_has_a_bounded_reasoning_reserve() {
-        for provider in [
-            providers::ALIBABA_PROVIDER,
-            providers::QWEN_AI_PROVIDER,
-            providers::QWEN_CLOUD_PROVIDER,
-            providers::ALIBABA_TOKEN_PLAN_PROVIDER,
-        ] {
-            assert_eq!(
-                translation_output_token_limit("hello", provider, true),
-                4_096
-            );
-            assert_eq!(
-                translation_output_token_limit(&"a".repeat(5_000), provider, true),
-                10_240
-            );
-            assert_eq!(
-                translation_output_token_limit("hello", provider, false),
-                128
-            );
-        }
-        assert_eq!(
-            translation_output_token_limit("hello", providers::GROQ_PROVIDER, true),
-            128
-        );
     }
 }
