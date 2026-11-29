@@ -12,6 +12,7 @@ import {
   DEFAULT_MODEL_SELECTION,
   translationSelectionReady,
 } from "../model-selection";
+import { DEFAULT_OCR_VISION_MODEL } from "../vr-overlay-settings";
 import type { ApplySettings } from "../settings-types";
 import type { Settings } from "../types";
 
@@ -37,13 +38,18 @@ export function ModelAssignmentsSection({ settings, profiles, applySettings }: {
     textReady && t("settings.modelAssignments.conversationTitles"),
     textReady && t("settings.modelAssignments.learningAi"),
     visionReady && t("settings.modelAssignments.visionQuestions"),
+    visionReady && t("settings.modelAssignments.ocrVision"),
   ].filter((item): item is string => Boolean(item));
   const batchTasks = formatLocalizedList(batchTaskItems, locale);
   const followDefaults = () => update((current) => ({
     ...current,
     translation: translationDefaultReady ? { ...current.translation, model_selection: { ...DEFAULT_MODEL_SELECTION },
     } : current.translation,
-    ocr: translationDefaultReady ? { ...current.ocr, model_selection: { ...DEFAULT_MODEL_SELECTION } } : current.ocr,
+    ocr: {
+      ...current.ocr,
+      ...(translationDefaultReady ? { model_selection: { ...DEFAULT_MODEL_SELECTION } } : {}),
+      ...(visionReady ? { vision_model: { ...(current.ocr.vision_model ?? DEFAULT_OCR_VISION_MODEL), use_default_model: true } } : {}),
+    },
     conversation_titles: textReady ? { ...current.conversation_titles, use_default_model: true } : current.conversation_titles,
     vision: visionReady ? { ...current.vision, use_default_model: true } : current.vision,
     learning_ai: textReady ? { ...current.learning_ai, use_default_model: true } : current.learning_ai,
@@ -103,6 +109,15 @@ export function ModelAssignmentsSection({ settings, profiles, applySettings }: {
             value={settings.vision}
             fallback={defaults.vision} profiles={profiles} capability="image_understanding"
             onChange={(value) => update((current) => ({ ...current, vision: { ...current.vision, ...value } }))} />
+        </div>
+        <div className="model-assignment-item">
+          <ModelSelectionField icon={<ScanText size={16} />} label={t("settings.modelAssignments.ocrVision")}
+            value={settings.ocr.vision_model ?? DEFAULT_OCR_VISION_MODEL}
+            fallback={defaults.vision} profiles={profiles} capability="image_understanding"
+            onChange={(value) => update((current) => ({
+              ...current,
+              ocr: { ...current.ocr, vision_model: { ...(current.ocr.vision_model ?? DEFAULT_OCR_VISION_MODEL), ...value } },
+            }))} />
         </div>
       </div>
     </section>

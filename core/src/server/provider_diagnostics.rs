@@ -156,6 +156,10 @@ pub(super) async fn credential_test(
                             .then_some(config.vision.model.as_str())
                     })
                     .or_else(|| {
+                        (config.ocr.vision_model.profile_id.as_deref() == Some(profile.id.as_str()))
+                            .then_some(config.ocr.vision_model.model.as_str())
+                    })
+                    .or_else(|| {
                         (config.model_defaults.vision.profile_id.as_deref()
                             == Some(profile.id.as_str()))
                         .then_some(config.model_defaults.vision.model.as_str())

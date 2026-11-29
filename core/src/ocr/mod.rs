@@ -10,8 +10,10 @@ mod local;
 mod processors;
 mod progress;
 mod tasks;
+mod vision;
 
 pub use assets::{ModelState, ModelStatus};
+pub use layout::{PolygonGroup, group_polygons};
 pub(crate) use local::{LocalOcrRuntime, OcrExecutionStatus};
 pub use progress::PipelineProgress;
 pub use tasks::{
@@ -68,7 +70,6 @@ pub struct OcrImage {
 }
 
 pub enum OcrImageData {
-    Encoded(Vec<u8>),
     Rgba(Vec<u8>),
 }
 
@@ -77,6 +78,7 @@ pub struct VrOcrService {
     config: Arc<RwLock<crate::config::AppConfig>>,
     translation: Arc<crate::translation::TranslationService>,
     local: Arc<LocalOcrRuntime>,
+    llm: crate::llm::LlmClient,
     cache: Arc<std::sync::Mutex<cache::TranslationCache>>,
     pub(super) config_changed: Option<tokio::sync::watch::Receiver<u64>>,
 }
@@ -91,9 +93,37 @@ impl VrOcrService {
             config,
             translation,
             local,
+            llm: crate::llm::LlmClient::new(crate::http_client()),
             cache: Default::default(),
             config_changed: None,
         }
+    }
+
+    pub async fn has_local_detector(&self) -> bool {
+        self.local.has_detector_model().await
+    }
+
+    pub async fn detect_vr_polygons(
+        &self,
+        images: Vec<OcrImage>,
+        config: &ScanConfiguration,
+        deadline: tokio::time::Instant,
+        mut progress: impl FnMut(Phase),
+    ) -> Result<(Vec<Vec<[[f32; 2]; 4]>>, Vec<OcrImage>), String> {
+        let cfg = &config.0;
+        if !cfg.ocr.enabled {
+            return Err("OCR is disabled".into());
+        }
+        if !self.matches_config(cfg) {
+            return Err("OCR configuration changed".into());
+        }
+        tokio::time::timeout_at(
+            deadline,
+            self.local
+                .detect_polygons(images, cfg.ocr.device, &mut progress),
+        )
+        .await
+        .map_err(|_| "OCR task timed out".to_string())?
     }
 
     pub(crate) fn with_config_changed(
@@ -128,6 +158,23 @@ impl VrOcrService {
             if !self.matches_config(config) {
                 return Err("OCR configuration changed".into());
             }
+            if ocr.use_vision_model {
+                let single = images
+                    .into_iter()
+                    .next()
+                    .ok_or("OCR requires one or two images")?;
+                return self
+                    .process_vision_scan(
+                        single,
+                        config,
+                        scan_id,
+                        deadline,
+                        progress,
+                        completed,
+                        None::<fn(PipelineProgress)>,
+                    )
+                    .await;
+            }
             let blocks = tokio::time::timeout_at(deadline, async {
                 let blocks = self
                     .local
@@ -155,7 +202,7 @@ impl VrOcrService {
     #[allow(clippy::too_many_arguments)]
     pub async fn process_vr_scan_with_progress(
         &self,
-        images: Vec<OcrImage>,
+        mut images: Vec<OcrImage>,
         config: &ScanConfiguration,
         scan_id: u64,
         deadline: tokio::time::Instant,
@@ -175,6 +222,20 @@ impl VrOcrService {
             }
             if !self.configuration_matches(config) {
                 return Err("OCR configuration changed".into());
+            }
+            if config.ocr().use_vision_model {
+                let single = images.remove(0);
+                return self
+                    .process_vision_scan(
+                        single,
+                        &config.0,
+                        scan_id,
+                        deadline,
+                        progress,
+                        completed,
+                        Some(pipeline_progress),
+                    )
+                    .await;
             }
             let state = std::sync::Mutex::new((progress, 0usize));
             let pipeline = std::sync::Mutex::new(progress::Reporter::new(

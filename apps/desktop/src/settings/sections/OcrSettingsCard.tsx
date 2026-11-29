@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ScanText, Monitor, Glasses, RectangleGoggles, ScanEye } from "lucide-react";
+import { Eye, Glasses, Monitor, Plus, RectangleGoggles, ScanEye, ScanText, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { request } from "../../core-client/transport";
 import { scanDesktopOcr } from "../../ocr/api";
@@ -7,21 +7,25 @@ import { localizedError } from "../../app/app-utils";
 import type { ApiProfileView } from "../../providers/types";
 import type { OcrExecutionStatus, VrOcrSettings, VrOcrStatus, VrOcrWristSettings } from "../../integrations/types";
 import { PreferenceToggle, RangeField, Select } from "../SettingsControls";
-import { DEFAULT_OCR_WRIST_SETTINGS, isOcrReady } from "../vr-overlay-settings";
+import { DEFAULT_OCR_VISION_MODEL, DEFAULT_OCR_WRIST_SETTINGS, isOcrModeReady, isOcrReady } from "../vr-overlay-settings";
 import { TranslationRouteList } from "../translation/TranslationRouteList";
 import type { DesktopOcrStatus } from "../../ocr/status";
 import { ShortcutField } from "../../shared/ui/ShortcutField";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
+import { ModelSelectionField } from "../api/ModelSelectionField";
 import { DEFAULT_MODEL_SELECTION, EMPTY_MODEL_BINDING, resolveModelSelection } from "../model-selection";
 import type { ModelBinding } from "../types";
 import { useOcrModels } from "../ocr/useOcrModels";
 import { usePlatformCapabilities } from "../../core-client/capabilities";
+import { LanguagePicker } from "../../shared/ui/LanguagePicker";
+import { TRANSLATION_LANGUAGE_CODES } from "../../translation/translation-languages";
 
-export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = EMPTY_MODEL_BINDING, disabled: saving, runtime, desktopStatus, onChange }: {
+export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = EMPTY_MODEL_BINDING, defaultVisionModel = EMPTY_MODEL_BINDING, disabled: saving, runtime, desktopStatus, onChange }: {
   vrAvailable: boolean;
   config: VrOcrSettings;
   profiles: ApiProfileView[];
   defaultModel?: ModelBinding;
+  defaultVisionModel?: ModelBinding;
   disabled: boolean;
   runtime?: VrOcrStatus;
   desktopStatus: DesktopOcrStatus | null;
@@ -33,15 +37,26 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
   const { models } = useOcrModels();
   const [execution, setExecution] = useState<OcrExecutionStatus | null>(null);
   const [captureError, setCaptureError] = useState("");
+  const useVision = Boolean(config.use_vision_model);
+  const localReady = isOcrReady(models?.state);
+  const ocrReady = isOcrModeReady(config, models?.state, profiles, defaultVisionModel);
+  const needsLocalRuntime = !useVision || (vrAvailable && config.enabled && config.display_mode === "stereo" && localReady);
 
   useEffect(() => {
+    if (!needsLocalRuntime) {
+      setExecution(null);
+      return;
+    }
     let disposed = false;
     let loaded = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | undefined;
     const active = config.master_enabled && ((vrAvailable && config.enabled) || config.desktop_enabled);
+    const desktopBusy = ["capturing", "selecting", "recognizing", "translating"].includes(desktopStatus?.state ?? "");
+    const vrBusy = vrAvailable && ["capturing", "loading_model", "recognizing", "translating"].includes(runtime?.state ?? "");
+    const polling = active && (desktopBusy || vrBusy);
     const schedule = () => {
-      if (disposed || !active || document.hidden || timer !== undefined) return;
+      if (disposed || !polling || document.hidden || timer !== undefined) return;
       timer = setTimeout(() => {
         timer = undefined;
         void load();
@@ -69,7 +84,7 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
       }
     };
     const onVisibility = () => {
-      if (!document.hidden && (active || !loaded)) void load();
+      if (!document.hidden && (polling || !loaded)) void load();
     };
     document.addEventListener("visibilitychange", onVisibility);
     if (!document.hidden) void load();
@@ -79,12 +94,21 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
       controller?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [vrAvailable, config.device, config.master_enabled, config.enabled, config.desktop_enabled]);
+  }, [needsLocalRuntime, vrAvailable, config.device, config.master_enabled, config.enabled, config.desktop_enabled, desktopStatus?.state, runtime?.state]);
 
   const wrist = config.wrist ?? DEFAULT_OCR_WRIST_SETTINGS;
   const updateWrist = (patch: Partial<VrOcrWristSettings>) => onChange({ wrist: { ...wrist, ...patch } });
   const vrState = runtime?.state ?? "disabled";
   const gestureUnavailable = config.hand_gesture_enabled && !runtime?.gesture_available;
+  const visionModel = config.vision_model ?? DEFAULT_OCR_VISION_MODEL;
+  const addVisionTarget = () => {
+    if (config.targets.length >= 3) return;
+    const used = new Set(config.targets.map((item) => item.target_language));
+    const target_language = TRANSLATION_LANGUAGE_CODES.find((code) => !used.has(code)) ?? "en";
+    onChange({
+      targets: [...config.targets, { target_language, use_default_model: true, backend: "api", profile_id: null, model: "", thinking_enabled: false }],
+    });
+  };
   return (
     <section className="vr-overlay-card" aria-labelledby="ocr-heading">
       <header className="vr-overlay-card-heading vr-overlay-feature-heading">
@@ -98,35 +122,76 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
           <header className="vr-overlay-card-heading">
             <div><span><strong id="ocr-common-heading">{t("settings.ocr.common")}</strong></span></div>
           </header>
-          <Select label={t("settings.vrOcr.device")} value={config.device}
-            helper={t("settings.vrOcr.deviceDescription")}
-            options={[
-              { value: "cpu", label: "CPU" },
-              { value: "directml", label: "GPU (DirectML)", disabled: !core?.inference.ocr_directml.supported,
-                description: !core?.inference.ocr_directml.supported ? t("platform.directml_unsupported") : undefined },
-            ]}
-            disabled={disabled} onChange={(device) => onChange({ device: device as VrOcrSettings["device"] })} />
-          {execution?.active_device && <p role="status">
-            {t("settings.vrOcr.activeDevice", { device: execution.active_device === "directml" ? "GPU (DirectML)" : "CPU" })}
-          </p>}
-          {execution?.fallback_reason && <p className="vr-overlay-native-error" role="status" data-tooltip={execution.fallback_reason}>
-            {t("settings.vrOcr.cpuFallback")}
-          </p>}
-          <TranslationRouteList title={t("settings.vrOcr.translation")} targets={config.targets}
+          <PreferenceToggle title={t("settings.vrOcr.useVisionModel")}
+            description={t("settings.vrOcr.useVisionModelDescription")}
+            checked={useVision} disabled={disabled}
+            onChange={(use_vision_model) => onChange({ use_vision_model })} />
+          {useVision && <>
+            <ModelSelectionField icon={<Eye size={16} />} label={t("settings.vrOcr.visionModel")}
+              value={{ ...visionModel, use_default_model: visionModel.use_default_model ?? true }}
+              fallback={defaultVisionModel} profiles={profiles} capability="image_understanding"
+              onChange={(value) => onChange({ vision_model: { ...visionModel, ...value } })} />
+            <section className="translation-route-group">
+              <header className="translation-route-group-header">
+                <div><strong>{t("settings.vrOcr.targetLanguages")}</strong></div>
+              </header>
+              <p className="field-description">{t("settings.vrOcr.targetLanguagesHint")}</p>
+              <div className="translation-route-list">
+                {config.targets.map((target, index) => (
+                  <div className="translation-route-row" key={`${target.target_language}-${index}`}>
+                    <div className="translation-route-rank">{index + 1}</div>
+                    <LanguagePicker compact label={t("settings.translation.targetLanguageSettings")}
+                      value={target.target_language}
+                      languageCodes={TRANSLATION_LANGUAGE_CODES.filter((code) => code === target.target_language || !config.targets.some((item) => item.target_language === code))}
+                      allowCustom={true} disabled={disabled}
+                      onChange={(target_language) => onChange({ targets: config.targets.map((item, i) => i === index ? { ...item, target_language } : item) })} />
+                    <div className="translation-route-actions">
+                      <button type="button" aria-label={t("common.delete")} data-tooltip={t("common.delete")}
+                        disabled={disabled}
+                        onClick={() => onChange({ targets: config.targets.filter((_, i) => i !== index) })}>
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <button className="secondary-button translation-route-add" type="button"
+                disabled={disabled || config.targets.length >= 3} onClick={addVisionTarget}>
+                <Plus size={14} />{t("settings.vrOcr.addTargetLanguage")}
+              </button>
+            </section>
+          </>}
+          {needsLocalRuntime && <>
+            <Select label={t("settings.vrOcr.device")} value={config.device}
+              helper={t("settings.vrOcr.deviceDescription")}
+              options={[
+                { value: "cpu", label: "CPU" },
+                { value: "directml", label: "GPU (DirectML)", disabled: !core?.inference.ocr_directml.supported,
+                  description: !core?.inference.ocr_directml.supported ? t("platform.directml_unsupported") : undefined },
+              ]}
+              disabled={disabled} onChange={(device) => onChange({ device: device as VrOcrSettings["device"] })} />
+            {execution?.active_device && <p role="status">
+              {t("settings.vrOcr.activeDevice", { device: execution.active_device === "directml" ? "GPU (DirectML)" : "CPU" })}
+            </p>}
+            {execution?.fallback_reason && <p className="vr-overlay-native-error" role="status" data-tooltip={execution.fallback_reason}>
+              {t("settings.vrOcr.cpuFallback")}
+            </p>}
+          </>}
+          {!useVision && <TranslationRouteList title={t("settings.vrOcr.translation")} targets={config.targets}
             modelSelection={resolveModelSelection(config.model_selection ?? DEFAULT_MODEL_SELECTION, defaultModel)}
-            profiles={profiles} disabled={disabled} onChange={(targets) => onChange({ targets })} />
+            profiles={profiles} disabled={disabled} onChange={(targets) => onChange({ targets })} />}
           <div className="vr-overlay-range-grid">
             <RangeField label={t("settings.vrOcr.timeout")} value={config.timeout_seconds} min={5} max={120} step={5}
               disabled={disabled} formatValue={(value) => `${value}s`} onCommit={(timeout_seconds) => onChange({ timeout_seconds })} />
-            <RangeField label={t("settings.vrOcr.confidence")} value={config.minimum_confidence} min={0} max={1} step={0.05}
-              disabled={disabled} formatValue={(value) => `${Math.round(value * 100)}%`} onCommit={(minimum_confidence) => onChange({ minimum_confidence })} />
+            {!useVision && <RangeField label={t("settings.vrOcr.confidence")} value={config.minimum_confidence} min={0} max={1} step={0.05}
+              disabled={disabled} formatValue={(value) => `${Math.round(value * 100)}%`} onCommit={(minimum_confidence) => onChange({ minimum_confidence })} />}
           </div>
         </section>
         <section className="ocr-settings-group" aria-labelledby="ocr-desktop-heading">
           <header className="vr-overlay-card-heading vr-overlay-feature-heading">
             <div><Monitor size={18} /><span><strong id="ocr-desktop-heading">{t("settings.ocr.desktop")}</strong></span></div>
             <PreferenceToggle title={t("settings.ocr.desktopEnabled")} hideLabel checked={config.desktop_enabled}
-              disabled={disabled || (!config.desktop_enabled && !isOcrReady(models?.state))}
+              disabled={disabled || (!config.desktop_enabled && !ocrReady)}
               onChange={(desktop_enabled) => onChange({ desktop_enabled })} />
           </header>
           <SettingsDisclosure open={config.desktop_enabled}>
@@ -149,7 +214,7 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
           <header className="vr-overlay-card-heading vr-overlay-feature-heading">
             <div><RectangleGoggles size={18} /><span><strong id="ocr-vr-heading">{t("settings.ocr.vr")}</strong></span></div>
             <PreferenceToggle title={t("settings.vrOcr.enable")} hideLabel checked={config.enabled}
-              disabled={disabled || (!config.enabled && !isOcrReady(models?.state))}
+              disabled={disabled || (!config.enabled && !ocrReady)}
               onChange={(enabled) => onChange({ enabled })} />
           </header>
           <SettingsDisclosure open={config.enabled}>
@@ -159,6 +224,9 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
                 { value: "stereo", label: t("settings.vrOcr.displayModes.stereo") },
               ]}
               disabled={disabled} onChange={(display_mode) => onChange({ display_mode: display_mode as VrOcrSettings["display_mode"] })} />
+            {useVision && config.display_mode === "stereo" && !localReady && (
+              <p className="field-description" role="status">{t("settings.vrOcr.visionStereoFallbackHint")}</p>
+            )}
             {(vrState !== "ready" || gestureUnavailable) && <div className="vr-overlay-runtime-facts" role="status" aria-live="polite">
               {vrState !== "ready" && (
                 <span className={`vr-overlay-fact ${vrState === "error" ? "is-error" : "is-pending"}`} role={vrState === "error" ? "alert" : undefined}>

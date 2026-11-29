@@ -64,4 +64,7 @@ pub use vr_overlay::{
 pub use vrchat_chatbox::VrchatChatboxConfig;
 pub use vrchat_context::VrchatContextConfig;
 
-pub use ocr::{OcrDevice, VisionConfig, VrOcrConfig, VrOcrDisplayMode, VrOcrWristConfig};
+pub use ocr::{
+    OcrDevice, OcrVisionModelConfig, VisionConfig, VrOcrConfig,
+    VrOcrDisplayMode, VrOcrWristConfig,
+};

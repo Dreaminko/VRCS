@@ -1469,3 +1469,40 @@ fn translation_validation_returns_specific_error_codes() {
         Some(serde_json::json!({ "language": "tlh-Latn" }))
     );
 }
+
+#[test]
+fn ocr_vision_mode_inherits_defaults_and_validates_cleanly() {
+    let mut config = AppConfig::default();
+    assert!(!config.ocr.use_vision_model);
+
+    config.asr.api_profiles.push(ApiProfile {
+        id: "vision-one".into(),
+        name: "Vision".into(),
+        provider: OPENAI_PROVIDER.into(),
+        enabled_capabilities: vec![crate::providers::CAPABILITY_IMAGE_UNDERSTANDING.into()],
+        ..ApiProfile::default()
+    });
+    config.model_defaults.vision = ModelBinding {
+        backend: TranslationBackend::Api,
+        profile_id: Some("vision-one".into()),
+        model: "gpt-4o".into(),
+    };
+    config.ocr.use_vision_model = true;
+    config.ocr.desktop_enabled = true;
+    config.ocr.targets.clear(); // source-only OCR is valid in vision mode
+    config.resolve_model_assignments();
+
+    assert_eq!(
+        config.ocr.vision_model.profile_id.as_deref(),
+        Some("vision-one")
+    );
+    assert_eq!(config.ocr.vision_model.model, "gpt-4o");
+    assert!(config.validate_settings().is_ok());
+
+    config.ocr.vision_model.use_default_model = false;
+    config.ocr.vision_model.model.clear();
+    assert!(config.validate_settings().is_err());
+
+    let legacy: Result<AppConfig, _> = serde_json::from_str(r#"{"ocr":{"backend":"vision"}}"#);
+    assert!(legacy.is_err());
+}

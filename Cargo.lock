@@ -6185,6 +6185,7 @@ dependencies = [
  "ort",
  "pipewire",
  "player-audio-scan",
+ "png 0.17.16",
  "regex",
  "reqwest",
  "ring",

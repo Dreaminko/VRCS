@@ -988,6 +988,13 @@
         },
         "device": "Local OCR device",
         "deviceDescription": "DirectML uses a compatible GPU on Windows. If GPU loading or recognition fails, OCR falls back to CPU.",
+        "useVisionModel": "Use vision model",
+        "useVisionModelDescription": "Use a multimodal vision LLM for OCR recognition and translation instead of local text-only OCR.",
+        "visionModel": "Vision model",
+        "targetLanguages": "Target languages",
+        "targetLanguagesHint": "Leave empty to extract source text only without translation.",
+        "addTargetLanguage": "Add target language",
+        "visionStereoFallbackHint": "Without local OCR models downloaded, VR vision-model results open on the wrist reader; download them to enable in-world 3D placement.",
         "activeDevice": "Last used device: {{device}}",
         "cpuFallback": "DirectML failed. OCR has switched to CPU.",
         "modelStates": {
@@ -2005,7 +2012,8 @@
         "ocrTranslation": "OCR translation",
         "conversationTitles": "Conversation titles",
         "learningAi": "Learning AI",
-        "visionQuestions": "Visual questions"
+        "visionQuestions": "Visual questions",
+        "ocrVision": "OCR vision recognition"
       }
     },
     "onboarding": {

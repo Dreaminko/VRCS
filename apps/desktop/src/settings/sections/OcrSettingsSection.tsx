@@ -84,9 +84,10 @@ export function OcrSettingsSection({ vrAvailable, draft, profiles, applySettings
       </section>}
       {draft.features.ocr && <div id="vision-ocr"><OcrSettingsCard vrAvailable={vrAvailable} config={draft.ocr} profiles={profiles} disabled={false}
         defaultModel={draft.model_defaults.translation}
+        defaultVisionModel={draft.model_defaults.vision}
         runtime={runtime} desktopStatus={desktopStatus}
         onChange={(patch) => applySettings((current) => patchOcr(current, patch))} /></div>}
-      {draft.features.visual_question_answering && <VisionSettingsCard config={draft.vision} profiles={profiles}
+      {draft.features.visual_question_answering && <VisionSettingsCard config={draft.vision}
         vrAvailable={vrAvailable} disabled={false}
         hideVrSceneCaptureNotice={showVrSceneCaptureNotice}
         onChange={(patch) => applySettings((current) => patchVision(current, patch))} />}

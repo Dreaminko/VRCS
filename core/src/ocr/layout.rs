@@ -2,6 +2,13 @@ use super::TextBlock;
 
 pub(super) const SOURCE_CHAR_BUDGET: usize = 2000;
 
+#[derive(Debug, Clone)]
+pub struct PolygonGroup {
+    pub polygon: [[f32; 2]; 4],
+    pub fragments: Vec<[[f32; 2]; 4]>,
+    pub fragment_indices: Vec<usize>,
+}
+
 pub(super) struct TextGroup {
     pub source: TextBlock,
     pub fragments: Vec<TextBlock>,
@@ -17,14 +24,14 @@ struct Bounds {
 }
 
 impl Bounds {
-    fn of(block: &TextBlock, axis: [f32; 2]) -> Self {
+    fn of_quad(polygon: [[f32; 2]; 4], axis: [f32; 2]) -> Self {
         let mut bounds = Self {
             left: f32::INFINITY,
             top: f32::INFINITY,
             right: f32::NEG_INFINITY,
             bottom: f32::NEG_INFINITY,
         };
-        for point in block.polygon {
+        for point in polygon {
             let x = point[0] * axis[0] + point[1] * axis[1];
             let y = -point[0] * axis[1] + point[1] * axis[0];
             bounds.left = bounds.left.min(x);
@@ -33,6 +40,10 @@ impl Bounds {
             bounds.bottom = bounds.bottom.max(y);
         }
         bounds
+    }
+
+    fn of(block: &TextBlock, axis: [f32; 2]) -> Self {
+        Self::of_quad(block.polygon, axis)
     }
 
     fn union(self, other: Self) -> Self {
@@ -75,14 +86,10 @@ struct Line {
     bounds: Bounds,
 }
 
-fn direction(block: &TextBlock) -> [f32; 2] {
-    let [x, y] = [
-        block.polygon[1][0] - block.polygon[0][0],
-        block.polygon[1][1] - block.polygon[0][1],
-    ];
+fn direction_quad(polygon: [[f32; 2]; 4]) -> [f32; 2] {
+    let [x, y] = [polygon[1][0] - polygon[0][0], polygon[1][1] - polygon[0][1]];
     let length = x.hypot(y);
-    let height = (block.polygon[3][0] - block.polygon[0][0])
-        .hypot(block.polygon[3][1] - block.polygon[0][1]);
+    let height = (polygon[3][0] - polygon[0][0]).hypot(polygon[3][1] - polygon[0][1]);
     if height > length * 1.5 {
         return [0., 1.];
     }
@@ -91,6 +98,10 @@ fn direction(block: &TextBlock) -> [f32; 2] {
     } else {
         [0., 1.]
     }
+}
+
+fn direction(block: &TextBlock) -> [f32; 2] {
+    direction_quad(block.polygon)
 }
 
 fn aligned(a: [f32; 2], b: [f32; 2]) -> bool {
@@ -179,16 +190,176 @@ fn join_text(left: &str, right: &str) -> String {
         .last()
         .zip(right.chars().next())
         .is_some_and(|(a, b)| {
-            !cjk(a)
-                && !cjk(b)
+            !no_space(a)
+                && !no_space(b)
                 && a != '-'
                 && !matches!(b, '.' | ',' | '!' | '?' | ';' | ':' | ')' | ']')
         });
     format!("{left}{}{right}", if space { " " } else { "" })
 }
 
+fn no_space(c: char) -> bool {
+    cjk(c)
+        || matches!(c as u32, 0xff01..=0xff0f | 0xff1a..=0xff20 | 0xff3b..=0xff40 | 0xff5b..=0xff9f)
+}
+
 fn cjk(c: char) -> bool {
     matches!(c as u32, 0x2e80..=0x9fff | 0xf900..=0xfaff | 0x20000..=0x323af)
+}
+
+pub fn group_polygons(polygons: &[[[f32; 2]; 4]]) -> Vec<PolygonGroup> {
+    if polygons.is_empty() {
+        return Vec::new();
+    }
+    let mut items: Vec<(usize, [[f32; 2]; 4])> = polygons.iter().copied().enumerate().collect();
+    items.sort_by(|a, b| {
+        let (ab, bb) = (
+            Bounds::of_quad(a.1, [1., 0.]),
+            Bounds::of_quad(b.1, [1., 0.]),
+        );
+        ab.top
+            .total_cmp(&bb.top)
+            .then(ab.left.total_cmp(&bb.left))
+            .then(a.0.cmp(&b.0))
+    });
+    struct PolyLine {
+        fragments: Vec<(usize, [[f32; 2]; 4])>,
+        axis: [f32; 2],
+        bounds: Bounds,
+    }
+    let mut lines: Vec<PolyLine> = Vec::new();
+    for (idx, quad) in items {
+        let axis = direction_quad(quad);
+        let candidate = lines.iter_mut().rev().find(|line| {
+            let b = Bounds::of_quad(quad, line.axis);
+            let a = line.bounds;
+            let overlap = a.bottom.min(b.bottom) - a.top.max(b.top);
+            let gap = (b.left - a.right).max(a.left - b.right);
+            aligned(axis, line.axis)
+                && a.similar_height(b)
+                && overlap >= a.height().min(b.height()) * 0.7
+                && gap >= -b.height() * 0.1
+                && gap <= b.height()
+        });
+        if let Some(line) = candidate {
+            line.bounds = line.bounds.union(Bounds::of_quad(quad, line.axis));
+            line.fragments.push((idx, quad));
+            line.fragments.sort_by(|a, b| {
+                Bounds::of_quad(a.1, line.axis)
+                    .left
+                    .total_cmp(&Bounds::of_quad(b.1, line.axis).left)
+                    .then(a.0.cmp(&b.0))
+            });
+        } else {
+            lines.push(PolyLine {
+                bounds: Bounds::of_quad(quad, axis),
+                axis,
+                fragments: vec![(idx, quad)],
+            });
+        }
+    }
+    lines.sort_by(|a, b| {
+        a.bounds
+            .top
+            .total_cmp(&b.bounds.top)
+            .then(a.bounds.left.total_cmp(&b.bounds.left))
+    });
+    let mut regions: Vec<Vec<PolyLine>> = Vec::new();
+    for line in lines {
+        let candidate = regions.iter_mut().rev().find(|region| {
+            let first = &region[0];
+            let last = region.last().unwrap();
+            let a = last
+                .fragments
+                .iter()
+                .map(|(_, q)| Bounds::of_quad(*q, first.axis))
+                .reduce(Bounds::union)
+                .unwrap();
+            let b = line
+                .fragments
+                .iter()
+                .map(|(_, q)| Bounds::of_quad(*q, first.axis))
+                .reduce(Bounds::union)
+                .unwrap();
+            let gap = b.top - a.bottom;
+            let body = region.get(1).unwrap_or(first).bounds;
+            let height = a.height().min(b.height());
+            let consistent_gap = region.len() < 2
+                || (gap - (last.bounds.top - region[region.len() - 2].bounds.bottom)).abs()
+                    <= height * 0.4;
+            aligned(first.axis, line.axis)
+                && a.similar_height(b)
+                && first.bounds.similar_height(b)
+                && gap >= -0.01
+                && gap <= height
+                && consistent_gap
+                && a.overlap(b) >= a.width().min(b.width()) * 0.65
+                && ((b.left - body.left).abs() <= height * 1.5
+                    || (b.right - body.right).abs() <= height * 0.6
+                    || (b.left + b.right - body.left - body.right).abs() <= height)
+        });
+        if let Some(region) = candidate {
+            region.push(line);
+        } else {
+            regions.push(vec![line]);
+        }
+    }
+    let mut columns: Vec<(Bounds, Vec<(Bounds, Vec<PolyLine>)>)> = Vec::new();
+    for region in regions {
+        let bounds = region
+            .iter()
+            .flat_map(|line| &line.fragments)
+            .map(|(_, q)| Bounds::of_quad(*q, [1., 0.]))
+            .reduce(Bounds::union)
+            .unwrap();
+        if let Some((column, items)) = columns.iter_mut().find(|(_, items)| {
+            items.iter().any(|(existing, _)| {
+                let gap = (bounds.left - existing.right).max(existing.left - bounds.right);
+                existing.overlap(bounds) >= existing.width().max(bounds.width()) * 0.5
+                    || gap >= 0. && gap <= existing.height().min(bounds.height()) * 0.6
+            })
+        }) {
+            *column = column.union(bounds);
+            items.push((bounds, region));
+        } else {
+            columns.push((bounds, vec![(bounds, region)]));
+        }
+    }
+    columns.sort_by(|a, b| {
+        a.0.left
+            .total_cmp(&b.0.left)
+            .then(a.0.top.total_cmp(&b.0.top))
+    });
+    let mut groups = Vec::new();
+    for (_, mut regions) in columns {
+        regions.sort_by(|a, b| {
+            a.0.top
+                .total_cmp(&b.0.top)
+                .then(a.0.left.total_cmp(&b.0.left))
+        });
+        for (_, region) in regions {
+            let axis = region[0].axis;
+            let fragments: Vec<(usize, [[f32; 2]; 4])> =
+                region.into_iter().flat_map(|l| l.fragments).collect();
+            let polygon = if fragments.len() == 1 {
+                fragments[0].1
+            } else {
+                fragments
+                    .iter()
+                    .map(|(_, q)| Bounds::of_quad(*q, axis))
+                    .reduce(Bounds::union)
+                    .unwrap()
+                    .polygon(axis)
+            };
+            let (fragment_indices, quads) = fragments.into_iter().unzip();
+            groups.push(PolygonGroup {
+                polygon,
+                fragments: quads,
+                fragment_indices,
+            });
+        }
+    }
+    groups
 }
 
 pub(super) fn group_blocks(mut blocks: Vec<TextBlock>, minimum: f32) -> Vec<TextGroup> {
@@ -534,5 +705,18 @@ mod tests {
         }
         elapsed.sort();
         eprintln!("256 fragments, 50 runs, grouping p95={:?}", elapsed[47]);
+    }
+
+    #[test]
+    fn group_polygons_merges_multiline_region_and_tracks_fragment_indices() {
+        let polys = [
+            [[10., 40.], [120., 40.], [120., 56.], [10., 56.]],
+            [[10., 10.], [120., 10.], [120., 26.], [10., 26.]],
+            [[300., 10.], [420., 10.], [420., 26.], [300., 26.]],
+        ];
+        let groups = group_polygons(&polys);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].fragment_indices, vec![1, 0]);
+        assert_eq!(groups[1].fragment_indices, vec![2]);
     }
 }

@@ -225,14 +225,19 @@ impl AppConfig {
         if ocr.shortcut.trim().is_empty() || ocr.shortcut.len() > 64 {
             return Err("OCR shortcut must contain 1 to 64 characters".into());
         }
-        validate_translation_targets(
-            "ocr",
-            &ocr.targets,
-            &self.asr.api_profiles,
-            false,
-            self.ocr.model_selection.use_default_model,
-            "",
-        )?;
+        if ocr.use_vision_model {
+            validate_ocr_vision_targets(&ocr.targets)?;
+        } else {
+            validate_translation_targets(
+                "ocr",
+                &ocr.targets,
+                &self.asr.api_profiles,
+                false,
+                self.ocr.model_selection.use_default_model,
+                "",
+            )?;
+        }
+        validate_ocr_vision(self)?;
         if let Some(wrist) = &ocr.wrist {
             if !["left", "right", "dominant"].contains(&wrist.hand.as_str()) {
                 return Err(format!("Unsupported OCR wrist hand: {}", wrist.hand).into());
@@ -328,6 +333,66 @@ fn validate_conversation_titles(config: &AppConfig) -> Result<(), SettingsValida
     Ok(())
 }
 
+fn validate_ocr_vision_targets(targets: &[TranslationTargetConfig]) -> Result<(), String> {
+    if targets.len() > 3 {
+        return Err("OCR vision targets cannot exceed 3 entries".into());
+    }
+    let mut languages = HashSet::new();
+    for target in targets {
+        if !languages.insert(target.target_language.to_ascii_lowercase()) {
+            return Err("OCR vision target languages must be unique".into());
+        }
+        if !providers::is_valid_translation_language(&target.target_language) {
+            return Err(format!(
+                "Invalid ocr translation target language: {}",
+                target.target_language
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_ocr_vision(config: &AppConfig) -> Result<(), String> {
+    let ocr = &config.ocr;
+    let vm = &ocr.vision_model;
+    if let Some(control) = &vm.reasoning_control {
+        control.validate()?;
+    }
+    if vm.model.len() > 256 || contains_control(&vm.model) {
+        return Err(
+            "ocr.vision_model.model must not exceed 256 characters or contain control characters"
+                .into(),
+        );
+    }
+    if let Some(id) = vm
+        .profile_id
+        .as_ref()
+        .filter(|_| ocr.use_vision_model || !vm.use_default_model)
+    {
+        let profile = config
+            .asr
+            .api_profiles
+            .iter()
+            .find(|profile| &profile.id == id)
+            .ok_or_else(|| format!("Unknown ocr.vision_model.profile_id: {id}"))?;
+        providers::resolve_profile_capability(profile, providers::CAPABILITY_IMAGE_UNDERSTANDING)
+            .map_err(|detail| {
+            format!("ocr.vision_model.profile_id requires image_understanding: {detail}")
+        })?;
+    }
+    if ocr.use_vision_model
+        && ocr.master_enabled
+        && (ocr.enabled || ocr.desktop_enabled)
+        && (vm
+            .profile_id
+            .as_deref()
+            .is_none_or(|id| id.trim().is_empty())
+            || vm.model.trim().is_empty())
+    {
+        return Err("Select an image understanding profile and model for OCR vision mode".into());
+    }
+    Ok(())
+}
 
 fn validate_vision(config: &AppConfig) -> Result<(), String> {
     let vision = &config.vision;

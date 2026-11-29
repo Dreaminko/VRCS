@@ -988,6 +988,13 @@
         },
         "device": "ローカル OCR の推論デバイス",
         "deviceDescription": "DirectML は Windows 上の対応 GPU を使用します。GPU の読み込みや認識に失敗した場合、OCR は CPU に切り替わります。",
+        "useVisionModel": "ビジョンモデルを使用",
+        "useVisionModelDescription": "マルチモーダル LLM を使って OCR の文字認識と翻訳をまとめて実行します。",
+        "visionModel": "ビジョン認識モデル",
+        "targetLanguages": "翻訳先言語",
+        "targetLanguagesHint": "空にすると翻訳を行わず、原文のみを抽出します。",
+        "addTargetLanguage": "言語を追加",
+        "visionStereoFallbackHint": "ローカル OCR モデルが未ダウンロードの場合、VR ビジョンモデルの結果は手首パネルに表示されます。ダウンロードすると空間 3D 配置が自動で有効になります。",
         "activeDevice": "最後に使用したデバイス：{{device}}",
         "cpuFallback": "DirectML に失敗したため、OCR は CPU に切り替わりました。",
         "modelStates": {
@@ -2005,7 +2012,8 @@
         "ocrTranslation": "OCR 翻訳",
         "conversationTitles": "会話タイトル",
         "learningAi": "学習 AI",
-        "visionQuestions": "画像への質問"
+        "visionQuestions": "画像への質問",
+        "ocrVision": "OCR ビジョン認識"
       }
     },
     "onboarding": {

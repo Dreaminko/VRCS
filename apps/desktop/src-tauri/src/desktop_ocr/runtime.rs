@@ -14,6 +14,8 @@ use vrcs_core::{
 
 const STATUS_EVENT: &str = "desktop-ocr-status-changed";
 
+type MainSummaryKey = (u64, &'static str, Option<String>, Option<String>, bool);
+
 #[derive(Default)]
 struct State {
     service: Option<VrOcrService>,
@@ -21,6 +23,8 @@ struct State {
     active_config: Option<VrOcrConfig>,
     status: DesktopOcrStatus,
     task: Option<tauri::async_runtime::JoinHandle<()>>,
+    block_flush: Option<tauri::async_runtime::JoinHandle<()>>,
+    last_main_summary: Option<MainSummaryKey>,
 
     #[cfg(any(windows, target_os = "linux"))]
     selection_cancelled: Arc<AtomicBool>,
@@ -36,6 +40,9 @@ impl State {
         crate::desktop_capture::selection_window::cancel_active(&self.selection_cancelled);
         #[cfg(target_os = "linux")]
         self.selection_cancel_notify.notify_waiters();
+        if let Some(flush) = self.block_flush.take() {
+            flush.abort();
+        }
         if let Some(task) = self.task.take() {
             task.abort();
         }
@@ -48,7 +55,11 @@ impl State {
         if self.config.as_ref() == Some(config) {
             return false;
         }
-        if self.active_config.as_ref() != Some(config) {
+        if !self
+            .active_config
+            .as_ref()
+            .is_some_and(|active| desktop_scan_config_matches(active, config))
+        {
             self.cancel();
             self.status.state = if config.desktop_enabled && cfg!(any(windows, target_os = "linux"))
             {
@@ -63,6 +74,18 @@ impl State {
         self.config = Some(config.clone());
         true
     }
+}
+
+fn desktop_scan_config_matches(a: &VrOcrConfig, b: &VrOcrConfig) -> bool {
+    a.master_enabled == b.master_enabled
+        && a.desktop_enabled == b.desktop_enabled
+        && a.device == b.device
+        && a.timeout_seconds == b.timeout_seconds
+        && a.minimum_confidence == b.minimum_confidence
+        && a.targets == b.targets
+        && a.model_selection == b.model_selection
+        && a.use_vision_model == b.use_vision_model
+        && a.vision_model == b.vision_model
 }
 
 pub struct Manager {
@@ -141,7 +164,7 @@ impl Manager {
             if !state.configure(&config) {
                 return;
             }
-            self.publish(&state.status);
+            self.publish_state(&mut state);
         }
         if !config.desktop_enabled {
             self.close();
@@ -177,7 +200,7 @@ impl Manager {
         if state.status.shortcut_error != error {
             state.status.shortcut_error = error;
             state.status.revision += 1;
-            self.publish(&state.status);
+            self.publish_state(&mut state);
         }
     }
 
@@ -193,7 +216,7 @@ impl Manager {
         } else {
             "disabled"
         };
-        self.publish(&state.status);
+        self.publish_state(&mut state);
         let scan_id = state.status.scan_id;
         drop(state);
         let app = self.app.clone();
@@ -228,9 +251,28 @@ impl Manager {
         self.hotkey.lock().unwrap().take();
     }
 
-    fn publish(&self, status: &DesktopOcrStatus) {
-        let _ = self.app.emit_to("main", STATUS_EVENT, status);
-        let _ = self.app.emit_to("ocr", STATUS_EVENT, status);
+    fn publish_state(&self, state: &mut State) {
+        let _ = self.app.emit_to("ocr", STATUS_EVENT, &state.status);
+        let summary = (
+            state.status.scan_id,
+            state.status.state,
+            state.status.error.clone(),
+            state.status.shortcut_error.clone(),
+            state.status.timed_out,
+        );
+        if state.last_main_summary.as_ref() != Some(&summary) {
+            state.last_main_summary = Some(summary);
+            let main_status = DesktopOcrStatus {
+                scan_id: state.status.scan_id,
+                revision: state.status.revision,
+                state: state.status.state,
+                blocks: Vec::new(),
+                error: state.status.error.clone(),
+                shortcut_error: state.status.shortcut_error.clone(),
+                timed_out: state.status.timed_out,
+            };
+            let _ = self.app.emit_to("main", STATUS_EVENT, &main_status);
+        }
     }
 
     fn update(&self, scan_id: u64, update: impl FnOnce(&mut DesktopOcrStatus)) -> bool {
@@ -238,8 +280,33 @@ impl Manager {
         if !state.status.update(scan_id, update) {
             return false;
         }
-        self.publish(&state.status);
+        if let Some(flush) = state.block_flush.take() {
+            flush.abort();
+        }
+        self.publish_state(&mut state);
         true
+    }
+
+    fn update_block(&self, scan_id: u64, update: BlockUpdate) {
+        let mut state = self.state.lock().unwrap();
+        if !state
+            .status
+            .update(scan_id, |status| upsert_block(&mut status.blocks, update))
+        {
+            return;
+        }
+        if state.block_flush.is_none() {
+            let app = self.app.clone();
+            state.block_flush = Some(tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                let manager = app.state::<Self>();
+                let mut state = manager.state.lock().unwrap();
+                state.block_flush = None;
+                if state.status.scan_id == scan_id {
+                    manager.publish_state(&mut state);
+                }
+            }));
+        }
     }
 
     fn show_result(&self, scan_id: u64) {
@@ -349,7 +416,7 @@ impl Manager {
         state.status.blocks.clear();
         state.status.error = None;
         state.status.timed_out = false;
-        self.publish(&state.status);
+        self.publish_state(&mut state);
 
         let app = self.app.clone();
         state.task = Some(tauri::async_runtime::spawn(async move {
@@ -437,8 +504,7 @@ impl Manager {
                             });
                         },
                         |update| {
-                            app.state::<Self>()
-                                .update(scan_id, |status| upsert_block(&mut status.blocks, update));
+                            app.state::<Self>().update_block(scan_id, update);
                         },
                     )
                     .await
@@ -550,9 +616,7 @@ mod tests {
             pixels: pixels.clone(),
         });
         assert_eq!((image.width, image.height), (3840, 2));
-        let OcrImageData::Rgba(actual) = image.data else {
-            panic!("Local OCR needs original RGBA pixels")
-        };
+        let OcrImageData::Rgba(actual) = image.data;
         assert_eq!(actual, pixels);
     }
 

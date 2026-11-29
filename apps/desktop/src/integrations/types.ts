@@ -103,8 +103,18 @@ export interface VrOverlaySettings {
   wrist: VrOverlayWristSettings;
 }
 
+export interface OcrVisionModelSettings {
+  use_default_model?: boolean;
+  profile_id: string | null;
+  model: string;
+  thinking_enabled: boolean;
+  reasoning_control?: import("../translation/translation-thinking").ReasoningSetting | null;
+}
+
 export interface VrOcrSettings {
   model_selection?: import("../settings/types").ModelSelection;
+  use_vision_model?: boolean;
+  vision_model?: OcrVisionModelSettings;
   master_enabled: boolean;
   enabled: boolean;
   desktop_enabled: boolean;

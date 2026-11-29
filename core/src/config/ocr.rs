@@ -58,6 +58,29 @@ impl Default for VisionConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OcrVisionModelConfig {
+    pub use_default_model: bool,
+    pub profile_id: Option<String>,
+    pub model: String,
+    pub thinking_enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_control: Option<super::ReasoningSetting>,
+}
+
+impl Default for OcrVisionModelConfig {
+    fn default() -> Self {
+        Self {
+            use_default_model: true,
+            profile_id: None,
+            model: String::new(),
+            thinking_enabled: false,
+            reasoning_control: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct VrOcrConfig {
@@ -72,6 +95,8 @@ pub struct VrOcrConfig {
     pub region_fraction: f32,
     pub targets: Vec<super::TranslationTargetConfig>,
     pub model_selection: super::ModelSelection,
+    pub use_vision_model: bool,
+    pub vision_model: OcrVisionModelConfig,
     pub hand_gesture_enabled: bool,
     pub display_seconds: f32,
     pub background_opacity: f32,
@@ -167,6 +192,8 @@ impl Default for VrOcrConfig {
             region_fraction: 0.6,
             targets: vec![super::TranslationTargetConfig::new("zh-Hans")],
             model_selection: super::ModelSelection::default(),
+            use_vision_model: false,
+            vision_model: OcrVisionModelConfig::default(),
             hand_gesture_enabled: true,
             display_seconds: 15.0,
             background_opacity: 1.0,

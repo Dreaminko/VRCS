@@ -54,8 +54,9 @@ use crate::server::AppState;
 use crate::startup::{RuntimeAssembly, RuntimeTasks, StartupPlan};
 
 pub use crate::config::{
-    FeatureConfig, FeatureKey, VisionConfig, VrOcrConfig, VrOcrDisplayMode, VrOcrWristConfig,
-    VrOverlayConfig, VrOverlayHeadsetConfig, VrOverlayWristConfig, VrOverlayWristMenuConfig,
+    FeatureConfig, FeatureKey, OcrVisionModelConfig, VisionConfig, VrOcrConfig,
+    VrOcrDisplayMode, VrOcrWristConfig, VrOverlayConfig, VrOverlayHeadsetConfig,
+    VrOverlayWristConfig, VrOverlayWristMenuConfig,
 };
 pub use crate::language_detect::{
     attach_detected_language_json, detect_language, has_explicit_language,

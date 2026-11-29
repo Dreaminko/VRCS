@@ -105,6 +105,9 @@ fn group_context(
 }
 
 pub fn source_view(config: &crate::config::VrOcrConfig) -> bool {
+    if config.use_vision_model {
+        return config.targets.is_empty();
+    }
     config
         .targets
         .iter()
@@ -204,22 +207,37 @@ impl VrOcrService {
                 && current.ocr.master_enabled;
             let desktop_enabled =
                 current.ocr.desktop_enabled && current.features.ocr && current.ocr.master_enabled;
-            if enabled != snapshot.ocr.enabled || desktop_enabled != snapshot.ocr.desktop_enabled {
-                return false;
-            }
-            let ocr_matches = if enabled == current.ocr.enabled
-                && desktop_enabled == current.ocr.desktop_enabled
-            {
-                current.ocr == snapshot.ocr
-            } else {
-                let mut ocr = current.ocr.clone();
-                ocr.enabled = enabled;
-                ocr.desktop_enabled = desktop_enabled;
-                ocr == snapshot.ocr
-            };
+            let ocr_matches = enabled == snapshot.ocr.enabled
+                && desktop_enabled == snapshot.ocr.desktop_enabled
+                && current.ocr.master_enabled == snapshot.ocr.master_enabled
+                && current.ocr.device == snapshot.ocr.device
+                && current.ocr.display_mode == snapshot.ocr.display_mode
+                && current.ocr.timeout_seconds == snapshot.ocr.timeout_seconds
+                && current.ocr.minimum_confidence == snapshot.ocr.minimum_confidence
+                && current.ocr.region_fraction == snapshot.ocr.region_fraction
+                && current.ocr.targets == snapshot.ocr.targets
+                && current.ocr.model_selection == snapshot.ocr.model_selection
+                && current.ocr.use_vision_model == snapshot.ocr.use_vision_model
+                && current.ocr.vision_model == snapshot.ocr.vision_model;
+            let profiles_match = snapshot.ocr.targets.iter().all(|target| {
+                let Some(id) = target.profile_id.as_deref() else {
+                    return true;
+                };
+                current.asr.api_profiles.iter().find(|p| p.id == id)
+                    == snapshot.asr.api_profiles.iter().find(|p| p.id == id)
+            }) && (!snapshot.ocr.use_vision_model
+                || snapshot
+                    .ocr
+                    .vision_model
+                    .profile_id
+                    .as_deref()
+                    .is_none_or(|id| {
+                        current.asr.api_profiles.iter().find(|p| p.id == id)
+                            == snapshot.asr.api_profiles.iter().find(|p| p.id == id)
+                    }));
             ocr_matches
+                && profiles_match
                 && current.translation.prompt == snapshot.translation.prompt
-                && current.asr.api_profiles == snapshot.asr.api_profiles
         })
     }
 

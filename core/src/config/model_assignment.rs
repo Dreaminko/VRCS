@@ -202,6 +202,12 @@ impl AppConfig {
         {
             self.vision.reasoning_control = None;
         }
+        if self.ocr.vision_model.use_default_model
+            && (self.ocr.vision_model.profile_id != previous.ocr.vision_model.profile_id
+                || self.ocr.vision_model.model != previous.ocr.vision_model.model)
+        {
+            self.ocr.vision_model.reasoning_control = None;
+        }
         if self.learning_ai.use_default_model
             && (self.learning_ai.profile_id != previous.learning_ai.profile_id
                 || self.learning_ai.model != previous.learning_ai.model)
@@ -243,6 +249,16 @@ impl AppConfig {
             )
         {
             vision.reasoning_control = None;
+        }
+        let ocr_vision = &mut self.ocr.vision_model;
+        if ocr_vision.use_default_model
+            && inherit_api(
+                &mut ocr_vision.profile_id,
+                &mut ocr_vision.model,
+                &self.model_defaults.vision,
+            )
+        {
+            ocr_vision.reasoning_control = None;
         }
         self.learning_ai
             .resolve_model_assignment(&self.model_defaults.text);

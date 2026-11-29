@@ -988,6 +988,13 @@
         },
         "device": "本機 OCR 推論裝置",
         "deviceDescription": "DirectML 使用 Windows 上的相容 GPU。GPU 載入或辨識失敗時，OCR 會自動退回 CPU。",
+        "useVisionModel": "使用視覺模型",
+        "useVisionModelDescription": "使用多模態大型語言模型直接完成 OCR 文字辨識與翻譯。",
+        "visionModel": "視覺辨識模型",
+        "targetLanguages": "目標語言",
+        "targetLanguagesHint": "留空時僅擷取原文，不進行翻譯。",
+        "addTargetLanguage": "新增目標語言",
+        "visionStereoFallbackHint": "未下載本機 OCR 模型時，VR 視覺模型結果將顯示於手腕面板；下載後可自動啟用原位 3D 貼圖。",
         "activeDevice": "最近使用的裝置：{{device}}",
         "cpuFallback": "DirectML 失敗，OCR 已切換至 CPU。",
         "modelStates": {
@@ -2005,7 +2012,8 @@
         "ocrTranslation": "截圖翻譯",
         "conversationTitles": "總結標題",
         "learningAi": "學習 AI",
-        "visionQuestions": "視覺提問"
+        "visionQuestions": "視覺提問",
+        "ocrVision": "截圖視覺辨識"
       }
     },
     "onboarding": {

@@ -238,6 +238,8 @@ fn protect_profile_owned_settings(
     }
     if (!candidate.ocr.model_selection.use_default_model
         && unknown_profile(candidate.ocr.model_selection.profile_id.as_deref()))
+        || (!candidate.ocr.vision_model.use_default_model
+            && unknown_profile(candidate.ocr.vision_model.profile_id.as_deref()))
         || any_target_unknown(&candidate.ocr.targets)
     {
         candidate.ocr = current.ocr.clone();

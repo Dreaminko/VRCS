@@ -1383,12 +1383,26 @@ fn clear_model_bindings(config: &mut crate::config::AppConfig, profile_id: &str)
     if config.learning_ai.profile_id.as_deref() == Some(profile_id) {
         config.learning_ai.profile_id = None;
     }
+    if config.ocr.vision_model.profile_id.as_deref() == Some(profile_id) {
+        config.ocr.vision_model.profile_id = None;
+        config.ocr.vision_model.model.clear();
+        config.ocr.vision_model.reasoning_control = None;
+    }
 }
 
 fn disable_vision_profile(config: &mut crate::config::AppConfig, profile_id: &str) {
     if config.vision.profile_id.as_deref() == Some(profile_id) {
         config.vision.enabled = false;
         config.vision.profile_id = None;
+    }
+    if config.ocr.vision_model.profile_id.as_deref() == Some(profile_id) {
+        config.ocr.vision_model.profile_id = None;
+        config.ocr.vision_model.model.clear();
+        config.ocr.vision_model.reasoning_control = None;
+        if config.ocr.use_vision_model {
+            config.ocr.enabled = false;
+            config.ocr.desktop_enabled = false;
+        }
     }
 }
 

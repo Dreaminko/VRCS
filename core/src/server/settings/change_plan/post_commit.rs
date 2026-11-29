@@ -74,6 +74,16 @@ impl PostCommitUpdates {
         if !candidate.features.ocr {
             state.config.local_ocr.cancel_download().await;
         }
+        if !effective_candidate.features.ocr
+            || !effective_candidate.ocr.master_enabled
+            || (!effective_candidate.ocr.enabled && !effective_candidate.ocr.desktop_enabled)
+            || (effective_candidate.ocr.use_vision_model
+                && !(effective_candidate.ocr.enabled
+                    && effective_candidate.ocr.display_mode
+                        == crate::config::VrOcrDisplayMode::Stereo))
+        {
+            state.config.local_ocr.unload_engine();
+        }
 
         if self.storage_quota_changed {
             apply_storage_quota(state, candidate.storage.subtitle_history_max_bytes).await;

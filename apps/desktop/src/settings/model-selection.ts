@@ -128,7 +128,20 @@ export function applyModelDefaults(settings: Settings): Settings {
       speaker_targets: targets(settings.translation.speaker_targets, translation, true),
       microphone_targets: targets(settings.translation.microphone_targets, translation, true),
     },
-    ocr: { ...settings.ocr, model_selection: ocr, targets: targets(settings.ocr.targets, ocr) },
+    ocr: {
+      ...settings.ocr,
+      model_selection: ocr,
+      targets: targets(settings.ocr.targets, ocr),
+      ...(settings.ocr.vision_model ? {
+        vision_model: withoutBackend({
+          ...settings.ocr.vision_model,
+          ...resolveModelSelection(
+            { ...settings.ocr.vision_model, use_default_model: settings.ocr.vision_model.use_default_model ?? true },
+            vision,
+          ),
+        }),
+      } : {}),
+    },
     conversation_titles: withoutBackend({
       ...settings.conversation_titles,
       ...resolveModelSelection(settings.conversation_titles, text),
