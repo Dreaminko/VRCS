@@ -9,12 +9,15 @@ use super::gpu_ui::draw::DrawList;
 use super::gpu_ui::painter_d3d11::{D3d11Painter, D3d11SurfaceTarget};
 use super::gpu_ui::{GpuUiEngine, SurfaceRuntimeState};
 use super::interaction::{Hit, Key, Kind, Router, Sample, Surface};
+use super::layout_edit::{EditPhase, EditTarget, EditToolbarAction, GrabTarget, LayoutEditSession};
 use super::ocr_plane::{OcrScene, OcrSceneBlock};
 use super::ocr_wrist::{self, Action, LaserEvent, View, ViewMode};
 use super::placement::{Mode, Placement, Pose, Request};
+use super::player_audio_ui;
 use super::presentation::{MessageSide, WristMessage};
 use super::surface_protocol::{
-    SurfaceId, SurfaceKey, SurfaceLayout, SurfaceState, SurfaceView, reader_action,
+    READER_DRAG_REGION, SurfaceId, SurfaceKey, SurfaceLayout, SurfaceState, SurfaceView,
+    reader_action,
 };
 use super::{dialogue, player_display, transform, wrist_menu};
 use serde::{Deserialize, Serialize};
@@ -23,9 +26,10 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager as _, State, WebviewWindow};
+use vrcs_core::VrOverlayConfig;
 use vrcs_core::ocr::{BlockTranslation, TextBlock, TranslatedBlock};
 
-const PANELS: [&str; 12] = [
+const PANELS: [&str; 15] = [
     "Wrist menu",
     "SteamVR Dashboard",
     "Dialogue",
@@ -38,6 +42,9 @@ const PANELS: [&str; 12] = [
     "Vision recording / confirmation",
     "Dashboard thumbnail",
     "Voice key acquisition",
+    "Vision voice draft",
+    "Layout edit toolbar",
+    "Player audio consent",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +78,7 @@ pub enum Operation {
     Place { mode: Mode },
     Text { source: String, translation: String },
     Scroll { delta: f32 },
+    EditMode { enabled: bool },
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -88,7 +96,7 @@ pub struct Input {
 pub struct Info {
     session: u32,
     live: bool,
-    panels: [&'static str; 12],
+    panels: [&'static str; 15],
     panel: u32,
     scene: Scene,
     generation: u32,
@@ -97,6 +105,8 @@ pub struct Info {
     fail_save: bool,
     tracking: bool,
     mode: Mode,
+    follow_view: bool,
+    edit_mode: bool,
     dragging: bool,
     busy: bool,
     pose: Option<Pose>,
@@ -129,6 +139,11 @@ enum Effect {
     Placement(Request),
 }
 
+struct VisionPreviewDrag {
+    relative: Pose,
+    pose: Pose,
+}
+
 pub struct PreviewState(Mutex<Preview>);
 
 struct Preview {
@@ -159,8 +174,13 @@ struct Preview {
     cursor: Option<[f32; 2]>,
     placement: Arc<Mutex<Placement>>,
     placement_revision: u64,
+    layout_edit: LayoutEditSession,
+    edit_config: VrOverlayConfig,
+    edit_pending_commit: Option<(u64, Instant)>,
     reader: ocr_wrist::Reader,
     vision: View,
+    vision_pose: Option<Pose>,
+    vision_drag: Option<VisionPreviewDrag>,
     page_count: usize,
     closed: bool,
     source: String,
@@ -193,6 +213,18 @@ impl Preview {
             item.available = !live;
             item.label = label.into();
         }
+        controls.labels = [
+            ("emptyDialogue", "No recent dialogue"),
+            ("dragHint", "Point at the handle and hold grip to drag"),
+            ("anchorWrist", "Attach to wrist"),
+            ("anchorWorld", "Anchor in space"),
+            ("followView", "Follow view"),
+            ("controlBusy", "Working"),
+            ("waitingContent", "Enabled, waiting for content"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.into(), v.into()))
+        .collect();
         controls.items[4].requested = view.ocr.gesture;
         controls.items[4].effective = view.ocr.gesture;
         controls.items[4].hidden = !view.ocr_available && !view.vision_available;
@@ -202,6 +234,14 @@ impl Preview {
         dashboard.set_interactive(true);
         let mut engine = GpuUiEngine::new();
         let _ = engine.text.set_locale(&view.locale);
+        let mut edit_config = VrOverlayConfig {
+            enabled: true,
+            ..Default::default()
+        };
+        edit_config.headset.width_m = 1.20;
+        edit_config.wrist.width_m = 0.32;
+        edit_config.wrist_menu.enabled = true;
+        edit_config.wrist_menu.width_m = 0.28;
         let mut preview = Self {
             session: 0,
             live,
@@ -230,12 +270,15 @@ impl Preview {
             cursor: None,
             placement,
             placement_revision: 0,
+            layout_edit: LayoutEditSession::default(),
+            edit_config,
+            edit_pending_commit: None,
             reader: Default::default(),
             vision: View {
                 mode: ViewMode::Vision,
                 source: "What does this panel show?".into(),
                 translation: String::new(),
-                translation_label: String::new(),
+                translation_label: "answer".into(),
                 title: "visionTitle".into(),
                 status: "complete".into(),
                 detail: String::new(),
@@ -243,12 +286,14 @@ impl Preview {
                 block_count: 1,
                 page: 0,
                 pinned: false,
-                world_anchored: false,
+                world_anchored: true,
                 follow_view: false,
                 source_only: false,
                 language_count: 1,
                 hovered: None,
             },
+            vision_pose: Some(dialogue::in_front(head_pose())),
+            vision_drag: None,
             page_count: 1,
             closed: false,
             source: "Welcome to VRCS.\n欢迎使用 VRCS。".into(),
@@ -264,9 +309,66 @@ impl Preview {
         preview
     }
 
+    fn surface_dimensions(&self) -> (u32, u32) {
+        self.draw_list
+            .as_ref()
+            .filter(|_| {
+                self.surface
+                    .as_ref()
+                    .is_some_and(|s| s.key.generation == self.generation)
+            })
+            .map(|draw| (draw.width, draw.height))
+            .or_else(|| self.surface_id().map(SurfaceId::size))
+            .unwrap_or((0, 0))
+    }
+
     fn info(&self) -> Info {
         let p = self.placement.lock().expect("vr placement lock");
-        let (width, height) = self.surface_id().map_or((0, 0), SurfaceId::size);
+        let (width, height) = self.surface_dimensions();
+        let edit_mode = self.layout_edit.is_active()
+            || self.layout_edit.phase == EditPhase::WaitingForDashboardClose;
+        let (mode, follow_view, dragging, pose) = if matches!(self.panel, 5 | 9) {
+            let mode = if self.vision.world_anchored {
+                Mode::World
+            } else {
+                Mode::Wrist
+            };
+            let pose = self
+                .vision_drag
+                .as_ref()
+                .map(|d| d.pose)
+                .or_else(|| {
+                    self.vision
+                        .world_anchored
+                        .then_some(self.vision_pose)
+                        .flatten()
+                })
+                .or_else(|| self.tracking.then(wrist_pose));
+            (
+                mode,
+                self.vision.world_anchored && self.vision.follow_view,
+                self.vision_drag.is_some(),
+                pose,
+            )
+        } else if self.panel == 13 {
+            (
+                p.display_mode(),
+                false,
+                self.layout_edit.grabbing_target().is_some(),
+                self.layout_edit
+                    .toolbar_pose
+                    .or_else(|| self.tracking.then(head_pose)),
+            )
+        } else {
+            (
+                p.display_mode(),
+                p.display_mode() == Mode::World && p.follow_view(),
+                p.dragging().is_some()
+                    || (self.layout_edit.is_active()
+                        && self.layout_edit.grabbing_target().is_some()),
+                p.absolute_pose().or_else(|| self.tracking.then(wrist_pose)),
+            )
+        };
         Info {
             session: self.session,
             live: self.live,
@@ -278,18 +380,21 @@ impl Preview {
             dark: self.controls.dark,
             fail_save: self.fail_save,
             tracking: self.tracking,
-            mode: p.display_mode(),
-            dragging: p.dragging().is_some(),
-            busy: p.busy(),
-            pose: p.absolute_pose().or_else(|| self.tracking.then(wrist_pose)),
+            mode,
+            follow_view,
+            edit_mode,
+            dragging,
+            busy: p.busy() || self.layout_edit.is_saving(),
+            pose,
             last_action: self.last_action.clone(),
             frame_id: self.frame_id,
             width,
             height,
-            has_pointer: matches!(self.panel, 0 | 1 | 2 | 4 | 5 | 9),
+            has_pointer: matches!(self.panel, 0 | 1 | 2 | 4 | 5 | 9 | 13 | 14)
+                || (self.panel == 3 && self.layout_edit.is_active()),
             pointer: self.surface.as_ref().and_then(|s| s.pointer),
             menu_pointer: self.panel == 0,
-            can_scroll: matches!(self.panel, 2 | 4 | 5 | 9)
+            can_scroll: matches!(self.panel, 2 | 4 | 5 | 9 | 14)
                 || (self.panel == 1 && self.view.player_audio_notice.is_some()),
             closed: self.closed,
         }
@@ -303,6 +408,8 @@ impl Preview {
             .lock()
             .expect("vr placement lock")
             .cancel_drag();
+        self.layout_edit.cancel_grab();
+        self.vision_drag = None;
         self.hover = None;
         self.pressed = None;
         self.hold_progress = None;
@@ -311,7 +418,7 @@ impl Preview {
     }
 
     fn layout_changed(&mut self) {
-        if self.panel == 0 {
+        if self.panel == 0 && !self.layout_edit.is_active() {
             self.cancel();
         }
         self.revision += 1;
@@ -349,6 +456,10 @@ impl Preview {
         self.reader.sync(1, &blocks);
         self.vision.page = 0;
         self.vision.pinned = false;
+        self.vision.world_anchored = true;
+        self.vision.follow_view = false;
+        self.vision_pose = Some(dialogue::in_front(head_pose()));
+        self.vision_drag = None;
         self.vision.status = match scene {
             Scene::Busy => "requesting",
             Scene::Error | Scene::Unavailable | Scene::Timeout => "visionError",
@@ -367,6 +478,23 @@ impl Preview {
         };
         if scene == Scene::Partial {
             self.vision.translation = "## Streaming answer\n\nThe panel shows".into();
+        }
+        if self.panel == 13 {
+            if !self.layout_edit.is_active() {
+                self.layout_edit
+                    .enter(&self.edit_config, false, Some(head_pose()));
+                self.layout_edit.selected = Some(EditTarget::Headset);
+            }
+            self.layout_edit.error = if scene == Scene::Error {
+                Some("Synthetic layout save failed".into())
+            } else {
+                None
+            };
+            if scene == Scene::Empty {
+                self.layout_edit.selected = None;
+            } else if self.layout_edit.selected.is_none() {
+                self.layout_edit.selected = Some(EditTarget::Headset);
+            }
         }
         self.layout_changed();
     }
@@ -402,6 +530,11 @@ impl Preview {
                 self.advance = 0;
                 self.closed = false;
                 self.generation += 1;
+                if panel == 13 && !self.layout_edit.is_active() {
+                    self.layout_edit
+                        .enter(&self.edit_config, false, Some(head_pose()));
+                    self.layout_edit.selected = Some(EditTarget::Headset);
+                }
                 self.layout_changed();
             }
             Operation::Scene { scene } => self.set_scene(scene),
@@ -419,6 +552,11 @@ impl Preview {
             }
             Operation::Advance => {
                 self.advance += 1;
+                if self.layout_edit.phase == EditPhase::WaitingForDashboardClose {
+                    self.layout_edit
+                        .on_dashboard_visibility(false, Some(head_pose()));
+                    self.last_action = "Dashboard closed; layout edit active".into();
+                }
                 if self.scene == Scene::Partial {
                     self.vision
                         .translation
@@ -441,8 +579,8 @@ impl Preview {
                     self.players.error =
                         Some("Timeout: previous personnel settings retained".into());
                 }
-                // Dialogue toolbar identity is independent of streaming body text.
-                if self.panel != 2 {
+                // Dialogue and VisionDraft toolbar/capsule identity stays stable during streaming.
+                if !matches!(self.panel, 2 | 12) {
                     self.layout_changed();
                 } else {
                     self.dirty = true;
@@ -473,6 +611,11 @@ impl Preview {
                     .lock()
                     .expect("vr placement lock")
                     .reset_tracking();
+                self.layout_edit.cancel_grab();
+                self.vision.world_anchored = false;
+                self.vision.follow_view = false;
+                self.vision_pose = None;
+                self.vision_drag = None;
                 self.generation += 1;
                 self.menu_ui = Default::default();
                 self.layout_changed();
@@ -480,7 +623,27 @@ impl Preview {
                     "Synthetic tracking origin reset; previous world pose discarded".into();
             }
             Operation::Place { mode } => {
-                if let Some(effect) = self.place(mode) {
+                if matches!(self.panel, 5 | 9) {
+                    if !self.tracking {
+                        self.last_action = "Synthetic tracking is unavailable".into();
+                    } else {
+                        self.vision_drag = None;
+                        match mode {
+                            Mode::Wrist => {
+                                self.vision.world_anchored = false;
+                                self.vision.follow_view = false;
+                                self.vision_pose = None;
+                                self.last_action = "Vision card attached to wrist".into();
+                            }
+                            Mode::World => {
+                                self.vision.world_anchored = true;
+                                self.vision_pose = Some(dialogue::in_front(head_pose()));
+                                self.last_action = "Vision card anchored in world space".into();
+                            }
+                        }
+                        self.layout_changed();
+                    }
+                } else if let Some(effect) = self.place(mode) {
                     effects.push(effect);
                 }
             }
@@ -495,6 +658,24 @@ impl Preview {
                 self.translation = translation;
                 self.dirty = true;
             }
+            Operation::EditMode { enabled } => {
+                if enabled {
+                    self.layout_edit
+                        .enter(&self.edit_config, false, Some(head_pose()));
+                    self.layout_edit.selected = Some(match self.panel {
+                        0 => EditTarget::WristMenu,
+                        2 => EditTarget::Wrist,
+                        _ => EditTarget::Headset,
+                    });
+                    self.closed = false;
+                    self.last_action = "Layout edit mode enabled".into();
+                } else {
+                    self.layout_edit.cancel();
+                    self.edit_pending_commit = None;
+                    self.last_action = "Layout edit mode disabled".into();
+                }
+                self.layout_changed();
+            }
         }
         Ok(effects)
     }
@@ -504,6 +685,8 @@ impl Preview {
             surface: match self.panel {
                 0 => Surface::Menu,
                 2 => Surface::Dialogue,
+                3 => Surface::Headset,
+                13 => Surface::EditToolbar,
                 _ => Surface::Reader,
             },
             generation: u64::from(self.generation),
@@ -520,12 +703,14 @@ impl Preview {
             0 => Some(SurfaceId::Menu),
             1 => Some(SurfaceId::Dashboard),
             2 => Some(SurfaceId::Dialogue),
-            3 => Some(SurfaceId::Headset),
+            3 | 12 => Some(SurfaceId::Headset),
             4 | 5 | 9 => Some(SurfaceId::Reader),
             6 => Some(SurfaceId::OcrSelection),
             7 => Some(SurfaceId::OcrResult),
             8 | 11 => Some(SurfaceId::OcrProgress),
             10 => Some(SurfaceId::DashboardThumbnail),
+            13 => Some(SurfaceId::EditToolbar),
+            14 => Some(SurfaceId::PlayerAudio),
             _ => None,
         }
     }
@@ -538,13 +723,16 @@ impl Preview {
     }
 
     fn input(&mut self, input: Input) -> Result<Vec<Effect>, String> {
-        let continuing_drag = self.panel == 2
+        let continuing_drag = (self.panel == 2
             && self
                 .placement
                 .lock()
                 .expect("vr placement lock")
                 .dragging()
-                .is_some();
+                .is_some())
+            || (matches!(self.panel, 5 | 9) && self.vision_drag.is_some())
+            || ((self.panel == 13 || self.layout_edit.is_active())
+                && self.layout_edit.grabbing_target().is_some());
         if input.panel != self.panel
             || input.generation != self.generation
             || input.revision != self.revision && !continuing_drag
@@ -566,9 +754,11 @@ impl Preview {
             return Ok(Vec::new());
         }
         let point = input.point;
+        let has_pointer = matches!(self.panel, 0 | 1 | 2 | 4 | 5 | 9 | 13 | 14)
+            || (self.panel == 3 && self.layout_edit.is_active());
         let cursor = point.filter(|point| {
             !self.closed
-                && matches!(self.panel, 0 | 1 | 2 | 4 | 5 | 9)
+                && has_pointer
                 && self.layout.as_ref().is_some_and(|layout| {
                     layout.key == self.surface_key()
                         && (self.panel == 1 || layout.pointer_contains(*point))
@@ -579,15 +769,38 @@ impl Preview {
         let point = cursor;
         let mut effects = Vec::new();
         let key = self.key();
+        let edit_routing =
+            self.panel == 13 || (self.layout_edit.is_active() && matches!(self.panel, 0 | 2 | 3));
         let hit = point.and_then(|point| {
-            if self.closed && matches!(self.panel, 4 | 5 | 9) {
+            if self.closed && matches!(self.panel, 4 | 5 | 9 | 13 | 14) {
                 return None;
             }
-            let region = self
+            let layout = self
                 .layout
                 .as_ref()
-                .filter(|layout| layout.key == self.surface_key())?
-                .hit(point)?;
+                .filter(|layout| layout.key == self.surface_key())?;
+            let region = if edit_routing {
+                match self.panel {
+                    0 => {
+                        if layout.hit(point) == Some(60) {
+                            60
+                        } else {
+                            0
+                        }
+                    }
+                    2 | 3 => {
+                        if layout.hit(point) == Some(1) {
+                            1
+                        } else {
+                            0
+                        }
+                    }
+                    13 => layout.hit(point).unwrap_or(0),
+                    _ => return None,
+                }
+            } else {
+                layout.hit(point)?
+            };
             Some(Hit {
                 key,
                 region,
@@ -601,7 +814,8 @@ impl Preview {
             grip: Some(input.buttons & 2 != 0),
             hit,
         };
-        let can_recenter = self.panel == 0
+        let can_recenter = !edit_routing
+            && self.panel == 0
             && self.controls.items[0].requested
             && matches!(
                 self.layout
@@ -616,7 +830,7 @@ impl Preview {
                 let placement = self.placement.lock().expect("vr placement lock");
                 placement.display_mode() == Mode::World && !placement.busy()
             };
-        let mut output = self.router.step(&[sample], &[key]);
+        let mut output = self.router.step_mode(&[sample], &[key], edit_routing);
         let now = Instant::now();
         if can_recenter && let Some(event) = self.router.long_press(now) {
             output.events.push(event);
@@ -644,11 +858,138 @@ impl Preview {
         let controller = synthetic_controller(input);
         {
             let mut p = self.placement.lock().expect("vr placement lock");
-            if self.panel == 2 && p.dragging().is_some() {
+            if self.panel == 2 && !edit_routing && p.dragging().is_some() {
                 p.drag(1, controller);
             }
         }
+        if matches!(self.panel, 5 | 9)
+            && let Some(drag) = &mut self.vision_drag
+        {
+            drag.pose = transform::compose(controller, drag.relative);
+            self.dirty = true;
+        }
+        if edit_routing && let Some(grab_target) = self.layout_edit.grabbing_target() {
+            let ray = match grab_target {
+                GrabTarget::Component(target) => {
+                    let (panel_world, width_m, aspect) = self.edit_target_geometry(target);
+                    panel_world
+                        .and_then(|pw| point.map(|pt| synthetic_edit_ray(pw, pt, width_m, aspect)))
+                }
+                GrabTarget::Toolbar => None,
+            };
+            let anchor = match grab_target {
+                GrabTarget::Component(EditTarget::Wrist | EditTarget::WristMenu) => {
+                    Some(wrist_pose())
+                }
+                _ => None,
+            };
+            if self.layout_edit.update_drag(
+                1,
+                controller,
+                ray,
+                Some(head_pose()),
+                anchor,
+                0.0,
+                0.016,
+            ) {
+                self.dirty = true;
+            }
+        }
         for event in output.events {
+            if edit_routing {
+                match (self.panel, event.kind) {
+                    (0 | 2 | 3, Kind::Grab) => {
+                        let target = match self.panel {
+                            0 => EditTarget::WristMenu,
+                            2 => EditTarget::Wrist,
+                            _ => EditTarget::Headset,
+                        };
+                        let resize_id = if self.panel == 0 { 60 } else { 1 };
+                        let (panel_world, width_m, aspect) = self.edit_target_geometry(target);
+                        if let Some(panel_world) = panel_world {
+                            if event.hit.region == resize_id {
+                                let ray = synthetic_edit_ray(
+                                    panel_world,
+                                    event.hit.point,
+                                    width_m,
+                                    aspect,
+                                );
+                                if self.layout_edit.begin_resize(target, 1, ray, panel_world) {
+                                    self.pressed = Some(resize_id);
+                                    self.last_action = format!("Layout edit: resizing {target:?}");
+                                }
+                            } else if self.layout_edit.begin_move(
+                                GrabTarget::Component(target),
+                                1,
+                                controller,
+                                panel_world,
+                            ) {
+                                self.pressed = Some(0);
+                                self.last_action = format!("Layout edit: moving {target:?}");
+                            }
+                            self.dirty = true;
+                        }
+                    }
+                    (0 | 2 | 3, Kind::Release) => {
+                        self.pressed = None;
+                        self.layout_edit.end_grab(1, Some(head_pose()));
+                        self.last_action = "Layout edit: placement updated".into();
+                        self.layout_changed();
+                    }
+                    (0 | 2 | 3, Kind::Cancel) => {
+                        self.pressed = None;
+                        self.layout_edit.cancel_grab();
+                        self.layout_changed();
+                    }
+                    (13, Kind::Grab) => {
+                        if let Some(panel_world) = self.layout_edit.toolbar_pose {
+                            self.pressed = Some(0);
+                            self.layout_edit.begin_move(
+                                GrabTarget::Toolbar,
+                                1,
+                                controller,
+                                panel_world,
+                            );
+                            self.last_action = "Layout edit toolbar: moving".into();
+                            self.dirty = true;
+                        }
+                    }
+                    (13, Kind::Release) => {
+                        self.pressed = None;
+                        self.layout_edit.end_grab(1, Some(head_pose()));
+                        self.last_action = "Layout edit toolbar: positioned".into();
+                        self.layout_changed();
+                    }
+                    (13, Kind::Cancel) => {
+                        self.pressed = None;
+                        self.layout_edit.cancel_grab();
+                        self.layout_changed();
+                    }
+                    (13, Kind::Down) => {
+                        self.pressed = Some(event.hit.region);
+                    }
+                    (13, Kind::Up) => {
+                        self.pressed = None;
+                        let act = match event.hit.region {
+                            1 => Some(EditToolbarAction::ToggleAutoLevel),
+                            2 => Some(EditToolbarAction::ToggleFaceHead),
+                            3 => Some(EditToolbarAction::ToggleVisible(EditTarget::Headset)),
+                            4 => Some(EditToolbarAction::ToggleVisible(EditTarget::Wrist)),
+                            5 => Some(EditToolbarAction::ToggleVisible(EditTarget::WristMenu)),
+                            6 => Some(EditToolbarAction::ResetSelected),
+                            7 => Some(EditToolbarAction::ResetAll),
+                            8 => Some(EditToolbarAction::Cancel),
+                            9 => Some(EditToolbarAction::Save),
+                            _ => None,
+                        };
+                        if let Some(act) = act {
+                            self.handle_edit_toolbar_action(act);
+                        }
+                    }
+                    _ => self.pressed = None,
+                }
+                continue;
+            }
             match self.panel {
                 0 => match event.kind {
                     Kind::Down => self.pressed = Some(event.hit.region),
@@ -729,22 +1070,167 @@ impl Preview {
                         effects.push(Effect::Placement(request));
                     }
                 }
-                4 | 5 | 9 => {
-                    let action = self.reader_hit(event.hit.point).map(|v| v.1);
-                    let point = event.hit.point.map(|v| v * 1024.);
-                    let event = match event.kind {
-                        Kind::Down => LaserEvent::Down { device: 1, point },
-                        Kind::Up => LaserEvent::Up { device: 1, point },
-                        _ => LaserEvent::Leave,
-                    };
-                    if let Some(action) = self.pointer.event(event, action) {
-                        self.reader_action(action);
+                4 | 5 | 9 => match event.kind {
+                    Kind::Grab
+                        if matches!(self.panel, 5 | 9)
+                            && event.hit.region == READER_DRAG_REGION =>
+                    {
+                        let panel = self.vision_pose.unwrap_or_else(wrist_pose);
+                        self.vision_drag = Some(VisionPreviewDrag {
+                            relative: transform::compose(transform::inverse(controller), panel),
+                            pose: panel,
+                        });
+                        self.pressed = Some(READER_DRAG_REGION);
+                        self.last_action = "Synthetic vision card: dragging".into();
+                        self.dirty = true;
                     }
-                }
+                    Kind::Release if matches!(self.panel, 5 | 9) => {
+                        self.pressed = None;
+                        if let Some(drag) = self.vision_drag.take() {
+                            self.vision_pose = Some(drag.pose);
+                            self.vision.world_anchored = true;
+                            self.last_action =
+                                "Synthetic vision card: anchored in world space".into();
+                            self.layout_changed();
+                        }
+                    }
+                    Kind::Cancel => {
+                        self.pressed = None;
+                        self.vision_drag = None;
+                        self.pointer.event(LaserEvent::Leave, None);
+                        self.dirty = true;
+                    }
+                    Kind::Down | Kind::Up => {
+                        self.pressed = (event.kind == Kind::Down).then_some(event.hit.region);
+                        let action = self.reader_hit(event.hit.point).map(|v| v.1);
+                        let point = event.hit.point.map(|v| v * 1024.);
+                        let laser = match event.kind {
+                            Kind::Down => LaserEvent::Down { device: 1, point },
+                            Kind::Up => LaserEvent::Up { device: 1, point },
+                            _ => LaserEvent::Leave,
+                        };
+                        if let Some(action) = self.pointer.event(laser, action) {
+                            self.reader_action(action);
+                        }
+                    }
+                    _ => {
+                        self.pressed = None;
+                    }
+                },
+                14 => match event.kind {
+                    Kind::Down => self.pressed = Some(event.hit.region),
+                    Kind::Up => {
+                        self.pressed = None;
+                        match event.hit.region {
+                            0 => {
+                                self.closed = true;
+                                self.last_action = "Player audio consent cancelled".into();
+                            }
+                            1 => {
+                                self.closed = true;
+                                self.last_action = "Player audio consent confirmed".into();
+                            }
+                            2 => {
+                                GpuUiEngine::apply_scroll(
+                                    SurfaceId::PlayerAudio,
+                                    -0.85,
+                                    self.surface.as_ref().map(|s| &s.view),
+                                    &mut self.runtime,
+                                );
+                                self.last_action = "Player audio consent scrolled up".into();
+                            }
+                            3 => {
+                                GpuUiEngine::apply_scroll(
+                                    SurfaceId::PlayerAudio,
+                                    0.85,
+                                    self.surface.as_ref().map(|s| &s.view),
+                                    &mut self.runtime,
+                                );
+                                self.last_action = "Player audio consent scrolled down".into();
+                            }
+                            _ => {}
+                        }
+                        self.dirty = true;
+                    }
+                    _ => self.pressed = None,
+                },
                 _ => {}
             }
         }
         Ok(effects)
+    }
+
+    fn edit_target_geometry(&self, target: EditTarget) -> (Option<Pose>, f32, f32) {
+        let draft = self.layout_edit.draft.as_ref();
+        match target {
+            EditTarget::Headset => (
+                self.layout_edit.headset_world_pose(head_pose()),
+                draft.map_or(self.edit_config.headset.width_m, |d| d.headset.width_m),
+                1024.0 / 1360.0,
+            ),
+            EditTarget::Wrist => (
+                self.layout_edit.wrist_world_pose(wrist_pose()),
+                draft.map_or(self.edit_config.wrist.width_m, |d| d.wrist.width_m),
+                1.0,
+            ),
+            EditTarget::WristMenu => (
+                self.layout_edit.wrist_menu_world_pose(wrist_pose()),
+                draft.map_or(self.edit_config.wrist_menu.width_m, |d| {
+                    d.wrist_menu.width_m
+                }),
+                1.0,
+            ),
+        }
+    }
+
+    fn commit_layout_edit(&mut self) {
+        if self.live {
+            self.layout_edit.cancel();
+            self.edit_pending_commit = None;
+            self.last_action = "Layout edit save requires a real SteamVR headset".into();
+            if self.panel == 13 {
+                self.closed = true;
+            }
+            self.layout_changed();
+            return;
+        }
+        match self.layout_edit.begin_commit(1) {
+            Ok(Some(req)) => {
+                self.edit_pending_commit = Some((req.id, Instant::now()));
+                self.last_action = "Mock layout edit: saving".into();
+            }
+            Ok(None) => {
+                self.last_action = "Layout edit: no changes to save".into();
+                if self.panel == 13 {
+                    self.closed = true;
+                }
+            }
+            Err(error) => {
+                self.last_action = format!("Layout edit save error: {error}");
+            }
+        }
+        self.layout_changed();
+    }
+
+    fn handle_edit_toolbar_action(&mut self, act: EditToolbarAction) {
+        match act {
+            EditToolbarAction::Save => self.commit_layout_edit(),
+            EditToolbarAction::Cancel => {
+                self.layout_edit
+                    .apply_toolbar_action(EditToolbarAction::Cancel);
+                self.edit_pending_commit = None;
+                self.last_action = "Layout edit cancelled".into();
+                if self.panel == 13 {
+                    self.closed = true;
+                }
+                self.layout_changed();
+            }
+            other => {
+                self.layout_edit.apply_toolbar_action(other);
+                self.last_action = format!("Layout edit toolbar: {other:?}");
+                self.layout_changed();
+            }
+        }
     }
 
     fn reader_hit(&self, point: [f32; 2]) -> Option<(u8, Action)> {
@@ -762,6 +1248,15 @@ impl Preview {
                     self.vision.page = (self.vision.page + 1).min(self.page_count.saturating_sub(1))
                 }
                 Action::TogglePin => self.vision.pinned = !self.vision.pinned,
+                Action::AnchorWrist => {
+                    self.vision_drag = None;
+                    self.vision.world_anchored = false;
+                    self.vision.follow_view = false;
+                    self.vision_pose = None;
+                }
+                Action::ToggleFollowView if self.vision.world_anchored => {
+                    self.vision.follow_view = !self.vision.follow_view;
+                }
                 _ => {}
             }
         }
@@ -815,6 +1310,30 @@ impl Preview {
             return vec![Effect::Control(control)];
         }
         match action {
+            EnterLayoutEdit => {
+                self.layout_edit
+                    .enter(&self.edit_config, true, Some(head_pose()));
+                self.dashboard.ui.display_editor = None;
+                self.dashboard.ui.picker = None;
+                self.last_action =
+                    "Layout edit requested (click Advance to close dashboard banner)".into();
+                Vec::new()
+            }
+            CommitLayoutEdit => {
+                self.commit_layout_edit();
+                Vec::new()
+            }
+            CancelLayoutEdit => {
+                self.layout_edit.cancel();
+                self.edit_pending_commit = None;
+                self.last_action = "Layout edit cancelled".into();
+                Vec::new()
+            }
+            ResetLayoutEdit => {
+                self.layout_edit.reset_all();
+                self.last_action = "Layout edit reset all".into();
+                Vec::new()
+            }
             RecenterDialogue => self.place(Mode::World).into_iter().collect(),
             AttachDialogue => self.place(Mode::Wrist).into_iter().collect(),
             OpenOcrBindings => {
@@ -963,6 +1482,28 @@ impl Preview {
                 self.dirty = true;
             }
         }
+        if let Some((req_id, at)) = self.edit_pending_commit
+            && at.elapsed() >= Duration::from_millis(300)
+        {
+            self.edit_pending_commit = None;
+            if self.fail_save {
+                self.layout_edit
+                    .resolve_commit(req_id, Some("Synthetic layout save failed".into()));
+                self.last_action = "Mock layout edit save failed".into();
+            } else {
+                if let Some(draft) = &self.layout_edit.draft {
+                    self.edit_config.headset = draft.headset.clone();
+                    self.edit_config.wrist = draft.wrist.clone();
+                    self.edit_config.wrist_menu = draft.wrist_menu.clone();
+                }
+                self.layout_edit.resolve_commit(req_id, None);
+                self.last_action = "Mock layout edit saved".into();
+                if self.panel == 13 {
+                    self.closed = true;
+                }
+            }
+            self.layout_changed();
+        }
         if !self.live {
             self.view.wrist.enabled = self.controls.items[0].requested;
             self.view.headset.enabled = self.controls.items[1].requested;
@@ -979,6 +1520,12 @@ impl Preview {
             self.view.wrist.follow_view = placement.follow_view();
         }
         self.dashboard.update_view(&self.view);
+        self.dashboard.ui.edit_active = self.layout_edit.is_active();
+        self.dashboard.ui.edit_waiting_close =
+            self.layout_edit.phase == EditPhase::WaitingForDashboardClose;
+        self.dashboard.ui.edit_dirty = self.layout_edit.is_dirty();
+        self.dashboard.ui.edit_saving = self.layout_edit.is_saving();
+        self.dashboard.ui.edit_error = self.layout_edit.error.clone();
         let mut placement = self.placement.lock().expect("vr placement lock");
         if self.tracking {
             placement.update_head(head_pose());
@@ -994,7 +1541,9 @@ impl Preview {
                 players: self.players.clone(),
                 ui: self.menu_ui.clone(),
                 hold_progress: self.hold_progress,
-                edit_mode: None,
+                edit_mode: self
+                    .layout_edit
+                    .surface_overlay(EditTarget::WristMenu, &self.view.labels),
             },
             1 => SurfaceView::Dashboard {
                 dark: self.controls.dark,
@@ -1038,7 +1587,9 @@ impl Preview {
                     error: p.error.clone(),
                     font_size: 28,
                     opacity: 0.94,
-                    edit_mode: None,
+                    edit_mode: self
+                        .layout_edit
+                        .surface_overlay(EditTarget::Wrist, &self.view.labels),
                 }
             }
             3 => SurfaceView::Headset {
@@ -1073,7 +1624,9 @@ impl Preview {
                 lines_per_language: 2,
                 font_size: 38,
                 opacity: 0.65,
-                edit_mode: None,
+                edit_mode: self
+                    .layout_edit
+                    .surface_overlay(EditTarget::Headset, &self.view.labels),
             },
             4 | 5 | 9 => {
                 let mut reader = if self.panel == 4 {
@@ -1157,6 +1710,66 @@ impl Preview {
                 dark: self.controls.dark,
                 progress: sample_key_progress(self.scene, self.advance),
             },
+            12 => {
+                let placeholder = if self.scene == Scene::Expired {
+                    String::new()
+                } else {
+                    self.view.labels.wrist_reader.text("listening").to_owned()
+                };
+                let text = match self.scene {
+                    Scene::Empty | Scene::Expired => String::new(),
+                    Scene::Long => format!(
+                        "{} {}",
+                        self.source.replace('\n', " ").repeat(10),
+                        self.translation.replace('\n', " ").repeat(10)
+                    ),
+                    Scene::Partial => {
+                        let extra = " show when streaming".repeat(self.advance % 4);
+                        format!("What does this panel{extra}")
+                    }
+                    _ => {
+                        if self.advance > 0 {
+                            format!("{} ({})", self.source, self.advance)
+                        } else {
+                            self.source.clone()
+                        }
+                    }
+                };
+                SurfaceView::VisionDraft {
+                    dark: self.controls.dark,
+                    text,
+                    placeholder,
+                    font_size: 38,
+                    opacity: 0.92,
+                }
+            }
+            13 => {
+                let mut toolbar = self
+                    .layout_edit
+                    .toolbar_view(&self.view.labels)
+                    .unwrap_or_else(|| {
+                        let mut fallback = LayoutEditSession::default();
+                        fallback.enter(&self.edit_config, false, Some(head_pose()));
+                        fallback
+                            .toolbar_view(&self.view.labels)
+                            .expect("active fallback toolbar")
+                    });
+                if self.scene == Scene::Busy {
+                    toolbar.saving = true;
+                    toolbar.status_label = self.view.labels.saving.clone();
+                }
+                if self.scene == Scene::Error && toolbar.error.is_none() {
+                    toolbar.error = Some("Synthetic layout save failed".into());
+                }
+                SurfaceView::EditToolbar {
+                    dark: self.controls.dark,
+                    toolbar,
+                }
+            }
+            14 => SurfaceView::PlayerAudio {
+                dark: self.controls.dark,
+                notice: sample_player_audio_prompt(self.scene, self.advance),
+            },
             _ => return None,
         })
     }
@@ -1214,9 +1827,8 @@ impl Preview {
         }
         #[cfg(windows)]
         {
-            let surface_id = self.surface_id().ok_or("Unknown preview panel")?;
-            let (w, h) = surface_id.size();
             let draw = self.draw_list.as_ref().ok_or("Missing preview draw list")?;
+            let (w, h) = (draw.width, draw.height);
             let rgba = PREVIEW_GPU.with(|cell| -> Result<Vec<u8>, String> {
                 let mut slot = cell.borrow_mut();
                 let gpu = match slot.as_mut() {
@@ -1271,6 +1883,53 @@ fn synthetic_controller(input: Input) -> Pose {
             -input.depth.clamp(0.2, 3.),
         ],
     )
+}
+fn synthetic_edit_ray(panel_world: Pose, point: [f32; 2], width_m: f32, aspect: f32) -> Pose {
+    let height_m = width_m / aspect.max(0.1);
+    let x = (point[0] - 0.5) * width_m;
+    let y = (0.5 - point[1]) * height_m;
+    transform::compose(panel_world, transform::matrix(0.0, 0.0, 0.0, [x, y, 1.0]))
+}
+fn sample_player_audio_prompt(scene: Scene, advance: usize) -> player_audio_ui::Prompt {
+    let remaining_seconds = if scene == Scene::Busy {
+        5u32.saturating_sub(advance as u32)
+    } else {
+        0
+    };
+    let section_count = if scene == Scene::Long { 6 } else { 2 };
+    let sections = (0..section_count)
+        .map(|i| player_audio_ui::Section {
+            title: format!("Section {}: Audio processing scope", i + 1),
+            paragraphs: vec![
+                "Only explicitly selected player audio tracks are transcribed and translated."
+                    .into(),
+                if scene == Scene::Long {
+                    "You can pause, hide, or disable individual players at any time from the wrist menu or desktop app."
+                        .into()
+                } else {
+                    "Audio data is processed strictly according to your active ASR provider."
+                        .into()
+                },
+            ],
+        })
+        .collect();
+    player_audio_ui::Prompt {
+        request_id: 1,
+        title: "Player audio consent".into(),
+        intro: "Review how per-player VRChat audio capture works before enabling it.".into(),
+        sections,
+        remaining_seconds,
+        reading_status: if remaining_seconds > 0 {
+            format!("Please read ({remaining_seconds}s)")
+        } else {
+            "Ready".into()
+        },
+        confirm: "Confirm".into(),
+        cancel: "Cancel".into(),
+        previous: "Previous".into(),
+        next: "Next".into(),
+        scroll_hint: "Scroll to read".into(),
+    }
 }
 fn sample_answer(long: bool) -> String {
     let answer = "## VR overlay\n\nThe panel keeps recent **transcriptions** and translations visible.\n\n- Trigger: activate a button\n- Grip: move the dialogue panel\n\n| Mode | Anchor |\n| --- | --- |\n| Wrist | Controller |\n| World | Tracking space |\n\n```rust\nlet overlay = \"VRCS\";\n```\n\n> Game movement continues while you use the panel.\n\n";
@@ -1926,13 +2585,20 @@ pub fn setup(app: &tauri::AppHandle, live: bool) -> Result<(), Box<dyn std::erro
     if std::env::var_os("VRCS_VR_SURFACE_SMOKE").is_some() {
         let mut preview = Preview::new(false, Arc::new(Mutex::new(Placement::default())));
         let mut views = Vec::new();
-        for panel in [0, 2, 3, 5, 8, 10] {
+        for panel in [0, 2, 3, 5, 8, 10, 12, 13] {
+            if panel == 13 {
+                preview
+                    .layout_edit
+                    .enter(&preview.edit_config, false, Some(head_pose()));
+                preview.layout_edit.selected = Some(EditTarget::Headset);
+            }
             preview.panel = panel;
             views.push((
                 preview.surface_id().unwrap(),
                 preview.surface_view().unwrap(),
             ));
         }
+        preview.layout_edit.cancel();
         preview.panel = 0;
         preview.menu_ui.apply(
             &wrist_menu::Command::Page(wrist_menu::Page::Players),
@@ -2880,5 +3546,198 @@ mod tests {
         apply(&mut p, Operation::Scroll { delta: 0.4 });
         assert!(p.runtime.scroll_y > scroll_before);
         assert!(p.info().frame_id > frame_before);
+    }
+
+    #[test]
+    fn vision_draft_panel_renders_placeholder_text_and_expired_states() {
+        let mut p = mock();
+        apply(&mut p, Operation::Select { panel: 12 });
+        assert_eq!(p.surface_id(), Some(SurfaceId::Headset));
+        let view = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
+        assert_eq!(view["kind"], "vision_draft");
+        assert!(!view["text"].as_str().unwrap().is_empty());
+
+        apply(
+            &mut p,
+            Operation::Scene {
+                scene: Scene::Empty,
+            },
+        );
+        let view = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
+        assert_eq!(view["text"], "");
+        assert!(!view["placeholder"].as_str().unwrap().is_empty());
+
+        apply(
+            &mut p,
+            Operation::Scene {
+                scene: Scene::Expired,
+            },
+        );
+        let view = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
+        assert_eq!(view["text"], "");
+        assert_eq!(view["placeholder"], "");
+    }
+
+    #[test]
+    fn vision_card_supports_world_drag_wrist_anchor_and_follow_view() {
+        let mut p = mock();
+        apply(&mut p, Operation::Select { panel: 5 });
+        assert_eq!(p.info().mode, Mode::World);
+        assert!(!p.info().follow_view);
+
+        // Toggle follow-view (region 10).
+        let follow_pt = region_center(&p, 10);
+        for buttons in [0, 1, 0] {
+            let sample = input(&p, follow_pt, buttons);
+            apply(&mut p, Operation::Pointer { input: sample });
+        }
+        assert!(p.info().follow_view);
+
+        // Attach to wrist (region 9).
+        let wrist_pt = region_center(&p, 9);
+        for buttons in [0, 1, 0] {
+            let sample = input(&p, wrist_pt, buttons);
+            apply(&mut p, Operation::Pointer { input: sample });
+        }
+        assert_eq!(p.info().mode, Mode::Wrist);
+        assert!(!p.info().follow_view);
+
+        // Drag title handle (READER_DRAG_REGION) with grip and release to re-anchor in world.
+        let drag_pt = region_center(&p, READER_DRAG_REGION);
+        let drag_idle = input(&p, drag_pt, 0);
+        apply(&mut p, Operation::Pointer { input: drag_idle });
+        let drag_down = input(&p, drag_pt, 2);
+        apply(&mut p, Operation::Pointer { input: drag_down });
+        assert!(p.info().dragging);
+        let mut moved = input(&p, [0.75, 0.3], 2);
+        moved.depth = 1.6;
+        apply(&mut p, Operation::Pointer { input: moved });
+        moved.buttons = 0;
+        apply(&mut p, Operation::Pointer { input: moved });
+        assert!(!p.info().dragging);
+        assert_eq!(p.info().mode, Mode::World);
+        assert_ne!(p.info().pose, Some(wrist_pose()));
+    }
+
+    #[test]
+    fn layout_edit_mode_and_toolbar_sync_with_dashboard_and_overlays() {
+        let mut p = mock();
+        apply(&mut p, Operation::Select { panel: 1 });
+        let enter_region = p
+            .layout
+            .as_ref()
+            .unwrap()
+            .regions
+            .iter()
+            .find(|r| {
+                matches!(
+                    r.dashboard,
+                    Some(super::super::dashboard::DashboardCommand::Action(
+                        DashboardAction::EnterLayoutEdit
+                    ))
+                )
+            })
+            .expect("enter layout edit button")
+            .clone();
+        let enter_pt = bounds_center(enter_region.bounds);
+        for buttons in [0, 1, 0] {
+            let sample = input(&p, enter_pt, buttons);
+            apply(&mut p, Operation::Pointer { input: sample });
+        }
+        assert!(p.info().edit_mode);
+        assert!(p.dashboard.ui.edit_waiting_close);
+        apply(&mut p, Operation::Advance);
+        assert!(p.dashboard.ui.edit_active);
+        assert!(!p.dashboard.ui.edit_waiting_close);
+
+        for panel in [0, 2, 3] {
+            apply(&mut p, Operation::Select { panel });
+            let view = serde_json::to_value(&p.surface.as_ref().unwrap().view).unwrap();
+            assert!(!view["edit_mode"].is_null());
+        }
+
+        // Move headset in edit mode so draft becomes dirty, then test EditToolbar save & failure.
+        let before_x = p.layout_edit.draft.as_ref().unwrap().headset.offset_x_m;
+        let center_pt = [0.5, 0.5];
+        for (point, buttons) in [
+            (center_pt, 0),
+            (center_pt, 1),
+            ([0.7, 0.5], 1),
+            ([0.7, 0.5], 0),
+        ] {
+            let sample = input(&p, point, buttons);
+            apply(&mut p, Operation::Pointer { input: sample });
+        }
+        let after_x = p.layout_edit.draft.as_ref().unwrap().headset.offset_x_m;
+        assert_ne!(after_x, before_x);
+        assert!(p.layout_edit.is_dirty());
+
+        apply(&mut p, Operation::Select { panel: 13 });
+        let auto_level_pt = region_center(&p, 1);
+        for buttons in [0, 1, 0] {
+            let sample = input(&p, auto_level_pt, buttons);
+            apply(&mut p, Operation::Pointer { input: sample });
+        }
+        assert!(p.layout_edit.auto_level);
+
+        apply(&mut p, Operation::SaveFailure { enabled: true });
+        let save_pt = region_center(&p, 9);
+        for buttons in [0, 1, 0] {
+            let sample = input(&p, save_pt, buttons);
+            apply(&mut p, Operation::Pointer { input: sample });
+        }
+        assert!(p.layout_edit.is_saving());
+        p.edit_pending_commit.as_mut().unwrap().1 = Instant::now() - Duration::from_secs(1);
+        p.refresh();
+        p.render().unwrap();
+        assert!(!p.layout_edit.is_saving());
+        assert!(p.layout_edit.error.is_some());
+        assert!(!p.info().closed);
+
+        apply(&mut p, Operation::SaveFailure { enabled: false });
+        let save_pt = region_center(&p, 9);
+        for buttons in [0, 1, 0] {
+            let sample = input(&p, save_pt, buttons);
+            apply(&mut p, Operation::Pointer { input: sample });
+        }
+        p.edit_pending_commit.as_mut().unwrap().1 = Instant::now() - Duration::from_secs(1);
+        p.refresh();
+        p.render().unwrap();
+        assert!(!p.info().edit_mode);
+        assert!(p.info().closed);
+    }
+
+    #[test]
+    fn ocr_result_uses_dynamic_texture_dimensions_for_readback() {
+        let mut p = mock();
+        apply(&mut p, Operation::Select { panel: 7 });
+        let draw = p.draw_list.as_ref().unwrap();
+        let info = p.info();
+        assert_eq!((info.width, info.height), (draw.width, draw.height));
+        assert_ne!((info.width, info.height), SurfaceId::OcrResult.size());
+        let rgba = p.render_rgba().unwrap();
+        assert_eq!(rgba.len(), (info.width * info.height * 4) as usize);
+    }
+
+    #[test]
+    fn player_audio_panel_scrolls_and_confirms() {
+        let mut p = mock();
+        apply(&mut p, Operation::Select { panel: 14 });
+        apply(&mut p, Operation::Scene { scene: Scene::Long });
+        assert!(p.info().can_scroll);
+        assert!(p.runtime.scroll_height > p.runtime.client_height);
+        let next_pt = region_center(&p, 3);
+        for buttons in [0, 1, 0] {
+            let sample = input(&p, next_pt, buttons);
+            apply(&mut p, Operation::Pointer { input: sample });
+        }
+        assert!(p.runtime.scroll_y > 0.0);
+
+        let confirm_pt = region_center(&p, 1);
+        for buttons in [0, 1, 0] {
+            let sample = input(&p, confirm_pt, buttons);
+            apply(&mut p, Operation::Pointer { input: sample });
+        }
+        assert!(p.info().closed);
     }
 }

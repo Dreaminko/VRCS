@@ -18,6 +18,8 @@ interface Info {
   fail_save: boolean;
   tracking: boolean;
   mode: string;
+  follow_view: boolean;
+  edit_mode: boolean;
   dragging: boolean;
   busy: boolean;
   pose: number[][] | null;
@@ -45,6 +47,9 @@ const panels = [
   "问答录音 / 确认",
   "Dashboard 缩略图",
   "Key 获取进度",
+  "视觉问答草稿胶囊",
+  "布局编辑工具栏",
+  "玩家音频确认",
 ];
 
 const scenes = [
@@ -317,7 +322,7 @@ export function VrPreview() {
             />}
           </div>}
         </div>
-        <p className="vr-preview-hint">左键 = Trigger；滚轮滚动对话 / OCR / 问答内容；右键抓取字幕把手，滚轮调深度，释放后固定；Esc 取消。先移入再按下。</p>
+        <p className="vr-preview-hint">左键 = Trigger；滚轮滚动对话 / OCR / 问答 / 音频确认内容；右键抓取字幕或视觉问答把手，滚轮调深度，释放后固定；Esc 取消。先移入再按下。</p>
         <output className={error ? "vr-preview-output is-error" : "vr-preview-output"} role={error ? "alert" : "status"} aria-live="polite">
           {error || info?.last_action || "正在连接预览窗口…"}
         </output>
@@ -335,9 +340,13 @@ export function VrPreview() {
             <input type="checkbox" checked={info?.dark ?? false} disabled={!ready} onChange={(e) => send({ type: "dark", enabled: e.target.checked })} />
             深色面板
           </label>
+          <label className="vr-preview-check">
+            <input type="checkbox" checked={info?.edit_mode ?? false} disabled={!ready} onChange={(e) => send({ type: "edit_mode", enabled: e.target.checked })} />
+            布局编辑模式
+          </label>
         </section>
         <section>
-          <h2>字幕位置</h2>
+          <h2>{info?.panel === 5 || info?.panel === 9 ? "卡片位置" : "字幕位置"}</h2>
           <div className="vr-preview-actions">
             <button className="secondary-button" disabled={!ready || info?.busy} onClick={() => send({ type: "place", mode: "wrist" })}>
               <Hand size={15} />回到手腕
@@ -346,7 +355,7 @@ export function VrPreview() {
               移到面前
             </button>
           </div>
-          <p>{info?.dragging ? "抓取中" : info?.busy ? "正在保存锚定模式" : info?.mode === "world" ? "固定在空间" : "固定在手腕"}</p>
+          <p>{info?.dragging ? "抓取中" : info?.busy ? "正在保存锚定模式" : info?.mode === "world" ? (info?.follow_view ? "固定在空间（跟随视角）" : "固定在空间") : "固定在手腕"}</p>
           <label className="vr-preview-range">
             深度 {depth.toFixed(2)} m
             <input
