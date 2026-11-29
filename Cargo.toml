@@ -26,6 +26,11 @@ windows = "0.62"
 [workspace.lints.cargo]
 unused_dependencies = "warn"
 
+# Keep file/line stack traces while avoiding MSVC LNK1318 PDB limits from full
+# CodeView type debug info in large dev builds.
+[profile.dev]
+debug = "line-tables-only"
+
 # Match ONNX Runtime's C++ runtime while retaining application debug builds.
 [profile.dev.package.openvr_sys]
 opt-level = 1
