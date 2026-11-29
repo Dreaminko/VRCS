@@ -853,7 +853,7 @@
         "display_seconds": "Answer display time (s)",
         "displayMode": "VR answer display",
         "displayModes": {
-          "world": "World-space floating card",
+          "world": "Floating card",
           "wrist": "Wrist panel"
         }
       },
@@ -977,7 +977,6 @@
         },
         "wristTitle": "OCR wrist panel",
         "wristPosition": "Position and rotation",
-        "wristSharedPositionHint": "Shares position, hand, and width with the wrist conversation overlay.",
         "results": "Region translations: {{completed}} completed, {{failed}} failed",
         "errors": {
           "timeout": "The task timed out. Scan again.",
@@ -995,10 +994,9 @@
         "displayMode": "VR result display",
         "displayModes": {
           "wrist": "Wrist panel",
-          "stereo": "Original text position (both eyes)"
+          "stereo": "Overlay display"
         },
         "device": "Local OCR device",
-        "deviceDescription": "DirectML uses a compatible GPU on Windows. If GPU loading or recognition fails, OCR falls back to CPU.",
         "useVisionModel": "Use vision model",
         "useVisionModelDescription": "Use a multimodal vision LLM for OCR recognition and translation instead of local text-only OCR.",
         "visionModel": "Vision model",

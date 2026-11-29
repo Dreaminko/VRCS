@@ -118,7 +118,6 @@ export function VisionSettingsCard({ config, vrAvailable, disabled, hideVrSceneC
           <RangeField label={t("settings.vision.display_seconds")} value={config.display_seconds}
             {...VISION_LIMITS.display_seconds} disabled={disabled || !vrAvailable} formatValue={(value) => `${value}s`}
             onCommit={(display_seconds) => onChange({ display_seconds })} />
-          {(config.display_mode ?? "world") === "wrist" && <p className="vision-settings-note">{t("settings.vrOcr.wristSharedPositionHint")}</p>}
           <div className="vr-overlay-field-grid">
             <RangeField label={t("settings.vrOverlay.fontSize")} value={wrist.font_size_px} min={18} max={72} step={1}
               disabled={disabled} formatValue={(value) => `${value}px`} onCommit={(font_size_px) => updateWrist({ font_size_px })} />

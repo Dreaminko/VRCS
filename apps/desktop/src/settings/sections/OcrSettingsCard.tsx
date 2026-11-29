@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Eye, Glasses, Monitor, Plus, RectangleGoggles, ScanEye, ScanText, Trash2 } from "lucide-react";
+import { Eye, Monitor, Plus, RectangleGoggles, ScanEye, ScanText, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { request } from "../../core-client/transport";
 import { scanDesktopOcr } from "../../ocr/api";
@@ -109,6 +109,10 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
       targets: [...config.targets, { target_language, use_default_model: true, backend: "api", profile_id: null, model: "", thinking_enabled: false }],
     });
   };
+  const timeoutField = (
+    <RangeField label={t("settings.vrOcr.timeout")} value={config.timeout_seconds} min={5} max={120} step={5}
+      disabled={disabled} formatValue={(value) => `${value}s`} onCommit={(timeout_seconds) => onChange({ timeout_seconds })} />
+  );
   return (
     <section className="vr-overlay-card" aria-labelledby="ocr-heading">
       <header className="vr-overlay-card-heading vr-overlay-feature-heading">
@@ -161,31 +165,29 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
               </button>
             </section>
           </>}
-          {needsLocalRuntime && <>
-            <Select label={t("settings.vrOcr.device")} value={config.device}
-              helper={t("settings.vrOcr.deviceDescription")}
-              options={[
-                { value: "cpu", label: "CPU" },
-                { value: "directml", label: "GPU (DirectML)", disabled: !core?.inference.ocr_directml.supported,
-                  description: !core?.inference.ocr_directml.supported ? t("platform.directml_unsupported") : undefined },
-              ]}
-              disabled={disabled} onChange={(device) => onChange({ device: device as VrOcrSettings["device"] })} />
+          {needsLocalRuntime ? <>
+            <div className="vr-overlay-field-grid">
+              <Select label={t("settings.vrOcr.device")} value={config.device}
+                options={[
+                  { value: "cpu", label: "CPU" },
+                  { value: "directml", label: "GPU (DirectML)", disabled: !core?.inference.ocr_directml.supported,
+                    description: !core?.inference.ocr_directml.supported ? t("platform.directml_unsupported") : undefined },
+                ]}
+                disabled={disabled} onChange={(device) => onChange({ device: device as VrOcrSettings["device"] })} />
+              {timeoutField}
+            </div>
             {execution?.active_device && <p role="status">
               {t("settings.vrOcr.activeDevice", { device: execution.active_device === "directml" ? "GPU (DirectML)" : "CPU" })}
             </p>}
             {execution?.fallback_reason && <p className="vr-overlay-native-error" role="status" data-tooltip={execution.fallback_reason}>
               {t("settings.vrOcr.cpuFallback")}
             </p>}
-          </>}
+          </> : timeoutField}
           {!useVision && <TranslationRouteList title={t("settings.vrOcr.translation")} targets={config.targets}
             modelSelection={resolveModelSelection(config.model_selection ?? DEFAULT_MODEL_SELECTION, defaultModel)}
             profiles={profiles} disabled={disabled} onChange={(targets) => onChange({ targets })} />}
-          <div className="vr-overlay-range-grid">
-            <RangeField label={t("settings.vrOcr.timeout")} value={config.timeout_seconds} min={5} max={120} step={5}
-              disabled={disabled} formatValue={(value) => `${value}s`} onCommit={(timeout_seconds) => onChange({ timeout_seconds })} />
-            {!useVision && <RangeField label={t("settings.vrOcr.confidence")} value={config.minimum_confidence} min={0} max={1} step={0.05}
-              disabled={disabled} formatValue={(value) => `${Math.round(value * 100)}%`} onCommit={(minimum_confidence) => onChange({ minimum_confidence })} />}
-          </div>
+          {!useVision && <RangeField label={t("settings.vrOcr.confidence")} value={config.minimum_confidence} min={0} max={1} step={0.05}
+            disabled={disabled} formatValue={(value) => `${Math.round(value * 100)}%`} onCommit={(minimum_confidence) => onChange({ minimum_confidence })} />}
         </section>
         <section className="ocr-settings-group" aria-labelledby="ocr-desktop-heading">
           <header className="vr-overlay-card-heading vr-overlay-feature-heading">
@@ -257,8 +259,7 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
             </div>
             {config.display_mode === "wrist" && <section className="ocr-settings-group" aria-labelledby="ocr-wrist-heading">
               <header className="vr-overlay-card-heading">
-                <div><Glasses size={18} /><span><strong id="ocr-wrist-heading">{t("settings.vrOcr.wristTitle")}</strong>
-                  <small>{t("settings.vrOcr.wristSharedPositionHint")}</small></span></div>
+                <div><span><strong id="ocr-wrist-heading">{t("settings.vrOcr.wristTitle")}</strong></span></div>
               </header>
               <div className="vr-overlay-field-grid">
                 <RangeField label={t("settings.vrOverlay.fontSize")} value={wrist.font_size_px} min={18} max={72} step={1}

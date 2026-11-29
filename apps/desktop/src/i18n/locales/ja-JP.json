@@ -853,7 +853,7 @@
         "display_seconds": "回答の表示時間（秒）",
         "displayMode": "VR 回答の表示方法",
         "displayModes": {
-          "world": "ワールド空間フローティングカード",
+          "world": "フローティングカード",
           "wrist": "手首パネル"
         }
       },
@@ -977,7 +977,6 @@
         },
         "wristTitle": "OCR 手首パネル",
         "wristPosition": "位置と角度",
-        "wristSharedPositionHint": "手首会話パネルと位置・装着手・幅を共有します。",
         "results": "領域の翻訳：完了 {{completed}} 件、失敗 {{failed}} 件",
         "errors": {
           "timeout": "処理がタイムアウトしました。再スキャンしてください。",
@@ -995,10 +994,9 @@
         "displayMode": "VR 結果の表示方法",
         "displayModes": {
           "wrist": "手首パネル",
-          "stereo": "元の文字位置（両眼）"
+          "stereo": "オーバーレイ表示"
         },
         "device": "ローカル OCR の推論デバイス",
-        "deviceDescription": "DirectML は Windows 上の対応 GPU を使用します。GPU の読み込みや認識に失敗した場合、OCR は CPU に切り替わります。",
         "useVisionModel": "ビジョンモデルを使用",
         "useVisionModelDescription": "マルチモーダル LLM を使って OCR の文字認識と翻訳をまとめて実行します。",
         "visionModel": "ビジョン認識モデル",

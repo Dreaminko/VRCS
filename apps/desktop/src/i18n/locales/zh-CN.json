@@ -853,7 +853,7 @@
         "display_seconds": "回答显示时间（秒）",
         "displayMode": "VR 回答显示方式",
         "displayModes": {
-          "world": "世界空间悬浮卡片",
+          "world": "悬浮卡片",
           "wrist": "手腕面板"
         }
       },
@@ -977,7 +977,6 @@
         },
         "wristTitle": "OCR 手腕面板",
         "wristPosition": "位置与角度",
-        "wristSharedPositionHint": "固定位置、绑定手与宽度与手腕对话面板共享。",
         "results": "区域译文：{{completed}} 项成功，{{failed}} 项失败",
         "errors": {
           "timeout": "任务已超时，请重新识别。",
@@ -995,10 +994,9 @@
         "displayMode": "VR 结果显示方式",
         "displayModes": {
           "wrist": "手腕面板",
-          "stereo": "原文字位置（左右眼）"
+          "stereo": "叠加显示"
         },
         "device": "本地 OCR 推理设备",
-        "deviceDescription": "DirectML 使用 Windows 上的兼容 GPU。GPU 加载或识别失败时，OCR 会自动回退 CPU。",
         "useVisionModel": "使用视觉模型",
         "useVisionModelDescription": "使用多模态大语言模型直接完成 OCR 文本识别与翻译。",
         "visionModel": "视觉识别模型",
