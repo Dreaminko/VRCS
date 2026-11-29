@@ -1,4 +1,4 @@
-//! Floating layout edit toolbar (`960x260`).
+//! Floating layout edit toolbar (`960x272`).
 
 use cosmic_text::Align;
 use taffy::prelude::*;
@@ -144,13 +144,13 @@ pub fn render_edit_toolbar(
             justify_content: Some(JustifyContent::SpaceBetween),
             gap: Size {
                 width: length(0.0),
-                height: length(10.0),
+                height: length(12.0),
             },
             padding: Rect {
                 left: length(16.0),
                 right: length(16.0),
-                top: length(14.0),
-                bottom: length(14.0),
+                top: length(16.0),
+                bottom: length(16.0),
             },
             ..Default::default()
         },
@@ -257,8 +257,8 @@ pub fn render_edit_toolbar(
         single_line_style(20.0, 600, status_color, Align::Right),
     );
 
-    // Row 2: helper & visibility toggles (`regions 1..=5`).
-    let row_mid = ui.add_box(
+    // Row 2: helper toggles (`regions 1..=2`).
+    let row_helpers = ui.add_box(
         panel,
         Style {
             size: Size {
@@ -268,7 +268,7 @@ pub fn render_edit_toolbar(
             flex_direction: FlexDirection::Row,
             align_items: Some(AlignItems::Center),
             gap: Size {
-                width: length(8.0),
+                width: length(10.0),
                 height: length(0.0),
             },
             ..Default::default()
@@ -277,7 +277,7 @@ pub fn render_edit_toolbar(
     );
     add_pill_button(
         &mut ui,
-        row_mid,
+        row_helpers,
         state,
         1,
         &toolbar.label_auto_level,
@@ -289,7 +289,7 @@ pub fn render_edit_toolbar(
     );
     add_pill_button(
         &mut ui,
-        row_mid,
+        row_helpers,
         state,
         2,
         &toolbar.label_face_head,
@@ -299,9 +299,28 @@ pub fn render_edit_toolbar(
         toolbar.saving,
         true,
     );
+
+    // Row 3: target visibility toggles (`regions 3..=5`).
+    let row_targets = ui.add_box(
+        panel,
+        Style {
+            size: Size {
+                width: percent(1.0_f32),
+                height: length(52.0),
+            },
+            flex_direction: FlexDirection::Row,
+            align_items: Some(AlignItems::Center),
+            gap: Size {
+                width: length(10.0),
+                height: length(0.0),
+            },
+            ..Default::default()
+        },
+        BoxPaint::new(),
+    );
     add_pill_button(
         &mut ui,
-        row_mid,
+        row_targets,
         state,
         3,
         &toolbar.label_headset,
@@ -313,7 +332,7 @@ pub fn render_edit_toolbar(
     );
     add_pill_button(
         &mut ui,
-        row_mid,
+        row_targets,
         state,
         4,
         &toolbar.label_wrist,
@@ -325,7 +344,7 @@ pub fn render_edit_toolbar(
     );
     add_pill_button(
         &mut ui,
-        row_mid,
+        row_targets,
         state,
         5,
         &toolbar.label_wrist_menu,
@@ -336,13 +355,13 @@ pub fn render_edit_toolbar(
         true,
     );
 
-    // Row 3: reset / cancel / save (`regions 6..=9`).
+    // Row 4: reset / cancel / save (`regions 6..=9`).
     let row_bot = ui.add_box(
         panel,
         Style {
             size: Size {
                 width: percent(1.0_f32),
-                height: length(54.0),
+                height: length(52.0),
             },
             flex_direction: FlexDirection::Row,
             align_items: Some(AlignItems::Center),

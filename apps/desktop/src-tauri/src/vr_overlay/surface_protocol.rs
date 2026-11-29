@@ -70,7 +70,7 @@ impl SurfaceId {
             Self::Dashboard => (1440, 900),
             Self::DashboardThumbnail | Self::OcrSelection => (256, 256),
             Self::OcrResult => (2048, 2048),
-            Self::EditToolbar => (960, 260),
+            Self::EditToolbar => (960, 272),
         }
     }
     pub(crate) fn region_count(self) -> usize {
