@@ -120,8 +120,8 @@ pub fn render_reader(
         BoxPaint::new(),
     );
     let drag_region = crate::vr_overlay::surface_protocol::READER_DRAG_REGION;
-    let grip_hover = vision && state.hovered == Some(drag_region);
-    let grip_press = vision && state.pressed == Some(drag_region);
+    let grip_hover = state.hovered == Some(drag_region);
+    let grip_press = state.pressed == Some(drag_region);
     let title_bg = if grip_hover {
         theme.primary_softer
     } else {
@@ -134,10 +134,8 @@ pub fn render_reader(
     };
     let title_icon_fg = if grip_hover || grip_press {
         theme.primary_ink
-    } else if vision {
-        theme.text_secondary
     } else {
-        theme.primary_ink
+        theme.text_secondary
     };
     let title_row = ui.add_box(
         header,
@@ -151,39 +149,23 @@ pub fn render_reader(
             flex_grow: 1.0,
             min_size: Size {
                 width: length(0.0),
-                height: if vision { length(52.0) } else { auto() },
+                height: length(52.0),
             },
-            padding: if vision {
-                Rect {
-                    left: length(14.0),
-                    right: length(14.0),
-                    top: length(0.0),
-                    bottom: length(0.0),
-                }
-            } else {
-                Rect::zero()
+            padding: Rect {
+                left: length(14.0),
+                right: length(14.0),
+                top: length(0.0),
+                bottom: length(0.0),
             },
             ..Default::default()
         },
         BoxPaint::new().bg(title_bg).radius(26.0),
     );
-    if vision {
-        ui.set_region(title_row, RegionPayload::Simple(drag_region, false));
-        if grip_hover {
-            ui.set_tooltip(title_row, labels.text("dragHint"), true);
-        }
+    ui.set_region(title_row, RegionPayload::Simple(drag_region, false));
+    if grip_hover {
+        ui.set_tooltip(title_row, labels.text("dragHint"), true);
     }
-    ui.add_icon(
-        title_row,
-        if vision {
-            IconId::GripHorizontal
-        } else {
-            IconId::ScanEye
-        },
-        32.0,
-        1.8,
-        title_icon_fg,
-    );
+    ui.add_icon(title_row, IconId::GripHorizontal, 32.0, 1.8, title_icon_fg);
     ui.add_text(
         title_row,
         labels.text(&reader.title),
@@ -269,7 +251,7 @@ pub fn render_reader(
             },
             margin: Rect {
                 top: length(12.0),
-                bottom: length(20.0),
+                bottom: length(0.0),
                 left: length(0.0),
                 right: length(0.0),
             },
@@ -294,7 +276,7 @@ pub fn render_reader(
                     right: length(10.0),
                     left: length(0.0),
                     top: length(0.0),
-                    bottom: length(0.0),
+                    bottom: length(116.0),
                 },
                 flex_shrink: 0.0,
                 ..Default::default()
@@ -448,10 +430,25 @@ pub fn render_reader(
     }
 
     // Bottom capsule toolbar.
-    let toolbar = ui.add_box(
+    let toolbar_overlay = ui.add_box(
         panel,
         Style {
-            align_self: Some(AlignSelf::Center),
+            position: Position::Absolute,
+            inset: Rect {
+                left: length(24.0),
+                right: length(24.0),
+                top: auto(),
+                bottom: length(36.0),
+            },
+            flex_direction: FlexDirection::Row,
+            justify_content: Some(JustifyContent::Center),
+            ..Default::default()
+        },
+        BoxPaint::new(),
+    );
+    let toolbar = ui.add_box(
+        toolbar_overlay,
+        Style {
             flex_direction: FlexDirection::Row,
             align_items: Some(AlignItems::Center),
             gap: Size {
@@ -467,8 +464,8 @@ pub fn render_reader(
             ..Default::default()
         },
         BoxPaint::new()
-            .bg(theme.surface)
-            .border(2.0, theme.border)
+            .bg(theme.surface_elevated)
+            .border(2.0, theme.border_strong)
             .radius(999.0),
     );
 
@@ -542,38 +539,36 @@ pub fn render_reader(
         );
     }
 
-    if vision {
-        add_circle_button(
-            &mut ui,
-            toolbar,
-            state,
-            9,
-            68.0,
-            IconId::Hand,
-            40.0,
-            1.8,
-            !reader.world_anchored,
-            false,
-            false,
-            Some((labels.text("anchorWrist"), false)),
-            RegionPayload::Simple(9, true),
-        );
-        add_circle_button(
-            &mut ui,
-            toolbar,
-            state,
-            10,
-            68.0,
-            IconId::Eye,
-            40.0,
-            1.8,
-            reader.world_anchored && reader.follow_view,
-            false,
-            !reader.world_anchored,
-            Some((labels.text("followView"), false)),
-            RegionPayload::Simple(10, true),
-        );
-    }
+    add_circle_button(
+        &mut ui,
+        toolbar,
+        state,
+        9,
+        68.0,
+        IconId::Hand,
+        40.0,
+        1.8,
+        !reader.world_anchored,
+        false,
+        false,
+        Some((labels.text("anchorWrist"), false)),
+        RegionPayload::Simple(9, true),
+    );
+    add_circle_button(
+        &mut ui,
+        toolbar,
+        state,
+        10,
+        68.0,
+        IconId::Eye,
+        40.0,
+        1.8,
+        reader.world_anchored && reader.follow_view,
+        false,
+        !reader.world_anchored,
+        Some((labels.text("followView"), false)),
+        RegionPayload::Simple(10, true),
+    );
 
     add_circle_button(
         &mut ui,
@@ -1244,6 +1239,18 @@ pub fn build_player_audio_prompt(
         }
     }
 
+    ui.add_box(
+        panel,
+        Style {
+            size: Size {
+                width: percent(1.0),
+                height: length(2.0),
+            },
+            flex_shrink: 0.0,
+            ..Default::default()
+        },
+        BoxPaint::new().bg(theme.border),
+    );
     let footer = ui.add_box(
         panel,
         Style {
@@ -1252,15 +1259,9 @@ pub fn build_player_audio_prompt(
                 width: length(0.0),
                 height: length(12.0),
             },
-            padding: Rect {
-                top: length(16.0),
-                left: length(0.0),
-                right: length(0.0),
-                bottom: length(0.0),
-            },
             ..Default::default()
         },
-        BoxPaint::new().border(2.0, theme.border),
+        BoxPaint::new(),
     );
     ui.add_text(
         footer,

@@ -1163,6 +1163,23 @@ mod tests {
                 "missing EditToolbar region {id}"
             );
         }
+        let bounds = |id: u8| {
+            toolbar_layout
+                .regions
+                .iter()
+                .find(|r| r.id == id)
+                .unwrap()
+                .bounds
+        };
+        assert!((bounds(1)[1] - bounds(2)[1]).abs() < 1e-4);
+        assert!(bounds(1)[1] > bounds(0)[3]);
+        assert!((bounds(3)[1] - bounds(4)[1]).abs() < 1e-4);
+        assert!((bounds(3)[1] - bounds(5)[1]).abs() < 1e-4);
+        assert!(bounds(3)[1] > bounds(1)[3]);
+        assert!((bounds(6)[1] - bounds(7)[1]).abs() < 1e-4);
+        assert!((bounds(6)[1] - bounds(8)[1]).abs() < 1e-4);
+        assert!((bounds(6)[1] - bounds(9)[1]).abs() < 1e-4);
+        assert!(bounds(6)[1] > bounds(3)[3]);
 
         let headset_state = sample_state(SurfaceView::Headset {
             visibility: CaptionVisibility::default(),
@@ -1384,5 +1401,156 @@ mod tests {
         world_layout.validate(SurfaceId::Reader).unwrap();
         let world_ids: Vec<u8> = world_layout.regions.iter().map(|r| r.id).collect();
         assert_eq!(world_ids, vec![8, 9, 10, 6, 7]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reader_bottom_capsule_floats_over_viewport_for_vision_and_ocr() {
+        use super::draw::InstanceKind;
+        use crate::vr_overlay::ocr_wrist::{View as ReaderView, ViewMode};
+        use crate::vr_overlay::wrist_labels::WristLabels;
+
+        let mut engine = GpuUiEngine::new();
+        let now = Instant::now();
+        let long_text = (0..30)
+            .map(|i| format!("Line {i}: Detailed answer paragraph for floating capsule test."))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+
+        let make_state = |mode: ViewMode, status: &str, world_anchored: bool| {
+            sample_state(SurfaceView::Reader {
+                dark: false,
+                labels: WristLabels::default(),
+                reader: ReaderView {
+                    mode,
+                    source: "What does this say?".into(),
+                    translation: long_text.clone(),
+                    translation_label: "answer".into(),
+                    title: if mode == ViewMode::Vision {
+                        "visionTitle"
+                    } else {
+                        "ocrTitle"
+                    }
+                    .into(),
+                    status: status.into(),
+                    detail: String::new(),
+                    block_index: 0,
+                    block_count: 2,
+                    page: 0,
+                    pinned: false,
+                    world_anchored,
+                    follow_view: false,
+                    source_only: false,
+                    language_count: 2,
+                    hovered: None,
+                },
+                font_size: 26,
+                opacity: 0.94,
+            })
+        };
+
+        for (mode, status) in [(ViewMode::Vision, "complete"), (ViewMode::Ocr, "complete")] {
+            let mut rt = SurfaceRuntimeState::default();
+            let (layout, draw) =
+                engine.render_surface(&make_state(mode, status, false), &mut rt, now);
+            layout.validate(SurfaceId::Reader).unwrap();
+            assert!(
+                rt.client_height > 750.0,
+                "expected {:?} viewport ({}) to extend behind floating capsule",
+                mode,
+                rt.client_height
+            );
+
+            let (card_idx, card) = draw
+                .instances
+                .iter()
+                .enumerate()
+                .filter(|(_, i)| i.kind == InstanceKind::Rect as u32 && i.radii == [24.0; 4])
+                .next_back()
+                .expect("content card rect");
+            let (capsule_idx, capsule) = draw
+                .instances
+                .iter()
+                .enumerate()
+                .find(|(_, i)| i.kind == InstanceKind::Rect as u32 && i.radii == [999.0; 4])
+                .expect("bottom capsule rect");
+
+            assert!(capsule_idx > card_idx);
+            assert!(((capsule.rect[0] + capsule.rect[2] * 0.5) - 512.0).abs() < 1.0);
+            assert!(capsule.rect[1] < card.clip_rect[3]);
+            assert!(capsule.rect[1] + capsule.rect[3] < card.clip_rect[3]);
+        }
+
+        let mut ocr_rt = SurfaceRuntimeState::default();
+        let (ocr_wrist_layout, _) = engine.render_surface(
+            &make_state(ViewMode::Ocr, "complete", false),
+            &mut ocr_rt,
+            now,
+        );
+        let ocr_ids: Vec<u8> = ocr_wrist_layout.regions.iter().map(|r| r.id).collect();
+        assert_eq!(ocr_ids, vec![8, 1, 4, 9, 6, 7]);
+
+        let (ocr_world_layout, _) = engine.render_surface(
+            &make_state(ViewMode::Ocr, "complete", true),
+            &mut ocr_rt,
+            now,
+        );
+        let ocr_world_ids: Vec<u8> = ocr_world_layout.regions.iter().map(|r| r.id).collect();
+        assert_eq!(ocr_world_ids, vec![8, 1, 4, 9, 10, 6, 7]);
+    }
+
+    #[test]
+    fn player_audio_footer_uses_top_divider_without_outer_border() {
+        use super::draw::InstanceKind;
+        use super::theme::Theme;
+
+        let mut engine = GpuUiEngine::new();
+        let mut rt = SurfaceRuntimeState::default();
+        let now = Instant::now();
+        let theme = Theme::of(false);
+        let state = sample_state(SurfaceView::PlayerAudio {
+            dark: false,
+            notice: Prompt {
+                request_id: 1,
+                title: "Audio consent".into(),
+                intro: "Intro paragraph.".into(),
+                sections: vec![Section {
+                    title: "Section 1".into(),
+                    paragraphs: vec!["Paragraph 1.".into()],
+                }],
+                remaining_seconds: 0,
+                reading_status: "Ready".into(),
+                confirm: "Confirm".into(),
+                cancel: "Cancel".into(),
+                previous: "Prev".into(),
+                next: "Next".into(),
+                scroll_hint: "Scroll".into(),
+            },
+        });
+        let (layout, draw) = engine.render_surface(&state, &mut rt, now);
+        layout.validate(SurfaceId::PlayerAudio).unwrap();
+
+        let rects: Vec<_> = draw
+            .instances
+            .iter()
+            .filter(|i| i.kind == InstanceKind::Rect as u32)
+            .collect();
+        assert!(
+            rects.iter().any(|i| {
+                (i.rect[3] - 2.0).abs() < 0.5
+                    && i.border_width == 0.0
+                    && i.color == theme.border.premultiplied()
+                    && i.rect[2] > 500.0
+            }),
+            "expected a full-width 2px top divider above footer"
+        );
+        for rect in rects.iter().filter(|i| i.border_width > 0.0) {
+            assert!(
+                rect.radii == [28.0; 4] || rect.radii == [16.0; 4],
+                "unexpected bordered rect radii {:?} at {:?}",
+                rect.radii,
+                rect.rect
+            );
+        }
     }
 }

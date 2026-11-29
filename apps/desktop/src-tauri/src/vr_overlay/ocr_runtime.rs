@@ -8,9 +8,11 @@ use super::{
     ocr_status::{OcrState, OcrStatus, OcrWristState, failure_code},
     ocr_wrist::Button,
     ocr_wrist::{Action, LaserEvent, Pointer, Reader, View},
-    pose::SpaceId,
+    pose::{DeviceId, SpaceId},
     surface::{SurfaceHub, SurfaceRenderer, frame, render_ocr_result_direct},
-    surface_protocol::{SurfaceId, SurfaceKey, SurfaceView},
+    surface_protocol::{READER_DRAG_REGION, SurfaceId, SurfaceKey, SurfaceView},
+    transform,
+    vision_runtime::{VisionAnchor, VisionDrag, compute_vision_anchor},
 };
 use std::{
     cell::RefCell,
@@ -33,6 +35,7 @@ use vrcs_core::{
 };
 
 enum Update {
+    Anchor(u64, Option<VisionAnchor>),
     Phase(u64, Phase),
     Finished(u64, Result<OcrFrame, String>),
 }
@@ -136,6 +139,11 @@ pub struct OcrRuntime {
     wrist_hovered: Option<Action>,
     reader_dirty: bool,
     reader_surface: SurfaceRenderer,
+    reader_anchor: Option<VisionAnchor>,
+    reader_anchor_ready: bool,
+    reader_forced_wrist: bool,
+    reader_drag: Option<VisionDrag>,
+    head_pose: Option<[[f32; 4]; 3]>,
     encoder: Arc<tokio::sync::Semaphore>,
     local_detector_ready: Arc<AtomicBool>,
     local_detector_checked_at: Option<std::time::Instant>,
@@ -192,6 +200,11 @@ impl OcrRuntime {
             wrist_hovered: None,
             reader_dirty: false,
             reader_surface: SurfaceRenderer::new(SurfaceId::Reader),
+            reader_anchor: None,
+            reader_anchor_ready: false,
+            reader_forced_wrist: false,
+            reader_drag: None,
+            head_pose: None,
             encoder: Arc::new(tokio::sync::Semaphore::new(1)),
             local_detector_ready: Arc::new(AtomicBool::new(false)),
             local_detector_checked_at: None,
@@ -227,9 +240,91 @@ impl OcrRuntime {
     fn expired(&self, now: std::time::Instant, seconds: f32) -> bool {
         !self.reader.pinned
             && self.task.is_none()
+            && self.reader_drag.is_none()
             && self.displayed_at.is_some_and(|started| {
                 now.saturating_duration_since(started).as_secs_f32() > seconds
             })
+    }
+
+    fn reader_dragging(&self) -> bool {
+        self.reader_drag.is_some()
+    }
+
+    fn effective_wrist_config(
+        config: &VrOcrConfig,
+        subtitle_wrist: &vrcs_core::VrOverlayWristConfig,
+    ) -> vrcs_core::VrOcrWristConfig {
+        let mut config_wrist = vrcs_core::VrOcrWristConfig::from(subtitle_wrist);
+        if let Some(ocr_wrist) = &config.wrist {
+            config_wrist.opacity = ocr_wrist.opacity;
+            config_wrist.font_size_px = ocr_wrist.font_size_px;
+        }
+        config_wrist
+    }
+
+    fn reader_grab_start(
+        &mut self,
+        device: u32,
+        controller: [[f32; 4]; 3],
+        panel: [[f32; 4]; 3],
+        origin: SpaceId,
+        scene_pid: u32,
+        width_m: f32,
+    ) {
+        if self.reader_drag.is_some() {
+            return;
+        }
+        let (depth_m, stereo_measured) = self
+            .reader_anchor
+            .map_or((1.2, false), |a| (a.depth_m, a.stereo_measured));
+        self.reader_drag = Some(VisionDrag {
+            device,
+            relative: transform::compose(transform::inverse(controller), panel),
+            pose: panel,
+            origin,
+            scene_pid,
+            width_m,
+            depth_m,
+            stereo_measured,
+        });
+    }
+
+    fn reader_grab_move(&mut self, device: u32, controller: [[f32; 4]; 3]) {
+        if let Some(drag) = &mut self.reader_drag
+            && drag.device == device
+        {
+            drag.pose = transform::compose(controller, drag.relative);
+        }
+    }
+
+    fn reader_grab_release(&mut self, device: u32) {
+        let Some(drag) = self.reader_drag.take_if(|d| d.device == device) else {
+            return;
+        };
+        let follow_view = !self.reader_forced_wrist
+            && self.reader_anchor.is_some_and(|anchor| anchor.follow_view);
+        let head_relative = follow_view
+            .then(|| {
+                self.head_pose
+                    .map(|head| transform::compose(transform::inverse(head), drag.pose))
+            })
+            .flatten();
+        self.reader_anchor = Some(VisionAnchor {
+            origin: drag.origin,
+            scene_pid: drag.scene_pid,
+            pose: drag.pose,
+            width_m: drag.width_m,
+            depth_m: drag.depth_m,
+            stereo_measured: drag.stereo_measured,
+            follow_view,
+            head_relative,
+        });
+        self.reader_anchor_ready = true;
+        self.reader_forced_wrist = false;
+        self.reader_dirty = true;
+        if self.displayed_at.is_some() {
+            self.displayed_at = Some(std::time::Instant::now());
+        }
     }
 
     pub fn set_reader_labels(&mut self, labels: super::wrist_labels::WristLabels) {
@@ -278,6 +373,11 @@ impl OcrRuntime {
         self.wrist_pointer = Pointer::default();
         self.wrist_hovered = None;
         self.reader_dirty = true;
+        self.reader_anchor = None;
+        self.reader_anchor_ready = false;
+        self.reader_forced_wrist = false;
+        self.reader_drag = None;
+        self.head_pose = None;
         self.blocks = Default::default();
         self.status.block_count = 0;
         self.status.layout_limited = false;
@@ -456,40 +556,13 @@ impl OcrRuntime {
                     self.status.wrist_error = None;
                 })
         } else {
-            if business || self.reader_dirty {
-                self.reader_dirty = false;
-                self.update_wrist(app, backend, config, wrist)
-            } else {
-                self.reader_surface
-                    .refresh(
-                        app,
-                        backend,
-                        OverlayKind::OcrWrist,
-                        Some((
-                            super::surface_protocol::reader_hover(self.wrist_hovered),
-                            None,
-                            None,
-                        )),
-                    )
-                    .and_then(|visible| {
-                        self.status.wrist_state = if visible {
-                            OcrWristState::Visible
-                        } else {
-                            OcrWristState::Hidden
-                        };
-                        if visible {
-                            backend.show(OverlayKind::OcrWrist)
-                        } else {
-                            backend.hide(OverlayKind::OcrWrist);
-                            Ok(())
-                        }
-                    })
-            }
+            self.update_wrist(app, backend, config, wrist, business)
         };
         if let Err(error) = wrist_result {
             backend.reset(OverlayKind::OcrWrist);
             self.vision.invalidate_render();
             self.wrist_view = None;
+            self.reader_drag = None;
             if self.status.wrist_error.as_deref() != Some(error.as_str()) {
                 tracing::warn!(%error, "VR OCR result overlay unavailable");
             }
@@ -630,6 +703,66 @@ impl OcrRuntime {
         reading_focus
     }
 
+    fn handle_reader_pointer(
+        &mut self,
+        events: &[LaserEvent],
+        focused: bool,
+        backend: &Backend,
+        config: &VrOcrConfig,
+        subtitle_wrist: &vrcs_core::VrOverlayWristConfig,
+    ) -> bool {
+        self.head_pose = backend.ocr_tracking().ok().map(|t| t.0);
+        let mut pointer_events = Vec::with_capacity(events.len());
+        for event in events.iter().copied() {
+            match event {
+                LaserEvent::Grab { device } => {
+                    if self.status.wrist_state == OcrWristState::Visible
+                        && let (Ok((_, pid, origin)), Some(ctrl)) = (
+                            backend.ocr_tracking(),
+                            backend.controller_pose(DeviceId(device)),
+                        )
+                    {
+                        let current = (!self.reader_forced_wrist)
+                            .then_some(self.reader_anchor)
+                            .flatten();
+                        let wrist_cfg =
+                            Self::effective_wrist_config(config, subtitle_wrist).overlay_config();
+                        if let Some((panel, width_m)) = current
+                            .filter(|a| a.scene_pid == pid && a.origin == origin)
+                            .map(|a| (a.pose, a.width_m))
+                            .or_else(|| {
+                                backend
+                                    .wrist_pose(&wrist_cfg)
+                                    .map(|pose| (pose, wrist_cfg.width_m))
+                            })
+                        {
+                            self.reader_grab_start(device, ctrl.pose, panel, origin, pid, width_m);
+                            self.reader_dirty = true;
+                        }
+                    }
+                }
+                LaserEvent::Release { device } => self.reader_grab_release(device),
+                LaserEvent::Cancel { device } => {
+                    if self.reader_drag.take_if(|d| d.device == device).is_some() {
+                        self.reader_dirty = true;
+                    }
+                }
+                _ => pointer_events.push(event),
+            }
+        }
+        let reading_focus =
+            self.update_wrist_pointer(&pointer_events, focused || self.reader_dragging());
+        if let Some(device) = self.reader_drag.as_ref().map(|d| d.device) {
+            if let Some(ctrl) = backend.controller_pose(DeviceId(device)) {
+                self.reader_grab_move(device, ctrl.pose);
+            } else {
+                self.reader_drag = None;
+                self.reader_dirty = true;
+            }
+        }
+        reading_focus || self.reader_dragging()
+    }
+
     pub fn prepare_input(&mut self, backend: &mut Backend) -> Result<(), String> {
         if self.manifest.is_none() {
             self.manifest = Some(install_manifest(
@@ -655,6 +788,8 @@ impl OcrRuntime {
         self.selecting
             || self.vision.busy()
             || self.vision.needs_fast_tick()
+            || self.reader_drag.is_some()
+            || (!self.reader_forced_wrist && self.reader_anchor.is_some_and(|a| a.follow_view))
             || self.pending_capture.is_some()
     }
 
@@ -680,13 +815,14 @@ impl OcrRuntime {
             self.vision.pointer(&events, focused, backend, wrist);
             focused || self.vision.dragging() || events.iter().any(|event| event.point().is_some())
         } else {
-            self.update_wrist_pointer(&events, focused)
+            self.handle_reader_pointer(&events, focused, backend, config, wrist)
         };
         if !business
             && !focused
             && !self.selecting
             && !self.vision.busy()
             && !self.vision.dragging()
+            && !self.reader_dragging()
             && self.pending_capture.is_none()
             && !events.iter().any(|e| !matches!(e, LaserEvent::Leave))
         {
@@ -890,20 +1026,11 @@ impl OcrRuntime {
         if capture_requested {
             backend.hide(OverlayKind::OcrProgress);
             let started = std::time::Instant::now();
-            let capture_config = if config.display_mode == VrOcrDisplayMode::Stereo
-                && config.use_vision_model
-                && !self.local_detector_ready.load(Ordering::Acquire)
-            {
-                let mut single = config.clone();
-                single.display_mode = VrOcrDisplayMode::Wrist;
-                Some(single)
-            } else {
-                None
+            let capture_config = VrOcrConfig {
+                display_mode: VrOcrDisplayMode::Stereo,
+                ..config.clone()
             };
-            backend.begin_ocr_capture(
-                capture_config.as_ref().unwrap_or(config),
-                self.selection.as_ref(),
-            )?;
+            backend.begin_ocr_capture(&capture_config, self.selection.as_ref())?;
             self.pending_capture = Some(started);
         }
         if let Some(started) = self.pending_capture {
@@ -937,6 +1064,11 @@ impl OcrRuntime {
         self.sync_pipeline();
         while let Some(update) = self.next_current_update() {
             match update {
+                Update::Anchor(id, anchor) if id == self.status.scan_id => {
+                    self.reader_anchor = anchor;
+                    self.reader_anchor_ready = true;
+                    self.reader_dirty = true;
+                }
                 Update::Phase(id, phase) if id == self.status.scan_id => {
                     self.status.state = match phase {
                         Phase::WaitingWorker => OcrState::Recognizing,
@@ -1001,10 +1133,79 @@ impl OcrRuntime {
             self.clear();
             return;
         }
-        self.reader.act(action, self.wrist_pages);
+        match action {
+            Action::AnchorWrist => {
+                self.reader_drag = None;
+                self.reader_forced_wrist = true;
+                if let Some(anchor) = &mut self.reader_anchor {
+                    anchor.follow_view = false;
+                    anchor.head_relative = None;
+                }
+            }
+            Action::ToggleFollowView => {
+                if !self.reader_forced_wrist
+                    && let Some(anchor) = &mut self.reader_anchor
+                {
+                    anchor.follow_view = !anchor.follow_view;
+                    anchor.head_relative = if anchor.follow_view {
+                        self.head_pose
+                            .map(|head| transform::compose(transform::inverse(head), anchor.pose))
+                    } else {
+                        None
+                    };
+                }
+            }
+            _ => self.reader.act(action, self.wrist_pages),
+        }
         if self.displayed_at.is_some() {
             self.displayed_at = Some(std::time::Instant::now());
         }
+    }
+
+    fn place_reader(
+        &mut self,
+        backend: &mut Backend,
+        config_wrist: &vrcs_core::VrOcrWristConfig,
+        waiting_anchor: bool,
+    ) -> Result<bool, String> {
+        let placed_world = if let Some(drag) = &self.reader_drag {
+            backend.ensure_ocr_wrist_world(drag.origin, drag.pose, drag.width_m, true)?;
+            true
+        } else if !self.reader_forced_wrist
+            && let Some(anchor) = &mut self.reader_anchor
+        {
+            if let Ok((head, pid, origin)) = backend.ocr_tracking()
+                && pid == anchor.scene_pid
+                && origin == anchor.origin
+            {
+                self.head_pose = Some(head);
+                if anchor.follow_view {
+                    anchor.head_relative = anchor.head_relative.or_else(|| {
+                        Some(transform::compose(transform::inverse(head), anchor.pose))
+                    });
+                    if let Some(rel) = anchor.head_relative {
+                        anchor.pose = transform::compose(head, rel);
+                    }
+                }
+                backend.ensure_ocr_wrist_world(anchor.origin, anchor.pose, anchor.width_m, true)?;
+                true
+            } else {
+                self.reader_anchor = None;
+                self.reader_dirty = true;
+                false
+            }
+        } else {
+            false
+        };
+        if !placed_world {
+            if waiting_anchor {
+                return Ok(false);
+            }
+            if !backend.ensure_ocr_wrist(config_wrist, true)?.available {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     fn update_wrist(
@@ -1013,91 +1214,142 @@ impl OcrRuntime {
         backend: &mut Backend,
         config: &VrOcrConfig,
         subtitle_wrist: &vrcs_core::VrOverlayWristConfig,
+        business: bool,
     ) -> Result<(), String> {
-        let mut view = self.reader.view_with_labels(
-            self.status.state,
-            source_view(config),
-            config.display_mode == VrOcrDisplayMode::Stereo,
-            &self.reader_labels,
-        );
-        let visible = match config.display_mode {
-            VrOcrDisplayMode::Stereo => view.block_count > 0,
-            VrOcrDisplayMode::Wrist => {
-                view.block_count > 0
-                    || matches!(
-                        self.status.state,
-                        OcrState::LoadingModel
-                            | OcrState::Recognizing
-                            | OcrState::Translating
-                            | OcrState::NoText
-                            | OcrState::LowConfidence
-                            | OcrState::Error
-                            | OcrState::TimedOut
-                    )
+        let config_wrist = Self::effective_wrist_config(config, subtitle_wrist);
+        if !business && !self.reader_dirty {
+            if self.wrist_view.is_none() {
+                backend.hide(OverlayKind::OcrWrist);
+                self.status.wrist_state = OcrWristState::Hidden;
+                return Ok(());
             }
-        };
-        if !visible {
-            backend.reset(OverlayKind::OcrWrist);
-            self.wrist_view = None;
-            self.status.wrist_state = OcrWristState::Hidden;
+            if !self.place_reader(backend, &config_wrist, false)? {
+                backend.hide(OverlayKind::OcrWrist);
+                self.status.wrist_state = OcrWristState::DeviceUnavailable;
+                self.status.wrist_error = None;
+                return Ok(());
+            }
+            backend.set_opacity(OverlayKind::OcrWrist, config_wrist.opacity)?;
+            let hovered = super::surface_protocol::reader_hover(self.wrist_hovered);
+            let pressed = self.reader_drag.is_some().then_some(READER_DRAG_REGION);
+            let visible = self.reader_surface.refresh(
+                app,
+                backend,
+                OverlayKind::OcrWrist,
+                Some((hovered, pressed, None)),
+            )?;
+            self.status.wrist_state = if visible {
+                OcrWristState::Visible
+            } else {
+                OcrWristState::Hidden
+            };
+            if visible {
+                backend.show(OverlayKind::OcrWrist)
+            } else {
+                backend.hide(OverlayKind::OcrWrist);
+                Ok(())
+            }
+        } else {
+            self.reader_dirty = false;
+            let mut view = self.reader.view_with_labels(
+                self.status.state,
+                source_view(config),
+                config.display_mode == VrOcrDisplayMode::Stereo,
+                &self.reader_labels,
+            );
+            let visible = match config.display_mode {
+                VrOcrDisplayMode::Stereo => view.block_count > 0,
+                VrOcrDisplayMode::Wrist => {
+                    view.block_count > 0
+                        || matches!(
+                            self.status.state,
+                            OcrState::LoadingModel
+                                | OcrState::Recognizing
+                                | OcrState::Translating
+                                | OcrState::NoText
+                                | OcrState::LowConfidence
+                                | OcrState::Error
+                                | OcrState::TimedOut
+                        )
+                }
+            };
+            if !visible {
+                self.reader_drag = None;
+                backend.reset(OverlayKind::OcrWrist);
+                self.wrist_view = None;
+                self.status.wrist_state = OcrWristState::Hidden;
+                self.status.wrist_error = None;
+                return Ok(());
+            }
+            let waiting_anchor =
+                !self.reader_forced_wrist && !self.reader_anchor_ready && self.task.is_some();
+            if !self.place_reader(backend, &config_wrist, waiting_anchor)? {
+                backend.hide(OverlayKind::OcrWrist);
+                self.status.wrist_state = if waiting_anchor {
+                    OcrWristState::Hidden
+                } else {
+                    OcrWristState::DeviceUnavailable
+                };
+                self.status.wrist_error = None;
+                return Ok(());
+            }
+            if self.reader_drag.is_some() {
+                if let Some(prev) = &self.wrist_view {
+                    view.world_anchored = prev.world_anchored;
+                    view.follow_view = prev.follow_view;
+                }
+            } else {
+                view.world_anchored = !self.reader_forced_wrist && self.reader_anchor.is_some();
+                view.follow_view = !self.reader_forced_wrist
+                    && self.reader_anchor.is_some_and(|anchor| anchor.follow_view);
+            }
+            view.hovered = self.wrist_hovered;
+            let has_blocks = view.block_count > 0;
+            let hovered = super::surface_protocol::reader_hover(view.hovered);
+            let pressed = self.reader_drag.is_some().then_some(READER_DRAG_REGION);
+            let mut reader = view.clone();
+            reader.hovered = None;
+            let dark = app
+                .state::<super::runtime::Manager>()
+                .controls
+                .lock()
+                .map(|hub| hub.dark())
+                .unwrap_or(false);
+            let visible = self.reader_surface.present(
+                app,
+                backend,
+                OverlayKind::OcrWrist,
+                SurfaceView::Reader {
+                    dark,
+                    labels: self.reader_labels.clone(),
+                    reader,
+                    font_size: config_wrist.font_size_px,
+                    opacity: config.background_opacity,
+                },
+                hovered,
+                pressed,
+            )?;
+            self.wrist_buttons.clear();
+            if let Some(layout) = app.state::<SurfaceHub>().layout(SurfaceId::Reader) {
+                self.reader.clamp_page(layout.page_count);
+                self.wrist_pages = layout.page_count;
+                self.wrist_buttons = layout.reader_buttons();
+                self.wrist_view = Some(view);
+            }
+            backend.set_opacity(OverlayKind::OcrWrist, config_wrist.opacity)?;
+            if !visible {
+                backend.hide(OverlayKind::OcrWrist);
+                self.status.wrist_state = OcrWristState::Hidden;
+                return Ok(());
+            }
+            backend.show(OverlayKind::OcrWrist)?;
+            if has_blocks && let Some(feedback) = &mut self.feedback {
+                feedback.displayed();
+            }
+            self.status.wrist_state = OcrWristState::Visible;
             self.status.wrist_error = None;
-            return Ok(());
+            Ok(())
         }
-        let mut config_wrist = vrcs_core::VrOcrWristConfig::from(subtitle_wrist);
-        if let Some(ocr_wrist) = &config.wrist {
-            config_wrist.opacity = ocr_wrist.opacity;
-            config_wrist.font_size_px = ocr_wrist.font_size_px;
-        }
-        if !backend.ensure_ocr_wrist(&config_wrist, true)?.available {
-            self.status.wrist_state = OcrWristState::DeviceUnavailable;
-            self.status.wrist_error = None;
-            return Ok(());
-        }
-        view.hovered = self.wrist_hovered;
-        let has_blocks = view.block_count > 0;
-        let hovered = super::surface_protocol::reader_hover(view.hovered);
-        let mut reader = view.clone();
-        reader.hovered = None;
-        let dark = app
-            .state::<super::runtime::Manager>()
-            .controls
-            .lock()
-            .map(|hub| hub.dark())
-            .unwrap_or(false);
-        let visible = self.reader_surface.present(
-            app,
-            backend,
-            OverlayKind::OcrWrist,
-            SurfaceView::Reader {
-                dark,
-                labels: self.reader_labels.clone(),
-                reader,
-                font_size: config_wrist.font_size_px,
-                opacity: config.background_opacity,
-            },
-            hovered,
-            None,
-        )?;
-        self.wrist_buttons.clear();
-        if let Some(layout) = app.state::<SurfaceHub>().layout(SurfaceId::Reader) {
-            self.reader.clamp_page(layout.page_count);
-            self.wrist_pages = layout.page_count;
-            self.wrist_buttons = layout.reader_buttons();
-            self.wrist_view = Some(view);
-        }
-        backend.set_opacity(OverlayKind::OcrWrist, config_wrist.opacity)?;
-        if !visible {
-            backend.hide(OverlayKind::OcrWrist);
-            self.status.wrist_state = OcrWristState::Hidden;
-            return Ok(());
-        }
-        backend.show(OverlayKind::OcrWrist)?;
-        if has_blocks && let Some(feedback) = &mut self.feedback {
-            feedback.displayed();
-        }
-        self.status.wrist_state = OcrWristState::Visible;
-        self.status.wrist_error = None;
-        Ok(())
     }
 
     fn sync_progress(&mut self) {
@@ -1125,7 +1377,7 @@ impl OcrRuntime {
     fn next_current_update(&mut self) -> Option<Update> {
         while let Ok(update) = self.receiver.try_recv() {
             let id = match &update {
-                Update::Phase(id, _) | Update::Finished(id, _) => *id,
+                Update::Anchor(id, _) | Update::Phase(id, _) | Update::Finished(id, _) => *id,
             };
             if id == self.status.scan_id && self.capture.is_some() {
                 return Some(update);
@@ -1384,11 +1636,15 @@ impl OcrRuntime {
         ));
         self.capture = Some(metadata);
         // Keep stereo capture for epipolar ZNCC refinement; pixels are stripped after final layout.
-        self.source_capture = (config.display_mode == VrOcrDisplayMode::Stereo
-            && capture.eyes.len() >= 2)
-            .then(|| capture.clone());
+        let stereo_planes = config.display_mode == VrOcrDisplayMode::Stereo
+            && (!config.use_vision_model || self.local_detector_ready.load(Ordering::Acquire));
+        self.source_capture = (stereo_planes && capture.eyes.len() >= 2).then(|| capture.clone());
         let id = self.status.scan_id;
         let selection = self.selection.take();
+        self.reader_anchor = None;
+        self.reader_anchor_ready = selection.is_none();
+        self.reader_forced_wrist = false;
+        self.reader_drag = None;
         let sender = self.sender.clone();
         let encoder = self.encoder.clone();
         let completed_blocks = Arc::new(Mutex::new(ScanProgress::new(id)));
@@ -1408,8 +1664,13 @@ impl OcrRuntime {
                     .map_err(|_| "OCR encoder unavailable")?;
                 let encoding_capture = capture.clone();
                 let preparing_settings = settings.clone();
+                let anchor_sender = sender.clone();
                 let (images, crops) = tokio::task::spawn_blocking(move || {
                     let _permit = permit;
+                    let anchor = selection
+                        .as_ref()
+                        .and_then(|sel| compute_vision_anchor(&encoding_capture, sel));
+                    let _ = anchor_sender.try_send(Update::Anchor(id, anchor));
                     prepare_images(
                         &encoding_capture,
                         preparing_settings.ocr(),
@@ -2418,5 +2679,52 @@ mod tests {
         let mut invalid = moved;
         invalid[0][0] = f32::NAN;
         assert!(!tracking_valid(&reference, invalid, 1, SpaceId(1)));
+    }
+
+    #[test]
+    fn ocr_reader_world_anchor_follow_view_wrist_and_drag_rules() {
+        let mut runtime = OcrRuntime::new(None, None);
+        let now = std::time::Instant::now();
+        runtime.displayed_at = Some(now - std::time::Duration::from_secs(20));
+        runtime.head_pose = Some(transform::matrix(0., 0., 0., [0., 1.6, 0.]));
+        runtime.reader_anchor = Some(VisionAnchor {
+            origin: SpaceId(1),
+            scene_pid: 1,
+            pose: transform::matrix(0., 0., 0., [0.2, 1.4, -1.0]),
+            width_m: 0.45,
+            depth_m: 1.0,
+            stereo_measured: true,
+            follow_view: false,
+            head_relative: None,
+        });
+        runtime.reader_anchor_ready = true;
+        assert!(!runtime.needs_fast_tick());
+
+        runtime.reading_action(Action::ToggleFollowView);
+        assert!(runtime.reader_anchor.unwrap().follow_view);
+        assert!(runtime.reader_anchor.unwrap().head_relative.is_some());
+        assert!(runtime.needs_fast_tick());
+
+        runtime.reading_action(Action::AnchorWrist);
+        assert!(runtime.reader_forced_wrist);
+        assert!(!runtime.reader_anchor.unwrap().follow_view);
+        assert!(runtime.reader_anchor.unwrap().head_relative.is_none());
+        assert!(!runtime.needs_fast_tick());
+
+        let ctrl = transform::matrix(0., 0., 0., [0.3, 1.2, -0.4]);
+        let panel = transform::matrix(0., 0., 0., [0.0, 1.4, -1.0]);
+        runtime.reader_grab_start(2, ctrl, panel, SpaceId(1), 1, 0.45);
+        assert!(runtime.reader_dragging());
+        assert!(runtime.needs_fast_tick());
+        assert!(!runtime.expired(now, 15.0));
+
+        let moved_ctrl = transform::matrix(0., 0., 0., [0.5, 1.2, -0.4]);
+        runtime.reader_grab_move(2, moved_ctrl);
+        runtime.reader_grab_release(2);
+        assert!(!runtime.reader_dragging());
+        assert!(!runtime.reader_forced_wrist);
+        assert!(runtime.reader_anchor_ready);
+        let anchor = runtime.reader_anchor.unwrap();
+        assert!((anchor.pose[0][3] - 0.2).abs() < 1e-4);
     }
 }

@@ -32,15 +32,15 @@ pub(crate) struct VisionAnchor {
     pub head_relative: Option<[[f32; 4]; 3]>,
 }
 
-struct VisionDrag {
-    device: u32,
-    relative: [[f32; 4]; 3],
-    pose: [[f32; 4]; 3],
-    origin: SpaceId,
-    scene_pid: u32,
-    width_m: f32,
-    depth_m: f32,
-    stereo_measured: bool,
+pub(crate) struct VisionDrag {
+    pub device: u32,
+    pub relative: [[f32; 4]; 3],
+    pub pose: [[f32; 4]; 3],
+    pub origin: SpaceId,
+    pub scene_pid: u32,
+    pub width_m: f32,
+    pub depth_m: f32,
+    pub stereo_measured: bool,
 }
 
 enum Update {
