@@ -186,10 +186,9 @@ impl Network {
             return;
         }
         let offset = self.poll_offset % total;
-        for i in 0..total {
+        for (i, slot) in handles.iter_mut().enumerate().take(total) {
             let idx = (offset + i) % total;
-            handles[i] =
-                windows::Win32::Foundation::HANDLE(self.events[idx].0 as *mut std::ffi::c_void);
+            *slot = windows::Win32::Foundation::HANDLE(self.events[idx].0 as *mut std::ffi::c_void);
         }
         let waited =
             unsafe { WSAWaitForMultipleEvents(&handles[..total], false, timeout_ms, false) };

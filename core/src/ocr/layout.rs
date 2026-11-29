@@ -304,7 +304,8 @@ pub fn group_polygons(polygons: &[[[f32; 2]; 4]]) -> Vec<PolygonGroup> {
             regions.push(vec![line]);
         }
     }
-    let mut columns: Vec<(Bounds, Vec<(Bounds, Vec<PolyLine>)>)> = Vec::new();
+    type Region = (Bounds, Vec<PolyLine>);
+    let mut columns: Vec<(Bounds, Vec<Region>)> = Vec::new();
     for region in regions {
         let bounds = region
             .iter()

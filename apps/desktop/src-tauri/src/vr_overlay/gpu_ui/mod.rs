@@ -1465,8 +1465,7 @@ mod tests {
                 .instances
                 .iter()
                 .enumerate()
-                .filter(|(_, i)| i.kind == InstanceKind::Rect as u32 && i.radii == [24.0; 4])
-                .next_back()
+                .rfind(|(_, i)| i.kind == InstanceKind::Rect as u32 && i.radii == [24.0; 4])
                 .expect("content card rect");
             let (capsule_idx, capsule) = draw
                 .instances

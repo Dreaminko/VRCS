@@ -99,7 +99,7 @@ pub(super) fn encode_vision_png(image: &OcrImage) -> Result<Vec<u8>, String> {
             )
         } else {
             let mut rgb = Vec::with_capacity(image.width as usize * image.height as usize * 3);
-            for chunk in pixels.chunks_exact(4) {
+            for chunk in pixels.as_chunks::<4>().0 {
                 rgb.extend_from_slice(&chunk[..3]);
             }
             (image.width, image.height, rgb)
@@ -597,6 +597,7 @@ impl VrOcrService {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn process_vision_scan(
         &self,
         image: OcrImage,
@@ -643,15 +644,15 @@ impl VrOcrService {
         let parsed = parse_pure_blocks(config, &raw);
         let source_only = source_view(&config.ocr);
         for block in &parsed {
-            if let Some(r) = reporter.as_mut() {
-                if !source_only {
-                    r.translation(TranslationProgress::Registered);
-                    let failed = block
-                        .translations
-                        .iter()
-                        .all(|t| t.text.as_ref().is_none_or(|s| s.trim().is_empty()));
-                    r.translation(TranslationProgress::Finished(failed));
-                }
+            if let Some(r) = reporter.as_mut()
+                && !source_only
+            {
+                r.translation(TranslationProgress::Registered);
+                let failed = block
+                    .translations
+                    .iter()
+                    .all(|t| t.text.as_ref().is_none_or(|s| s.trim().is_empty()));
+                r.translation(TranslationProgress::Finished(failed));
             }
             let target_language = block
                 .translations
