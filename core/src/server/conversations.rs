@@ -74,6 +74,15 @@ pub(super) async fn create(
     State(state): State<ServiceContext>,
     Json(_input): Json<EmptyRequest>,
 ) -> ApiResult<Json<Value>> {
+    let catalog = archive_active_conversation(state)
+        .await
+        .map_err(conversation_error("conversations.create_failed"))?;
+    Ok(Json(json!(catalog)))
+}
+
+pub(crate) async fn archive_active_conversation(
+    state: ServiceContext,
+) -> crate::error::AppResult<crate::db::conversations::ConversationCatalog> {
     let auto_generate = {
         let config = state.config.config.read().expect("config lock");
         config.conversation_titles.auto_generate
@@ -85,12 +94,11 @@ pub(super) async fn create(
         publish_catalog(&conversation_catalog, &catalog);
         Ok((catalog, job))
     })
-    .await
-    .map_err(conversation_error("conversations.create_failed"))?;
+    .await?;
     if let Some(job) = job {
         conversation_titles::spawn(state, job, true);
     }
-    Ok(Json(json!(catalog)))
+    Ok(catalog)
 }
 
 pub(super) async fn generate_title(

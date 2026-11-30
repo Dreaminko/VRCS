@@ -24,6 +24,7 @@ pub(crate) struct Snapshot {
     pub room_token: Option<u64>,
     pub world_session_token: Option<u64>,
     pub world_name: Option<String>,
+    pub quit_seq: u64,
     pub error: Option<String>,
 }
 
@@ -64,6 +65,11 @@ impl VrchatLog {
     pub(crate) fn subscribe(&self) -> watch::Receiver<Snapshot> {
         self.tx.subscribe()
     }
+
+    #[cfg(test)]
+    pub(crate) fn publish_snapshot_for_test(&self, next: Snapshot) {
+        publish(&self.tx, next);
+    }
 }
 
 #[cfg(any(windows, target_os = "linux"))]
@@ -72,17 +78,35 @@ fn run(tx: Arc<watch::Sender<Snapshot>>, shutdown: watch::Receiver<bool>) {
     let mut discovered_at = Instant::now()
         .checked_sub(DISCOVERY_INTERVAL)
         .unwrap_or_else(Instant::now);
+    let mut quit_seq = 0_u64;
     loop {
         if *shutdown.borrow() {
-            publish(&tx, Snapshot::default());
+            publish(
+                &tx,
+                Snapshot {
+                    quit_seq,
+                    ..Snapshot::default()
+                },
+            );
             return;
         }
         if active
             .as_ref()
             .is_some_and(|(owner, _)| !crate::vrchat_process::is_alive(*owner))
         {
-            active = None;
-            publish(&tx, Snapshot::default());
+            if let Some((_, mut watcher)) = active.take() {
+                let _ = watcher.poll();
+                if watcher.take_application_quit() {
+                    quit_seq = quit_seq.saturating_add(1);
+                }
+            }
+            publish(
+                &tx,
+                Snapshot {
+                    quit_seq,
+                    ..Snapshot::default()
+                },
+            );
         }
         if active.is_none() && discovered_at.elapsed() >= DISCOVERY_INTERVAL {
             match crate::vrchat_process::game() {
@@ -98,6 +122,9 @@ fn run(tx: Arc<watch::Sender<Snapshot>>, shutdown: watch::Receiver<bool>) {
         }
         if let Some((owner, watcher)) = active.as_mut() {
             let ready = watcher.poll();
+            if watcher.take_application_quit() {
+                quit_seq = quit_seq.saturating_add(1);
+            }
             let room_token = watcher.room_token();
             let world_session_token = watcher.world_session_token();
             let world_name = watcher.world_name().map(str::to_owned);
@@ -110,6 +137,7 @@ fn run(tx: Arc<watch::Sender<Snapshot>>, shutdown: watch::Receiver<bool>) {
                     room_token,
                     world_session_token,
                     world_name,
+                    quit_seq,
                     error,
                 },
             );
@@ -148,6 +176,7 @@ mod tests {
             room_token: Some(11),
             world_session_token: Some(22),
             world_name: Some("Test World".into()),
+            quit_seq: 1,
             error: None,
         };
         publish(&log.tx, next.clone());

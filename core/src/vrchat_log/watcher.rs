@@ -6,6 +6,7 @@ use std::hash::{Hash, Hasher};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
+use vrchat_output_log::{LogEvent, LogLine, recognize};
 
 const READ_CHUNK: u64 = 1024 * 1024;
 const MAX_STARTUP_BACKWARD_CHUNKS: usize = 16;
@@ -29,6 +30,8 @@ pub(super) struct WorldWatcher {
     identity_stamp: Option<(u64, u64)>,
     world_stamp: Option<(u64, u64)>,
     world_name: Option<String>,
+    application_quit: bool,
+    quit_emitted: bool,
 }
 
 impl WorldWatcher {
@@ -68,6 +71,8 @@ impl WorldWatcher {
             identity_stamp: None,
             world_stamp: None,
             world_name: None,
+            application_quit: false,
+            quit_emitted: false,
         }
     }
 
@@ -90,6 +95,15 @@ impl WorldWatcher {
 
     pub fn world_name(&self) -> Option<&str> {
         self.world_name.as_deref()
+    }
+
+    pub fn take_application_quit(&mut self) -> bool {
+        if self.application_quit && !self.quit_emitted {
+            self.quit_emitted = true;
+            true
+        } else {
+            false
+        }
     }
 
     /// Cache identity only while the same process, room and membership remain.
@@ -164,6 +178,8 @@ impl WorldWatcher {
                 self.world_stamp = None;
                 self.world_name = None;
                 self.name_search_end = None;
+                self.application_quit = false;
+                self.quit_emitted = false;
                 return Ok(());
             };
             path_changed = self.path.as_ref() != Some(&path);
@@ -193,6 +209,8 @@ impl WorldWatcher {
             self.partial.clear();
             self.ready = false;
             self.world_name = None;
+            self.application_quit = false;
+            self.quit_emitted = false;
         }
         if length > self.offset {
             let bytes = read_range(file, self.offset, (length - self.offset).min(READ_CHUNK))?;
@@ -201,6 +219,9 @@ impl WorldWatcher {
             if let Some(end) = self.partial.iter().rposition(|byte| *byte == b'\n') {
                 let base = self.offset - self.partial.len() as u64;
                 let slice = &self.partial[..=end];
+                if has_application_quit(slice) {
+                    self.application_quit = true;
+                }
                 keep_latest_stamp(&mut self.identity_stamp, identity_marker(slice, base, true));
                 keep_latest_stamp(&mut self.world_stamp, identity_marker(slice, base, false));
                 if let Some(ready) = last_marker(&self.partial[..=end]) {
@@ -227,6 +248,9 @@ impl WorldWatcher {
                 // Overlap covers a marker line split across backwards read blocks.
                 let overlap = begin.saturating_sub(LINE_LIMIT as u64);
                 let bytes = read_range(file, overlap, end - overlap)?;
+                if end == length && self.partial.is_empty() && has_application_quit(&bytes) {
+                    self.application_quit = true;
+                }
                 keep_latest_stamp(
                     &mut self.identity_stamp,
                     identity_marker(&bytes, overlap, true),
@@ -487,52 +511,85 @@ fn read_range(file: &mut File, offset: u64, length: u64) -> std::io::Result<Vec<
     Ok(bytes)
 }
 
-enum NameUpdate<'a> {
-    Name(&'a str),
+enum NameUpdate {
+    Name(String),
     Clear,
 }
 
-impl NameUpdate<'_> {
+impl NameUpdate {
     fn into_name(self) -> Option<String> {
         match self {
-            Self::Name(name) => Some(name.to_owned()),
+            Self::Name(name) => Some(name),
             Self::Clear => None,
         }
     }
 }
 
-fn name_update(message: &str) -> Option<NameUpdate<'_>> {
-    if let Some(rest) = message.strip_prefix("[Behaviour] Entering Room:") {
-        let name = rest.trim_prefix(' ');
-        return Some(if name.trim().is_empty() {
-            NameUpdate::Clear
-        } else {
-            NameUpdate::Name(name)
-        });
+fn parse_line(line: &[u8]) -> Option<LogLine<'_>> {
+    if line.len() > LINE_LIMIT {
+        return None;
     }
-    (message == "[Behaviour] OnLeftRoom").then_some(NameUpdate::Clear)
+    LogLine::parse(std::str::from_utf8(line).ok()?)
 }
 
-fn latest_name_update(bytes: &[u8]) -> Option<NameUpdate<'_>> {
+fn has_application_quit(bytes: &[u8]) -> bool {
+    let Some(end) = bytes.iter().rposition(|byte| *byte == b'\n') else {
+        return false;
+    };
+    bytes[..end].rsplit(|byte| *byte == b'\n').any(|line| {
+        matches!(
+            parse_line(line).and_then(|parsed| recognize(&parsed)),
+            Some(LogEvent::ApplicationQuit)
+        )
+    })
+}
+
+fn is_world_loaded_line(line: &LogLine<'_>) -> bool {
+    (line.tag.is_none() && line.message.starts_with("Memory Usage: after world loaded"))
+        || (line.tag == Some("Behaviour") && line.message.starts_with("Finished entering world"))
+}
+
+fn is_instance_transition(event: &LogEvent) -> bool {
+    matches!(
+        event,
+        LogEvent::InstanceEntering { .. }
+            | LogEvent::InstanceJoining { .. }
+            | LogEvent::InstanceLeft
+    )
+}
+
+fn name_update(event: LogEvent) -> Option<NameUpdate> {
+    match event {
+        LogEvent::InstanceEntering { world_name, .. } => Some(if world_name.trim().is_empty() {
+            NameUpdate::Clear
+        } else {
+            NameUpdate::Name(world_name)
+        }),
+        LogEvent::InstanceLeft => Some(NameUpdate::Clear),
+        _ => None,
+    }
+}
+
+fn latest_name_update(bytes: &[u8]) -> Option<NameUpdate> {
     // An unfinished line is retained for the next poll, not interpreted early.
     let end = bytes.iter().rposition(|byte| *byte == b'\n')?;
-    bytes[..end]
-        .rsplit(|byte| *byte == b'\n')
-        .find_map(|line| log_message(line).and_then(name_update))
+    bytes[..end].rsplit(|byte| *byte == b'\n').find_map(|line| {
+        parse_line(line)
+            .and_then(|parsed| recognize(&parsed))
+            .and_then(name_update)
+    })
 }
 
 fn last_marker(bytes: &[u8]) -> Option<bool> {
     // An unfinished line is retained for the next poll, not interpreted early.
     let end = bytes.iter().rposition(|byte| *byte == b'\n')?;
     bytes[..end].rsplit(|byte| *byte == b'\n').find_map(|line| {
-        let message = log_message(line)?;
-        if message.starts_with("Memory Usage: after world loaded")
-            || message.starts_with("[Behaviour] Finished entering world")
-        {
+        let parsed = parse_line(line)?;
+        if is_world_loaded_line(&parsed) {
             Some(true)
-        } else if message.starts_with("[Behaviour] Entering Room:")
-            || message.starts_with("[Behaviour] Joining wrld_")
-            || message == "[Behaviour] OnLeftRoom"
+        } else if recognize(&parsed)
+            .as_ref()
+            .is_some_and(is_instance_transition)
         {
             Some(false)
         } else {
@@ -541,41 +598,28 @@ fn last_marker(bytes: &[u8]) -> Option<bool> {
     })
 }
 
-fn log_message(line: &[u8]) -> Option<&str> {
-    if line.len() > LINE_LIMIT {
-        return None;
-    }
-    let line = std::str::from_utf8(line).ok()?.trim_end_matches('\r');
-    let stamp = line.as_bytes().get(..19)?;
-    if stamp[4] != b'.'
-        || stamp[7] != b'.'
-        || stamp[10] != b' '
-        || stamp[13] != b':'
-        || stamp[16] != b':'
-    {
-        return None;
-    }
-    Some(line.get(19..)?.split_once(" - ")?.1.trim_start())
-}
 fn keep_latest_stamp(current: &mut Option<(u64, u64)>, next: Option<(u64, u64)>) {
     if next.is_some_and(|next| current.is_none_or(|current| next.0 > current.0)) {
         *current = next;
     }
 }
+
 fn identity_marker(bytes: &[u8], base: u64, include_membership: bool) -> Option<(u64, u64)> {
     let end = bytes.iter().rposition(|byte| *byte == b'\n')?;
     let mut offset = end as u64 + base;
     for line in bytes[..end].rsplit(|byte| *byte == b'\n') {
         offset -= line.len() as u64;
-        if let Some(message) = log_message(line) {
-            let is_membership = message.starts_with("[Behaviour] OnPlayerJoined ")
-                || message.starts_with("[Behaviour] OnPlayerLeft ");
-            let is_world_marker = message.starts_with("Memory Usage: after world loaded")
-                || message.starts_with("[Behaviour] Finished entering world")
-                || message.starts_with("[Behaviour] Entering Room:")
-                || message.starts_with("[Behaviour] Joining wrld_")
-                || message == "[Behaviour] OnLeftRoom";
-            if (include_membership && is_membership) || is_world_marker {
+        if let Some(parsed) = parse_line(line) {
+            let matched = is_world_loaded_line(&parsed)
+                || recognize(&parsed).is_some_and(|event| {
+                    is_instance_transition(&event)
+                        || (include_membership
+                            && matches!(
+                                event,
+                                LogEvent::PlayerJoined { .. } | LogEvent::PlayerLeft { .. }
+                            ))
+                });
+            if matched {
                 let mut hash = std::collections::hash_map::DefaultHasher::new();
                 line.hash(&mut hash);
                 return Some((offset, hash.finish()));
@@ -830,6 +874,60 @@ mod tests {
             latest_name_update(line("[Behaviour] Entering Room: ").as_bytes()),
             Some(NameUpdate::Clear)
         ));
+        for non_marker in [
+            "[Behaviour] Joining friend: Example",
+            "[Behaviour] Joining or Creating Room: Lobby",
+            "[Behaviour] OnPlayerLeftRoom",
+            "[Behaviour] OnPlayerJoined: Example",
+        ] {
+            let bytes = line(non_marker);
+            assert_eq!(last_marker(bytes.as_bytes()), None, "{non_marker}");
+            assert_eq!(
+                identity_marker(bytes.as_bytes(), 0, true),
+                None,
+                "{non_marker}"
+            );
+        }
+        assert_eq!(
+            last_marker(b"2026.13.40 25:61:61 Debug      -  [Behaviour] OnLeftRoom\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn tracks_one_shot_application_quit() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("output_log_current.txt");
+        fs::write(&path, line("Unrelated startup line")).unwrap();
+        let mut watcher = WorldWatcher::new(directory.path().into(), SystemTime::UNIX_EPOCH);
+        let _ = watcher.poll();
+        assert!(!watcher.take_application_quit());
+
+        let mut file = OpenOptions::new().append(true).open(&path).unwrap();
+        file.write_all(line("VRCApplication: OnApplicationQuit at 12.5").as_bytes())
+            .unwrap();
+        let _ = watcher.poll();
+        assert!(watcher.take_application_quit());
+        assert!(!watcher.take_application_quit());
+
+        file.write_all(line("VRCApplication: HandleApplicationQuit at 13.0").as_bytes())
+            .unwrap();
+        let _ = watcher.poll();
+        assert!(!watcher.take_application_quit());
+
+        let large_path = directory.path().join("output_log_large.txt");
+        std::thread::sleep(Duration::from_millis(10));
+        let mut large = File::create(&large_path).unwrap();
+        large
+            .write_all(&vec![b'\n'; (READ_CHUNK as usize) + 1024])
+            .unwrap();
+        large
+            .write_all(line("VRCApplication: OnApplicationQuit at 99.0").as_bytes())
+            .unwrap();
+        let mut late = WorldWatcher::new(directory.path().into(), SystemTime::UNIX_EPOCH);
+        let _ = late.poll();
+        assert!(late.take_application_quit());
+        assert!(!late.take_application_quit());
     }
 
     #[cfg(target_os = "linux")]

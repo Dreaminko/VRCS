@@ -44,6 +44,7 @@ use crate::error::{AppError, AppResult};
 use crate::yomitan;
 
 pub(crate) use chatbox::osc_inbound_callback;
+pub(crate) use conversations::archive_active_conversation;
 pub(crate) use runtime::{
     AppState, CaptureContext, CaptureRuntime, CaptureRuntimeInput, ConfigRuntime,
     ConfigRuntimeInput, ContentServices, ContentServicesInput, ContentState, HealthContext,

@@ -180,8 +180,9 @@ fn spawn_room_context_sync(
 ) -> JoinHandle<()> {
     let mut rx = state.capture.vrchat_log.subscribe();
     tokio::spawn(async move {
+        let mut last_quit_seq = 0_u64;
         let initial = rx.borrow_and_update().clone();
-        state.capture.room_context.sync_log(&initial);
+        sync_log_snapshot(&state, &initial, &mut last_quit_seq).await;
         loop {
             tokio::select! {
                 changed = rx.changed() => {
@@ -189,7 +190,7 @@ fn spawn_room_context_sync(
                         break;
                     }
                     let snapshot = rx.borrow_and_update().clone();
-                    state.capture.room_context.sync_log(&snapshot);
+                    sync_log_snapshot(&state, &snapshot, &mut last_quit_seq).await;
                 }
                 changed = shutdown.changed() => {
                     if changed.is_err() || *shutdown.borrow() {
@@ -199,6 +200,23 @@ fn spawn_room_context_sync(
             }
         }
     })
+}
+
+async fn sync_log_snapshot(
+    state: &Arc<AppState>,
+    snapshot: &crate::vrchat_log::Snapshot,
+    last_quit_seq: &mut u64,
+) {
+    state.capture.room_context.sync_log(snapshot);
+    if snapshot.quit_seq > *last_quit_seq {
+        *last_quit_seq = snapshot.quit_seq;
+        match server::archive_active_conversation(server::ServiceContext::from_app(state)).await {
+            Ok(_) => tracing::info!("Archived active conversation after VRChat quit"),
+            Err(error) => {
+                tracing::warn!(%error, "Failed to archive active conversation on VRChat quit")
+            }
+        }
+    }
 }
 
 fn spawn_room_marker_recorder(

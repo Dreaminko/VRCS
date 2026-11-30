@@ -34,6 +34,93 @@ async fn vrchat_chatbox_only_startup_does_not_prepare_audio_models() {
     assert!(!loaded, "Text-only startup must not prepare VAD");
 }
 
+#[tokio::test]
+async fn vrchat_quit_event_archives_non_empty_active_conversation() {
+    let directory = tempfile::tempdir().unwrap();
+    let config_path = directory.path().join("config.json");
+    let mut config = config::AppConfig::default();
+    config.audio.output.mode = "disabled".into();
+    config.audio.microphone.mode = "disabled".into();
+    config::save_config(&config_path, &config).unwrap();
+
+    let handle = start_inner_with_vad_preparation(
+        CoreOptions {
+            config_path,
+            host: Some("127.0.0.1".into()),
+            port: Some(0),
+            session_token: None,
+            vad_model_path: None,
+            asr_model_dir: None,
+        },
+        false,
+        |_, _| async { Ok(()) },
+    )
+    .await
+    .unwrap();
+
+    {
+        let db = handle.state.content.db.lock().unwrap();
+        db.add_subtitle(&Subtitle {
+            id: None,
+            conversation_id: None,
+            text: "Hello before quitting VRChat".into(),
+            speaker: None,
+            language: Some("en".into()),
+            started_at: None,
+            ended_at: None,
+            source: "mic".into(),
+            created_at: models::now_iso8601(),
+            translations: Vec::new(),
+        })
+        .unwrap();
+    }
+
+    let mut catalog_rx = handle.state.content.conversation_catalog_tx.subscribe();
+    handle
+        .state
+        .capture
+        .vrchat_log
+        .publish_snapshot_for_test(vrchat_log::Snapshot {
+            quit_seq: 1,
+            ..vrchat_log::Snapshot::default()
+        });
+
+    let archived = tokio::time::timeout(std::time::Duration::from_secs(5), catalog_rx.recv())
+        .await
+        .expect("archive catalog update")
+        .unwrap();
+    assert_eq!(archived.conversations.len(), 2);
+    assert!(archived.conversations.iter().any(|c| c.ended_at.is_some()));
+    assert!(
+        archived
+            .conversations
+            .iter()
+            .any(|c| c.active && c.subtitle_count == 0)
+    );
+
+    // A second quit when the active conversation is empty leaves the catalog unchanged.
+    handle
+        .state
+        .capture
+        .vrchat_log
+        .publish_snapshot_for_test(vrchat_log::Snapshot {
+            quit_seq: 2,
+            ..vrchat_log::Snapshot::default()
+        });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let unchanged = handle
+        .state
+        .content
+        .db
+        .lock()
+        .unwrap()
+        .conversation_catalog()
+        .unwrap();
+    assert_eq!(unchanged.conversations.len(), 2);
+
+    handle.shutdown().await.unwrap();
+}
+
 #[cfg(windows)]
 #[tokio::test]
 #[ignore = "requires VRChat to be closed; starts the native waiting-game network worker"]
