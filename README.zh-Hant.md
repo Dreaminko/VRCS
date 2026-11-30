@@ -1,5 +1,5 @@
 <p align="center">
-    <img src="apps/desktop/public/logos/VRCS_Logo.svg" width="50%" alt="標誌" />
+    <img src="apps/desktop/public/logos/VRCS_Logo.svg" width="50%" alt="VRCS 標誌" />
 </p>
 
 <p align="center">
@@ -7,9 +7,9 @@
 </p>
 
 <p align="center">
-    <img src="https://img.shields.io/github/v/release/Dreaminko/VRCS" alt="GitHub Release" />
-    <img src="https://img.shields.io/github/license/Dreaminko/VRCS" alt="GitHub License" />
-    <img src="https://img.shields.io/github/stars/Dreaminko/VRCS?style=flat" alt="GitHub Repo stars" />
+    <a href="https://github.com/Dreaminko/VRCS/releases/latest"><img src="https://img.shields.io/github/v/release/Dreaminko/VRCS" alt="GitHub Release" /></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/Dreaminko/VRCS" alt="GitHub License" /></a>
+    <a href="https://github.com/Dreaminko/VRCS/stargazers"><img src="https://img.shields.io/github/stars/Dreaminko/VRCS?style=flat" alt="GitHub Repo stars" /></a>
 </p>
 
 <p align="center">
@@ -20,39 +20,57 @@
     <a href="https://github.com/Dreaminko/VRCS/releases/latest">下載</a> · <a href="https://github.com/Dreaminko/VRCS/issues">回報問題</a> · <a href="docs/CONTRIBUTING.md">參與貢獻</a> · <a href="https://discord.gg/aCDnfX7paC">Discord</a> · <a href="https://qm.qq.com/q/i9kOOxFn44">QQ 群組</a>
 </p>
 
-![](./screenshots/01.png)
+![VRCS 桌面字幕介面](./screenshots/01.png)
 
 ## 安裝
 
 - **Windows（`x64`）**：從 [GitHub Releases](https://github.com/Dreaminko/VRCS/releases) 下載 `VRCS-<version>-windows-x64.exe`。需要 Windows 10 / 11 與 [Microsoft Visual C++ v14 Redistributable（x64）](https://aka.ms/vs/17/release/vc_redist.x64.exe)。
-- **Linux（`x86_64`）**：從 [GitHub Releases](https://github.com/Dreaminko/VRCS/releases) 下載 `.deb`、`.rpm` 或 `AppImage`，或透過 AUR 安裝 [`vrcs-bin`](https://aur.archlinux.org/packages/vrcs-bin)（`yay -S vrcs-bin` / `paru -S vrcs-bin`）。相依於 PipeWire 與 Secret Service；啟用 GPU 加速需系統已安裝 Vulkan 載入器與顯示卡驅動程式。
-- **軟體更新**：Windows 與 AppImage 支援應用程式內更新，可在「設定 › 系統 › 軟體更新」開啟「接收 Nightly 更新」試用測試版。`.deb`、`.rpm` 與 AUR（`vrcs-bin`）請透過套件管理員更新。
+- **Linux（`x86_64`）**：從 [GitHub Releases](https://github.com/Dreaminko/VRCS/releases) 下載 `.deb`、`.rpm` 或 `AppImage`，或透過 AUR 安裝 [`vrcs-bin`](https://aur.archlinux.org/packages/vrcs-bin)（`yay -S vrcs-bin` / `paru -S vrcs-bin`）。相依於 PipeWire 與 Secret Service；啟用 GPU 加速需系統具備 Vulkan 載入器與顯示卡驅動程式。
+- **軟體更新**：Windows 與 AppImage 支援應用程式內更新，並可在設定中開啟 Nightly 測試版。`.deb`、`.rpm` 與 AUR（`vrcs-bin`）請透過套件管理員更新。
 
 ## 主要功能
 
-- **雙串流即時字幕**：同時擷取系統或 VRChat 程序音訊與麥克風，產生雙路即時字幕，支援獨立音源控制、精簡視窗與本機工作階段記錄。
-- **語音辨識與斷句**：支援本機 Qwen3 ASR（CPU 或 Vulkan），以及 Qwen3 ASR、Fun-ASR、OpenAI Realtime、Gemini、Groq、OpenRouter、Xiaomi MiMo 等雲端服務，並結合 Silero VAD 與可選的 Smart Turn 語意斷句進行分段。
-- **彈性多語翻譯**：每路音源最多可手動或自動翻譯為三種語言，並可分別選擇服務與模型。支援離線本機 PLaMo（CPU）翻譯，以及 DeepL、Microsoft Translator、OpenAI、Gemini、阿里雲、DeepSeek、Ollama、LM Studio 與相容 OpenAI 的服務。
-- **即時音訊直譯**：透過 Qwen Live Translate、Gemini Live Translate 與 OpenAI Realtime Translation，直接同步產生即時原文與譯文。
-- **上下文與術語管理**：支援自訂提示詞、本機與訂閱術語表、房間及字幕上下文（可透過本機 VRChat 日誌或網路擷取取得），並可串接 [VRCX-0](https://vrcx-0.dev/) 的世界與成員資訊，透過語言預設一次切換辨識、翻譯與 Chatbox 設定。
-- **對話管理**：可為已結束的對話產生 AI 摘要標題，並依標題搜尋歷史記錄。此功能預設關閉，可在「設定 › 系統 › 對話管理」與「設定 › API 與模型」設定模型與自動產生，或從歷史對話選單手動產生與重新產生；自訂名稱始終優先。
-- **VRChat OSC Chatbox 輸出與接管**：將麥克風字幕與譯文傳送至 VRChat Chatbox，支援快速輸入、翻譯預覽、多語言輸出、可選的 OSCQuery 靜音同步，並可透過 OSC 輸入接管攔截並翻譯第三方 OSC 應用傳送的 Chatbox 訊息。
-- **UniText 道具輸出**：將麥克風字幕、他人字幕與譯文傳送至 Avatar 上掛載的 [UniText](https://github.com/Dreaminko/UniText) 道具，支援透過 OSCQuery 自動偵測與 OSC 傳送、參數檔位選擇、可選保留原文、麥克風靜音同步及閒置自動清屏。
-- **VR 字幕疊層（SteamVR / OpenXR & OpenVR）**：在頭戴裝置內或手腕面板閱讀多語言字幕，並透過 VR 儀表板直接調整字幕版面、目標語言與 Chatbox 設定，支援 Windows 與 Linux（`x86_64`）。
-- **OCR 翻譯**：在桌面（Windows 與 Linux 經由 Screenshot Portal）或 VR（Windows）中框選文字進行辨識與翻譯，採用本機 PP-OCRv6（CPU，Windows 另支援 DirectML GPU），結果可顯示於桌面視窗、手腕面板或 VR 中的原文位置。
-- **視覺問答**：針對桌面（Windows 與 Linux 經由 Screenshot Portal）或 VR（Windows）中框選的區域畫面提問——桌面支援鍵入或語音輸入，VR 中按住左扳機即可語音提問。回答會顯示在獨立視窗或支援 Markdown 的手腕面板上，無須啟用 OCR。*（因上游 OpenXR / Monado 場景擷取介面尚未完備，VR OCR 與 VR 視覺問答目前僅支援 Windows。）*
-- **語言學習與 Anki**：匯入 Yomitan 字典後，可在字幕中直接查詞或「問 AI」，進行詞義解釋、句型分析與對話回顧；還可編輯詞彙、句型或克漏字卡片，透過 AnkiConnect 傳送至 Anki。
+### 即時字幕與翻譯
+
+- **雙串流即時字幕**：同時擷取系統或 VRChat 程序音訊與麥克風，支援獨立音源控制、精簡視窗與本機工作階段記錄。
+- **本機與雲端語音辨識**：支援本機 Qwen3 ASR（CPU / Vulkan），以及雲端 Qwen3 ASR、Fun-ASR、OpenAI Realtime、Gemini、Groq、OpenRouter、Xiaomi MiMo 等雲端服務，內建人聲偵測與智慧斷句。
+- **多語與即時直譯**：每路音源最多可譯為三種語言，支援離線本機 PLaMo、DeepL、Microsoft Translator、OpenAI、Gemini、阿里雲、DeepSeek、Ollama、LM Studio 及 OpenAI 相容介面；另支援 Qwen、Gemini、OpenAI Realtime 即時音訊直譯。
+- **上下文與術語管理**：支援自訂提示詞、本機與訂閱術語表、房間及字幕上下文（可串接 [VRCX-0](https://vrcx-0.dev/) 取得世界與成員資訊），以及一鍵切換語言預設。
+
+### VR 沉浸與視覺 AI
+
+- **VR 字幕疊層**：透過 SteamVR（OpenXR & OpenVR）在頭顯或手腕面板查看多語言字幕，並在 VR 儀表板直接調整版面、語言與 Chatbox 設定。
+- **VRChat OSC Chatbox 與 UniText**：將麥克風字幕與譯文傳送至 Chatbox（支援快捷輸入、翻譯預覽、靜音同步與第三方 OSC 接管），或輸出至 Avatar 上的 [UniText](https://github.com/Dreaminko/UniText) 道具。
+- **本機 OCR 翻譯**：在桌面或 VR 框選文字，使用本機 PP-OCRv6 辨識翻譯，並顯示於視窗、手腕或 VR 原文位置。
+- **視覺問答**：針對桌面或 VR 框選畫面打字或語音提問。*（VR OCR 與 VR 視覺問答目前僅支援 Windows。）*
+
+### 語言學習工作流
+
+- **Yomitan 查詞與「問 AI」**：匯入 Yomitan 字典，在字幕中直接查詞或「問 AI」，進行詞義解釋、句型分析與對話回顧。
+- **Anki 製卡匯出**：編輯詞彙、句型或克漏字卡片，透過 AnkiConnect 直接傳送至 Anki。
+- **對話記錄管理**：本機搜尋過往字幕對話，並可依需求使用 AI 產生對話摘要標題。
 
 ### 實驗性 VRChat 網路擷取
 
-- **VRChat 分玩家獨立音軌（實驗性）**：在「設定 › 擷取」啟用後，可分別辨識與翻譯每位玩家的語音、篩選處理對象（支援「優先處理視野內玩家（實驗性）」），並在桌面與 VR 字幕中顯示發話者名稱。
-- **接收並翻譯 VRChat Chatbox（實驗性）**：可在「設定 › 擷取」開啟「接收並翻譯 VRChat Chatbox」（預設關閉）。實際接收會跟隨全域開始／停止擷取開關，若將其他音源與麥克風設為停用即可純接收文字，無須啟動 ASR 或 VAD。自動翻譯使用「將對方的語言翻譯為」中所設定的文字翻譯服務（即時音訊翻譯無法取代文字翻譯），接收到的訊息不會透過 OSC 回傳至 VRChat。
-- **使用條件**：上述兩項功能共用實驗性的「VRChat 網路擷取」後端。
-  - **Windows**：須以系統管理員身分執行 VRCS、選擇實際分頁檔案所在磁碟機，並關閉 Windows 記憶體壓縮（變更後須重新啟動電腦）。
-  - **Linux（`x86_64`）**：須透過系統套件安裝（`.deb`、`.rpm` 或 AUR `vrcs-bin`，會提供 `/usr/bin/vrcs-desktop` 與對應的 polkit 策略），確保圖形工作階段中正執行 polkit 認證代理，並安裝系統 Opus 函式庫（`libopus0` / `opus`）以供分玩家音訊解碼。AppImage 不包含系統二進位檔與策略檔案，請改用系統套件或參考 [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) 手動設定。
-  - 啟用前請先閱讀應用程式內的服務條款、隱私與帳號風險說明。
+- **分玩家獨立音軌**：為每位玩家個別辨識與翻譯，支援篩選處理對象（可選優先處理視野內玩家），並在桌面與 VR 字幕中顯示發話者名稱。
+- **接收並翻譯 Chatbox**：擷取並翻譯其他玩家的 Chatbox 訊息，支援停用音訊與麥克風進入純文字模式，且不會透過 OSC 回傳。
+
+<details>
+<summary>實驗性網路擷取的系統需求與注意事項</summary>
+
+- 上述兩項功能共用實驗性的 **VRChat 網路擷取** 後端。
+- **Windows**：須以系統管理員身分執行 VRCS、選擇實際分頁檔案所在磁碟機，並關閉系統記憶體壓縮（變更後須重新啟動電腦）。
+- **Linux（`x86_64`）**：須透過系統套件安裝（`.deb`、`.rpm` 或 AUR `vrcs-bin`，提供 `/usr/bin/vrcs-desktop` 與 polkit 策略），確保圖形工作階段中正執行 polkit 認證代理，並安裝系統 Opus 函式庫（`libopus0` / `opus`）。AppImage 不包含系統二進位檔與策略檔案，請改用系統套件或參考 [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) 手動設定。
+- 啟用前請先閱讀應用程式內的服務條款、隱私與帳號風險說明。
+
+</details>
 
 ## 隱私
+
+VRCS 不會儲存原始音訊；字幕記錄、學習項目、字典與設定預設皆儲存在本機，本機語音辨識、本機翻譯與本機 OCR 均於裝置端完成。
+
+<details>
+<summary>雲端服務與資料處理詳情</summary>
 
 VRCS 不會儲存原始音訊，字幕記錄、學習項目、字典與設定預設皆儲存在本機。本機 Qwen ASR、本機 PLaMo 翻譯與本機 OCR 均於裝置端處理語音、文字與影像；雲端語音辨識則會將語音片段傳送給所選供應商。
 
@@ -61,6 +79,8 @@ VRCS 不會儲存原始音訊，字幕記錄、學習項目、字典與設定預
 對話標題產生會將該對話的部分或全部字幕原文傳送至所選模型服務（可能產生費用），不會傳送譯文、原始音訊或其他對話；長對話會進行取樣，也不會自動批次為舊歷史補全標題。
 
 桌面 OCR 與視覺問答僅處理所框選的區域。視覺問答會將選區圖片與問題文字傳送至設定的模型服務；若以雲端語音辨識提問，語音也會傳送至語音辨識服務。圖片與問答預設不會儲存至磁碟或問答記錄，語音辨識與圖像請求可能分別計費。
+
+</details>
 
 ## 開發
 
