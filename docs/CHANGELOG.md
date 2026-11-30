@@ -8,6 +8,41 @@
 
 # Changelog
 
+## [0.4.6] - 2026-11-30
+
+#### Features & Improvements
+
+- **Managed `llama.cpp` runtime upgrade to `b12774` (`v1.1.0`) & update notices**: Upgraded the pinned shared `llama.cpp` runtime (for local Qwen ASR and local PLaMo translation) from `b11501` to `b12774` via a centralized asset manifest (`core/assets/llama-runtime.json`) and update script (`scripts/update-llama-runtime.ps1`). Added automatic detection of outdated managed runtime installations, an in-app **llama.cpp runtime update** banner (`RuntimeUpdateNotice`) with one-click download/cancel progress and a **Manage models** shortcut, updated status and update prompts in Local Models and Local Translation settings, and automatic cleanup of older managed runtime directories after activating a new version.
+- **Unified mirror download sources for GitHub assets & app updates**: Renamed the `modelscope` download source preference to `mirror` (**Mirror source**) with full backward-compatible config deserialization (`#[serde(alias = "modelscope")]`). Extended `DownloadSources` with allowlisted GitHub raw/release mirrors (jsDelivr CDN and GitHub proxy fallbacks) plus dedicated automatic latency probing covering Silero VAD, PaddleOCR, `llama.cpp` runtimes, and Stable/Nightly desktop app update checks and installer downloads.
+
+#### Bug Fixes & Improvements
+
+- **Faster failover & cleaner progress on fallback**: Reduced non-final download source retry attempts to 2, tightened HTTP connect/read timeouts (`12s` / `30s`), reset app-updater progress and speed sampling when switching to a fallback download URL, and restored `mountedRef` initialization on re-mount in `LocalTranslationPanel`.
+
+---
+
+#### 新功能与体验优化
+
+- **托管 `llama.cpp` 运行时升级至 `b12774`（`v1.1.0`）与更新提示**：将本地 Qwen 语音识别与本地 PLaMo 翻译共用的 `llama.cpp` 固定运行时版本由 `b11501` 升级至 `b12774`，并迁移为统一的资源清单（`core/assets/llama-runtime.json`）与更新脚本（`scripts/update-llama-runtime.ps1`）。新增旧版运行时自动检测与应用内 **llama.cpp 运行时更新** 横幅提示（支持一键更新、取消与进度显示，以及 **前往模型管理** 快捷跳转），在本地模型与本地翻译设置中区分首次下载与版本更新状态，并在新版本激活后自动清理旧版托管运行时目录。
+- **统一镜像下载源，覆盖 GitHub 资源与应用更新**：将下载源配置项 `modelscope` 更名为 `mirror`（**镜像源**），并通过 `serde` 别名保持对旧配置的向后兼容。扩展 `DownloadSources`，为白名单内的 GitHub Raw 与 Release 资源（Silero VAD、PaddleOCR、`llama.cpp` 运行时以及桌面端稳定版／Nightly 更新检查与安装包下载）提供 jsDelivr CDN 与多组 GitHub 代理镜像及独立的自动测速探测。
+
+#### 问题修复与体验改进
+
+- **更快的镜像回退与进度重置**：将非末尾下载源的重试次数调整为 2 次，收紧 HTTP 连接与读取超时（`12s` / `30s`）；在应用更新切换备用下载源时重置进度与速度采样；修复 `LocalTranslationPanel` 重新挂载时 `mountedRef` 状态未重置的问题。
+
+---
+
+#### 新機能と改善
+
+- **マネージド `llama.cpp` ランタイムを `b12774`（`v1.1.0`）へ更新・ランタイム更新通知を追加**: ローカル Qwen ASR およびローカル PLaMo 翻訳で共有する固定 `llama.cpp` ランタイムを `b11501` から `b12774` へ更新し、一元化されたアセットマニフェスト（`core/assets/llama-runtime.json`）と更新スクリプト（`scripts/update-llama-runtime.ps1`）へ移行しました。古いマネージドランタイムの自動検出、ワンクリック更新・キャンセル・進捗表示・**モデル管理を開く** 導線を備えたアプリ内 **llama.cpp ランタイム更新通知**、ローカルモデル／ローカル翻訳設定での更新状態表示、および新バージョン有効化後の旧ランタイムディレクトリ自動クリーンアップを追加しました。
+- **GitHub アセットとアプリ更新を統合したミラーダウンロード元**: ダウンロード元設定 `modelscope` を `mirror`（**ミラー**）へ改称し、旧設定値との後方互換性を維持しました。`DownloadSources` を拡張し、許可リスト内の GitHub Raw／Release アセット（Silero VAD・PaddleOCR・`llama.cpp` ランタイム・Stable／Nightly アプリ更新の確認およびインストーラーダウンロード）に対して jsDelivr CDN と複数の GitHub プロキシミラー、および専用の自動レイテンシ計測を追加しました。
+
+#### 不具合修正と改善
+
+- **フォールバックの高速化と進捗リセットの改善**: 最終候補以外のダウンロード元のリトライ回数を 2 回に短縮し、HTTP 接続／読み取りタイムアウト（`12s` / `30s`）を最適化しました。また、アプリ更新で代替ダウンロード元へ切り替えた際に進捗と速度計測をリセットするよう改善し、`LocalTranslationPanel` 再マウント時の `mountedRef` 初期化を修正しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.4.5...0.4.6](https://github.com/Dreaminko/VRCS/compare/0.4.5...0.4.6)
+
 ## [0.4.5] - 2026-11-29
 
 #### Features & Improvements
