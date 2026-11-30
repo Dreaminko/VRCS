@@ -775,7 +775,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires the pinned PLaMo GGUF and staged llama.cpp b11501 runtime"]
+    #[ignore = "requires the pinned PLaMo GGUF and staged llama.cpp runtime"]
     async fn real_plamo_translates_and_restarts_on_cpu() {
         let smoke_root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("target")

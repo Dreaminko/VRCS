@@ -85,7 +85,8 @@
       "retry": "重試",
       "save": "儲存",
       "unavailable": "不可用",
-      "understood": "知道了"
+      "understood": "知道了",
+      "update": "更新"
     },
     "diagnostics": {
       "fatalTitle": "VRCS 遇到意外錯誤",
@@ -724,6 +725,9 @@
       "nightlyDescription": "Nightly 可能不穩定。",
       "checkNow": "立即檢查",
       "availableTitle": "{{version}} 已推出",
+      "runtimeAvailableTitle": "llama.cpp 執行階段有可用更新",
+      "runtimeUpdateNow": "立即更新",
+      "openLocalModels": "前往模型管理",
       "downloadAndInstall": "下載並安裝",
       "openReleasePage": "開啟發佈頁面",
       "viewDetails": "檢視更新內容",
@@ -773,10 +777,10 @@
     "settings": {
       "downloads": {
         "source": "下載來源",
-        "sourceDescription": "選擇下載本機模型與執行階段的來源。",
+        "sourceDescription": "選擇下載本機模型、執行階段與應用程式更新的來源。",
         "auto": "自動選擇",
         "official": "官方來源",
-        "modelscope": "ModelScope 鏡像"
+        "mirror": "鏡像來源"
       },
       "reasoning": {
         "strength": "思考強度",
@@ -1298,7 +1302,9 @@
         "localDownloadProgress": "PLaMo 模型下載進度",
         "localRuntimeTitle": "PLaMo 執行階段元件",
         "localRuntimeMissing": "共用 llama.cpp 執行階段尚未安裝，使用本機翻譯前請先下載。",
+        "localRuntimeUpdate": "共用 llama.cpp 執行階段已有新版本，更新後即可繼續使用本機翻譯。",
         "localDownloadRuntime": "下載執行階段",
+        "localUpdateRuntime": "更新執行階段",
         "localLicenseConsent": "我接受此固定版本對應的模型授權條款。",
         "deleteLocalModel": "刪除本機 PLaMo 模型",
         "confirmDeleteLocalModel": "要刪除 PLaMo 模型和本機授權副本嗎？現有譯文會保留。",
@@ -1616,6 +1622,8 @@
         "qwenModels": "Qwen ASR 模型套件",
         "qwenRuntimeComponents": "Qwen 執行元件",
         "qwenRuntimeMissing": "下載執行元件後即可使用本機 Qwen 辨識。",
+        "qwenRuntimeUpdateAvailable": "偵測到 llama.cpp 執行階段版本更新（{{current}} → {{next}}），請更新以取代舊版本。",
+        "qwenRuntimeUpToDate": "llama.cpp 執行階段 {{version}} 已安裝且為最新版本。",
         "qwenCpuFallback": "GPU 載入失敗，已自動切換至 CPU。",
         "qwenStatus": {
           "not_downloaded": "尚未下載",

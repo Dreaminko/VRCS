@@ -523,7 +523,7 @@ mod tests {
     #[ignore = "downloads the pinned 8.7 MB Smart Turn model from ModelScope"]
     async fn live_modelscope_download_passes_integrity_checks() {
         let sources =
-            crate::downloads::DownloadSources::new(crate::config::ModelDownloadSource::Modelscope);
+            crate::downloads::DownloadSources::new(crate::config::ModelDownloadSource::Mirror);
         let urls = sources.urls(MODEL_URL).await;
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join(MODEL_FILENAME);

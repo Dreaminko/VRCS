@@ -84,7 +84,7 @@ pub(crate) async fn download_into_staging(
     activate_staging(root, spec)
 }
 
-async fn download_file_from_sources(
+pub(crate) async fn download_file_from_sources(
     client: &reqwest::Client,
     urls: &[String],
     asset: AssetSpec,
@@ -94,19 +94,26 @@ async fn download_file_from_sources(
     mut on_progress: impl FnMut(u64),
 ) -> Result<(), String> {
     let mut last_error = "No model download source is available".to_string();
-    for url in urls {
+    let count = urls.len();
+    for (index, url) in urls.iter().enumerate() {
         if *cancel.borrow() {
             return Err("Model download was cancelled".into());
         }
         on_progress(0);
         let url = reqwest::Url::parse(url).map_err(|error| error.to_string())?;
-        match download_file(
+        let max_attempts = if count > 1 && index + 1 < count {
+            2
+        } else {
+            DOWNLOAD_ATTEMPTS
+        };
+        match download_file_with_attempts(
             client,
             url,
             asset,
             path,
             temporary,
             cancel,
+            max_attempts,
             &mut on_progress,
         )
         .await
@@ -143,6 +150,30 @@ pub(crate) async fn download_file(
     path: &Path,
     temporary: &PathBuf,
     cancel: &mut watch::Receiver<bool>,
+    on_progress: impl FnMut(u64),
+) -> Result<(), String> {
+    download_file_with_attempts(
+        client,
+        url,
+        asset,
+        path,
+        temporary,
+        cancel,
+        DOWNLOAD_ATTEMPTS,
+        on_progress,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn download_file_with_attempts(
+    client: &reqwest::Client,
+    url: reqwest::Url,
+    asset: AssetSpec,
+    path: &Path,
+    temporary: &PathBuf,
+    cancel: &mut watch::Receiver<bool>,
+    max_attempts: usize,
     mut on_progress: impl FnMut(u64),
 ) -> Result<(), String> {
     let mut file = tokio::fs::OpenOptions::new()
@@ -155,7 +186,7 @@ pub(crate) async fn download_file(
     let mut downloaded = 0u64;
     let mut digest = Sha256::new();
     let mut last_error = format!("Model asset {} is incomplete", asset.name);
-    'attempts: for attempt in 0..DOWNLOAD_ATTEMPTS {
+    'attempts: for attempt in 0..max_attempts {
         if *cancel.borrow() {
             return Err("Model download was cancelled".into());
         }

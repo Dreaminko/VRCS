@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
@@ -108,11 +108,11 @@ for (const width of [1200, 380]) {
           check(trigger().disabled, 'The source selector respects onboarding busy state');
 
           stage = 'general settings';
-          flushSync(() => root.render(<Harness key="manual" initial="modelscope" welcome={false} />));
+          flushSync(() => root.render(<Harness key="manual" initial="mirror" welcome={false} />));
           await settle();
           checkCompact();
           check(panel().closest('section')?.getAttribute('aria-labelledby') === 'system-general-title', 'The source selector belongs to General settings');
-          check(trigger().textContent.includes('ModelScope mirror'), 'The saved source preference is displayed');
+          check(trigger().textContent.includes('Mirror source'), 'The saved source preference is displayed');
           const debug = document.querySelector('.debug-section');
           check(debug && debug === document.querySelector('.system-settings-list').lastElementChild, 'Debug is the last group in system settings');
           check(debug.tagName === 'DETAILS' && !debug.open, 'Debug is collapsed by default');
@@ -128,12 +128,12 @@ for (const width of [1200, 380]) {
           check(debug.getBoundingClientRect().right <= innerWidth, 'Expanded Debug fits the viewport');
           await select('Official source');
           await select('Automatic');
-          await select('ModelScope mirror');
+          await select('Mirror source');
           check(debug.open, 'Unrelated settings updates do not collapse Debug');
           click(debug.querySelector('summary'));
           await wait(() => Math.abs(debug.getBoundingClientRect().height - collapsedHeight) <= 0.1);
           check(!debug.open && !debugList.checkVisibility(), 'Debug can be collapsed again');
-          check(JSON.stringify(updates) === JSON.stringify(['official', 'official', 'auto', 'modelscope']), 'All source choices use the settings save callback');
+          check(JSON.stringify(updates) === JSON.stringify(['official', 'official', 'auto', 'mirror']), 'All source choices use the settings save callback');
           check(applied.every(next => next.storage.database_path === 'data' && next.storage.model_directory === 'models'
             && next.storage.subtitle_history_max_bytes === 10485760), 'Source changes preserve the other storage settings');
           check(!requests.some(url => url.includes('/downloads/')), 'The selector does not request removed detection controls');
@@ -148,6 +148,14 @@ for (const width of [1200, 380]) {
         build.onLoad({ filter: /[\\/]i18n[\\/]catalog\.ts$/ }, () => ({
           contents: 'import en from "./src/i18n/locales/en-US.json"; export const localeCatalog = [en]; export const supportedUiLocales = ["en-US"]; export const localeResources = { "en-US": { translation: en.translation } };',
           resolveDir: join(testDirectory, ".."), loader: "ts",
+        }));
+        build.onResolve({ filter: /\?raw$/ }, (args) => ({
+          path: join(dirname(args.importer), args.path.replace(/\?raw$/, "")),
+          namespace: "raw-text",
+        }));
+        build.onLoad({ filter: /.*/, namespace: "raw-text" }, (args) => ({
+          contents: `export default ${JSON.stringify(readFileSync(args.path, "utf8"))};`,
+          loader: "js",
         }));
       } }],
       define: { "import.meta.env": "{}" },

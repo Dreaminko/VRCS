@@ -22,6 +22,7 @@ import { errorRequiresTranslationModelSettings } from "../settings/translation/t
 import { BottomDock } from "../shell/BottomDock";
 import { WindowChrome } from "../shell/WindowChrome";
 import { LiveView, TopStatus } from "../subtitles/components/SubtitleViews";
+import { RuntimeUpdateNotice } from "../updates/RuntimeUpdateNotice";
 import { UpdateDetailsDialog } from "../updates/UpdateDetailsDialog";
 import { UpdateNotice } from "../updates/UpdateNotice";
 import { SelectionToolOverlays } from "./SelectionToolOverlays";
@@ -188,6 +189,22 @@ export function DesktopShell({
     }));
     setPage("settings");
   }, [runtime.clearErrorFrom, selection.clear, setPage, setSettingsInitialCategory]);
+  const openLocalModels = useCallback(() => {
+    selection.clear();
+    runtime.clearErrorFrom("settings");
+    setSettingsInitialCategory("api");
+    setSettingsNavigation((current) => ({
+      category: "api",
+      apiTab: "local",
+      token: (current?.token ?? 0) + 1,
+    }));
+    setPage("settings");
+  }, [runtime.clearErrorFrom, selection.clear, setPage, setSettingsInitialCategory]);
+  const appUpdateNoticeVisible = Boolean(
+    integrations.updater.noticeVisible
+      && integrations.updater.update
+      && !integrations.updater.detailsOpen,
+  );
   const showModelAssignmentsAction = errorRequiresTranslationModelSettings(runtime.errorCode);
   const handlePlayerSource = useCallback(
     (action: Parameters<typeof applyPlayerSourceAction>[1], speaker: Parameters<typeof applyPlayerSourceAction>[2]) =>
@@ -556,6 +573,10 @@ export function DesktopShell({
             updater={integrations.updater}
             transcriptionRunning={runtime.health?.capture_requested ?? false}
             hideError={page === "settings"}
+          />
+          <RuntimeUpdateNotice
+            enabled={runtime.ready && onboarding.status === "complete" && !appUpdateNoticeVisible}
+            onOpenLocalModels={openLocalModels}
           />
           <UpdateDetailsDialog
             updater={integrations.updater}

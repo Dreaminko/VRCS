@@ -13,17 +13,20 @@ export function QwenRuntimePanel({
   disabled,
   onDownload,
   onCancelDownload,
+  showWhenInstalled = false,
 }: {
   runtime?: QwenRuntimeStatus | null;
   disabled: boolean;
   onDownload: () => Promise<void>;
   onCancelDownload: () => Promise<void>;
+  showWhenInstalled?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const [busy, setBusy] = useState(false);
   const installation = runtime?.installation;
   const installing = installation?.status === "downloading" || installation?.status === "verifying";
-  if (!runtime || runtime.available || !installation) return null;
+  if (!runtime || !installation || installation.status === "unsupported") return null;
+  if (runtime.available && !showWhenInstalled) return null;
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
     try {
@@ -32,17 +35,38 @@ export function QwenRuntimePanel({
       setBusy(false);
     }
   };
+  if (runtime.available) {
+    return <article className="model-row model-status-installed">
+      <div className="model-row-body">
+        <div className="model-row-title">
+          <strong>{t("settings.recognition.qwenRuntimeComponents")}</strong>
+        </div>
+        <p role="status">{t("settings.recognition.qwenRuntimeUpToDate", {
+          version: installation.version,
+        })}</p>
+      </div>
+    </article>;
+  }
+  const updateAvailable = installation.update_available;
   return <article className={`model-row model-status-${installation.status}`}>
     <div className="model-row-body">
       <div className="model-row-title">
         <strong>{t("settings.recognition.qwenRuntimeComponents")}</strong>
+        {updateAvailable && installation.installed_version && <span className="model-size">
+          {installation.installed_version} → {installation.version}
+        </span>}
         <span className="model-size">
           {formatBytes(installation.total_bytes, i18n.resolvedLanguage ?? i18n.language)}
         </span>
       </div>
       <p role="status">{installing
         ? t(`settings.recognition.qwenStatus.${installation.status}`)
-        : t("settings.recognition.qwenRuntimeMissing")}</p>
+        : updateAvailable
+          ? t("settings.recognition.qwenRuntimeUpdateAvailable", {
+            current: installation.installed_version ?? "",
+            next: installation.version,
+          })
+          : t("settings.recognition.qwenRuntimeMissing")}</p>
       {installing && <div className="model-progress-wrap">
         <div className="model-progress-track" role="progressbar"
           aria-label={t("settings.recognition.downloadProgress", {
@@ -61,7 +85,13 @@ export function QwenRuntimePanel({
           onClick={() => void run(onCancelDownload)}>{t("common.cancel")}</button>
         : <button className="model-download-button" type="button" disabled={disabled || busy}
           onClick={() => void run(onDownload)}>
-          <Download size={16} />{t(installation.status === "error" ? "common.retry" : "common.download")}
+          <Download size={16} />{t(
+            installation.status === "error"
+              ? "common.retry"
+              : updateAvailable
+                ? "common.update"
+                : "common.download",
+          )}
         </button>}
     </div>
   </article>;

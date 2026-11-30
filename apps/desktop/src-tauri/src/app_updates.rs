@@ -1,5 +1,5 @@
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use semver::Version;
@@ -15,7 +15,9 @@ const RELEASE_PAGE_URL: &str = "https://github.com/Dreaminko/VRCS/releases/lates
 const NIGHTLY_ENDPOINT: &str =
     "https://raw.githubusercontent.com/Dreaminko/VRCS/nightly-updates/nightly.json";
 const NIGHTLY_PREFERENCE: &str = "receiveNightlyUpdates";
-const UPDATE_TIMEOUT: Duration = Duration::from_secs(30);
+const UPDATE_TIMEOUT: Duration = Duration::from_secs(12);
+const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
+const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(30);
 const UPDATER_PUBLIC_KEY: Option<&str> = option_env!("TAURI_UPDATER_PUBLIC_KEY");
 
 pub(crate) struct UpdateState {
@@ -342,20 +344,32 @@ pub(crate) fn app_build_info(app: AppHandle) -> BuildInfo {
 async fn check_channel(
     app: &AppHandle,
     channel: UpdateChannel,
+    sources: &vrcs_core::downloads::DownloadSources,
 ) -> Result<Option<Update>, UpdateError> {
-    let endpoint = channel.endpoint().parse().map_err(|error| {
-        tracing::error!(?channel, %error, "invalid updater endpoint");
-        UpdateError::CheckFailed(channel)
-    })?;
+    let urls = sources.urls(channel.endpoint()).await;
+    let endpoints = urls
+        .into_iter()
+        .map(|url| {
+            url.parse().map_err(|error| {
+                tracing::error!(?channel, %url, %error, "invalid updater endpoint");
+                UpdateError::CheckFailed(channel)
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let before_exit_app = app.clone();
     let result = async {
         app.updater_builder()
-            .endpoints(vec![endpoint])?
+            .endpoints(endpoints)?
             .version_comparator(move |current, release| {
                 channel.matches(&release.version)
                     && release.version.cmp_precedence(&current).is_gt()
             })
             .timeout(UPDATE_TIMEOUT)
+            .configure_client(|builder| {
+                builder
+                    .connect_timeout(DOWNLOAD_CONNECT_TIMEOUT)
+                    .read_timeout(DOWNLOAD_READ_TIMEOUT)
+            })
             .on_before_exit(move || crate::prepare_for_exit(&before_exit_app))
             .build()?
             .check()
@@ -373,6 +387,7 @@ async fn check_channel(
 pub(crate) async fn check_for_update(
     app: AppHandle,
     state: State<'_, UpdateState>,
+    core: State<'_, crate::CoreRuntime>,
     background: Option<bool>,
 ) -> Result<Option<UpdateMetadata>, UpdateError> {
     if !updater_available() {
@@ -393,14 +408,18 @@ pub(crate) async fn check_for_update(
             .get(NIGHTLY_PREFERENCE)
             .and_then(|value| value.as_bool())
             .unwrap_or(false);
+    let sources: Arc<vrcs_core::downloads::DownloadSources> = core.download_sources();
 
     let (stable, nightly) = if receive_nightly {
         tokio::join!(
-            check_channel(&app, UpdateChannel::Stable),
-            check_channel(&app, UpdateChannel::Nightly)
+            check_channel(&app, UpdateChannel::Stable, &sources),
+            check_channel(&app, UpdateChannel::Nightly, &sources)
         )
     } else {
-        (check_channel(&app, UpdateChannel::Stable).await, Ok(None))
+        (
+            check_channel(&app, UpdateChannel::Stable, &sources).await,
+            Ok(None),
+        )
     };
     let (update, channel) = match (stable, nightly) {
         (Ok(Some(stable)), Ok(Some(nightly))) => {
@@ -477,6 +496,7 @@ pub(crate) fn set_receive_nightly_updates(
 pub(crate) async fn download_and_install_update(
     app: AppHandle,
     state: State<'_, UpdateState>,
+    core: State<'_, crate::CoreRuntime>,
     version: String,
     on_event: Channel<DownloadEvent>,
 ) -> Result<(), UpdateError> {
@@ -490,21 +510,48 @@ pub(crate) async fn download_and_install_update(
         .map_err(|_| UpdateError::Failed)?
         .take_if(|update| update.version == version)
         .ok_or(UpdateError::NoPendingUpdate)?;
-    let started = AtomicBool::new(false);
 
-    let install_result = update
-        .download_and_install(
-            |chunk_length, content_length| {
-                if !started.swap(true, Ordering::AcqRel) {
-                    let _ = on_event.send(DownloadEvent::Started { content_length });
-                }
-                let _ = on_event.send(DownloadEvent::Progress { chunk_length });
-            },
-            || {
+    let sources = core.download_sources();
+    let candidate_urls = sources.urls(update.download_url.as_str()).await;
+    let mut downloaded_bytes = None;
+    let mut last_error = None;
+    for url in candidate_urls {
+        let Ok(parsed_url) = url.parse() else {
+            continue;
+        };
+        let mut candidate = update.clone();
+        candidate.download_url = parsed_url;
+        let started = AtomicBool::new(false);
+        match candidate
+            .download(
+                |chunk_length, content_length| {
+                    if !started.swap(true, Ordering::AcqRel) {
+                        let _ = on_event.send(DownloadEvent::Started { content_length });
+                    }
+                    let _ = on_event.send(DownloadEvent::Progress { chunk_length });
+                },
+                || {},
+            )
+            .await
+        {
+            Ok(bytes) => {
                 let _ = on_event.send(DownloadEvent::Finished);
-            },
-        )
-        .await;
+                downloaded_bytes = Some(bytes);
+                break;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "application update download source failed");
+                last_error = Some(error);
+            }
+        }
+    }
+
+    let install_result = match downloaded_bytes {
+        Some(bytes) => update.install(bytes),
+        None => Err(last_error.unwrap_or_else(|| {
+            tauri_plugin_updater::Error::Network("No update download source succeeded".into())
+        })),
+    };
     if let Err(error) = install_result {
         tracing::error!(%error, "application update installation failed");
         if let Ok(mut pending) = state.pending.lock()

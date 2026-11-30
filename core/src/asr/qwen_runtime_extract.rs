@@ -28,7 +28,7 @@ pub(in crate::asr) fn installed(directory: &Path, asset: &RuntimeAsset) -> bool 
                     .metadata()
                     .is_ok_and(|file| file.is_file() && file.len() > 0)
         })
-        && executable_valid(&directory.join(asset.executable), asset)
+        && executable_valid(&directory.join(&asset.executable), asset)
 }
 
 fn executable_valid(path: &Path, asset: &RuntimeAsset) -> bool {
@@ -53,7 +53,7 @@ fn elf_valid(path: &Path, asset: &RuntimeAsset) -> Result<(), String> {
     std::fs::File::open(path)
         .and_then(|mut file| file.read_exact(&mut header))
         .map_err(|error| format!("Could not read runtime ELF {}: {error}", path.display()))?;
-    let machine = match asset.arch {
+    let machine = match asset.arch.as_str() {
         "x86_64" => 62,
         "aarch64" => 183,
         _ => 0,
@@ -91,8 +91,8 @@ pub(in crate::asr) fn extract_archive(
             ));
         }
     }
-    for license in asset.licenses {
-        let bytes = std::fs::read(directory.join(license.name)).map_err(|e| e.to_string())?;
+    for license in &asset.licenses {
+        let bytes = std::fs::read(directory.join(&license.name)).map_err(|e| e.to_string())?;
         if bytes.len() as u64 != license.bytes
             || format!("{:x}", Sha256::digest(&bytes)) != license.sha256
         {
@@ -102,7 +102,7 @@ pub(in crate::asr) fn extract_archive(
             ));
         }
     }
-    std::fs::write(directory.join("version.txt"), asset.archive.sha256).map_err(|e| e.to_string())
+    std::fs::write(directory.join("version.txt"), &asset.archive.sha256).map_err(|e| e.to_string())
 }
 
 fn add_size(total: &mut u64, bytes: u64) -> Result<(), String> {
@@ -144,13 +144,13 @@ fn extract_zip(archive: &Path, directory: &Path, asset: &RuntimeAsset) -> Result
 
 // The pinned tar archives have one fixed root and flat members. Do not delegate
 // path handling, hard links, devices or permissions to tar::Entry::unpack.
-fn tar_name(path: &Path) -> Result<Option<&str>, String> {
+fn tar_name<'a>(path: &'a Path, expected_root: &str) -> Result<Option<&'a str>, String> {
     let mut parts = path.components();
-    if parts.next() != Some(Component::Normal(std::ffi::OsStr::new("llama-b11501"))) {
+    if parts.next() != Some(Component::Normal(std::ffi::OsStr::new(expected_root))) {
         return Err("Invalid runtime archive root".into());
     }
     let Some(Component::Normal(name)) = parts.next() else {
-        if parts.next().is_none() && path == Path::new("llama-b11501") {
+        if parts.next().is_none() && path == Path::new(expected_root) {
             return Ok(None);
         }
         return Err("Invalid runtime archive path".into());
@@ -166,6 +166,8 @@ fn tar_name(path: &Path) -> Result<Option<&str>, String> {
 }
 
 fn extract_tar(archive: &Path, directory: &Path, asset: &RuntimeAsset) -> Result<(), String> {
+    let default_root = format!("llama-{}", asset.version);
+    let expected_root = asset.archive_root.as_deref().unwrap_or(&default_root);
     let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
     // Bound the decompressed stream as well as declared file sizes (including
     // skipped entries and metadata); malformed padding cannot grow unbounded.
@@ -192,7 +194,7 @@ fn extract_tar(archive: &Path, directory: &Path, asset: &RuntimeAsset) -> Result
         {
             return Err("Runtime archive traversal path".into());
         }
-        let name = tar_name(&path)?;
+        let name = tar_name(&path, expected_root)?;
         let kind = entry.header().entry_type();
         add_size(&mut total, entry.size())?;
         if name.is_none() {
@@ -318,7 +320,7 @@ pub(in crate::asr) fn remove_owned_directory(
         let name = name.to_string_lossy();
         let owned = asset.runtime_file(&name)
             || name == "version.txt"
-            || name == asset.archive.name
+            || name.as_ref() == asset.archive.name
             || name == format!(".{}.part", asset.archive.name)
             || name == format!("{}.vrcs-verified.json", asset.archive.name)
             || name == ".LICENSE.part"
@@ -361,4 +363,57 @@ pub(in crate::asr) fn activate(
         let _ = remove_owned_directory(&backup, asset);
     }
     Ok(())
+}
+
+pub(in crate::asr) fn installed_stale_version(
+    directory: &Path,
+    asset: &RuntimeAsset,
+) -> Option<String> {
+    let (Some(parent), Some(active_name)) = (directory.parent(), directory.file_name()) else {
+        return None;
+    };
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return None;
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name();
+            if name == active_name || name.to_string_lossy().starts_with('.') {
+                return None;
+            }
+            let path = entry.path();
+            if std::fs::symlink_metadata(&path)
+                .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
+                && path.join("version.txt").is_file()
+                && path.join(&asset.executable).is_file()
+            {
+                name.into_string().ok()
+            } else {
+                None
+            }
+        })
+        .max()
+}
+
+pub(in crate::asr) fn cleanup_stale_versions(directory: &Path, asset: &RuntimeAsset) {
+    let (Some(parent), Some(active_name)) = (directory.parent(), directory.file_name()) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name == active_name || name.to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if std::fs::symlink_metadata(&path)
+            .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
+            && path.join("version.txt").is_file()
+        {
+            let _ = remove_owned_directory(&path, asset);
+        }
+    }
 }

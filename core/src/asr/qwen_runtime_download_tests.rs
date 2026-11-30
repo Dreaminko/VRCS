@@ -5,12 +5,8 @@ use super::qwen_runtime_download::{assets, extract, installed};
 
 fn zip_archive(path: &Path, omitted: Option<&str>) {
     let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
-    for name in assets::WINDOWS
-        .required_files
-        .iter()
-        .copied()
-        .filter(|n| *n != "LICENSE")
-    {
+    let windows = assets::select("windows", "x86_64", "vulkan").unwrap();
+    for name in windows.required_files().filter(|n| *n != "LICENSE") {
         if Some(name) != omitted {
             zip.start_file(name, zip::write::SimpleFileOptions::default())
                 .unwrap();
@@ -29,12 +25,12 @@ fn zip_archive(path: &Path, omitted: Option<&str>) {
 fn windows_runtime_keeps_legacy_layout_and_requires_its_dependencies() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("runtime.zip");
-    let asset = assets::RuntimeAsset {
-        licenses: &[],
-        ..assets::WINDOWS
-    };
+    let mut asset = assets::select("windows", "x86_64", "vulkan")
+        .unwrap()
+        .clone();
+    asset.licenses.clear();
     let directory = asset.directory(root.path());
-    assert_eq!(directory, root.path().join("b11501"));
+    assert_eq!(directory, root.path().join(assets::version()));
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(directory.join("LICENSE"), b"license fixture").unwrap();
     zip_archive(&source, Some("llama-server-impl.dll"));
@@ -80,16 +76,18 @@ fn tar_archive(path: &Path, entries: &[TarEntry<'_>]) {
 fn linux_tar_rejects_traversal_oversize_and_wrong_elf_architecture() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("runtime.tar.gz");
-    let cases: Vec<(&str, Vec<u8>, Option<u64>)> = vec![
-        ("llama-b11501/../escaped", b"bad".to_vec(), None),
-        ("/tmp/escaped", b"bad".to_vec(), None),
+    let linux_x64 = assets::select("linux", "x86_64", "cpu").unwrap();
+    let tar_root = linux_x64.archive_root.as_deref().unwrap();
+    let cases: Vec<(String, Vec<u8>, Option<u64>)> = vec![
+        (format!("{tar_root}/../escaped"), b"bad".to_vec(), None),
+        ("/tmp/escaped".to_owned(), b"bad".to_vec(), None),
         (
-            "llama-b11501/unused",
+            format!("{tar_root}/unused"),
             Vec::new(),
             Some(128 * 1024 * 1024 + 1),
         ),
         (
-            "llama-b11501/llama-server",
+            format!("{tar_root}/llama-server"),
             {
                 let mut header = vec![0u8; 20];
                 header[..6].copy_from_slice(b"\x7fELF\x02\x01");
@@ -104,9 +102,9 @@ fn linux_tar_rejects_traversal_oversize_and_wrong_elf_architecture() {
         std::fs::create_dir(&stage).unwrap();
         tar_archive(
             &source,
-            &[(name, tar::EntryType::Regular, "", contents, *size)],
+            &[(name.as_str(), tar::EntryType::Regular, "", contents, *size)],
         );
-        assert!(extract::extract_archive(&source, &stage, &assets::LINUX_X64).is_err());
+        assert!(extract::extract_archive(&source, &stage, linux_x64).is_err());
         assert!(!stage.join("version.txt").exists());
     }
     assert!(!root.path().join("escaped").exists());
@@ -117,33 +115,37 @@ fn linux_tar_rejects_external_dangling_and_cyclic_links() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("runtime.tar.gz");
     let stage = root.path().join("stage");
+    let linux_x64 = assets::select("linux", "x86_64", "cpu").unwrap();
+    let tar_root = linux_x64.archive_root.as_deref().unwrap();
+    let lib_path = format!("{tar_root}/libllama.so");
+    let lib0_path = format!("{tar_root}/libllama.so.0");
     std::fs::create_dir(&stage).unwrap();
     for target in ["../outside", "/tmp/outside", "libllama.so.0", "libllama.so"] {
         tar_archive(
             &source,
             &[(
-                "llama-b11501/libllama.so",
+                lib_path.as_str(),
                 tar::EntryType::Symlink,
                 target,
                 b"",
                 None,
             )],
         );
-        assert!(extract::extract_archive(&source, &stage, &assets::LINUX_X64).is_err());
+        assert!(extract::extract_archive(&source, &stage, linux_x64).is_err());
         assert!(!stage.join("libllama.so").symlink_metadata().is_ok());
     }
     tar_archive(
         &source,
         &[
             (
-                "llama-b11501/libllama.so",
+                lib_path.as_str(),
                 tar::EntryType::Symlink,
                 "libllama.so.0",
                 b"",
                 None,
             ),
             (
-                "llama-b11501/libllama.so.0",
+                lib0_path.as_str(),
                 tar::EntryType::Symlink,
                 "libllama.so",
                 b"",
@@ -151,7 +153,7 @@ fn linux_tar_rejects_external_dangling_and_cyclic_links() {
             ),
         ],
     );
-    assert!(extract::extract_archive(&source, &stage, &assets::LINUX_X64).is_err());
+    assert!(extract::extract_archive(&source, &stage, linux_x64).is_err());
 }
 
 #[test]
@@ -161,7 +163,8 @@ fn truncated_gzip_is_never_marked_installed() {
     std::fs::write(&source, b"\x1f\x8b\x08broken").unwrap();
     let stage = root.path().join("stage");
     std::fs::create_dir(&stage).unwrap();
-    assert!(extract::extract_archive(&source, &stage, &assets::LINUX_X64).is_err());
+    let linux_x64 = assets::select("linux", "x86_64", "cpu").unwrap();
+    assert!(extract::extract_archive(&source, &stage, linux_x64).is_err());
     assert!(!stage.join("version.txt").exists());
 }
 
@@ -169,7 +172,8 @@ fn truncated_gzip_is_never_marked_installed() {
 #[test]
 fn linux_vulkan_installation_requires_the_gpu_backend() {
     let root = tempfile::tempdir().unwrap();
-    let asset = &assets::LINUX_VULKAN_X64;
+    let asset = assets::select("linux", "x86_64", "vulkan").unwrap();
+    let linux_cpu = assets::select("linux", "x86_64", "cpu").unwrap();
     let directory = asset.directory(root.path());
     std::fs::create_dir_all(&directory).unwrap();
     let mut elf = [0u8; 20];
@@ -180,13 +184,13 @@ fn linux_vulkan_installation_requires_the_gpu_backend() {
     }
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(
-        directory.join(asset.executable),
+        directory.join(&asset.executable),
         std::fs::Permissions::from_mode(0o755),
     )
     .unwrap();
-    std::fs::write(directory.join("version.txt"), asset.archive.sha256).unwrap();
+    std::fs::write(directory.join("version.txt"), &asset.archive.sha256).unwrap();
     assert!(extract::installed(&directory, asset));
-    assert!(!extract::installed(&directory, &assets::LINUX_X64));
+    assert!(!extract::installed(&directory, linux_cpu));
     std::fs::remove_file(directory.join("libggml-vulkan.so")).unwrap();
     assert!(!extract::installed(&directory, asset));
 }
@@ -194,19 +198,16 @@ fn linux_vulkan_installation_requires_the_gpu_backend() {
 #[test]
 fn failed_activation_restores_previous_installation() {
     let root = tempfile::tempdir().unwrap();
-    let directory = root.path().join("b11501");
+    let windows = assets::select("windows", "x86_64", "vulkan").unwrap();
+    let directory = root.path().join(assets::version());
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(
         directory.join("llama-server.exe"),
         b"previous usable executable",
     )
     .unwrap();
-    let error = extract::activate(
-        &root.path().join("missing-stage"),
-        &directory,
-        &assets::WINDOWS,
-    )
-    .unwrap_err();
+    let error =
+        extract::activate(&root.path().join("missing-stage"), &directory, windows).unwrap_err();
     assert!(error.contains("Could not activate"));
     assert_eq!(
         std::fs::read(directory.join("llama-server.exe")).unwrap(),
@@ -252,8 +253,9 @@ async fn runtime_asset_with_a_wrong_checksum_cannot_be_activated() {
 
 #[test]
 fn linux_runtime_accepts_versioned_runtime_shared_objects_without_hardcoded_patch_versions() {
+    let linux_x64 = assets::select("linux", "x86_64", "cpu").unwrap();
     for valid in ["libllama.so.0.6.0", "libggml.so.0.99.1"] {
-        assert!(assets::LINUX_X64.runtime_file(valid), "{valid}");
+        assert!(linux_x64.runtime_file(valid), "{valid}");
     }
     for invalid in [
         "libevil.so.0.1.0",
@@ -261,8 +263,83 @@ fn linux_runtime_accepts_versioned_runtime_shared_objects_without_hardcoded_patc
         "libllama.so.0..1",
         "../libllama.so.0.6.0",
     ] {
-        assert!(!assets::LINUX_X64.runtime_file(invalid), "{invalid}");
+        assert!(!linux_x64.runtime_file(invalid), "{invalid}");
     }
+}
+
+#[test]
+fn manifest_loads_all_platforms_with_valid_metadata() {
+    let is_hex = |value: &str, len: usize| {
+        value.len() == len
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    };
+    assert!(!assets::version().is_empty());
+    assert!(is_hex(assets::license().sha256, 64));
+    assert!(assets::license().bytes > 0);
+    let commit = assets::license_url()
+        .strip_prefix("https://raw.githubusercontent.com/ggml-org/llama.cpp/")
+        .and_then(|rest| rest.strip_suffix("/LICENSE"))
+        .expect("license_url points to llama.cpp LICENSE at a pinned commit");
+    assert!(is_hex(commit, 40), "commit={commit}");
+
+    for (os, arch, backend) in [
+        ("windows", "x86_64", "vulkan"),
+        ("linux", "x86_64", "cpu"),
+        ("linux", "aarch64", "cpu"),
+        ("linux", "x86_64", "vulkan"),
+        ("linux", "aarch64", "vulkan"),
+    ] {
+        let asset = assets::select(os, arch, backend).unwrap();
+        assert!(asset.archive.bytes > 0);
+        assert!(is_hex(&asset.archive.sha256, 64));
+        assert!(
+            asset
+                .url
+                .starts_with("https://github.com/ggml-org/llama.cpp/releases/download/")
+        );
+        if asset.format == assets::ArchiveFormat::TarGz {
+            assert!(
+                asset.archive_root.as_deref().is_some_and(|r| !r.is_empty()),
+                "missing archive_root for {os}/{arch}/{backend}"
+            );
+        }
+        for license in &asset.licenses {
+            assert!(license.bytes > 0);
+            assert!(is_hex(&license.sha256, 64));
+        }
+    }
+}
+
+#[test]
+fn cleanup_stale_versions_removes_only_managed_old_directories() {
+    let root = tempfile::tempdir().unwrap();
+    let windows = assets::select("windows", "x86_64", "vulkan").unwrap();
+    let active = windows.directory(root.path());
+    std::fs::create_dir(&active).unwrap();
+    std::fs::write(active.join("version.txt"), &windows.archive.sha256).unwrap();
+
+    let stale = root.path().join("b11000");
+    std::fs::create_dir(&stale).unwrap();
+    std::fs::write(stale.join("version.txt"), "old-sha").unwrap();
+    std::fs::write(stale.join("llama-server.exe"), b"old binary").unwrap();
+
+    let without_marker = root.path().join("custom-dir");
+    std::fs::create_dir(&without_marker).unwrap();
+    std::fs::write(without_marker.join("llama-server.exe"), b"user binary").unwrap();
+
+    let unmanaged_contents = root.path().join("b10999");
+    std::fs::create_dir(&unmanaged_contents).unwrap();
+    std::fs::write(unmanaged_contents.join("version.txt"), "old-sha").unwrap();
+    std::fs::write(unmanaged_contents.join("notes.txt"), b"keep me").unwrap();
+
+    extract::cleanup_stale_versions(&active, windows);
+
+    assert!(active.exists());
+    assert!(!stale.exists());
+    assert!(without_marker.exists());
+    assert!(unmanaged_contents.exists());
 }
 
 #[tokio::test]
@@ -288,6 +365,52 @@ async fn cancelling_runtime_download_cleans_staging_and_releases_the_download_sl
     manager
         .move_model_dir(root.path().join("other-models"))
         .unwrap();
+}
+
+#[test]
+fn runtime_installation_reports_update_available_only_when_stale_version_exists() {
+    let root = tempfile::tempdir().unwrap();
+    let manager = super::ModelManager::new(root.path().join("models")).unwrap();
+    let runtime = super::QwenRuntime::new(root.path().join("runtimes/qwen"));
+    let asset = assets::current().unwrap();
+    let parent = runtime.directory.parent().unwrap();
+    std::fs::create_dir_all(parent).unwrap();
+
+    // Sibling without version.txt must not trigger an update prompt.
+    let unmanaged = parent.join("custom-runtime");
+    std::fs::create_dir(&unmanaged).unwrap();
+    std::fs::write(unmanaged.join(&asset.executable), b"custom").unwrap();
+
+    let fresh = serde_json::to_value(
+        manager.qwen_runtime_installation_for_directory(&runtime.directory, false),
+    )
+    .unwrap();
+    assert_eq!(fresh["status"], "not_downloaded");
+    assert_eq!(fresh["version"], assets::version());
+    assert!(fresh["installed_version"].is_null());
+    assert_eq!(fresh["update_available"], false);
+
+    let stale = parent.join("b11501");
+    std::fs::create_dir(&stale).unwrap();
+    std::fs::write(stale.join("version.txt"), "old-sha").unwrap();
+    std::fs::write(stale.join(&asset.executable), b"old binary").unwrap();
+
+    let update = serde_json::to_value(
+        manager.qwen_runtime_installation_for_directory(&runtime.directory, false),
+    )
+    .unwrap();
+    assert_eq!(update["status"], "not_downloaded");
+    assert_eq!(update["version"], assets::version());
+    assert_eq!(update["installed_version"], "b11501");
+    assert_eq!(update["update_available"], true);
+
+    let installed_view = serde_json::to_value(
+        manager.qwen_runtime_installation_for_directory(&runtime.directory, true),
+    )
+    .unwrap();
+    assert_eq!(installed_view["status"], "installed");
+    assert_eq!(installed_view["installed_version"], assets::version());
+    assert_eq!(installed_view["update_available"], false);
 }
 
 #[tokio::test]

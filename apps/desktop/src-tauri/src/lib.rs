@@ -53,7 +53,7 @@ struct CoreLaunchOptions {
     token: String,
 }
 
-struct CoreRuntime {
+pub(crate) struct CoreRuntime {
     handle: Mutex<Option<vrcs_core::CoreHandle>>,
     launch_task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     startup: Mutex<CoreStartup>,
@@ -62,6 +62,17 @@ struct CoreRuntime {
 }
 
 impl CoreRuntime {
+    pub(crate) fn download_sources(&self) -> std::sync::Arc<vrcs_core::downloads::DownloadSources> {
+        if let Ok(handle) = self.handle.lock()
+            && let Some(core) = handle.as_ref()
+        {
+            return core.download_sources();
+        }
+        std::sync::Arc::new(vrcs_core::downloads::DownloadSources::from_config_path(
+            &self.options.config_path,
+        ))
+    }
+
     fn require_feature(&self, feature: vrcs_core::FeatureKey) -> Result<(), String> {
         let handle = self.handle.lock().map_err(|error| error.to_string())?;
         if handle

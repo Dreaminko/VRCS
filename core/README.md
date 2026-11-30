@@ -22,8 +22,8 @@ Linux 助手按目标进程持有的 socket inode、本地/远端端点确认流
 
 `GET /api/capabilities` 沿用 Bearer 鉴权，返回 OS、arch 与各功能的
 `supported`／`available`／`reason_code`，不包含凭据。已接入 PipeWire 麦克风／系统输出／VRChat 进程音频采集、
-Secret Service 和固定 llama.cpp b11501 的托管 Qwen CPU/Vulkan（当前面向 GNU x86_64，ARM64 暂缓发布）。
-Linux GNU x86_64 支持 PLaMo 本地 CPU 翻译，复用 b11501 运行组件（ARM64 PLaMo 保持禁用）。网络接收仅支持 x86_64 且需系统安装匹配的 `/usr/bin/vrcs-desktop` 与策略，AppImage 不含系统安装的程序。OSC 发送独立，用户偏好与模型绑定保留。
+Secret Service 和固定 llama.cpp b12774（v1.1.0）的托管 Qwen CPU/Vulkan（当前面向 GNU x86_64，ARM64 暂缓发布）。
+Linux GNU x86_64 支持 PLaMo 本地 CPU 翻译，复用 b12774 运行组件（ARM64 PLaMo 保持禁用）。网络接收仅支持 x86_64 且需系统安装匹配的 `/usr/bin/vrcs-desktop` 与策略，AppImage 不含系统安装的程序。OSC 发送独立，用户偏好与模型绑定保留。
 schema 42 增加 `audio.output.device_key`／`audio.microphone.device_key`，保留旧 `device_id`。
 PipeWire key 不存在时要求重选，不回退其他设备；旧 Windows 数值 ID 不在 Linux 猜测映射。
 schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升级时保留 schema 41／42

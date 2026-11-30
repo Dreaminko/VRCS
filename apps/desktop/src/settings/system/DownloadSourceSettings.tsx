@@ -16,7 +16,7 @@ export function DownloadSourceSettings({
   onChange: (source: ModelDownloadSource) => void;
 }) {
   const { t } = useTranslation();
-  const options = (["auto", "official", "modelscope"] as const).map((value) => ({
+  const options = (["auto", "official", "mirror"] as const).map((value) => ({
     value,
     label: t(`settings.downloads.${value}`),
   }));

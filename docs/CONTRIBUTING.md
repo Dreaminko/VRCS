@@ -159,7 +159,7 @@ Implemented boundaries:
   before mutation; partial failures attempt restoration and report restoration
   failures explicitly. Secret Service has no cross-process transaction, and a
   connection failure can prevent restoration from being confirmed.
-- Managed Qwen CPU/Vulkan uses fixed llama.cpp b11501 assets with size/SHA checks,
+- Managed Qwen CPU/Vulkan uses fixed llama.cpp b12774 assets with size/SHA checks,
   architecture-specific ELF validation, bounded archive extraction, internal-link
   checks, staged activation and child-process cleanup. Vulkan builds select an
   x86_64 Vulkan package including CPU backends (ARM64 is deferred for now);

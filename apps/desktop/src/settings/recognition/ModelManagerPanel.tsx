@@ -23,6 +23,7 @@ export function ModelManagerPanel({
   runtime,
   onDownloadRuntime,
   onCancelRuntimeDownload,
+  showInstalledRuntime = false,
   showDirectory = true,
 }: {
   locale: string;
@@ -45,6 +46,7 @@ export function ModelManagerPanel({
   runtime?: QwenRuntimeStatus | null;
   onDownloadRuntime?: () => Promise<void>;
   onCancelRuntimeDownload?: () => Promise<void>;
+  showInstalledRuntime?: boolean;
   showDirectory?: boolean;
 }) {
   const { t } = useTranslation();
@@ -105,6 +107,7 @@ export function ModelManagerPanel({
             disabled={disabled}
             onDownload={onDownloadRuntime}
             onCancelDownload={onCancelRuntimeDownload}
+            showWhenInstalled={showInstalledRuntime}
           />}
           {qwen.models.map((model) => {
             const busy = model.status === "downloading" || model.status === "verifying";

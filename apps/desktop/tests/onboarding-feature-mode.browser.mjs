@@ -242,17 +242,17 @@ for (const width of [1200, 380]) {
             const downloadTrigger = document.querySelector('.download-source-settings .dropdown-trigger');
             click(downloadTrigger);
             await wait(() => Boolean(document.querySelector('.download-source-settings [role="option"]')), 'download source options');
-            const modelscopeOption = [...document.querySelectorAll('.download-source-settings [role="option"]')]
-              .find((el) => el.textContent.includes('ModelScope'));
-            click(modelscopeOption);
+            const mirrorOption = [...document.querySelectorAll('.download-source-settings [role="option"]')]
+              .find((el) => el.textContent.includes('Mirror'));
+            click(mirrorOption);
             await completeNextSave(false);
-            await wait(() => persisted.storage.model_download_source === 'modelscope' && !translationOnly.disabled, 'download source saved');
+            await wait(() => persisted.storage.model_download_source === 'mirror' && !translationOnly.disabled, 'download source saved');
             click(translationOnly);
             await completeNextSave(false);
             check(putCount === putsBeforeTranslation + 2, 'download source and translation_only each send 1 PUT');
             await wait(() => !findSwitch('Dictionary and learning') && !translationOnly.disabled, 'switches collapse in Translation only');
             check(translationOnly.getAttribute('aria-pressed') === 'true', 'Translation only is pressed');
-            check(persisted.storage.model_download_source === 'modelscope', 'download source change is preserved');
+            check(persisted.storage.model_download_source === 'mirror', 'download source change is preserved');
             check(persisted.features.glossary === true, 'glossary remains enabled in Translation only');
             check(persisted.features.vr_overlay === false, 'vr_overlay stays false when disabled');
             check(persisted.features.learning === false && persisted.features.anki === false && persisted.features.ocr === false, 'optional modules disabled');

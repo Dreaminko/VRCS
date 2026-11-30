@@ -28,7 +28,10 @@ pub(crate) struct RuntimeAssembly {
 }
 
 impl RuntimeAssembly {
-    pub(crate) async fn build<F>(plan: StartupPlan, preparation: F) -> Result<Self, String>
+    pub(crate) async fn build<F>(
+        plan: StartupPlan,
+        prepare_model: impl FnOnce(std::path::PathBuf, Arc<crate::downloads::DownloadSources>) -> F,
+    ) -> Result<Self, String>
     where
         F: std::future::Future<Output = Result<(), String>> + Send + 'static,
     {
@@ -43,7 +46,6 @@ impl RuntimeAssembly {
             .set_subtitle_history_max_bytes(plan.config.storage.subtitle_history_max_bytes)
             .map_err(|error| format!("Failed to apply subtitle history storage quota: {error}"))?;
 
-        let (vad_runtime, vad_prepare_task) = prepare_vad(&plan, preparation).await;
         let shared_ocr_directory = crate::ocr::model_directory(&plan.asr_model_dir);
         let legacy_ocr_directory = plan
             .config_path
@@ -66,6 +68,11 @@ impl RuntimeAssembly {
             asr_model_dir_override: plan.asr_model_dir_override.clone(),
             config: plan.config.clone(),
         });
+        let preparation = prepare_model(
+            plan.vad_model_path.clone(),
+            Arc::clone(&config_runtime.download_sources),
+        );
+        let (vad_runtime, vad_prepare_task) = prepare_vad(&plan, preparation).await;
         let model_manager = Arc::new(
             asr::ModelManager::new(plan.asr_model_dir.clone())?
                 .with_download_sources(Arc::clone(&config_runtime.download_sources)),

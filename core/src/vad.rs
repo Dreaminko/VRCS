@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use futures_util::StreamExt;
 use ndarray::{ArrayD, ArrayView1, ArrayView2};
@@ -203,7 +203,16 @@ impl VoiceDetector {
     }
 }
 
+#[allow(dead_code)]
 pub async fn ensure_model(model_path: &Path) -> Result<(), String> {
+    let sources = crate::downloads::DownloadSources::default();
+    ensure_model_with_sources(model_path, &sources).await
+}
+
+pub async fn ensure_model_with_sources(
+    model_path: &Path,
+    sources: &crate::downloads::DownloadSources,
+) -> Result<(), String> {
     if model_file_is_valid(model_path).await? {
         return Ok(());
     }
@@ -224,13 +233,35 @@ pub async fn ensure_model(model_path: &Path) -> Result<(), String> {
         revision = MODEL_REVISION,
         "downloading Silero VAD model"
     );
-    let client = crate::http_client_builder()
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(60))
+    let client = crate::downloads::client_builder()
         .build()
         .map_err(|error| error.to_string())?;
+    let urls = sources.urls(MODEL_URL).await;
+    let mut last_error = "No Silero model download source is available".to_string();
+    for url in urls {
+        match download_model(&client, &url, &partial, model_path).await {
+            Ok(()) => {
+                tracing::info!(version = MODEL_VERSION, "Silero VAD model ready");
+                return Ok(());
+            }
+            Err(error) => {
+                let _ = tokio::fs::remove_file(&partial).await;
+                tracing::warn!(%error, "Silero VAD download source failed");
+                last_error = error;
+            }
+        }
+    }
+    Err(last_error)
+}
+
+async fn download_model(
+    client: &reqwest::Client,
+    url: &str,
+    partial: &Path,
+    model_path: &Path,
+) -> Result<(), String> {
     let response = client
-        .get(MODEL_URL)
+        .get(url)
         .send()
         .await
         .map_err(|error| format!("Silero model download failed: {error}"))?
@@ -243,7 +274,7 @@ pub async fn ensure_model(model_path: &Path) -> Result<(), String> {
         return Err("Silero model download size does not match the pinned version".into());
     }
 
-    let mut file = tokio::fs::File::create(&partial)
+    let mut file = tokio::fs::File::create(partial)
         .await
         .map_err(|error| format!("Failed to create Silero temporary file: {error}"))?;
     let mut stream = response.bytes_stream();
@@ -255,7 +286,6 @@ pub async fn ensure_model(model_path: &Path) -> Result<(), String> {
             .checked_add(chunk.len() as u64)
             .ok_or_else(|| "Silero model size overflow".to_string())?;
         if downloaded > MODEL_BYTES {
-            let _ = tokio::fs::remove_file(&partial).await;
             return Err("Silero model download exceeds the pinned version size".into());
         }
         hasher.update(&chunk);
@@ -272,19 +302,15 @@ pub async fn ensure_model(model_path: &Path) -> Result<(), String> {
     drop(file);
 
     let digest = format!("{:x}", hasher.finalize());
-    if let Err(error) = validate_model_metadata(downloaded, &digest) {
-        let _ = tokio::fs::remove_file(&partial).await;
-        return Err(error);
-    }
+    validate_model_metadata(downloaded, &digest)?;
     if cfg!(windows) && model_path.exists() {
         tokio::fs::remove_file(model_path)
             .await
             .map_err(|error| format!("Failed to replace invalid Silero model: {error}"))?;
     }
-    tokio::fs::rename(&partial, model_path)
+    tokio::fs::rename(partial, model_path)
         .await
         .map_err(|error| format!("Failed to install Silero model: {error}"))?;
-    tracing::info!(version = MODEL_VERSION, "Silero VAD model ready");
     Ok(())
 }
 

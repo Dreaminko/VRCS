@@ -1,0 +1,163 @@
+{
+  "version": "b12774",
+  "commit": "171527522610996f5f0acf12334e185156ca8f44",
+  "license": {
+    "name": "LICENSE",
+    "bytes": 1078,
+    "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
+    "url": "https://raw.githubusercontent.com/ggml-org/llama.cpp/171527522610996f5f0acf12334e185156ca8f44/LICENSE"
+  },
+  "assets": [
+    {
+      "os": "windows",
+      "arch": "x86_64",
+      "backend": "vulkan",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-win-vulkan-x64.zip",
+      "format": "zip",
+      "archive_name": "runtime.zip",
+      "bytes": 39160850,
+      "sha256": "d29a16265d26ef7598209caaf1a544cbfa6abe2858c24b0ce4ae6bff87a76f22",
+      "archive_root": null,
+      "executable": "llama-server.exe",
+      "required_files": [
+        "llama-server.exe",
+        "llama-server-impl.dll",
+        "llama.dll",
+        "llama-common.dll",
+        "mtmd.dll",
+        "ggml.dll",
+        "ggml-base.dll",
+        "ggml-vulkan.dll",
+        "ggml-cpu-x64.dll",
+        "libomp.dll",
+        "LICENSE",
+        "LICENSE-LLVM-OpenMP"
+      ],
+      "extra_licenses": [
+        {
+          "name": "LICENSE-LLVM-OpenMP",
+          "bytes": 19741,
+          "sha256": "fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4"
+        }
+      ]
+    },
+    {
+      "os": "linux",
+      "arch": "x86_64",
+      "backend": "cpu",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-ubuntu-x64.tar.gz",
+      "format": "tar.gz",
+      "archive_name": "runtime.tar.gz",
+      "bytes": 23454685,
+      "sha256": "ab5837cca2317cfb7ecb5f85b550934e7355cd9df74cdde6e106581457034dbb",
+      "archive_root": "llama-b12774",
+      "executable": "llama-server",
+      "required_files": [
+        "llama-server",
+        "libllama-server-impl.so",
+        "libllama.so",
+        "libllama.so.1",
+        "libllama-common.so",
+        "libllama-common.so.1",
+        "libmtmd.so",
+        "libmtmd.so.1",
+        "libggml.so",
+        "libggml.so.1",
+        "libggml-base.so",
+        "libggml-base.so.1",
+        "LICENSE",
+        "libggml-cpu-x64.so"
+      ],
+      "extra_licenses": []
+    },
+    {
+      "os": "linux",
+      "arch": "aarch64",
+      "backend": "cpu",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-ubuntu-arm64.tar.gz",
+      "format": "tar.gz",
+      "archive_name": "runtime.tar.gz",
+      "bytes": 19014279,
+      "sha256": "068e15b27cfaf2733855c313baad26fbce84952cbb770500e806073c41aa4214",
+      "archive_root": "llama-b12774",
+      "executable": "llama-server",
+      "required_files": [
+        "llama-server",
+        "libllama-server-impl.so",
+        "libllama.so",
+        "libllama.so.1",
+        "libllama-common.so",
+        "libllama-common.so.1",
+        "libmtmd.so",
+        "libmtmd.so.1",
+        "libggml.so",
+        "libggml.so.1",
+        "libggml-base.so",
+        "libggml-base.so.1",
+        "LICENSE",
+        "libggml-cpu-armv8.0_1.so"
+      ],
+      "extra_licenses": []
+    },
+    {
+      "os": "linux",
+      "arch": "x86_64",
+      "backend": "vulkan",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-ubuntu-vulkan-x64.tar.gz",
+      "format": "tar.gz",
+      "archive_name": "runtime.tar.gz",
+      "bytes": 37166104,
+      "sha256": "75b7044df1232bd5bc78ffc753f14a5a44d9f3b5c67228b6103705c57084d02d",
+      "archive_root": "llama-b12774",
+      "executable": "llama-server",
+      "required_files": [
+        "llama-server",
+        "libllama-server-impl.so",
+        "libllama.so",
+        "libllama.so.1",
+        "libllama-common.so",
+        "libllama-common.so.1",
+        "libmtmd.so",
+        "libmtmd.so.1",
+        "libggml.so",
+        "libggml.so.1",
+        "libggml-base.so",
+        "libggml-base.so.1",
+        "LICENSE",
+        "libggml-cpu-x64.so",
+        "libggml-vulkan.so"
+      ],
+      "extra_licenses": []
+    },
+    {
+      "os": "linux",
+      "arch": "aarch64",
+      "backend": "vulkan",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-ubuntu-vulkan-arm64.tar.gz",
+      "format": "tar.gz",
+      "archive_name": "runtime.tar.gz",
+      "bytes": 30138118,
+      "sha256": "e5023727501802ee7692396cf2a018790bb2f0acf989d8c8964bb44ea2b25c7b",
+      "archive_root": "llama-b12774",
+      "executable": "llama-server",
+      "required_files": [
+        "llama-server",
+        "libllama-server-impl.so",
+        "libllama.so",
+        "libllama.so.1",
+        "libllama-common.so",
+        "libllama-common.so.1",
+        "libmtmd.so",
+        "libmtmd.so.1",
+        "libggml.so",
+        "libggml.so.1",
+        "libggml-base.so",
+        "libggml-base.so.1",
+        "LICENSE",
+        "libggml-cpu-armv8.0_1.so",
+        "libggml-vulkan.so"
+      ],
+      "extra_licenses": []
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
@@ -38,17 +39,50 @@ const MIRRORS: [(&str, &str); 7] = [
     ),
 ];
 
+const GITHUB_RAW_REPOS: [&str; 3] = [
+    "snakers4/silero-vad",
+    "PaddlePaddle/PaddleOCR",
+    "ggml-org/llama.cpp",
+];
+const GITHUB_RELEASE_PREFIXES: [&str; 2] = [
+    "https://github.com/ggml-org/llama.cpp/releases/download/",
+    "https://github.com/Dreaminko/VRCS/releases/",
+];
+const GITHUB_NIGHTLY_URL: &str =
+    "https://raw.githubusercontent.com/Dreaminko/VRCS/nightly-updates/nightly.json";
+const GITHUB_PROXIES: [&str; 4] = [
+    "https://edgeone.gh-proxy.org/",
+    "https://hk.gh-proxy.org/",
+    "https://githubproxy.cc/",
+    "https://gh.ddlc.top/",
+];
+
+fn github_probe_official() -> &'static str {
+    crate::asr::llama_runtime_probe_url()
+}
+
+fn github_probe_mirror() -> String {
+    format!("{}{}", GITHUB_PROXIES[0], github_probe_official())
+}
+
 pub(crate) fn client_builder() -> reqwest::ClientBuilder {
     crate::http_client_builder()
         // ModelScope's CDN rejects requests without a User-Agent.
         .user_agent(concat!("VRCS/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(60))
+        .connect_timeout(Duration::from_secs(12))
+        .read_timeout(Duration::from_secs(30))
 }
 
-pub(crate) struct DownloadSources {
+pub struct DownloadSources {
     preference: RwLock<ModelDownloadSource>,
     probe: Mutex<Option<ModelDownloadSource>>,
+    github_probe: Mutex<Option<ModelDownloadSource>>,
+}
+
+impl Default for DownloadSources {
+    fn default() -> Self {
+        Self::new(ModelDownloadSource::Auto)
+    }
 }
 
 impl DownloadSources {
@@ -56,7 +90,18 @@ impl DownloadSources {
         Self {
             preference: RwLock::new(source),
             probe: Mutex::new(None),
+            github_probe: Mutex::new(None),
         }
+    }
+
+    pub fn from_config_path(path: &Path) -> Self {
+        let source = std::fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .and_then(|value| value.get("storage")?.get("model_download_source").cloned())
+            .and_then(|value| serde_json::from_value::<ModelDownloadSource>(value).ok())
+            .unwrap_or_default();
+        Self::new(source)
     }
 
     fn preference(&self) -> ModelDownloadSource {
@@ -73,8 +118,13 @@ impl DownloadSources {
             .expect("download source preference lock") = source;
     }
 
-    async fn detect_source(&self) -> Option<ModelDownloadSource> {
-        let mut cached = self.probe.lock().await;
+    async fn detect_source(
+        &self,
+        cache: &Mutex<Option<ModelDownloadSource>>,
+        official_url: &str,
+        mirror_url: &str,
+    ) -> Option<ModelDownloadSource> {
+        let mut cached = cache.lock().await;
         if let Some(source) = *cached {
             return Some(source);
         }
@@ -84,8 +134,8 @@ impl DownloadSources {
             .build()
         {
             Ok(client) => tokio::join!(
-                probe_url(&client, MIRRORS[0].0),
-                probe_url(&client, MIRRORS[0].1),
+                probe_url(&client, official_url),
+                probe_url(&client, mirror_url),
             ),
             Err(error) => {
                 tracing::warn!(%error, "Could not build HTTP client for download source probe");
@@ -99,35 +149,101 @@ impl DownloadSources {
         recommended
     }
 
-    pub(crate) async fn urls(&self, official: &str) -> Vec<String> {
-        let Some((_, mirror)) = MIRRORS.iter().find(|(url, _)| *url == official) else {
+    pub async fn urls(&self, official: &str) -> Vec<String> {
+        let mirrors = if let Some((_, mirror)) = MIRRORS.iter().find(|(url, _)| *url == official) {
+            vec![(*mirror).into()]
+        } else if let Some(github) = github_mirrors(official) {
+            github
+        } else {
             return vec![official.into()];
         };
+        let is_github = MIRRORS.iter().all(|(url, _)| *url != official);
         let detected = if self.preference() == ModelDownloadSource::Auto {
-            self.detect_source().await
+            if is_github {
+                let mirror = github_probe_mirror();
+                self.detect_source(&self.github_probe, github_probe_official(), &mirror)
+                    .await
+            } else {
+                self.detect_source(&self.probe, MIRRORS[0].0, MIRRORS[0].1)
+                    .await
+            }
         } else {
             None
         };
         // Re-read after the probe so an explicit setting wins over an in-flight
         // network check. A running file transfer keeps its current source.
+        let mut urls = Vec::with_capacity(mirrors.len() + 1);
         match self.preference() {
-            ModelDownloadSource::Official => vec![official.into()],
-            ModelDownloadSource::Modelscope => vec![(*mirror).into(), official.into()],
-            ModelDownloadSource::Auto if detected == Some(ModelDownloadSource::Modelscope) => {
-                vec![(*mirror).into(), official.into()]
+            ModelDownloadSource::Official => urls.push(official.into()),
+            ModelDownloadSource::Mirror => {
+                urls.extend(mirrors);
+                urls.push(official.into());
             }
-            ModelDownloadSource::Auto => vec![official.into(), (*mirror).into()],
+            ModelDownloadSource::Auto if detected == Some(ModelDownloadSource::Mirror) => {
+                urls.extend(mirrors);
+                urls.push(official.into());
+            }
+            ModelDownloadSource::Auto => {
+                urls.push(official.into());
+                urls.extend(mirrors);
+            }
         }
+        urls
     }
+}
+
+fn github_mirrors(official: &str) -> Option<Vec<String>> {
+    if let Some(rest) = official.strip_prefix("https://raw.githubusercontent.com/") {
+        if official == GITHUB_NIGHTLY_URL {
+            return Some(
+                GITHUB_PROXIES[..3]
+                    .iter()
+                    .map(|proxy| format!("{proxy}{official}"))
+                    .collect(),
+            );
+        }
+        let mut parts = rest.splitn(4, '/');
+        let (Some(owner), Some(repo), Some(commit), Some(path)) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return None;
+        };
+        let repo_slug = format!("{owner}/{repo}");
+        if !GITHUB_RAW_REPOS.contains(&repo_slug.as_str())
+            || commit.len() != 40
+            || !commit.bytes().all(|b| b.is_ascii_hexdigit())
+            || path.is_empty()
+        {
+            return None;
+        }
+        return Some(vec![
+            format!("https://cdn.jsdelivr.net/gh/{repo_slug}@{commit}/{path}"),
+            format!("https://fastly.jsdelivr.net/gh/{repo_slug}@{commit}/{path}"),
+            format!("{}{official}", GITHUB_PROXIES[0]),
+            format!("{}{official}", GITHUB_PROXIES[2]),
+        ]);
+    }
+    if GITHUB_RELEASE_PREFIXES
+        .iter()
+        .any(|prefix| official.starts_with(prefix))
+    {
+        return Some(
+            GITHUB_PROXIES
+                .iter()
+                .map(|proxy| format!("{proxy}{official}"))
+                .collect(),
+        );
+    }
+    None
 }
 
 fn recommend_source(official: Option<u64>, mirror: Option<u64>) -> Option<ModelDownloadSource> {
     match (official, mirror) {
         (None, None) => None,
-        (None, Some(_)) => Some(ModelDownloadSource::Modelscope),
+        (None, Some(_)) => Some(ModelDownloadSource::Mirror),
         (Some(_), None) => Some(ModelDownloadSource::Official),
         (Some(official), Some(mirror)) if mirror.saturating_add(150) < official => {
-            Some(ModelDownloadSource::Modelscope)
+            Some(ModelDownloadSource::Mirror)
         }
         _ => Some(ModelDownloadSource::Official),
     }
@@ -159,13 +275,13 @@ async fn probe_url(client: &reqwest::Client, url: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::ModelDownloadSource::{Auto, Modelscope, Official};
+    use crate::config::ModelDownloadSource::{Auto, Mirror, Official};
 
     #[test]
     fn recommendation_handles_unreachable_sources_and_prefers_stable_official_ties() {
-        assert_eq!(recommend_source(None, Some(80)), Some(Modelscope));
+        assert_eq!(recommend_source(None, Some(80)), Some(Mirror));
         assert_eq!(recommend_source(Some(80), None), Some(Official));
-        assert_eq!(recommend_source(Some(900), Some(100)), Some(Modelscope));
+        assert_eq!(recommend_source(Some(900), Some(100)), Some(Mirror));
         assert_eq!(recommend_source(Some(100), Some(900)), Some(Official));
         assert_eq!(recommend_source(Some(100), Some(80)), Some(Official));
         assert_eq!(recommend_source(None, None), None);
@@ -173,8 +289,8 @@ mod tests {
 
     #[tokio::test]
     async fn manual_source_is_effective_without_network_detection() {
-        let sources = DownloadSources::new(Modelscope);
-        assert_eq!(sources.preference(), Modelscope);
+        let sources = DownloadSources::new(Mirror);
+        assert_eq!(sources.preference(), Mirror);
         assert_eq!(
             sources.urls(MIRRORS[0].0).await,
             vec![MIRRORS[0].1, MIRRORS[0].0]
@@ -190,7 +306,7 @@ mod tests {
 
     #[tokio::test]
     async fn mirror_uses_its_own_revision_and_preserves_official_fallback() {
-        let sources = DownloadSources::new(Modelscope);
+        let sources = DownloadSources::new(Mirror);
         let official = "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/928ab958557df9aa2ef1c93e0e83c7ad0933fae2/Qwen3-ASR-0.6B-Q8_0.gguf";
         assert_eq!(
             sources.urls(official).await,
@@ -206,21 +322,66 @@ mod tests {
     #[tokio::test]
     async fn unmirrored_assets_keep_their_official_url_without_probing() {
         let sources = DownloadSources::new(Auto);
-        let url = "https://github.com/ggml-org/llama.cpp/releases/download/b11501/llama-b11501-bin-win-vulkan-x64.zip";
+        let url = "https://example.com/custom-glossary.json";
         assert_eq!(sources.urls(url).await, vec![url]);
         assert!(sources.probe.lock().await.is_none());
+        assert!(sources.github_probe.lock().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn github_mirrors_cover_allowlisted_assets_and_respect_preferences() {
+        let sources = DownloadSources::new(Mirror);
+        let vad = "https://raw.githubusercontent.com/snakers4/silero-vad/7e30209a3e901f9842f81b225f3e93d8199902b1/src/silero_vad/data/silero_vad.onnx";
+        assert_eq!(
+            sources.urls(vad).await,
+            vec![
+                "https://cdn.jsdelivr.net/gh/snakers4/silero-vad@7e30209a3e901f9842f81b225f3e93d8199902b1/src/silero_vad/data/silero_vad.onnx".to_owned(),
+                "https://fastly.jsdelivr.net/gh/snakers4/silero-vad@7e30209a3e901f9842f81b225f3e93d8199902b1/src/silero_vad/data/silero_vad.onnx".to_owned(),
+                format!("https://edgeone.gh-proxy.org/{vad}"),
+                format!("https://githubproxy.cc/{vad}"),
+                vad.to_owned(),
+            ]
+        );
+
+        let release = github_probe_official();
+        assert_eq!(
+            sources.urls(release).await,
+            vec![
+                format!("https://edgeone.gh-proxy.org/{release}"),
+                format!("https://hk.gh-proxy.org/{release}"),
+                format!("https://githubproxy.cc/{release}"),
+                format!("https://gh.ddlc.top/{release}"),
+                release.to_owned(),
+            ]
+        );
+
+        assert_eq!(
+            sources.urls(GITHUB_NIGHTLY_URL).await,
+            vec![
+                format!("https://edgeone.gh-proxy.org/{GITHUB_NIGHTLY_URL}"),
+                format!("https://hk.gh-proxy.org/{GITHUB_NIGHTLY_URL}"),
+                format!("https://githubproxy.cc/{GITHUB_NIGHTLY_URL}"),
+                GITHUB_NIGHTLY_URL.to_owned(),
+            ]
+        );
+
+        let unallowed = "https://github.com/other/repo/releases/download/v1/file.zip";
+        assert_eq!(sources.urls(unallowed).await, vec![unallowed]);
+
+        sources.set_preference(Official);
+        assert_eq!(sources.urls(release).await, vec![release]);
     }
 
     #[tokio::test]
     async fn automatic_selection_uses_cached_probe_and_keeps_the_other_source_as_fallback() {
         let sources = DownloadSources::new(Auto);
-        for preferred in [Modelscope, Official] {
+        for preferred in [Mirror, Official] {
             *sources.probe.lock().await = Some(preferred);
             let urls = sources.urls(MIRRORS[0].0).await;
             assert_eq!(urls.len(), 2);
             assert_eq!(
                 urls[0],
-                if preferred == Modelscope {
+                if preferred == Mirror {
                     MIRRORS[0].1
                 } else {
                     MIRRORS[0].0
@@ -230,6 +391,11 @@ mod tests {
             assert_eq!(sources.urls(MIRRORS[0].0).await, [MIRRORS[0].0]);
             sources.set_preference(Auto);
         }
+
+        *sources.github_probe.lock().await = Some(Official);
+        let github_urls = sources.urls(github_probe_official()).await;
+        assert_eq!(github_urls[0], github_probe_official());
+        assert_eq!(github_urls[1], github_probe_mirror());
     }
 
     #[tokio::test]

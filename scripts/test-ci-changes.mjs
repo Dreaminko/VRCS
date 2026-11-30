@@ -12,6 +12,7 @@ for (const [file, rust, frontend] of [
   ["scripts/run-tauri.mjs", true, false],
   ["scripts/test-core.ps1", true, false],
   ["scripts/prepare-qwen-runtime.ps1", true, false],
+  ["scripts/update-llama-runtime.ps1", true, false],
   ["scripts/update-models-dev.ps1", true, false],
   ["packaging/linux/app.vrcs.network-capture.policy", true, false],
   ["packaging/linux/postinst", true, false],

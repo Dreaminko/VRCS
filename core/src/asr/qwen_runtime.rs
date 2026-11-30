@@ -523,7 +523,7 @@ pub(super) fn executable_path_in(directory: &Path) -> Result<PathBuf, String> {
     if std::env::var_os("VRCS_LLAMA_SERVER").is_none()
         && super::qwen_runtime_download::installed(directory)
     {
-        return Ok(directory.join(asset.executable));
+        return Ok(directory.join(&asset.executable));
     }
     executable_path()
 }

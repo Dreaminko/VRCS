@@ -5,7 +5,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use super::manager::{DownloadJob, ModelManager};
-use super::qwen_models::download_file;
+use super::qwen_models::download_file_from_sources;
 use super::qwen_runtime::QwenRuntime;
 
 #[path = "qwen_runtime_assets.rs"]
@@ -30,6 +30,9 @@ pub(super) fn installed(directory: &Path) -> bool {
 #[derive(Serialize)]
 pub(crate) struct RuntimeInstallation {
     status: &'static str,
+    version: &'static str,
+    installed_version: Option<String>,
+    update_available: bool,
     downloaded_bytes: u64,
     total_bytes: u64,
     progress: f64,
@@ -38,11 +41,23 @@ pub(crate) struct RuntimeInstallation {
 
 impl ModelManager {
     pub(crate) fn qwen_runtime_installation(&self, runtime: &QwenRuntime) -> RuntimeInstallation {
+        let available = runtime.executable_path().is_ok_and(|path| path.is_file());
+        self.qwen_runtime_installation_for_directory(&runtime.directory, available)
+    }
+
+    pub(super) fn qwen_runtime_installation_for_directory(
+        &self,
+        directory: &Path,
+        available: bool,
+    ) -> RuntimeInstallation {
         let asset = match assets::current() {
             Ok(asset) => asset,
             Err(error) => {
                 return RuntimeInstallation {
                     status: "unsupported",
+                    version: "",
+                    installed_version: None,
+                    update_available: false,
                     downloaded_bytes: 0,
                     total_bytes: 0,
                     progress: 0.0,
@@ -50,7 +65,13 @@ impl ModelManager {
                 };
             }
         };
-        let available = runtime.executable_path().is_ok_and(|path| path.is_file());
+        let (installed_version, update_available) = if available {
+            (Some(asset.version.clone()), false)
+        } else {
+            let stale = extract::installed_stale_version(directory, asset);
+            let update_available = stale.is_some();
+            (stale, update_available)
+        };
         let jobs = self.jobs.lock().expect("model jobs lock");
         let (status, bytes, error) = match jobs.get(JOB_ID) {
             Some(job) if job.is_active() || job.status == "error" => {
@@ -61,6 +82,9 @@ impl ModelManager {
         };
         RuntimeInstallation {
             status,
+            version: &asset.version,
+            installed_version,
+            update_available,
             downloaded_bytes: bytes,
             total_bytes: asset.archive.bytes,
             progress: if status == "installed" {
@@ -149,19 +173,23 @@ impl ModelManager {
             .await
             .map_err(|e| e.to_string())?;
         let result = async {
-            let mut downloads = vec![(asset.archive, asset.url)];
+            let mut downloads = vec![(asset.archive.as_spec(), asset.url.as_str())];
             // The historical Windows ZIP lacks llama.cpp's LICENSE. Linux's
             // pinned tar includes it, checked against the same fixed hash.
             if asset.os == "windows" {
-                downloads.push((assets::LICENSE, assets::LICENSE_URL));
+                downloads.push((assets::license(), assets::license_url()));
             }
             for (file, url) in downloads {
                 if *cancel.borrow() {
                     return Err("Qwen runtime download was cancelled".into());
                 }
-                download_file(
+                let urls = tokio::select! {
+                    _ = cancel.changed() => return Err("Qwen runtime download was cancelled".into()),
+                    urls = self.download_sources.urls(url) => urls,
+                };
+                download_file_from_sources(
                     &self.client,
-                    reqwest::Url::parse(url).map_err(|e| e.to_string())?,
+                    &urls,
                     file,
                     &stage.join(file.name),
                     &stage.join(format!(".{}.part", file.name)),
@@ -172,9 +200,11 @@ impl ModelManager {
                                 self.jobs.lock().expect("model jobs lock").get_mut(JOB_ID)
                         {
                             job.downloaded_bytes = bytes;
-                            if bytes == asset.archive.bytes {
-                                job.status = "verifying";
-                            }
+                            job.status = if bytes == asset.archive.bytes {
+                                "verifying"
+                            } else {
+                                "downloading"
+                            };
                         }
                     },
                 )
@@ -183,7 +213,7 @@ impl ModelManager {
             let extract_stage = stage.clone();
             tokio::task::spawn_blocking(move || {
                 extract::extract_archive(
-                    &extract_stage.join(asset.archive.name),
+                    &extract_stage.join(&asset.archive.name),
                     &extract_stage,
                     asset,
                 )
@@ -194,7 +224,7 @@ impl ModelManager {
                 return Err("Qwen runtime download was cancelled".into());
             }
             for name in [
-                asset.archive.name.to_owned(),
+                asset.archive.name.clone(),
                 format!("{}.vrcs-verified.json", asset.archive.name),
                 "LICENSE.vrcs-verified.json".to_owned(),
             ] {
@@ -204,7 +234,9 @@ impl ModelManager {
                     return Err(error.to_string());
                 }
             }
-            extract::activate(&stage, directory, asset)
+            extract::activate(&stage, directory, asset)?;
+            extract::cleanup_stale_versions(directory, asset);
+            Ok(())
         }
         .await;
         if result.is_err() {

@@ -20,9 +20,11 @@ function isLocalTranslationBusy(status: LocalTranslationStatus | null): boolean 
 export function LocalTranslationPanel({
   locale,
   disabled,
+  runtimeUpdateAvailable = false,
 }: {
   locale: string;
   disabled: boolean;
+  runtimeUpdateAvailable?: boolean;
 }) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<LocalTranslationStatus | null>(null);
@@ -35,8 +37,11 @@ export function LocalTranslationPanel({
   const mountedRef = useRef(true);
   const requestIdRef = useRef(0);
 
-  useEffect(() => () => {
-    mountedRef.current = false;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
   const load = useCallback(async (): Promise<LocalTranslationStatus | null> => {
@@ -136,7 +141,9 @@ export function LocalTranslationPanel({
             </div>
             <p role="status">{runtime.runtime_available
               ? t(`settings.translation.localStatus.${runtime.status}`)
-              : t("settings.translation.localRuntimeMissing")}</p>
+              : runtimeUpdateAvailable
+                ? t("settings.translation.localRuntimeUpdate")
+                : t("settings.translation.localRuntimeMissing")}</p>
             {runtime.error && <p className="model-error" role="alert">{localizedError({
               code: "translation.local_runtime_unavailable",
               detail: runtime.error,
@@ -146,7 +153,11 @@ export function LocalTranslationPanel({
             {!runtime.runtime_available
               && <button className="model-download-button" type="button" disabled={disabled || busy}
                 onClick={() => void run(providersApi.downloadQwenRuntime)}>
-                <Download size={16} />{t("settings.translation.localDownloadRuntime")}
+                <Download size={16} />{t(
+                  runtimeUpdateAvailable
+                    ? "settings.translation.localUpdateRuntime"
+                    : "settings.translation.localDownloadRuntime",
+                )}
               </button>}
           </div>
         </article>}

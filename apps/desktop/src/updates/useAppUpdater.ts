@@ -277,6 +277,14 @@ export function useAppUpdater(enabled: boolean): AppUpdaterState {
     try {
       await downloadAndInstallAppUpdate(targetUpdate.version, (event) => {
         if (event.event === "started") {
+          if (progressFlushTimerRef.current !== null) {
+            window.clearTimeout(progressFlushTimerRef.current);
+            progressFlushTimerRef.current = null;
+          }
+          downloadedBytesRef.current = 0;
+          speedSampleRef.current = { bytes: 0, time: performance.now() };
+          setDownloadSpeedBytesPerSec(null);
+          setDownloadedBytes(0);
           setTotalBytes(event.data.contentLength);
         } else if (event.event === "progress") {
           downloadedBytesRef.current += event.data.chunkLength;

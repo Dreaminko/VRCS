@@ -1,63 +1,151 @@
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use serde::Deserialize;
 
 use super::super::qwen_models::AssetSpec;
 
-pub(in crate::asr) const VERSION: &str = "b11501";
-pub(in crate::asr) const LICENSE: AssetSpec = AssetSpec {
-    name: "LICENSE",
-    bytes: 1_078,
-    sha256: "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
-};
-pub(in crate::asr) const LICENSE_URL: &str = "https://raw.githubusercontent.com/ggml-org/llama.cpp/46baf1f1fec5a06d1e52122a9207ca978b720f95/LICENSE";
-
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub(in crate::asr) enum ArchiveFormat {
     Zip,
+    #[serde(rename = "tar.gz")]
     TarGz,
 }
 
-pub(in crate::asr) struct RuntimeAsset {
-    pub os: &'static str,
-    pub arch: &'static str,
-    pub backend: &'static str,
-    pub version: &'static str,
-    pub url: &'static str,
-    pub format: ArchiveFormat,
-    pub archive: AssetSpec,
-    pub executable: &'static str,
-    pub required_files: &'static [&'static str],
-    pub licenses: &'static [AssetSpec],
+#[derive(Clone, Deserialize)]
+pub(in crate::asr) struct OwnedAssetSpec {
+    pub name: String,
+    pub bytes: u64,
+    pub sha256: String,
 }
 
-const WINDOWS_FILES: &[&str] = &[
-    "llama-server.exe",
-    "llama-server-impl.dll",
-    "llama.dll",
-    "llama-common.dll",
-    "mtmd.dll",
-    "ggml.dll",
-    "ggml-base.dll",
-    "ggml-vulkan.dll",
-    "ggml-cpu-x64.dll",
-    "libomp.dll",
-    "LICENSE",
-    "LICENSE-LLVM-OpenMP",
-];
-const LINUX_FILES: &[&str] = &[
-    "llama-server",
-    "libllama-server-impl.so",
-    "libllama.so",
-    "libllama.so.0",
-    "libllama-common.so",
-    "libllama-common.so.0",
-    "libmtmd.so",
-    "libmtmd.so.0",
-    "libggml.so",
-    "libggml.so.0",
-    "libggml-base.so",
-    "libggml-base.so.0",
-    "LICENSE",
-];
+impl OwnedAssetSpec {
+    pub(in crate::asr) fn as_spec(&'static self) -> AssetSpec {
+        AssetSpec {
+            name: &self.name,
+            bytes: self.bytes,
+            sha256: &self.sha256,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(in crate::asr) struct RuntimeAsset {
+    pub os: String,
+    pub arch: String,
+    pub backend: String,
+    pub version: String,
+    pub url: String,
+    pub format: ArchiveFormat,
+    pub archive: OwnedAssetSpec,
+    pub archive_root: Option<String>,
+    pub executable: String,
+    pub required_files: Vec<String>,
+    pub licenses: Vec<OwnedAssetSpec>,
+}
+
+#[derive(Deserialize)]
+struct RawLicense {
+    name: String,
+    bytes: u64,
+    sha256: String,
+    url: String,
+}
+
+#[derive(Deserialize)]
+struct RawAsset {
+    os: String,
+    arch: String,
+    backend: String,
+    url: String,
+    format: ArchiveFormat,
+    archive_name: String,
+    bytes: u64,
+    sha256: String,
+    archive_root: Option<String>,
+    executable: String,
+    required_files: Vec<String>,
+    extra_licenses: Vec<OwnedAssetSpec>,
+}
+
+#[derive(Deserialize)]
+struct RawManifest {
+    version: String,
+    license: RawLicense,
+    assets: Vec<RawAsset>,
+}
+
+struct LoadedManifest {
+    license: OwnedAssetSpec,
+    license_url: String,
+    assets: Vec<RuntimeAsset>,
+}
+
+static MANIFEST: OnceLock<LoadedManifest> = OnceLock::new();
+
+fn manifest() -> &'static LoadedManifest {
+    MANIFEST.get_or_init(|| {
+        let raw: RawManifest =
+            serde_json::from_str(include_str!("../../assets/llama-runtime.json"))
+                .expect("valid bundled llama-runtime.json");
+        let base_license = OwnedAssetSpec {
+            name: raw.license.name,
+            bytes: raw.license.bytes,
+            sha256: raw.license.sha256,
+        };
+        let assets = raw
+            .assets
+            .into_iter()
+            .map(|entry| {
+                let mut licenses = Vec::with_capacity(1 + entry.extra_licenses.len());
+                licenses.push(base_license.clone());
+                licenses.extend(entry.extra_licenses);
+                RuntimeAsset {
+                    os: entry.os,
+                    arch: entry.arch,
+                    backend: entry.backend,
+                    version: raw.version.clone(),
+                    url: entry.url,
+                    format: entry.format,
+                    archive: OwnedAssetSpec {
+                        name: entry.archive_name,
+                        bytes: entry.bytes,
+                        sha256: entry.sha256,
+                    },
+                    archive_root: entry.archive_root,
+                    executable: entry.executable,
+                    required_files: entry.required_files,
+                    licenses,
+                }
+            })
+            .collect();
+        LoadedManifest {
+            license: base_license,
+            license_url: raw.license.url,
+            assets,
+        }
+    })
+}
+
+#[cfg(test)]
+pub(in crate::asr) fn version() -> &'static str {
+    &manifest().assets[0].version
+}
+
+pub(in crate::asr) fn license() -> AssetSpec {
+    manifest().license.as_spec()
+}
+
+pub(in crate::asr) fn license_url() -> &'static str {
+    &manifest().license_url
+}
+
+pub(crate) fn probe_url() -> &'static str {
+    &select("windows", "x86_64", "vulkan")
+        .expect("windows/x86_64/vulkan runtime asset exists in manifest")
+        .url
+}
 
 fn is_versioned_runtime_so(name: &str) -> bool {
     const STEMS: &[&str] = &[
@@ -79,102 +167,16 @@ fn is_versioned_runtime_so(name: &str) -> bool {
             .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-pub(in crate::asr) const WINDOWS: RuntimeAsset = RuntimeAsset {
-    os: "windows",
-    arch: "x86_64",
-    backend: "vulkan",
-    version: VERSION,
-    url: "https://github.com/ggml-org/llama.cpp/releases/download/b11501/llama-b11501-bin-win-vulkan-x64.zip",
-    format: ArchiveFormat::Zip,
-    archive: AssetSpec {
-        name: "runtime.zip",
-        bytes: 33_425_118,
-        sha256: "6bf677025ae9ccdf5ca5e1ee1961ecaf25759f8cf63e875925a83bfaf00b7475",
-    },
-    executable: "llama-server.exe",
-    required_files: WINDOWS_FILES,
-    licenses: &[
-        LICENSE,
-        AssetSpec {
-            name: "LICENSE-LLVM-OpenMP",
-            bytes: 19_741,
-            sha256: "fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4",
-        },
-    ],
-};
-
-// Downloaded and inspected at this fixed revision. Linux CPU/Vulkan archives
-// provide $ORIGIN RUNPATH; glibc, libstdc++, libgcc_s, libgomp and OpenSSL 3 stay
-// system dependencies, as do the Vulkan loader and GPU driver for GPU execution.
-// x64: GLIBC_2.34 / GLIBCXX_3.4.30; ARM64: GLIBC_2.38 / GLIBCXX_3.4.32.
-// These fit Ubuntu 24.04; model/hardware acceptance is a separate gate.
-pub(in crate::asr) const LINUX_X64: RuntimeAsset = RuntimeAsset {
-    os: "linux",
-    arch: "x86_64",
-    backend: "cpu",
-    version: VERSION,
-    url: "https://github.com/ggml-org/llama.cpp/releases/download/b11501/llama-b11501-bin-ubuntu-x64.tar.gz",
-    format: ArchiveFormat::TarGz,
-    archive: AssetSpec {
-        name: "runtime.tar.gz",
-        bytes: 17_789_324,
-        sha256: "45bbf2fb33275e5652f027326f2fffd0e32df5a41a64e7b86f7da9e0dc0879c5",
-    },
-    executable: "llama-server",
-    required_files: LINUX_FILES,
-    licenses: &[LICENSE],
-};
-pub(in crate::asr) const LINUX_ARM64: RuntimeAsset = RuntimeAsset {
-    os: "linux",
-    arch: "aarch64",
-    backend: "cpu",
-    version: VERSION,
-    url: "https://github.com/ggml-org/llama.cpp/releases/download/b11501/llama-b11501-bin-ubuntu-arm64.tar.gz",
-    format: ArchiveFormat::TarGz,
-    archive: AssetSpec {
-        name: "runtime.tar.gz",
-        bytes: 13_785_721,
-        sha256: "6e4d58453b74e29190293730076f8226ff8cdb7c1e2fd29f51dcc89e873dc701",
-    },
-    executable: "llama-server",
-    required_files: LINUX_FILES,
-    licenses: &[LICENSE],
-};
-
-pub(in crate::asr) const LINUX_VULKAN_X64: RuntimeAsset = RuntimeAsset {
-    backend: "vulkan",
-    url: "https://github.com/ggml-org/llama.cpp/releases/download/b11501/llama-b11501-bin-ubuntu-vulkan-x64.tar.gz",
-    archive: AssetSpec {
-        name: "runtime.tar.gz",
-        bytes: 31_737_331,
-        sha256: "f766be93272cd57afa3b4234aa34797bc2bbff02dadccb184d9b64f64e8a5e10",
-    },
-    ..LINUX_X64
-};
-pub(in crate::asr) const LINUX_VULKAN_ARM64: RuntimeAsset = RuntimeAsset {
-    backend: "vulkan",
-    url: "https://github.com/ggml-org/llama.cpp/releases/download/b11501/llama-b11501-bin-ubuntu-vulkan-arm64.tar.gz",
-    archive: AssetSpec {
-        name: "runtime.tar.gz",
-        bytes: 24_949_039,
-        sha256: "1c3065bca5fe9b2a4cae6805989ddd65fda200f2756ed6ff43e396a260570f83",
-    },
-    ..LINUX_ARM64
-};
-
 pub(in crate::asr) fn select(
     os: &str,
     arch: &str,
     backend: &str,
 ) -> Result<&'static RuntimeAsset, String> {
-    match (os, arch, backend) {
-        ("windows", "x86_64", "vulkan") => Ok(&WINDOWS),
-        ("linux", "x86_64", "cpu") => Ok(&LINUX_X64),
-        ("linux", "aarch64", "cpu") => Ok(&LINUX_ARM64),
-        ("linux", "x86_64", "vulkan") => Ok(&LINUX_VULKAN_X64),
-        ("linux", "aarch64", "vulkan") => Ok(&LINUX_VULKAN_ARM64),
-        _ => Err(format!("No managed Qwen runtime for {os}/{arch}/{backend}")),
-    }
+    manifest()
+        .assets
+        .iter()
+        .find(|asset| asset.os == os && asset.arch == arch && asset.backend == backend)
+        .ok_or_else(|| format!("No managed Qwen runtime for {os}/{arch}/{backend}"))
 }
 
 pub(in crate::asr) fn current() -> Result<&'static RuntimeAsset, String> {
@@ -196,12 +198,12 @@ impl RuntimeAsset {
     pub(in crate::asr) fn directory(&self, root: &Path) -> PathBuf {
         // Keep the existing Windows installation layout and reuse its marker.
         if self.os == "windows" {
-            root.join(self.version)
+            root.join(&self.version)
         } else {
-            root.join(self.os)
-                .join(self.arch)
-                .join(self.backend)
-                .join(self.version)
+            root.join(&self.os)
+                .join(&self.arch)
+                .join(&self.backend)
+                .join(&self.version)
         }
     }
 
@@ -218,7 +220,7 @@ impl RuntimeAsset {
             if is_versioned_runtime_so(name) {
                 return true;
             }
-            let variants: &[&str] = match self.arch {
+            let variants: &[&str] = match self.arch.as_str() {
                 "x86_64" => &[
                     "x64",
                     "sse42",
@@ -253,14 +255,7 @@ impl RuntimeAsset {
         }
     }
 
-    pub(in crate::asr) fn required_files(&self) -> impl Iterator<Item = &'static str> + '_ {
-        let cpu = match (self.os, self.arch) {
-            ("linux", "x86_64") => Some("libggml-cpu-x64.so"),
-            ("linux", "aarch64") => Some("libggml-cpu-armv8.0_1.so"),
-            _ => None,
-        };
-        let vulkan =
-            (self.os == "linux" && self.backend == "vulkan").then_some("libggml-vulkan.so");
-        self.required_files.iter().copied().chain(cpu).chain(vulkan)
+    pub(in crate::asr) fn required_files(&self) -> impl Iterator<Item = &str> + '_ {
+        self.required_files.iter().map(String::as_str)
     }
 }

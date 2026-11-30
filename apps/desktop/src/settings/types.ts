@@ -11,7 +11,7 @@ import type {
 } from "../integrations/types";
 import type { AsrSettings } from "../providers/types";
 
-export type ModelDownloadSource = "auto" | "official" | "modelscope";
+export type ModelDownloadSource = "auto" | "official" | "mirror";
 export type TranslationBackend = "api" | "plamo_local";
 
 export interface Settings {

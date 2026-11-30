@@ -26,7 +26,8 @@ pub enum ModelDownloadSource {
     #[default]
     Auto,
     Official,
-    Modelscope,
+    #[serde(alias = "modelscope")]
+    Mirror,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -85,7 +85,8 @@
       "retry": "Retry",
       "save": "Save",
       "unavailable": "Unavailable",
-      "understood": "Got it"
+      "understood": "Got it",
+      "update": "Update"
     },
     "diagnostics": {
       "fatalTitle": "VRCS encountered an unexpected error",
@@ -724,6 +725,9 @@
       "nightlyDescription": "Nightly builds may be unstable.",
       "checkNow": "Check now",
       "availableTitle": "{{version}} is available",
+      "runtimeAvailableTitle": "llama.cpp runtime update available",
+      "runtimeUpdateNow": "Update runtime",
+      "openLocalModels": "Manage models",
       "downloadAndInstall": "Download and install",
       "openReleasePage": "Open release page",
       "viewDetails": "View release notes",
@@ -773,10 +777,10 @@
     "settings": {
       "downloads": {
         "source": "Download source",
-        "sourceDescription": "Choose where VRCS downloads local models and runtimes.",
+        "sourceDescription": "Choose where VRCS downloads local models, runtimes, and app updates.",
         "auto": "Automatic",
         "official": "Official source",
-        "modelscope": "ModelScope mirror"
+        "mirror": "Mirror source"
       },
       "reasoning": {
         "strength": "Thinking strength",
@@ -1298,7 +1302,9 @@
         "localDownloadProgress": "PLaMo model download progress",
         "localRuntimeTitle": "PLaMo runtime components",
         "localRuntimeMissing": "The shared llama.cpp runtime is not installed. Download it before using local translation.",
+        "localRuntimeUpdate": "A newer shared llama.cpp runtime is required for this version. Update to continue using local translation.",
         "localDownloadRuntime": "Download runtime",
+        "localUpdateRuntime": "Update runtime",
         "localLicenseConsent": "I accept the model license for this pinned revision.",
         "deleteLocalModel": "Delete the local PLaMo model",
         "confirmDeleteLocalModel": "Delete the PLaMo model and its local license copy? Existing translations are kept.",
@@ -1616,6 +1622,8 @@
         "qwenModels": "Qwen ASR model packages",
         "qwenRuntimeComponents": "Qwen runtime components",
         "qwenRuntimeMissing": "Download the runtime components to use local Qwen recognition.",
+        "qwenRuntimeUpdateAvailable": "A new llama.cpp runtime is available ({{current}} → {{next}}). Update to replace the older version.",
+        "qwenRuntimeUpToDate": "llama.cpp runtime {{version}} is installed and up to date.",
         "qwenCpuFallback": "GPU loading failed. Switched to CPU automatically.",
         "qwenStatus": {
           "not_downloaded": "Not downloaded",

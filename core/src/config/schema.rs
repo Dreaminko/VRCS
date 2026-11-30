@@ -126,7 +126,7 @@ mod tests {
 
     #[test]
     fn model_download_source_round_trips_and_rejects_unknown_sources() {
-        for source in ["auto", "official", "modelscope"] {
+        for source in ["auto", "official", "mirror"] {
             let mut value = serde_json::to_value(AppConfig::default()).unwrap();
             value["storage"]["model_download_source"] = source.into();
             let config: AppConfig = serde_json::from_value(value).unwrap();
@@ -135,6 +135,13 @@ mod tests {
                 source
             );
         }
+        let mut legacy = serde_json::to_value(AppConfig::default()).unwrap();
+        legacy["storage"]["model_download_source"] = "modelscope".into();
+        let config: AppConfig = serde_json::from_value(legacy).unwrap();
+        assert_eq!(
+            serde_json::to_value(config).unwrap()["storage"]["model_download_source"],
+            "mirror"
+        );
         let mut value = serde_json::to_value(AppConfig::default()).unwrap();
         value["storage"]["model_download_source"] = "unknown".into();
         assert!(serde_json::from_value::<AppConfig>(value).is_err());

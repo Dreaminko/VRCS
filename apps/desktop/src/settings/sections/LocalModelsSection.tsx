@@ -64,6 +64,7 @@ export function LocalModelsSection({
         runtime={models.qwenRuntime}
         onDownloadRuntime={actions.downloadQwenRuntime}
         onCancelRuntimeDownload={actions.cancelQwenRuntimeDownload}
+        showInstalledRuntime
         title={t("settings.recognition.qwenModels")}
         locale={locale}
         disabled={disabled}
@@ -78,7 +79,11 @@ export function LocalModelsSection({
     </div>
     <div className="local-model-category">
       <CapabilitySection capability={core?.inference.local_translation}>
-      <LocalTranslationPanel locale={locale} disabled={disabled} />
+      <LocalTranslationPanel
+        locale={locale}
+        disabled={disabled}
+        runtimeUpdateAvailable={Boolean(models.qwenRuntime?.installation.update_available)}
+      />
       </CapabilitySection>
     </div>
     <div className="local-model-category">

@@ -9,7 +9,7 @@ mod conversation_titles;
 mod credentials;
 mod db;
 mod domain_events;
-mod downloads;
+pub mod downloads;
 mod error;
 mod external_api;
 mod glossary;
@@ -184,6 +184,10 @@ impl CoreHandle {
         self.vad_runtime.model_version()
     }
 
+    pub fn download_sources(&self) -> Arc<downloads::DownloadSources> {
+        Arc::clone(&self.state.config.download_sources)
+    }
+
     pub fn stop(&mut self) {
         if let Some(task) = self.vad_prepare_task.take() {
             task.abort();
@@ -350,8 +354,8 @@ pub async fn start_with_deferred_vad(options: CoreOptions) -> Result<CoreHandle,
 }
 
 async fn start_inner(options: CoreOptions, defer_managed_vad: bool) -> Result<CoreHandle, String> {
-    start_inner_with_vad_preparation(options, defer_managed_vad, |path| async move {
-        vad::ensure_model(&path).await
+    start_inner_with_vad_preparation(options, defer_managed_vad, |path, sources| async move {
+        vad::ensure_model_with_sources(&path, &sources).await
     })
     .await
 }
@@ -359,14 +363,13 @@ async fn start_inner(options: CoreOptions, defer_managed_vad: bool) -> Result<Co
 async fn start_inner_with_vad_preparation<F>(
     options: CoreOptions,
     defer_managed_vad: bool,
-    prepare_model: impl FnOnce(PathBuf) -> F,
+    prepare_model: impl FnOnce(PathBuf, Arc<downloads::DownloadSources>) -> F,
 ) -> Result<CoreHandle, String>
 where
     F: std::future::Future<Output = Result<(), String>> + Send + 'static,
 {
     let startup_started = Instant::now();
     let plan = StartupPlan::resolve(options, defer_managed_vad)?;
-    let preparation = prepare_model(plan.vad_model_path.clone());
     let RuntimeAssembly {
         requested_address,
         session_token,
@@ -376,7 +379,7 @@ where
         model_manager,
         vad_runtime,
         mut vad_prepare_task,
-    } = RuntimeAssembly::build(plan, preparation).await?;
+    } = RuntimeAssembly::build(plan, prepare_model).await?;
 
     let runtime_tasks =
         match RuntimeTasks::spawn(requested_address, Arc::clone(&state), shutdown_rx).await {

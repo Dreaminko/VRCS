@@ -29,6 +29,9 @@ const runtime: QwenRuntimeStatus = {
   gpu_devices: [],
   installation: {
     status: "installed",
+    version: "b12774",
+    installed_version: "b12774",
+    update_available: false,
     downloaded_bytes: 10,
     total_bytes: 10,
     progress: 1,

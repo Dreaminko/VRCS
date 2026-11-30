@@ -213,7 +213,10 @@ export interface QwenRuntimeStatus {
   fallback: string | null;
   gpu_devices: string[];
   installation: {
-    status: "not_downloaded" | "downloading" | "verifying" | "installed" | "error";
+    status: "not_downloaded" | "downloading" | "verifying" | "installed" | "error" | "unsupported";
+    version: string;
+    installed_version: string | null;
+    update_available: boolean;
     downloaded_bytes: number;
     total_bytes: number;
     progress: number;

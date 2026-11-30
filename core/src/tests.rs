@@ -22,7 +22,7 @@ async fn vrchat_chatbox_only_startup_does_not_prepare_audio_models() {
             asr_model_dir: None,
         },
         false,
-        move |_| async move {
+        move |_, _| async move {
             observed.store(true, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         },
@@ -923,7 +923,7 @@ async fn model_download_source_preference_is_loaded_persisted_and_applied_only_a
     let revision = response.headers()["x-vrcs-config-revision"].clone();
     let mut settings: serde_json::Value = response.json().await.unwrap();
     assert_eq!(settings["storage"]["model_download_source"], "official");
-    settings["storage"]["model_download_source"] = "modelscope".into();
+    settings["storage"]["model_download_source"] = "mirror".into();
     let response = client
         .put(format!("{base}/api/settings"))
         .bearer_auth("download-source-test")
@@ -937,14 +937,14 @@ async fn model_download_source_preference_is_loaded_persisted_and_applied_only_a
     let mut settings: serde_json::Value = response.json().await.unwrap();
     assert_eq!(status, reqwest::StatusCode::OK, "{settings}");
     let revision = revision.unwrap();
-    assert_eq!(settings["storage"]["model_download_source"], "modelscope");
+    assert_eq!(settings["storage"]["model_download_source"], "mirror");
     assert_eq!(
         handle.model_manager.download_sources.urls(official).await,
         vec![mirror, official]
     );
     let saved: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
-    assert_eq!(saved["storage"]["model_download_source"], "modelscope");
+    assert_eq!(saved["storage"]["model_download_source"], "mirror");
 
     // Block the atomic replacement to verify a failed save keeps the live preference.
     let saved_path = directory.path().join("saved.json");
@@ -1751,7 +1751,7 @@ async fn deferred_vad_does_not_block_core_startup() {
                 asr_model_dir: None,
             },
             true,
-            move |path| async move {
+            move |path, _| async move {
                 assert_eq!(path, expected_model_path);
                 preparation_started_tx.send(()).unwrap();
                 preparation_complete_rx
