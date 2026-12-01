@@ -99,6 +99,7 @@ export interface LearningAnalysisInput {
   focus?: LearningAnalysisFocus;
   profile_id: string;
   model: string;
+  speaking_language?: string | null;
   explanation_language: string;
   level: LearningLevel;
   thinking_enabled?: boolean;

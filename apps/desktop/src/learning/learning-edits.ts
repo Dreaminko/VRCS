@@ -5,6 +5,8 @@ export interface LearningItemEdits {
   workingText?: string;
   cardType?: LearningCardType;
   draft?: LearningCardDraft;
+  speakingLanguage?: string;
+  explanationLanguage?: string;
 }
 
 export function updateLearningItemEdits(

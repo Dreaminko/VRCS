@@ -3,11 +3,11 @@ import { useTranslation } from "react-i18next";
 
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { useLearningAiConfiguration } from "../../learning/hooks/useLearningAiConfiguration";
-import { localeCatalog } from "../../i18n/catalog";
+import { LearningLanguagePresetField } from "../../learning/components/LearningLanguagePresetField";
 import type { Settings } from "../types";
 
 export function LearningAiSettingsSection({ settings }: {
-  settings: Settings;
+  settings?: Settings;
 }) {
   const { t } = useTranslation();
   const ai = useLearningAiConfiguration(settings);
@@ -21,15 +21,24 @@ export function LearningAiSettingsSection({ settings }: {
       </div>
       <p className="learning-ai-settings-description">{t("settings.learning.aiDescription")}</p>
       <div className="learning-ai-settings-grid">
-        <div className="field">
-          <span>{t("learning.ai.explanationLanguage")}</span>
-          <DropdownField
-            label={t("learning.ai.explanationLanguage")}
-            value={ai.explanationLanguagePreference}
-            options={explanationLanguageOptions(t)}
-            onChange={ai.setExplanationLanguage}
-          />
-        </div>
+        <LearningLanguagePresetField
+          label={t("learning.ai.speaking")}
+          hint={t("learning.ai.speakingHint")}
+          languages={ai.speakingLanguages}
+          defaultLanguage={ai.defaultSpeakingLanguage}
+          fallbackValue="auto"
+          fallbackLabel={t("learning.ai.autoSpeaking")}
+          onChange={ai.setSpeakingConfig}
+        />
+        <LearningLanguagePresetField
+          label={t("learning.ai.explainIn")}
+          hint={t("learning.ai.explainInHint")}
+          languages={ai.explainInLanguages}
+          defaultLanguage={ai.explanationLanguagePreference}
+          fallbackValue="ui"
+          fallbackLabel={t("learning.ai.followUiLanguage")}
+          onChange={ai.setExplainInConfig}
+        />
         <div className="field">
           <span>{t("learning.ai.explanationLevel")}</span>
           <DropdownField
@@ -43,13 +52,6 @@ export function LearningAiSettingsSection({ settings }: {
 
     </section>
   );
-}
-
-function explanationLanguageOptions(t: (key: string) => string) {
-  return [
-    { value: "ui", label: t("learning.ai.followUiLanguage") },
-    ...localeCatalog.map(({ _meta }) => ({ value: _meta.locale, label: _meta.name })),
-  ];
 }
 
 function explanationLevelOptions(t: (key: string) => string) {

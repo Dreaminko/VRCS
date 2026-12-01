@@ -1,12 +1,13 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { BookOpenText, RefreshCw, Search, X } from "lucide-react";
+import { BookOpenText, RefreshCw, Search, Settings, X } from "lucide-react";
 
 import { timestamp } from "../../app/app-utils";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
 import type { LearningItem, LearningItemKind } from "../types";
 import { LearningItemDetail } from "./LearningItemDetail";
+import { LearningSettingsDialog } from "./LearningSettingsDialog";
 
 export function LearningInbox({
   workspace,
@@ -35,6 +36,8 @@ export function LearningInbox({
   const kindFilter = workspace.kindFilter ?? localKindFilter;
   const setKindFilter = workspace.setKindFilter ?? setLocalKindFilter;
   const [view, setView] = useState<"study" | "card">("study");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const detailPaneRef = useRef<HTMLElement>(null);
   const detailScrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -106,15 +109,27 @@ export function LearningInbox({
               <h2>{t("learning.inbox.title")}</h2>
               <span className="learning-inbox-count">{t("learning.inbox.count", { count: filteredItems.length })}</span>
             </div>
-            <button
-              className="dock-button learning-material-entry"
-              type="button"
-              aria-label={t("learning.materials.title")}
-              data-tooltip={t("learning.materials.title")}
-              onClick={onOpenMaterials}
-            >
-              <BookOpenText size={17} />
-            </button>
+            <div className="learning-pane-actions">
+              <button
+                ref={settingsButtonRef}
+                className="dock-button learning-material-entry"
+                type="button"
+                aria-label={t("learning.settings.title")}
+                data-tooltip={t("learning.settings.title")}
+                onClick={() => setSettingsOpen(true)}
+              >
+                <Settings size={17} />
+              </button>
+              <button
+                className="dock-button learning-material-entry"
+                type="button"
+                aria-label={t("learning.materials.title")}
+                data-tooltip={t("learning.materials.title")}
+                onClick={onOpenMaterials}
+              >
+                <BookOpenText size={17} />
+              </button>
+            </div>
           </div>
           <div className="learning-pane-filters">
             <div className="learning-material-search">
@@ -251,6 +266,11 @@ export function LearningInbox({
           <div className="learning-empty"><BookOpenText size={22} /><p>{t("learning.inbox.selectHint")}</p></div>
         )}
       </section>
+      <LearningSettingsDialog
+        open={settingsOpen}
+        returnFocusRef={settingsButtonRef}
+        onClose={() => setSettingsOpen(false)}
+      />
     </div>
   );
 }

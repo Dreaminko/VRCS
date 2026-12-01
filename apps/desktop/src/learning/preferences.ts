@@ -1,4 +1,5 @@
 import { canonicalLanguageTag } from "../translation/translation-languages.ts";
+import { normalizeLanguageList, normalizeLearningLanguage } from "./language-control.ts";
 import type { LearningLevel } from "./types";
 import type { ReasoningSetting } from "../translation/translation-thinking";
 import type { LearningAiSettings } from "../settings/types";
@@ -9,6 +10,9 @@ const PREFERENCES_CHANGED = "vrcs:learning-preferences-changed";
 export interface LearningPreferences {
   profileId: string;
   model: string;
+  speakingLanguages: string[];
+  defaultSpeakingLanguage: string;
+  explainInLanguages: string[];
   explanationLanguage: string;
   explanationLevel: LearningLevel;
   thinkingEnabled: boolean;
@@ -18,6 +22,9 @@ export interface LearningPreferences {
 const DEFAULT_PREFERENCES: LearningPreferences = {
   profileId: "",
   model: "",
+  speakingLanguages: [],
+  defaultSpeakingLanguage: "auto",
+  explainInLanguages: [],
   explanationLanguage: "ui",
   explanationLevel: "beginner",
   thinkingEnabled: false,
@@ -36,13 +43,39 @@ export function readLearningPreferences(serialized: string | null): LearningPref
   try {
     const parsed = JSON.parse(serialized ?? "null") as Partial<LearningPreferences> | null;
     if (!parsed) return { ...DEFAULT_PREFERENCES };
+    const speakingLanguages = normalizeLanguageList(parsed.speakingLanguages);
+    const parsedDefaultSpeaking = typeof parsed.defaultSpeakingLanguage === "string"
+      && parsed.defaultSpeakingLanguage !== "auto"
+      ? normalizeLearningLanguage(parsed.defaultSpeakingLanguage)
+      : null;
+    if (parsedDefaultSpeaking && !speakingLanguages.includes(parsedDefaultSpeaking)) {
+      speakingLanguages.unshift(parsedDefaultSpeaking);
+    }
+
+    const explainInLanguages = normalizeLanguageList(parsed.explainInLanguages);
+    const rawExplainIn = typeof parsed.explanationLanguage === "string"
+      && parsed.explanationLanguage !== "ui"
+      ? parsed.explanationLanguage
+      : null;
+    const explanationLanguage = rawExplainIn
+      ? (Array.isArray(parsed.explainInLanguages)
+        ? normalizeLearningLanguage(rawExplainIn)
+        : canonicalLanguageTag(rawExplainIn)) ?? "ui"
+      : "ui";
+    const normalizedExplainIn = explanationLanguage !== "ui"
+      ? normalizeLearningLanguage(explanationLanguage)
+      : null;
+    if (normalizedExplainIn && !explainInLanguages.includes(normalizedExplainIn)) {
+      explainInLanguages.unshift(normalizedExplainIn);
+    }
+
     return {
       profileId: typeof parsed.profileId === "string" ? parsed.profileId : "",
       model: typeof parsed.model === "string" ? parsed.model : "",
-      explanationLanguage: typeof parsed.explanationLanguage === "string"
-        && parsed.explanationLanguage !== "ui"
-        ? canonicalLanguageTag(parsed.explanationLanguage) ?? "ui"
-        : "ui",
+      speakingLanguages,
+      defaultSpeakingLanguage: parsedDefaultSpeaking ?? "auto",
+      explainInLanguages,
+      explanationLanguage,
       explanationLevel: normalizeLearningLevel(parsed.explanationLevel),
       thinkingEnabled: parsed.thinkingEnabled === true,
       reasoningControl: readReasoningControl(parsed.reasoningControl),
@@ -82,7 +115,28 @@ export function updateLearningPreferences(
   const updated = update(readLearningPreferences(serialized));
   let stored: Record<string, unknown> = {};
   try { stored = JSON.parse(serialized ?? "{}") ?? {}; } catch { /* Replace invalid preferences. */ }
-  const next = JSON.stringify({ ...stored, explanationLanguage: updated.explanationLanguage, explanationLevel: updated.explanationLevel });
+  const speakingLanguages = normalizeLanguageList(updated.speakingLanguages);
+  const defaultSpeakingLanguage = updated.defaultSpeakingLanguage === "auto"
+    ? "auto"
+    : normalizeLearningLanguage(updated.defaultSpeakingLanguage) ?? "auto";
+  if (defaultSpeakingLanguage !== "auto" && !speakingLanguages.includes(defaultSpeakingLanguage)) {
+    speakingLanguages.unshift(defaultSpeakingLanguage);
+  }
+  const explainInLanguages = normalizeLanguageList(updated.explainInLanguages);
+  const explanationLanguage = updated.explanationLanguage === "ui"
+    ? "ui"
+    : normalizeLearningLanguage(updated.explanationLanguage) ?? "ui";
+  if (explanationLanguage !== "ui" && !explainInLanguages.includes(explanationLanguage)) {
+    explainInLanguages.unshift(explanationLanguage);
+  }
+  const next = JSON.stringify({
+    ...stored,
+    speakingLanguages,
+    defaultSpeakingLanguage,
+    explainInLanguages,
+    explanationLanguage,
+    explanationLevel: updated.explanationLevel,
+  });
   if (next === serialized) return;
   window.localStorage.setItem(LEARNING_PREFERENCES_KEY, next);
   window.dispatchEvent(new Event(PREFERENCES_CHANGED));

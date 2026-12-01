@@ -27,16 +27,23 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     itemId: number,
     taskType: LearningTaskType,
     focus?: LearningAnalysisFocus,
+    languages?: { speakingLanguage?: string | null; explanationLanguage?: string },
   ) => {
     if (!ai.preferences.profileId || !ai.preferences.model.trim()) {
       return Promise.resolve(null);
     }
+    const speakingLanguage = languages && "speakingLanguage" in languages
+      ? languages.speakingLanguage ?? null
+      : ai.preferences.defaultSpeakingLanguage !== "auto"
+        ? ai.preferences.defaultSpeakingLanguage
+        : null;
     return inbox.analyze(itemId, {
       task_type: taskType,
       focus,
       profile_id: ai.preferences.profileId,
       model: ai.preferences.model.trim(),
-      explanation_language: ai.preferences.explanationLanguage,
+      ...(speakingLanguage ? { speaking_language: speakingLanguage } : {}),
+      explanation_language: languages?.explanationLanguage || ai.preferences.explanationLanguage,
       level: ai.preferences.explanationLevel,
       thinking_enabled: ai.preferences.thinkingEnabled,
       reasoning_control: ai.preferences.reasoningControl,

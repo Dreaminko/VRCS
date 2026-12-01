@@ -11,6 +11,9 @@ import {
 const preferences: LearningPreferences = {
   profileId: "profile-one",
   model: " model-one ",
+  speakingLanguages: [],
+  defaultSpeakingLanguage: "auto",
+  explainInLanguages: ["zh-Hans"],
   explanationLanguage: "zh-CN",
   explanationLevel: "intermediate",
   thinkingEnabled: false,
