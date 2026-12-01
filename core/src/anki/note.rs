@@ -4,6 +4,7 @@ use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::config::AnkiConfig;
+use crate::learning::LearningCardType;
 use crate::models::CardRequest;
 
 const FONT_STACK: &str = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', \
@@ -26,6 +27,7 @@ fn escaped_lines(value: &str) -> String {
 }
 
 fn section_label(label: &str) -> String {
+    let label = escape_html(label);
     format!(
         r#"<div class="vrcs-section-label" style="display:flex;align-items:center;gap:0.45rem;margin-bottom:0.75rem;font-size:0.75rem;font-weight:700;line-height:1.4;opacity:0.62;"><span aria-hidden="true" style="display:inline-block;width:0.42rem;height:0.42rem;border-radius:999px;background:#3d73a8;"></span>{label}</div>"#
     )
@@ -42,9 +44,32 @@ fn numbered_gloss_pattern() -> &'static Regex {
     &PATTERN
 }
 
+fn bullet_list_pattern() -> &'static Regex {
+    static PATTERN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^(?:[-*]|•)\s+(?P<text>.+)$").unwrap());
+    &PATTERN
+}
+
 fn block_splitter_pattern() -> &'static Regex {
     static PATTERN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n\s*\n").unwrap());
     &PATTERN
+}
+
+fn format_bullet_item(raw_text: &str) -> String {
+    let escaped = escape_html(raw_text);
+    for separator in ["：", " — ", ": "] {
+        if let Some((head, tail)) = escaped.split_once(separator)
+            && !head.trim().is_empty()
+        {
+            return format!(
+                "<strong>{}</strong>{}{}",
+                head,
+                separator,
+                tail
+            );
+        }
+    }
+    escaped
 }
 
 fn definition_html(value: &str) -> String {
@@ -67,7 +92,13 @@ fn definition_html(value: &str) -> String {
             .iter()
             .map(|line| numbered_gloss_pattern().captures(line))
             .collect();
+        let bullets: Vec<Option<regex::Captures>> = content_lines
+            .iter()
+            .map(|line| bullet_list_pattern().captures(line))
+            .collect();
         let is_numbered_list = !glosses.is_empty() && glosses.iter().all(Option::is_some);
+        let is_bullet_list =
+            !is_numbered_list && !bullets.is_empty() && bullets.iter().all(Option::is_some);
         let block_margin = if rendered.is_empty() { "0" } else { "1.15rem" };
         rendered.push_str(r#"<div class="vrcs-definition-block" style="margin-top:"#);
         rendered.push_str(block_margin);
@@ -89,6 +120,17 @@ fn definition_html(value: &str) -> String {
                 ));
             }
             rendered.push_str("</ol>");
+        } else if is_bullet_list {
+            rendered.push_str(
+                r#"<ul class="vrcs-bullet-list" style="margin:0.65rem 0 0;padding-left:1.35rem;">"#,
+            );
+            for bullet in bullets.iter().flatten() {
+                rendered.push_str(&format!(
+                    r#"<li style="margin:0.34rem 0;padding-left:0.18rem;">{}</li>"#,
+                    format_bullet_item(&bullet["text"])
+                ));
+            }
+            rendered.push_str("</ul>");
         } else if !content_lines.is_empty() {
             let content = content_lines
                 .iter()
@@ -116,9 +158,22 @@ pub(super) fn build_note(card: &CardRequest, config: &AnkiConfig) -> Value {
         .as_ref()
         .map(|labels| labels.context.as_str())
         .unwrap_or("语境");
+    let normalized_term = card.term.replace("\r\n", "\n").replace('\r', "\n");
+    let mut term_blocks = block_splitter_pattern().split(normalized_term.trim());
+    let primary_term = term_blocks.next().unwrap_or("");
+    let front_notes = term_blocks.collect::<Vec<_>>().join("\n\n");
+    let use_sentence_scale = matches!(
+        card.card_type,
+        Some(
+            LearningCardType::Sentence
+                | LearningCardType::FillBlank
+                | LearningCardType::WordForWordBreakdown
+        )
+    ) || primary_term.chars().count() > 24;
+    let term_font_size = if use_sentence_scale { "1.45rem" } else { "2rem" };
     let mut front = format!(
-        r#"<div class="vrcs-note vrcs-note-front" style="max-width:42rem;margin:0 auto;padding:0.35rem 0;text-align:center;font-family:{FONT_STACK};color:inherit;overflow-wrap:anywhere;"><div class="vrcs-term" style="font-size:2rem;font-weight:700;line-height:1.25;">{}</div>"#,
-        escaped_lines(&card.term)
+        r#"<div class="vrcs-note vrcs-note-front" style="max-width:42rem;margin:0 auto;padding:0.35rem 0;text-align:center;font-family:{FONT_STACK};color:inherit;overflow-wrap:anywhere;"><div class="vrcs-term" style="font-size:{term_font_size};font-weight:700;line-height:1.3;">{}</div>"#,
+        escaped_lines(primary_term)
     );
     if let Some(reading) = &card.reading {
         front.push_str(&format!(
@@ -126,13 +181,27 @@ pub(super) fn build_note(card: &CardRequest, config: &AnkiConfig) -> Value {
             escaped_lines(reading)
         ));
     }
+    if !front_notes.trim().is_empty() {
+        front.push_str(&format!(
+            r#"<div class="vrcs-front-notes" style="margin-top:0.95rem;padding-top:0.8rem;border-top:1px solid rgba(127,127,127,0.24);text-align:left;font-size:0.92rem;line-height:1.65;">{}</div>"#,
+            definition_html(&front_notes)
+        ));
+    }
     front.push_str("</div>");
+    let omit_outer_definition_label = card.card_type
+        == Some(LearningCardType::WordForWordBreakdown)
+        && card.definition.trim_start().starts_with('【');
+    let definition_heading = if omit_outer_definition_label {
+        String::new()
+    } else {
+        section_label(definition_label)
+    };
     let mut back = format!(
-        r#"<div class="vrcs-note vrcs-note-back" style="max-width:42rem;margin:0 auto;text-align:left;font-family:{FONT_STACK};font-size:1rem;line-height:1.72;color:inherit;overflow-wrap:anywhere;"><section class="vrcs-definition">{}<div class="vrcs-definition-content">{}</div></section>"#,
-        section_label(definition_label),
+        r#"<div class="vrcs-note vrcs-note-back" style="max-width:42rem;margin:0 auto;text-align:left;font-family:{FONT_STACK};font-size:1rem;line-height:1.72;color:inherit;overflow-wrap:anywhere;"><section class="vrcs-definition">{definition_heading}<div class="vrcs-definition-content">{}</div></section>"#,
         definition_html(&card.definition)
     );
-    if !card.context.is_empty() {
+    let trimmed_context = card.context.trim();
+    if !trimmed_context.is_empty() && trimmed_context != primary_term.trim() {
         back.push_str(&format!(
             r#"<section class="vrcs-context" style="margin-top:1.45rem;padding-top:1rem;border-top:1px solid rgba(127,127,127,0.24);">{}<div class="vrcs-context-content" style="padding:0.82rem 0.95rem;border-radius:0.65rem;background:rgba(61,115,168,0.08);font-size:0.95rem;line-height:1.7;">{}</div></section>"#,
             section_label(context_label),
@@ -156,6 +225,10 @@ pub(super) fn build_note(card: &CardRequest, config: &AnkiConfig) -> Value {
         ));
     }
     back.push_str("</div>");
+    let mut tags = vec!["vrcs"];
+    if card.card_type == Some(LearningCardType::WordForWordBreakdown) {
+        tags.push("vrcs::word_for_word_breakdown");
+    }
     json!({
         "deckName": config.deck,
         "modelName": config.model,
@@ -164,7 +237,7 @@ pub(super) fn build_note(card: &CardRequest, config: &AnkiConfig) -> Value {
             config.back_field.clone(): back,
         },
         "options": { "allowDuplicate": false },
-        "tags": ["vrcs"],
+        "tags": tags,
     })
 }
 
@@ -201,6 +274,7 @@ mod tests {
     #[test]
     fn note_contains_term_reading_context_and_metadata() {
         let card = CardRequest {
+            card_type: None,
             term: "食べる".into(),
             definition: "1. 吃".into(),
             context: "ご飯を食べる".into(),
@@ -208,7 +282,7 @@ mod tests {
             dictionary: Some("TestDict".into()),
             language: Some("ja".into()),
             labels: Some(crate::models::CardLabels {
-                definition: "Definition".into(),
+                definition: "Definition & <Meaning>".into(),
                 context: "Context".into(),
             }),
         };
@@ -221,8 +295,33 @@ mod tests {
         assert!(front.contains("たべる"));
         assert!(back.contains("ご飯を食べる"));
         assert!(back.contains("TestDict · JA"));
-        assert!(back.contains("Definition"));
+        assert!(back.contains("Definition &amp; &lt;Meaning&gt;"));
+        assert!(!back.contains("<Meaning>"));
         assert!(back.contains("Context"));
         assert_eq!(note["tags"], json!(["vrcs"]));
+    }
+
+    #[test]
+    fn word_for_word_breakdown_and_front_notes_render_cleanly() {
+        let card = CardRequest {
+            card_type: Some(LearningCardType::WordForWordBreakdown),
+            term: "猫が食べてます\n\n【语法说明】\n- 〜てます：礼貌进行时".into(),
+            definition: "【原句与译文】\n猫が食べてます\n猫在吃。\n\n【逐词拆解】\n- 猫が <tag>：猫".into(),
+            context: String::new(),
+            reading: None,
+            dictionary: None,
+            language: Some("ja".into()),
+            labels: None,
+        };
+        let config = AnkiConfig::default();
+        let note = build_note(&card, &config);
+        let front = note["fields"]["Front"].as_str().unwrap();
+        let back = note["fields"]["Back"].as_str().unwrap();
+        assert!(front.contains("vrcs-front-notes"));
+        assert!(front.contains("<strong>〜てます</strong>：礼貌进行时"));
+        assert!(back.contains("vrcs-bullet-list"));
+        assert!(back.contains("<strong>猫が &lt;tag&gt;</strong>：猫"));
+        assert!(!back.contains("vrcs-section-label"));
+        assert_eq!(note["tags"], json!(["vrcs", "vrcs::word_for_word_breakdown"]));
     }
 }

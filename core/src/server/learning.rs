@@ -11,8 +11,8 @@ use crate::anki as anki_service;
 use crate::error::AppError;
 use crate::learning::{
     AnalyzeLearningItemRequest, CreateLearningDraftRequest, CreateLearningItem,
-    ExportLearningItemRequest, LearningError, LearningItem, LearningStatus, PatchLearningItem,
-    SelectionQueryRequest, generate_draft,
+    ExportLearningItemRequest, LearningError, LearningItem, LearningKind, LearningStatus,
+    PatchLearningItem, SelectionQueryRequest, generate_draft_with_labels,
 };
 
 use super::{ApiResult, ServiceContext, api_error, api_error_with_params, db_call};
@@ -26,6 +26,10 @@ pub(super) struct LearningListQuery {
     before_id: Option<i64>,
     #[serde(default)]
     status: Option<LearningStatus>,
+    #[serde(default)]
+    kind: Option<LearningKind>,
+    #[serde(default)]
+    q: Option<String>,
 }
 
 pub(super) async fn learning_items(
@@ -47,8 +51,28 @@ pub(super) async fn learning_items(
             "before_id must be a positive integer",
         ));
     }
+    let search = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    if search
+        .as_deref()
+        .is_some_and(|value| value.chars().count() > 200)
+    {
+        return Err(learning_validation_error(
+            "q cannot exceed 200 characters".into(),
+        ));
+    }
     let items = learning_db_read_call(&state, move |db| {
-        db.learning_items(limit, query.before_id, query.status)
+        db.learning_items_filtered(
+            limit,
+            query.before_id,
+            query.status,
+            query.kind,
+            search.as_deref(),
+        )
     })
     .await
     .map_err(learning_db_error)?;
@@ -170,6 +194,17 @@ pub(super) async fn selection_query(
     Ok(Json(json!(response)))
 }
 
+const MIN_LEARNING_TIMEOUT_MS: u64 = 90_000;
+
+fn apply_learning_timeout_floor(
+    mut profiles: Vec<crate::config::ApiProfile>,
+) -> Vec<crate::config::ApiProfile> {
+    for profile in &mut profiles {
+        profile.timeout_ms = profile.timeout_ms.max(MIN_LEARNING_TIMEOUT_MS);
+    }
+    profiles
+}
+
 fn learning_ai_config(
     state: &ServiceContext,
 ) -> ApiResult<(
@@ -187,7 +222,10 @@ fn learning_ai_config(
             retryable: false,
         }));
     }
-    Ok((config.asr.api_profiles.clone(), learning))
+    Ok((
+        apply_learning_timeout_floor(config.asr.api_profiles.clone()),
+        learning,
+    ))
 }
 
 pub(super) async fn learning_item_draft(
@@ -196,8 +234,16 @@ pub(super) async fn learning_item_draft(
     Json(request): Json<CreateLearningDraftRequest>,
 ) -> ApiResult<Json<Value>> {
     validate_id(id)?;
+    if let Some(labels) = &request.section_labels {
+        labels.validate().map_err(learning_validation_error)?;
+    }
     let item = load_editable_item(&state, id).await?;
-    let draft = generate_draft(&item, request.card_type).map_err(learning_service_error)?;
+    let draft = generate_draft_with_labels(
+        &item,
+        request.card_type,
+        request.section_labels.as_ref(),
+    )
+    .map_err(learning_service_error)?;
     let saved = learning_db_call(&state, move |db| db.save_learning_draft(&item, draft))
         .await
         .map_err(learning_db_error)?
@@ -256,12 +302,24 @@ pub(super) async fn learning_item_export(
     };
     // Overwrite the existing Anki note if already exported; create a new one if it was deleted in Anki.
     let mut updated_note_id = None;
-    if let Some(note_id) = item.anki_note_id
-        && anki_service::update_card(&state.integrations.http, &card, &anki_config, note_id)
-            .await
-            .map_err(anki_error)?
-    {
-        updated_note_id = Some(note_id);
+    if let Some(note_id) = item.anki_note_id {
+        let mut features = state.config.features_tx.subscribe();
+        if anki_service::update_card(
+            &state.integrations.http,
+            &card,
+            &anki_config,
+            note_id,
+            async move {
+                let _ = features
+                    .wait_for(|features| !features.anki || !features.learning)
+                    .await;
+            },
+        )
+        .await
+        .map_err(anki_error)?
+        {
+            updated_note_id = Some(note_id);
+        }
     }
     let note_id = match updated_note_id {
         Some(note_id) => note_id,
@@ -546,5 +604,23 @@ mod tests {
         ));
         blocker.await.unwrap();
         handle.shutdown().await.unwrap();
+    }
+
+    #[test]
+    fn learning_timeout_floor_raises_short_profile_timeouts_only() {
+        let adjusted = apply_learning_timeout_floor(vec![
+            crate::config::ApiProfile {
+                id: "default-short".into(),
+                timeout_ms: 8_000,
+                ..Default::default()
+            },
+            crate::config::ApiProfile {
+                id: "custom-long".into(),
+                timeout_ms: 120_000,
+                ..Default::default()
+            },
+        ]);
+        assert_eq!(adjusted[0].timeout_ms, MIN_LEARNING_TIMEOUT_MS);
+        assert_eq!(adjusted[1].timeout_ms, 120_000);
     }
 }

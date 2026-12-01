@@ -176,6 +176,8 @@ pub enum LiveTranscription {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CardRequest {
+    #[serde(default)]
+    pub card_type: Option<crate::learning::LearningCardType>,
     pub term: String,
     pub definition: String,
     #[serde(default)]
@@ -200,12 +202,12 @@ impl CardRequest {
     }
 
     fn validate_fields(&self, definition_minimum: usize) -> Result<(), String> {
-        validate_text("term", &self.term, 1, 500)?;
+        validate_text("term", &self.term, 1, 5_000)?;
         validate_text("definition", &self.definition, definition_minimum, 20_000)?;
         validate_text("context", &self.context, 0, 20_000)?;
         validate_optional_text("reading", self.reading.as_deref(), 500)?;
         validate_optional_text("dictionary", self.dictionary.as_deref(), 500)?;
-        validate_optional_text("language", self.language.as_deref(), 20)?;
+        validate_optional_text("language", self.language.as_deref(), 35)?;
         if let Some(labels) = &self.labels {
             validate_text("definition label", &labels.definition, 1, 100)?;
             validate_text("context label", &labels.context, 1, 100)?;
@@ -286,6 +288,7 @@ mod tests {
 
     fn card() -> CardRequest {
         CardRequest {
+            card_type: None,
             term: "学ぶ".into(),
             definition: "学习".into(),
             context: String::new(),
@@ -299,7 +302,7 @@ mod tests {
     #[test]
     fn card_limits_count_unicode_characters() {
         let mut card = card();
-        card.term = "学".repeat(500);
+        card.term = "学".repeat(5_000);
         assert!(card.validate().is_ok());
         card.term.push('ぶ');
         assert!(card.validate().is_err());

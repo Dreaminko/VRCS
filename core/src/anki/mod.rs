@@ -192,6 +192,7 @@ pub async fn update_card(
     card: &CardRequest,
     config: &AnkiConfig,
     note_id: i64,
+    disabled: impl std::future::Future<Output = ()>,
 ) -> Result<bool, AnkiError> {
     if !config.enabled {
         return Err(AnkiError::disabled());
@@ -206,36 +207,46 @@ pub async fn update_card(
             "Front and back cannot map to the same field".into(),
         ));
     }
-    let info = invoke(
-        client,
-        config,
-        "notesInfo",
-        Some(json!({ "notes": [note_id] })),
-    )
-    .await?;
-    if info[0].get("noteId").is_none() {
-        return Ok(false);
-    }
-    let note_fields = info[0]["fields"]
-        .as_object()
-        .ok_or_else(|| AnkiError::protocol("AnkiConnect returned invalid note fields".into()))?;
-    let missing: Vec<&str> = [&config.front_field, &config.back_field]
-        .into_iter()
-        .filter(|name| !note_fields.contains_key(name.as_str()))
-        .map(String::as_str)
-        .collect();
-    if !missing.is_empty() {
-        let model = info[0]["modelName"].as_str().unwrap_or(&config.model);
-        return Err(AnkiError::configuration(
-            "missing_field",
-            json!({ "model": model, "fields": missing }),
-            format!(
-                "Note type '{model}' is missing fields: {}",
-                missing.join(", ")
-            ),
-        ));
-    }
-    let fields = build_note(card, config)["fields"].clone();
+    let prepare = async {
+        let info = invoke(
+            client,
+            config,
+            "notesInfo",
+            Some(json!({ "notes": [note_id] })),
+        )
+        .await?;
+        if info[0].get("noteId").is_none() {
+            return Ok(None);
+        }
+        let note_fields = info[0]["fields"]
+            .as_object()
+            .ok_or_else(|| AnkiError::protocol("AnkiConnect returned invalid note fields".into()))?;
+        let missing: Vec<&str> = [&config.front_field, &config.back_field]
+            .into_iter()
+            .filter(|name| !note_fields.contains_key(name.as_str()))
+            .map(String::as_str)
+            .collect();
+        if !missing.is_empty() {
+            let model = info[0]["modelName"].as_str().unwrap_or(&config.model);
+            return Err(AnkiError::configuration(
+                "missing_field",
+                json!({ "model": model, "fields": missing }),
+                format!(
+                    "Note type '{model}' is missing fields: {}",
+                    missing.join(", ")
+                ),
+            ));
+        }
+        Ok::<_, AnkiError>(Some(build_note(card, config)["fields"].clone()))
+    };
+    let fields = tokio::select! {
+        biased;
+        _ = disabled => return Err(AnkiError::disabled()),
+        fields = prepare => match fields? {
+            Some(fields) => fields,
+            None => return Ok(false),
+        },
+    };
     invoke(
         client,
         config,
@@ -267,6 +278,7 @@ mod tests {
         assert_eq!(status["connected"], false);
 
         let card = CardRequest {
+            card_type: None,
             term: "学ぶ".into(),
             definition: "学习".into(),
             context: String::new(),
@@ -336,6 +348,7 @@ mod tests {
             let (disabled_tx, mut disabled_rx) = tokio::sync::watch::channel(false);
             let task = tokio::spawn(async move {
                 let card = CardRequest {
+                    card_type: None,
                     term: "test".into(),
                     definition: "definition".into(),
                     context: String::new(),
@@ -413,6 +426,7 @@ mod tests {
             axum::serve(listener, router).await.unwrap();
         });
         let card = CardRequest {
+            card_type: None,
             term: "学ぶ".into(),
             definition: "updated definition".into(),
             context: String::new(),
@@ -423,8 +437,8 @@ mod tests {
         };
         let http = client();
 
-        assert!(update_card(&http, &card, &config, 7).await.unwrap());
-        assert!(!update_card(&http, &card, &config, 8).await.unwrap());
+        assert!(update_card(&http, &card, &config, 7, std::future::pending()).await.unwrap());
+        assert!(!update_card(&http, &card, &config, 8, std::future::pending()).await.unwrap());
         for (front, back, code) in [
             ("Prompt", "Back", "missing_field"),
             ("Front", "Answer", "missing_field"),
@@ -435,7 +449,9 @@ mod tests {
                 back_field: back.into(),
                 ..config.clone()
             };
-            let error = update_card(&http, &card, &changed, 7).await.unwrap_err();
+            let error = update_card(&http, &card, &changed, 7, std::future::pending())
+                .await
+                .unwrap_err();
             assert_eq!(error.code, code);
             assert_eq!(error.status_code, 422);
             if code == "missing_field" {
