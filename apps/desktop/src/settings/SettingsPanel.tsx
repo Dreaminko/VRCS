@@ -273,6 +273,7 @@ export function SettingsPanel({
           profiles={apiProfileCatalog.profiles}
           applySettings={applySettings}
           onRefreshSettings={onRefreshSettings}
+          onOpenRecognition={() => setActiveCategory("recognition")}
           activeTab={apiTab}
           onTabChange={setApiTab}
           asrModels={recognitionModels}

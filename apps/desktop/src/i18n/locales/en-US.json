@@ -1638,6 +1638,8 @@
       "recognition": {
         "title": "Speech recognition",
         "source": "Recognition source",
+        "changeSource": "Switch recognition source",
+        "quotaGuide": "View quota guide",
         "managedQwenSource": "Local Qwen ASR",
         "qwenModels": "Qwen ASR model packages",
         "qwenRuntimeComponents": "Qwen runtime components",
@@ -2379,6 +2381,7 @@
       },
       "asr": {
         "cloud_connect_failed": "Could not connect to the cloud recognition service.",
+        "alibaba_free_tier_exhausted": "Alibaba Cloud stopped recognition because this model has no free quota left. Switch recognition sources or check the quota and its expiry in Model Studio.",
         "cloud_disconnected": "The cloud recognition connection was closed.",
         "cloud_error": "The cloud recognition service returned an error.",
         "cloud_reconnect_failed": "Could not reconnect to the cloud recognition service.",

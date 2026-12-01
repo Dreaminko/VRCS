@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown, LoaderCircle } from "lucide-react";
 
 import { useHealth } from "../core-client/health-store";
+import { ALIBABA_FREE_TIER_ERROR, AlibabaQuotaHelp } from "../providers/AlibabaQuotaHelp";
 
 import type { Page } from "./app-types";
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
@@ -200,6 +201,12 @@ export function DesktopShell({
     }));
     setPage("settings");
   }, [runtime.clearErrorFrom, selection.clear, setPage, setSettingsInitialCategory]);
+  const openRecognition = () => {
+    selection.clear();
+    setSettingsInitialCategory("recognition");
+    setSettingsNavigation((current) => ({ category: "recognition", token: (current?.token ?? 0) + 1 }));
+    setPage("settings");
+  };
   const appUpdateNoticeVisible = Boolean(
     integrations.updater.noticeVisible
       && integrations.updater.update
@@ -355,12 +362,17 @@ export function DesktopShell({
             {runtime.error && (
               <ErrorBanner
                 error={runtime.error}
-                retryable={runtime.startupFailed}
+                retryable={runtime.startupFailed && runtime.errorCode !== ALIBABA_FREE_TIER_ERROR}
                 onRetry={() => void runtime.retry()}
                 actionLabel={showModelAssignmentsAction ? t("settings.translation.goToModelAssignments") : undefined}
                 onAction={showModelAssignmentsAction ? openModelAssignments : undefined}
                 onClose={runtime.clearError}
-              />
+              >
+                {runtime.errorCode === ALIBABA_FREE_TIER_ERROR && (
+                  <AlibabaQuotaHelp detail={runtime.errorDetail} onChangeSource={openRecognition}
+                    region={providers.catalog.profiles.find((profile) => profile.id === settings.value?.asr.active_profile_id)?.region} />
+                )}
+              </ErrorBanner>
             )}
 
             {page === "live" && (

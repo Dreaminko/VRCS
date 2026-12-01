@@ -219,6 +219,13 @@ async fn test_recognition_service(
             asr::test_streaming_connection(config, &profile.id, Some(service.id))
                 .await
                 .map_err(|error| {
+                    if asr::alibaba_quota::exhausted(&error) {
+                        return api_error(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            asr::alibaba_quota::ERROR_CODE,
+                            error,
+                        );
+                    }
                     api_error(
                         StatusCode::SERVICE_UNAVAILABLE,
                         crate::credentials::error_reason_code(&error)

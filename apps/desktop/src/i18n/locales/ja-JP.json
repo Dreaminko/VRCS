@@ -1638,6 +1638,8 @@
       "recognition": {
         "title": "音声認識",
         "source": "認識ソース",
+        "changeSource": "認識ソースを切り替える",
+        "quotaGuide": "無料枠の案内を見る",
         "managedQwenSource": "ローカル Qwen ASR",
         "qwenModels": "Qwen ASR モデルパッケージ",
         "qwenRuntimeComponents": "Qwen ランタイム",
@@ -2379,6 +2381,7 @@
       },
       "asr": {
         "cloud_connect_failed": "クラウド音声認識サービスに接続できませんでした。",
+        "alibaba_free_tier_exhausted": "このモデルで利用できる無料枠がないため、Alibaba Cloud が音声認識を停止しました。認識ソースを切り替えるか、Model Studio で無料枠の残量と有効期限を確認してください。",
         "cloud_disconnected": "クラウド音声認識の接続が切断されました。",
         "cloud_error": "クラウド音声認識サービスからエラーが返されました。",
         "cloud_reconnect_failed": "クラウド音声認識サービスへの再接続に失敗しました。",

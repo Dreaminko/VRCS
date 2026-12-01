@@ -1,4 +1,5 @@
 import { ArrowRight, X } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 export function ErrorBanner({
@@ -8,6 +9,7 @@ export function ErrorBanner({
   actionLabel,
   onAction,
   onClose,
+  children,
 }: {
   error: string;
   retryable: boolean;
@@ -15,12 +17,13 @@ export function ErrorBanner({
   actionLabel?: string;
   onAction?: () => void;
   onClose: () => void;
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
 
   return (
     <div className="error-banner" role="alert">
-      <span>{error}</span>
+      <div className="error-banner-message">{error}{children}</div>
       <div className="error-banner-actions">
         {actionLabel && onAction && (
           <button

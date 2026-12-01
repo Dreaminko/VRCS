@@ -60,7 +60,7 @@
   background: var(--error-soft);
   font-size: 13px;
 }
-.error-banner > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.error-banner-message { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .error-banner-actions {
   display: flex;
   flex: 0 0 auto;
@@ -97,6 +97,13 @@
 .error-banner button.error-banner-close:hover {
   background: color-mix(in srgb, var(--error) 10%, transparent);
 }
+
+.alibaba-quota-help { margin-top: 4px; font-size: 12px; overflow-wrap: anywhere; }
+.alibaba-quota-help > div { display: flex; flex-wrap: wrap; gap: 12px; }
+.alibaba-quota-help a, .alibaba-quota-help button {
+  padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-decoration: underline; cursor: pointer;
+}
+.alibaba-quota-help summary { margin-top: 4px; cursor: pointer; }
 
 .fatal-error-screen {
   display: grid;

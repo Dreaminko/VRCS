@@ -19,6 +19,7 @@ export function ApiSettingsSection({
   profiles,
   applySettings,
   onRefreshSettings,
+  onOpenRecognition,
   activeTab,
   onTabChange,
   asrModels,
@@ -30,6 +31,7 @@ export function ApiSettingsSection({
   profiles: ApiProfileView[];
   applySettings: ApplySettings;
   onRefreshSettings: () => Promise<void>;
+  onOpenRecognition: () => void;
   activeTab: ApiSettingsTab;
   onTabChange: (tab: ApiSettingsTab) => void;
   asrModels: RecognitionModels;
@@ -64,6 +66,7 @@ export function ApiSettingsSection({
     {activeTab === "profiles" && <ApiManagementSettingsSection
       settings={settings}
       onRefreshSettings={onRefreshSettings}
+      onOpenRecognition={onOpenRecognition}
       embedded
     />}
   </div>;
