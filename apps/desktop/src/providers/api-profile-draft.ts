@@ -85,6 +85,10 @@ export function apiProfileFromEditorDraft(draft: ApiProfileEditorDraft): ApiProf
   };
 }
 
+export function isConnectionFieldRequired(field: ProviderConnectionField, fields: ApiProfileEditorDraft["fields"]): boolean {
+  return field.required === true || field.required_regions?.includes(String(fields.region)) === true;
+}
+
 export function apiProfileDraftErrors(
   draft: ApiProfileEditorDraft,
   definition: ProviderDefinition | undefined,
@@ -116,7 +120,7 @@ export function apiProfileDraftErrors(
     errors.timeout_ms = "timeout";
   }
   for (const field of definition?.connection.fields ?? []) {
-    if (!field.required) continue;
+    if (!isConnectionFieldRequired(field, draft.fields)) continue;
     const value = draft.fields[field.id];
     if (!(typeof value === "boolean" ? value : String(value ?? "").trim().length > 0)) {
       errors[field.id] = "required";

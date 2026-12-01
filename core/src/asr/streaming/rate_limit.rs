@@ -37,10 +37,13 @@ fn quota_key(config: &AsrConfig, profile: &ApiProfile) -> Option<QuotaKey> {
     }
     Some(QuotaKey {
         provider: profile.provider.clone(),
-        region: if profile.provider == providers::QWEN_AI_PROVIDER {
-            String::new()
-        } else {
-            profile.region.clone().unwrap_or_default()
+        region: match profile.provider.as_str() {
+            providers::QWEN_AI_PROVIDER => String::new(),
+            providers::ALIBABA_PROVIDER => {
+                providers::alibaba::canonical_id(profile.region.as_deref().unwrap_or_default())
+                    .into()
+            }
+            _ => profile.region.clone().unwrap_or_default(),
         },
         model: config.service_settings.get(&config.backend)?.model.clone(),
     })

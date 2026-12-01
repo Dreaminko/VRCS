@@ -1001,6 +1001,16 @@ pub fn config_from_value(raw: &serde_json::Value) -> Result<AppConfig, String> {
         other => return Err(format!("Unsupported configuration schema v{other}")),
     };
     config.schema_version = SCHEMA_VERSION;
+    for profile in &mut config.asr.api_profiles {
+        if profile.provider == providers::ALIBABA_PROVIDER
+            && let Some(id) = &mut profile.region
+        {
+            let canonical = providers::alibaba::canonical_id(id);
+            if canonical != id {
+                *id = canonical.into();
+            }
+        }
+    }
     if version < 50 {
         if config.vision.max_output_tokens == 1024 {
             config.vision.max_output_tokens = 0;

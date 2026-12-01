@@ -1567,7 +1567,7 @@
         "openaiCompatibleProvider": "OpenAI 兼容（仅 LLM）",
         "workspaceId": "Workspace ID",
         "workspaceIdRequired": "用于 Alibaba Cloud 语音识别，必须填写。",
-        "workspaceIdOptional": "仅用于 Alibaba Cloud 语音识别；只做 LLM 翻译时可留空。",
+        "alibabaRegionHelp": "请选择 API Key 所属的地域。实时语音识别需要 Workspace ID，东京和法兰克福的所有请求都需要。百炼目前仅在北京和新加坡列出 Qwen 实时语音识别模型。",
         "apiKeyOptional": "可稍后配置",
         "transcriptionActive": "当前转写",
         "transcriptionDefault": "该供应商默认",

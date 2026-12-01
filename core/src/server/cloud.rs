@@ -128,17 +128,19 @@ fn provider_value(provider: ProviderDefinition) -> Value {
                 "label_key": "settings.apiManagement.connectionFields.region",
                 "type": "select",
                 "required": true,
-                "default": "singapore",
-                "options": [
-                    { "value": "singapore", "label": "Singapore" },
-                    { "value": "china_beijing", "label": "China (Beijing)" }
-                ]
+                "default": providers::alibaba::DEFAULT_REGION,
+                "options": providers::alibaba::REGIONS.iter().map(|region| {
+                    json!({ "value": region.id, "label": region.label })
+                }).collect::<Vec<_>>()
             }),
             json!({
                 "id": "workspace_id",
                 "label_key": "settings.apiManagement.connectionFields.workspace_id",
                 "type": "text",
                 "required": false,
+                "required_regions": providers::alibaba::REGIONS.iter()
+                    .filter(|region| region.dashscope_host.is_none())
+                    .map(|region| region.id).collect::<Vec<_>>(),
                 "default": null
             }),
         ],
@@ -1287,9 +1289,11 @@ fn normalize_profile_fields(
             profile.base_url = None;
             match profile.provider.as_str() {
                 ALIBABA_PROVIDER => {
-                    if profile.region.is_none() {
-                        profile.region = Some("singapore".into());
-                    }
+                    let id = profile
+                        .region
+                        .as_deref()
+                        .unwrap_or(providers::alibaba::DEFAULT_REGION);
+                    profile.region = Some(providers::alibaba::canonical_id(id).into());
                 }
                 providers::QWEN_CLOUD_PROVIDER => {}
                 MICROSOFT_PROVIDER => profile.workspace_id = None,
@@ -1983,6 +1987,55 @@ mod tests {
             assert!(profile.workspace_id.is_none());
             assert!(ensure_asr_profile_ready(&profile).is_ok());
         }
+    }
+
+    #[test]
+    fn alibaba_catalog_and_profile_fields_agree_on_regions_and_workspaces() {
+        let value = provider_value(providers::definition(ALIBABA_PROVIDER).unwrap());
+        let fields = &value["connection"]["fields"];
+        assert_eq!(fields[0]["default"], "ap-southeast-1");
+        let regions = fields[0]["options"].as_array().unwrap();
+        assert_eq!(regions.len(), 6);
+        let required = fields[1]["required_regions"].as_array().unwrap();
+        assert_eq!(required.len(), 2);
+        for region in regions {
+            let mut profile = ApiProfile {
+                provider: ALIBABA_PROVIDER.into(),
+                region: Some(region["value"].as_str().unwrap().to_owned()),
+                enabled_capabilities: vec![CAPABILITY_SPEECH_TO_TEXT.into()],
+                ..Default::default()
+            };
+            assert_eq!(
+                normalize_profile_fields(&mut profile).is_err(),
+                required.contains(&region["value"])
+            );
+            profile.workspace_id = Some("ws-example".into());
+            normalize_profile_fields(&mut profile).unwrap();
+            assert_eq!(profile.region.as_deref(), region["value"].as_str());
+            assert!(ensure_asr_profile_ready(&profile).is_ok());
+        }
+    }
+
+    #[test]
+    fn alibaba_rejects_unknown_regions_and_invalid_workspaces() {
+        let mut profile = ApiProfile {
+            provider: ALIBABA_PROVIDER.into(),
+            region: Some("unknown".into()),
+            workspace_id: Some("ws-example".into()),
+            enabled_capabilities: vec![CAPABILITY_SPEECH_TO_TEXT.into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            normalize_profile_fields(&mut profile).unwrap_err().field,
+            "region"
+        );
+        profile.region = Some("cn-hongkong".into());
+        profile.workspace_id = Some("workspace with spaces".into());
+        assert_eq!(
+            normalize_profile_fields(&mut profile).unwrap_err().field,
+            "workspace_id"
+        );
+        assert!(providers::effective_base_url(&profile).is_err());
     }
 
     #[test]

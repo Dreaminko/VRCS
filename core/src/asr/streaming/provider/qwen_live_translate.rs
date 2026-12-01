@@ -688,6 +688,12 @@ mod tests {
         for (region, host) in [
             ("china_beijing", "cn-beijing"),
             ("singapore", "ap-southeast-1"),
+            ("cn-beijing", "cn-beijing"),
+            ("ap-southeast-1", "ap-southeast-1"),
+            ("cn-hongkong", "cn-hongkong"),
+            ("eu-central-1", "eu-central-1"),
+            ("ap-northeast-1", "ap-northeast-1"),
+            ("us-east-1", "us-east-1"),
         ] {
             profile.region = Some(region.into());
             let request =
@@ -698,6 +704,13 @@ mod tests {
                     "wss://ws-example.{host}.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen3.8-livetranslate-flash-realtime"
                 )
             );
+            assert_eq!(request.headers()["authorization"], "Bearer test-key");
+            let request = super::super::fun_asr::build_request(&profile, "test-key").unwrap();
+            assert_eq!(
+                request.uri().to_string(),
+                format!("wss://ws-example.{host}.maas.aliyuncs.com/api-ws/v1/inference")
+            );
+            assert_eq!(request.headers()["authorization"], "Bearer test-key");
         }
     }
 

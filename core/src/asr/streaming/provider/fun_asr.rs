@@ -5,31 +5,14 @@ use tokio_tungstenite::tungstenite::http::Request;
 use crate::config::{ApiProfile, AsrConfig};
 use crate::providers::SERVICE_FUN_ASR_REALTIME;
 
-use super::{CloudEvent, NormalizationState, authenticated_request, pcm16_bytes, service_settings};
+use super::{
+    CloudEvent, NormalizationState, authenticated_request, pcm16_bytes, qwen_streaming_host,
+    service_settings,
+};
 
 pub(super) fn build_request(profile: &ApiProfile, key: &str) -> Result<Request<()>, String> {
-    let platform_host = match profile.provider.as_str() {
-        crate::providers::QWEN_AI_PROVIDER => Some("maas.qianwenaiapi.com"),
-        crate::providers::QWEN_CLOUD_PROVIDER => Some(crate::providers::qwen_cloud_host(profile)?),
-        _ => None,
-    };
-    if let Some(host) = platform_host {
-        return authenticated_request(format!("wss://{host}/api-ws/v1/inference"), key, false);
-    }
-    let workspace = profile.workspace_id.as_deref().unwrap_or("").trim();
-    if workspace.is_empty() {
-        return Err("Alibaba Cloud Workspace ID is not configured".into());
-    }
-    let region = match profile.region.as_deref().unwrap_or("") {
-        "singapore" => "ap-southeast-1",
-        "china_beijing" => "cn-beijing",
-        other => return Err(format!("Unsupported Alibaba Cloud region: {other}")),
-    };
-    authenticated_request(
-        format!("wss://{workspace}.{region}.maas.aliyuncs.com/api-ws/v1/inference"),
-        key,
-        false,
-    )
+    let host = qwen_streaming_host(profile)?;
+    authenticated_request(format!("wss://{host}/api-ws/v1/inference"), key, false)
 }
 
 pub(super) fn run_task(

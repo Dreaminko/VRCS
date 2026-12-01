@@ -916,6 +916,26 @@ fn migrates_v10_openai_base_urls_to_llm_only_branded_profiles() {
 }
 
 #[test]
+fn existing_alibaba_profiles_keep_their_workspace_and_selected_region() {
+    for (saved, region) in [
+        ("singapore", "ap-southeast-1"),
+        ("china_beijing", "cn-beijing"),
+    ] {
+        let config = config_from_value(&serde_json::json!({
+            "schema_version": SCHEMA_VERSION,
+            "asr": { "api_profiles": [{
+                "id": "my-profile", "name": "My Profile", "provider": "alibaba_cloud",
+                "enabled_capabilities": ["speech_to_text"], "region": saved, "workspace_id": "ws-example"
+            }]}
+        })).unwrap();
+        let profile = &config.asr.api_profiles[0];
+        assert_eq!(profile.id, "my-profile");
+        assert_eq!(profile.region.as_deref(), Some(region));
+        assert_eq!(profile.workspace_id.as_deref(), Some("ws-example"));
+    }
+}
+
+#[test]
 fn migrates_v5_provider_slots_to_named_profiles() {
     let config = config_from_value(&serde_json::json!({
         "schema_version": 5,
@@ -931,7 +951,7 @@ fn migrates_v5_provider_slots_to_named_profiles() {
     assert_eq!(config.asr.api_profiles.len(), 2);
     let alibaba = &config.asr.api_profiles[0];
     assert_eq!(alibaba.id, "legacy-alibaba-cloud");
-    assert_eq!(alibaba.region.as_deref(), Some("singapore"));
+    assert_eq!(alibaba.region.as_deref(), Some("ap-southeast-1"));
     assert_eq!(alibaba.workspace_id.as_deref(), Some("ws-example"));
     assert_eq!(
         config.asr.active_profile_id.as_deref(),

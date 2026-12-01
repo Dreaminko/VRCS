@@ -585,10 +585,10 @@ fn check_request_size(endpoint: &str, body: &Value) -> Result<(), LlmError> {
             20_000_000,
             "Alibaba MaaS request and Data URI (20 MB)",
         )?;
-    } else if matches!(
-        host,
-        "dashscope.aliyuncs.com" | "dashscope-intl.aliyuncs.com" | "dashscope-us.aliyuncs.com"
-    ) {
+    } else if providers::alibaba::REGIONS
+        .iter()
+        .any(|region| region.dashscope_host == Some(host))
+    {
         super::http::max_serialized_body(
             body,
             16 * 1024 * 1024,
@@ -598,12 +598,8 @@ fn check_request_size(endpoint: &str, body: &Value) -> Result<(), LlmError> {
     Ok(())
 }
 
-fn chat_completions_url(profile: &ApiProfile) -> Result<String, LlmError> {
-    let base_url = if profile.provider == providers::ALIBABA_PROVIDER {
-        super::alibaba::base_url(profile)?
-    } else {
-        providers::effective_base_url(profile).map_err(invalid_profile)?
-    };
+pub(super) fn chat_completions_url(profile: &ApiProfile) -> Result<String, LlmError> {
+    let base_url = providers::effective_base_url(profile).map_err(invalid_profile)?;
     let base_url = base_url.trim_end_matches('/');
     if base_url.ends_with("/chat/completions") {
         Ok(base_url.into())
@@ -963,7 +959,7 @@ mod tests {
                 ..Default::default()
             };
             let base = format!("https://{region}.maas.qwencloudapi.com/compatible-mode/v1");
-            assert_eq!(crate::llm::alibaba::base_url(&profile).unwrap(), base);
+            assert_eq!(providers::effective_base_url(&profile).unwrap(), base);
             assert_eq!(
                 chat_completions_url(&profile).unwrap(),
                 format!("{base}/chat/completions")

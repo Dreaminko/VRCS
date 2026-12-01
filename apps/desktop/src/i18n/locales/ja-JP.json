@@ -1567,7 +1567,7 @@
         "openaiCompatibleProvider": "OpenAI 互換（LLM のみ）",
         "workspaceId": "Workspace ID",
         "workspaceIdRequired": "Alibaba Cloud の音声認識には必須です。",
-        "workspaceIdOptional": "Alibaba Cloud の音声認識でのみ使用します。LLM 翻訳だけなら空欄にできます。",
+        "alibabaRegionHelp": "API キーを発行したリージョンを選択してください。リアルタイム音声認識には Workspace ID が必要です。東京とフランクフルトではすべてのリクエストで必須です。Model Studio が Qwen リアルタイム音声認識モデルの対応地域として掲載しているのは、現在、北京とシンガポールのみです。",
         "apiKeyOptional": "後から設定できます",
         "transcriptionActive": "現在の文字起こし",
         "transcriptionDefault": "プロバイダーの既定",

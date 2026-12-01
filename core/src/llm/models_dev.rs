@@ -40,9 +40,13 @@ pub fn provider_id(profile: &ApiProfile) -> Option<&'static str> {
         "groq" => Some("groq"),
         "deepseek" => Some("deepseek"),
         "openrouter" => Some("openrouter"),
-        "alibaba_cloud" => match profile.region.as_deref() {
-            Some("singapore") => Some("alibaba"),
-            Some("china_beijing") => Some("alibaba-cn"),
+        "alibaba_cloud" => match profile
+            .region
+            .as_deref()
+            .map(crate::providers::alibaba::canonical_id)
+        {
+            Some("ap-southeast-1") => Some("alibaba"),
+            Some("cn-beijing") => Some("alibaba-cn"),
             _ => None,
         },
         "alibaba_token_plan" => Some("alibaba-token-plan-cn"),

@@ -98,3 +98,23 @@ test("profile drafts explain unsafe URLs and invalid custom headers before savin
   assert.equal(errors({ headers: [...draft.headers, { name: "x-client", value: "duplicate" }] }).headers, "headerDuplicate");
   assert.equal(errors({ headers: [{ name: "X-Client", value: "injected\r\nheader" }] }).headers, "headerValue");
 });
+
+test("workspace validation follows the selected Model Studio region", () => {
+  const definition: ProviderDefinition = {
+    id: "alibaba_cloud", display_name: "Alibaba Cloud", category: "cloud_provider",
+    connection: {
+      base_url: { mode: "fixed" }, auth_modes: ["bearer"], default_auth_mode: "bearer",
+      fields: [{ id: "workspace_id", required_regions: ["eu-central-1", "ap-northeast-1"] }],
+    },
+    services: [], support_levels: { asr: null, translation: null }, capabilities: profileView([]).capabilities,
+  };
+  const draft = createApiProfileDraft([definition]);
+  function workspaceError(region: string, workspace_id = "") {
+    return apiProfileDraftErrors({ ...draft, fields: { region, workspace_id } }, definition, false, false).workspace_id;
+  }
+  for (const region of ["eu-central-1", "ap-northeast-1"]) {
+    assert.equal(workspaceError(region), "required");
+    assert.equal(workspaceError(region, "ws-example"), undefined);
+  }
+  assert.equal(workspaceError("cn-hongkong"), undefined);
+});

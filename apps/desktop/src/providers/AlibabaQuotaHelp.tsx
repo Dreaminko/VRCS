@@ -14,7 +14,7 @@ export function AlibabaQuotaHelp({ detail, region, onChangeSource }: {
   const [openFailed, setOpenFailed] = useState(false);
   const chinese = (i18n.resolvedLanguage ?? i18n.language).startsWith("zh");
   const internationalGuide = chinese ? "alibabaQuotaGuideZh" : "alibabaQuotaGuide";
-  const target = region === "china_beijing" ? "alibabaChinaQuotaGuide" : internationalGuide;
+  const target = region === "cn-beijing" || region === "china_beijing" ? "alibabaChinaQuotaGuide" : internationalGuide;
 
   return <div className="alibaba-quota-help">
     <div>

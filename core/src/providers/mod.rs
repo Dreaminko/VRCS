@@ -2,6 +2,7 @@ use serde::Serialize;
 
 use crate::config::{ApiAuthMode, ApiProfile};
 
+pub(crate) mod alibaba;
 mod validation;
 
 pub(crate) use validation::{ProfileValidationError, validate_profile, validate_profile_fields};
@@ -1398,6 +1399,11 @@ pub fn effective_base_url(profile: &ApiProfile) -> Result<String, String> {
         .ok_or_else(|| format!("Unsupported API provider: {}", profile.provider))?;
     match provider.connection.base_url {
         BaseUrlPolicy::Fixed(value) => Ok(value.into()),
+        BaseUrlPolicy::Regional if profile.provider == ALIBABA_PROVIDER => Ok(format!(
+            "https://{}/compatible-mode/v1",
+            alibaba::region(profile.region.as_deref())?
+                .http_host(profile.workspace_id.as_deref())?
+        )),
         BaseUrlPolicy::Regional if profile.provider == QWEN_CLOUD_PROVIDER => Ok(format!(
             "https://{}/compatible-mode/v1",
             qwen_cloud_host(profile)?

@@ -1567,7 +1567,7 @@
         "openaiCompatibleProvider": "OpenAI-compatible (LLM only)",
         "workspaceId": "Workspace ID",
         "workspaceIdRequired": "Required for Alibaba Cloud speech recognition.",
-        "workspaceIdOptional": "Used only for Alibaba Cloud speech recognition; optional for LLM-only translation.",
+        "alibabaRegionHelp": "Select the region that issued your API key. Enter a Workspace ID for realtime speech recognition and for all requests in Tokyo or Frankfurt. Model Studio currently lists Qwen realtime ASR models only in Beijing and Singapore.",
         "apiKeyOptional": "Can be configured later",
         "transcriptionActive": "Current transcription",
         "transcriptionDefault": "Provider default",

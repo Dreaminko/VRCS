@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import {
   apiProfileDraftErrors,
   createApiProfileDraft,
+  isConnectionFieldRequired,
   toggleDraftCapability,
   type ApiProfileEditorDraft,
 } from "../../providers/api-profile-draft";
@@ -163,6 +164,7 @@ export function ApiProfileEditor({
               key={field.id}
               field={field}
               value={draft.fields[field.id] ?? ""}
+              required={isConnectionFieldRequired(field, draft.fields)}
               disabled={saving}
               invalid={Boolean(errors[field.id]) || errorField === field.id}
               floating={floatingSelects ? "dialog" : undefined}
@@ -172,6 +174,10 @@ export function ApiProfileEditor({
               })}
             />
           ))}
+
+          {definition?.id === "alibaba_cloud" && (
+            <small className="api-environment-note">{t("settings.apiManagement.alibabaRegionHelp")}</small>
+          )}
 
           {(definition?.connection.auth_modes.length ?? 0) > 1 && (
             <Select
@@ -314,6 +320,7 @@ export function ApiProfileEditor({
 function ConnectionField({
   field,
   value,
+  required,
   disabled,
   invalid,
   floating,
@@ -321,6 +328,7 @@ function ConnectionField({
 }: {
   field: ProviderConnectionField;
   value: string | number | boolean;
+  required: boolean;
   disabled: boolean;
   invalid: boolean;
   floating?: "dialog";
@@ -372,7 +380,7 @@ function ConnectionField({
         min={field.min}
         max={field.max}
         step={field.step}
-        required={field.required}
+        required={required}
         disabled={disabled}
         spellCheck={false}
         placeholder={field.placeholder}

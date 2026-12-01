@@ -17,7 +17,7 @@ pub(super) async fn generate(
     openai_compatible::generate_standard(
         http,
         profile,
-        format!("{}/chat/completions", base_url(profile)?),
+        openai_compatible::chat_completions_url(profile)?,
         api_key,
         request,
         crate::providers::definition(&profile.provider)
@@ -34,46 +34,11 @@ pub(super) async fn list_models(
     api_key: &str,
 ) -> Result<Vec<String>, LlmError> {
     parse_models(
-        http.get(format!("{}/models", base_url(profile)?))
+        http.get(openai_compatible::models_url(profile)?)
             .timeout(Duration::from_millis(profile.timeout_ms))
             .bearer_auth(api_key),
     )
     .await
-}
-
-pub(super) fn base_url(profile: &ApiProfile) -> Result<String, LlmError> {
-    if matches!(
-        profile.provider.as_str(),
-        crate::providers::QWEN_AI_PROVIDER | crate::providers::QWEN_CLOUD_PROVIDER
-    ) {
-        return crate::providers::effective_base_url(profile).map_err(|detail| LlmError {
-            code: "llm.invalid_profile",
-            detail,
-            retryable: false,
-            retry_after: None,
-        });
-    }
-    let workspace = profile.workspace_id.as_deref().unwrap_or("").trim();
-    match (profile.region.as_deref(), workspace.is_empty()) {
-        (Some("china_beijing"), false) => Ok(format!(
-            "https://{workspace}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
-        )),
-        (Some("singapore"), false) => Ok(format!(
-            "https://{workspace}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
-        )),
-        (Some("china_beijing"), true) => {
-            Ok("https://dashscope.aliyuncs.com/compatible-mode/v1".into())
-        }
-        (Some("singapore"), true) => {
-            Ok("https://dashscope-intl.aliyuncs.com/compatible-mode/v1".into())
-        }
-        _ => Err(LlmError {
-            code: "llm.invalid_profile",
-            detail: "Alibaba Cloud region is invalid".into(),
-            retryable: false,
-            retry_after: None,
-        }),
-    }
 }
 
 #[cfg(test)]
@@ -88,45 +53,74 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            base_url(&profile).unwrap(),
-            "https://maas.qianwenaiapi.com/compatible-mode/v1"
+            openai_compatible::models_url(&profile).unwrap(),
+            "https://maas.qianwenaiapi.com/compatible-mode/v1/models"
         );
     }
 
     #[test]
     fn builds_workspace_endpoints_for_supported_regions() {
-        let mut profile = ApiProfile {
-            id: "one".into(),
-            name: "One".into(),
-            provider: ALIBABA_PROVIDER.into(),
-            region: Some("singapore".into()),
-            workspace_id: Some("ws-example".into()),
-            base_url: None,
-            ..ApiProfile::default()
-        };
-        assert_eq!(
-            base_url(&profile).unwrap(),
-            "https://ws-example.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
-        );
-
-        profile.region = Some("china_beijing".into());
-        assert_eq!(
-            base_url(&profile).unwrap(),
-            "https://ws-example.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
-        );
+        for region in [
+            "ap-southeast-1",
+            "cn-beijing",
+            "cn-hongkong",
+            "eu-central-1",
+            "ap-northeast-1",
+            "us-east-1",
+        ] {
+            let profile = ApiProfile {
+                provider: ALIBABA_PROVIDER.into(),
+                region: Some(region.into()),
+                workspace_id: Some("ws-example".into()),
+                ..Default::default()
+            };
+            let base = format!("https://ws-example.{region}.maas.aliyuncs.com/compatible-mode/v1");
+            assert_eq!(
+                openai_compatible::chat_completions_url(&profile).unwrap(),
+                format!("{base}/chat/completions")
+            );
+            assert_eq!(
+                openai_compatible::models_url(&profile).unwrap(),
+                format!("{base}/models")
+            );
+        }
     }
 
     #[test]
-    fn keeps_legacy_global_endpoint_without_a_workspace() {
-        let profile = ApiProfile {
-            provider: ALIBABA_PROVIDER.into(),
-            region: Some("singapore".into()),
-            ..ApiProfile::default()
-        };
-
-        assert_eq!(
-            base_url(&profile).unwrap(),
-            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
-        );
+    fn only_uses_documented_dashscope_hosts_without_a_workspace() {
+        for (region, host) in [
+            ("singapore", "dashscope-intl.aliyuncs.com"),
+            ("china_beijing", "dashscope.aliyuncs.com"),
+            ("cn-hongkong", "cn-hongkong.dashscope.aliyuncs.com"),
+            ("us-east-1", "dashscope-us.aliyuncs.com"),
+        ] {
+            let profile = ApiProfile {
+                provider: ALIBABA_PROVIDER.into(),
+                region: Some(region.into()),
+                ..Default::default()
+            };
+            assert_eq!(
+                openai_compatible::models_url(&profile).unwrap(),
+                format!("https://{host}/compatible-mode/v1/models")
+            );
+        }
+        for region in ["eu-central-1", "ap-northeast-1"] {
+            let profile = ApiProfile {
+                provider: ALIBABA_PROVIDER.into(),
+                region: Some(region.into()),
+                enabled_capabilities: vec![crate::providers::CAPABILITY_TEXT_GENERATION.into()],
+                ..Default::default()
+            };
+            assert_eq!(
+                openai_compatible::models_url(&profile).unwrap_err().code,
+                "llm.invalid_profile"
+            );
+            assert_eq!(
+                crate::providers::validate_profile_fields(&profile)
+                    .unwrap_err()
+                    .field,
+                "workspace_id"
+            );
+        }
     }
 }

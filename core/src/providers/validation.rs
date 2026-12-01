@@ -201,23 +201,11 @@ fn validate_alibaba_profile(profile: &ApiProfile) -> Result<(), ProfileValidatio
             "Alibaba Cloud profiles cannot contain a Base URL",
         ));
     }
-    let region = profile.region.as_deref().unwrap_or("");
-    if !["singapore", "china_beijing"].contains(&region) {
-        return Err(ProfileValidationError::new(
-            "region",
-            format!("Unsupported Alibaba Cloud region: {region}"),
-        ));
-    }
-    let workspace = profile.workspace_id.as_deref().unwrap_or("").trim();
-    let valid_workspace = workspace
-        .bytes()
-        .all(|value| value.is_ascii_alphanumeric() || value == b'-');
-    if !workspace.is_empty() && (workspace.len() > 128 || !valid_workspace) {
-        return Err(ProfileValidationError::new(
-            "workspace_id",
-            "The Alibaba Cloud Workspace ID is invalid",
-        ));
-    }
+    let region = super::alibaba::region(profile.region.as_deref())
+        .map_err(|error| ProfileValidationError::new("region", error))?;
+    region
+        .http_host(profile.workspace_id.as_deref())
+        .map_err(|error| ProfileValidationError::new("workspace_id", error))?;
     if profile.auth_mode != ApiAuthMode::Bearer || profile.is_local {
         return Err(ProfileValidationError::new(
             if profile.auth_mode != ApiAuthMode::Bearer {

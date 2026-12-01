@@ -63,6 +63,7 @@ export interface ProviderConnectionField {
   label_key?: string;
   type?: "text" | "select" | "boolean" | "number";
   required?: boolean;
+  required_regions?: string[];
   default?: string | number | boolean | null;
   placeholder?: string;
   options?: Array<{ value: string; label: string }>;

@@ -467,6 +467,16 @@ pub(super) fn resample_16k_to_24k(samples: &[f32]) -> Vec<f32> {
         .collect()
 }
 
+fn qwen_streaming_host(profile: &ApiProfile) -> Result<String, String> {
+    match profile.provider.as_str() {
+        providers::ALIBABA_PROVIDER => Ok(providers::alibaba::region(profile.region.as_deref())?
+            .workspace_host(profile.workspace_id.as_deref())?),
+        providers::QWEN_AI_PROVIDER => Ok("maas.qianwenaiapi.com".into()),
+        providers::QWEN_CLOUD_PROVIDER => Ok(providers::qwen_cloud_host(profile)?.into()),
+        other => Err(format!("Unsupported Qwen streaming provider: {other}")),
+    }
+}
+
 pub(super) fn authenticated_request(
     url: String,
     key: &str,
