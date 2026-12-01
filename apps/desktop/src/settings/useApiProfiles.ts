@@ -20,6 +20,13 @@ export interface ApiModelCatalogState {
   error: string;
 }
 
+interface ApiProfileFeedback {
+  message: string;
+  failed?: boolean;
+  code?: string;
+  detail?: string;
+}
+
 export function useApiProfiles(onRefreshSettings: () => Promise<void>) {
   const { t, i18n } = useTranslation();
   const catalog = useApiProfileCatalog();
@@ -28,8 +35,7 @@ export function useApiProfiles(onRefreshSettings: () => Promise<void>) {
   const [message, setMessage] = useState("");
   const [editorError, setEditorError] = useState("");
   const [editorErrorField, setEditorErrorField] = useState<string>();
-  const [rowMessages, setRowMessages] = useState<Record<string, string>>({});
-  const [rowMessageErrors, setRowMessageErrors] = useState<Record<string, boolean>>({});
+  const [rowFeedback, setRowFeedback] = useState<Record<string, ApiProfileFeedback>>({});
   const [modelCatalogs, setModelCatalogs] = useState<Record<string, ApiModelCatalogState>>({});
   const profileVersions = useRef(new Map<string, number>());
   const testControllers = useRef(new Map<string, AbortController>());
@@ -102,8 +108,7 @@ export function useApiProfiles(onRefreshSettings: () => Promise<void>) {
     setBusyKeys(new Set(operations.current));
     setMessage("");
     if (editorOperation) { setEditorError(""); setEditorErrorField(undefined); }
-    setRowMessages((current) => ({ ...current, [busyKey]: "" }));
-    setRowMessageErrors((current) => {
+    setRowFeedback((current) => {
       if (!(busyKey in current)) return current;
       const next = { ...current };
       delete next[busyKey];
@@ -128,8 +133,7 @@ export function useApiProfiles(onRefreshSettings: () => Promise<void>) {
         + (refreshed.some((refresh) => refresh.status === "rejected") ? ` ${t("settings.apiManagement.refreshFailed")}` : "");
       if (busyKey === "create" || successKey === "settings.apiManagement.profileDeleted") setMessage(success);
       else {
-        setRowMessages((current) => ({ ...current, [busyKey]: success }));
-        setRowMessageErrors((current) => ({ ...current, [busyKey]: false }));
+        setRowFeedback((current) => ({ ...current, [busyKey]: { message: success } }));
       }
       return result;
     } catch (reason) {
@@ -141,8 +145,11 @@ export function useApiProfiles(onRefreshSettings: () => Promise<void>) {
         setEditorError(error);
         setEditorErrorField(reason instanceof ApiError ? reason.field : undefined);
       } else {
-        setRowMessages((current) => ({ ...current, [busyKey]: error }));
-        setRowMessageErrors((current) => ({ ...current, [busyKey]: !aborted }));
+        setRowFeedback((current) => ({ ...current, [busyKey]: {
+          message: error, failed: !aborted,
+          code: reason instanceof ApiError ? reason.code : undefined,
+          detail: reason instanceof ApiError ? reason.detail : undefined,
+        } }));
       }
       return null;
     } finally {
@@ -164,8 +171,7 @@ export function useApiProfiles(onRefreshSettings: () => Promise<void>) {
     editorError,
     editorErrorField,
     clearEditorError: () => { setEditorError(""); setEditorErrorField(undefined); },
-    rowMessages,
-    rowMessageErrors,
+    rowFeedback,
     modelCatalogs,
     refreshModels: (profileId: string) => refreshModels(profileId),
     previewUpdate: (profile: ApiProfile, apiKey: string) => run(
@@ -225,11 +231,13 @@ export function useApiProfiles(onRefreshSettings: () => Promise<void>) {
             signal: controller.signal,
             timeoutMs: (profile?.timeout_ms ?? 8_000) * 3 + 5_000,
           }),
-          "settings.apiManagement.connectionSucceeded",
+          "",
           false,
         );
-        if (controller.signal.aborted || profileVersions.current.get(profileId) !== version) return null;
-        if (result && !result.ok) {
+        if (!result || controller.signal.aborted || profileVersions.current.get(profileId) !== version) return null;
+        if (result.ok) {
+          setRowFeedback((current) => ({ ...current, [profileId]: { message: t("settings.apiManagement.connectionSucceeded") } }));
+        } else {
           const failure = result.checks?.find((check) => check.status === "failed" && check.code);
           const message = failure?.code
             ? localizedError(new ApiError({
@@ -238,8 +246,9 @@ export function useApiProfiles(onRefreshSettings: () => Promise<void>) {
               status: 502,
             }), t, "settings.apiManagement.connectionFailed")
             : t("settings.apiManagement.connectionFailed");
-          setRowMessages((current) => ({ ...current, [profileId]: message }));
-          setRowMessageErrors((current) => ({ ...current, [profileId]: true }));
+          setRowFeedback((current) => ({ ...current, [profileId]: {
+            message, failed: true, code: failure?.code, detail: failure?.detail,
+          } }));
         }
         return result;
       } finally {

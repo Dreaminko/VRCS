@@ -165,7 +165,12 @@ impl TranscriptionPipeline {
             Ok(session) => session,
             Err(error) => {
                 capture.shutdown().await;
-                return Err(AudioError::with_code("asr.cloud_connect_failed", error));
+                let code = if crate::asr::alibaba_quota::exhausted(&error) {
+                    crate::asr::alibaba_quota::ERROR_CODE
+                } else {
+                    "asr.cloud_connect_failed"
+                };
+                return Err(AudioError::with_code(code, error));
             }
         };
         let cloud_ms = cloud_started.elapsed().as_millis();
@@ -662,12 +667,23 @@ impl PipelineEffectRunner<'_> {
                 utterance_id,
                 code,
                 detail,
-            } => self.dependencies.publish_live(LiveTranscription::Failed {
-                utterance_id,
-                source: self.source.into(),
-                code,
-                detail,
-            }),
+            } => {
+                let terminal = code == crate::asr::alibaba_quota::ERROR_CODE;
+                // The player supervisor reports a shared quota failure once.
+                if terminal && self.dependencies.player_identity().is_some() {
+                    return Err(detail);
+                }
+                let terminal_error = terminal.then(|| detail.clone());
+                self.dependencies.publish_live(LiveTranscription::Failed {
+                    utterance_id,
+                    source: self.source.into(),
+                    code,
+                    detail,
+                });
+                if let Some(error) = terminal_error {
+                    return Err(error);
+                }
+            }
             PipelineEffect::PublishAudioLevel {
                 rms_dbfs,
                 peak_dbfs,

@@ -3,6 +3,7 @@ import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { supportsLlmModels } from "../../providers/api-profile-purpose";
+import { ALIBABA_FREE_TIER_ERROR, AlibabaQuotaHelp } from "../../providers/AlibabaQuotaHelp";
 import {
   apiProfileDraftFromView,
   apiProfileFromEditorDraft,
@@ -102,10 +103,12 @@ function ApiProfileEditorDialog({
 export function ApiManagementSettingsSection({
   settings,
   onRefreshSettings,
+  onOpenRecognition,
   embedded = false,
 }: {
   settings: Settings;
   onRefreshSettings: () => Promise<void>;
+  onOpenRecognition: () => void;
   embedded?: boolean;
 }) {
   const { t, i18n } = useTranslation();
@@ -124,6 +127,7 @@ export function ApiManagementSettingsSection({
   const editingProfile = editor?.id
     ? profiles.profiles.find((profile) => profile.id === editor.id)
     : undefined;
+  const editingFeedback = editingProfile && profiles.rowFeedback[editingProfile.id];
   const testableCapabilities = editingProfile ? profileEnabledCapabilities(editingProfile).filter(
     (capability) => capability !== "speech_to_text"
       || recognitionServicesForProfile(editingProfile, profiles.providerDefinitions).length > 0,
@@ -284,6 +288,7 @@ export function ApiManagementSettingsSection({
           const capabilityLabels = formatLocalizedList(profileEnabledCapabilities(profile).map(
             (capability) => t(`settings.apiManagement.capabilities.${capability}`),
           ), locale);
+          const feedback = profiles.rowFeedback[profile.id];
           return (
             <section className={`api-profile-row ${transcriptionActive || translationActive ? "active" : ""}`} aria-label={profile.name} key={profile.id}>
                 <div className="api-profile-identity">
@@ -298,12 +303,12 @@ export function ApiManagementSettingsSection({
                     <strong>{profile.name}</strong>
                     <small>{definition?.display_name ?? profile.provider_display_name} · {capabilityLabels}{profileSupportLevel ? ` · ${t(`settings.apiManagement.supportLevels.${profileSupportLevel}`)}` : ""}{detail ? ` · ${detail}` : ""}</small>
                     {unavailable && <small className="api-model-catalog-error">{t(`settings.apiManagement.profileStatus.${profile.status}`)}</small>}
-                    {profiles.rowMessages[profile.id] && (
+                    {feedback && (
                       <small
-                        className={profiles.rowMessageErrors[profile.id] ? "api-model-catalog-error" : undefined}
-                        role={profiles.rowMessageErrors[profile.id] ? "alert" : "status"}
+                        className={feedback.failed ? "api-model-catalog-error" : undefined}
+                        role={feedback.failed ? "alert" : "status"}
                       >
-                        {profiles.rowMessages[profile.id]}
+                        {feedback.message}
                       </small>
                     )}
                     {modelCatalog?.error && <small className="api-model-catalog-error">{modelCatalog.error}</small>}
@@ -358,13 +363,16 @@ export function ApiManagementSettingsSection({
         capabilityFeedback={editingProfile && (
           <div className="api-profile-tests">
             {testRequiresSave && <small className="api-environment-note">{t("settings.apiManagement.saveBeforeTest")}</small>}
-            {profiles.rowMessages[editingProfile.id] && (
+            {editingFeedback && (
               <small
-                className={profiles.rowMessageErrors[editingProfile.id] ? "api-model-catalog-error" : "api-environment-note"}
-                role={profiles.rowMessageErrors[editingProfile.id] ? "alert" : "status"}
+                className={editingFeedback.failed ? "api-model-catalog-error" : "api-environment-note"}
+                role={editingFeedback.failed ? "alert" : "status"}
               >
-                {profiles.rowMessages[editingProfile.id]}
+                {editingFeedback.message}
               </small>
+            )}
+            {editingFeedback?.code === ALIBABA_FREE_TIER_ERROR && (
+              <AlibabaQuotaHelp detail={editingFeedback.detail} region={editingProfile.region} onChangeSource={onOpenRecognition} />
             )}
             {editorModels?.error && <small className="api-model-catalog-error">{editorModels.error}</small>}
           </div>

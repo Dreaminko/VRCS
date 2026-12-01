@@ -656,16 +656,34 @@ async fn start_planned_pipelines(
                 .chatbox_status()
                 .is_some_and(|status| !matches!(status.phase, "failed" | "stopped"))
     };
+    let record_start_failure = |pipeline: &crate::pipeline::TranscriptionPipeline,
+                                source: &str,
+                                code: &str,
+                                detail: String| {
+        // Chatbox can keep capture running, so this failure won't reach the HTTP caller.
+        if text_active && code == crate::asr::alibaba_quota::ERROR_CODE {
+            let _ = state
+                .capture
+                .live_tx
+                .send(crate::models::LiveTranscription::Failed {
+                    utterance_id: None,
+                    source: source.into(),
+                    code: code.into(),
+                    detail: detail.clone(),
+                });
+        }
+        pipeline.set_start_error(detail);
+    };
     let speaker = {
         let pipeline = state.capture.speaker_pipeline.lock().await;
-        isolate_audio_failure(speaker, text_active, |error| {
-            pipeline.set_start_error(error)
+        isolate_audio_failure(speaker, text_active, |code, detail| {
+            record_start_failure(&pipeline, "speaker", code, detail)
         })
     };
     let microphone = {
         let pipeline = state.capture.microphone_pipeline.lock().await;
-        isolate_audio_failure(microphone, text_active, |error| {
-            pipeline.set_start_error(error)
+        isolate_audio_failure(microphone, text_active, |code, detail| {
+            record_start_failure(&pipeline, "microphone", code, detail)
         })
     };
     match (speaker, microphone) {
@@ -680,12 +698,13 @@ async fn start_planned_pipelines(
 fn isolate_audio_failure<T>(
     result: ApiResult<Option<T>>,
     text_active: bool,
-    record_error: impl FnOnce(String),
+    record_error: impl FnOnce(&str, String),
 ) -> ApiResult<Option<T>> {
     match result {
         Ok(device) => Ok(device),
         Err(error) => {
             record_error(
+                error.1["code"].as_str().unwrap_or_default(),
                 error.1["detail"]
                     .as_str()
                     .unwrap_or("Audio startup failed")
@@ -1156,22 +1175,22 @@ mod tests {
         };
         let mut errors = Vec::new();
         let speaker =
-            super::isolate_audio_failure::<u8>(Err(failure()), true, |error| errors.push(error));
+            super::isolate_audio_failure::<u8>(Err(failure()), true, |_, error| errors.push(error));
         let microphone =
-            super::isolate_audio_failure::<u8>(Err(failure()), true, |error| errors.push(error));
+            super::isolate_audio_failure::<u8>(Err(failure()), true, |_, error| errors.push(error));
         assert_eq!((speaker.unwrap(), microphone.unwrap()), (None, None));
         assert_eq!(
             errors,
             ["Audio device unavailable", "Audio device unavailable"]
         );
         assert_eq!(
-            super::isolate_audio_failure(Ok(Some(7)), true, |_| panic!(
+            super::isolate_audio_failure(Ok(Some(7)), true, |_, _| panic!(
                 "successful audio must not record an error"
             ))
             .unwrap(),
             Some(7)
         );
-        assert!(super::isolate_audio_failure::<u8>(Err(failure()), false, |_| {}).is_err());
+        assert!(super::isolate_audio_failure::<u8>(Err(failure()), false, |_, _| {}).is_err());
     }
 
     #[test]

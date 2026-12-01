@@ -134,6 +134,8 @@ async fn run_players(
             .blocked_players,
     );
     let mut retired = tokio::task::JoinSet::new();
+    // All player tracks use the same recognition profile and model.
+    let (quota_stop, mut quota_failure) = watch::channel(None::<String>);
     let mut retiring: HashMap<String, usize> = HashMap::new();
     let mut retry_after: HashMap<String, Instant> = HashMap::new();
     let mut sweep = tokio::time::interval(Duration::from_millis(50));
@@ -151,6 +153,7 @@ async fn run_players(
         let event = tokio::select! {
             _ = input.shutdown.changed() => break,
             _ = input.stop.changed() => break,
+            _ = quota_failure.changed() => break,
             _ = sweep.tick(), if !tasks.is_empty() || !retry_after.is_empty() => {
                 retry_after.retain(|_, until| *until > Instant::now());
                 if !tasks.is_empty() {
@@ -321,6 +324,7 @@ async fn run_players(
                     let task_discard = Arc::clone(&discard);
                     let ready = Arc::new(AtomicBool::new(false));
                     let task_ready = Arc::clone(&ready);
+                    let quota_stop = quota_stop.clone();
                     let priority = crate::work_priority::Context::for_player(&id);
                     let task = tokio::spawn(async move {
                         let result = priority
@@ -340,6 +344,11 @@ async fn run_players(
                             ))
                             .await;
                         dependencies.reset_recognition("speaker");
+                        if let Err(detail) = &result
+                            && crate::asr::alibaba_quota::exhausted(detail)
+                        {
+                            quota_stop.send_replace(Some(detail.clone()));
+                        }
                         result
                     });
                     tasks.insert(
@@ -389,6 +398,15 @@ async fn run_players(
     while retired.join_next().await.is_some() {}
     drop(speaker_tx);
     let _ = speaker_task.await;
+    if let Some(detail) = quota_failure.borrow().clone() {
+        input.dependencies.publish_live(LiveTranscription::Failed {
+            utterance_id: None,
+            source: "speaker".into(),
+            code: crate::asr::alibaba_quota::ERROR_CODE.into(),
+            detail: detail.clone(),
+        });
+        return Err(detail);
+    }
     let status = input.status.lock().expect("player status");
     if status.phase == "failed" {
         Err(status

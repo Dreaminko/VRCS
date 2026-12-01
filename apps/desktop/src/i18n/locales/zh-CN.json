@@ -1638,6 +1638,8 @@
       "recognition": {
         "title": "语音识别",
         "source": "识别来源",
+        "changeSource": "切换识别来源",
+        "quotaGuide": "查看额度说明",
         "managedQwenSource": "本地 Qwen ASR",
         "qwenModels": "Qwen ASR 模型包",
         "qwenRuntimeComponents": "Qwen 运行组件",
@@ -2379,6 +2381,7 @@
       },
       "asr": {
         "cloud_connect_failed": "无法连接云端识别服务。",
+        "alibaba_free_tier_exhausted": "当前模型已无可用免费额度，阿里云已停止本次识别。可切换识别来源，或在百炼查看额度和有效期。",
         "cloud_disconnected": "云端识别连接已断开。",
         "cloud_error": "云端识别服务返回错误。",
         "cloud_reconnect_failed": "云端识别服务重连失败。",

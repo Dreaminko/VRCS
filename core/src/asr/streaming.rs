@@ -21,7 +21,7 @@ use crate::providers::{
     SERVICE_TOKEN_PLAN_REALTIME,
 };
 
-use super::{SharedAudio, read_credential};
+use super::{SharedAudio, alibaba_quota, read_credential};
 
 mod alignment;
 mod idle;
@@ -403,17 +403,52 @@ pub async fn test_streaming_connection(
     let provider = Provider::from_config(&test_config)?;
     let (mut socket, task_id) =
         connect_initialized(provider, &test_config, profile, 0.4, &key).await?;
-    let (events, _) = mpsc::channel(1);
-    finish(
-        provider,
-        &mut socket,
-        &test_config,
-        task_id.as_deref(),
-        &mut NormalizationState::default(),
-        &events,
-        false,
+    let result = if provider == Provider::FunAsr {
+        probe_fun_asr(
+            &mut socket,
+            &test_config,
+            task_id.as_deref(),
+            Duration::from_millis(profile.timeout_ms),
+        )
+        .await
+    } else {
+        let (events, _) = mpsc::channel(1);
+        finish(
+            provider,
+            &mut socket,
+            &test_config,
+            task_id.as_deref(),
+            &mut NormalizationState::default(),
+            &events,
+            false,
+        )
+        .await
+    };
+    result.map_err(|detail| alibaba_quota::with_context(detail, &test_config, profile))
+}
+
+// DashScope can admit a task and check its quota only when it receives PCM.
+async fn probe_fun_asr(
+    socket: &mut Socket,
+    config: &AsrConfig,
+    task_id: Option<&str>,
+    timeout: Duration,
+) -> Result<(), String> {
+    let provider = Provider::FunAsr;
+    send_audio(provider, socket, &[0.0; 1600]).await?;
+    tokio::time::timeout(
+        timeout,
+        finish_confirmed(
+            provider,
+            socket,
+            config,
+            task_id,
+            &mut NormalizationState::default(),
+            None,
+        ),
     )
     .await
+    .map_err(|_| "Timed out waiting for the recognition test to finish".to_string())?
 }
 
 #[cfg(test)]
@@ -462,6 +497,26 @@ async fn run_with_reconnect_context(
     events: mpsc::Sender<CloudEvent>,
     mut stop: watch::Receiver<bool>,
 ) {
+    let report_failure = async |fallback: &'static str, detail: String| {
+        let exhausted = alibaba_quota::exhausted(&detail);
+        let (code, detail) = if exhausted {
+            (
+                alibaba_quota::ERROR_CODE,
+                alibaba_quota::with_context(detail, &base_config, &profile),
+            )
+        } else {
+            (fallback, detail)
+        };
+        let _ = events
+            .send(CloudEvent::Failed {
+                utterance_id: None,
+                reset_session: true,
+                code: code.into(),
+                detail,
+            })
+            .await;
+        exhausted
+    };
     let mut active = initial_prepared;
     let mut config = active
         .as_ref()
@@ -539,17 +594,13 @@ async fn run_with_reconnect_context(
                     match connection {
                         Ok(connection) => break Ok(connection),
                         Err(error) => {
-                            if *stop.borrow() || !resume.has_capacity() {
+                            if *stop.borrow()
+                                || !resume.has_capacity()
+                                || alibaba_quota::exhausted(&error)
+                            {
                                 break Err(error);
                             }
-                            let _ = events
-                                .send(CloudEvent::Failed {
-                                    utterance_id: None,
-                                    reset_session: true,
-                                    code: "asr.cloud_reconnect_failed".into(),
-                                    detail: error,
-                                })
-                                .await;
+                            report_failure("asr.cloud_reconnect_failed", error).await;
                             tokio::select! { _ = idle::collect_until(
                                 tokio::time::sleep(resume_backoff),
                                 &mut audio,
@@ -568,14 +619,7 @@ async fn run_with_reconnect_context(
                         continue;
                     }
                     Err(error) => {
-                        let _ = events
-                            .send(CloudEvent::Failed {
-                                utterance_id: None,
-                                reset_session: true,
-                                code: "asr.cloud_reconnect_failed".into(),
-                                detail: error,
-                            })
-                            .await;
+                        report_failure("asr.cloud_reconnect_failed", error).await;
                         break;
                     }
                 }
@@ -589,14 +633,7 @@ async fn run_with_reconnect_context(
             if let Err(detail) = outcome
                 && !detail.is_empty()
             {
-                let _ = events
-                    .send(CloudEvent::Failed {
-                        utterance_id: None,
-                        reset_session: true,
-                        code: "asr.cloud_drain_failed".into(),
-                        detail,
-                    })
-                    .await;
+                report_failure("asr.cloud_drain_failed", detail).await;
             }
             break;
         }
@@ -608,14 +645,9 @@ async fn run_with_reconnect_context(
             if let Some(quota) = &quota {
                 quota.failed(&detail);
             }
-            let _ = events
-                .send(CloudEvent::Failed {
-                    utterance_id: None,
-                    reset_session: true,
-                    code: "asr.cloud_disconnected".into(),
-                    detail,
-                })
-                .await;
+            if report_failure("asr.cloud_disconnected", detail).await {
+                break;
+            }
             if let Some(source) = &context_source {
                 let next = source.prepare(&base_config);
                 config = next.asr_config.clone();
@@ -659,14 +691,9 @@ async fn run_with_reconnect_context(
             match result {
                 Ok(connection) => break Some(connection),
                 Err(error) => {
-                    let _ = events
-                        .send(CloudEvent::Failed {
-                            utterance_id: None,
-                            reset_session: true,
-                            code: "asr.cloud_reconnect_failed".into(),
-                            detail: error,
-                        })
-                        .await;
+                    if report_failure("asr.cloud_reconnect_failed", error).await {
+                        break None;
+                    }
                     backoff = (backoff * 2).min(Duration::from_secs(8));
                 }
             }
@@ -962,6 +989,7 @@ async fn run_session_inner(
                             let mut resume = if connection_rate_controlled(config) { idle::ResumeBuffer::realtime() } else { idle::ResumeBuffer::default() };
                             let closing = finish_aligned(provider, socket, config, task_id, normalization, events, pending_audio);
                             if let Err(error) = idle::collect_until(closing, audio, &mut resume).await {
+                                if alibaba_quota::exhausted(&error) { return Err(error); }
                                 // A failed close must not discard speech captured for the next session.
                                 if let Some(event) = provider.finish_translation(config, normalization) {
                                     let _ = events.send(event).await;
@@ -974,7 +1002,7 @@ async fn run_session_inner(
                         }
                     }
                     Some(StreamingInput::FinishQuestion(result)) => {
-                        let outcome = finish_question(provider, socket, config, task_id, normalization, events).await;
+                        let outcome = finish_confirmed(provider, socket, config, task_id, normalization, Some(events)).await;
                         let _ = result.send(outcome);
                         return Ok(SessionEnd::QuestionFinished);
                     }
@@ -1004,7 +1032,7 @@ async fn run_session_inner(
                     }
                 }
             }
-            message = receive_event(socket) => {
+            message = receive_event(provider, socket) => {
                 let value = message?;
                 if provider == Provider::OpenAiLiveTranslate && provider.is_finished(&value) {
                     if let Some(event) = provider.finish_translation(config, normalization) {
@@ -1065,7 +1093,9 @@ async fn connect_initialized(
     if let Some(quota) = &quota {
         quota.acquire().await?;
     }
-    let result = connect_admitted(provider, config, profile, silence_seconds, key).await;
+    let result = connect_admitted(provider, config, profile, silence_seconds, key)
+        .await
+        .map_err(|detail| alibaba_quota::with_context(detail, config, profile));
     if let (Some(quota), Err(detail)) = (&quota, &result) {
         quota.failed(detail);
     }
@@ -1117,7 +1147,7 @@ async fn initialize_socket(
     .await?;
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            match provider.initialization_event(&receive_event(socket).await?, &update) {
+            match provider.initialization_event(&receive_event(provider, socket).await?, &update) {
                 InitializationEvent::Ready => return Ok(()),
                 InitializationEvent::Failed(detail) => return Err(detail),
                 InitializationEvent::Pending => {}
@@ -1128,7 +1158,7 @@ async fn initialize_socket(
     .map_err(|_| "Timed out waiting for cloud recognition session confirmation".to_string())?
 }
 
-async fn receive_event(socket: &mut Socket) -> Result<Value, String> {
+async fn receive_event(provider: Provider, socket: &mut Socket) -> Result<Value, String> {
     loop {
         let message = socket
             .next()
@@ -1157,7 +1187,12 @@ async fn receive_event(socket: &mut Socket) -> Result<Value, String> {
             }
             _ => continue,
         };
-        return parsed.map_err(|error| format!("Cloud recognition returned invalid JSON: {error}"));
+        let event =
+            parsed.map_err(|error| format!("Cloud recognition returned invalid JSON: {error}"))?;
+        if provider.free_tier_exhausted(&event) {
+            return Err(alibaba_quota::PROVIDER_CODE.into());
+        }
+        return Ok(event);
     }
 }
 
@@ -1243,13 +1278,13 @@ async fn commit_utterance(provider: Provider, socket: &mut Socket) -> Result<(),
     send_ws_message(socket, message, "Failed to commit cloud recognition audio").await
 }
 
-async fn finish_question(
+async fn finish_confirmed(
     provider: Provider,
     socket: &mut Socket,
     config: &AsrConfig,
     task_id: Option<&str>,
     state: &mut NormalizationState,
-    events: &mpsc::Sender<CloudEvent>,
+    events: Option<&mpsc::Sender<CloudEvent>>,
 ) -> Result<(), String> {
     if !matches!(
         provider,
@@ -1258,28 +1293,32 @@ async fn finish_question(
             | Provider::QwenLiveTranslate
             | Provider::OpenAiLiveTranslate
     ) {
-        return Err("Unsupported question recognition completion protocol".into());
+        return Err("Unsupported recognition completion protocol".into());
     }
     let message = provider
         .finish_message(task_id)
-        .ok_or_else(|| "Question recognition has no finish message".to_string())?;
-    send_ws_message(socket, message, "Failed to finish question recognition").await?;
+        .ok_or_else(|| "Recognition session has no finish message".to_string())?;
+    send_ws_message(socket, message, "Failed to finish cloud recognition").await?;
     // Only the protocol completion event proves that the server drained the PCM.
     // The caller owns the timeout; cancellation aborts this session's worker.
     loop {
-        let value = receive_event(socket).await?;
+        let value = receive_event(provider, socket).await?;
         let finished = provider.is_finished(&value);
         if let Some(event) = provider.normalize_event(config, &value, state)? {
             if let CloudEvent::Failed { code, detail, .. } = &event {
                 return Err(format!("{code}: {detail}"));
             }
-            events
-                .send(event)
-                .await
-                .map_err(|_| "Question result receiver is closed".to_string())?;
+            if let Some(events) = events {
+                events
+                    .send(event)
+                    .await
+                    .map_err(|_| "Question result receiver is closed".to_string())?;
+            }
         }
         if finished {
-            if config.question_source {
+            if config.question_source
+                && let Some(events) = events
+            {
                 for event in provider.finish_question_source(state)? {
                     events
                         .send(event)
@@ -1345,7 +1384,7 @@ async fn finish_aligned(
         tokio::select! {
             _ = &mut total_deadline, if qwen_drain => break Err("Timed out draining Qwen translation results".to_owned()),
             _ = &mut deadline => break Err("Timed out waiting for cloud recognition to finish".to_owned()),
-            message = receive_event(socket) => {
+            message = receive_event(provider, socket) => {
                 let value = match message { Ok(value) => value, Err(error) => break Err(error) };
                 if qwen_drain {
                     deadline.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(15));
@@ -1365,7 +1404,11 @@ async fn finish_aligned(
     if let Some(event) = provider.finish_translation(config, state) {
         let _ = events.send(event).await;
     }
-    if provider == Provider::OpenAiLiveTranslate {
+    if provider == Provider::OpenAiLiveTranslate
+        || outcome
+            .as_ref()
+            .is_err_and(|err| alibaba_quota::exhausted(err))
+    {
         outcome
     } else {
         Ok(())
@@ -1956,7 +1999,7 @@ mod tests {
             .await;
     }
 
-    async fn socket_pair() -> (Socket, WebSocketStream<TcpStream>) {
+    pub(super) async fn socket_pair() -> (Socket, WebSocketStream<TcpStream>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}", listener.local_addr().unwrap());
         let (client, server) = tokio::join!(tokio_tungstenite::connect_async(url), async {
@@ -1966,7 +2009,7 @@ mod tests {
         (client.unwrap().0, server)
     }
 
-    fn json_frame(value: Value, binary: bool) -> Message {
+    pub(super) fn json_frame(value: Value, binary: bool) -> Message {
         if binary {
             Message::Binary(serde_json::to_vec(&value).unwrap().into())
         } else {

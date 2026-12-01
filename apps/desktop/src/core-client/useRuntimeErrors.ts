@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { localizedError } from "../app/app-utils";
+import { ApiError } from "./api-error";
 
 export type ReportRuntimeError = (
   reason: unknown,
@@ -12,6 +13,7 @@ export type ReportRuntimeError = (
 interface RuntimeErrorEntry {
   message: string;
   code: string | null;
+  detail?: string;
 }
 
 function extractErrorCode(reason: unknown): string | null {
@@ -46,7 +48,7 @@ export function useRuntimeErrors() {
     setErrors((current) => {
       const next = new Map(current);
       next.delete(source);
-      next.set(source, { message, code });
+      next.set(source, { message, code, detail: reason instanceof ApiError ? reason.detail : undefined });
       return next;
     });
   }, []);
@@ -74,6 +76,7 @@ export function useRuntimeErrors() {
   return {
     error,
     errorCode,
+    errorDetail: latest?.detail,
     reportError,
     reportMessage,
     clearError,

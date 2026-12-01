@@ -80,6 +80,7 @@ export function useCoreSession(resourcesActive: boolean) {
         ?? null,
       error: errors.error,
       errorCode: errors.errorCode,
+      errorDetail: errors.errorDetail,
       retry: runtime.retry,
       reportError: errors.reportError,
       clearError: errors.clearError,
