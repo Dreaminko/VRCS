@@ -57,3 +57,25 @@ test("untouched fields follow server updates while unsaved changes remain", () =
   assert.equal(editor.draft?.definition, "Server meaning");
   assert.equal(editor.dirty, false);
 });
+
+test("defaults card type to word_for_word_breakdown when fresh breakdown analysis exists", () => {
+  const analyzed: LearningItem = {
+    ...item(3),
+    draft: null,
+    analysis: {
+      task_type: "word_for_word_breakdown",
+      summary: "Summary",
+      sentence_translation: "Translation",
+      segments: [],
+      grammar_points: [],
+      uncertainties: [],
+      examples: [],
+      confidence: "high",
+      provider: "openai",
+      model: "gpt-test",
+      prompt_version: "learning-v4",
+    },
+  };
+  assert.equal(learningItemEditor(analyzed).cardType, "word_for_word_breakdown");
+  assert.equal(learningItemEditor({ ...analyzed, analysis_stale: true }).cardType, "sentence");
+});

@@ -106,6 +106,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   const [menuPosition, setMenuPosition] = useState<ReturnType<typeof subtitleContextMenuPosition> | null>(null);
   const [selectedText, setSelectedText] = useState("");
   const [analysisState, setAnalysisState] = useState<"idle" | "analyzing" | "completed" | "error">("idle");
+  const [analysisError, setAnalysisError] = useState("");
   const [analysisResult, setAnalysisResult] = useState<Extract<SubtitleAnalysisOutcome, { status: "completed" }> | null>(null);
   const [analysisPopoverOpen, setAnalysisPopoverOpen] = useState(false);
   const analysisAvailable = Boolean(selectionMode ? onAnalyzeSelection : onAnalyzeSentence);
@@ -131,6 +132,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   useEffect(() => {
     setMenuPosition(null);
     setAnalysisState("idle");
+    setAnalysisError("");
     setAnalysisResult(null);
     setAnalysisPopoverOpen(false);
   }, [actionTargetKey, analysisAvailable]);
@@ -164,11 +166,17 @@ export const SubtitleBubble = memo(function SubtitleBubble({
     if (!analyze || analysisState === "analyzing") return;
     const targetKey = actionTargetKey;
     setAnalysisPopoverOpen(false);
+    setAnalysisError("");
     setAnalysisState("analyzing");
     try {
       const outcome = await analyze();
       if (!analysisAvailableRef.current || analysisTargetRef.current !== targetKey) return;
       if (!outcome) {
+        setAnalysisState("error");
+        return;
+      }
+      if (outcome.status === "failed") {
+        setAnalysisError(outcome.error);
         setAnalysisState("error");
         return;
       }
@@ -263,7 +271,13 @@ export const SubtitleBubble = memo(function SubtitleBubble({
           </button>
         )}
         {analysisState === "error" && (selectionMode ? onAnalyzeSelection : onAnalyzeSentence) && (
-          <button className="subtitle-analysis-feedback error" type="button" onClick={() => void analyzeSentence()}>
+          <button
+            className="subtitle-analysis-feedback error"
+            type="button"
+            title={analysisError || undefined}
+            data-tooltip={analysisError || undefined}
+            onClick={() => void analyzeSentence()}
+          >
             <Sparkles size={13} />{t("live.contextMenu.analysisRetry")}
           </button>
         )}

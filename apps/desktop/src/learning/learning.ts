@@ -146,8 +146,9 @@ function compareSubtitlesChronologically(left: Subtitle, right: Subtitle): numbe
 }
 
 function compareLearningItemsNewestFirst(left: LearningItem, right: LearningItem): number {
-  const byTime = new Date(right.created_at).getTime() - new Date(left.created_at).getTime();
-  if (byTime !== 0) return byTime;
+  if (left.created_at !== right.created_at) {
+    return left.created_at < right.created_at ? 1 : -1;
+  }
   return right.id - left.id;
 }
 

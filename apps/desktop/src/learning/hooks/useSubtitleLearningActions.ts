@@ -3,6 +3,7 @@ import { useCallback } from "react";
 import type { SubtitleAnalysisOutcome } from "../../subtitles/subtitle-actions";
 import type { Subtitle } from "../../subtitles/types";
 import { learningTaskForKind, subtitleLearningKey, subtitleSelectionLearningKey } from "../learning";
+import type { LearningItem } from "../types";
 import type { LearningWorkspaceController } from "./useLearningWorkspace";
 
 export function useSubtitleLearningActions({
@@ -14,17 +15,18 @@ export function useSubtitleLearningActions({
   clearLookup: () => void;
   openLearningPage: () => void;
 }) {
-  const openLearningItem = useCallback((itemId: number) => {
+  const openLearningItem = useCallback((itemId: number, item?: LearningItem) => {
     clearLookup();
     workspace.setStatusFilter("all");
-    workspace.setSelectedId(itemId);
+    if (item && workspace.applyItem) workspace.applyItem(item, true);
+    else workspace.setSelectedId(itemId);
     openLearningPage();
-  }, [clearLookup, openLearningPage, workspace.setSelectedId, workspace.setStatusFilter]);
+  }, [clearLookup, openLearningPage, workspace.applyItem, workspace.setSelectedId, workspace.setStatusFilter]);
 
   const openSubtitleLearning = useCallback(async (subtitle: Subtitle) => {
     const item = await workspace.collectSubtitle(subtitle);
     if (!item) return null;
-    openLearningItem(item.id);
+    openLearningItem(item.id, item);
     return item;
   }, [openLearningItem, workspace.collectSubtitle]);
 
@@ -39,18 +41,21 @@ export function useSubtitleLearningActions({
       || !workspace.preferences.profileId
       || !workspace.preferences.model.trim()
     ) {
-      openLearningItem(item.id);
+      openLearningItem(item.id, item);
       return { status: "opened", itemId: item.id };
     }
     const analyzed = await workspace.analyze(item.id, "sentence_analysis");
-    return analyzed?.analysis
-      ? { status: "completed", itemId: analyzed.id, analysis: analyzed.analysis }
-      : null;
+    if (analyzed?.analysis) {
+      return { status: "completed", itemId: analyzed.id, analysis: analyzed.analysis };
+    }
+    const error = workspace.getItemError?.(item.id);
+    return error ? { status: "failed", itemId: item.id, error } : null;
   }, [
     clearLookup,
     openLearningItem,
     workspace.analyze,
     workspace.collectSubtitle,
+    workspace.getItemError,
     workspace.preferences.model,
     workspace.preferences.profileId,
   ]);
@@ -63,7 +68,7 @@ export function useSubtitleLearningActions({
   const openSubtitleSelectionLearning = useCallback(async (selection: Subtitle[]) => {
     const item = await collectSubtitleSelection(selection);
     if (!item) return null;
-    openLearningItem(item.id);
+    openLearningItem(item.id, item);
     return item;
   }, [collectSubtitleSelection, openLearningItem]);
 
@@ -78,18 +83,21 @@ export function useSubtitleLearningActions({
       || !workspace.preferences.profileId
       || !workspace.preferences.model.trim()
     ) {
-      openLearningItem(item.id);
+      openLearningItem(item.id, item);
       return { status: "opened", itemId: item.id };
     }
     const analyzed = await workspace.analyze(item.id, learningTaskForKind(item.kind));
-    return analyzed?.analysis
-      ? { status: "completed", itemId: analyzed.id, analysis: analyzed.analysis }
-      : null;
+    if (analyzed?.analysis) {
+      return { status: "completed", itemId: analyzed.id, analysis: analyzed.analysis };
+    }
+    const error = workspace.getItemError?.(item.id);
+    return error ? { status: "failed", itemId: item.id, error } : null;
   }, [
     clearLookup,
     collectSubtitleSelection,
     openLearningItem,
     workspace.analyze,
+    workspace.getItemError,
     workspace.preferences.model,
     workspace.preferences.profileId,
   ]);
@@ -124,6 +132,7 @@ export function useSubtitleLearningActions({
     isSubtitleSelectionLearningBusy,
     isSubtitleSelectionLearningCaptured,
     openLearningItem,
+    openLearningPage,
     openSubtitleLearning,
     openSubtitleSelectionLearning,
   };

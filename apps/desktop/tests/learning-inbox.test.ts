@@ -61,11 +61,15 @@ async function inboxHarness(api: Partial<typeof learningApi>) {
   ) as typeof import("../src/learning/hooks/useLearningInbox.ts");
   Reflect.deleteProperty(globalThis, key);
   let current!: ReturnType<typeof useLearningInbox>;
-  function flush() {
+  let ready = false;
+  let enabled = false;
+  function flush(nextReady = ready, nextEnabled = nextReady) {
+    ready = nextReady;
+    enabled = nextEnabled;
     for (let pass = 0; pass < 20; pass++) {
       changed = false;
       index = 0;
-      current = useLearningInbox(false);
+      current = useLearningInbox(ready, enabled);
       const pending = effects;
       effects = [];
       pending.forEach((effect) => effect());
@@ -177,4 +181,62 @@ test("opening an old item does not move the server page cursor", async () => {
   assert.equal(inbox.current.hasMore, false);
   await inbox.current.reload();
   assert.equal(cursors[2], undefined, "refresh starts from the first page");
+});
+
+test("opening a specific item after resetting the filter keeps it selected while loading", async () => {
+  const page = deferred<LearningItem[]>();
+  const inbox = await inboxHarness({
+    async learningItems() { return page.promise; },
+  });
+  inbox.flush(true);
+  page.resolve([item(10, "exported")]);
+  await Promise.resolve();
+  inbox.flush(true);
+  inbox.current.setStatusFilter("exported");
+  inbox.flush(false);
+  inbox.current.setStatusFilter("all");
+  inbox.current.setSelectedId(42);
+  inbox.flush(true);
+  assert.equal(inbox.current.selectedId, 42);
+  page.resolve([item(50), item(42)]);
+  await Promise.resolve();
+  inbox.flush(true);
+  assert.equal(inbox.current.selectedId, 42);
+});
+
+test("leaving the page preserves cached items while canceling analysis clears busy without error", async () => {
+  let loads = 0;
+  const inbox = await inboxHarness({
+    async learningItems() {
+      loads += 1;
+      return [item(7)];
+    },
+    analyzeLearningItem(_id, _input, signal) {
+      return new Promise((_, reject) => {
+        signal?.addEventListener("abort", () => {
+          reject(Object.assign(new Error("Aborted"), { name: "AbortError" }));
+        });
+      });
+    },
+  });
+  inbox.flush(true, true);
+  await Promise.resolve();
+  inbox.flush(true, true);
+  assert.equal(loads, 1);
+  inbox.flush(false, true);
+  assert.equal(inbox.current.items.length, 1);
+  inbox.flush(true, true);
+  assert.equal(loads, 1);
+
+  const pending = inbox.current.analyze(7, {
+    task_type: "sentence_analysis", profile_id: "profile", model: "model",
+    explanation_language: "en", level: "beginner",
+  });
+  inbox.flush(true, true);
+  assert.equal(inbox.current.busyByItem[7], "analysis");
+  inbox.current.cancelAnalysis(7);
+  await pending;
+  inbox.flush(true, true);
+  assert.equal(inbox.current.busyByItem[7], undefined);
+  assert.equal(inbox.current.getItemError(7), "");
 });

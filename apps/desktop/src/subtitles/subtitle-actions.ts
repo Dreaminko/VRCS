@@ -5,7 +5,8 @@ export type SubtitleCopyMode = "original" | "translation" | "bilingual";
 
 export type SubtitleAnalysisOutcome =
   | { status: "completed"; itemId: number; analysis: LearningAnalysis }
-  | { status: "opened"; itemId: number };
+  | { status: "opened"; itemId: number }
+  | { status: "failed"; itemId: number; error: string };
 
 export function subtitleCopyText(
   original: string,

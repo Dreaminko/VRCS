@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type {
@@ -15,7 +15,7 @@ export type { LearningPreferences } from "./useLearningAiConfiguration";
 
 export function useLearningWorkspace(active: boolean, ready = active, settings?: Settings | null) {
   const { i18n } = useTranslation();
-  const inbox = useLearningInbox(active);
+  const inbox = useLearningInbox(active, ready);
   const capture = useLearningCapture(ready, inbox.applyItem);
   const ai = useLearningAiConfiguration(settings);
   const [itemEdits, setItemEdits] = useState<Record<number, LearningItemEdits>>({});
@@ -55,7 +55,13 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     return true;
   }, [capture.refreshAfterDelete, inbox.deleteItem]);
 
-  return {
+  const clearError = useCallback(() => {
+    inbox.clearError();
+    capture.clearError();
+  }, [capture.clearError, inbox.clearError]);
+  const locale = i18n.resolvedLanguage ?? "en-US";
+
+  return useMemo(() => ({
     itemEdits,
     editItem,
     items: inbox.items,
@@ -64,17 +70,19 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     setSelectedId: inbox.setSelectedId,
     statusFilter: inbox.statusFilter,
     setStatusFilter: inbox.setStatusFilter,
+    kindFilter: inbox.kindFilter,
+    setKindFilter: inbox.setKindFilter,
+    searchQuery: inbox.searchQuery,
+    setSearchQuery: inbox.setSearchQuery,
     loading: inbox.loading,
     loadingMore: inbox.loadingMore,
     hasMore: inbox.hasMore,
     reload: inbox.reload,
     loadMore: inbox.loadMore,
     error: inbox.error || capture.error,
-    clearError: () => {
-      inbox.clearError();
-      capture.clearError();
-    },
+    clearError,
     itemErrors: inbox.itemErrors,
+    getItemError: inbox.getItemError,
     busyByItem: inbox.busyByItem,
     isItemBusy: inbox.isItemBusy,
     isCollecting: capture.isCollecting,
@@ -86,14 +94,26 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     collectLookup: capture.collectLookup,
     updateWorkingText: inbox.updateWorkingText,
     analyze,
+    cancelAnalysis: inbox.cancelAnalysis,
     generateDraft: inbox.generateDraft,
     saveDraft: inbox.saveDraft,
     exportItem: inbox.exportItem,
     archiveItem: inbox.archiveItem,
     restoreItem: inbox.restoreItem,
     deleteItem,
-    locale: i18n.resolvedLanguage ?? "en-US",
-  };
+    applyItem: inbox.applyItem,
+    locale,
+  }), [
+    ai.preferences,
+    analyze,
+    capture,
+    clearError,
+    deleteItem,
+    editItem,
+    inbox,
+    itemEdits,
+    locale,
+  ]);
 }
 
 export type LearningWorkspaceController = ReturnType<typeof useLearningWorkspace>;

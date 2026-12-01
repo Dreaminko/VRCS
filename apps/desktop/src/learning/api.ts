@@ -5,6 +5,7 @@ import type {
   LearningExportInput,
   LearningItem,
   LearningItemCreateInput,
+  LearningItemKind,
   LearningItemPatchInput,
   LearningItemStatus,
   SelectionQueryInput,
@@ -16,15 +17,22 @@ export const AI_REQUEST_TIMEOUT_MS = 125_000;
 export const learningApi = {
   learningItems: ({
     status,
+    kind,
+    q,
     limit = 50,
     beforeId,
   }: {
     status?: LearningItemStatus;
+    kind?: LearningItemKind;
+    q?: string;
     limit?: number;
     beforeId?: number;
   } = {}) => {
     const params = new URLSearchParams({ limit: String(limit) });
     if (status) params.set("status", status);
+    if (kind) params.set("kind", kind);
+    const normalizedQuery = q?.trim();
+    if (normalizedQuery) params.set("q", normalizedQuery);
     if (beforeId !== undefined) params.set("before_id", String(beforeId));
     return request<LearningItem[]>(`/api/learning/items?${params}`);
   },
