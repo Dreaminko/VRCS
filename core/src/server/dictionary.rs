@@ -10,9 +10,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use super::{
-    ApiResult, ContentState, api_error, api_error_with_params, dictionary_import_error,
-};
+use super::{ApiResult, ContentState, api_error, api_error_with_params, dictionary_import_error};
 use crate::db::Database;
 use crate::error::AppError;
 

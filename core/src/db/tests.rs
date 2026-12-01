@@ -1113,7 +1113,9 @@ fn escaped_prefix_lookup_uses_the_term_index() {
              LIMIT 10",
         )
         .unwrap()
-        .query_map(params![lower, upper.unwrap()], |row| row.get::<_, String>(3))
+        .query_map(params![lower, upper.unwrap()], |row| {
+            row.get::<_, String>(3)
+        })
         .unwrap()
         .collect::<Result<Vec<_>, _>>()
         .unwrap()
