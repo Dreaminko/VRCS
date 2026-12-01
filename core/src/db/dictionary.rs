@@ -150,8 +150,7 @@ impl Database {
         let mut entries = Vec::new();
         let mut seen = HashSet::new();
         if let Some(upper) = upper {
-            let predicate =
-                format!("{column} >= ? COLLATE NOCASE AND {column} < ? COLLATE NOCASE");
+            let predicate = format!("{column} >= ? COLLATE NOCASE AND {column} < ? COLLATE NOCASE");
             self.collect_imported(
                 &predicate,
                 &[&lower, &upper],
@@ -302,10 +301,8 @@ impl Database {
         }
         legacy_hits.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
         legacy_hits.truncate(limit as usize);
-        let legacy: Vec<DictionaryEntry> = legacy_hits
-            .into_iter()
-            .map(|(_, _, entry)| entry)
-            .collect();
+        let legacy: Vec<DictionaryEntry> =
+            legacy_hits.into_iter().map(|(_, _, entry)| entry).collect();
         Ok((!legacy.is_empty()).then_some(legacy))
     }
 
@@ -551,10 +548,7 @@ impl Database {
         )?)
     }
 
-    pub fn purge_dictionary_source_batched(
-        db: &Mutex<Database>,
-        source_id: i64,
-    ) -> AppResult<()> {
+    pub fn purge_dictionary_source_batched(db: &Mutex<Database>, source_id: i64) -> AppResult<()> {
         loop {
             let deleted = {
                 let guard = db

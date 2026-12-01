@@ -649,11 +649,7 @@ impl SelectionQueryRequest {
             MAX_LANGUAGE_CHARS,
         )?;
         validate_text("question", &self.question, 1, MAX_QUESTION_CHARS)?;
-        validate_array_len(
-            "history",
-            self.history.len(),
-            MAX_SELECTION_HISTORY_TURNS,
-        )?;
+        validate_array_len("history", self.history.len(), MAX_SELECTION_HISTORY_TURNS)?;
         for turn in &self.history {
             validate_text("history.question", &turn.question, 1, MAX_QUESTION_CHARS)?;
             validate_text(
@@ -2095,19 +2091,34 @@ mod tests {
             word_breakdown: "逐词拆解".into(),
             grammar_suffix_notes: "语法与词缀说明".into(),
         };
-        let draft =
-            generate_draft_with_labels(&item, LearningCardType::WordForWordBreakdown, Some(&labels))
-                .unwrap();
+        let draft = generate_draft_with_labels(
+            &item,
+            LearningCardType::WordForWordBreakdown,
+            Some(&labels),
+        )
+        .unwrap();
         assert_eq!(draft.term, "猫が食べてます");
         assert!(draft.context.is_empty());
-        assert!(draft.definition.contains("【原句与译文】\n猫が食べてます\n猫在吃鱼。"));
-        assert!(draft.definition.contains("【逐词拆解】\n- 猫が (ねこが) [主语]：猫（主语标记）"));
-        assert!(draft.definition.contains("【语法与词缀说明】\n- 〜てます：〜ています 的口语缩略 — 礼貌体进行时"));
+        assert!(
+            draft
+                .definition
+                .contains("【原句与译文】\n猫が食べてます\n猫在吃鱼。")
+        );
+        assert!(
+            draft
+                .definition
+                .contains("【逐词拆解】\n- 猫が (ねこが) [主语]：猫（主语标记）")
+        );
+        assert!(
+            draft
+                .definition
+                .contains("【语法与词缀说明】\n- 〜てます：〜ています 的口语缩略 — 礼貌体进行时")
+        );
 
         item.source_translation = None;
         item.analysis = None;
-        let empty =
-            generate_draft_with_labels(&item, LearningCardType::WordForWordBreakdown, None).unwrap();
+        let empty = generate_draft_with_labels(&item, LearningCardType::WordForWordBreakdown, None)
+            .unwrap();
         assert!(empty.definition.is_empty());
     }
 }

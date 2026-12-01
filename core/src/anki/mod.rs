@@ -218,9 +218,9 @@ pub async fn update_card(
         if info[0].get("noteId").is_none() {
             return Ok(None);
         }
-        let note_fields = info[0]["fields"]
-            .as_object()
-            .ok_or_else(|| AnkiError::protocol("AnkiConnect returned invalid note fields".into()))?;
+        let note_fields = info[0]["fields"].as_object().ok_or_else(|| {
+            AnkiError::protocol("AnkiConnect returned invalid note fields".into())
+        })?;
         let missing: Vec<&str> = [&config.front_field, &config.back_field]
             .into_iter()
             .filter(|name| !note_fields.contains_key(name.as_str()))
@@ -437,8 +437,16 @@ mod tests {
         };
         let http = client();
 
-        assert!(update_card(&http, &card, &config, 7, std::future::pending()).await.unwrap());
-        assert!(!update_card(&http, &card, &config, 8, std::future::pending()).await.unwrap());
+        assert!(
+            update_card(&http, &card, &config, 7, std::future::pending())
+                .await
+                .unwrap()
+        );
+        assert!(
+            !update_card(&http, &card, &config, 8, std::future::pending())
+                .await
+                .unwrap()
+        );
         for (front, back, code) in [
             ("Prompt", "Back", "missing_field"),
             ("Front", "Answer", "missing_field"),

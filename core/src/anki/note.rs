@@ -61,12 +61,7 @@ fn format_bullet_item(raw_text: &str) -> String {
         if let Some((head, tail)) = escaped.split_once(separator)
             && !head.trim().is_empty()
         {
-            return format!(
-                "<strong>{}</strong>{}{}",
-                head,
-                separator,
-                tail
-            );
+            return format!("<strong>{}</strong>{}{}", head, separator, tail);
         }
     }
     escaped
@@ -170,7 +165,11 @@ pub(super) fn build_note(card: &CardRequest, config: &AnkiConfig) -> Value {
                 | LearningCardType::WordForWordBreakdown
         )
     ) || primary_term.chars().count() > 24;
-    let term_font_size = if use_sentence_scale { "1.45rem" } else { "2rem" };
+    let term_font_size = if use_sentence_scale {
+        "1.45rem"
+    } else {
+        "2rem"
+    };
     let mut front = format!(
         r#"<div class="vrcs-note vrcs-note-front" style="max-width:42rem;margin:0 auto;padding:0.35rem 0;text-align:center;font-family:{FONT_STACK};color:inherit;overflow-wrap:anywhere;"><div class="vrcs-term" style="font-size:{term_font_size};font-weight:700;line-height:1.3;">{}</div>"#,
         escaped_lines(primary_term)
@@ -306,7 +305,8 @@ mod tests {
         let card = CardRequest {
             card_type: Some(LearningCardType::WordForWordBreakdown),
             term: "猫が食べてます\n\n【语法说明】\n- 〜てます：礼貌进行时".into(),
-            definition: "【原句与译文】\n猫が食べてます\n猫在吃。\n\n【逐词拆解】\n- 猫が <tag>：猫".into(),
+            definition:
+                "【原句与译文】\n猫が食べてます\n猫在吃。\n\n【逐词拆解】\n- 猫が <tag>：猫".into(),
             context: String::new(),
             reading: None,
             dictionary: None,
@@ -322,6 +322,9 @@ mod tests {
         assert!(back.contains("vrcs-bullet-list"));
         assert!(back.contains("<strong>猫が &lt;tag&gt;</strong>：猫"));
         assert!(!back.contains("vrcs-section-label"));
-        assert_eq!(note["tags"], json!(["vrcs", "vrcs::word_for_word_breakdown"]));
+        assert_eq!(
+            note["tags"],
+            json!(["vrcs", "vrcs::word_for_word_breakdown"])
+        );
     }
 }

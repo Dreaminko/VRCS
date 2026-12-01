@@ -238,12 +238,9 @@ pub(super) async fn learning_item_draft(
         labels.validate().map_err(learning_validation_error)?;
     }
     let item = load_editable_item(&state, id).await?;
-    let draft = generate_draft_with_labels(
-        &item,
-        request.card_type,
-        request.section_labels.as_ref(),
-    )
-    .map_err(learning_service_error)?;
+    let draft =
+        generate_draft_with_labels(&item, request.card_type, request.section_labels.as_ref())
+            .map_err(learning_service_error)?;
     let saved = learning_db_call(&state, move |db| db.save_learning_draft(&item, draft))
         .await
         .map_err(learning_db_error)?
