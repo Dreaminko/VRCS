@@ -369,18 +369,18 @@ fn glossary_text(glossary: &[Value]) -> String {
         }
         let before_content = output.len();
         append_text_content(value, &mut output);
-        if output.len() == before_content {
+        if output[before_content..].trim().is_empty() {
             output.truncate(before_separator);
         }
     }
-    trim_in_place(&mut output);
+    normalize_glossary_whitespace(&mut output);
     output
 }
 
 /// Extracts plain text from Yomitan structured content (uses alt text for images and converts `br` tags to newlines).
 fn append_text_content(value: &Value, output: &mut String) {
     match value {
-        Value::String(text) => output.push_str(text.trim()),
+        Value::String(text) => push_normalized_text(text, output),
         Value::Array(items) => {
             for item in items {
                 append_text_content(item, output);
@@ -390,7 +390,10 @@ fn append_text_content(value: &Value, output: &mut String) {
             let entry_type = map.get("type").and_then(Value::as_str);
             let tag = map.get("tag").and_then(Value::as_str);
             if entry_type == Some("text") {
-                output.push_str(map.get("text").and_then(Value::as_str).unwrap_or("").trim());
+                push_normalized_text(
+                    map.get("text").and_then(Value::as_str).unwrap_or(""),
+                    output,
+                );
             } else if entry_type == Some("image") || tag == Some("img") {
                 output.push_str(
                     map.get("alt")
@@ -417,15 +420,32 @@ fn append_text_content(value: &Value, output: &mut String) {
     }
 }
 
-fn trim_in_place(value: &mut String) {
-    let start = value.len() - value.trim_start().len();
-    let end = value.trim_end().len();
-    if start >= end {
-        value.clear();
-        return;
+fn push_normalized_text(text: &str, output: &mut String) {
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    output.push_str(&normalized);
+}
+
+fn normalize_glossary_whitespace(value: &mut String) {
+    let mut out = String::with_capacity(value.len());
+    let mut empty_run = 0usize;
+    for line in value.split('\n') {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            if !out.is_empty() {
+                empty_run += 1;
+            }
+            continue;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+            if empty_run > 0 {
+                out.push('\n');
+            }
+        }
+        empty_run = 0;
+        out.push_str(trimmed);
     }
-    value.truncate(end);
-    value.drain(..start);
+    *value = out;
 }
 
 fn truncate_chars(value: &mut String, max_chars: usize) -> usize {
@@ -482,8 +502,7 @@ mod tests {
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].term, "食べる");
         assert_eq!(records[0].reading, "たべる");
-        // `br` emits "\n" in addition to the "\n" separator between glossary items, and only outer whitespace is trimmed.
-        assert_eq!(records[0].definition, "吃\n\n\n食用");
+        assert_eq!(records[0].definition, "吃\n食用");
         assert_eq!(records[0].score, 5.0);
     }
 
@@ -500,6 +519,12 @@ mod tests {
             ]
         })];
         assert_eq!(glossary_text(&glossary), "第一义项\n例句一\n例句二");
+
+        let inline = vec![serde_json::json!({
+            "type": "structured-content",
+            "content": ["to ", {"tag": "span", "content": "eat"}]
+        })];
+        assert_eq!(glossary_text(&inline), "to eat");
     }
 
     #[test]

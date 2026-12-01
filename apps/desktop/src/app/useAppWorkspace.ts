@@ -59,9 +59,14 @@ export function useAppWorkspace({
     clearErrorFrom: runtime.clearErrorFrom,
     reportError: runtime.reportError,
   });
+  const dictionaryCacheKey = useMemo(
+    () => dictionary.sources.map((source) => `${source.id}:${source.revision}:${source.entry_count}`).join("|"),
+    [dictionary.sources],
+  );
   const selection = useSelectionTools({
     enabled: learningAvailable,
     dictionaryLookupEnabled: settings.value?.dictionary.selection_lookup_enabled ?? true,
+    dictionaryCacheKey,
     reportError: runtime.reportError,
   });
   const learningWorkspace = useLearningWorkspace(page === "learning" && runtime.ready && learningAvailable, runtime.ready && learningAvailable, settings.value);

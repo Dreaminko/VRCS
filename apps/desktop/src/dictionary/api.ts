@@ -12,8 +12,9 @@ function delay(milliseconds: number): Promise<void> {
 }
 
 export const dictionaryApi = {
-  lookup: (term: string) => request<DictionaryEntry[]>(
+  lookup: (term: string, signal?: AbortSignal) => request<DictionaryEntry[]>(
     `/api/dictionary?q=${encodeURIComponent(term)}`,
+    { signal },
   ),
   dictionaries: () => request<DictionarySource[]>("/api/dictionaries"),
   importDictionary: async (file: File, onProgress?: (progress: number) => void) => {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BookOpenText, Check, LoaderCircle, PlusCircle, Sparkles, TriangleAlert, X } from "lucide-react";
 
@@ -11,21 +11,50 @@ import { ankiDictionaryContent, definitionGlosses, groupDictionaryEntries } from
 import { LOOKUP_POPOVER_HEIGHT } from "../shared/lib/popover-placement";
 import { SelectionPopoverSurface } from "../selection/SelectionPopoverSurface";
 
-export function DictionaryPopover({ lookup, loading = false, ankiEnabled, compact = false, closing = false, onAskAi, onAddLearning, onClose }: { lookup: Lookup; loading?: boolean; ankiEnabled: boolean; compact?: boolean; closing?: boolean; onAskAi: () => void; onAddLearning?: (lookup: Lookup) => Promise<unknown>; onClose: () => void }) {
+export function DictionaryPopover({
+  lookup,
+  loading = false,
+  ankiEnabled,
+  captured = false,
+  compact = false,
+  closing = false,
+  onAskAi,
+  onAddLearning,
+  onOpenLearning,
+  onClose,
+}: {
+  lookup: Lookup;
+  loading?: boolean;
+  ankiEnabled: boolean;
+  captured?: boolean;
+  compact?: boolean;
+  closing?: boolean;
+  onAskAi: () => void;
+  onAddLearning?: (lookup: Lookup) => Promise<unknown>;
+  onOpenLearning?: () => void;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const [ankiState, setAnkiState] = useState<AnkiAddState>("idle");
   const [ankiFeedback, setAnkiFeedback] = useState("");
   const [learningState, setLearningState] = useState<"idle" | "adding" | "success" | "error">("idle");
   const [learningFeedback, setLearningFeedback] = useState("");
-  const groupedEntries = groupDictionaryEntries(lookup.entries);
+  const [expanded, setExpanded] = useState(false);
+  const groupedEntries = useMemo(
+    () => groupDictionaryEntries(lookup.entries),
+    [lookup.entries],
+  );
   const entry = groupedEntries[0];
-  const visibleEntries = groupedEntries.slice(0, 6);
+  const visibleEntries = expanded ? groupedEntries : groupedEntries.slice(0, 6);
+  const remainingCount = Math.max(0, groupedEntries.length - visibleEntries.length);
+  const savedToLearning = captured || learningState === "success";
 
   useEffect(() => {
     setAnkiState("idle");
     setAnkiFeedback("");
     setLearningState("idle");
     setLearningFeedback("");
+    setExpanded(false);
   }, [lookup.term, lookup.context]);
 
   const add = async () => {
@@ -58,7 +87,11 @@ export function DictionaryPopover({ lookup, loading = false, ankiEnabled, compac
   };
 
   const addLearning = async () => {
-    if (loading || !onAddLearning || learningState === "adding" || learningState === "success") return;
+    if (savedToLearning) {
+      onOpenLearning?.();
+      return;
+    }
+    if (loading || !onAddLearning || learningState === "adding") return;
     setLearningState("adding");
     setLearningFeedback("");
     try {
@@ -69,9 +102,9 @@ export function DictionaryPopover({ lookup, loading = false, ankiEnabled, compac
         return;
       }
       setLearningState("success");
-    } catch {
+    } catch (reason) {
       setLearningState("error");
-      setLearningFeedback(t("dictionary.learning.failed"));
+      setLearningFeedback(localizedError(reason, t, "dictionary.learning.failed"));
     }
   };
 
@@ -114,6 +147,15 @@ export function DictionaryPopover({ lookup, loading = false, ankiEnabled, compac
                 </ol>
               </article>
             ))}
+            {remainingCount > 0 && (
+              <button
+                className="dictionary-show-more"
+                type="button"
+                onClick={() => setExpanded(true)}
+              >
+                {t("dictionary.showMore", { count: remainingCount })}
+              </button>
+            )}
           </div>
         ) : <p className="definition muted">{t("dictionary.noDefinitions")}</p>}
         <div className="lookup-context"><span>{t("dictionary.context")}</span><q>{contextExcerpt(lookup.context, lookup.term)}</q></div>
@@ -125,9 +167,20 @@ export function DictionaryPopover({ lookup, loading = false, ankiEnabled, compac
             {t("selection.askAi")}
           </button>
           {onAddLearning && (
-              <button className={`dictionary-learning-button learning-state-${learningState}`} type="button" disabled={loading || learningState === "adding" || learningState === "success"} onClick={() => void addLearning()}>
-                {learningState === "success" ? <Check size={15} /> : learningState === "error" ? <TriangleAlert size={15} /> : <BookOpenText size={15} />}
-                {t(learningState === "success" ? "dictionary.learning.savedAction" : learningState === "adding" ? "dictionary.learning.saving" : learningState === "error" ? "dictionary.learning.retry" : "dictionary.learning.add")}
+              <button
+                className={`dictionary-learning-button learning-state-${savedToLearning ? "success" : learningState}`}
+                type="button"
+                disabled={loading || learningState === "adding" || (savedToLearning && !onOpenLearning)}
+                onClick={() => void addLearning()}
+              >
+                {savedToLearning ? <Check size={15} /> : learningState === "error" ? <TriangleAlert size={15} /> : <BookOpenText size={15} />}
+                {t(savedToLearning
+                  ? onOpenLearning ? "live.contextMenu.openLearning" : "dictionary.learning.savedAction"
+                  : learningState === "adding"
+                    ? "dictionary.learning.saving"
+                    : learningState === "error"
+                      ? "dictionary.learning.retry"
+                      : "dictionary.learning.add")}
               </button>
           )}
           {ankiEnabled && (

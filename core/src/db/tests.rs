@@ -1,5 +1,5 @@
 use super::conversations::TitleRequestError;
-use super::dictionary::{INSERT_BATCH_SIZE, like_prefix};
+use super::dictionary::{INSERT_BATCH_SIZE, nocase_prefix_bounds};
 use super::*;
 use crate::models::{DictionarySource, Subtitle, SubtitleTranslation, now_iso8601};
 use std::io::{Cursor, Write};
@@ -1080,24 +1080,46 @@ fn dictionary_lookup_ranks_shorter_prefixes_first_and_deinflects_queries() {
     assert_eq!(database.lookup("高かった", 5).unwrap()[0].term, "高い");
     assert_eq!(database.lookup("猫が", 5).unwrap()[0].term, "猫");
     assert_eq!(database.lookup("running", 5).unwrap()[0].term, "run");
+
+    // A kana headword must not hide kanji entries that share the same reading.
+    database
+        .conn
+        .execute(
+            "INSERT INTO dictionary_entries(source_id, term, reading, language, definition, score)
+             VALUES ((SELECT id FROM dictionary_sources LIMIT 1), 'たべる', 'たべる', 'ja', 'kana entry', 100)",
+            [],
+        )
+        .unwrap();
+    let kana_hits = database.lookup("たべる", 5).unwrap();
+    assert!(kana_hits.iter().any(|entry| entry.term == "たべる"));
+    assert!(kana_hits.iter().any(|entry| entry.term == "食べる"));
 }
 
 #[test]
 fn escaped_prefix_lookup_uses_the_term_index() {
     let (_path, database) = open_temp_db("like-plan");
+    let (lower, upper) = nocase_prefix_bounds("term");
     let plan = database
         .conn
         .prepare(
-            "EXPLAIN QUERY PLAN SELECT term FROM dictionary_entries
-             WHERE term LIKE ? ESCAPE '\\' COLLATE NOCASE",
+            "EXPLAIN QUERY PLAN
+             SELECT entries.term, entries.reading, entries.language, entries.definition,
+                    sources.title AS dictionary
+             FROM dictionary_entries AS entries
+             JOIN dictionary_sources AS sources ON sources.id = entries.source_id
+             WHERE sources.entry_count > 0
+               AND (entries.term >= ?1 COLLATE NOCASE AND entries.term < ?2 COLLATE NOCASE)
+             ORDER BY LENGTH(entries.term) ASC, entries.score DESC, entries.id ASC
+             LIMIT 10",
         )
         .unwrap()
-        .query_map([like_prefix("term")], |row| row.get::<_, String>(3))
+        .query_map(params![lower, upper.unwrap()], |row| row.get::<_, String>(3))
         .unwrap()
         .collect::<Result<Vec<_>, _>>()
         .unwrap()
         .join(" ");
 
+    assert!(plan.contains("SEARCH"), "{plan}");
     assert!(plan.contains("dictionary_entries_term_idx"), "{plan}");
 }
 

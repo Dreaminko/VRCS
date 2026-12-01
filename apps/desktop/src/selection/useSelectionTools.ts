@@ -5,19 +5,23 @@ import type { ReportRuntimeError } from "../core-client/useRuntimeErrors";
 import { useDictionaryLookup } from "../dictionary/useDictionaryLookup";
 import { useTextSelection } from "./useTextSelection";
 
+const MAX_DICTIONARY_QUERY_CHARS = 100;
+
 export function useSelectionTools({
   enabled,
   dictionaryLookupEnabled,
+  dictionaryCacheKey,
   reportError,
 }: {
   enabled: boolean;
   dictionaryLookupEnabled: boolean;
+  dictionaryCacheKey?: string;
   reportError: ReportRuntimeError;
 }) {
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
   const [tool, setTool] = useState<"dictionary" | "ai" | null>(null);
-  const dictionary = useDictionaryLookup({ reportError });
+  const dictionary = useDictionaryLookup({ reportError, cacheKey: dictionaryCacheKey });
   const { clearLookup, lookupSelection } = dictionary;
   const textSelection = useTextSelection();
 
@@ -40,8 +44,9 @@ export function useSelectionTools({
     }
 
     clearLookup();
-    setTool(dictionaryLookupEnabled ? "dictionary" : "ai");
-    if (dictionaryLookupEnabled) await lookupSelection(target);
+    const shouldLookup = dictionaryLookupEnabled && [...target.selectedText].length <= MAX_DICTIONARY_QUERY_CHARS;
+    setTool(shouldLookup ? "dictionary" : "ai");
+    if (shouldLookup) await lookupSelection(target);
   }, [clear, clearLookup, dictionaryLookupEnabled, lookupSelection, textSelection.captureSelection]);
 
   const openAi = useCallback(async () => {

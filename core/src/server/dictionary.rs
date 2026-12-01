@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::{
-    ApiResult, ContentState, api_error, api_error_with_params, db_call, dictionary_import_error,
+    ApiResult, ContentState, api_error, api_error_with_params, dictionary_import_error,
 };
 use crate::db::Database;
 use crate::error::AppError;
@@ -281,8 +281,19 @@ pub(super) async fn dictionary_delete(
     State(state): State<ContentState>,
     axum::extract::Path(source_id): axum::extract::Path<i64>,
 ) -> ApiResult<Json<Value>> {
-    let deleted = db_call(Arc::clone(&state.db), move |db| {
-        db.delete_dictionary_source(source_id)
+    let db = Arc::clone(&state.db);
+    let hidden = tokio::task::spawn_blocking(move || -> crate::error::AppResult<bool> {
+        let hidden = {
+            let guard = db
+                .lock()
+                .map_err(|_| AppError::internal("Database lock is unavailable"))?;
+            guard.hide_dictionary_source(source_id)?
+        };
+        if !hidden {
+            return Ok(false);
+        }
+        Database::purge_dictionary_source_batched(&db, source_id)?;
+        Ok(true)
     })
     .await
     .map_err(|error| {
@@ -292,8 +303,16 @@ pub(super) async fn dictionary_delete(
             json!({ "source_id": source_id }),
             error.to_string(),
         )
+    })?
+    .map_err(|error| {
+        api_error_with_params(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "dictionary.delete_failed",
+            json!({ "source_id": source_id }),
+            error.to_string(),
+        )
     })?;
-    if !deleted {
+    if !hidden {
         return Err(api_error_with_params(
             StatusCode::NOT_FOUND,
             "dictionary.not_found",
