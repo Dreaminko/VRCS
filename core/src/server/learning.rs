@@ -12,7 +12,7 @@ use crate::error::AppError;
 use crate::learning::{
     AnalyzeLearningItemRequest, CreateLearningDraftRequest, CreateLearningItem,
     ExportLearningItemRequest, LearningError, LearningItem, LearningKind, LearningStatus,
-    PatchLearningItem, SelectionQueryRequest, generate_draft_with_labels,
+    PatchLearningItem, SelectionQueryRequest, generate_draft_with_options,
 };
 
 use super::{ApiResult, ServiceContext, api_error, api_error_with_params, db_call};
@@ -234,13 +234,17 @@ pub(super) async fn learning_item_draft(
     Json(request): Json<CreateLearningDraftRequest>,
 ) -> ApiResult<Json<Value>> {
     validate_id(id)?;
-    if let Some(labels) = &request.section_labels {
-        labels.validate().map_err(learning_validation_error)?;
-    }
+    request.validate().map_err(learning_validation_error)?;
     let item = load_editable_item(&state, id).await?;
-    let draft =
-        generate_draft_with_labels(&item, request.card_type, request.section_labels.as_ref())
-            .map_err(learning_service_error)?;
+    let draft = generate_draft_with_options(
+        &item,
+        request.card_type,
+        request.template_id,
+        request.layout.as_ref(),
+        request.section_labels.as_ref(),
+        request.block_labels.as_ref(),
+    )
+    .map_err(learning_service_error)?;
     let saved = learning_db_call(&state, move |db| db.save_learning_draft(&item, draft))
         .await
         .map_err(learning_db_error)?

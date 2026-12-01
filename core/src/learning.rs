@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -331,10 +332,69 @@ pub enum LearningCardType {
     WordForWordBreakdown,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CardTemplateBlock {
+    Reading,
+    Meaning,
+    SourceSentence,
+    SentenceTranslation,
+    ContextualMeaning,
+    Summary,
+    WordFacts,
+    Segments,
+    GrammarPoints,
+    MemoryTip,
+    Examples,
+}
+
+impl CardTemplateBlock {
+    fn default_label(self) -> &'static str {
+        match self {
+            Self::Reading => "Reading",
+            Self::Meaning => "Meaning",
+            Self::SourceSentence => "Original Sentence",
+            Self::SentenceTranslation => "Full Translation",
+            Self::ContextualMeaning => "Meaning in Context",
+            Self::Summary => "Summary",
+            Self::WordFacts => "Details",
+            Self::Segments => "Word Breakdown",
+            Self::GrammarPoints => "Grammar & Suffix Notes",
+            Self::MemoryTip => "Memory Tip",
+            Self::Examples => "Examples",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CardTemplateLayout {
+    #[serde(default)]
+    pub front: Vec<CardTemplateBlock>,
+    #[serde(default)]
+    pub back: Vec<CardTemplateBlock>,
+}
+
+impl CardTemplateLayout {
+    pub fn validate(&self) -> Result<(), String> {
+        validate_array_len("layout.front", self.front.len(), 16)?;
+        validate_array_len("layout.back", self.back.len(), 16)?;
+        let mut seen = HashSet::new();
+        for block in self.front.iter().chain(&self.back) {
+            if !seen.insert(*block) {
+                return Err("layout cannot contain duplicate blocks".into());
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct LearningCardDraft {
     pub card_type: LearningCardType,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_id: Option<String>,
     pub term: String,
     #[serde(default)]
     pub reading: Option<String>,
@@ -349,6 +409,9 @@ pub struct LearningCardDraft {
 
 impl LearningCardDraft {
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(template_id) = &self.template_id {
+            validate_identifier("draft.template_id", template_id, 64)?;
+        }
         self.card_request().validate_draft()
     }
 
@@ -369,9 +432,14 @@ impl LearningCardDraft {
         }
     }
 
-    fn from_card(card_type: LearningCardType, card: CardRequest) -> Self {
+    fn from_card(
+        card_type: LearningCardType,
+        template_id: Option<String>,
+        card: CardRequest,
+    ) -> Self {
         Self {
             card_type,
+            template_id,
             term: card.term,
             reading: card.reading,
             definition: card.definition,
@@ -755,7 +823,34 @@ impl DraftSectionLabels {
 pub struct CreateLearningDraftRequest {
     pub card_type: LearningCardType,
     #[serde(default)]
+    pub template_id: Option<String>,
+    #[serde(default)]
+    pub layout: Option<CardTemplateLayout>,
+    #[serde(default)]
     pub section_labels: Option<DraftSectionLabels>,
+    #[serde(default)]
+    pub block_labels: Option<HashMap<CardTemplateBlock, String>>,
+}
+
+impl CreateLearningDraftRequest {
+    pub fn validate(&self) -> Result<(), String> {
+        if let Some(template_id) = &self.template_id {
+            validate_identifier("template_id", template_id, 64)?;
+        }
+        if let Some(layout) = &self.layout {
+            layout.validate()?;
+        }
+        if let Some(labels) = &self.section_labels {
+            labels.validate()?;
+        }
+        if let Some(block_labels) = &self.block_labels {
+            validate_array_len("block_labels", block_labels.len(), 16)?;
+            for label in block_labels.values() {
+                validate_text("block_labels.value", label, 1, 100)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -949,10 +1044,22 @@ pub fn generate_draft(
     generate_draft_with_labels(item, card_type, None)
 }
 
+#[cfg(test)]
 pub fn generate_draft_with_labels(
     item: &LearningItem,
     card_type: LearningCardType,
     section_labels: Option<&DraftSectionLabels>,
+) -> Result<LearningCardDraft, LearningError> {
+    generate_draft_with_options(item, card_type, None, None, section_labels, None)
+}
+
+pub fn generate_draft_with_options(
+    item: &LearningItem,
+    card_type: LearningCardType,
+    template_id: Option<String>,
+    layout: Option<&CardTemplateLayout>,
+    section_labels: Option<&DraftSectionLabels>,
+    block_labels: Option<&HashMap<CardTemplateBlock, String>>,
 ) -> Result<LearningCardDraft, LearningError> {
     let analysis = item.current_analysis();
     let base_form = analysis.and_then(|value| non_empty(value.base_form.as_deref()));
@@ -984,81 +1091,239 @@ pub fn generate_draft_with_labels(
         .map(str::to_owned)
         .unwrap_or_default();
 
-    let card = match card_type {
-        LearningCardType::Vocabulary => CardRequest {
-            card_type: Some(card_type),
-            term: truncate_card_term(selected, MAX_SHORT_TEXT_CHARS),
-            reading,
-            definition: meaning,
-            context: item.working_text.clone(),
-            dictionary: dictionary_name,
-            language,
-            labels: None,
-        },
-        LearningCardType::Sentence => CardRequest {
-            card_type: Some(card_type),
-            term: truncate_card_term(&item.working_text, MAX_SHORT_TEXT_CHARS),
-            reading: None,
-            definition: non_empty(item.source_translation.as_deref())
-                .map(str::to_owned)
-                .or_else(|| analysis.map(|value| value.summary.clone()))
-                .unwrap_or(meaning),
-            context: item.working_text.clone(),
-            dictionary: dictionary_name,
-            language,
-            labels: None,
-        },
-        LearningCardType::FillBlank => {
-            let (source, target) = fill_blank_target(item).ok_or_else(|| {
-                learning_error(
-                    "learning.draft_unavailable",
-                    "The selected text is not present in the learning item",
-                    false,
+    let card = if let Some(layout) = layout {
+        let (term_head, fill_source, fill_target, resolved_reading) = match card_type {
+            LearningCardType::Vocabulary => (
+                truncate_card_term(selected, MAX_SHORT_TEXT_CHARS),
+                item.working_text.trim(),
+                None,
+                reading,
+            ),
+            LearningCardType::Sentence | LearningCardType::WordForWordBreakdown => (
+                truncate_card_term(&item.working_text, MAX_SHORT_TEXT_CHARS),
+                item.working_text.trim(),
+                None,
+                reading,
+            ),
+            LearningCardType::FillBlank => {
+                let (source, target) = fill_blank_target(item).ok_or_else(|| {
+                    learning_error(
+                        "learning.draft_unavailable",
+                        "The selected text is not present in the learning item",
+                        false,
+                    )
+                })?;
+                (
+                    truncate_card_term(&source.replacen(target, "____", 1), MAX_SHORT_TEXT_CHARS),
+                    source.trim(),
+                    Some(target),
+                    fill_blank_reading(item, target),
                 )
-            })?;
-            CardRequest {
-                card_type: Some(card_type),
-                term: truncate_card_term(&source.replacen(target, "____", 1), MAX_SHORT_TEXT_CHARS),
-                reading: fill_blank_reading(item, target),
-                definition: if meaning.is_empty() {
-                    target.to_owned()
-                } else {
-                    format!("{target}\n{meaning}")
+            }
+        };
+
+        let front_reading = layout
+            .front
+            .contains(&CardTemplateBlock::Reading)
+            .then_some(resolved_reading.clone())
+            .flatten();
+        let has_dedicated_reading = layout
+            .front
+            .iter()
+            .chain(&layout.back)
+            .any(|block| *block == CardTemplateBlock::Reading);
+
+        let resolve_block = |block: CardTemplateBlock| -> Option<String> {
+            match block {
+                CardTemplateBlock::Reading => resolved_reading.clone(),
+                CardTemplateBlock::Meaning => match card_type {
+                    LearningCardType::FillBlank => fill_target.map(|target| {
+                        if meaning.is_empty() {
+                            target.to_owned()
+                        } else {
+                            format!("{target}\n{meaning}")
+                        }
+                    }),
+                    LearningCardType::Sentence => non_empty(item.source_translation.as_deref())
+                        .map(str::to_owned)
+                        .or_else(|| analysis.map(|value| value.summary.clone()))
+                        .or_else(|| non_empty(Some(&meaning)).map(str::to_owned)),
+                    LearningCardType::Vocabulary | LearningCardType::WordForWordBreakdown => {
+                        non_empty(Some(&meaning)).map(str::to_owned)
+                    }
                 },
-                context: source.to_owned(),
-                dictionary: dictionary_name,
-                language,
-                labels: None,
+                CardTemplateBlock::SourceSentence => {
+                    non_empty(Some(fill_source)).map(str::to_owned)
+                }
+                CardTemplateBlock::SentenceTranslation => analysis
+                    .and_then(|value| non_empty(value.sentence_translation.as_deref()))
+                    .or_else(|| non_empty(item.source_translation.as_deref()))
+                    .or_else(|| analysis.and_then(|value| non_empty(Some(&value.summary))))
+                    .map(str::to_owned),
+                CardTemplateBlock::ContextualMeaning => analysis
+                    .and_then(|value| non_empty(value.current_meaning.as_deref()))
+                    .map(str::to_owned),
+                CardTemplateBlock::Summary => analysis
+                    .and_then(|value| non_empty(Some(&value.summary)))
+                    .map(str::to_owned),
+                CardTemplateBlock::WordFacts => analysis.and_then(|value| {
+                    let mut facts = Vec::new();
+                    if !has_dedicated_reading && let Some(r) = non_empty(value.reading.as_deref()) {
+                        facts.push(format!("- {r}"));
+                    }
+                    if let Some(base) = non_empty(value.base_form.as_deref()) {
+                        facts.push(format!("- {base}"));
+                    }
+                    if let Some(pos) = non_empty(value.part_of_speech.as_deref()) {
+                        facts.push(format!("- {pos}"));
+                    }
+                    if let Some(reg) = non_empty(value.register.as_deref()) {
+                        facts.push(format!("- {reg}"));
+                    }
+                    (!facts.is_empty()).then(|| facts.join("\n"))
+                }),
+                CardTemplateBlock::Segments => analysis.and_then(|value| {
+                    let lines = format_segments_lines(value);
+                    (!lines.is_empty()).then(|| lines.join("\n"))
+                }),
+                CardTemplateBlock::GrammarPoints => analysis.and_then(|value| {
+                    let lines = format_grammar_lines(value);
+                    (!lines.is_empty()).then(|| lines.join("\n"))
+                }),
+                CardTemplateBlock::MemoryTip => analysis
+                    .and_then(|value| non_empty(value.memory_tip.as_deref()))
+                    .map(str::to_owned),
+                CardTemplateBlock::Examples => analysis.and_then(|value| {
+                    let lines: Vec<String> = value
+                        .examples
+                        .iter()
+                        .filter_map(|example| {
+                            let src = example.source.trim();
+                            let tr = example.translation.trim();
+                            match (src.is_empty(), tr.is_empty()) {
+                                (true, true) => None,
+                                (false, false) => Some(format!("- {src} — {tr}")),
+                                _ => Some(format!("- {}", if src.is_empty() { tr } else { src })),
+                            }
+                        })
+                        .collect();
+                    (!lines.is_empty()).then(|| lines.join("\n"))
+                }),
+            }
+        };
+
+        let label_for = |block: CardTemplateBlock| -> &str {
+            block_labels
+                .and_then(|labels| labels.get(&block))
+                .map(String::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| block.default_label())
+        };
+
+        let mut front_parts = vec![term_head];
+        for &block in &layout.front {
+            if block == CardTemplateBlock::Reading {
+                continue;
+            }
+            if let Some(content) = resolve_block(block) {
+                front_parts.push(format!("【{}】\n{content}", label_for(block)));
             }
         }
-        LearningCardType::WordForWordBreakdown => CardRequest {
+        let back_entries: Vec<(CardTemplateBlock, String)> = layout
+            .back
+            .iter()
+            .filter_map(|&block| resolve_block(block).map(|content| (block, content)))
+            .collect();
+        let definition = match back_entries.as_slice() {
+            [] => String::new(),
+            [(CardTemplateBlock::Meaning, content)] => content.clone(),
+            entries => entries
+                .iter()
+                .map(|(block, content)| format!("【{}】\n{content}", label_for(*block)))
+                .collect::<Vec<_>>()
+                .join("\n\n"),
+        };
+
+        CardRequest {
             card_type: Some(card_type),
-            term: truncate_card_term(&item.working_text, MAX_SHORT_TEXT_CHARS),
-            reading: None,
-            definition: word_for_word_breakdown_definition(item, analysis, section_labels),
+            term: truncate_card_term(&front_parts.join("\n\n"), 5_000),
+            reading: front_reading,
+            definition,
             context: String::new(),
             dictionary: dictionary_name,
             language,
             labels: None,
-        },
+        }
+    } else {
+        match card_type {
+            LearningCardType::Vocabulary => CardRequest {
+                card_type: Some(card_type),
+                term: truncate_card_term(selected, MAX_SHORT_TEXT_CHARS),
+                reading,
+                definition: meaning,
+                context: item.working_text.clone(),
+                dictionary: dictionary_name,
+                language,
+                labels: None,
+            },
+            LearningCardType::Sentence => CardRequest {
+                card_type: Some(card_type),
+                term: truncate_card_term(&item.working_text, MAX_SHORT_TEXT_CHARS),
+                reading: None,
+                definition: non_empty(item.source_translation.as_deref())
+                    .map(str::to_owned)
+                    .or_else(|| analysis.map(|value| value.summary.clone()))
+                    .unwrap_or(meaning),
+                context: item.working_text.clone(),
+                dictionary: dictionary_name,
+                language,
+                labels: None,
+            },
+            LearningCardType::FillBlank => {
+                let (source, target) = fill_blank_target(item).ok_or_else(|| {
+                    learning_error(
+                        "learning.draft_unavailable",
+                        "The selected text is not present in the learning item",
+                        false,
+                    )
+                })?;
+                CardRequest {
+                    card_type: Some(card_type),
+                    term: truncate_card_term(&source.replacen(target, "____", 1), MAX_SHORT_TEXT_CHARS),
+                    reading: fill_blank_reading(item, target),
+                    definition: if meaning.is_empty() {
+                        target.to_owned()
+                    } else {
+                        format!("{target}\n{meaning}")
+                    },
+                    context: source.to_owned(),
+                    dictionary: dictionary_name,
+                    language,
+                    labels: None,
+                }
+            }
+            LearningCardType::WordForWordBreakdown => CardRequest {
+                card_type: Some(card_type),
+                term: truncate_card_term(&item.working_text, MAX_SHORT_TEXT_CHARS),
+                reading: None,
+                definition: word_for_word_breakdown_definition(item, analysis, section_labels),
+                context: String::new(),
+                dictionary: dictionary_name,
+                language,
+                labels: None,
+            },
+        }
     };
     card.validate_draft()
         .map_err(|detail| learning_error("learning.draft_invalid", detail, false))?;
-    Ok(LearningCardDraft::from_card(card_type, card))
+    Ok(LearningCardDraft::from_card(card_type, template_id, card))
 }
 
-fn word_for_word_breakdown_definition(
-    item: &LearningItem,
-    analysis: Option<&LearningAnalysis>,
-    section_labels: Option<&DraftSectionLabels>,
-) -> String {
-    let translation = analysis
-        .and_then(|value| non_empty(value.sentence_translation.as_deref()))
-        .or_else(|| non_empty(item.source_translation.as_deref()))
-        .or_else(|| analysis.and_then(|value| non_empty(Some(&value.summary))));
-    let segments: Vec<String> = analysis
-        .into_iter()
-        .flat_map(|value| &value.segments)
+fn format_segments_lines(analysis: &LearningAnalysis) -> Vec<String> {
+    analysis
+        .segments
+        .iter()
         .filter_map(|segment| {
             let text = segment.text.trim();
             let explanation = segment.explanation.trim();
@@ -1078,10 +1343,13 @@ fn word_for_word_breakdown_definition(
                 format!("- {head}：{explanation}")
             })
         })
-        .collect();
-    let grammar: Vec<String> = analysis
-        .into_iter()
-        .flat_map(|value| &value.grammar_points)
+        .collect()
+}
+
+fn format_grammar_lines(analysis: &LearningAnalysis) -> Vec<String> {
+    analysis
+        .grammar_points
+        .iter()
         .filter_map(|point| {
             let form = point.form.trim();
             let meaning = point.meaning.trim();
@@ -1101,7 +1369,20 @@ fn word_for_word_breakdown_definition(
             }
             Some(line)
         })
-        .collect();
+        .collect()
+}
+
+fn word_for_word_breakdown_definition(
+    item: &LearningItem,
+    analysis: Option<&LearningAnalysis>,
+    section_labels: Option<&DraftSectionLabels>,
+) -> String {
+    let translation = analysis
+        .and_then(|value| non_empty(value.sentence_translation.as_deref()))
+        .or_else(|| non_empty(item.source_translation.as_deref()))
+        .or_else(|| analysis.and_then(|value| non_empty(Some(&value.summary))));
+    let segments = analysis.map(format_segments_lines).unwrap_or_default();
+    let grammar = analysis.map(format_grammar_lines).unwrap_or_default();
 
     if translation.is_none() && segments.is_empty() && grammar.is_empty() {
         return String::new();
@@ -2170,5 +2451,57 @@ mod tests {
         let empty = generate_draft_with_labels(&item, LearningCardType::WordForWordBreakdown, None)
             .unwrap();
         assert!(empty.definition.is_empty());
+    }
+
+    #[test]
+    fn custom_template_layout_controls_front_back_placement_and_template_id() {
+        let mut item = item();
+        item.kind = LearningKind::Word;
+        item.analysis = Some(LearningAnalysis {
+            task_type: AnalysisTaskType::WordForWordBreakdown,
+            summary: "Eating fish".into(),
+            sentence_translation: Some("猫吃鱼。".into()),
+            current_meaning: None,
+            reading: Some("たべる".into()),
+            base_form: Some("食べる".into()),
+            part_of_speech: Some("verb".into()),
+            register: None,
+            segments: Vec::new(),
+            grammar_points: vec![LearningGrammarPoint {
+                form: "〜る".into(),
+                meaning: "dictionary form".into(),
+                note: String::new(),
+            }],
+            uncertainties: Vec::new(),
+            memory_tip: None,
+            examples: Vec::new(),
+            confidence: AnalysisConfidence::High,
+            provider: OPENAI_PROVIDER.into(),
+            model: "gpt-test".into(),
+            prompt_version: PROMPT_VERSION.into(),
+        });
+        let layout = CardTemplateLayout {
+            front: vec![CardTemplateBlock::GrammarPoints],
+            back: vec![CardTemplateBlock::Reading, CardTemplateBlock::Meaning],
+        };
+        let mut labels = HashMap::new();
+        labels.insert(CardTemplateBlock::Reading, "读音".into());
+        labels.insert(CardTemplateBlock::Meaning, "释义".into());
+        labels.insert(CardTemplateBlock::GrammarPoints, "语法说明".into());
+
+        let draft = generate_draft_with_options(
+            &item,
+            LearningCardType::Vocabulary,
+            Some("kanji_recall".into()),
+            Some(&layout),
+            None,
+            Some(&labels),
+        )
+        .unwrap();
+        assert_eq!(draft.template_id.as_deref(), Some("kanji_recall"));
+        assert_eq!(draft.reading, None);
+        assert!(draft.term.starts_with("食べる\n\n【语法说明】\n- 〜る：dictionary form"));
+        assert!(draft.definition.starts_with("【读音】\nたべる\n\n【释义】\nto eat"));
+        assert!(draft.context.is_empty());
     }
 }
