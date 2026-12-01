@@ -1,11 +1,23 @@
 import { canonicalLanguageTag } from "../translation/translation-languages.ts";
+import {
+  BUILTIN_CARD_TYPES,
+  DEFAULT_CARD_TEMPLATES,
+  cloneCardTemplateMap,
+  normalizeCardTemplateLayout,
+  normalizeCustomCardTemplates,
+} from "./analysis-format.ts";
 import { normalizeLanguageList, normalizeLearningLanguage } from "./language-control.ts";
-import type { LearningLevel } from "./types";
+import type { CardTemplateMap, CustomCardTemplate, LearningLevel } from "./types";
 import type { ReasoningSetting } from "../translation/translation-thinking";
 import type { LearningAiSettings } from "../settings/types";
 
 const LEARNING_PREFERENCES_KEY = "vrcs.learning.preferences.v1";
 const PREFERENCES_CHANGED = "vrcs:learning-preferences-changed";
+
+export interface CardTemplatePreferences {
+  cardTemplates: CardTemplateMap;
+  customCardTemplates: CustomCardTemplate[];
+}
 
 export interface LearningPreferences {
   profileId: string;
@@ -137,6 +149,59 @@ export function updateLearningPreferences(
     explanationLanguage,
     explanationLevel: updated.explanationLevel,
   });
+  if (next === serialized) return;
+  window.localStorage.setItem(LEARNING_PREFERENCES_KEY, next);
+  window.dispatchEvent(new Event(PREFERENCES_CHANGED));
+}
+
+export function readCardTemplatePreferences(serialized: string | null): CardTemplatePreferences {
+  const cardTemplates = cloneCardTemplateMap();
+  let customCardTemplates: CustomCardTemplate[] = [];
+  try {
+    const parsed = JSON.parse(serialized ?? "null") as {
+      cardTemplates?: Partial<Record<string, unknown>>;
+      customCardTemplates?: unknown;
+    } | null;
+    if (parsed && typeof parsed === "object") {
+      if (parsed.cardTemplates && typeof parsed.cardTemplates === "object") {
+        for (const cardType of BUILTIN_CARD_TYPES) {
+          if (cardType in parsed.cardTemplates) {
+            cardTemplates[cardType] = normalizeCardTemplateLayout(
+              parsed.cardTemplates[cardType],
+              DEFAULT_CARD_TEMPLATES[cardType],
+            );
+          }
+        }
+      }
+      customCardTemplates = normalizeCustomCardTemplates(parsed.customCardTemplates);
+    }
+  } catch { /* Fall back to default templates. */ }
+  return { cardTemplates, customCardTemplates };
+}
+
+export function updateCardTemplatePreferences(
+  update: (current: CardTemplatePreferences) => CardTemplatePreferences,
+): void {
+  const serialized = learningPreferencesSnapshot();
+  const updated = update(readCardTemplatePreferences(serialized));
+  let stored: Record<string, unknown> = {};
+  try { stored = JSON.parse(serialized ?? "{}") ?? {}; } catch { /* Replace invalid preferences. */ }
+  const cardTemplates = cloneCardTemplateMap();
+  for (const cardType of BUILTIN_CARD_TYPES) {
+    cardTemplates[cardType] = normalizeCardTemplateLayout(
+      updated.cardTemplates[cardType],
+      DEFAULT_CARD_TEMPLATES[cardType],
+    );
+  }
+  const customCardTemplates = normalizeCustomCardTemplates(updated.customCardTemplates);
+  const nextObj: Record<string, unknown> = { ...stored, cardTemplates, customCardTemplates };
+  if (JSON.stringify(cardTemplates) === JSON.stringify(DEFAULT_CARD_TEMPLATES)) {
+    delete nextObj.cardTemplates;
+  }
+  if (customCardTemplates.length === 0) {
+    delete nextObj.customCardTemplates;
+  }
+  const next = JSON.stringify(nextObj);
   if (next === serialized) return;
   window.localStorage.setItem(LEARNING_PREFERENCES_KEY, next);
   window.dispatchEvent(new Event(PREFERENCES_CHANGED));

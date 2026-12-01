@@ -4,6 +4,7 @@ import type { LearningCardDraft, LearningCardType, LearningItem } from "./types.
 export interface LearningItemEdits {
   workingText?: string;
   cardType?: LearningCardType;
+  templateId?: string | null;
   draft?: LearningCardDraft;
   speakingLanguage?: string;
   explanationLanguage?: string;
@@ -26,9 +27,13 @@ export function learningItemEditor(item: LearningItem, edits?: LearningItemEdits
     : item.kind === "word"
       ? "vocabulary"
       : "sentence";
+  const templateId = edits && "templateId" in edits
+    ? (edits.templateId ?? null)
+    : (draft?.template_id ?? null);
   return {
     workingText: edits?.workingText ?? item.working_text,
     cardType: edits?.cardType ?? draft?.card_type ?? defaultCardType,
+    templateId,
     draft,
     dirty,
   };

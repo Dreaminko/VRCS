@@ -2,7 +2,9 @@ import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type {
+  CardTemplateLayout,
   LearningAnalysisFocus,
+  LearningCardType,
   LearningTaskType,
 } from "../types";
 import { useLearningAiConfiguration } from "./useLearningAiConfiguration";
@@ -50,6 +52,23 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     });
   }, [ai.preferences, inbox.analyze]);
 
+  const generateDraft = useCallback((
+    itemId: number,
+    cardType: LearningCardType,
+    options?: { templateId?: string | null; layout?: CardTemplateLayout },
+  ) => {
+    const custom = options?.templateId
+      ? ai.customCardTemplates.find((entry) => entry.id === options.templateId)
+      : undefined;
+    const layout = options?.layout ?? (
+      custom ? { front: custom.front, back: custom.back } : ai.cardTemplates[cardType]
+    );
+    return inbox.generateDraft(itemId, cardType, {
+      templateId: custom ? custom.id : null,
+      layout,
+    });
+  }, [ai.cardTemplates, ai.customCardTemplates, inbox.generateDraft]);
+
   const deleteItem = useCallback(async (itemId: number): Promise<boolean> => {
     const result = await inbox.deleteItem(itemId);
     if (!result.deleted) return false;
@@ -96,13 +115,16 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     isCaptured: capture.isCaptured,
     captureBusyKeys: capture.captureBusyKeys,
     preferences: ai.preferences,
+    setExplanationLevel: ai.setExplanationLevel,
+    cardTemplates: ai.cardTemplates,
+    customCardTemplates: ai.customCardTemplates,
     collectSubtitle: capture.collectSubtitle,
     collectSubtitles: capture.collectSubtitles,
     collectLookup: capture.collectLookup,
     updateWorkingText: inbox.updateWorkingText,
     analyze,
     cancelAnalysis: inbox.cancelAnalysis,
-    generateDraft: inbox.generateDraft,
+    generateDraft,
     saveDraft: inbox.saveDraft,
     exportItem: inbox.exportItem,
     archiveItem: inbox.archiveItem,
@@ -111,12 +133,16 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     applyItem: inbox.applyItem,
     locale,
   }), [
+    ai.cardTemplates,
+    ai.customCardTemplates,
     ai.preferences,
+    ai.setExplanationLevel,
     analyze,
     capture,
     clearError,
     deleteItem,
     editItem,
+    generateDraft,
     inbox,
     itemEdits,
     locale,

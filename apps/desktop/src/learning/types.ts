@@ -4,6 +4,32 @@ import type { ReasoningSetting } from "../translation/translation-thinking";
 export type LearningItemKind = "word" | "sentence" | "excerpt";
 export type LearningItemStatus = "collected" | "analyzed" | "card_draft" | "exported" | "archived";
 export type LearningCardType = "vocabulary" | "sentence" | "fill_blank" | "word_for_word_breakdown";
+export type CardTemplateBaseType = "vocabulary" | "sentence" | "fill_blank";
+export type CardTemplateBlock =
+  | "reading"
+  | "meaning"
+  | "source_sentence"
+  | "sentence_translation"
+  | "contextual_meaning"
+  | "summary"
+  | "word_facts"
+  | "segments"
+  | "grammar_points"
+  | "memory_tip"
+  | "examples";
+
+export interface CardTemplateLayout {
+  front: CardTemplateBlock[];
+  back: CardTemplateBlock[];
+}
+
+export type CardTemplateMap = Record<LearningCardType, CardTemplateLayout>;
+
+export interface CustomCardTemplate extends CardTemplateLayout {
+  id: string;
+  name: string;
+  baseType: CardTemplateBaseType;
+}
 export type LearningTaskType = "contextual_word_explanation" | "sentence_analysis" | "word_for_word_breakdown" | "session_review";
 export type LearningLevel = "beginner" | "intermediate" | "advanced";
 export type LearningAnalysisFocus = "default" | "simpler" | "examples" | "compare";
@@ -49,6 +75,7 @@ export interface LearningAnalysis {
 
 export interface LearningCardDraft {
   card_type: LearningCardType;
+  template_id?: string | null;
   term: string;
   reading?: string | null;
   definition: string;
@@ -141,7 +168,10 @@ export interface DraftSectionLabels {
 
 export interface LearningDraftInput {
   card_type: LearningCardType;
+  template_id?: string | null;
+  layout?: CardTemplateLayout;
   section_labels?: DraftSectionLabels;
+  block_labels?: Partial<Record<CardTemplateBlock, string>>;
 }
 
 export interface LearningExportInput {

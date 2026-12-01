@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { learningApi } from "../api";
 import { localizedError } from "../../app/app-utils";
+import { cardBlockLabels } from "../analysis-format";
 import {
   LEARNING_PAGE_SIZE,
   learningItemMatchesStatus,
@@ -10,6 +11,7 @@ import {
   normalizeLearningCardDraft,
 } from "../learning";
 import type {
+  CardTemplateLayout,
   LearningAnalysisInput,
   LearningCardDraft,
   LearningCardType,
@@ -251,11 +253,20 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     controller.abort();
   }, []);
 
-  const generateDraft = useCallback((itemId: number, cardType: LearningCardType) => runItemAction(
+  const generateDraft = useCallback((
+    itemId: number,
+    cardType: LearningCardType,
+    options?: { templateId?: string | null; layout?: CardTemplateLayout },
+  ) => runItemAction(
     itemId,
     "draft",
     () => learningApi.generateLearningDraft(itemId, {
       card_type: cardType,
+      ...(options?.templateId ? { template_id: options.templateId } : {}),
+      ...(options?.layout ? {
+        layout: options.layout,
+        block_labels: cardBlockLabels(t),
+      } : {}),
       ...(cardType === "word_for_word_breakdown" ? {
         section_labels: {
           sentence_and_translation: t("learning.card.sections.sentenceAndTranslation"),

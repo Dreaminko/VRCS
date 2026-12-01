@@ -7,10 +7,17 @@ import type {
 } from "../types";
 
 export function useLearningCardDraftEditor(item: LearningItem, workspace: LearningWorkspaceController) {
-  const { cardType, draft, dirty } = learningItemEditor(item, workspace.itemEdits[item.id]);
-  const setCardType = (next: LearningCardType) => {
-    workspace.editItem(item.id, { cardType: next, draft: draft ? { ...draft, card_type: next } : undefined });
+  const { cardType, templateId, draft, dirty } = learningItemEditor(item, workspace.itemEdits[item.id]);
+  const setTemplate = (nextCardType: LearningCardType, nextTemplateId: string | null) => {
+    workspace.editItem(item.id, {
+      cardType: nextCardType,
+      templateId: nextTemplateId,
+      draft: draft
+        ? { ...draft, card_type: nextCardType, template_id: nextTemplateId ?? undefined }
+        : undefined,
+    });
   };
+  const setCardType = (next: LearningCardType) => setTemplate(next, null);
   const update = <Key extends keyof LearningCardDraft>(
     key: Key,
     value: LearningCardDraft[Key],
@@ -18,8 +25,8 @@ export function useLearningCardDraftEditor(item: LearningItem, workspace: Learni
     if (draft) workspace.editItem(item.id, { draft: { ...draft, [key]: value } });
   };
   const acceptItem = (next: LearningItem) => {
-    workspace.editItem(next.id, { cardType: undefined, draft: undefined });
+    workspace.editItem(next.id, { cardType: undefined, templateId: undefined, draft: undefined });
   };
 
-  return { cardType, draft, dirty, setCardType, update, acceptItem };
+  return { cardType, templateId, draft, dirty, setCardType, setTemplate, update, acceptItem };
 }
