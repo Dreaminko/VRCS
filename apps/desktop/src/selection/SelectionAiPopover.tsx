@@ -16,49 +16,63 @@ import { useTranslation } from "react-i18next";
 
 import type { SelectionTarget } from "../app/app-types";
 import type { LearningPreferences } from "../learning/hooks/useLearningWorkspace";
+import { VisionAnswerMarkdown } from "../vision/VisionAnswerMarkdown";
 import { SelectionPopoverSurface } from "./SelectionPopoverSurface";
 import { selectionAiConfigured } from "./selection-ai";
-import { useSelectionAiQuery } from "./useSelectionAiQuery";
+import { useSelectionAiQuery, type SelectionAiQueryController } from "./useSelectionAiQuery";
 
 const QUICK_QUESTION_KEYS = ["meaning", "grammar", "expression"] as const;
 
 export function SelectionAiPopover({
   target,
   preferences,
+  query: sharedQuery,
+  captured = false,
   compact = false,
   closing = false,
   onBack,
   onAddLearning,
+  onOpenLearning,
   onConfigure,
   onClose,
 }: {
   target: SelectionTarget;
   preferences: LearningPreferences;
+  query?: SelectionAiQueryController;
+  captured?: boolean;
   compact?: boolean;
   closing?: boolean;
   onBack?: () => void;
   onAddLearning?: () => Promise<unknown>;
+  onOpenLearning?: () => void;
   onConfigure: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   const configured = selectionAiConfigured(preferences);
-  const query = useSelectionAiQuery(preferences);
+  const localQuery = useSelectionAiQuery(preferences);
+  const query = sharedQuery ?? localQuery;
   const [question, setQuestion] = useState("");
   const [lastQuestion, setLastQuestion] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [learningState, setLearningState] = useState<"idle" | "adding" | "success" | "error">("idle");
 
   useEffect(() => {
     setQuestion("");
     setLastQuestion("");
-    setCopied(false);
+    setCopiedIndex(null);
     setLearningState("idle");
-    query.reset();
-  }, [target, query.reset]);
+    if (!sharedQuery) localQuery.reset();
+  }, [target, localQuery.reset, sharedQuery]);
+
+  const saved = captured || learningState === "success";
 
   const addLearning = async () => {
-    if (!onAddLearning || learningState === "adding" || learningState === "success") return;
+    if (saved) {
+      onOpenLearning?.();
+      return;
+    }
+    if (!onAddLearning || learningState === "adding") return;
     setLearningState("adding");
     try {
       const result = await onAddLearning();
@@ -73,17 +87,16 @@ export function SelectionAiPopover({
     if (!normalized || query.status === "loading") return;
     setQuestion("");
     setLastQuestion(normalized);
-    setCopied(false);
+    setCopiedIndex(null);
     void query.ask(target, normalized);
   };
 
-  const copyAnswer = async () => {
-    if (!query.response) return;
+  const copyAnswer = async (index: number, answer: string) => {
     try {
-      await navigator.clipboard.writeText(query.response.answer);
-      setCopied(true);
+      await navigator.clipboard.writeText(answer);
+      setCopiedIndex(index);
     } catch {
-      setCopied(false);
+      setCopiedIndex(null);
     }
   };
 
@@ -124,39 +137,58 @@ export function SelectionAiPopover({
                 {onAddLearning && (
                   <button
                     type="button"
-                    className="selection-ai-learning-button"
-                    disabled={learningState === "adding" || learningState === "success"}
+                    className={`selection-ai-learning-button${saved ? " saved" : ""}`}
+                    disabled={learningState === "adding" || (saved && !onOpenLearning)}
                     onClick={() => void addLearning()}
                   >
-                    {learningState === "success" ? <Check size={13} /> : learningState === "error" ? <TriangleAlert size={13} /> : <BookOpenText size={13} />}
-                    {t(learningState === "success" ? "dictionary.learning.savedAction" : learningState === "adding" ? "dictionary.learning.saving" : learningState === "error" ? "dictionary.learning.retry" : "dictionary.learning.add")}
+                    {saved ? <Check size={13} /> : learningState === "error" ? <TriangleAlert size={13} /> : <BookOpenText size={13} />}
+                    {t(saved
+                      ? onOpenLearning ? "live.contextMenu.openLearning" : "dictionary.learning.savedAction"
+                      : learningState === "adding"
+                        ? "dictionary.learning.saving"
+                        : learningState === "error"
+                          ? "dictionary.learning.retry"
+                          : "dictionary.learning.add")}
                   </button>
                 )}
               </div>
               <q>{target.selectedText}</q>
             </div>
 
-            {query.response && (
-              <section className="selection-ai-answer" aria-live="polite">
-                <div className="selection-ai-answer-heading">
-                  <strong>{t("selection.ai.answer")}</strong>
-                  <span>{query.response.provider} · {query.response.model}</span>
-                </div>
-                <p lang={preferences.explanationLanguage}>{query.response.answer}</p>
-                <div className="selection-ai-answer-actions">
-                  <button type="button" onClick={() => void copyAnswer()}>
-                    {copied ? <Check size={14} /> : <Copy size={14} />}
-                    {t(copied ? "selection.ai.copied" : "selection.ai.copy")}
-                  </button>
-                  <button type="button" onClick={() => ask(lastQuestion)}><RotateCcw size={14} />{t("selection.ai.retry")}</button>
-                </div>
-              </section>
+            {query.turns.length > 0 && (
+              <div className="selection-ai-thread" aria-live="polite">
+                {query.turns.map((turn, index) => (
+                  <section className="selection-ai-answer" key={`${index}-${turn.question}`}>
+                    <div className="selection-ai-answer-heading">
+                      <strong>{turn.question}</strong>
+                      <span>{turn.response.provider} · {turn.response.model}</span>
+                    </div>
+                    <div className="selection-ai-markdown" lang={preferences.explanationLanguage}>
+                      <VisionAnswerMarkdown>{turn.response.answer}</VisionAnswerMarkdown>
+                    </div>
+                    <div className="selection-ai-answer-actions">
+                      <button type="button" onClick={() => void copyAnswer(index, turn.response.answer)}>
+                        {copiedIndex === index ? <Check size={14} /> : <Copy size={14} />}
+                        {t(copiedIndex === index ? "selection.ai.copied" : "selection.ai.copy")}
+                      </button>
+                      {index === query.turns.length - 1 && (
+                        <button type="button" disabled={query.status === "loading"} onClick={() => ask(lastQuestion || turn.question)}>
+                          <RotateCcw size={14} />{t("selection.ai.retry")}
+                        </button>
+                      )}
+                    </div>
+                  </section>
+                ))}
+              </div>
             )}
 
             {query.status === "loading" && (
               <div className="selection-ai-loading" role="status">
                 <LoaderCircle className="spinning" size={18} />
                 <span>{t("selection.ai.thinking")}</span>
+                <button type="button" className="selection-ai-cancel-button" onClick={query.cancel}>
+                  {t("common.cancel")}
+                </button>
               </div>
             )}
             {query.error && <p className="selection-ai-error" role="alert">{query.error}</p>}

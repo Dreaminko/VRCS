@@ -44,20 +44,39 @@ export function SubtitleAnalysisPopover({
 
   useEffect(() => {
     if (closing) return;
-    const updateAnchor = () => {
+    let frameId = 0;
+    const syncAnchor = () => {
       const rect = anchorRef.current?.getBoundingClientRect();
       if (!rect || !isLookupAnchorVisible(rect, window.innerWidth, window.innerHeight, 40)) {
         onClose();
         return;
       }
-      setAnchor({ top: rect.top, bottom: rect.bottom, centerX: rect.left + rect.width / 2 });
+      const nextTop = rect.top;
+      const nextBottom = rect.bottom;
+      const nextCenterX = rect.left + rect.width / 2;
+      setAnchor((current) => (
+        current.top === nextTop && current.bottom === nextBottom && current.centerX === nextCenterX
+          ? current
+          : { top: nextTop, bottom: nextBottom, centerX: nextCenterX }
+      ));
     };
-    updateAnchor();
-    window.addEventListener("scroll", updateAnchor, true);
-    window.addEventListener("resize", updateAnchor);
+    const scheduleSync = (event?: Event) => {
+      if (event?.type === "scroll" && event.target instanceof Node && popoverRef.current?.contains(event.target)) {
+        return;
+      }
+      if (frameId) return;
+      frameId = window.requestAnimationFrame(() => {
+        frameId = 0;
+        syncAnchor();
+      });
+    };
+    syncAnchor();
+    window.addEventListener("scroll", scheduleSync, true);
+    window.addEventListener("resize", scheduleSync);
     return () => {
-      window.removeEventListener("scroll", updateAnchor, true);
-      window.removeEventListener("resize", updateAnchor);
+      if (frameId) window.cancelAnimationFrame(frameId);
+      window.removeEventListener("scroll", scheduleSync, true);
+      window.removeEventListener("resize", scheduleSync);
     };
   }, [anchorRef, closing, onClose]);
 

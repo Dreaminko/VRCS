@@ -62,24 +62,39 @@ export function SelectionPopoverSurface({
 
   useEffect(() => {
     if (compact || closing) return;
-    const updateAnchor = () => {
+    let frameId = 0;
+    const syncAnchor = () => {
       const rect = target.range.getBoundingClientRect();
       if (!isLookupAnchorVisible(rect, window.innerWidth, window.innerHeight, 40)) {
         onClose();
         return;
       }
-      setAnchor({
-        top: rect.top,
-        bottom: rect.bottom,
-        centerX: rect.left + rect.width / 2,
+      const nextTop = rect.top;
+      const nextBottom = rect.bottom;
+      const nextCenterX = rect.left + rect.width / 2;
+      setAnchor((current) => (
+        current.top === nextTop && current.bottom === nextBottom && current.centerX === nextCenterX
+          ? current
+          : { top: nextTop, bottom: nextBottom, centerX: nextCenterX }
+      ));
+    };
+    const scheduleSync = (event?: Event) => {
+      if (event?.type === "scroll" && event.target instanceof Node && ref.current?.contains(event.target)) {
+        return;
+      }
+      if (frameId) return;
+      frameId = window.requestAnimationFrame(() => {
+        frameId = 0;
+        syncAnchor();
       });
     };
-    updateAnchor();
-    window.addEventListener("scroll", updateAnchor, true);
-    window.addEventListener("resize", updateAnchor);
+    syncAnchor();
+    window.addEventListener("scroll", scheduleSync, true);
+    window.addEventListener("resize", scheduleSync);
     return () => {
-      window.removeEventListener("scroll", updateAnchor, true);
-      window.removeEventListener("resize", updateAnchor);
+      if (frameId) window.cancelAnimationFrame(frameId);
+      window.removeEventListener("scroll", scheduleSync, true);
+      window.removeEventListener("resize", scheduleSync);
     };
   }, [closing, compact, onClose, target.range]);
 

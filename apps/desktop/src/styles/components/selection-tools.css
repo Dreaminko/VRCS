@@ -98,8 +98,9 @@
   border-radius: var(--radius-md);
   background: var(--surface-elevated);
 }
+.selection-ai-thread { display: grid; gap: 8px; }
 .selection-ai-answer-heading { display: flex; align-items: center; gap: 8px; }
-.selection-ai-answer-heading strong { color: var(--text); font-size: 12px; }
+.selection-ai-answer-heading strong { min-width: 0; overflow: hidden; color: var(--text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .selection-ai-answer-heading span {
   min-width: 0;
   margin-left: auto;
@@ -109,14 +110,21 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.selection-ai-answer > p {
-  margin: 9px 0 0;
-  color: var(--text);
-  font-size: 13px;
-  line-height: 1.7;
-  text-wrap: pretty;
-  white-space: pre-wrap;
+.selection-ai-markdown { margin-top: 8px; color: var(--text); font-size: 13px; line-height: 1.68; }
+.selection-ai-markdown .vision-answer-markdown :is(p, ul, ol, blockquote, pre) { margin-bottom: 0.7em; }
+.selection-ai-markdown .vision-answer-markdown > :last-child { margin-bottom: 0; }
+.selection-ai-cancel-button {
+  margin-left: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
 }
+.selection-ai-cancel-button:hover { color: var(--primary-ink); border-color: var(--primary); }
 .selection-ai-answer-actions { display: flex; gap: 6px; margin-top: 10px; }
 .selection-ai-answer-actions button,
 .selection-ai-quick-actions button {
