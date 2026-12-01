@@ -36,7 +36,8 @@ export function LearningInbox({
   const kindFilter = workspace.kindFilter ?? localKindFilter;
   const setKindFilter = workspace.setKindFilter ?? setLocalKindFilter;
   const [view, setView] = useState<"study" | "card">("study");
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsMode, setSettingsMode] = useState<"preferences" | "templates" | null>(null);
+  const [settingsTemplateKey, setSettingsTemplateKey] = useState<string | undefined>(undefined);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const detailPaneRef = useRef<HTMLElement>(null);
   const detailScrollRef = useRef<HTMLDivElement>(null);
@@ -86,12 +87,16 @@ export function LearningInbox({
   }, [scrollKey, visible, detailOpen]);
 
   const handleSelectItem = useCallback((id: number) => {
+    const nextItem = workspace.items.find((candidate) => candidate.id === id);
+    if (!nextItem?.draft && !workspace.itemEdits[id]?.draft) {
+      setView("study");
+    }
     workspace.setSelectedId(id);
     onDetailOpen(true);
     requestAnimationFrame(() => {
       if (!listRef.current?.offsetParent) detailPaneRef.current?.focus({ preventScroll: true });
     });
-  }, [onDetailOpen, workspace.setSelectedId]);
+  }, [onDetailOpen, workspace.itemEdits, workspace.items, workspace.setSelectedId]);
 
   const returnToList = () => {
     onDetailOpen(false);
@@ -111,75 +116,76 @@ export function LearningInbox({
             </div>
             <div className="learning-pane-actions">
               <button
+                className="secondary-button learning-material-trigger"
+                type="button"
+                onClick={onOpenMaterials}
+              >
+                <BookOpenText size={14} aria-hidden="true" />
+                <span>{t("learning.materials.title")}</span>
+              </button>
+              <button
                 ref={settingsButtonRef}
                 className="dock-button learning-material-entry"
                 type="button"
                 aria-label={t("learning.settings.title")}
                 data-tooltip={t("learning.settings.title")}
-                onClick={() => setSettingsOpen(true)}
+                onClick={() => {
+                  setSettingsTemplateKey(undefined);
+                  setSettingsMode("preferences");
+                }}
               >
-                <Settings size={17} />
-              </button>
-              <button
-                className="dock-button learning-material-entry"
-                type="button"
-                aria-label={t("learning.materials.title")}
-                data-tooltip={t("learning.materials.title")}
-                onClick={onOpenMaterials}
-              >
-                <BookOpenText size={17} />
+                <Settings size={16} />
               </button>
             </div>
           </div>
           <div className="learning-pane-filters">
-            <div className="learning-material-search">
-              <Search size={15} />
-              <input
-                value={query}
-                type="search"
-                placeholder={t("learning.materials.searchPlaceholder")}
-                aria-label={t("learning.inbox.search")}
-                onChange={(event) => updateFilters(event.target.value, kindFilter)}
-                onKeyDown={(event) => {
-                  if (event.key !== "Escape" || !query) return;
-                  event.preventDefault();
-                  updateFilters("", kindFilter);
-                }}
+            <div className="learning-pane-search-row">
+              <div className="learning-material-search">
+                <Search size={15} />
+                <input
+                  value={query}
+                  type="search"
+                  placeholder={t("learning.materials.searchPlaceholder")}
+                  aria-label={t("learning.inbox.search")}
+                  onChange={(event) => updateFilters(event.target.value, kindFilter)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape" || !query) return;
+                    event.preventDefault();
+                    updateFilters("", kindFilter);
+                  }}
+                />
+                {query && (
+                  <button
+                    className="learning-search-clear"
+                    type="button"
+                    aria-label={t("conversations.clearSearch")}
+                    onClick={() => updateFilters("", kindFilter)}
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+              <DropdownField
+                compact
+                floating
+                label={t("learning.inbox.kindFilter")}
+                value={kindFilter}
+                options={kindOptions(t)}
+                onChange={(value) => updateFilters(query, value as LearningItemKind | "all")}
               />
-              {query && (
-                <button
-                  className="learning-search-clear"
-                  type="button"
-                  aria-label={t("conversations.clearSearch")}
-                  onClick={() => updateFilters("", kindFilter)}
-                >
-                  <X size={14} />
-                </button>
-              )}
             </div>
-            <div className="learning-pane-filter-options">
-              <div className="learning-filter-field">
-                <span>{t("learning.inbox.statusFilter")}</span>
-                <DropdownField
-                  compact
-                  floating
-                  label={t("learning.inbox.statusFilter")}
-                  value={workspace.statusFilter}
-                  options={statusOptions(t)}
-                  onChange={(value) => workspace.setStatusFilter(value as typeof workspace.statusFilter)}
-                />
-              </div>
-              <div className="learning-filter-field">
-                <span>{t("learning.inbox.kindFilter")}</span>
-                <DropdownField
-                  compact
-                  floating
-                  label={t("learning.inbox.kindFilter")}
-                  value={kindFilter}
-                  options={kindOptions(t)}
-                  onChange={(value) => updateFilters(query, value as LearningItemKind | "all")}
-                />
-              </div>
+            <div className="learning-status-pills" role="group" aria-label={t("learning.inbox.statusFilter")}>
+              {statusOptions(t).map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={workspace.statusFilter === option.value ? "active" : ""}
+                  aria-pressed={workspace.statusFilter === option.value}
+                  onClick={() => workspace.setStatusFilter(option.value as typeof workspace.statusFilter)}
+                >
+                  {option.label}
+                </button>
+              ))}
             </div>
           </div>
         </div>
@@ -254,6 +260,10 @@ export function LearningInbox({
             ankiEnabled={ankiEnabled}
             ankiAvailable={ankiAvailable}
             onOpenAiSettings={onOpenAiSettings}
+            onOpenCardTemplates={(templateKey) => {
+              setSettingsTemplateKey(templateKey);
+              setSettingsMode("templates");
+            }}
             view={view}
             onViewChange={setView}
             onBack={returnToList}
@@ -267,9 +277,11 @@ export function LearningInbox({
         )}
       </section>
       <LearningSettingsDialog
-        open={settingsOpen}
+        open={settingsMode !== null}
+        mode={settingsMode ?? "preferences"}
+        initialTemplateKey={settingsTemplateKey}
         returnFocusRef={settingsButtonRef}
-        onClose={() => setSettingsOpen(false)}
+        onClose={() => setSettingsMode(null)}
       />
     </div>
   );

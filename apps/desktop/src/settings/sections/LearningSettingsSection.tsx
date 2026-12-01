@@ -1,8 +1,9 @@
 import type { RefObject } from "react";
-import { GraduationCap } from "lucide-react";
+import { CreditCard, GraduationCap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { DictionarySource } from "../../dictionary/types";
+import { CardTemplateLayoutEditor } from "../../learning/components/CardTemplateLayoutEditor";
 import { DictionarySettingsSection } from "./DictionarySettingsSection";
 import { LearningAiSettingsSection } from "./LearningAiSettingsSection";
 import type { Settings } from "../types";
@@ -46,6 +47,15 @@ export function LearningSettingsSection({
       </div>
       <div className="learning-settings-list">
         <LearningAiSettingsSection settings={settings} />
+        <section className="learning-settings-group card-template-settings-group" aria-labelledby="learning-card-templates-title">
+          <div className="section-heading">
+            <div>
+              <CreditCard size={18} />
+              <h3 id="learning-card-templates-title">{t("learning.card.templates.title")}</h3>
+            </div>
+          </div>
+          <CardTemplateLayoutEditor />
+        </section>
         <DictionarySettingsSection
           locale={locale}
           selectionLookupEnabled={selectionLookupEnabled}

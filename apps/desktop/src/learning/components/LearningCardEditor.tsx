@@ -1,24 +1,33 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, CreditCard, PlusCircle, RefreshCw, RotateCcw, Save, Sparkles } from "lucide-react";
+import { Check, ChevronDown, CreditCard, LayoutTemplate, Pencil, Plus, PlusCircle, RefreshCw, RotateCcw, Save, Sparkles } from "lucide-react";
 
 import { prefersReducedMotion } from "../../app/app-motion";
 import {
   CARD_DEFINITION_MAX_LENGTH,
   CARD_TERM_MAX_LENGTH,
-  appendAnalysisToDraft,
-  formatAnalysisForCard,
-  type AnalysisSectionKey,
+  DEFAULT_CARD_TEMPLATES,
+  analysisFormatLabels,
+  applyAnalysisLayoutToDraft,
+  resolveCardTemplateSelection,
+  templateSelectionKey,
 } from "../analysis-format";
 import { useLearningCardDraftEditor } from "../hooks/useLearningCardDraftEditor";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
 import type {
-  LearningCardType,
+  CardTemplateLayout,
+  CustomCardTemplate,
   LearningCardDraft,
+  LearningCardType,
   LearningItem,
 } from "../types";
 import { DropdownField } from "../../shared/ui/DropdownField";
-import { AppendAnalysisControl, analysisFormatLabels } from "./AppendAnalysisControl";
+
+export interface AppendFeedback {
+  draft: LearningCardDraft;
+  statusKey: string;
+  focusTarget?: "front" | "back";
+}
 
 export function LearningCardEditor({
   item,
@@ -27,6 +36,9 @@ export function LearningCardEditor({
   ankiAvailable,
   workingText,
   prepareWorkingText,
+  appendFeedback,
+  onAppendFeedbackChange,
+  onOpenCardTemplates,
 }: {
   item: LearningItem;
   workspace: LearningWorkspaceController;
@@ -34,14 +46,21 @@ export function LearningCardEditor({
   ankiAvailable: boolean;
   workingText: string;
   prepareWorkingText: () => Promise<boolean>;
+  appendFeedback: AppendFeedback | null;
+  onAppendFeedbackChange: (next: AppendFeedback | null) => void;
+  onOpenCardTemplates?: (templateKey?: string) => void;
 }) {
   const { t } = useTranslation();
   const editor = useLearningCardDraftEditor(item, workspace);
-  const { cardType, draft, dirty: draftDirty } = editor;
+  const { cardType, templateId, draft, dirty: draftDirty } = editor;
   const cardRef = useRef<HTMLElement>(null);
+  const frontTextRef = useRef<HTMLTextAreaElement | null>(null);
+  const backTextRef = useRef<HTMLTextAreaElement | null>(null);
+  const [back, setBack] = useState(false);
+  const [editingField, setEditingField] = useState<"term" | "definition" | null>(null);
   const [generation, setGeneration] = useState(0);
-  const [appendUndo, setAppendUndo] = useState<{ itemId: number; draft: LearningCardDraft; statusKey: string } | null>(null);
   const hasDraft = Boolean(draft);
+  const prevHasDraftRef = useRef(hasDraft);
   const generating = workspace.busyByItem[item.id] === "draft";
   const analyzing = workspace.busyByItem[item.id] === "analysis";
   const saving = workspace.busyByItem[item.id] === "save";
@@ -51,6 +70,13 @@ export function LearningCardEditor({
   const workingTextDirty = workingText !== item.working_text;
   const canUseAi = Boolean(workspace.preferences.profileId && workspace.preferences.model.trim());
   const hasFreshBreakdown = !item.analysis_stale && !workingTextDirty && item.analysis?.task_type === "word_for_word_breakdown";
+  const cardTemplates = workspace.cardTemplates ?? DEFAULT_CARD_TEMPLATES;
+  const customCardTemplates = workspace.customCardTemplates ?? [];
+  const activeTemplate = resolveCardTemplateSelection(
+    templateSelectionKey(cardType, templateId, customCardTemplates),
+    cardTemplates,
+    customCardTemplates,
+  );
   const needsSave = draftDirty || workingTextDirty || item.draft_stale;
   const ankiSynced = item.anki_note_id !== null && !item.anki_sync_pending && !needsSave;
   const invalidDraft = !draft?.term.trim() || !draft.definition.trim();
@@ -60,11 +86,12 @@ export function LearningCardEditor({
     : draftDirty ? "learning.card.saveBeforeExport"
     : ankiAvailable && !ankiEnabled ? "learning.card.ankiDisabled"
     : "";
-  const activeAppendState = appendUndo?.itemId === item.id ? appendUndo : null;
 
-  // Replay only for new drafts and successful regeneration, not edits or saves.
+  // Replay only for new drafts and successful regeneration, not mount/edits/saves.
   useLayoutEffect(() => {
-    if (!hasDraft || !cardRef.current?.animate || prefersReducedMotion()) return;
+    const created = hasDraft && !prevHasDraftRef.current;
+    prevHasDraftRef.current = hasDraft;
+    if (!hasDraft || (!created && generation === 0) || !cardRef.current?.animate || prefersReducedMotion()) return;
     const animation = cardRef.current.animate([
       { opacity: 0, transform: "translateY(12px) scale(0.97)" },
       { opacity: 1, transform: "translateY(0) scale(1)" },
@@ -72,10 +99,27 @@ export function LearningCardEditor({
     return () => animation.cancel();
   }, [hasDraft, generation]);
 
+  useEffect(() => {
+    const target = appendFeedback?.focusTarget;
+    if (!target || !draft) return;
+    setBack(target === "back");
+    setEditingField(target === "back" ? "definition" : "term");
+    requestAnimationFrame(() => {
+      const element = target === "back" ? backTextRef.current : frontTextRef.current;
+      if (!element) return;
+      element.focus();
+      const length = element.value.length;
+      element.setSelectionRange?.(length, length);
+    });
+  }, [appendFeedback, draft]);
+
   const generate = async () => {
     if (!await prepareWorkingText()) return;
-    setAppendUndo(null);
-    const generated = await workspace.generateDraft(item.id, cardType);
+    onAppendFeedbackChange(null);
+    const generated = await workspace.generateDraft(item.id, activeTemplate.cardType, {
+      templateId: activeTemplate.templateId,
+      layout: activeTemplate.layout,
+    });
     if (generated) {
       editor.acceptItem(generated);
       setGeneration((current) => current + 1);
@@ -83,7 +127,7 @@ export function LearningCardEditor({
   };
   const generateBreakdownWithAi = async () => {
     if (!canUseAi || !await prepareWorkingText()) return;
-    setAppendUndo(null);
+    onAppendFeedbackChange(null);
     const analyzed = await workspace.analyze(item.id, "word_for_word_breakdown");
     if (!analyzed) return;
     const generated = await workspace.generateDraft(item.id, "word_for_word_breakdown");
@@ -94,36 +138,38 @@ export function LearningCardEditor({
   };
   const save = async () => {
     if (!draft || !await prepareWorkingText()) return;
-    setAppendUndo(null);
+    onAppendFeedbackChange(null);
     const saved = await workspace.saveDraft(item.id, draft);
     if (saved) editor.acceptItem(saved);
   };
-  const appendAnalysis = (target: "back" | "front", sections: AnalysisSectionKey[]) => {
+  const appendAnalysis = () => {
     if (!draft || !item.analysis) return;
-    const formatted = formatAnalysisForCard(
+    const result = applyAnalysisLayoutToDraft(
+      draft,
       item.analysis,
       analysisFormatLabels(t, item.analysis.task_type),
-      sections,
+      activeTemplate.layout,
     );
-    const result = appendAnalysisToDraft(draft, target, formatted);
     if (result.duplicate) {
-      setAppendUndo({ itemId: item.id, draft, statusKey: "learning.card.appendDuplicate" });
+      onAppendFeedbackChange({ draft, statusKey: "learning.card.appendDuplicate" });
       return;
     }
-    if (!result.appended) return;
+    if (!result.appendedFront && !result.appendedBack) return;
     workspace.editItem(item.id, { draft: result.draft });
-    setAppendUndo({
-      itemId: item.id,
+    onAppendFeedbackChange({
       draft,
       statusKey: result.truncated
         ? "learning.card.appendTruncated"
-        : target === "front"
-          ? "learning.card.appendedFront"
-          : "learning.card.appendedBack",
+        : result.appendedFront && result.appendedBack
+          ? "learning.card.appendedBoth"
+          : result.appendedFront
+            ? "learning.card.appendedFront"
+            : "learning.card.appendedBack",
+      focusTarget: result.appendedBack ? "back" : "front",
     });
   };
   const updateField = <Key extends keyof LearningCardDraft>(key: Key, value: LearningCardDraft[Key]) => {
-    if (activeAppendState) setAppendUndo(null);
+    if (appendFeedback) onAppendFeedbackChange(null);
     editor.update(key, value);
   };
 
@@ -147,15 +193,31 @@ export function LearningCardEditor({
         {item.anki_note_id !== null && <span><Check size={13} />{t("learning.card.noteId", { id: item.anki_note_id })}</span>}
       </div>
       <div className="learning-card-toolbar">
-        <DropdownField
-          compact
-          floating
-          label={t("learning.card.type")}
-          value={cardType}
-          options={cardTypeOptions(t)}
+        <div className="learning-control-field learning-card-type-field">
+          <span>{t("learning.card.type")}</span>
+          <DropdownField
+            compact
+            floating
+            label={t("learning.card.type")}
+            value={activeTemplate.selectionKey}
+            options={cardTypeOptions(t, customCardTemplates)}
+            disabled={disabled}
+            onChange={(value) => {
+              const next = resolveCardTemplateSelection(value, cardTemplates, customCardTemplates);
+              editor.setTemplate(next.cardType, next.templateId);
+            }}
+          />
+        </div>
+        <button
+          className="secondary-button learning-template-settings-btn"
+          type="button"
           disabled={disabled}
-          onChange={(value) => editor.setCardType(value as LearningCardType)}
-        />
+          aria-label={t("learning.card.templates.customize")}
+          data-tooltip={t("learning.card.templates.customize")}
+          onClick={() => onOpenCardTemplates?.(activeTemplate.selectionKey)}
+        >
+          <LayoutTemplate size={14} aria-hidden="true" />
+        </button>
         <button
           className={draft ? "secondary-button" : "primary-button"}
           type="button"
@@ -166,7 +228,7 @@ export function LearningCardEditor({
           {generating ? <RefreshCw className="learning-spin" size={15} /> : <PlusCircle size={15} />}
           {t(generating ? "common.loading" : draft ? "learning.card.regenerate" : "learning.card.generate")}
         </button>
-        {cardType === "word_for_word_breakdown" && !hasFreshBreakdown && canUseAi && (
+        {activeTemplate.selectionKey === "word_for_word_breakdown" && !hasFreshBreakdown && canUseAi && (
           <button
             className="secondary-button"
             type="button"
@@ -191,24 +253,28 @@ export function LearningCardEditor({
                 {t(item.anki_note_id === null ? "learning.card.export" : ankiSynced ? "learning.card.exported" : "learning.card.update")}
               </button>}
               {item.analysis && (
-                <AppendAnalysisControl
-                  analysis={item.analysis}
+                <button
+                  className="secondary-button"
+                  type="button"
                   disabled={disabled}
-                  onAppend={appendAnalysis}
-                />
+                  onClick={appendAnalysis}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  {t("learning.card.appendAnalysis")}
+                </button>
               )}
             </div>
-            {activeAppendState && (
+            {appendFeedback && (
               <div className="learning-append-feedback" role="status">
-                <span className="learning-inline-hint">{t(activeAppendState.statusKey)}</span>
-                {activeAppendState.statusKey !== "learning.card.appendDuplicate" && (
+                <span className="learning-inline-hint">{t(appendFeedback.statusKey)}</span>
+                {appendFeedback.statusKey !== "learning.card.appendDuplicate" && (
                   <button
                     className="secondary-button"
                     type="button"
                     disabled={disabled}
                     onClick={() => {
-                      workspace.editItem(item.id, { draft: activeAppendState.draft });
-                      setAppendUndo(null);
+                      workspace.editItem(item.id, { draft: appendFeedback.draft });
+                      onAppendFeedbackChange(null);
                     }}
                   >
                     <RotateCcw size={13} aria-hidden="true" />
@@ -219,21 +285,31 @@ export function LearningCardEditor({
             )}
             {exportHint && <p className="learning-inline-hint" role="status">{t(exportHint)}</p>}
           </div>
-          <div className="learning-card-form">
-            {cardType === "vocabulary" && !draft.term.includes("\n") ? (
-              <>
-                <CardField label={t("learning.card.term")} value={draft.term} maxLength={CARD_TERM_MAX_LENGTH} disabled={disabled} onChange={(value) => updateField("term", value)} />
-                <CardField label={t("learning.card.reading")} value={draft.reading ?? ""} maxLength={500} disabled={disabled} onChange={(value) => updateField("reading", value)} />
-              </>
-            ) : <CardTextArea label={t(cardType === "vocabulary" ? "learning.card.term" : "learning.card.front")} value={draft.term} maxLength={CARD_TERM_MAX_LENGTH} disabled={disabled} onChange={(value) => updateField("term", value)} />}
-            <CardTextArea label={t("learning.card.definition")} value={draft.definition} maxLength={CARD_DEFINITION_MAX_LENGTH} disabled={disabled} onChange={(value) => updateField("definition", value)} />
-          </div>
-          <LearningCardPreview draft={draft} />
+          <LearningCardPreview
+            draft={draft}
+            cardType={cardType}
+            layout={activeTemplate.layout}
+            back={back}
+            onBackChange={(nextBack) => {
+              setBack(nextBack);
+              setEditingField(null);
+            }}
+            editingField={editingField}
+            onEditingFieldChange={setEditingField}
+            disabled={disabled}
+            frontTextRef={frontTextRef}
+            backTextRef={backTextRef}
+            onUpdateField={updateField}
+          />
           <details className="learning-disclosure">
             <summary>{t("learning.card.additionalFields")}<ChevronDown size={15} aria-hidden="true" /></summary>
             <div className="learning-disclosure-body learning-card-form">
-              <CardTextArea label={t("learning.card.context")} value={draft.context} maxLength={CARD_DEFINITION_MAX_LENGTH} disabled={disabled} onChange={(value) => updateField("context", value)} />
-              {(cardType !== "vocabulary" || draft.term.includes("\n")) && <CardField label={t("learning.card.reading")} value={draft.reading ?? ""} maxLength={500} disabled={disabled} onChange={(value) => updateField("reading", value)} />}
+              {!(Boolean(draft.context.trim() && draft.context.trim() !== draft.term.replace(/\r\n?/g, "\n").trim().split(/\n\s*\n/)[0]?.trim()) || activeTemplate.layout.back.includes("source_sentence")) && (
+                <CardTextArea label={t("learning.card.context")} value={draft.context} maxLength={CARD_DEFINITION_MAX_LENGTH} disabled={disabled} onChange={(value) => updateField("context", value)} />
+              )}
+              {!activeTemplate.layout.front.includes("reading") && !activeTemplate.layout.back.includes("reading") && (
+                <CardField label={t("learning.card.reading")} value={draft.reading ?? ""} maxLength={500} disabled={disabled} onChange={(value) => updateField("reading", value)} />
+              )}
               <CardField label={t("learning.card.language")} value={draft.language ?? ""} maxLength={35} disabled={disabled} onChange={(value) => updateField("language", value)} />
               <CardField label={t("learning.card.dictionary")} value={draft.dictionary ?? ""} maxLength={500} disabled={disabled} onChange={(value) => updateField("dictionary", value)} />
             </div>
@@ -249,30 +325,232 @@ export function LearningCardEditor({
   );
 }
 
-function LearningCardPreview({ draft }: { draft: LearningCardDraft }) {
+function LearningCardPreview({
+  draft,
+  cardType,
+  layout,
+  back,
+  onBackChange,
+  editingField,
+  onEditingFieldChange,
+  disabled,
+  frontTextRef,
+  backTextRef,
+  onUpdateField,
+}: {
+  draft: LearningCardDraft;
+  cardType: LearningCardType;
+  layout: CardTemplateLayout;
+  back: boolean;
+  onBackChange: (back: boolean) => void;
+  editingField: "term" | "definition" | null;
+  onEditingFieldChange: (field: "term" | "definition" | null) => void;
+  disabled: boolean;
+  frontTextRef: RefObject<HTMLTextAreaElement | null>;
+  backTextRef: RefObject<HTMLTextAreaElement | null>;
+  onUpdateField: <Key extends keyof LearningCardDraft>(key: Key, value: LearningCardDraft[Key]) => void;
+}) {
   const { t } = useTranslation();
-  const [back, setBack] = useState(false);
   const [primaryTerm, ...frontNotes] = draft.term.replace(/\r\n?/g, "\n").trim().split(/\n\s*\n/);
   const frontNoteText = frontNotes.join("\n\n");
+  const readingOnFront = layout.front.includes("reading");
+  const readingOnBack = layout.back.includes("reading");
+  const termLabel = t(cardType === "vocabulary" ? "learning.card.term" : "learning.card.front");
+  const showContextOnBack = Boolean(draft.context.trim() && draft.context.trim() !== primaryTerm?.trim())
+    || layout.back.includes("source_sentence");
+
   return (
     <section className="learning-card-preview" aria-label={t("learning.card.preview")}>
       <div className="learning-section-heading">
         <h3>{t("learning.card.preview")}</h3>
         <div className="learning-tabs" data-active-index={back ? 1 : 0} role="group" aria-label={t("learning.card.preview")}>
-          <button type="button" className={!back ? "active" : ""} aria-pressed={!back} onClick={() => setBack(false)}>{t("learning.card.front")}</button>
-          <button type="button" className={back ? "active" : ""} aria-pressed={back} onClick={() => setBack(true)}>{t("learning.card.back")}</button>
+          <button type="button" className={!back ? "active" : ""} aria-pressed={!back} onClick={() => onBackChange(false)}>{t("learning.card.front")}</button>
+          <button type="button" className={back ? "active" : ""} aria-pressed={back} onClick={() => onBackChange(true)}>{t("learning.card.back")}</button>
         </div>
       </div>
       <div className="learning-card-preview-content" key={back ? "back" : "front"}>
-        <p className="learning-reading-text">{primaryTerm}</p>
-        {draft.reading && <p className="learning-card-preview-reading">{draft.reading}</p>}
-        {!back && frontNoteText && <StructuredPreviewBlocks text={frontNoteText} className="learning-card-preview-front-notes" />}
-        {back && <>
-          <StructuredPreviewBlocks text={draft.definition} className="learning-card-preview-definition" />
-          {draft.context && draft.context.trim() !== primaryTerm?.trim() && <div className="learning-source-translation"><span>{t("learning.card.context")}</span><p>{draft.context}</p></div>}
-        </>}
+        {!back ? (
+          <>
+            {frontNoteText && editingField !== "term" ? (
+              <div
+                className="learning-card-editable-block"
+                role={disabled ? undefined : "button"}
+                tabIndex={disabled ? -1 : 0}
+                aria-label={termLabel}
+                onClick={() => { if (!disabled) onEditingFieldChange("term"); }}
+                onKeyDown={(event) => {
+                  if (!disabled && (event.key === "Enter" || event.key === " ")) {
+                    event.preventDefault();
+                    onEditingFieldChange("term");
+                  }
+                }}
+              >
+                {!disabled && <span className="learning-card-edit-hint" aria-hidden="true"><Pencil size={12} /></span>}
+                <p className="learning-reading-text">{primaryTerm}</p>
+                <StructuredPreviewBlocks text={frontNoteText} className="learning-card-preview-front-notes" />
+              </div>
+            ) : (
+              <InlineAutoTextArea
+                textRef={frontTextRef}
+                className="learning-card-inline-textarea learning-reading-text"
+                ariaLabel={termLabel}
+                placeholder={termLabel}
+                value={draft.term}
+                maxLength={CARD_TERM_MAX_LENGTH}
+                disabled={disabled}
+                autoFocus={editingField === "term"}
+                onChange={(value) => onUpdateField("term", value)}
+                onBlur={() => { if (editingField === "term") onEditingFieldChange(null); }}
+              />
+            )}
+            {readingOnFront && (
+              <input
+                className="learning-card-inline-input learning-card-preview-reading"
+                aria-label={t("learning.card.reading")}
+                placeholder={t("learning.card.reading")}
+                value={draft.reading ?? ""}
+                maxLength={500}
+                disabled={disabled}
+                onChange={(event) => onUpdateField("reading", event.target.value)}
+              />
+            )}
+          </>
+        ) : (
+          <>
+            <p className="learning-reading-text">{primaryTerm}</p>
+            {draft.reading && readingOnFront && <p className="learning-card-preview-reading">{draft.reading}</p>}
+            <div className="learning-card-preview-back">
+              {!readingOnFront && readingOnBack && (
+                <input
+                  className="learning-card-inline-input learning-card-preview-reading"
+                  aria-label={t("learning.card.reading")}
+                  placeholder={t("learning.card.reading")}
+                  value={draft.reading ?? ""}
+                  maxLength={500}
+                  disabled={disabled}
+                  onChange={(event) => onUpdateField("reading", event.target.value)}
+                />
+              )}
+              {draft.definition.trim() && editingField !== "definition" ? (
+                <div
+                  className="learning-card-editable-block"
+                  role={disabled ? undefined : "button"}
+                  tabIndex={disabled ? -1 : 0}
+                  aria-label={t("learning.card.definition")}
+                  onClick={() => { if (!disabled) onEditingFieldChange("definition"); }}
+                  onKeyDown={(event) => {
+                    if (!disabled && (event.key === "Enter" || event.key === " ")) {
+                      event.preventDefault();
+                      onEditingFieldChange("definition");
+                    }
+                  }}
+                >
+                  {!disabled && <span className="learning-card-edit-hint" aria-hidden="true"><Pencil size={12} /></span>}
+                  <StructuredPreviewBlocks text={draft.definition} className="learning-card-preview-definition" />
+                </div>
+              ) : (
+                <InlineAutoTextArea
+                  textRef={backTextRef}
+                  className="learning-card-inline-textarea learning-card-preview-definition-input"
+                  ariaLabel={t("learning.card.definition")}
+                  placeholder={t("learning.card.definition")}
+                  value={draft.definition}
+                  maxLength={CARD_DEFINITION_MAX_LENGTH}
+                  disabled={disabled}
+                  autoFocus={editingField === "definition"}
+                  onChange={(value) => onUpdateField("definition", value)}
+                  onBlur={() => { if (editingField === "definition") onEditingFieldChange(null); }}
+                />
+              )}
+              {showContextOnBack && (
+                <div className="learning-source-translation">
+                  <span>{t("learning.card.context")}</span>
+                  <InlineAutoTextArea
+                    className="learning-card-inline-textarea learning-card-preview-context-input"
+                    ariaLabel={t("learning.card.context")}
+                    placeholder={t("learning.card.context")}
+                    value={draft.context}
+                    maxLength={CARD_DEFINITION_MAX_LENGTH}
+                    disabled={disabled}
+                    onChange={(value) => onUpdateField("context", value)}
+                  />
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </section>
+  );
+}
+
+function InlineAutoTextArea({
+  value,
+  ariaLabel,
+  placeholder,
+  maxLength,
+  disabled,
+  autoFocus,
+  className,
+  textRef,
+  onChange,
+  onBlur,
+}: {
+  value: string;
+  ariaLabel: string;
+  placeholder: string;
+  maxLength?: number;
+  disabled: boolean;
+  autoFocus?: boolean;
+  className: string;
+  textRef?: RefObject<HTMLTextAreaElement | null>;
+  onChange: (value: string) => void;
+  onBlur?: () => void;
+}) {
+  const innerRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const syncHeight = () => {
+    const element = innerRef.current;
+    if (!element || element.offsetParent === null) return;
+    element.style.height = "auto";
+    if (element.scrollHeight > 0) {
+      element.style.height = `${element.scrollHeight + (element.offsetHeight - element.clientHeight)}px`;
+    }
+  };
+
+  useLayoutEffect(syncHeight, [value, className]);
+
+  useEffect(() => {
+    const element = innerRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncHeight);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <textarea
+      ref={(node) => {
+        innerRef.current = node;
+        if (textRef) textRef.current = node;
+      }}
+      className={className}
+      rows={1}
+      aria-label={ariaLabel}
+      placeholder={placeholder}
+      value={value}
+      maxLength={maxLength}
+      disabled={disabled}
+      autoFocus={autoFocus}
+      onChange={(event) => onChange(event.target.value)}
+      onBlur={onBlur}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.currentTarget.blur();
+        }
+      }}
+    />
   );
 }
 
@@ -322,11 +600,15 @@ function CardTextArea({ label, value, maxLength, disabled, onChange }: { label: 
   );
 }
 
-function cardTypeOptions(t: (key: string) => string) {
+function cardTypeOptions(t: (key: string) => string, customTemplates: readonly CustomCardTemplate[]) {
   return [
     { value: "vocabulary", label: t("learning.card.types.vocabulary") },
     { value: "sentence", label: t("learning.card.types.sentence") },
     { value: "word_for_word_breakdown", label: t("learning.card.types.wordForWordBreakdown") },
     { value: "fill_blank", label: t("learning.card.types.fillBlank") },
+    ...customTemplates.map((custom) => ({
+      value: `custom:${custom.id}`,
+      label: custom.name,
+    })),
   ];
 }

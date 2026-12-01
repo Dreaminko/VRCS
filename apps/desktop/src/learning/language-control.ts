@@ -86,15 +86,21 @@ export function buildLanguageDropdownOptions(
   options: {
     autoLabel?: string;
     autoDetectedCode?: string | null;
+    formatAutoDetected?: (language: string) => string;
     temporaryDescription?: string;
   } = {},
 ): DropdownOption[] {
   const items: DropdownOption[] = [];
   if (options.autoLabel) {
+    const detectedName = options.autoDetectedCode
+      ? localizedLanguageName(options.autoDetectedCode, locale)
+      : null;
     items.push({
       value: "auto",
-      label: options.autoDetectedCode
-        ? `${options.autoLabel} (${localizedLanguageName(options.autoDetectedCode, locale)})`
+      label: detectedName
+        ? (options.formatAutoDetected
+          ? options.formatAutoDetected(detectedName)
+          : `${detectedName} (${options.autoLabel})`)
         : options.autoLabel,
     });
   }
