@@ -584,6 +584,7 @@
         "tasks": {
           "contextual_word_explanation": "Explain word in context",
           "sentence_analysis": "Analyze sentence",
+          "word_for_word_breakdown": "Word-for-word breakdown",
           "session_review": "Review conversation"
         },
         "levels": {
@@ -600,12 +601,15 @@
         "title": "AI analysis result",
         "stale": "The text has changed. Run analysis again to update this result.",
         "summary": "Summary",
+        "sentenceTranslation": "Full translation",
         "currentMeaning": "Meaning in this sentence",
         "baseForm": "Base form",
         "partOfSpeech": "Part of speech",
         "register": "Register",
         "segments": "Sentence breakdown",
+        "wordBreakdown": "Word-for-word breakdown",
         "grammarPoints": "Grammar points",
+        "grammarSuffixNotes": "Grammar & suffix notes",
         "uncertainties": "Keep in mind",
         "memoryTip": "Memory tip",
         "examples": "Examples",
@@ -620,8 +624,23 @@
         "types": {
           "vocabulary": "Vocabulary",
           "sentence": "Sentence",
+          "wordForWordBreakdown": "Word-for-word breakdown",
           "fillBlank": "Fill in the blank"
         },
+        "sections": {
+          "sentenceAndTranslation": "Sentence & Translation",
+          "wordBreakdown": "Word-for-Word Breakdown",
+          "grammarSuffixNotes": "Grammar & Suffix Notes"
+        },
+        "appendAnalysisBack": "Append AI analysis to back",
+        "appendAnalysisFront": "Append AI analysis to front",
+        "appendAnalysisMenu": "Choose analysis sections and target side",
+        "appendedBack": "Appended to back. Edit or trim directly below.",
+        "appendedFront": "Appended to front. Edit or trim directly below.",
+        "appendDuplicate": "This field already contains that analysis.",
+        "appendTruncated": "Appended analysis, truncated to fit the length limit.",
+        "undoAppend": "Undo append",
+        "generateBreakdownWithAi": "Break down with AI",
         "create": "Make a card",
         "saveAndCreate": "Save and make a card",
         "openDraft": "Continue editing card",
@@ -654,6 +673,7 @@
       "dialogLabel": "Dictionary definition for {{term}}",
       "close": "Close dictionary",
       "noDefinitions": "No definition was found in imported dictionaries.",
+      "showMore": "Show {{count}} more",
       "context": "Original context",
       "learning": {
         "add": "Add to learning",

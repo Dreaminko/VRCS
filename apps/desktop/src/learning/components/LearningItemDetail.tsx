@@ -7,9 +7,16 @@ import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
 import { useDropdownMenuMotion } from "../../shared/hooks/use-dropdown-menu-motion";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
+import {
+  appendAnalysisToDraft,
+  availableAnalysisSections,
+  formatAnalysisForCard,
+  type AnalysisSectionKey,
+} from "../analysis-format";
 import { learningTaskForKind } from "../learning";
 import { learningItemEditor } from "../learning-edits";
 import type { LearningAnalysisFocus, LearningItem, LearningTaskType } from "../types";
+import { AppendAnalysisControl, analysisFormatLabels } from "./AppendAnalysisControl";
 import { LearningAnalysisView } from "./LearningAnalysisView";
 import { LearningCardEditor } from "./LearningCardEditor";
 
@@ -64,6 +71,7 @@ export function LearningItemDetail({
     ?? item.dictionary_entries[0];
   const otherEntries = item.dictionary_entries.filter((entry) => entry !== primaryEntry);
   const collapsedEntries = item.kind === "word" ? otherEntries : item.dictionary_entries;
+  const wordReading = primaryEntry?.reading || item.analysis?.reading;
 
   const prepareWorkingText = async (): Promise<boolean> => {
     if (archived) return false;
@@ -85,6 +93,35 @@ export function LearningItemDetail({
     }
     onViewChange("card");
   };
+  const appendAnalysisToCard = async (target: "back" | "front", sections: AnalysisSectionKey[]) => {
+    if (!item.analysis || busy || archived) return;
+    let baseDraft = draft;
+    if (!baseDraft) {
+      if (!await prepareWorkingText()) return;
+      const isFullBreakdownBack = target === "back"
+        && item.analysis.task_type === "word_for_word_breakdown"
+        && sections.length === availableAnalysisSections(item.analysis).length;
+      const targetCardType = isFullBreakdownBack ? "word_for_word_breakdown" : cardType;
+      const generated = await workspace.generateDraft(item.id, targetCardType);
+      if (!generated?.draft) return;
+      workspace.editItem(item.id, { cardType: undefined, draft: undefined });
+      if (isFullBreakdownBack) {
+        onViewChange("card");
+        return;
+      }
+      baseDraft = generated.draft;
+    }
+    const formatted = formatAnalysisForCard(
+      item.analysis,
+      analysisFormatLabels(t, item.analysis.task_type),
+      sections,
+    );
+    const result = appendAnalysisToDraft(baseDraft, target, formatted);
+    if (result.appended) {
+      workspace.editItem(item.id, { draft: result.draft });
+    }
+    onViewChange("card");
+  };
   const deleteItem = async () => {
     if (deleting) return;
     setDeleting(true);
@@ -103,7 +140,7 @@ export function LearningItemDetail({
           <div>
             <span>{t(`learning.kinds.${item.kind}`)} · {t(`learning.statuses.${item.status}`)}</span>
             <h2>{item.kind === "word" ? item.selected_text || primaryEntry?.term || item.working_text : t(`learning.detail.titles.${item.kind}`)}</h2>
-            {item.kind === "word" && primaryEntry?.reading && <p className="learning-word-reading" lang={item.source_language ?? undefined}>{primaryEntry.reading}</p>}
+            {item.kind === "word" && wordReading && <p className="learning-word-reading" lang={item.source_language ?? undefined}>{wordReading}</p>}
           </div>
           <div className="learning-item-management" ref={managementRef} onKeyDown={(event) => {
             if (event.key === "Escape") managementButtonRef.current?.focus();
@@ -172,7 +209,24 @@ export function LearningItemDetail({
               <>
                 <p className="learning-inline-hint">{t("learning.detail.correctionHint")}</p>
                 <div className="learning-field">
-                  <textarea aria-label={textLabel} value={workingText} disabled={busy || archived} onChange={(event) => workspace.editItem(item.id, { workingText: event.target.value })} />
+                  <textarea
+                    aria-label={textLabel}
+                    value={workingText}
+                    disabled={busy || archived}
+                    onChange={(event) => workspace.editItem(item.id, { workingText: event.target.value })}
+                    onKeyDown={(event) => {
+                      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+                        event.preventDefault();
+                        if (!busy && !archived && workingText.trim()) {
+                          void prepareWorkingText().then((saved) => saved && setEditing(false));
+                        }
+                      } else if (event.key === "Escape") {
+                        event.preventDefault();
+                        workspace.editItem(item.id, { workingText: undefined });
+                        setEditing(false);
+                      }
+                    }}
+                  />
                 </div>
                 <div className="learning-copy-actions">
                   <button className="secondary-button" type="button" disabled={busy} onClick={() => {
@@ -186,7 +240,7 @@ export function LearningItemDetail({
               </>
             ) : <p className="learning-reading-text" lang={item.source_language ?? undefined}>
               {item.kind === "word" && item.selected_text
-                ? workingText.split(item.selected_text).map((part, index) => <span key={index}>{index > 0 && <mark>{item.selected_text}</mark>}{part}</span>)
+                ? renderHighlightedText(workingText, item.selected_text)
                 : workingText}
             </p>}
             {item.source_translation && <div className="learning-source-translation"><span>{t("learning.detail.sourceTranslation")}</span><p>{item.source_translation}</p></div>}
@@ -226,7 +280,7 @@ export function LearningItemDetail({
                 floating
                 label={t("learning.ai.mode")}
                 value={task}
-                options={(["contextual_word_explanation", "sentence_analysis", "session_review"] as const).map((value) => ({ value, label: t(`learning.ai.tasks.${value}`) }))}
+                options={(["contextual_word_explanation", "sentence_analysis", "word_for_word_breakdown", "session_review"] as const).map((value) => ({ value, label: t(`learning.ai.tasks.${value}`) }))}
                 disabled={busy || archived}
                 onChange={(value) => setTask(value as LearningTaskType)}
               />
@@ -239,7 +293,16 @@ export function LearningItemDetail({
               <p className="learning-inline-hint">{t("learning.ai.configureHint")}</p>
               <button className="secondary-button" type="button" onClick={onOpenAiSettings}>{t("learning.ai.openSettings")}</button>
             </div>}
-            {analyzing && <p className="learning-inline-hint" role="status">{t("learning.ai.analyzing")}</p>}
+            {analyzing && (
+              <div className="learning-analyzing-row">
+                <p className="learning-inline-hint" role="status">{t("learning.ai.analyzing")}</p>
+                {workspace.cancelAnalysis && (
+                  <button className="secondary-button" type="button" onClick={() => workspace.cancelAnalysis(item.id)}>
+                    {t("common.cancel")}
+                  </button>
+                )}
+              </div>
+            )}
             {item.analysis && (
               <>
                 <div className="learning-focus-actions" role="group" aria-label={t("learning.ai.quickFocus")}>
@@ -247,6 +310,11 @@ export function LearningItemDetail({
                   {(["simpler", "examples", "compare"] as const).map((focus) => (
                     <button key={focus} type="button" disabled={analysisDisabled} onClick={() => void analyze(item.analysis!.task_type, focus)}>{t(`learning.ai.focus.${focus}`)}</button>
                   ))}
+                  <AppendAnalysisControl
+                    analysis={item.analysis}
+                    disabled={busy || archived || !workingText.trim()}
+                    onAppend={(target, sections) => void appendAnalysisToCard(target, sections)}
+                  />
                 </div>
                 {(item.analysis_stale || workingTextDirty) && <p className="learning-stale-notice" role="status">
                   <TriangleAlert size={14} aria-hidden="true" />
@@ -265,4 +333,17 @@ export function LearningItemDetail({
       <ConfirmDialog open={confirmDelete} title={t("learning.actions.delete")} message={t("learning.actions.deleteConfirm")} confirmLabel={t("learning.actions.delete")} busy={deleting} icon={<Trash2 size={16} />} onClose={() => setConfirmDelete(false)} onConfirm={deleteItem} />
     </div>
   );
+}
+
+function renderHighlightedText(text: string, term: string) {
+  if (/^[A-Za-z0-9'-]+$/.test(term)) {
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = new RegExp(`((?<![A-Za-z0-9'])${escaped}(?![A-Za-z0-9']))`, "gi");
+    return text.split(pattern).map((part, index) => (
+      index % 2 === 1 ? <mark key={index}>{part}</mark> : <span key={index}>{part}</span>
+    ));
+  }
+  return text.split(term).map((part, index) => (
+    <span key={index}>{index > 0 && <mark>{term}</mark>}{part}</span>
+  ));
 }

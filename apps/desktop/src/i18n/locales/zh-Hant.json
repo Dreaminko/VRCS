@@ -584,6 +584,7 @@
         "tasks": {
           "contextual_word_explanation": "根據語境解釋詞語",
           "sentence_analysis": "分析句子",
+          "word_for_word_breakdown": "逐詞拆解",
           "session_review": "對話回顧"
         },
         "levels": {
@@ -600,12 +601,15 @@
         "stale": "正文已修改，請重新分析以更新結果。",
         "title": "AI 分析結果",
         "summary": "摘要",
+        "sentenceTranslation": "整句翻譯",
         "currentMeaning": "在這句話中的意思",
         "baseForm": "原形",
         "partOfSpeech": "詞性",
         "register": "語域",
         "segments": "句子拆解",
+        "wordBreakdown": "逐詞對照釋義",
         "grammarPoints": "語法點",
+        "grammarSuffixNotes": "語法與詞綴說明",
         "uncertainties": "需要留意",
         "memoryTip": "記憶提示",
         "examples": "例句",
@@ -620,8 +624,23 @@
         "types": {
           "vocabulary": "詞彙卡",
           "sentence": "句型卡",
+          "wordForWordBreakdown": "逐詞拆解卡",
           "fillBlank": "填空卡"
         },
+        "sections": {
+          "sentenceAndTranslation": "原句與譯文",
+          "wordBreakdown": "逐詞拆解",
+          "grammarSuffixNotes": "語法與詞綴說明"
+        },
+        "appendAnalysisBack": "追加 AI 分析至背面",
+        "appendAnalysisFront": "追加 AI 分析至正面",
+        "appendAnalysisMenu": "選擇要追加的分析區塊與目標位置",
+        "appendedBack": "已追加至背面，可直接在下方編輯刪減。",
+        "appendedFront": "已追加至正面，可直接在下方編輯刪減。",
+        "appendDuplicate": "目前欄位已包含這段分析內容。",
+        "appendTruncated": "已追加分析，超出字元上限部分已截斷。",
+        "undoAppend": "復原追加",
+        "generateBreakdownWithAi": "AI 逐詞拆解並填入",
         "create": "製作卡片",
         "saveAndCreate": "儲存並製作卡片",
         "openDraft": "繼續編輯卡片",
@@ -654,6 +673,7 @@
       "dialogLabel": "{{term}} 的辭典釋義",
       "close": "關閉辭典",
       "noDefinitions": "已匯入的辭典中沒有釋義。",
+      "showMore": "展開其餘 {{count}} 筆",
       "context": "原文語境",
       "learning": {
         "add": "加入學習",

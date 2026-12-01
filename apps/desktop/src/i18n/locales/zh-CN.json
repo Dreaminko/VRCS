@@ -584,6 +584,7 @@
         "tasks": {
           "contextual_word_explanation": "词语解释",
           "sentence_analysis": "句型解析",
+          "word_for_word_breakdown": "逐词拆解",
           "session_review": "对话回顾"
         },
         "levels": {
@@ -600,12 +601,15 @@
         "stale": "正文已修改，请重新分析以更新结果。",
         "title": "AI 分析结果",
         "summary": "摘要",
+        "sentenceTranslation": "整句翻译",
         "currentMeaning": "在这句话中的意思",
         "baseForm": "原形",
         "partOfSpeech": "词性",
         "register": "语域",
         "segments": "句子拆解",
+        "wordBreakdown": "逐词对照释义",
         "grammarPoints": "语法点",
+        "grammarSuffixNotes": "语法与词缀说明",
         "uncertainties": "需要留意",
         "memoryTip": "记忆提示",
         "examples": "例句",
@@ -620,8 +624,23 @@
         "types": {
           "vocabulary": "词汇卡",
           "sentence": "句型卡",
+          "wordForWordBreakdown": "逐词拆解卡",
           "fillBlank": "完形填空卡"
         },
+        "sections": {
+          "sentenceAndTranslation": "原句与译文",
+          "wordBreakdown": "逐词拆解",
+          "grammarSuffixNotes": "语法与词缀说明"
+        },
+        "appendAnalysisBack": "追加 AI 分析到背面",
+        "appendAnalysisFront": "追加 AI 分析到正面",
+        "appendAnalysisMenu": "选择要追加的分析区块与目标位置",
+        "appendedBack": "已追加到背面，可直接在下方编辑删减。",
+        "appendedFront": "已追加到正面，可直接在下方编辑删减。",
+        "appendDuplicate": "当前字段已包含这段分析内容。",
+        "appendTruncated": "已追加分析，超出字符上限部分已截断。",
+        "undoAppend": "撤销追加",
+        "generateBreakdownWithAi": "AI 逐词拆解并填充",
         "create": "制作卡片",
         "saveAndCreate": "保存并制作卡片",
         "openDraft": "继续编辑卡片",
@@ -654,6 +673,7 @@
       "dialogLabel": "{{term}} 的词典解释",
       "close": "关闭词典",
       "noDefinitions": "已导入的词典中暂无释义。",
+      "showMore": "展开其余 {{count}} 条",
       "context": "原始语境",
       "learning": {
         "add": "加入学习",

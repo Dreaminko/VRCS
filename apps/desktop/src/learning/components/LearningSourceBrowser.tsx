@@ -30,6 +30,8 @@ import type { Subtitle } from "../../subtitles/types";
 import { contentLanguageTag } from "../../app/ui-language";
 import { DropdownField } from "../../shared/ui/DropdownField";
 
+const MAX_SELECTION_SUBTITLES = 200;
+
 const KNOWN_LANGUAGE_LABEL_KEYS: Record<string, string> = {
   ja: "languages.japanese",
   en: "languages.english",
@@ -133,12 +135,15 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
 
   const filtered = useMemo(() => {
     const now = Date.now();
+    const todayStart = new Date(now);
+    todayStart.setHours(0, 0, 0, 0);
+    const todayStartMs = todayStart.getTime();
     const normalizedQuery = query.trim().toLocaleLowerCase();
     return displayedSubtitles.filter((subtitle) => {
       if (subtitle.id === null) return false;
       if (language !== "all" && subtitle.language !== language) return false;
       if (source !== "all" && (subtitle.source ?? "speaker") !== source) return false;
-      if (range === "today" && now - new Date(subtitle.created_at).getTime() > 86_400_000) return false;
+      if (range === "today" && new Date(subtitle.created_at).getTime() < todayStartMs) return false;
       if (range === "week" && now - new Date(subtitle.created_at).getTime() > 604_800_000) return false;
       if (normalizedQuery) {
         const searchable = [subtitle.text, ...subtitle.translations.map((translation) => translation.text)]
@@ -200,11 +205,13 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
   const selectionKey = subtitleSelectionLearningKey(selectedIds);
   const selectionBusy = workspace.isCollecting(selectionKey);
   const allFilteredSelected = useMemo(() => {
+    if (selectedIds.size >= MAX_SELECTION_SUBTITLES) return true;
     let selectableCount = 0;
     for (const subtitle of filtered) {
       if (subtitle.id === null) continue;
       selectableCount += 1;
       if (!selectedIds.has(subtitle.id)) return false;
+      if (selectableCount >= MAX_SELECTION_SUBTITLES) return true;
     }
     return selectableCount > 0;
   }, [filtered, selectedIds]);
@@ -357,6 +364,7 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
             onClick={() => setSelectedIds((current) => {
               const next = new Set(current);
               for (const subtitle of filtered) {
+                if (next.size >= MAX_SELECTION_SUBTITLES) break;
                 if (subtitle.id !== null) next.add(subtitle.id);
               }
               return next;

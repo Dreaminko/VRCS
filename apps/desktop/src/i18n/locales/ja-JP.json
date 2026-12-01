@@ -584,6 +584,7 @@
         "tasks": {
           "contextual_word_explanation": "文脈に沿って単語を説明",
           "sentence_analysis": "文型を解析",
+          "word_for_word_breakdown": "語句ごとの分解",
           "session_review": "会話を振り返る"
         },
         "levels": {
@@ -600,12 +601,15 @@
         "stale": "本文が変更されています。再分析して結果を更新してください。",
         "title": "AI 分析結果",
         "summary": "要約",
+        "sentenceTranslation": "文全体の訳",
         "currentMeaning": "この文での意味",
         "baseForm": "基本形",
         "partOfSpeech": "品詞",
         "register": "使用域",
         "segments": "文の構造",
+        "wordBreakdown": "語句ごとの対照訳",
         "grammarPoints": "文法ポイント",
+        "grammarSuffixNotes": "文法・活用・語尾解説",
         "uncertainties": "注意点",
         "memoryTip": "記憶のヒント",
         "examples": "例文",
@@ -620,8 +624,23 @@
         "types": {
           "vocabulary": "単語カード",
           "sentence": "文型カード",
+          "wordForWordBreakdown": "逐語分解カード",
           "fillBlank": "穴埋めカード"
         },
+        "sections": {
+          "sentenceAndTranslation": "原文と訳文",
+          "wordBreakdown": "語句ごとの分解",
+          "grammarSuffixNotes": "文法・活用・語尾解説"
+        },
+        "appendAnalysisBack": "AI 分析を裏面に追記",
+        "appendAnalysisFront": "AI 分析を表面に追記",
+        "appendAnalysisMenu": "追記する分析項目と追加先を選択",
+        "appendedBack": "裏面に追記しました。下でそのまま編集・削除できます。",
+        "appendedFront": "表面に追記しました。下でそのまま編集・削除できます。",
+        "appendDuplicate": "この項目にはすでに同じ分析内容が含まれています。",
+        "appendTruncated": "分析を追記しました（文字数上限を超えた分は省略されました）。",
+        "undoAppend": "追記を取り消す",
+        "generateBreakdownWithAi": "AI で逐語分解して入力",
         "create": "カードを作成",
         "saveAndCreate": "保存してカードを作成",
         "openDraft": "カードの編集を続ける",
@@ -654,6 +673,7 @@
       "dialogLabel": "{{term}} の辞書定義",
       "close": "辞書を閉じる",
       "noDefinitions": "インポート済みの辞書に定義がありません。",
+      "showMore": "さらに {{count}} 件表示",
       "context": "元の文脈",
       "learning": {
         "add": "学習に追加",

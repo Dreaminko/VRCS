@@ -28,8 +28,12 @@ export function LearningInbox({
   onOpenMaterials: () => void;
 }) {
   const { t } = useTranslation();
-  const [query, setQuery] = useState("");
-  const [kindFilter, setKindFilter] = useState<LearningItemKind | "all">("all");
+  const [localQuery, setLocalQuery] = useState("");
+  const [localKindFilter, setLocalKindFilter] = useState<LearningItemKind | "all">("all");
+  const query = workspace.searchQuery ?? localQuery;
+  const setQuery = workspace.setSearchQuery ?? setLocalQuery;
+  const kindFilter = workspace.kindFilter ?? localKindFilter;
+  const setKindFilter = workspace.setKindFilter ?? setLocalKindFilter;
   const [view, setView] = useState<"study" | "card">("study");
   const detailPaneRef = useRef<HTMLElement>(null);
   const detailScrollRef = useRef<HTMLDivElement>(null);
@@ -54,7 +58,7 @@ export function LearningInbox({
       revealedSelectionIdRef.current = nextFiltered[0].id;
       workspace.setSelectedId(nextFiltered[0].id);
     }
-  }, [workspace.items, workspace.selectedId, workspace.setSelectedId]);
+  }, [setKindFilter, setQuery, workspace.items, workspace.selectedId, workspace.setSelectedId]);
 
   // Reveal items opened from another page once items finish loading.
   useEffect(() => {
@@ -70,7 +74,7 @@ export function LearningInbox({
       setQuery("");
       setKindFilter("all");
     }
-  }, [filteredItems, workspace.items, workspace.selectedId]);
+  }, [filteredItems, setKindFilter, setQuery, workspace.items, workspace.selectedId]);
 
   useLayoutEffect(() => {
     if (visible && detailScrollRef.current) {
@@ -163,10 +167,40 @@ export function LearningInbox({
               </div>
             </div>
           </div>
-          {workspace.hasMore && <p className="learning-inline-hint">{t("learning.inbox.searchLoadedOnly")}</p>}
         </div>
-        {workspace.error && <p className="learning-error" role="alert">{workspace.error}</p>}
-        <div className="learning-item-list" ref={listRef}>
+        {workspace.error && (
+          <div className="learning-error learning-error-dismissible" role="alert">
+            <span>{workspace.error}</span>
+            {workspace.clearError && (
+              <button
+                type="button"
+                aria-label={t("common.close")}
+                onClick={workspace.clearError}
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+        )}
+        <div
+          className="learning-item-list"
+          ref={listRef}
+          onKeyDown={(event) => {
+            if ((event.key !== "ArrowDown" && event.key !== "ArrowUp") || !filteredItems.length) return;
+            event.preventDefault();
+            const currentIndex = filteredItems.findIndex((candidate) => candidate.id === item?.id);
+            const delta = event.key === "ArrowDown" ? 1 : -1;
+            const nextIndex = currentIndex < 0
+              ? 0
+              : Math.max(0, Math.min(filteredItems.length - 1, currentIndex + delta));
+            const nextItem = filteredItems[nextIndex];
+            if (!nextItem) return;
+            workspace.setSelectedId(nextItem.id);
+            requestAnimationFrame(() => {
+              listRef.current?.querySelectorAll<HTMLButtonElement>(".learning-item-row")[nextIndex]?.focus();
+            });
+          }}
+        >
           {workspace.loading ? (
             <div className="learning-empty" role="status"><RefreshCw className="learning-spin" size={20} /><p>{t("common.loading")}</p></div>
           ) : filteredItems.length ? (

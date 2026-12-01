@@ -21,6 +21,7 @@ export function LearningAnalysisView({
   const grammarPoints = analysis.grammar_points.filter((point) => point.form || point.meaning || point.note);
   const examples = analysis.examples.filter((example) => example.source || example.translation);
   const uncertainties = analysis.uncertainties.filter(Boolean);
+  const isBreakdown = analysis.task_type === "word_for_word_breakdown";
 
   return (
     <section className="learning-analysis" aria-label={t("learning.analysis.title")}>
@@ -29,6 +30,10 @@ export function LearningAnalysisView({
           <h3>{t("learning.analysis.title")}</h3>
         </div>
       )}
+      {analysis.sentence_translation && <div className="learning-analysis-summary learning-analysis-meaning">
+        <h4>{t("learning.analysis.sentenceTranslation")}</h4>
+        <p>{analysis.sentence_translation}</p>
+      </div>}
       {analysis.current_meaning && <div className="learning-analysis-summary learning-analysis-meaning">
         <h4>{t("learning.analysis.currentMeaning")}</h4>
         <p>{analysis.current_meaning}</p>
@@ -44,11 +49,12 @@ export function LearningAnalysisView({
       )}
       {segments.length > 0 && (
         <section className="learning-analysis-block">
-          <h4>{t("learning.analysis.segments")}</h4>
+          <h4>{t(isBreakdown ? "learning.analysis.wordBreakdown" : "learning.analysis.segments")}</h4>
           <ol className="learning-analysis-segments">
             {segments.map((segment, index) => <li key={index}>
               <div className="learning-analysis-term">
                 {segment.text && <strong>{segment.text}</strong>}
+                {segment.reading && <span className="learning-analysis-reading">{segment.reading}</span>}
                 {segment.role && <span>{segment.role}</span>}
               </div>
               {segment.explanation && <p>{segment.explanation}</p>}
@@ -58,7 +64,7 @@ export function LearningAnalysisView({
       )}
       {grammarPoints.length > 0 && (
         <section className="learning-analysis-block">
-          <h4>{t("learning.analysis.grammarPoints")}</h4>
+          <h4>{t(isBreakdown ? "learning.analysis.grammarSuffixNotes" : "learning.analysis.grammarPoints")}</h4>
           <ul className="learning-analysis-entries">
             {grammarPoints.map((point, index) => <li key={index}>
               {point.form && <strong>{point.form}</strong>}
