@@ -8,6 +8,53 @@
 
 # Changelog
 
+## [0.4.7] - 2026-12-02
+
+#### Features & Improvements
+
+- **Learning card templates, custom analysis blocks & word-for-word breakdown**: Added a **word-for-word breakdown** analysis & Anki card mode (with segment readings, sentence translations, front notes, bulleted lists, and breakdown tags), customizable **Card Template Layouts** (`CardTemplateLayoutEditor`) supporting user-defined **custom analysis blocks**, inline card and per-block editing with `Ctrl/Cmd+S` saving, and a reorganized card editor header and toolbar.
+- **Learning language presets & server-backed inbox filtering**: Added **speaking and explanation language presets** with per-item overrides and one-click language swap. Added server-backed learning inbox kind and debounced text search filtering, cached tab state, local-midnight Today filtering, keyboard arrow navigation, request cancellation, and subtitle bubble retry error tooltips.
+- **Multi-turn Selection AI & dictionary lookup performance**: Added **multi-turn follow-up conversations** (up to 6 turns), cancellation, and markdown answers in `SelectionAiPopover`, while preserving AI thread and capture state across Dictionary/AI switches with direct **Open in Learning** navigation. Optimized Yomitan glossary normalization, index-backed prefix/deinflection SQLite queries, 5,000-row batched dictionary deletion, client lookup caching (64 entries), and expandable extra dictionary entries.
+- **Cloud ASR segmentation & idle session suspension**: Bypassed local Silero VAD and ONNX Runtime startup preparation for server-segmented (`ServerVad`) and continuous recognition services (preparing lazily only when switching to local VAD), hid unused local VAD controls and disabled auto-only language dropdowns in Recognition settings, and automatically suspended idle `ServerVad` streaming sessions after 30s with instant audio resume.
+- **Alibaba Cloud free-tier quota handling & guide links**: Detected Alibaba Cloud DashScope free-tier quota exhaustion (`asr.alibaba_free_tier_exhausted`), stopped automatic reconnect loops across single-stream and per-player pipelines, and surfaced diagnostic feedback with region-aware quota guide links in runtime banners and API Management tests ([@icrazt](https://github.com/icrazt), [#29](https://github.com/Dreaminko/VRCS/pull/29)).
+- **VRChat quit auto-archiving & leaner binary packaging**: Integrated `vrchat-output-log` to automatically archive the active non-empty conversation when VRChat exits. Switched ONNX Runtime (`ort`) to on-demand SHA-256 verified downloads via `DownloadSources`, stopped bundling `vulkan-1.dll` in favor of the system Vulkan loader, switched Windows release installers to `downloadBootstrapper`, upgraded `cosmic-text` to `0.18` with build-time locale subsets, and enabled `opt-level = "s"` with fat LTO to shrink release binaries.
+
+#### Bug Fixes & Improvements
+
+- **Dialog dropdown layering, popover tracking & build fixes**: Automatically elevated floating `DropdownField` menus inside `[role=dialog]` modals, smoothed `requestAnimationFrame` anchor updates on selection and subtitle popovers while ignoring internal scrolls, removed redundant release note bullets from update settings, fixed Linux `OnceLock` conditional compilation in `ort_runtime`, restored workspace `rustfmt` compliance ([@icrazt](https://github.com/icrazt), [#30](https://github.com/Dreaminko/VRCS/pull/30)), and refreshed README feature organization across all four languages.
+
+---
+
+#### 新功能与体验优化
+
+- **学习制卡模板、自定义解析块与逐词拆解**：新增 **逐词拆解** 解析与 Anki 制卡模式（支持分段读音、整句翻译、正面注释、项目符号列表与拆解标签）；新增可自定义的 **卡片模板布局编辑器** 与用户自定义 **解析块**，支持卡片及单个解析块的内联编辑、`Ctrl/Cmd+S` 快捷保存，并重构了卡片编辑器标题栏与工具栏操作布局。
+- **学习语言预设与服务端收件箱筛选**：新增 **口语与讲解语言预设**、单条记录语言覆盖及一键互换语种功能；新增服务端驱动的收件箱类型与防抖关键词搜索筛选、标签页状态缓存、本地零点“今天”筛选、方向键导航、请求取消以及字幕气泡重试失败提示。
+- **划词 AI 多轮追问与词典查询性能优化**：为划词 AI 浮窗新增 **多轮追问**（最多 6 轮对话上下文）、请求取消与 Markdown 回答渲染，并在切换词典／AI 浮窗时保留对话与收藏状态且支持一键 **在学习页面打开**。优化了 Yomitan 释义空白规范化、基于索引的前缀与变形词批量 SQLite 查询、5,000 行分批删词典、前端 64 条缓存以及词典更多释义展开。
+- **云端 ASR 分段直连与空闲会话挂起**：针对服务端分段（`ServerVad`）和连续识别服务在启动时跳过本地 Silero VAD 与 ONNX Runtime 准备（仅在切换回本地 VAD 时按需准备），在识别设置中隐藏不适用的本地 VAD 选项并将仅支持自动检测的语言下拉框精简为说明提示；空闲 `ServerVad` 流式会话将在 30 秒无语音和转写更新后自动挂起并在有音频时立即恢复。
+- **阿里云免费额度耗尽处理与指引**：精确识别阿里云 DashScope 免费额度耗尽错误（`asr.alibaba_free_tier_exhausted`），在单流与分玩家管线中立即停止无效重连，并在主界面错误横幅与 API 管理测试中显示区分中国大陆／国际版的额度指引链接（[@icrazt](https://github.com/icrazt)，[#29](https://github.com/Dreaminko/VRCS/pull/29)）。
+- **VRChat 退出自动归档与安装包瘦身**：接入 `vrchat-output-log` 监听应用退出事件，在 VRChat 关闭时自动归档当前非空对话；将 ONNX Runtime（`ort`）改为通过 `DownloadSources` 按需下载并校验 SHA-256，移除随包捆绑的 `vulkan-1.dll` 以改用系统 Vulkan 加载器，Windows 安装包改用 `downloadBootstrapper`，升级 `cosmic-text` 至 `0.18` 并采用构建期语言子集嵌入与 `opt-level = "s"` + Fat LTO，显著减小构建体积。
+
+#### 问题修复与体验改进
+
+- **弹窗下拉菜单层级、浮窗锚点跟踪与构建修复**：自动提升 `[role=dialog]` 弹窗内 `DropdownField` 浮动菜单层级以解决遮挡问题；通过 `requestAnimationFrame` 平滑同步划词与字幕解析浮窗位置并忽略内部滚动；移除更新设置中的冗余预览条目，修复 `ort_runtime` 在非 Windows 平台下的条件编译，恢复工作区 `rustfmt` 格式检查（[@icrazt](https://github.com/icrazt)，[#30](https://github.com/Dreaminko/VRCS/pull/30)），并优化了四语 README 的功能结构与折叠展示。
+
+---
+
+#### 新機能と改善
+
+- **学習カードテンプレート・カスタム解析ブロック・逐語解説**: 分節読み仮名、文全体の翻訳、表面ノート、箇条書き、専用タグに対応した **逐語解説** 解析および Anki カード生成モードを追加しました。また、項目順や表示をカスタマイズできる **カードテンプレート編集** とユーザー定義の **カスタム解析ブロック**、カード／ブロック単位のインライン編集（`Ctrl/Cmd+S` 保存対応）、および整理されたエディターヘッダー・ツールバーを実装しました。
+- **学習言語プリセットとサーバー側受信トレイ絞り込み**: **発話言語・解説言語プリセット**、アイテムごとの個別言語設定、ワンクリック言語入れ替えを追加しました。さらにサーバー側での種別・デバウンス検索フィルタリング、タブ状態キャッシュ、ローカル時刻基準の「今日」フィルター、矢印キー移動、解析キャンセル、字幕バブルの再試行エラーツールチップに対応しました。
+- **選択テキスト AI のマルチターン質問と辞書検索の高速化**: 選択 AI ポップオーバーで **マルチターン追質問**（最大 6 ターン）、リクエストキャンセル、Markdown 回答表示に対応し、辞書／AI 切り替え時の会話・学習保存状態の保持と **学習画面で開く** 導線を追加しました。Yomitan 空白正規化、インデックス活用の前方一致・活用形一括 SQLite 検索、5,000 件バッチ削除、フロントエンド 64 件キャッシュ、追加候補の展開により辞書応答性を大幅に向上しています。
+- **クラウド ASR セグメンテーション連携と待機セッション自動休止**: サーバー側区間分割（`ServerVad`）および連続認識サービス利用時に起動時のローカル Silero VAD と ONNX Runtime 準備をスキップし（ローカル VAD 切り替え時のみ遅延準備）、認識設定から不要なローカル VAD 設定と自動検出専用言語の無効ドロップダウンを整理しました。また、発話・文字起こし更新のない待機 `ServerVad` セッションを 30 秒後に自動休止し、音声入力時に即座に再開するようにしました。
+- **Alibaba Cloud 無料枠上限の検出と案内リンク**: DashScope の無料枠枯渇（`asr.alibaba_free_tier_exhausted`）を検出して単一ストリーム／プレイヤー別パイプラインの不要な再接続ループを停止し、エラーバナーと API 管理の接続テストにリージョン別の案内ガイドリンクを表示するようにしました（[@icrazt](https://github.com/icrazt), [#29](https://github.com/Dreaminko/VRCS/pull/29)）。
+- **VRChat 終了時の自動アーカイブとバイナリ軽量化**: `vrchat-output-log` を導入し、VRChat 終了時に空でない現在の会話を自動アーカイブするようにしました。さらに ONNX Runtime（`ort`）を `DownloadSources` 経由の SHA-256 検証付きオンデマンドダウンロードへ移行し、同梱の `vulkan-1.dll` 配布を廃止してシステム Vulkan ローダーを使用、Windows インストーラーを `downloadBootstrapper` へ変更、`cosmic-text` 0.18 更新・ビルド時ロケールサブセット抽出・`opt-level = "s"` + Fat LTO により配布サイズを削減しました。
+
+#### 不具合修正と改善
+
+- **ダイアログ内ドロップダウン階層・追従改善・ビルド修正**: `[role=dialog]` 内の `DropdownField` メニューが最前面に表示されるよう自動調整し、選択・字幕解析ポップオーバーの `requestAnimationFrame` 位置追従を内部スクロール除外で安定化しました。また、更新設定の冗長なプレビュー箇条書きを削除し、`ort_runtime` の非 Windows 環境向け条件付きコンパイル修正、ワークスペースの `rustfmt` 準拠復元（[@icrazt](https://github.com/icrazt), [#30](https://github.com/Dreaminko/VRCS/pull/30)）、および 4 言語 README の構成整理を実施しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.4.6...0.4.7](https://github.com/Dreaminko/VRCS/compare/0.4.6...0.4.7)
+
 ## [0.4.6] - 2026-11-30
 
 #### Features & Improvements
