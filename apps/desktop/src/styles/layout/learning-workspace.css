@@ -363,7 +363,8 @@
 .learning-section-heading h3 { margin: 0; font-size: 14px; }
 .learning-section-heading p { margin: 3px 0 0; color: var(--text-quiet); font-size: 10px; }
 .learning-section-heading > span,
-.learning-section-heading-actions > span { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border-radius: var(--radius-pill); color: var(--primary-ink); background: var(--primary-softer); font-size: 9px; }
+.learning-section-heading-actions > span,
+.learning-card-note-badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; border-radius: var(--radius-pill); color: var(--primary-ink); background: var(--primary-softer); font-size: 9px; }
 .learning-section-heading .secondary-button { min-height: 30px; padding: 0 9px; font-size: 11px; }
 
 .api-profile-dialog.learning-settings-dialog { width: min(860px, 100%); max-height: min(88vh, 840px); }
@@ -530,15 +531,51 @@
 .learning-analysis-caveats li { color: var(--text-secondary); font-size: 12px; }
 .learning-analysis-meta { margin: 0; overflow-wrap: anywhere; color: var(--text-quiet); font: 10px/1.5 var(--font-mono); }
 
-.learning-card-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.learning-card-heading {
+  align-items: center;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.learning-card-heading-copy { min-width: 0; flex: 1 1 200px; }
+.learning-card-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.learning-card-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 12px;
+}
 .learning-card-section { transform-origin: 50% 32px; }
-.learning-card-type-field { min-width: 150px; width: min(210px, 48%); }
-.learning-workspace .learning-card-toolbar :is(.primary-button, .secondary-button) { height: 36px; min-height: 36px; padding: 0 12px; font-size: 12px; }
+.learning-card-type-field { flex: 1 1 200px; min-width: 180px; max-width: 280px; }
+.learning-card-type-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.learning-card-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+.learning-workspace .learning-card-toolbar :is(.primary-button, .secondary-button),
+.learning-workspace .learning-card-actions :is(.primary-button, .secondary-button) {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .learning-workspace .learning-template-settings-btn { width: 36px; height: 36px; min-height: 36px; padding: 0; }
 .learning-card-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-content: start; }
-.learning-card-action-bar { display: grid; gap: 8px; }
-.learning-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.learning-workspace .learning-card-actions :is(.primary-button, .secondary-button) { height: 34px; min-height: 34px; padding: 0 12px; font-size: 12px; }
+.learning-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+.learning-card-feedback { display: grid; gap: 6px; }
 .learning-append-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .learning-append-feedback .secondary-button { min-height: 26px; padding: 0 8px; font-size: 11px; }
 
@@ -1169,10 +1206,14 @@
   .learning-card-form { grid-template-columns: 1fr; }
   .learning-ai-language-bar { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .learning-level-field { grid-column: 1 / -1; }
+  .learning-card-heading { align-items: stretch; }
   .learning-card-toolbar { flex-wrap: wrap; }
-  .learning-card-type-field { width: 100%; }
-  .learning-card-actions, .learning-copy-actions { justify-content: stretch; }
-  .learning-card-actions button, .learning-copy-actions button { flex: 1; }
+  .learning-card-type-field { flex-basis: 100%; max-width: none; width: 100%; }
+  .learning-card-toolbar-actions { width: 100%; justify-content: stretch; margin-left: 0; }
+  .learning-card-toolbar-actions button { flex: 1 1 auto; }
+  .learning-card-actions { width: 100%; justify-content: stretch; margin-left: 0; }
+  .learning-copy-actions { justify-content: stretch; }
+  .learning-card-actions button, .learning-copy-actions button { flex: 1 1 auto; }
   .learning-selection-bar { align-items: flex-start; flex-direction: column; }
   .learning-selection-actions { width: 100%; flex-wrap: wrap; }
   .learning-selection-actions .primary-button { margin-left: auto; }

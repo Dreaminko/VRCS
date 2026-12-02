@@ -218,107 +218,143 @@ export function LearningCardEditor({
         }
       }}
     >
-      <div className="learning-section-heading">
-        <div>
-          <h3>{t("learning.card.title")}</h3>
+      <div className="learning-section-heading learning-card-heading">
+        <div className="learning-card-heading-copy">
+          <div className="learning-card-title-row">
+            <h3>{t("learning.card.title")}</h3>
+            {item.anki_note_id !== null && (
+              <span className="learning-card-note-badge">
+                <Check size={12} aria-hidden="true" />
+                {t("learning.card.noteId", { id: item.anki_note_id })}
+              </span>
+            )}
+          </div>
           <p>{t("learning.card.description")}</p>
         </div>
-        {item.anki_note_id !== null && <span><Check size={13} />{t("learning.card.noteId", { id: item.anki_note_id })}</span>}
+        {draft && (
+          <div className="learning-card-actions">
+            <button
+              className={needsSave ? "primary-button" : "secondary-button"}
+              type="button"
+              aria-busy={saving}
+              disabled={!canSave}
+              onClick={() => void save()}
+            >
+              {saving ? <RefreshCw className="learning-spin" size={14} /> : <Save size={14} />}
+              {t("learning.card.save")}
+            </button>
+            {ankiAvailable && (
+              <button
+                className={needsSave ? "secondary-button" : "primary-button"}
+                type="button"
+                aria-busy={exporting}
+                disabled={disabled || needsSave || !ankiEnabled || ankiSynced || invalidDraft}
+                onClick={() => void workspace.exportItem(item.id)}
+              >
+                {exporting ? <RefreshCw className="learning-spin" size={14} /> : ankiSynced ? <Check size={14} /> : <PlusCircle size={14} />}
+                {t(item.anki_note_id === null ? "learning.card.export" : ankiSynced ? "learning.card.exported" : "learning.card.update")}
+              </button>
+            )}
+          </div>
+        )}
       </div>
       <div className="learning-card-toolbar">
         <div className="learning-control-field learning-card-type-field">
           <span>{t("learning.card.type")}</span>
-          <DropdownField
-            compact
-            floating
-            label={t("learning.card.type")}
-            value={activeTemplate.selectionKey}
-            options={cardTypeOptions(t, customCardTemplates)}
-            disabled={disabled}
-            onChange={(value) => {
-              const next = resolveCardTemplateSelection(value, cardTemplates, customCardTemplates);
-              editor.setTemplate(next.cardType, next.templateId);
-            }}
-          />
+          <div className="learning-card-type-controls">
+            <DropdownField
+              compact
+              floating
+              label={t("learning.card.type")}
+              value={activeTemplate.selectionKey}
+              options={cardTypeOptions(t, customCardTemplates)}
+              disabled={disabled}
+              onChange={(value) => {
+                const next = resolveCardTemplateSelection(value, cardTemplates, customCardTemplates);
+                editor.setTemplate(next.cardType, next.templateId);
+              }}
+            />
+            <button
+              className="secondary-button learning-template-settings-btn"
+              type="button"
+              disabled={disabled}
+              aria-label={t("learning.card.templates.customize")}
+              data-tooltip={t("learning.card.templates.customize")}
+              onClick={() => onOpenCardTemplates?.(activeTemplate.selectionKey)}
+            >
+              <LayoutTemplate size={14} aria-hidden="true" />
+            </button>
+          </div>
         </div>
-        <button
-          className="secondary-button learning-template-settings-btn"
-          type="button"
-          disabled={disabled}
-          aria-label={t("learning.card.templates.customize")}
-          data-tooltip={t("learning.card.templates.customize")}
-          onClick={() => onOpenCardTemplates?.(activeTemplate.selectionKey)}
-        >
-          <LayoutTemplate size={14} aria-hidden="true" />
-        </button>
-        <button
-          className={draft ? "secondary-button" : "primary-button"}
-          type="button"
-          aria-busy={generating}
-          disabled={disabled || !workingText.trim()}
-          onClick={() => void generate()}
-        >
-          {generating ? <RefreshCw className="learning-spin" size={15} /> : <PlusCircle size={15} />}
-          {t(generating ? "common.loading" : draft ? "learning.card.regenerate" : "learning.card.generate")}
-        </button>
-        {activeTemplate.selectionKey === "word_for_word_breakdown" && !hasFreshBreakdown && canUseAi && (
+        <div className="learning-card-toolbar-actions">
+          {draft && item.analysis && (
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={disabled}
+              onClick={appendAnalysis}
+            >
+              <Plus size={14} aria-hidden="true" />
+              {t("learning.card.appendAnalysis")}
+            </button>
+          )}
+          {activeTemplate.selectionKey === "word_for_word_breakdown" && !hasFreshBreakdown && canUseAi && (
+            <button
+              className="secondary-button"
+              type="button"
+              aria-busy={analyzing}
+              disabled={disabled || !workingText.trim()}
+              onClick={() => void generateBreakdownWithAi()}
+            >
+              {analyzing ? <RefreshCw className="learning-spin" size={14} /> : <Sparkles size={14} />}
+              {t(analyzing ? "learning.ai.analyzing" : "learning.card.generateBreakdownWithAi")}
+            </button>
+          )}
           <button
-            className="secondary-button"
+            className={draft ? "secondary-button" : "primary-button"}
             type="button"
-            aria-busy={analyzing}
+            aria-busy={generating}
             disabled={disabled || !workingText.trim()}
-            onClick={() => void generateBreakdownWithAi()}
+            onClick={() => void generate()}
           >
-            {analyzing ? <RefreshCw className="learning-spin" size={14} /> : <Sparkles size={14} />}
-            {t(analyzing ? "learning.ai.analyzing" : "learning.card.generateBreakdownWithAi")}
+            {generating ? (
+              <RefreshCw className="learning-spin" size={14} />
+            ) : draft ? (
+              <RefreshCw size={14} />
+            ) : (
+              <PlusCircle size={14} />
+            )}
+            {t(generating ? "common.loading" : draft ? "learning.card.regenerate" : "learning.card.generate")}
           </button>
-        )}
+        </div>
       </div>
       {draft ? (
         <>
-          <div className="learning-card-action-bar">
-            <div className="learning-card-actions">
-              <button className={needsSave ? "primary-button" : "secondary-button"} type="button" aria-busy={saving} disabled={!canSave} onClick={() => void save()}>
-                {saving ? <RefreshCw className="learning-spin" size={15} /> : <Save size={15} />}{t("learning.card.save")}
-              </button>
-              {ankiAvailable && <button className={needsSave ? "secondary-button" : "primary-button"} type="button" aria-busy={exporting} disabled={disabled || needsSave || !ankiEnabled || ankiSynced || invalidDraft} onClick={() => void workspace.exportItem(item.id)}>
-                {exporting ? <RefreshCw className="learning-spin" size={15} /> : ankiSynced ? <Check size={15} /> : <PlusCircle size={15} />}
-                {t(item.anki_note_id === null ? "learning.card.export" : ankiSynced ? "learning.card.exported" : "learning.card.update")}
-              </button>}
-              {item.analysis && (
-                <button
-                  className="secondary-button"
-                  type="button"
-                  disabled={disabled}
-                  onClick={appendAnalysis}
-                >
-                  <Plus size={14} aria-hidden="true" />
-                  {t("learning.card.appendAnalysis")}
-                </button>
+          {(appendFeedback || exportHint) && (
+            <div className="learning-card-feedback">
+              {appendFeedback && (
+                <div className="learning-append-feedback" role="status">
+                  <span className="learning-inline-hint">{t(appendFeedback.statusKey)}</span>
+                  {appendFeedback.statusKey !== "learning.card.appendDuplicate" && (
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => {
+                        setEditingBlock(null);
+                        workspace.editItem(item.id, { draft: appendFeedback.draft });
+                        onAppendFeedbackChange(null);
+                      }}
+                    >
+                      <RotateCcw size={13} aria-hidden="true" />
+                      {t("learning.card.undoAppend")}
+                    </button>
+                  )}
+                </div>
               )}
+              {exportHint && <p className="learning-inline-hint" role="status">{t(exportHint)}</p>}
             </div>
-            {appendFeedback && (
-              <div className="learning-append-feedback" role="status">
-                <span className="learning-inline-hint">{t(appendFeedback.statusKey)}</span>
-                {appendFeedback.statusKey !== "learning.card.appendDuplicate" && (
-                  <button
-                    className="secondary-button"
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => {
-                      setEditingBlock(null);
-                      workspace.editItem(item.id, { draft: appendFeedback.draft });
-                      onAppendFeedbackChange(null);
-                    }}
-                  >
-                    <RotateCcw size={13} aria-hidden="true" />
-                    {t("learning.card.undoAppend")}
-                  </button>
-                )}
-              </div>
-            )}
-            {exportHint && <p className="learning-inline-hint" role="status">{t(exportHint)}</p>}
-          </div>
+          )}
           <LearningCardPreview
             draft={draft}
             cardType={cardType}
