@@ -5,7 +5,7 @@ import { DEFAULT_CARD_TEMPLATES, cloneCardTemplateMap } from "../analysis-format
 import { normalizeLearningLanguage } from "../language-control";
 import { learningModelSelection } from "../../settings/model-selection";
 import type { Settings } from "../../settings/types";
-import type { CardTemplateLayout, CustomCardTemplate, LearningCardType } from "../types";
+import type { CardTemplateLayout, CustomCardBlock, CustomCardTemplate, LearningCardType } from "../types";
 import {
   learningPreferencesSnapshot, normalizeLearningLevel, readCardTemplatePreferences, readLearningPreferences,
   subscribeLearningPreferences, updateCardTemplatePreferences, updateLearningPreferences as setPreferences,
@@ -61,6 +61,7 @@ export function useLearningAiConfiguration(settings?: Settings | null) {
     })),
     cardTemplates: templates.cardTemplates,
     customCardTemplates: templates.customCardTemplates,
+    customCardBlocks: templates.customCardBlocks,
     setCardTemplate: (cardType: LearningCardType, layout: CardTemplateLayout) => updateCardTemplatePreferences((current) => {
       const nextTemplates = cloneCardTemplateMap(current.cardTemplates);
       nextTemplates[cardType] = layout;
@@ -84,6 +85,17 @@ export function useLearningAiConfiguration(settings?: Settings | null) {
     deleteCustomCardTemplate: (id: string) => updateCardTemplatePreferences((current) => ({
       ...current,
       customCardTemplates: current.customCardTemplates.filter((item) => item.id !== id),
+    })),
+    saveCustomCardBlock: (block: CustomCardBlock) => updateCardTemplatePreferences((current) => {
+      const exists = current.customCardBlocks.some((item) => item.id === block.id);
+      const customCardBlocks = exists
+        ? current.customCardBlocks.map((item) => (item.id === block.id ? block : item))
+        : [...current.customCardBlocks, block];
+      return { ...current, customCardBlocks };
+    }),
+    deleteCustomCardBlock: (id: string) => updateCardTemplatePreferences((current) => ({
+      ...current,
+      customCardBlocks: current.customCardBlocks.filter((item) => item.id !== id),
     })),
   };
 }

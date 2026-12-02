@@ -1,16 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, CreditCard, LayoutTemplate, Pencil, Plus, PlusCircle, RefreshCw, RotateCcw, Save, Sparkles } from "lucide-react";
+import { Check, ChevronDown, CreditCard, LayoutTemplate, Plus, PlusCircle, RefreshCw, RotateCcw, Save, Sparkles } from "lucide-react";
 
 import { prefersReducedMotion } from "../../app/app-motion";
 import {
   CARD_DEFINITION_MAX_LENGTH,
   CARD_TERM_MAX_LENGTH,
   DEFAULT_CARD_TEMPLATES,
+  type PreviewTextBlock,
   analysisFormatLabels,
   applyAnalysisLayoutToDraft,
+  parsePreviewBlocks,
   resolveCardTemplateSelection,
+  serializePreviewBlock,
   templateSelectionKey,
+  updatePreviewBlock,
 } from "../analysis-format";
 import { useLearningCardDraftEditor } from "../hooks/useLearningCardDraftEditor";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
@@ -27,6 +31,13 @@ export interface AppendFeedback {
   draft: LearningCardDraft;
   statusKey: string;
   focusTarget?: "front" | "back";
+}
+
+interface EditingBlockState {
+  field: "term" | "definition";
+  index: number;
+  blocks: PreviewTextBlock[];
+  value: string;
 }
 
 export function LearningCardEditor({
@@ -56,8 +67,9 @@ export function LearningCardEditor({
   const cardRef = useRef<HTMLElement>(null);
   const frontTextRef = useRef<HTMLTextAreaElement | null>(null);
   const backTextRef = useRef<HTMLTextAreaElement | null>(null);
+  const activeBlockTextRef = useRef<HTMLTextAreaElement | null>(null);
   const [back, setBack] = useState(false);
-  const [editingField, setEditingField] = useState<"term" | "definition" | null>(null);
+  const [editingBlock, setEditingBlock] = useState<EditingBlockState | null>(null);
   const [generation, setGeneration] = useState(0);
   const hasDraft = Boolean(draft);
   const prevHasDraftRef = useRef(hasDraft);
@@ -100,22 +112,40 @@ export function LearningCardEditor({
   }, [hasDraft, generation]);
 
   useEffect(() => {
+    setEditingBlock(null);
+  }, [item.id]);
+
+  useEffect(() => {
     const target = appendFeedback?.focusTarget;
     if (!target || !draft) return;
+    const field = target === "back" ? "definition" : "term";
+    const blocks = parsePreviewBlocks(draft[field]);
     setBack(target === "back");
-    setEditingField(target === "back" ? "definition" : "term");
+    if (blocks.length > 0) {
+      const index = blocks.length - 1;
+      setEditingBlock({
+        field,
+        index,
+        blocks,
+        value: blocks[index]!.body,
+      });
+    } else {
+      setEditingBlock(null);
+    }
     requestAnimationFrame(() => {
-      const element = target === "back" ? backTextRef.current : frontTextRef.current;
+      const element = activeBlockTextRef.current
+        ?? (target === "back" ? backTextRef.current : frontTextRef.current);
       if (!element) return;
       element.focus();
       const length = element.value.length;
       element.setSelectionRange?.(length, length);
     });
-  }, [appendFeedback, draft]);
+  }, [appendFeedback]);
 
   const generate = async () => {
     if (!await prepareWorkingText()) return;
     onAppendFeedbackChange(null);
+    setEditingBlock(null);
     const generated = await workspace.generateDraft(item.id, activeTemplate.cardType, {
       templateId: activeTemplate.templateId,
       layout: activeTemplate.layout,
@@ -128,6 +158,7 @@ export function LearningCardEditor({
   const generateBreakdownWithAi = async () => {
     if (!canUseAi || !await prepareWorkingText()) return;
     onAppendFeedbackChange(null);
+    setEditingBlock(null);
     const analyzed = await workspace.analyze(item.id, "word_for_word_breakdown");
     if (!analyzed) return;
     const generated = await workspace.generateDraft(item.id, "word_for_word_breakdown");
@@ -139,6 +170,7 @@ export function LearningCardEditor({
   const save = async () => {
     if (!draft || !await prepareWorkingText()) return;
     onAppendFeedbackChange(null);
+    setEditingBlock(null);
     const saved = await workspace.saveDraft(item.id, draft);
     if (saved) editor.acceptItem(saved);
   };
@@ -149,6 +181,7 @@ export function LearningCardEditor({
       item.analysis,
       analysisFormatLabels(t, item.analysis.task_type),
       activeTemplate.layout,
+      workspace.customCardBlocks ?? [],
     );
     if (result.duplicate) {
       onAppendFeedbackChange({ draft, statusKey: "learning.card.appendDuplicate" });
@@ -273,6 +306,7 @@ export function LearningCardEditor({
                     type="button"
                     disabled={disabled}
                     onClick={() => {
+                      setEditingBlock(null);
                       workspace.editItem(item.id, { draft: appendFeedback.draft });
                       onAppendFeedbackChange(null);
                     }}
@@ -292,13 +326,14 @@ export function LearningCardEditor({
             back={back}
             onBackChange={(nextBack) => {
               setBack(nextBack);
-              setEditingField(null);
+              setEditingBlock(null);
             }}
-            editingField={editingField}
-            onEditingFieldChange={setEditingField}
+            editingBlock={editingBlock}
+            onEditingBlockChange={setEditingBlock}
             disabled={disabled}
             frontTextRef={frontTextRef}
             backTextRef={backTextRef}
+            activeBlockTextRef={activeBlockTextRef}
             onUpdateField={updateField}
           />
           <details className="learning-disclosure">
@@ -331,11 +366,12 @@ function LearningCardPreview({
   layout,
   back,
   onBackChange,
-  editingField,
-  onEditingFieldChange,
+  editingBlock,
+  onEditingBlockChange,
   disabled,
   frontTextRef,
   backTextRef,
+  activeBlockTextRef,
   onUpdateField,
 }: {
   draft: LearningCardDraft;
@@ -343,20 +379,24 @@ function LearningCardPreview({
   layout: CardTemplateLayout;
   back: boolean;
   onBackChange: (back: boolean) => void;
-  editingField: "term" | "definition" | null;
-  onEditingFieldChange: (field: "term" | "definition" | null) => void;
+  editingBlock: EditingBlockState | null;
+  onEditingBlockChange: (next: EditingBlockState | null) => void;
   disabled: boolean;
   frontTextRef: RefObject<HTMLTextAreaElement | null>;
   backTextRef: RefObject<HTMLTextAreaElement | null>;
+  activeBlockTextRef: RefObject<HTMLTextAreaElement | null>;
   onUpdateField: <Key extends keyof LearningCardDraft>(key: Key, value: LearningCardDraft[Key]) => void;
 }) {
   const { t } = useTranslation();
-  const [primaryTerm, ...frontNotes] = draft.term.replace(/\r\n?/g, "\n").trim().split(/\n\s*\n/);
-  const frontNoteText = frontNotes.join("\n\n");
+  const termBlocks = editingBlock?.field === "term" ? editingBlock.blocks : parsePreviewBlocks(draft.term);
+  const defBlocks = editingBlock?.field === "definition" ? editingBlock.blocks : parsePreviewBlocks(draft.definition);
+  const primaryTerm = termBlocks[0] ? (termBlocks[0].heading ? `【${termBlocks[0].heading}】\n${termBlocks[0].body}` : termBlocks[0].body) : "";
+  const editingPrimaryTerm = editingBlock?.field === "term" && editingBlock.index === 0;
+  const hasFrontNotes = termBlocks.length > 1;
   const readingOnFront = layout.front.includes("reading");
   const readingOnBack = layout.back.includes("reading");
   const termLabel = t(cardType === "vocabulary" ? "learning.card.term" : "learning.card.front");
-  const showContextOnBack = Boolean(draft.context.trim() && draft.context.trim() !== primaryTerm?.trim())
+  const showContextOnBack = Boolean(draft.context.trim() && draft.context.trim() !== primaryTerm.trim())
     || layout.back.includes("source_sentence");
 
   return (
@@ -371,38 +411,43 @@ function LearningCardPreview({
       <div className="learning-card-preview-content" key={back ? "back" : "front"}>
         {!back ? (
           <>
-            {frontNoteText && editingField !== "term" ? (
-              <div
-                className="learning-card-editable-block"
-                role={disabled ? undefined : "button"}
-                tabIndex={disabled ? -1 : 0}
-                aria-label={termLabel}
-                onClick={() => { if (!disabled) onEditingFieldChange("term"); }}
-                onKeyDown={(event) => {
-                  if (!disabled && (event.key === "Enter" || event.key === " ")) {
-                    event.preventDefault();
-                    onEditingFieldChange("term");
-                  }
-                }}
-              >
-                {!disabled && <span className="learning-card-edit-hint" aria-hidden="true"><Pencil size={12} /></span>}
-                <p className="learning-reading-text">{primaryTerm}</p>
-                <StructuredPreviewBlocks text={frontNoteText} className="learning-card-preview-front-notes" />
-              </div>
-            ) : (
-              <InlineAutoTextArea
-                textRef={frontTextRef}
-                className="learning-card-inline-textarea learning-reading-text"
-                ariaLabel={termLabel}
-                placeholder={termLabel}
-                value={draft.term}
-                maxLength={CARD_TERM_MAX_LENGTH}
-                disabled={disabled}
-                autoFocus={editingField === "term"}
-                onChange={(value) => onUpdateField("term", value)}
-                onBlur={() => { if (editingField === "term") onEditingFieldChange(null); }}
-              />
-            )}
+            <InlineAutoTextArea
+              textRef={editingPrimaryTerm ? activeBlockTextRef : frontTextRef}
+              className="learning-card-inline-textarea learning-reading-text"
+              ariaLabel={termLabel}
+              placeholder={termLabel}
+              value={editingPrimaryTerm ? editingBlock.value : hasFrontNotes ? primaryTerm : draft.term}
+              maxLength={CARD_TERM_MAX_LENGTH}
+              disabled={disabled}
+              onFocus={() => {
+                if (!hasFrontNotes || editingPrimaryTerm) return;
+                onEditingBlockChange({
+                  field: "term",
+                  index: 0,
+                  blocks: termBlocks,
+                  value: primaryTerm,
+                });
+              }}
+              onChange={(value) => {
+                if (!hasFrontNotes) {
+                  onUpdateField("term", value);
+                  return;
+                }
+                const baseBlocks = editingPrimaryTerm ? editingBlock.blocks : termBlocks;
+                const cleanHead = value.replace(/\r\n?/g, "\n").replace(/\n\s*\n+/g, "\n").trim();
+                const rest = baseBlocks.slice(1).map(serializePreviewBlock).filter(Boolean);
+                onEditingBlockChange({
+                  field: "term",
+                  index: 0,
+                  blocks: baseBlocks,
+                  value,
+                });
+                onUpdateField("term", [cleanHead, ...rest].filter(Boolean).join("\n\n"));
+              }}
+              onBlur={() => {
+                if (editingPrimaryTerm) onEditingBlockChange(null);
+              }}
+            />
             {readingOnFront && (
               <input
                 className="learning-card-inline-input learning-card-preview-reading"
@@ -412,6 +457,21 @@ function LearningCardPreview({
                 maxLength={500}
                 disabled={disabled}
                 onChange={(event) => onUpdateField("reading", event.target.value)}
+              />
+            )}
+            {hasFrontNotes && (
+              <EditableStructuredBlocks
+                field="term"
+                startIndex={1}
+                blocks={termBlocks}
+                fallbackLabel={termLabel}
+                className="learning-card-preview-front-notes"
+                maxLength={CARD_TERM_MAX_LENGTH}
+                disabled={disabled}
+                editingBlock={editingBlock}
+                activeBlockTextRef={activeBlockTextRef}
+                onEditingBlockChange={onEditingBlockChange}
+                onUpdateField={onUpdateField}
               />
             )}
           </>
@@ -431,23 +491,20 @@ function LearningCardPreview({
                   onChange={(event) => onUpdateField("reading", event.target.value)}
                 />
               )}
-              {draft.definition.trim() && editingField !== "definition" ? (
-                <div
-                  className="learning-card-editable-block"
-                  role={disabled ? undefined : "button"}
-                  tabIndex={disabled ? -1 : 0}
-                  aria-label={t("learning.card.definition")}
-                  onClick={() => { if (!disabled) onEditingFieldChange("definition"); }}
-                  onKeyDown={(event) => {
-                    if (!disabled && (event.key === "Enter" || event.key === " ")) {
-                      event.preventDefault();
-                      onEditingFieldChange("definition");
-                    }
-                  }}
-                >
-                  {!disabled && <span className="learning-card-edit-hint" aria-hidden="true"><Pencil size={12} /></span>}
-                  <StructuredPreviewBlocks text={draft.definition} className="learning-card-preview-definition" />
-                </div>
+              {defBlocks.length > 0 ? (
+                <EditableStructuredBlocks
+                  field="definition"
+                  startIndex={0}
+                  blocks={defBlocks}
+                  fallbackLabel={t("learning.card.definition")}
+                  className="learning-card-preview-definition"
+                  maxLength={CARD_DEFINITION_MAX_LENGTH}
+                  disabled={disabled}
+                  editingBlock={editingBlock}
+                  activeBlockTextRef={activeBlockTextRef}
+                  onEditingBlockChange={onEditingBlockChange}
+                  onUpdateField={onUpdateField}
+                />
               ) : (
                 <InlineAutoTextArea
                   textRef={backTextRef}
@@ -457,9 +514,7 @@ function LearningCardPreview({
                   value={draft.definition}
                   maxLength={CARD_DEFINITION_MAX_LENGTH}
                   disabled={disabled}
-                  autoFocus={editingField === "definition"}
                   onChange={(value) => onUpdateField("definition", value)}
-                  onBlur={() => { if (editingField === "definition") onEditingFieldChange(null); }}
                 />
               )}
               {showContextOnBack && (
@@ -493,6 +548,7 @@ function InlineAutoTextArea({
   autoFocus,
   className,
   textRef,
+  onFocus,
   onChange,
   onBlur,
 }: {
@@ -504,6 +560,7 @@ function InlineAutoTextArea({
   autoFocus?: boolean;
   className: string;
   textRef?: RefObject<HTMLTextAreaElement | null>;
+  onFocus?: () => void;
   onChange: (value: string) => void;
   onBlur?: () => void;
 }) {
@@ -542,6 +599,7 @@ function InlineAutoTextArea({
       maxLength={maxLength}
       disabled={disabled}
       autoFocus={autoFocus}
+      onFocus={onFocus}
       onChange={(event) => onChange(event.target.value)}
       onBlur={onBlur}
       onKeyDown={(event) => {
@@ -554,27 +612,120 @@ function InlineAutoTextArea({
   );
 }
 
-function StructuredPreviewBlocks({ text, className }: { text: string; className: string }) {
-  const blocks = text.replace(/\r\n?/g, "\n").trim().split(/\n\s*\n/).filter(Boolean);
-  if (!blocks.length) return null;
+function EditableStructuredBlocks({
+  field,
+  startIndex,
+  blocks,
+  fallbackLabel,
+  className,
+  maxLength,
+  disabled,
+  editingBlock,
+  activeBlockTextRef,
+  onEditingBlockChange,
+  onUpdateField,
+}: {
+  field: "term" | "definition";
+  startIndex: number;
+  blocks: readonly PreviewTextBlock[];
+  fallbackLabel: string;
+  className: string;
+  maxLength: number;
+  disabled: boolean;
+  editingBlock: EditingBlockState | null;
+  activeBlockTextRef: RefObject<HTMLTextAreaElement | null>;
+  onEditingBlockChange: (next: EditingBlockState | null) => void;
+  onUpdateField: <Key extends keyof LearningCardDraft>(key: Key, value: LearningCardDraft[Key]) => void;
+}) {
+  const visibleBlocks = blocks.slice(startIndex);
+  if (!visibleBlocks.length) return null;
+
+  const openBlock = (index: number, block: PreviewTextBlock) => {
+    if (disabled) return;
+    onEditingBlockChange({
+      field,
+      index,
+      blocks: [...blocks],
+      value: block.body,
+    });
+  };
+
   return (
     <div className={`learning-card-preview-blocks ${className}`}>
-      {blocks.map((block, index) => {
-        const lines = block.split("\n").map((line) => line.trim()).filter(Boolean);
-        const heading = lines[0]?.match(/^【(.+)】$/)?.[1];
-        const contentLines = heading ? lines.slice(1) : lines;
+      {visibleBlocks.map((block, offset) => {
+        const index = startIndex + offset;
+        const isEditing = editingBlock?.field === field && editingBlock.index === index;
+        const contentLines = block.body.split("\n").map((line) => line.trim()).filter(Boolean);
         const isNumbered = contentLines.length > 0 && contentLines.every((line) => /^\d+[.)、]\s*/.test(line));
         const isBulleted = !isNumbered && contentLines.length > 0 && contentLines.every((line) => /^(?:[-*]|•)\s+/.test(line));
+
+        let editControl: React.ReactNode = null;
+        if (isEditing) {
+          const otherLength = editingBlock.blocks.reduce(
+            (sum, entry, i) => (i === index ? sum : sum + serializePreviewBlock(entry).length),
+            0,
+          );
+          const headingOverhead = block.heading ? block.heading.length + 3 : 0;
+          const maxBlockLength = Math.max(
+            0,
+            maxLength - otherLength - editingBlock.blocks.length * 2 - headingOverhead,
+          );
+          editControl = (
+            <InlineAutoTextArea
+              textRef={activeBlockTextRef}
+              className="learning-card-inline-textarea learning-card-preview-definition-input"
+              ariaLabel={block.heading ?? fallbackLabel}
+              placeholder={block.heading ?? fallbackLabel}
+              value={editingBlock.value}
+              maxLength={maxBlockLength}
+              disabled={disabled}
+              autoFocus
+              onChange={(nextValue) => {
+                onEditingBlockChange({ ...editingBlock, value: nextValue });
+                onUpdateField(field, updatePreviewBlock(editingBlock.blocks, index, nextValue));
+              }}
+              onBlur={() => {
+                if (editingBlock?.field === field && editingBlock.index === index) {
+                  onEditingBlockChange(null);
+                }
+              }}
+            />
+          );
+        } else if (contentLines.length > 0) {
+          editControl = (
+            <div
+              className="learning-card-editable-text"
+              role={disabled ? undefined : "button"}
+              tabIndex={disabled ? -1 : 0}
+              aria-label={block.heading ?? fallbackLabel}
+              onMouseDown={(event) => {
+                if (disabled || !editingBlock) return;
+                event.preventDefault();
+                openBlock(index, block);
+              }}
+              onClick={() => openBlock(index, block)}
+              onKeyDown={(event) => {
+                if (!disabled && (event.key === "Enter" || event.key === " ")) {
+                  event.preventDefault();
+                  openBlock(index, block);
+                }
+              }}
+            >
+              {isNumbered ? (
+                <ol>{contentLines.map((line, i) => <li key={i}>{line.replace(/^\d+[.)、]\s*/, "")}</li>)}</ol>
+              ) : isBulleted ? (
+                <ul>{contentLines.map((line, i) => <li key={i}>{line.replace(/^(?:[-*]|•)\s+/, "")}</li>)}</ul>
+              ) : (
+                <p>{contentLines.join("\n")}</p>
+              )}
+            </div>
+          );
+        }
+
         return (
           <div key={index} className="learning-card-preview-block">
-            {heading && <span className="learning-card-preview-pill">{heading}</span>}
-            {isNumbered ? (
-              <ol>{contentLines.map((line, i) => <li key={i}>{line.replace(/^\d+[.)、]\s*/, "")}</li>)}</ol>
-            ) : isBulleted ? (
-              <ul>{contentLines.map((line, i) => <li key={i}>{line.replace(/^(?:[-*]|•)\s+/, "")}</li>)}</ul>
-            ) : contentLines.length > 0 ? (
-              <p>{contentLines.join("\n")}</p>
-            ) : null}
+            {block.heading && <span className="learning-card-preview-pill">{block.heading}</span>}
+            {editControl}
           </div>
         );
       })}

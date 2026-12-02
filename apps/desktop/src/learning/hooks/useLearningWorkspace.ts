@@ -7,6 +7,7 @@ import type {
   LearningCardType,
   LearningTaskType,
 } from "../types";
+import { activeCustomCardBlocks } from "../analysis-format";
 import { useLearningAiConfiguration } from "./useLearningAiConfiguration";
 import { useLearningCapture } from "./useLearningCapture";
 import { useLearningInbox } from "./useLearningInbox";
@@ -39,6 +40,11 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
       : ai.preferences.defaultSpeakingLanguage !== "auto"
         ? ai.preferences.defaultSpeakingLanguage
         : null;
+    const customBlocks = activeCustomCardBlocks(
+      ai.cardTemplates,
+      ai.customCardTemplates,
+      ai.customCardBlocks,
+    );
     return inbox.analyze(itemId, {
       task_type: taskType,
       focus,
@@ -49,8 +55,9 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
       level: ai.preferences.explanationLevel,
       thinking_enabled: ai.preferences.thinkingEnabled,
       reasoning_control: ai.preferences.reasoningControl,
+      ...(customBlocks.length > 0 ? { custom_blocks: customBlocks } : {}),
     });
-  }, [ai.preferences, inbox.analyze]);
+  }, [ai.cardTemplates, ai.customCardBlocks, ai.customCardTemplates, ai.preferences, inbox.analyze]);
 
   const generateDraft = useCallback((
     itemId: number,
@@ -66,8 +73,9 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     return inbox.generateDraft(itemId, cardType, {
       templateId: custom ? custom.id : null,
       layout,
+      customCardBlocks: ai.customCardBlocks,
     });
-  }, [ai.cardTemplates, ai.customCardTemplates, inbox.generateDraft]);
+  }, [ai.cardTemplates, ai.customCardBlocks, ai.customCardTemplates, inbox.generateDraft]);
 
   const deleteItem = useCallback(async (itemId: number): Promise<boolean> => {
     const result = await inbox.deleteItem(itemId);
@@ -118,6 +126,7 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     setExplanationLevel: ai.setExplanationLevel,
     cardTemplates: ai.cardTemplates,
     customCardTemplates: ai.customCardTemplates,
+    customCardBlocks: ai.customCardBlocks,
     collectSubtitle: capture.collectSubtitle,
     collectSubtitles: capture.collectSubtitles,
     collectLookup: capture.collectLookup,
@@ -134,6 +143,7 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     locale,
   }), [
     ai.cardTemplates,
+    ai.customCardBlocks,
     ai.customCardTemplates,
     ai.preferences,
     ai.setExplanationLevel,

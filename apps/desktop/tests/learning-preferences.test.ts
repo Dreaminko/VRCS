@@ -188,26 +188,42 @@ test("notifies consumers when another window changes or clears preferences", (t)
   }
 });
 
-test("normalizes and persists card template overrides and custom card types", (t) => {
+test("normalizes and persists card template overrides, custom card types, and custom blocks", (t) => {
   mockWindow(t);
   updateCardTemplatePreferences((current) => ({
     cardTemplates: {
       ...current.cardTemplates,
       vocabulary: {
-        front: ["grammar_points", "grammar_points"],
-        back: ["reading", "meaning", "grammar_points"],
+        front: ["grammar_points", "grammar_points", "custom:blk_1"],
+        back: ["reading", "meaning", "grammar_points", "custom:missing"],
       },
     },
     customCardTemplates: [
-      { id: "kanji_recall", name: "汉字回忆卡", baseType: "vocabulary", front: [], back: ["reading", "meaning"] },
+      { id: "kanji_recall", name: "汉字回忆卡", baseType: "vocabulary", front: [], back: ["reading", "custom:blk_1"] },
       { id: "bad id!", name: "Ignored", baseType: "sentence", front: [], back: [] },
+    ],
+    customCardBlocks: [
+      { id: "blk_1", name: "词源", prompt: "说明词源" },
+      { id: "blk_blank", name: "Invalid", prompt: "   " },
     ],
   }));
   const loaded = readCardTemplatePreferences(learningPreferencesSnapshot());
   assert.deepEqual(loaded.cardTemplates.vocabulary, {
-    front: ["grammar_points"],
+    front: ["grammar_points", "custom:blk_1"],
     back: ["reading", "meaning"],
   });
   assert.equal(loaded.customCardTemplates.length, 1);
   assert.equal(loaded.customCardTemplates[0]?.id, "kanji_recall");
+  assert.deepEqual(loaded.customCardTemplates[0]?.back, ["reading", "custom:blk_1"]);
+  assert.deepEqual(loaded.customCardBlocks, [{ id: "blk_1", name: "词源", prompt: "说明词源" }]);
+
+  // Deleting a custom block prunes its references across built-in and custom templates.
+  updateCardTemplatePreferences((current) => ({
+    ...current,
+    customCardBlocks: [],
+  }));
+  const pruned = readCardTemplatePreferences(learningPreferencesSnapshot());
+  assert.deepEqual(pruned.customCardBlocks, []);
+  assert.deepEqual(pruned.cardTemplates.vocabulary.front, ["grammar_points"]);
+  assert.deepEqual(pruned.customCardTemplates[0]?.back, ["reading"]);
 });

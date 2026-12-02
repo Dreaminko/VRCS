@@ -20,6 +20,7 @@ export function LearningAnalysisView({
   const segments = analysis.segments.filter((segment) => segment.text || segment.role || segment.explanation);
   const grammarPoints = analysis.grammar_points.filter((point) => point.form || point.meaning || point.note);
   const examples = analysis.examples.filter((example) => example.source || example.translation);
+  const customBlocks = (analysis.custom_blocks ?? []).filter((block) => block.content.trim());
   const uncertainties = analysis.uncertainties.filter(Boolean);
   const isBreakdown = analysis.task_type === "word_for_word_breakdown";
 
@@ -91,6 +92,20 @@ export function LearningAnalysisView({
           </ul>
         </section>
       )}
+      {customBlocks.map((block) => {
+        const lines = block.content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        const isBulleted = lines.length > 0 && lines.every((line) => /^(?:[-*]|•)\s+/.test(line));
+        return (
+          <section key={block.id} className="learning-analysis-block">
+            <h4>{block.title || block.id}</h4>
+            {isBulleted ? (
+              <ul>{lines.map((line, index) => <li key={index}>{line.replace(/^(?:[-*]|•)\s+/, "")}</li>)}</ul>
+            ) : (
+              <p>{block.content.trim()}</p>
+            )}
+          </section>
+        );
+      })}
       {uncertainties.length > 0 && (
         <section className="learning-analysis-block learning-analysis-caveats">
           <h4>{t("learning.analysis.uncertainties")}</h4>

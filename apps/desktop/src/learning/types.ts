@@ -5,7 +5,7 @@ export type LearningItemKind = "word" | "sentence" | "excerpt";
 export type LearningItemStatus = "collected" | "analyzed" | "card_draft" | "exported" | "archived";
 export type LearningCardType = "vocabulary" | "sentence" | "fill_blank" | "word_for_word_breakdown";
 export type CardTemplateBaseType = "vocabulary" | "sentence" | "fill_blank";
-export type CardTemplateBlock =
+export type BuiltinCardTemplateBlock =
   | "reading"
   | "meaning"
   | "source_sentence"
@@ -17,6 +17,20 @@ export type CardTemplateBlock =
   | "grammar_points"
   | "memory_tip"
   | "examples";
+
+export type CardTemplateBlock = BuiltinCardTemplateBlock | `custom:${string}`;
+
+export interface CustomCardBlock {
+  id: string;
+  name: string;
+  prompt: string;
+}
+
+export interface LearningCustomBlockOutput {
+  id: string;
+  title: string;
+  content: string;
+}
 
 export interface CardTemplateLayout {
   front: CardTemplateBlock[];
@@ -67,6 +81,7 @@ export interface LearningAnalysis {
   uncertainties: string[];
   memory_tip?: string | null;
   examples: LearningExample[];
+  custom_blocks?: LearningCustomBlockOutput[];
   confidence: LearningAnalysisConfidence;
   provider: string;
   model: string;
@@ -131,6 +146,7 @@ export interface LearningAnalysisInput {
   level: LearningLevel;
   thinking_enabled?: boolean;
   reasoning_control?: ReasoningSetting | null;
+  custom_blocks?: CustomCardBlock[];
 }
 
 export interface SelectionQueryTurn {
@@ -151,6 +167,7 @@ export interface SelectionQueryInput {
   level: LearningLevel;
   thinking_enabled?: boolean;
   reasoning_control?: ReasoningSetting | null;
+  custom_blocks?: CustomCardBlock[];
 }
 
 export interface SelectionQueryResponse {
@@ -171,7 +188,7 @@ export interface LearningDraftInput {
   template_id?: string | null;
   layout?: CardTemplateLayout;
   section_labels?: DraftSectionLabels;
-  block_labels?: Partial<Record<CardTemplateBlock, string>>;
+  block_labels?: Record<string, string>;
 }
 
 export interface LearningExportInput {

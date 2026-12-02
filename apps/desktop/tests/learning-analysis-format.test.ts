@@ -4,14 +4,23 @@ import test from "node:test";
 import {
   CARD_TERM_MAX_LENGTH,
   DEFAULT_CARD_TEMPLATES,
+  activeCustomCardBlocks,
   appendAnalysisToDraft,
   applyAnalysisLayoutToDraft,
   availableAnalysisSections,
+  cloneCardTemplateMap,
   formatAnalysisForCard,
   moveTemplateBlock,
+  parsePreviewBlocks,
+  updatePreviewBlock,
   type AnalysisFormatLabels,
 } from "../src/learning/analysis-format.ts";
-import type { LearningAnalysis, LearningCardDraft } from "../src/learning/types.ts";
+import type {
+  CustomCardBlock,
+  CustomCardTemplate,
+  LearningAnalysis,
+  LearningCardDraft,
+} from "../src/learning/types.ts";
 
 const labels: AnalysisFormatLabels = {
   sentenceTranslation: "整句翻译",
@@ -105,4 +114,71 @@ test("moves template blocks cleanly and applies layout across front and back", (
   assert.equal(fallback.appendedFront, false);
   assert.equal(fallback.appendedBack, true);
   assert.ok(fallback.draft.definition.includes("【逐词对照释义】"));
+});
+
+test("filters active custom blocks to placed templates and appends custom block outputs", () => {
+  const blocks: CustomCardBlock[] = [
+    { id: "blk_1", name: "词源联想", prompt: "说明词源" },
+    { id: "blk_2", name: "敬语对照", prompt: "对比敬语" },
+    { id: "blk_3", name: "闲置区块", prompt: "未拖入卡片" },
+  ];
+  const templates = cloneCardTemplateMap();
+  templates.vocabulary = { front: ["custom:blk_1"], back: ["meaning"] };
+  const customTemplates: CustomCardTemplate[] = [
+    { id: "c1", name: "敬语卡", baseType: "sentence", front: [], back: ["custom:blk_2"] },
+  ];
+
+  assert.deepEqual(
+    activeCustomCardBlocks(templates, customTemplates, blocks).map((b) => b.id),
+    ["blk_1", "blk_2"],
+  );
+
+  const analysisWithCustom: LearningAnalysis = {
+    ...analysis,
+    custom_blocks: [
+      { id: "blk_1", title: "词源", content: "- 待：来自汉字「待」" },
+      { id: "blk_2", title: "敬语", content: "- お待ちください" },
+    ],
+  };
+  const draft: LearningCardDraft = {
+    card_type: "vocabulary",
+    term: "待って",
+    definition: "等待",
+    context: "",
+  };
+  const applied = applyAnalysisLayoutToDraft(
+    draft,
+    analysisWithCustom,
+    labels,
+    { front: ["custom:blk_1"], back: ["custom:blk_2"] },
+    blocks,
+  );
+  assert.equal(applied.appendedFront, true);
+  assert.equal(applied.appendedBack, true);
+  assert.ok(applied.draft.term.includes("【词源联想】\n- 待：来自汉字「待」"));
+  assert.ok(applied.draft.definition.includes("【敬语对照】\n- お待ちください"));
+});
+
+test("parses and updates individual card preview blocks without affecting siblings", () => {
+  const source = "【整句翻译】\n猫在吃鱼。\n\n【逐词拆解】\n- 猫が：猫\n- 食べる：吃\n\n【语法说明】\n- 〜ている：进行时";
+  const blocks = parsePreviewBlocks(source);
+  assert.deepEqual(blocks, [
+    { heading: "整句翻译", body: "猫在吃鱼。" },
+    { heading: "逐词拆解", body: "- 猫が：猫\n- 食べる：吃" },
+    { heading: "语法说明", body: "- 〜ている：进行时" },
+  ]);
+
+  // Blank lines inside an edited block are collapsed so other blocks keep their layout.
+  const updatedMiddle = updatePreviewBlock(blocks, 1, "- 猫が：猫咪\n\n- 食べる：食用");
+  assert.equal(
+    updatedMiddle,
+    "【整句翻译】\n猫在吃鱼。\n\n【逐词拆解】\n- 猫が：猫咪\n- 食べる：食用\n\n【语法说明】\n- 〜ている：进行时",
+  );
+
+  // Clearing all text in a headed block removes only that block.
+  const clearedMiddle = updatePreviewBlock(blocks, 1, "   ");
+  assert.equal(
+    clearedMiddle,
+    "【整句翻译】\n猫在吃鱼。\n\n【语法说明】\n- 〜ている：进行时",
+  );
 });

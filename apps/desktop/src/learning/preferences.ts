@@ -4,10 +4,11 @@ import {
   DEFAULT_CARD_TEMPLATES,
   cloneCardTemplateMap,
   normalizeCardTemplateLayout,
+  normalizeCustomCardBlocks,
   normalizeCustomCardTemplates,
 } from "./analysis-format.ts";
 import { normalizeLanguageList, normalizeLearningLanguage } from "./language-control.ts";
-import type { CardTemplateMap, CustomCardTemplate, LearningLevel } from "./types";
+import type { CardTemplateMap, CustomCardBlock, CustomCardTemplate, LearningLevel } from "./types";
 import type { ReasoningSetting } from "../translation/translation-thinking";
 import type { LearningAiSettings } from "../settings/types";
 
@@ -17,6 +18,7 @@ const PREFERENCES_CHANGED = "vrcs:learning-preferences-changed";
 export interface CardTemplatePreferences {
   cardTemplates: CardTemplateMap;
   customCardTemplates: CustomCardTemplate[];
+  customCardBlocks: CustomCardBlock[];
 }
 
 export interface LearningPreferences {
@@ -157,26 +159,31 @@ export function updateLearningPreferences(
 export function readCardTemplatePreferences(serialized: string | null): CardTemplatePreferences {
   const cardTemplates = cloneCardTemplateMap();
   let customCardTemplates: CustomCardTemplate[] = [];
+  let customCardBlocks: CustomCardBlock[] = [];
   try {
     const parsed = JSON.parse(serialized ?? "null") as {
       cardTemplates?: Partial<Record<string, unknown>>;
       customCardTemplates?: unknown;
+      customCardBlocks?: unknown;
     } | null;
     if (parsed && typeof parsed === "object") {
+      customCardBlocks = normalizeCustomCardBlocks(parsed.customCardBlocks);
+      const validCustomBlockIds = new Set(customCardBlocks.map((block) => block.id));
       if (parsed.cardTemplates && typeof parsed.cardTemplates === "object") {
         for (const cardType of BUILTIN_CARD_TYPES) {
           if (cardType in parsed.cardTemplates) {
             cardTemplates[cardType] = normalizeCardTemplateLayout(
               parsed.cardTemplates[cardType],
               DEFAULT_CARD_TEMPLATES[cardType],
+              validCustomBlockIds,
             );
           }
         }
       }
-      customCardTemplates = normalizeCustomCardTemplates(parsed.customCardTemplates);
+      customCardTemplates = normalizeCustomCardTemplates(parsed.customCardTemplates, validCustomBlockIds);
     }
   } catch { /* Fall back to default templates. */ }
-  return { cardTemplates, customCardTemplates };
+  return { cardTemplates, customCardTemplates, customCardBlocks };
 }
 
 export function updateCardTemplatePreferences(
@@ -186,20 +193,31 @@ export function updateCardTemplatePreferences(
   const updated = update(readCardTemplatePreferences(serialized));
   let stored: Record<string, unknown> = {};
   try { stored = JSON.parse(serialized ?? "{}") ?? {}; } catch { /* Replace invalid preferences. */ }
+  const customCardBlocks = normalizeCustomCardBlocks(updated.customCardBlocks);
+  const validCustomBlockIds = new Set(customCardBlocks.map((block) => block.id));
   const cardTemplates = cloneCardTemplateMap();
   for (const cardType of BUILTIN_CARD_TYPES) {
     cardTemplates[cardType] = normalizeCardTemplateLayout(
       updated.cardTemplates[cardType],
       DEFAULT_CARD_TEMPLATES[cardType],
+      validCustomBlockIds,
     );
   }
-  const customCardTemplates = normalizeCustomCardTemplates(updated.customCardTemplates);
-  const nextObj: Record<string, unknown> = { ...stored, cardTemplates, customCardTemplates };
+  const customCardTemplates = normalizeCustomCardTemplates(updated.customCardTemplates, validCustomBlockIds);
+  const nextObj: Record<string, unknown> = {
+    ...stored,
+    cardTemplates,
+    customCardTemplates,
+    customCardBlocks,
+  };
   if (JSON.stringify(cardTemplates) === JSON.stringify(DEFAULT_CARD_TEMPLATES)) {
     delete nextObj.cardTemplates;
   }
   if (customCardTemplates.length === 0) {
     delete nextObj.customCardTemplates;
+  }
+  if (customCardBlocks.length === 0) {
+    delete nextObj.customCardBlocks;
   }
   const next = JSON.stringify(nextObj);
   if (next === serialized) return;

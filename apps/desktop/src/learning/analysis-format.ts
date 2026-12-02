@@ -1,8 +1,10 @@
 import type {
+  BuiltinCardTemplateBlock,
   CardTemplateBaseType,
   CardTemplateBlock,
   CardTemplateLayout,
   CardTemplateMap,
+  CustomCardBlock,
   CustomCardTemplate,
   LearningAnalysis,
   LearningCardDraft,
@@ -13,6 +15,9 @@ import type {
 export const CARD_TERM_MAX_LENGTH = 5_000;
 export const CARD_DEFINITION_MAX_LENGTH = 20_000;
 export const MAX_CUSTOM_CARD_TEMPLATES = 20;
+export const MAX_CUSTOM_CARD_BLOCKS = 12;
+export const MAX_CUSTOM_BLOCK_NAME_LENGTH = 40;
+export const MAX_CUSTOM_BLOCK_PROMPT_LENGTH = 500;
 
 export const BUILTIN_CARD_TYPES: readonly LearningCardType[] = [
   "vocabulary",
@@ -21,13 +26,13 @@ export const BUILTIN_CARD_TYPES: readonly LearningCardType[] = [
   "fill_blank",
 ];
 
-export const BASE_CARD_TEMPLATE_BLOCKS: readonly CardTemplateBlock[] = [
+export const BASE_CARD_TEMPLATE_BLOCKS: readonly BuiltinCardTemplateBlock[] = [
   "reading",
   "meaning",
   "source_sentence",
 ];
 
-export const AI_CARD_TEMPLATE_BLOCKS: readonly CardTemplateBlock[] = [
+export const AI_CARD_TEMPLATE_BLOCKS: readonly BuiltinCardTemplateBlock[] = [
   "sentence_translation",
   "contextual_meaning",
   "summary",
@@ -38,10 +43,23 @@ export const AI_CARD_TEMPLATE_BLOCKS: readonly CardTemplateBlock[] = [
   "examples",
 ];
 
-export const ALL_CARD_TEMPLATE_BLOCKS: readonly CardTemplateBlock[] = [
+export const ALL_CARD_TEMPLATE_BLOCKS: readonly BuiltinCardTemplateBlock[] = [
   ...BASE_CARD_TEMPLATE_BLOCKS,
   ...AI_CARD_TEMPLATE_BLOCKS,
 ];
+
+export function customBlockKey(id: string): `custom:${string}` {
+  return `custom:${id}`;
+}
+
+export function parseCustomBlockId(block: CardTemplateBlock): string | null {
+  return block.startsWith("custom:") ? block.slice("custom:".length) : null;
+}
+
+export function isAiCardTemplateBlock(block: CardTemplateBlock): boolean {
+  return block.startsWith("custom:")
+    || AI_CARD_TEMPLATE_BLOCKS.includes(block as BuiltinCardTemplateBlock);
+}
 
 export const DEFAULT_CARD_TEMPLATES: CardTemplateMap = {
   vocabulary: { front: ["reading"], back: ["meaning", "source_sentence"] },
@@ -101,25 +119,60 @@ export function cloneCardTemplateMap(source: CardTemplateMap = DEFAULT_CARD_TEMP
   };
 }
 
+export function normalizeCustomCardBlocks(raw: unknown): CustomCardBlock[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: CustomCardBlock[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const candidate = entry as Partial<CustomCardBlock>;
+    const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
+    const name = typeof candidate.name === "string"
+      ? candidate.name.trim().slice(0, MAX_CUSTOM_BLOCK_NAME_LENGTH)
+      : "";
+    const prompt = typeof candidate.prompt === "string"
+      ? candidate.prompt.trim().slice(0, MAX_CUSTOM_BLOCK_PROMPT_LENGTH)
+      : "";
+    if (
+      !id
+      || id.length > 48
+      || !/^[a-zA-Z0-9_-]+$/.test(id)
+      || seen.has(id)
+      || !name
+      || !prompt
+    ) {
+      continue;
+    }
+    seen.add(id);
+    result.push({ id, name, prompt });
+    if (result.length >= MAX_CUSTOM_CARD_BLOCKS) break;
+  }
+  return result;
+}
+
 export function normalizeCardTemplateLayout(
   raw: unknown,
   fallback: CardTemplateLayout = { front: [], back: [] },
+  validCustomBlockIds?: ReadonlySet<string>,
 ): CardTemplateLayout {
   if (!raw || typeof raw !== "object") {
     return { front: [...fallback.front], back: [...fallback.back] };
   }
   const value = raw as { front?: unknown; back?: unknown };
   const seen = new Set<CardTemplateBlock>();
+  const isAllowed = (item: unknown): item is CardTemplateBlock => {
+    if (typeof item !== "string") return false;
+    if (ALL_CARD_TEMPLATE_BLOCKS.includes(item as BuiltinCardTemplateBlock)) return true;
+    const customId = parseCustomBlockId(item as CardTemplateBlock);
+    return Boolean(customId && validCustomBlockIds?.has(customId));
+  };
   const collect = (items: unknown): CardTemplateBlock[] => {
     if (!Array.isArray(items)) return [];
     const result: CardTemplateBlock[] = [];
     for (const item of items) {
-      if (typeof item === "string" && ALL_CARD_TEMPLATE_BLOCKS.includes(item as CardTemplateBlock)) {
-        const block = item as CardTemplateBlock;
-        if (!seen.has(block)) {
-          seen.add(block);
-          result.push(block);
-        }
+      if (isAllowed(item) && !seen.has(item)) {
+        seen.add(item);
+        result.push(item);
       }
     }
     return result;
@@ -130,7 +183,10 @@ export function normalizeCardTemplateLayout(
   };
 }
 
-export function normalizeCustomCardTemplates(raw: unknown): CustomCardTemplate[] {
+export function normalizeCustomCardTemplates(
+  raw: unknown,
+  validCustomBlockIds?: ReadonlySet<string>,
+): CustomCardTemplate[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const result: CustomCardTemplate[] = [];
@@ -151,7 +207,7 @@ export function normalizeCustomCardTemplates(raw: unknown): CustomCardTemplate[]
       continue;
     }
     seen.add(id);
-    const layout = normalizeCardTemplateLayout(candidate);
+    const layout = normalizeCardTemplateLayout(candidate, { front: [], back: [] }, validCustomBlockIds);
     result.push({ id, name, baseType, front: layout.front, back: layout.back });
     if (result.length >= MAX_CUSTOM_CARD_TEMPLATES) break;
   }
@@ -175,9 +231,38 @@ export function moveTemplateBlock(
   return { front, back };
 }
 
-export function unusedTemplateBlocks(layout: CardTemplateLayout): CardTemplateBlock[] {
+export function unusedTemplateBlocks(
+  layout: CardTemplateLayout,
+  customCardBlocks: readonly CustomCardBlock[] = [],
+): CardTemplateBlock[] {
   const used = new Set<CardTemplateBlock>([...layout.front, ...layout.back]);
-  return ALL_CARD_TEMPLATE_BLOCKS.filter((block) => !used.has(block));
+  const allBlocks: CardTemplateBlock[] = [
+    ...ALL_CARD_TEMPLATE_BLOCKS,
+    ...customCardBlocks.map((block) => customBlockKey(block.id)),
+  ];
+  return allBlocks.filter((block) => !used.has(block));
+}
+
+export function activeCustomCardBlocks(
+  cardTemplates: CardTemplateMap,
+  customCardTemplates: readonly CustomCardTemplate[],
+  customCardBlocks: readonly CustomCardBlock[],
+): CustomCardBlock[] {
+  if (customCardBlocks.length === 0) return [];
+  const activeIds = new Set<string>();
+  const collect = (layout: CardTemplateLayout) => {
+    for (const block of [...layout.front, ...layout.back]) {
+      const id = parseCustomBlockId(block);
+      if (id) activeIds.add(id);
+    }
+  };
+  for (const cardType of BUILTIN_CARD_TYPES) {
+    collect(cardTemplates[cardType]);
+  }
+  for (const template of customCardTemplates) {
+    collect(template);
+  }
+  return customCardBlocks.filter((block) => activeIds.has(block.id));
 }
 
 export function templateSelectionKey(
@@ -360,6 +445,7 @@ export function applyAnalysisLayoutToDraft(
   analysis: LearningAnalysis,
   labels: AnalysisFormatLabels,
   layout: CardTemplateLayout,
+  customCardBlocks: readonly CustomCardBlock[] = [],
 ): {
   draft: LearningCardDraft;
   appendedFront: boolean;
@@ -367,14 +453,45 @@ export function applyAnalysisLayoutToDraft(
   duplicate: boolean;
   truncated: boolean;
 } {
-  const mapSections = (blocks: readonly CardTemplateBlock[]) => blocks
-    .map((block) => BLOCK_TO_ANALYSIS_SECTION[block])
-    .filter((section): section is AnalysisSectionKey => Boolean(section));
-  const configuredFront = mapSections(layout.front);
-  let configuredBack = mapSections(layout.back);
-  if (configuredFront.length === 0 && configuredBack.length === 0) {
-    configuredBack = availableAnalysisSections(analysis);
-  }
+  const formatCustomBlock = (id: string): string => {
+    const output = (analysis.custom_blocks ?? []).find((entry) => entry.id === id);
+    const content = output?.content.trim();
+    if (!output || !content) return "";
+    const configured = customCardBlocks.find((entry) => entry.id === id);
+    const title = configured?.name.trim() || output.title.trim() || id;
+    return `【${title}】\n${content}`;
+  };
+
+  const resolveSideAdditions = (blocks: readonly CardTemplateBlock[]): string[] => {
+    const additions: string[] = [];
+    for (const block of blocks) {
+      const section = BLOCK_TO_ANALYSIS_SECTION[block as BuiltinCardTemplateBlock];
+      if (section) {
+        const formatted = formatAnalysisSection(analysis, labels, section);
+        if (formatted) additions.push(formatted);
+        continue;
+      }
+      const customId = parseCustomBlockId(block);
+      if (customId) {
+        const formatted = formatCustomBlock(customId);
+        if (formatted) additions.push(formatted);
+      }
+    }
+    return additions;
+  };
+
+  const hasConfiguredAiBlocks = [...layout.front, ...layout.back].some(isAiCardTemplateBlock);
+  const frontAdditions = resolveSideAdditions(layout.front);
+  const backAdditions = hasConfiguredAiBlocks
+    ? resolveSideAdditions(layout.back)
+    : [
+        ...availableAnalysisSections(analysis)
+          .map((section) => formatAnalysisSection(analysis, labels, section))
+          .filter(Boolean),
+        ...(analysis.custom_blocks ?? [])
+          .map((entry) => formatCustomBlock(entry.id))
+          .filter(Boolean),
+      ];
 
   let nextDraft = draft;
   let appendedFront = false;
@@ -382,10 +499,8 @@ export function applyAnalysisLayoutToDraft(
   let sawDuplicate = false;
   let sawTruncated = false;
 
-  const appendSide = (target: "front" | "back", sections: readonly AnalysisSectionKey[]) => {
-    for (const section of sections) {
-      const formatted = formatAnalysisSection(analysis, labels, section);
-      if (!formatted) continue;
+  const appendSide = (target: "front" | "back", additions: readonly string[]) => {
+    for (const formatted of additions) {
       const result = appendAnalysisToDraft(nextDraft, target, formatted);
       if (result.duplicate) sawDuplicate = true;
       if (result.truncated) sawTruncated = true;
@@ -397,8 +512,8 @@ export function applyAnalysisLayoutToDraft(
     }
   };
 
-  appendSide("front", configuredFront);
-  appendSide("back", configuredBack);
+  appendSide("front", frontAdditions);
+  appendSide("back", backAdditions);
 
   return {
     draft: nextDraft,
@@ -432,8 +547,9 @@ export function analysisFormatLabels(
 
 export function cardBlockLabels(
   t: (key: string) => string,
-): Record<CardTemplateBlock, string> {
-  return {
+  customCardBlocks: readonly CustomCardBlock[] = [],
+): Record<string, string> {
+  const labels: Record<string, string> = {
     reading: t("learning.card.blocks.reading"),
     meaning: t("learning.card.blocks.meaning"),
     source_sentence: t("learning.card.blocks.source_sentence"),
@@ -446,6 +562,54 @@ export function cardBlockLabels(
     memory_tip: t("learning.card.blocks.memory_tip"),
     examples: t("learning.card.blocks.examples"),
   };
+  for (const block of customCardBlocks) {
+    labels[customBlockKey(block.id)] = block.name;
+  }
+  return labels;
+}
+
+export interface PreviewTextBlock {
+  heading: string | null;
+  body: string;
+}
+
+export function parsePreviewBlocks(text: string): PreviewTextBlock[] {
+  const blocks = text.replace(/\r\n?/g, "\n").trim().split(/\n\s*\n/).filter(Boolean);
+  return blocks.map((block) => {
+    const lines = block.split("\n");
+    const headingMatch = lines[0]?.trim().match(/^【(.+)】$/);
+    if (headingMatch) {
+      return {
+        heading: headingMatch[1]!,
+        body: lines.slice(1).join("\n").trim(),
+      };
+    }
+    return {
+      heading: null,
+      body: lines.join("\n").trim(),
+    };
+  });
+}
+
+export function serializePreviewBlock(block: PreviewTextBlock): string {
+  const cleanBody = block.body.replace(/\r\n?/g, "\n").replace(/\n\s*\n+/g, "\n").trim();
+  if (block.heading) {
+    return cleanBody ? `【${block.heading}】\n${cleanBody}` : "";
+  }
+  return cleanBody;
+}
+
+export function updatePreviewBlock(
+  blocks: readonly PreviewTextBlock[],
+  index: number,
+  nextBody: string,
+): string {
+  return blocks
+    .map((block, currentIndex) => serializePreviewBlock(
+      currentIndex === index ? { ...block, body: nextBody } : block,
+    ))
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 function factEntries(analysis: LearningAnalysis, labels?: AnalysisFormatLabels): [string, string][] {

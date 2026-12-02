@@ -591,10 +591,24 @@
 .card-template-chip:active { transform: scale(0.97); }
 .card-template-chip.is-removing { pointer-events: none; opacity: 0; }
 .card-template-chip.is-dragging, .card-template-block.is-dragging { opacity: 0.32; }
-.card-template-ai-tag {
-  padding: 1px 5px; border-radius: var(--radius-pill);
-  background: var(--primary-soft); color: var(--primary-ink); font-size: 9px; font-weight: 700;
+.card-template-custom-chip {
+  animation: vrcs-chip-in var(--motion-duration-normal) var(--motion-ease-enter);
 }
+.card-template-custom-chip.is-removing {
+  pointer-events: none;
+  animation: vrcs-chip-out 115ms var(--motion-ease-exit) forwards;
+}
+.card-template-new-block-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  min-height: 28px; padding: 0 10px;
+  border: 1px dashed var(--border); border-radius: var(--radius-pill);
+  background: transparent; color: var(--text-secondary);
+  font-size: 11px; font-weight: 550; cursor: pointer;
+  transition: color 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
+}
+.card-template-new-block-btn:hover:not(:disabled) { border-color: var(--primary); color: var(--primary-ink); background: var(--primary-softer); }
+.card-template-new-block-btn:active:not(:disabled) { transform: scale(0.97); }
+.card-template-new-block-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .card-template-preview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .card-template-card {
   display: grid; gap: 8px; min-height: 190px; align-content: start; padding: 12px;
@@ -624,15 +638,26 @@
 .card-template-block:hover { border-color: var(--border-strong); box-shadow: var(--control-shadow); }
 .card-template-block.is-removing { pointer-events: none; opacity: 0; }
 .card-template-block-head { display: flex; align-items: center; gap: 6px; }
+.card-template-block-actions { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
 .card-template-grip { color: var(--text-quiet); flex-shrink: 0; }
+.card-template-edit-btn,
 .card-template-remove {
-  display: grid; place-items: center; width: 20px; height: 20px; margin-left: auto; padding: 0;
+  display: grid; place-items: center; width: 20px; height: 20px; padding: 0;
   border: 0; border-radius: 5px; background: transparent; color: var(--text-quiet); cursor: pointer;
   transition: color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
 }
+.card-template-edit-btn:hover,
 .card-template-remove:hover { color: var(--text); background: var(--surface-subtle); }
+.card-template-edit-btn:active,
 .card-template-remove:active { transform: scale(0.9); }
-.card-template-block-sample { margin: 0; color: var(--text-secondary); font-size: 11px; line-height: 1.5; white-space: pre-line; }
+.card-template-block-sample {
+  margin: 0; color: var(--text-secondary); font-size: 11px; line-height: 1.5; white-space: pre-line;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.card-template-block-dialog { width: min(460px, calc(100vw - 32px)); }
+.card-template-block-dialog-body { display: grid; gap: 12px; }
+.card-template-block-dialog-body textarea { min-height: 92px; resize: vertical; }
+.card-template-block-dialog .card-template-block-delete { margin-right: auto; color: var(--error); }
 .card-template-zone-empty {
   margin: 0; padding: 16px 10px; text-align: center;
   border: 1px dashed var(--border); border-radius: var(--radius-sm); color: var(--text-quiet); font-size: 11px;
@@ -661,8 +686,9 @@
 .learning-card-preview-back { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .learning-card-preview-front-notes { padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.7; }
 .learning-card-preview-definition { font-size: 13px; line-height: 1.7; }
-.learning-card-preview-blocks { display: grid; gap: 10px; overflow-wrap: anywhere; }
+.learning-card-preview-blocks { display: grid; gap: 12px; overflow-wrap: anywhere; }
 .learning-card-preview-block { display: grid; gap: 6px; }
+.learning-card-preview-block > .learning-card-inline-textarea { margin: 0; padding: 6px 7px; }
 .learning-card-preview-block p { margin: 0; white-space: pre-wrap; }
 .learning-card-preview-block ul, .learning-card-preview-block ol { display: grid; gap: 4px; margin: 0; padding-left: 18px; }
 .learning-card-preview-pill { justify-self: start; padding: 2px 8px; border-radius: var(--radius-pill); color: var(--primary-ink); background: var(--primary-soft); font-size: 10px; font-weight: 650; }
@@ -699,40 +725,24 @@
 }
 .learning-card-inline-input:disabled,
 .learning-card-inline-textarea:disabled { cursor: not-allowed; opacity: 0.72; }
-.learning-card-editable-block {
-  position: relative;
+.learning-card-editable-text {
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
   min-width: 0;
-  padding: 8px 10px;
-  margin: -8px -10px;
+  padding: 6px 7px;
+  margin: 0;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   cursor: text;
   transition: border-color 140ms ease-out, background-color 140ms ease-out;
 }
-.learning-card-editable-block:hover,
-.learning-card-editable-block:focus-visible {
-  border-color: var(--border-strong);
+.learning-card-editable-text:hover,
+.learning-card-editable-text:focus-visible {
+  border-color: var(--border);
   background: var(--surface-elevated);
   outline: 0;
 }
-.learning-card-edit-hint {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: grid;
-  width: 22px;
-  height: 22px;
-  place-items: center;
-  border-radius: 6px;
-  color: var(--text-secondary);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 140ms ease-out;
-}
-.learning-card-editable-block:hover .learning-card-edit-hint,
-.learning-card-editable-block:focus-visible .learning-card-edit-hint { opacity: 0.9; }
 .learning-card-preview-back .learning-source-translation { background: var(--surface-elevated); }
 
 .learning-material-surface {
@@ -1084,6 +1094,8 @@
   .card-template-meta,
   .card-template-prompt-lock p,
   .card-template-chip,
+  .card-template-custom-chip,
+  .card-template-custom-chip.is-removing,
   .card-template-block,
   .card-template-tabs .card-template-custom-tab,
   .card-template-tabs .card-template-custom-tab.is-removing,
@@ -1102,6 +1114,8 @@
   .card-template-meta,
   .card-template-prompt-lock p,
   .card-template-chip,
+  .card-template-custom-chip,
+  .card-template-custom-chip.is-removing,
   .card-template-block,
   .card-template-tabs .card-template-custom-tab,
   .card-template-tabs .card-template-custom-tab.is-removing,

@@ -12,6 +12,7 @@ import {
 } from "../learning";
 import type {
   CardTemplateLayout,
+  CustomCardBlock,
   LearningAnalysisInput,
   LearningCardDraft,
   LearningCardType,
@@ -256,7 +257,11 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
   const generateDraft = useCallback((
     itemId: number,
     cardType: LearningCardType,
-    options?: { templateId?: string | null; layout?: CardTemplateLayout },
+    options?: {
+      templateId?: string | null;
+      layout?: CardTemplateLayout;
+      customCardBlocks?: readonly CustomCardBlock[];
+    },
   ) => runItemAction(
     itemId,
     "draft",
@@ -265,7 +270,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
       ...(options?.templateId ? { template_id: options.templateId } : {}),
       ...(options?.layout ? {
         layout: options.layout,
-        block_labels: cardBlockLabels(t),
+        block_labels: cardBlockLabels(t, options.customCardBlocks),
       } : {}),
       ...(cardType === "word_for_word_breakdown" ? {
         section_labels: {

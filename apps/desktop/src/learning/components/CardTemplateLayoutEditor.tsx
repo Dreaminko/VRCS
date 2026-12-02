@@ -1,15 +1,20 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { GripVertical, Lock, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { GripVertical, Lock, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 
+import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { SettingsDialog } from "../../settings/components/SettingsDialog";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
 import {
-  AI_CARD_TEMPLATE_BLOCKS,
   BUILTIN_CARD_TYPES,
   DEFAULT_CARD_TEMPLATES,
+  MAX_CUSTOM_BLOCK_NAME_LENGTH,
+  MAX_CUSTOM_BLOCK_PROMPT_LENGTH,
+  MAX_CUSTOM_CARD_BLOCKS,
   MAX_CUSTOM_CARD_TEMPLATES,
   cardBlockLabels,
+  customBlockKey,
   moveTemplateBlock,
   resolveCardTemplateSelection,
   unusedTemplateBlocks,
@@ -19,6 +24,7 @@ import type {
   CardTemplateBaseType,
   CardTemplateBlock,
   CardTemplateLayout,
+  CustomCardBlock,
   CustomCardTemplate,
   LearningCardType,
 } from "../types";
@@ -134,6 +140,7 @@ export function CardTemplateLayoutEditor({
 
       <CardTemplateStage
         active={active}
+        customCardBlocks={ai.customCardBlocks}
         deletingCustom={active.custom ? customTabList.isRemoving(active.custom.id) : false}
         builtinLabel={builtinLabel}
         onCommitLayout={(nextLayout) => {
@@ -151,6 +158,8 @@ export function CardTemplateLayoutEditor({
             setSelectedKey(fallback);
           });
         }}
+        onSaveCustomBlock={ai.saveCustomCardBlock}
+        onDeleteCustomBlock={ai.deleteCustomCardBlock}
       />
     </div>
   );
@@ -158,32 +167,51 @@ export function CardTemplateLayoutEditor({
 
 function CardTemplateStage({
   active,
+  customCardBlocks,
   deletingCustom,
   builtinLabel,
   onCommitLayout,
   onResetDefault,
   onSaveCustom,
   onDeleteCustom,
+  onSaveCustomBlock,
+  onDeleteCustomBlock,
 }: {
   active: ReturnType<typeof resolveCardTemplateSelection>;
+  customCardBlocks: readonly CustomCardBlock[];
   deletingCustom: boolean;
   builtinLabel: (cardType: LearningCardType) => string;
   onCommitLayout: (layout: CardTemplateLayout) => void;
   onResetDefault: () => void;
   onSaveCustom: (template: CustomCardTemplate) => void;
   onDeleteCustom: (id: string, fallback: CardTemplateBaseType) => void;
+  onSaveCustomBlock: (block: CustomCardBlock) => void;
+  onDeleteCustomBlock: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const [nameDraft, setNameDraft] = useState(active.custom?.name ?? "");
   const [drag, setDrag] = useState<DragState | null>(null);
+  const [blockDialog, setBlockDialog] = useState<{ open: boolean; block: CustomCardBlock | null }>({
+    open: false,
+    block: null,
+  });
+  const [deleteConfirm, setDeleteConfirm] = useState<{ open: boolean; target: CustomCardTemplate | null }>({
+    open: false,
+    target: null,
+  });
+  const newBlockButtonRef = useRef<HTMLButtonElement>(null);
+  const blockReturnFocusRef = useRef<HTMLButtonElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
 
   useEffect(() => {
     setNameDraft(active.custom?.name ?? "");
   }, [active.custom?.id, active.custom?.name]);
 
-  const labels = cardBlockLabels(t);
-  const unused = unusedTemplateBlocks(active.layout);
+  const labels = cardBlockLabels(t, customCardBlocks);
+  const customBlockMap = new Map<CardTemplateBlock, CustomCardBlock>(
+    customCardBlocks.map((block) => [customBlockKey(block.id), block]),
+  );
+  const unused = unusedTemplateBlocks(active.layout, customCardBlocks);
   const frontList = useAnimatedList([`__tab:${active.selectionKey}`, ...active.layout.front]);
   const backList = useAnimatedList([`__tab:${active.selectionKey}`, ...active.layout.back]);
   const poolList = useAnimatedList([`__tab:${active.selectionKey}`, ...unused]);
@@ -211,7 +239,7 @@ function CardTemplateStage({
     event: ReactPointerEvent<HTMLElement>,
   ) => {
     if (event.button !== 0) return;
-    if ((event.target as HTMLElement).closest("button[data-remove]")) return;
+    if ((event.target as HTMLElement).closest("button")) return;
     event.preventDefault();
 
     const rect = event.currentTarget.getBoundingClientRect();
@@ -301,6 +329,8 @@ function CardTemplateStage({
       <div className="card-template-block-list">
         {blocks.map((block, index) => {
           const removing = list.isRemoving(block);
+          const customBlock = customBlockMap.get(block);
+          const blockLabel = labels[block] ?? block;
           return (
             <div key={block} ref={list.bindItemRef(block)}>
               {showIndicator(index)}
@@ -314,24 +344,39 @@ function CardTemplateStage({
               >
                 <div className="card-template-block-head">
                   <GripVertical size={13} className="card-template-grip" aria-hidden="true" />
-                  <span className="learning-card-preview-pill">{labels[block]}</span>
-                  {AI_CARD_TEMPLATE_BLOCKS.includes(block) && (
-                    <span className="card-template-ai-tag">AI</span>
-                  )}
-                  <button
-                    type="button"
-                    data-remove="true"
-                    disabled={removing}
-                    className="card-template-remove"
-                    aria-label={t("learning.card.templates.removeBlock", { block: labels[block] })}
-                    onClick={() => list.scheduleRemove(block, () => {
-                      commitRef.current(moveTemplateBlock(layoutRef.current, block, "pool"));
-                    })}
-                  >
-                    <X size={12} aria-hidden="true" />
-                  </button>
+                  <span className="learning-card-preview-pill">{blockLabel}</span>
+                  <div className="card-template-block-actions">
+                    {customBlock && (
+                      <button
+                        type="button"
+                        disabled={removing}
+                        className="card-template-edit-btn"
+                        aria-label={t("learning.card.templates.editBlock", { block: customBlock.name })}
+                        onClick={(event) => {
+                          blockReturnFocusRef.current = event.currentTarget;
+                          setBlockDialog({ open: true, block: customBlock });
+                        }}
+                      >
+                        <Pencil size={12} aria-hidden="true" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-remove="true"
+                      disabled={removing}
+                      className="card-template-remove"
+                      aria-label={t("learning.card.templates.removeBlock", { block: blockLabel })}
+                      onClick={() => list.scheduleRemove(block, () => {
+                        commitRef.current(moveTemplateBlock(layoutRef.current, block, "pool"));
+                      })}
+                    >
+                      <X size={12} aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
-                <p className="card-template-block-sample">{t(`learning.card.templates.blockSamples.${block}`)}</p>
+                <p className="card-template-block-sample">
+                  {customBlock ? customBlock.prompt : t(`learning.card.templates.blockSamples.${block}`)}
+                </p>
               </div>
             </div>
           );
@@ -390,7 +435,7 @@ function CardTemplateStage({
               type="button"
               disabled={deletingCustom}
               className="secondary-button card-template-delete-btn"
-              onClick={() => onDeleteCustom(active.custom!.id, active.custom!.baseType)}
+              onClick={() => setDeleteConfirm({ open: true, target: active.custom! })}
             >
               <Trash2 size={14} aria-hidden="true" />
               {t("learning.actions.delete")}
@@ -418,26 +463,54 @@ function CardTemplateStage({
       >
         <span className="card-template-pool-label">{t("learning.card.templates.availableBlocks")}</span>
         <div className="card-template-pool-chips">
-          {unused.length > 0 ? unused.map((block) => {
+          {unused.map((block) => {
             const removing = poolList.isRemoving(block);
+            const customBlock = customBlockMap.get(block);
             return (
               <div
                 key={block}
                 ref={poolList.bindItemRef(block)}
-                className={`card-template-chip${drag?.block === block ? " is-dragging" : ""}${removing ? " is-removing" : ""}`}
+                className={`card-template-chip${customBlock ? " card-template-custom-chip" : ""}${drag?.block === block ? " is-dragging" : ""}${removing ? " is-removing" : ""}`}
                 onPointerDown={(event) => {
                   if (!removing) startDrag(block, "pool", event);
                 }}
                 onDragStart={(event) => event.preventDefault()}
               >
                 <GripVertical size={12} aria-hidden="true" />
-                <span>{labels[block]}</span>
-                {AI_CARD_TEMPLATE_BLOCKS.includes(block) && <span className="card-template-ai-tag">AI</span>}
+                <span>{labels[block] ?? block}</span>
+                {customBlock && (
+                  <button
+                    type="button"
+                    disabled={removing}
+                    className="card-template-edit-btn"
+                    aria-label={t("learning.card.templates.editBlock", { block: customBlock.name })}
+                    onClick={(event) => {
+                      blockReturnFocusRef.current = event.currentTarget;
+                      setBlockDialog({ open: true, block: customBlock });
+                    }}
+                  >
+                    <Pencil size={11} aria-hidden="true" />
+                  </button>
+                )}
               </div>
             );
-          }) : (
+          })}
+          {unused.length === 0 && (
             <span className="learning-inline-hint">{t("learning.card.templates.allPlaced")}</span>
           )}
+          <button
+            ref={newBlockButtonRef}
+            type="button"
+            className="card-template-new-block-btn"
+            disabled={customCardBlocks.length >= MAX_CUSTOM_CARD_BLOCKS}
+            onClick={() => {
+              blockReturnFocusRef.current = newBlockButtonRef.current;
+              setBlockDialog({ open: true, block: null });
+            }}
+          >
+            <Plus size={12} aria-hidden="true" />
+            {t("learning.card.templates.newBlock")}
+          </button>
         </div>
       </div>
 
@@ -481,10 +554,142 @@ function CardTemplateStage({
           aria-hidden="true"
         >
           <GripVertical size={13} />
-          <span>{labels[drag.block]}</span>
+          <span>{labels[drag.block] ?? drag.block}</span>
         </div>
       )}
+
+      <CustomBlockEditorDialog
+        open={blockDialog.open}
+        block={blockDialog.block}
+        existingBlocks={customCardBlocks}
+        returnFocusRef={blockReturnFocusRef}
+        onClose={() => setBlockDialog((current) => ({ ...current, open: false }))}
+        onSave={(saved) => {
+          onSaveCustomBlock(saved);
+          setBlockDialog((current) => ({ ...current, open: false }));
+        }}
+        onDelete={(id) => {
+          blockReturnFocusRef.current = newBlockButtonRef.current;
+          onDeleteCustomBlock(id);
+          setBlockDialog((current) => ({ ...current, open: false }));
+        }}
+      />
+
+      <ConfirmDialog
+        open={deleteConfirm.open}
+        title={t("learning.actions.delete")}
+        message={t("learning.card.templates.deleteCustomConfirm", { name: deleteConfirm.target?.name ?? "" })}
+        confirmLabel={t("learning.actions.delete")}
+        icon={<Trash2 size={15} aria-hidden="true" />}
+        onClose={() => setDeleteConfirm((current) => ({ ...current, open: false }))}
+        onConfirm={() => {
+          if (deleteConfirm.target) {
+            onDeleteCustom(deleteConfirm.target.id, deleteConfirm.target.baseType);
+          }
+          setDeleteConfirm((current) => ({ ...current, open: false }));
+        }}
+      />
     </div>
+  );
+}
+
+function CustomBlockEditorDialog({
+  open,
+  block,
+  existingBlocks,
+  returnFocusRef,
+  onClose,
+  onSave,
+  onDelete,
+}: {
+  open: boolean;
+  block: CustomCardBlock | null;
+  existingBlocks: readonly CustomCardBlock[];
+  returnFocusRef: RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
+  onSave: (block: CustomCardBlock) => void;
+  onDelete: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [name, setName] = useState(block?.name ?? "");
+  const [prompt, setPrompt] = useState(block?.prompt ?? "");
+
+  useEffect(() => {
+    if (!open) return;
+    setName(block?.name ?? "");
+    setPrompt(block?.prompt ?? "");
+  }, [open, block?.id, block?.name, block?.prompt]);
+
+  const title = t(block ? "learning.card.templates.editBlockTitle" : "learning.card.templates.newBlockTitle");
+  const canSave = Boolean(name.trim() && prompt.trim());
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const trimmedName = name.trim().slice(0, MAX_CUSTOM_BLOCK_NAME_LENGTH);
+    const trimmedPrompt = prompt.trim().slice(0, MAX_CUSTOM_BLOCK_PROMPT_LENGTH);
+    if (!trimmedName || !trimmedPrompt) return;
+    onSave({
+      id: block?.id ?? nextCustomBlockId(existingBlocks),
+      name: trimmedName,
+      prompt: trimmedPrompt,
+    });
+  };
+
+  return (
+    <SettingsDialog
+      open={open}
+      label={title}
+      saving={false}
+      returnFocusRef={returnFocusRef}
+      className="card-template-block-dialog"
+      autoFocus
+      onClose={onClose}
+    >
+      <form className="api-profile-editor" onSubmit={handleSubmit}>
+        <div className="api-profile-editor-heading">
+          <strong>{title}</strong>
+        </div>
+        <div className="api-profile-editor-content card-template-block-dialog-body">
+          <label className="learning-field">
+            <span>{t("learning.card.templates.blockName")}</span>
+            <input
+              value={name}
+              maxLength={MAX_CUSTOM_BLOCK_NAME_LENGTH}
+              placeholder={t("learning.card.templates.blockNamePlaceholder")}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          <label className="learning-field">
+            <span>{t("learning.card.templates.blockPrompt")}</span>
+            <textarea
+              value={prompt}
+              rows={4}
+              maxLength={MAX_CUSTOM_BLOCK_PROMPT_LENGTH}
+              placeholder={t("learning.card.templates.blockPromptPlaceholder")}
+              onChange={(event) => setPrompt(event.target.value)}
+            />
+          </label>
+        </div>
+        <div className="api-profile-editor-actions">
+          {block && (
+            <button
+              type="button"
+              className="secondary-button card-template-block-delete"
+              onClick={() => onDelete(block.id)}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              {t("learning.actions.delete")}
+            </button>
+          )}
+          <button type="button" className="secondary-button" onClick={onClose}>
+            {t("common.cancel")}
+          </button>
+          <button type="submit" className="primary-button" disabled={!canSave}>
+            {t("common.save")}
+          </button>
+        </div>
+      </form>
+    </SettingsDialog>
   );
 }
 
@@ -522,4 +727,13 @@ function nextCustomTemplateId(existing: readonly CustomCardTemplate[]): string {
     if (!used.has(candidate)) return candidate;
   }
   return `custom_${Date.now().toString(36)}`;
+}
+
+function nextCustomBlockId(existing: readonly CustomCardBlock[]): string {
+  const used = new Set(existing.map((item) => item.id));
+  for (let n = existing.length + 1; n < 1000; n += 1) {
+    const candidate = `blk_${n}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return `blk_${Date.now().toString(36)}`;
 }
