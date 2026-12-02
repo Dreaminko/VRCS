@@ -7,7 +7,6 @@ import { openReleasePage } from "./app-updater";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { UpdateDownloadProgress } from "./UpdateDownloadProgress";
 import {
-  extractNotesPreview,
   formatLastCheckedTime,
   isNightlyVersion,
   resolveUpdateErrorKey,
@@ -43,9 +42,6 @@ export function SoftwareUpdateSettings({
   const currentIsNightly = isNightlyVersion(updater.buildInfo?.version);
   const lastCheckedText = formatLastCheckedTime(updater.lastCheckedAt, i18n.language);
   const available = updater.update;
-  const previewItems = available
-    ? extractNotesPreview(updater.liveNotes ?? available.notes, 2, i18n.language)
-    : [];
   const isSkipped = Boolean(available && updater.skippedVersion === available.version);
 
   return (
@@ -114,14 +110,6 @@ export function SoftwareUpdateSettings({
               )}
             </div>
           </div>
-
-          {previewItems.length > 0 && (
-            <ul className="update-notice-preview">
-              {previewItems.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          )}
 
           <UpdateDownloadProgress updater={updater} />
 

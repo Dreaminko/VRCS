@@ -71,22 +71,6 @@
   background: rgba(217, 119, 6, 0.14);
 }
 .update-version-span { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); }
-.update-notice-preview {
-  display: grid;
-  gap: 3px;
-  margin: 0;
-  padding-left: 16px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.5;
-}
-.update-notice-preview li {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
 .update-notice-copy > small { color: var(--warning); font-size: 11px; line-height: 1.5; }
 .update-notice-error {
   display: flex;
