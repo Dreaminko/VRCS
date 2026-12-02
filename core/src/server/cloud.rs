@@ -195,6 +195,7 @@ fn service_value(service: &ProviderServiceDefinition) -> Value {
         "adapter": adapter_id(service.adapter),
         "recognition_transport": service.recognition_transport,
         "recognition_language_mode": service.recognition_language_mode,
+        "recognition_segmentation": crate::providers::recognition_segmentation(service.id),
         "recognition_languages": service.recognition_languages,
         "partial_results": service.partial_results,
         "models": service.models,

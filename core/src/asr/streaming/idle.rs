@@ -7,6 +7,7 @@ const PRE_ROLL_SAMPLES: usize = SAMPLE_RATE / 5;
 const MAX_RESUME_SAMPLES: usize = SAMPLE_RATE * 30;
 const REALTIME_RESUME_SAMPLES: usize = SAMPLE_RATE * 3;
 pub(super) const IDLE_SAMPLES: usize = SAMPLE_RATE * 30;
+pub(super) const IDLE_DURATION: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[derive(Default)]
 pub(super) struct Activity {
@@ -50,9 +51,9 @@ impl ResumeBuffer {
     }
 
     pub fn push(&mut self, input: StreamingInput) {
-        let (samples, speech) = match input {
-            StreamingInput::Audio(samples) => (samples, true),
-            StreamingInput::AudioActivity(samples, speech) => (samples, speech),
+        let (samples, speech, immediate) = match input {
+            StreamingInput::Audio(samples) => (samples, true, true),
+            StreamingInput::AudioActivity(samples, speech) => (samples, speech, false),
             StreamingInput::FinishQuestion(result) => {
                 let _ = result.send(Err(
                     "Question recognition cannot resume an idle translator".into()
@@ -66,7 +67,7 @@ impl ResumeBuffer {
         };
         self.triggers = if speech { self.triggers + 1 } else { 0 };
         self.last_audio = Some(tokio::time::Instant::now());
-        self.ready |= self.triggers >= 2;
+        self.ready |= immediate || self.triggers >= 2;
         self.samples += samples.len();
         self.audio.push_back((samples, speech));
         if !self.ready {

@@ -17,7 +17,7 @@ use crate::audio::{AudioCapture, AudioError, CaptureSource};
 use crate::config::{AsrConfig, VadConfig};
 use crate::models::{AudioDevice, LiveTranscription};
 use crate::smart_turn::{COMPLETION_THRESHOLD, SmartTurnRuntime};
-use crate::vad::{SpeechSegmenter, VadRuntimeState, VoiceDetector};
+use crate::vad::{SpeechSegmenter, VadPreparer, VadRuntimeState, VoiceDetector};
 
 mod dependencies;
 #[cfg(any(windows, target_os = "linux"))]
@@ -27,15 +27,180 @@ mod recognition_lifecycle;
 const AUDIO_LEVEL_PUBLISH_INTERVAL: Duration = Duration::from_millis(80);
 const PARTIAL_PUBLISH_INTERVAL: Duration = Duration::from_millis(80);
 const SMART_TURN_TIMEOUT: Duration = Duration::from_secs(1);
+const ENERGY_GATE_HYSTERESIS_DB: f32 = 3.0;
+const ENERGY_GATE_SILENCE_FLOOR_DBFS: f32 = -75.0;
 
 pub(crate) use dependencies::PipelineDependencies;
 use recognition_lifecycle::RecognitionLifecycle;
+
+#[derive(Debug, Default)]
+struct EnergyActivityGate {
+    active: bool,
+}
+
+impl EnergyActivityGate {
+    fn new() -> Self {
+        Self { active: false }
+    }
+
+    fn is_speech(&mut self, rms_dbfs: f32, trigger_threshold_dbfs: Option<f32>) -> bool {
+        let on = trigger_threshold_dbfs
+            .unwrap_or(-45.0)
+            .max(ENERGY_GATE_SILENCE_FLOOR_DBFS);
+        let off = (on - ENERGY_GATE_HYSTERESIS_DB).max(ENERGY_GATE_SILENCE_FLOOR_DBFS);
+        self.active = if self.active {
+            rms_dbfs >= off
+        } else {
+            rms_dbfs >= on
+        };
+        self.active
+    }
+}
+
+enum PipelineDetector {
+    Silero(Arc<Mutex<VoiceDetector>>),
+    Energy(VoiceDetector),
+    ThresholdGate(EnergyActivityGate),
+}
+
+impl PipelineDetector {
+    fn from_voice_detector(detector: VoiceDetector) -> Self {
+        if detector.is_silero() {
+            Self::Silero(Arc::new(Mutex::new(detector)))
+        } else {
+            Self::Energy(detector)
+        }
+    }
+}
+
+enum SegmentController {
+    Local(SpeechSegmenter),
+    ServerHangover {
+        hangover_samples: usize,
+        silence_samples_seen: usize,
+        active: bool,
+    },
+    Continuous,
+}
+
+impl SegmentController {
+    fn is_active(&self) -> bool {
+        match self {
+            Self::Local(segmenter) => segmenter.is_active(),
+            Self::ServerHangover { active, .. } => *active,
+            Self::Continuous => false,
+        }
+    }
+
+    fn push(&mut self, chunk: &[f32], speech: bool) -> Option<usize> {
+        match self {
+            Self::Local(segmenter) => segmenter.push(chunk, speech),
+            Self::ServerHangover {
+                hangover_samples,
+                silence_samples_seen,
+                active,
+            } => {
+                if speech {
+                    *active = true;
+                    *silence_samples_seen = 0;
+                } else if *active {
+                    *silence_samples_seen = silence_samples_seen.saturating_add(chunk.len());
+                    if *silence_samples_seen >= *hangover_samples {
+                        *active = false;
+                        *silence_samples_seen = 0;
+                        return Some(1);
+                    }
+                }
+                None
+            }
+            Self::Continuous => None,
+        }
+    }
+
+    fn take_candidate(&mut self) -> Option<(u64, Vec<f32>)> {
+        match self {
+            Self::Local(segmenter) => segmenter.take_candidate(),
+            Self::ServerHangover { .. } | Self::Continuous => None,
+        }
+    }
+
+    fn complete_candidate(&mut self, generation: u64) -> Option<Option<usize>> {
+        match self {
+            Self::Local(segmenter) => segmenter.complete_candidate(generation),
+            Self::ServerHangover { .. } | Self::Continuous => None,
+        }
+    }
+}
+
+fn server_hangover_samples(sample_rate: u32, silence_seconds: f64) -> usize {
+    ((silence_seconds + 1.5).max(2.5) * f64::from(sample_rate)) as usize
+}
+
+async fn prepare_detector_and_segmenter(
+    segmentation_mode: SegmentationMode,
+    sample_rate: u32,
+    vad_config: &VadConfig,
+    smart_turn: bool,
+    vad_preparer: &VadPreparer,
+    vad_model_path: PathBuf,
+    vad_runtime: VadRuntimeState,
+) -> Result<(PipelineDetector, SegmentController, u128), String> {
+    match segmentation_mode {
+        SegmentationMode::LocalCommit => {
+            let started = Instant::now();
+            if !vad_preparer.is_ready()
+                && let Err(error) = vad_preparer.ensure_prepared().await
+            {
+                tracing::warn!(%error, "Silero VAD model unavailable; using energy fallback");
+            }
+            let detector = tokio::task::spawn_blocking(move || {
+                VoiceDetector::load_with_runtime(&vad_model_path, vad_runtime)
+            })
+            .await
+            .map_err(|error| format!("VAD initialization failed: {error}"))?;
+            let vad_ms = started.elapsed().as_millis();
+            let segmenter = if smart_turn {
+                SpeechSegmenter::smart(
+                    sample_rate,
+                    vad_config.silence_seconds,
+                    vad_config.max_speech_seconds,
+                )
+            } else {
+                SpeechSegmenter::new(
+                    sample_rate,
+                    vad_config.silence_seconds,
+                    vad_config.max_speech_seconds,
+                )
+            };
+            Ok((
+                PipelineDetector::from_voice_detector(detector),
+                SegmentController::Local(segmenter),
+                vad_ms,
+            ))
+        }
+        SegmentationMode::ServerVad => Ok((
+            PipelineDetector::ThresholdGate(EnergyActivityGate::new()),
+            SegmentController::ServerHangover {
+                hangover_samples: server_hangover_samples(sample_rate, vad_config.silence_seconds),
+                silence_samples_seen: 0,
+                active: false,
+            },
+            0,
+        )),
+        SegmentationMode::Continuous => Ok((
+            PipelineDetector::ThresholdGate(EnergyActivityGate::new()),
+            SegmentController::Continuous,
+            0,
+        )),
+    }
+}
 
 pub struct TranscriptionPipeline {
     source: CaptureSource,
     source_name: &'static str,
     vad_model_path: PathBuf,
     vad_runtime: VadRuntimeState,
+    vad_preparer: VadPreparer,
     smart_turn_runtime: SmartTurnRuntime,
     shutdown: watch::Receiver<bool>,
     task: Option<JoinHandle<()>>,
@@ -51,6 +216,7 @@ impl TranscriptionPipeline {
         source_name: &'static str,
         vad_model_path: PathBuf,
         vad_runtime: VadRuntimeState,
+        vad_preparer: VadPreparer,
         smart_turn_runtime: SmartTurnRuntime,
         shutdown: watch::Receiver<bool>,
     ) -> Self {
@@ -59,6 +225,7 @@ impl TranscriptionPipeline {
             source_name,
             vad_model_path,
             vad_runtime,
+            vad_preparer,
             smart_turn_runtime,
             shutdown,
             task: None,
@@ -174,33 +341,17 @@ impl TranscriptionPipeline {
             }
         };
         let cloud_ms = cloud_started.elapsed().as_millis();
-        let vad_started = Instant::now();
-        let vad_model_path = self.vad_model_path.clone();
-        let vad_runtime = self.vad_runtime.clone();
-        let detector = tokio::task::spawn_blocking(move || {
-            VoiceDetector::load_with_runtime(&vad_model_path, vad_runtime)
-        })
+        let (detector, segmenter, vad_ms) = prepare_detector_and_segmenter(
+            cloud.segmentation_mode(),
+            sample_rate,
+            vad_config,
+            smart_turn.is_some(),
+            &self.vad_preparer,
+            self.vad_model_path.clone(),
+            self.vad_runtime.clone(),
+        )
         .await
-        .map_err(|error| {
-            AudioError::with_code(
-                "vad.init_failed",
-                format!("VAD initialization failed: {error}"),
-            )
-        })?;
-        let vad_ms = vad_started.elapsed().as_millis();
-        let segmenter = if smart_turn.is_some() {
-            SpeechSegmenter::smart(
-                sample_rate,
-                vad_config.silence_seconds,
-                vad_config.max_speech_seconds,
-            )
-        } else {
-            SpeechSegmenter::new(
-                sample_rate,
-                vad_config.silence_seconds,
-                vad_config.max_speech_seconds,
-            )
-        };
+        .map_err(|error| AudioError::with_code("vad.init_failed", error))?;
         let source = self.source_name;
 
         let last_error = Arc::clone(&self.last_error);
@@ -587,7 +738,7 @@ struct PipelineEffectRunner<'a> {
     dependencies: &'a PipelineDependencies,
     source: &'static str,
     cloud: Option<&'a mut CloudRecognitionSession>,
-    segmenter: &'a mut SpeechSegmenter,
+    segmenter: &'a mut SegmentController,
     smart_turn: Option<&'a SmartTurnRuntime>,
     smart_turn_tx: &'a mpsc::UnboundedSender<SmartTurnResult>,
 }
@@ -781,8 +932,8 @@ impl PipelineEffectRunner<'_> {
 
 async fn run(
     capture: &mut AudioCapture,
-    detector: VoiceDetector,
-    mut segmenter: SpeechSegmenter,
+    mut detector: PipelineDetector,
+    mut segmenter: SegmentController,
     context: PipelineRunContext,
     shutdown: &mut watch::Receiver<bool>,
     mut stop: watch::Receiver<bool>,
@@ -796,7 +947,6 @@ async fn run(
         discard_on_stop,
         smart_turn,
     } = context;
-    let detector = Arc::new(Mutex::new(detector));
     let mut state = PipelineState::new(sample_rate);
     let (smart_turn_tx, mut smart_turn_rx) = mpsc::unbounded_channel();
     let mut result = loop {
@@ -831,33 +981,44 @@ async fn run(
             break Ok(());
         }
         let event = match input {
-            PipelineInput::Cloud(event) => PipelineEvent::Cloud {
-                event,
-                partial_publication: PartialPublication::Throttled(Instant::now()),
-            },
+            PipelineInput::Cloud(event) => {
+                if matches!(&event, CloudEvent::Partial { text, .. } if !text.is_empty())
+                    && let SegmentController::ServerHangover {
+                        silence_samples_seen,
+                        active: true,
+                        ..
+                    } = &mut segmenter
+                {
+                    *silence_samples_seen = 0;
+                }
+                PipelineEvent::Cloud {
+                    event,
+                    partial_publication: PartialPublication::Throttled(Instant::now()),
+                }
+            }
             PipelineInput::Audio(chunk) => {
                 let (rms_dbfs, peak_dbfs) = audio_level_dbfs(&chunk);
-                let is_silero = detector
-                    .lock()
-                    .map_err(|_| "VAD detector lock is poisoned".to_string())?
-                    .is_silero();
-                let (chunk, vad_speech) = if is_silero {
-                    let detector = Arc::clone(&detector);
-                    tokio::task::spawn_blocking(move || {
-                        let speech = detector
-                            .lock()
-                            .map_err(|_| "VAD detector lock is poisoned".to_string())?
-                            .is_speech(&chunk);
-                        Ok::<_, String>((chunk, speech))
-                    })
-                    .await
-                    .map_err(|error| format!("VAD inference task failed: {error}"))??
-                } else {
-                    let speech = detector
-                        .lock()
-                        .map_err(|_| "VAD detector lock is poisoned".to_string())?
-                        .is_speech(&chunk);
-                    (chunk, speech)
+                let (chunk, vad_speech) = match &mut detector {
+                    PipelineDetector::Silero(silero) => {
+                        let silero = Arc::clone(silero);
+                        tokio::task::spawn_blocking(move || {
+                            let speech = silero
+                                .lock()
+                                .map_err(|_| "VAD detector lock is poisoned".to_string())?
+                                .is_speech(&chunk);
+                            Ok::<_, String>((chunk, speech))
+                        })
+                        .await
+                        .map_err(|error| format!("VAD inference task failed: {error}"))??
+                    }
+                    PipelineDetector::Energy(energy) => {
+                        let speech = energy.is_speech(&chunk);
+                        (chunk, speech)
+                    }
+                    PipelineDetector::ThresholdGate(gate) => {
+                        let speech = gate.is_speech(rms_dbfs, trigger_threshold_dbfs);
+                        (chunk, speech)
+                    }
                 };
                 PipelineEvent::AudioAnalyzed {
                     chunk,
@@ -1129,6 +1290,32 @@ mod tests {
         let (rms, peak) = audio_level_dbfs(&[0.01; 512]);
         assert!((rms + 40.0).abs() < 0.001);
         assert!((peak + 40.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn energy_activity_gate_uses_hysteresis_and_silence_floor() {
+        let mut gate = EnergyActivityGate::new();
+        assert!(!gate.is_speech(-80.0, Some(-80.0)));
+        assert!(!gate.is_speech(-46.0, Some(-45.0)));
+        assert!(gate.is_speech(-45.0, Some(-45.0)));
+        assert!(gate.is_speech(-47.5, Some(-45.0)));
+        assert!(!gate.is_speech(-48.5, Some(-45.0)));
+    }
+
+    #[test]
+    fn server_hangover_waits_for_tail_silence_without_max_speech_cut() {
+        let mut controller = SegmentController::ServerHangover {
+            hangover_samples: server_hangover_samples(100, 0.4),
+            silence_samples_seen: 0,
+            active: false,
+        };
+        for _ in 0..20 {
+            assert!(controller.push(&[0.1; 100], true).is_none());
+        }
+        assert!(controller.is_active());
+        assert!(controller.push(&[0.0; 240], false).is_none());
+        assert_eq!(controller.push(&[0.0; 10], false), Some(1));
+        assert!(!controller.is_active());
     }
 
     #[test]
@@ -1594,6 +1781,7 @@ mod tests {
             "speaker",
             PathBuf::new(),
             VadRuntimeState::default(),
+            VadPreparer::new(PathBuf::new(), false, Default::default()),
             SmartTurnRuntime::new(PathBuf::new()),
             shutdown_rx,
         );

@@ -51,7 +51,7 @@ impl CaptureReloadPlan {
             != candidate_output.player_audio.pagefile_drive;
         current_output.player_audio.pagefile_drive.clear();
         candidate_output.player_audio.pagefile_drive.clear();
-        let shared = current.vad != candidate.vad
+        let shared = vad_runtime_changed(current, candidate)
             || (current.vrcx.enabled && current.vrcx.include_in_asr_context)
                 != (candidate.vrcx.enabled && candidate.vrcx.include_in_asr_context)
             || asr_runtime_changed(current, candidate)
@@ -121,6 +121,17 @@ pub(crate) fn has_audio_sources(config: &AppConfig) -> bool {
 
 pub(crate) fn asr_runtime_changed(current: &AppConfig, candidate: &AppConfig) -> bool {
     asr_config_runtime_changed(&current.asr, &candidate.asr)
+}
+
+fn vad_runtime_changed(current: &AppConfig, candidate: &AppConfig) -> bool {
+    use crate::providers::{RecognitionSegmentation, recognition_segmentation};
+    match recognition_segmentation(&candidate.asr.backend) {
+        RecognitionSegmentation::Continuous => false,
+        RecognitionSegmentation::ServerVad => {
+            current.vad.silence_seconds != candidate.vad.silence_seconds
+        }
+        RecognitionSegmentation::LocalVad => current.vad != candidate.vad,
+    }
 }
 
 fn glossary_asr_runtime_changed(current: &AppConfig, candidate: &AppConfig) -> bool {
@@ -1574,6 +1585,29 @@ mod tests {
             CaptureReloadPlan::between(&current, &candidate),
             CaptureReloadPlan::audio()
         );
+    }
+
+    #[test]
+    fn server_segmented_backends_ignore_unused_vad_field_changes() {
+        let mut fun_asr = AppConfig::default();
+        fun_asr.asr.backend = crate::providers::SERVICE_FUN_ASR_REALTIME.into();
+        let mut fun_asr_next = fun_asr.clone();
+        fun_asr_next.vad.max_speech_seconds = 12.0;
+        fun_asr_next.vad.endpointing = "smart_turn".into();
+        assert!(CaptureReloadPlan::between(&fun_asr, &fun_asr_next).is_empty());
+
+        fun_asr_next.vad.silence_seconds += 0.1;
+        assert_eq!(
+            CaptureReloadPlan::between(&fun_asr, &fun_asr_next),
+            CaptureReloadPlan::audio()
+        );
+
+        let mut live = AppConfig::default();
+        live.asr.backend = crate::providers::SERVICE_QWEN_LIVE_TRANSLATE.into();
+        let mut live_next = live.clone();
+        live_next.vad.silence_seconds += 0.2;
+        live_next.vad.max_speech_seconds = 12.0;
+        assert!(CaptureReloadPlan::between(&live, &live_next).is_empty());
     }
 
     #[test]

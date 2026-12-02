@@ -615,7 +615,7 @@ async fn run_with_reconnect_context(
                         socket = next_socket;
                         task_id = next_task_id;
                         replay.extend(resume.take());
-                        tracing::info!("Live translation resumed with buffered speech onset");
+                        tracing::info!("Cloud recognition resumed with buffered speech onset");
                         continue;
                     }
                     Err(error) => {
@@ -868,12 +868,14 @@ async fn run_session_inner(
     let mut audio_head = 0usize;
     let mut pending_audio = false;
     let mut in_transcript = false;
-    let mut last_audio_at = Instant::now() - CONTEXT_REFRESH_DEBOUNCE;
+    let mut last_active_audio_at = Instant::now() - CONTEXT_REFRESH_DEBOUNCE;
     let mut pending_room_switch = false;
     let mut intra_change_since: Option<Instant> = None;
     let mut activity = idle::Activity::default();
     let mut translation_tick = tokio::time::interval(Duration::from_millis(100));
     let mut context_tick = tokio::time::interval(Duration::from_millis(250));
+    let server_vad_idle = tokio::time::sleep(idle::IDLE_DURATION);
+    tokio::pin!(server_vad_idle);
     loop {
         let refresh_pending = pending_room_switch || intra_change_since.is_some();
         tokio::select! {
@@ -883,6 +885,21 @@ async fn run_session_inner(
                     if let Some(event) = filter_echo_event(event, context_state.as_ref().map(|c| c.echo_guard))
                         && events.send(event).await.is_err() { return Ok(SessionEnd::Closed); }
                 }
+            }
+            _ = &mut server_vad_idle, if provider.segmentation_mode() == SegmentationMode::ServerVad && pending_audio && !in_transcript => {
+                return suspend_idle_session(
+                    provider,
+                    config,
+                    socket,
+                    task_id,
+                    normalization,
+                    audio,
+                    events,
+                    &mut audio_buffer,
+                    &mut audio_head,
+                    pending_audio,
+                )
+                .await;
             }
             changed = async {
                 match context_state.as_mut() {
@@ -919,7 +936,7 @@ async fn run_session_inner(
                     && match provider.segmentation_mode() {
                         SegmentationMode::LocalCommit => !pending_audio,
                         SegmentationMode::ServerVad | SegmentationMode::Continuous => {
-                            last_audio_at.elapsed() >= quiet_required
+                            last_active_audio_at.elapsed() >= quiet_required
                         }
                     };
                 let timing_ready = if pending_room_switch {
@@ -973,7 +990,14 @@ async fn run_session_inner(
                             StreamingInput::AudioActivity(samples, speech) => (samples, speech),
                             _ => unreachable!(),
                         };
-                        last_audio_at = Instant::now();
+                        if speech {
+                            last_active_audio_at = Instant::now();
+                        }
+                        if provider.segmentation_mode() == SegmentationMode::ServerVad {
+                            server_vad_idle
+                                .as_mut()
+                                .reset(tokio::time::Instant::now() + idle::IDLE_DURATION);
+                        }
                         let idle = provider.segmentation_mode() == SegmentationMode::Continuous && activity.push(samples.len(), speech);
                         pending_audio = true;
                         audio_buffer.extend_from_slice(samples.as_slice());
@@ -985,20 +1009,19 @@ async fn run_session_inner(
                         )
                         .await?;
                         if idle {
-                            flush_audio_buffer(provider, socket, &mut audio_buffer, &mut audio_head).await?;
-                            let mut resume = if connection_rate_controlled(config) { idle::ResumeBuffer::realtime() } else { idle::ResumeBuffer::default() };
-                            let closing = finish_aligned(provider, socket, config, task_id, normalization, events, pending_audio);
-                            if let Err(error) = idle::collect_until(closing, audio, &mut resume).await {
-                                if alibaba_quota::exhausted(&error) { return Err(error); }
-                                // A failed close must not discard speech captured for the next session.
-                                if let Some(event) = provider.finish_translation(config, normalization) {
-                                    let _ = events.send(event).await;
-                                }
-                                let _ = socket.close(None).await;
-                                tracing::warn!(%error, "Idle translation close incomplete; retained received text and resume audio");
-                            }
-                            tracing::info!("Live translation suspended after 30 seconds without speech");
-                            return Ok(SessionEnd::Idle(resume));
+                            return suspend_idle_session(
+                                provider,
+                                config,
+                                socket,
+                                task_id,
+                                normalization,
+                                audio,
+                                events,
+                                &mut audio_buffer,
+                                &mut audio_head,
+                                pending_audio,
+                            )
+                            .await;
                         }
                     }
                     Some(StreamingInput::FinishQuestion(result)) => {
@@ -1042,9 +1065,18 @@ async fn run_session_inner(
                 }
                 let source_len = normalization.live_source_len();
                 if let Some(event) = provider.normalize_event(config, &value, normalization)? {
+                    if matches!(&event, CloudEvent::Partial { .. } | CloudEvent::Final { .. }) {
+                        last_active_audio_at = Instant::now();
+                        if provider.segmentation_mode() == SegmentationMode::ServerVad {
+                            server_vad_idle
+                                .as_mut()
+                                .reset(tokio::time::Instant::now() + idle::IDLE_DURATION);
+                        }
+                    }
                     // Actual source transcript growth protects quiet speech missed by local VAD.
                     if provider.segmentation_mode() == SegmentationMode::Continuous && normalization.live_source_len() > source_len {
                         activity.push(0, true);
+                        last_active_audio_at = Instant::now();
                     }
                     event_updates_transcript_state(&event, &mut in_transcript);
                     if let Some(event) = filter_echo_event(event, context_state.as_ref().map(|c| c.echo_guard))
@@ -1055,6 +1087,49 @@ async fn run_session_inner(
             }
         }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn suspend_idle_session(
+    provider: Provider,
+    config: &AsrConfig,
+    socket: &mut Socket,
+    task_id: Option<&str>,
+    normalization: &mut NormalizationState,
+    audio: &mut mpsc::Receiver<StreamingInput>,
+    events: &mpsc::Sender<CloudEvent>,
+    audio_buffer: &mut Vec<f32>,
+    audio_head: &mut usize,
+    pending_audio: bool,
+) -> Result<SessionEnd, String> {
+    flush_audio_buffer(provider, socket, audio_buffer, audio_head).await?;
+    let mut resume = if connection_rate_controlled(config) {
+        idle::ResumeBuffer::realtime()
+    } else {
+        idle::ResumeBuffer::default()
+    };
+    let closing = finish_aligned(
+        provider,
+        socket,
+        config,
+        task_id,
+        normalization,
+        events,
+        pending_audio,
+    );
+    if let Err(error) = idle::collect_until(closing, audio, &mut resume).await {
+        if alibaba_quota::exhausted(&error) {
+            return Err(error);
+        }
+        // A failed close must not discard speech captured for the next session.
+        if let Some(event) = provider.finish_translation(config, normalization) {
+            let _ = events.send(event).await;
+        }
+        let _ = socket.close(None).await;
+        tracing::warn!(%error, "Idle cloud close incomplete; retained received text and resume audio");
+    }
+    tracing::info!("Cloud recognition suspended after 30 seconds without speech");
+    Ok(SessionEnd::Idle(resume))
 }
 
 #[cfg(test)]
@@ -1459,6 +1534,51 @@ mod tests {
         } else {
             serde_json::json!({"serverContent":{format!("{kind}Transcription"):{"text":text}}})
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn server_vad_suspends_after_idle_duration_and_resumes_on_audio() {
+        let (mut client, mut server) = socket_pair().await;
+        let (tx, mut rx) = mpsc::channel(4);
+        let (_stop, mut stop_rx) = watch::channel(false);
+        let (events, _received) = mpsc::channel(8);
+        tx.send(StreamingInput::Audio(std::sync::Arc::new(vec![0.1; 1600])))
+            .await
+            .unwrap();
+        let task = tokio::spawn(async move {
+            let config = AsrConfig {
+                backend: crate::providers::SERVICE_FUN_ASR_REALTIME.into(),
+                ..AsrConfig::default()
+            };
+            run_session(
+                Provider::FunAsr,
+                &config,
+                &mut client,
+                Some("task-1"),
+                &mut rx,
+                &events,
+                &mut stop_rx,
+            )
+            .await
+        });
+        let audio_msg = server.next().await.unwrap().unwrap();
+        assert!(audio_msg.is_binary());
+        tokio::time::advance(idle::IDLE_DURATION + Duration::from_millis(10)).await;
+        let finish_msg = server.next().await.unwrap().unwrap();
+        assert!(finish_msg.to_text().unwrap().contains("finish-task"));
+        server
+            .send(json_frame(
+                serde_json::json!({"header": {"event": "task-finished"}}),
+                false,
+            ))
+            .await
+            .unwrap();
+        let Ok(SessionEnd::Idle(mut resume)) = task.await.unwrap() else {
+            panic!("expected server_vad session to suspend into Idle");
+        };
+        assert!(!resume.ready);
+        resume.push(StreamingInput::Audio(std::sync::Arc::new(vec![0.2; 512])));
+        assert!(resume.ready);
     }
 
     #[tokio::test]

@@ -33,6 +33,42 @@ const MODEL_URL: &str = "https://raw.githubusercontent.com/snakers4/silero-vad/7
 const MODEL_BYTES: u64 = 2_327_524;
 const MODEL_SHA256: &str = "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3";
 
+#[derive(Clone)]
+pub(crate) struct VadPreparer {
+    model_path: PathBuf,
+    managed: bool,
+    sources: Arc<crate::downloads::DownloadSources>,
+    lock: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl VadPreparer {
+    pub(crate) fn new(
+        model_path: PathBuf,
+        managed: bool,
+        sources: Arc<crate::downloads::DownloadSources>,
+    ) -> Self {
+        Self {
+            model_path,
+            managed,
+            sources,
+            lock: Arc::new(tokio::sync::Mutex::new(())),
+        }
+    }
+
+    pub(crate) fn is_ready(&self) -> bool {
+        !self.managed || (self.model_path.is_file() && crate::ort_runtime::is_available())
+    }
+
+    pub(crate) async fn ensure_prepared(&self) -> Result<(), String> {
+        if !self.managed {
+            return Ok(());
+        }
+        let _guard = self.lock.lock().await;
+        crate::ort_runtime::ensure_installed(&self.sources).await?;
+        ensure_model_with_sources(&self.model_path, &self.sources).await
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct VadRuntimeState {
     backend: Arc<AtomicU8>,

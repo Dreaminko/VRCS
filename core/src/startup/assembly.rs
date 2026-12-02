@@ -68,6 +68,11 @@ impl RuntimeAssembly {
             asr_model_dir_override: plan.asr_model_dir_override.clone(),
             config: plan.config.clone(),
         });
+        let vad_preparer = vad::VadPreparer::new(
+            plan.vad_model_path.clone(),
+            plan.managed_vad_model,
+            Arc::clone(&config_runtime.download_sources),
+        );
         let preparation = prepare_model(
             plan.vad_model_path.clone(),
             Arc::clone(&config_runtime.download_sources),
@@ -174,6 +179,7 @@ impl RuntimeAssembly {
             qwen_runtime_dir,
             live_tx,
             vad_runtime: vad_runtime.clone(),
+            vad_preparer,
             model_manager: Arc::clone(&model_manager),
             vad_model_path: plan.vad_model_path,
             shutdown: shutdown_rx.clone(),
@@ -233,8 +239,9 @@ async fn prepare_vad<F>(
 where
     F: std::future::Future<Output = Result<(), String>> + Send + 'static,
 {
-    if plan.config.audio.output.mode == "disabled"
-        && plan.config.audio.microphone.mode == "disabled"
+    if (plan.config.audio.output.mode == "disabled"
+        && plan.config.audio.microphone.mode == "disabled")
+        || !crate::providers::requires_local_vad(&plan.config.asr.backend)
     {
         return (vad::VadRuntimeState::default(), None);
     }

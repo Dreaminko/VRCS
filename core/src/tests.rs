@@ -35,6 +35,45 @@ async fn vrchat_chatbox_only_startup_does_not_prepare_audio_models() {
 }
 
 #[tokio::test]
+async fn server_segmented_startup_skips_local_vad_preparation() {
+    for backend in [
+        crate::providers::SERVICE_FUN_ASR_REALTIME,
+        crate::providers::SERVICE_QWEN_LIVE_TRANSLATE,
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let config_path = directory.path().join("config.json");
+        let mut config = config::AppConfig::default();
+        config.asr.backend = backend.into();
+        config::save_config(&config_path, &config).unwrap();
+        let prepared = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let observed = Arc::clone(&prepared);
+        let handle = start_inner_with_vad_preparation(
+            CoreOptions {
+                config_path,
+                host: Some("127.0.0.1".into()),
+                port: Some(0),
+                session_token: None,
+                vad_model_path: None,
+                asr_model_dir: None,
+            },
+            false,
+            move |_, _| async move {
+                observed.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            },
+        )
+        .await
+        .unwrap();
+        let loaded = prepared.load(std::sync::atomic::Ordering::SeqCst);
+        handle.shutdown().await.unwrap();
+        assert!(
+            !loaded,
+            "Server-segmented backend {backend} startup must not prepare local VAD"
+        );
+    }
+}
+
+#[tokio::test]
 async fn vrchat_quit_event_archives_non_empty_active_conversation() {
     let directory = tempfile::tempdir().unwrap();
     let config_path = directory.path().join("config.json");

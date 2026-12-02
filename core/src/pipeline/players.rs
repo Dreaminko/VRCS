@@ -42,6 +42,7 @@ impl TranscriptionPipeline {
             threshold,
             vad_path: self.vad_model_path.clone(),
             vad_runtime: self.vad_runtime.clone(),
+            vad_preparer: self.vad_preparer.clone(),
             shutdown: self.shutdown.clone(),
             stop: stop_rx,
             status,
@@ -76,6 +77,7 @@ struct PlayerRun {
     threshold: f32,
     vad_path: PathBuf,
     vad_runtime: VadRuntimeState,
+    vad_preparer: VadPreparer,
     shutdown: watch::Receiver<bool>,
     stop: watch::Receiver<bool>,
     status: SharedStatus,
@@ -317,6 +319,7 @@ async fn run_players(
                     let vad = input.vad.clone();
                     let vad_path = input.vad_path.clone();
                     let vad_runtime = input.vad_runtime.clone();
+                    let vad_preparer = input.vad_preparer.clone();
                     let shutdown = input.shutdown.clone();
                     let threshold = input.threshold;
                     let smart_turn = input.smart_turn.clone();
@@ -337,6 +340,7 @@ async fn run_players(
                                 vad,
                                 vad_path,
                                 vad_runtime,
+                                vad_preparer,
                                 threshold,
                                 smart_turn,
                                 discard,
@@ -428,6 +432,7 @@ async fn run_player(
     vad: VadConfig,
     vad_path: PathBuf,
     vad_runtime: VadRuntimeState,
+    vad_preparer: VadPreparer,
     threshold: f32,
     smart_turn: Option<crate::smart_turn::SmartTurnRuntime>,
     discard: Arc<AtomicBool>,
@@ -501,17 +506,17 @@ async fn run_player(
         priming.clear();
     }
     ready.store(true, Ordering::SeqCst);
-    let detector = tokio::task::spawn_blocking(move || {
-        VoiceDetector::load_with_runtime(&vad_path, vad_runtime)
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+    let (detector, segmenter, _) = prepare_detector_and_segmenter(
+        session.segmentation_mode(),
+        16_000,
+        &vad,
+        smart_turn.is_some(),
+        &vad_preparer,
+        vad_path,
+        vad_runtime,
+    )
+    .await?;
     let mut capture = AudioCapture::from_stream(receiver, priming);
-    let segmenter = if smart_turn.is_some() {
-        SpeechSegmenter::smart(16_000, vad.silence_seconds, vad.max_speech_seconds)
-    } else {
-        SpeechSegmenter::new(16_000, vad.silence_seconds, vad.max_speech_seconds)
-    };
     run(
         &mut capture,
         detector,

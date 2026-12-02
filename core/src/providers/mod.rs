@@ -89,6 +89,28 @@ pub fn is_live_translation(service: &str) -> bool {
     )
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecognitionSegmentation {
+    LocalVad,
+    ServerVad,
+    Continuous,
+}
+
+pub fn recognition_segmentation(backend: &str) -> RecognitionSegmentation {
+    if backend == SERVICE_FUN_ASR_REALTIME {
+        RecognitionSegmentation::ServerVad
+    } else if is_live_translation(backend) {
+        RecognitionSegmentation::Continuous
+    } else {
+        RecognitionSegmentation::LocalVad
+    }
+}
+
+pub fn requires_local_vad(backend: &str) -> bool {
+    recognition_segmentation(backend) == RecognitionSegmentation::LocalVad
+}
+
 /// Spoken language identity. Script/region variants do not require an audio
 /// translation, even though they can require a separate text conversion.
 pub fn same_live_translation_language(source: &str, target: &str) -> bool {

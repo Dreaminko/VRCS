@@ -123,6 +123,17 @@ impl PostCommitUpdates {
                 effective_candidate.ocr.clone(),
             ));
         }
+        if capture::has_audio_sources(effective_candidate)
+            && crate::providers::requires_local_vad(&effective_candidate.asr.backend)
+            && !state.capture.vad_preparer.is_ready()
+        {
+            let vad_preparer = state.capture.vad_preparer.clone();
+            tokio::spawn(async move {
+                if let Err(error) = vad_preparer.ensure_prepared().await {
+                    tracing::warn!(%error, "Silero VAD model unavailable; energy fallback remains active");
+                }
+            });
+        }
     }
 }
 

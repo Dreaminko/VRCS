@@ -1594,8 +1594,10 @@ mod tests {
                     crate::audio::AudioCapture::from_stream(receiver, Default::default());
                 run(
                     &mut capture,
-                    crate::vad::VoiceDetector::default(),
-                    crate::vad::SpeechSegmenter::new(16_000, 0.2, 6.0),
+                    crate::pipeline::PipelineDetector::Energy(crate::vad::VoiceDetector::default()),
+                    crate::pipeline::SegmentController::Local(crate::vad::SpeechSegmenter::new(
+                        16_000, 0.2, 6.0,
+                    )),
                     PipelineRunContext {
                         dependencies,
                         source: "speaker",

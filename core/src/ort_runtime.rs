@@ -121,6 +121,10 @@ fn is_installed(directory: &Path, spec: &OrtAssetSpec) -> bool {
         .all(|(_, target)| directory.join(target).is_file())
 }
 
+pub(crate) fn is_available() -> bool {
+    resolve_existing_dylib().is_some()
+}
+
 fn resolve_existing_dylib() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("ORT_DYLIB_PATH")
         .filter(|value| !value.is_empty())
