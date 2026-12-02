@@ -7,8 +7,6 @@ use futures_util::StreamExt;
 use ndarray::Array3;
 use ort::session::Session;
 use ort::value::Value;
-use rustfft::num_complex::Complex64;
-use rustfft::{Fft, FftPlanner};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
@@ -60,6 +58,7 @@ impl SmartTurnRuntime {
 
     pub async fn prepare(&self) -> Result<(), String> {
         let _guard = self.prepare_lock.lock().await;
+        crate::ort_runtime::ensure_installed(&self.sources).await?;
         ensure_model(&self.model_path, &self.sources).await?;
         let analyzer = Arc::clone(&self.analyzer);
         let model_path = Arc::clone(&self.model_path);
@@ -146,22 +145,72 @@ struct MelFilter {
     weights: Vec<f64>,
 }
 
+struct Fft400 {
+    w20: [(f64, f64); 20],
+    twiddle: [[(f64, f64); 20]; 20],
+}
+
+impl Fft400 {
+    fn new() -> Self {
+        let w20 = std::array::from_fn(|m| {
+            let angle = -std::f64::consts::TAU * m as f64 / 20.0;
+            (angle.cos(), angle.sin())
+        });
+        let twiddle = std::array::from_fn(|n1| {
+            std::array::from_fn(|k1| {
+                let angle = -std::f64::consts::TAU * (n1 * k1) as f64 / N_FFT as f64;
+                (angle.cos(), angle.sin())
+            })
+        });
+        Self { w20, twiddle }
+    }
+
+    fn power_spectrum(&self, input: &[f64; N_FFT], power: &mut [f64; N_FFT / 2 + 1]) {
+        let mut stage1 = [[(0.0_f64, 0.0_f64); 20]; 20];
+        for n1 in 0..20 {
+            for k1 in 0..20 {
+                let mut re = 0.0;
+                let mut im = 0.0;
+                for n2 in 0..20 {
+                    let x = input[n1 + 20 * n2];
+                    let (wr, wi) = self.w20[(n2 * k1) % 20];
+                    re += x * wr;
+                    im += x * wi;
+                }
+                let (tr, ti) = self.twiddle[n1][k1];
+                stage1[n1][k1] = (re * tr - im * ti, re * ti + im * tr);
+            }
+        }
+        for k2 in 0..=10 {
+            let k1_limit = if k2 == 10 { 1 } else { 20 };
+            for k1 in 0..k1_limit {
+                let mut re = 0.0;
+                let mut im = 0.0;
+                for n1 in 0..20 {
+                    let (ar, ai) = stage1[n1][k1];
+                    let (wr, wi) = self.w20[(n1 * k2) % 20];
+                    re += ar * wr - ai * wi;
+                    im += ar * wi + ai * wr;
+                }
+                power[k1 + 20 * k2] = re * re + im * im;
+            }
+        }
+    }
+}
+
 struct WhisperFeatures {
-    fft: Arc<dyn Fft<f64>>,
-    hann: Vec<f64>,
+    fft: Fft400,
+    hann: [f64; N_FFT],
     mel_filters: Vec<MelFilter>,
 }
 
 impl WhisperFeatures {
     fn new() -> Self {
-        let mut planner = FftPlanner::<f64>::new();
         Self {
-            fft: planner.plan_fft_forward(N_FFT),
-            hann: (0..N_FFT)
-                .map(|index| {
-                    0.5 - 0.5 * (std::f64::consts::TAU * index as f64 / N_FFT as f64).cos()
-                })
-                .collect(),
+            fft: Fft400::new(),
+            hann: std::array::from_fn(|index| {
+                0.5 - 0.5 * (std::f64::consts::TAU * index as f64 / N_FFT as f64).cos()
+            }),
             mel_filters: build_mel_filters(),
         }
     }
@@ -171,20 +220,15 @@ impl WhisperFeatures {
         normalize(&mut waveform);
         let padded = reflect_pad(&waveform, N_FFT / 2);
         let mut mel = vec![0.0_f64; N_MELS * (N_FRAMES + 1)];
-        let mut fft_buffer = vec![Complex64::default(); N_FFT];
-        let mut scratch = vec![Complex64::default(); self.fft.get_inplace_scratch_len()];
+        let mut windowed = [0.0_f64; N_FFT];
         let mut power = [0.0_f64; N_FFT / 2 + 1];
 
         for frame in 0..=N_FRAMES {
             let start = frame * HOP_LENGTH;
             for index in 0..N_FFT {
-                fft_buffer[index] =
-                    Complex64::new(f64::from(padded[start + index]) * self.hann[index], 0.0);
+                windowed[index] = f64::from(padded[start + index]) * self.hann[index];
             }
-            self.fft.process_with_scratch(&mut fft_buffer, &mut scratch);
-            for (bin, value) in fft_buffer[..=N_FFT / 2].iter().enumerate() {
-                power[bin] = value.norm_sqr();
-            }
+            self.fft.power_spectrum(&windowed, &mut power);
             for (mel_index, filter) in self.mel_filters.iter().enumerate() {
                 let value = power[filter.start_bin..filter.start_bin + filter.weights.len()]
                     .iter()
@@ -479,6 +523,23 @@ mod tests {
             .unwrap();
         assert_eq!(features.len(), N_MELS * N_FRAMES);
         assert!(features.iter().all(|value| value.is_finite()));
+    }
+
+    #[test]
+    fn fft400_matches_direct_dft_power_spectrum() {
+        let input: [f64; N_FFT] =
+            std::array::from_fn(|i| (0.17 * i as f64).sin() + 0.35 * (0.61 * i as f64).cos());
+        let mut power = [0.0_f64; N_FFT / 2 + 1];
+        Fft400::new().power_spectrum(&input, &mut power);
+        for (k, &got) in power.iter().enumerate() {
+            let (mut re, mut im) = (0.0_f64, 0.0_f64);
+            for (n, &x) in input.iter().enumerate() {
+                let angle = -std::f64::consts::TAU * (n * k) as f64 / N_FFT as f64;
+                re += x * angle.cos();
+                im += x * angle.sin();
+            }
+            assert!((got - (re * re + im * im)).abs() < 1e-9, "bin {k}");
+        }
     }
 
     #[test]

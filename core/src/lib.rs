@@ -20,6 +20,7 @@ mod llm;
 mod microphone_monitor;
 mod models;
 pub mod ocr;
+mod ort_runtime;
 mod osc;
 mod pipeline;
 pub mod platform_capabilities;
@@ -354,7 +355,14 @@ pub async fn start_with_deferred_vad(options: CoreOptions) -> Result<CoreHandle,
 }
 
 async fn start_inner(options: CoreOptions, defer_managed_vad: bool) -> Result<CoreHandle, String> {
+    ort_runtime::set_runtime_dir(
+        options
+            .config_path
+            .with_file_name("runtimes")
+            .join("onnxruntime"),
+    );
     start_inner_with_vad_preparation(options, defer_managed_vad, |path, sources| async move {
+        ort_runtime::ensure_installed(&sources).await?;
         vad::ensure_model_with_sources(&path, &sources).await
     })
     .await
@@ -431,17 +439,7 @@ pub(crate) fn http_client() -> reqwest::Client {
 }
 
 pub(crate) fn ort_environment() -> ort::Result<ort::environment::Environment> {
-    static ENV: std::sync::Mutex<Option<ort::environment::Environment>> =
-        std::sync::Mutex::new(None);
-    let mut guard = ENV
-        .lock()
-        .map_err(|_| ort::Error::new("ONNX Runtime environment lock poisoned"))?;
-    if let Some(env) = guard.as_ref() {
-        return Ok(env.clone());
-    }
-    let env = ort::init().with_name("vrcs").build()?;
-    *guard = Some(env.clone());
-    Ok(env)
+    ort_runtime::environment()
 }
 
 #[cfg(test)]

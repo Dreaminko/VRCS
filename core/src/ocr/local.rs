@@ -226,6 +226,13 @@ impl LocalOcrRuntime {
             .acquire_owned()
             .await
             .map_err(|_| "Local OCR worker is unavailable")?;
+        let verify_assets = self.assets.clone();
+        tokio::task::spawn_blocking(move || verify_assets.verify_detector())
+            .await
+            .map_err(|_| "Local OCR model check failed")??;
+        crate::ort_runtime::ensure_installed(self.assets.download_sources()).await?;
+        crate::ort_environment()
+            .map_err(|error| format!("Could not initialize ONNX Runtime: {error}"))?;
         let cancelled = Arc::new(AtomicBool::new(false));
         let options = Arc::new(
             RunOptions::new()
@@ -348,6 +355,13 @@ impl LocalOcrRuntime {
             .acquire_owned()
             .await
             .map_err(|_| "Local OCR worker is unavailable")?;
+        let verify_assets = self.assets.clone();
+        tokio::task::spawn_blocking(move || verify_assets.verify())
+            .await
+            .map_err(|_| "Local OCR model check failed")??;
+        crate::ort_runtime::ensure_installed(self.assets.download_sources()).await?;
+        crate::ort_environment()
+            .map_err(|error| format!("Could not initialize ONNX Runtime: {error}"))?;
         let cancelled = Arc::new(AtomicBool::new(false));
         let options = Arc::new(
             RunOptions::new()

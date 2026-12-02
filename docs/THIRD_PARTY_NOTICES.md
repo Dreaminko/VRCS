@@ -14,7 +14,6 @@ notices and license terms remain applicable.
 - unicode-segmentation — MIT OR Apache-2.0
 - Axum and Tokio — MIT
 - rusqlite and SQLite — MIT / Public Domain
-- Vulkan Loader — Apache-2.0
 - llama.cpp (Qwen ASR and local translation runtimes) — MIT
 - PLaMo 3 Translate 0.8B GGUF — PLaMo Community License
 - LLVM OpenMP runtime — Apache-2.0 WITH LLVM-exception
@@ -50,9 +49,11 @@ Vulkan assets additionally use the system Vulkan loader and GPU driver.
 The PLaMo 3 Translate model is downloaded on demand through translation
 settings and remains subject to the upstream PLaMo Community License. Its
 official license copy is retained with the model package.
-The bundled Vulkan loader includes the VulkanRT license notices.
+Vulkan inference assets use the system Vulkan loader and GPU driver.
 The Smart Turn model is downloaded only when semantic endpointing is enabled
 and remains subject to the upstream BSD-2-Clause license.
 The PP-OCRv6 small models and dictionary are downloaded through the OCR settings
 and remain subject to the upstream Apache-2.0 license. Local image processing
 follows the PaddleX reference algorithms, Copyright PaddlePaddle Authors.
+The ONNX Runtime dynamic library is downloaded on demand when local VAD,
+Smart Turn, or local OCR is used, and remains subject to the MIT license.

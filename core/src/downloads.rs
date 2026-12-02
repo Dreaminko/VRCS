@@ -56,6 +56,14 @@ const GITHUB_PROXIES: [&str; 4] = [
     "https://githubproxy.cc/",
     "https://gh.ddlc.top/",
 ];
+const PYPI_OFFICIAL_PREFIX: &str = "https://files.pythonhosted.org/packages/";
+const PYPI_MIRRORS: [&str; 5] = [
+    "https://pypi.tuna.tsinghua.edu.cn/packages/",
+    "https://mirrors.aliyun.com/pypi/packages/",
+    "https://pypi.mirrors.ustc.edu.cn/packages/",
+    "https://mirrors.cloud.tencent.com/pypi/packages/",
+    "https://repo.huaweicloud.com/repository/pypi/packages/",
+];
 
 fn github_probe_official() -> &'static str {
     crate::asr::llama_runtime_probe_url()
@@ -63,6 +71,18 @@ fn github_probe_official() -> &'static str {
 
 fn github_probe_mirror() -> String {
     format!("{}{}", GITHUB_PROXIES[0], github_probe_official())
+}
+
+fn pypi_probe_official() -> &'static str {
+    crate::ort_runtime::probe_wheel_url()
+}
+
+fn pypi_probe_mirror() -> String {
+    let official = pypi_probe_official();
+    official
+        .strip_prefix(PYPI_OFFICIAL_PREFIX)
+        .map(|rest| format!("{}{rest}", PYPI_MIRRORS[0]))
+        .unwrap_or_else(|| official.to_owned())
 }
 
 pub(crate) fn client_builder() -> reqwest::ClientBuilder {
@@ -77,6 +97,7 @@ pub struct DownloadSources {
     preference: RwLock<ModelDownloadSource>,
     probe: Mutex<Option<ModelDownloadSource>>,
     github_probe: Mutex<Option<ModelDownloadSource>>,
+    pypi_probe: Mutex<Option<ModelDownloadSource>>,
 }
 
 impl Default for DownloadSources {
@@ -91,6 +112,7 @@ impl DownloadSources {
             preference: RwLock::new(source),
             probe: Mutex::new(None),
             github_probe: Mutex::new(None),
+            pypi_probe: Mutex::new(None),
         }
     }
 
@@ -150,22 +172,38 @@ impl DownloadSources {
     }
 
     pub async fn urls(&self, official: &str) -> Vec<String> {
-        let mirrors = if let Some((_, mirror)) = MIRRORS.iter().find(|(url, _)| *url == official) {
-            vec![(*mirror).into()]
-        } else if let Some(github) = github_mirrors(official) {
-            github
-        } else {
-            return vec![official.into()];
-        };
-        let is_github = MIRRORS.iter().all(|(url, _)| *url != official);
-        let detected = if self.preference() == ModelDownloadSource::Auto {
-            if is_github {
-                let mirror = github_probe_mirror();
-                self.detect_source(&self.github_probe, github_probe_official(), &mirror)
-                    .await
+        enum MirrorGroup {
+            HuggingFace,
+            GitHub,
+            PyPi,
+        }
+
+        let (mirrors, group) =
+            if let Some((_, mirror)) = MIRRORS.iter().find(|(url, _)| *url == official) {
+                (vec![(*mirror).into()], MirrorGroup::HuggingFace)
+            } else if let Some(github) = github_mirrors(official) {
+                (github, MirrorGroup::GitHub)
+            } else if let Some(pypi) = pypi_mirrors(official) {
+                (pypi, MirrorGroup::PyPi)
             } else {
-                self.detect_source(&self.probe, MIRRORS[0].0, MIRRORS[0].1)
-                    .await
+                return vec![official.into()];
+            };
+        let detected = if self.preference() == ModelDownloadSource::Auto {
+            match group {
+                MirrorGroup::GitHub => {
+                    let mirror = github_probe_mirror();
+                    self.detect_source(&self.github_probe, github_probe_official(), &mirror)
+                        .await
+                }
+                MirrorGroup::PyPi => {
+                    let mirror = pypi_probe_mirror();
+                    self.detect_source(&self.pypi_probe, pypi_probe_official(), &mirror)
+                        .await
+                }
+                MirrorGroup::HuggingFace => {
+                    self.detect_source(&self.probe, MIRRORS[0].0, MIRRORS[0].1)
+                        .await
+                }
             }
         } else {
             None
@@ -235,6 +273,19 @@ fn github_mirrors(official: &str) -> Option<Vec<String>> {
         );
     }
     None
+}
+
+fn pypi_mirrors(official: &str) -> Option<Vec<String>> {
+    if !crate::ort_runtime::PINNED_WHEEL_URLS.contains(&official) {
+        return None;
+    }
+    let rest = official.strip_prefix(PYPI_OFFICIAL_PREFIX)?;
+    Some(
+        PYPI_MIRRORS
+            .iter()
+            .map(|prefix| format!("{prefix}{rest}"))
+            .collect(),
+    )
 }
 
 fn recommend_source(official: Option<u64>, mirror: Option<u64>) -> Option<ModelDownloadSource> {
@@ -326,6 +377,37 @@ mod tests {
         assert_eq!(sources.urls(url).await, vec![url]);
         assert!(sources.probe.lock().await.is_none());
         assert!(sources.github_probe.lock().await.is_none());
+        assert!(sources.pypi_probe.lock().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn pypi_mirrors_cover_pinned_ort_wheels_and_respect_preferences() {
+        let official = crate::ort_runtime::PINNED_WHEEL_URLS[0];
+        let rest = official.strip_prefix(PYPI_OFFICIAL_PREFIX).unwrap();
+        let expected_mirrors: Vec<String> = PYPI_MIRRORS
+            .iter()
+            .map(|prefix| format!("{prefix}{rest}"))
+            .collect();
+
+        let sources = DownloadSources::new(Mirror);
+        let mut expected_mirror_first = expected_mirrors.clone();
+        expected_mirror_first.push(official.to_owned());
+        assert_eq!(sources.urls(official).await, expected_mirror_first);
+
+        let unpinned = "https://files.pythonhosted.org/packages/xx/yy/other.whl";
+        assert_eq!(sources.urls(unpinned).await, vec![unpinned]);
+
+        sources.set_preference(Official);
+        assert_eq!(sources.urls(official).await, vec![official]);
+
+        let auto = DownloadSources::new(Auto);
+        *auto.pypi_probe.lock().await = Some(Official);
+        let mut expected_official_first = vec![official.to_owned()];
+        expected_official_first.extend(expected_mirrors);
+        assert_eq!(auto.urls(official).await, expected_official_first);
+
+        *auto.pypi_probe.lock().await = Some(Mirror);
+        assert_eq!(auto.urls(official).await, expected_mirror_first);
     }
 
     #[tokio::test]

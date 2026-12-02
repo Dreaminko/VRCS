@@ -92,6 +92,10 @@ impl ModelAssets {
         self
     }
 
+    pub(super) fn download_sources(&self) -> &crate::downloads::DownloadSources {
+        &self.sources
+    }
+
     pub fn snapshot(&self) -> ModelStatus {
         self.status.read().expect("OCR status lock").clone()
     }
@@ -293,6 +297,7 @@ impl ModelAssets {
     }
 
     async fn download(&self) -> Result<(), String> {
+        crate::ort_runtime::ensure_installed(&self.sources).await?;
         let directory = self.directory();
         tokio::fs::create_dir_all(&directory)
             .await
