@@ -10,7 +10,6 @@ import type { RecognitionLanguageMode } from "../../providers/types";
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
 import { LanguagePicker } from "../../shared/ui/LanguagePicker";
 import { localizedLanguageName } from "../../translation/translation-languages";
-import { Select } from "../SettingsControls";
 
 const ADD_BUTTON_KEY = "__add__";
 
@@ -20,7 +19,6 @@ export function RecognitionLanguageSelect({
   mode = "single",
   model,
   disabled,
-  floating,
   supportedLanguages,
   onChange,
 }: {
@@ -54,22 +52,15 @@ export function RecognitionLanguageSelect({
         <div className="asr-language-header">
           <span>{resolvedLabel}</span>
         </div>
-        <Select
-          label={resolvedLabel}
-          hideLabel
-          value="auto"
-          options={[{ value: "auto", label: t("languages.auto") }]}
-          disabled
-          floating={floating}
-          onChange={() => undefined}
-        />
-        {value.length > 0 && (
-          <small role="note">
-            {t("settings.recognition.autoOnlyPreservedHint", {
-              languages: value.map(labelFor).join(" / "),
-            })}
+        <div className="cloud-transport-hint" role="note">
+          <small>
+            {value.length > 0
+              ? t("settings.recognition.autoOnlyPreservedHint", {
+                  languages: value.map(labelFor).join(" / "),
+                })
+              : t("settings.recognition.autoOnlyHint")}
           </small>
-        )}
+        </div>
       </div>
     );
   }
@@ -233,25 +224,15 @@ export function RecognitionLanguagesGroup({
       : `${t("settings.recognition.speakerLanguage")}: ${formatList(speakerLanguages)} · ${t("settings.recognition.microphoneLanguage")}: ${formatList(microphoneLanguages)}`;
 
     return (
-      <>
-        <Select
-          label={t("settings.recognition.language")}
-          value="auto"
-          options={[{ value: "auto", label: t("languages.auto") }]}
-          disabled
-          floating={floating}
-          onChange={() => undefined}
-        />
-        {(speakerLanguages.length > 0 || microphoneLanguages.length > 0) && (
-          <div className="cloud-transport-hint" role="note">
-            <small>
-              {t("settings.recognition.autoOnlyPreservedHint", {
+      <div className="cloud-transport-hint" role="note">
+        <small>
+          {speakerLanguages.length > 0 || microphoneLanguages.length > 0
+            ? t("settings.recognition.autoOnlyPreservedHint", {
                 languages: preserved,
-              })}
-            </small>
-          </div>
-        )}
-      </>
+              })
+            : t("settings.recognition.autoOnlyHint")}
+        </small>
+      </div>
     );
   }
 

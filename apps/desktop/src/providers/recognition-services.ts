@@ -4,6 +4,7 @@ import type {
   AsrSettings,
   ProviderDefinition,
   ProviderServiceDefinition,
+  RecognitionSegmentation,
 } from "./types";
 
 export const MANAGED_QWEN_RECOGNITION_SOURCE = "managed_qwen";
@@ -25,6 +26,16 @@ export function managedQwenModelLabel(packageId: string): string {
 
 export function recognitionSilenceMinimum(backend: string): number {
   return backend === "fun_asr_realtime" ? 0.2 : 0.1;
+}
+
+export function recognitionSegmentation(
+  backend: string,
+  service?: ProviderServiceDefinition,
+): RecognitionSegmentation {
+  if (service?.recognition_segmentation) return service.recognition_segmentation;
+  if (backend === "fun_asr_realtime") return "server_vad";
+  if (liveTranslationServiceName(backend)) return "continuous";
+  return "local_vad";
 }
 
 export function recognitionProfiles(profiles: ApiProfileView[]): ApiProfileView[] {

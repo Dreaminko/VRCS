@@ -328,6 +328,7 @@ test("settings follow the configured translation, recognition, network and VR se
         await wait(() => draft.asr.backend === 'fun_asr_realtime');
         check(draft.vad.silence_seconds === 0.2, 'Service selection raises the silence threshold to the Fun-ASR minimum');
         check(document.querySelector('input[type=range]').min === '0.2', 'The Fun-ASR slider cannot select an invalid threshold');
+        check(document.querySelectorAll('input[type=range]').length === 1, 'Fun-ASR hides local max segment and smart turn controls');
         await update({ asr: { ...draft.asr, backend: 'qwen_local_managed', active_profile_id: null }, vad: { ...draft.vad, silence_seconds: 0.1 } });
         asrActions.updateRecognitionSource('asr');
         await wait(() => draft.asr.backend === 'fun_asr_realtime');
@@ -336,6 +337,7 @@ test("settings follow the configured translation, recognition, network and VR se
         asrActions.updateRecognitionService('qwen_realtime');
         await wait(() => draft.asr.backend === 'qwen_realtime');
         check(draft.vad.silence_seconds === 0.5 && document.querySelector('input[type=range]').min === '0.1', 'Switching services preserves valid user thresholds');
+        check(document.querySelectorAll('input[type=range]').length === 2, 'Local VAD services show both silence and max segment sliders');
         document.querySelector('.api-profile-row[aria-label=asr] [aria-label="common.edit"]').click();
         await wait(() => document.querySelector('.api-profile-capability-row .api-profile-test-button'));
         document.querySelector('.api-profile-capabilities [aria-label="settings.apiManagement.testAsr"]').click();

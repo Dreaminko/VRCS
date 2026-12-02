@@ -142,7 +142,7 @@ export function RecognitionSettingsSection({
             />
           </div>
         </div>
-        <VadSettings vad={draft.vad} backend={draft.asr.backend} disabled={false} onUpdate={actions.updateVad} />
+        <VadSettings vad={draft.vad} backend={draft.asr.backend} service={service} disabled={false} onUpdate={actions.updateVad} />
       </div>
     </div>
   );
