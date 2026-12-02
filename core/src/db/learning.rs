@@ -501,6 +501,7 @@ mod tests {
             uncertainties: Vec::new(),
             memory_tip: None,
             examples: Vec::new(),
+            custom_blocks: Vec::new(),
             confidence: AnalysisConfidence::High,
             provider: "test".into(),
             model: "test-model".into(),
