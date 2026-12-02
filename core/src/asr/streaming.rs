@@ -1025,7 +1025,28 @@ async fn run_session_inner(
                         }
                     }
                     Some(StreamingInput::FinishQuestion(result)) => {
-                        let outcome = finish_confirmed(provider, socket, config, task_id, normalization, Some(events)).await;
+                        let outcome = finish_confirmed(
+                            provider,
+                            socket,
+                            config,
+                            task_id,
+                            normalization,
+                            Some(events),
+                        )
+                        .await
+                        .map_err(|detail| {
+                            if alibaba_quota::exhausted(&detail) {
+                                let detail = match active_profile(config) {
+                                    Ok(profile) => {
+                                        alibaba_quota::with_context(detail, config, profile)
+                                    }
+                                    Err(_) => detail,
+                                };
+                                format!("{}: {detail}", alibaba_quota::ERROR_CODE)
+                            } else {
+                                detail
+                            }
+                        });
                         let _ = result.send(outcome);
                         return Ok(SessionEnd::QuestionFinished);
                     }
@@ -1265,6 +1286,21 @@ async fn receive_event(provider: Provider, socket: &mut Socket) -> Result<Value,
         let event =
             parsed.map_err(|error| format!("Cloud recognition returned invalid JSON: {error}"))?;
         if provider.free_tier_exhausted(&event) {
+            let message = event
+                .pointer("/error/message")
+                .or_else(|| event.pointer("/header/error_message"))
+                .or_else(|| event.get("message"))
+                .and_then(Value::as_str);
+            let request_id = event
+                .pointer("/header/task_id")
+                .or_else(|| event.get("request_id"))
+                .and_then(Value::as_str);
+            tracing::warn!(
+                ?provider,
+                ?request_id,
+                ?message,
+                "Alibaba free-tier recognition quota exhausted"
+            );
             return Err(alibaba_quota::PROVIDER_CODE.into());
         }
         return Ok(event);

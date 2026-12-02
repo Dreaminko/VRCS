@@ -201,18 +201,21 @@ export function DesktopShell({
     }));
     setPage("settings");
   }, [runtime.clearErrorFrom, selection.clear, setPage, setSettingsInitialCategory]);
-  const openRecognition = () => {
+  const openRecognition = useCallback(() => {
     selection.clear();
     setSettingsInitialCategory("recognition");
     setSettingsNavigation((current) => ({ category: "recognition", token: (current?.token ?? 0) + 1 }));
     setPage("settings");
-  };
+  }, [selection.clear, setPage, setSettingsInitialCategory]);
   const appUpdateNoticeVisible = Boolean(
     integrations.updater.noticeVisible
       && integrations.updater.update
       && !integrations.updater.detailsOpen,
   );
   const showModelAssignmentsAction = errorRequiresTranslationModelSettings(runtime.errorCode);
+  const activeAsrProfile = providers.catalog.profiles.find(
+    (profile) => profile.id === settings.value?.asr.active_profile_id,
+  );
   const handlePlayerSource = useCallback(
     (action: Parameters<typeof applyPlayerSourceAction>[1], speaker: Parameters<typeof applyPlayerSourceAction>[2]) =>
       settings.update(current => applyPlayerSourceAction(current, action, speaker)),
@@ -369,8 +372,12 @@ export function DesktopShell({
                 onClose={runtime.clearError}
               >
                 {runtime.errorCode === ALIBABA_FREE_TIER_ERROR && (
-                  <AlibabaQuotaHelp detail={runtime.errorDetail} onChangeSource={openRecognition}
-                    region={providers.catalog.profiles.find((profile) => profile.id === settings.value?.asr.active_profile_id)?.region} />
+                  <AlibabaQuotaHelp
+                    detail={runtime.errorDetail}
+                    onChangeSource={openRecognition}
+                    region={activeAsrProfile?.region}
+                    provider={activeAsrProfile?.provider}
+                  />
                 )}
               </ErrorBanner>
             )}

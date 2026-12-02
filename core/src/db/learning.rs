@@ -567,7 +567,7 @@ mod tests {
         );
         assert!(
             database
-                .learning_items_filtered(10, None, None, Some(LearningKind::Sentence), Some("魚"),)
+                .learning_items_filtered(10, None, None, Some(LearningKind::Sentence), Some("魚"))
                 .unwrap()
                 .is_empty()
         );

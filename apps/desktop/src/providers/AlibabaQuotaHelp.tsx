@@ -5,16 +5,20 @@ import projectLinks from "../about/project-links.json";
 
 export const ALIBABA_FREE_TIER_ERROR = "asr.alibaba_free_tier_exhausted";
 
-export function AlibabaQuotaHelp({ detail, region, onChangeSource }: {
+export function AlibabaQuotaHelp({ detail, region, provider, onChangeSource }: {
   detail?: string;
   region?: string;
+  provider?: string;
   onChangeSource: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const [openFailed, setOpenFailed] = useState(false);
   const chinese = (i18n.resolvedLanguage ?? i18n.language).startsWith("zh");
   const internationalGuide = chinese ? "alibabaQuotaGuideZh" : "alibabaQuotaGuide";
-  const target = region === "china_beijing" ? "alibabaChinaQuotaGuide" : internationalGuide;
+  const isChinaMainland = region === "china_beijing"
+    || region === "cn-beijing"
+    || provider === "alibaba_token_plan";
+  const target = isChinaMainland ? "alibabaChinaQuotaGuide" : internationalGuide;
 
   return <div className="alibaba-quota-help">
     <div>

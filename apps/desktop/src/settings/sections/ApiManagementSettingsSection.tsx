@@ -311,6 +311,14 @@ export function ApiManagementSettingsSection({
                         {feedback.message}
                       </small>
                     )}
+                    {feedback?.code === ALIBABA_FREE_TIER_ERROR && (
+                      <AlibabaQuotaHelp
+                        detail={feedback.detail}
+                        region={profile.region}
+                        provider={profile.provider}
+                        onChangeSource={onOpenRecognition}
+                      />
+                    )}
                     {modelCatalog?.error && <small className="api-model-catalog-error">{modelCatalog.error}</small>}
                   </span>
                 </div>
@@ -372,7 +380,12 @@ export function ApiManagementSettingsSection({
               </small>
             )}
             {editingFeedback?.code === ALIBABA_FREE_TIER_ERROR && (
-              <AlibabaQuotaHelp detail={editingFeedback.detail} region={editingProfile.region} onChangeSource={onOpenRecognition} />
+              <AlibabaQuotaHelp
+                detail={editingFeedback.detail}
+                region={editingProfile.region}
+                provider={editingProfile.provider}
+                onChangeSource={onOpenRecognition}
+              />
             )}
             {editorModels?.error && <small className="api-model-catalog-error">{editorModels.error}</small>}
           </div>

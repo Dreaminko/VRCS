@@ -149,7 +149,7 @@ async fn run_players(
         }
     });
     loop {
-        if *input.shutdown.borrow() || *input.stop.borrow() {
+        if *input.shutdown.borrow() || *input.stop.borrow() || quota_failure.borrow().is_some() {
             break;
         }
         let event = tokio::select! {
