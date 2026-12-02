@@ -71,6 +71,7 @@ export function LearningSettingsDialog({
                 <span>{t("learning.ai.explanationLevel")}</span>
                 <DropdownField
                   floating
+                  floatingLayer="dialog"
                   label={t("learning.ai.explanationLevel")}
                   value={ai.preferences.explanationLevel}
                   options={[

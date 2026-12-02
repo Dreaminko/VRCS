@@ -170,9 +170,10 @@ export function DropdownField({ label, value, options, disabled = false, compact
     </>
   ) : null;
 
+  const inDialogLayer = floatingLayer === "dialog" || Boolean(rootRef.current?.closest('[role="dialog"]'));
   const menu = shouldRenderMenu ? (
     <div
-      className={`dropdown-menu ${searchable ? "dropdown-menu-searchable" : ""} ${floating ? "dropdown-menu-floating" : ""} ${floating && floatingLayer === "dialog" ? "dropdown-menu-floating-dialog" : ""} ${compact ? "dropdown-menu-compact" : ""}`}
+      className={`dropdown-menu ${searchable ? "dropdown-menu-searchable" : ""} ${floating ? "dropdown-menu-floating" : ""} ${floating && inDialogLayer ? "dropdown-menu-floating-dialog" : ""} ${compact ? "dropdown-menu-compact" : ""}`}
       id={searchable ? undefined : menuId}
       ref={menuRef}
       role={searchable ? undefined : "listbox"}
