@@ -153,15 +153,16 @@ pub fn selection_hint(app: &tauri::AppHandle, window: &str) -> String {
     {
         return cached.clone();
     }
-    let messages = match locale_key {
-        "zh-CN" => include_str!("../../../src/i18n/locales/zh-CN.json"),
-        "zh-Hant" => include_str!("../../../src/i18n/locales/zh-Hant.json"),
-        "ja-JP" => include_str!("../../../src/i18n/locales/ja-JP.json"),
-        _ => include_str!("../../../src/i18n/locales/en-US.json"),
-    };
-    let hint = serde_json::from_str::<serde_json::Value>(messages)
-        .expect("embedded locale JSON is valid")
-        .pointer(&format!("/translation/{window}/selectionHint"))
+    static HINTS: OnceLock<serde_json::Value> = OnceLock::new();
+    let hints = HINTS.get_or_init(|| {
+        serde_json::from_str(include_str!(concat!(
+            env!("OUT_DIR"),
+            "/selection_hints.json"
+        )))
+        .expect("embedded selection hints JSON is valid")
+    });
+    let hint = hints
+        .pointer(&format!("/{locale_key}/{window}"))
         .and_then(|text| text.as_str())
         .map(str::to_owned)
         .unwrap_or_else(|| "Drag to select an area. Esc / right-click to cancel.".into());

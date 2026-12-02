@@ -8,16 +8,11 @@ pub struct WristLabels(BTreeMap<String, String>);
 
 impl Default for WristLabels {
     fn default() -> Self {
-        let resource: serde_json::Value =
-            serde_json::from_str(include_str!("../../../src/i18n/locales/en-US.json"))
-                .expect("valid English locale");
-        let mut labels: BTreeMap<String, String> =
-            serde_json::from_value(resource["translation"]["settings"]["vrOcr"]["states"].clone())
-                .expect("valid OCR state labels");
-        let reader: BTreeMap<String, String> =
-            serde_json::from_value(resource["translation"]["wristReader"].clone())
-                .expect("valid wrist reader labels");
-        labels.extend(reader);
+        let labels: BTreeMap<String, String> = serde_json::from_str(include_str!(concat!(
+            env!("OUT_DIR"),
+            "/wrist_labels_en.json"
+        )))
+        .expect("valid embedded wrist labels");
         Self(labels)
     }
 }

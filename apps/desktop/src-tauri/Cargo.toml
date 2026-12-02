@@ -31,6 +31,7 @@ required-features = ["vr-preview"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+serde_json.workspace = true
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
@@ -48,7 +49,7 @@ uuid = { workspace = true, features = ["v4"] }
 vrcs-core = { path = "../../../core", default-features = false }
 png = "0.17"
 taffy = "0.9"
-cosmic-text = "0.14"
+cosmic-text = "0.18"
 pulldown-cmark = { version = "0.13", default-features = false }
 unicode-segmentation = "1"
 resvg = { version = "0.45", default-features = false }

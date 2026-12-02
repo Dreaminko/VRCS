@@ -712,7 +712,7 @@ impl TextEngine {
         self.scratch.set_wrap(&mut self.font_system, Wrap::None);
         self.scratch.set_size(&mut self.font_system, None, None);
         self.scratch
-            .set_text(&mut self.font_system, text, &attrs, Shaping::Advanced);
+            .set_text(&mut self.font_system, text, &attrs, Shaping::Advanced, None);
         self.scratch
             .shape_until_scroll(&mut self.font_system, false);
         let width = self
@@ -813,6 +813,7 @@ impl TextEngine {
                 rich[0].0,
                 &rich[0].1,
                 Shaping::Advanced,
+                Some(base.align),
             );
         } else {
             self.scratch.set_rich_text(
@@ -1026,9 +1027,13 @@ mod tests {
                 engine
                     .scratch
                     .set_size(&mut engine.font_system, Some(800.0), None);
-                engine
-                    .scratch
-                    .set_text(&mut engine.font_system, sample, &attrs, Shaping::Advanced);
+                engine.scratch.set_text(
+                    &mut engine.font_system,
+                    sample,
+                    &attrs,
+                    Shaping::Advanced,
+                    None,
+                );
                 engine
                     .scratch
                     .shape_until_scroll(&mut engine.font_system, false);
