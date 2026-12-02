@@ -1,6 +1,6 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, RwLock};
+use std::sync::{Mutex, RwLock};
 
 use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
@@ -285,6 +285,7 @@ pub(crate) fn environment() -> ort::Result<ort::environment::Environment> {
         resolve_existing_dylib().ok_or_else(|| ort::Error::new("ONNX Runtime is not installed"))?;
     #[cfg(windows)]
     {
+        use std::sync::OnceLock;
         static PRELOADED_DML: OnceLock<libloading::Library> = OnceLock::new();
         if PRELOADED_DML.get().is_none()
             && let Some(dml_path) = dylib_path
