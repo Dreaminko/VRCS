@@ -80,12 +80,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: . -> .build
 
-      - uses: actions/cache@v6
-        if: startsWith(github.ref, 'refs/tags/') || steps.cache.outputs.cache-hit != 'true'
-        with:
-          path: apps/desktop/src-tauri/resources/vulkan-runtime
-          key: vulkan-runtime-${{ hashFiles('scripts/prepare-vulkan-runtime.ps1') }}
-
       - uses: actions/setup-node@v6
         if: startsWith(github.ref, 'refs/tags/') || steps.cache.outputs.cache-hit != 'true'
         with:

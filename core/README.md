@@ -119,12 +119,11 @@ cargo run
 若要启用 Vulkan，从仓库根目录运行：
 
 ```powershell
-& .\scripts\prepare-vulkan-runtime.ps1
 cargo test --manifest-path core/Cargo.toml --features vulkan
 cargo run --manifest-path core/Cargo.toml --features vulkan
 ```
 
-准备脚本只下载并校验固定版本的 Vulkan loader，将其暂存到应用资源和本地构建目录，不安装 Vulkan SDK 或修改系统 `PATH`。使用 GPU 还需要兼容的显卡和驱动。
+Vulkan 推理直接调用系统 Vulkan 加载器与显卡驱动，无需安装 Vulkan SDK 或修改系统 `PATH`。使用 GPU 还需要兼容的显卡和驱动。
 
 若要使用托管本地 Qwen，先在仓库根目录准备其运行时，并安装模型包；桌面应用会通过识别设置按需下载：
 

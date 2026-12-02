@@ -136,11 +136,6 @@ jobs:
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: . -> .build
 
-      - uses: actions/cache@v6
-        with:
-          path: apps/desktop/src-tauri/resources/vulkan-runtime
-          key: vulkan-runtime-${{ hashFiles('scripts/prepare-vulkan-runtime.ps1') }}
-
       - name: Test Rust check script
         shell: pwsh
         run: ./scripts/test-check-rust.ps1

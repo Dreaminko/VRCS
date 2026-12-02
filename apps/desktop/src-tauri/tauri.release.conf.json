@@ -6,14 +6,12 @@
     "targets": ["nsis"],
     "createUpdaterArtifacts": true,
     "resources": {
-      "resources/vulkan-runtime/vulkan-1.dll": "vulkan-1.dll",
-      "resources/vulkan-runtime/VulkanRT-License.txt": "VulkanRT-License.txt",
       "../../../LICENSE": "LICENSE",
       "../../../docs/THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
     },
     "windows": {
       "webviewInstallMode": {
-        "type": "embedBootstrapper"
+        "type": "downloadBootstrapper"
       },
       "nsis": {
         "languages": ["English", "SimpChinese"],

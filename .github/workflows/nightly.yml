@@ -95,10 +95,6 @@ jobs:
           shared-key: release-windows-x64-vulkan
           save-if: false
           workspaces: . -> .build
-      - uses: actions/cache@v6
-        with:
-          path: apps/desktop/src-tauri/resources/vulkan-runtime
-          key: vulkan-runtime-${{ hashFiles('scripts/prepare-vulkan-runtime.ps1') }}
       - uses: actions/setup-node@v6
         with:
           node-version: '24'

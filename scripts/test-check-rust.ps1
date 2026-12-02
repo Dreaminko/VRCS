@@ -7,9 +7,6 @@ $testScripts = Join-Path $testRoot "scripts"
 New-Item -ItemType Directory -Path $testScripts | Out-Null
 $checkScript = Join-Path $testScripts "check-rust.ps1"
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "check-rust.ps1") -Destination $checkScript
-# A test copy makes accidental SDK preparation fail without network access.
-[System.IO.File]::WriteAllText((Join-Path $testScripts "prepare-vulkan-runtime.ps1"), '$global:vrcsRuntimeCalls++')
-$global:vrcsRuntimeCalls = 0
 $script:cargoCalls = [System.Collections.Generic.List[string]]::new()
 $script:failCommand = $null
 $script:failCallNumber = 0
@@ -22,18 +19,13 @@ function cargo {
 function Assert-Calls {
     param(
         [hashtable]$Arguments,
-        [string[]]$ExpectedCalls,
-        [int]$ExpectedRuntimeCalls = 0
+        [string[]]$ExpectedCalls
     )
 
     $script:cargoCalls.Clear()
-    $runtimeCallsBefore = $global:vrcsRuntimeCalls
     & $checkScript @Arguments
     if (($script:cargoCalls -join "`n") -cne ($ExpectedCalls -join "`n")) {
         throw "Unexpected cargo calls:`nActual:`n$($script:cargoCalls -join "`n")`nExpected:`n$($ExpectedCalls -join "`n")"
-    }
-    if ($global:vrcsRuntimeCalls - $runtimeCallsBefore -ne $ExpectedRuntimeCalls) {
-        throw "Unexpected Vulkan runtime preparation count"
     }
 }
 
@@ -51,16 +43,16 @@ try {
     Assert-Calls -Arguments @{ Check = "format"; Vulkan = $true } -ExpectedCalls @($fmtCall)
     Assert-Calls -Arguments @{ Check = "clippy" } -ExpectedCalls $cpuClippyCalls
     Assert-Calls -Arguments @{ Check = "test" } -ExpectedCalls $cpuTestCalls
-    Assert-Calls -Arguments @{ Check = "clippy"; Vulkan = $true } -ExpectedCalls @($vulkanClippyCoreDesktop, $vulkanClippyScan) -ExpectedRuntimeCalls 1
+    Assert-Calls -Arguments @{ Check = "clippy"; Vulkan = $true } -ExpectedCalls @($vulkanClippyCoreDesktop, $vulkanClippyScan)
     Assert-Calls -Arguments @{ Check = "test"; Vulkan = $true } -ExpectedCalls @(
         "test -p vrcs-core -p vrcs-desktop --locked --features vulkan",
         "test -p player-audio-scan --locked"
-    ) -ExpectedRuntimeCalls 1
+    )
 
     Assert-Calls -Arguments @{ Check = "format"; Vulkan = $true; CiVulkanOnly = $true } -ExpectedCalls @($fmtCall)
-    Assert-Calls -Arguments @{ Check = "clippy"; Vulkan = $true; CiVulkanOnly = $true } -ExpectedCalls @($vulkanClippyCoreDesktop) -ExpectedRuntimeCalls 1
-    Assert-Calls -Arguments @{ Check = "test"; Vulkan = $true; CiVulkanOnly = $true } -ExpectedCalls $ciVulkanTestCalls -ExpectedRuntimeCalls 1
-    Assert-Calls -Arguments @{ Check = "all"; Vulkan = $true; CiVulkanOnly = $true } -ExpectedCalls (@($fmtCall, $vulkanClippyCoreDesktop) + $ciVulkanTestCalls) -ExpectedRuntimeCalls 1
+    Assert-Calls -Arguments @{ Check = "clippy"; Vulkan = $true; CiVulkanOnly = $true } -ExpectedCalls @($vulkanClippyCoreDesktop)
+    Assert-Calls -Arguments @{ Check = "test"; Vulkan = $true; CiVulkanOnly = $true } -ExpectedCalls $ciVulkanTestCalls
+    Assert-Calls -Arguments @{ Check = "all"; Vulkan = $true; CiVulkanOnly = $true } -ExpectedCalls (@($fmtCall, $vulkanClippyCoreDesktop) + $ciVulkanTestCalls)
     Assert-Calls -Arguments @{} -ExpectedCalls (@($fmtCall) + $cpuClippyCalls + $cpuTestCalls)
 
     $script:cargoCalls.Clear()
@@ -119,7 +111,6 @@ finally {
     $tempRoot = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath())
     if (-not $resolvedTestRoot.StartsWith($tempRoot, [System.StringComparison]::OrdinalIgnoreCase)) { throw "Test cleanup path is outside the temporary directory" }
     Remove-Item -LiteralPath $resolvedTestRoot -Recurse -Force
-    Remove-Variable -Name vrcsRuntimeCalls -Scope Global
 }
 
 # Failure injection must not leave a nonzero native exit code for CI's shell wrapper.

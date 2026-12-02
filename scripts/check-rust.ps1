@@ -31,9 +31,6 @@ try {
     if ($env:OS -ne "Windows_NT") {
         throw "Run Rust checks on Windows to include the desktop capture and overlay code"
     }
-    if ($Vulkan) {
-        & (Join-Path $PSScriptRoot "prepare-vulkan-runtime.ps1")
-    }
     if ($Check -in @("all", "clippy")) {
         if ($Vulkan) {
             Invoke-CargoCheck -CargoArguments @("clippy", "-p", "vrcs-core", "-p", "vrcs-desktop", "--all-targets", "--locked", "--features", "vulkan", "--", "-D", "warnings")

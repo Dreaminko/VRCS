@@ -187,7 +187,6 @@ try {
         & cargo clean --manifest-path $cargoManifestPath -p openvr_sys
         if ($LASTEXITCODE -ne 0) { throw "OpenVR build cache cleanup failed" }
     }
-    & (Join-Path $repoRoot 'scripts/prepare-vulkan-runtime.ps1')
     Write-ReleaseTauriConfig `
         -TemplatePath $tauriReleaseConfigTemplatePath `
         -DestinationPath $generatedTauriConfigPath `

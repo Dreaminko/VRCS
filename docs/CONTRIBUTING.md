@@ -396,18 +396,14 @@ desktop app, run `npm run dev:vulkan`. The standard release installer supports
 CPU and Vulkan. The Vulkan feature selects how the independently downloaded
 Qwen runtime can run; it does not compile GPU shaders in VRCS.
 
-`scripts/prepare-vulkan-runtime.ps1` downloads and verifies the pinned Vulkan
-loader and license notices. It stages them in application resources and local
-build directories. Desktop Vulkan commands, release builds, and Vulkan Rust
-checks run this script automatically. Initial preparation requires internet
-access. It does not change the registry or system `PATH`.
-
-For direct Cargo commands with Vulkan enabled, stage the loader first:
+For direct Cargo commands with Vulkan enabled, run:
 
 ```powershell
-& .\scripts\prepare-vulkan-runtime.ps1
 cargo run --manifest-path core/Cargo.toml --features vulkan
 ```
+
+Vulkan inference uses the system Vulkan loader and a compatible GPU driver; it
+does not require a GPU SDK or change the registry or system `PATH`.
 
 For a CPU-only Core build, use the default features or:
 

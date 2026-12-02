@@ -37,11 +37,6 @@ jobs:
           save-if: false
           workspaces: . -> .build
 
-      - uses: actions/cache@v6
-        with:
-          path: apps/desktop/src-tauri/resources/vulkan-runtime
-          key: vulkan-runtime-${{ hashFiles('scripts/prepare-vulkan-runtime.ps1') }}
-
       - name: Install frontend dependencies
         run: npm ci
 
@@ -55,13 +50,8 @@ jobs:
           $debugRoot = Join-Path $env:CARGO_TARGET_DIR "debug"
           New-Item -ItemType Directory -Path $artifactRoot -Force | Out-Null
           Copy-Item -LiteralPath "$debugRoot/vrcs-desktop.exe" -Destination "$artifactRoot/VRCS-preview.exe"
-          foreach ($name in @("DirectML.dll", "vulkan-1.dll")) {
-            if (-not (Test-Path -LiteralPath "$debugRoot/$name" -PathType Leaf)) {
-              throw "Preview runtime is missing $name"
-            }
-          }
-          Copy-Item "$debugRoot/*.dll" -Destination $artifactRoot
-          Copy-Item -LiteralPath "LICENSE", "docs/THIRD_PARTY_NOTICES.md", "apps/desktop/src-tauri/resources/vulkan-runtime/VulkanRT-License.txt" -Destination $artifactRoot
+          Get-ChildItem -LiteralPath $debugRoot -Filter "*.dll" -File -ErrorAction SilentlyContinue | Copy-Item -Destination $artifactRoot
+          Copy-Item -LiteralPath "LICENSE", "docs/THIRD_PARTY_NOTICES.md" -Destination $artifactRoot
           $version = (Get-Content -LiteralPath "apps/desktop/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
           @"
           VRCS Preview $version
