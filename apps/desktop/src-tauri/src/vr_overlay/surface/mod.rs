@@ -223,6 +223,7 @@ impl Default for HubInner {
     }
 }
 
+#[cfg(windows)]
 impl HubInner {
     fn engine_mut(&mut self) -> &mut GpuUiEngine {
         let locale = &self.locale;
