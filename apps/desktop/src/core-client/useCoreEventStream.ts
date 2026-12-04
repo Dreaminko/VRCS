@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { coreWebSocketUrl } from "./transport";
+import { coreWebSocketUrl, initializeCoreTransport } from "./transport";
 import { ApiError } from "./api-error";
 import { clearSpeakerIdentities, publishSpeakerIdentity } from "../subtitles/speaker-state";
 import {
@@ -29,6 +29,7 @@ import type {
 
 type EventHandlers = {
   onConnected: () => void;
+  onDisconnected?: () => void;
   onSubtitle: (subtitle: Subtitle) => void;
   onTranslationStarted: (subtitleId: number) => void;
   onTranslationCompleted: (
@@ -93,12 +94,44 @@ export function useCoreEventStream({
     let retry: number | null = null;
     let closed = false;
     let hasConnected = false;
+    let reconnectDelayMs = 1_000;
+
+    const scheduleReconnect = (refreshTransport = false) => {
+      if (closed || retry !== null) return;
+      const jitter = Math.floor(Math.random() * 250);
+      const delay = reconnectDelayMs + jitter;
+      reconnectDelayMs = Math.min(reconnectDelayMs * 2, 8_000);
+      retry = window.setTimeout(() => {
+        retry = null;
+        if (closed) return;
+        if (refreshTransport) {
+          void initializeCoreTransport()
+            .catch(() => undefined)
+            .finally(() => {
+              if (!closed) connect();
+            });
+          return;
+        }
+        connect();
+      }, delay);
+    };
 
     const connect = () => {
       setConnection("connecting");
-      socket = new WebSocket(coreWebSocketUrl());
+      try {
+        socket = new WebSocket(coreWebSocketUrl());
+      } catch (reason) {
+        console.warn("Failed to open Core WebSocket", reason);
+        setConnection("disconnected");
+        clearPartials();
+        handlersRef.current.onDisconnected?.();
+        setVrchatMuteStatus(null);
+        scheduleReconnect(true);
+        return;
+      }
       socket.onopen = () => {
         if (closed) return;
+        reconnectDelayMs = 1_000;
         const reconnected = hasConnected;
         hasConnected = true;
         clearSpeakerIdentities();
@@ -233,12 +266,13 @@ export function useCoreEventStream({
             break;
         }
       };
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         if (closed) return;
         setConnection("disconnected");
         clearPartials();
+        handlersRef.current.onDisconnected?.();
         setVrchatMuteStatus(null);
-        retry = window.setTimeout(connect, 1500);
+        scheduleReconnect(event.code === 1008 || event.code === 4001 || event.code === 4401);
       };
     };
 

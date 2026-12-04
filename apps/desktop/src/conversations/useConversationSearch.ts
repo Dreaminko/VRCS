@@ -9,6 +9,7 @@ import {
 
 const SEARCH_DELAY_MS = 250;
 const SEARCH_PAGE_SIZE = 50;
+const MAX_SEARCH_ITEMS = 500;
 
 export function useConversationSearch(enabled: boolean) {
   const [query, setQuery] = useState("");
@@ -76,8 +77,11 @@ export function useConversationSearch(enabled: boolean) {
         signal: controller.signal,
       });
       if (version !== requestVersionRef.current) return;
-      setItems((current) => mergeSubtitleSearchHits(current, page.items));
-      setHasMore(page.has_more);
+      setItems((current) => {
+        const next = mergeSubtitleSearchHits(current, page.items);
+        return next.length > MAX_SEARCH_ITEMS ? next.slice(0, MAX_SEARCH_ITEMS) : next;
+      });
+      setHasMore(page.has_more && items.length + page.items.length < MAX_SEARCH_ITEMS);
       setFailed(false);
     } catch {
       if (!controller.signal.aborted && version === requestVersionRef.current) {

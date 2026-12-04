@@ -26,13 +26,30 @@ export function timestamp(value: string, locale: string): string {
   }).format(new Date(value));
 }
 
+const ERROR_CODE_PATTERN = /^[a-z0-9_]+(?:\.[a-zA-Z0-9_]+)+$/;
+
 export function localizedError(
   reason: unknown,
   t: TFunction,
   fallbackKey: string,
 ): string {
   const missing = "__VRCS_UNTRANSLATED_ERROR__";
-  const lookupErrorCode = (code: string, params?: Record<string, unknown>) => {
+  const resolveCode = (code: string, params?: Record<string, unknown>) => {
+    if (code.startsWith("platform.")) {
+      return t(code, { ...params, defaultValue: missing });
+    }
+    if (code.startsWith("desktop_ocr.")) {
+      return t(`ocrWindow.errors.${code.slice("desktop_ocr.".length)}`, {
+        ...params,
+        defaultValue: missing,
+      });
+    }
+    if (code.startsWith("desktop_vision.")) {
+      return t(`visionWindow.errors.${code.slice("desktop_vision.".length)}`, {
+        ...params,
+        defaultValue: missing,
+      });
+    }
     const direct = t(`errors.${code}`, { ...params, defaultValue: missing });
     if (direct !== missing) return direct;
     if (code.startsWith("asr.qwen_model.")) {
@@ -44,8 +61,7 @@ export function localizedError(
     return missing;
   };
   if (reason instanceof ApiError) {
-    if (reason.code.startsWith("platform.")) return t(reason.code);
-    const localized = lookupErrorCode(reason.code, reason.params);
+    const localized = resolveCode(reason.code, reason.params);
     if (localized === missing) return reason.detail || t(fallbackKey);
     return formatApiErrorMessage(
       reason,
@@ -59,25 +75,47 @@ export function localizedError(
     && "code" in reason
     && typeof reason.code === "string"
   ) {
-    if (reason.code.startsWith("platform.")) return t(reason.code);
-    const localized = lookupErrorCode(reason.code);
-    if (localized !== missing) return localized;
-    return "detail" in reason && typeof reason.detail === "string" && reason.detail
-      ? reason.detail
-      : t(fallbackKey);
+    const params = "params" in reason
+      && reason.params
+      && typeof reason.params === "object"
+      && !Array.isArray(reason.params)
+      ? (reason.params as Record<string, unknown>)
+      : undefined;
+    const detail = "detail" in reason && typeof reason.detail === "string" ? reason.detail : "";
+    const localized = resolveCode(reason.code, params);
+    if (localized !== missing) {
+      return detail
+        ? formatApiErrorMessage(
+            new ApiError({ code: reason.code, params, detail, status: 0 }),
+            localized,
+            (item) => t("errors.audio.diagnostic_detail", { detail: item }),
+          )
+        : localized;
+    }
+    return detail || t(fallbackKey);
   }
   if (typeof reason === "string") {
-    if (reason.startsWith("platform.")) return t(reason);
-    if (reason.startsWith("desktop_ocr.")) {
-      const localized = t(`ocrWindow.errors.${reason.slice("desktop_ocr.".length)}`, { defaultValue: missing });
+    if (ERROR_CODE_PATTERN.test(reason)) {
+      const localized = resolveCode(reason);
       if (localized !== missing) return localized;
     }
-    if (reason.startsWith("desktop_vision.")) {
-      const localized = t(`visionWindow.errors.${reason.slice("desktop_vision.".length)}`, { defaultValue: missing });
-      if (localized !== missing) return localized;
-    }
+    return t(fallbackKey);
   }
-  return reason instanceof Error ? reason.message : t(fallbackKey);
+  if (reason instanceof Error) {
+    if (
+      reason.name === "TimeoutError"
+      || reason instanceof TypeError
+      || reason instanceof SyntaxError
+    ) {
+      return t(fallbackKey);
+    }
+    if (ERROR_CODE_PATTERN.test(reason.message)) {
+      const localized = resolveCode(reason.message);
+      if (localized !== missing) return localized;
+    }
+    return reason.message || t(fallbackKey);
+  }
+  return t(fallbackKey);
 }
 
 export function conversationTime(

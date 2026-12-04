@@ -55,6 +55,16 @@ export function normalizeFrontendError(reason: unknown): { message: string; stac
     return { message: reason.message || reason.name, stack: reason.stack };
   }
   if (typeof reason === "string") return { message: reason };
+  if (reason && typeof reason === "object") {
+    const record = reason as { code?: unknown; message?: unknown; detail?: unknown };
+    if (typeof record.code === "string" && record.code) {
+      const detail = typeof record.detail === "string" && record.detail ? `: ${record.detail}` : "";
+      return { message: `${record.code}${detail}` };
+    }
+    if (typeof record.message === "string" && record.message) {
+      return { message: record.message };
+    }
+  }
   return { message: "Unknown frontend error" };
 }
 
@@ -84,6 +94,9 @@ export function installGlobalErrorReporting(): void {
 
   window.addEventListener("error", (event) => {
     const error = normalizeFrontendError(event.error ?? event.message);
+    if (!event.error && event.filename) {
+      error.message = `${error.message} (${event.filename}:${event.lineno}:${event.colno})`;
+    }
     void reportFrontendError({
       kind: "window_error",
       operation: "window_error",

@@ -152,7 +152,7 @@ export function useSettingsRuntime({
       onError: (reason) => {
         if (persistedSettingsRef.current) setSettings(persistedSettingsRef.current);
         reportError(reason, "errors.settings.apply", "settings");
-        void loadSettingsRef.current();
+        void loadSettingsRef.current().catch(() => undefined);
       },
     });
   }
@@ -199,13 +199,17 @@ export function useSettingsRuntime({
       ready = await playerAudioStart.ensurePrivileges();
     } catch (reason) {
       // UAC cancellation leaves the original input and capture available.
-      saved = await settingsAutosave.update((latest) => ({
-        ...latest,
-        audio: {
-          ...latest.audio,
-          output: { ...latest.audio.output, mode: previous.audio.output.mode },
-        },
-      }));
+      try {
+        saved = await settingsAutosave.update((latest) => ({
+          ...latest,
+          audio: {
+            ...latest.audio,
+            output: { ...latest.audio.output, mode: previous.audio.output.mode },
+          },
+        }));
+      } catch (rollbackError) {
+        console.warn("Failed to roll back audio output mode after elevation error", rollbackError);
+      }
       await setCaptureRunning(true).catch((error) => reportError(error, "errors.operation", "capture"));
       reportError(reason, "errors.operation", "capture");
     }

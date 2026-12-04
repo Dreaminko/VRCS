@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Database, HardDrive, RefreshCw, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -32,6 +32,7 @@ export function StorageSettingsSection({
   const [message, setMessage] = useState("");
   const [messageError, setMessageError] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const statsErrorRef = useRef(false);
 
   useEffect(() => {
     setQuotaText(String(Math.round(draft.storage.subtitle_history_max_bytes / MEBIBYTE)));
@@ -46,10 +47,14 @@ export function StorageSettingsSection({
       const next = await storageApi.storageStats();
       if (isCancelled()) return;
       setStats(next);
-      setMessage("");
-      setMessageError(false);
+      if (showBusy || statsErrorRef.current) {
+        setMessage("");
+        setMessageError(false);
+      }
+      statsErrorRef.current = false;
     } catch (reason) {
       if (!isCancelled()) {
+        statsErrorRef.current = true;
         setMessageError(true);
         setMessage(localizedError(reason, t, "errors.storage.stats_failed"));
       }
@@ -75,6 +80,7 @@ export function StorageSettingsSection({
   const commitQuota = () => {
     const value = Number.parseInt(quotaText, 10);
     if (!Number.isInteger(value) || value < MIN_QUOTA_MIB || value > MAX_QUOTA_MIB) {
+      statsErrorRef.current = false;
       setMessageError(true);
       setMessage(t("settings.storage.quotaInvalid", {
         min: MIN_QUOTA_MIB,
@@ -100,6 +106,7 @@ export function StorageSettingsSection({
   const clearHistory = async () => {
     if (busy === "clear") return;
     setBusy("clear");
+    statsErrorRef.current = false;
     setMessage("");
     setMessageError(false);
     try {

@@ -321,7 +321,7 @@ export function useCompactWindow({
         compactModeRef.current = previousMode;
         void applyInterfaceScale(previousMode ? DEFAULT_INTERFACE_SCALE : readInterfaceScale());
         reportError(
-          typeof reason === "string" ? new Error(reason) : reason,
+          reason,
           "errors.window.compactToggle",
           "window",
         );
@@ -359,7 +359,7 @@ export function useCompactWindow({
         applied = true;
       } catch (reason) {
         reportError(
-          typeof reason === "string" ? new Error(reason) : reason,
+          reason,
           "errors.window.alwaysOnTop",
           "window",
         );

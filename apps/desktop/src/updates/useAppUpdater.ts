@@ -334,22 +334,26 @@ export function useAppUpdater(enabled: boolean): AppUpdaterState {
   const skipCurrentUpdate = useCallback(async () => {
     const current = updateRef.current;
     if (!current || phaseRef.current === "downloading" || phaseRef.current === "installing") return;
+    const previous = skippedVersionRef.current;
     setSkippedVersionState(current.version);
     setNoticeVisible(false);
     setDetailsOpen(false);
     try {
       await saveSkippedUpdateVersion(current.version);
     } catch (reason) {
+      setSkippedVersionState(previous);
       console.warn("Failed to persist skipped update version", reason);
     }
   }, []);
 
   const clearSkippedVersion = useCallback(async () => {
     if (phaseRef.current === "downloading" || phaseRef.current === "installing") return;
+    const previous = skippedVersionRef.current;
     setSkippedVersionState(null);
     try {
       await saveSkippedUpdateVersion(null);
     } catch (reason) {
+      setSkippedVersionState(previous);
       console.warn("Failed to clear skipped update version", reason);
     }
   }, []);

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { closeDesktopOcr, getDesktopOcrStatus, listenDesktopOcrStatus, scanDesktopOcr } from "./api";
 import { applyDesktopOcrStatus, desktopOcrCopyText, type DesktopOcrStatus } from "./status";
 import { localizedLanguageName } from "../translation/translation-languages";
+import { localizedError } from "../app/app-utils";
 import { contentLanguageTag } from "../app/ui-language";
 import { useAppTheme } from "../app/useAppTheme";
 import "./ocr-window.css";
@@ -43,7 +44,7 @@ export function OcrWindow() {
   }, [close]);
   const scan = async () => {
     setError("");
-    try { await scanDesktopOcr(); } catch (reason) { setError(typeof reason === "string" && reason.startsWith("capture.") ? t(`errors.${reason}`) : t("ocrWindow.errors.failed")); }
+    try { await scanDesktopOcr(); } catch (reason) { setError(localizedError(reason, t, "ocrWindow.errors.failed")); }
   };
   const copy = async () => {
     try { await navigator.clipboard.writeText(desktopOcrCopyText(status?.blocks ?? [])); setCopied(true); }

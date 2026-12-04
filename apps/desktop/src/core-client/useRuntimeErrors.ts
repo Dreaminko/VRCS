@@ -64,6 +64,16 @@ export function useRuntimeErrors() {
 
   const clearError = useCallback(() => setErrors(new Map()), []);
 
+  const dismissError = useCallback(() => {
+    setErrors((current) => {
+      const lastKey = [...current.keys()].at(-1);
+      if (lastKey === undefined) return current;
+      const next = new Map(current);
+      next.delete(lastKey);
+      return next;
+    });
+  }, []);
+
   const clearErrorFrom = useCallback((source: string) => {
     setErrors((current) => {
       if (!current.has(source)) return current;
@@ -79,6 +89,7 @@ export function useRuntimeErrors() {
     errorDetail: latest?.detail,
     reportError,
     reportMessage,
+    dismissError,
     clearError,
     clearErrorFrom,
   };

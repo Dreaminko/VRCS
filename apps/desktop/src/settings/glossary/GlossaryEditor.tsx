@@ -84,11 +84,11 @@ export function GlossaryEditor({
     [statuses],
   );
 
-  const loadStatuses = useCallback(async () => {
+  const loadStatuses = useCallback(async (preserveError = false) => {
     try {
       setStatuses(await glossaryApi.glossaryStatuses());
       setStatusesLoaded(true);
-      setStatusError("");
+      if (!preserveError) setStatusError("");
     } catch (reason) {
       setStatusesLoaded(true);
       setStatusError(localizedError(reason, t, "errors.translation.failed"));
@@ -244,7 +244,7 @@ export function GlossaryEditor({
       await loadStatuses();
     } catch (reason) {
       setStatusError(localizedError(reason, t, "errors.translation.failed"));
-      await loadStatuses();
+      await loadStatuses(true);
     } finally {
       setRefreshingId(null);
     }

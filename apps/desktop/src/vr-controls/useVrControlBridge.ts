@@ -210,7 +210,7 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
       waiting.splice(0).forEach((receive) => receive());
     })().catch((error) => {
       stops.forEach((stop) => stop());
-      if (owner) void invoke("vr_overlay_control_release", { epoch: owner });
+      if (owner) void invoke("vr_overlay_control_release", { epoch: owner }).catch(() => undefined);
       console.warn("VR control registration failed", error);
     });
     return () => {
@@ -218,7 +218,7 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
       lastControlRef.current = "";
       lastControlStateRef.current = "";
       stops.forEach((stop) => stop());
-      if (owner) void invoke("vr_overlay_control_release", { epoch: owner });
+      if (owner) void invoke("vr_overlay_control_release", { epoch: owner }).catch(() => undefined);
     };
   }, []);
 

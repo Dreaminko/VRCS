@@ -87,10 +87,14 @@ export function useVrDashboardBridge(
     let unlisten: () => void = () => undefined;
     void getVrOverlayStatus().then((next) => {
       if (!disposed) setStatus(next);
+    }).catch((reason) => {
+      console.warn("Failed to load VR overlay status", reason);
     });
     void listenVrOverlayStatus((next) => setStatus(next)).then((next) => {
       if (disposed) next();
       else unlisten = next;
+    }).catch((reason) => {
+      console.warn("Failed to listen for VR overlay status", reason);
     });
     return () => {
       disposed = true;
@@ -139,6 +143,7 @@ export function useVrDashboardBridge(
       } catch (reason) {
         console.warn("Failed to save VR dashboard action", reason);
         if (version !== saveVersionRef.current) return;
+        settingsRef.current = current;
         setSaveState("error");
         setSaveError(t("settings.vrDashboard.saveFailed"));
       }
@@ -152,6 +157,8 @@ export function useVrDashboardBridge(
     }).then((next) => {
       if (disposed) next();
       else unlisten = next;
+    }).catch((reason) => {
+      console.warn("Failed to listen for VR dashboard actions", reason);
     });
     const stopDashboardControls = subscribeDashboardControlResults((error) => {
       if (disposed || !settingsRef.current?.features.vr_overlay) return;
@@ -462,6 +469,8 @@ export function useVrDashboardBridge(
     const serialized = JSON.stringify(model);
     if (serialized === lastPublishedRef.current) return;
     lastPublishedRef.current = serialized;
-    void updateVrDashboardView(model);
+    void updateVrDashboardView(model).catch((reason) => {
+      console.warn("Failed to update VR dashboard view", reason);
+    });
   }, [capture.running, capture.available, capture.networkVisible, capture.networkRunning, capture.networkAvailable, captionNoticeKey, display.hiddenTracks, display.hiddenSourceLanguages, headsetSampleVisible, locale, profiles, providerDefinitions, saveError, saveState, sceneCapture, settings, staticLabels, statusState, t, wristSampleVisible]);
 }

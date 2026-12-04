@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
 
+import { localizedError } from "../app/app-utils";
 import { runtimeApi } from "../core-client/runtime-api";
 import { PLAYER_AUDIO_READING_MS, type PlayerAudioPreparation } from "./player-audio-vr";
 export { PLAYER_AUDIO_READING_MS } from "./player-audio-vr";
@@ -44,11 +45,11 @@ export function usePlayerAudioStart(options?: { os?: string; beforeMemoryChange:
       ? invoke<MemoryCompressionStatus>("player_audio_memory_status")
       : Promise.resolve({ supported: false, elevated: false, enabled: null, restart_required: false }))
       .then((status) => { setMemoryStatus(status); return status; })
-      .catch((error) => { setMemoryError(String(error)); throw error; })
+      .catch((error) => { setMemoryError(localizedError(error, t, "errors.operation")); throw error; })
       .finally(() => { refreshPending.current = null; setRefreshing(false); });
     refreshPending.current = request;
     return request;
-  }, []);
+  }, [t]);
 
   const elevate = useCallback(async (action: ElevationAction) => {
     if (!isTauri()) return true;
@@ -65,9 +66,9 @@ export function usePlayerAudioStart(options?: { os?: string; beforeMemoryChange:
     try {
       await refreshPending.current?.catch(() => undefined);
       await operation();
-    } catch (error) { setMemoryError(String(error)); }
+    } catch (error) { setMemoryError(localizedError(error, t, "errors.operation")); }
     finally { changePending.current = false; setChanging(false); }
-  }, []);
+  }, [t]);
 
   const changeMemory = useCallback((enabled: boolean, resumed = false) => runMemoryOperation(async () => {
     if (!isTauri()) throw new Error(t("settings.audio.memory.desktopOnly"));
@@ -99,9 +100,9 @@ export function usePlayerAudioStart(options?: { os?: string; beforeMemoryChange:
         if (action === "inspect_memory_compression") await refreshMemory();
         else await changeMemory(action === "enable_memory_compression", true);
       }
-    }).catch((error) => { if (active) setMemoryError(String(error)); });
+    }).catch((error) => { if (active) setMemoryError(localizedError(error, t, "errors.operation")); });
     return () => { active = false; };
-  }, [refreshMemory, changeMemory]);
+  }, [refreshMemory, changeMemory, t]);
   useEffect(() => () => { pending.current?.resolve(false); pending.current = null; }, []);
 
   const confirm = useCallback(() => {
@@ -143,7 +144,7 @@ export function usePlayerAudioStart(options?: { os?: string; beforeMemoryChange:
       }
       const key = !status.supported ? "desktopOnly" : status.restart_required ? "restart" : status.enabled ? "enabled" : "unknown";
       setPreparation({ stage: "blocked", detail: t(`settings.audio.memory.${key}`) });
-    } catch (error) { setPreparation({ stage: "failed", detail: String(error) }); }
+    } catch (error) { setPreparation({ stage: "failed", detail: localizedError(error, t, "errors.operation") }); }
     setMemoryDialog("manage");
     return false;
   }, [refreshMemory, t]);
@@ -159,10 +160,10 @@ export function usePlayerAudioStart(options?: { os?: string; beforeMemoryChange:
       if (ready) setPreparation(null);
       return ready;
     } catch (error) {
-      setPreparation({ stage: "failed", detail: String(error) });
+      setPreparation({ stage: "failed", detail: localizedError(error, t, "errors.operation") });
       throw error;
     }
-  }, [elevate, checkMemoryBeforeStart]);
+  }, [elevate, checkMemoryBeforeStart, t]);
 
   useEffect(() => {
     if (preparation?.stage !== "blocked" && preparation?.stage !== "failed") return;

@@ -61,7 +61,7 @@ export function useAsrModels({
       qwenModelsRef.current = next;
       setQwenModels((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
       if (wasBusy && !next.some((model) => ["downloading", "verifying"].includes(model.status))) {
-        void onModelsChanged();
+        void onModelsChanged().catch(() => undefined);
       }
       setQwenRuntime((current) => JSON.stringify(current) === JSON.stringify(runtime) ? current : runtime);
       setQwenModelsReady(true);
@@ -192,7 +192,7 @@ export function useAsrModels({
       }),
       () => {
         void loadQwenModels();
-        void onModelsChanged();
+        void onModelsChanged().catch(() => undefined);
       },
     );
   };

@@ -168,16 +168,16 @@ export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth
             <RangeField label={t("live.players.proximityRadius")} value={displayedRadius}
               min={0} max={10} step={0.5} disabled={!distanceEnabled || !onProximityChange}
               formatValue={(radius) => radius > 0 ? `${radius.toFixed(1)} m` : t("live.players.proximityOff")}
-              onCommit={(radius_m) => void onProximityChange?.(radius_m)} />
+              onCommit={(radius_m) => void Promise.resolve(onProximityChange?.(radius_m)).catch(() => undefined)} />
           </div>}
           {viewPriority && <div className="player-history-proximity" role="group" aria-label={t("live.players.viewPriority")}>
             <PreferenceToggle title={t("live.players.viewPriority")}
               checked={viewPriority.enabled} disabled={!enabled || !onViewPriorityChange}
-              onChange={(checked) => void onViewPriorityChange?.(checked, viewPriority.horizontal_fov_deg)} />
+              onChange={(checked) => void Promise.resolve(onViewPriorityChange?.(checked, viewPriority.horizontal_fov_deg)).catch(() => undefined)} />
             <RangeField label={t("live.players.viewAngle")} value={viewPriority.horizontal_fov_deg}
               min={30} max={180} step={5} disabled={!enabled || !viewPriority.enabled || !onViewPriorityChange}
               formatValue={(degrees) => `${degrees}°`}
-              onCommit={(horizontal_fov_deg) => void onViewPriorityChange?.(true, horizontal_fov_deg)} />
+              onCommit={(horizontal_fov_deg) => void Promise.resolve(onViewPriorityChange?.(true, horizontal_fov_deg)).catch(() => undefined)} />
             {effectiveStatus?.proximity?.view_enabled && !effectiveStatus.proximity.local_view && <div className="player-history-note" role="status">
               <Info size={13} aria-hidden="true" />
               <span>{t("live.players.viewWaiting")}</span>
@@ -219,7 +219,7 @@ export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth
       <div className="player-history-source-mode" role="group" aria-label={t("live.players.sourceMode")}>
         {(["everyone", "allowlist"] as const).map((mode) => <button key={mode} type="button" data-source-mode={mode}
           className={sourceMode === mode ? "is-active" : ""} aria-pressed={sourceMode === mode}
-          disabled={!onSourceMode} onClick={() => void onSourceMode?.(mode)}>
+          disabled={!onSourceMode} onClick={() => void Promise.resolve(onSourceMode?.(mode)).catch(() => undefined)}>
           {t(mode === "everyone" ? "live.players.sourceModeEveryone" : "live.players.sourceModeAllowlist")}
         </button>)}
       </div>
