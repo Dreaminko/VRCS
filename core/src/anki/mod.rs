@@ -286,6 +286,7 @@ mod tests {
             dictionary: None,
             language: None,
             labels: None,
+            fill_blank: None,
         };
         let error = create_card(&http, &card, &config, std::future::pending())
             .await
@@ -356,6 +357,7 @@ mod tests {
                     dictionary: None,
                     language: None,
                     labels: None,
+                    fill_blank: None,
                 };
                 create_card(&client(), &card, &config, async move {
                     let _ = disabled_rx.wait_for(|disabled| *disabled).await;
@@ -434,6 +436,7 @@ mod tests {
             dictionary: None,
             language: None,
             labels: None,
+            fill_blank: None,
         };
         let http = client();
 

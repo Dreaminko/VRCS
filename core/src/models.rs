@@ -190,6 +190,8 @@ pub struct CardRequest {
     pub language: Option<String>,
     #[serde(default)]
     pub labels: Option<CardLabels>,
+    #[serde(default)]
+    pub fill_blank: Option<crate::learning::FillBlankCardData>,
 }
 
 impl CardRequest {
@@ -296,6 +298,7 @@ mod tests {
             dictionary: None,
             language: None,
             labels: None,
+            fill_blank: None,
         }
     }
 

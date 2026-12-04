@@ -980,6 +980,7 @@ impl LearningCardDraft {
             dictionary: self.dictionary.clone(),
             language: self.language.clone(),
             labels,
+            fill_blank: self.fill_blank.clone(),
         }
     }
 
@@ -997,7 +998,7 @@ impl LearningCardDraft {
             context: card.context,
             dictionary: card.dictionary,
             language: card.language,
-            fill_blank: None,
+            fill_blank: card.fill_blank,
         }
     }
 }
@@ -2358,6 +2359,7 @@ pub fn generate_draft_with_options(
             dictionary: dictionary_name,
             language,
             labels: None,
+            fill_blank: None,
         }
     } else {
         match card_type {
@@ -2370,6 +2372,7 @@ pub fn generate_draft_with_options(
                 dictionary: dictionary_name,
                 language,
                 labels: None,
+                fill_blank: None,
             },
             LearningCardType::Sentence => CardRequest {
                 card_type: Some(card_type),
@@ -2383,6 +2386,7 @@ pub fn generate_draft_with_options(
                 dictionary: dictionary_name,
                 language,
                 labels: None,
+                fill_blank: None,
             },
             LearningCardType::FillBlank => {
                 let (source, target) = fill_blank_target(item).ok_or_else(|| {
@@ -2408,6 +2412,7 @@ pub fn generate_draft_with_options(
                     dictionary: dictionary_name,
                     language,
                     labels: None,
+                    fill_blank: None,
                 }
             }
             LearningCardType::WordForWordBreakdown => CardRequest {
@@ -2419,6 +2424,7 @@ pub fn generate_draft_with_options(
                 dictionary: dictionary_name,
                 language,
                 labels: None,
+                fill_blank: None,
             },
         }
     };
