@@ -370,6 +370,7 @@ impl TranscriptionPipeline {
                     cloud,
                     sample_rate,
                     trigger_threshold_dbfs,
+                    publish_audio_level: trigger_threshold_dbfs.is_some(),
                     discard_on_stop,
                     smart_turn,
                 },
@@ -398,8 +399,11 @@ impl TranscriptionPipeline {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(true);
         }
-        if let Some(task) = self.task.take() {
-            let _ = task.await;
+        if let Some(task) = self.task.take()
+            && let Err(error) = task.await
+            && error.is_panic()
+        {
+            tracing::warn!(source = self.source_name, %error, "Transcription pipeline task panicked");
         }
         self.device = None;
     }
@@ -407,6 +411,10 @@ impl TranscriptionPipeline {
     pub async fn stop_discarding_results(&mut self) {
         self.discard_on_stop.store(true, Ordering::SeqCst);
         self.stop().await;
+    }
+
+    pub(crate) fn unload_smart_turn(&self) {
+        self.smart_turn_runtime.unload();
     }
 }
 
@@ -424,6 +432,7 @@ struct PipelineRunContext {
     cloud: CloudRecognitionSession,
     sample_rate: u32,
     trigger_threshold_dbfs: Option<f32>,
+    publish_audio_level: bool,
     discard_on_stop: Arc<AtomicBool>,
     smart_turn: Option<SmartTurnRuntime>,
 }
@@ -944,10 +953,12 @@ async fn run(
         mut cloud,
         sample_rate,
         trigger_threshold_dbfs,
+        publish_audio_level,
         discard_on_stop,
         smart_turn,
     } = context;
     let mut state = PipelineState::new(sample_rate);
+    let mut silero_needs_reset = false;
     let (smart_turn_tx, mut smart_turn_rx) = mpsc::unbounded_channel();
     let mut result = loop {
         if *shutdown.borrow() || *stop.borrow() || discard_on_stop.load(Ordering::SeqCst) {
@@ -1000,16 +1011,21 @@ async fn run(
                 let (rms_dbfs, peak_dbfs) = audio_level_dbfs(&chunk);
                 let (chunk, vad_speech) = match &mut detector {
                     PipelineDetector::Silero(silero) => {
-                        let silero = Arc::clone(silero);
-                        tokio::task::spawn_blocking(move || {
-                            let speech = silero
-                                .lock()
-                                .map_err(|_| "VAD detector lock is poisoned".to_string())?
-                                .is_speech(&chunk);
-                            Ok::<_, String>((chunk, speech))
-                        })
-                        .await
-                        .map_err(|error| format!("VAD inference task failed: {error}"))??
+                        let skip_vad = peak_dbfs <= MIN_AUDIO_LEVEL_DBFS
+                            || (!state.streaming
+                                && trigger_threshold_dbfs
+                                    .is_some_and(|threshold| rms_dbfs < threshold - 6.0));
+                        if skip_vad {
+                            if std::mem::take(&mut silero_needs_reset)
+                                && let Ok(mut guard) = silero.lock()
+                            {
+                                guard.reset_state();
+                            }
+                            (chunk, false)
+                        } else {
+                            silero_needs_reset = true;
+                            crate::vad::infer_silero(Arc::clone(silero), chunk).await?
+                        }
                     }
                     PipelineDetector::Energy(energy) => {
                         let speech = energy.is_speech(&chunk);
@@ -1030,7 +1046,7 @@ async fn run(
                         rms_dbfs,
                         trigger_threshold_dbfs,
                     ),
-                    publish_audio_level: trigger_threshold_dbfs.is_some(),
+                    publish_audio_level,
                     now: Instant::now(),
                 }
             }

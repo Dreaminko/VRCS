@@ -12,7 +12,7 @@ const CHUNK: usize = 4 * 1024 * 1024;
 const OVERLAP: usize = 32 + 8;
 const MAX_REGION_SLICE: usize = 16 * 1024 * 1024;
 const SMALL_ANON_LIMIT: usize = 64 * 1024 * 1024;
-const MAX_WORKERS: usize = 8;
+const MAX_WORKERS: usize = 4;
 const PAGEMAP_BATCH: usize = 2048;
 const PAGEMAP_PRESENT_OR_SWAPPED: u64 = (1 << 63) | (1 << 62);
 
@@ -104,6 +104,7 @@ pub(super) fn scan(
     std::thread::scope(|scope| {
         for _ in 0..worker_count {
             scope.spawn(|| {
+                let _bg = crate::work_priority::enter_background_thread();
                 let mut buffer = player_audio_scan::ScanBuffer::default();
                 buffer.bytes().resize(CHUNK + OVERLAP, 0);
                 let buf = buffer.bytes();

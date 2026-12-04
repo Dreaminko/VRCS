@@ -115,14 +115,19 @@ impl Database {
         let used_pages = self
             .pragma_u64("page_count")?
             .saturating_sub(self.pragma_u64("freelist_count")?);
-        if used_pages.saturating_mul(page_size) <= self.subtitle_history_max_bytes {
+        let used_bytes = used_pages.saturating_mul(page_size);
+        if used_bytes <= self.subtitle_history_max_bytes {
+            self.cached_subtitle_bytes.set(Some(used_bytes));
+            self.pending_subtitle_bytes.set(0);
             return Ok(false);
         }
-        if let Some(cached) = self.cached_subtitle_bytes.get()
-            && cached.saturating_add(self.pending_subtitle_bytes.get())
-                <= self.subtitle_history_max_bytes
-        {
-            return Ok(false);
+        if let Some(cached) = self.cached_subtitle_bytes.get() {
+            let estimate = cached.saturating_add(self.pending_subtitle_bytes.get());
+            if estimate <= self.subtitle_history_max_bytes {
+                self.cached_subtitle_bytes.set(Some(estimate));
+                self.pending_subtitle_bytes.set(0);
+                return Ok(false);
+            }
         }
         let actual = self.subtitle_history_bytes()?;
         self.cached_subtitle_bytes.set(Some(actual));

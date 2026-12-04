@@ -177,18 +177,23 @@ pub(crate) async fn translate(
             )
         })?;
         buffer.extend_from_slice(&chunk);
-        while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
-            let line = buffer.drain(..=newline).collect::<Vec<_>>();
+        let mut cursor = 0;
+        while let Some(rel) = buffer[cursor..].iter().position(|byte| *byte == b'\n') {
+            let end = cursor + rel + 1;
             process_line(
-                &line,
+                &buffer[cursor..end],
                 &mut output,
                 &mut finish_reason,
                 &mut done,
                 on_progress,
             )?;
+            cursor = end;
             if done {
                 break;
             }
+        }
+        if cursor > 0 {
+            buffer.drain(..cursor);
         }
         if done {
             break;
@@ -251,7 +256,9 @@ async fn fit_prompt(
         )
     };
     let full = build_context(min_start)?;
-    if token_count(http, origin, token, &full).await? <= MAX_PROMPT_TOKENS {
+    if full.len() < MAX_PROMPT_TOKENS
+        || token_count(http, origin, token, &full).await? <= MAX_PROMPT_TOKENS
+    {
         return Ok(full);
     }
     if min_start < request.context.len() {

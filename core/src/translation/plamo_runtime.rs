@@ -21,6 +21,7 @@ use crate::llm::llama_server::{
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_WAITING_REQUESTS: usize = 8;
+const IDLE_UNLOAD_TTL: Duration = Duration::from_secs(300);
 
 #[derive(Clone)]
 struct Connection {
@@ -65,7 +66,14 @@ pub(crate) struct PlamoRuntime {
     state: Arc<Mutex<RuntimeState>>,
     startup: Mutex<()>,
     slots: Gate,
+    idle_unload: StdMutex<Option<tokio::task::JoinHandle<()>>>,
     http: reqwest::Client,
+}
+
+impl Drop for PlamoRuntime {
+    fn drop(&mut self) {
+        self.cancel_idle_unload();
+    }
 }
 
 impl PlamoRuntime {
@@ -75,6 +83,7 @@ impl PlamoRuntime {
             state: Arc::new(Mutex::new(RuntimeState::default())),
             startup: Mutex::new(()),
             slots: Gate::new(2, MAX_WAITING_REQUESTS),
+            idle_unload: StdMutex::new(None),
             http: crate::http_client_builder()
                 .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())
@@ -84,7 +93,42 @@ impl PlamoRuntime {
         }
     }
 
+    fn cancel_idle_unload(&self) {
+        if let Ok(mut slot) = self.idle_unload.lock()
+            && let Some(task) = slot.take()
+        {
+            task.abort();
+        }
+    }
+
+    fn schedule_idle_unload(&self, expected_generation: u64) {
+        self.cancel_idle_unload();
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let state = Arc::clone(&self.state);
+        let task = handle.spawn(async move {
+            tokio::time::sleep(IDLE_UNLOAD_TTL).await;
+            let mut state = state.lock().await;
+            if state.generation == expected_generation && state.child.is_some() {
+                state.model = None;
+                state.status = "not_loaded";
+                state.error = None;
+                state.generation = state.generation.wrapping_add(1);
+                if let Err(error) = stop_child(&mut state).await {
+                    tracing::warn!(%error, "Failed to idle-unload local PLaMo runtime");
+                }
+            }
+        });
+        if let Ok(mut slot) = self.idle_unload.lock() {
+            *slot = Some(task);
+        } else {
+            task.abort();
+        }
+    }
+
     pub(crate) async fn ensure_started(&self, model: &Path) -> Result<(), TranslationError> {
+        self.cancel_idle_unload();
         ensure_supported_platform()?;
         let model = checked_model(model)?;
         let _startup = self.startup.lock().await;
@@ -142,6 +186,7 @@ impl PlamoRuntime {
         request: CompletionRequest<'_>,
         on_progress: Option<&LlmProgress>,
     ) -> Result<String, TranslationError> {
+        self.cancel_idle_unload();
         let connection = {
             let mut state = self.state.lock().await;
             check_child(&mut state)?;
@@ -166,7 +211,7 @@ impl PlamoRuntime {
             )
         })
         .await;
-        match result {
+        let outcome = match result {
             Ok(result) => {
                 let mut state = self.state.lock().await;
                 check_child(&mut state)?;
@@ -184,7 +229,9 @@ impl PlamoRuntime {
                 "Local PLaMo translation timed out",
                 true,
             )),
-        }
+        };
+        self.schedule_idle_unload(connection.generation);
+        outcome
     }
 
     async fn acquire_slot(&self, timeout: Duration) -> Result<Permit, TranslationError> {
@@ -221,6 +268,7 @@ impl PlamoRuntime {
     }
 
     pub(crate) async fn stop(&self) -> Result<(), String> {
+        self.cancel_idle_unload();
         let mut state = self.state.lock().await;
         state.model = None;
         state.status = "not_loaded";

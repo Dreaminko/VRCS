@@ -38,6 +38,7 @@ enum ScanMessage {
     Failed(String),
 }
 
+#[cfg(test)]
 fn scan_pagefile<R: std::io::Read + std::io::Seek + Send>(
     readers: Vec<Ntfs<R>>,
     file_size: u64,
@@ -45,10 +46,32 @@ fn scan_pagefile<R: std::io::Read + std::io::Seek + Send>(
     packets: &[Vec<u8>],
     stop: &AtomicBool,
     started: Instant,
+    report: impl FnMut(KeyScanProgress),
+) -> Result<Zeroizing<[u8; 32]>, String> {
+    scan_pagefile_until(
+        readers,
+        file_size,
+        extents,
+        packets,
+        stop,
+        started,
+        Instant::now() + SCAN_TIMEOUT,
+        report,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scan_pagefile_until<R: std::io::Read + std::io::Seek + Send>(
+    readers: Vec<Ntfs<R>>,
+    file_size: u64,
+    extents: &[Run],
+    packets: &[Vec<u8>],
+    stop: &AtomicBool,
+    started: Instant,
+    deadline: Instant,
     mut report: impl FnMut(KeyScanProgress),
 ) -> Result<Zeroizing<[u8; 32]>, String> {
     let scan_started = Instant::now();
-    let deadline = scan_started + SCAN_TIMEOUT;
     let next = AtomicU64::new(0);
     let finished = AtomicBool::new(false);
     let mut progress = KeyScanProgress {
@@ -71,6 +94,7 @@ fn scan_pagefile<R: std::io::Read + std::io::Seek + Send>(
             let next = &next;
             let finished = &finished;
             handles.push(scope.spawn(move || {
+                let _bg = crate::work_priority::enter_background_thread();
                 let mut output = ScanBuffer::default();
                 let mut scratch = ScanBuffer::default();
                 let mut control = ScanControl {
@@ -232,7 +256,7 @@ pub(super) fn acquire(
             format!("Cannot open pagefile volume; administrator access is required: {e}")
         })
     };
-    let (open_mode, mut ntfs) = [
+    let ntfs = [
         VolumeOpenMode::NoBufferingSequential,
         VolumeOpenMode::Sequential,
         VolumeOpenMode::Plain,
@@ -248,6 +272,8 @@ pub(super) fn acquire(
             .err()
             .unwrap_or_else(|| "Cannot open pagefile volume".into())
     })?;
+    let open_mode = ntfs.0;
+    let mut ntfs = Some(ntfs.1);
     let open = || open_with(open_mode);
     let mut paging = KeyScanProgress {
         stage: "paging",
@@ -261,11 +287,15 @@ pub(super) fn acquire(
     status.lock().expect("player status").key_scan = Some(paging.clone());
     let pager = Pager::new();
     let baseline = pager.modified_pages();
-    // Match the reference's two trims before scanning. The old full pre-scan
-    // delayed newly paged keys and could exhaust the shared timeout entirely.
+    let deadline = started + SCAN_TIMEOUT;
+    // Try scanning after a single working-set trim first; only perform a second
+    // trim + scan if the first pass misses and budget remains.
     for pass in 1..=2 {
         if stop.load(Ordering::Relaxed) {
             return Err("Player audio stopped".into());
+        }
+        if Instant::now() >= deadline {
+            return Err("Pagefile scan timed out after 45 s".into());
         }
         let handle = unsafe {
             OpenProcess(
@@ -280,6 +310,7 @@ pub(super) fn acquire(
         trimmed.map_err(|e| format!("Cannot trim the current VRChat working set: {e}"))?;
         pager.drain(baseline, stop);
         wait_cancellable(stop, Duration::from_millis(200));
+        paging.stage = "paging";
         paging.elapsed_ms = started.elapsed().as_millis() as u64;
         status.lock().expect("player status").key_scan = Some(paging.clone());
         tracing::info!(
@@ -287,47 +318,70 @@ pub(super) fn acquire(
             elapsed_ms = paging.elapsed_ms,
             "player audio working-set paging completed"
         );
-    }
-    if stop.load(Ordering::Relaxed) {
-        return Err("Player audio stopped".into());
-    }
-    // Refresh extents after paging; a system-managed pagefile may grow.
-    let (file_size, extents) = ntfs.pagefile()?;
-    let worker_count = std::thread::available_parallelism()
-        .map_or(1, usize::from)
-        .clamp(1, 8)
-        .min(file_size.div_ceil(SCAN_CHUNK) as usize)
-        .max(1);
-    let mut readers = Vec::with_capacity(worker_count);
-    for _ in 1..worker_count {
-        readers.push(ntfs.with_reader(open()?));
-    }
-    readers.push(ntfs);
-    let mut last_logged = Instant::now() - Duration::from_secs(5);
-    scan_pagefile(
-        readers,
-        file_size,
-        &extents,
-        packets,
-        stop,
-        started,
-        |progress| {
-            if progress.stage == "verified" || last_logged.elapsed() >= Duration::from_secs(1) {
+        if stop.load(Ordering::Relaxed) {
+            return Err("Player audio stopped".into());
+        }
+        // Refresh extents after paging; a system-managed pagefile may grow.
+        let mut primary = match ntfs.take() {
+            Some(reader) => reader,
+            None => Ntfs::new(open()?)?,
+        };
+        let (file_size, extents) = primary.pagefile()?;
+        let worker_count = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .clamp(1, 4)
+            .min(file_size.div_ceil(SCAN_CHUNK) as usize)
+            .max(1);
+        let mut readers = Vec::with_capacity(worker_count);
+        for _ in 1..worker_count {
+            readers.push(primary.with_reader(open()?));
+        }
+        readers.push(primary);
+        let mut last_logged = Instant::now() - Duration::from_secs(5);
+        let mut last_status = Instant::now() - Duration::from_secs(1);
+        match scan_pagefile_until(
+            readers,
+            file_size,
+            &extents,
+            packets,
+            stop,
+            started,
+            deadline,
+            |progress| {
+                if progress.stage == "verified" || last_logged.elapsed() >= Duration::from_secs(1) {
+                    tracing::info!(
+                        stage = progress.stage,
+                        scanned_mib = progress.scanned_bytes / MIB,
+                        total_mib = progress.total_bytes / MIB,
+                        elapsed_ms = progress.elapsed_ms,
+                        scan_elapsed_ms = progress.scan_elapsed_ms,
+                        workers = progress.workers,
+                        candidates = progress.candidates_tested,
+                        "player audio key acquisition progress"
+                    );
+                    last_logged = Instant::now();
+                }
+                if progress.stage == "verified"
+                    || last_status.elapsed() >= Duration::from_millis(100)
+                {
+                    status.lock().expect("player status").key_scan = Some(progress);
+                    last_status = Instant::now();
+                }
+            },
+        ) {
+            Ok(key) => return Ok(key),
+            Err(error) => {
+                if pass == 2 || stop.load(Ordering::Relaxed) || Instant::now() >= deadline {
+                    return Err(error);
+                }
                 tracing::info!(
-                    stage = progress.stage,
-                    scanned_mib = progress.scanned_bytes / MIB,
-                    total_mib = progress.total_bytes / MIB,
-                    elapsed_ms = progress.elapsed_ms,
-                    scan_elapsed_ms = progress.scan_elapsed_ms,
-                    workers = progress.workers,
-                    candidates = progress.candidates_tested,
-                    "player audio key acquisition progress"
+                    pass,
+                    "first-pass pagefile scan missed session key; retrying once"
                 );
-                last_logged = Instant::now();
             }
-            status.lock().expect("player status").key_scan = Some(progress);
-        },
-    )
+        }
+    }
+    unreachable!("key scan loop always returns")
 }
 
 #[cfg(windows)]

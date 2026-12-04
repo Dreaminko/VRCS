@@ -433,9 +433,10 @@ pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
 }
 
 pub(crate) fn http_client() -> reqwest::Client {
-    http_client_builder()
-        .build()
-        .expect("default reqwest client")
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT
+        .get_or_init(|| http_client_builder().build().expect("default reqwest client"))
+        .clone()
 }
 
 pub(crate) fn ort_environment() -> ort::Result<ort::environment::Environment> {

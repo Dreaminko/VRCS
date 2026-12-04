@@ -311,6 +311,10 @@ impl CatalogRefresh {
         }
     }
 
+    pub(crate) fn sender(&self) -> &broadcast::Sender<ConversationCatalog> {
+        &self.sender
+    }
+
     pub(crate) fn request(&self) {
         if self.scheduled.swap(true, Ordering::AcqRel) {
             return;

@@ -529,18 +529,17 @@ fn load_session(
             .with_inter_threads(1)?
             .with_parallel_execution(false)?
             .with_intra_op_spinning(false)?
-            .with_inter_op_spinning(false)?;
+            .with_inter_op_spinning(false)?
+            .with_memory_pattern(false)?;
         let mut builder = if device == OcrDevice::Directml {
             #[cfg(windows)]
             {
-                builder
-                    .with_memory_pattern(false)?
-                    .with_execution_providers([ort::ep::DirectML::default()
-                        .with_performance_preference(
-                            ort::ep::directml::PerformancePreference::HighPerformance,
-                        )
-                        .build()
-                        .error_on_failure()])?
+                builder.with_execution_providers([ort::ep::DirectML::default()
+                    .with_performance_preference(
+                        ort::ep::directml::PerformancePreference::HighPerformance,
+                    )
+                    .build()
+                    .error_on_failure()])?
             }
             #[cfg(not(windows))]
             {

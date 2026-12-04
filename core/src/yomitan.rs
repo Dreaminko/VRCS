@@ -1,9 +1,11 @@
 //! Parser for Yomitan dictionary packages (`zip` + `term_bank_*.json`).
 //! Handles archive validation, metadata parsing, and glossary text extraction.
 
+use std::cell::Cell;
 use std::io::{Cursor, Read};
+use std::rc::Rc;
 
-use regex::Regex;
+use serde::de::{DeserializeSeed, Error as DeError, SeqAccess, Visitor};
 use serde_json::Value;
 use zip::ZipArchive;
 
@@ -135,17 +137,20 @@ impl<'a> YomitanImporter<'a> {
             return Err("index.json exceeds the 1 MiB limit".into());
         }
 
-        let bank_pattern = Regex::new(r"^term_bank_(\d+)\.json$").unwrap();
         let mut banks: Vec<(u64, String, u64)> = Vec::new();
         for (name, size) in &files {
             let Some(relative) = name.strip_prefix(&prefix) else {
                 continue;
             };
-            if let Some(caps) = bank_pattern.captures(relative) {
+            if let Some(number) = relative
+                .strip_prefix("term_bank_")
+                .and_then(|rest| rest.strip_suffix(".json"))
+                .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+            {
                 if *size > MAX_JSON_FILE_BYTES {
                     return Err(format!("Term bank file is too large: {relative}"));
                 }
-                banks.push((caps[1].parse().unwrap_or(0), name.clone(), *size));
+                banks.push((number.parse().unwrap_or(0), name.clone(), *size));
             }
         }
         if banks.is_empty() {
@@ -189,78 +194,18 @@ impl<'a> YomitanImporter<'a> {
         let mut completed_file_bytes = 0u64;
         report_progress(0.0);
         for (name, file_bytes) in &self.term_files {
-            let bank =
-                read_json(&mut zip, name, MAX_JSON_FILE_BYTES).map_err(AppError::validation)?;
-            let Value::Array(items) = bank else {
-                return Err(AppError::validation(format!(
-                    "{name} must contain a term array"
-                )));
-            };
-            for (index, raw) in items.iter().enumerate() {
-                if index % 256 == 0 {
-                    let bank_progress =
-                        (*file_bytes as f64 * index as f64) / items.len().max(1) as f64;
-                    report_progress(
-                        (completed_file_bytes as f64 + bank_progress) / total_file_bytes as f64,
-                    );
-                }
-                let Value::Array(fields) = raw else {
-                    return Err(AppError::validation(format!(
-                        "Term {} in {name} has an invalid format",
-                        index + 1
-                    )));
-                };
-                if fields.len() < 6 {
-                    return Err(AppError::validation(format!(
-                        "Term {} in {name} has an invalid format",
-                        index + 1
-                    )));
-                }
-                let term = json_text(&fields[0]);
-                let reading = json_text(&fields[1]);
-                let Value::Array(glossary) = &fields[5] else {
-                    continue;
-                };
-                if term.is_empty() {
-                    continue;
-                }
-                let term_chars = term.chars().count();
-                let reading_chars = reading.chars().count();
-                if term_chars > MAX_TERM_CHARS || reading_chars > MAX_READING_CHARS {
-                    return Err(AppError::validation(format!(
-                        "Term {} in {name} contains text that is too long",
-                        index + 1
-                    )));
-                }
-                let mut definition = glossary_text(glossary);
-                if definition.is_empty() {
-                    continue;
-                }
-                if count >= MAX_ENTRIES {
-                    return Err(AppError::validation(format!(
-                        "Dictionary entry count exceeds the limit of {MAX_ENTRIES}"
-                    )));
-                }
-                let definition_chars = truncate_chars(&mut definition, MAX_DEFINITION_CHARS);
-                let entry_chars =
-                    term_chars as u64 + reading_chars as u64 + definition_chars as u64;
-                total_text_chars = total_text_chars
-                    .checked_add(entry_chars)
-                    .ok_or_else(|| AppError::validation("Dictionary text size overflow"))?;
-                if total_text_chars > MAX_TOTAL_TEXT_CHARS {
-                    return Err(AppError::validation(
-                        "Total dictionary text exceeds the limit",
-                    ));
-                }
-                process(DictionaryRecord {
-                    term,
-                    reading,
-                    language: self.metadata.source_language.clone(),
-                    definition,
-                    score: fields[4].as_f64().unwrap_or(0.0),
-                })?;
-                count += 1;
-            }
+            stream_term_bank(
+                &mut zip,
+                name,
+                *file_bytes,
+                completed_file_bytes,
+                total_file_bytes,
+                &self.metadata.source_language,
+                &mut count,
+                &mut total_text_chars,
+                &mut process,
+                &mut report_progress,
+            )?;
             completed_file_bytes = completed_file_bytes.saturating_add(*file_bytes);
             report_progress(completed_file_bytes as f64 / total_file_bytes as f64);
         }
@@ -352,6 +297,254 @@ fn read_json(
     serde_json::from_slice(&bytes).map_err(|_| format!("Failed to read {name}"))
 }
 
+struct LimitedJsonReader<'a, R> {
+    inner: R,
+    bytes_read: Rc<Cell<u64>>,
+    max_bytes: u64,
+    bom_checked: bool,
+    pending: [u8; 3],
+    pending_pos: usize,
+    pending_len: usize,
+    name: &'a str,
+}
+
+impl<'a, R: Read> LimitedJsonReader<'a, R> {
+    fn new(inner: R, bytes_read: Rc<Cell<u64>>, max_bytes: u64, name: &'a str) -> Self {
+        Self {
+            inner,
+            bytes_read,
+            max_bytes,
+            bom_checked: false,
+            pending: [0; 3],
+            pending_pos: 0,
+            pending_len: 0,
+            name,
+        }
+    }
+}
+
+impl<R: Read> Read for LimitedJsonReader<'_, R> {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        if !self.bom_checked {
+            self.bom_checked = true;
+            while self.pending_len < 3 {
+                let n = self.inner.read(&mut self.pending[self.pending_len..])?;
+                if n == 0 {
+                    break;
+                }
+                self.pending_len += n;
+            }
+            let total = self.bytes_read.get() + self.pending_len as u64;
+            self.bytes_read.set(total);
+            if total > self.max_bytes {
+                return Err(std::io::Error::other(format!(
+                    "{} exceeds the size limit",
+                    self.name
+                )));
+            }
+            if self.pending_len == 3 && self.pending == [0xEF, 0xBB, 0xBF] {
+                self.pending_len = 0;
+            }
+        }
+        if self.pending_pos < self.pending_len {
+            let n = out.len().min(self.pending_len - self.pending_pos);
+            out[..n].copy_from_slice(&self.pending[self.pending_pos..self.pending_pos + n]);
+            self.pending_pos += n;
+            return Ok(n);
+        }
+        let n = self.inner.read(out)?;
+        let total = self.bytes_read.get() + n as u64;
+        self.bytes_read.set(total);
+        if total > self.max_bytes {
+            return Err(std::io::Error::other(format!(
+                "{} exceeds the size limit",
+                self.name
+            )));
+        }
+        Ok(n)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stream_term_bank(
+    zip: &mut ZipArchive<Cursor<&[u8]>>,
+    name: &str,
+    file_bytes: u64,
+    completed_file_bytes: u64,
+    total_file_bytes: u64,
+    source_language: &str,
+    count: &mut u64,
+    total_text_chars: &mut u64,
+    process: &mut impl FnMut(DictionaryRecord) -> AppResult<()>,
+    report_progress: &mut impl FnMut(f64),
+) -> AppResult<()> {
+    let entry = zip
+        .by_name(name)
+        .map_err(|_| AppError::validation(format!("Failed to read {name}")))?;
+    if entry.size() > MAX_JSON_FILE_BYTES {
+        return Err(AppError::validation(format!("{name} exceeds the size limit")));
+    }
+    let bytes_read = Rc::new(Cell::new(0u64));
+    let reader = std::io::BufReader::new(LimitedJsonReader::new(
+        entry.take(MAX_JSON_FILE_BYTES + 1),
+        Rc::clone(&bytes_read),
+        MAX_JSON_FILE_BYTES,
+        name,
+    ));
+    let mut app_error: Option<AppError> = None;
+    let mut deserializer = serde_json::Deserializer::from_reader(reader);
+    let seed = TermBankSeed {
+        name,
+        file_bytes,
+        completed_file_bytes,
+        total_file_bytes,
+        source_language,
+        bytes_read: Rc::clone(&bytes_read),
+        count,
+        total_text_chars,
+        process,
+        report_progress,
+        app_error: &mut app_error,
+    };
+    let result = seed.deserialize(&mut deserializer);
+    if let Some(error) = app_error {
+        return Err(error);
+    }
+    if bytes_read.get() > MAX_JSON_FILE_BYTES {
+        return Err(AppError::validation(format!("{name} exceeds the size limit")));
+    }
+    result
+        .and_then(|()| {
+            deserializer
+                .end()
+                .map_err(|e| DeError::custom(e.to_string()))
+        })
+        .map_err(|_| AppError::validation(format!("Failed to read {name}")))
+}
+
+struct TermBankSeed<'a, P, R> {
+    name: &'a str,
+    file_bytes: u64,
+    completed_file_bytes: u64,
+    total_file_bytes: u64,
+    source_language: &'a str,
+    bytes_read: Rc<Cell<u64>>,
+    count: &'a mut u64,
+    total_text_chars: &'a mut u64,
+    process: &'a mut P,
+    report_progress: &'a mut R,
+    app_error: &'a mut Option<AppError>,
+}
+
+impl<'de, P, R> DeserializeSeed<'de> for TermBankSeed<'_, P, R>
+where
+    P: FnMut(DictionaryRecord) -> AppResult<()>,
+    R: FnMut(f64),
+{
+    type Value = ();
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_seq(self)
+    }
+}
+
+impl<'de, P, R> Visitor<'de> for TermBankSeed<'_, P, R>
+where
+    P: FnMut(DictionaryRecord) -> AppResult<()>,
+    R: FnMut(f64),
+{
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a term array")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        let mut index = 0usize;
+        while let Some(raw) = seq.next_element::<Value>()? {
+            if index % 256 == 0 {
+                let bank_progress =
+                    self.bytes_read.get().min(self.file_bytes) as f64;
+                (self.report_progress)(
+                    (self.completed_file_bytes as f64 + bank_progress)
+                        / self.total_file_bytes as f64,
+                );
+            }
+            let Value::Array(fields) = &raw else {
+                *self.app_error = Some(AppError::validation(format!(
+                    "Term {} in {} has an invalid format",
+                    index + 1,
+                    self.name
+                )));
+                return Err(A::Error::custom("app_error"));
+            };
+            if fields.len() < 6 {
+                *self.app_error = Some(AppError::validation(format!(
+                    "Term {} in {} has an invalid format",
+                    index + 1,
+                    self.name
+                )));
+                return Err(A::Error::custom("app_error"));
+            }
+            index += 1;
+            let term = json_text(&fields[0]);
+            let reading = json_text(&fields[1]);
+            let Value::Array(glossary) = &fields[5] else {
+                continue;
+            };
+            if term.is_empty() {
+                continue;
+            }
+            let term_chars = term.chars().count();
+            let reading_chars = reading.chars().count();
+            if term_chars > MAX_TERM_CHARS || reading_chars > MAX_READING_CHARS {
+                *self.app_error = Some(AppError::validation(format!(
+                    "Term {index} in {} contains text that is too long",
+                    self.name
+                )));
+                return Err(A::Error::custom("app_error"));
+            }
+            let mut definition = glossary_text(glossary);
+            if definition.is_empty() {
+                continue;
+            }
+            if *self.count >= MAX_ENTRIES {
+                *self.app_error = Some(AppError::validation(format!(
+                    "Dictionary entry count exceeds the limit of {MAX_ENTRIES}"
+                )));
+                return Err(A::Error::custom("app_error"));
+            }
+            let definition_chars = truncate_chars(&mut definition, MAX_DEFINITION_CHARS);
+            let entry_chars = term_chars as u64 + reading_chars as u64 + definition_chars as u64;
+            match self.total_text_chars.checked_add(entry_chars) {
+                Some(next) if next <= MAX_TOTAL_TEXT_CHARS => *self.total_text_chars = next,
+                Some(_) => {
+                    *self.app_error = Some(AppError::validation(
+                        "Total dictionary text exceeds the limit",
+                    ));
+                    return Err(A::Error::custom("app_error"));
+                }
+                None => {
+                    *self.app_error = Some(AppError::validation("Dictionary text size overflow"));
+                    return Err(A::Error::custom("app_error"));
+                }
+            }
+            if let Err(err) = (self.process)(DictionaryRecord {
+                term,
+                reading,
+                language: self.source_language.to_owned(),
+                definition,
+                score: fields[4].as_f64().unwrap_or(0.0),
+            }) {
+                *self.app_error = Some(err);
+                return Err(A::Error::custom("app_error"));
+            }
+            *self.count += 1;
+        }
+        Ok(())
+    }
+}
+
 /// Stringifies a term field (the first two Yomitan fields are normally strings, with a fallback for numbers).
 fn json_text(value: &Value) -> String {
     match value {
@@ -421,6 +614,10 @@ fn append_text_content(value: &Value, output: &mut String) {
 }
 
 fn push_normalized_text(text: &str, output: &mut String) {
+    if !text.contains('\r') {
+        output.push_str(text);
+        return;
+    }
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     output.push_str(&normalized);
 }

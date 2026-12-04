@@ -112,7 +112,7 @@ enum DetectorBackend {
 
 #[derive(Debug)]
 struct SileroVad {
-    session: Session,
+    session: Arc<Mutex<Session>>,
     state: ArrayD<f32>,
     context: [f32; CONTEXT_SAMPLES],
     input: Vec<f32>,
@@ -126,7 +126,67 @@ struct ValidatedSilero {
     modified_nanos: i128,
 }
 
-static SHARED_SILERO: Mutex<Option<ValidatedSilero>> = Mutex::new(None);
+struct CachedSilero {
+    meta: ValidatedSilero,
+    session: Arc<Mutex<Session>>,
+}
+
+static SHARED_SILERO: Mutex<Option<CachedSilero>> = Mutex::new(None);
+
+pub(crate) fn clear_shared_silero() {
+    if let Ok(mut guard) = SHARED_SILERO.lock() {
+        *guard = None;
+    }
+}
+
+struct VadJob {
+    detector: Arc<Mutex<VoiceDetector>>,
+    chunk: Vec<f32>,
+    reply: tokio::sync::oneshot::Sender<Result<(Vec<f32>, bool), String>>,
+}
+
+fn vad_worker() -> &'static std::sync::mpsc::Sender<VadJob> {
+    static SENDER: std::sync::OnceLock<std::sync::mpsc::Sender<VadJob>> =
+        std::sync::OnceLock::new();
+    SENDER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<VadJob>();
+        std::thread::Builder::new()
+            .name("vrcs-vad".into())
+            .spawn(move || {
+                crate::work_priority::lower_current_thread_priority();
+                while let Ok(job) = rx.recv() {
+                    let result = job
+                        .detector
+                        .lock()
+                        .map_err(|_| "VAD detector lock is poisoned".to_string())
+                        .map(|mut detector| {
+                            let speech = detector.is_speech(&job.chunk);
+                            (job.chunk, speech)
+                        });
+                    let _ = job.reply.send(result);
+                }
+            })
+            .expect("spawn VAD worker thread");
+        tx
+    })
+}
+
+pub(crate) async fn infer_silero(
+    detector: Arc<Mutex<VoiceDetector>>,
+    chunk: Vec<f32>,
+) -> Result<(Vec<f32>, bool), String> {
+    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+    vad_worker()
+        .send(VadJob {
+            detector,
+            chunk,
+            reply: reply_tx,
+        })
+        .map_err(|_| "VAD worker thread is unavailable".to_string())?;
+    reply_rx
+        .await
+        .map_err(|_| "VAD inference task exited unexpectedly".to_string())?
+}
 
 fn modified_nanos(metadata: &std::fs::Metadata) -> i128 {
     metadata
@@ -214,6 +274,14 @@ impl VoiceDetector {
         match self.backend {
             DetectorBackend::Silero(_) => "silero-onnx",
             DetectorBackend::Energy => "energy",
+        }
+    }
+
+    pub fn reset_state(&mut self) {
+        self.speech_active = false;
+        if let DetectorBackend::Silero(model) = &mut self.backend {
+            model.state.fill(0.0);
+            model.context.fill(0.0);
         }
     }
 
@@ -398,37 +466,29 @@ enum LoadError {
 }
 
 impl SileroVad {
-    fn ensure_validated(model_path: &Path) -> Result<(), LoadError> {
+    fn load_shared_session(model_path: &Path) -> Result<Arc<Mutex<Session>>, LoadError> {
         let metadata = std::fs::metadata(model_path).map_err(|error| {
             LoadError::ValidationError(format!("Failed to inspect Silero model: {error}"))
         })?;
         let bytes = metadata.len();
         let modified = modified_nanos(&metadata);
-        let mut guard = SHARED_SILERO
-            .lock()
-            .map_err(|_| LoadError::Init("Silero VAD validation cache lock poisoned".into()))?;
-        if let Some(entry) = guard.as_ref()
-            && entry.path == model_path
-            && entry.bytes == bytes
-            && entry.modified_nanos == modified
         {
-            return Ok(());
+            let guard = SHARED_SILERO
+                .lock()
+                .map_err(|_| LoadError::Init("Silero VAD validation cache lock poisoned".into()))?;
+            if let Some(entry) = guard.as_ref()
+                && entry.meta.path == model_path
+                && entry.meta.bytes == bytes
+                && entry.meta.modified_nanos == modified
+            {
+                return Ok(Arc::clone(&entry.session));
+            }
         }
         match model_file_is_valid_sync(model_path) {
             Ok(true) => {}
             Ok(false) => return Err(LoadError::ValidationFailed),
             Err(error) => return Err(LoadError::ValidationError(error)),
         }
-        *guard = Some(ValidatedSilero {
-            path: model_path.to_path_buf(),
-            bytes,
-            modified_nanos: modified,
-        });
-        Ok(())
-    }
-
-    fn load(model_path: &Path) -> Result<Self, LoadError> {
-        Self::ensure_validated(model_path)?;
         let session = (|| -> ort::Result<Session> {
             let env = crate::ort_environment()?;
             Session::builder(&env)?
@@ -440,6 +500,30 @@ impl SileroVad {
                 .commit_from_file(model_path)
         })()
         .map_err(|error| LoadError::Init(error.to_string()))?;
+        let mut guard = SHARED_SILERO
+            .lock()
+            .map_err(|_| LoadError::Init("Silero VAD validation cache lock poisoned".into()))?;
+        if let Some(entry) = guard.as_ref()
+            && entry.meta.path == model_path
+            && entry.meta.bytes == bytes
+            && entry.meta.modified_nanos == modified
+        {
+            return Ok(Arc::clone(&entry.session));
+        }
+        let session = Arc::new(Mutex::new(session));
+        *guard = Some(CachedSilero {
+            meta: ValidatedSilero {
+                path: model_path.to_path_buf(),
+                bytes,
+                modified_nanos: modified,
+            },
+            session: Arc::clone(&session),
+        });
+        Ok(session)
+    }
+
+    fn load(model_path: &Path) -> Result<Self, LoadError> {
+        let session = Self::load_shared_session(model_path)?;
         Ok(Self {
             session,
             state: ArrayD::zeros(vec![2, 1, 128]),
@@ -463,8 +547,11 @@ impl SileroVad {
         let sample_rate = TensorRef::from_array_view(ArrayView1::from(&self.sample_rate))
             .map_err(|error| error.to_string())?;
 
-        let outputs = self
+        let mut session = self
             .session
+            .lock()
+            .map_err(|_| "Silero VAD session lock poisoned".to_string())?;
+        let outputs = session
             .run([(&*input).into(), (&*state).into(), (&*sample_rate).into()])
             .map_err(|error| error.to_string())?;
         let (state_shape, state_data) = outputs

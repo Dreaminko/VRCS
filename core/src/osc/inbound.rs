@@ -364,6 +364,7 @@ async fn run_listener(
 ) {
     let mut buf = vec![0u8; 65_535];
     let mut last_intercepted: Option<(String, Instant)> = None;
+    let mut last_received_stamp: Option<Instant> = None;
 
     loop {
         if *stop.borrow() || *shutdown.borrow() {
@@ -390,13 +391,59 @@ async fn run_listener(
         };
 
         let rules = rules_rx.borrow().clone();
+        let now = Instant::now();
+        let refresh_stamp = last_received_stamp
+            .is_none_or(|at| now.saturating_duration_since(at) >= Duration::from_secs(1));
+        if refresh_stamp {
+            last_received_stamp = Some(now);
+        }
+
+        let raw = &buf[..len];
+        let needs_decode = rules.intercept_chatbox_input
+            && (raw.starts_with(b"/chatbox/input\0") || raw.starts_with(b"#bundle\0"));
+        if !needs_decode {
+            let mut forwarded = false;
+            let mut send_error = None;
+            if rules.forward_unmatched {
+                if rules.forward_port == listen_port {
+                    tracing::warn!(
+                        port = listen_port,
+                        "Skipped OSC passthrough because target port matches inbound port"
+                    );
+                } else {
+                    let target = SocketAddrV4::new(Ipv4Addr::LOCALHOST, rules.forward_port);
+                    match forward_socket.send_to(raw, target).await {
+                        Ok(_) => forwarded = true,
+                        Err(error) => {
+                            tracing::warn!(%error, %target, "OSC inbound passthrough send failed");
+                            send_error = Some(error.to_string());
+                        }
+                    }
+                }
+            }
+            let mut guard = status.write().expect("OSC inbound status lock");
+            guard.received_packets += 1;
+            if refresh_stamp {
+                guard.last_received_at = Some(now_iso8601());
+            }
+            if forwarded {
+                guard.forwarded_packets += 1;
+            }
+            if let Some(err) = send_error {
+                guard.last_error = Some(err);
+            }
+            continue;
+        }
+
         {
             let mut guard = status.write().expect("OSC inbound status lock");
             guard.received_packets += 1;
-            guard.last_received_at = Some(now_iso8601());
+            if refresh_stamp {
+                guard.last_received_at = Some(now_iso8601());
+            }
         }
 
-        let routed = match route_datagram(&buf[..len], &rules) {
+        let routed = match route_datagram(raw, &rules) {
             Ok(routed) => routed,
             Err(error) => {
                 tracing::debug!(%error, "Dropped malformed OSC inbound packet");

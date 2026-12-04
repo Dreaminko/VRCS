@@ -140,7 +140,7 @@ async fn run_players(
     let (quota_stop, mut quota_failure) = watch::channel(None::<String>);
     let mut retiring: HashMap<String, usize> = HashMap::new();
     let mut retry_after: HashMap<String, Instant> = HashMap::new();
-    let mut sweep = tokio::time::interval(Duration::from_millis(50));
+    let mut sweep = tokio::time::interval(Duration::from_millis(250));
     let (speaker_tx, mut speaker_rx) = mpsc::channel::<crate::models::SpeakerIdentity>(256);
     let speaker_deps = input.dependencies.clone();
     let speaker_task = tokio::spawn(async move {
@@ -264,7 +264,8 @@ async fn run_players(
                 if !input.dependencies.player_selected(&speaker) {
                     continue;
                 }
-                if let Some(task) = tasks.get(&id)
+                if (speaker.display_name.is_some() || speaker.user_id.is_some())
+                    && let Some(task) = tasks.get(&id)
                     && task.dependencies.update_player(&speaker)
                 {
                     let _ = speaker_tx.try_send(speaker.clone());
@@ -527,6 +528,7 @@ async fn run_player(
             cloud: session,
             sample_rate: 16_000,
             trigger_threshold_dbfs: Some(threshold),
+            publish_audio_level: false,
             discard_on_stop: discard,
             smart_turn,
         },

@@ -411,6 +411,7 @@ fn run_stream(
         .max(1) as usize;
     let mut pending = VecDeque::<f32>::new();
     let mut packet = VecDeque::<u8>::new();
+    let mut scratch_frame = Vec::<f32>::with_capacity(frames_per_chunk);
     let mut timeline_origin = None;
     let mut timeline_frames = 0u64;
     let mut output_resampler =
@@ -495,9 +496,10 @@ fn run_stream(
                 let chunk_start = origin + native_duration(timeline_frames);
                 timeline_frames += frames_per_chunk as u64;
                 let chunk_end = origin + native_duration(timeline_frames);
-                let frame: Vec<f32> = pending.drain(..frames_per_chunk).collect();
+                scratch_frame.clear();
+                scratch_frame.extend(pending.drain(..frames_per_chunk));
                 publish_chunk(
-                    &frame,
+                    &scratch_frame,
                     stream.native.sample_rate,
                     &mut output_resampler,
                     chunk_start,
@@ -523,7 +525,9 @@ fn publish_chunk(
     let chunk = output_resampler.resample(frame);
     if let Some((tap, tap_resampler)) = microphone_tap {
         let resampled;
-        let samples: &[f32] = if native_rate == TAP_RATE {
+        let samples: &[f32] = if output_resampler.output_rate() == TAP_RATE {
+            &chunk
+        } else if native_rate == TAP_RATE {
             frame
         } else {
             resampled = tap_resampler.resample(frame);

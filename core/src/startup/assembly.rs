@@ -148,9 +148,10 @@ impl RuntimeAssembly {
         let vrchat_log = crate::vrchat_log::VrchatLog::start(shutdown_rx.clone());
         let room_context = crate::room_context::RoomContextStore::default();
         room_context.sync_log(&vrchat_log.snapshot());
-        let translation_dispatcher = translation::TranslationDispatcher::new_with_room_context(
+        let translation_dispatcher = translation::TranslationDispatcher::new_with_read_db(
             Arc::clone(&translation_service),
             Arc::clone(&db),
+            Arc::clone(&db_read),
             conversation_catalog_tx.clone(),
             subtitle_output.clone(),
             vrcx.clone(),

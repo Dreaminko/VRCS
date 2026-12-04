@@ -177,13 +177,21 @@ impl Capture {
         self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
         clear_view_priority();
         if let Some(thread) = self.thread.take() {
-            let _ = tokio::task::spawn_blocking(move || thread.join()).await;
+            thread.thread().unpark();
+            match tokio::task::spawn_blocking(move || thread.join()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => tracing::warn!("VRChat network capture thread panicked"),
+                Err(error) => tracing::warn!(%error, "Failed to join network capture thread"),
+            }
         }
     }
 }
 impl Drop for Capture {
     fn drop(&mut self) {
         self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(thread) = &self.thread {
+            thread.thread().unpark();
+        }
         clear_view_priority();
     }
 }

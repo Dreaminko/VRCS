@@ -59,6 +59,7 @@ impl MicrophoneMonitor {
         self.device = Some(device.clone());
         self.stop = Some(stop_tx);
         self.task = Some(tokio::spawn(async move {
+            let mut last_level_emit = std::time::Instant::now() - std::time::Duration::from_millis(80);
             loop {
                 tokio::select! {
                     changed = stop_rx.changed() => {
@@ -70,13 +71,16 @@ impl MicrophoneMonitor {
                         let Ok(chunk) = chunk else {
                             break;
                         };
-                        let (rms_dbfs, peak_dbfs) = audio_level_dbfs(&chunk);
-                        let _ = live_tx.send(LiveTranscription::AudioLevel {
-                            source: "microphone".into(),
-                            rms_dbfs,
-                            peak_dbfs,
-                            speech: false,
-                        });
+                        if last_level_emit.elapsed() >= std::time::Duration::from_millis(80) {
+                            last_level_emit = std::time::Instant::now();
+                            let (rms_dbfs, peak_dbfs) = audio_level_dbfs(&chunk);
+                            let _ = live_tx.send(LiveTranscription::AudioLevel {
+                                source: "microphone".into(),
+                                rms_dbfs,
+                                peak_dbfs,
+                                speech: false,
+                            });
+                        }
                     }
                 }
             }

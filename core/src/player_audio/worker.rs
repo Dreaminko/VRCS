@@ -37,6 +37,7 @@ pub(super) fn start(
     let thread = std::thread::Builder::new()
         .name("vrcs-vrchat-network".into())
         .spawn(move || {
+            crate::work_priority::lower_current_thread_priority();
             let result = supervise(
                 config,
                 tx,
@@ -117,12 +118,12 @@ fn wait_for_game(
 
 fn wait_cancellable(stop: &AtomicBool, duration: Duration) {
     let until = Instant::now() + duration;
-    while !stop.load(Ordering::Relaxed) && Instant::now() < until {
-        std::thread::sleep(
-            until
-                .saturating_duration_since(Instant::now())
-                .min(Duration::from_millis(25)),
-        );
+    while !stop.load(Ordering::Relaxed) {
+        let remaining = until.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        std::thread::park_timeout(remaining);
     }
 }
 
@@ -137,7 +138,22 @@ fn supervise(
     log: VrchatLog,
     room_context: NetworkCapturePublisher,
 ) -> Result<(), String> {
-    while let Some((owner, path)) = wait_for_game(stop, status, crate::vrchat_process::game)? {
+    let mut cached_game: Option<Game> = None;
+    let mut discover = || -> Result<Option<Game>, String> {
+        let Some(owner) = log.snapshot().process else {
+            cached_game = None;
+            return Ok(None);
+        };
+        if let Some(game) = cached_game.as_ref()
+            && game.0 == owner
+        {
+            return Ok(Some(game.clone()));
+        }
+        let game = crate::vrchat_process::game()?;
+        cached_game = game.clone();
+        Ok(game)
+    };
+    while let Some((owner, path)) = wait_for_game(stop, status, &mut discover)? {
         if tx.is_closed() {
             break;
         }
@@ -271,14 +287,13 @@ fn run(
     let mut last_decrypted = started;
     let scan_stop = Arc::new(AtomicBool::new(false));
     let mut retry_at = started;
-    let mut retry_delay = Duration::from_secs(5);
+    let mut retry_delay = Duration::from_secs(10);
     let mut selection_poll = started - Duration::from_secs(1);
     let mut room_restored = false;
     let mut decrypt_buf = zeroize::Zeroizing::new(Vec::with_capacity(2048));
     let result = (|| {
         while !stop.load(Ordering::Relaxed) {
-            engine.reconcile_voice(&opus_path);
-            engine.reconcile_text();
+            engine.reconcile_and_begin_batch(&opus_path);
             if selection_poll.elapsed() >= Duration::from_millis(50) {
                 let (
                     selection_update,
@@ -332,13 +347,14 @@ fn run(
                 }
                 selection_poll = Instant::now();
             }
-            if refresh.elapsed()
-                >= if key.is_none() {
-                    Duration::from_millis(250)
-                } else {
-                    Duration::from_secs(1)
-                }
-            {
+            let refresh_interval = if key.is_none() {
+                Duration::from_millis(250)
+            } else if last_decrypted.elapsed() < Duration::from_secs(5) {
+                Duration::from_secs(5)
+            } else {
+                Duration::from_secs(1)
+            };
+            if refresh.elapsed() >= refresh_interval {
                 if crate::vrchat_process::identity(pid).ok() != Some(owner) {
                     #[cfg(target_os = "linux")]
                     if !super::helper::procfs::exited(owner.pid, owner.created) {
@@ -392,7 +408,6 @@ fn run(
                     }
                 }
             }
-            engine.begin_batch();
             network.receive(|connection, incoming, packet, now| {
                 engine.note_captured_packet();
                 if let Some(plaintext) = key
@@ -453,7 +468,7 @@ fn run(
                     Ok(bytes) => candidate = Some(bytes),
                     Err(error) => {
                         retry_at = Instant::now() + retry_delay;
-                        retry_delay = (retry_delay * 2).min(Duration::from_secs(30));
+                        retry_delay = (retry_delay * 2).min(Duration::from_secs(60));
                         let mut state = status.lock().expect("player status");
                         state.phase = "retrying_key";
                         state.detail = Some(error);
@@ -473,7 +488,7 @@ fn run(
                     Err(error) => {
                         network.refresh()?;
                         retry_at = Instant::now() + retry_delay;
-                        retry_delay = (retry_delay * 2).min(Duration::from_secs(30));
+                        retry_delay = (retry_delay * 2).min(Duration::from_secs(60));
                         let mut state = status.lock().expect("player status");
                         state.phase = "retrying_key";
                         state.detail = Some(error);
@@ -559,7 +574,7 @@ fn run(
                                 "waiting_world"
                             };
                             state.detail = None;
-                            retry_delay = Duration::from_secs(5);
+                            retry_delay = Duration::from_secs(10);
                             if from_cache {
                                 state.key_scan = Some(super::KeyScanProgress {
                                     stage: "cached",
@@ -613,7 +628,7 @@ fn run(
                                             network.refresh()?;
                                             retry_at = Instant::now() + retry_delay;
                                             retry_delay =
-                                                (retry_delay * 2).min(Duration::from_secs(30));
+                                                (retry_delay * 2).min(Duration::from_secs(60));
                                             let mut state = status.lock().expect("player status");
                                             state.phase = "retrying_key";
                                             state.detail = Some(error);
@@ -640,6 +655,8 @@ fn run(
             let now = Instant::now();
             let refresh_interval = if key.is_none() {
                 Duration::from_millis(250)
+            } else if last_decrypted.elapsed() < Duration::from_secs(5) {
+                Duration::from_secs(5)
             } else {
                 Duration::from_secs(1)
             };
@@ -742,6 +759,7 @@ struct Track {
     decoder: Decoder,
     received: Instant,
     next_playout: Instant,
+    parked: bool,
     pending: VecDeque<f32>,
     position: u64,
 }
@@ -789,25 +807,62 @@ struct Engine {
     spatial_voice_flag: bool,
     last_spatial_publish: Instant,
     potentially_blocked: HashSet<String>,
+    view_priority_published: bool,
+    last_active_players: usize,
+    pending_events: Vec<AudioEvent>,
+    scratch_voices: Vec<(VoicePacket, Arc<str>)>,
+    scratch_texts: Vec<(String, Participant)>,
+    scratch_updates: Vec<Participant>,
+    scratch_departures: Vec<Arc<str>>,
+    scratch_positions: Vec<(Arc<str>, super::proximity::Position)>,
 }
 
 impl Engine {
-    fn reconcile_voice(&mut self, path: &std::path::Path) {
-        let (enabled, chatbox_enabled, standby, generation, path) = {
+    fn reconcile_and_begin_batch(&mut self, default_path: &std::path::Path) {
+        let (voice_enabled, chatbox_enabled, standby, voice_generation, text_generation, opus_path) = {
             let outputs = self.tx.0.lock().expect("network outputs");
             self.maximum = outputs.max_players;
+            let voice_enabled = outputs.voice_enabled();
+            let chatbox_enabled = outputs.chatbox_enabled();
+            let voice_generation = outputs.voice_generation;
+            let opus_path = (voice_enabled
+                && (self.opus.is_none() || voice_generation != self.voice_generation))
+                .then(|| {
+                    if outputs.opus_library_path.is_empty() {
+                        default_path.to_path_buf()
+                    } else {
+                        outputs.opus_library_path.clone().into()
+                    }
+                });
+            self.cached_outputs = (voice_enabled, chatbox_enabled, outputs.standby_active);
+            self.batching = true;
             (
-                outputs.voice_enabled(),
-                outputs.chatbox_enabled(),
+                voice_enabled,
+                chatbox_enabled,
                 outputs.standby_active,
-                outputs.voice_generation,
-                if outputs.opus_library_path.is_empty() {
-                    path.to_path_buf()
-                } else {
-                    outputs.opus_library_path.clone().into()
-                },
+                voice_generation,
+                outputs.text_generation,
+                opus_path,
             )
         };
+        self.apply_voice_reconcile(
+            voice_enabled,
+            chatbox_enabled,
+            standby,
+            voice_generation,
+            opus_path,
+        );
+        self.apply_text_reconcile(chatbox_enabled, voice_enabled, standby, text_generation);
+    }
+
+    fn apply_voice_reconcile(
+        &mut self,
+        enabled: bool,
+        chatbox_enabled: bool,
+        standby: bool,
+        generation: u64,
+        path: Option<std::path::PathBuf>,
+    ) {
         if !enabled {
             if chatbox_enabled || standby {
                 self.clear_voice_spatial();
@@ -830,28 +885,27 @@ impl Engine {
             self.voice_enabled_at = Instant::now();
             self.roster_dirty = true;
             self.room_context_resync = true;
-            match Opus::load(&path) {
-                Ok(opus) => self.opus = Some(opus),
-                Err(error) => self
-                    .tx
-                    .0
-                    .lock()
-                    .expect("network outputs")
-                    .voice_failed(error),
+            if let Some(path) = path {
+                match Opus::load(&path) {
+                    Ok(opus) => self.opus = Some(opus),
+                    Err(error) => self
+                        .tx
+                        .0
+                        .lock()
+                        .expect("network outputs")
+                        .voice_failed(error),
+                }
             }
         }
     }
 
-    fn reconcile_text(&mut self) {
-        let (enabled, voice_enabled, standby, generation) = {
-            let outputs = self.tx.0.lock().expect("network outputs");
-            (
-                outputs.chatbox_enabled(),
-                outputs.voice_enabled(),
-                outputs.standby_active,
-                outputs.text_generation,
-            )
-        };
+    fn apply_text_reconcile(
+        &mut self,
+        enabled: bool,
+        voice_enabled: bool,
+        standby: bool,
+        generation: u64,
+    ) {
         if enabled != self.text_enabled || generation != self.text_generation {
             self.clear_text();
             self.text_enabled = enabled;
@@ -863,6 +917,47 @@ impl Engine {
                 self.clear_proximity();
             }
         }
+    }
+
+    #[cfg(test)]
+    fn reconcile_voice(&mut self, path: &std::path::Path) {
+        let (enabled, chatbox_enabled, standby, generation, path) = {
+            let outputs = self.tx.0.lock().expect("network outputs");
+            self.maximum = outputs.max_players;
+            let enabled = outputs.voice_enabled();
+            let generation = outputs.voice_generation;
+            let load_path = (enabled
+                && (self.opus.is_none() || generation != self.voice_generation))
+                .then(|| {
+                    if outputs.opus_library_path.is_empty() {
+                        path.to_path_buf()
+                    } else {
+                        outputs.opus_library_path.clone().into()
+                    }
+                });
+            (
+                enabled,
+                outputs.chatbox_enabled(),
+                outputs.standby_active,
+                generation,
+                load_path,
+            )
+        };
+        self.apply_voice_reconcile(enabled, chatbox_enabled, standby, generation, path);
+    }
+
+    #[cfg(test)]
+    fn reconcile_text(&mut self) {
+        let (enabled, voice_enabled, standby, generation) = {
+            let outputs = self.tx.0.lock().expect("network outputs");
+            (
+                outputs.chatbox_enabled(),
+                outputs.voice_enabled(),
+                outputs.standby_active,
+                outputs.text_generation,
+            )
+        };
+        self.apply_text_reconcile(enabled, voice_enabled, standby, generation);
     }
 
     fn clear_text(&mut self) {
@@ -1038,17 +1133,19 @@ impl Engine {
             spatial_voice_flag: false,
             last_spatial_publish: Instant::now() - Duration::from_secs(1),
             potentially_blocked: HashSet::new(),
+            view_priority_published: false,
+            last_active_players: 0,
+            pending_events: Vec::new(),
+            scratch_voices: Vec::new(),
+            scratch_texts: Vec::new(),
+            scratch_updates: Vec::new(),
+            scratch_departures: Vec::new(),
+            scratch_positions: Vec::new(),
         }
     }
 
-    fn begin_batch(&mut self) {
-        let outputs = self.tx.0.lock().expect("network outputs");
-        self.cached_outputs = (
-            outputs.voice_enabled(),
-            outputs.chatbox_enabled(),
-            outputs.standby_active,
-        );
-        self.batching = true;
+    fn spatial_features_enabled(&self) -> bool {
+        self.proximity_config.enabled || self.view_priority_config.enabled
     }
 
     fn note_captured_packet(&mut self) {
@@ -1073,6 +1170,7 @@ impl Engine {
             status.proximity.unknown_packets += std::mem::take(&mut self.pending_unknown);
         }
         if self.spatial_dirty
+            && self.spatial_features_enabled()
             && now.saturating_duration_since(self.last_spatial_publish) >= Duration::from_millis(50)
         {
             self.spatial_dirty = false;
@@ -1104,6 +1202,7 @@ impl Engine {
     fn next_playout_delay(&self, now: Instant) -> Option<Duration> {
         self.tracks
             .values()
+            .filter(|track| !track.parked)
             .map(|track| track.next_playout.saturating_duration_since(now))
             .min()
     }
@@ -1389,15 +1488,21 @@ impl Engine {
         }
         flow.last_seen = now;
         let flow_number = flow.number;
-        let mut voices = Vec::new();
-        let mut texts = Vec::new();
-        let mut updates = Vec::new();
-        let mut departures: Vec<Arc<str>> = Vec::new();
+        let mut voices = std::mem::take(&mut self.scratch_voices);
+        voices.clear();
+        let mut texts = std::mem::take(&mut self.scratch_texts);
+        texts.clear();
+        let mut updates = std::mem::take(&mut self.scratch_updates);
+        updates.clear();
+        let mut departures = std::mem::take(&mut self.scratch_departures);
+        departures.clear();
         let mut local_position: Option<super::proximity::Position> = None;
         let mut local_yaw: Option<(u32, f32)> = None;
-        let mut player_positions = Vec::new();
+        let mut player_positions = std::mem::take(&mut self.scratch_positions);
+        player_positions.clear();
         let mut changed = false;
         let mut joined_room = None;
+        let view_priority_enabled = self.view_priority_config.enabled;
         if !incoming {
             let Flow {
                 outbound,
@@ -1430,6 +1535,7 @@ impl Engine {
                             local_position = Some(position);
                         }
                         if voice_spatial
+                            && view_priority_enabled
                             && let Some(yaw) = decoded.yaw_deg
                             && local_yaw.is_none_or(|(tick, _)| {
                                 super::proximity::newer_tick(position.tick, tick)
@@ -1585,10 +1691,11 @@ impl Engine {
             self.proximity
                 .observe_local_yaw(flow_number, epoch, tick, yaw, now);
         }
-        for (id, position) in player_positions {
+        for (id, position) in player_positions.drain(..) {
             self.proximity
                 .observe_player(&id, flow_number, epoch, position, now);
         }
+        self.scratch_positions = player_positions;
         if spatial_changed {
             self.proximity_active = true;
             if self.batching {
@@ -1598,7 +1705,7 @@ impl Engine {
                 self.publish_spatial_state(now, voice_spatial, true);
             }
         }
-        for participant in updates {
+        for participant in updates.drain(..) {
             let speaker = self.remember(
                 participant.speaker_id.to_string(),
                 participant.display_name,
@@ -1611,10 +1718,12 @@ impl Engine {
                 self.close(&participant.speaker_id);
             }
         }
-        for (voice, id) in voices {
+        self.scratch_updates = updates;
+        for (voice, id) in voices.drain(..) {
             self.voice(id, voice, None, now);
         }
-        for (text, participant) in texts {
+        self.scratch_voices = voices;
+        for (text, participant) in texts.drain(..) {
             let speaker = self.remember(
                 participant.speaker_id.to_string(),
                 participant.display_name,
@@ -1622,8 +1731,9 @@ impl Engine {
             );
             self.text(speaker, text, now);
         }
+        self.scratch_texts = texts;
         let departed = !departures.is_empty();
-        for id in departures {
+        for id in departures.drain(..) {
             self.close(&id);
             self.recent_text.remove(&id);
             self.proximity.remove(&id);
@@ -1642,6 +1752,7 @@ impl Engine {
             self.identities.remove(&*id);
             self.roster_dirty = true;
         }
+        self.scratch_departures = departures;
         if departed {
             self.publish_view_priority(now);
         }
@@ -1746,6 +1857,7 @@ impl Engine {
                     decoder,
                     received: now,
                     next_playout: now + Duration::from_millis(60),
+                    parked: false,
                     pending: VecDeque::new(),
                     position: 0,
                 },
@@ -1758,23 +1870,32 @@ impl Engine {
         }
         if track.buffer.push(packet.sequence, packet.opus) {
             track.received = now;
+            if std::mem::take(&mut track.parked) {
+                track.next_playout = now + Duration::from_millis(60);
+            }
         }
     }
 
     fn tick(&mut self, now: Instant) {
-        self.tx.0.lock().expect("network outputs").flush_speakers();
-        if now.saturating_duration_since(self.proximity_status_at) >= Duration::from_millis(250) {
+        let proximity_interval = if self.spatial_features_enabled() {
+            Duration::from_millis(250)
+        } else {
+            Duration::from_secs(1)
+        };
+        if now.saturating_duration_since(self.proximity_status_at) >= proximity_interval {
             self.refresh_proximity(now);
             self.proximity_status_at = now;
             self.spatial_dirty = false;
             self.last_spatial_publish = now;
         } else if self.spatial_dirty
+            && self.spatial_features_enabled()
             && now.saturating_duration_since(self.last_spatial_publish) >= Duration::from_millis(50)
         {
             self.spatial_dirty = false;
             self.last_spatial_publish = now;
             self.publish_spatial_state(now, self.spatial_voice_flag, true);
         }
+        self.pending_events.clear();
         let expired: Vec<_> = self
             .tracks
             .iter()
@@ -1784,12 +1905,14 @@ impl Engine {
         for id in expired {
             self.tracks.remove(&id);
             self.roster_dirty = true;
-            let _ = self.tx.try_send(AudioEvent::Idle(id));
+            self.pending_events.push(AudioEvent::Idle(id));
         }
-        let mut sent_frames = 0u64;
-        let mut dropped_frames = 0u64;
         let mut decode_errors = 0u64;
+        let mut dropped_frames = 0u64;
         for track in self.tracks.values_mut() {
+            if track.parked {
+                continue;
+            }
             for _ in 0..5 {
                 if now < track.next_playout {
                     break;
@@ -1809,25 +1932,27 @@ impl Engine {
                             [0.0; 320]
                         }
                     },
-                    None => [0.0; 320],
+                    None => {
+                        if now.saturating_duration_since(track.received) > Duration::from_secs(3) {
+                            track.pending.clear();
+                            track.parked = true;
+                            break;
+                        }
+                        [0.0; 320]
+                    }
                 };
                 track.pending.extend(samples);
                 while track.pending.len() >= 512 {
                     let samples = track.pending.drain(..512).collect();
-                    let event = AudioEvent::Frame {
+                    self.pending_events.push(AudioEvent::Frame {
                         speaker: track.speaker.clone(),
                         samples,
                         position: track.position,
-                    };
+                    });
                     track.position += 512;
-                    if self.tx.try_send(event).is_ok() {
-                        sent_frames += 1;
-                    } else {
-                        dropped_frames += 1;
-                    }
                 }
             }
-            if track.next_playout < now {
+            if !track.parked && track.next_playout < now {
                 // Tell the recognition supervisor that audio was discontinuous.
                 // It will reset only this player's VAD/session instead of joining
                 // words across the lost interval.
@@ -1837,7 +1962,27 @@ impl Engine {
                 dropped_frames += 1;
             }
         }
+        let mut sent_frames = 0u64;
         {
+            let mut outputs = self.tx.0.lock().expect("network outputs");
+            outputs.flush_speakers();
+            for event in self.pending_events.drain(..) {
+                let is_frame = matches!(event, AudioEvent::Frame { .. });
+                if outputs.audio(event) {
+                    if is_frame {
+                        sent_frames += 1;
+                    }
+                } else if is_frame {
+                    dropped_frames += 1;
+                }
+            }
+        }
+        if sent_frames != 0
+            || dropped_frames != 0
+            || decode_errors != 0
+            || self.tracks.len() != self.last_active_players
+        {
+            self.last_active_players = self.tracks.len();
             let mut status = self.status.lock().expect("player status");
             status.pcm_frames += sent_frames;
             status.dropped_frames += dropped_frames;
@@ -1876,7 +2021,10 @@ impl Engine {
         if voice_enabled && (enabled || local_view || count > 0) {
             self.voice_spatial_active = true;
         }
-        super::publish_view_priority(enabled, visible, valid_until);
+        if enabled || self.view_priority_published {
+            super::publish_view_priority(enabled, visible, valid_until);
+            self.view_priority_published = enabled;
+        }
         let mut status = self.status.lock().expect("player status");
         status.proximity.view_enabled = enabled;
         status.proximity.local_view = local_view && voice_enabled;
@@ -1902,7 +2050,10 @@ impl Engine {
         if voice_enabled && (view_enabled || local_view || in_view_players > 0) {
             self.voice_spatial_active = true;
         }
-        super::publish_view_priority(view_enabled, visible, valid_until);
+        if view_enabled || self.view_priority_published {
+            super::publish_view_priority(view_enabled, visible, valid_until);
+            self.view_priority_published = view_enabled;
+        }
         let mut to_retire = Vec::new();
         let mut excluded_delta = 0u64;
         let mut unknown_delta = 0u64;
@@ -1995,6 +2146,7 @@ impl Engine {
         }
         self.voice_spatial_active = false;
         super::clear_view_priority();
+        self.view_priority_published = false;
         self.admitted_proximity.clear();
         self.admission_pending.clear();
         let mut status = self.status.lock().expect("player status");
@@ -2015,6 +2167,7 @@ impl Engine {
         self.voice_spatial_active = false;
         self.proximity.clear();
         super::clear_view_priority();
+        self.view_priority_published = false;
         self.admitted_proximity.clear();
         self.admission_pending.clear();
         let mut status = self.status.lock().expect("player status");

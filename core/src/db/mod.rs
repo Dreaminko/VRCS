@@ -158,10 +158,12 @@ impl Database {
         let conn = Connection::open(path)?;
         conn.execute_batch(
             "PRAGMA foreign_keys = ON;
+             PRAGMA auto_vacuum = INCREMENTAL;
              PRAGMA journal_mode = WAL;
+             PRAGMA journal_size_limit = 67108864;
              PRAGMA synchronous = NORMAL;
              PRAGMA temp_store = MEMORY;
-             PRAGMA cache_size = -32000;
+             PRAGMA cache_size = -8000;
              PRAGMA mmap_size = 268435456;
              PRAGMA busy_timeout = 5000;",
         )?;
@@ -188,7 +190,7 @@ impl Database {
         conn.execute_batch(
             "PRAGMA query_only = ON;
              PRAGMA temp_store = MEMORY;
-             PRAGMA cache_size = -16000;
+             PRAGMA cache_size = -4000;
              PRAGMA mmap_size = 268435456;
              PRAGMA busy_timeout = 5000;",
         )?;

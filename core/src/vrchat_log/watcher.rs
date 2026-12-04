@@ -218,17 +218,27 @@ impl WorldWatcher {
             self.partial.extend(bytes);
             if let Some(end) = self.partial.iter().rposition(|byte| *byte == b'\n') {
                 let base = self.offset - self.partial.len() as u64;
-                let slice = &self.partial[..=end];
-                if has_application_quit(slice) {
+                let scan = scan_chunk(
+                    &self.partial[..=end],
+                    base,
+                    ScanNeed {
+                        quit: !self.application_quit,
+                        identity: true,
+                        world: true,
+                        ready: true,
+                        name: true,
+                    },
+                );
+                if scan.application_quit {
                     self.application_quit = true;
                 }
-                keep_latest_stamp(&mut self.identity_stamp, identity_marker(slice, base, true));
-                keep_latest_stamp(&mut self.world_stamp, identity_marker(slice, base, false));
-                if let Some(ready) = last_marker(&self.partial[..=end]) {
+                keep_latest_stamp(&mut self.identity_stamp, scan.identity_stamp);
+                keep_latest_stamp(&mut self.world_stamp, scan.world_stamp);
+                if let Some(ready) = scan.ready {
                     self.ready = ready;
                     self.search_end = None;
                 }
-                if let Some(update) = latest_name_update(&self.partial[..=end]) {
+                if let Some(update) = scan.name_update {
                     self.world_name = update.into_name();
                     self.name_search_end = None;
                 }
@@ -243,27 +253,43 @@ impl WorldWatcher {
                 break;
             }
             let mut reused_chunk: Option<(u64, Vec<u8>)> = None;
+            let mut scanned_name_for_end = false;
             if let Some(end) = self.search_end {
                 let begin = end.saturating_sub(READ_CHUNK);
                 // Overlap covers a marker line split across backwards read blocks.
                 let overlap = begin.saturating_sub(LINE_LIMIT as u64);
                 let bytes = read_range(file, overlap, end - overlap)?;
-                if end == length && self.partial.is_empty() && has_application_quit(&bytes) {
+                let want_name = self.name_search_end == Some(end);
+                let scan = scan_chunk(
+                    &bytes,
+                    overlap,
+                    ScanNeed {
+                        quit: end == length && self.partial.is_empty() && !self.application_quit,
+                        identity: true,
+                        world: true,
+                        ready: true,
+                        name: want_name,
+                    },
+                );
+                if scan.application_quit {
                     self.application_quit = true;
                 }
-                keep_latest_stamp(
-                    &mut self.identity_stamp,
-                    identity_marker(&bytes, overlap, true),
-                );
-                keep_latest_stamp(
-                    &mut self.world_stamp,
-                    identity_marker(&bytes, overlap, false),
-                );
-                if let Some(ready) = last_marker(&bytes) {
+                keep_latest_stamp(&mut self.identity_stamp, scan.identity_stamp);
+                keep_latest_stamp(&mut self.world_stamp, scan.world_stamp);
+                if let Some(ready) = scan.ready {
                     self.ready = ready;
                     self.search_end = None;
                 } else {
                     self.search_end = (begin > 0).then_some(begin);
+                }
+                if want_name {
+                    scanned_name_for_end = true;
+                    if let Some(update) = scan.name_update {
+                        self.world_name = update.into_name();
+                        self.name_search_end = None;
+                    } else {
+                        self.name_search_end = (begin > 0).then_some(begin);
+                    }
                 }
                 if end == length && self.partial.is_empty() {
                     if let Some(at) = bytes.iter().rposition(|byte| *byte == b'\n') {
@@ -276,7 +302,7 @@ impl WorldWatcher {
                 }
                 reused_chunk = Some((end, bytes));
             }
-            if let Some(end) = self.name_search_end {
+            if !scanned_name_for_end && let Some(end) = self.name_search_end {
                 let begin = end.saturating_sub(READ_CHUNK);
                 let fetched;
                 let bytes = match &reused_chunk {
@@ -532,16 +558,101 @@ fn parse_line(line: &[u8]) -> Option<LogLine<'_>> {
     LogLine::parse(std::str::from_utf8(line).ok()?)
 }
 
-fn has_application_quit(bytes: &[u8]) -> bool {
-    let Some(end) = bytes.iter().rposition(|byte| *byte == b'\n') else {
-        return false;
+#[derive(Clone, Copy)]
+struct ScanNeed {
+    quit: bool,
+    identity: bool,
+    world: bool,
+    ready: bool,
+    name: bool,
+}
+
+struct ScanResult {
+    application_quit: bool,
+    identity_stamp: Option<(u64, u64)>,
+    world_stamp: Option<(u64, u64)>,
+    ready: Option<bool>,
+    name_update: Option<NameUpdate>,
+}
+
+fn line_stamp(offset: u64, line: &[u8]) -> (u64, u64) {
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    line.hash(&mut hash);
+    (offset, hash.finish())
+}
+
+fn scan_chunk(bytes: &[u8], base: u64, mut need: ScanNeed) -> ScanResult {
+    let mut result = ScanResult {
+        application_quit: false,
+        identity_stamp: None,
+        world_stamp: None,
+        ready: None,
+        name_update: None,
     };
-    bytes[..end].rsplit(|byte| *byte == b'\n').any(|line| {
-        matches!(
-            parse_line(line).and_then(|parsed| recognize(&parsed)),
-            Some(LogEvent::ApplicationQuit)
-        )
-    })
+    let Some(end) = bytes.iter().rposition(|byte| *byte == b'\n') else {
+        return result;
+    };
+    let mut offset = end as u64 + base;
+    for line in bytes[..end].rsplit(|byte| *byte == b'\n') {
+        offset -= line.len() as u64;
+        if let Some(parsed) = parse_line(line) {
+            let world_loaded = is_world_loaded_line(&parsed);
+            if world_loaded {
+                if need.ready {
+                    result.ready = Some(true);
+                    need.ready = false;
+                }
+                if need.identity {
+                    result.identity_stamp = Some(line_stamp(offset, line));
+                    need.identity = false;
+                }
+                if need.world {
+                    result.world_stamp = Some(line_stamp(offset, line));
+                    need.world = false;
+                }
+            } else if (need.quit || need.identity || need.world || need.ready || need.name)
+                && let Some(event) = recognize(&parsed)
+            {
+                if need.quit && matches!(event, LogEvent::ApplicationQuit) {
+                    result.application_quit = true;
+                    need.quit = false;
+                }
+                if is_instance_transition(&event) {
+                    if need.ready {
+                        result.ready = Some(false);
+                        need.ready = false;
+                    }
+                    if need.identity {
+                        result.identity_stamp = Some(line_stamp(offset, line));
+                        need.identity = false;
+                    }
+                    if need.world {
+                        result.world_stamp = Some(line_stamp(offset, line));
+                        need.world = false;
+                    }
+                } else if need.identity
+                    && matches!(
+                        event,
+                        LogEvent::PlayerJoined { .. } | LogEvent::PlayerLeft { .. }
+                    )
+                {
+                    result.identity_stamp = Some(line_stamp(offset, line));
+                    need.identity = false;
+                }
+                if need.name
+                    && let Some(update) = name_update(event)
+                {
+                    result.name_update = Some(update);
+                    need.name = false;
+                }
+            }
+            if !need.quit && !need.identity && !need.world && !need.ready && !need.name {
+                break;
+            }
+        }
+        offset = offset.saturating_sub(1);
+    }
+    result
 }
 
 fn is_world_loaded_line(line: &LogLine<'_>) -> bool {
@@ -580,60 +691,50 @@ fn latest_name_update(bytes: &[u8]) -> Option<NameUpdate> {
     })
 }
 
-fn last_marker(bytes: &[u8]) -> Option<bool> {
-    // An unfinished line is retained for the next poll, not interpreted early.
-    let end = bytes.iter().rposition(|byte| *byte == b'\n')?;
-    bytes[..end].rsplit(|byte| *byte == b'\n').find_map(|line| {
-        let parsed = parse_line(line)?;
-        if is_world_loaded_line(&parsed) {
-            Some(true)
-        } else if recognize(&parsed)
-            .as_ref()
-            .is_some_and(is_instance_transition)
-        {
-            Some(false)
-        } else {
-            None
-        }
-    })
-}
-
 fn keep_latest_stamp(current: &mut Option<(u64, u64)>, next: Option<(u64, u64)>) {
     if next.is_some_and(|next| current.is_none_or(|current| next.0 > current.0)) {
         *current = next;
     }
 }
 
-fn identity_marker(bytes: &[u8], base: u64, include_membership: bool) -> Option<(u64, u64)> {
-    let end = bytes.iter().rposition(|byte| *byte == b'\n')?;
-    let mut offset = end as u64 + base;
-    for line in bytes[..end].rsplit(|byte| *byte == b'\n') {
-        offset -= line.len() as u64;
-        if let Some(parsed) = parse_line(line) {
-            let matched = is_world_loaded_line(&parsed)
-                || recognize(&parsed).is_some_and(|event| {
-                    is_instance_transition(&event)
-                        || (include_membership
-                            && matches!(
-                                event,
-                                LogEvent::PlayerJoined { .. } | LogEvent::PlayerLeft { .. }
-                            ))
-                });
-            if matched {
-                let mut hash = std::collections::hash_map::DefaultHasher::new();
-                line.hash(&mut hash);
-                return Some((offset, hash.finish()));
-            }
-        }
-        offset = offset.saturating_sub(1);
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Write;
+
+    fn last_marker(bytes: &[u8]) -> Option<bool> {
+        scan_chunk(
+            bytes,
+            0,
+            ScanNeed {
+                quit: false,
+                identity: false,
+                world: false,
+                ready: true,
+                name: false,
+            },
+        )
+        .ready
+    }
+
+    fn identity_marker(bytes: &[u8], base: u64, include_membership: bool) -> Option<(u64, u64)> {
+        let scan = scan_chunk(
+            bytes,
+            base,
+            ScanNeed {
+                quit: false,
+                identity: include_membership,
+                world: !include_membership,
+                ready: false,
+                name: false,
+            },
+        );
+        if include_membership {
+            scan.identity_stamp
+        } else {
+            scan.world_stamp
+        }
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

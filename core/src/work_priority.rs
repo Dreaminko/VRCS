@@ -68,7 +68,7 @@ pub(crate) struct Permit(Arc<Inner>);
 
 impl Drop for Permit {
     fn drop(&mut self) {
-        self.0.state.lock().expect("work admission").available += 1;
+        lock_state(&self.0.state).available += 1;
         // Return capacity before waking waiters, including on cancellation/panic.
         self.0.changed.send_replace(());
     }
@@ -81,13 +81,17 @@ struct Waiting {
 
 impl Drop for Waiting {
     fn drop(&mut self) {
-        let mut state = self.inner.state.lock().expect("work admission");
+        let mut state = lock_state(&self.inner.state);
         if let Some(index) = state.waiting.iter().position(|waiter| waiter.id == self.id) {
             state.waiting.remove(index);
             drop(state);
             self.inner.changed.send_replace(());
         }
     }
+}
+
+fn lock_state(mutex: &Mutex<State>) -> std::sync::MutexGuard<'_, State> {
+    mutex.lock().unwrap_or_else(|error| error.into_inner())
 }
 
 impl Gate {
@@ -117,7 +121,7 @@ impl Gate {
     }
 
     pub(crate) fn defer_until(&self, until: Instant) {
-        let mut state = self.0.state.lock().expect("work admission");
+        let mut state = lock_state(&self.0.state);
         state.next_start = state.next_start.max(until);
         drop(state);
         self.0.changed.send_replace(());
@@ -127,7 +131,7 @@ impl Gate {
         // Subscribe before publishing the waiter so a release cannot be lost.
         let mut changed = self.0.changed.subscribe();
         let id = {
-            let mut state = self.0.state.lock().expect("work admission");
+            let mut state = lock_state(&self.0.state);
             if state.waiting.len() >= self.0.max_waiting {
                 return Err("Work admission queue is full");
             }
@@ -147,7 +151,7 @@ impl Gate {
         self.0.changed.send_replace(());
         loop {
             let deadline = {
-                let mut state = self.0.state.lock().expect("work admission");
+                let mut state = lock_state(&self.0.state);
                 let now = Instant::now();
                 if state.available > 0
                     && state.next_start <= now
@@ -216,6 +220,63 @@ fn next_waiter(state: &State, now: Instant) -> Option<usize> {
         .find(|(_, waiter)| waiter.context.player != state.last_player)
         .or_else(|| candidates().next())
         .map(|(index, _)| index)
+}
+
+pub(crate) fn lower_current_thread_priority() {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+        };
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+    #[cfg(target_os = "linux")]
+    unsafe {
+        let _ = libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+    }
+}
+
+pub(crate) struct BackgroundThreadGuard {
+    #[cfg(windows)]
+    active: bool,
+}
+
+impl Drop for BackgroundThreadGuard {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        if self.active {
+            unsafe {
+                use windows::Win32::System::Threading::{
+                    GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_END,
+                };
+                let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+            }
+        }
+    }
+}
+
+pub(crate) fn enter_background_thread() -> BackgroundThreadGuard {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+            THREAD_PRIORITY_BELOW_NORMAL,
+        };
+        let thread = GetCurrentThread();
+        if SetThreadPriority(thread, THREAD_MODE_BACKGROUND_BEGIN).is_ok() {
+            return BackgroundThreadGuard { active: true };
+        }
+        let _ = SetThreadPriority(thread, THREAD_PRIORITY_BELOW_NORMAL);
+        BackgroundThreadGuard { active: false }
+    }
+    #[cfg(not(windows))]
+    {
+        #[cfg(target_os = "linux")]
+        unsafe {
+            let _ = libc::setpriority(libc::PRIO_PROCESS, 0, 15);
+        }
+        BackgroundThreadGuard {}
+    }
 }
 
 #[cfg(test)]

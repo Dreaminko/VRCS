@@ -112,6 +112,11 @@ impl PipelineDependencies {
         }
     }
 
+    pub(crate) fn with_catalog_db(mut self, db_read: Arc<Mutex<Database>>) -> Self {
+        self.catalog = CatalogRefresh::new(db_read, self.catalog.sender().clone());
+        self
+    }
+
     pub(crate) fn with_asr_context_source(mut self, source: crate::asr::AsrContextSource) -> Self {
         self.asr_context_source = Some(source);
         self
@@ -204,6 +209,15 @@ impl PipelineDependencies {
         let Some((current, _)) = &self.player else {
             return false;
         };
+        {
+            let current = current.read().expect("player identity");
+            if current.id != speaker.id
+                || (current.display_name == speaker.display_name
+                    && current.user_id == speaker.user_id)
+            {
+                return false;
+            }
+        }
         let mut current = current.write().expect("player identity");
         if current.id != speaker.id
             || (current.display_name == speaker.display_name && current.user_id == speaker.user_id)
@@ -232,16 +246,26 @@ impl PipelineDependencies {
         }
         let database = Arc::clone(&self.database);
         let update = speaker.clone();
-        match tokio::task::spawn_blocking(move || {
+        match tokio::task::spawn_blocking(move || -> Result<(), String> {
             database
                 .lock()
-                .expect("database")
+                .map_err(|_| "Database lock is unavailable".to_string())?
                 .update_speaker_identity(&update)
+                .map_err(|error| error.to_string())
         })
         .await
         {
             Ok(Ok(())) => {}
-            _ => tracing::warn!("Could not update stored player display names"),
+            Ok(Err(error)) => tracing::warn!(
+                speaker_id = %speaker.id,
+                %error,
+                "Could not update stored player display names"
+            ),
+            Err(error) => tracing::warn!(
+                speaker_id = %speaker.id,
+                %error,
+                "Player display name update task failed"
+            ),
         }
         self.output.speaker_updated(&speaker);
     }
@@ -1217,7 +1241,7 @@ mod tests {
                 translation: "你好。".into(),
                 target_language: "zh-Hans".into(),
             },
-            model: "gemini-3.5-live-translate-preview".into(),
+            model: "gemini-4-live-translate".into(),
         }
     }
 
@@ -1604,6 +1628,7 @@ mod tests {
                         cloud: session,
                         sample_rate: 16_000,
                         trigger_threshold_dbfs: Some(-45.0),
+                        publish_audio_level: false,
                         discard_on_stop: Arc::new(AtomicBool::new(false)),
                         smart_turn: None,
                     },
@@ -2052,7 +2077,7 @@ mod tests {
     #[tokio::test]
     async fn native_translation_is_stored_and_extra_targets_are_not_preferred() {
         for (provider, model) in [
-            ("gemini", "gemini-3.5-live-translate-preview"),
+            ("gemini", "gemini-4-live-translate"),
             ("openai", "gpt-realtime-translate"),
         ] {
             let events = crate::domain_events::DomainEventHub::new();

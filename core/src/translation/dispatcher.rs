@@ -399,9 +399,33 @@ impl TranslationDispatcher {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn new_with_room_context(
         service: Arc<TranslationService>,
         database: Arc<Mutex<Database>>,
+        conversation_catalog: broadcast::Sender<ConversationCatalog>,
+        output: SubtitleLifecyclePublisher,
+        vrcx: crate::vrcx::VrcxIntegration,
+        room_context: RoomContextReader,
+        config: Arc<RwLock<AppConfig>>,
+    ) -> Self {
+        Self::new_with_read_db(
+            service,
+            Arc::clone(&database),
+            database,
+            conversation_catalog,
+            output,
+            vrcx,
+            room_context,
+            config,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new_with_read_db(
+        service: Arc<TranslationService>,
+        database: Arc<Mutex<Database>>,
+        db_read: Arc<Mutex<Database>>,
         conversation_catalog: broadcast::Sender<ConversationCatalog>,
         output: SubtitleLifecyclePublisher,
         vrcx: crate::vrcx::VrcxIntegration,
@@ -412,7 +436,7 @@ impl TranslationDispatcher {
         let queue_budget = Arc::new(Semaphore::new(QUEUE_CAPACITY));
         let context = TranslationJobContext {
             service,
-            catalog: CatalogRefresh::new(Arc::clone(&database), conversation_catalog),
+            catalog: CatalogRefresh::new(db_read, conversation_catalog),
             database,
             output,
             vrcx,

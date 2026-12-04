@@ -277,6 +277,7 @@ impl VrchatNetworkSession {
         };
         let players = status.players.clone();
         let mut net_status = status;
+        net_status.players.clear();
         let voice = self.consumers.voice.then(|| {
             if let Some(error) = &voice_error {
                 let mut voice_status = net_status.clone();

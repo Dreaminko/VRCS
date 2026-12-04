@@ -160,9 +160,8 @@ fn downsample_rgb(rgba: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -
     rgb
 }
 
-pub(super) fn draw_numbered_boxes(image: &OcrImage, groups: &[PolygonGroup]) -> OcrImage {
-    let OcrImageData::Rgba(source) = &image.data;
-    let mut pixels = source.clone();
+pub(super) fn draw_numbered_boxes(mut image: OcrImage, groups: &[PolygonGroup]) -> OcrImage {
+    let OcrImageData::Rgba(pixels) = &mut image.data;
     let w = image.width as i32;
     let h = image.height as i32;
     let scale = if w.max(h) >= 400 { 2i32 } else { 1i32 };
@@ -257,11 +256,7 @@ pub(super) fn draw_numbered_boxes(image: &OcrImage, groups: &[PolygonGroup]) -> 
         }
     }
 
-    OcrImage {
-        data: OcrImageData::Rgba(pixels),
-        width: image.width,
-        height: image.height,
-    }
+    image
 }
 
 fn target_descriptions(config: &AppConfig) -> Vec<(String, String)> {
@@ -697,7 +692,7 @@ impl VrOcrService {
 
         let groups_owned = groups.to_vec();
         let png_bytes = tokio::task::spawn_blocking(move || {
-            let marked = draw_numbered_boxes(&image, &groups_owned);
+            let marked = draw_numbered_boxes(image, &groups_owned);
             encode_vision_png(&marked)
         })
         .await
@@ -796,7 +791,7 @@ mod tests {
             fragments: vec![[[0., 0.], [30., 0.], [30., 18.], [0., 18.]]],
             fragment_indices: vec![0],
         }];
-        let drawn = draw_numbered_boxes(&image, &groups);
+        let drawn = draw_numbered_boxes(image, &groups);
         let OcrImageData::Rgba(pixels) = &drawn.data;
         assert_eq!((drawn.width, drawn.height), (64, 48));
         assert_eq!(pixels.len(), 64 * 48 * 4);

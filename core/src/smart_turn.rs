@@ -34,6 +34,7 @@ pub struct SmartTurnRuntime {
     analyzer: Arc<Mutex<Option<SmartTurnAnalyzer>>>,
     features: Arc<OnceLock<WhisperFeatures>>,
     prepare_lock: Arc<tokio::sync::Mutex<()>>,
+    infer_slots: Arc<tokio::sync::Semaphore>,
     sources: Arc<crate::downloads::DownloadSources>,
 }
 
@@ -44,6 +45,7 @@ impl SmartTurnRuntime {
             analyzer: Arc::new(Mutex::new(None)),
             features: Arc::new(OnceLock::new()),
             prepare_lock: Arc::new(tokio::sync::Mutex::new(())),
+            infer_slots: Arc::new(tokio::sync::Semaphore::new(1)),
             sources: Arc::new(crate::downloads::DownloadSources::new(Default::default())),
         }
     }
@@ -57,7 +59,13 @@ impl SmartTurnRuntime {
     }
 
     pub async fn prepare(&self) -> Result<(), String> {
+        if self.analyzer.lock().is_ok_and(|guard| guard.is_some()) {
+            return Ok(());
+        }
         let _guard = self.prepare_lock.lock().await;
+        if self.analyzer.lock().is_ok_and(|guard| guard.is_some()) {
+            return Ok(());
+        }
         crate::ort_runtime::ensure_installed(&self.sources).await?;
         ensure_model(&self.model_path, &self.sources).await?;
         let analyzer = Arc::clone(&self.analyzer);
@@ -76,10 +84,16 @@ impl SmartTurnRuntime {
     }
 
     pub async fn predict(&self, audio: Vec<f32>) -> Result<f32, String> {
+        let _permit = self
+            .infer_slots
+            .acquire()
+            .await
+            .map_err(|_| "Smart Turn inference semaphore closed".to_string())?;
         let analyzer = Arc::clone(&self.analyzer);
         let features = Arc::clone(&self.features);
         let model_path = Arc::clone(&self.model_path);
         tokio::task::spawn_blocking(move || {
+            let _bg = crate::work_priority::enter_background_thread();
             let input_features = features.get_or_init(WhisperFeatures::new).compute(&audio)?;
             let mut analyzer = analyzer
                 .lock()
@@ -94,6 +108,15 @@ impl SmartTurnRuntime {
         })
         .await
         .map_err(|error| format!("Smart Turn inference task failed: {error}"))?
+    }
+
+    pub(crate) fn unload(&self) {
+        let Ok(_permit) = self.infer_slots.try_acquire() else {
+            return;
+        };
+        if let Ok(mut analyzer) = self.analyzer.lock() {
+            *analyzer = None;
+        }
     }
 }
 
@@ -216,15 +239,25 @@ impl WhisperFeatures {
     }
 
     fn compute(&self, audio: &[f32]) -> Result<Vec<f32>, String> {
+        let left_zeros = AUDIO_SAMPLES.saturating_sub(audio.len());
+        let const_prefix_len = (left_zeros > N_FFT / 2).then_some(N_FFT / 2 + left_zeros);
         let mut waveform = fixed_audio_window(audio);
         normalize(&mut waveform);
         let padded = reflect_pad(&waveform, N_FFT / 2);
         let mut mel = vec![0.0_f64; N_MELS * (N_FRAMES + 1)];
         let mut windowed = [0.0_f64; N_FFT];
         let mut power = [0.0_f64; N_FFT / 2 + 1];
+        let mut has_const_mel = false;
 
         for frame in 0..=N_FRAMES {
             let start = frame * HOP_LENGTH;
+            if const_prefix_len.is_some_and(|limit| start + N_FFT <= limit) && has_const_mel {
+                for mel_index in 0..N_MELS {
+                    let offset = mel_index * (N_FRAMES + 1);
+                    mel[offset + frame] = mel[offset];
+                }
+                continue;
+            }
             for index in 0..N_FFT {
                 windowed[index] = f64::from(padded[start + index]) * self.hann[index];
             }
@@ -238,6 +271,9 @@ impl WhisperFeatures {
                     .max(f64::from(MEL_FLOOR))
                     .log10();
                 mel[mel_index * (N_FRAMES + 1) + frame] = value;
+            }
+            if frame == 0 && const_prefix_len.is_some_and(|limit| N_FFT <= limit) {
+                has_const_mel = true;
             }
         }
 

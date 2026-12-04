@@ -15,11 +15,7 @@ const MAX_ERROR_BODY_CHARS: usize = 8 * 1024;
 
 pub(crate) fn http_client(profile: &ApiProfile) -> reqwest::Client {
     if profile.provider == providers::QWEN_LOCAL_PROVIDER {
-        crate::http_client_builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .expect("static local HTTP client options are valid")
+        local_qwen_http_client().clone()
     } else {
         crate::http_client()
     }

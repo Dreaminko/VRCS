@@ -73,6 +73,8 @@ impl Default for RuntimeState {
     }
 }
 
+const IDLE_UNLOAD_TTL: Duration = Duration::from_secs(300);
+
 pub(crate) struct QwenRuntime {
     pub(super) directory: PathBuf,
     state: Arc<Mutex<RuntimeState>>,
@@ -80,6 +82,7 @@ pub(crate) struct QwenRuntime {
     devices: Mutex<Option<Vec<String>>>,
     leases: Arc<AtomicUsize>,
     deferred_stop: Arc<AtomicBool>,
+    idle_unload: StdMutex<Option<tokio::task::JoinHandle<()>>>,
     http: reqwest::Client,
     pub(crate) requests: crate::work_priority::Gate,
 }
@@ -93,16 +96,25 @@ pub(crate) struct QwenLease {
 impl Drop for QwenLease {
     fn drop(&mut self) {
         if self.leases.fetch_sub(1, Ordering::AcqRel) == 1
-            && self.deferred_stop.swap(false, Ordering::AcqRel)
             && let Ok(handle) = tokio::runtime::Handle::try_current()
         {
             let runtime = Arc::clone(&self.runtime);
-            handle.spawn(async move {
-                if let Err(error) = runtime.stop().await {
-                    tracing::warn!(%error, "Failed to stop deferred Qwen ASR runtime on lease drop");
-                }
-            });
+            if self.deferred_stop.swap(false, Ordering::AcqRel) {
+                handle.spawn(async move {
+                    if let Err(error) = runtime.stop().await {
+                        tracing::warn!(%error, "Failed to stop deferred Qwen ASR runtime on lease drop");
+                    }
+                });
+            } else {
+                runtime.schedule_idle_unload();
+            }
         }
+    }
+}
+
+impl Drop for QwenRuntime {
+    fn drop(&mut self) {
+        self.cancel_idle_unload();
     }
 }
 
@@ -115,6 +127,7 @@ impl QwenRuntime {
             devices: Mutex::new(None),
             leases: Arc::new(AtomicUsize::new(0)),
             deferred_stop: Arc::new(AtomicBool::new(false)),
+            idle_unload: StdMutex::new(None),
             requests: crate::work_priority::Gate::new(2, 32),
             http: crate::http_client_builder()
                 .no_proxy()
@@ -125,7 +138,42 @@ impl QwenRuntime {
         }
     }
 
+    fn cancel_idle_unload(&self) {
+        if let Ok(mut slot) = self.idle_unload.lock()
+            && let Some(task) = slot.take()
+        {
+            task.abort();
+        }
+    }
+
+    fn schedule_idle_unload(&self) {
+        self.cancel_idle_unload();
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let state = Arc::clone(&self.state);
+        let leases = Arc::clone(&self.leases);
+        let task = handle.spawn(async move {
+            tokio::time::sleep(IDLE_UNLOAD_TTL).await;
+            if leases.load(Ordering::Acquire) > 0 {
+                return;
+            }
+            let mut state = state.lock().await;
+            if leases.load(Ordering::Acquire) == 0 && state.child.is_some() {
+                if let Err(error) = stop_session(&mut state).await {
+                    tracing::warn!(%error, "Failed to idle-unload Qwen ASR runtime");
+                }
+            }
+        });
+        if let Ok(mut slot) = self.idle_unload.lock() {
+            *slot = Some(task);
+        } else {
+            task.abort();
+        }
+    }
+
     pub(crate) fn acquire_lease(self: &Arc<Self>) -> QwenLease {
+        self.cancel_idle_unload();
         self.leases.fetch_add(1, Ordering::AcqRel);
         QwenLease {
             leases: Arc::clone(&self.leases),
@@ -200,12 +248,14 @@ impl QwenRuntime {
         if !["auto", "cpu", "gpu"].contains(&device) {
             return Err("Unsupported Qwen ASR device".into());
         }
+        self.cancel_idle_unload();
         let _startup = self.startup.lock().await;
         let session = {
             let mut state = self.state.lock().await;
             check_child(&mut state)?;
             let same_selection = state.selection.as_ref() == Some(&selection);
             if same_selection && let Some(connection) = &state.connection {
+                self.schedule_idle_unload();
                 return Ok(connection.clone());
             }
             stop_child(&mut state).await?;
@@ -222,6 +272,9 @@ impl QwenRuntime {
         self.deferred_stop.store(false, Ordering::Release);
         let result = self.start_selection(selection, session, timeout).await;
         std::mem::DropGuard::dismiss(guard);
+        if result.is_ok() {
+            self.schedule_idle_unload();
+        }
         result
     }
 
@@ -230,6 +283,7 @@ impl QwenRuntime {
         &self,
         previous: &QwenConnection,
     ) -> Result<QwenConnection, String> {
+        self.cancel_idle_unload();
         let _startup = self.startup.lock().await;
         let selection = {
             let mut state = self.state.lock().await;
@@ -238,6 +292,7 @@ impl QwenRuntime {
                 return Err("Managed Qwen ASR session was stopped or replaced".into());
             }
             if let Some(connection) = &state.connection {
+                self.schedule_idle_unload();
                 return Ok(connection.clone());
             }
             let selection = state
@@ -253,6 +308,9 @@ impl QwenRuntime {
             .start_selection(selection, previous.session, Duration::from_secs(120))
             .await;
         std::mem::DropGuard::dismiss(guard);
+        if result.is_ok() {
+            self.schedule_idle_unload();
+        }
         result
     }
 
@@ -326,6 +384,9 @@ impl QwenRuntime {
                 .map_err(|error| error.to_string())?
                 .port();
             let token = uuid::Uuid::new_v4().simple().to_string();
+            let threads = std::thread::available_parallelism()
+                .map(|count| (count.get() / 2).clamp(1, 4))
+                .unwrap_or(1);
             let mut command = runtime_command(&selection.executable);
             command
                 .args(launch_args(
@@ -334,6 +395,7 @@ impl QwenRuntime {
                     port,
                     &selection.alias,
                     device,
+                    threads,
                 ))
                 .env("LLAMA_API_KEY", &token)
                 .stdin(Stdio::null())
@@ -469,6 +531,9 @@ impl QwenRuntime {
     pub(crate) async fn connection(&self) -> Result<Option<QwenConnection>, String> {
         let mut state = self.state.lock().await;
         check_child(&mut state)?;
+        if state.connection.is_some() {
+            self.schedule_idle_unload();
+        }
         Ok(state.connection.clone())
     }
     pub(crate) async fn snapshot(&self) -> RuntimeSnapshot {
@@ -504,6 +569,7 @@ impl QwenRuntime {
         Ok(())
     }
     pub(crate) async fn stop(&self) -> Result<(), String> {
+        self.cancel_idle_unload();
         if self.leases.load(Ordering::Acquire) > 0 {
             self.deferred_stop.store(true, Ordering::Release);
             return Ok(());
@@ -512,6 +578,7 @@ impl QwenRuntime {
         stop_session(&mut state).await
     }
     pub(crate) async fn force_stop(&self) -> Result<(), String> {
+        self.cancel_idle_unload();
         self.deferred_stop.store(false, Ordering::Release);
         let mut state = self.state.lock().await;
         stop_session(&mut state).await
@@ -641,6 +708,7 @@ pub(super) fn launch_args(
     port: u16,
     alias: &str,
     device: &str,
+    threads: usize,
 ) -> Vec<OsString> {
     let mut args = vec![
         "--model".into(),
@@ -657,9 +725,13 @@ pub(super) fn launch_args(
         "--cors-origins".into(),
         "localhost".into(),
         "--ctx-size".into(),
-        "16384".into(),
+        "4096".into(),
         "--parallel".into(),
         "2".into(),
+        "--threads".into(),
+        threads.to_string().into(),
+        "--threads-batch".into(),
+        threads.to_string().into(),
     ];
     if device == "cpu" || !cfg!(feature = "vulkan") {
         args.extend([

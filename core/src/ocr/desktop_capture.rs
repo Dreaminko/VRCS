@@ -296,7 +296,9 @@ fn capture_desktop_inner(excluded_windows: &[isize]) -> windows::core::Result<De
         height,
         pixels: vec![0; width as usize * height as usize * 4],
     };
-    let mut cached = CAPTURE_DEVICE.lock().unwrap();
+    let mut cached = CAPTURE_DEVICE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     if cached
         .as_ref()
         .is_some_and(|graphics| unsafe { graphics.device.GetDeviceRemovedReason().is_err() })
@@ -318,9 +320,14 @@ fn capture_desktop_inner(excluded_windows: &[isize]) -> windows::core::Result<De
         pending.push(start_monitor_capture(&item, &capture_device, rect)?);
     }
     let deadline = Instant::now() + Duration::from_secs(2);
-    for (slot, started) in pending.into_iter().enumerate() {
-        finish_monitor_capture(started, graphics, slot, deadline, &mut capture)?;
-    }
+    let capture_result = (|| -> windows::core::Result<()> {
+        for (slot, started) in pending.into_iter().enumerate() {
+            finish_monitor_capture(started, graphics, slot, deadline, &mut capture)?;
+        }
+        Ok(())
+    })();
+    graphics.staging.clear();
+    capture_result?;
     if monitors()? != displays {
         return Err(Error::new(
             E_FAIL,
@@ -374,7 +381,7 @@ fn start_monitor_capture(
             IInspectable,
         >::new(move |_, _| {
             let (lock, cvar) = &*signal;
-            *lock.lock().unwrap() = true;
+            *lock.lock().unwrap_or_else(|error| error.into_inner()) = true;
             cvar.notify_one();
             Ok(())
         }))?);
@@ -395,7 +402,11 @@ fn finish_monitor_capture(
     capture: &mut DesktopCapture,
 ) -> windows::core::Result<()> {
     let frame = loop {
-        *started.frame_signal.0.lock().unwrap() = false;
+        *started
+            .frame_signal
+            .0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = false;
         match started.capture_session.pool.TryGetNextFrame() {
             Ok(frame) => break frame,
             Err(error) if is_pending_frame(&error) => {
@@ -489,7 +500,7 @@ fn wait_for_frame_signal(
     deadline: Instant,
 ) -> windows::core::Result<()> {
     let (lock, cvar) = signal;
-    let mut guard = lock.lock().unwrap();
+    let mut guard = lock.lock().unwrap_or_else(|error| error.into_inner());
     while !*guard {
         let now = Instant::now();
         if now >= deadline {
@@ -498,7 +509,9 @@ fn wait_for_frame_signal(
                 "Timed out waiting for a desktop frame",
             ));
         }
-        let (next_guard, _) = cvar.wait_timeout(guard, deadline - now).unwrap();
+        let (next_guard, _) = cvar
+            .wait_timeout(guard, deadline - now)
+            .unwrap_or_else(|error| error.into_inner());
         guard = next_guard;
     }
     *guard = false;

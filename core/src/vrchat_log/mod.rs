@@ -13,7 +13,7 @@ use tokio::sync::watch;
 use crate::vrchat_process::ProcessIdentity;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
-const DISCOVERY_INTERVAL: Duration = Duration::from_secs(1);
+const DISCOVERY_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Current log-derived state. Extend this type with new fields rather than
 /// making consumers read the log file themselves.
@@ -74,6 +74,7 @@ impl VrchatLog {
 
 #[cfg(any(windows, target_os = "linux"))]
 fn run(tx: Arc<watch::Sender<Snapshot>>, shutdown: watch::Receiver<bool>) {
+    crate::work_priority::lower_current_thread_priority();
     let mut active: Option<(ProcessIdentity, watcher::WorldWatcher)> = None;
     let mut discovered_at = Instant::now()
         .checked_sub(DISCOVERY_INTERVAL)
@@ -142,7 +143,13 @@ fn run(tx: Arc<watch::Sender<Snapshot>>, shutdown: watch::Receiver<bool>) {
                 },
             );
         }
-        std::thread::sleep(POLL_INTERVAL);
+        std::thread::sleep(if active.is_some() {
+            POLL_INTERVAL
+        } else {
+            DISCOVERY_INTERVAL
+                .saturating_sub(discovered_at.elapsed())
+                .clamp(POLL_INTERVAL, Duration::from_millis(500))
+        });
     }
 }
 

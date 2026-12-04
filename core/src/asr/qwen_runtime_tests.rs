@@ -32,6 +32,7 @@ fn managed_qwen_gpu_arguments_respect_the_vulkan_feature() {
         43210,
         "vrcs-qwen",
         "gpu",
+        2,
     )
     .iter()
     .map(|argument| argument.to_string_lossy().into_owned())
@@ -242,6 +243,7 @@ fn managed_qwen_command_binds_loopback_and_uses_both_assets() {
         43210,
         "vrcs-qwen",
         "cpu",
+        2,
     )
     .iter()
     .map(|argument| argument.to_string_lossy().into_owned())

@@ -192,7 +192,7 @@ impl Database {
                  ORDER BY LENGTH(entries.term) ASC, entries.score DESC, entries.id ASC
                  LIMIT ?"
             );
-            let mut statement = self.conn.prepare_cached(&sql)?;
+            let mut statement = self.conn.prepare(&sql)?;
             let rows = statement.query_map(
                 params_from_iter(
                     candidates
@@ -273,7 +273,7 @@ impl Database {
              ORDER BY LENGTH(term) ASC
              LIMIT ?"
         );
-        let mut statement = self.conn.prepare_cached(&sql)?;
+        let mut statement = self.conn.prepare(&sql)?;
         let legacy_limit = i64::from(limit).saturating_mul(8).max(64);
         let rows = statement.query_map(
             params_from_iter(
@@ -492,7 +492,7 @@ impl Database {
         source_id: i64,
         records: &mut Vec<DictionaryRecord>,
     ) -> AppResult<()> {
-        let mut statement = self.conn.prepare_cached(&insert_sql(records.len()))?;
+        let mut statement = self.conn.prepare(&insert_sql(records.len()))?;
         insert_batch(&mut statement, source_id, records)
     }
 

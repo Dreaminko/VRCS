@@ -162,10 +162,7 @@ async fn discover_and_follow(
         }
     };
 
-    let client = crate::http_client_builder()
-        .timeout(Duration::from_secs(2))
-        .build()
-        .map_err(|error| error.to_string())?;
+    let client = crate::http_client();
     let muted = match query_mute(&client, port).await {
         Ok(muted) => muted,
         Err(error) => {
@@ -190,7 +187,9 @@ async fn discover_and_follow(
         }
     };
 
-    let mut refresh = tokio::time::interval(Duration::from_secs(5));
+    let refresh_period = Duration::from_secs(30);
+    let mut refresh =
+        tokio::time::interval_at(tokio::time::Instant::now() + refresh_period, refresh_period);
     refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
@@ -261,6 +260,7 @@ async fn poll_mute(
 async fn query_mute(client: &reqwest::Client, port: u16) -> Result<bool, String> {
     let value: serde_json::Value = client
         .get(format!("http://127.0.0.1:{port}{MUTE_PATH}?VALUE"))
+        .timeout(Duration::from_secs(2))
         .send()
         .await
         .map_err(|error| error.to_string())?

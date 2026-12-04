@@ -31,6 +31,7 @@ pub(crate) fn runtime_command(executable: &Path) -> Command {
                 if libc::getppid() != parent_pid {
                     libc::_exit(1);
                 }
+                let _ = libc::setpriority(libc::PRIO_PROCESS, 0, 10);
                 Ok(())
             });
         }
@@ -38,7 +39,9 @@ pub(crate) fn runtime_command(executable: &Path) -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        command.as_std_mut().creation_flags(0x0800_0000);
+        command
+            .as_std_mut()
+            .creation_flags(0x0800_0000 | 0x0000_4000);
         // The installer keeps its Vulkan loader beside the desktop executable.
         if let Ok(current) = std::env::current_exe()
             && let Some(parent) = current.parent()
