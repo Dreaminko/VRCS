@@ -8,6 +8,53 @@
 
 # Changelog
 
+## [0.4.8] - 2026-12-04
+
+#### Features & Improvements
+
+- **Interactive Fill-in-the-Blank card builder, Anki choice styling & auto-save drafts**: Added a **Fill-in-the-Blank** learning card workflow (`FillBlankBuilder` and `/api/learning/items/{id}/fill-blank/` endpoints) supporting cross-lingual word clicking and alignment, random blank selection, configurable choice counts and shuffling, matching-conjugation distractors, optional native translation on the front, and offline basic multi-blank generation. Styled exported Anki fill-in-the-blank cards with scoped light/dark themes, language attributes, blank pills, and interactive clickable choice buttons that fill blanks and reveal answers. Enabled automatic saving for edited card drafts and direct **Add to Anki** / **Update in Anki** export without a separate save step.
+- **SSE streaming for Learning, Selection AI & Vision**: Added end-to-end Server-Sent Events streaming across Core, desktop, and VR runtimes (`streamCoreSse`, OpenAI Responses SSE streaming, partial JSON extraction, and streaming `VisionProgress`). Learning analysis, card draft generation, Selection AI replies, and Vision answers now stream incrementally with cancellation, auto-scroll controls, and cached GPU UI markdown parsing.
+- **Gemini Live Translate upgraded to `gemini-4-live-translate`**: Bumped the config schema to v51 and migrated the default `gemini_live_translate` model from `gemini-3.5-live-translate-preview` to `gemini-4-live-translate`. Added sliding-window context compression, session resumption handles, `goAway` graceful handoff, `systemInstruction` context/glossary injection, permanent auth failure detection, and dedicated `TranslatedLane` / `SourceOnlyLane` state machines with extended pre-roll and silence-flush draining.
+- **Unified inline alerts & API profile quick-jump**: Introduced a shared `InlineAlert` component (`error`, `warning`, `info`) across desktop views, popovers, onboarding, subtitles, updates, and settings, refined `ErrorBanner` narrow-viewport wrapping and `WarningDialog` styling, and added an **Open API profiles** quick-jump action on API/authentication errors across all four locales.
+- **Core, VR GPU UI & desktop performance optimizations**: Added idle unload timers for Qwen ASR and PLaMo runtimes, shared Silero session caching with a dedicated VAD worker, Smart Turn unload on stop, energy pre-gating, faster player-audio scanning/NIC narrowing/track parking, streaming Yomitan term bank parsing, SQLite pragma tuning, single-pass VRChat log scanning, and lowered background thread priorities. Optimized the VR D3D11 painter with lazy scratch targets, scissor clipping, coalesced atlas uploads, allocation-free text shaping caches, and GPU resource release on detach/idle hide. Split desktop CSS bundles, lazy-loaded secondary shells and dialogs while loading settings sections eagerly without Suspense flicker, moved audio level meters to `requestAnimationFrame` DOM updates, and throttled hidden-window polling/partials.
+
+#### Bug Fixes & Improvements
+
+- **Core, Tauri & desktop error handling and resilience**: Added download panic guards and unpoisoned mutex recovery across Qwen, OCR, and local translation downloads; redacted Core session tokens, `reqwest` URLs, and Windows environment path prefixes from logs/errors; enforced profile timeouts on DeepL and Microsoft translators; reallocated the Core port on launch retry, lowered main WebView memory when minimized, and logged desktop OCR/vision shortcut failures. Added `SectionErrorBoundary`, single-error dismissal, jittered WebSocket reconnect backoff with auth-close transport refresh, 120s timeout and abortable polling for dictionary imports, and async rollback guards.
+- **Animated list FLIP stability & CI/build fixes**: Stabilized `useAnimatedList` FLIP transitions with container-relative layout measurements and active animation tracking, applied smooth list animations to `LearningLanguagePresetField` with browser regression tests, resolved Rust Clippy warnings and Linux `cfg(windows)` gating (`TapResampler::output_rate`, `HubInner::engine_mut`), and streamlined CI/release/nightly/preview workflows with Linux `lld` linking and draft-release protection.
+
+---
+
+#### 新功能与体验优化
+
+- **交互式填空卡构建器、Anki 互动选项样式与草稿自动保存**：新增 **填空卡** 制作流程（`FillBlankBuilder` 与 `/api/learning/items/{id}/fill-blank/` 接口），支持跨语种点选与词级对齐、随机选词、可配置选项数量与打乱、形态一致干扰项、正面可选显示母语译文，以及离线基础多空卡片生成；为导出的 Anki 填空卡新增独立明暗主题样式、语言属性、挖空胶囊与可点击填入并揭晓答案的互动选项按钮。同时支持编辑卡片草稿自动保存，可直接 **添加到 Anki** / **更新 Anki 卡片**，无需额外手动保存。
+- **学习解析、划词 AI 与视觉问答 SSE 流式输出**：在核心服务、桌面端与 VR 运行时打通 SSE 流式响应（`streamCoreSse`、OpenAI Responses SSE 流式解析、增量 JSON 提取与流式 `VisionProgress`）。学习解析、卡片草稿生成、划词 AI 回答及视觉问答现已支持逐段实时呈现、请求取消、自动滚动控制以及 VR GPU UI 的 Markdown 解析缓存。
+- **Gemini Live Translate 升级至 `gemini-4-live-translate`**：配置架构升级至 v51，将默认 `gemini_live_translate` 模型由 `gemini-3.5-live-translate-preview` 迁移至 `gemini-4-live-translate`。新增滑动窗口上下文压缩、会话恢复句柄、`goAway` 平滑交接、`systemInstruction` 语境与术语表注入、永久认证失败检测，并拆分为独立的 `TranslatedLane` 与 `SourceOnlyLane` 状态机以强化预录缓冲与静音排空。
+- **统一内联提示与 API 配置快捷跳转**：新增通用 `InlineAlert` 组件（支持 `error`、`warning`、`info` 样式）并统一替换桌面端各页面、浮窗、引导、字幕、更新与设置中的内联提示；优化窄视口下的 `ErrorBanner` 换行与 `WarningDialog` 样式，并为 API／认证类错误横幅新增四语 **前往 API 配置** 一键跳转按钮。
+- **核心服务、VR GPU UI 与桌面端性能优化**：为本地 Qwen ASR 与 PLaMo 运行时新增空闲自动卸载计时器，引入共享 Silero 会话缓存与独立 VAD 工作线程、停止时卸载 Smart Turn 与能量预门控；优化玩家音频扫描、活跃网卡收窄、音轨驻留、Yomitan 词库流式解析、SQLite 参数调优、单遍 VRChat 日志扫描与后台线程降优先级。在 VR D3D11 绘制管线中采用按需分配暂存目标、裁剪矩形、合并图集上传、零分配排版缓存与分离／隐藏时释放 GPU 资源。桌面端拆分 CSS 包体并懒加载次级窗口与弹窗（设置页改为直接静态加载以消除切换闪烁），将音频电平表改为 `requestAnimationFrame` 直接更新 DOM，并在窗口隐藏时暂停实时中间字幕与放缓健康检查轮询。
+
+#### 问题修复与体验改进
+
+- **核心服务、Tauri 与桌面端容错与隐私脱敏加固**：为 Qwen、OCR 与本地翻译模型下载添加 panic 防护与锁恢复；对日志及错误中的核心会话令牌、`reqwest` URL 与 Windows 环境变量路径前缀进行脱敏；为 DeepL 与 Microsoft 翻译器强制应用配置超时；核心启动重试时重新分配端口、最小化时降低主 WebView 内存并记录 OCR／视觉快捷键触发错误。桌面端新增 `SectionErrorBoundary` 局部错误边界、单条错误关闭、带抖动的 WebSocket 重连退避与鉴权断连刷新、词典导入 120 秒超时与可取消轮询及异步回滚保护。
+- **列表 FLIP 动画稳定性与 CI／构建修复**：通过容器相对坐标测量与活跃动画追踪稳定 `useAnimatedList` 的 FLIP 过渡效果，并为 `LearningLanguagePresetField` 添加平滑动画与浏览器回归测试；修复 Rust Clippy 警告与 Linux 平台 `cfg(windows)` 条件编译门控（`TapResampler::output_rate`、`HubInner::engine_mut`），并精简 CI／发布／Nightly／预览工作流（启用 Linux `lld` 链接与草稿发布保护）。
+
+---
+
+#### 新機能と改善
+
+- **インタラクティブな穴埋めカード作成・Anki 選択肢スタイル・下書き自動保存**: 対訳連動クリックと単語対応付け、ランダム選択、選択肢数・シャッフル設定、活用一致の誤答選択肢、表面の母語訳表示切り替え、オフラインでの基本複数空欄生成に対応した **穴埋めカード** 作成機能（`FillBlankBuilder` および `/api/learning/items/{id}/fill-blank/` API）を追加しました。エクスポートされる Anki カードにはライト／ダーク対応のスコープ CSS、言語属性、空欄ピル、およびクリックして空欄を埋め正解を確認できるインタラクティブな選択肢ボタンを備えています。また、カード下書きの編集内容を自動保存し、別途保存せずに直接 **Anki に追加**／**Anki のカードを更新** できるようになりました。
+- **学習分析・選択 AI・視覚 Q&A の SSE ストリーミング出力**: コア・デスクトップ・VR ランタイム全体で SSE ストリーミング（`streamCoreSse`、OpenAI Responses SSE、部分 JSON 抽出、ストリーミング `VisionProgress`）に対応しました。学習分析、カード下書き生成、選択テキスト AI、視覚 Q&A の応答がリアルタイムに逐次表示され、キャンセルや自動スクロール制御、VR GPU UI の Markdown パースキャッシュも備えています。
+- **Gemini Live Translate を `gemini-4-live-translate` へアップグレード**: 設定スキーマを v51 へ更新し、既定の `gemini_live_translate` モデルを `gemini-3.5-live-translate-preview` から `gemini-4-live-translate` へ移行しました。スライディングウィンドウによるコンテキスト圧縮、セッション再開ハンドル、`goAway` の円滑な引き継ぎ、`systemInstruction` による文脈・用語集注入、恒久的な認証エラー検出を追加し、`TranslatedLane`／`SourceOnlyLane` の専用ステートマシン分割とプリロール・無音フラッシュ処理を強化しました。
+- **インライン通知の統一と API プロファイルへのクイック移動**: 共通の `InlineAlert` コンポーネント（`error`・`warning`・`info`）を導入し、デスクトップ各画面・ポップオーバー・オンボーディング・字幕・更新・設定のインライン通知を統一しました。狭幅時の `ErrorBanner` 折り返しと `WarningDialog` 表示を整え、API／認証エラー発生時に 4 言語対応の **API プロファイルへ** ボタンから即座に設定画面へ移動できるようにしました。
+- **コア・VR GPU UI・デスクトップのパフォーマンス最適化**: Qwen ASR と PLaMo ランタイムのアイドル自動アンロード、共有 Silero セッションキャッシュと専用 VAD ワーカー、停止時の Smart Turn 解放、エネルギー事前ゲート、プレイヤー別音声スキャン・NIC 絞り込み・トラック待機・Yomitan ストリーミング解析・SQLite チューニング・単一パス VRChat ログ走査・バックグラウンドスレッド優先度低下を実装しました。VR D3D11 描画ではスクラッチターゲットの遅延確保、シザークリッピング、アトラス転送統合、割り当て削減キャッシュ、非表示・切断時の GPU リソース解放を実施しました。デスクトップでは CSS バンドル分割と補助画面の遅延読み込み（設定セクションは Suspense ちらつき防止のため即時読み込み）、音声レベルメーターの `requestAnimationFrame` 更新、ウィンドウ非表示時のポーリング・中間字幕抑制を行っています。
+
+#### 不具合修正と改善
+
+- **コア・Tauri・デスクトップの耐障害性とログ秘匿化の強化**: Qwen・OCR・ローカル翻訳モデルのダウンロードにパニック保護とミューテックス復旧を追加し、コアのセッショントークン、`reqwest` エラーの URL、Windows 環境変数パスをログ・エラーから秘匿化しました。DeepL／Microsoft 翻訳のプロファイルタイムアウト適用、コア起動リトライ時のポート再確保、最小化時のメイン WebView メモリ削減、OCR／視覚ショートカット失敗のログ記録を実施しました。デスクトップでは `SectionErrorBoundary`、エラーの個別非表示、ジッター付き WebSocket 再接続バックオフと認証切断時のトランスポート更新、辞書インポートの 120 秒タイムアウト・中断可能ポーリング、非同期ロールバック保護を追加しています。
+- **リスト FLIP アニメーション安定化と CI／ビルド修正**: コンテナ基準のレイアウト計測とアクティブアニメーション追跡により `useAnimatedList` の FLIP 遷移を安定化し、`LearningLanguagePresetField` への滑らかなアニメーション適用とブラウザ回帰テストを追加しました。あわせて Rust Clippy 警告と Linux 向け `cfg(windows)` ガード（`TapResampler::output_rate`、`HubInner::engine_mut`）を修正し、Linux の `lld` リンクやドラフトリリース保護を含む CI／リリース／Nightly／プレビューワークフローを効率化しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.4.7...0.4.8](https://github.com/Dreaminko/VRCS/compare/0.4.7...0.4.8)
+
 ## [0.4.7] - 2026-12-02
 
 #### Features & Improvements
