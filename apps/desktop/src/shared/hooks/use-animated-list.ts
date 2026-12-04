@@ -5,6 +5,68 @@ const EXIT_MS = 115;
 const MOTION_MS = 190;
 const MOTION_EASING = "cubic-bezier(0.16, 1, 0.3, 1)";
 
+interface LayoutPoint {
+  left: number;
+  top: number;
+}
+
+interface ActiveItemAnimation {
+  anim: Animation;
+  fromX: number;
+  fromY: number;
+}
+
+function layoutOrigin(element: HTMLElement): LayoutPoint {
+  let left = 0;
+  let top = 0;
+  let current: HTMLElement | null = element;
+  while (current) {
+    left += current.offsetLeft;
+    top += current.offsetTop;
+    const parent: Element | null = current.offsetParent;
+    if (!(parent instanceof HTMLElement)) break;
+    left += parent.clientLeft - parent.scrollLeft;
+    top += parent.clientTop - parent.scrollTop;
+    current = parent;
+  }
+  return { left, top };
+}
+
+function measurePositions(
+  container: HTMLElement | null,
+  items: Map<string, HTMLElement>,
+): Map<string, LayoutPoint> {
+  const positions = new Map<string, LayoutPoint>();
+  const origin = container && container.isConnected
+    ? layoutOrigin(container)
+    : { left: 0, top: 0 };
+  for (const [key, element] of items) {
+    if (!element.isConnected) continue;
+    if (element.offsetParent === null && element !== document.body && element !== document.documentElement) {
+      continue;
+    }
+    const point = layoutOrigin(element);
+    positions.set(key, {
+      left: point.left - origin.left,
+      top: point.top - origin.top,
+    });
+  }
+  return positions;
+}
+
+function measureHeight(element: HTMLElement): number | null {
+  if (!element.isConnected) return null;
+  const height = Number.parseFloat(window.getComputedStyle(element).height);
+  return Number.isFinite(height) ? height : null;
+}
+
+function cancelItemAnimations(anims: Map<string, ActiveItemAnimation>) {
+  for (const entry of anims.values()) {
+    entry.anim.cancel();
+  }
+  anims.clear();
+}
+
 /** Animates container height changes, item FLIP reordering, and delayed item exits. */
 export function useAnimatedList(keys: readonly string[], enabled = true) {
   const [removingKeys, setRemovingKeys] = useState<string[]>([]);
@@ -13,7 +75,8 @@ export function useAnimatedList(keys: readonly string[], enabled = true) {
   const prevHeightRef = useRef<number | null>(null);
   const heightAnimRef = useRef<Animation | null>(null);
   const itemRefs = useRef<Map<string, HTMLElement>>(new Map());
-  const prevRectsRef = useRef<Map<string, DOMRect>>(new Map());
+  const itemAnimsRef = useRef<Map<string, ActiveItemAnimation>>(new Map());
+  const prevPositionsRef = useRef<Map<string, LayoutPoint>>(new Map());
 
   const layoutKey = enabled ? keys.join("\0") : "";
 
@@ -24,6 +87,7 @@ export function useAnimatedList(keys: readonly string[], enabled = true) {
     timersRef.current.clear();
     heightAnimRef.current?.cancel();
     heightAnimRef.current = null;
+    cancelItemAnimations(itemAnimsRef.current);
     if (containerRef.current) containerRef.current.style.overflow = "";
   }, []);
 
@@ -36,7 +100,11 @@ export function useAnimatedList(keys: readonly string[], enabled = true) {
     if (!enabled || !container || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       if (!heightAnimRef.current) {
-        prevHeightRef.current = container.getBoundingClientRect().height;
+        const nextHeight = measureHeight(container);
+        if (nextHeight !== null) prevHeightRef.current = nextHeight;
+        if (itemAnimsRef.current.size === 0) {
+          prevPositionsRef.current = measurePositions(container, itemRefs.current);
+        }
       }
     });
     observer.observe(container);
@@ -45,27 +113,45 @@ export function useAnimatedList(keys: readonly string[], enabled = true) {
 
   useLayoutEffect(() => {
     if (!enabled) {
-      prevRectsRef.current.clear();
+      prevPositionsRef.current.clear();
       prevHeightRef.current = null;
       heightAnimRef.current?.cancel();
       heightAnimRef.current = null;
+      cancelItemAnimations(itemAnimsRef.current);
       if (containerRef.current) containerRef.current.style.overflow = "";
       return;
     }
 
     const container = containerRef.current;
-    if (container) {
-      const activeHeight = heightAnimRef.current
-        ? container.getBoundingClientRect().height
-        : null;
-      if (heightAnimRef.current) {
-        heightAnimRef.current.cancel();
-        heightAnimRef.current = null;
-        container.style.overflow = "";
+    const activeHeight = container && heightAnimRef.current
+      ? measureHeight(container)
+      : null;
+    if (container && heightAnimRef.current) {
+      heightAnimRef.current.cancel();
+      heightAnimRef.current = null;
+      container.style.overflow = "";
+    }
+
+    const activeOffsets = new Map<string, { x: number; y: number }>();
+    for (const [key, entry] of itemAnimsRef.current) {
+      const progress = entry.anim.effect?.getComputedTiming().progress;
+      if (typeof progress === "number" && Number.isFinite(progress)) {
+        activeOffsets.set(key, {
+          x: entry.fromX * (1 - progress),
+          y: entry.fromY * (1 - progress),
+        });
       }
-      const nextHeight = container.getBoundingClientRect().height;
+      entry.anim.cancel();
+    }
+    itemAnimsRef.current.clear();
+
+    const nextHeight = container ? measureHeight(container) : null;
+    const nextPositions = measurePositions(container, itemRefs.current);
+    const reduced = prefersReducedMotion();
+
+    if (container) {
       const prevHeight = activeHeight ?? prevHeightRef.current;
-      if (!prefersReducedMotion() && prevHeight !== null && Math.abs(prevHeight - nextHeight) >= 1) {
+      if (!reduced && prevHeight !== null && nextHeight !== null && Math.abs(prevHeight - nextHeight) >= 1) {
         container.style.overflow = "hidden";
         const anim = container.animate?.(
           [{ height: `${prevHeight}px` }, { height: `${nextHeight}px` }],
@@ -88,28 +174,36 @@ export function useAnimatedList(keys: readonly string[], enabled = true) {
       prevHeightRef.current = nextHeight;
     }
 
-    const nextRects = new Map<string, DOMRect>();
-    for (const [key, element] of itemRefs.current) {
-      nextRects.set(key, element.getBoundingClientRect());
-    }
-    if (!prefersReducedMotion() && prevRectsRef.current.size > 0) {
-      for (const [key, nextRect] of nextRects) {
-        const prevRect = prevRectsRef.current.get(key);
+    if (!reduced && prevPositionsRef.current.size > 0) {
+      for (const [key, nextPos] of nextPositions) {
+        const prevPos = prevPositionsRef.current.get(key);
         const element = itemRefs.current.get(key);
-        if (!prevRect || !element) continue;
-        const dx = prevRect.left - nextRect.left;
-        const dy = prevRect.top - nextRect.top;
+        if (!prevPos || !element) continue;
+        const offset = activeOffsets.get(key);
+        const dx = (prevPos.left + (offset?.x ?? 0)) - nextPos.left;
+        const dy = (prevPos.top + (offset?.y ?? 0)) - nextPos.top;
         if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
-        element.animate?.(
+        const anim = element.animate?.(
           [
             { transform: `translate(${dx}px, ${dy}px)` },
             { transform: "translate(0, 0)" },
           ],
           { duration: MOTION_MS, easing: MOTION_EASING },
         );
+        if (anim) {
+          const entry: ActiveItemAnimation = { anim, fromX: dx, fromY: dy };
+          itemAnimsRef.current.set(key, entry);
+          const finish = () => {
+            if (itemAnimsRef.current.get(key) === entry) {
+              itemAnimsRef.current.delete(key);
+            }
+          };
+          anim.onfinish = finish;
+          anim.oncancel = finish;
+        }
       }
     }
-    prevRectsRef.current = nextRects;
+    prevPositionsRef.current = nextPositions;
   }, [layoutKey, enabled]);
 
   const bindContainerRef = (element: HTMLElement | null) => {

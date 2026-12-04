@@ -30,7 +30,7 @@
 .translation-route-groups,
 .translation-route-list,
 .translation-preset-settings,
-.translation-preset-list { display: grid; gap: 10px; min-width: 0; }
+.translation-preset-list { display: grid; align-content: start; gap: 10px; min-width: 0; }
 .translation-routes-row {
   grid-template-columns: minmax(0, 1fr);
   container: translation-layout / inline-size;
@@ -65,6 +65,7 @@
 .translation-route-group,
 .translation-preset-group {
   display: grid;
+  align-content: start;
   min-width: 0;
   container: translation-routes / inline-size;
   gap: 10px;

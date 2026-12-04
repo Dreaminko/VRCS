@@ -1,6 +1,8 @@
+import { useRef } from "react";
 import { ArrowDown, ArrowUp, Plus, Star, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { useAnimatedList } from "../../shared/hooks/use-animated-list";
 import { LanguagePicker } from "../../shared/ui/LanguagePicker";
 import {
   TRANSLATION_LANGUAGE_CODES,
@@ -27,6 +29,15 @@ export function LearningLanguagePresetField({
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? "en-US";
   const labelFor = (code: string) => localizedLanguageName(code, locale);
+  const languagesRef = useRef(languages);
+  const defaultLanguageRef = useRef(defaultLanguage);
+  const fallbackValueRef = useRef(fallbackValue);
+  const onChangeRef = useRef(onChange);
+  languagesRef.current = languages;
+  defaultLanguageRef.current = defaultLanguage;
+  fallbackValueRef.current = fallbackValue;
+  onChangeRef.current = onChange;
+  const animatedList = useAnimatedList(languages);
 
   const addLanguage = () => {
     const used = new Set(languages);
@@ -54,11 +65,15 @@ export function LearningLanguagePresetField({
   };
 
   const removeLanguage = (code: string) => {
-    const next = languages.filter((item) => item !== code);
-    const nextDefault = defaultLanguage === code
-      ? (next[0] ?? fallbackValue)
-      : defaultLanguage;
-    onChange(next, nextDefault);
+    animatedList.scheduleRemove(code, () => {
+      const latest = languagesRef.current;
+      if (!latest.includes(code)) return;
+      const next = latest.filter((item) => item !== code);
+      const nextDefault = defaultLanguageRef.current === code
+        ? (next[0] ?? fallbackValueRef.current)
+        : defaultLanguageRef.current;
+      onChangeRef.current(next, nextDefault);
+    });
   };
 
   const setDefault = (code: string) => {
@@ -66,7 +81,7 @@ export function LearningLanguagePresetField({
   };
 
   return (
-    <section className="translation-route-group learning-language-preset-field">
+    <section className="translation-route-group learning-language-preset-field" ref={animatedList.bindContainerRef}>
       <header className="translation-route-group-header learning-route-group-header">
         <div>
           <strong>{label}</strong>
@@ -88,14 +103,20 @@ export function LearningLanguagePresetField({
         ) : (
           languages.map((code, index) => {
             const isDefault = defaultLanguage === code;
+            const removing = animatedList.isRemoving(code);
             const selectableCodes = TRANSLATION_LANGUAGE_CODES.filter(
               (candidate) => candidate === code || !languages.includes(candidate),
             );
             return (
-              <div className="translation-route-row" key={code}>
+              <div
+                className={removing ? "translation-route-row is-removing" : "translation-route-row"}
+                key={code}
+                ref={animatedList.bindItemRef(code)}
+              >
                 <button
                   type="button"
                   className={`translation-route-rank learning-route-default${isDefault ? " is-default" : ""}`}
+                  disabled={removing}
                   aria-pressed={isDefault}
                   aria-label={isDefault
                     ? t("learning.ai.defaultSelected", { language: labelFor(code) })
@@ -113,6 +134,7 @@ export function LearningLanguagePresetField({
                   label={label}
                   value={code}
                   languageCodes={selectableCodes}
+                  disabled={removing}
                   onChange={(nextCode) => replaceLanguage(index, nextCode)}
                 />
                 <div className="translation-route-actions">
@@ -120,7 +142,7 @@ export function LearningLanguagePresetField({
                     type="button"
                     aria-label={t("settings.translation.moveUp")}
                     data-tooltip={t("settings.translation.moveUp")}
-                    disabled={index === 0}
+                    disabled={removing || index === 0}
                     onClick={() => moveLanguage(index, -1)}
                   >
                     <ArrowUp size={14} />
@@ -129,7 +151,7 @@ export function LearningLanguagePresetField({
                     type="button"
                     aria-label={t("settings.translation.moveDown")}
                     data-tooltip={t("settings.translation.moveDown")}
-                    disabled={index === languages.length - 1}
+                    disabled={removing || index === languages.length - 1}
                     onClick={() => moveLanguage(index, 1)}
                   >
                     <ArrowDown size={14} />
@@ -138,6 +160,7 @@ export function LearningLanguagePresetField({
                     type="button"
                     aria-label={t("common.delete")}
                     data-tooltip={t("common.delete")}
+                    disabled={removing}
                     onClick={() => removeLanguage(code)}
                   >
                     <Trash2 size={14} />
@@ -151,6 +174,7 @@ export function LearningLanguagePresetField({
       <button
         className="secondary-button translation-route-add"
         type="button"
+        ref={animatedList.bindItemRef("__add__")}
         disabled={languages.length >= TRANSLATION_LANGUAGE_CODES.length}
         onClick={addLanguage}
       >
