@@ -112,6 +112,7 @@ pub struct OcrRuntime {
     result_dirty: bool,
     result_presentations: Vec<OcrPresentation>,
     result_targets: [Option<Rc<RefCell<frame::Capture>>>; MAX_OCR_PLANES],
+    result_hidden_since: Option<std::time::Instant>,
     result_version: u32,
     result_rendered_rev: u32,
     result_dark: bool,
@@ -173,6 +174,7 @@ impl OcrRuntime {
             result_dirty: false,
             result_presentations: Vec::new(),
             result_targets: std::array::from_fn(|_| None),
+            result_hidden_since: None,
             result_version: 0,
             result_rendered_rev: 0,
             result_dark: false,
@@ -401,6 +403,11 @@ impl OcrRuntime {
         if self.status.state != state {
             self.clear();
         }
+        if !enabled {
+            self.result_targets = std::array::from_fn(|_| None);
+            self.result_rendered_rev = 0;
+            self.result_hidden_since = None;
+        }
         self.status.state = state;
         self.status.controller_bound = false;
         self.status.gesture_available = false;
@@ -413,7 +420,20 @@ impl OcrRuntime {
         self.progress_surface
             .finish_tick(app, backend.as_deref_mut(), OverlayKind::OcrProgress);
         self.selection_surface
-            .finish_tick(app, backend, OverlayKind::OcrFrame);
+            .finish_tick(app, backend.as_deref_mut(), OverlayKind::OcrFrame);
+        if self.result_targets.iter().any(Option::is_some)
+            && self
+                .result_hidden_since
+                .is_some_and(|at| at.elapsed() >= std::time::Duration::from_secs(5))
+        {
+            if let Some(backend) = backend {
+                backend.clear_ocr_results();
+                backend.release_ocr_staging();
+            }
+            self.result_targets = std::array::from_fn(|_| None);
+            self.result_rendered_rev = 0;
+            self.result_hidden_since = None;
+        }
     }
 
     pub fn stop_surfaces(&mut self, app: &AppHandle, mut backend: Option<&mut Backend>) {
@@ -1476,6 +1496,10 @@ impl OcrRuntime {
             backend.hide_ocr();
             self.result_presentations.clear();
             self.result_unplaced.clear();
+            if self.result_targets.iter().any(Option::is_some) {
+                self.result_hidden_since
+                    .get_or_insert_with(std::time::Instant::now);
+            }
             return Ok(std::mem::take(&mut self.result_dirty));
         }
         if self.result_dirty && self.task.is_some() && self.blocks[0].is_empty() {
@@ -1497,6 +1521,10 @@ impl OcrRuntime {
         }
         if self.result_presentations.is_empty() {
             backend.hide_ocr_results_from(0);
+            if self.result_targets.iter().any(Option::is_some) {
+                self.result_hidden_since
+                    .get_or_insert_with(std::time::Instant::now);
+            }
             self.status.layout_limited = !self.blocks.iter().all(Vec::is_empty);
             if let Some(summary) = self.summary.clone() {
                 self.complete_status(&summary, !self.fallback_texts().is_empty());
@@ -1566,6 +1594,7 @@ impl OcrRuntime {
             backend.set_ocr_result_opacity(slot, 1.0)?;
             backend.show_ocr_result_plane(slot)?;
         }
+        self.result_hidden_since = None;
         backend.hide_ocr_results_from(self.result_presentations.len());
         if layout_changed {
             if let Some(feedback) = &mut self.feedback {

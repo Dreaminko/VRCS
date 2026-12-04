@@ -21,6 +21,7 @@ pub struct CursorOverlay {
     pub target: Option<u64>,
     visible: bool,
     last_width: Option<f32>,
+    last_pose: Option<(i32, [[f32; 4]; 3])>,
 }
 
 fn check(error: openvr_sys::EVROverlayError) -> Result<(), String> {
@@ -162,13 +163,16 @@ impl CursorOverlay {
             for (row, coordinate) in pose.m.iter_mut().zip(position) {
                 row[3] = coordinate + row[2] * CURSOR_SURFACE_OFFSET_M;
             }
-            check(api
-                .SetOverlayTransformAbsolute
-                .ok_or("Cursor transform unavailable")?(
-                handle,
-                origin as _,
-                &mut pose,
-            ))?;
+            if self.last_pose != Some((origin, pose.m)) {
+                check(api
+                    .SetOverlayTransformAbsolute
+                    .ok_or("Cursor transform unavailable")?(
+                    handle,
+                    origin as _,
+                    &mut pose,
+                ))?;
+                self.last_pose = Some((origin, pose.m));
+            }
             if !self.visible {
                 check(api.ShowOverlay.ok_or("Cursor visibility unavailable")?(
                     handle,
@@ -194,6 +198,7 @@ impl CursorOverlay {
             self.visible = false;
         }
         self.target = None;
+        self.last_pose = None;
         Ok(())
     }
 
@@ -208,6 +213,7 @@ impl CursorOverlay {
         self.target = None;
         self.visible = false;
         self.last_width = None;
+        self.last_pose = None;
     }
 }
 

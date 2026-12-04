@@ -121,6 +121,48 @@ impl D3d11SurfaceTarget {
     }
 }
 
+struct ScratchTarget {
+    _tex: ID3D11Texture2D,
+    rtv: ID3D11RenderTargetView,
+    srv: ID3D11ShaderResourceView,
+}
+
+impl ScratchTarget {
+    fn new(device: &ID3D11Device) -> Result<Self, String> {
+        let scratch_desc = D3D11_TEXTURE2D_DESC {
+            Width: SCRATCH_SIZE,
+            Height: SCRATCH_SIZE,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+            ..Default::default()
+        };
+        let mut tex = None;
+        unsafe { device.CreateTexture2D(&scratch_desc, None, Some(&mut tex)) }
+            .map_err(|e| format!("CreateTexture2D scratch: 0x{:08x}", e.code().0))?;
+        let tex = tex.ok_or("CreateTexture2D scratch returned None")?;
+        let mut rtv = None;
+        unsafe { device.CreateRenderTargetView(&tex, None, Some(&mut rtv)) }
+            .map_err(|e| format!("CreateRenderTargetView scratch: 0x{:08x}", e.code().0))?;
+        let rtv = rtv.ok_or("scratch RTV None")?;
+        let mut srv = None;
+        unsafe { device.CreateShaderResourceView(&tex, None, Some(&mut srv)) }
+            .map_err(|e| format!("CreateShaderResourceView scratch: 0x{:08x}", e.code().0))?;
+        let srv = srv.ok_or("scratch SRV None")?;
+        Ok(Self {
+            _tex: tex,
+            rtv,
+            srv,
+        })
+    }
+}
+
 pub struct D3d11Painter {
     shared: Rc<SharedDevice>,
     ui_vs: ID3D11VertexShader,
@@ -146,8 +188,7 @@ pub struct D3d11Painter {
     rgba_srv: ID3D11ShaderResourceView,
     rgba_reset_gen: u64,
     rgba_synced_dirty: usize,
-    scratch_rtv: ID3D11RenderTargetView,
-    scratch_srv: ID3D11ShaderResourceView,
+    scratch: Option<ScratchTarget>,
 }
 
 impl D3d11Painter {
@@ -248,7 +289,7 @@ impl D3d11Painter {
             DepthBiasClamp: 0.0,
             SlopeScaledDepthBias: 0.0,
             DepthClipEnable: false.into(),
-            ScissorEnable: false.into(),
+            ScissorEnable: true.into(),
             MultisampleEnable: false.into(),
             AntialiasedLineEnable: false.into(),
         };
@@ -282,33 +323,6 @@ impl D3d11Painter {
             DXGI_FORMAT_R8G8B8A8_UNORM,
         )?;
 
-        let scratch_desc = D3D11_TEXTURE2D_DESC {
-            Width: SCRATCH_SIZE,
-            Height: SCRATCH_SIZE,
-            MipLevels: 1,
-            ArraySize: 1,
-            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
-            Usage: D3D11_USAGE_DEFAULT,
-            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
-            ..Default::default()
-        };
-        let mut scratch_tex = None;
-        unsafe { device.CreateTexture2D(&scratch_desc, None, Some(&mut scratch_tex)) }
-            .map_err(|e| format!("CreateTexture2D scratch: 0x{:08x}", e.code().0))?;
-        let scratch_tex = scratch_tex.ok_or("CreateTexture2D scratch returned None")?;
-        let mut scratch_rtv = None;
-        unsafe { device.CreateRenderTargetView(&scratch_tex, None, Some(&mut scratch_rtv)) }
-            .map_err(|e| format!("CreateRenderTargetView scratch: 0x{:08x}", e.code().0))?;
-        let scratch_rtv = scratch_rtv.ok_or("scratch RTV None")?;
-        let mut scratch_srv = None;
-        unsafe { device.CreateShaderResourceView(&scratch_tex, None, Some(&mut scratch_srv)) }
-            .map_err(|e| format!("CreateShaderResourceView scratch: 0x{:08x}", e.code().0))?;
-        let scratch_srv = scratch_srv.ok_or("scratch SRV None")?;
-
         Ok(Self {
             shared,
             ui_vs,
@@ -334,8 +348,7 @@ impl D3d11Painter {
             rgba_srv,
             rgba_reset_gen: 0,
             rgba_synced_dirty: 0,
-            scratch_rtv,
-            scratch_srv,
+            scratch: None,
         })
     }
 
@@ -355,27 +368,17 @@ impl D3d11Painter {
             self.r8_reset_gen = atlas.r8_reset_gen;
             self.r8_synced_dirty = atlas.r8_dirty.len();
         } else if self.r8_synced_dirty < atlas.r8_dirty.len() {
-            for &[l, t, r, b] in &atlas.r8_dirty[self.r8_synced_dirty..] {
-                if l < r && t < b {
-                    let region = D3D11_BOX {
-                        left: l,
-                        top: t,
-                        front: 0,
-                        right: r,
-                        bottom: b,
-                        back: 1,
-                    };
-                    let offset = t as usize * ATLAS_R8_SIZE as usize + l as usize;
-                    unsafe {
-                        ctx.UpdateSubresource(
-                            &self.r8_tex,
-                            0,
-                            Some(&region),
-                            atlas.r8_data.as_ptr().add(offset).cast(),
-                            ATLAS_R8_SIZE,
-                            0,
-                        );
-                    }
+            if let Some(region) = coalesce_dirty(&atlas.r8_dirty[self.r8_synced_dirty..]) {
+                let offset = region.top as usize * ATLAS_R8_SIZE as usize + region.left as usize;
+                unsafe {
+                    ctx.UpdateSubresource(
+                        &self.r8_tex,
+                        0,
+                        Some(&region),
+                        atlas.r8_data.as_ptr().add(offset).cast(),
+                        ATLAS_R8_SIZE,
+                        0,
+                    );
                 }
             }
             self.r8_synced_dirty = atlas.r8_dirty.len();
@@ -394,27 +397,18 @@ impl D3d11Painter {
             self.rgba_reset_gen = atlas.rgba_reset_gen;
             self.rgba_synced_dirty = atlas.rgba_dirty.len();
         } else if self.rgba_synced_dirty < atlas.rgba_dirty.len() {
-            for &[l, t, r, b] in &atlas.rgba_dirty[self.rgba_synced_dirty..] {
-                if l < r && t < b {
-                    let region = D3D11_BOX {
-                        left: l,
-                        top: t,
-                        front: 0,
-                        right: r,
-                        bottom: b,
-                        back: 1,
-                    };
-                    let offset = (t as usize * ATLAS_RGBA_SIZE as usize + l as usize) * 4;
-                    unsafe {
-                        ctx.UpdateSubresource(
-                            &self.rgba_tex,
-                            0,
-                            Some(&region),
-                            atlas.rgba_data.as_ptr().add(offset).cast(),
-                            ATLAS_RGBA_SIZE * 4,
-                            0,
-                        );
-                    }
+            if let Some(region) = coalesce_dirty(&atlas.rgba_dirty[self.rgba_synced_dirty..]) {
+                let offset =
+                    (region.top as usize * ATLAS_RGBA_SIZE as usize + region.left as usize) * 4;
+                unsafe {
+                    ctx.UpdateSubresource(
+                        &self.rgba_tex,
+                        0,
+                        Some(&region),
+                        atlas.rgba_data.as_ptr().add(offset).cast(),
+                        ATLAS_RGBA_SIZE * 4,
+                        0,
+                    );
                 }
             }
             self.rgba_synced_dirty = atlas.rgba_dirty.len();
@@ -488,57 +482,66 @@ impl D3d11Painter {
         self.draw_instances(&device, &ctx, &draw.instances)?;
 
         // 3. Perspective-warped OCR cards via scratch RT
-        for card in &draw.ocr_cards {
-            let Some(h_mat) = quad_homography(&card.quad, card.width, card.height) else {
-                continue;
-            };
-            let cw = card.width.ceil().clamp(1.0, SCRATCH_SIZE as f32);
-            let ch = card.height.ceil().clamp(1.0, SCRATCH_SIZE as f32);
-
-            // Clear & render local card instances into scratch RT
-            let null_srvs = [None, None, None];
-            unsafe {
-                ctx.PSSetShaderResources(0, Some(&null_srvs));
-                ctx.ClearRenderTargetView(&self.scratch_rtv, &clear);
+        if !draw.ocr_cards.is_empty() {
+            if self.scratch.is_none() {
+                self.scratch = Some(ScratchTarget::new(&device)?);
             }
-            self.bind_target(
-                &ctx,
-                &self.scratch_rtv,
-                SCRATCH_SIZE as f32,
-                SCRATCH_SIZE as f32,
-                Some((cw, ch)),
-            )?;
-            self.draw_instances(&device, &ctx, &card.instances)?;
+            for card in &draw.ocr_cards {
+                let Some(h_mat) = quad_homography(&card.quad, card.width, card.height) else {
+                    continue;
+                };
+                let cw = card.width.ceil().clamp(1.0, SCRATCH_SIZE as f32);
+                let ch = card.height.ceil().clamp(1.0, SCRATCH_SIZE as f32);
 
-            // Unbind scratch RT, bind target RT, and draw warped card quad
-            self.bind_target(&ctx, &target_rtv, w, h, None)?;
-            self.upload_params(
-                &ctx,
-                &DrawParams {
-                    rt_size: [w, h],
-                    inv_rt_size: [1.0 / w, 1.0 / h],
-                    h_row0: [h_mat[0], h_mat[1], h_mat[2], 0.0],
-                    h_row1: [h_mat[3], h_mat[4], h_mat[5], 0.0],
-                    h_row2: [h_mat[6], h_mat[7], h_mat[8], 0.0],
-                    card_info: [
-                        card.width,
-                        card.height,
-                        card.width / SCRATCH_SIZE as f32,
-                        card.height / SCRATCH_SIZE as f32,
-                    ],
-                },
-            )?;
-            unsafe {
-                let srvs = [
-                    Some(self.r8_srv.clone()),
-                    Some(self.rgba_srv.clone()),
-                    Some(self.scratch_srv.clone()),
-                ];
-                ctx.PSSetShaderResources(0, Some(&srvs));
-                ctx.IASetInputLayout(None);
-                ctx.VSSetShader(&self.card_vs, None);
-                ctx.PSSetShader(&self.card_ps, None);
-                ctx.Draw(6, 0);
+                // Clear & render local card instances into scratch RT
+                let (scratch_rtv, scratch_srv) = {
+                    let scratch = self.scratch.as_ref().expect("scratch initialized");
+                    (scratch.rtv.clone(), scratch.srv.clone())
+                };
+                let null_srvs = [None, None, None];
+                unsafe {
+                    ctx.PSSetShaderResources(0, Some(&null_srvs));
+                    ctx.ClearRenderTargetView(&scratch_rtv, &clear);
+                }
+                self.bind_target(
+                    &ctx,
+                    &scratch_rtv,
+                    SCRATCH_SIZE as f32,
+                    SCRATCH_SIZE as f32,
+                    Some((cw, ch)),
+                )?;
+                self.draw_instances(&device, &ctx, &card.instances)?;
+
+                // Unbind scratch RT, bind target RT, and draw warped card quad
+                self.bind_target(&ctx, &target_rtv, w, h, None)?;
+                self.upload_params(
+                    &ctx,
+                    &DrawParams {
+                        rt_size: [w, h],
+                        inv_rt_size: [1.0 / w, 1.0 / h],
+                        h_row0: [h_mat[0], h_mat[1], h_mat[2], 0.0],
+                        h_row1: [h_mat[3], h_mat[4], h_mat[5], 0.0],
+                        h_row2: [h_mat[6], h_mat[7], h_mat[8], 0.0],
+                        card_info: [
+                            card.width,
+                            card.height,
+                            card.width / SCRATCH_SIZE as f32,
+                            card.height / SCRATCH_SIZE as f32,
+                        ],
+                    },
+                )?;
+                unsafe {
+                    let srvs = [
+                        Some(self.r8_srv.clone()),
+                        Some(self.rgba_srv.clone()),
+                        Some(scratch_srv),
+                    ];
+                    ctx.PSSetShaderResources(0, Some(&srvs));
+                    ctx.IASetInputLayout(None);
+                    ctx.VSSetShader(&self.card_vs, None);
+                    ctx.PSSetShader(&self.card_ps, None);
+                    ctx.Draw(6, 0);
+                }
             }
         }
 
@@ -914,6 +917,29 @@ fn create_shared_slot(
         shared_handle: handle.0 as usize,
         width,
         height,
+    })
+}
+
+fn coalesce_dirty(rects: &[[u32; 4]]) -> Option<D3D11_BOX> {
+    let mut left = u32::MAX;
+    let mut top = u32::MAX;
+    let mut right = 0u32;
+    let mut bottom = 0u32;
+    for &[l, t, r, b] in rects {
+        if l < r && t < b {
+            left = left.min(l);
+            top = top.min(t);
+            right = right.max(r);
+            bottom = bottom.max(b);
+        }
+    }
+    (left < right && top < bottom).then_some(D3D11_BOX {
+        left,
+        top,
+        front: 0,
+        right,
+        bottom,
+        back: 1,
     })
 }
 

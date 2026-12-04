@@ -70,6 +70,10 @@ impl Device {
         }
     }
 
+    pub fn release_staging(&mut self) {
+        self.staging = [None, None];
+    }
+
     #[cfg(test)]
     pub unsafe fn read_shader_resource_region(
         &mut self,

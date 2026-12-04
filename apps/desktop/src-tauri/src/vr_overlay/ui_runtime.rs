@@ -311,7 +311,6 @@ impl UiRuntime {
 
     pub fn pointer_fast_tick(&self) -> bool {
         self.pointer.is_some()
-            || self.menu_visible
             || self.router.active()
             || super::runtime::lock_unpoisoned(&self.layout_edit).is_active()
     }
@@ -758,25 +757,29 @@ impl UiRuntime {
             (local << 32) | u64::from(surfaces.generation(surface))
         };
         let menu_layout = surfaces.layout(SurfaceId::Menu);
-        let mut menu_controls = view.clone();
-        // SteamVR owns its dashboard; only the OpenXR backend exposes the
-        // application-owned settings quad from the wrist menu.
-        if backend.kind() == BackendKind::OpenXr {
-            menu_controls
-                .labels
-                .insert("settings_available".into(), "1".into());
-        }
-        let menu_view = business.then(|| SurfaceView::Menu {
-            controls: menu_controls.clone(),
-            players: players.clone(),
-            ui: self.menu_ui.clone(),
-            hold_progress: None,
-            edit_mode: if edit_active {
-                menu_edit_overlay.clone()
-            } else {
-                None
-            },
-        });
+        let mut menu_view = if self.menu_visible && (business || edit_active) {
+            let mut menu_controls = view.clone();
+            // SteamVR owns its dashboard; only the OpenXR backend exposes the
+            // application-owned settings quad from the wrist menu.
+            if backend.kind() == BackendKind::OpenXr {
+                menu_controls
+                    .labels
+                    .insert("settings_available".into(), "1".into());
+            }
+            Some(SurfaceView::Menu {
+                controls: menu_controls,
+                players: players.clone(),
+                ui: self.menu_ui.clone(),
+                hold_progress: None,
+                edit_mode: if edit_active {
+                    menu_edit_overlay.clone()
+                } else {
+                    None
+                },
+            })
+        } else {
+            None
+        };
         let menu_key = Key {
             surface: Surface::Menu,
             generation: generation(SurfaceId::Menu),
@@ -1354,17 +1357,16 @@ impl UiRuntime {
                 }
             }
         }
-        // Push the cursor pose to SteamVR before rebuilding any panel textures.
-        self.sync_cursor(app, backend);
         let result = (|| -> Result<(), String> {
             let ready = if self.menu_visible && (business || edit_active) {
-                let frame = SurfaceView::Menu {
-                    controls: menu_controls.clone(),
-                    players: players.clone(),
-                    ui: self.menu_ui.clone(),
-                    hold_progress,
-                    edit_mode: if edit_active { menu_edit_overlay } else { None },
-                };
+                let mut frame = menu_view.take().expect("menu_view built above");
+                if let SurfaceView::Menu {
+                    hold_progress: ref mut slot,
+                    ..
+                } = frame
+                {
+                    *slot = hold_progress;
+                }
                 backend.ensure_wrist_menu(active_menu_cfg)?;
                 let ready = self.menu_surface.present(
                     app,

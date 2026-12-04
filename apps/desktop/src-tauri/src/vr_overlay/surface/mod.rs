@@ -70,16 +70,24 @@ thread_local! {
 }
 
 #[cfg(windows)]
-pub(super) fn warm_gpu(adapter_index: u32) {
+pub(super) fn release_gpu(app: &AppHandle) {
     D3D11_PAINTER.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if slot.as_ref().is_none_or(|(idx, _)| *idx != adapter_index)
-            && let Ok(painter) =
-                crate::vr_overlay::gpu_ui::painter_d3d11::D3d11Painter::new(adapter_index)
-        {
-            *slot = Some((adapter_index, painter));
-        }
+        *cell.borrow_mut() = None;
     });
+    crate::vr_overlay::runtime::lock_unpoisoned(&app.state::<SurfaceHub>().0).engine = None;
+}
+
+#[cfg(all(linux_vr, target_arch = "x86_64"))]
+pub(super) fn release_gpu(app: &AppHandle) {
+    VULKAN_PAINTER.with(|cell| {
+        *cell.borrow_mut() = None;
+    });
+    crate::vr_overlay::runtime::lock_unpoisoned(&app.state::<SurfaceHub>().0).engine = None;
+}
+
+#[cfg(not(any(windows, all(linux_vr, target_arch = "x86_64"))))]
+pub(super) fn release_gpu(app: &AppHandle) {
+    crate::vr_overlay::runtime::lock_unpoisoned(&app.state::<SurfaceHub>().0).engine = None;
 }
 
 struct Entry {
@@ -201,15 +209,30 @@ fn menu_progress_changed(a: &SurfaceView, b: &SurfaceView) -> bool {
 
 struct HubInner {
     entries: [Entry; 11],
-    engine: GpuUiEngine,
+    engine: Option<GpuUiEngine>,
+    locale: String,
 }
 
 impl Default for HubInner {
     fn default() -> Self {
         Self {
             entries: std::array::from_fn(|_| Entry::default()),
-            engine: GpuUiEngine::new(),
+            engine: None,
+            locale: String::new(),
         }
+    }
+}
+
+impl HubInner {
+    fn engine_mut(&mut self) -> &mut GpuUiEngine {
+        let locale = &self.locale;
+        self.engine.get_or_insert_with(|| {
+            let mut engine = GpuUiEngine::new();
+            if !locale.is_empty() {
+                let _ = engine.text.set_locale(locale);
+            }
+            engine
+        })
     }
 }
 
@@ -279,8 +302,18 @@ impl SurfaceHub {
     }
 
     pub(super) fn set_locale(&self, locale: &str) {
+        let trimmed = locale.trim();
+        if trimmed.is_empty() {
+            return;
+        }
         let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&self.0);
-        if inner.engine.text.set_locale(locale) {
+        if inner.locale == trimmed {
+            return;
+        }
+        inner.locale = trimmed.to_owned();
+        if let Some(engine) = inner.engine.as_mut()
+            && engine.text.set_locale(trimmed)
+        {
             for entry in &mut inner.entries {
                 if entry.active {
                     entry.dirty = true;
@@ -323,6 +356,7 @@ pub(super) struct PendingFrame {
 
 pub struct SurfaceRenderer {
     surface: SurfaceId,
+    active: bool,
     requested: bool,
     visible_frame: bool,
     hidden_since: Option<Instant>,
@@ -336,6 +370,7 @@ impl SurfaceRenderer {
     pub fn new(surface: SurfaceId) -> Self {
         Self {
             surface,
+            active: false,
             requested: false,
             visible_frame: false,
             hidden_since: None,
@@ -347,6 +382,7 @@ impl SurfaceRenderer {
     }
 
     pub fn reset(&mut self) {
+        self.active = false;
         self.capture = None;
         self.pending_frame = None;
         self.visible_frame = false;
@@ -366,10 +402,17 @@ impl SurfaceRenderer {
             self.hidden_since = None;
             return;
         }
+        if !self.active && !self.visible_frame && self.capture.is_none() && self.pending_frame.is_none()
+        {
+            return;
+        }
         if let Some(backend) = backend.as_deref_mut() {
             backend.hide(kind);
         }
-        app.state::<SurfaceHub>().set_active(self.surface, false);
+        if self.active {
+            app.state::<SurfaceHub>().set_active(self.surface, false);
+            self.active = false;
+        }
         self.visible_frame = false;
         self.pending_frame = None;
         let now = Instant::now();
@@ -391,7 +434,10 @@ impl SurfaceRenderer {
 
     pub(super) fn request(&mut self, app: &AppHandle) -> Result<(), String> {
         self.requested = true;
-        app.state::<SurfaceHub>().set_active(self.surface, true);
+        if !self.active {
+            app.state::<SurfaceHub>().set_active(self.surface, true);
+            self.active = true;
+        }
         Ok(())
     }
 
@@ -406,7 +452,10 @@ impl SurfaceRenderer {
     ) -> Result<bool, String> {
         self.requested = true;
         let hub = app.state::<SurfaceHub>();
-        hub.set_active(self.surface, true);
+        if !self.active {
+            hub.set_active(self.surface, true);
+            self.active = true;
+        }
         self.published_key = hub.publish(app, self.surface, view, hovered, pressed)?;
         self.service(app, backend, kind)
     }
@@ -474,8 +523,16 @@ impl SurfaceRenderer {
 
         let (key, captured) = {
             let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&hub.0);
-            let HubInner { entries, engine } = &mut *inner;
-            let entry = &mut entries[self.surface.index()];
+            let inner = &mut *inner;
+            let locale = &inner.locale;
+            let engine = inner.engine.get_or_insert_with(|| {
+                let mut engine = GpuUiEngine::new();
+                if !locale.is_empty() {
+                    let _ = engine.text.set_locale(locale);
+                }
+                engine
+            });
+            let entry = &mut inner.entries[self.surface.index()];
             let Some(state) = entry.state.as_ref() else {
                 return Ok(false);
             };
@@ -598,8 +655,9 @@ pub(crate) fn render_ocr_result_direct(
 ) -> Result<(SurfaceLayout, frame::Captured), String> {
     let hub = app.state::<SurfaceHub>();
     let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&hub.0);
+    let engine = inner.engine_mut();
     let (layout, draw) = crate::vr_overlay::gpu_ui::views::passive::render_ocr_result(
-        &mut inner.engine.text,
+        &mut engine.text,
         key,
         dark,
         scene,
@@ -614,7 +672,7 @@ pub(crate) fn render_ocr_result_direct(
         }
         let (_, painter) = slot.as_mut().expect("painter initialized");
         let (shared_handle, _) =
-            painter.render(&mut target.target, &inner.engine.text.atlas, &draw)?;
+            painter.render(&mut target.target, &engine.text.atlas, &draw)?;
         Ok::<_, String>(shared_handle)
     })?;
     Ok((layout, frame::Captured { shared_handle }))

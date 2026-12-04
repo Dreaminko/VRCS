@@ -800,7 +800,7 @@ fn evaluate_probe(
     }
 }
 
-fn reset_detached_state(state: &mut WorkerState) {
+fn reset_detached_state(app: &AppHandle, state: &mut WorkerState) {
     lock_unpoisoned(&state.layout_edit).cancel_grab();
     if let Some(mut backend) = state.backend.take() {
         backend.hide_all();
@@ -820,6 +820,7 @@ fn reset_detached_state(state: &mut WorkerState) {
     }
     state.reset_headset();
     state.reset_dashboard();
+    super::surface::release_gpu(app);
     state.probe_ready = false;
     state.xr_session_ready = false;
 }
@@ -853,12 +854,13 @@ fn apply_waiting_runtime(
 }
 
 fn detach_to_waiting_runtime(
+    app: &AppHandle,
     state: &mut WorkerState,
     status: &mut VrOverlayStatus,
     detail: Option<String>,
     retry_delay: Duration,
 ) {
-    reset_detached_state(state);
+    reset_detached_state(app, state);
     status.hmd_present = false;
     apply_waiting_runtime(state, status, detail);
     let now = Instant::now();
@@ -867,12 +869,13 @@ fn detach_to_waiting_runtime(
 }
 
 fn detach_for_reconnect(
+    app: &AppHandle,
     state: &mut WorkerState,
     status: &mut VrOverlayStatus,
     error: String,
     immediate_probe: bool,
 ) {
-    reset_detached_state(state);
+    reset_detached_state(app, state);
     status.state = RuntimeState::Reconnecting;
     status.backend = None;
     status.reconnect_attempt = status.reconnect_attempt.saturating_add(1);
@@ -1073,6 +1076,7 @@ fn worker_loop(
                         if state.xr_session_ready {
                             tracing::warn!("OpenXR session did not become ready; reconnecting");
                             detach_for_reconnect(
+                                &app,
                                 &mut state,
                                 &mut status,
                                 "vr.openxr_session_stalled".into(),
@@ -1086,7 +1090,7 @@ fn worker_loop(
                                 );
                             }
                             let retry_delay = reconnect_backoff(state.xr_stall_count);
-                            detach_to_waiting_runtime(&mut state, &mut status, None, retry_delay);
+                            detach_to_waiting_runtime(&app, &mut state, &mut status, None, retry_delay);
                         }
                         update_status(&app, &shared_status, &status);
                     } else {
@@ -1099,6 +1103,7 @@ fn worker_loop(
                     if is_openxr_session_end(&error) {
                         tracing::info!(%error, "OpenXR session ended; waiting for VR runtime");
                         detach_to_waiting_runtime(
+                            &app,
                             &mut state,
                             &mut status,
                             None,
@@ -1106,7 +1111,7 @@ fn worker_loop(
                         );
                     } else {
                         tracing::warn!(%error, "OpenXR frame wait failed");
-                        detach_for_reconnect(&mut state, &mut status, error, true);
+                        detach_for_reconnect(&app, &mut state, &mut status, error, true);
                     }
                     update_status(&app, &shared_status, &status);
                     continue;
@@ -1412,6 +1417,7 @@ fn worker_loop(
                     if is_openxr_session_end(&error) {
                         tracing::info!(%error, "OpenXR session ended; waiting for VR runtime");
                         detach_to_waiting_runtime(
+                            &app,
                             &mut state,
                             &mut status,
                             None,
@@ -1419,7 +1425,7 @@ fn worker_loop(
                         );
                     } else {
                         tracing::warn!(%error, "OpenXR frame submission failed");
-                        detach_for_reconnect(&mut state, &mut status, error, true);
+                        detach_for_reconnect(&app, &mut state, &mut status, error, true);
                     }
                     update_status(&app, &shared_status, &status);
                     false
@@ -1479,7 +1485,7 @@ fn tick(
         state.session.quit();
         state.last_connect_error = None;
         state.xr_stall_count = 0;
-        detach_to_waiting_runtime(state, status, None, RECONNECT_INTERVAL);
+        detach_to_waiting_runtime(app, state, status, None, RECONNECT_INTERVAL);
         return;
     }
 
@@ -1494,6 +1500,7 @@ fn tick(
         if let Some(mut backend) = state.backend.take() {
             backend.hide_all();
         }
+        super::surface::release_gpu(app);
         state.selected_backend = None;
         state.probe_ready = false;
         state.probe_incompatibility = None;
@@ -1552,7 +1559,7 @@ fn tick(
         if snapshot.clear_incompatible_openvr {
             state.incompatible_openvr = None;
         }
-        state.next_probe = Instant::now() + RECONNECT_INTERVAL;
+        state.next_probe = Instant::now() + Duration::from_secs(5);
     }
     let openxr = state.backend.as_ref().map_or(
         state.selected_backend == Some(BackendKind::OpenXr),
@@ -1579,7 +1586,7 @@ fn tick(
         && (!state.probe_ready || !status.runtime_installed || !status.hmd_present);
     if waiting_runtime {
         state.xr_stall_count = 0;
-        reset_detached_state(state);
+        reset_detached_state(app, state);
         apply_waiting_runtime(state, status, state.probe_incompatibility.clone());
         return;
     }
@@ -1605,6 +1612,7 @@ fn tick(
                 }))
         {
             detach_to_waiting_runtime(
+                app,
                 state,
                 status,
                 state.probe_incompatibility.clone(),
@@ -1631,10 +1639,6 @@ fn tick(
                 }
                 let kind = backend.kind();
                 state.selected_backend = Some(kind);
-                #[cfg(windows)]
-                if let Ok(idx) = backend.surface_adapter_index() {
-                    super::surface::warm_gpu(idx);
-                }
                 state.backend = Some(backend);
                 state.last_connect_error = None;
                 state.probe_incompatibility = None;
@@ -1672,7 +1676,7 @@ fn tick(
                         state.last_connect_error = Some(error);
                     }
                     state.xr_stall_count = 0;
-                    detach_to_waiting_runtime(state, status, None, RECONNECT_INTERVAL);
+                    detach_to_waiting_runtime(app, state, status, None, RECONNECT_INTERVAL);
                     return;
                 }
                 ConnectFailureKind::Incompatible => {
@@ -1688,7 +1692,7 @@ fn tick(
                     }
                     state.xr_stall_count = 0;
                     state.probe_incompatibility = Some(error.clone());
-                    detach_to_waiting_runtime(state, status, Some(error), RECONNECT_INTERVAL);
+                    detach_to_waiting_runtime(app, state, status, Some(error), RECONNECT_INTERVAL);
                     return;
                 }
                 ConnectFailureKind::Transient => {
@@ -1708,7 +1712,7 @@ fn tick(
                     state.xr_session_ready = false;
                     status.last_error_detail = Some(error);
                     status.state = RuntimeState::Reconnecting;
-                    state.next_probe = Instant::now() + RECONNECT_INTERVAL;
+                    state.next_probe = Instant::now() + Duration::from_secs(5);
                     state.next_reconnect = Instant::now() + delay;
                     return;
                 }
@@ -1774,15 +1778,18 @@ fn tick(
         state.dashboard.ui.edit_dirty = edit.is_dirty();
         state.dashboard.ui.edit_saving = edit.is_saving();
         state.dashboard.ui.edit_error = edit.error.clone();
-        let labels = state
-            .dashboard_view
-            .as_ref()
-            .map(|view| view.labels.clone())
-            .unwrap_or_default();
-        (
-            edit.is_active(),
-            edit.surface_overlay(super::layout_edit::EditTarget::WristMenu, &labels),
-        )
+        let active = edit.is_active();
+        let overlay = if active {
+            if let Some(view) = state.dashboard_view.as_ref() {
+                edit.surface_overlay(super::layout_edit::EditTarget::WristMenu, &view.labels)
+            } else {
+                let labels = super::dashboard::DashboardLabels::default();
+                edit.surface_overlay(super::layout_edit::EditTarget::WristMenu, &labels)
+            }
+        } else {
+            None
+        };
+        (active, overlay)
     };
     #[cfg(windows)]
     {
@@ -1936,7 +1943,7 @@ fn tick(
             "VR Overlay resources failed; reconnecting"
         );
         state.backend = Some(backend);
-        detach_for_reconnect(state, status, error, true);
+        detach_for_reconnect(app, state, status, error, true);
     } else {
         state.backend = Some(backend);
     }
@@ -2373,11 +2380,16 @@ fn update_headset(
     let (edit_active, edit_revision, edit_visible, headset_cfg, world_override, edit_overlay) = {
         let edit = lock_unpoisoned(&state.layout_edit);
         let active = edit.is_active();
-        let labels = state
-            .dashboard_view
-            .as_ref()
-            .map(|view| view.labels.clone())
-            .unwrap_or_default();
+        let overlay = if active {
+            if let Some(view) = state.dashboard_view.as_ref() {
+                edit.surface_overlay(super::layout_edit::EditTarget::Headset, &view.labels)
+            } else {
+                let labels = super::dashboard::DashboardLabels::default();
+                edit.surface_overlay(super::layout_edit::EditTarget::Headset, &labels)
+            }
+        } else {
+            None
+        };
         (
             active,
             edit.revision,
@@ -2387,7 +2399,7 @@ fn update_headset(
                 .map(|draft| draft.headset.clone())
                 .unwrap_or_else(|| state.config.headset.clone()),
             edit.headset_world_override,
-            edit.surface_overlay(super::layout_edit::EditTarget::Headset, &labels),
+            overlay,
         )
     };
     #[cfg(not(any(windows, linux_vr)))]
@@ -2706,14 +2718,19 @@ fn update_wrist(
 #[cfg(any(windows, linux_vr))]
 fn update_edit_toolbar(app: &AppHandle, state: &mut WorkerState, backend: &mut Backend) {
     use super::surface_protocol::SurfaceView;
-    let labels = state
-        .dashboard_view
-        .as_ref()
-        .map(|view| view.labels.clone())
-        .unwrap_or_default();
     let (pose, view) = {
         let edit = lock_unpoisoned(&state.layout_edit);
-        (edit.toolbar_pose, edit.toolbar_view(&labels))
+        let view = if edit.toolbar_pose.is_some() {
+            if let Some(dv) = state.dashboard_view.as_ref() {
+                edit.toolbar_view(&dv.labels)
+            } else {
+                let labels = super::dashboard::DashboardLabels::default();
+                edit.toolbar_view(&labels)
+            }
+        } else {
+            None
+        };
+        (edit.toolbar_pose, view)
     };
     let origin = backend.ocr_tracking().ok().map(|t| t.2);
     let (Some(pose), Some(toolbar), Some(origin)) = (pose, view, origin) else {
@@ -2761,20 +2778,26 @@ fn render_wrist(
     let now = Instant::now();
     let (edit_active, edit_revision, edit_visible, wrist_cfg, edit_overlay) = {
         let edit = lock_unpoisoned(&state.layout_edit);
-        let labels = state
-            .dashboard_view
-            .as_ref()
-            .map(|view| view.labels.clone())
-            .unwrap_or_default();
+        let active = edit.is_active();
+        let overlay = if active {
+            if let Some(view) = state.dashboard_view.as_ref() {
+                edit.surface_overlay(super::layout_edit::EditTarget::Wrist, &view.labels)
+            } else {
+                let labels = super::dashboard::DashboardLabels::default();
+                edit.surface_overlay(super::layout_edit::EditTarget::Wrist, &labels)
+            }
+        } else {
+            None
+        };
         (
-            edit.is_active(),
+            active,
             edit.revision,
             edit.component_visible(super::layout_edit::EditTarget::Wrist),
             edit.draft
                 .as_ref()
                 .map(|draft| draft.wrist.clone())
                 .unwrap_or_else(|| state.config.wrist.clone()),
-            edit.surface_overlay(super::layout_edit::EditTarget::Wrist, &labels),
+            overlay,
         )
     };
     if edit_active && !edit_visible {

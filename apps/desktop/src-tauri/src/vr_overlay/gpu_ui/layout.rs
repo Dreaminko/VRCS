@@ -894,15 +894,14 @@ fn emit_node(
             } else {
                 shaped
             };
-            if alpha < 0.999 {
-                let mut cloned = final_shaped.clone();
-                for g in &mut cloned.glyphs {
-                    g.color = g.color.scale_alpha(alpha);
-                }
-                cloned.emit(ctx.draw, content_x, content_y, clip_rect, clip_radius);
-            } else {
-                final_shaped.emit(ctx.draw, content_x, content_y, clip_rect, clip_radius);
-            }
+            final_shaped.emit_with_alpha(
+                ctx.draw,
+                content_x,
+                content_y,
+                alpha,
+                clip_rect,
+                clip_radius,
+            );
         }
         NodeContent::Text { shaped: None, .. } => {}
         #[cfg(windows)]

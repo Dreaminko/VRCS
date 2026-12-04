@@ -22,8 +22,6 @@ use crate::vr_overlay::gpu_ui::ocr_scene::{
     LINE_HEIGHT, card_padding, layout_ocr_scene, quad_homography,
 };
 use crate::vr_overlay::gpu_ui::text::{TextEngine, TextStyle};
-#[cfg(windows)]
-use crate::vr_overlay::gpu_ui::theme::Color;
 use crate::vr_overlay::gpu_ui::theme::Theme;
 #[cfg(windows)]
 use crate::vr_overlay::ocr_plane::OcrScene;
@@ -391,7 +389,7 @@ pub fn render_headset(
     // Pre-measure notice height if present.
     let inner_w = w as f32 - 32.0 - 48.0 - 4.0; // outer pad 16*2, panel pad 24*2, border 2*2
     let notice_h = if let Some(n) = notice.filter(|n| !n.is_empty()) {
-        let s = text.shape_text(
+        let (_, height) = text.measure_wrapped_text(
             n,
             Some(inner_w),
             TextStyle {
@@ -403,7 +401,7 @@ pub fn render_headset(
                 ..Default::default()
             },
         );
-        s.height.min(120.0) + 16.0
+        height.min(120.0) + 16.0
     } else {
         0.0
     };
@@ -430,7 +428,7 @@ pub fn render_headset(
                 if lines == 1 {
                     text.measure_line_width(cand, size, 600) <= card_inner_w - 1.0
                 } else {
-                    let shaped = text.shape_text(
+                    let (mw, mh) = text.measure_wrapped_text(
                         cand,
                         Some(card_inner_w),
                         TextStyle {
@@ -442,7 +440,7 @@ pub fn render_headset(
                             ..Default::default()
                         },
                     );
-                    shaped.width <= card_inner_w + 1.0 && shaped.height <= max_h + 1.0
+                    mw <= card_inner_w + 1.0 && mh <= max_h + 1.0
                 }
             });
             fitted_langs.push(fitted);
@@ -859,7 +857,7 @@ pub fn render_ocr_result(
             12.0,
         ));
         let line_h = (card.font_size * LINE_HEIGHT).round();
-        let shaped = text.shape_text(
+        let shaped = text.shape_text_cached(
             &card.lines.join("\n"),
             Some((card.width - pad * 2.0).max(1.0)),
             TextStyle {
@@ -871,25 +869,20 @@ pub fn render_ocr_result(
                 ..Default::default()
             },
         );
-        for g in &shaped.glyphs {
-            let rect = [pad + g.x, pad + g.y, g.w, g.h];
-            if g.is_rgba {
-                instances.push(Instance::sprite_rgba8(
-                    rect,
-                    g.uv,
-                    Color::WHITE.with_alpha(g.color.a),
-                    local_clip,
-                    12.0,
-                ));
-            } else {
-                instances.push(Instance::mask_r8(rect, g.uv, g.color, local_clip, 12.0));
-            }
-        }
+        let mut card_draw = super::super::draw::DrawList {
+            width: 0,
+            height: 0,
+            instances,
+            mask_vertices: Vec::new(),
+            ocr_cards: Vec::new(),
+            capture_bounds: [0; 4],
+        };
+        shaped.emit_colored(&mut card_draw, pad, pad, theme.text, local_clip, 12.0);
         draw.ocr_cards.push(OcrCardDraw {
             width: card.width,
             height: card.height,
             quad: card.quad,
-            instances,
+            instances: card_draw.instances,
         });
     }
 

@@ -1313,6 +1313,13 @@ mod platform {
         }
 
         #[cfg(windows)]
+        pub fn release_ocr_staging(&mut self) {
+            if let Some(device) = &mut self.capture_resources.device {
+                device.release_staging();
+            }
+        }
+
+        #[cfg(windows)]
         pub fn any_ocr_result_visible(&self) -> bool {
             self.ocr_results.iter().flatten().any(|s| s.state.visible)
         }
@@ -2001,9 +2008,9 @@ mod platform {
     fn poll_runtime_events(system: &openvr_sys::VR_IVRSystem_FnTable) -> (bool, bool, bool) {
         let mut reset = false;
         let mut devices_changed = false;
-        let poll = system
-            .PollNextEvent
-            .expect("OpenVR event polling available");
+        let Some(poll) = system.PollNextEvent else {
+            return (false, reset, devices_changed);
+        };
         loop {
             let mut event = openvr_sys::VREvent_t::default();
             if !unsafe { poll(&mut event, std::mem::size_of_val(&event) as u32) } {
@@ -2023,10 +2030,8 @@ mod platform {
                 || event_type
                     == event_u32(openvr_sys::EVREventType_VREvent_TrackedDeviceRoleChanged);
             if event_type == event_u32(openvr_sys::EVREventType_VREvent_Quit) {
-                unsafe {
-                    system
-                        .AcknowledgeQuit_Exiting
-                        .expect("OpenVR quit acknowledgement available")();
+                if let Some(ack) = system.AcknowledgeQuit_Exiting {
+                    unsafe { ack() };
                 }
                 return (true, reset, devices_changed);
             }
@@ -3432,6 +3437,10 @@ impl Backend {
 
     pub fn clear_ocr_results(&mut self) {
         self.vr().clear_ocr_results();
+    }
+
+    pub fn release_ocr_staging(&mut self) {
+        self.vr().release_ocr_staging();
     }
 
     pub fn any_ocr_result_visible(&self) -> bool {
