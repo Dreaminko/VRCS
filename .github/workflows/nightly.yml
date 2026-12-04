@@ -37,6 +37,11 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          sparse-checkout: |
+            scripts/nightly-release.mjs
+            scripts/changelog-utils.mjs
+            scripts/find-release-ci.mjs
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -93,7 +98,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: release-windows-x64-vulkan
-          save-if: false
+          save-if: ${{ needs.detect.outputs.sha == github.sha }}
           workspaces: . -> .build
       - uses: actions/setup-node@v6
         with:
@@ -142,6 +147,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          sparse-checkout: |
+            scripts/nightly-release.mjs
+            scripts/changelog-utils.mjs
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v6
         with:
           node-version: '24'

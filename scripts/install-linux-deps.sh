@@ -35,5 +35,5 @@ $SUDO apt-get install -y --no-install-recommends \
   libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
   libpipewire-0.3-dev libspa-0.2-dev libdbus-1-dev libsecret-1-dev \
   libssl-dev "$libssl_pkg" libgomp1 libgbm-dev libegl1-mesa-dev libgl1-mesa-dev libvulkan1 \
-  cmake clang libclang-dev patchelf file dpkg-dev rpm rpm2cpio cpio squashfs-tools \
+  cmake clang lld libclang-dev patchelf file dpkg-dev rpm rpm2cpio cpio squashfs-tools \
   dbus-x11 xvfb xauth $extra_pkg "$libfuse_pkg" libopus0 pkexec polkitd

@@ -2,11 +2,15 @@
 param(
     [switch]$Vulkan,
     [switch]$CiVulkanOnly,
+    [switch]$Ci,
     [ValidateSet("all", "format", "clippy", "test")]
     [string]$Check = "all"
 )
 
 $ErrorActionPreference = "Stop"
+if ($Ci -and ($Vulkan -or $CiVulkanOnly)) {
+    throw "Ci cannot be combined with -Vulkan or -CiVulkanOnly"
+}
 if ($CiVulkanOnly -and -not $Vulkan) {
     throw "CiVulkanOnly requires -Vulkan"
 }
@@ -32,10 +36,14 @@ try {
         throw "Run Rust checks on Windows to include the desktop capture and overlay code"
     }
     if ($Check -in @("all", "clippy")) {
-        if ($Vulkan) {
-            Invoke-CargoCheck -CargoArguments @("clippy", "-p", "vrcs-core", "-p", "vrcs-desktop", "--all-targets", "--locked", "--features", "vulkan", "--", "-D", "warnings")
+        if ($Ci) {
+            Invoke-CargoCheck -CargoArguments @("clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings")
+            Invoke-CargoCheck -CargoArguments @("clippy", "-p", "vrcs-core", "-p", "vrcs-desktop", "--no-deps", "--all-targets", "--locked", "--features", "vulkan,vrcs-desktop/vr-preview", "--", "-D", "warnings")
+        }
+        elseif ($Vulkan) {
+            Invoke-CargoCheck -CargoArguments @("clippy", "-p", "vrcs-core", "-p", "vrcs-desktop", "--no-deps", "--all-targets", "--locked", "--features", "vulkan", "--", "-D", "warnings")
             if (-not $CiVulkanOnly) {
-                Invoke-CargoCheck -CargoArguments @("clippy", "-p", "player-audio-scan", "--all-targets", "--locked", "--", "-D", "warnings")
+                Invoke-CargoCheck -CargoArguments @("clippy", "-p", "player-audio-scan", "--no-deps", "--all-targets", "--locked", "--", "-D", "warnings")
             }
         }
         else {
@@ -44,7 +52,12 @@ try {
         }
     }
     if ($Check -in @("all", "test")) {
-        if ($CiVulkanOnly) {
+        if ($Ci) {
+            Invoke-CargoCheck -CargoArguments @("test", "--workspace", "--locked")
+            # Vulkan changes only the managed Qwen runtime; CPU CI runs the full suite.
+            Invoke-CargoCheck -CargoArguments @("test", "-p", "vrcs-core", "--locked", "--features", "vulkan", "asr::qwen_runtime::tests::")
+        }
+        elseif ($CiVulkanOnly) {
             # Vulkan changes only the managed Qwen runtime; CPU CI runs the full suite.
             Invoke-CargoCheck -CargoArguments @("test", "-p", "vrcs-core", "--locked", "--features", "vulkan", "asr::qwen_runtime::tests::")
         }

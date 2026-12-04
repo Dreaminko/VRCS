@@ -40,20 +40,35 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
-      - name: Install release contract tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends squashfs-tools rpm rpm2cpio cpio
-      - name: Test CI scripts
-        run: node --test scripts/test-ci-changes.mjs scripts/test-release-ci.mjs scripts/test-release-metadata.mjs
-      - name: Verify manifest versions
-        run: |
-          version="$(node -p 'JSON.parse(require("node:fs").readFileSync("apps/desktop/src-tauri/tauri.conf.json", "utf8")).version')"
-          node scripts/release-metadata.mjs check-version "$version"
       - name: Detect changed areas
         id: filter
         env:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           FULL_CHECK: ${{ inputs.full-check || false }}
         run: node scripts/ci-changes.mjs
+
+  ci-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.target-sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - name: Install release contract tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends squashfs-tools rpm rpm2cpio cpio
+      - name: Test CI scripts
+        run: node --test scripts/test-ci-changes.mjs scripts/test-release-ci.mjs scripts/test-release-metadata.mjs
+      - name: Test release metadata (PowerShell)
+        shell: pwsh
+        run: ./scripts/test-release-metadata.ps1
+      - name: Verify manifest versions
+        run: |
+          version="$(node -p 'JSON.parse(require("node:fs").readFileSync("apps/desktop/src-tauri/tauri.conf.json", "utf8")).version')"
+          node scripts/release-metadata.mjs check-version "$version"
 
   frontend:
     needs: changes
@@ -100,14 +115,6 @@ jobs:
       - name: Install pinned Rust toolchain
         run: rustup show
 
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "24"
-
-      - name: Test release metadata
-        shell: pwsh
-        run: ./scripts/test-release-metadata.ps1
-
       - name: Check Rust formatting
         shell: pwsh
         run: ./scripts/check-rust.ps1 -Check format
@@ -142,15 +149,11 @@ jobs:
 
       - name: Lint Rust
         shell: pwsh
-        run: |
-          ./scripts/check-rust.ps1 -Check clippy
-          ./scripts/check-rust.ps1 -Check clippy -Vulkan -CiVulkanOnly
+        run: ./scripts/check-rust.ps1 -Check clippy -Ci
 
       - name: Test Rust
         shell: pwsh
-        run: |
-          ./scripts/check-rust.ps1 -Check test
-          ./scripts/check-rust.ps1 -Check test -Vulkan -CiVulkanOnly
+        run: ./scripts/check-rust.ps1 -Check test -Ci
 
   linux:
     name: linux (${{ matrix.arch }})
@@ -167,7 +170,7 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/.build
       CARGO_BUILD_TARGET: ${{ matrix.arch }}-unknown-linux-gnu
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
     steps:
       - uses: actions/checkout@v7
         with:
@@ -183,7 +186,7 @@ jobs:
           cache: npm
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ci-linux-${{ matrix.arch }}-cpu-vulkan-v2
+          shared-key: ci-linux-${{ matrix.arch }}-cpu-vulkan-v3
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           workspaces: . -> .build
       - run: npm ci
@@ -191,9 +194,8 @@ jobs:
       - name: Check native CPU and Vulkan backends and test CPU
         run: |
           cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo clippy -p vrcs-desktop --no-deps --all-targets --locked --features vr-preview -- -D warnings
+          cargo clippy -p vrcs-core -p vrcs-desktop --no-deps --all-targets --locked --features vulkan,vrcs-desktop/vr-preview -- -D warnings
           dbus-run-session -- xvfb-run -a cargo test --workspace --locked
-          cargo clippy -p vrcs-core -p vrcs-desktop --no-deps --all-targets --locked --features vulkan -- -D warnings
           cargo test -p vrcs-core --locked --features vulkan asr::qwen_runtime::tests::
       - name: Build and load native ONNX runtime and verify packages
         run: node scripts/build-linux-release.mjs --preview --verify-packages --skip-frontend-build --max-glibc 2.39
@@ -204,9 +206,10 @@ jobs:
             preview-artifacts/*.runtime.json
             preview-artifacts/*.ldd.txt
           if-no-files-found: error
+          retention-days: 7
 
   gate:
-    needs: [changes, frontend, rustfmt, rust, linux]
+    needs: [changes, ci-scripts, frontend, rustfmt, rust, linux]
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -214,6 +217,7 @@ jobs:
       - name: Fail if a required check did not succeed
         if: >-
           ${{ needs.changes.result != 'success' ||
+              needs.ci-scripts.result != 'success' ||
               contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||
               (needs.changes.outputs.rust == 'true' &&
                 (needs.rustfmt.result != 'success' || needs.rust.result != 'success' || needs.linux.result != 'success')) ||

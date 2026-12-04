@@ -15,6 +15,7 @@ if (host !== triple) throw new Error(`Native Rust host ${triple} required; got $
 const preview = process.argv.includes("--preview");
 const verifyPackages = process.argv.includes("--verify-packages");
 const skipFrontendBuild = process.argv.includes("--skip-frontend-build");
+const skipSystemPackageSelfTest = process.argv.includes("--skip-system-package-self-test");
 const requireSigned = process.argv.includes("--require-signed");
 const signed = Boolean(process.env.TAURI_SIGNING_PRIVATE_KEY?.trim());
 if ((requireSigned || signed) && !process.env.TAURI_UPDATER_PUBLIC_KEY?.trim()) throw new Error("Updater public key required for signed release");
@@ -459,7 +460,7 @@ try {
     // Keep post-package self-tests serial so concurrent xvfb-run instances never collide on X displays.
     for (const { channel, extracted } of bundledResults) {
       if (channel === "appimage") selfTest(join(extracted, "squashfs-root", "AppRun"), join(extracted, "squashfs-root"));
-      else selfTest(join(extracted, "usr/bin/vrcs-desktop"), join(extracted, "usr/bin"));
+      else if (!skipSystemPackageSelfTest) selfTest(join(extracted, "usr/bin/vrcs-desktop"), join(extracted, "usr/bin"));
     }
   }
 } finally {

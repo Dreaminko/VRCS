@@ -36,9 +36,14 @@ try {
         "clippy -p vrcs-desktop --no-deps --all-targets --locked --features vr-preview -- -D warnings"
     )
     $cpuTestCalls = @("test --workspace --locked")
-    $vulkanClippyCoreDesktop = "clippy -p vrcs-core -p vrcs-desktop --all-targets --locked --features vulkan -- -D warnings"
-    $vulkanClippyScan = "clippy -p player-audio-scan --all-targets --locked -- -D warnings"
+    $vulkanClippyCoreDesktop = "clippy -p vrcs-core -p vrcs-desktop --no-deps --all-targets --locked --features vulkan -- -D warnings"
+    $vulkanClippyScan = "clippy -p player-audio-scan --no-deps --all-targets --locked -- -D warnings"
     $ciVulkanTestCalls = @("test -p vrcs-core --locked --features vulkan asr::qwen_runtime::tests::")
+    $ciClippyCalls = @(
+        "clippy --workspace --all-targets --locked -- -D warnings",
+        "clippy -p vrcs-core -p vrcs-desktop --no-deps --all-targets --locked --features vulkan,vrcs-desktop/vr-preview -- -D warnings"
+    )
+    $ciTestCalls = $cpuTestCalls + $ciVulkanTestCalls
 
     Assert-Calls -Arguments @{ Check = "format"; Vulkan = $true } -ExpectedCalls @($fmtCall)
     Assert-Calls -Arguments @{ Check = "clippy" } -ExpectedCalls $cpuClippyCalls
@@ -54,6 +59,23 @@ try {
     Assert-Calls -Arguments @{ Check = "test"; Vulkan = $true; CiVulkanOnly = $true } -ExpectedCalls $ciVulkanTestCalls
     Assert-Calls -Arguments @{ Check = "all"; Vulkan = $true; CiVulkanOnly = $true } -ExpectedCalls (@($fmtCall, $vulkanClippyCoreDesktop) + $ciVulkanTestCalls)
     Assert-Calls -Arguments @{} -ExpectedCalls (@($fmtCall) + $cpuClippyCalls + $cpuTestCalls)
+    Assert-Calls -Arguments @{ Check = "format"; Ci = $true } -ExpectedCalls @($fmtCall)
+    Assert-Calls -Arguments @{ Check = "clippy"; Ci = $true } -ExpectedCalls $ciClippyCalls
+    Assert-Calls -Arguments @{ Check = "test"; Ci = $true } -ExpectedCalls $ciTestCalls
+    Assert-Calls -Arguments @{ Check = "all"; Ci = $true } -ExpectedCalls (@($fmtCall) + $ciClippyCalls + $ciTestCalls)
+
+    foreach ($invalidCiArgs in @(@{ Ci = $true; Vulkan = $true }, @{ Ci = $true; CiVulkanOnly = $true })) {
+        $script:cargoCalls.Clear()
+        $caughtInvalidCi = $false
+        try { & $checkScript @invalidCiArgs }
+        catch {
+            if ($_.Exception.Message -notlike "*Ci cannot be combined*") { throw }
+            $caughtInvalidCi = $true
+        }
+        if (-not $caughtInvalidCi -or $script:cargoCalls.Count -ne 0) {
+            throw "Combined -Ci and Vulkan flags must fail before running Cargo"
+        }
+    }
 
     $script:cargoCalls.Clear()
     $caughtMissingVulkan = $false
@@ -98,6 +120,22 @@ try {
             }
             if (-not $caughtFailure -or $script:cargoCalls.Count -ne $failedCall) {
                 throw "A failed CI Vulkan command $failedCall must propagate its failure"
+            }
+            if ((Get-Location).Path -ne $locationBefore) { throw "CI checks must restore the caller's directory" }
+        }
+
+        for ($failedCall = 2; $failedCall -le 5; $failedCall++) {
+            $script:cargoCalls.Clear()
+            $script:failCallNumber = $failedCall
+            $caughtFailure = $false
+            $locationBefore = (Get-Location).Path
+            try { & $checkScript -Ci }
+            catch {
+                if ($_.Exception.Message -notlike "*failed with exit code 17*") { throw }
+                $caughtFailure = $true
+            }
+            if (-not $caughtFailure -or $script:cargoCalls.Count -ne $failedCall) {
+                throw "A failed -Ci command $failedCall must propagate its failure"
             }
             if ((Get-Location).Path -ne $locationBefore) { throw "CI checks must restore the caller's directory" }
         }

@@ -136,12 +136,38 @@ function Invoke-ReleaseBuild {
     if (-not (Test-Path -LiteralPath $desktopExecutable -PathType Leaf)) {
         throw "Built desktop executable not found: $desktopExecutable"
     }
-    $selfTest = Start-Process -FilePath $desktopExecutable -ArgumentList "--release-self-test" -PassThru -WindowStyle Hidden
-    if (-not $selfTest.WaitForExit(120000)) {
-        try { $selfTest.Kill() } catch {}
-        throw "$Label release self-test timed out after 120 seconds"
+    $selfTestLogId = [Guid]::NewGuid().ToString("N")
+    $selfTestStdout = Join-Path ([System.IO.Path]::GetTempPath()) "vrcs-self-test-$selfTestLogId.stdout.log"
+    $selfTestStderr = Join-Path ([System.IO.Path]::GetTempPath()) "vrcs-self-test-$selfTestLogId.stderr.log"
+    try {
+        $selfTest = Start-Process -FilePath $desktopExecutable -ArgumentList "--release-self-test" -PassThru -WindowStyle Hidden `
+            -RedirectStandardOutput $selfTestStdout -RedirectStandardError $selfTestStderr
+        $exited = $selfTest.WaitForExit(120000)
+        if (-not $exited) {
+            try { $selfTest.Kill() } catch {}
+            try { $selfTest.WaitForExit(5000) | Out-Null } catch {}
+        }
+        if (-not $exited -or $selfTest.ExitCode -ne 0) {
+            foreach ($logStream in @(
+                @{ Name = "stdout"; Path = $selfTestStdout },
+                @{ Name = "stderr"; Path = $selfTestStderr }
+            )) {
+                if (Test-Path -LiteralPath $logStream.Path -PathType Leaf) {
+                    $content = (Get-Content -LiteralPath $logStream.Path -Raw).Trim()
+                    if (-not [string]::IsNullOrWhiteSpace($content)) {
+                        Write-Host "[$Label self-test $($logStream.Name)]`n$content"
+                    }
+                }
+            }
+            if (-not $exited) {
+                throw "$Label release self-test timed out after 120 seconds"
+            }
+            throw "$Label release self-test failed with exit code $($selfTest.ExitCode)"
+        }
     }
-    if ($selfTest.ExitCode -ne 0) { throw "$Label release self-test failed with exit code $($selfTest.ExitCode)" }
+    finally {
+        Remove-Item -LiteralPath $selfTestStdout, $selfTestStderr -Force -ErrorAction SilentlyContinue
+    }
 
     $installers = @(Get-ChildItem -LiteralPath $bundleRoot -Filter "*.exe" -File)
     if ($installers.Count -ne 1) {

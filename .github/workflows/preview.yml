@@ -2,6 +2,15 @@ name: Preview
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Target platform(s) to build
+        type: choice
+        default: all
+        options:
+          - all
+          - windows
+          - linux
 
 concurrency:
   group: preview-${{ github.ref }}
@@ -12,6 +21,7 @@ permissions:
 
 jobs:
   windows-x64:
+    if: ${{ (inputs.platform || 'all') == 'all' || inputs.platform == 'windows' }}
     runs-on: windows-2022
     timeout-minutes: 45
     env:
@@ -63,13 +73,36 @@ jobs:
           This unsigned debug build has no automatic updates and uses the existing VRCS data directory.
           Close VRCS before starting the preview.
           "@ | Set-Content -LiteralPath "$artifactRoot/README.txt" -Encoding utf8
-          $process = Start-Process -FilePath "$artifactRoot/VRCS-preview.exe" -ArgumentList "--release-self-test" -WorkingDirectory $artifactRoot -PassThru -WindowStyle Hidden
-          if (-not $process.WaitForExit(120000)) {
-            try { $process.Kill() } catch {}
-            throw "Preview self-test timed out after 120 seconds"
+          $selfTestStdout = Join-Path $env:RUNNER_TEMP "preview-self-test.stdout.log"
+          $selfTestStderr = Join-Path $env:RUNNER_TEMP "preview-self-test.stderr.log"
+          try {
+            $process = Start-Process -FilePath "$artifactRoot/VRCS-preview.exe" -ArgumentList "--release-self-test" -WorkingDirectory $artifactRoot -PassThru -WindowStyle Hidden `
+              -RedirectStandardOutput $selfTestStdout -RedirectStandardError $selfTestStderr
+            $exited = $process.WaitForExit(120000)
+            if (-not $exited) {
+              try { $process.Kill() } catch {}
+              try { $process.WaitForExit(5000) | Out-Null } catch {}
+            }
+            if (-not $exited -or $process.ExitCode -ne 0) {
+              foreach ($logStream in @(
+                @{ Name = "stdout"; Path = $selfTestStdout },
+                @{ Name = "stderr"; Path = $selfTestStderr }
+              )) {
+                if (Test-Path -LiteralPath $logStream.Path -PathType Leaf) {
+                  $content = (Get-Content -LiteralPath $logStream.Path -Raw).Trim()
+                  if (-not [string]::IsNullOrWhiteSpace($content)) {
+                    Write-Host "[preview self-test $($logStream.Name)]`n$content"
+                  }
+                }
+              }
+              if (-not $exited) {
+                throw "Preview self-test timed out after 120 seconds"
+              }
+              throw "Preview self-test failed with exit code $($process.ExitCode)"
+            }
           }
-          if ($process.ExitCode -ne 0) {
-            throw "Preview self-test failed with exit code $($process.ExitCode)"
+          finally {
+            Remove-Item -LiteralPath $selfTestStdout, $selfTestStderr -Force -ErrorAction SilentlyContinue
           }
 
       - uses: actions/upload-artifact@v7
@@ -81,6 +114,7 @@ jobs:
 
   linux:
     name: linux (${{ matrix.arch }})
+    if: ${{ (inputs.platform || 'all') == 'all' || inputs.platform == 'linux' }}
     strategy:
       fail-fast: false
       matrix:
@@ -92,7 +126,7 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/.build
       CARGO_BUILD_TARGET: ${{ matrix.arch }}-unknown-linux-gnu
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
     steps:
       - uses: actions/checkout@v7
         with:
@@ -107,7 +141,7 @@ jobs:
         run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ci-linux-${{ matrix.arch }}-cpu-vulkan-v2
+          shared-key: ci-linux-${{ matrix.arch }}-cpu-vulkan-v3
           save-if: false
           workspaces: . -> .build
       - run: npm ci
