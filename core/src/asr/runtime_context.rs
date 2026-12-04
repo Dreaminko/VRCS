@@ -64,7 +64,10 @@ pub(crate) enum AsrContextCapability {
 }
 
 pub(crate) fn capability_for_backend(backend: &str) -> AsrContextCapability {
-    if backend == providers::SERVICE_QWEN_LIVE_TRANSLATE {
+    if matches!(
+        backend,
+        providers::SERVICE_QWEN_LIVE_TRANSLATE | providers::SERVICE_GEMINI_LIVE_TRANSLATE
+    ) {
         return AsrContextCapability::LivePhrases;
     }
     if providers::recognition_service(backend)
@@ -396,6 +399,24 @@ mod tests {
                 .asr_config
                 .live_translation_phrases
                 .contains_key("Starlight Bar")
+        );
+
+        let gemini_asr = AsrConfig {
+            backend: providers::SERVICE_GEMINI_LIVE_TRANSLATE.into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            capability_for_backend(&gemini_asr.backend),
+            AsrContextCapability::LivePhrases
+        );
+        let gemini_prepared = source.prepare(&gemini_asr);
+        assert_eq!(
+            gemini_prepared.asr_config.live_translation_phrases["Alice"],
+            "アリス"
+        );
+        assert_eq!(
+            gemini_prepared.asr_config.live_translation_phrases["Bob"],
+            "Bob"
         );
     }
 

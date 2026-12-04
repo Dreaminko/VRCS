@@ -551,14 +551,14 @@ const GEMINI_SERVICES: &[ProviderServiceDefinition] = &[
     ),
     recognition_service_definition(
         SERVICE_GEMINI_LIVE_TRANSLATE,
-        "Gemini Live Translate (Preview)",
+        "Gemini Live Translate",
         ServiceAdapter::GeminiLiveTranslate,
         RecognitionServiceSpec {
             transport: RecognitionTransport::RealtimeStream,
             language_mode: RecognitionLanguageSupport::AutoOnly,
             partial_results: true,
-            models: &["gemini-3.5-live-translate-preview"],
-            context_max_chars: None,
+            models: &["gemini-4-live-translate"],
+            context_max_chars: Some(2_000),
             support: SupportLevel::Native,
         },
     ),

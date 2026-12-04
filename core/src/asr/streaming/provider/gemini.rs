@@ -19,7 +19,7 @@ pub(super) fn build_request(key: &str) -> Result<Request<()>, String> {
     url.query_pairs_mut().append_pair("key", key);
     url.as_str()
         .into_client_request()
-        .map_err(|error| format!("Invalid Gemini transcription request: {error}"))
+        .map_err(|_| "Invalid Gemini transcription request".to_string())
 }
 
 pub(super) fn setup(config: &AsrConfig) -> Result<Value, String> {

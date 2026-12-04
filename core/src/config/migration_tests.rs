@@ -1415,3 +1415,26 @@ fn migrates_v49_default_vision_max_output_tokens_to_unlimited_while_preserving_c
     assert_eq!(migrated_custom.vision.image_max_edge, 2048);
     assert_eq!(migrated_custom.vision.image_max_bytes, 4_194_304);
 }
+
+#[test]
+fn migrates_v50_gemini_live_translate_preview_to_v4_while_preserving_custom_model() {
+    let mut raw = serde_json::to_value(AppConfig::default()).unwrap();
+    raw["schema_version"] = serde_json::json!(50);
+    raw["asr"]["service_settings"]["gemini_live_translate"]["model"] =
+        serde_json::json!("gemini-3.5-live-translate-preview");
+
+    let migrated = config_from_value(&raw).unwrap();
+    assert_eq!(migrated.schema_version, SCHEMA_VERSION);
+    assert_eq!(
+        migrated.asr.service_settings["gemini_live_translate"].model,
+        "gemini-4-live-translate"
+    );
+
+    raw["asr"]["service_settings"]["gemini_live_translate"]["model"] =
+        serde_json::json!("gemini-custom-live");
+    let custom = config_from_value(&raw).unwrap();
+    assert_eq!(
+        custom.asr.service_settings["gemini_live_translate"].model,
+        "gemini-custom-live"
+    );
+}

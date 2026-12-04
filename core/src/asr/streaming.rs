@@ -482,6 +482,21 @@ async fn run_with_reconnect(
     .await;
 }
 
+fn is_permanent_failure(detail: &str) -> bool {
+    let lower = detail.to_ascii_lowercase();
+    [
+        "401",
+        "403",
+        "unauthorized",
+        "forbidden",
+        "invalidapikey",
+        "invalid_api_key",
+        "api key contains invalid characters",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_with_reconnect_context(
     provider: Provider,
@@ -499,6 +514,7 @@ async fn run_with_reconnect_context(
 ) {
     let report_failure = async |fallback: &'static str, detail: String| {
         let exhausted = alibaba_quota::exhausted(&detail);
+        let permanent = exhausted || is_permanent_failure(&detail);
         let (code, detail) = if exhausted {
             (
                 alibaba_quota::ERROR_CODE,
@@ -515,7 +531,7 @@ async fn run_with_reconnect_context(
                 detail,
             })
             .await;
-        exhausted
+        permanent
     };
     let mut active = initial_prepared;
     let mut config = active
@@ -527,6 +543,7 @@ async fn run_with_reconnect_context(
     let mut backoff = Duration::from_millis(500);
     let mut replay = VecDeque::new();
     let mut last_intra_refresh = None;
+    let mut gemini_resumption_handle: Option<String> = None;
     loop {
         let context_state = context_source
             .as_ref()
@@ -551,6 +568,7 @@ async fn run_with_reconnect_context(
             &mut stop,
             &mut replay,
             context_state,
+            Some(&mut gemini_resumption_handle),
         )
         .await;
         let (is_refresh, outcome) = match outcome {
@@ -566,9 +584,12 @@ async fn run_with_reconnect_context(
                     config = next.asr_config.clone();
                     active = Some(next);
                 }
+                gemini_resumption_handle = None;
                 (true, Err(String::new()))
             }
+            Ok(SessionEnd::ResumeHandoff) => (true, Err(String::new())),
             Ok(SessionEnd::Idle(mut resume)) => {
+                gemini_resumption_handle = None;
                 while !resume.ready && !*stop.borrow() && !resume.closed {
                     tokio::select! {
                         _ = stop.changed() => {}
@@ -661,6 +682,7 @@ async fn run_with_reconnect_context(
             reconnect::ReconnectBuffer::default()
         };
         let mut immediate_refresh = is_refresh;
+        let mut resumption_for_reconnect = gemini_resumption_handle.take();
         let connection = loop {
             if !immediate_refresh && quota.is_some() && config.single_speaker {
                 // An idle player's closed socket should not consume another
@@ -678,11 +700,20 @@ async fn run_with_reconnect_context(
             } else {
                 backoff
             };
+            let attempt_resumption = resumption_for_reconnect.take();
             let attempt = async {
                 if !wait_before_attempt.is_zero() {
                     tokio::time::sleep(wait_before_attempt).await;
                 }
-                connect_initialized(provider, &config, &profile, silence_seconds, &key).await
+                connect_initialized_with_resumption(
+                    provider,
+                    &config,
+                    &profile,
+                    silence_seconds,
+                    &key,
+                    attempt_resumption.as_deref(),
+                )
+                .await
             };
             let result = tokio::select! {
                 result = reconnect::buffer_until(attempt, &mut audio, &mut pending) => result,
@@ -719,6 +750,7 @@ enum SessionEnd {
     QuestionFinished,
     Idle(idle::ResumeBuffer),
     RefreshContext,
+    ResumeHandoff,
 }
 
 struct SessionContextState<'a> {
@@ -797,6 +829,7 @@ async fn run_session(
         stop,
         &mut VecDeque::new(),
         None,
+        None,
     )
     .await
 }
@@ -812,6 +845,7 @@ async fn run_session_buffered(
     stop: &mut watch::Receiver<bool>,
     replay: &mut VecDeque<StreamingInput>,
     context_state: Option<SessionContextState<'_>>,
+    resumption_handle: Option<&mut Option<String>>,
 ) -> Result<SessionEnd, String> {
     let mut normalization = NormalizationState::default();
     let outcome = run_session_inner(
@@ -826,6 +860,7 @@ async fn run_session_buffered(
             stop,
             replay,
             context_state,
+            resumption_handle,
         },
     )
     .await;
@@ -847,6 +882,7 @@ struct SessionIo<'a> {
     stop: &'a mut watch::Receiver<bool>,
     replay: &'a mut VecDeque<StreamingInput>,
     context_state: Option<SessionContextState<'a>>,
+    resumption_handle: Option<&'a mut Option<String>>,
 }
 
 async fn run_session_inner(
@@ -863,6 +899,7 @@ async fn run_session_inner(
         stop,
         replay,
         mut context_state,
+        mut resumption_handle,
     } = io;
     let mut audio_buffer = Vec::with_capacity(2048);
     let mut audio_head = 0usize;
@@ -871,13 +908,15 @@ async fn run_session_inner(
     let mut last_active_audio_at = Instant::now() - CONTEXT_REFRESH_DEBOUNCE;
     let mut pending_room_switch = false;
     let mut intra_change_since: Option<Instant> = None;
+    let mut handoff_pending: Option<Instant> = None;
     let mut activity = idle::Activity::default();
     let mut translation_tick = tokio::time::interval(Duration::from_millis(100));
     let mut context_tick = tokio::time::interval(Duration::from_millis(250));
     let server_vad_idle = tokio::time::sleep(idle::IDLE_DURATION);
     tokio::pin!(server_vad_idle);
     loop {
-        let refresh_pending = pending_room_switch || intra_change_since.is_some();
+        let refresh_pending =
+            pending_room_switch || intra_change_since.is_some() || handoff_pending.is_some();
         tokio::select! {
             _ = translation_tick.tick(), if provider.segmentation_mode() == SegmentationMode::Continuous => {
                 if let Some(event) = provider.poll_translation(config, normalization) {
@@ -953,6 +992,25 @@ async fn run_session_inner(
                 if safe_boundary && timing_ready {
                     let _ = socket.close(None).await;
                     return Ok(SessionEnd::RefreshContext);
+                }
+                if let Some(since) = handoff_pending
+                    && ((!in_transcript
+                        && audio_head == audio_buffer.len()
+                        && last_active_audio_at.elapsed() >= Duration::from_millis(500))
+                        || since.elapsed() >= Duration::from_secs(20))
+                {
+                    flush_audio_buffer(provider, socket, &mut audio_buffer, &mut audio_head).await?;
+                    finish_aligned(
+                        provider,
+                        socket,
+                        config,
+                        task_id,
+                        normalization,
+                        events,
+                        pending_audio,
+                    )
+                    .await?;
+                    return Ok(SessionEnd::ResumeHandoff);
                 }
             }
             _ = async { if provider.segmentation_mode() != SegmentationMode::Continuous || !*stop.borrow() { let _ = stop.changed().await; } } => {
@@ -1078,13 +1136,22 @@ async fn run_session_inner(
             }
             message = receive_event(provider, socket) => {
                 let value = message?;
+                if let Some(handle) = provider.resumption_handle(&value)
+                    && let Some(slot) = resumption_handle.as_deref_mut()
+                {
+                    *slot = Some(handle);
+                }
+                if provider.is_go_away(&value) && handoff_pending.is_none() {
+                    tracing::info!("Gemini Live Translate received goAway; scheduling graceful resumption");
+                    handoff_pending = Some(Instant::now());
+                }
                 if provider == Provider::OpenAiLiveTranslate && provider.is_finished(&value) {
                     if let Some(event) = provider.finish_translation(config, normalization) {
                         let _ = events.send(event).await;
                     }
                     return Err("OpenAI closed the translation session".into());
                 }
-                let source_len = normalization.live_source_len();
+                let activity_before = normalization.live_activity_count();
                 if let Some(event) = provider.normalize_event(config, &value, normalization)? {
                     if matches!(&event, CloudEvent::Partial { .. } | CloudEvent::Final { .. }) {
                         last_active_audio_at = Instant::now();
@@ -1094,8 +1161,10 @@ async fn run_session_inner(
                                 .reset(tokio::time::Instant::now() + idle::IDLE_DURATION);
                         }
                     }
-                    // Actual source transcript growth protects quiet speech missed by local VAD.
-                    if provider.segmentation_mode() == SegmentationMode::Continuous && normalization.live_source_len() > source_len {
+                    // Actual transcript growth protects quiet speech missed by local VAD.
+                    if provider.segmentation_mode() == SegmentationMode::Continuous
+                        && normalization.live_activity_count() > activity_before
+                    {
                         activity.push(0, true);
                         last_active_audio_at = Instant::now();
                     }
@@ -1185,13 +1254,39 @@ async fn connect_initialized(
     silence_seconds: f64,
     key: &str,
 ) -> Result<(Socket, Option<String>), String> {
+    connect_initialized_with_resumption(provider, config, profile, silence_seconds, key, None).await
+}
+
+async fn connect_initialized_with_resumption(
+    provider: Provider,
+    config: &AsrConfig,
+    profile: &ApiProfile,
+    silence_seconds: f64,
+    key: &str,
+    resumption_handle: Option<&str>,
+) -> Result<(Socket, Option<String>), String> {
     let quota = rate_limit::gate(config, profile);
     if let Some(quota) = &quota {
         quota.acquire().await?;
     }
-    let result = connect_admitted(provider, config, profile, silence_seconds, key)
-        .await
-        .map_err(|detail| alibaba_quota::with_context(detail, config, profile));
+    let result = match connect_admitted(
+        provider,
+        config,
+        profile,
+        silence_seconds,
+        key,
+        resumption_handle,
+    )
+    .await
+    {
+        Ok(connection) => Ok(connection),
+        Err(error) if resumption_handle.is_some() => {
+            tracing::warn!(%error, "Gemini session resumption failed; falling back to fresh session");
+            connect_admitted(provider, config, profile, silence_seconds, key, None).await
+        }
+        Err(error) => Err(error),
+    }
+    .map_err(|detail| alibaba_quota::with_context(detail, config, profile));
     if let (Some(quota), Err(detail)) = (&quota, &result) {
         quota.failed(detail);
     }
@@ -1204,6 +1299,7 @@ async fn connect_admitted(
     profile: &ApiProfile,
     silence_seconds: f64,
     key: &str,
+    resumption_handle: Option<&str>,
 ) -> Result<(Socket, Option<String>), String> {
     let mut socket = tokio::time::timeout(
         Duration::from_secs(10),
@@ -1212,7 +1308,12 @@ async fn connect_admitted(
     .await
     .map_err(|_| "Timed out while connecting to cloud recognition service".to_string())??;
     let task_id = provider.task_id();
-    let update = provider.start_message(config, silence_seconds, task_id.as_deref())?;
+    let update = provider.start_message_with_resumption(
+        config,
+        silence_seconds,
+        task_id.as_deref(),
+        resumption_handle,
+    )?;
     initialize_socket(provider, &mut socket, update).await?;
     Ok((socket, task_id))
 }
@@ -1454,6 +1555,11 @@ async fn finish(
     finish_aligned(provider, socket, config, task_id, state, events, had_audio).await
 }
 
+fn has_gemini_transcription(value: &Value) -> bool {
+    value.pointer("/serverContent/inputTranscription").is_some()
+        || value.pointer("/serverContent/outputTranscription").is_some()
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn finish_aligned(
     provider: Provider,
@@ -1464,13 +1570,107 @@ async fn finish_aligned(
     events: &mpsc::Sender<CloudEvent>,
     had_audio: bool,
 ) -> Result<(), String> {
-    if provider == Provider::GeminiLiveTranslate && had_audio {
-        // The continuous translator needs audio frames to emit its buffered tail.
-        // audioStreamEnd alone did not flush the final words in live probes.
-        for _ in 0..5 {
-            send_audio(provider, socket, &[0.0; 1600]).await?;
-            tokio::time::sleep(Duration::from_millis(100)).await;
+    if provider == Provider::GeminiLiveTranslate {
+        let mut socket_closed = false;
+        if had_audio {
+            let mut silent_frames = 0usize;
+            let mut empty_heartbeats = 0usize;
+            let mut last_text_at = tokio::time::Instant::now();
+            let mut silence_tick = tokio::time::interval(Duration::from_millis(100));
+            silence_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            while silent_frames < 25
+                && !(silent_frames >= 5
+                    && (empty_heartbeats >= 2
+                        || last_text_at.elapsed() >= Duration::from_millis(1500)))
+            {
+                tokio::select! {
+                    _ = silence_tick.tick() => {
+                        if send_audio(provider, socket, &[0.0; 1600]).await.is_err() {
+                            socket_closed = true;
+                            break;
+                        }
+                        silent_frames += 1;
+                    }
+                    message = receive_event(provider, socket) => {
+                        let Ok(value) = message else {
+                            socket_closed = true;
+                            break;
+                        };
+                        let activity_before = state.live_activity_count();
+                        match provider.normalize_event(config, &value, state) {
+                            Ok(Some(event)) => {
+                                if state.live_activity_count() > activity_before {
+                                    empty_heartbeats = 0;
+                                    last_text_at = tokio::time::Instant::now();
+                                } else if has_gemini_transcription(&value) {
+                                    empty_heartbeats += 1;
+                                }
+                                let _ = events.send(event).await;
+                            }
+                            Ok(None) => {
+                                if has_gemini_transcription(&value) {
+                                    empty_heartbeats += 1;
+                                }
+                            }
+                            Err(_) => {
+                                socket_closed = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
         }
+        if !socket_closed
+            && let Some(message) = provider.finish_message(task_id)
+            && send_ws_message(socket, message, "Failed to close cloud recognition session")
+                .await
+                .is_err()
+        {
+            socket_closed = true;
+        }
+        if !socket_closed {
+            let idle_wait = if had_audio {
+                Duration::from_millis(2000)
+            } else {
+                Duration::from_millis(500)
+            };
+            let idle_deadline = tokio::time::sleep(idle_wait);
+            let total_deadline = tokio::time::sleep(Duration::from_secs(10));
+            tokio::pin!(idle_deadline);
+            tokio::pin!(total_deadline);
+            loop {
+                tokio::select! {
+                    _ = &mut total_deadline => break,
+                    _ = &mut idle_deadline => break,
+                    message = receive_event(provider, socket) => {
+                        let Ok(value) = message else { break; };
+                        let activity_before = state.live_activity_count();
+                        match provider.normalize_event(config, &value, state) {
+                            Ok(Some(event)) => {
+                                let _ = events.send(event).await;
+                            }
+                            Ok(None) => {}
+                            Err(_) => break,
+                        }
+                        if state.live_activity_count() > activity_before {
+                            idle_deadline
+                                .as_mut()
+                                .reset(tokio::time::Instant::now() + Duration::from_millis(1500));
+                        } else if provider.is_turn_finished(&value) {
+                            idle_deadline
+                                .as_mut()
+                                .reset(tokio::time::Instant::now() + Duration::from_millis(300));
+                        }
+                    }
+                }
+            }
+        }
+        let _ = socket.close(None).await;
+        if let Some(event) = provider.finish_translation(config, state) {
+            let _ = events.send(event).await;
+        }
+        return Ok(());
     }
     if let Some(message) = provider.finish_message(task_id) {
         send_ws_message(socket, message, "Failed to close cloud recognition session").await?;
@@ -1480,10 +1680,7 @@ async fn finish_aligned(
     let qwen_drain = provider == Provider::QwenLiveTranslate;
     let deadline = tokio::time::sleep(Duration::from_secs(if qwen_drain {
         15
-    } else if matches!(
-        provider,
-        Provider::GeminiLiveTranslate | Provider::OpenAiLiveTranslate
-    ) {
+    } else if provider == Provider::OpenAiLiveTranslate {
         5
     } else {
         3
@@ -2725,7 +2922,7 @@ mod tests {
                         speech_samples += bytes.len() / 2;
                     }
                 }
-                assert_eq!(silent_packets, 5);
+                assert!((5..=25).contains(&silent_packets));
                 assert!(silence_started.unwrap().elapsed() >= Duration::from_millis(450));
                 // Empty transcript events during silence are not sentence boundaries.
                 server
@@ -2774,6 +2971,63 @@ mod tests {
                 .await
                 .unwrap();
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn gemini_go_away_schedules_graceful_resumption_handoff_with_handle() {
+        let (mut client, mut server) = socket_pair().await;
+        let (_audio_tx, mut audio_rx) = mpsc::channel(2);
+        let (_stop_tx, mut stop_rx) = watch::channel(false);
+        let (events, _received) = mpsc::channel(4);
+        let mut captured_handle = None;
+        let task = tokio::spawn(async move {
+            let mut config = translation_config();
+            config.backend = providers::SERVICE_GEMINI_LIVE_TRANSLATE.into();
+            let result = run_session_buffered(
+                Provider::GeminiLiveTranslate,
+                &config,
+                &mut client,
+                None,
+                &mut audio_rx,
+                &events,
+                &mut stop_rx,
+                &mut VecDeque::new(),
+                None,
+                Some(&mut captured_handle),
+            )
+            .await;
+            (result, captured_handle)
+        });
+        server
+            .send(json_frame(
+                serde_json::json!({
+                    "sessionResumptionUpdate": { "resumable": true, "newHandle": "handle-v4" }
+                }),
+                false,
+            ))
+            .await
+            .unwrap();
+        server
+            .send(json_frame(
+                serde_json::json!({ "goAway": { "timeLeft": "30s" } }),
+                false,
+            ))
+            .await
+            .unwrap();
+        tokio::time::advance(Duration::from_millis(600)).await;
+        let end_msg = server.next().await.unwrap().unwrap();
+        let end_val: Value = serde_json::from_str(end_msg.to_text().unwrap()).unwrap();
+        assert_eq!(
+            end_val.pointer("/realtimeInput/audioStreamEnd"),
+            Some(&Value::Bool(true))
+        );
+        server.close(None).await.unwrap();
+        let (result, handle) = tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(result, Ok(SessionEnd::ResumeHandoff)));
+        assert_eq!(handle.as_deref(), Some("handle-v4"));
     }
 
     #[tokio::test]

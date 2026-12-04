@@ -984,7 +984,7 @@ pub fn config_from_value(raw: &serde_json::Value) -> Result<AppConfig, String> {
         version if version == SCHEMA_VERSION as u64 => {
             serde_json::from_value(raw.clone()).map_err(|error| error.to_string())?
         }
-        26..=49 => serde_json::from_value(raw.clone()).map_err(|error| error.to_string())?,
+        26..=50 => serde_json::from_value(raw.clone()).map_err(|error| error.to_string())?,
         23..=25 => deserialize_v24(raw.clone())?,
         22 => migrate_v22(raw)?,
         21 => migrate_v21(raw)?,
@@ -1025,6 +1025,17 @@ pub fn config_from_value(raw: &serde_json::Value) -> Result<AppConfig, String> {
             .service_settings
             .entry(service_id)
             .or_insert(settings);
+    }
+    if version < 51
+        && let Some(gemini_live) = config
+            .asr
+            .service_settings
+            .get_mut(crate::providers::SERVICE_GEMINI_LIVE_TRANSLATE)
+    {
+        let normalized = gemini_live.model.trim().trim_start_matches("models/");
+        if normalized.is_empty() || normalized == "gemini-3.5-live-translate-preview" {
+            gemini_live.model = "gemini-4-live-translate".into();
+        }
     }
     normalize_token_plan_recognition(&mut config);
     normalize_proximity_radius(&mut config);

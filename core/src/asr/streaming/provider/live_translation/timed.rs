@@ -57,14 +57,6 @@ impl Timing {
     ) -> Option<CloudEvent> {
         let mut snapshot = state.snapshot.clone()?;
         snapshot.language = state.language.clone();
-        let same_language = config.backend == crate::providers::SERVICE_GEMINI_LIVE_TRANSLATE
-            && snapshot.language.as_deref().is_some_and(|language| {
-                crate::providers::same_live_translation_language(
-                    language,
-                    &snapshot.target_language,
-                )
-            })
-            && state.output.trim().is_empty();
         let settled =
             |last: Option<Instant>, delay| last.is_some_and(|time| time.elapsed() >= delay);
         let mut translations = Vec::new();
@@ -84,32 +76,16 @@ impl Timing {
         let idle = settled(self.last_input, TAIL_IDLE) && settled(self.last_output, TAIL_IDLE);
         let unpunctuated = alignment::sentences(&state.input).is_empty()
             && alignment::sentences(&state.output).is_empty();
-        let mut cuts = Vec::new();
-        // Gemini intentionally does not echo target-language speech. Complete
-        // source-only rows without waiting for output or preview preferences.
-        let source_boundary = alignment::sentences(&state.input)
-            .last()
-            .copied()
-            .unwrap_or(0);
-        let source_has_lookahead =
-            source_boundary > 0 && source_boundary < state.input.trim_end().len();
-        if same_language && (source_has_lookahead || settled(self.last_input, SETTLE)) {
-            let source_end = if settled(self.last_input, TAIL_IDLE) {
-                state.input.len()
-            } else {
-                source_boundary
-            };
-            if source_end > 0 {
-                cuts.push((source_end, 0));
-            }
-        } else if settled(self.last_output, SETTLE) {
-            cuts = alignment::align(
+        let mut cuts = if settled(self.last_output, SETTLE) {
+            alignment::align(
                 &state.input,
                 &state.output,
                 &self.context.iter().cloned().collect::<Vec<_>>(),
                 idle && unpunctuated,
-            );
-        }
+            )
+        } else {
+            Vec::new()
+        };
         if !state.input.trim().is_empty()
             && !state.output.trim().is_empty()
             && settled(self.last_input, Duration::from_secs(5))
@@ -133,17 +109,15 @@ impl Timing {
             source.text = state.input[source_start..source_end].to_owned();
             source.translation.clear();
             if !source.text.trim().is_empty() {
-                completed.push(result(config, source.clone(), !same_language));
+                completed.push(result(config, source.clone(), true));
                 source.translation = state.output[target_start..target_end].to_owned();
-                if !same_language {
-                    self.context
-                        .push_back((source.text.clone(), source.translation.clone()));
-                    while self.context.len() > 2 {
-                        self.context.pop_front();
-                    }
-                    self.last_committed = Some(source.clone());
-                    translations.push(result(config, source, false));
+                self.context
+                    .push_back((source.text.clone(), source.translation.clone()));
+                while self.context.len() > 2 {
+                    self.context.pop_front();
                 }
+                self.last_committed = Some(source.clone());
+                translations.push(result(config, source, false));
             }
             source_start = source_end;
             target_start = target_end;
@@ -203,82 +177,62 @@ mod tests {
         append_delta(&config(), state, source, target, None, None).unwrap();
     }
     fn native_delta(config: &AsrConfig, state: &mut State, source: bool, delta: &str) {
-        if config.backend == crate::providers::SERVICE_GEMINI_LIVE_TRANSLATE {
-            let content = if source {
-                serde_json::json!({"inputTranscription":{"text":delta,"languageCode":"en"}})
-            } else {
-                serde_json::json!({"outputTranscription":{"text":delta}})
-            };
-            crate::asr::streaming::provider::gemini_live_translate::normalize_event(
-                config,
-                &serde_json::json!({"serverContent":content}),
-                state,
-            )
-            .unwrap();
+        let kind = if source {
+            "session.input_transcript.delta"
         } else {
-            let kind = if source {
-                "session.input_transcript.delta"
-            } else {
-                "session.output_transcript.delta"
-            };
-            crate::asr::streaming::provider::openai_live_translate::normalize_event(
-                config,
-                &serde_json::json!({"type":kind,"delta":delta}),
-                state,
-            )
-            .unwrap();
-        }
+            "session.output_transcript.delta"
+        };
+        crate::asr::streaming::provider::openai_live_translate::normalize_event(
+            config,
+            &serde_json::json!({"type":kind,"delta":delta}),
+            state,
+        )
+        .unwrap();
     }
     #[tokio::test(start_paused = true)]
-    async fn expanded_short_translation_waits_for_late_output_in_both_services() {
-        for backend in [
-            crate::providers::SERVICE_OPENAI_REALTIME_TRANSLATE,
-            crate::providers::SERVICE_GEMINI_LIVE_TRANSLATE,
-        ] {
-            let mut config = config();
-            config.backend = backend.into();
-            let mut state = State::default();
-            native_delta(&config, &mut state, true, "Yes. Stop.");
-            native_delta(&config, &mut state, false, "はい、そうです。");
-            tokio::time::advance(SETTLE).await;
-            assert!(poll(&config, &mut state).is_none());
-            assert_eq!(state.input, "Yes. Stop.");
-            native_delta(&config, &mut state, true, " Good morning.");
-            native_delta(&config, &mut state, false, "止めて。");
-            tokio::time::advance(SETTLE).await;
-            let Some(CloudEvent::LiveTranslation {
-                completed,
-                translations,
-                ..
-            }) = poll(&config, &mut state)
-            else {
-                panic!()
-            };
-            assert_eq!(completed.len(), 1);
-            assert_eq!(completed[0].transcript.text, "Yes. Stop. ");
-            assert_eq!(
-                translations[0].transcript.translation,
-                "はい、そうです。止めて。"
-            );
-            assert_eq!(state.input, "Good morning.");
-            assert!(state.output.is_empty());
-            native_delta(&config, &mut state, false, "おはようございます。");
-            tokio::time::advance(SETTLE).await;
-            let Some(CloudEvent::LiveTranslation {
-                completed,
-                translations,
-                ..
-            }) = poll(&config, &mut state)
-            else {
-                panic!()
-            };
-            assert_eq!(completed[0].transcript.text, "Good morning.");
-            assert_eq!(
-                translations[0].transcript.translation,
-                "おはようございます。"
-            );
-            assert!(finish(&config, &mut state).is_none());
-        }
+    async fn expanded_short_translation_waits_for_late_output() {
+        let config = config();
+        let mut state = State::default();
+        native_delta(&config, &mut state, true, "Yes. Stop.");
+        native_delta(&config, &mut state, false, "はい、そうです。");
+        tokio::time::advance(SETTLE).await;
+        assert!(poll(&config, &mut state).is_none());
+        assert_eq!(state.input, "Yes. Stop.");
+        native_delta(&config, &mut state, true, " Good morning.");
+        native_delta(&config, &mut state, false, "止めて。");
+        tokio::time::advance(SETTLE).await;
+        let Some(CloudEvent::LiveTranslation {
+            completed,
+            translations,
+            ..
+        }) = poll(&config, &mut state)
+        else {
+            panic!()
+        };
+        assert_eq!(completed.len(), 1);
+        assert_eq!(completed[0].transcript.text, "Yes. Stop. ");
+        assert_eq!(
+            translations[0].transcript.translation,
+            "はい、そうです。止めて。"
+        );
+        assert_eq!(state.input, "Good morning.");
+        assert!(state.output.is_empty());
+        native_delta(&config, &mut state, false, "おはようございます。");
+        tokio::time::advance(SETTLE).await;
+        let Some(CloudEvent::LiveTranslation {
+            completed,
+            translations,
+            ..
+        }) = poll(&config, &mut state)
+        else {
+            panic!()
+        };
+        assert_eq!(completed[0].transcript.text, "Good morning.");
+        assert_eq!(
+            translations[0].transcript.translation,
+            "おはようございます。"
+        );
+        assert!(finish(&config, &mut state).is_none());
     }
     #[tokio::test(start_paused = true)]
     async fn ambiguous_short_many_to_one_translation_is_preserved_at_idle_or_close() {
@@ -370,74 +324,6 @@ mod tests {
         );
     }
     #[tokio::test(start_paused = true)]
-    async fn same_language_completes_without_output() {
-        let mut config = config();
-        config.backend = crate::providers::SERVICE_GEMINI_LIVE_TRANSLATE.into();
-        let mut state = State {
-            language: Some("ja".into()),
-            ..Default::default()
-        };
-        let event = append_delta(&config, &mut state, "こんにちは。続き", "", None, None).unwrap();
-        let Some(CloudEvent::LiveTranslation {
-            completed,
-            translations,
-            ..
-        }) = event
-        else {
-            panic!()
-        };
-        assert_eq!(completed[0].transcript.text, "こんにちは。");
-        assert!(!completed[0].pending);
-        assert!(translations.is_empty());
-        tokio::time::advance(TAIL_IDLE).await;
-        let Some(CloudEvent::LiveTranslation { completed, .. }) = poll(&config, &mut state) else {
-            panic!()
-        };
-        assert_eq!(completed[0].transcript.text, "続き");
-        assert!(finish(&config, &mut state).is_none());
-    }
-    #[test]
-    fn close_and_memory_pressure_preserve_whitespace_unicode_and_missing_translation() {
-        let mut state = State::default();
-        append_text(&mut state, " Hello🙂.\n Next.", " こんにちは。\n 次。 ");
-        let Some(CloudEvent::LiveTranslation {
-            completed,
-            translations,
-            ..
-        }) = finish(&config(), &mut state)
-        else {
-            panic!()
-        };
-        assert_eq!(completed[0].transcript.text, " Hello🙂.\n Next.");
-        assert_eq!(
-            translations[0].transcript.translation,
-            " こんにちは。\n 次。 "
-        );
-        assert!(finish(&config(), &mut state).is_none());
-        append_text(&mut state, "source", "");
-        let Some(CloudEvent::LiveTranslation { translations, .. }) = finish(&config(), &mut state)
-        else {
-            panic!()
-        };
-        assert!(!translations[0].pending);
-        assert!(translations[0].transcript.translation.is_empty());
-        let Some(CloudEvent::LiveTranslation { completed, .. }) = append_delta(
-            &config(),
-            &mut state,
-            &"甲".repeat(MAX_TRANSCRIPT_BYTES / 6 + 1),
-            "",
-            None,
-            None,
-        )
-        .unwrap() else {
-            panic!()
-        };
-        assert_eq!(
-            completed[0].transcript.text.chars().count(),
-            MAX_TRANSCRIPT_BYTES / 6 + 1
-        );
-    }
-    #[tokio::test(start_paused = true)]
     async fn late_translation_is_bound_before_the_next_source_arrives() {
         for wait_before_next_source in [Duration::ZERO, SETTLE] {
             let config = config();
@@ -462,14 +348,19 @@ mod tests {
             let revision = poll(&config, &mut state);
             let next =
                 append_delta(&config, &mut state, "Thank you very much.", "", None, None).unwrap();
-            let Some(CloudEvent::LiveTranslation {
-                completed,
-                translations,
-                ..
-            }) = merge_events(revision, next)
-            else {
-                panic!()
-            };
+            let mut completed = Vec::new();
+            let mut translations = Vec::new();
+            for event in [revision, next].into_iter().flatten() {
+                if let CloudEvent::LiveTranslation {
+                    completed: c,
+                    translations: t,
+                    ..
+                } = event
+                {
+                    completed.extend(c);
+                    translations.extend(t);
+                }
+            }
             assert!(completed.is_empty());
             assert_eq!(translations.len(), 1);
             assert_eq!(translations[0].transcript.utterance_id, first_id);

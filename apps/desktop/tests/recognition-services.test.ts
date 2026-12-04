@@ -167,7 +167,7 @@ const liveDefinitions: ProviderDefinition[] = [
     ...definitions[0], id: "gemini", display_name: "Gemini",
     services: [
       { ...definitions[0].services[0], id: "gemini_transcribe", models: ["gemini-3.5-transcribe-live"], recognition_transport: "realtime_stream" },
-      { ...definitions[0].services[0], id: "gemini_live_translate", models: ["gemini-3.5-live-translate-preview"], recognition_transport: "realtime_stream" },
+      { ...definitions[0].services[0], id: "gemini_live_translate", models: ["gemini-4-live-translate"], recognition_transport: "realtime_stream" },
     ],
   },
 ];
@@ -184,7 +184,7 @@ test("switching OpenAI and Gemini profiles preserves native live translation in 
   const gemini = selectRecognitionProfile(original, "gai", liveProfiles, liveDefinitions);
   assert.equal(gemini.active_profile_id, "gai");
   assert.equal(gemini.backend, "gemini_live_translate");
-  assert.equal(gemini.service_settings.gemini_live_translate.model, "gemini-3.5-live-translate-preview");
+  assert.equal(gemini.service_settings.gemini_live_translate.model, "gemini-4-live-translate");
   assert.equal(gemini.service_settings.openai_realtime_translate, original.service_settings.openai_realtime_translate);
   const restored = selectRecognitionProfile(gemini, "oai", liveProfiles, liveDefinitions);
   assert.equal(restored.active_profile_id, "oai");

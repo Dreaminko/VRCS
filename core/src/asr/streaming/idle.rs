@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use super::{SharedAudio, StreamingInput};
 
 const SAMPLE_RATE: usize = 16_000;
-const PRE_ROLL_SAMPLES: usize = SAMPLE_RATE / 5;
+const PRE_ROLL_SAMPLES: usize = SAMPLE_RATE * 3 / 5;
 const MAX_RESUME_SAMPLES: usize = SAMPLE_RATE * 30;
 const REALTIME_RESUME_SAMPLES: usize = SAMPLE_RATE * 3;
 pub(super) const IDLE_SAMPLES: usize = SAMPLE_RATE * 30;
