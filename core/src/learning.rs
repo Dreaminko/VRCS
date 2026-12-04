@@ -813,7 +813,12 @@ impl FillBlankCardData {
             MAX_FILL_BLANK_SPANS,
         )?;
         for entry in &self.vocabulary_breakdown {
-            validate_text("fill_blank.vocab.text", &entry.text, 1, MAX_SHORT_TEXT_CHARS)?;
+            validate_text(
+                "fill_blank.vocab.text",
+                &entry.text,
+                1,
+                MAX_SHORT_TEXT_CHARS,
+            )?;
             validate_optional_text(
                 "fill_blank.vocab.reading",
                 entry.reading.as_deref(),
@@ -2813,10 +2818,7 @@ struct ReconciledTokens {
     group_order: Vec<String>,
 }
 
-fn reconcile_tokens(
-    sentence: &str,
-    raw_tokens: &[RawFillBlankToken],
-) -> ReconciledTokens {
+fn reconcile_tokens(sentence: &str, raw_tokens: &[RawFillBlankToken]) -> ReconciledTokens {
     let chars: Vec<char> = sentence.chars().collect();
     let char_bytes: Vec<usize> = sentence
         .char_indices()
@@ -2848,7 +2850,10 @@ fn reconcile_tokens(
             };
             (trimmed, pos)
         };
-        let match_start = cursor + sentence[byte_cursor..byte_cursor + rel_byte].chars().count();
+        let match_start = cursor
+            + sentence[byte_cursor..byte_cursor + rel_byte]
+                .chars()
+                .count();
         let match_end = match_start + matched_text.chars().count();
         if match_start > cursor {
             let gap_text: String = chars[cursor..match_start].iter().collect();
@@ -3105,7 +3110,10 @@ struct RawFillBlankGenerateOutput {
     grammar_notes: Vec<FillBlankGrammarEntry>,
 }
 
-fn resolve_blanks_from_texts(sentence: &str, texts: &[String]) -> Result<Vec<FillBlankSpan>, String> {
+fn resolve_blanks_from_texts(
+    sentence: &str,
+    texts: &[String],
+) -> Result<Vec<FillBlankSpan>, String> {
     if texts.is_empty() {
         return Err("No blank target words could be resolved".into());
     }
@@ -3376,10 +3384,8 @@ fn fill_blank_generate_prompt(
         format!(
             "The user selected {} blank(s) in Learning-sentence order: {}. Set resolved_blanks to those exact strings in order.",
             blanks.len(),
-            serde_json::to_string(
-                &blanks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>()
-            )
-            .unwrap_or_default()
+            serde_json::to_string(&blanks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>())
+                .unwrap_or_default()
         )
     } else {
         format!(
@@ -4797,8 +4803,14 @@ mod tests {
         let reconciled = reconcile_tokens(sentence, &raw);
         let reconstructed: String = reconciled.tokens.iter().map(|t| t.text.as_str()).collect();
         assert_eq!(reconstructed, sentence);
-        assert_eq!(reconciled.tokens[*reconciled.id_map.get(&11).unwrap()].text, "우주선");
-        assert_eq!(reconciled.tokens[*reconciled.id_map.get(&16).unwrap()].text, "갔다");
+        assert_eq!(
+            reconciled.tokens[*reconciled.id_map.get(&11).unwrap()].text,
+            "우주선"
+        );
+        assert_eq!(
+            reconciled.tokens[*reconciled.id_map.get(&16).unwrap()].text,
+            "갔다"
+        );
         assert!(!reconciled.tokens.last().unwrap().selectable);
         assert_eq!(reconciled.tokens.last().unwrap().text, ".");
         assert_eq!(
@@ -4878,7 +4890,11 @@ mod tests {
         assert_eq!(prepared.prompt_version, "fill-blank-v2");
         assert!(mapped.contains(&(vec!["載せてて"], vec!["上传", "了"])));
         assert!(mapped.contains(&(vec!["動画"], vec!["视频"])));
-        assert!(!mapped.iter().any(|(l, n)| l.contains(&"とか") && n.contains(&"上传")));
+        assert!(
+            !mapped
+                .iter()
+                .any(|(l, n)| l.contains(&"とか") && n.contains(&"上传"))
+        );
         assert!(!mapped.iter().any(|(l, _)| l.contains(&"、")));
 
         // Legacy id + alignments payload (including duplicate id) still resolves cleanly.
@@ -4916,19 +4932,12 @@ mod tests {
             legacy.learning_tokens[legacy_first.learning_ids[0]].text,
             "猫"
         );
-        assert_eq!(
-            legacy.native_tokens[legacy_first.native_ids[0]].text,
-            "cat"
-        );
+        assert_eq!(legacy.native_tokens[legacy_first.native_ids[0]].text, "cat");
     }
 
     #[test]
     fn fill_blank_distractors_dedup_shuffle_and_render_match_contract() {
-        let correct = vec![
-            "우주선".to_owned(),
-            "넣어진".to_owned(),
-            "갔다".to_owned(),
-        ];
+        let correct = vec!["우주선".to_owned(), "넣어진".to_owned(), "갔다".to_owned()];
         let raw = vec![
             vec!["우주선".into(), "넣어진".into(), "갔다".into()], // duplicate of correct
             vec!["개".into(), "소방 호스".into(), "핀란드".into()],
@@ -4948,7 +4957,10 @@ mod tests {
         let chars: Vec<char> = sentence.chars().collect();
         let make_span = |needle: &str| {
             let nc: Vec<char> = needle.chars().collect();
-            let start = chars.windows(nc.len()).position(|w| w == nc.as_slice()).unwrap();
+            let start = chars
+                .windows(nc.len())
+                .position(|w| w == nc.as_slice())
+                .unwrap();
             FillBlankSpan {
                 start,
                 end: start + nc.len(),
@@ -4993,14 +5005,18 @@ mod tests {
         )
         .unwrap();
         assert!(!draft.term.contains("The cat went"));
-        assert!(draft.term.starts_with("고양이는 ____ 안에 ____ 후 우주로 ____."));
+        assert!(
+            draft
+                .term
+                .starts_with("고양이는 ____ 안에 ____ 후 우주로 ____.")
+        );
         assert!(draft.term.contains("1. "));
+        assert!(draft.definition.contains(&format!("#{}", correct_idx + 1)));
         assert!(
             draft
                 .definition
-                .contains(&format!("#{}", correct_idx + 1))
+                .contains("【Grammar & Suffix Notes】\n넣어진 (from 넣어지다):\n- 넣-: Verb stem")
         );
-        assert!(draft.definition.contains("【Grammar & Suffix Notes】\n넣어진 (from 넣어지다):\n- 넣-: Verb stem"));
 
         let mut with_native = data;
         with_native.include_native_on_front = true;
@@ -5012,7 +5028,11 @@ mod tests {
             Some("ko".into()),
         )
         .unwrap();
-        assert!(draft_with_native.term.contains("【Full Translation】\nThe cat went"));
+        assert!(
+            draft_with_native
+                .term
+                .contains("【Full Translation】\nThe cat went")
+        );
     }
 
     #[tokio::test]
@@ -5110,7 +5130,9 @@ mod tests {
             .iter()
             .map(|entry| {
                 (
-                    prepared.learning_tokens[entry.learning_ids[0]].text.as_str(),
+                    prepared.learning_tokens[entry.learning_ids[0]]
+                        .text
+                        .as_str(),
                     prepared.native_tokens[entry.native_ids[0]].text.as_str(),
                 )
             })
@@ -5149,7 +5171,10 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 3);
         assert_eq!(draft.card_type, LearningCardType::FillBlank);
         assert!(draft.term.starts_with("猫が魚を____"));
-        assert_eq!(draft.fill_blank.as_ref().unwrap().choices, vec![vec!["食べる".to_owned()]]);
+        assert_eq!(
+            draft.fill_blank.as_ref().unwrap().choices,
+            vec![vec!["食べる".to_owned()]]
+        );
         assert!(draft.definition.contains("#1. 食べる."));
     }
 }
