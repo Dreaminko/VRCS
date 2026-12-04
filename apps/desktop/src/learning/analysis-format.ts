@@ -70,7 +70,10 @@ export const DEFAULT_CARD_TEMPLATES: CardTemplateMap = {
     front: [],
     back: ["source_sentence", "sentence_translation", "segments", "grammar_points"],
   },
-  fill_blank: { front: ["reading"], back: ["meaning", "source_sentence"] },
+  fill_blank: {
+    front: [],
+    back: ["source_sentence", "sentence_translation", "segments", "grammar_points"],
+  },
 };
 
 export type AnalysisSectionKey =

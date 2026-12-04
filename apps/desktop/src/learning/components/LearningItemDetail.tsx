@@ -200,7 +200,7 @@ export function LearningItemDetail({
     });
   };
   const openCard = async () => {
-    if (!draft) {
+    if (!draft && cardType !== "fill_blank") {
       if (busy || archived || !await prepareWorkingText()) return;
       const generated = await workspace.generateDraft(item.id, cardType, {
         templateId,
@@ -484,6 +484,9 @@ export function LearningItemDetail({
             ankiEnabled={ankiEnabled}
             ankiAvailable={ankiAvailable}
             workingText={workingText}
+            active={view === "card"}
+            speakingLanguage={languages.effectiveSpeakingLanguage}
+            explanationLanguage={languages.explainInLanguage}
             prepareWorkingText={prepareWorkingText}
             appendFeedback={appendFeedback}
             onAppendFeedbackChange={setAppendFeedback}

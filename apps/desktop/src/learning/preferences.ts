@@ -1,5 +1,9 @@
 import { canonicalLanguageTag } from "../translation/translation-languages.ts";
 import {
+  DEFAULT_FILL_BLANK_CHOICE_COUNT,
+  clampFillBlankChoiceCount,
+} from "./fill-blank.ts";
+import {
   BUILTIN_CARD_TYPES,
   DEFAULT_CARD_TEMPLATES,
   cloneCardTemplateMap,
@@ -20,6 +24,16 @@ export interface CardTemplatePreferences {
   customCardTemplates: CustomCardTemplate[];
   customCardBlocks: CustomCardBlock[];
 }
+
+export interface FillBlankPreferences {
+  includeNativeOnFront: boolean;
+  choiceCount: number;
+}
+
+export const DEFAULT_FILL_BLANK_PREFERENCES: FillBlankPreferences = {
+  includeNativeOnFront: false,
+  choiceCount: DEFAULT_FILL_BLANK_CHOICE_COUNT,
+};
 
 export interface LearningPreferences {
   profileId: string;
@@ -218,6 +232,48 @@ export function updateCardTemplatePreferences(
   }
   if (customCardBlocks.length === 0) {
     delete nextObj.customCardBlocks;
+  }
+  const next = JSON.stringify(nextObj);
+  if (next === serialized) return;
+  window.localStorage.setItem(LEARNING_PREFERENCES_KEY, next);
+  window.dispatchEvent(new Event(PREFERENCES_CHANGED));
+}
+
+export function readFillBlankPreferences(serialized: string | null): FillBlankPreferences {
+  try {
+    const parsed = JSON.parse(serialized ?? "null") as {
+      fillBlank?: { includeNativeOnFront?: unknown; choiceCount?: unknown };
+    } | null;
+    const raw = parsed?.fillBlank;
+    if (!raw || typeof raw !== "object") return { ...DEFAULT_FILL_BLANK_PREFERENCES };
+    return {
+      includeNativeOnFront: raw.includeNativeOnFront === true,
+      choiceCount: clampFillBlankChoiceCount(raw.choiceCount),
+    };
+  } catch {
+    return { ...DEFAULT_FILL_BLANK_PREFERENCES };
+  }
+}
+
+export function updateFillBlankPreferences(
+  update: (current: FillBlankPreferences) => FillBlankPreferences,
+): void {
+  const serialized = learningPreferencesSnapshot();
+  const updated = update(readFillBlankPreferences(serialized));
+  const normalized: FillBlankPreferences = {
+    includeNativeOnFront: updated.includeNativeOnFront === true,
+    choiceCount: clampFillBlankChoiceCount(updated.choiceCount),
+  };
+  let stored: Record<string, unknown> = {};
+  try { stored = JSON.parse(serialized ?? "{}") ?? {}; } catch { /* Replace invalid preferences. */ }
+  const nextObj: Record<string, unknown> = { ...stored };
+  if (
+    normalized.includeNativeOnFront === DEFAULT_FILL_BLANK_PREFERENCES.includeNativeOnFront
+    && normalized.choiceCount === DEFAULT_FILL_BLANK_PREFERENCES.choiceCount
+  ) {
+    delete nextObj.fillBlank;
+  } else {
+    nextObj.fillBlank = normalized;
   }
   const next = JSON.stringify(nextObj);
   if (next === serialized) return;

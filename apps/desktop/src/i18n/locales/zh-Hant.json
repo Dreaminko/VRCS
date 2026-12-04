@@ -579,11 +579,11 @@
         "openSettings": "前往模型設定",
         "explanationLanguage": "解釋語言",
         "speaking": "原句語言",
-        "speakingHint": "用於術語、粗體句段與例句原文，點擊星號設為預設。",
+        "speakingHint": "用於術語、粗體句段與例句原文。",
         "autoSpeaking": "自動",
         "autoDetectedSpeaking": "{{language}}（自動識別）",
         "explainIn": "解釋語言",
-        "explainInHint": "用於釋義、文法講解與譯文，點擊星號設為預設。",
+        "explainInHint": "用於釋義、文法講解與譯文。",
         "defaultBadge": "預設",
         "defaultSelected": "{{language}}（預設）",
         "setDefault": "將 {{language}} 設為預設",
@@ -640,7 +640,6 @@
       },
       "card": {
         "title": "卡片草稿",
-        "description": "編輯並預覽卡片，儲存後可新增至 Anki。",
         "type": "卡片類型",
         "types": {
           "vocabulary": "詞彙卡",
@@ -650,8 +649,29 @@
         },
         "sections": {
           "sentenceAndTranslation": "原句與譯文",
+          "fullTranslation": "完整譯文",
+          "correctAnswer": "正確答案",
           "wordBreakdown": "逐詞拆解",
+          "vocabularyBreakdown": "詞彙釋義",
           "grammarSuffixNotes": "語法與詞綴說明"
+        },
+        "fillBlank": {
+          "learningSentence": "學習語言 · {{language}}",
+          "nativeSentence": "母語 · {{language}}",
+          "aligning": "正在詞級對齊…",
+          "retryAlign": "重試對齊",
+          "random": "隨機選詞",
+          "clear": "清空",
+          "shuffleChoices": "打亂選項",
+          "choices": "選項數量",
+          "choiceCountOption": "{{count}} 項",
+          "includeNativeOnFront": "正面顯示母語譯文",
+          "previewLabel": "正面挖空預覽",
+          "answerOrderLabel": "正確答案（學習語言語序）",
+          "pendingNativeLabel": "已選母語詞（生成時自動定位）",
+          "nativePlaceholder": "可選：輸入或貼上母語譯文…",
+          "noAiHint": "在設定中配置 AI 模型後，可啟用跨語種點選、形態一致干擾項與語法筆記；離線狀態下仍可製作基礎多空卡片。",
+          "empty": "請在上方選擇要挖空的詞語，然後生成填空卡片。"
         },
         "appendAnalysis": "追加 AI 分析",
         "appendedBack": "已依目前卡片範本追加至背面，可直接在下方編輯刪減。",
@@ -727,13 +747,11 @@
         "context": "語境",
         "dictionary": "辭典",
         "language": "語言",
-        "save": "儲存草稿",
         "export": "新增至 Anki",
         "exported": "已新增至 Anki",
         "update": "更新 Anki 卡片",
         "noteId": "Anki 筆記 #{{id}}",
-        "saveBeforeExport": "請先儲存草稿變更，再將卡片新增至 Anki。",
-        "stale": "正文已修改，請重新產生草稿，或檢查內容後儲存草稿。",
+        "stale": "正文已修改，請重新產生或確認卡片內容。",
         "ankiDisabled": "請先在設定中啟用 AnkiConnect。",
         "empty": "可直接從目前正文產生草稿，無需先進行 AI 分析。",
         "requiredFields": "請補充卡片正面及譯文或釋義，再加入 Anki。",
@@ -1881,8 +1899,7 @@
         "noDevices": "找不到其他可用裝置。"
       },
       "learning": {
-        "title": "學習設定",
-        "aiDescription": "設定學習工作台使用的講解語言與程度。"
+        "title": "學習設定"
       },
       "dictionary": {
         "title": "辭典",

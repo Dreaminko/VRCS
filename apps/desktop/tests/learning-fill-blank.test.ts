@@ -1,0 +1,247 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { TestContext } from "node:test";
+
+import {
+  buildBlankedSentence,
+  buildLocalPrepareFallback,
+  formatFillBlankDraft,
+  highlightedNativeIds,
+  hoveredCounterpartIds,
+  matchSpansToTokenIds,
+  pickRandomBlankIds,
+  selectedSpansFromTokenIds,
+  shuffleFillBlankCardData,
+  toggleLearningToken,
+  toggleNativeToken,
+  toggleNativeTranslationBlock,
+  tokenizeSentenceLocally,
+} from "../src/learning/fill-blank.ts";
+import {
+  DEFAULT_FILL_BLANK_PREFERENCES,
+  learningPreferencesSnapshot,
+  readFillBlankPreferences,
+  updateFillBlankPreferences,
+} from "../src/learning/preferences.ts";
+import type { FillBlankCardData, FillBlankSectionLabels } from "../src/learning/types.ts";
+
+const labels: FillBlankSectionLabels = {
+  sentence_and_translation: "Sentence & Translation",
+  full_translation: "Full Translation",
+  correct_answer: "Correct Answer",
+  vocabulary_breakdown: "Vocabulary Breakdown",
+  grammar_suffix_notes: "Grammar & Suffix Notes",
+};
+
+function mockWindow(t: TestContext) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  let saved: string | null = null;
+  const target = Object.assign(new EventTarget(), {
+    localStorage: {
+      getItem: () => saved,
+      setItem: (_key: string, value: string) => { saved = value; },
+    },
+  });
+  Object.defineProperty(globalThis, "window", { configurable: true, value: target });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  });
+  return target;
+}
+
+test("tokenizes KO, JA, ZH, EN sentences and maps surrogate-pair code points accurately", () => {
+  const korean = "고양이는 우주선 안에 넣어진 후 우주로 갔다.";
+  const koTokens = tokenizeSentenceLocally(korean, "ko");
+  assert.equal(koTokens.map((t) => t.text).join(""), korean);
+  assert.ok(koTokens.some((t) => t.selectable && t.text === "우주선"));
+  assert.ok(!koTokens.at(-1)!.selectable);
+
+  const japanese = "猫が魚を食べる。";
+  const jaTokens = tokenizeSentenceLocally(japanese, "ja");
+  assert.equal(jaTokens.map((t) => t.text).join(""), japanese);
+  assert.ok(jaTokens.filter((t) => t.selectable).length >= 3);
+
+  const emojiSentence = "🚀 우주선 갔다!";
+  const emojiTokens = tokenizeSentenceLocally(emojiSentence, "ko");
+  const spaceship = emojiTokens.find((t) => t.text === "우주선")!;
+  // 🚀 is 1 Unicode code point (2 UTF-16 code units), plus space = char index 2.
+  assert.equal(spaceship.start, 2);
+  assert.equal(spaceship.end, 5);
+  assert.equal(
+    buildBlankedSentence(emojiSentence, [{ start: spaceship.start, end: spaceship.end, text: spaceship.text }]),
+    "🚀 ____ 갔다!",
+  );
+});
+
+test("supports bidirectional many-to-many clicking and preserves Learning order", () => {
+  const learning = "고양이는 우주선 안에 넣어진 후 우주로 갔다.";
+  const native = "The cat went to outer space after being put in a spaceship.";
+  const lTokens = tokenizeSentenceLocally(learning, "ko");
+  const nTokens = tokenizeSentenceLocally(native, "en");
+  const idOf = (tokens: typeof lTokens, word: string) => tokens.find((t) => t.text === word)!.id;
+
+  const alignments = [
+    { learning_ids: [idOf(lTokens, "우주선")], native_ids: [idOf(nTokens, "spaceship")] },
+    { learning_ids: [idOf(lTokens, "넣어진")], native_ids: [idOf(nTokens, "being"), idOf(nTokens, "put")] },
+    { learning_ids: [idOf(lTokens, "갔다")], native_ids: [idOf(nTokens, "went")] },
+  ];
+
+  let selected = new Set<number>();
+  // Click English words in English order: went -> put -> spaceship
+  for (const enWord of ["went", "put", "spaceship"]) {
+    const res = toggleNativeToken(selected, idOf(nTokens, enWord), alignments, lTokens);
+    assert.equal(res.aligned, true);
+    selected = res.nextLearningIds;
+  }
+
+  const spans = selectedSpansFromTokenIds(selected, lTokens);
+  assert.deepEqual(spans.map((s) => s.text), ["우주선", "넣어진", "갔다"]);
+  assert.equal(buildBlankedSentence(learning, spans), "고양이는 ____ 안에 ____ 후 우주로 ____.");
+
+  const syncedNative = highlightedNativeIds(selected, alignments);
+  assert.ok(syncedNative.has(idOf(nTokens, "being")));
+  assert.ok(syncedNative.has(idOf(nTokens, "put")));
+
+  const hovered = hoveredCounterpartIds("native", idOf(nTokens, "put"), alignments);
+  assert.ok(hovered.learning.has(idOf(lTokens, "넣어진")));
+
+  // Clicking unmapped Native token falls back to aligned: false
+  const unmapped = toggleNativeToken(selected, idOf(nTokens, "cat"), alignments, lTokens);
+  assert.equal(unmapped.aligned, false);
+
+  // Clicking a Learning token directly toggles it off
+  selected = toggleLearningToken(selected, idOf(lTokens, "넣어진"), lTokens);
+  assert.deepEqual(
+    selectedSpansFromTokenIds(selected, lTokens).map((s) => s.text),
+    ["우주선", "갔다"],
+  );
+});
+
+test("random selection picks selectable words and re-rolls", () => {
+  const tokens = tokenizeSentenceLocally("고양이는 우주선 안에 넣어진 후 우주로 갔다.", "ko");
+  const first = pickRandomBlankIds(tokens, new Set(), () => 0.15);
+  assert.ok(first.size >= 1);
+  for (const id of first) {
+    assert.equal(tokens.find((t) => t.id === id)?.selectable, true);
+  }
+  const matched = matchSpansToTokenIds(selectedSpansFromTokenIds(first, tokens), tokens);
+  assert.deepEqual(matched, first);
+});
+
+test("local fallback reuses fresh word-for-word breakdown segments when available", () => {
+  const prepared = buildLocalPrepareFallback(
+    {
+      source_translation: "The cat eats fish.",
+      analysis_stale: false,
+      analysis: {
+        task_type: "word_for_word_breakdown",
+        summary: "Summary",
+        sentence_translation: "The cat eats fish.",
+        segments: [
+          { text: "猫が", role: "subject", explanation: "cat" },
+          { text: "食べてます", role: "predicate", explanation: "is eating" },
+        ],
+        grammar_points: [],
+        uncertainties: [],
+        examples: [],
+        confidence: "high",
+        provider: "test",
+        model: "test",
+        prompt_version: "learning-v6",
+      },
+    },
+    "猫が食べてます",
+    "",
+    "ja",
+    "en",
+  );
+  assert.deepEqual(
+    prepared.learning_tokens.filter((t) => t.selectable).map((t) => t.text),
+    ["猫が", "食べてます"],
+  );
+});
+
+test("formats FillBlankCardData, toggles native front, and shuffles choices consistently", () => {
+  const sentence = "고양이는 우주선 안에 넣어진 후 우주로 갔다.";
+  const tokens = tokenizeSentenceLocally(sentence, "ko");
+  const spans = selectedSpansFromTokenIds(
+    new Set(
+      ["우주선", "넣어진", "갔다"].map((w) => tokens.find((t) => t.text === w)!.id),
+    ),
+    tokens,
+  );
+  const data: FillBlankCardData = {
+    learning_sentence: sentence,
+    native_sentence: "The cat went to outer space after being put in a spaceship.",
+    blanks: spans,
+    include_native_on_front: false,
+    choices: [
+      ["개", "소방 호스", "핀란드"],
+      ["우주선", "넣어진", "갔다"],
+      ["수건", "고추", "숟가락"],
+      ["있었다", "스피커", "컵"],
+    ],
+    correct_choice_index: 1,
+    vocabulary_breakdown: [{ text: "우주선", meaning: "Spaceship" }],
+    grammar_notes: [
+      {
+        target: "넣어진",
+        base_form: "넣어지다",
+        parts: [{ segment: "넣-", explanation: "Verb stem, to put." }],
+      },
+    ],
+  };
+
+  const frontMinimal = formatFillBlankDraft(data, labels, { language: "ko" });
+  assert.ok(!frontMinimal.term.includes("The cat went"));
+  assert.ok(frontMinimal.term.startsWith("고양이는 ____ 안에 ____ 후 우주로 ____."));
+  assert.ok(frontMinimal.definition.includes("【Correct Answer】\n#2. 우주선, 넣어진, 갔다."));
+  assert.ok(frontMinimal.definition.includes("【Grammar & Suffix Notes】\n넣어진 (from 넣어지다):\n- 넣-: Verb stem, to put."));
+
+  const frontWithNative = formatFillBlankDraft(
+    { ...data, include_native_on_front: true },
+    labels,
+    { language: "ko" },
+  );
+  assert.ok(frontWithNative.term.includes("【Full Translation】\nThe cat went"));
+
+  const shuffled = shuffleFillBlankCardData(data, () => 0.25);
+  assert.deepEqual(shuffled.choices[shuffled.correct_choice_index], ["우주선", "넣어진", "갔다"]);
+  const shuffledDraft = formatFillBlankDraft(shuffled, labels, { language: "ko" });
+  assert.ok(
+    shuffledDraft.definition.includes(`#${shuffled.correct_choice_index + 1}. 우주선, 넣어진, 갔다.`),
+  );
+
+  // Fallback helper toggles native block cleanly without fill_blank metadata.
+  const baseTerm = "고양이는 ____ 안에 ____ 후 우주로 ____.\n\n1. 우주선, 넣어진, 갔다";
+  const added = toggleNativeTranslationBlock(
+    baseTerm,
+    "The cat went to outer space after being put in a spaceship.",
+    "Full Translation",
+    true,
+  );
+  assert.equal(
+    added,
+    "고양이는 ____ 안에 ____ 후 우주로 ____.\n\n【Full Translation】\nThe cat went to outer space after being put in a spaceship.\n\n1. 우주선, 넣어진, 갔다",
+  );
+  assert.equal(
+    toggleNativeTranslationBlock(added, "", "Full Translation", false),
+    baseTerm,
+  );
+});
+
+test("persists fillBlank preferences with clamped choice counts and default off front native", (t) => {
+  mockWindow(t);
+  assert.deepEqual(readFillBlankPreferences(learningPreferencesSnapshot()), DEFAULT_FILL_BLANK_PREFERENCES);
+  updateFillBlankPreferences(() => ({ includeNativeOnFront: true, choiceCount: 12 }));
+  assert.deepEqual(readFillBlankPreferences(learningPreferencesSnapshot()), {
+    includeNativeOnFront: true,
+    choiceCount: 8,
+  });
+  updateFillBlankPreferences(() => ({ includeNativeOnFront: false, choiceCount: 0 }));
+  assert.deepEqual(readFillBlankPreferences(learningPreferencesSnapshot()), {
+    includeNativeOnFront: false,
+    choiceCount: 1,
+  });
+});

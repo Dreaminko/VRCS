@@ -1,6 +1,9 @@
 import { ApiError } from "../core-client/api-error";
 import { request, streamCoreSse } from "../core-client/transport";
 import type {
+  FillBlankGenerateInput,
+  FillBlankPrepareInput,
+  FillBlankPrepareResponse,
   LearningAnalysisInput,
   LearningAnalysisStreamStage,
   LearningDraftInput,
@@ -177,6 +180,32 @@ export const learningApi = {
   generateLearningDraft: (itemId: number, input: LearningDraftInput) => request<LearningItem>(
     `/api/learning/items/${itemId}/draft`,
     { method: "POST", body: JSON.stringify(input) },
+  ),
+  prepareFillBlank: (
+    itemId: number,
+    input: FillBlankPrepareInput,
+    signal?: AbortSignal,
+  ) => request<FillBlankPrepareResponse>(
+    `/api/learning/items/${itemId}/fill-blank/prepare`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+      signal,
+      timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    },
+  ),
+  generateFillBlankDraft: (
+    itemId: number,
+    input: FillBlankGenerateInput,
+    signal?: AbortSignal,
+  ) => request<LearningItem>(
+    `/api/learning/items/${itemId}/fill-blank/generate`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+      signal,
+      timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    },
   ),
   exportLearningItem: (itemId: number, input?: LearningExportInput) => request<LearningItem>(
     `/api/learning/items/${itemId}/export`,

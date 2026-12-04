@@ -1,13 +1,17 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type {
   CardTemplateLayout,
+  FillBlankPrepareResponse,
+  FillBlankSectionLabels,
+  FillBlankSpan,
   LearningAnalysisFocus,
   LearningCardType,
   LearningTaskType,
 } from "../types";
-import { activeCustomCardBlocks } from "../analysis-format";
+import { activeCustomCardBlocks, cardBlockLabels } from "../analysis-format";
+import { learningApi } from "../api";
 import { useLearningAiConfiguration } from "./useLearningAiConfiguration";
 import { useLearningCapture } from "./useLearningCapture";
 import { useLearningInbox } from "./useLearningInbox";
@@ -15,16 +19,28 @@ import { updateLearningItemEdits, type LearningItemEdits } from "../learning-edi
 import type { Settings } from "../../settings/types";
 
 export type { LearningPreferences } from "./useLearningAiConfiguration";
+export type { FillBlankPreferences } from "../preferences";
+
+const MAX_FILL_BLANK_PREPARE_CACHE = 64;
 
 export function useLearningWorkspace(active: boolean, ready = active, settings?: Settings | null) {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const inbox = useLearningInbox(active, ready);
   const capture = useLearningCapture(ready, inbox.applyItem);
   const ai = useLearningAiConfiguration(settings);
   const [itemEdits, setItemEdits] = useState<Record<number, LearningItemEdits>>({});
+  const prepareCacheRef = useRef(new Map<string, FillBlankPrepareResponse>());
   const editItem = useCallback((itemId: number, patch: LearningItemEdits) => {
     setItemEdits((current) => updateLearningItemEdits(current, itemId, patch));
   }, []);
+
+  const fillBlankSectionLabels = useCallback((): FillBlankSectionLabels => ({
+    sentence_and_translation: t("learning.card.sections.sentenceAndTranslation"),
+    full_translation: t("learning.card.sections.fullTranslation"),
+    correct_answer: t("learning.card.sections.correctAnswer"),
+    vocabulary_breakdown: t("learning.card.sections.vocabularyBreakdown"),
+    grammar_suffix_notes: t("learning.card.sections.grammarSuffixNotes"),
+  }), [t]);
 
   const analyze = useCallback((
     itemId: number,
@@ -62,7 +78,12 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
   const generateDraft = useCallback((
     itemId: number,
     cardType: LearningCardType,
-    options?: { templateId?: string | null; layout?: CardTemplateLayout },
+    options?: {
+      templateId?: string | null;
+      layout?: CardTemplateLayout;
+      fillBlankSpans?: FillBlankSpan[];
+      includeNativeOnFront?: boolean;
+    },
   ) => {
     const custom = options?.templateId
       ? ai.customCardTemplates.find((entry) => entry.id === options.templateId)
@@ -74,8 +95,115 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
       templateId: custom ? custom.id : null,
       layout,
       customCardBlocks: ai.customCardBlocks,
+      fillBlankSpans: options?.fillBlankSpans,
+      includeNativeOnFront: options?.includeNativeOnFront,
+      ...(cardType === "fill_blank" ? { fillBlankLabels: fillBlankSectionLabels() } : {}),
     });
-  }, [ai.cardTemplates, ai.customCardBlocks, ai.customCardTemplates, inbox.generateDraft]);
+  }, [ai.cardTemplates, ai.customCardBlocks, ai.customCardTemplates, fillBlankSectionLabels, inbox.generateDraft]);
+
+  const prepareFillBlank = useCallback(async (
+    itemId: number,
+    options: {
+      workingText: string;
+      nativeText?: string | null;
+      speakingLanguage?: string | null;
+      explanationLanguage?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<FillBlankPrepareResponse | null> => {
+    if (!ai.preferences.profileId || !ai.preferences.model.trim()) {
+      return null;
+    }
+    const speakingLanguage = options.speakingLanguage ?? (
+      ai.preferences.defaultSpeakingLanguage !== "auto"
+        ? ai.preferences.defaultSpeakingLanguage
+        : null
+    );
+    const explanationLanguage = options.explanationLanguage || ai.preferences.explanationLanguage;
+    const nativeText = options.nativeText?.trim() || "";
+    const cacheKey = [
+      itemId,
+      options.workingText.trim(),
+      nativeText,
+      speakingLanguage ?? "",
+      explanationLanguage,
+    ].join("|");
+    const cached = prepareCacheRef.current.get(cacheKey);
+    if (cached) return cached;
+
+    const response = await learningApi.prepareFillBlank(
+      itemId,
+      {
+        profile_id: ai.preferences.profileId,
+        model: ai.preferences.model.trim(),
+        ...(speakingLanguage ? { speaking_language: speakingLanguage } : {}),
+        explanation_language: explanationLanguage,
+        ...(nativeText ? { native_text: nativeText } : {}),
+        thinking_enabled: false,
+        reasoning_control: null,
+      },
+      signal,
+    );
+    if (prepareCacheRef.current.size >= MAX_FILL_BLANK_PREPARE_CACHE) {
+      const oldestKey = prepareCacheRef.current.keys().next().value;
+      if (oldestKey !== undefined) prepareCacheRef.current.delete(oldestKey);
+    }
+    prepareCacheRef.current.set(cacheKey, response);
+    return response;
+  }, [
+    ai.preferences.defaultSpeakingLanguage,
+    ai.preferences.explanationLanguage,
+    ai.preferences.model,
+    ai.preferences.profileId,
+  ]);
+
+  const generateFillBlank = useCallback((
+    itemId: number,
+    options: {
+      nativeSentence?: string | null;
+      blanks: FillBlankSpan[];
+      selectedNativeTexts?: string[];
+      choiceCount: number;
+      includeNativeOnFront: boolean;
+      speakingLanguage?: string | null;
+      explanationLanguage?: string;
+      templateId?: string | null;
+      layout?: CardTemplateLayout;
+    },
+  ) => {
+    if (!ai.preferences.profileId || !ai.preferences.model.trim()) {
+      return Promise.resolve(null);
+    }
+    const speakingLanguage = options.speakingLanguage ?? (
+      ai.preferences.defaultSpeakingLanguage !== "auto"
+        ? ai.preferences.defaultSpeakingLanguage
+        : null
+    );
+    const custom = options.templateId
+      ? ai.customCardTemplates.find((entry) => entry.id === options.templateId)
+      : undefined;
+    const layout = options.layout ?? (
+      custom ? { front: custom.front, back: custom.back } : ai.cardTemplates.fill_blank
+    );
+    return inbox.generateFillBlank(itemId, {
+      profile_id: ai.preferences.profileId,
+      model: ai.preferences.model.trim(),
+      ...(speakingLanguage ? { speaking_language: speakingLanguage } : {}),
+      explanation_language: options.explanationLanguage || ai.preferences.explanationLanguage,
+      level: ai.preferences.explanationLevel,
+      thinking_enabled: ai.preferences.thinkingEnabled,
+      reasoning_control: ai.preferences.reasoningControl,
+      ...(options.nativeSentence?.trim() ? { native_sentence: options.nativeSentence.trim() } : {}),
+      blanks: options.blanks,
+      ...(options.selectedNativeTexts?.length ? { selected_native_texts: options.selectedNativeTexts } : {}),
+      choice_count: options.choiceCount,
+      include_native_on_front: options.includeNativeOnFront,
+      ...(custom ? { template_id: custom.id } : {}),
+      layout,
+      section_labels: fillBlankSectionLabels(),
+      block_labels: cardBlockLabels(t, ai.customCardBlocks),
+    });
+  }, [ai.cardTemplates, ai.customCardBlocks, ai.customCardTemplates, ai.preferences, fillBlankSectionLabels, inbox.generateFillBlank, t]);
 
   const deleteItem = useCallback(async (itemId: number): Promise<boolean> => {
     const result = await inbox.deleteItem(itemId);
@@ -125,6 +253,8 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     captureBusyKeys: capture.captureBusyKeys,
     preferences: ai.preferences,
     setExplanationLevel: ai.setExplanationLevel,
+    fillBlankPreferences: ai.fillBlankPreferences,
+    setFillBlankPreferences: ai.setFillBlankPreferences,
     cardTemplates: ai.cardTemplates,
     customCardTemplates: ai.customCardTemplates,
     customCardBlocks: ai.customCardBlocks,
@@ -135,6 +265,9 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     analyze,
     cancelAnalysis: inbox.cancelAnalysis,
     generateDraft,
+    prepareFillBlank,
+    generateFillBlank,
+    fillBlankSectionLabels,
     saveDraft: inbox.saveDraft,
     exportItem: inbox.exportItem,
     archiveItem: inbox.archiveItem,
@@ -146,17 +279,22 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     ai.cardTemplates,
     ai.customCardBlocks,
     ai.customCardTemplates,
+    ai.fillBlankPreferences,
     ai.preferences,
     ai.setExplanationLevel,
+    ai.setFillBlankPreferences,
     analyze,
     capture,
     clearError,
     deleteItem,
     editItem,
+    fillBlankSectionLabels,
     generateDraft,
+    generateFillBlank,
     inbox,
     itemEdits,
     locale,
+    prepareFillBlank,
   ]);
 }
 

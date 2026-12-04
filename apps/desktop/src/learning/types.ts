@@ -112,6 +112,103 @@ export interface StreamingLearningAnalysis {
   partial: PartialLearningAnalysis;
 }
 
+export interface FillBlankSpan {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface FillBlankToken {
+  id: number;
+  text: string;
+  start: number;
+  end: number;
+  selectable: boolean;
+  is_content: boolean;
+}
+
+export interface FillBlankAlignment {
+  learning_ids: number[];
+  native_ids: number[];
+}
+
+export interface FillBlankVocabEntry {
+  text: string;
+  reading?: string | null;
+  meaning: string;
+}
+
+export interface FillBlankGrammarPart {
+  segment: string;
+  explanation: string;
+}
+
+export interface FillBlankGrammarEntry {
+  target: string;
+  base_form?: string | null;
+  parts: FillBlankGrammarPart[];
+  summary?: string | null;
+}
+
+export interface FillBlankCardData {
+  learning_sentence: string;
+  native_sentence: string;
+  blanks: FillBlankSpan[];
+  include_native_on_front: boolean;
+  choices: string[][];
+  correct_choice_index: number;
+  vocabulary_breakdown: FillBlankVocabEntry[];
+  grammar_notes: FillBlankGrammarEntry[];
+}
+
+export interface FillBlankSectionLabels {
+  sentence_and_translation: string;
+  full_translation: string;
+  correct_answer: string;
+  vocabulary_breakdown: string;
+  grammar_suffix_notes: string;
+}
+
+export interface FillBlankPrepareInput {
+  profile_id: string;
+  model: string;
+  speaking_language?: string | null;
+  explanation_language: string;
+  native_text?: string | null;
+  thinking_enabled?: boolean;
+  reasoning_control?: ReasoningSetting | null;
+}
+
+export interface FillBlankPrepareResponse {
+  learning_sentence: string;
+  native_sentence: string;
+  learning_tokens: FillBlankToken[];
+  native_tokens: FillBlankToken[];
+  alignments: FillBlankAlignment[];
+  provider: string;
+  model: string;
+  prompt_version: string;
+}
+
+export interface FillBlankGenerateInput {
+  profile_id: string;
+  model: string;
+  speaking_language?: string | null;
+  explanation_language: string;
+  level: LearningLevel;
+  thinking_enabled?: boolean;
+  reasoning_control?: ReasoningSetting | null;
+  native_sentence?: string | null;
+  blanks: FillBlankSpan[];
+  selected_native_texts?: string[];
+  choice_count: number;
+  include_native_on_front: boolean;
+  template_id?: string | null;
+  layout?: CardTemplateLayout;
+  section_labels?: FillBlankSectionLabels;
+  block_labels?: Record<string, string>;
+}
+
 export interface LearningCardDraft {
   card_type: LearningCardType;
   template_id?: string | null;
@@ -121,6 +218,7 @@ export interface LearningCardDraft {
   context: string;
   dictionary?: string | null;
   language?: string | null;
+  fill_blank?: FillBlankCardData | null;
 }
 
 export interface LearningItem {
@@ -213,6 +311,9 @@ export interface LearningDraftInput {
   layout?: CardTemplateLayout;
   section_labels?: DraftSectionLabels;
   block_labels?: Record<string, string>;
+  fill_blank_spans?: FillBlankSpan[];
+  include_native_on_front?: boolean;
+  fill_blank_labels?: FillBlankSectionLabels;
 }
 
 export interface LearningExportInput {

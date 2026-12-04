@@ -579,11 +579,11 @@
         "openSettings": "Open model settings",
         "explanationLanguage": "Explanation language",
         "speaking": "Speaking",
-        "speakingHint": "Language for terms, bolded sentence segments, and examples. Mark one as default.",
+        "speakingHint": "Language for terms, bolded sentence segments, and examples.",
         "autoSpeaking": "Auto",
         "autoDetectedSpeaking": "{{language}} (auto-detected)",
         "explainIn": "Explain in",
-        "explainInHint": "Language for explanations and translations. Mark one as default.",
+        "explainInHint": "Language for explanations and translations.",
         "defaultBadge": "Default",
         "defaultSelected": "{{language}} (default)",
         "setDefault": "Set {{language}} as default",
@@ -640,7 +640,6 @@
       },
       "card": {
         "title": "Card draft",
-        "description": "Edit and preview the card. Save it before adding it to Anki.",
         "type": "Card type",
         "types": {
           "vocabulary": "Vocabulary",
@@ -650,8 +649,29 @@
         },
         "sections": {
           "sentenceAndTranslation": "Sentence & Translation",
+          "fullTranslation": "Full Translation",
+          "correctAnswer": "Correct Answer",
           "wordBreakdown": "Word-for-Word Breakdown",
+          "vocabularyBreakdown": "Vocabulary Breakdown",
           "grammarSuffixNotes": "Grammar & Suffix Notes"
+        },
+        "fillBlank": {
+          "learningSentence": "Learning · {{language}}",
+          "nativeSentence": "Native · {{language}}",
+          "aligning": "Aligning words…",
+          "retryAlign": "Retry alignment",
+          "random": "Random",
+          "clear": "Clear",
+          "shuffleChoices": "Shuffle choices",
+          "choices": "Choices",
+          "choiceCountOption": "{{count}}",
+          "includeNativeOnFront": "Include native language on front",
+          "previewLabel": "Front preview",
+          "answerOrderLabel": "Correct answer (Learning order)",
+          "pendingNativeLabel": "Selected Native words (will align on generate)",
+          "nativePlaceholder": "Optional: type or paste a native translation…",
+          "noAiHint": "Configure an AI model in Settings for cross-lingual word clicking, matching-conjugation distractors, and grammar notes. Basic multi-blank cards still work offline.",
+          "empty": "Select word(s) above, then generate your Fill-in-the-Blank card."
         },
         "appendAnalysis": "Append AI analysis",
         "appendedBack": "Appended to back using your card template. Edit or trim below.",
@@ -727,13 +747,11 @@
         "context": "Context",
         "dictionary": "Dictionary",
         "language": "Language",
-        "save": "Save draft",
         "export": "Add to Anki",
         "exported": "Added to Anki",
         "update": "Update in Anki",
         "noteId": "Anki note #{{id}}",
-        "saveBeforeExport": "Save draft changes before adding the card to Anki.",
-        "stale": "The text has changed. Regenerate the draft, or review and save it.",
+        "stale": "The text has changed. Regenerate or review the card before adding it to Anki.",
         "ankiDisabled": "Enable AnkiConnect in Settings before exporting.",
         "empty": "Generate a draft from the current text. AI analysis is optional.",
         "requiredFields": "Add the card front and a translation or definition before adding it to Anki.",
@@ -1881,8 +1899,7 @@
         "noDevices": "No other available devices were found."
       },
       "learning": {
-        "title": "Learning settings",
-        "aiDescription": "Set the explanation language and level used by the learning workspace."
+        "title": "Learning settings"
       },
       "dictionary": {
         "title": "Dictionaries",

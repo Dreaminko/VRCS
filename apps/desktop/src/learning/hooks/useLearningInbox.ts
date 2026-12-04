@@ -13,6 +13,9 @@ import {
 import type {
   CardTemplateLayout,
   CustomCardBlock,
+  FillBlankGenerateInput,
+  FillBlankSectionLabels,
+  FillBlankSpan,
   LearningAnalysisInput,
   LearningCardDraft,
   LearningCardType,
@@ -315,6 +318,9 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
       templateId?: string | null;
       layout?: CardTemplateLayout;
       customCardBlocks?: readonly CustomCardBlock[];
+      fillBlankSpans?: FillBlankSpan[];
+      includeNativeOnFront?: boolean;
+      fillBlankLabels?: FillBlankSectionLabels;
     },
   ) => runItemAction(
     itemId,
@@ -326,6 +332,11 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
         layout: options.layout,
         block_labels: cardBlockLabels(t, options.customCardBlocks),
       } : {}),
+      ...(options?.fillBlankSpans ? { fill_blank_spans: options.fillBlankSpans } : {}),
+      ...(options?.includeNativeOnFront !== undefined
+        ? { include_native_on_front: options.includeNativeOnFront }
+        : {}),
+      ...(options?.fillBlankLabels ? { fill_blank_labels: options.fillBlankLabels } : {}),
       ...(cardType === "word_for_word_breakdown" ? {
         section_labels: {
           sentence_and_translation: t("learning.card.sections.sentenceAndTranslation"),
@@ -336,6 +347,16 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     }),
     "errors.learning.draft",
   ), [runItemAction, t]);
+
+  const generateFillBlank = useCallback((
+    itemId: number,
+    input: FillBlankGenerateInput,
+  ) => runItemAction(
+    itemId,
+    "draft",
+    () => learningApi.generateFillBlankDraft(itemId, input),
+    "errors.learning.draft",
+  ), [runItemAction]);
 
   const saveDraft = useCallback((itemId: number, draft: LearningCardDraft) => runItemAction(
     itemId,
@@ -427,6 +448,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     analyze,
     cancelAnalysis,
     generateDraft,
+    generateFillBlank,
     saveDraft,
     exportItem,
     archiveItem,
@@ -443,6 +465,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     error,
     exportItem,
     generateDraft,
+    generateFillBlank,
     getItemError,
     hasMore,
     isItemBusy,

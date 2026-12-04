@@ -7,8 +7,11 @@ import { learningModelSelection } from "../../settings/model-selection";
 import type { Settings } from "../../settings/types";
 import type { CardTemplateLayout, CustomCardBlock, CustomCardTemplate, LearningCardType } from "../types";
 import {
-  learningPreferencesSnapshot, normalizeLearningLevel, readCardTemplatePreferences, readLearningPreferences,
-  subscribeLearningPreferences, updateCardTemplatePreferences, updateLearningPreferences as setPreferences,
+  learningPreferencesSnapshot, normalizeLearningLevel, readCardTemplatePreferences,
+  readFillBlankPreferences, readLearningPreferences, subscribeLearningPreferences,
+  updateCardTemplatePreferences, updateFillBlankPreferences,
+  updateLearningPreferences as setPreferences,
+  type FillBlankPreferences,
 } from "../preferences";
 
 export type { LearningPreferences } from "../preferences";
@@ -18,6 +21,7 @@ export function useLearningAiConfiguration(settings?: Settings | null) {
   const serialized = useSyncExternalStore(subscribeLearningPreferences, learningPreferencesSnapshot);
   const saved = useMemo(() => readLearningPreferences(serialized), [serialized]);
   const templates = useMemo(() => readCardTemplatePreferences(serialized), [serialized]);
+  const fillBlankPreferences = useMemo(() => readFillBlankPreferences(serialized), [serialized]);
   const binding = learningModelSelection(settings);
   const resolvedExplainIn = saved.explanationLanguage === "ui"
     ? normalizeLearningLanguage(i18n.resolvedLanguage) ?? "en"
@@ -62,6 +66,11 @@ export function useLearningAiConfiguration(settings?: Settings | null) {
     cardTemplates: templates.cardTemplates,
     customCardTemplates: templates.customCardTemplates,
     customCardBlocks: templates.customCardBlocks,
+    fillBlankPreferences,
+    setFillBlankPreferences: (patch: Partial<FillBlankPreferences>) => updateFillBlankPreferences((current) => ({
+      ...current,
+      ...patch,
+    })),
     setCardTemplate: (cardType: LearningCardType, layout: CardTemplateLayout) => updateCardTemplatePreferences((current) => {
       const nextTemplates = cloneCardTemplateMap(current.cardTemplates);
       nextTemplates[cardType] = layout;

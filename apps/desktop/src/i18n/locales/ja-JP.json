@@ -579,11 +579,11 @@
         "openSettings": "モデル設定を開く",
         "explanationLanguage": "説明言語",
         "speaking": "原文言語",
-        "speakingHint": "用語・太字の文節・例文の原文に使用します。星印でデフォルトを指定します。",
+        "speakingHint": "用語・太字の文節・例文の原文に使用します。",
         "autoSpeaking": "自動",
         "autoDetectedSpeaking": "{{language}}（自動検出）",
         "explainIn": "説明言語",
-        "explainInHint": "解説・文法説明・訳文に使用します。星印でデフォルトを指定します。",
+        "explainInHint": "解説・文法説明・訳文に使用します。",
         "defaultBadge": "デフォルト",
         "defaultSelected": "{{language}}（デフォルト）",
         "setDefault": "{{language}} をデフォルトに設定",
@@ -640,7 +640,6 @@
       },
       "card": {
         "title": "カード下書き",
-        "description": "カードを編集・確認し、保存して Anki に追加します。",
         "type": "カード種類",
         "types": {
           "vocabulary": "単語カード",
@@ -650,8 +649,29 @@
         },
         "sections": {
           "sentenceAndTranslation": "原文と訳文",
+          "fullTranslation": "訳文",
+          "correctAnswer": "正解",
           "wordBreakdown": "語句ごとの分解",
+          "vocabularyBreakdown": "語彙解説",
           "grammarSuffixNotes": "文法・活用・語尾解説"
+        },
+        "fillBlank": {
+          "learningSentence": "学習言語 · {{language}}",
+          "nativeSentence": "母語 · {{language}}",
+          "aligning": "単語を対応付け中…",
+          "retryAlign": "再試行",
+          "random": "ランダム",
+          "clear": "クリア",
+          "shuffleChoices": "選択肢をシャッフル",
+          "choices": "選択肢数",
+          "choiceCountOption": "{{count}} 択",
+          "includeNativeOnFront": "表面に母語訳を表示",
+          "previewLabel": "表面プレビュー",
+          "answerOrderLabel": "正解（学習言語の語順）",
+          "pendingNativeLabel": "選択済みの母語語句（生成時に対応付け）",
+          "nativePlaceholder": "任意：母語訳を入力または貼り付け…",
+          "noAiHint": "設定で AI モデルを構成すると、対訳連動クリック・活用一致の誤答選択肢・文法解説が有効になります。オフラインでも基本的な複数空欄カードは作成できます。",
+          "empty": "上で空欄にする語句を選択し、穴埋めカードを生成してください。"
         },
         "appendAnalysis": "AI 分析を追記",
         "appendedBack": "テンプレートに沿って裏面に追記しました。下で編集・削除できます。",
@@ -727,13 +747,11 @@
         "context": "文脈",
         "dictionary": "辞書",
         "language": "言語",
-        "save": "下書きを保存",
         "export": "Anki に追加",
         "exported": "Anki に追加済み",
         "update": "Anki のカードを更新",
         "noteId": "Anki ノート #{{id}}",
-        "saveBeforeExport": "Anki に追加する前に下書きの変更を保存してください。",
-        "stale": "本文が変更されています。下書きを再生成するか、内容を確認して保存してください。",
+        "stale": "本文が変更されています。カードを再生成するか、内容を確認してください。",
         "ankiDisabled": "エクスポートする前に設定で AnkiConnect を有効にしてください。",
         "empty": "現在の本文から下書きを生成できます。AI 分析は任意です。",
         "requiredFields": "Anki に追加する前に、カードの表面と翻訳または意味を入力してください。",
@@ -1881,8 +1899,7 @@
         "noDevices": "ほかに利用可能なデバイスはありません。"
       },
       "learning": {
-        "title": "学習設定",
-        "aiDescription": "学習ワークスペースで使う解説の言語とレベルを設定します。"
+        "title": "学習設定"
       },
       "dictionary": {
         "title": "辞書",

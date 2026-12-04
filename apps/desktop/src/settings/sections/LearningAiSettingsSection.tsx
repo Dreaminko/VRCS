@@ -19,7 +19,6 @@ export function LearningAiSettingsSection({ settings }: {
           <h3 id="learning-ai-settings-title">{t("learning.ai.title")}</h3>
         </div>
       </div>
-      <p className="learning-ai-settings-description">{t("settings.learning.aiDescription")}</p>
       <div className="learning-ai-settings-grid">
         <LearningLanguagePresetField
           label={t("learning.ai.speaking")}

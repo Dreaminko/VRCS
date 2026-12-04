@@ -78,6 +78,7 @@ export function normalizeLearningCardDraft(draft: LearningCardDraft): LearningCa
   };
   const templateId = optionalText(draft.template_id);
   if (templateId) normalized.template_id = templateId;
+  if (draft.fill_blank) normalized.fill_blank = draft.fill_blank;
   return normalized;
 }
 
