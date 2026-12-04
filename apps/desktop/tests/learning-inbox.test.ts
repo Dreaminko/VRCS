@@ -99,7 +99,7 @@ test("a delayed item action preserves the user's current selection", async () =>
   const analysis = deferred<LearningItem>();
   const inbox = await inboxHarness({
     async learningItems() { return [item(2), item(1)]; },
-    analyzeLearningItem() { return analysis.promise; },
+    analyzeLearningItemStream() { return analysis.promise; },
   });
   inbox.flush();
   await inbox.current.reload();
@@ -126,7 +126,7 @@ test("a delayed action uses the current status filter", async () => {
   const analysis = deferred<LearningItem>();
   const inbox = await inboxHarness({
     async learningItems(options) { return options?.status === "archived" ? [item(2, "archived")] : [item(1)]; },
-    analyzeLearningItem() { return analysis.promise; },
+    analyzeLearningItemStream() { return analysis.promise; },
   });
   inbox.flush();
   await inbox.current.reload();
@@ -211,7 +211,7 @@ test("leaving the page preserves cached items while canceling analysis clears bu
       loads += 1;
       return [item(7)];
     },
-    analyzeLearningItem(_id, _input, signal) {
+    analyzeLearningItemStream(_id, _input, _callbacks, signal) {
       return new Promise((_, reject) => {
         signal?.addEventListener("abort", () => {
           reject(Object.assign(new Error("Aborted"), { name: "AbortError" }));

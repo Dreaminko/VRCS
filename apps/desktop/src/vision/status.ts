@@ -1,6 +1,6 @@
 export interface DesktopVisionStatus {
   available: boolean;
-  state: "disabled" | "idle" | "capturing" | "selecting" | "editing" | "recording" | "finalizing_asr" | "requesting" | "complete" | "error";
+  state: "disabled" | "idle" | "capturing" | "selecting" | "editing" | "recording" | "finalizing_asr" | "requesting" | "streaming" | "complete" | "error";
   session_id: number;
   revision: number;
   image_id: number | null;
@@ -41,7 +41,7 @@ export function applyDesktopVisionSession(current: DesktopVisionSession, next: D
 }
 
 export function desktopVisionBusy(status: DesktopVisionStatus | null): boolean {
-  return Boolean(status && ["capturing", "selecting", "recording", "finalizing_asr", "requesting"].includes(status.state));
+  return Boolean(status && ["capturing", "selecting", "recording", "finalizing_asr", "requesting", "streaming"].includes(status.state));
 }
 
 export const DESKTOP_VISION_QUESTION_LIMIT = 4096;

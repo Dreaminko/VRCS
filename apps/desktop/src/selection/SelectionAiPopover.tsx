@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   BookOpenText,
@@ -56,14 +56,25 @@ export function SelectionAiPopover({
   const [lastQuestion, setLastQuestion] = useState("");
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [learningState, setLearningState] = useState<"idle" | "adding" | "success" | "error">("idle");
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stickBottomRef = useRef(true);
+  const busy = query.status === "loading" || query.status === "streaming";
 
   useEffect(() => {
     setQuestion("");
     setLastQuestion("");
     setCopiedIndex(null);
     setLearningState("idle");
+    stickBottomRef.current = true;
     if (!sharedQuery) localQuery.reset();
   }, [target, localQuery.reset, sharedQuery]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && stickBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [query.turns.length, query.status, query.streamingAnswer]);
 
   const saved = captured || learningState === "success";
 
@@ -84,7 +95,8 @@ export function SelectionAiPopover({
 
   const ask = (nextQuestion = question) => {
     const normalized = nextQuestion.trim();
-    if (!normalized || query.status === "loading") return;
+    if (!normalized || busy) return;
+    stickBottomRef.current = true;
     setQuestion("");
     setLastQuestion(normalized);
     setCopiedIndex(null);
@@ -130,7 +142,15 @@ export function SelectionAiPopover({
         </div>
       ) : (
         <>
-          <div className="selection-ai-scroll">
+          <div
+            className="selection-ai-scroll"
+            ref={scrollRef}
+            onScroll={() => {
+              const el = scrollRef.current;
+              if (!el) return;
+              stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 48;
+            }}
+          >
             <div className="selection-ai-context">
               <div className="selection-ai-context-header">
                 <span>{t("selection.ai.selectedText")}</span>
@@ -155,7 +175,7 @@ export function SelectionAiPopover({
               <q>{target.selectedText}</q>
             </div>
 
-            {query.turns.length > 0 && (
+            {(query.turns.length > 0 || (query.status === "streaming" && query.streamingAnswer)) && (
               <div className="selection-ai-thread" aria-live="polite">
                 {query.turns.map((turn, index) => (
                   <section className="selection-ai-answer" key={`${index}-${turn.question}`}>
@@ -172,13 +192,29 @@ export function SelectionAiPopover({
                         {t(copiedIndex === index ? "selection.ai.copied" : "selection.ai.copy")}
                       </button>
                       {index === query.turns.length - 1 && (
-                        <button type="button" disabled={query.status === "loading"} onClick={() => ask(lastQuestion || turn.question)}>
+                        <button type="button" disabled={busy} onClick={() => ask(lastQuestion || turn.question)}>
                           <RotateCcw size={14} />{t("selection.ai.retry")}
                         </button>
                       )}
                     </div>
                   </section>
                 ))}
+                {query.status === "streaming" && query.streamingAnswer && (
+                  <section className="selection-ai-answer">
+                    <div className="selection-ai-answer-heading">
+                      <strong>{query.streamingQuestion}</strong>
+                      <span>{preferences.model}</span>
+                    </div>
+                    <div className="selection-ai-markdown" lang={preferences.explanationLanguage}>
+                      <VisionAnswerMarkdown>{query.streamingAnswer}</VisionAnswerMarkdown>
+                    </div>
+                    <div className="selection-ai-answer-actions">
+                      <button type="button" className="selection-ai-cancel-button" onClick={query.cancel}>
+                        {t("common.cancel")}
+                      </button>
+                    </div>
+                  </section>
+                )}
               </div>
             )}
 
@@ -198,7 +234,7 @@ export function SelectionAiPopover({
             <div className="selection-ai-quick-actions" aria-label={t("selection.ai.quickQuestions")}>
               {QUICK_QUESTION_KEYS.map((key) => {
                 const text = t(`selection.ai.quick.${key}`);
-                return <button key={key} type="button" disabled={query.status === "loading"} onClick={() => ask(text)}>{text}</button>;
+                return <button key={key} type="button" disabled={busy} onClick={() => ask(text)}>{text}</button>;
               })}
             </div>
             <div className="selection-ai-input-row">
@@ -216,8 +252,8 @@ export function SelectionAiPopover({
                   }
                 }}
               />
-              <button type="submit" disabled={!question.trim() || query.status === "loading"} aria-label={t("selection.ai.send")}>
-                {query.status === "loading" ? <LoaderCircle className="spinning" size={17} /> : <Send size={17} />}
+              <button type="submit" disabled={!question.trim() || busy} aria-label={t("selection.ai.send")}>
+                {busy ? <LoaderCircle className="spinning" size={17} /> : <Send size={17} />}
               </button>
             </div>
           </form>

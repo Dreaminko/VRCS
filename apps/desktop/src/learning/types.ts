@@ -88,6 +88,30 @@ export interface LearningAnalysis {
   prompt_version: string;
 }
 
+export type LearningAnalysisStreamStage = "generating" | "repairing";
+
+export interface PartialLearningAnalysis {
+  task_type?: LearningTaskType | string | null;
+  summary: string;
+  sentence_translation?: string | null;
+  current_meaning?: string | null;
+  reading?: string | null;
+  base_form?: string | null;
+  part_of_speech?: string | null;
+  register?: string | null;
+  segments: Partial<LearningAnalysisSegment>[];
+  grammar_points: Partial<LearningGrammarPoint>[];
+  uncertainties: string[];
+  memory_tip?: string | null;
+  examples: Partial<LearningExample>[];
+  custom_blocks?: Partial<LearningCustomBlockOutput>[];
+}
+
+export interface StreamingLearningAnalysis {
+  stage: LearningAnalysisStreamStage;
+  partial: PartialLearningAnalysis;
+}
+
 export interface LearningCardDraft {
   card_type: LearningCardType;
   template_id?: string | null;

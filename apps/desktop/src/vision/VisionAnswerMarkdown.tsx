@@ -46,8 +46,12 @@ const vrComponents: Components = {
   table: ({ children }) => <VerticalTable>{children}</VerticalTable>,
 };
 
-class MarkdownBoundary extends Component<{ source: string; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
+class MarkdownBoundary extends Component<{ source: string; children: ReactNode }, { failed: boolean; source: string }> {
+  state = { failed: false, source: this.props.source };
+
+  static getDerivedStateFromProps(props: { source: string }, state: { failed: boolean; source: string }) {
+    return props.source !== state.source ? { failed: false, source: props.source } : null;
+  }
 
   static getDerivedStateFromError() { return { failed: true }; }
 
@@ -58,7 +62,7 @@ class MarkdownBoundary extends Component<{ source: string; children: ReactNode }
 
 export const VisionAnswerMarkdown = memo(function VisionAnswerMarkdown({ children, vr = false }: { children: string; vr?: boolean }) {
   return <div className={`vision-answer-markdown${vr ? " vision-answer-markdown-vr" : ""}`}>
-    <MarkdownBoundary key={children} source={children}>
+    <MarkdownBoundary source={children}>
       <Markdown remarkPlugins={[remarkGfm]} components={vr ? vrComponents : desktopComponents} skipHtml>{children}</Markdown>
     </MarkdownBoundary>
   </div>;

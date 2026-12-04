@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, CreditCard, LayoutTemplate, Plus, PlusCircle, RefreshCw, RotateCcw, Save, Sparkles } from "lucide-react";
 
@@ -10,6 +10,7 @@ import {
   type PreviewTextBlock,
   analysisFormatLabels,
   applyAnalysisLayoutToDraft,
+  buildStreamingCardDraft,
   parsePreviewBlocks,
   resolveCardTemplateSelection,
   serializePreviewBlock,
@@ -24,6 +25,7 @@ import type {
   LearningCardDraft,
   LearningCardType,
   LearningItem,
+  LearningTaskType,
 } from "../types";
 import { DropdownField } from "../../shared/ui/DropdownField";
 
@@ -89,6 +91,22 @@ export function LearningCardEditor({
     cardTemplates,
     customCardTemplates,
   );
+  const streamingAnalysis = workspace.streamingAnalysisByItem?.[item.id];
+  const streamingDraft = useMemo(() => {
+    if (!analyzing || !streamingAnalysis) return null;
+    const taskType = streamingAnalysis.partial.task_type === "word_for_word_breakdown"
+      ? "word_for_word_breakdown"
+      : undefined;
+    return buildStreamingCardDraft(
+      item,
+      workingText,
+      streamingAnalysis.partial,
+      activeTemplate,
+      analysisFormatLabels(t, taskType as LearningTaskType | undefined),
+      workspace.customCardBlocks ?? [],
+    );
+  }, [activeTemplate, analyzing, item, streamingAnalysis, t, workingText, workspace.customCardBlocks]);
+  const displayDraft = streamingDraft ?? draft;
   const needsSave = draftDirty || workingTextDirty || item.draft_stale;
   const ankiSynced = item.anki_note_id !== null && !item.anki_sync_pending && !needsSave;
   const invalidDraft = !draft?.term.trim() || !draft.definition.trim();
@@ -159,6 +177,7 @@ export function LearningCardEditor({
     if (!canUseAi || !await prepareWorkingText()) return;
     onAppendFeedbackChange(null);
     setEditingBlock(null);
+    setBack(true);
     const analyzed = await workspace.analyze(item.id, "word_for_word_breakdown");
     if (!analyzed) return;
     const generated = await workspace.generateDraft(item.id, "word_for_word_breakdown");
@@ -328,9 +347,21 @@ export function LearningCardEditor({
           </button>
         </div>
       </div>
-      {draft ? (
+      {analyzing && (
+        <div className="learning-analyzing-row">
+          <p className="learning-inline-hint" role="status">
+            {t(streamingAnalysis?.stage === "repairing" ? "learning.ai.repairing" : "learning.ai.analyzing")}
+          </p>
+          {workspace.cancelAnalysis && (
+            <button className="secondary-button" type="button" onClick={() => workspace.cancelAnalysis(item.id)}>
+              {t("common.cancel")}
+            </button>
+          )}
+        </div>
+      )}
+      {displayDraft ? (
         <>
-          {(appendFeedback || exportHint) && (
+          {!streamingDraft && (appendFeedback || exportHint) && (
             <div className="learning-card-feedback">
               {appendFeedback && (
                 <div className="learning-append-feedback" role="status">
@@ -356,7 +387,7 @@ export function LearningCardEditor({
             </div>
           )}
           <LearningCardPreview
-            draft={draft}
+            draft={displayDraft}
             cardType={cardType}
             layout={activeTemplate.layout}
             back={back}
@@ -364,27 +395,29 @@ export function LearningCardEditor({
               setBack(nextBack);
               setEditingBlock(null);
             }}
-            editingBlock={editingBlock}
+            editingBlock={streamingDraft ? null : editingBlock}
             onEditingBlockChange={setEditingBlock}
-            disabled={disabled}
+            disabled={disabled || Boolean(streamingDraft)}
             frontTextRef={frontTextRef}
             backTextRef={backTextRef}
             activeBlockTextRef={activeBlockTextRef}
             onUpdateField={updateField}
           />
-          <details className="learning-disclosure">
-            <summary>{t("learning.card.additionalFields")}<ChevronDown size={15} aria-hidden="true" /></summary>
-            <div className="learning-disclosure-body learning-card-form">
-              {!(Boolean(draft.context.trim() && draft.context.trim() !== draft.term.replace(/\r\n?/g, "\n").trim().split(/\n\s*\n/)[0]?.trim()) || activeTemplate.layout.back.includes("source_sentence")) && (
-                <CardTextArea label={t("learning.card.context")} value={draft.context} maxLength={CARD_DEFINITION_MAX_LENGTH} disabled={disabled} onChange={(value) => updateField("context", value)} />
-              )}
-              {!activeTemplate.layout.front.includes("reading") && !activeTemplate.layout.back.includes("reading") && (
-                <CardField label={t("learning.card.reading")} value={draft.reading ?? ""} maxLength={500} disabled={disabled} onChange={(value) => updateField("reading", value)} />
-              )}
-              <CardField label={t("learning.card.language")} value={draft.language ?? ""} maxLength={35} disabled={disabled} onChange={(value) => updateField("language", value)} />
-              <CardField label={t("learning.card.dictionary")} value={draft.dictionary ?? ""} maxLength={500} disabled={disabled} onChange={(value) => updateField("dictionary", value)} />
-            </div>
-          </details>
+          {!streamingDraft && (
+            <details className="learning-disclosure">
+              <summary>{t("learning.card.additionalFields")}<ChevronDown size={15} aria-hidden="true" /></summary>
+              <div className="learning-disclosure-body learning-card-form">
+                {!(Boolean(displayDraft.context.trim() && displayDraft.context.trim() !== displayDraft.term.replace(/\r\n?/g, "\n").trim().split(/\n\s*\n/)[0]?.trim()) || activeTemplate.layout.back.includes("source_sentence")) && (
+                  <CardTextArea label={t("learning.card.context")} value={displayDraft.context} maxLength={CARD_DEFINITION_MAX_LENGTH} disabled={disabled} onChange={(value) => updateField("context", value)} />
+                )}
+                {!activeTemplate.layout.front.includes("reading") && !activeTemplate.layout.back.includes("reading") && (
+                  <CardField label={t("learning.card.reading")} value={displayDraft.reading ?? ""} maxLength={500} disabled={disabled} onChange={(value) => updateField("reading", value)} />
+                )}
+                <CardField label={t("learning.card.language")} value={displayDraft.language ?? ""} maxLength={35} disabled={disabled} onChange={(value) => updateField("language", value)} />
+                <CardField label={t("learning.card.dictionary")} value={displayDraft.dictionary ?? ""} maxLength={500} disabled={disabled} onChange={(value) => updateField("dictionary", value)} />
+              </div>
+            </details>
+          )}
         </>
       ) : (
         <div className="learning-card-empty">

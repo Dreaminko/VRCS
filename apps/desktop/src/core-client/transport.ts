@@ -82,6 +82,87 @@ export async function request<T>(path: string, init?: CoreRequestInit): Promise<
   });
 }
 
+export interface CoreSseEvent {
+  event: string;
+  data: string;
+}
+
+export async function streamCoreSse(
+  path: string,
+  init: CoreRequestInit | undefined,
+  onEvent: (event: CoreSseEvent) => void,
+): Promise<void> {
+  const { timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, ...fetchInit } = init ?? {};
+  const controller = new AbortController();
+  const abortFromCaller = () => controller.abort(fetchInit.signal?.reason);
+  if (fetchInit.signal?.aborted) abortFromCaller();
+  else fetchInit.signal?.addEventListener("abort", abortFromCaller, { once: true });
+
+  let timer = 0;
+  const resetTimer = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(
+      () => controller.abort(new DOMException("Request timed out", "TimeoutError")),
+      timeoutMs,
+    );
+  };
+  resetTimer();
+
+  const headers = requestHeaders(fetchInit.headers);
+  if (!headers.has("Accept")) headers.set("Accept", "text/event-stream");
+
+  try {
+    const response = await fetch(`${connection.httpUrl}${path}`, {
+      ...fetchInit,
+      headers,
+      signal: controller.signal,
+    });
+    if (!response.ok) throw await apiErrorFromResponse(response);
+    if (!response.body) return;
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+
+    const flush = (final: boolean) => {
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = final ? "" : (blocks.pop() ?? "");
+      for (const block of blocks) {
+        if (!block.trim()) continue;
+        let event = "message";
+        const dataLines: string[] = [];
+        for (const line of block.split(/\r?\n/)) {
+          if (line.startsWith(":")) continue;
+          if (line.startsWith("event:")) event = line.slice(6).trim() || "message";
+          else if (line.startsWith("data:")) dataLines.push(line.slice(5).replace(/^ /, ""));
+        }
+        if (dataLines.length > 0) onEvent({ event, data: dataLines.join("\n") });
+      }
+    };
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        resetTimer();
+        buffer += decoder.decode(value, { stream: true });
+        flush(false);
+      }
+      buffer += decoder.decode();
+      flush(true);
+      controller.signal.throwIfAborted();
+    } finally {
+      reader.releaseLock();
+    }
+  } catch (error) {
+    controller.signal.throwIfAborted();
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+    fetchInit.signal?.removeEventListener("abort", abortFromCaller);
+  }
+}
+
 export function coreWebSocketUrl(): string {
   const url = new URL(connection.wsUrl);
   if (connection.token) url.searchParams.set("token", connection.token);

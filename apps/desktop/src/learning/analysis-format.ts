@@ -9,7 +9,9 @@ import type {
   LearningAnalysis,
   LearningCardDraft,
   LearningCardType,
+  LearningItem,
   LearningTaskType,
+  PartialLearningAnalysis,
 } from "./types.ts";
 
 export const CARD_TERM_MAX_LENGTH = 5_000;
@@ -619,4 +621,79 @@ function factEntries(analysis: LearningAnalysis, labels?: AnalysisFormatLabels):
     [labels?.partOfSpeech ?? "partOfSpeech", analysis.part_of_speech?.trim()],
     [labels?.register ?? "register", analysis.register?.trim()],
   ].filter((entry): entry is [string, string] => Boolean(entry[1]));
+}
+
+export function buildStreamingCardDraft(
+  item: Pick<LearningItem, "kind" | "selected_text" | "source_language" | "dictionary_entries">,
+  workingText: string,
+  partial: PartialLearningAnalysis,
+  template: { cardType: LearningCardType; templateId: string | null; layout: CardTemplateLayout },
+  labels: AnalysisFormatLabels,
+  customCardBlocks: readonly CustomCardBlock[] = [],
+): LearningCardDraft {
+  const normalized: LearningAnalysis = {
+    task_type: (partial.task_type === "word_for_word_breakdown"
+      || partial.task_type === "contextual_word_explanation"
+      || partial.task_type === "sentence_analysis"
+      || partial.task_type === "session_review")
+      ? partial.task_type
+      : "sentence_analysis",
+    summary: partial.summary ?? "",
+    sentence_translation: partial.sentence_translation ?? null,
+    current_meaning: partial.current_meaning ?? null,
+    reading: partial.reading ?? null,
+    base_form: partial.base_form ?? null,
+    part_of_speech: partial.part_of_speech ?? null,
+    register: partial.register ?? null,
+    segments: (partial.segments ?? []).map((segment) => ({
+      text: segment.text ?? "",
+      reading: segment.reading ?? null,
+      role: segment.role ?? "",
+      explanation: segment.explanation ?? "",
+    })),
+    grammar_points: (partial.grammar_points ?? []).map((point) => ({
+      form: point.form ?? "",
+      meaning: point.meaning ?? "",
+      note: point.note ?? "",
+    })),
+    uncertainties: partial.uncertainties ?? [],
+    memory_tip: partial.memory_tip ?? null,
+    examples: (partial.examples ?? []).map((example) => ({
+      source: example.source ?? "",
+      translation: example.translation ?? "",
+    })),
+    custom_blocks: (partial.custom_blocks ?? []).map((block) => ({
+      id: block.id ?? "",
+      title: block.title ?? "",
+      content: block.content ?? "",
+    })),
+    confidence: "medium",
+    provider: "",
+    model: "",
+    prompt_version: "",
+  };
+  const trimmedWorking = workingText.trim();
+  const baseTerm = item.kind === "word"
+    ? (item.selected_text?.trim() || trimmedWorking)
+    : trimmedWorking;
+  const reading = normalized.reading?.trim()
+    || item.dictionary_entries.find((entry) => entry.reading?.trim())?.reading?.trim()
+    || null;
+  const baseDraft: LearningCardDraft = {
+    card_type: template.cardType,
+    template_id: template.templateId,
+    term: baseTerm,
+    reading,
+    definition: "",
+    context: trimmedWorking,
+    dictionary: null,
+    language: item.source_language,
+  };
+  return applyAnalysisLayoutToDraft(
+    baseDraft,
+    normalized,
+    labels,
+    template.layout,
+    customCardBlocks,
+  ).draft;
 }

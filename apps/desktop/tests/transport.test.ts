@@ -19,7 +19,7 @@ const bundle = await build({
   platform: "node",
   define: { "import.meta.env.VITE_VRCS_SESSION_TOKEN": '""' },
 });
-const { AI_REQUEST_TIMEOUT_MS, learningApi, request, timedCoreFetch } = await import(
+const { AI_REQUEST_TIMEOUT_MS, learningApi, request, streamCoreSse, timedCoreFetch } = await import(
   `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
 ) as typeof import("../src/core-client/transport.ts") & typeof import("../src/learning/api.ts");
 
@@ -193,4 +193,30 @@ test("a fetch failure cleans up and preserves the original error", async (t) => 
   t.mock.method(globalThis, "fetch", async () => { throw reason; });
   await assert.rejects(request("/offline", { signal: response.caller.signal }), (error) => error === reason);
   response.assertCleanup();
+});
+
+test("streamCoreSse parses split UTF-8 frames and cleans up timers and abort listeners", { timeout: 5000 }, async (t) => {
+  const response = await stalledResponse(t);
+  const part1 = Buffer.from("event: delta\ndata: {\"text\":\"你好");
+  const part2 = Buffer.from("世界\"}\n\nevent: done\ndata: {\"ok\":true}\n\n");
+  const splitAt = part1.length - 1;
+  const firstChunk = new Uint8Array(part1.subarray(0, splitAt));
+  const secondChunk = new Uint8Array(Buffer.concat([part1.subarray(splitAt), part2]));
+  t.mock.method(globalThis, "fetch", async () => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(firstChunk);
+      controller.enqueue(secondChunk);
+      controller.close();
+    },
+  }), { status: 200, headers: { "Content-Type": "text/event-stream" } }));
+  const events: Array<{ event: string; data: string }> = [];
+  await streamCoreSse("/stream", {
+    method: "POST",
+    signal: response.caller.signal,
+  }, (event) => events.push(event));
+  response.assertCleanup();
+  assert.deepEqual(events, [
+    { event: "delta", data: "{\"text\":\"你好世界\"}" },
+    { event: "done", data: "{\"ok\":true}" },
+  ]);
 });

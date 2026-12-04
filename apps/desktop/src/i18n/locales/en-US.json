@@ -54,6 +54,7 @@
       "listening": "Listening · release to send",
       "finalizing": "Finishing speech recognition…",
       "requesting": "Waiting for answer…",
+      "streaming": "Answering…",
       "visionError": "Could not get an answer",
       "listeningHint": "Hold the left trigger to speak. Release to send.",
       "requestingHint": "Your image and question are being processed.",
@@ -614,7 +615,8 @@
         "mode": "Analysis type",
         "analyze": "Analyze",
         "reanalyze": "Analyze again",
-        "analyzing": "Analyzing…"
+        "analyzing": "Analyzing…",
+        "repairing": "Formatting analysis…"
       },
       "analysis": {
         "title": "AI analysis result",

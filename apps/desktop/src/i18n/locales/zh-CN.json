@@ -54,6 +54,7 @@
       "listening": "正在收音 · 松开扳机发送",
       "finalizing": "正在完成语音识别…",
       "requesting": "正在等待回答…",
+      "streaming": "正在回答…",
       "visionError": "暂时无法获取回答",
       "listeningHint": "按住左扳机讲话，松开后发送。",
       "requestingHint": "正在处理本次选区和问题，请稍候。",
@@ -614,7 +615,8 @@
         "mode": "分析方式",
         "analyze": "开始分析",
         "reanalyze": "重新分析",
-        "analyzing": "正在分析…"
+        "analyzing": "正在分析…",
+        "repairing": "正在校准格式…"
       },
       "analysis": {
         "stale": "正文已修改，请重新分析以更新结果。",

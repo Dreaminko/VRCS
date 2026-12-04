@@ -54,6 +54,7 @@
       "listening": "録音中 · 放すと送信",
       "finalizing": "音声認識を完了しています…",
       "requesting": "回答を待っています…",
+      "streaming": "回答中…",
       "visionError": "回答を取得できませんでした",
       "listeningHint": "左トリガーを押して話し、放すと送信します。",
       "requestingHint": "選択範囲と質問を処理しています。",
@@ -614,7 +615,8 @@
         "mode": "分析方法",
         "analyze": "分析する",
         "reanalyze": "再分析",
-        "analyzing": "分析中…"
+        "analyzing": "分析中…",
+        "repairing": "形式を整えています…"
       },
       "analysis": {
         "stale": "本文が変更されています。再分析して結果を更新してください。",

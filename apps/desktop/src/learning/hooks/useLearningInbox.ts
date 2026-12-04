@@ -19,11 +19,14 @@ import type {
   LearningItem,
   LearningItemKind,
   LearningItemStatus,
+  StreamingLearningAnalysis,
 } from "../types";
 
 export type LearningStatusFilter = LearningItemStatus | "all";
 export type LearningKindFilter = LearningItemKind | "all";
 export type LearningBusyAction = "save" | "analysis" | "draft" | "export" | "status" | "delete";
+
+const MAX_LOADED_LEARNING_ITEMS = 500;
 
 export function useLearningInbox(ready: boolean, enabled = ready) {
   const { t } = useTranslation();
@@ -39,6 +42,9 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
   const [error, setError] = useState("");
   const [itemErrors, setItemErrors] = useState<Record<number, string>>({});
   const [busyByItem, setBusyByItem] = useState<Record<number, LearningBusyAction | undefined>>({});
+  const [streamingAnalysisByItem, setStreamingAnalysisByItem] = useState<
+    Record<number, StreamingLearningAnalysis | undefined>
+  >({});
   const itemBusyRef = useRef(new Map<number, LearningBusyAction>());
   const analysisControllersRef = useRef(new Map<number, AbortController>());
   const itemErrorsRef = useRef(itemErrors);
@@ -115,10 +121,17 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
       pageCursorRef.current = response.length
         ? Math.min(...response.map((item) => item.id))
         : undefined;
-      setItems((current) => reset
+      const merged = reset
         ? mergeLearningItemPages([], response)
-        : mergeLearningItemPages(current, response));
-      setHasMore(response.length >= LEARNING_PAGE_SIZE);
+        : mergeLearningItemPages(itemsRef.current, response);
+      const reachedCap = merged.length >= MAX_LOADED_LEARNING_ITEMS;
+      setItems((current) => {
+        const next = reset
+          ? mergeLearningItemPages([], response)
+          : mergeLearningItemPages(current, response);
+        return next.length > MAX_LOADED_LEARNING_ITEMS ? next.slice(0, MAX_LOADED_LEARNING_ITEMS) : next;
+      });
+      setHasMore(response.length >= LEARNING_PAGE_SIZE && !reachedCap);
     } catch (reason) {
       if (requestId === listRequestRef.current) {
         setError(localizedError(reason, t, "errors.learning.load"));
@@ -155,6 +168,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
           controller.abort();
         }
         analysisControllersRef.current.clear();
+        setStreamingAnalysisByItem({});
       }
       return;
     }
@@ -233,16 +247,55 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
   ), [runItemAction]);
 
   const analyze = useCallback((itemId: number, input: LearningAnalysisInput) => {
+    if (itemBusyRef.current.has(itemId)) {
+      return Promise.resolve(null);
+    }
     const controller = new AbortController();
     analysisControllersRef.current.set(itemId, controller);
+    setStreamingAnalysisByItem((current) => ({
+      ...current,
+      [itemId]: {
+        stage: "generating",
+        partial: {
+          task_type: input.task_type,
+          summary: "",
+          segments: [],
+          grammar_points: [],
+          uncertainties: [],
+          examples: [],
+        },
+      },
+    }));
     return runItemAction(
       itemId,
       "analysis",
-      () => learningApi.analyzeLearningItem(itemId, input, controller.signal),
+      () => learningApi.analyzeLearningItemStream(
+        itemId,
+        input,
+        {
+          onStage: (stage) => {
+            if (controller.signal.aborted) return;
+            setStreamingAnalysisByItem((current) => {
+              const prev = current[itemId];
+              if (!prev) return current;
+              return { ...current, [itemId]: { ...prev, stage } };
+            });
+          },
+          onPartial: (partial) => {
+            if (controller.signal.aborted) return;
+            setStreamingAnalysisByItem((current) => ({
+              ...current,
+              [itemId]: { stage: current[itemId]?.stage ?? "generating", partial },
+            }));
+          },
+        },
+        controller.signal,
+      ),
       "errors.learning.analysis",
     ).finally(() => {
       if (analysisControllersRef.current.get(itemId) === controller) {
         analysisControllersRef.current.delete(itemId);
+        setStreamingAnalysisByItem((current) => removeRecordKey(current, itemId));
       }
     });
   }, [runItemAction]);
@@ -252,6 +305,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     if (!controller) return;
     analysisControllersRef.current.delete(itemId);
     controller.abort();
+    setStreamingAnalysisByItem((current) => removeRecordKey(current, itemId));
   }, []);
 
   const generateDraft = useCallback((
@@ -366,6 +420,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     itemErrors,
     getItemError,
     busyByItem,
+    streamingAnalysisByItem,
     isItemBusy,
     applyItem,
     updateWorkingText,
@@ -406,6 +461,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     setKindFilter,
     setStatusFilter,
     statusFilter,
+    streamingAnalysisByItem,
     updateWorkingText,
   ]);
 }

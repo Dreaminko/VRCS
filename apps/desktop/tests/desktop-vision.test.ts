@@ -71,7 +71,7 @@ test("sending requires a current image, a nonempty draft, availability and an id
   assert.equal(canAskDesktopVision({ ...status, image_id: null }, "Question"), false);
   assert.equal(canAskDesktopVision({ ...status, available: false }, "Question"), false);
   assert.equal(canAskDesktopVision({ ...status, state: "disabled" }, "Question"), false);
-  for (const state of ["capturing", "selecting", "recording", "finalizing_asr", "requesting"] as const) {
+  for (const state of ["capturing", "selecting", "recording", "finalizing_asr", "requesting", "streaming"] as const) {
     assert.equal(desktopVisionBusy({ ...status, state }), true, state);
     assert.equal(canAskDesktopVision({ ...status, state }, "Question"), false, state);
   }

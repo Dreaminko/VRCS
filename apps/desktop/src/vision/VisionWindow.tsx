@@ -8,8 +8,10 @@ import {
 import { canAskDesktopVision, DESKTOP_VISION_QUESTION_LIMIT, desktopVisionBusy, desktopVisionSendKey } from "./status";
 import { useDesktopVisionSession } from "./useDesktopVisionSession";
 import { useAppTheme } from "../app/useAppTheme";
+import { useDocumentHidden } from "../shared/hooks/use-document-hidden";
 import { VisionAnswerMarkdown } from "./VisionAnswerMarkdown";
 
+import "../styles/settings/api-cloud-fields.css";
 import "./vision-window.css";
 
 export function VisionWindow() {
@@ -26,6 +28,7 @@ export function VisionWindow() {
   const [previewError, setPreviewError] = useState<number | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
+  const hidden = useDocumentHidden();
   const imageId = status?.image_id ?? null;
   const busy = desktopVisionBusy(status);
   const enabled = Boolean(status?.available && status.state !== "disabled");
@@ -39,7 +42,7 @@ export function VisionWindow() {
     let url: string | null = null;
     setPreview(null);
     setPreviewError(null);
-    if (imageId !== null) {
+    if (imageId !== null && !hidden) {
       void getDesktopVisionImage(imageId).then((bytes) => {
         if (disposed) return;
         url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
@@ -50,7 +53,7 @@ export function VisionWindow() {
       disposed = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [imageId]);
+  }, [imageId, hidden]);
 
   useEffect(() => {
     setCopied(false);
@@ -61,12 +64,17 @@ export function VisionWindow() {
     if (editable && status?.state === "editing") input.current?.focus();
   }, [imageId, status?.state, editable]);
 
+  useEffect(() => {
+    if (status?.revision !== undefined) setCommandError("");
+  }, [status?.revision]);
+
   const run = useCallback(async (action: (isCurrent: () => boolean) => Promise<void>, supersede = false) => {
     if (pendingRef.current && !supersede) return;
     const revision = ++commandRevision.current;
     pendingRef.current = true;
     setPending(true);
     setCommandError("");
+    setCopyError(false);
     try { await action(() => revision === commandRevision.current); }
     catch (error) {
       if (revision === commandRevision.current) setCommandError(error instanceof Error ? error.message : String(error));
@@ -119,7 +127,7 @@ export function VisionWindow() {
       {(statusError || errorCode || copyError) && <div className="error-banner vision-window-error" role="alert">
         <TriangleAlert size={15} aria-hidden="true" />
         <div>
-          <span>{copyError && !statusError && !errorCode
+          <span>{copyError
             ? t("visionWindow.copyFailed")
             : t(errorCode?.startsWith("capture.") ? `errors.${errorCode}` : `visionWindow.errors.${errorCode?.replace("desktop_vision.", "") ?? "statusFailed"}`, { defaultValue: t("visionWindow.errors.failed") })}</span>
           {errorCode && <details><summary>{t("visionWindow.errorDetail")}</summary><p>{errorCode}{status?.error_detail ? `\n${status.error_detail}` : ""}</p></details>}
@@ -201,7 +209,7 @@ export function VisionWindow() {
           data-tooltip={t(status?.state === "recording" ? "visionWindow.finishRecording" : "visionWindow.startRecording")}
           onClick={() => void run(status?.state === "recording" ? finishDesktopVisionRecording : startDesktopVisionRecording)}>{status?.state === "recording" ? <Square /> : <Mic />}</button>
         <button className="dock-button primary" type="button" disabled={!sendable} aria-label={t("visionWindow.send")} data-tooltip={t("visionWindow.send")} onClick={send}>
-          {status?.state === "requesting" ? <LoaderCircle className="spinning" aria-hidden="true" /> : <Send aria-hidden="true" />}
+          {status?.state === "requesting" || status?.state === "streaming" ? <LoaderCircle className="spinning" aria-hidden="true" /> : <Send aria-hidden="true" />}
         </button>
       </div>
     </footer>

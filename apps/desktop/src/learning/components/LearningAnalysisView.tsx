@@ -1,13 +1,15 @@
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 
-import type { LearningAnalysis } from "../types";
+import type { LearningAnalysis, PartialLearningAnalysis } from "../types";
 
 export function LearningAnalysisView({
   analysis,
+  streaming = false,
   showHeading = true,
 }: {
-  analysis: LearningAnalysis;
+  analysis: LearningAnalysis | PartialLearningAnalysis;
+  streaming?: boolean;
   showHeading?: boolean;
 }) {
   const { t } = useTranslation();
@@ -17,11 +19,11 @@ export function LearningAnalysisView({
     [t("learning.analysis.partOfSpeech"), analysis.part_of_speech],
     [t("learning.analysis.register"), analysis.register],
   ].filter((entry): entry is [string, string] => Boolean(entry[1]));
-  const segments = analysis.segments.filter((segment) => segment.text || segment.role || segment.explanation);
-  const grammarPoints = analysis.grammar_points.filter((point) => point.form || point.meaning || point.note);
-  const examples = analysis.examples.filter((example) => example.source || example.translation);
-  const customBlocks = (analysis.custom_blocks ?? []).filter((block) => block.content.trim());
-  const uncertainties = analysis.uncertainties.filter(Boolean);
+  const segments = (analysis.segments ?? []).filter((segment) => segment.text || segment.role || segment.explanation);
+  const grammarPoints = (analysis.grammar_points ?? []).filter((point) => point.form || point.meaning || point.note);
+  const examples = (analysis.examples ?? []).filter((example) => example.source || example.translation);
+  const customBlocks = (analysis.custom_blocks ?? []).filter((block) => block.content?.trim());
+  const uncertainties = (analysis.uncertainties ?? []).filter(Boolean);
   const isBreakdown = analysis.task_type === "word_for_word_breakdown";
 
   return (
@@ -92,16 +94,16 @@ export function LearningAnalysisView({
           </ul>
         </section>
       )}
-      {customBlocks.map((block) => {
-        const lines = block.content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      {customBlocks.map((block, blockIndex) => {
+        const lines = (block.content ?? "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
         const isBulleted = lines.length > 0 && lines.every((line) => /^(?:[-*]|•)\s+/.test(line));
         return (
-          <section key={block.id} className="learning-analysis-block">
+          <section key={block.id || blockIndex} className="learning-analysis-block">
             <h4>{block.title || block.id}</h4>
             {isBulleted ? (
               <ul>{lines.map((line, index) => <li key={index}>{line.replace(/^(?:[-*]|•)\s+/, "")}</li>)}</ul>
             ) : (
-              <p>{block.content.trim()}</p>
+              <p>{(block.content ?? "").trim()}</p>
             )}
           </section>
         );
@@ -112,14 +114,16 @@ export function LearningAnalysisView({
           <ul>{uncertainties.map((value, index) => <li key={index}>{value}</li>)}</ul>
         </section>
       )}
-      <details className="learning-disclosure">
-        <summary>{t("learning.analysis.details")}<ChevronDown size={15} aria-hidden="true" /></summary>
-        <div className="learning-disclosure-body">
-          <p className="learning-analysis-meta">{analysis.provider} · {analysis.model}</p>
-          <p className="learning-analysis-meta">{t("learning.analysis.confidence", { value: String(analysis.confidence) })}</p>
-          <p className="learning-analysis-meta">{t("learning.analysis.metadata", { task: analysis.task_type, prompt: analysis.prompt_version })}</p>
-        </div>
-      </details>
+      {!streaming && "confidence" in analysis && (
+        <details className="learning-disclosure">
+          <summary>{t("learning.analysis.details")}<ChevronDown size={15} aria-hidden="true" /></summary>
+          <div className="learning-disclosure-body">
+            <p className="learning-analysis-meta">{analysis.provider} · {analysis.model}</p>
+            <p className="learning-analysis-meta">{t("learning.analysis.confidence", { value: String(analysis.confidence) })}</p>
+            <p className="learning-analysis-meta">{t("learning.analysis.metadata", { task: analysis.task_type, prompt: analysis.prompt_version })}</p>
+          </div>
+        </details>
+      )}
     </section>
   );
 }

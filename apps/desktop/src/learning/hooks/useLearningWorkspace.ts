@@ -118,6 +118,7 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     itemErrors: inbox.itemErrors,
     getItemError: inbox.getItemError,
     busyByItem: inbox.busyByItem,
+    streamingAnalysisByItem: inbox.streamingAnalysisByItem,
     isItemBusy: inbox.isItemBusy,
     isCollecting: capture.isCollecting,
     isCaptured: capture.isCaptured,

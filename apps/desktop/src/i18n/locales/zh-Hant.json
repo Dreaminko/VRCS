@@ -54,6 +54,7 @@
       "listening": "正在收音 · 放開扳機傳送",
       "finalizing": "正在完成語音辨識…",
       "requesting": "正在等待回答…",
+      "streaming": "正在回答…",
       "visionError": "暫時無法取得回答",
       "listeningHint": "按住左扳機說話，放開後傳送。",
       "requestingHint": "正在處理本次選區和問題，請稍候。",
@@ -614,7 +615,8 @@
         "mode": "分析方式",
         "analyze": "開始分析",
         "reanalyze": "重新分析",
-        "analyzing": "正在分析…"
+        "analyzing": "正在分析…",
+        "repairing": "正在校準格式…"
       },
       "analysis": {
         "stale": "正文已修改，請重新分析以更新結果。",

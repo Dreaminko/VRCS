@@ -8,6 +8,7 @@ import {
   appendAnalysisToDraft,
   applyAnalysisLayoutToDraft,
   availableAnalysisSections,
+  buildStreamingCardDraft,
   cloneCardTemplateMap,
   formatAnalysisForCard,
   moveTemplateBlock,
@@ -181,4 +182,25 @@ test("parses and updates individual card preview blocks without affecting siblin
     clearedMiddle,
     "【整句翻译】\n猫在吃鱼。\n\n【语法说明】\n- 〜ている：进行时",
   );
+});
+
+test("buildStreamingCardDraft maps partial analysis into card preview layout", () => {
+  const draft = buildStreamingCardDraft(
+    { kind: "sentence", selected_text: null, source_language: "ja", dictionary_entries: [] },
+    "ちょっと待って",
+    {
+      task_type: "word_for_word_breakdown",
+      summary: "",
+      sentence_translation: "请稍等一下。",
+      segments: [{ text: "ちょっと", role: "副词", explanation: "稍微" }],
+      grammar_points: [],
+      uncertainties: [],
+      examples: [],
+    },
+    { cardType: "word_for_word_breakdown", templateId: null, layout: DEFAULT_CARD_TEMPLATES.word_for_word_breakdown },
+    labels,
+  );
+  assert.equal(draft.term, "ちょっと待って");
+  assert.ok(draft.definition.includes("【整句翻译】\n请稍等一下。"));
+  assert.ok(draft.definition.includes("【逐词对照释义】\n- ちょっと [副词]：稍微"));
 });

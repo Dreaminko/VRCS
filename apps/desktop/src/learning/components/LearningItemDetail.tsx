@@ -155,6 +155,24 @@ export function LearningItemDetail({
   const analysisDisabled = busy || archived || !canUseAi || !workingText.trim();
   const analyzing = workspace.busyByItem[item.id] === "analysis";
   const generating = workspace.busyByItem[item.id] === "draft";
+  const streamingAnalysis = workspace.streamingAnalysisByItem?.[item.id];
+  const hasStreamingContent = Boolean(
+    streamingAnalysis && (
+      streamingAnalysis.partial.summary?.trim()
+      || streamingAnalysis.partial.sentence_translation?.trim()
+      || streamingAnalysis.partial.current_meaning?.trim()
+      || streamingAnalysis.partial.reading?.trim()
+      || streamingAnalysis.partial.base_form?.trim()
+      || streamingAnalysis.partial.part_of_speech?.trim()
+      || streamingAnalysis.partial.register?.trim()
+      || streamingAnalysis.partial.memory_tip?.trim()
+      || streamingAnalysis.partial.segments.length > 0
+      || streamingAnalysis.partial.grammar_points.length > 0
+      || streamingAnalysis.partial.examples.length > 0
+      || streamingAnalysis.partial.uncertainties.length > 0
+      || (streamingAnalysis.partial.custom_blocks?.length ?? 0) > 0
+    ),
+  );
   const textLabel = t(`learning.detail.textLabels.${item.kind}`);
   const selectedTerm = item.selected_text?.trim();
   const importedEntries = item.dictionary_entries.filter((entry) => Boolean(entry.dictionary?.trim()));
@@ -424,7 +442,9 @@ export function LearningItemDetail({
             </div>}
             {analyzing && (
               <div className="learning-analyzing-row">
-                <p className="learning-inline-hint" role="status">{t("learning.ai.analyzing")}</p>
+                <p className="learning-inline-hint" role="status">
+                  {t(streamingAnalysis?.stage === "repairing" ? "learning.ai.repairing" : "learning.ai.analyzing")}
+                </p>
                 {workspace.cancelAnalysis && (
                   <button className="secondary-button" type="button" onClick={() => workspace.cancelAnalysis(item.id)}>
                     {t("common.cancel")}
@@ -432,7 +452,9 @@ export function LearningItemDetail({
                 )}
               </div>
             )}
-            {item.analysis && (
+            {analyzing && hasStreamingContent && streamingAnalysis ? (
+              <LearningAnalysisView analysis={streamingAnalysis.partial} streaming showHeading={false} />
+            ) : item.analysis && (
               <>
                 <div className="learning-focus-actions" role="group" aria-label={t("learning.ai.quickFocus")}>
                   <span>{t("learning.ai.quickFocus")}</span>
