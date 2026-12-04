@@ -1,6 +1,8 @@
 use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use futures_util::StreamExt;
+use reqwest::header;
 use serde_json::{Value, json};
 
 use crate::config::ApiProfile;
@@ -8,7 +10,7 @@ use crate::config::ApiProfile;
 use super::http::{
     invalid_response, list_model_catalog as parse_catalog, network_error, response_status_error,
 };
-use super::{LlmError, LlmRequest};
+use super::{LlmError, LlmProgress, LlmRequest};
 
 const MAX_RETRY_OUTPUT_TOKENS: u32 = 16_384;
 
@@ -17,9 +19,20 @@ pub(super) async fn generate(
     profile: &ApiProfile,
     api_key: &str,
     request: LlmRequest<'_>,
+    on_progress: Option<&LlmProgress>,
 ) -> Result<String, LlmError> {
     let body = request_body(&request, request.max_output_tokens);
-    generate_response(http, profile, api_key, request, body, None, true).await
+    generate_response(
+        http,
+        profile,
+        api_key,
+        request,
+        body,
+        Some(Duration::from_millis(profile.timeout_ms)),
+        true,
+        on_progress,
+    )
+    .await
 }
 
 pub(super) async fn generate_with_image(
@@ -28,6 +41,7 @@ pub(super) async fn generate_with_image(
     api_key: &str,
     request: LlmRequest<'_>,
     image: &[u8],
+    on_progress: Option<&LlmProgress>,
 ) -> Result<String, LlmError> {
     let body = image_request_body(&request, request.max_output_tokens, image);
     generate_response(
@@ -38,10 +52,12 @@ pub(super) async fn generate_with_image(
         body,
         Some(Duration::from_millis(profile.timeout_ms)),
         false,
+        on_progress,
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn generate_response(
     http: &reqwest::Client,
     profile: &ApiProfile,
@@ -50,6 +66,7 @@ async fn generate_response(
     mut body: Value,
     timeout: Option<Duration>,
     allow_budget_retry: bool,
+    on_progress: Option<&LlmProgress>,
 ) -> Result<String, LlmError> {
     let details = super::models_dev::model_details(profile, request.model);
     let mut max_output_tokens = request.max_output_tokens;
@@ -58,6 +75,11 @@ async fn generate_response(
             body["max_output_tokens"] = json!(limit);
         } else if let Some(fields) = body.as_object_mut() {
             fields.remove("max_output_tokens");
+        }
+        if on_progress.is_some() {
+            body["stream"] = json!(true);
+        } else if let Some(fields) = body.as_object_mut() {
+            fields.remove("stream");
         }
         if let Some(details) = &details {
             details.apply_request(&mut body, &profile.provider, request.thinking_enabled);
@@ -72,10 +94,23 @@ async fn generate_response(
             .send()
             .await
             .map_err(network_error)?;
-        match parse_http_response(response).await? {
+        let (parsed, emitted) = match on_progress {
+            Some(progress) if response.status().is_success() && is_event_stream(&response) => {
+                stream_http_response(response, progress).await?
+            }
+            _ => {
+                let parsed = parse_http_response(response).await?;
+                if let (Some(progress), ParsedResponse::Complete(text)) = (on_progress, &parsed) {
+                    progress(text);
+                }
+                (parsed, false)
+            }
+        };
+        match parsed {
             ParsedResponse::Complete(text) => return Ok(text),
             ParsedResponse::Incomplete(reason) => {
                 if attempt == 0
+                    && !emitted
                     && let Some(current) = max_output_tokens
                     && let Some(retry_limit) = retry_output_token_limit(
                         &reason,
@@ -210,6 +245,142 @@ async fn parse_http_response(response: reqwest::Response) -> Result<ParsedRespon
     }
     let value: Value = response.json().await.map_err(invalid_response)?;
     parse_response(&value)
+}
+
+fn is_event_stream(response: &reqwest::Response) -> bool {
+    response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.contains("text/event-stream"))
+}
+
+async fn stream_http_response(
+    response: reqwest::Response,
+    on_progress: &LlmProgress,
+) -> Result<(ParsedResponse, bool), LlmError> {
+    let mut chunks = response.bytes_stream();
+    let mut buffer = Vec::<u8>::new();
+    let mut event = Vec::<u8>::new();
+    let mut output = String::new();
+    let mut emitted = false;
+    let mut completed = false;
+    while let Some(chunk) = chunks.next().await {
+        buffer.extend_from_slice(&chunk.map_err(network_error)?);
+        while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
+            let line = buffer.drain(..=newline).collect::<Vec<_>>();
+            if line.iter().all(|byte| matches!(byte, b'\r' | b'\n')) {
+                if let Some(done) =
+                    process_sse_event(&event, &mut output, &mut emitted, &mut completed, on_progress)?
+                {
+                    return Ok((done, emitted));
+                }
+                event.clear();
+            } else {
+                event.extend_from_slice(&line);
+            }
+        }
+    }
+    event.extend_from_slice(&buffer);
+    if !event.is_empty()
+        && let Some(done) =
+            process_sse_event(&event, &mut output, &mut emitted, &mut completed, on_progress)?
+    {
+        return Ok((done, emitted));
+    }
+    if !completed {
+        return Err(LlmError {
+            code: "llm.provider_unavailable",
+            detail: "OpenAI stream ended before completion".into(),
+            retryable: true,
+            retry_after: None,
+        });
+    }
+    let text = output.trim().to_owned();
+    if text.is_empty() {
+        return Err(LlmError {
+            code: "llm.invalid_response",
+            detail: "OpenAI response did not contain text".into(),
+            retryable: false,
+            retry_after: None,
+        });
+    }
+    Ok((ParsedResponse::Complete(text), emitted))
+}
+
+fn process_sse_event(
+    event: &[u8],
+    output: &mut String,
+    emitted: &mut bool,
+    completed: &mut bool,
+    on_progress: &LlmProgress,
+) -> Result<Option<ParsedResponse>, LlmError> {
+    let event = std::str::from_utf8(event).map_err(|error| LlmError {
+        code: "llm.invalid_response",
+        detail: error.to_string(),
+        retryable: false,
+        retry_after: None,
+    })?;
+    let data = event
+        .lines()
+        .filter_map(|line| line.strip_prefix("data:").map(str::trim_start))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let data = data.trim();
+    if data.is_empty() || data == "[DONE]" {
+        return Ok(None);
+    }
+    let value: Value = serde_json::from_str(data).map_err(|error| LlmError {
+        code: "llm.invalid_response",
+        detail: error.to_string(),
+        retryable: false,
+        retry_after: None,
+    })?;
+    match value.get("type").and_then(Value::as_str) {
+        Some("response.output_text.delta") => {
+            if let Some(delta) = value.get("delta").and_then(Value::as_str)
+                && !delta.is_empty()
+            {
+                output.push_str(delta);
+                *emitted = true;
+                on_progress(output);
+            }
+        }
+        Some("response.completed") => {
+            *completed = true;
+            if output.is_empty()
+                && let Some(text) = value.get("response").and_then(extract_text)
+            {
+                output.push_str(&text);
+                *emitted = true;
+                on_progress(output);
+            }
+        }
+        Some("response.incomplete") => {
+            let reason = value
+                .pointer("/response/incomplete_details/reason")
+                .or_else(|| value.pointer("/incomplete_details/reason"))
+                .and_then(Value::as_str)
+                .unwrap_or("unknown reason");
+            return Ok(Some(ParsedResponse::Incomplete(reason.to_owned())));
+        }
+        Some("response.failed" | "error") => {
+            let detail = value
+                .pointer("/response/error/message")
+                .or_else(|| value.pointer("/error/message"))
+                .or_else(|| value.get("message"))
+                .and_then(Value::as_str)
+                .unwrap_or("OpenAI stream request failed");
+            return Err(LlmError {
+                code: "llm.request_failed",
+                detail: detail.to_owned(),
+                retryable: false,
+                retry_after: None,
+            });
+        }
+        _ => {}
+    }
+    Ok(None)
 }
 
 fn parse_response(value: &Value) -> Result<ParsedResponse, LlmError> {
@@ -630,5 +801,65 @@ mod tests {
             "OpenAI response was incomplete: max_output_tokens"
         );
         assert!(!error.retryable);
+    }
+
+    #[tokio::test]
+    async fn streams_responses_sse_and_falls_back_to_json() {
+        let sse_body = concat!(
+            "event: response.output_text.delta\n",
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hello \"}\n\n",
+            "event: response.output_text.delta\n",
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"world\"}\n\n",
+            "event: response.completed\n",
+            "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n",
+        );
+        let sse_response: reqwest::Response = tokio_tungstenite::tungstenite::http::Response::builder()
+            .status(200)
+            .header("content-type", "text/event-stream")
+            .body(sse_body)
+            .unwrap()
+            .into();
+        let updates = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let updates_log = updates.clone();
+        let (parsed, emitted) = stream_http_response(sse_response, &move |text| {
+            updates_log.lock().unwrap().push(text.to_owned());
+        })
+        .await
+        .unwrap();
+        assert!(emitted);
+        let ParsedResponse::Complete(text) = parsed else {
+            panic!("expected complete streamed response");
+        };
+        assert_eq!(text, "Hello world");
+        assert_eq!(*updates.lock().unwrap(), vec!["Hello ", "Hello world"]);
+
+        let incomplete_sse = concat!(
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n",
+            "data: {\"type\":\"response.incomplete\",\"response\":{\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\n",
+        );
+        let incomplete_response: reqwest::Response =
+            tokio_tungstenite::tungstenite::http::Response::builder()
+                .status(200)
+                .header("content-type", "text/event-stream")
+                .body(incomplete_sse)
+                .unwrap()
+                .into();
+        let (parsed, emitted) = stream_http_response(incomplete_response, &|_| {})
+            .await
+            .unwrap();
+        assert!(emitted);
+        assert!(matches!(parsed, ParsedResponse::Incomplete(reason) if reason == "max_output_tokens"));
+
+        let json_response: reqwest::Response = tokio_tungstenite::tungstenite::http::Response::builder()
+            .status(200)
+            .header("content-type", "application/json")
+            .body(r#"{"status":"completed","output":[{"content":[{"type":"output_text","text":"fallback"}]}]}"#)
+            .unwrap()
+            .into();
+        assert!(!is_event_stream(&json_response));
+        let ParsedResponse::Complete(text) = parse_http_response(json_response).await.unwrap() else {
+            panic!("expected JSON fallback");
+        };
+        assert_eq!(text, "fallback");
     }
 }

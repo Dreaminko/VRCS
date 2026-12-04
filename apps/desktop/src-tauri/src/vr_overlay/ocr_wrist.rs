@@ -77,7 +77,7 @@ impl View {
         self.mode == ViewMode::Vision
             && matches!(
                 self.status.as_str(),
-                "listening" | "finalizing" | "requesting"
+                "listening" | "finalizing" | "requesting" | "streaming"
             )
     }
 }

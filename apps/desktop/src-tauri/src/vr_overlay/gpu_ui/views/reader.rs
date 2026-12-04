@@ -48,10 +48,11 @@ pub fn render_reader(
     let font_px = (*font_size as f32).clamp(16.0, 64.0);
 
     let vision = reader.mode == ViewMode::Vision;
+    let streaming = vision && reader.status == "streaming";
     let busy = vision
         && matches!(
             reader.status.as_str(),
-            "listening" | "finalizing" | "requesting"
+            "listening" | "finalizing" | "requesting" | "streaming"
         );
     let vision_error = vision && reader.status == "visionError";
     let is_error = vision_error
@@ -60,7 +61,7 @@ pub fn render_reader(
                 reader.status.as_str(),
                 "error" | "translation_failed" | "timed_out"
             ));
-    let translation = if busy {
+    let translation = if busy && !streaming {
         labels
             .text(if reader.status == "listening" {
                 "listeningHint"
@@ -404,8 +405,23 @@ pub fn render_reader(
                 ),
             );
         }
-        if vision && reader.status == "complete" {
-            let blocks = parse_markdown(&translation);
+        if vision && matches!(reader.status.as_str(), "complete" | "streaming") {
+            let md_hash = {
+                use std::hash::{DefaultHasher, Hash, Hasher};
+                let mut h = DefaultHasher::new();
+                translation.hash(&mut h);
+                h.finish()
+            };
+            let blocks = match &runtime.cached_markdown {
+                Some((h, len, cached)) if *h == md_hash && *len == translation.len() => {
+                    cached.clone()
+                }
+                _ => {
+                    let parsed = parse_markdown(&translation);
+                    runtime.cached_markdown = Some((md_hash, translation.len(), parsed.clone()));
+                    parsed
+                }
+            };
             emit_markdown_blocks(&mut ui, card, &blocks, font_px, theme);
         } else {
             ui.add_text(

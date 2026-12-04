@@ -45,6 +45,7 @@ pub(super) async fn generate_with_image(
     api_key: &str,
     request: LlmRequest<'_>,
     image: &[u8],
+    on_progress: Option<&LlmProgress>,
 ) -> Result<String, LlmError> {
     let mut body = image_request_body(&request, image);
     let details = super::models_dev::model_details(profile, request.model);
@@ -57,8 +58,15 @@ pub(super) async fn generate_with_image(
         &request,
         details.as_ref(),
     )?;
-    let request = generation_request(http, profile, api_key, request.model, &body, false)?;
-    generate_response(request, None).await
+    let request = generation_request(
+        http,
+        profile,
+        api_key,
+        request.model,
+        &body,
+        on_progress.is_some(),
+    )?;
+    generate_response(request, on_progress).await
 }
 
 fn generation_request(
@@ -109,23 +117,26 @@ async fn generate_response(
 
 pub(super) async fn list_models(
     http: &reqwest::Client,
+    profile: &ApiProfile,
     api_key: &str,
 ) -> Result<Vec<String>, LlmError> {
-    list_model_catalog(http, api_key)
+    list_model_catalog(http, profile, api_key)
         .await
         .map(|catalog| catalog.models)
 }
 
 pub(super) async fn list_model_catalog(
     http: &reqwest::Client,
+    profile: &ApiProfile,
     api_key: &str,
 ) -> Result<super::model_catalog::ModelCatalog, LlmError> {
-    let response = http
+    let mut request = http
         .get(format!("{BASE_URL}/models"))
-        .header("x-goog-api-key", api_key)
-        .send()
-        .await
-        .map_err(network_error)?;
+        .header("x-goog-api-key", api_key);
+    if profile.timeout_ms > 0 {
+        request = request.timeout(Duration::from_millis(profile.timeout_ms));
+    }
+    let response = request.send().await.map_err(network_error)?;
     let status = response.status();
     if !status.is_success() {
         return Err(response_error(response).await);

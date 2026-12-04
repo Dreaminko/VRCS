@@ -270,6 +270,10 @@ impl Manager {
         let _ = self.app.emit_to("vision", STATUS_EVENT, status);
     }
 
+    fn publish_vision_only(&self, status: &DesktopVisionStatus) {
+        let _ = self.app.emit_to("vision", STATUS_EVENT, status);
+    }
+
     fn update(&self, id: u64, update: impl FnOnce(&mut State)) -> bool {
         let mut state = self.state.lock().unwrap();
         if !state.update(id, update) {
@@ -611,8 +615,42 @@ impl Manager {
         self.publish(&state.status);
         let app = self.app.clone();
         state.task = Some(tauri::async_runtime::spawn(async move {
+            let stream_app = app.clone();
+            let last_emit = Mutex::new(Option::<std::time::Instant>::None);
+            let on_progress = move |partial: &str| {
+                let text = partial.trim_start();
+                if text.is_empty() {
+                    return;
+                }
+                let mut guard = last_emit.lock().unwrap();
+                if guard.is_some_and(|last| last.elapsed() < std::time::Duration::from_millis(60)) {
+                    return;
+                }
+                *guard = Some(std::time::Instant::now());
+                drop(guard);
+
+                let manager = stream_app.state::<Self>();
+                let mut state = manager.state.lock().unwrap();
+                if state.status.session_id != id || state.status.answer == text {
+                    return;
+                }
+                let first_stream = state.status.state != "streaming";
+                state.status.state = "streaming";
+                state.status.answer = text.to_owned();
+                state.status.revision += 1;
+                if first_stream {
+                    manager.publish(&state.status);
+                } else {
+                    manager.publish_vision_only(&state.status);
+                }
+            };
             let result = service
-                .answer_text(VisionMode::Desktop, question, image.as_ref().clone())
+                .answer_text_with_progress(
+                    VisionMode::Desktop,
+                    question,
+                    image.as_ref().clone(),
+                    Some(&on_progress),
+                )
                 .await;
             app.state::<Self>().update(id, |state| {
                 state.task = None;
@@ -822,6 +860,7 @@ mod tests {
             "recording",
             "finalizing_asr",
             "requesting",
+            "streaming",
         ] {
             let status = DesktopVisionStatus {
                 state: phase,

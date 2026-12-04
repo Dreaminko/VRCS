@@ -35,6 +35,8 @@ pub struct SurfaceRuntimeState {
     pub last_scroll_key: Option<SurfaceKey>,
     pub saved_reader_scroll: HashMap<u64, f32>,
     #[cfg(windows)]
+    pub cached_markdown: Option<(u64, usize, Vec<markdown::MdBlock>)>,
+    #[cfg(windows)]
     pub anim_start: Option<Instant>,
 }
 
@@ -116,6 +118,9 @@ impl GpuUiEngine {
 
     pub fn save_reader_scroll(view: &SurfaceView, runtime: &mut SurfaceRuntimeState) {
         if let Some(id) = reader_identity(view) {
+            if runtime.saved_reader_scroll.len() >= 64 {
+                runtime.saved_reader_scroll.clear();
+            }
             let hash = hash_reader_identity(&id);
             runtime.saved_reader_scroll.insert(hash, runtime.scroll_y);
         }

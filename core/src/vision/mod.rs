@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::config::{ApiProfile, AppConfig, VisionConfig, apply_feature_gates};
-use crate::llm::{LlmClient, LlmRequest};
+use crate::llm::{LlmClient, LlmProgress, LlmRequest};
 use crate::providers::{self, CAPABILITY_IMAGE_UNDERSTANDING};
 use crate::server::AppState;
 
@@ -46,6 +46,7 @@ pub struct VisionSession {
 pub enum VisionProgress {
     FinalizingAsr,
     Requesting { question: String },
+    Streaming { question: String, answer: String },
 }
 
 pub struct VisionAnswer {
@@ -320,6 +321,17 @@ impl VisionService {
         question: String,
         image: Vec<u8>,
     ) -> Result<VisionAnswer, String> {
+        self.answer_text_with_progress(mode, question, image, None)
+            .await
+    }
+
+    pub async fn answer_text_with_progress(
+        &self,
+        mode: VisionMode,
+        question: String,
+        image: Vec<u8>,
+        on_progress: Option<&LlmProgress>,
+    ) -> Result<VisionAnswer, String> {
         let question = validate_question(&question)?.to_owned();
         let snapshot = self.snapshot_for(mode);
         if !snapshot.vision.enabled || *self.state.integrations.shutdown.borrow() {
@@ -327,7 +339,7 @@ impl VisionService {
         }
         let api_key = credential_async(vision_profile(&snapshot)?).await?;
         let answer = self
-            .generate_checked(mode, &snapshot, &api_key, &question, &image)
+            .generate_checked(mode, &snapshot, &api_key, &question, &image, on_progress)
             .await?;
         Ok(VisionAnswer { question, answer })
     }
@@ -339,12 +351,13 @@ impl VisionService {
         api_key: &str,
         question: &str,
         image: &[u8],
+        on_progress: Option<&LlmProgress>,
     ) -> Result<String, String> {
         validate_question(question)?;
         validate_image(image, &snapshot.vision)?;
         self.check_request(mode, snapshot, api_key).await?;
         let credential_revision = crate::credentials::revision();
-        let work = self.generate(snapshot, api_key, question, image);
+        let work = self.generate(snapshot, api_key, question, image, on_progress);
         tokio::pin!(work);
         let mut tick = tokio::time::interval(Duration::from_millis(150));
         loop {
@@ -372,6 +385,7 @@ impl VisionService {
         api_key: &str,
         question: &str,
         image: &[u8],
+        on_progress: Option<&LlmProgress>,
     ) -> Result<String, String> {
         validate_image(image, &snapshot.vision)?;
         let mut profile = vision_profile(snapshot)?.clone();
@@ -383,7 +397,7 @@ impl VisionService {
         );
         tokio::time::timeout(
             Duration::from_secs(u64::from(snapshot.vision.request_timeout_seconds)),
-            self.llm.generate_with_image(
+            self.llm.generate_with_image_with_progress(
                 &profile,
                 api_key,
                 LlmRequest {
@@ -396,6 +410,7 @@ impl VisionService {
                     reasoning_control: snapshot.vision.reasoning_control.clone(),
                 },
                 image,
+                on_progress,
             ),
         )
         .await
@@ -416,6 +431,7 @@ impl VisionService {
             &api_key,
             "Describe the color of this small test image. This is an image-input connection test.",
             &test_png(),
+            None,
         )
         .await
     }
@@ -448,18 +464,38 @@ impl VisionSession {
     pub async fn answer(
         mut self,
         image: Vec<u8>,
-        mut on_progress: impl FnMut(VisionProgress) + Send,
+        on_progress: impl FnMut(VisionProgress) + Send + 'static,
     ) -> Result<VisionAnswer, String> {
         validate_image(&image, &self.snapshot.vision)?;
         self.check_configuration().await?;
-        on_progress(VisionProgress::FinalizingAsr);
+        let progress = Arc::new(Mutex::new(on_progress));
+        progress.lock().expect("vision progress lock")(VisionProgress::FinalizingAsr);
         let question = self.finalize_question().await?;
-        on_progress(VisionProgress::Requesting {
+        progress.lock().expect("vision progress lock")(VisionProgress::Requesting {
             question: question.clone(),
         });
+        let stream_question = question.clone();
+        let stream_progress = progress.clone();
+        let on_stream = move |partial: &str| {
+            let trimmed = partial.trim_start();
+            if trimmed.is_empty() {
+                return;
+            }
+            stream_progress.lock().expect("vision progress lock")(VisionProgress::Streaming {
+                question: stream_question.clone(),
+                answer: trimmed.to_owned(),
+            });
+        };
         let answer = self
             .service
-            .generate_checked(self.mode, &self.snapshot, &self.api_key, &question, &image)
+            .generate_checked(
+                self.mode,
+                &self.snapshot,
+                &self.api_key,
+                &question,
+                &image,
+                Some(&on_stream),
+            )
             .await?;
         self.check_configuration().await?;
         Ok(VisionAnswer { question, answer })
@@ -982,7 +1018,7 @@ mod tests {
         snapshot.vision.request_timeout_seconds = 1;
         snapshot.asr.api_profiles[0].timeout_ms = 1;
         let answer = service
-            .generate(&snapshot, "", "image-input connection test", &test_png())
+            .generate(&snapshot, "", "image-input connection test", &test_png(), None)
             .await
             .unwrap();
         assert_eq!(answer, "It opens the menu.");

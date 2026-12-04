@@ -101,7 +101,7 @@ impl LlmClient {
         .await
     }
 
-    /// Generates a non-streaming text answer from text and PNG bytes.
+    /// Generates a text answer from text and PNG bytes.
     /// The caller validates the image. Adapters enforce known encoded request limits.
     /// `max_output_tokens`, when `Some`, is a hard total generation limit, including thinking;
     /// when `None`, the provider output limit parameter is omitted.
@@ -111,6 +111,18 @@ impl LlmClient {
         api_key: &str,
         request: LlmRequest<'_>,
         image: &[u8],
+    ) -> Result<String, LlmError> {
+        self.generate_with_image_with_progress(profile, api_key, request, image, None)
+            .await
+    }
+
+    pub async fn generate_with_image_with_progress(
+        &self,
+        profile: &ApiProfile,
+        api_key: &str,
+        request: LlmRequest<'_>,
+        image: &[u8],
+        on_progress: Option<&LlmProgress>,
     ) -> Result<String, LlmError> {
         let resolved =
             providers::resolve_profile_capability(profile, CAPABILITY_IMAGE_UNDERSTANDING)
@@ -166,10 +178,12 @@ impl LlmClient {
         let max_output_tokens = request.max_output_tokens;
         let result = match resolved.service.adapter {
             ServiceAdapter::OpenAiResponses => {
-                openai::generate_with_image(&self.http, profile, api_key, request, image).await
+                openai::generate_with_image(&self.http, profile, api_key, request, image, on_progress)
+                    .await
             }
             ServiceAdapter::GeminiGenerateContent => {
-                gemini::generate_with_image(&self.http, profile, api_key, request, image).await
+                gemini::generate_with_image(&self.http, profile, api_key, request, image, on_progress)
+                    .await
             }
             ServiceAdapter::OpenAiChatCompletions { behavior } => {
                 openai_compatible::generate_with_image(
@@ -181,6 +195,7 @@ impl LlmClient {
                     resolved.provider.display_name,
                     behavior,
                     openrouter_details.as_ref(),
+                    on_progress,
                 )
                 .await
             }
@@ -194,6 +209,7 @@ impl LlmClient {
                     resolved.provider.display_name,
                     OpenAiProtocolBehavior::Alibaba,
                     None,
+                    on_progress,
                 )
                 .await
             }
@@ -205,6 +221,7 @@ impl LlmClient {
             capability = CAPABILITY_IMAGE_UNDERSTANDING,
             latency_ms = started.elapsed().as_millis() as u64,
             max_output_tokens,
+            streamed = on_progress.is_some(),
             success = result.is_ok(),
             error_code = result.as_ref().err().map(|error| error.code),
             retryable = result.as_ref().err().map(|error| error.retryable),
@@ -232,7 +249,7 @@ impl LlmClient {
         let result = match providers::resolve_profile_capability(profile, capability) {
             Ok(resolved) => match resolved.service.adapter {
                 ServiceAdapter::OpenAiResponses => {
-                    openai::generate(&self.http, profile, api_key, request).await
+                    openai::generate(&self.http, profile, api_key, request, on_progress).await
                 }
                 ServiceAdapter::OpenAiChatCompletions { behavior } => {
                     openai_compatible::generate(
@@ -335,7 +352,9 @@ impl LlmClient {
                 .map(|catalog| catalog.as_ref().clone());
         }
         let mut catalog = match profile.provider.as_str() {
-            providers::GEMINI_PROVIDER => gemini::list_model_catalog(&self.http, api_key).await?,
+            providers::GEMINI_PROVIDER => {
+                gemini::list_model_catalog(&self.http, profile, api_key).await?
+            }
             providers::OPENAI_PROVIDER => {
                 openai::list_model_catalog(&self.http, profile, api_key).await?
             }
@@ -376,7 +395,9 @@ impl LlmClient {
             ServiceAdapter::AlibabaChatCompletions => {
                 alibaba::list_models(&self.http, profile, api_key).await
             }
-            ServiceAdapter::GeminiGenerateContent => gemini::list_models(&self.http, api_key).await,
+            ServiceAdapter::GeminiGenerateContent => {
+                gemini::list_models(&self.http, profile, api_key).await
+            }
             adapter => Err(unsupported_adapter(adapter)),
         }
     }

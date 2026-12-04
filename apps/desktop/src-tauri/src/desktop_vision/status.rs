@@ -41,7 +41,7 @@ impl DesktopVisionStatus {
     pub fn busy(&self) -> bool {
         matches!(
             self.state,
-            "capturing" | "selecting" | "recording" | "finalizing_asr" | "requesting"
+            "capturing" | "selecting" | "recording" | "finalizing_asr" | "requesting" | "streaming"
         )
     }
 

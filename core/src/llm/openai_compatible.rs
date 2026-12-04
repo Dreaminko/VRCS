@@ -48,6 +48,7 @@ pub(super) async fn generate_with_image(
     provider_name: &str,
     behavior: OpenAiProtocolBehavior,
     model_details: Option<&super::openrouter::ModelDetails>,
+    on_progress: Option<&LlmProgress>,
 ) -> Result<String, LlmError> {
     generate_chat_completion(
         http,
@@ -57,7 +58,7 @@ pub(super) async fn generate_with_image(
         provider_name,
         behavior,
         profile,
-        None,
+        on_progress,
         Some(image),
         model_details,
     )
@@ -868,6 +869,7 @@ mod tests {
                 b"\x89PNG\r\n\x1a\n",
                 "Test",
                 behavior,
+                None,
                 None,
             )
             .await

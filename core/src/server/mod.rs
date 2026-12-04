@@ -77,12 +77,17 @@ fn api_error_with_params(
     params: Value,
     detail: impl Into<String>,
 ) -> (StatusCode, Json<Value>) {
+    let code = code.into();
+    let detail = detail.into();
+    if status.is_server_error() {
+        tracing::error!(status = status.as_u16(), %code, %detail, "HTTP server error response");
+    }
     (
         status,
         Json(json!({
-            "code": code.into(),
+            "code": code,
             "params": params,
-            "detail": detail.into(),
+            "detail": detail,
         })),
     )
 }
@@ -96,13 +101,26 @@ fn api_domain_error_with_params(
     code: &'static str,
     params: Value,
 ) -> (StatusCode, Json<Value>) {
-    let status = match &error {
-        AppError::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
-        AppError::Conflict(_) => StatusCode::CONFLICT,
-        AppError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
-        AppError::Storage(_) | AppError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    let (status, detail) = match &error {
+        AppError::Validation(_) => (StatusCode::UNPROCESSABLE_ENTITY, error.to_string()),
+        AppError::Conflict(_) => (StatusCode::CONFLICT, error.to_string()),
+        AppError::Unavailable(_) => (StatusCode::SERVICE_UNAVAILABLE, error.to_string()),
+        AppError::Storage(_) => {
+            tracing::error!(code, %error, "Internal storage domain error");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "A storage error occurred".to_owned(),
+            )
+        }
+        AppError::Internal(_) => {
+            tracing::error!(code, %error, "Internal domain error");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "An internal error occurred".to_owned(),
+            )
+        }
     };
-    api_error_with_params(status, code, params, error.to_string())
+    api_error_with_params(status, code, params, detail)
 }
 
 fn dictionary_import_error(error: AppError) -> (StatusCode, Json<Value>) {
@@ -154,8 +172,7 @@ async fn authenticate(
             .get(header::AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
             .unwrap_or("");
-        let expected = format!("Bearer {}", state.session_token);
-        if !token_eq(supplied, &expected) {
+        if !token_eq(supplied, &state.bearer_token) {
             return api_error(
                 StatusCode::UNAUTHORIZED,
                 "auth.unauthorized",
@@ -398,8 +415,16 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(learning::learning_item_analyze),
         )
         .route(
+            "/api/learning/items/{id}/analysis/stream",
+            post(learning::learning_item_analysis_stream),
+        )
+        .route(
             "/api/learning/selection-query",
             post(learning::selection_query),
+        )
+        .route(
+            "/api/learning/selection-query/stream",
+            post(learning::selection_query_stream),
         )
         .route(
             "/api/learning/items/{id}/draft",

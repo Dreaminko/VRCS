@@ -63,6 +63,7 @@ pub struct VisionRuntime {
     task: Option<tauri::async_runtime::JoinHandle<()>>,
     started: Option<Instant>,
     finished: Option<Instant>,
+    last_stream_render: Option<Instant>,
     id: u64,
     sender: mpsc::Sender<Update>,
     receiver: mpsc::Receiver<Update>,
@@ -92,6 +93,7 @@ impl VisionRuntime {
             task: None,
             started: None,
             finished: None,
+            last_stream_render: None,
             id: 0,
             sender,
             receiver,
@@ -169,6 +171,7 @@ impl VisionRuntime {
         self.configuration = None;
         self.started = None;
         self.finished = None;
+        self.last_stream_render = None;
         self.question.clear();
         self.view = None;
         self.rendered = None;
@@ -270,6 +273,16 @@ impl VisionRuntime {
                                 view.source = question;
                             } else if world_mode {
                                 self.view = Some(Self::view("requesting", &question, ""));
+                            }
+                        }
+                        VisionProgress::Streaming { question, answer } => {
+                            self.question = question.clone();
+                            if let Some(view) = &mut self.view {
+                                view.status = "streaming".into();
+                                view.source = question;
+                                view.translation = answer;
+                            } else if world_mode {
+                                self.view = Some(Self::view("streaming", &question, &answer));
                             }
                         }
                     }
@@ -456,13 +469,14 @@ impl VisionRuntime {
         let id = self.id;
         let sender = self.sender.clone();
         self.task = Some(tauri::async_runtime::spawn(async move {
+            let progress_sender = sender.clone();
             let result = async {
                 let image = image
                     .await
                     .map_err(|error| format!("Image encoding failed: {error}"))??;
                 session
-                    .answer(image, |progress| {
-                        let _ = sender.send(Update::Progress(id, progress));
+                    .answer(image, move |progress| {
+                        let _ = progress_sender.send(Update::Progress(id, progress));
                     })
                     .await
             }
@@ -477,7 +491,10 @@ impl VisionRuntime {
             return;
         }
         if let Some(view) = &mut self.view {
-            if view.busy() && matches!(action, Action::PreviousPage | Action::NextPage) {
+            if view.busy()
+                && view.status != "streaming"
+                && matches!(action, Action::PreviousPage | Action::NextPage)
+            {
                 return;
             }
             match action {
@@ -741,7 +758,16 @@ impl VisionRuntime {
         backend.set_opacity(OverlayKind::OcrWrist, wrist.opacity)?;
         let hovered = super::surface_protocol::reader_hover(view.hovered);
         let pressed = self.drag.is_some().then_some(READER_DRAG_REGION);
-        if !business {
+        let is_streaming = view.status == "streaming";
+        let throttle_stream = is_streaming
+            && self
+                .rendered
+                .as_ref()
+                .is_some_and(|rendered| rendered.status == "streaming")
+            && self
+                .last_stream_render
+                .is_some_and(|last| last.elapsed() < std::time::Duration::from_millis(120));
+        if !business || throttle_stream {
             let visible = surface.refresh(
                 app,
                 backend,
@@ -777,6 +803,7 @@ impl VisionRuntime {
             hovered,
             pressed,
         )?;
+        self.last_stream_render = is_streaming.then(Instant::now);
         self.buttons.clear();
         if let Some(layout) = app.state::<SurfaceHub>().layout(SurfaceId::Reader) {
             view.page = view.page.min(layout.page_count.saturating_sub(1));
