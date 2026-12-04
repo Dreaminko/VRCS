@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { useHealth } from "../core-client/health-store";
 import { SectionErrorBoundary } from "../shared/ui/AppErrorBoundary";
+import { InlineAlert } from "../shared/ui/InlineAlert";
 import { ErrorBanner } from "./components/ErrorBanner";
 import { WindowChrome } from "../shell/WindowChrome";
 import type { AppWorkspace } from "./useAppWorkspace";
@@ -37,9 +38,13 @@ export function OnboardingEntry({
       {onboarding.status === "loading" || !settings.value ? (
         <div className="onboarding-loading" role={hasLoadError ? "alert" : "status"} data-tauri-drag-region>
           <span className="onboarding-loading-mark" data-tauri-drag-region>VRCS</span>
-          <p className={hasLoadError ? "onboarding-message error" : undefined} data-tauri-drag-region>
-            {loadMessage}
-          </p>
+          {hasLoadError ? (
+            <InlineAlert tone="error" compact className="onboarding-message error">
+              {loadMessage}
+            </InlineAlert>
+          ) : (
+            <p data-tauri-drag-region>{loadMessage}</p>
+          )}
           {hasLoadError && (
             <button
               className="primary-button"

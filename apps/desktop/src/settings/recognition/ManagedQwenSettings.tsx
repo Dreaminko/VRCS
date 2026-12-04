@@ -7,6 +7,7 @@ import { managedQwenModelLabel } from "../../providers/recognition-services";
 import type { Settings } from "../types";
 import { Select } from "../SettingsControls";
 import { formatBytes } from "../settings-derived";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 
 export function QwenRuntimePanel({
   runtime,
@@ -77,7 +78,11 @@ export function QwenRuntimePanel({
         </div>
         <span>{Math.round(installation.progress * 100)}%</span>
       </div>}
-      {installation.error && <p className="model-error" role="alert">{installation.error}</p>}
+      {installation.error && (
+        <InlineAlert tone="error" compact className="model-error">
+          {installation.error}
+        </InlineAlert>
+      )}
     </div>
     <div className="model-row-action">
       {installing
@@ -177,6 +182,10 @@ export function ManagedQwenSettings({
       </div>
     </div>
     {runtime?.fallback && <p className="model-manager-feedback" role="status">{t("settings.recognition.qwenCpuFallback")}</p>}
-    {runtime?.error && <p className="model-error" role="alert">{runtime.error}</p>}
+    {runtime?.error && (
+      <InlineAlert tone="error" compact className="model-error">
+        {runtime.error}
+      </InlineAlert>
+    )}
   </>;
 }

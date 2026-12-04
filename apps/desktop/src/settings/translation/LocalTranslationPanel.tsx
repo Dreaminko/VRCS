@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { localizedError } from "../../app/app-utils";
 import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { providersApi } from "../../providers/api";
 import { localTranslationApi } from "../local-translation-api";
 import { formatBytes } from "../settings-derived";
@@ -144,10 +145,14 @@ export function LocalTranslationPanel({
               : runtimeUpdateAvailable
                 ? t("settings.translation.localRuntimeUpdate")
                 : t("settings.translation.localRuntimeMissing")}</p>
-            {runtime.error && <p className="model-error" role="alert">{localizedError({
-              code: "translation.local_runtime_unavailable",
-              detail: runtime.error,
-            }, t, "errors.translation.failed")}</p>}
+            {runtime.error && (
+              <InlineAlert tone="error" compact className="model-error">
+                {localizedError({
+                  code: "translation.local_runtime_unavailable",
+                  detail: runtime.error,
+                }, t, "errors.translation.failed")}
+              </InlineAlert>
+            )}
           </div>
           <div className="model-row-action">
             {!runtime.runtime_available
@@ -180,10 +185,14 @@ export function LocalTranslationPanel({
               </div>
               <span>{Math.round(model.progress * 100)}%</span>
             </div>}
-            {model.error && <p className="model-error" role="alert">{localizedError({
-              code: "translation.local_download_failed",
-              detail: model.error,
-            }, t, "errors.translation.failed")}</p>}
+            {model.error && (
+              <InlineAlert tone="error" compact className="model-error">
+                {localizedError({
+                  code: "translation.local_download_failed",
+                  detail: model.error,
+                }, t, "errors.translation.failed")}
+              </InlineAlert>
+            )}
           </div>
           <div className="model-row-action">
             {downloading
@@ -221,9 +230,11 @@ export function LocalTranslationPanel({
     {license && <p className="local-model-license-note">
       {license.attribution}
     </p>}
-    {(statusError || actionMessage) && <p className="model-manager-feedback" role="alert">
-      {statusError || actionMessage}
-    </p>}
+    {(statusError || actionMessage) && (
+      <InlineAlert tone="error" compact className="model-manager-feedback is-error">
+        {statusError || actionMessage}
+      </InlineAlert>
+    )}
     <ConfirmDialog open={confirmDelete} title={t("settings.translation.deleteLocalModel")}
       message={t("settings.translation.confirmDeleteLocalModel")} confirmLabel={t("common.delete")}
       busy={busy} returnFocusRef={deleteButton} onClose={() => setConfirmDelete(false)}

@@ -154,15 +154,7 @@
   color: var(--text-secondary);
   font-size: 12px;
 }
-.selection-ai-error {
-  margin: 10px 0 0;
-  padding: 9px 11px;
-  border-radius: var(--radius-md);
-  color: var(--error);
-  background: var(--error-soft);
-  font-size: 11px;
-  line-height: 1.5;
-}
+.selection-ai-error { margin: 10px 0 0; }
 .selection-ai-form { display: grid; flex: 0 0 auto; gap: 8px; padding-top: 11px; }
 .selection-ai-quick-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 .selection-ai-quick-actions button { min-height: 30px; background: transparent; }

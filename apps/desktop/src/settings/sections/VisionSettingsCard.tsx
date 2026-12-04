@@ -13,6 +13,7 @@ import { openDesktopVision } from "../../vision/api";
 import { useDesktopVisionSession } from "../../vision/useDesktopVisionSession";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import { usePlatformCapabilities } from "../../core-client/capabilities";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 
 export function VisionSettingsCard({ config, vrAvailable, disabled, hideVrSceneCaptureNotice = false, onChange }: {
   config: VisionSettings;
@@ -80,11 +81,26 @@ export function VisionSettingsCard({ config, vrAvailable, disabled, hideVrSceneC
 
             onChange={(desktop_shortcut) => onChange({ desktop_shortcut })} />
 
-          {desktopStatus?.shortcut_error && <p className="vr-overlay-native-error" role="alert" data-tooltip={desktopStatus.shortcut_error}>
-            {t(`visionWindow.errors.${desktopStatus.shortcut_error.replace("desktop_vision.", "")}`, { defaultValue: t("visionWindow.errors.shortcutFailed") })}
-          </p>}
-          {config.enabled && config.desktop_enabled && desktopStatus?.available === false && <p className="vr-overlay-native-error" role="alert">{t("visionWindow.errors.unavailable")}</p>}
-          {(statusError || openError) && <p className="vr-overlay-native-error" role="alert">{t(statusError ? "visionWindow.errors.statusFailed" : "visionWindow.errors.openFailed")}</p>}
+          {desktopStatus?.shortcut_error && (
+            <InlineAlert
+              tone="error"
+              compact
+              tooltip={desktopStatus.shortcut_error}
+              className="vr-overlay-native-error"
+            >
+              {t(`visionWindow.errors.${desktopStatus.shortcut_error.replace("desktop_vision.", "")}`, { defaultValue: t("visionWindow.errors.shortcutFailed") })}
+            </InlineAlert>
+          )}
+          {config.enabled && config.desktop_enabled && desktopStatus?.available === false && (
+            <InlineAlert tone="error" compact className="vr-overlay-native-error">
+              {t("visionWindow.errors.unavailable")}
+            </InlineAlert>
+          )}
+          {(statusError || openError) && (
+            <InlineAlert tone="error" compact className="vr-overlay-native-error">
+              {t(statusError ? "visionWindow.errors.statusFailed" : "visionWindow.errors.openFailed")}
+            </InlineAlert>
+          )}
           <div className="vr-overlay-card-actions">
             <button className="secondary-button" type="button" disabled={disabled || !config.enabled || !config.desktop_enabled}
               onClick={() => { setOpenError(false); void openDesktopVision().catch(() => setOpenError(true)); }}>

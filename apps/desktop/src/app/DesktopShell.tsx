@@ -20,7 +20,10 @@ import { useLiveConversationScroll } from "../conversations/useLiveConversationS
 
 import type { SettingsCategory } from "../settings/settings-types";
 import type { ApiSettingsTab } from "../settings/sections/ApiSettingsSection";
-import { errorRequiresTranslationModelSettings } from "../settings/translation/translation-readiness";
+import {
+  errorRequiresApiProfileSettings,
+  errorRequiresTranslationModelSettings,
+} from "../settings/translation/translation-readiness";
 import { BottomDock } from "../shell/BottomDock";
 import { WindowChrome } from "../shell/WindowChrome";
 import { LiveView, TopStatus } from "../subtitles/components/SubtitleViews";
@@ -210,6 +213,17 @@ export function DesktopShell({
     }));
     setPage("settings");
   }, [runtime.clearErrorFrom, selection.clear, setPage, setSettingsInitialCategory]);
+  const openApiProfiles = useCallback(() => {
+    selection.clear();
+    runtime.clearErrorFrom("settings");
+    setSettingsInitialCategory("api");
+    setSettingsNavigation((current) => ({
+      category: "api",
+      apiTab: "profiles",
+      token: (current?.token ?? 0) + 1,
+    }));
+    setPage("settings");
+  }, [runtime.clearErrorFrom, selection.clear, setPage, setSettingsInitialCategory]);
   const openLocalModels = useCallback(() => {
     selection.clear();
     runtime.clearErrorFrom("settings");
@@ -233,6 +247,8 @@ export function DesktopShell({
       && !integrations.updater.detailsOpen,
   );
   const showModelAssignmentsAction = errorRequiresTranslationModelSettings(runtime.errorCode);
+  const showApiProfilesAction = !showModelAssignmentsAction
+    && errorRequiresApiProfileSettings(runtime.errorCode);
   const activeAsrProfile = providers.catalog.profiles.find(
     (profile) => profile.id === settings.value?.asr.active_profile_id,
   );
@@ -387,8 +403,16 @@ export function DesktopShell({
                 error={runtime.error}
                 retryable={runtime.startupFailed && runtime.errorCode !== ALIBABA_FREE_TIER_ERROR}
                 onRetry={() => void runtime.retry()}
-                actionLabel={showModelAssignmentsAction ? t("settings.translation.goToModelAssignments") : undefined}
-                onAction={showModelAssignmentsAction ? openModelAssignments : undefined}
+                actionLabel={showModelAssignmentsAction
+                  ? t("settings.translation.goToModelAssignments")
+                  : showApiProfilesAction
+                    ? t("settings.apiManagement.goToProfiles")
+                    : undefined}
+                onAction={showModelAssignmentsAction
+                  ? openModelAssignments
+                  : showApiProfilesAction
+                    ? openApiProfiles
+                    : undefined}
                 onClose={runtime.dismissError}
               >
                 {runtime.errorCode === ALIBABA_FREE_TIER_ERROR && (

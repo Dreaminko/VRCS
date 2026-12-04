@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "../../app/components/ConfirmDialog";
 import { SettingsDialog } from "../components/SettingsDialog";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { GlossaryEntryTable } from "./GlossaryEntryTable";
 import {
   characterCount,
@@ -155,7 +156,11 @@ export function LocalGlossaryDialog({
             showValidation={Boolean(error && error === entryValidationError)}
             onChange={(entries) => onChange({ ...draft, entries })}
           />
-          <small className="glossary-dialog-error api-model-catalog-error" aria-live="polite">{error}</small>
+          {error && (
+            <InlineAlert tone="error" compact className="glossary-dialog-error api-model-catalog-error">
+              {error}
+            </InlineAlert>
+          )}
         </div>
         <div className="api-profile-editor-actions">
           <div />
@@ -247,7 +252,11 @@ export function SubscriptionGlossaryDialog({
               onChange={(event) => onChange({ ...draft, displayName: event.target.value })}
             />
           </label>
-          <small className="glossary-dialog-error api-model-catalog-error" aria-live="polite">{error}</small>
+          {error && (
+            <InlineAlert tone="error" compact className="glossary-dialog-error api-model-catalog-error">
+              {error}
+            </InlineAlert>
+          )}
         </div>
         <div className="api-profile-editor-actions">
           <div />

@@ -17,6 +17,7 @@ import { changeUiLanguage, currentUiLanguagePreference } from "../i18n";
 import type { AudioDevice } from "../capture/types";
 import type { Health } from "../core-client/types";
 import { areFeatureSettingsEqual } from "../settings/feature-presets";
+import { InlineAlert } from "../shared/ui/InlineAlert";
 import type { FeatureSettings, Settings } from "../settings/types";
 import { useOnboardingAudio } from "./hooks/useOnboardingAudio";
 import { useOnboardingMicrophone } from "./hooks/useOnboardingMicrophone";
@@ -421,8 +422,20 @@ export function OnboardingWizard({
             )}
           </div>
 
-          {message && <p className={`onboarding-message ${messageTone}`} role={messageTone === "error" ? "alert" : "status"}>{message}</p>}
-          {recognition.draftController.saveMessage && <p className="onboarding-message error" role="alert">{recognition.draftController.saveMessage}</p>}
+          {message && (
+            messageTone === "error" ? (
+              <InlineAlert tone="error" compact className="onboarding-message error">
+                {message}
+              </InlineAlert>
+            ) : (
+              <p className={`onboarding-message ${messageTone}`} role="status">{message}</p>
+            )
+          )}
+          {recognition.draftController.saveMessage && (
+            <InlineAlert tone="error" compact className="onboarding-message error">
+              {recognition.draftController.saveMessage}
+            </InlineAlert>
+          )}
 
           <footer className="onboarding-actions">
             <div>

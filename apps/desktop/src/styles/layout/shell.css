@@ -93,7 +93,8 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
 .live-toolbar .top-status-row { margin-bottom: 0; }
 .live-toolbar .top-status-row > * { pointer-events: auto; }
 .live-toolbar + .app-scroll-region > .workspace-live { padding-top: 76px; }
-.live-toolbar + .app-scroll-region > .workspace-live > .error-banner:first-child { margin-top: 0; }
+.workspace > .error-banner { margin-bottom: 20px; }
+.workspace > .error-banner + .error-banner { margin-top: -10px; }
 
 .app-scroll-region {
   min-width: 0;

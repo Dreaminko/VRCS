@@ -22,6 +22,7 @@ import type { UiLanguagePreference } from "../../app/ui-language";
 import type { ApplySettings, DebugRow } from "../settings-types";
 import { PreferenceToggle, Select } from "../SettingsControls";
 import { StorageSettingsSection } from "./StorageSettingsSection";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { FeatureSettingsCard } from "../system/FeatureSettingsCard";
 import { DownloadSourceSettings } from "../system/DownloadSourceSettings";
 import { ThemeSettings } from "../system/ThemeSettings";
@@ -145,7 +146,11 @@ export function SystemSettingsSection({
           <div className="section-heading">
             <div><Settings2 size={18} /><h3 id="system-general-title">{t("settings.system.general")}</h3></div>
           </div>
-          {desktopMessage && <p className="settings-validation-error" role="alert">{desktopMessage}</p>}
+          {desktopMessage && (
+            <InlineAlert tone="error" className="settings-validation-error">
+              {desktopMessage}
+            </InlineAlert>
+          )}
           <div className="system-text-setting">
             <div>
               <label htmlFor={playerIdInputId}>

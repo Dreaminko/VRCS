@@ -111,7 +111,7 @@ html:has(.compact-root) #root {
 .compact-status.running { color: var(--primary-ink); }
 .compact-status.running i { background: var(--primary); box-shadow: 0 0 0 3px rgba(116, 214, 255, 0.22); }
 .compact-status.muted { color: var(--warning); letter-spacing: 0; }
-.compact-status.muted i { background: var(--warning); box-shadow: 0 0 0 3px rgba(213, 153, 57, 0.16); }
+.compact-status.muted i { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-ring); }
 .compact-window-actions { display: flex; flex: 0 0 auto; gap: var(--compact-header-button-gap); }
 .compact-window-actions button,
 .compact-actions button {
@@ -278,7 +278,7 @@ html:has(.compact-root) #root {
 .compact-root-transparent .compact-status span { -webkit-text-stroke: 2px #ffffff; }
 .compact-root-transparent .compact-status i { box-shadow: 0 0 0 1px #ffffff; }
 .compact-root-transparent .compact-status.running i { box-shadow: 0 0 0 1px #ffffff, 0 0 0 3px rgba(116, 214, 255, 0.22); }
-.compact-root-transparent .compact-status.muted i { box-shadow: 0 0 0 1px #ffffff, 0 0 0 3px rgba(213, 153, 57, 0.16); }
+.compact-root-transparent .compact-status.muted i { box-shadow: 0 0 0 1px #ffffff, 0 0 0 3px var(--warning-ring); }
 
 /* 15px icons use a 24-unit viewBox: (5.2 - 2) * 15 / 24 / 2 = 1px. */
 .compact-root-transparent .compact-icon-outline { display: block; }

@@ -7,6 +7,7 @@ import { providersApi } from "../providers/api";
 import type { QwenRuntimeStatus } from "../providers/types";
 import { formatBytes } from "../settings/settings-derived";
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
+import { InlineAlert } from "../shared/ui/InlineAlert";
 
 const NOTICE_CLOSE_MS = 160;
 
@@ -166,9 +167,9 @@ export function RuntimeUpdateNotice({
         )}
 
         {errorText && (
-          <div className="update-notice-error">
-            <small className="error">{errorText}</small>
-          </div>
+          <InlineAlert tone="error" compact className="update-notice-error">
+            {errorText}
+          </InlineAlert>
         )}
 
         <div className="update-notice-actions">

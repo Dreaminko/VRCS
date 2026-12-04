@@ -101,7 +101,7 @@ export class SectionErrorBoundary extends Component<
     if (!this.state.failed) return this.props.children;
 
     return (
-      <div className="fatal-error-screen" role="alert">
+      <div className="fatal-error-screen section-error-screen" role="alert">
         <section className="fatal-error-card">
           <div className="fatal-error-icon" aria-hidden="true"><TriangleAlert size={24} /></div>
           <div className="fatal-error-copy">

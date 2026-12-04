@@ -1,4 +1,4 @@
-import { ArrowRight, X } from "lucide-react";
+import { ArrowRight, TriangleAlert, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -23,7 +23,12 @@ export function ErrorBanner({
 
   return (
     <div className="error-banner" role="alert">
-      <div className="error-banner-message">{error}{children}</div>
+      <div className="error-banner-body">
+        <span className="error-banner-icon" aria-hidden="true">
+          <TriangleAlert size={16} />
+        </span>
+        <div className="error-banner-message">{error}{children}</div>
+      </div>
       <div className="error-banner-actions">
         {actionLabel && onAction && (
           <button

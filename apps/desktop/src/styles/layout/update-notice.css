@@ -68,17 +68,17 @@
 }
 .update-channel-badge.nightly {
   color: var(--warning);
-  background: rgba(217, 119, 6, 0.14);
+  background: var(--warning-soft);
 }
 .update-version-span { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); }
 .update-notice-copy > small { color: var(--warning); font-size: 11px; line-height: 1.5; }
-.update-notice-error {
+.update-notice-error-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 4px 10px;
 }
-.update-notice-error small.error { color: var(--error); font-size: 11px; line-height: 1.5; }
 .update-inline-link {
   display: inline-flex;
   align-items: center;
@@ -215,34 +215,14 @@
   font-size: 13px;
   line-height: 1.6;
 }
-.update-details-warning {
-  margin: 0;
-  padding: 9px 12px;
-  border-radius: var(--radius-sm);
-  color: var(--warning);
-  background: rgba(217, 119, 6, 0.1);
-  font-size: 12px;
-  line-height: 1.5;
-}
+.update-details-warning { font-size: 12px; }
 .update-details-hint {
   margin: 0;
   color: var(--text-quiet);
   font-size: 12px;
   line-height: 1.5;
 }
-.update-details-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  color: var(--error);
-  background: var(--error-soft);
-  font-size: 12px;
-  line-height: 1.5;
-}
+.update-details-error { font-size: 12px; }
 .update-details-skipped-label {
   color: var(--text-quiet);
   font-size: 12px;

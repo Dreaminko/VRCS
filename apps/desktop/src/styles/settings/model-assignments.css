@@ -195,8 +195,8 @@
   color: var(--error);
   background: var(--error-soft);
 }
-.model-selection-copy .api-model-catalog-error,
-.model-binding-editor > .api-model-catalog-error { color: var(--error); }
+.model-selection-copy .api-model-catalog-error:not(.inline-alert),
+.model-binding-editor > .api-model-catalog-error:not(.inline-alert) { color: var(--error); }
 .model-selection-change {
   flex: 0 0 auto;
   min-height: var(--settings-control-compact-height);

@@ -1564,6 +1564,7 @@
       },
       "apiManagement": {
         "title": "API 管理",
+        "goToProfiles": "前往 API 配置",
         "securityNotice": "API Key 保存在 Windows 凭据管理器中，不会写入配置文件。环境变量中的密钥会优先使用。",
         "alibabaDescription": "Qwen3 ASR 与 Fun-ASR 共用此连接",
         "openaiDescription": "OpenAI 官方 API，可用于 Realtime 云端识别和 LLM 翻译",

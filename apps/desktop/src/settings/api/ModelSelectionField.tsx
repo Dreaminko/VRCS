@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { profileSupportsCapability } from "../../providers/provider-catalog";
 import type { ApiCapability, ApiProfileView } from "../../providers/types";
 import { DropdownField, EditableDropdownField } from "../../shared/ui/DropdownField";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import {
   switchTranslationBackend,
   switchTranslationProfile,
@@ -237,10 +238,21 @@ export function ModelBindingEditor({
         </button>
       </div>
     </div>}
-    {!local && unavailable && <small className="api-model-catalog-error" role="status">{t("settings.modelAssignments.unavailable")}</small>}
-    {!local && selected && selected.capabilities.requires_api_key && !selected.credential.configured
-      && <small className="api-model-catalog-error">{t("settings.apiManagement.validation.apiKey")}</small>}
-    {!local && catalog.error && <small className="api-model-catalog-error" role="alert">{catalog.error}</small>}
+    {!local && unavailable && (
+      <InlineAlert tone="warning" compact role="status" className="api-model-catalog-error">
+        {t("settings.modelAssignments.unavailable")}
+      </InlineAlert>
+    )}
+    {!local && selected && selected.capabilities.requires_api_key && !selected.credential.configured && (
+      <InlineAlert tone="error" compact className="api-model-catalog-error">
+        {t("settings.apiManagement.validation.apiKey")}
+      </InlineAlert>
+    )}
+    {!local && catalog.error && (
+      <InlineAlert tone="error" compact className="api-model-catalog-error">
+        {catalog.error}
+      </InlineAlert>
+    )}
     {!local && usesModels && selected && !catalog.loading && !catalog.error && !models.length
       && <small>{t("settings.apiManagement.modelsUnavailable")}</small>}
     {!local && "thinking_enabled" in value && <ReasoningControlField provider={selected?.provider} model={value.model}

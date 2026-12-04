@@ -41,7 +41,19 @@
 .vision-window-error details { margin-top: 8px; }
 .vision-window-error summary { cursor: pointer; }
 .vision-window-error details p { margin-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.vision-window-notice { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--warning); font-size: 11px; line-height: 1.6; }
+.vision-window-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-sm);
+  color: var(--warning);
+  background: var(--warning-soft);
+  font-size: 11px;
+  line-height: 1.55;
+}
 .vision-window-notice svg { flex: none; margin-top: 1px; }
 
 .vision-window-empty { min-height: 220px; flex: 1; gap: 14px; padding: 28px 20px; }
@@ -69,6 +81,10 @@
 .vision-window-question textarea:focus { outline: none; border-color: var(--primary); box-shadow: var(--control-focus-shadow); }
 .vision-window-question textarea:disabled { color: var(--text-secondary); background: var(--surface-elevated); cursor: not-allowed; }
 .vision-window-question textarea[aria-invalid="true"] { border-color: var(--error); }
+.vision-window-question textarea[aria-invalid="true"]:focus {
+  border-color: var(--error);
+  box-shadow: 0 0 0 3px var(--error-ring), var(--control-shadow);
+}
 .vision-window-question > small { line-height: 1.6; }
 .vision-window-recording-draft { display: flex; align-items: flex-start; gap: 7px; margin: 0; color: var(--primary-ink); font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .vision-window-recording-draft svg { flex: none; margin-top: 3px; }

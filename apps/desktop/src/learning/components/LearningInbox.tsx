@@ -4,6 +4,7 @@ import { BookOpenText, RefreshCw, Search, Settings, X } from "lucide-react";
 
 import { timestamp } from "../../app/app-utils";
 import { DropdownField } from "../../shared/ui/DropdownField";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
 import type { LearningItem, LearningItemKind } from "../types";
 import { LearningItemDetail } from "./LearningItemDetail";
@@ -190,18 +191,15 @@ export function LearningInbox({
           </div>
         </div>
         {workspace.error && (
-          <div className="learning-error learning-error-dismissible" role="alert">
-            <span>{workspace.error}</span>
-            {workspace.clearError && (
-              <button
-                type="button"
-                aria-label={t("common.close")}
-                onClick={workspace.clearError}
-              >
-                <X size={13} />
-              </button>
-            )}
-          </div>
+          <InlineAlert
+            tone="error"
+            compact
+            className="learning-error"
+            onClose={workspace.clearError}
+            closeLabel={t("common.close")}
+          >
+            {workspace.error}
+          </InlineAlert>
         )}
         <div
           className="learning-item-list"

@@ -9,6 +9,7 @@ import type { Settings } from "../types";
 import type { DatabaseStorageStats } from "../../storage/types";
 import { formatBytes } from "../settings-derived";
 import type { ApplySettings } from "../settings-types";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 
 const MEBIBYTE = 1024 * 1024;
 const MIN_QUOTA_MIB = 10;
@@ -156,7 +157,11 @@ export function StorageSettingsSection({
             <div><span>{t("settings.storage.reclaimable")}</span><strong>{formatBytes(stats.reclaimable_bytes, locale)}</strong></div>
           </div>
         )}
-        {stats?.over_limit && <p className="storage-over-limit">{t("settings.storage.overLimit")}</p>}
+        {stats?.over_limit && (
+          <InlineAlert tone="warning" compact role="status" className="storage-over-limit">
+            {t("settings.storage.overLimit")}
+          </InlineAlert>
+        )}
       </div>
 
       <div className="storage-setting-row">
@@ -204,7 +209,15 @@ export function StorageSettingsSection({
         onClose={() => setConfirmClear(false)}
         onConfirm={clearHistory}
       />
-      {message && <p className={messageError ? "storage-feedback is-error" : "storage-feedback"} role={messageError ? "alert" : "status"}>{message}</p>}
+      {message && (
+        messageError ? (
+          <InlineAlert tone="error" compact className="storage-feedback is-error">
+            {message}
+          </InlineAlert>
+        ) : (
+          <p className="storage-feedback" role="status">{message}</p>
+        )
+      )}
     </section>
   );
 }

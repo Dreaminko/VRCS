@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { SettingsDialog } from "../settings/components/SettingsDialog";
+import { InlineAlert } from "../shared/ui/InlineAlert";
 import { openReleasePage } from "./app-updater";
 import { UpdateDownloadProgress } from "./UpdateDownloadProgress";
 import { ReleaseNotesLanguageSwitch, UpdateNotesMarkdown } from "./UpdateNotesMarkdown";
@@ -113,9 +114,9 @@ export function UpdateDetailsDialog({
           <UpdateDownloadProgress updater={updater} />
 
           {canInstall && transcriptionRunning && !busy && (
-            <p className="update-details-warning" role="status">
+            <InlineAlert tone="warning" compact role="status" className="update-details-warning">
               {t("updates.stopTranscriptionFirst")}
-            </p>
+            </InlineAlert>
           )}
 
           {canInstall && !transcriptionRunning && !busy && (
@@ -123,17 +124,19 @@ export function UpdateDetailsDialog({
           )}
 
           {updater.phase === "error" && (
-            <div className="update-details-error" role="alert">
-              <span>{t(`updates.errors.${errorKey}`)}</span>
-              <button
-                className="update-inline-link"
-                type="button"
-                onClick={() => void openReleasePage(update.releaseUrl)}
-              >
-                <ExternalLink size={12} aria-hidden="true" />
-                {t("updates.manualDownloadHint")}
-              </button>
-            </div>
+            <InlineAlert tone="error" compact className="update-details-error">
+              <div className="update-notice-error-row">
+                <span>{t(`updates.errors.${errorKey}`)}</span>
+                <button
+                  className="update-inline-link"
+                  type="button"
+                  onClick={() => void openReleasePage(update.releaseUrl)}
+                >
+                  <ExternalLink size={12} aria-hidden="true" />
+                  {t("updates.manualDownloadHint")}
+                </button>
+              </div>
+            </InlineAlert>
           )}
         </div>
 

@@ -34,6 +34,7 @@
 .dictionary-empty small { max-width: 44ch; font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
 .dictionary-feedback { margin: 12px 2px 0; color: var(--text-secondary); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
 .dictionary-feedback.is-error { color: var(--error); }
+.dictionary-feedback.inline-alert { margin: 12px 0 0; }
 .dictionary-import-progress { margin: 7px 2px 0; }
 .debug-section { interpolate-size: allow-keywords; }
 .debug-section > .section-heading { margin-bottom: 0; list-style: none; cursor: pointer; }

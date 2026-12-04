@@ -7,6 +7,7 @@ import { ConfirmDialog } from "../../app/components/ConfirmDialog";
 import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
 import { useDropdownMenuMotion } from "../../shared/hooks/use-dropdown-menu-motion";
 import { DropdownField } from "../../shared/ui/DropdownField";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { localizedLanguageName } from "../../translation/translation-languages";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
 import {
@@ -277,7 +278,11 @@ export function LearningItemDetail({
       </header>
 
       <div className="learning-detail-scroll" ref={scrollRef} onScroll={onScroll} data-floating-boundary>
-        {workspace.itemErrors[item.id] && <p className="learning-error" role="alert">{workspace.itemErrors[item.id]}</p>}
+        {workspace.itemErrors[item.id] && (
+          <InlineAlert tone="error" compact className="learning-error">
+            {workspace.itemErrors[item.id]}
+          </InlineAlert>
+        )}
 
         <div className="learning-detail-view" hidden={view !== "study"}>
           <section className="learning-copy-section">

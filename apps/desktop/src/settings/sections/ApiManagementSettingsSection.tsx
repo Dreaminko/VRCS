@@ -26,6 +26,7 @@ import { formatLocalizedList } from "../../i18n/format-list";
 import { ApiProfileEditor } from "../api/ApiProfileEditor";
 import type { ApiCapabilityTests } from "../api/ApiCapabilitySelector";
 import { SettingsDialog } from "../components/SettingsDialog";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { useApiProfiles } from "../useApiProfiles";
 
 
@@ -302,14 +303,19 @@ export function ApiManagementSettingsSection({
                   <span>
                     <strong>{profile.name}</strong>
                     <small>{definition?.display_name ?? profile.provider_display_name} · {capabilityLabels}{profileSupportLevel ? ` · ${t(`settings.apiManagement.supportLevels.${profileSupportLevel}`)}` : ""}{detail ? ` · ${detail}` : ""}</small>
-                    {unavailable && <small className="api-model-catalog-error">{t(`settings.apiManagement.profileStatus.${profile.status}`)}</small>}
+                    {unavailable && (
+                      <InlineAlert tone="error" compact role="status" className="api-model-catalog-error">
+                        {t(`settings.apiManagement.profileStatus.${profile.status}`)}
+                      </InlineAlert>
+                    )}
                     {feedback && (
-                      <small
-                        className={feedback.failed ? "api-model-catalog-error" : undefined}
-                        role={feedback.failed ? "alert" : "status"}
-                      >
-                        {feedback.message}
-                      </small>
+                      feedback.failed ? (
+                        <InlineAlert tone="error" compact className="api-model-catalog-error">
+                          {feedback.message}
+                        </InlineAlert>
+                      ) : (
+                        <small role="status">{feedback.message}</small>
+                      )
                     )}
                     {feedback?.code === ALIBABA_FREE_TIER_ERROR && (
                       <AlibabaQuotaHelp
@@ -319,7 +325,11 @@ export function ApiManagementSettingsSection({
                         onChangeSource={onOpenRecognition}
                       />
                     )}
-                    {modelCatalog?.error && <small className="api-model-catalog-error">{modelCatalog.error}</small>}
+                    {modelCatalog?.error && (
+                      <InlineAlert tone="error" compact className="api-model-catalog-error">
+                        {modelCatalog.error}
+                      </InlineAlert>
+                    )}
                   </span>
                 </div>
                 <div className="api-profile-actions">
@@ -372,12 +382,15 @@ export function ApiManagementSettingsSection({
           <div className="api-profile-tests">
             {testRequiresSave && <small className="api-environment-note">{t("settings.apiManagement.saveBeforeTest")}</small>}
             {editingFeedback && (
-              <small
-                className={editingFeedback.failed ? "api-model-catalog-error" : "api-environment-note"}
-                role={editingFeedback.failed ? "alert" : "status"}
-              >
-                {editingFeedback.message}
-              </small>
+              editingFeedback.failed ? (
+                <InlineAlert tone="error" compact className="api-model-catalog-error">
+                  {editingFeedback.message}
+                </InlineAlert>
+              ) : (
+                <small className="api-environment-note" role="status">
+                  {editingFeedback.message}
+                </small>
+              )
             )}
             {editingFeedback?.code === ALIBABA_FREE_TIER_ERROR && (
               <AlibabaQuotaHelp
@@ -387,7 +400,11 @@ export function ApiManagementSettingsSection({
                 onChangeSource={onOpenRecognition}
               />
             )}
-            {editorModels?.error && <small className="api-model-catalog-error">{editorModels.error}</small>}
+            {editorModels?.error && (
+              <InlineAlert tone="error" compact className="api-model-catalog-error">
+                {editorModels.error}
+              </InlineAlert>
+            )}
           </div>
         )}
         credential={editingProfile?.credential}
@@ -421,12 +438,15 @@ export function ApiManagementSettingsSection({
         onConfirm={confirmUpdate}
       />
       {profiles.message && (
-        <small
-          className={profiles.messageIsError ? "api-credential-message is-error" : "api-credential-message"}
-          role={profiles.messageIsError ? "alert" : "status"}
-        >
-          {profiles.message}
-        </small>
+        profiles.messageIsError ? (
+          <InlineAlert tone="error" compact className="api-credential-message is-error">
+            {profiles.message}
+          </InlineAlert>
+        ) : (
+          <small className="api-credential-message" role="status">
+            {profiles.message}
+          </small>
+        )
       )}
     </div>
   );

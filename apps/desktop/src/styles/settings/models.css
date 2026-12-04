@@ -87,7 +87,7 @@
 }
 .model-error,
 .model-row-body > .model-error {
-  margin: 3px 0 0;
+  margin: 4px 0 0;
   overflow-wrap: anywhere;
   color: var(--error);
   font-size: var(--settings-text-caption);
@@ -130,5 +130,6 @@
 .model-download-state { color: var(--primary-ink); }
 .model-download-state svg { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 .model-manager-feedback { margin: 12px 2px 0; overflow-wrap: anywhere; color: var(--text-secondary); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
+.model-manager-feedback.inline-alert { margin: 12px 0 0; }
 .model-manager-feedback[role="alert"],
 .model-manager-feedback.is-error { color: var(--error); }

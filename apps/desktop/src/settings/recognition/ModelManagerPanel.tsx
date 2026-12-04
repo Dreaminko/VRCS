@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import type { QwenModelRecord, QwenRuntimeStatus } from "../../providers/types";
 import { managedQwenModelLabel } from "../../providers/recognition-services";
 import { formatBytes } from "../settings-derived";
@@ -127,7 +128,11 @@ export function ModelManagerPanel({
                   </div>
                   <span>{Math.round(model.progress * 100)}%</span>
                 </div>}
-                {model.error && <p className="model-error" role="alert">{model.error}</p>}
+                {model.error && (
+                  <InlineAlert tone="error" compact className="model-error">
+                    {model.error}
+                  </InlineAlert>
+                )}
               </div>
               <div className="model-row-action">
                 {busy ? <button className="secondary-button" type="button" onClick={() => void qwen.onCancel(model)}>{t("common.cancel")}</button>
@@ -140,7 +145,11 @@ export function ModelManagerPanel({
           })}
         </div>
       )}
-      {qwen.message && <p className="model-manager-feedback" role="alert">{qwen.message}</p>}
+      {qwen.message && (
+        <InlineAlert tone="error" compact className="model-manager-feedback is-error">
+          {qwen.message}
+        </InlineAlert>
+      )}
       <ConfirmDialog
         open={Boolean(pendingRemoval)}
         title={t("common.delete")}

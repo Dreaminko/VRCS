@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Globe2, LoaderCircle, SlidersHorizontal } from "lucide-react";
+import { Globe2, LoaderCircle, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { subtitleVisible } from "../player-history";
 
@@ -181,8 +181,13 @@ export const LiveView = memo(function LiveView({
         document.body,
       )}
       {copyFeedback && (
-        <div key={copyFeedback.id} className={`subtitle-copy-toast ${copyFeedback.tone}`} role="status">
-          {copyFeedback.text}
+        <div
+          key={copyFeedback.id}
+          className={`subtitle-copy-toast ${copyFeedback.tone}`}
+          role={copyFeedback.tone === "error" ? "alert" : "status"}
+        >
+          {copyFeedback.tone === "error" && <TriangleAlert size={14} aria-hidden="true" />}
+          <span>{copyFeedback.text}</span>
         </div>
       )}
       {hasOlder && transitionPhase !== "waiting" && transitionPhase !== "skeleton" && (

@@ -6,6 +6,7 @@ import type { ApiProfileView } from "../../providers/types";
 import type { ApplySettings } from "../settings-types";
 import type { Settings, TranslationSettings } from "../types";
 import { PreferenceToggle } from "../SettingsControls";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { chatboxTranslationReady, DEFAULT_VRCHAT_CHATBOX_CONFIG } from "../vrchat-chatbox-settings";
 
 export function VrchatChatboxSettings({ draft, translation, profiles, status, supported, showUnsupportedNotice = true, applySettings, onOpenTranslation }: {
@@ -46,9 +47,11 @@ export function VrchatChatboxSettings({ draft, translation, profiles, status, su
         <button type="button" className="secondary-button" onClick={onOpenTranslation}>{t("settings.capture.openTranslation")}</button>
       </div>}
       {showUnsupported && <p className="settings-field-note" role="status" aria-live="polite">{t("settings.capture.unsupported")}</p>}
-      {showFailed && <p className="settings-validation-error" role="alert">
-        {[t("settings.capture.chatbox.phase.failed"), status?.detail].filter(Boolean).join("\n")}
-      </p>}
+      {showFailed && (
+        <InlineAlert tone="error" className="settings-validation-error">
+          {[t("settings.capture.chatbox.phase.failed"), status?.detail].filter(Boolean).join("\n")}
+        </InlineAlert>
+      )}
     </div>}
   </section>;
 }

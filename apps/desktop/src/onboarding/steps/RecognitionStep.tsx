@@ -15,6 +15,7 @@ import type {
 } from "../../providers/types";
 import type { RecognitionMode } from "../onboarding-types";
 import { CapabilityNotice, CapabilitySection, usePlatformCapabilities } from "../../core-client/capabilities";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 
 type AsrModelsController = ReturnType<typeof useAsrModels>;
 type ApiProfilesController = ReturnType<typeof useApiProfiles>;
@@ -157,12 +158,15 @@ export function RecognitionStep({
             </>
           )}
           {apiProfiles.message && (
-            <p
-              className={apiProfiles.messageIsError ? "onboarding-message error" : "onboarding-feedback"}
-              role={apiProfiles.messageIsError ? "alert" : "status"}
-            >
-              {apiProfiles.message}
-            </p>
+            apiProfiles.messageIsError ? (
+              <InlineAlert tone="error" compact className="onboarding-message error">
+                {apiProfiles.message}
+              </InlineAlert>
+            ) : (
+              <p className="onboarding-feedback" role="status">
+                {apiProfiles.message}
+              </p>
+            )
           )}
         </div>
       ) : (

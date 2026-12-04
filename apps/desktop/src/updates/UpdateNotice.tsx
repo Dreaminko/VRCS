@@ -2,6 +2,7 @@ import { Download, ExternalLink, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
+import { InlineAlert } from "../shared/ui/InlineAlert";
 import { openReleasePage } from "./app-updater";
 import { UpdateDownloadProgress } from "./UpdateDownloadProgress";
 import { resolveUpdateErrorKey } from "./update-notes";
@@ -66,17 +67,19 @@ export function UpdateNotice({
         )}
 
         {!hideError && updater.phase === "error" && (
-          <div className="update-notice-error">
-            <small className="error">{t(`updates.errors.${errorKey}`)}</small>
-            <button
-              className="update-inline-link"
-              type="button"
-              onClick={() => void openReleasePage(update.releaseUrl)}
-            >
-              <ExternalLink size={12} aria-hidden="true" />
-              {t("updates.openReleasePage")}
-            </button>
-          </div>
+          <InlineAlert tone="error" compact className="update-notice-error">
+            <div className="update-notice-error-row">
+              <span>{t(`updates.errors.${errorKey}`)}</span>
+              <button
+                className="update-inline-link"
+                type="button"
+                onClick={() => void openReleasePage(update.releaseUrl)}
+              >
+                <ExternalLink size={12} aria-hidden="true" />
+                {t("updates.openReleasePage")}
+              </button>
+            </div>
+          </InlineAlert>
         )}
 
         <div className="update-notice-actions">

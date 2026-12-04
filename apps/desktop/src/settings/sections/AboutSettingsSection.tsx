@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import projectLinks from "../../about/project-links.json";
 import { useContributors } from "../../about/useContributors";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 
 const communityLinks = ["github", "discord", "qq", "vrchat"] as const;
 
@@ -46,7 +47,11 @@ export function AboutSettingsSection({ version }: { version?: string }) {
         )}
         <div className="about-contributor-status" role="status">
           {loading && <span>{t("common.loading")}</span>}
-          {!loading && error && <span className="is-error" role="alert">{t(`settings.about.${error}`)}{cache && ` ${t("settings.about.cached")}`}</span>}
+          {!loading && error && (
+            <InlineAlert tone="error" compact className="is-error">
+              {t(`settings.about.${error}`)}{cache && ` ${t("settings.about.cached")}`}
+            </InlineAlert>
+          )}
           {!loading && !error && cache?.contributors.length === 0 && <span>{t("settings.about.empty")}</span>}
         </div>
       </section>
@@ -63,7 +68,11 @@ export function AboutSettingsSection({ version }: { version?: string }) {
             </div>
           ))}
         </div>
-        {message && <p className="about-feedback is-error" role="alert">{message}</p>}
+        {message && (
+          <InlineAlert tone="error" compact className="about-feedback is-error">
+            {message}
+          </InlineAlert>
+        )}
       </section>
     </div>
   );

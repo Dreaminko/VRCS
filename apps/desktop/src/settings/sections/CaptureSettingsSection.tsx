@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Mic, RefreshCw, Sparkles, TriangleAlert, Volume2 } from "lucide-react";
+import { Mic, RefreshCw, Sparkles, Volume2 } from "lucide-react";
 
 import { useMicrophoneCalibration } from "../hooks/useMicrophoneCalibration";
 import { DEFAULT_MICROPHONE_THRESHOLD_DBFS } from "../../capture/microphone-calibration";
@@ -18,6 +18,7 @@ import type { ApiProfileView } from "../../providers/types";
 import type { PlayerAudioStart } from "../../capture/usePlayerAudioStart";
 import { ConfirmDialog } from "../../app/components/ConfirmDialog";
 import { CapabilityNotice, usePlatformCapabilities } from "../../core-client/capabilities";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 
 export function CaptureSettingsSection({
   draft,
@@ -139,14 +140,14 @@ export function CaptureSettingsSection({
           </div>
 
           {devicesError && (
-            <p className="settings-validation-error" role="alert">
-              <TriangleAlert size={15} />{t("errors.audio.devices")}
-            </p>
+            <InlineAlert tone="error" className="settings-validation-error">
+              {t("errors.audio.devices")}
+            </InlineAlert>
           )}
           {deviceErrors.map((message) => (
-            <p className="settings-validation-error" role="alert" key={message}>
-              <TriangleAlert size={15} />{message}
-            </p>
+            <InlineAlert tone="error" className="settings-validation-error" key={message}>
+              {message}
+            </InlineAlert>
           ))}
           <CapabilityNotice capability={core?.audio.system_output} />
           <DeviceGroup

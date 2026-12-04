@@ -3,6 +3,7 @@ import test from "node:test";
 
 import type { ApiProfileView } from "../src/providers/types.ts";
 import {
+  errorRequiresApiProfileSettings,
   errorRequiresTranslationModelSettings,
   liveTranslationOnlyNeedsModelForManualOrExtraTargets,
   translationModelIssue,
@@ -97,6 +98,17 @@ test("identifies which error codes should offer a jump to model assignments", ()
   assert.equal(errorRequiresTranslationModelSettings("settings.translation_language_unsupported"), false);
   assert.equal(errorRequiresTranslationModelSettings("settings.invalid"), false);
   assert.equal(errorRequiresTranslationModelSettings(null), false);
+});
+
+test("identifies which error codes should offer a jump to API profiles", () => {
+  assert.equal(errorRequiresApiProfileSettings("llm.payment_required"), true);
+  assert.equal(errorRequiresApiProfileSettings("llm.authentication_failed"), true);
+  assert.equal(errorRequiresApiProfileSettings("llm.permission_denied"), true);
+  assert.equal(errorRequiresApiProfileSettings("translation.quota_exceeded"), true);
+  assert.equal(errorRequiresApiProfileSettings("asr.cloud_profile_invalid"), true);
+  assert.equal(errorRequiresApiProfileSettings("asr.alibaba_free_tier_exhausted"), false);
+  assert.equal(errorRequiresApiProfileSettings("settings.invalid"), false);
+  assert.equal(errorRequiresApiProfileSettings(null), false);
 });
 
 test("detects when live translation covers only single-target automatic mode", () => {

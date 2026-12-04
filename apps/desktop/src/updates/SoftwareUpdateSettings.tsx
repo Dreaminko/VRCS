@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PreferenceToggle } from "../settings/SettingsControls";
+import { InlineAlert } from "../shared/ui/InlineAlert";
 import { openReleasePage } from "./app-updater";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { UpdateDownloadProgress } from "./UpdateDownloadProgress";
@@ -62,10 +63,19 @@ export function SoftwareUpdateSettings({
             {t(`updates.variant.${updater.buildInfo?.variant ?? "standard"}`)}
             {lastCheckedText ? ` · ${t("updates.lastChecked", { time: lastCheckedText })}` : ""}
           </small>
-          <p className={updater.phase === "error" ? "error" : ""}>{t(statusKey, {
-            version: available?.version,
-            channel: available ? t(`updates.channel.${available.channel}`) : undefined,
-          })}</p>
+          {updater.phase === "error" ? (
+            <InlineAlert tone="error" compact>
+              {t(statusKey, {
+                version: available?.version,
+                channel: available ? t(`updates.channel.${available.channel}`) : undefined,
+              })}
+            </InlineAlert>
+          ) : (
+            <p>{t(statusKey, {
+              version: available?.version,
+              channel: available ? t(`updates.channel.${available.channel}`) : undefined,
+            })}</p>
+          )}
           {updater.buildInfo?.os === "linux" && updater.buildInfo.canInstall === false && (
             <p role="status">{t("platform.manual_updates")}</p>
           )}
@@ -176,9 +186,9 @@ export function SoftwareUpdateSettings({
         </>
       )}
       {updater.preferenceError && (
-        <p className="error" role="alert">
+        <InlineAlert tone="error" compact>
           {t(`updates.errors.${resolveUpdateErrorKey(updater.preferenceError)}`)}
-        </p>
+        </InlineAlert>
       )}
       <ChangelogDialog
         open={changelogOpen}

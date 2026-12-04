@@ -2,4 +2,13 @@
 .field > span { color: var(--text-secondary); font-size: var(--settings-text-label); font-weight: var(--settings-weight-label); line-height: var(--settings-leading-label); }
 .field > small { margin-top: -1px; overflow-wrap: anywhere; color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
 .field > small[role="alert"] { color: var(--error); }
-.field input[aria-invalid="true"] { border-color: var(--error); }
+.field :is(input, textarea, select)[aria-invalid="true"],
+.field [aria-invalid="true"] :is(input, button) {
+  border-color: var(--error);
+}
+.field :is(input, textarea, select)[aria-invalid="true"]:focus,
+.field :is(input, textarea, select)[aria-invalid="true"]:focus-visible {
+  border-color: var(--error);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--error-ring), var(--control-shadow);
+}

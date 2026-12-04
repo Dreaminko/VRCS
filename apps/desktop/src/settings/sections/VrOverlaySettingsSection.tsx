@@ -10,9 +10,9 @@ import {
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
-  TriangleAlert,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 
 import type {
   VrOverlayBackend,
@@ -375,9 +375,9 @@ export function VrOverlaySettingsSection({
             />
           </div>
           {(statusError || status?.last_error_detail) && (
-            <p className="vr-overlay-native-error" role="alert">
-              <TriangleAlert size={15} aria-hidden="true" />{statusError || status?.last_error_detail}
-            </p>
+            <InlineAlert tone="error" compact className="vr-overlay-native-error">
+              {statusError || status?.last_error_detail}
+            </InlineAlert>
           )}
         </SettingsDisclosure>
       </section>

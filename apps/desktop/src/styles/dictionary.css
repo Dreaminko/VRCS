@@ -236,6 +236,7 @@
   line-height: 1.45;
   text-wrap: pretty;
 }
+.dictionary-anki-feedback.inline-alert { margin: 8px 0 0; }
 .dictionary-anki-feedback.error { color: var(--error); }
 .dictionary-anki-feedback.success { color: var(--primary-ink); }
 .popover-arrow { position: absolute; left: var(--arrow-left); width: 16px; height: 16px; border: solid var(--border); background: var(--surface); transform: rotate(45deg); }

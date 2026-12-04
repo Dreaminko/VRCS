@@ -9,6 +9,7 @@ import {
   type DiagnosticStatus,
 } from "../../app/diagnostics";
 import type { DebugRow } from "../settings-types";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 
 function reportFileName(): string {
   const timestamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
@@ -83,7 +84,15 @@ export function DebugSettingsSection({ rows }: { rows: DebugRow[] }) {
             {busy === "export" ? t("settings.debug.exporting") : t("settings.debug.export")}
           </button>
         </div>
-        {feedback && <small className={feedbackError ? "diagnostic-feedback is-error" : "diagnostic-feedback"} role={feedbackError ? "alert" : "status"}>{feedback}</small>}
+        {feedback && (
+          feedbackError ? (
+            <InlineAlert tone="error" compact className="diagnostic-feedback is-error">
+              {feedback}
+            </InlineAlert>
+          ) : (
+            <small className="diagnostic-feedback" role="status">{feedback}</small>
+          )
+        )}
       </section>
 
       <div className="debug-list">

@@ -5,6 +5,7 @@ import { DeviceGroup } from "../../settings/SettingsControls";
 import type { AudioDevice } from "../../capture/types";
 import type { Settings } from "../../settings/types";
 import { CapabilityNotice, usePlatformCapabilities } from "../../core-client/capabilities";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 
 export function AudioStep({
   settings,
@@ -40,10 +41,20 @@ export function AudioStep({
         <div><p>{t("onboarding.audio.description")}</p></div>
         <button className="secondary-button" type="button" disabled={audioBusy} onClick={onRefreshDevices}><RefreshCw size={15} />{t("settings.audio.rescan")}</button>
       </div>
-      {devicesError && <p className="settings-validation-error" role="alert">{t("errors.audio.devices")}</p>}
-      {deviceErrors.map((error) => <p className="settings-validation-error" role="alert" key={error}>{error}</p>)}
+      {devicesError && (
+        <InlineAlert tone="error" className="settings-validation-error">
+          {t("errors.audio.devices")}
+        </InlineAlert>
+      )}
+      {deviceErrors.map((error) => (
+        <InlineAlert tone="error" className="settings-validation-error" key={error}>
+          {error}
+        </InlineAlert>
+      ))}
       {devicesReady && !hasAudioSource && (
-        <p className="settings-validation-error" role="alert">{t("onboarding.audio.sourceRequired")}</p>
+        <InlineAlert tone="error" className="settings-validation-error">
+          {t("onboarding.audio.sourceRequired")}
+        </InlineAlert>
       )}
       <CapabilityNotice capability={core?.audio.system_output} />
       <DeviceGroup

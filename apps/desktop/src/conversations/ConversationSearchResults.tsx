@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { conversationTime, timestamp } from "../app/app-utils";
 import { contentLanguageTag } from "../app/ui-language";
 import type { SubtitleSearchHit } from "../subtitles/types";
+import { InlineAlert } from "../shared/ui/InlineAlert";
 import { matchingConversationTitles, type ConversationSummary } from "./conversations";
 import { subtitleSearchMatchRange } from "../subtitles/subtitle-search";
 
@@ -99,7 +100,11 @@ export function ConversationSearchResults({
         {!items.length && !titleMatches.length && !failed && <p className="conversation-search-status">
           <SearchX size={16} />{t("conversations.searchEmpty")}
         </p>}
-        {failed && <p className="conversation-search-inline-error" role="alert">{t("conversations.searchFailed")}</p>}
+        {failed && (
+          <InlineAlert tone="error" compact className="conversation-search-inline-error">
+            {t("conversations.searchFailed")}
+          </InlineAlert>
+        )}
         {hasMore && (
           <button
             className="conversation-search-load-more"

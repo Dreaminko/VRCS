@@ -5,6 +5,7 @@ import { BookOpen, Trash2, Upload } from "lucide-react";
 import { ConfirmDialog } from "../../app/components/ConfirmDialog";
 import type { DictionarySource } from "../../dictionary/types";
 import { PreferenceToggle } from "../SettingsControls";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 
 export function DictionarySettingsSection({
   locale,
@@ -113,7 +114,15 @@ export function DictionarySettingsSection({
             onClose={() => setPendingRemoval(null)}
             onConfirm={confirmRemoval}
           />
-          {dictionaryMessage && <p className={messageError ? "dictionary-feedback is-error" : "dictionary-feedback"} role={messageError ? "alert" : "status"}>{dictionaryMessage}</p>}
+          {dictionaryMessage && (
+            messageError ? (
+              <InlineAlert tone="error" compact className="dictionary-feedback is-error">
+                {dictionaryMessage}
+              </InlineAlert>
+            ) : (
+              <p className="dictionary-feedback" role="status">{dictionaryMessage}</p>
+            )
+          )}
           {dictionaryBusy && dictionaryProgress !== null && progressPercentage !== null && (
             <div className="dictionary-import-progress">
               <div

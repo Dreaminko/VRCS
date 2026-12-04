@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from "react";
-import { Info, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
+
+import { InlineAlert } from "../shared/ui/InlineAlert";
 
 export interface Capability {
   supported: boolean;
@@ -46,17 +47,15 @@ export function CapabilityNotice({
   const { t } = useTranslation();
   if (!capability || capability.available || !capability.reason_code) return null;
   const resolvedTone = tone ?? (capability.supported ? "warning" : "info");
-  const Icon = resolvedTone === "info" ? Info : TriangleAlert;
   const key = capability.reason_code.startsWith("platform.")
     ? capability.reason_code
     : capability.reason_code.startsWith("vr.")
       ? `platform.${capability.reason_code}`
       : `errors.${capability.reason_code}`;
   return (
-    <p className={`capability-notice is-${resolvedTone}`} role="status">
-      <Icon size={15} aria-hidden="true" />
-      <span>{t(key)}</span>
-    </p>
+    <InlineAlert tone={resolvedTone} role="status" className="capability-notice">
+      {t(key)}
+    </InlineAlert>
   );
 }
 

@@ -170,6 +170,9 @@
   z-index: 90;
   top: 52px;
   left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   max-width: calc(100vw - 32px);
   padding: 7px 12px;
   border: 1px solid var(--border);
@@ -184,7 +187,14 @@
   will-change: opacity, transform;
   animation: subtitle-copy-toast-lifecycle 2.2s ease both;
 }
-.subtitle-copy-toast.error { color: var(--error); }
+.subtitle-copy-toast.error {
+  border-color: var(--error-border);
+  color: var(--error);
+  background: color-mix(in srgb, var(--surface) 88%, var(--error-soft));
+}
+.subtitle-copy-toast svg {
+  flex: 0 0 auto;
+}
 @keyframes subtitle-copy-toast-lifecycle {
   0% { opacity: 0; transform: translate(-50%, -7px) scale(0.98); }
   8% { opacity: 1; transform: translate(-50%, 0) scale(1); }

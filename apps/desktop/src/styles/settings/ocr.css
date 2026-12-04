@@ -10,7 +10,7 @@
 .ocr-settings-group .vr-overlay-card-heading strong { font-size: var(--settings-text-label); }
 .ocr-settings-section .model-row-title { flex-wrap: wrap; }
 .ocr-settings-section .model-row-title .model-size { white-space: normal; }
-.ocr-settings-section .model-row-body > .vr-overlay-native-error { margin-top: 8px; color: var(--error); }
+.ocr-settings-section .model-row-body > .vr-overlay-native-error { margin-top: 8px; }
 .ocr-settings-section .external-api-token-row { flex-wrap: wrap; }
 .ocr-settings-section .external-api-token-section {
   border: 1px solid var(--border);

@@ -19,6 +19,7 @@ import { useAnimatedPresence } from "../../shared/hooks/use-animated-presence";
 import { SubtitleAnalysisPopover } from "./SubtitleAnalysisPopover";
 import { SubtitleContextMenu } from "./SubtitleContextMenu";
 import { MessageSourceIcon } from "./MessageSourceIcon";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 
 type SubtitleSource = NonNullable<Subtitle["source"]>;
 
@@ -271,15 +272,25 @@ export const SubtitleBubble = memo(function SubtitleBubble({
           </button>
         )}
         {analysisState === "error" && (selectionMode ? onAnalyzeSelection : onAnalyzeSentence) && (
-          <button
-            className="subtitle-analysis-feedback error"
-            type="button"
-            title={analysisError || undefined}
-            data-tooltip={analysisError || undefined}
-            onClick={() => void analyzeSentence()}
-          >
-            <Sparkles size={13} />{t("live.contextMenu.analysisRetry")}
-          </button>
+          analysisError ? (
+            <InlineAlert
+              tone="error"
+              compact
+              className="subtitle-analysis-error"
+              actionLabel={t("live.contextMenu.analysisRetry")}
+              onAction={() => void analyzeSentence()}
+            >
+              {analysisError}
+            </InlineAlert>
+          ) : (
+            <button
+              className="subtitle-analysis-feedback error"
+              type="button"
+              onClick={() => void analyzeSentence()}
+            >
+              <Sparkles size={13} />{t("live.contextMenu.analysisRetry")}
+            </button>
+          )
         )}
       </div>
       {analysisPresence.mounted && analysisPresence.value && (

@@ -116,12 +116,12 @@
 }
 .anki-connection.needs-setup .anki-connection-dot {
   background: var(--warning);
-  box-shadow: 0 0 0 4px rgba(154, 100, 24, 0.13);
+  box-shadow: 0 0 0 4px var(--warning-ring);
 }
 .anki-connection.offline .anki-connection-dot,
 .osc-connection.error .osc-connection-dot {
   background: var(--error);
-  box-shadow: 0 0 0 4px rgba(168, 70, 61, 0.12);
+  box-shadow: 0 0 0 4px var(--error-ring);
 }
 .anki-connection > div,
 .osc-connection > div { display: grid; min-width: 0; gap: 4px; }
@@ -131,7 +131,7 @@
 .osc-connection p { margin: 0; color: var(--text-secondary); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); text-wrap: pretty; }
 .anki-section .anki-connection,
 .osc-section .osc-connection { min-height: 0; margin-bottom: 12px; padding: 10px 14px; border-radius: var(--radius-sm); }
-.osc-connection.error { background: var(--error-soft); }
+.osc-connection.error { border: 1px solid var(--error-border); background: var(--error-soft); }
 .osc-connection.error strong,
 .osc-connection.error p { color: var(--error); }
 .anki-panel,

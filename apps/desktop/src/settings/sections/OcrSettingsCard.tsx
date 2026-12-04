@@ -17,6 +17,7 @@ import { DEFAULT_MODEL_SELECTION, EMPTY_MODEL_BINDING, resolveModelSelection } f
 import type { ModelBinding } from "../types";
 import { useOcrModels } from "../ocr/useOcrModels";
 import { usePlatformCapabilities } from "../../core-client/capabilities";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { LanguagePicker } from "../../shared/ui/LanguagePicker";
 import { TRANSLATION_LANGUAGE_CODES } from "../../translation/translation-languages";
 
@@ -179,9 +180,17 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
             {execution?.active_device && <p role="status">
               {t("settings.vrOcr.activeDevice", { device: execution.active_device === "directml" ? "GPU (DirectML)" : "CPU" })}
             </p>}
-            {execution?.fallback_reason && <p className="vr-overlay-native-error" role="status" data-tooltip={execution.fallback_reason}>
-              {t("settings.vrOcr.cpuFallback")}
-            </p>}
+            {execution?.fallback_reason && (
+              <InlineAlert
+                tone="warning"
+                compact
+                role="status"
+                tooltip={execution.fallback_reason}
+                className="vr-overlay-native-error"
+              >
+                {t("settings.vrOcr.cpuFallback")}
+              </InlineAlert>
+            )}
           </> : timeoutField}
           {!useVision && <TranslationRouteList title={t("settings.vrOcr.translation")} targets={config.targets}
             modelSelection={resolveModelSelection(config.model_selection ?? DEFAULT_MODEL_SELECTION, defaultModel)}
@@ -199,10 +208,16 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
           <SettingsDisclosure open={config.desktop_enabled}>
             <ShortcutField label={t("settings.ocr.shortcut")} value={config.shortcut} disabled={disabled}
               onChange={(shortcut) => onChange({ shortcut })} />
-            {desktopStatus?.shortcut_error && <p className="vr-overlay-native-error" role="alert">
-              {t(`ocrWindow.errors.${desktopStatus.shortcut_error.replace("desktop_ocr.", "")}`, { defaultValue: t("ocrWindow.errors.failed") })}
-            </p>}
-            {captureError && <p className="vr-overlay-native-error" role="alert">{captureError}</p>}
+            {desktopStatus?.shortcut_error && (
+              <InlineAlert tone="error" compact className="vr-overlay-native-error">
+                {t(`ocrWindow.errors.${desktopStatus.shortcut_error.replace("desktop_ocr.", "")}`, { defaultValue: t("ocrWindow.errors.failed") })}
+              </InlineAlert>
+            )}
+            {captureError && (
+              <InlineAlert tone="error" compact className="vr-overlay-native-error">
+                {captureError}
+              </InlineAlert>
+            )}
             <div className="vr-overlay-card-actions">
               <button className="secondary-button" type="button"
                 disabled={disabled || !config.desktop_enabled || !desktop?.screenshot.available || ["capturing", "selecting", "recognizing", "translating"].includes(desktopStatus?.state ?? "")}
@@ -243,14 +258,24 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
                 </span>
               )}
             </div>}
-            {(runtime?.last_error_code || runtime?.last_error) && <p className="vr-overlay-native-error" role="alert">
-              {t(`settings.vrOcr.errors.${runtime.last_error_code ?? "unavailable"}`, { defaultValue: t("settings.vrOcr.errors.unavailable") })}
-            </p>}
-            {runtime?.wrist_error && <p className="vr-overlay-native-error" role="alert">{runtime.wrist_error}</p>}
+            {(runtime?.last_error_code || runtime?.last_error) && (
+              <InlineAlert tone="error" compact className="vr-overlay-native-error">
+                {t(`settings.vrOcr.errors.${runtime.last_error_code ?? "unavailable"}`, { defaultValue: t("settings.vrOcr.errors.unavailable") })}
+              </InlineAlert>
+            )}
+            {runtime?.wrist_error && (
+              <InlineAlert tone="error" compact className="vr-overlay-native-error">
+                {runtime.wrist_error}
+              </InlineAlert>
+            )}
             {runtime && (runtime.completed_translations > 0 || runtime.failed_translations > 0) && <p className="field-description" role="status">
               {t("settings.vrOcr.results", { completed: runtime.completed_translations, failed: runtime.failed_translations })}
             </p>}
-            {runtime?.layout_limited && <p className="vr-overlay-native-error" role="status">{t("settings.vrOcr.layoutLimited")}</p>}
+            {runtime?.layout_limited && (
+              <InlineAlert tone="warning" compact role="status" className="vr-overlay-native-error">
+                {t("settings.vrOcr.layoutLimited")}
+              </InlineAlert>
+            )}
             <div className="vr-overlay-range-grid">
               <RangeField label={t("settings.vrOcr.lifetime")} value={config.display_seconds} min={5} max={120} step={5}
                 disabled={disabled} formatValue={(value) => `${value}s`} onCommit={(display_seconds) => onChange({ display_seconds })} />

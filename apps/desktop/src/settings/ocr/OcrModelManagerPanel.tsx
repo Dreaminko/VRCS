@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { formatBytes } from "../settings-derived";
 import { useOcrModels } from "./useOcrModels";
 
@@ -46,7 +47,11 @@ export function OcrModelManagerPanel({ locale, disabled }: {
             </div>
             <span>{Math.round(progress * 100)}%</span>
           </div>}
-          {(error || models?.error) && <p className="model-error" role="alert">{error || models?.error}</p>}
+          {(error || models?.error) && (
+            <InlineAlert tone="error" compact className="model-error">
+              {error || models?.error}
+            </InlineAlert>
+          )}
         </div>
         <div className="model-row-action">
           {state === "ready"

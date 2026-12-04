@@ -15,6 +15,7 @@ import {
   updateChatboxTranslation,
 } from "./chatbox";
 import { LanguagePicker } from "../shared/ui/LanguagePicker";
+import { InlineAlert } from "../shared/ui/InlineAlert";
 import type { DropdownOption } from "../shared/ui/DropdownField";
 import {
   languageSearchText,
@@ -334,10 +335,24 @@ export function ChatboxComposer({
         </button>
       </div>
 
-      {!outputEnabled && <p className="chatbox-inline-message error">{t("chatbox.outputDisabled")}</p>}
-      {feedback && <p className={`chatbox-inline-message ${feedback.tone}`} role="status">{feedback.text}</p>}
+      {!outputEnabled && (
+        <InlineAlert tone="error" compact className="chatbox-inline-message error">
+          {t("chatbox.outputDisabled")}
+        </InlineAlert>
+      )}
+      {feedback && (
+        feedback.tone === "error" ? (
+          <InlineAlert tone="error" compact role="status" className="chatbox-inline-message error">
+            {feedback.text}
+          </InlineAlert>
+        ) : (
+          <p className={`chatbox-inline-message ${feedback.tone}`} role="status">{feedback.text}</p>
+        )
+      )}
       {outputEnabled && !feedback && !expanded && Boolean(draft.original.trim()) && sendDisabledReason && (
-        <p className="chatbox-inline-message error" role="status">{sendDisabledReason}</p>
+        <InlineAlert tone="error" compact role="status" className="chatbox-inline-message error">
+          {sendDisabledReason}
+        </InlineAlert>
       )}
       {inline && detailsPanel}
     </section>

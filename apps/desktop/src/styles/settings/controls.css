@@ -262,50 +262,14 @@
 }
 .shortcut-recorder-action { margin-left: auto; color: var(--text-quiet); font-size: var(--settings-text-caption); }
 .shortcut-recorder.recording .shortcut-recorder-action { color: var(--primary-ink); }
-.settings-validation-error {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 12px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  color: var(--error);
-  background: var(--error-soft);
-  font-size: var(--settings-text-body);
-  line-height: var(--settings-leading-copy);
-}
+.settings-validation-error { margin: 0 0 12px; font-size: var(--settings-text-body); }
 .settings-inline-message {
   margin: 0;
   color: var(--text-quiet);
   font-size: var(--settings-text-caption);
   line-height: var(--settings-leading-copy);
 }
-.capability-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  background: var(--surface-subtle);
-  font-size: var(--settings-text-caption);
-  line-height: var(--settings-leading-copy);
-}
-.capability-notice > svg { flex: 0 0 auto; margin-top: 2px; color: var(--primary-ink); }
-.capability-notice.is-warning {
-  border-color: var(--warning-border);
-  color: var(--warning);
-  background: var(--warning-soft);
-}
-.capability-notice.is-warning > svg { color: var(--warning); }
-.capability-notice.is-error {
-  border-color: var(--error-border);
-  color: var(--error);
-  background: var(--error-soft);
-}
-.capability-notice.is-error > svg { color: var(--error); }
+.capability-notice { font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
 .settings-disclosure { display: grid; min-width: 0; align-content: start; gap: inherit; }
 /* Flex layout lets a collapsing region also remove its surrounding gap. */
 :is(.vr-overlay-card, .ocr-settings-group, .vision-settings-group,

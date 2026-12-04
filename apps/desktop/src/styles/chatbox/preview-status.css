@@ -74,6 +74,16 @@
   line-height: 1.5;
 }
 
+.inline-alert.chatbox-inline-message {
+  margin: 8px 4px 2px 52px;
+}
+
+@media (max-width: 520px) {
+  .inline-alert.chatbox-inline-message {
+    margin-left: 0;
+  }
+}
+
 .chatbox-inline-message.success {
   color: var(--primary-ink);
 }

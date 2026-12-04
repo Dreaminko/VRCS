@@ -10,6 +10,7 @@ import type { CredentialStatus } from "../../shared/protocol/credentials";
 import type { SaveState } from "../settings-types";
 import { PreferenceToggle } from "../SettingsControls";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 
 export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
   config: Settings["vrcx"];
@@ -360,7 +361,15 @@ export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
                 )}
               </div>
             </div>
-            {tokenMessage && <p className={tokenMessageError ? "external-api-feedback is-error" : "external-api-feedback"} role={tokenMessageError ? "alert" : "status"} aria-live="polite">{tokenMessage}</p>}
+            {tokenMessage && (
+              tokenMessageError ? (
+                <InlineAlert tone="error" compact className="external-api-feedback is-error">
+                  {tokenMessage}
+                </InlineAlert>
+              ) : (
+                <p className="external-api-feedback" role="status" aria-live="polite">{tokenMessage}</p>
+              )
+            )}
           </div>
         </div>
       </SettingsDisclosure>

@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { glossaryApi } from "./api";
 import { localizedError } from "../../app/app-utils";
 import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import type {
   GlossaryLocalSource,
   GlossarySource,
@@ -306,7 +307,11 @@ export function GlossaryEditor({
         </div>
       </div>
 
-      {statusError && <small className="api-model-catalog-error" aria-live="polite">{statusError}</small>}
+      {statusError && (
+        <InlineAlert tone="error" compact className="api-model-catalog-error">
+          {statusError}
+        </InlineAlert>
+      )}
       <div className="glossary-list">
         {sources.length === 0 && (
           <div className="glossary-empty">
@@ -348,7 +353,14 @@ export function GlossaryEditor({
                   ) : null}
                 </div>
                 {status?.detail && (status.state === "error" || status.state === "stale") && (
-                  <small className="glossary-status-detail">{status.detail}</small>
+                  <InlineAlert
+                    tone={status.state === "stale" ? "warning" : "error"}
+                    compact
+                    role={status.state === "stale" ? "status" : "alert"}
+                    className="glossary-status-detail"
+                  >
+                    {status.detail}
+                  </InlineAlert>
                 )}
               </div>
               <div className="glossary-card-controls">

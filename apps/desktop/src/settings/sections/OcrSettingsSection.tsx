@@ -14,6 +14,7 @@ import { VisionSettingsCard } from "./VisionSettingsCard";
 import { patchVision } from "../vision-settings";
 import { PreferenceToggle } from "../SettingsControls";
 import { CapabilityNotice, CapabilitySection, usePlatformCapabilities } from "../../core-client/capabilities";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 
 export function OcrSettingsSection({ vrAvailable, draft, profiles, applySettings, onManageLocalModels }: {
   vrAvailable: boolean;
@@ -80,7 +81,11 @@ export function OcrSettingsSection({ vrAvailable, draft, profiles, applySettings
             <Gamepad2 size={15} />{t("settings.vrOcr.bindings")}
           </button>
         </div>
-        {bindingError && <p className="vr-overlay-native-error" role="alert">{bindingError}</p>}
+        {bindingError && (
+          <InlineAlert tone="error" compact className="vr-overlay-native-error">
+            {bindingError}
+          </InlineAlert>
+        )}
       </section>}
       {draft.features.ocr && <div id="vision-ocr"><OcrSettingsCard vrAvailable={vrAvailable} config={draft.ocr} profiles={profiles} disabled={false}
         defaultModel={draft.model_defaults.translation}

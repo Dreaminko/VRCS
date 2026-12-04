@@ -23,6 +23,7 @@ import type {
 import { Select } from "../SettingsControls";
 import { ApiCapabilitySelector, type ApiCapabilityTests } from "./ApiCapabilitySelector";
 import { CapabilityNotice, usePlatformCapabilities } from "../../core-client/capabilities";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 
 export function ApiProfileEditor({
   draft,
@@ -285,14 +286,14 @@ export function ApiProfileEditor({
           <small className="api-environment-note">{t("settings.apiManagement.environmentManaged")}</small>
         )}
         {Object.entries(errors).map(([field, key]) => (
-          <small className="api-model-catalog-error" key={field}>
+          <InlineAlert tone="error" compact className="api-model-catalog-error" key={field}>
             {t(`settings.apiManagement.validation.${key}`, {
               field: t(`settings.apiManagement.connectionFields.${field}`, { defaultValue: field }),
             })}
-          </small>
+          </InlineAlert>
         ))}
         {warning && <p className="api-environment-note" role="status">{warning}</p>}
-        {error && <p className="api-model-catalog-error" role="alert">{error}</p>}
+        {error && <InlineAlert tone="error" compact className="api-model-catalog-error">{error}</InlineAlert>}
       </div>
       <div className="api-profile-editor-actions">
         <div>

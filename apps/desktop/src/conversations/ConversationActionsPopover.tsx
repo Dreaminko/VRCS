@@ -17,6 +17,7 @@ import { useDismissibleLayer } from "../shared/hooks/use-dismissible-layer";
 import { CONVERSATION_ICON_KEYS } from "./conversations";
 import type { ConversationIcon, ConversationSummary } from "./conversations";
 import { ConversationIconView } from "./ConversationSidebarItems";
+import { InlineAlert } from "../shared/ui/InlineAlert";
 
 export type ConversationActionsPosition = {
   top: number;
@@ -151,9 +152,11 @@ export function ConversationActionsPopover({
                 ? "conversations.titleRegenerate" : "conversations.titleGenerate")}
             </button>
             {conversation.hasCustomTitle && <p className="conversation-action-note">{t("conversations.titleClearCustom")}</p>}
-            {conversation.titleStatus === "failed" && <p className="conversation-action-note error" role="alert">
-              {t(`errors.${conversation.titleError ?? "conversations.title_service_failed"}`)}
-            </p>}
+            {conversation.titleStatus === "failed" && (
+              <InlineAlert tone="error" compact className="conversation-action-note error">
+                {t(`errors.${conversation.titleError ?? "conversations.title_service_failed"}`)}
+              </InlineAlert>
+            )}
             {(!titleConfigured || conversation.titleStatus === "failed") && <button type="button" role="menuitem" onClick={onOpenTitleSettings}>
               <Settings2 size={16} />{t("conversations.titleSettings")}
             </button>}

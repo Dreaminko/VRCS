@@ -18,6 +18,7 @@ import type { SelectionTarget } from "../app/app-types";
 import type { LearningPreferences } from "../learning/hooks/useLearningWorkspace";
 import { VisionAnswerMarkdown } from "../vision/VisionAnswerMarkdown";
 import { SelectionPopoverSurface } from "./SelectionPopoverSurface";
+import { InlineAlert } from "../shared/ui/InlineAlert";
 import { selectionAiConfigured } from "./selection-ai";
 import { useSelectionAiQuery, type SelectionAiQueryController } from "./useSelectionAiQuery";
 
@@ -227,7 +228,11 @@ export function SelectionAiPopover({
                 </button>
               </div>
             )}
-            {query.error && <p className="selection-ai-error" role="alert">{query.error}</p>}
+            {query.error && (
+              <InlineAlert tone="error" compact className="selection-ai-error">
+                {query.error}
+              </InlineAlert>
+            )}
           </div>
 
           <form className="selection-ai-form" onSubmit={(event) => { event.preventDefault(); ask(); }}>

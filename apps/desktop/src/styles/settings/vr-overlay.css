@@ -64,20 +64,7 @@
 .vr-overlay-fact.is-pending .vr-overlay-fact-dot { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-soft); }
 .vr-overlay-fact.is-error { color: var(--error); }
 .vr-overlay-fact.is-error .vr-overlay-fact-dot { background: var(--error); box-shadow: 0 0 0 3px var(--error-soft); }
-.vr-overlay-native-error {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  color: var(--error);
-  background: var(--error-soft);
-  font-size: var(--settings-text-caption);
-  line-height: var(--settings-leading-copy);
-  overflow-wrap: anywhere;
-}
-.vr-overlay-native-error svg { flex: 0 0 auto; margin-top: 1px; }
+.vr-overlay-native-error { font-size: var(--settings-text-caption); }
 .vr-overlay-card-list { display: grid; gap: var(--settings-group-gap); }
 .vr-overlay-card { display: grid; gap: 12px; padding: var(--settings-card-padding); }
 .vr-overlay-card-heading > div {

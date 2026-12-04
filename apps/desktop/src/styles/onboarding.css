@@ -420,7 +420,9 @@
 .onboarding-next-hints > div span { padding: 5px 9px; border-radius: var(--radius-pill); color: var(--text-secondary); background: var(--surface-subtle); }
 .onboarding-message { flex: 0 0 auto; margin: 10px 26px; padding: 9px 12px; border-radius: var(--radius-sm); font-size: 11px; line-height: 1.45; }
 .onboarding-message.info { color: var(--primary-ink); background: var(--primary-softer); }
-.onboarding-message.error { color: var(--error); background: var(--error-soft); }
+.onboarding-message.error { border: 1px solid var(--error-border); color: var(--error); background: var(--error-soft); }
+.onboarding-message.inline-alert { margin: 10px 26px; }
+.onboarding-cloud-panel .onboarding-message.inline-alert { margin: 4px 0 0; }
 .onboarding-actions {
   display: flex;
   flex: 0 0 auto;

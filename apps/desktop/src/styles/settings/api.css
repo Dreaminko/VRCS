@@ -36,14 +36,22 @@
 .api-profile-identity > span:last-child { display: grid; min-width: 0; gap: 3px; }
 .api-profile-identity strong { color: var(--text); font-size: var(--settings-text-label); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-label); }
 .api-profile-identity small { overflow-wrap: anywhere; color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
-.api-model-catalog-error,
-.api-profile-identity .api-model-catalog-error,
-.field > .api-model-catalog-error {
+.api-model-catalog-error:not(.inline-alert),
+.api-profile-identity .api-model-catalog-error:not(.inline-alert),
+.field > .api-model-catalog-error:not(.inline-alert) {
   margin: 0;
   overflow-wrap: anywhere;
   color: var(--error);
   font-size: var(--settings-text-caption);
   line-height: var(--settings-leading-copy);
+}
+.api-profile-identity .inline-alert,
+.api-profile-tests .inline-alert,
+.field > .inline-alert {
+  margin-top: 3px;
+}
+.api-credential-message.inline-alert {
+  margin-top: 10px;
 }
 .api-profile-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; }
 .api-profile-actions .secondary-button { min-height: var(--settings-control-compact-height); padding: 0 10px; font-size: var(--settings-text-caption); white-space: nowrap; }
@@ -52,6 +60,13 @@
 .api-profile-editor input[aria-invalid="true"],
 .api-profile-editor [aria-invalid="true"] input,
 .api-profile-editor [aria-invalid="true"] button { border-color: var(--error); }
+.api-profile-editor input[aria-invalid="true"]:focus,
+.api-profile-editor input[aria-invalid="true"]:focus-visible,
+.api-profile-editor [aria-invalid="true"] input:focus,
+.api-profile-editor [aria-invalid="true"] input:focus-visible {
+  border-color: var(--error);
+  box-shadow: 0 0 0 3px var(--error-ring), var(--control-shadow);
+}
 .api-active-badge {
   display: inline-flex;
   min-height: 28px;
@@ -321,9 +336,9 @@
 .api-profile-empty strong { color: var(--text-secondary); font-size: var(--settings-text-label); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-label); }
 .api-profile-empty small { max-width: 42ch; font-size: var(--settings-text-caption); line-height: var(--settings-leading-reading); text-wrap: pretty; }
 .api-environment-note,
-.api-credential-message { color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
-.api-credential-message { display: block; margin-top: 10px; color: var(--primary-ink); }
-.api-credential-message.is-error,
+.api-credential-message:not(.inline-alert) { color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
+.api-credential-message:not(.inline-alert) { display: block; margin-top: 10px; color: var(--primary-ink); }
+.api-credential-message.is-error:not(.inline-alert),
 .api-environment-note.is-error { color: var(--error); }
 .api-add-button,
 .api-profile-actions button,

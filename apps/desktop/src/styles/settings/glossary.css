@@ -49,7 +49,7 @@
 .glossary-status.pending { color: var(--text-secondary); background: var(--surface-subtle); }
 .glossary-status.disabled { color: var(--text-quiet); background: var(--surface-subtle); }
 .glossary-status.error { color: var(--error); background: var(--error-soft); }
-.glossary-status-detail { overflow-wrap: anywhere; color: var(--error); font-size: var(--settings-text-micro); line-height: var(--settings-leading-copy); }
+.glossary-status-detail { font-size: var(--settings-text-micro); }
 .glossary-card-controls { display: flex; align-items: center; gap: 8px; }
 .glossary-card-controls .settings-switch-button,
 .glossary-order-actions .api-row-icon-button { width: 40px; height: 40px; }
@@ -281,7 +281,7 @@
 .glossary-entry-bulk-actions .dropdown-trigger { height: var(--settings-control-compact-height); font-size: var(--settings-text-micro); }
 .glossary-dialog-empty { display: grid; justify-items: center; gap: 6px; margin: 0; padding: 28px 18px; color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); text-align: center; }
 .glossary-dialog-empty svg { opacity: 0.75; }
-.glossary-dialog-error { display: block; min-height: 16px; color: var(--error); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
+.glossary-dialog-error { margin-top: 2px; }
 
 @media (hover: hover) {
   .glossary-entry-search input:hover:not(:disabled) { border-color: var(--border-strong); background: var(--surface-elevated); }

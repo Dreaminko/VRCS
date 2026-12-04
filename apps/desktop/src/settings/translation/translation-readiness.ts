@@ -15,6 +15,17 @@ export const TRANSLATION_MODEL_ERROR_CODES = new Set([
   "settings.translation_profile_unavailable",
 ]);
 
+export const API_PROFILE_ERROR_CODES = new Set([
+  "llm.payment_required",
+  "llm.authentication_failed",
+  "llm.permission_denied",
+  "translation.authentication_failed",
+  "translation.quota_exceeded",
+  "translation.credential_missing",
+  "translation.credential_failed",
+  "asr.cloud_profile_invalid",
+]);
+
 export type TranslationModelIssue =
   | "no_profiles"
   | "default_model_missing"
@@ -25,6 +36,10 @@ export type TranslationModelIssue =
 
 export function errorRequiresTranslationModelSettings(code: string | null | undefined): boolean {
   return Boolean(code && TRANSLATION_MODEL_ERROR_CODES.has(code));
+}
+
+export function errorRequiresApiProfileSettings(code: string | null | undefined): boolean {
+  return Boolean(code && API_PROFILE_ERROR_CODES.has(code));
 }
 
 export function translationModelIssue(

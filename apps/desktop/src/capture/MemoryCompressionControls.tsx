@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { MemoryStick, RefreshCw } from "lucide-react";
 import { SettingsDialog } from "../settings/components/SettingsDialog";
+import { InlineAlert } from "../shared/ui/InlineAlert";
 import type { PlayerAudioStart } from "./usePlayerAudioStart";
 
 type Memory = PlayerAudioStart["memory"];
@@ -30,7 +31,7 @@ export function MemoryCompressionControls({ memory }: { memory: Memory }) {
     </div>
     {memory.status?.supported && !memory.status.elevated && <p className="settings-field-note">{t("settings.audio.memory.authorization")}</p>}
     {memory.status?.restart_required && <p className="settings-field-note">{t("settings.audio.memory.restart")}</p>}
-    {memory.error && <p className="settings-validation-error" role="alert">{memory.error}</p>}
+    {memory.error && <InlineAlert tone="error" className="settings-validation-error">{memory.error}</InlineAlert>}
   </div>;
 }
 
@@ -59,7 +60,7 @@ export function MemoryCompressionDialog({ memory }: { memory: Memory }) {
           {memory.status?.restart_required && <p className="memory-compression-restart" role="status">{t("settings.audio.memory.restart")}</p>}
           {memory.status?.supported && !memory.status.elevated && <p>{t("settings.audio.memory.authorization")}</p>}
         </>}
-        {memory.error && <p className="settings-validation-error" role="alert">{memory.error}</p>}
+        {memory.error && <InlineAlert tone="error" className="settings-validation-error">{memory.error}</InlineAlert>}
       </div>
       <div className="api-profile-editor-actions">
         {confirming ? <div className="settings-inline-actions">

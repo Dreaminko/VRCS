@@ -10,6 +10,7 @@ import type { Lookup } from "../app/app-types";
 import { ankiDictionaryContent, definitionGlosses, groupDictionaryEntries } from "./dictionary";
 import { LOOKUP_POPOVER_HEIGHT } from "../shared/lib/popover-placement";
 import { SelectionPopoverSurface } from "../selection/SelectionPopoverSurface";
+import { InlineAlert } from "../shared/ui/InlineAlert";
 
 export function DictionaryPopover({
   lookup,
@@ -194,11 +195,25 @@ export function DictionaryPopover({
             </button>
           )}
         </div>
-        {learningFeedback && <p className={`dictionary-anki-feedback ${learningState}`} role={learningState === "error" ? "alert" : "status"}>{learningFeedback}</p>}
+        {learningFeedback && (
+          learningState === "error" ? (
+            <InlineAlert tone="error" compact className="dictionary-anki-feedback error">
+              {learningFeedback}
+            </InlineAlert>
+          ) : (
+            <p className={`dictionary-anki-feedback ${learningState}`} role="status">{learningFeedback}</p>
+          )
+        )}
         {ankiFeedback && (
-          <p className={`dictionary-anki-feedback ${ankiState}`} role={ankiState === "error" ? "alert" : "status"}>
-            {ankiFeedback}
-          </p>
+          ankiState === "error" ? (
+            <InlineAlert tone="error" compact className="dictionary-anki-feedback error">
+              {ankiFeedback}
+            </InlineAlert>
+          ) : (
+            <p className={`dictionary-anki-feedback ${ankiState}`} role="status">
+              {ankiFeedback}
+            </p>
+          )
         )}
       </div>
     </SelectionPopoverSurface>
