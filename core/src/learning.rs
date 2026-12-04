@@ -5110,7 +5110,7 @@ mod tests {
         let prepared = service
             .prepare_fill_blank(
                 &item,
-                &[profile.clone()],
+                std::slice::from_ref(&profile),
                 &FillBlankPrepareRequest {
                     profile_id: profile.id.clone(),
                     model: "gpt-test".into(),
@@ -5145,9 +5145,9 @@ mod tests {
         let draft = service
             .generate_fill_blank(
                 &item,
-                &[profile.clone()],
+                std::slice::from_ref(&profile),
                 &FillBlankGenerateRequest {
-                    profile_id: profile.id,
+                    profile_id: profile.id.clone(),
                     model: "gpt-test".into(),
                     speaking_language: Some("ja".into()),
                     explanation_language: "en".into(),
