@@ -309,13 +309,8 @@ impl ShapedText {
                     clip_radius,
                 ));
             } else {
-                draw.instances.push(Instance::mask_r8(
-                    rect,
-                    g.uv,
-                    color,
-                    clip_rect,
-                    clip_radius,
-                ));
+                draw.instances
+                    .push(Instance::mask_r8(rect, g.uv, color, clip_rect, clip_radius));
             }
         }
     }

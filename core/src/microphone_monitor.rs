@@ -59,7 +59,8 @@ impl MicrophoneMonitor {
         self.device = Some(device.clone());
         self.stop = Some(stop_tx);
         self.task = Some(tokio::spawn(async move {
-            let mut last_level_emit = std::time::Instant::now() - std::time::Duration::from_millis(80);
+            let mut last_level_emit =
+                std::time::Instant::now() - std::time::Duration::from_millis(80);
             loop {
                 tokio::select! {
                     changed = stop_rx.changed() => {

@@ -382,7 +382,9 @@ fn stream_term_bank(
         .by_name(name)
         .map_err(|_| AppError::validation(format!("Failed to read {name}")))?;
     if entry.size() > MAX_JSON_FILE_BYTES {
-        return Err(AppError::validation(format!("{name} exceeds the size limit")));
+        return Err(AppError::validation(format!(
+            "{name} exceeds the size limit"
+        )));
     }
     let bytes_read = Rc::new(Cell::new(0u64));
     let reader = std::io::BufReader::new(LimitedJsonReader::new(
@@ -411,7 +413,9 @@ fn stream_term_bank(
         return Err(error);
     }
     if bytes_read.get() > MAX_JSON_FILE_BYTES {
-        return Err(AppError::validation(format!("{name} exceeds the size limit")));
+        return Err(AppError::validation(format!(
+            "{name} exceeds the size limit"
+        )));
     }
     result
         .and_then(|()| {
@@ -463,8 +467,7 @@ where
         let mut index = 0usize;
         while let Some(raw) = seq.next_element::<Value>()? {
             if index.is_multiple_of(256) {
-                let bank_progress =
-                    self.bytes_read.get().min(self.file_bytes) as f64;
+                let bank_progress = self.bytes_read.get().min(self.file_bytes) as f64;
                 (self.report_progress)(
                     (self.completed_file_bytes as f64 + bank_progress)
                         / self.total_file_bytes as f64,

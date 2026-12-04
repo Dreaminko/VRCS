@@ -84,7 +84,10 @@ fn build_system_instruction(config: &AsrConfig, context: &str) -> Option<String>
         }
     }
     if !keep_terms.is_empty() {
-        sections.push(format!("Keep proper nouns accurate: {}", keep_terms.join(", ")));
+        sections.push(format!(
+            "Keep proper nouns accurate: {}",
+            keep_terms.join(", ")
+        ));
     }
     if !glossary_pairs.is_empty() {
         sections.push(format!("Glossary: {}", glossary_pairs.join("; ")));
@@ -184,7 +187,9 @@ pub(super) fn normalize_event(
         return Ok(None);
     };
     if content.get("interrupted").and_then(Value::as_bool) == Some(true) {
-        tracing::debug!("Gemini Live Translate received serverContent.interrupted; preserving buffered text");
+        tracing::debug!(
+            "Gemini Live Translate received serverContent.interrupted; preserving buffered text"
+        );
     }
 
     let input = content.get("inputTranscription");
@@ -325,8 +330,9 @@ impl TranslatedLane {
         }
 
         let idle = settled(self.last_input, TAIL_IDLE) && settled(self.last_output, TAIL_IDLE);
-        let turn_settled =
-            self.turn_ended && settled(self.last_input, SETTLE) && settled(self.last_output, SETTLE);
+        let turn_settled = self.turn_ended
+            && settled(self.last_input, SETTLE)
+            && settled(self.last_output, SETTLE);
         let unpunctuated = alignment::sentences(&self.input).is_empty()
             && alignment::sentences(&self.output).is_empty();
 
@@ -383,7 +389,9 @@ impl TranslatedLane {
             self.turn_ended = false;
         }
 
-        if flush && self.input.trim().is_empty() && !self.output.trim().is_empty()
+        if flush
+            && self.input.trim().is_empty()
+            && !self.output.trim().is_empty()
             && let Some(previous) = &mut self.last_committed
         {
             previous
@@ -405,7 +413,11 @@ impl TranslatedLane {
 }
 
 impl SourceOnlyLane {
-    fn append_delta(&mut self, config: &AsrConfig, text: &str) -> Result<Option<CloudEvent>, String> {
+    fn append_delta(
+        &mut self,
+        config: &AsrConfig,
+        text: &str,
+    ) -> Result<Option<CloudEvent>, String> {
         if self.input.len() + text.len() > MAX_TRANSCRIPT_BYTES {
             return Err("Live translation transcript limit reached; restart recognition".into());
         }
@@ -669,14 +681,10 @@ mod tests {
             }}),
             &mut state,
         )
-        .unwrap()
-        else {
+        .unwrap() else {
             panic!()
         };
-        assert!(
-            snapshot.text.chars().count()
-                <= super::super::live_translation::MAX_DISPLAY_CHARS
-        );
+        assert!(snapshot.text.chars().count() <= super::super::live_translation::MAX_DISPLAY_CHARS);
         let preview = snapshot.conversation_preview.as_ref().unwrap();
         assert_eq!(preview.text, original);
         assert_eq!(preview.translation, translated);
@@ -859,8 +867,7 @@ mod tests {
             &json!({"serverContent":{"inputTranscription":{"text":"朋友"}, "turnComplete":true}}),
             &mut state,
         )
-        .unwrap()
-        else {
+        .unwrap() else {
             panic!()
         };
         assert_eq!(completed[0].transcript.text, "你好朋友");

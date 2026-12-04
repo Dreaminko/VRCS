@@ -1557,7 +1557,9 @@ async fn finish(
 
 fn has_gemini_transcription(value: &Value) -> bool {
     value.pointer("/serverContent/inputTranscription").is_some()
-        || value.pointer("/serverContent/outputTranscription").is_some()
+        || value
+            .pointer("/serverContent/outputTranscription")
+            .is_some()
 }
 
 #[allow(clippy::too_many_arguments)]

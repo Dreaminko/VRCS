@@ -1118,7 +1118,12 @@ pub(super) async fn capture_stop(State(state): State<CaptureContext>) -> Json<Va
     {
         tracing::warn!(%error, "could not stop PLaMo translation runtime after capture");
     }
-    state.capture.speaker_pipeline.lock().await.unload_smart_turn();
+    state
+        .capture
+        .speaker_pipeline
+        .lock()
+        .await
+        .unload_smart_turn();
     if !keep_network {
         crate::vad::clear_shared_silero();
     }

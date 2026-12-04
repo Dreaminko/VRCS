@@ -270,9 +270,13 @@ async fn stream_http_response(
         while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
             let line = buffer.drain(..=newline).collect::<Vec<_>>();
             if line.iter().all(|byte| matches!(byte, b'\r' | b'\n')) {
-                if let Some(done) =
-                    process_sse_event(&event, &mut output, &mut emitted, &mut completed, on_progress)?
-                {
+                if let Some(done) = process_sse_event(
+                    &event,
+                    &mut output,
+                    &mut emitted,
+                    &mut completed,
+                    on_progress,
+                )? {
                     return Ok((done, emitted));
                 }
                 event.clear();
@@ -283,8 +287,13 @@ async fn stream_http_response(
     }
     event.extend_from_slice(&buffer);
     if !event.is_empty()
-        && let Some(done) =
-            process_sse_event(&event, &mut output, &mut emitted, &mut completed, on_progress)?
+        && let Some(done) = process_sse_event(
+            &event,
+            &mut output,
+            &mut emitted,
+            &mut completed,
+            on_progress,
+        )?
     {
         return Ok((done, emitted));
     }
@@ -813,12 +822,13 @@ mod tests {
             "event: response.completed\n",
             "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n",
         );
-        let sse_response: reqwest::Response = tokio_tungstenite::tungstenite::http::Response::builder()
-            .status(200)
-            .header("content-type", "text/event-stream")
-            .body(sse_body)
-            .unwrap()
-            .into();
+        let sse_response: reqwest::Response =
+            tokio_tungstenite::tungstenite::http::Response::builder()
+                .status(200)
+                .header("content-type", "text/event-stream")
+                .body(sse_body)
+                .unwrap()
+                .into();
         let updates = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let updates_log = updates.clone();
         let (parsed, emitted) = stream_http_response(sse_response, &move |text| {
@@ -848,7 +858,9 @@ mod tests {
             .await
             .unwrap();
         assert!(emitted);
-        assert!(matches!(parsed, ParsedResponse::Incomplete(reason) if reason == "max_output_tokens"));
+        assert!(
+            matches!(parsed, ParsedResponse::Incomplete(reason) if reason == "max_output_tokens")
+        );
 
         let json_response: reqwest::Response = tokio_tungstenite::tungstenite::http::Response::builder()
             .status(200)
@@ -857,7 +869,8 @@ mod tests {
             .unwrap()
             .into();
         assert!(!is_event_stream(&json_response));
-        let ParsedResponse::Complete(text) = parse_http_response(json_response).await.unwrap() else {
+        let ParsedResponse::Complete(text) = parse_http_response(json_response).await.unwrap()
+        else {
             panic!("expected JSON fallback");
         };
         assert_eq!(text, "fallback");

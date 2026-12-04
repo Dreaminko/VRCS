@@ -200,7 +200,9 @@ impl Provider {
             Self::GeminiLiveTranslate => {
                 gemini_live_translate::poll(config, &mut state.gemini_translation)
             }
-            Self::OpenAiLiveTranslate => live_translation::poll(config, &mut state.live_translation),
+            Self::OpenAiLiveTranslate => {
+                live_translation::poll(config, &mut state.live_translation)
+            }
             _ => None,
         }
     }
@@ -403,11 +405,9 @@ impl Provider {
                 openai_live_translate::normalize_event(config, value, &mut state.live_translation)
             }
             Self::Gemini => gemini::normalize_event(config, value, state),
-            Self::GeminiLiveTranslate => gemini_live_translate::normalize_event(
-                config,
-                value,
-                &mut state.gemini_translation,
-            ),
+            Self::GeminiLiveTranslate => {
+                gemini_live_translate::normalize_event(config, value, &mut state.gemini_translation)
+            }
         }
     }
 

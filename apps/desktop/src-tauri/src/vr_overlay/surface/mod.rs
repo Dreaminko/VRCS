@@ -402,7 +402,10 @@ impl SurfaceRenderer {
             self.hidden_since = None;
             return;
         }
-        if !self.active && !self.visible_frame && self.capture.is_none() && self.pending_frame.is_none()
+        if !self.active
+            && !self.visible_frame
+            && self.capture.is_none()
+            && self.pending_frame.is_none()
         {
             return;
         }
@@ -671,8 +674,7 @@ pub(crate) fn render_ocr_result_direct(
             *slot = Some((adapter_index, painter));
         }
         let (_, painter) = slot.as_mut().expect("painter initialized");
-        let (shared_handle, _) =
-            painter.render(&mut target.target, &engine.text.atlas, &draw)?;
+        let (shared_handle, _) = painter.render(&mut target.target, &engine.text.atlas, &draw)?;
         Ok::<_, String>(shared_handle)
     })?;
     Ok((layout, frame::Captured { shared_handle }))

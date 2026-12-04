@@ -287,13 +287,14 @@ impl KeyringWorker {
                         )?;
                     }
                     Ok(())
-                }) {
-                    tracing::warn!(
-                        error = %rollback_error,
-                        count = deleted_items.len(),
-                        "Failed to restore deleted keyring items after partial delete error"
-                    );
-                }
+                })
+            {
+                tracing::warn!(
+                    error = %rollback_error,
+                    count = deleted_items.len(),
+                    "Failed to restore deleted keyring items after partial delete error"
+                );
+            }
         }
         result
     }

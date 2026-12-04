@@ -1090,7 +1090,13 @@ fn worker_loop(
                                 );
                             }
                             let retry_delay = reconnect_backoff(state.xr_stall_count);
-                            detach_to_waiting_runtime(&app, &mut state, &mut status, None, retry_delay);
+                            detach_to_waiting_runtime(
+                                &app,
+                                &mut state,
+                                &mut status,
+                                None,
+                                retry_delay,
+                            );
                         }
                         update_status(&app, &shared_status, &status);
                     } else {

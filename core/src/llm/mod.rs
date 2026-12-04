@@ -178,12 +178,26 @@ impl LlmClient {
         let max_output_tokens = request.max_output_tokens;
         let result = match resolved.service.adapter {
             ServiceAdapter::OpenAiResponses => {
-                openai::generate_with_image(&self.http, profile, api_key, request, image, on_progress)
-                    .await
+                openai::generate_with_image(
+                    &self.http,
+                    profile,
+                    api_key,
+                    request,
+                    image,
+                    on_progress,
+                )
+                .await
             }
             ServiceAdapter::GeminiGenerateContent => {
-                gemini::generate_with_image(&self.http, profile, api_key, request, image, on_progress)
-                    .await
+                gemini::generate_with_image(
+                    &self.http,
+                    profile,
+                    api_key,
+                    request,
+                    image,
+                    on_progress,
+                )
+                .await
             }
             ServiceAdapter::OpenAiChatCompletions { behavior } => {
                 openai_compatible::generate_with_image(

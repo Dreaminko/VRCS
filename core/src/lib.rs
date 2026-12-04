@@ -435,7 +435,11 @@ pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
 pub(crate) fn http_client() -> reqwest::Client {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     CLIENT
-        .get_or_init(|| http_client_builder().build().expect("default reqwest client"))
+        .get_or_init(|| {
+            http_client_builder()
+                .build()
+                .expect("default reqwest client")
+        })
         .clone()
 }
 

@@ -423,7 +423,10 @@ impl ModelAssets {
         let mut digest = Sha256::new();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|error| {
-                format!("OCR model download was interrupted: {}", error.without_url())
+                format!(
+                    "OCR model download was interrupted: {}",
+                    error.without_url()
+                )
             })?;
             bytes += chunk.len() as u64;
             if bytes > asset.bytes {

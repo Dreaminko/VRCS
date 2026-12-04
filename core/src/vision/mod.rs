@@ -1018,7 +1018,13 @@ mod tests {
         snapshot.vision.request_timeout_seconds = 1;
         snapshot.asr.api_profiles[0].timeout_ms = 1;
         let answer = service
-            .generate(&snapshot, "", "image-input connection test", &test_png(), None)
+            .generate(
+                &snapshot,
+                "",
+                "image-input connection test",
+                &test_png(),
+                None,
+            )
             .await
             .unwrap();
         assert_eq!(answer, "It opens the menu.");
