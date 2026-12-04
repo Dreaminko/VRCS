@@ -82,41 +82,112 @@ fn clean_identifier(value: &str) -> String {
     }
 }
 
+static REDACTED_SECRETS: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+
+pub(crate) fn register_redacted_secret(secret: &str) {
+    if secret.is_empty() {
+        return;
+    }
+    let secrets = REDACTED_SECRETS.get_or_init(|| Mutex::new(Vec::new()));
+    let mut guard = secrets.lock().unwrap_or_else(|error| error.into_inner());
+    if !guard.iter().any(|existing| existing == secret) {
+        guard.push(secret.to_owned());
+    }
+}
+
 fn redaction_prefixes() -> &'static [(String, &'static str)] {
     static PREFIXES: OnceLock<Vec<(String, &'static str)>> = OnceLock::new();
     PREFIXES.get_or_init(|| {
-        [
-            ("USERPROFILE", "%USERPROFILE%"),
+        let mut prefixes = Vec::new();
+        for (variable, replacement) in [
             ("LOCALAPPDATA", "%LOCALAPPDATA%"),
+            ("APPDATA", "%APPDATA%"),
+            ("USERPROFILE", "%USERPROFILE%"),
             ("XDG_DATA_HOME", "$XDG_DATA_HOME"),
             ("XDG_STATE_HOME", "$XDG_STATE_HOME"),
             ("HOME", "$HOME"),
-        ]
-        .into_iter()
-        .filter_map(|(variable, replacement)| {
-            std::env::var(variable)
-                .ok()
-                .filter(|prefix| !prefix.is_empty())
-                .map(|prefix| (prefix, replacement))
-        })
-        .collect()
+        ] {
+            if let Ok(prefix) = std::env::var(variable)
+                && !prefix.is_empty()
+            {
+                if prefix.contains('\\') {
+                    prefixes.push((prefix.replace('\\', "/"), replacement));
+                }
+                prefixes.push((prefix, replacement));
+            }
+        }
+        prefixes.sort_by(|left, right| right.0.len().cmp(&left.0.len()));
+        prefixes
     })
 }
 
-fn clean_log_text(value: &str, max_chars: usize) -> String {
+#[cfg(windows)]
+fn replace_path_prefix(text: &str, prefix: &str, replacement: &str) -> String {
+    if prefix.is_empty() {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut idx = 0;
+    while idx < text.len() {
+        if let Some(candidate) = text.get(idx..idx + prefix.len())
+            && candidate.eq_ignore_ascii_case(prefix)
+        {
+            out.push_str(replacement);
+            idx += prefix.len();
+            continue;
+        }
+        let ch = text[idx..].chars().next().expect("valid utf8 boundary");
+        out.push(ch);
+        idx += ch.len_utf8();
+    }
+    out
+}
+
+#[cfg(not(windows))]
+fn replace_path_prefix(text: &str, prefix: &str, replacement: &str) -> String {
+    text.replace(prefix, replacement)
+}
+
+fn contains_sensitive_text(value: &str) -> bool {
+    if let Some(secrets) = REDACTED_SECRETS.get() {
+        let guard = secrets.lock().unwrap_or_else(|error| error.into_inner());
+        if guard.iter().any(|secret| value.contains(secret.as_str())) {
+            return true;
+        }
+    }
     let lower = value.to_ascii_lowercase();
-    if [
+    [
         "authorization",
         "bearer ",
         "api_key",
         "api key",
+        "apikey",
         "x-api-key",
         "x-goog-api-key",
+        "x-vrcs-token",
+        "session_token",
+        "access_token",
+        "refresh_token",
+        "client_secret",
+        "secret=",
+        "secret:",
+        "password=",
+        "password:",
+        "cookie=",
+        "cookie:",
+        "key=",
         "token=",
+        "sk-proj-",
+        "sk-ant-",
+        "aizasy",
+        "ghp_",
     ]
     .iter()
     .any(|marker| lower.contains(marker))
-    {
+}
+
+fn clean_log_text(value: &str, max_chars: usize) -> String {
+    if contains_sensitive_text(value) {
         return "[redacted potentially sensitive text]".into();
     }
 
@@ -125,7 +196,7 @@ fn clean_log_text(value: &str, max_chars: usize) -> String {
         .replace('\n', " | ")
         .replace('\t', " ");
     for (prefix, replacement) in redaction_prefixes() {
-        cleaned = cleaned.replace(prefix.as_str(), replacement);
+        cleaned = replace_path_prefix(&cleaned, prefix.as_str(), replacement);
     }
 
     let mut chars = cleaned.chars();
@@ -210,7 +281,7 @@ pub(crate) fn diagnostic_status(
     let latest_report_id = state
         .latest_report_id
         .lock()
-        .map_err(|error| error.to_string())?
+        .unwrap_or_else(|error| error.into_inner())
         .clone();
     Ok(DiagnosticStatus {
         log_directory: state.log_dir.display().to_string(),
@@ -252,8 +323,12 @@ pub(crate) fn open_log_directory(state: State<'_, DiagnosticState>) -> Result<()
 }
 
 fn recent_log_files(log_dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut files = std::fs::read_dir(log_dir)
-        .map_err(|error| error.to_string())?
+    let entries = match std::fs::read_dir(log_dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.to_string()),
+    };
+    let mut files = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|path| {
@@ -293,7 +368,7 @@ pub(crate) async fn export_error_report(
     let latest_report_id = state
         .latest_report_id
         .lock()
-        .map_err(|error| error.to_string())?
+        .unwrap_or_else(|error| error.into_inner())
         .clone()
         .unwrap_or_else(|| "none".into());
     tauri::async_runtime::spawn_blocking(move || {
@@ -323,7 +398,13 @@ pub(crate) async fn export_error_report(
                 break;
             }
             let bytes = std::fs::read(&log_path).map_err(|error| error.to_string())?;
-            let start = bytes.len().saturating_sub(remaining);
+            let mut start = bytes.len().saturating_sub(remaining);
+            if start > 0 {
+                start = bytes[start..]
+                    .iter()
+                    .position(|&byte| byte == b'\n')
+                    .map_or(bytes.len(), |offset| start + offset + 1);
+            }
             let text = String::from_utf8_lossy(&bytes[start..]);
             output.push_str("\n\n===== ");
             output.push_str(

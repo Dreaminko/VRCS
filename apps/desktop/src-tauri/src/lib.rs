@@ -57,7 +57,7 @@ pub(crate) struct CoreRuntime {
     handle: Mutex<Option<vrcs_core::CoreHandle>>,
     launch_task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     startup: Mutex<CoreStartup>,
-    options: CoreLaunchOptions,
+    options: Mutex<CoreLaunchOptions>,
     stop_requested: AtomicBool,
 }
 
@@ -68,8 +68,14 @@ impl CoreRuntime {
         {
             return core.download_sources();
         }
+        let config_path = self
+            .options
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .config_path
+            .clone();
         std::sync::Arc::new(vrcs_core::downloads::DownloadSources::from_config_path(
-            &self.options.config_path,
+            &config_path,
         ))
     }
 
@@ -96,24 +102,20 @@ struct NativeUiState {
 const DEFAULT_CORE_PORT: u16 = 8766;
 const VRCX_REPOSITORY_URL: &str = "https://github.com/Map1en/VRCX-0";
 
-fn available_port() -> u16 {
+fn available_port() -> Result<u16, String> {
     TcpListener::bind(("127.0.0.1", 0))
         .and_then(|listener| listener.local_addr())
         .map(|address| address.port())
-        .expect("failed to allocate a local port for VRCS Core")
+        .map_err(|error| format!("failed to allocate a local port for VRCS Core: {error}"))
 }
 
 fn core_connection_config() -> CoreConnection {
     let token = Uuid::new_v4().simple().to_string();
-    if cfg!(debug_assertions) {
-        return CoreConnection {
-            http_url: format!("http://127.0.0.1:{DEFAULT_CORE_PORT}"),
-            ws_url: format!("ws://127.0.0.1:{DEFAULT_CORE_PORT}/ws"),
-            token,
-        };
-    }
-
-    let port = available_port();
+    let port = if cfg!(debug_assertions) {
+        DEFAULT_CORE_PORT
+    } else {
+        available_port().unwrap_or(DEFAULT_CORE_PORT)
+    };
     CoreConnection {
         http_url: format!("http://127.0.0.1:{port}"),
         ws_url: format!("ws://127.0.0.1:{port}/ws"),
@@ -122,8 +124,11 @@ fn core_connection_config() -> CoreConnection {
 }
 
 #[tauri::command]
-fn core_connection(connection: State<'_, CoreConnection>) -> CoreConnection {
-    connection.inner().clone()
+fn core_connection(connection: State<'_, Mutex<CoreConnection>>) -> CoreConnection {
+    connection
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
 }
 
 #[tauri::command]
@@ -290,24 +295,82 @@ fn open_browser(url: &str) -> Result<(), String> {
 
 fn launch_core(app: &tauri::AppHandle) -> Result<(), String> {
     let runtime = app.state::<CoreRuntime>();
-    {
-        let mut startup = runtime.startup.lock().map_err(|error| error.to_string())?;
+    let is_retry = {
+        let mut startup = runtime
+            .startup
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         if matches!(
             startup.state,
             CoreStartupState::Starting | CoreStartupState::Ready
         ) {
             return Ok(());
         }
+        let is_retry = startup.error.is_some();
         *startup = CoreStartup {
             state: CoreStartupState::Starting,
             error: None,
         };
-    }
+        is_retry
+    };
     runtime.stop_requested.store(false, Ordering::Release);
 
-    let options = runtime.options.clone();
+    let options = {
+        let mut options = runtime
+            .options
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if is_retry
+            && !cfg!(debug_assertions)
+            && let Ok(port) = available_port()
+        {
+            options.port = port;
+            let connection_state = app.state::<Mutex<CoreConnection>>();
+            let mut connection = connection_state
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            connection.http_url = format!("http://127.0.0.1:{port}");
+            connection.ws_url = format!("ws://127.0.0.1:{port}/ws");
+        }
+        options.clone()
+    };
     let app = app.clone();
     let launch_task = tauri::async_runtime::spawn(async move {
+        struct LaunchPanicGuard<'a> {
+            app: &'a tauri::AppHandle,
+            disarmed: bool,
+        }
+        impl Drop for LaunchPanicGuard<'_> {
+            fn drop(&mut self) {
+                if self.disarmed {
+                    return;
+                }
+                let detail = "Core startup task terminated unexpectedly".to_string();
+                let report_id = diagnostics::record_error(
+                    self.app.state::<diagnostics::DiagnosticState>().inner(),
+                    "core",
+                    "core_startup",
+                    "core.startup_failed",
+                    &detail,
+                    None,
+                );
+                tracing::error!(%report_id, "desktop Core startup panicked");
+                *self
+                    .app
+                    .state::<CoreRuntime>()
+                    .startup
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()) = CoreStartup {
+                    state: CoreStartupState::Failed,
+                    error: Some(detail),
+                };
+            }
+        }
+
+        let mut panic_guard = LaunchPanicGuard {
+            app: &app,
+            disarmed: false,
+        };
         let started = Instant::now();
         let result = vrcs_core::start_with_deferred_vad(vrcs_core::CoreOptions {
             config_path: options.config_path,
@@ -344,9 +407,23 @@ fn launch_core(app: &tauri::AppHandle) -> Result<(), String> {
                     core.vision_service(),
                 ) {
                     tracing::warn!(%error, "VR Overlay startup failed");
+                    diagnostics::record_error(
+                        app.state::<diagnostics::DiagnosticState>().inner(),
+                        "vr_overlay",
+                        "vr_overlay_startup",
+                        "vr_overlay.startup_failed",
+                        &error,
+                        None,
+                    );
                 }
-                *runtime.handle.lock().expect("core runtime lock poisoned") = Some(core);
-                *runtime.startup.lock().expect("core startup lock poisoned") = CoreStartup {
+                *runtime
+                    .handle
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()) = Some(core);
+                *runtime
+                    .startup
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()) = CoreStartup {
                     state: CoreStartupState::Ready,
                     error: None,
                 };
@@ -369,17 +446,21 @@ fn launch_core(app: &tauri::AppHandle) -> Result<(), String> {
                     elapsed_ms = started.elapsed().as_millis(),
                     "desktop Core startup failure recorded"
                 );
-                *runtime.startup.lock().expect("core startup lock poisoned") = CoreStartup {
+                *runtime
+                    .startup
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()) = CoreStartup {
                     state: CoreStartupState::Failed,
                     error: Some(error),
                 };
             }
         }
+        panic_guard.disarmed = true;
     });
     *runtime
         .launch_task
         .lock()
-        .map_err(|error| error.to_string())? = Some(launch_task);
+        .unwrap_or_else(|error| error.into_inner()) = Some(launch_task);
     Ok(())
 }
 
@@ -628,7 +709,10 @@ fn reassert_compact_topmost(window: &tauri::WebviewWindow, reason: &'static str)
     }
 }
 
+static MAIN_MINIMIZED: AtomicBool = AtomicBool::new(false);
+
 fn show_main_window(app: &tauri::AppHandle) {
+    MAIN_MINIMIZED.store(false, Ordering::Relaxed);
     if let Some(window) = app.get_webview_window("main") {
         webview_memory::set_window_memory_low(&window, false);
         let _ = window.unminimize();
@@ -695,19 +779,21 @@ fn stop_core(app: &tauri::AppHandle) {
     let launch_task = runtime
         .launch_task
         .lock()
-        .expect("core launch task lock poisoned")
+        .unwrap_or_else(|error| error.into_inner())
         .take();
     let app_handle = app.clone();
     let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);
     tauri::async_runtime::spawn(async move {
-        if let Some(task) = launch_task {
-            let _ = task.await;
+        if let Some(task) = launch_task
+            && let Err(error) = task.await
+        {
+            tracing::warn!(%error, "Core launch task exited with error during shutdown");
         }
         let core = app_handle
             .state::<CoreRuntime>()
             .handle
             .lock()
-            .expect("core runtime lock poisoned")
+            .unwrap_or_else(|error| error.into_inner())
             .take();
         let result = match core {
             Some(core) => core.shutdown().await,
@@ -795,6 +881,7 @@ pub fn run() {
     }
 
     let connection = core_connection_config();
+    diagnostics::register_redacted_secret(&connection.token);
     let setup_connection = connection.clone();
 
     let app = tauri::Builder::default()
@@ -807,7 +894,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::default().build())
-        .manage(connection)
+        .manage(Mutex::new(connection))
         .manage(diagnostic_state)
         .manage(app_updates::UpdateState::new())
         .manage(player_audio_elevation::ElevationState::new(
@@ -986,11 +1073,11 @@ pub fn run() {
                     state: CoreStartupState::Failed,
                     error: None,
                 }),
-                options: CoreLaunchOptions {
+                options: Mutex::new(CoreLaunchOptions {
                     config_path: data_dir.join("config.json"),
                     port,
                     token: setup_connection.token.clone(),
-                },
+                }),
                 stop_requested: AtomicBool::new(false),
             });
             #[cfg(all(windows, debug_assertions, feature = "vr-preview"))]
@@ -1043,6 +1130,14 @@ pub fn run() {
                         | WindowEvent::CloseRequested { .. }
                 ) {
                     desktop_capture::finish_shortcut_recording(window.app_handle());
+                }
+                if let WindowEvent::Resized(_) = event {
+                    let minimized = window.is_minimized().unwrap_or(false);
+                    if MAIN_MINIMIZED.swap(minimized, Ordering::Relaxed) != minimized
+                        && let Some(webview) = window.app_handle().get_webview_window("main")
+                    {
+                        webview_memory::set_window_memory_low(&webview, minimized);
+                    }
                 }
                 if let WindowEvent::CloseRequested { api, .. } = event
                     && minimize_to_tray_enabled(window.app_handle()) {

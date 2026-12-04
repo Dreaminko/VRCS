@@ -401,10 +401,18 @@ impl X11Worker {
                         }
                         match action {
                             Action::Ocr => {
-                                let _ = run_app.state::<crate::desktop_ocr::Manager>().scan();
+                                if let Err(error) =
+                                    run_app.state::<crate::desktop_ocr::Manager>().scan()
+                                {
+                                    tracing::warn!(%error, "Desktop OCR X11 shortcut trigger failed");
+                                }
                             }
                             Action::Vision => {
-                                let _ = run_app.state::<crate::desktop_vision::Manager>().capture();
+                                if let Err(error) =
+                                    run_app.state::<crate::desktop_vision::Manager>().capture()
+                                {
+                                    tracing::warn!(%error, "Desktop vision X11 shortcut trigger failed");
+                                }
                             }
                         }
                     });

@@ -42,12 +42,17 @@ impl Action {
     fn trigger(self, app: &AppHandle) {
         match self {
             Self::Ocr => {
-                let _ = app.state::<crate::desktop_ocr::Manager>().scan();
+                if let Err(error) = app.state::<crate::desktop_ocr::Manager>().scan() {
+                    tracing::warn!(%error, "Desktop OCR shortcut trigger failed");
+                }
             }
             Self::Vision(lifecycle) => {
-                let _ = app
+                if let Err(error) = app
                     .state::<crate::desktop_vision::Manager>()
-                    .capture_for(lifecycle);
+                    .capture_for(lifecycle)
+                {
+                    tracing::warn!(%error, "Desktop vision shortcut trigger failed");
+                }
             }
         }
     }

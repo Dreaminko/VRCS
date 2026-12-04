@@ -27,9 +27,13 @@ struct State {
     x11_bindings: Vec<String>,
 }
 
+fn lock_state(mutex: &Mutex<State>) -> std::sync::MutexGuard<'_, State> {
+    mutex.lock().unwrap_or_else(|error| error.into_inner())
+}
+
 impl Manager {
     pub fn bindings(&self, app: &AppHandle) -> Option<Vec<String>> {
-        let mut state = self.state.lock().unwrap();
+        let mut state = lock_state(&self.state);
         if crate::platform_capabilities::is_native_x11() {
             return (!state.x11_bindings.is_empty()).then(|| state.x11_bindings.clone());
         }
@@ -40,7 +44,11 @@ impl Manager {
             state.task.take();
             return None;
         }
-        let bindings = registration.bindings.lock().unwrap().clone();
+        let bindings = registration
+            .bindings
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
         (!bindings.is_empty()).then_some(bindings)
     }
 }
@@ -103,7 +111,7 @@ pub async fn available() -> bool {
 
 pub fn set_paused(app: &AppHandle, paused: bool) {
     let manager = app.state::<Manager>();
-    let state = manager.state.lock().unwrap();
+    let state = lock_state(&manager.state);
     if let Some(session) = state.x11.as_ref() {
         session.set_paused(paused);
     }
@@ -115,7 +123,7 @@ fn sync_x11(
     vision: Option<String>,
 ) -> Result<Vec<String>, String> {
     let manager = app.state::<Manager>();
-    let mut state = manager.state.lock().unwrap();
+    let mut state = lock_state(&manager.state);
     if ocr.is_none() && vision.is_none() {
         state.x11.take();
         state.x11_bindings.clear();
@@ -223,15 +231,30 @@ async fn start_registration(
                     if event_app.state::<super::ShortcutRecording>().is_active() { continue; }
                     if configured_bindings(&event_app) != event_config { break; }
                     match event.shortcut_id() {
-                        "ocr" => { let _ = event_app.state::<crate::desktop_ocr::Manager>().scan(); }
-                        "vision" => { let _ = event_app.state::<crate::desktop_vision::Manager>().capture(); }
+                        "ocr" => {
+                            if let Err(error) = event_app.state::<crate::desktop_ocr::Manager>().scan()
+                            {
+                                tracing::warn!(%error, "Desktop OCR portal shortcut trigger failed");
+                            }
+                        }
+                        "vision" => {
+                            if let Err(error) = event_app
+                                .state::<crate::desktop_vision::Manager>()
+                                .capture()
+                            {
+                                tracing::warn!(%error, "Desktop vision portal shortcut trigger failed");
+                            }
+                        }
                         _ => {}
                     }
                 }
                 changed = shortcuts_changed.next() => {
                     let Some(changed) = changed else { break; };
                     if changed.session_handle().as_str() != session_path { continue; }
-                    *task_bindings.lock().unwrap() = extract_bindings(changed.shortcuts());
+                    *task_bindings
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner()) =
+                        extract_bindings(changed.shortcuts());
                     let _ = event_app.emit(SHORTCUTS_CHANGED_EVENT, ());
                 }
                 _ = closed.next() => break,
@@ -256,7 +279,7 @@ async fn install_registration(app: &AppHandle, registration: Registration) {
     let config = registration.config.clone();
     let previous = {
         let manager = app.state::<Manager>();
-        let mut state = manager.state.lock().unwrap();
+        let mut state = lock_state(&manager.state);
         state.restore_attempted = Some(config);
         state.task.replace(registration)
     };
@@ -287,7 +310,7 @@ pub fn sync(app: AppHandle) {
     if config.0.is_none() && config.1.is_none() {
         let previous = {
             let manager = app.state::<Manager>();
-            let mut state = manager.state.lock().unwrap();
+            let mut state = lock_state(&manager.state);
             state.restore_attempted = None;
             state.task.take()
         };
@@ -301,7 +324,7 @@ pub fn sync(app: AppHandle) {
     }
     {
         let manager = app.state::<Manager>();
-        let mut state = manager.state.lock().unwrap();
+        let mut state = lock_state(&manager.state);
         if let Some(existing) = state.task.as_ref()
             && !existing.stop.load(Ordering::Acquire)
             && existing.config == config
@@ -317,7 +340,7 @@ pub fn sync(app: AppHandle) {
 
     tauri::async_runtime::spawn(async move {
         let _guard = std::mem::DropGuard::new(&app, |app: &AppHandle| {
-            app.state::<Manager>().state.lock().unwrap().restoring = false;
+            lock_state(&app.state::<Manager>().state).restoring = false;
         });
 
         let Ok(proxy) = GlobalShortcuts::new().await else {
