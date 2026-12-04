@@ -100,6 +100,38 @@ impl ModelManager {
         };
         let manager = Arc::clone(self);
         tokio::spawn(async move {
+            struct PanicGuard<'a> {
+                manager: &'a ModelManager,
+                id: &'static str,
+                done: &'a tokio::sync::watch::Sender<bool>,
+                disarmed: bool,
+            }
+            impl Drop for PanicGuard<'_> {
+                fn drop(&mut self) {
+                    if self.disarmed {
+                        return;
+                    }
+                    let mut jobs = self
+                        .manager
+                        .jobs
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner());
+                    if let Some(job) = jobs.get_mut(self.id)
+                        && job.is_active()
+                    {
+                        job.status = "error";
+                        job.error = Some("Download task terminated unexpectedly".into());
+                    }
+                    let _ = self.done.send(true);
+                }
+            }
+
+            let mut guard = PanicGuard {
+                manager: &manager,
+                id: spec.id,
+                done: &done_tx,
+                disarmed: false,
+            };
             let base_url = format!(
                 "https://huggingface.co/{}/resolve/{}",
                 spec.repository, spec.revision
@@ -115,7 +147,7 @@ impl ModelManager {
                     if let Some(job) = manager
                         .jobs
                         .lock()
-                        .expect("model jobs lock")
+                        .unwrap_or_else(|error| error.into_inner())
                         .get_mut(spec.id)
                     {
                         job.downloaded_bytes = bytes;
@@ -129,7 +161,10 @@ impl ModelManager {
                 },
             )
             .await;
-            let mut jobs = manager.jobs.lock().expect("model jobs lock");
+            let mut jobs = manager
+                .jobs
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
             if *cancel_rx.borrow() || result.is_ok() {
                 jobs.remove(spec.id);
             } else if let Some(job) = jobs.get_mut(spec.id) {
@@ -137,6 +172,7 @@ impl ModelManager {
                 job.error = result.err();
             }
             let _ = done_tx.send(true);
+            guard.disarmed = true;
         });
         Ok(())
     }

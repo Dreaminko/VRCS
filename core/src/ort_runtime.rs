@@ -209,9 +209,14 @@ async fn download_wheel(
         .get(url)
         .send()
         .await
-        .map_err(|error| format!("Could not download ONNX Runtime: {error}"))?
+        .map_err(|error| format!("Could not download ONNX Runtime: {}", error.without_url()))?
         .error_for_status()
-        .map_err(|error| format!("ONNX Runtime download was rejected: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "ONNX Runtime download was rejected: {}",
+                error.without_url()
+            )
+        })?;
 
     let mut file = tokio::fs::File::create(archive)
         .await
@@ -219,8 +224,12 @@ async fn download_wheel(
     let mut stream = response.bytes_stream();
     let mut digest = Sha256::new();
     while let Some(chunk) = stream.next().await {
-        let chunk =
-            chunk.map_err(|error| format!("ONNX Runtime download was interrupted: {error}"))?;
+        let chunk = chunk.map_err(|error| {
+            format!(
+                "ONNX Runtime download was interrupted: {}",
+                error.without_url()
+            )
+        })?;
         digest.update(&chunk);
         file.write_all(&chunk)
             .await

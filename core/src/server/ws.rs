@@ -107,7 +107,14 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
             };
             match tokio::time::timeout(WS_WRITE_TIMEOUT, sender.send(message)).await {
                 Ok(Ok(())) => {}
-                Ok(Err(_)) | Err(_) => return,
+                Ok(Err(error)) => {
+                    tracing::debug!(%error, "WebSocket send failed");
+                    return;
+                }
+                Err(_) => {
+                    tracing::warn!("WebSocket write timed out; closing client");
+                    return;
+                }
             }
         }
         let _ = tokio::time::timeout(WS_WRITE_TIMEOUT, sender.send(Message::Close(None))).await;
@@ -274,6 +281,7 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
     }
     drop(outbound_tx);
     if kicked_slow_client {
+        tracing::warn!("Disconnecting slow WebSocket client");
         writer_task.abort();
     } else {
         let _ = writer_task.await;

@@ -31,18 +31,21 @@ pub(super) async fn translate(
     {
         body["source_lang"] = json!(source_code);
     }
-    let response = http
+    let mut request = http
         .post(endpoint)
         .header("Authorization", format!("DeepL-Auth-Key {api_key}"))
-        .json(&body)
-        .send()
-        .await
-        .map_err(network_error)?;
+        .json(&body);
+    if profile.timeout_ms > 0 {
+        request = request.timeout(std::time::Duration::from_millis(profile.timeout_ms));
+    }
+    let response = request.send().await.map_err(network_error)?;
     let status = response.status();
-    let value: Value = response.json().await.map_err(invalid_response)?;
+    let body = response.text().await.map_err(invalid_response)?;
     if !status.is_success() {
+        let value = serde_json::from_str(&body).unwrap_or(Value::Null);
         return Err(http_error(status, &value));
     }
+    let value: Value = serde_json::from_str(&body).map_err(|error| invalid(error.to_string()))?;
     let translated = value
         .pointer("/translations/0/text")
         .and_then(Value::as_str)

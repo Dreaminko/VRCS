@@ -228,8 +228,8 @@ impl MicrophoneTap {
             } else if window.end.is_some_and(|stop| end >= stop) {
                 window.complete = true;
             }
+            self.changed.notify_one();
         }
-        self.changed.notify_one();
     }
 }
 

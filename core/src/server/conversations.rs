@@ -236,8 +236,12 @@ pub(super) async fn subtitle_context(
     Query(query): Query<SubtitleContextQuery>,
 ) -> ApiResult<Json<Value>> {
     validate_path_id(&id)?;
-    let subtitle_id =
-        parse_positive_id(Some(&subtitle_id), "subtitle_id")?.expect("subtitle_id is present");
+    let subtitle_id = parse_positive_id(
+        Some(&subtitle_id),
+        "subtitle_id",
+        "conversations.invalid_subtitle_id",
+    )?
+    .expect("subtitle_id is present");
     let radius = parse_radius(query.radius.as_deref())?;
     let context = state
         .db_read_call(move |db| db.conversation_subtitle_context(&id, subtitle_id, radius))
@@ -349,12 +353,13 @@ fn parse_limit(value: Option<&str>) -> Result<u32, (StatusCode, Json<Value>)> {
 }
 
 fn parse_before_id(value: Option<&str>) -> Result<Option<i64>, (StatusCode, Json<Value>)> {
-    parse_positive_id(value, "before_id")
+    parse_positive_id(value, "before_id", "conversations.invalid_before_id")
 }
 
 fn parse_positive_id(
     value: Option<&str>,
     name: &str,
+    code: &'static str,
 ) -> Result<Option<i64>, (StatusCode, Json<Value>)> {
     value
         .map(|value| {
@@ -365,7 +370,7 @@ fn parse_positive_id(
                 .ok_or_else(|| {
                     api_error(
                         StatusCode::UNPROCESSABLE_ENTITY,
-                        "conversations.invalid_before_id",
+                        code,
                         format!("{name} must be a positive integer"),
                     )
                 })
@@ -393,7 +398,7 @@ fn parse_radius(value: Option<&str>) -> Result<u32, (StatusCode, Json<Value>)> {
 fn conversation_error(
     code: &'static str,
 ) -> impl FnOnce(crate::error::AppError) -> (StatusCode, Json<Value>) {
-    move |error| api_error(StatusCode::INTERNAL_SERVER_ERROR, code, error.to_string())
+    move |error| api_domain_error(error, code)
 }
 
 fn conversation_not_found() -> (StatusCode, Json<Value>) {

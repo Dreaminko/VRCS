@@ -181,9 +181,42 @@ impl LocalTranslationModels {
         }
         let manager = Arc::clone(self);
         tokio::spawn(async move {
+            struct PanicGuard<'a> {
+                manager: &'a LocalTranslationModels,
+                done: &'a watch::Sender<bool>,
+                disarmed: bool,
+            }
+            impl Drop for PanicGuard<'_> {
+                fn drop(&mut self) {
+                    if self.disarmed {
+                        return;
+                    }
+                    let mut job = self
+                        .manager
+                        .job
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner());
+                    if let Some(job) = job.as_mut()
+                        && job.active()
+                    {
+                        job.status = "error";
+                        job.error = Some("Download task terminated unexpectedly".into());
+                    }
+                    complete_download(self.done);
+                }
+            }
+
             let _lifecycle = lifecycle;
+            let mut guard = PanicGuard {
+                manager: &manager,
+                done: &done,
+                disarmed: false,
+            };
             let result = manager.download(receiver.clone()).await;
-            let mut job = manager.job.lock().expect("translation model job lock");
+            let mut job = manager
+                .job
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
             if *receiver.borrow() || result.is_ok() {
                 *job = None;
             } else if let Some(job) = job.as_mut() {
@@ -192,6 +225,7 @@ impl LocalTranslationModels {
             }
             // Store a permit if cancellation begins after the worker finishes.
             complete_download(&done);
+            guard.disarmed = true;
         });
         Ok(())
     }

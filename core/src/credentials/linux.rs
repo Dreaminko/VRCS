@@ -267,7 +267,7 @@ impl KeyringWorker {
                 self.cache.insert(target, value);
             }
             if !deleted_items.is_empty() {
-                let _ = self.run_with_service(WRITE_FAILED, |service| {
+                if let Err(rollback_error) = self.run_with_service(WRITE_FAILED, |service| {
                     let collection = match service.get_default_collection() {
                         Ok(collection) => collection,
                         Err(Error::NoResult) => service.create_collection("VRCS", "default")?,
@@ -287,7 +287,13 @@ impl KeyringWorker {
                         )?;
                     }
                     Ok(())
-                });
+                }) {
+                    tracing::warn!(
+                        error = %rollback_error,
+                        count = deleted_items.len(),
+                        "Failed to restore deleted keyring items after partial delete error"
+                    );
+                }
             }
         }
         result

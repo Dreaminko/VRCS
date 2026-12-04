@@ -51,7 +51,7 @@ pub(super) async fn list_model_catalog(
 pub(super) fn network_error(error: reqwest::Error) -> LlmError {
     LlmError {
         code: network_error_code(&error),
-        detail: error.to_string(),
+        detail: error.without_url().to_string(),
         retryable: true,
         retry_after: None,
     }
@@ -78,7 +78,7 @@ pub(super) fn invalid_response(error: reqwest::Error) -> LlmError {
     }
     LlmError {
         code: "llm.invalid_response",
-        detail: error.to_string(),
+        detail: error.without_url().to_string(),
         retryable: false,
         retry_after: None,
     }

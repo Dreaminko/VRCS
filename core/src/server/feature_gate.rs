@@ -6,7 +6,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
-use super::{ApiResult, AppState, api_error_with_params};
+use super::{ApiResult, AppState, api_error, api_error_with_params};
 use crate::config::{AppConfig, FeatureKey};
 
 pub(super) fn require_feature(config: &AppConfig, feature: FeatureKey) -> ApiResult<()> {
@@ -101,7 +101,12 @@ pub(super) async fn enforce(
                 .into_response();
             }
             if changes.changed().await.is_err() {
-                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                return api_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "core.unavailable",
+                    "VRCS Core is shutting down",
+                )
+                .into_response();
             }
         }
     };

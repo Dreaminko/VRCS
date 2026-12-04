@@ -74,7 +74,11 @@ impl RuntimeTasks {
             task.abort();
         }
         for task in self.auxiliaries.drain(..) {
-            let _ = task.await;
+            if let Err(error) = task.await
+                && error.is_panic()
+            {
+                tracing::warn!(%error, "Auxiliary task panicked");
+            }
         }
     }
 }

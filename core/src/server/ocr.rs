@@ -1,5 +1,6 @@
 use super::{ApiResult, ServiceContext, api_error};
 use axum::{Json, extract::State, http::StatusCode};
+use serde_json::Value;
 pub(super) async fn runtime_status(
     State(state): State<ServiceContext>,
 ) -> Json<crate::ocr::OcrExecutionStatus> {
@@ -24,6 +25,15 @@ pub(super) async fn model_status(
         })
 }
 
+fn ocr_model_error(code: &'static str, error: String) -> (StatusCode, Json<Value>) {
+    let status = if error.contains("being downloaded or verified") {
+        StatusCode::CONFLICT
+    } else {
+        StatusCode::INTERNAL_SERVER_ERROR
+    };
+    api_error(status, code, error)
+}
+
 pub(super) async fn model_download(
     State(state): State<ServiceContext>,
 ) -> ApiResult<(StatusCode, Json<crate::ocr::ModelStatus>)> {
@@ -32,7 +42,7 @@ pub(super) async fn model_download(
         .local_ocr
         .download_models()
         .map(|status| (StatusCode::ACCEPTED, Json(status)))
-        .map_err(|error| api_error(StatusCode::CONFLICT, "ocr.model_download_failed", error))
+        .map_err(|error| ocr_model_error("ocr.model_download_failed", error))
 }
 
 pub(super) async fn model_delete(
@@ -44,5 +54,5 @@ pub(super) async fn model_delete(
         .delete_models()
         .await
         .map(Json)
-        .map_err(|error| api_error(StatusCode::CONFLICT, "ocr.model_delete_failed", error))
+        .map_err(|error| ocr_model_error("ocr.model_delete_failed", error))
 }

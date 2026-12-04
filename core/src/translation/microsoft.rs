@@ -32,16 +32,21 @@ pub(super) async fn translate(
     {
         request = request.query(&[("from", source_code)]);
     }
+    if profile.timeout_ms > 0 {
+        request = request.timeout(std::time::Duration::from_millis(profile.timeout_ms));
+    }
     let response = request
         .json(&json!([{ "Text": text }]))
         .send()
         .await
         .map_err(network_error)?;
     let status = response.status();
-    let value: Value = response.json().await.map_err(invalid_response)?;
+    let body = response.text().await.map_err(invalid_response)?;
     if !status.is_success() {
+        let value = serde_json::from_str(&body).unwrap_or(Value::Null);
         return Err(http_error(status, &value));
     }
+    let value: Value = serde_json::from_str(&body).map_err(|error| invalid(error.to_string()))?;
     let translated = value
         .pointer("/0/translations/0/text")
         .and_then(Value::as_str)

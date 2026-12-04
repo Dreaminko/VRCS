@@ -693,13 +693,13 @@ pub(super) fn network_error(source: reqwest::Error) -> TranslationError {
         } else {
             "translation.network_failed"
         },
-        source.to_string(),
+        source.without_url().to_string(),
         true,
     )
 }
 
 pub(super) fn invalid_response(error: reqwest::Error) -> TranslationError {
-    invalid(error.to_string())
+    invalid(error.without_url().to_string())
 }
 
 pub(super) fn http_error(status: reqwest::StatusCode, value: &Value) -> TranslationError {

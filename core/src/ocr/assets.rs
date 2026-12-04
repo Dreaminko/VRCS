@@ -161,9 +161,37 @@ impl ModelAssets {
         }
         let assets = self.clone();
         let task = tokio::spawn(async move {
+            struct PanicGuard<'a> {
+                assets: &'a ModelAssets,
+                disarmed: bool,
+            }
+            impl Drop for PanicGuard<'_> {
+                fn drop(&mut self) {
+                    if self.disarmed {
+                        return;
+                    }
+                    let mut status = self
+                        .assets
+                        .status
+                        .write()
+                        .unwrap_or_else(|error| error.into_inner());
+                    if status.state == ModelState::Downloading {
+                        status.state = ModelState::Error;
+                        status.error = Some("OCR download task terminated unexpectedly".into());
+                    }
+                }
+            }
+
             let _guard = guard;
+            let mut panic_guard = PanicGuard {
+                assets: &assets,
+                disarmed: false,
+            };
             let result = assets.download().await;
-            let mut status = assets.status.write().expect("OCR status lock");
+            let mut status = assets
+                .status
+                .write()
+                .unwrap_or_else(|error| error.into_inner());
             match result {
                 Ok(()) => {
                     status.state = ModelState::Ready;
@@ -174,6 +202,7 @@ impl ModelAssets {
                     status.error = Some(error);
                 }
             }
+            panic_guard.disarmed = true;
         });
         *self.download_task.lock().expect("OCR download lock") = Some(task);
         Ok(self.snapshot())
@@ -365,9 +394,21 @@ impl ModelAssets {
             .get(url)
             .send()
             .await
-            .map_err(|error| format!("Could not download OCR asset {}: {error}", asset.name))?
+            .map_err(|error| {
+                format!(
+                    "Could not download OCR asset {}: {}",
+                    asset.name,
+                    error.without_url()
+                )
+            })?
             .error_for_status()
-            .map_err(|error| format!("OCR asset {} download was rejected: {error}", asset.name))?;
+            .map_err(|error| {
+                format!(
+                    "OCR asset {} download was rejected: {}",
+                    asset.name,
+                    error.without_url()
+                )
+            })?;
         if response
             .content_length()
             .is_some_and(|bytes| bytes != asset.bytes)
@@ -381,8 +422,9 @@ impl ModelAssets {
         let mut bytes = 0;
         let mut digest = Sha256::new();
         while let Some(chunk) = stream.next().await {
-            let chunk =
-                chunk.map_err(|error| format!("OCR model download was interrupted: {error}"))?;
+            let chunk = chunk.map_err(|error| {
+                format!("OCR model download was interrupted: {}", error.without_url())
+            })?;
             bytes += chunk.len() as u64;
             if bytes > asset.bytes {
                 return Err("OCR model download exceeds the expected size".into());

@@ -126,10 +126,43 @@ impl ModelManager {
         }
         let manager = Arc::clone(self);
         tokio::spawn(async move {
+            struct PanicGuard<'a> {
+                manager: &'a ModelManager,
+                done: &'a watch::Sender<bool>,
+                disarmed: bool,
+            }
+            impl Drop for PanicGuard<'_> {
+                fn drop(&mut self) {
+                    if self.disarmed {
+                        return;
+                    }
+                    let mut jobs = self
+                        .manager
+                        .jobs
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner());
+                    if let Some(job) = jobs.get_mut(JOB_ID)
+                        && job.is_active()
+                    {
+                        job.status = "error";
+                        job.error = Some("Download task terminated unexpectedly".into());
+                    }
+                    self.done.send_replace(true);
+                }
+            }
+
+            let mut guard = PanicGuard {
+                manager: &manager,
+                done: &done_tx,
+                disarmed: false,
+            };
             let result = manager
                 .download_qwen_runtime(&runtime.directory, receiver.clone())
                 .await;
-            let mut jobs = manager.jobs.lock().expect("model jobs lock");
+            let mut jobs = manager
+                .jobs
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
             if *receiver.borrow() || result.is_ok() {
                 jobs.remove(JOB_ID);
             } else if let Some(job) = jobs.get_mut(JOB_ID) {
@@ -137,6 +170,7 @@ impl ModelManager {
                 job.error = result.err();
             }
             done_tx.send_replace(true);
+            guard.disarmed = true;
         });
         Ok(())
     }
