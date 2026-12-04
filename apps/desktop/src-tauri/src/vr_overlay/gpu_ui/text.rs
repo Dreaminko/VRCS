@@ -812,14 +812,12 @@ impl TextEngine {
             .shape_until_scroll(&mut self.font_system, false);
         let mut max_w = 0.0f32;
         let mut total_h = 0.0f32;
-        let mut line_count = 0usize;
-        for run in self.scratch.layout_runs() {
+        for (line_count, run) in self.scratch.layout_runs().enumerate() {
             if let Some(limit) = style.max_lines
                 && line_count >= limit
             {
                 break;
             }
-            line_count += 1;
             max_w = max_w.max(run.line_w);
             total_h = run.line_top + run.line_height;
         }

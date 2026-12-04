@@ -116,7 +116,7 @@ fn redaction_prefixes() -> &'static [(String, &'static str)] {
                 prefixes.push((prefix, replacement));
             }
         }
-        prefixes.sort_by(|left, right| right.0.len().cmp(&left.0.len()));
+        prefixes.sort_by_key(|left| std::cmp::Reverse(left.0.len()));
         prefixes
     })
 }

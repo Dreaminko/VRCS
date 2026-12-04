@@ -462,7 +462,7 @@ where
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
         let mut index = 0usize;
         while let Some(raw) = seq.next_element::<Value>()? {
-            if index % 256 == 0 {
+            if index.is_multiple_of(256) {
                 let bank_progress =
                     self.bytes_read.get().min(self.file_bytes) as f64;
                 (self.report_progress)(

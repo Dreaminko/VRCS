@@ -159,10 +159,11 @@ impl QwenRuntime {
                 return;
             }
             let mut state = state.lock().await;
-            if leases.load(Ordering::Acquire) == 0 && state.child.is_some() {
-                if let Err(error) = stop_session(&mut state).await {
-                    tracing::warn!(%error, "Failed to idle-unload Qwen ASR runtime");
-                }
+            if leases.load(Ordering::Acquire) == 0
+                && state.child.is_some()
+                && let Err(error) = stop_session(&mut state).await
+            {
+                tracing::warn!(%error, "Failed to idle-unload Qwen ASR runtime");
             }
         });
         if let Ok(mut slot) = self.idle_unload.lock() {

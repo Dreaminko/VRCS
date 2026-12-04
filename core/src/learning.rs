@@ -240,7 +240,7 @@ pub struct PartialLearningAnalysis {
 #[derive(Debug, Clone, PartialEq)]
 pub enum AnalysisStreamEvent {
     Stage(&'static str),
-    Partial(PartialLearningAnalysis),
+    Partial(Box<PartialLearningAnalysis>),
 }
 
 pub fn extract_partial_analysis(raw: &str) -> Option<PartialLearningAnalysis> {
@@ -357,7 +357,7 @@ pub fn extract_partial_analysis(raw: &str) -> Option<PartialLearningAnalysis> {
         }
     } else {
         let mut s = src[..end].trim_end();
-        if let Some(last_delim) = s.rfind(|c: char| matches!(c, ':' | ',' | '[' | '{' | '}')) {
+        if let Some(last_delim) = s.rfind([':', ',', '[', '{', '}']) {
             let tail = s[last_delim + 1..].trim();
             let incomplete_token = matches!(
                 tail,
@@ -1285,7 +1285,7 @@ impl LearningService {
                 guard.0 = Some(std::time::Instant::now());
                 guard.1 = Some(partial.clone());
                 drop(guard);
-                emit(AnalysisStreamEvent::Partial(partial));
+                emit(AnalysisStreamEvent::Partial(Box::new(partial)));
             }
         });
         let on_progress: Option<&LlmProgress> = progress_closure

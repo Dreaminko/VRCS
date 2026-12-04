@@ -25,6 +25,7 @@ impl TapResampler {
         }
     }
 
+    #[cfg(target_os = "windows")]
     pub(crate) fn output_rate(&self) -> u32 {
         self.output_rate
     }

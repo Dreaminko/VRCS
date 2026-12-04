@@ -845,9 +845,8 @@ pub fn render_ocr_result(
         }
         let pad = card_padding(card.font_size);
         let local_clip = [0.0, 0.0, card.width, card.height];
-        let mut instances = Vec::new();
         // Single pass rounded background over source text (avoids double alpha blending).
-        instances.push(Instance::rect(
+        let instances = vec![Instance::rect(
             [0.0, 0.0, card.width, card.height],
             [12.0; 4],
             card_bg,
@@ -855,7 +854,7 @@ pub fn render_ocr_result(
             theme.border,
             local_clip,
             12.0,
-        ));
+        )];
         let line_h = (card.font_size * LINE_HEIGHT).round();
         let shaped = text.shape_text_cached(
             &card.lines.join("\n"),
