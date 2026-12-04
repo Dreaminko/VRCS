@@ -94,6 +94,8 @@ fn definition_html(value: &str) -> String {
         let is_numbered_list = !glosses.is_empty() && glosses.iter().all(Option::is_some);
         let is_bullet_list =
             !is_numbered_list && !bullets.is_empty() && bullets.iter().all(Option::is_some);
+        let has_mixed_bullets =
+            !is_numbered_list && !is_bullet_list && bullets.iter().any(Option::is_some);
         let block_margin = if rendered.is_empty() { "0" } else { "1.15rem" };
         rendered.push_str(r#"<div class="vrcs-definition-block" style="margin-top:"#);
         rendered.push_str(block_margin);
@@ -126,6 +128,51 @@ fn definition_html(value: &str) -> String {
                 ));
             }
             rendered.push_str("</ul>");
+        } else if has_mixed_bullets {
+            let mut in_ul = false;
+            let mut first_group = true;
+            for (index, line) in content_lines.iter().enumerate() {
+                if let Some(bullet) = &bullets[index] {
+                    if !in_ul {
+                        let ul_margin = if first_group && !has_heading {
+                            "0"
+                        } else if first_group {
+                            "0.65rem"
+                        } else {
+                            "0.35rem"
+                        };
+                        rendered.push_str(&format!(
+                            r#"<ul class="vrcs-bullet-list" style="margin:{ul_margin} 0 0;padding-left:1.35rem;">"#
+                        ));
+                        in_ul = true;
+                        first_group = false;
+                    }
+                    rendered.push_str(&format!(
+                        r#"<li style="margin:0.28rem 0;padding-left:0.18rem;">{}</li>"#,
+                        format_bullet_item(&bullet["text"])
+                    ));
+                } else {
+                    if in_ul {
+                        rendered.push_str("</ul>");
+                        in_ul = false;
+                    }
+                    let title_margin = if first_group && !has_heading {
+                        "0"
+                    } else if first_group {
+                        "0.62rem"
+                    } else {
+                        "0.78rem"
+                    };
+                    first_group = false;
+                    rendered.push_str(&format!(
+                        r#"<div class="vrcs-note-group-title" style="margin-top:{title_margin};font-weight:700;">{}</div>"#,
+                        escape_html(line)
+                    ));
+                }
+            }
+            if in_ul {
+                rendered.push_str("</ul>");
+            }
         } else if !content_lines.is_empty() {
             let content = content_lines
                 .iter()
@@ -170,9 +217,16 @@ pub(super) fn build_note(card: &CardRequest, config: &AnkiConfig) -> Value {
     } else {
         "2rem"
     };
-    let mut front = format!(
-        r#"<div class="vrcs-note vrcs-note-front" style="max-width:42rem;margin:0 auto;padding:0.35rem 0;text-align:center;font-family:{FONT_STACK};color:inherit;overflow-wrap:anywhere;"><div class="vrcs-term" style="font-size:{term_font_size};font-weight:700;line-height:1.3;">{}</div>"#,
+    let primary_term_html = if card.card_type == Some(LearningCardType::FillBlank) {
+        escaped_lines(primary_term).replace(
+            "____",
+            r#"<span class="vrcs-blank" aria-label="blank" style="display:inline-block;min-width:2.6em;padding:0 0.28em;margin:0 0.1em;border-radius:0.28rem;background:rgba(61,115,168,0.16);border:1px solid rgba(61,115,168,0.28);vertical-align:baseline;">&nbsp;</span>"#,
+        )
+    } else {
         escaped_lines(primary_term)
+    };
+    let mut front = format!(
+        r#"<div class="vrcs-note vrcs-note-front" style="max-width:42rem;margin:0 auto;padding:0.35rem 0;text-align:center;font-family:{FONT_STACK};color:inherit;overflow-wrap:anywhere;"><div class="vrcs-term" style="font-size:{term_font_size};font-weight:700;line-height:1.3;">{primary_term_html}</div>"#,
     );
     if let Some(reading) = &card.reading {
         front.push_str(&format!(
@@ -187,9 +241,10 @@ pub(super) fn build_note(card: &CardRequest, config: &AnkiConfig) -> Value {
         ));
     }
     front.push_str("</div>");
-    let omit_outer_definition_label = card.card_type
-        == Some(LearningCardType::WordForWordBreakdown)
-        && card.definition.trim_start().starts_with('【');
+    let omit_outer_definition_label = matches!(
+        card.card_type,
+        Some(LearningCardType::WordForWordBreakdown | LearningCardType::FillBlank)
+    ) && card.definition.trim_start().starts_with('【');
     let definition_heading = if omit_outer_definition_label {
         String::new()
     } else {
@@ -225,8 +280,10 @@ pub(super) fn build_note(card: &CardRequest, config: &AnkiConfig) -> Value {
     }
     back.push_str("</div>");
     let mut tags = vec!["vrcs"];
-    if card.card_type == Some(LearningCardType::WordForWordBreakdown) {
-        tags.push("vrcs::word_for_word_breakdown");
+    match card.card_type {
+        Some(LearningCardType::WordForWordBreakdown) => tags.push("vrcs::word_for_word_breakdown"),
+        Some(LearningCardType::FillBlank) => tags.push("vrcs::fill_blank"),
+        _ => {}
     }
     json!({
         "deckName": config.deck,
@@ -326,5 +383,31 @@ mod tests {
             note["tags"],
             json!(["vrcs", "vrcs::word_for_word_breakdown"])
         );
+    }
+
+    #[test]
+    fn fill_blank_renders_blanks_choices_and_grouped_grammar_notes() {
+        let card = CardRequest {
+            card_type: Some(LearningCardType::FillBlank),
+            term: "고양이는 ____ 안에 ____ 후 우주로 ____.\n\n1. 개, 소방 호스, 핀란드\n2. 우주선, 넣어진, 갔다".into(),
+            definition: "【Sentence & Translation】\n고양이는 우주선 안에 넣어진 후 우주로 갔다.\nThe cat went to outer space after being put in a spaceship.\n\n【Correct Answer】\n#2. 우주선, 넣어진, 갔다.\n\n【Grammar & Suffix Notes】\n우주선:\n- 우주: Outer space.\n- 선: Ship / vessel.\n넣어진 (from 넣어지다):\n- 넣-: Verb stem, \"to put.\"\n- -어지다: Passive construction.".into(),
+            context: String::new(),
+            reading: None,
+            dictionary: None,
+            language: Some("ko".into()),
+            labels: None,
+        };
+        let config = AnkiConfig::default();
+        let note = build_note(&card, &config);
+        let front = note["fields"]["Front"].as_str().unwrap();
+        let back = note["fields"]["Back"].as_str().unwrap();
+        assert_eq!(front.matches("vrcs-blank").count(), 3);
+        assert!(!front.contains("____"));
+        assert!(front.contains("vrcs-gloss-list"));
+        assert!(front.contains("우주선, 넣어진, 갔다"));
+        assert!(!back.contains("vrcs-section-label"));
+        assert_eq!(back.matches("vrcs-note-group-title").count(), 2);
+        assert!(back.contains("<strong>우주</strong>: Outer space."));
+        assert_eq!(note["tags"], json!(["vrcs", "vrcs::fill_blank"]));
     }
 }

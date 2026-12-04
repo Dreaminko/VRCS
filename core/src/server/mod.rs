@@ -431,6 +431,14 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(learning::learning_item_draft),
         )
         .route(
+            "/api/learning/items/{id}/fill-blank/prepare",
+            post(learning::learning_item_fill_blank_prepare),
+        )
+        .route(
+            "/api/learning/items/{id}/fill-blank/generate",
+            post(learning::learning_item_fill_blank_generate),
+        )
+        .route(
             "/api/learning/items/{id}/export",
             post(learning::learning_item_export),
         )

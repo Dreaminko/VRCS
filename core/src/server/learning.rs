@@ -18,8 +18,9 @@ use crate::anki as anki_service;
 use crate::error::AppError;
 use crate::learning::{
     AnalysisStreamEvent, AnalyzeLearningItemRequest, CreateLearningDraftRequest,
-    CreateLearningItem, ExportLearningItemRequest, LearningError, LearningItem, LearningKind,
-    LearningStatus, PatchLearningItem, SelectionQueryRequest, generate_draft_with_options,
+    CreateLearningItem, ExportLearningItemRequest, FillBlankGenerateRequest,
+    FillBlankPrepareRequest, LearningError, LearningItem, LearningKind, LearningStatus,
+    PatchLearningItem, SelectionQueryRequest, generate_draft_for_request,
 };
 
 use super::{ApiResult, ServiceContext, api_error, api_error_with_params, db_call};
@@ -279,29 +280,29 @@ pub(super) async fn learning_item_analysis_stream(
             .analyze_streaming(&item, &profiles, &request, Some(on_event))
             .await;
         let final_event = match result {
-            Ok(analysis) => match learning_db_call(&state, move |db| {
-                db.save_learning_analysis(&item, analysis)
-            })
-            .await
-            {
-                Ok(Some(saved)) => sse_event("done", &saved),
-                Ok(None) => sse_event(
-                    "error",
-                    &json!({
-                        "code": "learning.not_found",
-                        "message": "Learning item does not exist",
-                        "params": { "id": id },
-                    }),
-                ),
-                Err(error) => sse_event(
-                    "error",
-                    &json!({
-                        "code": "learning.storage_failed",
-                        "message": error.to_string(),
-                        "params": { "retryable": false },
-                    }),
-                ),
-            },
+            Ok(analysis) => {
+                match learning_db_call(&state, move |db| db.save_learning_analysis(&item, analysis))
+                    .await
+                {
+                    Ok(Some(saved)) => sse_event("done", &saved),
+                    Ok(None) => sse_event(
+                        "error",
+                        &json!({
+                            "code": "learning.not_found",
+                            "message": "Learning item does not exist",
+                            "params": { "id": id },
+                        }),
+                    ),
+                    Err(error) => sse_event(
+                        "error",
+                        &json!({
+                            "code": "learning.storage_failed",
+                            "message": error.to_string(),
+                            "params": { "retryable": false },
+                        }),
+                    ),
+                }
+            }
             Err(error) => sse_learning_error(&error),
         };
         let _ = tx.send(final_event).await;
@@ -394,15 +395,55 @@ pub(super) async fn learning_item_draft(
     validate_id(id)?;
     request.validate().map_err(learning_validation_error)?;
     let item = load_editable_item(&state, id).await?;
-    let draft = generate_draft_with_options(
-        &item,
-        request.card_type,
-        request.template_id,
-        request.layout.as_ref(),
-        request.section_labels.as_ref(),
-        request.block_labels.as_ref(),
-    )
-    .map_err(learning_service_error)?;
+    let draft = generate_draft_for_request(&item, &request).map_err(learning_service_error)?;
+    let saved = learning_db_call(&state, move |db| db.save_learning_draft(&item, draft))
+        .await
+        .map_err(learning_db_error)?
+        .ok_or_else(|| learning_not_found(id))?;
+    Ok(Json(json!(saved)))
+}
+
+pub(super) async fn learning_item_fill_blank_prepare(
+    State(state): State<ServiceContext>,
+    Path(id): Path<i64>,
+    Json(mut request): Json<FillBlankPrepareRequest>,
+) -> ApiResult<Json<Value>> {
+    validate_id(id)?;
+    let (profiles, learning) = learning_ai_config(&state)?;
+    request.profile_id = learning.profile_id.unwrap_or_default();
+    request.model = learning.model;
+    request.thinking_enabled = false;
+    request.reasoning_control = None;
+    request.validate().map_err(learning_validation_error)?;
+    let item = load_editable_item(&state, id).await?;
+    let prepared = state
+        .content
+        .learning_service
+        .prepare_fill_blank(&item, &profiles, &request)
+        .await
+        .map_err(learning_service_error)?;
+    Ok(Json(json!(prepared)))
+}
+
+pub(super) async fn learning_item_fill_blank_generate(
+    State(state): State<ServiceContext>,
+    Path(id): Path<i64>,
+    Json(mut request): Json<FillBlankGenerateRequest>,
+) -> ApiResult<Json<Value>> {
+    validate_id(id)?;
+    let (profiles, learning) = learning_ai_config(&state)?;
+    request.profile_id = learning.profile_id.unwrap_or_default();
+    request.model = learning.model;
+    request.thinking_enabled = learning.thinking_enabled;
+    request.reasoning_control = learning.reasoning_control;
+    request.validate().map_err(learning_validation_error)?;
+    let item = load_editable_item(&state, id).await?;
+    let draft = state
+        .content
+        .learning_service
+        .generate_fill_blank(&item, &profiles, &request)
+        .await
+        .map_err(learning_service_error)?;
     let saved = learning_db_call(&state, move |db| db.save_learning_draft(&item, draft))
         .await
         .map_err(learning_db_error)?
