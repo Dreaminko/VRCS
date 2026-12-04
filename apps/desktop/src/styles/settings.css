@@ -3,11 +3,9 @@
 @import "./settings/translation.css";
 @import "./settings/glossary.css";
 @import "./settings/api-cloud-fields.css";
-@import "./primitives/fields.css";
 @import "./settings/api.css";
 @import "./settings/model-assignments.css";
 @import "./primitives/range.css";
-@import "./primitives/buttons.css";
 @import "./settings/controls.css";
 @import "./settings/audio.css";
 @import "./settings/integrations.css";

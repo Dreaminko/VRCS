@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -230,6 +230,8 @@ export function useCoreRuntime({
       }).then((dispose) => {
         if (cancelled) dispose();
         else unlisten = dispose;
+      }).catch((reason) => {
+        console.warn("Failed to listen for desktop shortcut changes", reason);
       });
     }
     return () => {
@@ -243,9 +245,20 @@ export function useCoreRuntime({
   useEffect(() => {
     if (!coreConfigured) return;
     let cancelled = false;
+    let inFlight = false;
     let timer: number | null = null;
+    const clearTimer = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+    };
     const poll = async () => {
-      let interval = 2500;
+      if (inFlight) return;
+      inFlight = true;
+      clearTimer();
+      const hidden = typeof document !== "undefined" && document.hidden;
+      let interval = hidden ? 10000 : 2500;
       try {
         const next = await runtimeApi.health();
         if (cancelled) return;
@@ -256,13 +269,24 @@ export function useCoreRuntime({
         if (cancelled) return;
         if (healthRef.current === null) reportError(reason, "errors.core.connect", "core");
         else commitHealth(null);
+      } finally {
+        inFlight = false;
       }
       if (!cancelled) timer = window.setTimeout(() => void poll(), interval);
     };
+    const onVisibilityChange = () => {
+      if (!document.hidden && !cancelled) void poll();
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
     void poll();
     return () => {
       cancelled = true;
-      if (timer !== null) window.clearTimeout(timer);
+      clearTimer();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
     };
   }, [clearErrorFrom, commitHealth, coreConfigured, reportError]);
 
@@ -281,13 +305,13 @@ export function useCoreRuntime({
     }
   }, [clearError, commitHealth, reportError]);
 
-  const healthController: CoreHealthController = {
+  const healthController: CoreHealthController = useMemo(() => ({
     value: health,
     getCurrent: getCurrentHealth,
     replace: replaceHealth,
     patch: patchHealth,
     refreshQuietly: refreshHealthQuietly,
-  };
+  }), [getCurrentHealth, health, patchHealth, refreshHealthQuietly, replaceHealth]);
 
   return {
     coreConfigured,

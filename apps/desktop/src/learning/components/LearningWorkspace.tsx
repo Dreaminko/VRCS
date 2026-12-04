@@ -9,6 +9,7 @@ import type { LearningItem } from "../types";
 import type { Subtitle } from "../../subtitles/types";
 import { LearningInbox } from "./LearningInbox";
 import { LearningSourceBrowser } from "./LearningSourceBrowser";
+import "../../styles/layout/learning-workspace.css";
 
 export const LearningWorkspace = memo(function LearningWorkspace({
   conversation,

@@ -1,4 +1,12 @@
 .onboarding-shell { background: var(--canvas); }
+.onboarding-error-banner {
+  position: absolute;
+  inset: 48px 24px auto;
+  z-index: 30;
+}
+.onboarding-error-banner .error-banner {
+  margin: 0;
+}
 .onboarding-loading {
   display: grid;
   min-height: 0;

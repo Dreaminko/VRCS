@@ -1,0 +1,23 @@
+@import "./layout/conversation-sidebar.css";
+@import "./layout/conversation-history-notice.css";
+@import "./primitives/chips.css";
+@import "./layout/update-notice.css";
+@import "./components/subtitle-context-menu.css";
+@import "./components/subtitle-analysis-popover.css";
+@import "./layout/history-toolbar.css";
+@import "./components/dropdown.css";
+@import "./layout/history-list.css";
+@import "./layout/player-history.css";
+@import "./settings.css";
+@import "./dictionary.css";
+@import "./components/selection-tools.css";
+@import "./components/confirm-dialog.css";
+@import "./responsive/tablet-layout.css";
+@import "./responsive/tablet-settings.css";
+@import "./responsive/compact-translation.css";
+@import "./responsive/mobile-layout.css";
+@import "./responsive/mobile-settings.css";
+
+.platform-capability-section { border: 0; padding: 0; margin: 0; min-width: 0; }
+.platform-capability-section:disabled { opacity: 0.65; }
+.vr-overlay-section > .platform-capability-section { display: flex; flex-direction: column; gap: var(--settings-page-heading-gap); }

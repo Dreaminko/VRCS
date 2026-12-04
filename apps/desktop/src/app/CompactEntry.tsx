@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type TransitionEvent } from "react";
 import { ChatboxComposer } from "../chatbox/ChatboxComposer";
+import { ErrorBanner } from "./components/ErrorBanner";
 import { CompactView } from "../shell/CompactView";
 import { COMPACT_FONT_PRESETS, COMPACT_LAYOUT } from "../shell/compact-layout";
 import { COMPACT_WINDOW_MAX_HEIGHT } from "../shell/compact-mode";
@@ -7,6 +8,7 @@ import { NATIVE_APP } from "./app-environment";
 import { prefersReducedMotion } from "./app-motion";
 import { SelectionToolOverlays } from "./SelectionToolOverlays";
 import type { AppWorkspace } from "./useAppWorkspace";
+import "../styles/compact.css";
 
 const layoutVariables = Object.fromEntries(Object.entries(COMPACT_LAYOUT).map(([name, value]) => [
   `--compact-${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`, `${value}px`,
@@ -385,6 +387,16 @@ export function CompactEntry({
         ankiEnabled={Boolean(settings.value?.features.anki && settings.value.anki.enabled)}
         compact
       />
+      {runtime.error && (
+        <div className="compact-error-banner">
+          <ErrorBanner
+            error={runtime.error}
+            retryable={runtime.startupFailed}
+            onRetry={() => void runtime.retry()}
+            onClose={runtime.dismissError}
+          />
+        </div>
+      )}
     </div>
   );
 }

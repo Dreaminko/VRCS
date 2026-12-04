@@ -15,10 +15,10 @@
   background: var(--surface);
   box-shadow: var(--overlay-shadow);
   transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: transform;
 }
 
 .bottom-dock.chatbox-open { z-index: 320; }
+.app-shell.sidebar-resizing .bottom-dock { will-change: transform; }
 .app-shell.sidebar-resizing .bottom-dock,
 .app-shell.sidebar-resizing .live-scroll-to-bottom { transition: none; }
 

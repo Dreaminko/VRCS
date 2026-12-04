@@ -1,17 +1,11 @@
 @import "./styles/base.css";
 @import "./styles/motion.css";
-@import "./styles/layout.css";
-@import "./styles/layout/player-history.css";
-@import "./styles/settings.css";
-@import "./styles/onboarding.css";
-@import "./styles/dictionary.css";
-@import "./styles/components/selection-tools.css";
-@import "./styles/components/confirm-dialog.css";
+@import "./styles/primitives/buttons.css";
+@import "./styles/primitives/fields.css";
+@import "./styles/layout/shell.css";
+@import "./styles/layout/feedback.css";
+@import "./styles/layout/surfaces.css";
+@import "./styles/layout/bottom-dock.css";
+@import "./styles/layout/live-view.css";
 @import "./styles/components/control-tooltip.css";
-@import "./styles/chatbox.css";
-@import "./styles/compact.css";
-@import "./styles/responsive.css";
-
-.platform-capability-section { border: 0; padding: 0; margin: 0; min-width: 0; }
-.platform-capability-section:disabled { opacity: 0.65; }
-.vr-overlay-section > .platform-capability-section { display: flex; flex-direction: column; gap: var(--settings-page-heading-gap); }
+@import "./styles/responsive/reduced-motion.css";

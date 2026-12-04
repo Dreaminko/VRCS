@@ -21,6 +21,7 @@ import {
   localizedLanguageName,
   translationLanguage,
 } from "../translation/translation-languages";
+import "../styles/chatbox.css";
 
 const FOLLOW_TRANSLATION_VALUE = "__follow_translation__";
 

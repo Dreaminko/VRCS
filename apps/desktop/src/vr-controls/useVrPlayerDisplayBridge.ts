@@ -5,8 +5,8 @@ import { useTranslation } from "react-i18next";
 import type { AppWorkspace } from "../app/useAppWorkspace";
 import type { PlayerSourceOverride } from "../capture/types";
 import { playerUserId } from "../capture/player-selection";
-import { getCurrentHealth, useHealth } from "../core-client/health-store";
-import type { PlayerAudioStatus } from "../core-client/types";
+import { getCurrentHealth, useHealthSelector } from "../core-client/health-store";
+import type { Health, PlayerAudioStatus } from "../core-client/types";
 import { collectPlayerSpeakers, playerLanguageOptions, sourceMode } from "../subtitles/player-controls";
 import { defaultHiddenSourceLanguages, isAudioTrack } from "../subtitles/player-history";
 import { useSpeakerIdentities } from "../subtitles/speaker-state";
@@ -79,6 +79,41 @@ function playerDisplayState(workspace: AppWorkspace, optimistic = false, cached?
   };
 }
 
+interface VrPlayerHealthSlice {
+  hasHealth: boolean;
+  roster: NonNullable<PlayerAudioStatus["players"]>;
+  viewHealth: NonNullable<Health["player_audio"]>["proximity"] | undefined;
+  languageSession: Health["language_session"] | undefined;
+}
+
+function quantizeDistance(distance?: number): number | null {
+  return distance !== undefined && Number.isFinite(distance) ? Math.round(distance * 10) : null;
+}
+
+function isVrPlayerHealthEqual(previous: VrPlayerHealthSlice, next: VrPlayerHealthSlice): boolean {
+  if (previous.hasHealth !== next.hasHealth) return false;
+  if (previous.viewHealth?.view_enabled !== next.viewHealth?.view_enabled
+    || previous.viewHealth?.local_view !== next.viewHealth?.local_view) {
+    return false;
+  }
+  if (JSON.stringify(previous.languageSession ?? null) !== JSON.stringify(next.languageSession ?? null)) {
+    return false;
+  }
+  if (previous.roster.length !== next.roster.length) return false;
+  for (let index = 0; index < previous.roster.length; index += 1) {
+    const a = previous.roster[index]!;
+    const b = next.roster[index]!;
+    if (a.speaker.id !== b.speaker.id
+      || a.speaker.index !== b.speaker.index
+      || a.speaker.display_name !== b.speaker.display_name
+      || a.speaker.user_id !== b.speaker.user_id
+      || quantizeDistance(a.distance_m) !== quantizeDistance(b.distance_m)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function useVrPlayerDisplayBridge(epoch: number, workspace: AppWorkspace) {
   const { t, i18n } = useTranslation();
   const active = Boolean(epoch && isTauri());
@@ -89,12 +124,23 @@ export function useVrPlayerDisplayBridge(epoch: number, workspace: AppWorkspace)
   const networkReceiveAvailable = workspace.runtime.capabilities.core?.chatbox.network_receive.available === true;
   const names = activeSettings?.audio.output.player_audio?.selected_user_names ?? EMPTY_NAMES;
   const overrides = activeSettings?.audio.output.player_audio?.source_overrides ?? EMPTY_OVERRIDES;
-  const liveHealth = useHealth() ?? workspace.runtime.health;
-  const roster = liveHealth?.network_players
-    ?? (playerMode ? liveHealth?.player_audio?.players : undefined)
-    ?? EMPTY_ROSTER;
-  const viewHealth = liveHealth?.player_audio?.proximity;
-  const languageSession = liveHealth?.language_session;
+  const selectedHealth = useHealthSelector(
+    (health): VrPlayerHealthSlice => ({
+      hasHealth: Boolean(health),
+      roster: health?.network_players
+        ?? (playerMode ? health?.player_audio?.players : undefined)
+        ?? EMPTY_ROSTER,
+      viewHealth: health?.player_audio?.proximity,
+      languageSession: health?.language_session,
+    }),
+    isVrPlayerHealthEqual,
+  );
+  const fallbackHealth = selectedHealth.hasHealth ? null : workspace.runtime.health;
+  const roster = selectedHealth.hasHealth
+    ? selectedHealth.roster
+    : (fallbackHealth?.network_players ?? (playerMode ? fallbackHealth?.player_audio?.players : undefined) ?? EMPTY_ROSTER);
+  const viewHealth = selectedHealth.hasHealth ? selectedHealth.viewHealth : fallbackHealth?.player_audio?.proximity;
+  const languageSession = selectedHealth.hasHealth ? selectedHealth.languageSession : fallbackHealth?.language_session;
   const subtitles = workspace.subtitles.items;
   const defaultLanguages = workspace.playerDisplay.defaultLanguages;
   const hiddenSourceLanguages = workspace.playerDisplay.preferences.hiddenSourceLanguages;

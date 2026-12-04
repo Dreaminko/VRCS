@@ -326,3 +326,13 @@ html:has(.compact-root) #root {
 .compact-root-transparent .compact-subtitle-stack:is(.compact-parallel, .compact-scrollable)::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.85); }
 .compact-parallel .compact-subtitle-row { padding: 2px 4px; border-left: 2px solid var(--border); }
 .compact-root-transparent .compact-speaker { flex: none; color: white; text-shadow: 0 1px 3px black, 0 0 2px black; }
+.compact-error-banner {
+  position: absolute;
+  inset: 38px 12px auto;
+  z-index: 30;
+}
+.compact-error-banner .error-banner {
+  margin: 0;
+  background: color-mix(in srgb, var(--surface) 92%, var(--error-soft));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}

@@ -3,15 +3,16 @@ import type { ComponentProps, CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, LoaderCircle } from "lucide-react";
 
-import { useHealth } from "../core-client/health-store";
+import { useHealthSelector } from "../core-client/health-store";
+import type { Health } from "../core-client/types";
 import { ALIBABA_FREE_TIER_ERROR, AlibabaQuotaHelp } from "../providers/AlibabaQuotaHelp";
 
 import type { Page } from "./app-types";
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
+import { SectionErrorBoundary } from "../shared/ui/AppErrorBoundary";
 import { ErrorBanner } from "./components/ErrorBanner";
 import { PastConversationNotice } from "./components/PastConversationNotice";
 import { WorkspaceFrame } from "./components/WorkspaceFrame";
-import { ChatboxComposer } from "../chatbox/ChatboxComposer";
 import { conversationViewKey } from "../conversations/conversation-state";
 import { ConversationSidebar } from "../conversations/ConversationSidebar";
 import { useConversationTransition } from "../conversations/useConversationTransition";
@@ -24,7 +25,6 @@ import { BottomDock } from "../shell/BottomDock";
 import { WindowChrome } from "../shell/WindowChrome";
 import { LiveView, TopStatus } from "../subtitles/components/SubtitleViews";
 import { RuntimeUpdateNotice } from "../updates/RuntimeUpdateNotice";
-import { UpdateDetailsDialog } from "../updates/UpdateDetailsDialog";
 import { UpdateNotice } from "../updates/UpdateNotice";
 import { SelectionToolOverlays } from "./SelectionToolOverlays";
 import type { AppWorkspace } from "./useAppWorkspace";
@@ -57,14 +57,34 @@ const LearningWorkspace = lazy(() => loadLearningWorkspace().then(
 const SettingsPanel = lazy(() => loadSettingsPanel().then(
   ({ SettingsPanel }) => ({ default: SettingsPanel }),
 ));
+const ChatboxComposer = lazy(() => import("../chatbox/ChatboxComposer").then(
+  ({ ChatboxComposer }) => ({ default: ChatboxComposer }),
+));
+const UpdateDetailsDialog = lazy(() => import("../updates/UpdateDetailsDialog").then(
+  ({ UpdateDetailsDialog }) => ({ default: UpdateDetailsDialog }),
+));
 
 function preloadPage(page: Page) {
   if (page === "learning") void loadLearningWorkspace().catch(() => undefined);
   if (page === "settings") void loadSettingsPanel().catch(() => undefined);
 }
 
+function settingsHealthKey(health: Health | null): string | null {
+  if (!health) return null;
+  return JSON.stringify({
+    ...health,
+    network_players: undefined,
+    player_audio: health.player_audio ? { ...health.player_audio, players: undefined } : undefined,
+    network_capture: health.network_capture ? { ...health.network_capture, players: undefined } : undefined,
+  });
+}
+
+function isSettingsHealthEqual(previous: Health | null, next: Health | null): boolean {
+  return settingsHealthKey(previous) === settingsHealthKey(next);
+}
+
 function LiveSettingsPanel(props: ComponentProps<typeof SettingsPanel>) {
-  const liveHealth = useHealth();
+  const liveHealth = useHealthSelector((health) => health, isSettingsHealthEqual);
   return <SettingsPanel {...props} health={liveHealth ?? props.health} />;
 }
 
@@ -369,7 +389,7 @@ export function DesktopShell({
                 onRetry={() => void runtime.retry()}
                 actionLabel={showModelAssignmentsAction ? t("settings.translation.goToModelAssignments") : undefined}
                 onAction={showModelAssignmentsAction ? openModelAssignments : undefined}
-                onClose={runtime.clearError}
+                onClose={runtime.dismissError}
               >
                 {runtime.errorCode === ALIBABA_FREE_TIER_ERROR && (
                   <AlibabaQuotaHelp
@@ -438,60 +458,64 @@ export function DesktopShell({
             )}
 
             {page === "learning" && features?.learning && (
-              <Suspense fallback={<PageLoading />}>
-                <LearningWorkspace
-                  conversation={conversations.selectedConversation}
-                  conversations={conversations.conversations}
-                  activeConversationId={conversations.activeConversation?.id}
-                  onSelectConversation={selectConversation}
-                  subtitles={conversations.selectedSubtitles}
-                  workspace={learning.workspace}
-                  ankiAvailable={features?.anki ?? false}
-                  ankiEnabled={Boolean(features?.anki && settings.value?.anki.enabled)}
-                  onOpenAiSettings={openTitleSettings}
-                  onSelect={selection.selectText}
-                  onTranslate={subtitles.translationHandler}
-                  translatingSubtitleIds={subtitles.translatingIds}
-                  hasOlder={conversations.selectedConversationHasOlder}
-                  loading={conversations.selectedLoading}
-                  loadingOlder={subtitles.loadingOlder}
-                  onLoadOlder={subtitles.loadOlder}
-                  targetViewKey={subtitles.targetViewKey}
-                  committedViewKey={subtitles.committedViewKey}
-                />
-              </Suspense>
+              <SectionErrorBoundary section="learning" resetKey={page}>
+                <Suspense fallback={<PageLoading />}>
+                  <LearningWorkspace
+                    conversation={conversations.selectedConversation}
+                    conversations={conversations.conversations}
+                    activeConversationId={conversations.activeConversation?.id}
+                    onSelectConversation={selectConversation}
+                    subtitles={conversations.selectedSubtitles}
+                    workspace={learning.workspace}
+                    ankiAvailable={features?.anki ?? false}
+                    ankiEnabled={Boolean(features?.anki && settings.value?.anki.enabled)}
+                    onOpenAiSettings={openTitleSettings}
+                    onSelect={selection.selectText}
+                    onTranslate={subtitles.translationHandler}
+                    translatingSubtitleIds={subtitles.translatingIds}
+                    hasOlder={conversations.selectedConversationHasOlder}
+                    loading={conversations.selectedLoading}
+                    loadingOlder={subtitles.loadingOlder}
+                    onLoadOlder={subtitles.loadOlder}
+                    targetViewKey={subtitles.targetViewKey}
+                    committedViewKey={subtitles.committedViewKey}
+                  />
+                </Suspense>
+              </SectionErrorBoundary>
             )}
 
             {page === "settings" && settings.value && (
-              <Suspense fallback={<PageLoading />}>
-                <LiveSettingsPanel
-                  initialCategory={settingsInitialCategory}
-                  navigationTarget={settingsNavigation}
-                  settings={settings.value}
-                  playerAudioStart={capture.playerAudioStart}
-                  interfaceScale={settings.interfaceScale}
-                  devices={settings.devices.items}
-                  devicesReady={settings.devices.ready}
-                  devicesError={settings.devices.error}
-                  onStartMicrophoneTest={capture.startMicrophoneTest}
-                  onStopMicrophoneTest={capture.stopMicrophoneTest}
-                  dictionaries={dictionary.sources}
-                  disabled={runtime.health?.capture_requested ?? false}
-                  health={runtime.health}
-                  modelStatus={runtime.health?.asr_status ?? "unknown"}
-                  onRefresh={settings.devices.refresh}
-                  onRefreshSettings={settings.refresh}
-                  onImportDictionary={dictionary.importFile}
-                  onDeleteDictionary={dictionary.deleteById}
-                  onModelsChanged={settings.asr.refresh}
-                  onInterfaceScaleChange={settings.setInterfaceScale}
-                  onSave={settings.save}
-                  onClearSettingsError={handleClearSettingsError}
-                  onTestOsc={settings.testOsc}
-                  onStartOnboarding={handleStartOnboarding}
-                  updater={integrations.updater}
-                />
-              </Suspense>
+              <SectionErrorBoundary section="settings" resetKey={page}>
+                <Suspense fallback={<PageLoading />}>
+                  <LiveSettingsPanel
+                    initialCategory={settingsInitialCategory}
+                    navigationTarget={settingsNavigation}
+                    settings={settings.value}
+                    playerAudioStart={capture.playerAudioStart}
+                    interfaceScale={settings.interfaceScale}
+                    devices={settings.devices.items}
+                    devicesReady={settings.devices.ready}
+                    devicesError={settings.devices.error}
+                    onStartMicrophoneTest={capture.startMicrophoneTest}
+                    onStopMicrophoneTest={capture.stopMicrophoneTest}
+                    dictionaries={dictionary.sources}
+                    disabled={runtime.health?.capture_requested ?? false}
+                    health={runtime.health}
+                    modelStatus={runtime.health?.asr_status ?? "unknown"}
+                    onRefresh={settings.devices.refresh}
+                    onRefreshSettings={settings.refresh}
+                    onImportDictionary={dictionary.importFile}
+                    onDeleteDictionary={dictionary.deleteById}
+                    onModelsChanged={settings.asr.refresh}
+                    onInterfaceScaleChange={settings.setInterfaceScale}
+                    onSave={settings.save}
+                    onClearSettingsError={handleClearSettingsError}
+                    onTestOsc={settings.testOsc}
+                    onStartOnboarding={handleStartOnboarding}
+                    updater={integrations.updater}
+                  />
+                </Suspense>
+              </SectionErrorBoundary>
             )}
         </WorkspaceFrame>
       </div>
@@ -562,23 +586,25 @@ export function DesktopShell({
       />
 
       {chatboxMounted && (
-        <ChatboxComposer
-          draft={chatbox.draft}
-          preferredTarget={chatbox.preferredTarget}
-          preview={chatbox.preview}
-          busy={chatbox.busy}
-          feedback={chatbox.feedback}
-          translationStale={chatbox.translationStale}
-          oscEnabled={settings.value?.osc.enabled ?? false}
-          unitextEnabled={settings.value?.unitext?.enabled ?? false}
-          languageCodes={providers.translationLanguageCodes}
-          allowCustomLanguage={providers.allowCustomTranslationLanguage}
-          closing={chatboxPresence.closing}
-          onDraftChange={chatbox.setDraft}
-          onTranslate={chatbox.translate}
-          onSend={chatbox.send}
-          onClose={closeChatbox}
-        />
+        <Suspense fallback={null}>
+          <ChatboxComposer
+            draft={chatbox.draft}
+            preferredTarget={chatbox.preferredTarget}
+            preview={chatbox.preview}
+            busy={chatbox.busy}
+            feedback={chatbox.feedback}
+            translationStale={chatbox.translationStale}
+            oscEnabled={settings.value?.osc.enabled ?? false}
+            unitextEnabled={settings.value?.unitext?.enabled ?? false}
+            languageCodes={providers.translationLanguageCodes}
+            allowCustomLanguage={providers.allowCustomTranslationLanguage}
+            closing={chatboxPresence.closing}
+            onDraftChange={chatbox.setDraft}
+            onTranslate={chatbox.translate}
+            onSend={chatbox.send}
+            onClose={closeChatbox}
+          />
+        </Suspense>
       )}
 
       {!hidden && (
@@ -597,10 +623,14 @@ export function DesktopShell({
             enabled={runtime.ready && onboarding.status === "complete" && !appUpdateNoticeVisible}
             onOpenLocalModels={openLocalModels}
           />
-          <UpdateDetailsDialog
-            updater={integrations.updater}
-            transcriptionRunning={runtime.health?.capture_requested ?? false}
-          />
+          {integrations.updater.detailsOpen && integrations.updater.update && (
+            <Suspense fallback={null}>
+              <UpdateDetailsDialog
+                updater={integrations.updater}
+                transcriptionRunning={runtime.health?.capture_requested ?? false}
+              />
+            </Suspense>
+          )}
         </>
       )}
     </div>

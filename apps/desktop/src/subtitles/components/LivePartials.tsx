@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { contentLanguageTag } from "../../app/ui-language";
 import { livePartialHasSubtitle, useLivePartials } from "../../core-client/realtime-state";
+import { useDocumentHidden } from "../../shared/hooks/use-document-hidden";
 import type { SpeakerIdentity, Subtitle } from "../types";
 import { useSpeakerIdentity } from "../speaker-state";
 import { isAudioTrack, livePartialVisible } from "../player-history";
@@ -21,8 +22,10 @@ function PartialMeta({ identity, source, playerName }: { identity?: SpeakerIdent
 
 export function LivePartials({ subtitles, playerName, hiddenTracks = [], hiddenSourceLanguages }: { subtitles: Subtitle[]; playerName?: string; hiddenTracks?: readonly string[]; hiddenSourceLanguages?: readonly string[] }) {
   const { t } = useTranslation();
-  const speaker = useLivePartials("speaker");
-  const microphone = useLivePartials("microphone");
+  const hidden = useDocumentHidden();
+  const speaker = useLivePartials("speaker", !hidden);
+  const microphone = useLivePartials("microphone", !hidden);
+  if (hidden) return null;
   const partials = [...speaker, ...microphone];
   if (!partials.length) {
     if (!subtitles.length) return null;

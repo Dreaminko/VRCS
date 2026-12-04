@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import type { Page } from "./app-types";
-import { CompactEntry } from "./CompactEntry";
 import { DesktopShell } from "./DesktopShell";
 import { OnboardingEntry } from "./OnboardingEntry";
 import { RuntimeWarningDialogs } from "./components/RuntimeNotices";
+import "../styles/app-shell.css";
 import { useAppTheme } from "./useAppTheme";
 import { useAppWorkspace } from "./useAppWorkspace";
 import type { SettingsCategory } from "../settings/settings-types";
@@ -14,6 +14,10 @@ import { useVrPlayerDisplayBridge } from "../vr-controls/useVrPlayerDisplayBridg
 import { PlayerAudioStartDialog } from "../capture/PlayerAudioStartDialog";
 import { MemoryCompressionDialog } from "../capture/MemoryCompressionControls";
 import { PlatformCapabilitiesContext } from "../core-client/capabilities";
+
+const CompactEntry = lazy(() => import("./CompactEntry").then(
+  ({ CompactEntry }) => ({ default: CompactEntry }),
+));
 
 function VrPlayerDisplayBridge({ epoch, workspace }: { epoch: number; workspace: ReturnType<typeof useAppWorkspace> }) {
   useVrPlayerDisplayBridge(epoch, workspace);
@@ -72,10 +76,12 @@ function App() {
 
   const onboardingComplete = workspace.onboarding.status === "complete";
   const compactActive = onboardingComplete && workspace.compact.compact;
+  const vrPlayerDisplayEnabled = controlEpoch > 0
+    && Boolean(workspace.settings.value?.features.vr_overlay && workspace.settings.value?.vr_overlay.enabled);
 
   return (
     <PlatformCapabilitiesContext.Provider value={workspace.runtime.capabilities}>
-      {controlEpoch > 0 && <VrPlayerDisplayBridge epoch={controlEpoch} workspace={workspace} />}
+      {vrPlayerDisplayEnabled && <VrPlayerDisplayBridge epoch={controlEpoch} workspace={workspace} />}
       {!onboardingComplete && (
         <OnboardingEntry
           onboarding={workspace.onboarding}
@@ -94,17 +100,19 @@ function App() {
         />
       )}
       {compactActive && (
-        <CompactEntry
-          playerDisplay={workspace.playerDisplay}
-          compact={workspace.compact}
-          runtime={workspace.runtime}
-          capture={workspace.capture}
-          settings={workspace.settings}
-          selection={workspace.selection}
-          learning={workspace.learning}
-          chatbox={workspace.chatbox}
-          providers={workspace.providers}
-        />
+        <Suspense fallback={null}>
+          <CompactEntry
+            playerDisplay={workspace.playerDisplay}
+            compact={workspace.compact}
+            runtime={workspace.runtime}
+            capture={workspace.capture}
+            settings={workspace.settings}
+            selection={workspace.selection}
+            learning={workspace.learning}
+            chatbox={workspace.chatbox}
+            providers={workspace.providers}
+          />
+        </Suspense>
       )}
       <PlayerAudioStartDialog
         open={Boolean(workspace.capture.playerAudioStart.notice)}

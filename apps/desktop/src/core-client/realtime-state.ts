@@ -57,6 +57,10 @@ export function clearAudioLevels() {
   sources.forEach((source) => notifyKey(audioLevelListeners, source));
 }
 
+export function getAudioLevel(source: AudioLevel["source"]): AudioLevel | null {
+  return audioLevels.get(source) ?? null;
+}
+
 export function subscribeAudioLevel(
   source: AudioLevel["source"],
   listener: (level: AudioLevel | null) => void,
@@ -159,12 +163,17 @@ export function getLivePartials(source: LiveTranscription["source"]): LiveTransc
   return livePartials.get(source) ?? EMPTY_LIVE_PARTIALS;
 }
 
-export function useLivePartials(source: LiveTranscription["source"]): LiveTranscription[] {
+export function useLivePartials(source: LiveTranscription["source"], enabled = true): LiveTranscription[] {
   const subscribeSource = useCallback(
-    (listener: Listener) => subscribeKey(livePartialListeners, source, listener),
-    [source],
+    (listener: Listener) => (enabled
+      ? subscribeKey(livePartialListeners, source, listener)
+      : () => undefined),
+    [enabled, source],
   );
-  const getSnapshot = useCallback(() => getLivePartials(source), [source]);
+  const getSnapshot = useCallback(
+    () => (enabled ? getLivePartials(source) : EMPTY_LIVE_PARTIALS),
+    [enabled, source],
+  );
   return useSyncExternalStore(subscribeSource, getSnapshot, emptyLivePartialsSnapshot);
 }
 

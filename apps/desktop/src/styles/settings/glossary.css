@@ -194,7 +194,11 @@
 }
 .glossary-entry-table thead th > button:focus-visible { outline: 0; color: var(--primary-ink); box-shadow: var(--control-focus-shadow); }
 .glossary-entry-table thead th > button:active { transform: scale(0.98); }
-.glossary-entry-table tbody tr { background: var(--surface); }
+.glossary-entry-table tbody tr {
+  background: var(--surface);
+  content-visibility: auto;
+  contain-intrinsic-block-size: 46px;
+}
 .glossary-entry-table tbody tr.selected { background: var(--primary-softer); }
 .glossary-entry-table tbody tr:last-child > * { border-bottom: 0; }
 .glossary-entry-table tbody td { height: 46px; padding: 4px 6px; }

@@ -34,6 +34,7 @@ export function useTopStatusMotion(expanded: boolean) {
     for (const animation of animationsRef.current) animation.cancel();
     animationsRef.current = [];
     frameRef.current = null;
+    surfaceRef.current?.classList.remove("is-animating");
     surfaceRef.current?.style.removeProperty("width");
     surfaceRef.current?.style.removeProperty("height");
   };
@@ -77,6 +78,7 @@ export function useTopStatusMotion(expanded: boolean) {
     const x = (previous.surface.right - bounds.right) / zoom;
     const y = (previous.surface.top - bounds.top) / zoom;
     const canvas = { ...to, width: Math.max(from.width, to.width), height: Math.max(from.height, to.height) };
+    surface.classList.add("is-animating");
     surface.style.width = `${canvas.width}px`;
     surface.style.height = `${canvas.height}px`;
     const options = { ...STATUS_MOTION[expanded ? "expand" : "collapse"], fill: "both" as const };

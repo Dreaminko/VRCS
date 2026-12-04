@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { audioSelectionErrors } from "./settings-validation";
@@ -14,18 +14,19 @@ import { useDesktopPreferences } from "./hooks/useDesktopPreferences";
 import { useDictionaryActions } from "./hooks/useDictionaryActions";
 import { useSettingsDraft, type SettingsSaveHandler } from "./hooks/useSettingsDraft";
 import { createDebugRows } from "./settings-derived";
-import { ApiSettingsSection } from "./sections/ApiSettingsSection";
 import type { ApiSettingsTab } from "./sections/ApiSettingsSection";
-import { CaptureSettingsSection } from "./sections/CaptureSettingsSection";
-import { GlossarySettingsSection } from "./sections/GlossarySettingsSection";
-import { LearningSettingsSection } from "./sections/LearningSettingsSection";
-import { RecognitionSettingsSection } from "./sections/RecognitionSettingsSection";
-import { ConnectionSettingsSection } from "./sections/ConnectionSettingsSection";
-import { AboutSettingsSection } from "./sections/AboutSettingsSection";
 import { SystemSettingsSection } from "./sections/SystemSettingsSection";
-import { TranslationSettingsSection } from "./sections/TranslationSettingsSection";
-import { OcrSettingsSection } from "./sections/OcrSettingsSection";
-import { VrOverlaySettingsSection } from "./sections/VrOverlaySettingsSection";
+
+const ApiSettingsSection = lazy(() => import("./sections/ApiSettingsSection").then((m) => ({ default: m.ApiSettingsSection })));
+const CaptureSettingsSection = lazy(() => import("./sections/CaptureSettingsSection").then((m) => ({ default: m.CaptureSettingsSection })));
+const GlossarySettingsSection = lazy(() => import("./sections/GlossarySettingsSection").then((m) => ({ default: m.GlossarySettingsSection })));
+const LearningSettingsSection = lazy(() => import("./sections/LearningSettingsSection").then((m) => ({ default: m.LearningSettingsSection })));
+const RecognitionSettingsSection = lazy(() => import("./sections/RecognitionSettingsSection").then((m) => ({ default: m.RecognitionSettingsSection })));
+const ConnectionSettingsSection = lazy(() => import("./sections/ConnectionSettingsSection").then((m) => ({ default: m.ConnectionSettingsSection })));
+const AboutSettingsSection = lazy(() => import("./sections/AboutSettingsSection").then((m) => ({ default: m.AboutSettingsSection })));
+const TranslationSettingsSection = lazy(() => import("./sections/TranslationSettingsSection").then((m) => ({ default: m.TranslationSettingsSection })));
+const OcrSettingsSection = lazy(() => import("./sections/OcrSettingsSection").then((m) => ({ default: m.OcrSettingsSection })));
+const VrOverlaySettingsSection = lazy(() => import("./sections/VrOverlaySettingsSection").then((m) => ({ default: m.VrOverlaySettingsSection })));
 import type { SettingsCategory } from "./settings-types";
 import type { AppUpdaterState } from "../updates/useAppUpdater";
 import type { PlayerAudioStart } from "../capture/usePlayerAudioStart";
@@ -213,7 +214,8 @@ export function SettingsPanel({
       )}
 
       {activeCategory === "recognition" && (
-        <RecognitionSettingsSection
+        <Suspense fallback={<div className="empty-state" role="status"><p>{t("common.loading")}</p></div>}>
+          <RecognitionSettingsSection
           draft={draft}
           apiProfiles={apiProfileCatalog.profiles}
           providerDefinitions={apiProfileCatalog.providerDefinitions}
@@ -222,9 +224,11 @@ export function SettingsPanel({
           actions={recognitionActions}
           onManageLocalModels={openLocalModels}
         />
+        </Suspense>
       )}
 
       {activeCategory === "audio" && (
+        <Suspense fallback={<div className="empty-state" role="status"><p>{t("common.loading")}</p></div>}>
         <CaptureSettingsSection
           draft={draft}
           playerAudioStatus={health?.network_capture ?? health?.player_audio}
@@ -248,26 +252,32 @@ export function SettingsPanel({
           onStartMicrophoneTest={onStartMicrophoneTest}
           onStopMicrophoneTest={onStopMicrophoneTest}
         />
+        </Suspense>
       )}
 
       {activeCategory === "translation" && (
+        <Suspense fallback={<div className="empty-state" role="status"><p>{t("common.loading")}</p></div>}>
         <TranslationSettingsSection
           draft={draft}
           apiProfiles={apiProfileCatalog.profiles}
           applySettings={applySettings}
           onOpenModelAssignments={openModelAssignments}
         />
+        </Suspense>
       )}
 
       {activeCategory === "glossary" && (
+        <Suspense fallback={<div className="empty-state" role="status"><p>{t("common.loading")}</p></div>}>
         <GlossarySettingsSection
           draft={draft}
           applySettings={applySettings}
           onClearSettingsError={onClearSettingsError}
         />
+        </Suspense>
       )}
 
       {activeCategory === "api" && (
+        <Suspense fallback={<div className="empty-state" role="status"><p>{t("common.loading")}</p></div>}>
         <ApiSettingsSection
           settings={draft}
           profiles={apiProfileCatalog.profiles}
@@ -281,9 +291,11 @@ export function SettingsPanel({
           saveState={saveState}
           disabled={disabled}
         />
+        </Suspense>
       )}
 
       {activeCategory === "learning" && (
+        <Suspense fallback={<div className="empty-state" role="status"><p>{t("common.loading")}</p></div>}>
         <LearningSettingsSection
           settings={draft}
           locale={locale}
@@ -304,9 +316,11 @@ export function SettingsPanel({
           onChooseDictionary={dictionary.choose}
           onRemoveDictionary={dictionary.remove}
         />
+        </Suspense>
       )}
 
       {activeCategory === "connections" && (
+        <Suspense fallback={<div className="empty-state" role="status"><p>{t("common.loading")}</p></div>}>
         <ConnectionSettingsSection
           features={settings.features}
           draft={draft}
@@ -330,23 +344,32 @@ export function SettingsPanel({
             onUpdate: anki.update,
           }}
         />
+        </Suspense>
       )}
 
       {activeCategory === "vision" && (
+        <Suspense fallback={<div className="empty-state" role="status"><p>{t("common.loading")}</p></div>}>
         <OcrSettingsSection vrAvailable={settings.features.vr_overlay && Boolean(capabilities.desktop?.vr.scene_capture.supported)} draft={draft}
           profiles={apiProfileCatalog.profiles} applySettings={applySettings}
           onManageLocalModels={openLocalModels} />
+        </Suspense>
       )}
 
-      {activeCategory === "about" && <AboutSettingsSection version={updater.buildInfo?.version} />}
+      {activeCategory === "about" && (
+        <Suspense fallback={<div className="empty-state" role="status"><p>{t("common.loading")}</p></div>}>
+          <AboutSettingsSection version={updater.buildInfo?.version} />
+        </Suspense>
+      )}
 
       {activeCategory === "vr_overlay" && (
+        <Suspense fallback={<div className="empty-state" role="status"><p>{t("common.loading")}</p></div>}>
         <VrOverlaySettingsSection
           draft={draft}
           os={capabilities.desktop?.os}
           saveState={saveState}
           applySettings={applySettings}
         />
+        </Suspense>
       )}
     </section>
   );
