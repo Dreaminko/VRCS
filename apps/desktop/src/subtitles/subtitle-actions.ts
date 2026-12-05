@@ -23,6 +23,22 @@ export type SubtitleQuickAnalysis = {
   alignmentNativeText?: string | null;
 };
 
+export function mergeInlineBreakdownFields(
+  previous: SubtitleQuickAnalysis | undefined,
+  analysis: LearningAnalysis,
+  replaceInlineSegments = false,
+) {
+  const isBreakdown = analysis.task_type === "word_for_word_breakdown";
+  const keepPreviousBreakdown = !isBreakdown
+    && !replaceInlineSegments
+    && Boolean(previous?.inlineBreakdownReady)
+    && Boolean(previous?.inlineSegments?.length);
+  return {
+    inlineSegments: keepPreviousBreakdown ? previous!.inlineSegments : analysis.segments,
+    inlineBreakdownReady: isBreakdown || (keepPreviousBreakdown && Boolean(previous?.inlineBreakdownReady)),
+  };
+}
+
 export function subtitleCopyText(
   original: string,
   translation: string | null,

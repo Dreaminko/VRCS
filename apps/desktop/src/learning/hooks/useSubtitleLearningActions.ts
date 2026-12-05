@@ -1,9 +1,13 @@
 import { useCallback, useRef, useState } from "react";
 
-import { combineSubtitleText, type SubtitleQuickAnalysis } from "../../subtitles/subtitle-actions";
+import {
+  combineSubtitleText,
+  mergeInlineBreakdownFields,
+  type SubtitleQuickAnalysis,
+} from "../../subtitles/subtitle-actions";
 import type { Subtitle } from "../../subtitles/types";
 import { subtitleLearningKey, subtitleSelectionLearningKey } from "../learning";
-import type { LearningAnalysis, LearningItem, LearningTaskType } from "../types";
+import type { LearningItem, LearningTaskType } from "../types";
 import type { LearningWorkspaceController } from "./useLearningWorkspace";
 
 type QuickAnalysisOptions = {
@@ -24,20 +28,6 @@ type QuickAnalysisTarget = {
   openPopover?: boolean;
   nativeText?: string | null;
 };
-
-function mergeInlineBreakdownFields(
-  previous: SubtitleQuickAnalysis | undefined,
-  analysis: LearningAnalysis,
-) {
-  const isBreakdown = analysis.task_type === "word_for_word_breakdown";
-  const keepPreviousBreakdown = !isBreakdown
-    && Boolean(previous?.inlineBreakdownReady)
-    && Boolean(previous?.inlineSegments?.length);
-  return {
-    inlineSegments: keepPreviousBreakdown ? previous!.inlineSegments : analysis.segments,
-    inlineBreakdownReady: isBreakdown || Boolean(previous?.inlineBreakdownReady),
-  };
-}
 
 export function useSubtitleLearningActions({
   workspace,
@@ -127,15 +117,29 @@ export function useSubtitleLearningActions({
       && previousEntry.analysis
       && previousEntry.taskType === target.taskType
     ) {
+      let currentEntry = previousEntry;
+      if (!shouldOpenPopover) {
+        const merged = mergeInlineBreakdownFields(previousEntry, previousEntry.analysis, true);
+        if (
+          merged.inlineSegments !== previousEntry.inlineSegments
+          || merged.inlineBreakdownReady !== previousEntry.inlineBreakdownReady
+        ) {
+          currentEntry = {
+            ...previousEntry,
+            ...merged,
+          };
+          setAnalysisEntry(target.key, currentEntry);
+        }
+      }
       if (shouldOpenPopover) setOpenAnalysisKey(target.key);
-      if (previousEntry.itemId !== null && target.nativeText?.trim()) {
+      if (currentEntry.itemId !== null && target.nativeText?.trim()) {
         maybePrepareAlignment(target.key, {
-          id: previousEntry.itemId,
-          working_text: previousEntry.sourceText,
+          id: currentEntry.itemId,
+          working_text: currentEntry.sourceText,
           source_language: null,
         }, target.nativeText);
       }
-      return previousEntry;
+      return currentEntry;
     }
     if (previousEntry?.status === "analyzing" && previousEntry.taskType === target.taskType) {
       if (shouldOpenPopover) setOpenAnalysisKey(target.key);
@@ -208,6 +212,9 @@ export function useSubtitleLearningActions({
     };
     setAnalysisEntry(target.key, analyzingEntry);
 
+    const alignmentNativeText = collectedItem && collectedItem.working_text !== target.sourceText
+      ? collectedItem.source_translation
+      : target.nativeText;
     maybePrepareAlignment(
       target.key,
       collectedItem ?? {
@@ -215,7 +222,7 @@ export function useSubtitleLearningActions({
         working_text: analyzingEntry.sourceText,
         source_language: null,
       },
-      target.nativeText,
+      alignmentNativeText,
     );
 
     if (
@@ -231,7 +238,7 @@ export function useSubtitleLearningActions({
         taskType: collectedItem.analysis.task_type,
         analysis: collectedItem.analysis,
         error: "",
-        ...mergeInlineBreakdownFields(previousEntry, collectedItem.analysis),
+        ...mergeInlineBreakdownFields(previousEntry, collectedItem.analysis, !shouldOpenPopover),
         alignment: latest?.alignment ?? analyzingEntry.alignment,
         alignmentNativeText: latest?.alignmentNativeText ?? analyzingEntry.alignmentNativeText,
       };
@@ -251,7 +258,7 @@ export function useSubtitleLearningActions({
         taskType: analyzed.analysis.task_type,
         analysis: analyzed.analysis,
         error: "",
-        ...mergeInlineBreakdownFields(previousEntry, analyzed.analysis),
+        ...mergeInlineBreakdownFields(previousEntry, analyzed.analysis, !shouldOpenPopover),
         alignment: latest?.alignment ?? analyzingEntry.alignment,
         alignmentNativeText: latest?.alignmentNativeText ?? analyzingEntry.alignmentNativeText,
       };
@@ -316,7 +323,7 @@ export function useSubtitleLearningActions({
   const analyzeSubtitleSelection = useCallback((
     selection: Subtitle[],
     anchorSubtitleId: number | null,
-    options?: { taskType?: LearningTaskType; force?: boolean },
+    options?: { taskType?: LearningTaskType; force?: boolean; openPopover?: boolean },
   ) => {
     const ids = subtitleIds(selection);
     return runQuickAnalysis({
@@ -326,6 +333,7 @@ export function useSubtitleLearningActions({
       taskType: options?.taskType ?? "sentence_analysis",
       collect: () => workspace.collectSubtitles(selection, ids, { mergeFragments: true }),
       force: options?.force,
+      openPopover: options?.openPopover,
     });
   }, [runQuickAnalysis, workspace.collectSubtitles]);
 

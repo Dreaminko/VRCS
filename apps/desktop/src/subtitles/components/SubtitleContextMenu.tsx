@@ -1,9 +1,23 @@
 import { useEffect, useRef } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { BookOpenText, Check, Copy, Languages, LoaderCircle, Sparkles, X } from "lucide-react";
+import {
+  BookOpenText,
+  BookPlus,
+  Captions,
+  Copy,
+  Languages,
+  Layers2,
+  LoaderCircle,
+  RefreshCw,
+  Sparkles,
+  SquareDashedText,
+  WholeWord,
+  X,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import type { LearningTaskType } from "../../learning/types";
 import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
 
 type ContextMenuPosition = {
@@ -21,8 +35,8 @@ export function SubtitleContextMenu({
   learningBusy,
   learningCaptured,
   analyzing,
+  analyzingTask = null,
   analysisComplete,
-  breakdownComplete = false,
   selectionCount,
   onCopySelection,
   onCopyOriginal,
@@ -43,8 +57,8 @@ export function SubtitleContextMenu({
   learningBusy: boolean;
   learningCaptured: boolean;
   analyzing: boolean;
+  analyzingTask?: LearningTaskType | null;
   analysisComplete: boolean;
-  breakdownComplete?: boolean;
   selectionCount?: number;
   onCopySelection: () => void;
   onCopyOriginal: () => void;
@@ -60,6 +74,8 @@ export function SubtitleContextMenu({
   const { t } = useTranslation();
   const menuRef = useRef<HTMLDivElement>(null);
   const selectionMode = selectionCount !== undefined;
+  const analyzingSentence = analyzing && analyzingTask !== "word_for_word_breakdown";
+  const analyzingBreakdown = analyzing && analyzingTask === "word_for_word_breakdown";
 
   useDismissibleLayer(!closing, menuRef, onClose);
 
@@ -99,7 +115,7 @@ export function SubtitleContextMenu({
       )}
       {selectedText && (
         <button type="button" role="menuitem" onClick={() => choose(onCopySelection)}>
-          <Copy size={15} />{t("live.contextMenu.copySelection")}
+          <SquareDashedText size={15} />{t("live.contextMenu.copySelection")}
         </button>
       )}
       <button type="button" role="menuitem" onClick={() => choose(onCopyOriginal)}>
@@ -108,10 +124,10 @@ export function SubtitleContextMenu({
       {translation && (
         <>
           <button type="button" role="menuitem" onClick={() => choose(onCopyTranslation)}>
-            <Copy size={15} />{t(selectionMode ? "live.contextMenu.copySelectedTranslation" : "live.contextMenu.copyTranslation")}
+            <Captions size={15} />{t(selectionMode ? "live.contextMenu.copySelectedTranslation" : "live.contextMenu.copyTranslation")}
           </button>
           <button type="button" role="menuitem" onClick={() => choose(onCopyBilingual)}>
-            <Languages size={15} />{t(selectionMode ? "live.contextMenu.copySelectedBilingual" : "live.contextMenu.copyBilingual")}
+            <Layers2 size={15} />{t(selectionMode ? "live.contextMenu.copySelectedBilingual" : "live.contextMenu.copyBilingual")}
           </button>
         </>
       )}
@@ -124,8 +140,8 @@ export function SubtitleContextMenu({
       )}
       {onAnalyze && (
         <button type="button" role="menuitem" disabled={analyzing} onClick={() => choose(onAnalyze)}>
-          {analyzing ? <LoaderCircle className="spinning" size={15} /> : analysisComplete ? <Check size={15} /> : <Sparkles size={15} />}
-          {t(analyzing
+          {analyzingSentence ? <LoaderCircle className="spinning" size={15} /> : analysisComplete ? <RefreshCw size={15} /> : <Sparkles size={15} />}
+          {t(analyzingSentence
             ? "live.contextMenu.analyzing"
             : analysisComplete
               ? selectionMode ? "live.contextMenu.reanalyzeSelected" : "live.contextMenu.reanalyze"
@@ -134,13 +150,13 @@ export function SubtitleContextMenu({
       )}
       {onBreakdown && (
         <button type="button" role="menuitem" disabled={analyzing} onClick={() => choose(onBreakdown)}>
-          {analyzing ? <LoaderCircle className="spinning" size={15} /> : breakdownComplete ? <Check size={15} /> : <Sparkles size={15} />}
+          {analyzingBreakdown ? <LoaderCircle className="spinning" size={15} /> : <WholeWord size={15} />}
           {t("learning.ai.tasks.word_for_word_breakdown")}
         </button>
       )}
       {onLearning && (
         <button type="button" role="menuitem" disabled={learningBusy} onClick={() => choose(onLearning)}>
-          {learningBusy ? <LoaderCircle className="spinning" size={15} /> : learningCaptured ? <Check size={15} /> : <BookOpenText size={15} />}
+          {learningBusy ? <LoaderCircle className="spinning" size={15} /> : learningCaptured ? <BookOpenText size={15} /> : <BookPlus size={15} />}
           {t(learningBusy
             ? "learning.actions.adding"
             : learningCaptured

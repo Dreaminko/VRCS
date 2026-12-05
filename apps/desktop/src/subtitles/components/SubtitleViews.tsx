@@ -81,7 +81,7 @@ export const LiveView = memo(function LiveView({
   onAnalyzeSentence?: (subtitle: Subtitle, options?: { taskType?: LearningTaskType; force?: boolean; openPopover?: boolean; nativeText?: string | null }) => Promise<unknown>;
   onAddLearningSelection?: (subtitles: Subtitle[]) => Promise<unknown>;
   onOpenLearningSelection?: (subtitles: Subtitle[]) => Promise<unknown>;
-  onAnalyzeSelection?: (subtitles: Subtitle[], anchorSubtitleId: number | null, options?: { taskType?: LearningTaskType; force?: boolean }) => Promise<unknown>;
+  onAnalyzeSelection?: (subtitles: Subtitle[], anchorSubtitleId: number | null, options?: { taskType?: LearningTaskType; force?: boolean; openPopover?: boolean }) => Promise<unknown>;
   quickAnalyses?: Record<string, SubtitleQuickAnalysis>;
   openQuickAnalysisKey?: string | null;
   streamingAnalysisByItem?: Record<number, StreamingLearningAnalysis | undefined>;

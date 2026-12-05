@@ -12,11 +12,14 @@ const MOVE_CANCEL_PX = 6;
 const OTHER_BUBBLE_RADII: readonly [number, number, number, number] = [5, 20, 20, 20];
 const SELF_BUBBLE_RADII: readonly [number, number, number, number] = [20, 5, 20, 20];
 
+export type BubbleLongPressAction = "primary" | "secondary";
+
 export type BubbleLongPressRing = {
   width: number;
   height: number;
   path: string;
   phase: "holding" | "retracting" | "complete";
+  action: BubbleLongPressAction;
 };
 
 export function roundedBubblePath(
@@ -53,22 +56,37 @@ export function roundedBubblePath(
 
 export function useBubbleLongPress({
   enabled,
+  secondaryEnabled = false,
   bubbleRef,
   mine,
   onTrigger,
+  onSecondaryTrigger,
+  onDeferredContextMenu,
 }: {
   enabled: boolean;
+  secondaryEnabled?: boolean;
   bubbleRef: RefObject<HTMLElement | null>;
   mine: boolean;
   onTrigger: () => void;
+  onSecondaryTrigger?: () => void;
+  onDeferredContextMenu?: (clientX: number, clientY: number) => void;
 }) {
   const [ring, setRing] = useState<BubbleLongPressRing | null>(null);
   const pathRef = useRef<SVGPathElement | null>(null);
   const onTriggerRef = useRef(onTrigger);
   onTriggerRef.current = onTrigger;
+  const onSecondaryTriggerRef = useRef(onSecondaryTrigger);
+  onSecondaryTriggerRef.current = onSecondaryTrigger;
+  const onDeferredContextMenuRef = useRef(onDeferredContextMenu);
+  onDeferredContextMenuRef.current = onDeferredContextMenu;
 
   const pointerIdRef = useRef<number | null>(null);
   const startPointRef = useRef<{ x: number; y: number } | null>(null);
+  const activeActionRef = useRef<BubbleLongPressAction | null>(null);
+  const expectedButtonRef = useRef<number | null>(null);
+  const deferredContextMenuRef = useRef<{ clientX: number; clientY: number } | null>(null);
+  const suppressContextMenuActiveRef = useRef(false);
+  const suppressCleanupRef = useRef<(() => void) | null>(null);
   const activationTimerRef = useRef<number | null>(null);
   const cleanupTimerRef = useRef<number | null>(null);
   const frameRef = useRef<number | null>(null);
@@ -98,11 +116,88 @@ export function useBubbleLongPress({
     listenersCleanupRef.current = null;
   }, []);
 
+  const clearSecondaryContextMenuSuppression = useCallback(() => {
+    suppressCleanupRef.current?.();
+    suppressCleanupRef.current = null;
+    suppressContextMenuActiveRef.current = false;
+  }, []);
+
+  const installSecondaryContextMenuSuppressor = useCallback((
+    pointerId: number,
+    expectedButton: number | null,
+  ) => {
+    clearSecondaryContextMenuSuppression();
+    suppressContextMenuActiveRef.current = true;
+
+    let fallbackTimer: number | null = null;
+    let releaseDetached = false;
+
+    const detachReleaseListeners = () => {
+      if (releaseDetached) return;
+      releaseDetached = true;
+      window.removeEventListener("pointerup", onRelease, true);
+      window.removeEventListener("pointercancel", onRelease, true);
+      window.removeEventListener("blur", onBlur, true);
+    };
+
+    const onSuppressContextMenu = (event: MouseEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      clearSecondaryContextMenuSuppression();
+    };
+
+    const scheduleFallbackTeardown = () => {
+      detachReleaseListeners();
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer);
+      }
+      fallbackTimer = window.setTimeout(() => {
+        fallbackTimer = null;
+        clearSecondaryContextMenuSuppression();
+      }, 400);
+    };
+
+    const onRelease = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      if (event.type === "pointerup" && expectedButton !== null && event.button !== expectedButton) {
+        return;
+      }
+      scheduleFallbackTeardown();
+    };
+
+    const onBlur = () => {
+      scheduleFallbackTeardown();
+    };
+
+    const onNextPointerDown = () => {
+      clearSecondaryContextMenuSuppression();
+    };
+
+    window.addEventListener("contextmenu", onSuppressContextMenu, true);
+    window.addEventListener("pointerup", onRelease, true);
+    window.addEventListener("pointercancel", onRelease, true);
+    window.addEventListener("blur", onBlur, true);
+    window.addEventListener("pointerdown", onNextPointerDown, true);
+
+    suppressCleanupRef.current = () => {
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      detachReleaseListeners();
+      window.removeEventListener("contextmenu", onSuppressContextMenu, true);
+      window.removeEventListener("pointerdown", onNextPointerDown, true);
+    };
+  }, [clearSecondaryContextMenuSuppression]);
+
   const resetAll = useCallback(() => {
     clearTimersAndFrame();
     detachListeners();
     pointerIdRef.current = null;
     startPointRef.current = null;
+    activeActionRef.current = null;
+    expectedButtonRef.current = null;
+    deferredContextMenuRef.current = null;
     progressRef.current = 0;
     phaseRef.current = "idle";
     setRing(null);
@@ -113,6 +208,9 @@ export function useBubbleLongPress({
     detachListeners();
     pointerIdRef.current = null;
     startPointRef.current = null;
+    activeActionRef.current = null;
+    expectedButtonRef.current = null;
+    deferredContextMenuRef.current = null;
 
     const currentProgress = progressRef.current;
     if (phaseRef.current !== "holding" || currentProgress <= 0 || prefersReducedMotion()) {
@@ -153,10 +251,17 @@ export function useBubbleLongPress({
   }, [clearTimersAndFrame, detachListeners]);
 
   const completeHold = useCallback(() => {
+    const completedAction = activeActionRef.current ?? "primary";
+    const completedPointerId = pointerIdRef.current;
+    const completedButton = expectedButtonRef.current;
+
     clearTimersAndFrame();
     detachListeners();
     pointerIdRef.current = null;
     startPointRef.current = null;
+    activeActionRef.current = null;
+    expectedButtonRef.current = null;
+    deferredContextMenuRef.current = null;
     progressRef.current = 1;
     phaseRef.current = "complete";
 
@@ -165,7 +270,11 @@ export function useBubbleLongPress({
       pathRef.current.style.opacity = "1";
     }
     setRing((current) => (current ? { ...current, phase: "complete" } : null));
-    suppressClickUntilRef.current = performance.now() + 400;
+    if (completedAction === "primary") {
+      suppressClickUntilRef.current = performance.now() + 400;
+    } else if (completedPointerId !== null) {
+      installSecondaryContextMenuSuppressor(completedPointerId, completedButton);
+    }
 
     if (!window.getSelection()?.toString().trim()) {
       window.getSelection()?.removeAllRanges();
@@ -191,7 +300,11 @@ export function useBubbleLongPress({
       };
     }
 
-    onTriggerRef.current();
+    if (completedAction === "secondary") {
+      onSecondaryTriggerRef.current?.();
+    } else {
+      onTriggerRef.current();
+    }
 
     cleanupTimerRef.current = window.setTimeout(() => {
       cleanupTimerRef.current = null;
@@ -201,17 +314,18 @@ export function useBubbleLongPress({
         setRing(null);
       }
     }, COMPLETE_FADE_MS);
-  }, [bubbleRef, clearTimersAndFrame, detachListeners]);
+  }, [bubbleRef, clearTimersAndFrame, detachListeners, installSecondaryContextMenuSuppressor]);
 
   const beginHolding = useCallback(() => {
     if (phaseRef.current !== "pending") return;
+    const action = activeActionRef.current;
     const bubble = bubbleRef.current;
-    if (!bubble) {
+    if (!action || !bubble) {
       resetAll();
       return;
     }
 
-    if (window.getSelection()?.toString().trim()) {
+    if (action === "primary" && window.getSelection()?.toString().trim()) {
       resetAll();
       return;
     }
@@ -229,12 +343,12 @@ export function useBubbleLongPress({
 
     progressRef.current = 0;
     phaseRef.current = "holding";
-    setRing({ width, height, path, phase: "holding" });
+    setRing({ width, height, path, phase: "holding", action });
 
     let startedAt: number | null = null;
     const tick = (now: number) => {
       if (phaseRef.current !== "holding") return;
-      if (window.getSelection()?.toString().trim()) {
+      if (action === "primary" && window.getSelection()?.toString().trim()) {
         startRetract();
         return;
       }
@@ -262,10 +376,39 @@ export function useBubbleLongPress({
   }, [bubbleRef, completeHold, mine, resetAll, startRetract]);
 
   const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
-    if (!enabled) return;
-    if (event.pointerType === "mouse" && event.button !== 0) return;
+    let action: BubbleLongPressAction;
+    let expectedButton: number | null;
+    if (event.pointerType === "mouse") {
+      if (event.button === 0) {
+        if (!enabled) return;
+        action = "primary";
+        expectedButton = 0;
+      } else if (event.button === 2) {
+        if (!secondaryEnabled) return;
+        action = "secondary";
+        expectedButton = 2;
+      } else {
+        return;
+      }
+    } else if (event.button === 2) {
+      if (!secondaryEnabled) return;
+      action = "secondary";
+      expectedButton = 2;
+    } else {
+      if (!enabled) return;
+      action = "primary";
+      expectedButton = null;
+    }
+
+    clearSecondaryContextMenuSuppression();
+    if (phaseRef.current === "pending" || phaseRef.current === "holding") {
+      startRetract();
+      return;
+    }
 
     resetAll();
+    activeActionRef.current = action;
+    expectedButtonRef.current = expectedButton;
     pointerIdRef.current = event.pointerId;
     startPointRef.current = { x: event.clientX, y: event.clientY };
     phaseRef.current = "pending";
@@ -281,29 +424,77 @@ export function useBubbleLongPress({
     };
     const onPointerEnd = (endEvent: PointerEvent) => {
       if (endEvent.pointerId !== pointerIdRef.current) return;
+      if (
+        endEvent.type === "pointerup"
+        && expectedButtonRef.current !== null
+        && endEvent.button !== expectedButtonRef.current
+      ) {
+        return;
+      }
+      const deferred = endEvent.type === "pointerup" ? deferredContextMenuRef.current : null;
+      startRetract();
+      if (deferred) {
+        onDeferredContextMenuRef.current?.(deferred.clientX, deferred.clientY);
+      }
+    };
+    const startRect = bubbleRef.current?.getBoundingClientRect();
+    const onScroll = (scrollEvent: Event) => {
+      const bubble = bubbleRef.current;
+      const target = scrollEvent.target;
+      if (target instanceof Element && bubble && !target.contains(bubble)) {
+        return;
+      }
+      if (bubble && startRect) {
+        const currentRect = bubble.getBoundingClientRect();
+        if (Math.hypot(currentRect.left - startRect.left, currentRect.top - startRect.top) <= 1) {
+          return;
+        }
+      }
       startRetract();
     };
-    const onScrollOrBlur = () => startRetract();
+    const onBlur = () => startRetract();
 
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     window.addEventListener("pointerup", onPointerEnd);
     window.addEventListener("pointercancel", onPointerEnd);
-    window.addEventListener("scroll", onScrollOrBlur, { capture: true, passive: true });
-    window.addEventListener("blur", onScrollOrBlur);
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    window.addEventListener("blur", onBlur);
 
     listenersCleanupRef.current = () => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerEnd);
       window.removeEventListener("pointercancel", onPointerEnd);
-      window.removeEventListener("scroll", onScrollOrBlur, true);
-      window.removeEventListener("blur", onScrollOrBlur);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("blur", onBlur);
     };
 
     activationTimerRef.current = window.setTimeout(() => {
       activationTimerRef.current = null;
       beginHolding();
     }, HOLD_ACTIVATION_DELAY_MS);
-  }, [beginHolding, enabled, resetAll, startRetract]);
+  }, [
+    beginHolding,
+    clearSecondaryContextMenuSuppression,
+    enabled,
+    resetAll,
+    secondaryEnabled,
+    startRetract,
+  ]);
+
+  const handleContextMenu = useCallback((clientX: number, clientY: number): boolean => {
+    if (suppressContextMenuActiveRef.current) {
+      clearSecondaryContextMenuSuppression();
+      return true;
+    }
+    if (
+      activeActionRef.current === "secondary"
+      && (phaseRef.current === "pending" || phaseRef.current === "holding")
+    ) {
+      deferredContextMenuRef.current = { clientX, clientY };
+      return true;
+    }
+    return false;
+  }, [clearSecondaryContextMenuSuppression]);
 
   const cancel = useCallback(() => {
     if (phaseRef.current === "holding") {
@@ -324,19 +515,27 @@ export function useBubbleLongPress({
   }, []);
 
   useEffect(() => {
-    if (!enabled) resetAll();
-  }, [enabled, resetAll]);
+    if (
+      (!enabled && !secondaryEnabled)
+      || (activeActionRef.current === "primary" && !enabled)
+      || (activeActionRef.current === "secondary" && !secondaryEnabled)
+    ) {
+      resetAll();
+    }
+  }, [enabled, resetAll, secondaryEnabled]);
 
   useEffect(() => () => {
     clearTimersAndFrame();
     detachListeners();
+    clearSecondaryContextMenuSuppression();
     bounceAnimationRef.current?.cancel();
-  }, [clearTimersAndFrame, detachListeners]);
+  }, [clearSecondaryContextMenuSuppression, clearTimersAndFrame, detachListeners]);
 
   return {
     ring,
     pathRef,
     onPointerDown,
+    handleContextMenu,
     cancel,
     consumeSuppressedClick,
   };

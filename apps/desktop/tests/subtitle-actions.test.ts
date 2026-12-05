@@ -8,7 +8,13 @@ import {
   selectedNativeIdsForBreakdown,
   toggleBreakdownSelection,
 } from "../src/subtitles/inline-breakdown.ts";
-import { combineSubtitleText, subtitleCopyText, subtitleSelectionCopyText } from "../src/subtitles/subtitle-actions.ts";
+import {
+  combineSubtitleText,
+  mergeInlineBreakdownFields,
+  subtitleCopyText,
+  subtitleSelectionCopyText,
+  type SubtitleQuickAnalysis,
+} from "../src/subtitles/subtitle-actions.ts";
 import type { Subtitle } from "../src/subtitles/types.ts";
 
 test("builds concise subtitle clipboard payloads", () => {
@@ -206,4 +212,66 @@ test("builds one independent Anki vocabulary card per selected breakdown word", 
   assert.equal(cards[1]?.segmentId, 2);
   assert.equal(cards[1]?.card.term, "天気");
   assert.equal(cards[1]?.card.definition, "[noun] 天气");
+});
+
+test("mergeInlineBreakdownFields replaces inline segments for inline sentence analysis while preserving prior breakdown for popover analysis", () => {
+  const breakdownSegments = [
+    { text: "今日は", reading: "きょうは", role: "topic", explanation: "今天" },
+    { text: "いい", reading: null, role: "adj", explanation: "好" },
+    { text: "天気", reading: "てんき", role: "noun", explanation: "天气" },
+  ];
+  const sentenceSegments = [
+    { text: "今日は", reading: "きょうは", role: "话题", explanation: "今天" },
+    { text: "いい天気", reading: "いいてんき", role: "谓语", explanation: "好天气" },
+  ];
+  const makeAnalysis = (
+    task_type: "word_for_word_breakdown" | "sentence_analysis",
+    segments: typeof breakdownSegments,
+  ) => ({
+    task_type,
+    summary: "summary",
+    segments,
+    grammar_points: [],
+    uncertainties: [],
+    examples: [],
+    confidence: "high" as const,
+    provider: "openai",
+    model: "gpt-test",
+    prompt_version: "v1",
+  });
+
+  const breakdownMerged = mergeInlineBreakdownFields(
+    undefined,
+    makeAnalysis("word_for_word_breakdown", breakdownSegments),
+  );
+  assert.equal(breakdownMerged.inlineBreakdownReady, true);
+  assert.deepEqual(breakdownMerged.inlineSegments, breakdownSegments);
+
+  const previousEntry: SubtitleQuickAnalysis = {
+    key: "subtitle:1",
+    anchorSubtitleId: 1,
+    sourceText: "今日はいい天気",
+    itemId: 10,
+    status: "completed",
+    taskType: "word_for_word_breakdown",
+    analysis: makeAnalysis("word_for_word_breakdown", breakdownSegments),
+    error: "",
+    ...breakdownMerged,
+  };
+
+  const popoverSentenceMerged = mergeInlineBreakdownFields(
+    previousEntry,
+    makeAnalysis("sentence_analysis", sentenceSegments),
+    false,
+  );
+  assert.equal(popoverSentenceMerged.inlineBreakdownReady, true);
+  assert.deepEqual(popoverSentenceMerged.inlineSegments, breakdownSegments);
+
+  const inlineSentenceMerged = mergeInlineBreakdownFields(
+    previousEntry,
+    makeAnalysis("sentence_analysis", sentenceSegments),
+    true,
+  );
+  assert.equal(inlineSentenceMerged.inlineBreakdownReady, false);
+  assert.deepEqual(inlineSentenceMerged.inlineSegments, sentenceSegments);
 });

@@ -88,7 +88,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   onAnalyzeSentence?: (subtitle: Subtitle, options?: { taskType?: LearningTaskType; force?: boolean; openPopover?: boolean; nativeText?: string | null }) => Promise<unknown>;
   onAddLearningSelection?: (subtitles: Subtitle[]) => Promise<unknown>;
   onOpenLearningSelection?: (subtitles: Subtitle[]) => Promise<unknown>;
-  onAnalyzeSelection?: (subtitles: Subtitle[], anchorSubtitleId: number | null, options?: { taskType?: LearningTaskType; force?: boolean }) => Promise<unknown>;
+  onAnalyzeSelection?: (subtitles: Subtitle[], anchorSubtitleId: number | null, options?: { taskType?: LearningTaskType; force?: boolean; openPopover?: boolean }) => Promise<unknown>;
   onReanalyzeQuickAnalysis?: (key: string, taskType?: LearningTaskType) => Promise<unknown>;
   onCancelQuickAnalysis?: (key: string) => void;
   onOpenQuickAnalysis?: (key: string) => void;
@@ -155,6 +155,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   const targetAnalysis = analysis?.key === actionTargetKey ? analysis : undefined;
   const singleAnalysis = analysis?.key === singleSubtitleKey ? analysis : undefined;
   const analyzingTarget = targetAnalysis?.status === "analyzing";
+  const analyzingTask = analyzingTarget ? targetAnalysis?.taskType ?? null : null;
   const completedSentenceAnalysis = targetAnalysis?.status === "completed" && targetAnalysis.taskType === "sentence_analysis";
   const breakdownComplete = Boolean(targetAnalysis?.inlineBreakdownReady);
   const inlineBreakdown = useMemo(() => {
@@ -186,6 +187,9 @@ export const SubtitleBubble = memo(function SubtitleBubble({
     translation: completedTranslation?.source_group
       ? null
       : visibleTranslations[0]?.text ?? null,
+    translationLanguage: completedTranslation?.source_group
+      ? null
+      : visibleTranslations[0]?.target_language ?? null,
   };
 
   useEffect(() => {
@@ -288,15 +292,16 @@ export const SubtitleBubble = memo(function SubtitleBubble({
     void copyText(text);
   };
 
-  const triggerAnalysis = (force = false) => {
+  const triggerAnalysis = (force = false, options?: { openPopover?: boolean }) => {
+    const openPopover = options?.openPopover ?? true;
     if (selectionMode) {
-      void onAnalyzeSelection?.(selection!, subtitle.id, { force });
+      void onAnalyzeSelection?.(selection!, subtitle.id, { force, openPopover });
       return;
     }
     void onAnalyzeSentence?.(subtitle, {
       taskType: "sentence_analysis",
       nativeText: singleTranslationText,
-      openPopover: true,
+      openPopover,
       force,
     });
   };
@@ -313,6 +318,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
 
   const longPress = useBubbleLongPress({
     enabled: !selectionMode && Boolean(onAnalyzeSentence) && !analyzingTarget && menuPosition === null,
+    secondaryEnabled: analysisAvailable && !analyzingTarget && menuPosition === null,
     bubbleRef,
     mine,
     onTrigger: () => {
@@ -320,6 +326,17 @@ export const SubtitleBubble = memo(function SubtitleBubble({
         prevBubbleHeightRef.current = bubbleRef.current.getBoundingClientRect().height;
       }
       triggerBreakdown();
+    },
+    onSecondaryTrigger: () => {
+      if (!selected) onClearSelection();
+      setHoveredWord(null);
+      if (bubbleRef.current) {
+        prevBubbleHeightRef.current = bubbleRef.current.getBoundingClientRect().height;
+      }
+      triggerAnalysis(completedSentenceAnalysis, { openPopover: false });
+    },
+    onDeferredContextMenu: (clientX, clientY) => {
+      openContextMenu(clientX, clientY);
     },
   });
 
@@ -424,6 +441,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
       aria-current={focused ? "true" : undefined}
       onContextMenu={(event) => {
         event.preventDefault();
+        if (longPress.handleContextMenu(event.clientX, event.clientY)) return;
         openContextMenu(event.clientX, event.clientY);
       }}
     >
@@ -446,6 +464,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
         {longPress.ring && (
           <svg
             className={`bubble-long-press-ring is-${longPress.ring.phase}`}
+            data-action={longPress.ring.action}
             viewBox={`0 0 ${longPress.ring.width} ${longPress.ring.height}`}
             aria-hidden="true"
           >
@@ -698,8 +717,8 @@ export const SubtitleBubble = memo(function SubtitleBubble({
           learningBusy={actionLearningBusy}
           learningCaptured={actionLearningCaptured}
           analyzing={analyzingTarget}
+          analyzingTask={analyzingTask}
           analysisComplete={completedSentenceAnalysis}
-          breakdownComplete={breakdownComplete}
           onCopySelection={() => void copyText(selectedText)}
           onCopyOriginal={() => copySubtitle("original")}
           onCopyTranslation={() => copySubtitle("translation")}
