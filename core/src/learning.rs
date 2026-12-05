@@ -1068,16 +1068,16 @@ impl LearningItem {
         if self.id <= 0 {
             return Err("Learning item ID must be positive".into());
         }
-        validate_item_fields(
-            &self.source_text,
-            &self.working_text,
-            self.selected_text.as_deref(),
-            self.source_translation.as_deref(),
-            self.source_language.as_deref(),
-            self.source_translation_language.as_deref(),
-            &self.source_subtitle_ids,
-            &self.dictionary_entries,
-        )?;
+        validate_item_fields(ItemFieldRefs {
+            source_text: &self.source_text,
+            working_text: &self.working_text,
+            selected_text: self.selected_text.as_deref(),
+            source_translation: self.source_translation.as_deref(),
+            source_language: self.source_language.as_deref(),
+            source_translation_language: self.source_translation_language.as_deref(),
+            source_subtitle_ids: &self.source_subtitle_ids,
+            dictionary_entries: &self.dictionary_entries,
+        })?;
         if let Some(analysis) = &self.analysis {
             analysis.validate()?;
         }
@@ -1125,16 +1125,16 @@ impl CreateLearningItem {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        validate_item_fields(
-            &self.source_text,
-            self.working_text.as_deref().unwrap_or(&self.source_text),
-            self.selected_text.as_deref(),
-            self.source_translation.as_deref(),
-            self.source_language.as_deref(),
-            self.source_translation_language.as_deref(),
-            &self.source_subtitle_ids,
-            &self.dictionary_entries,
-        )
+        validate_item_fields(ItemFieldRefs {
+            source_text: &self.source_text,
+            working_text: self.working_text.as_deref().unwrap_or(&self.source_text),
+            selected_text: self.selected_text.as_deref(),
+            source_translation: self.source_translation.as_deref(),
+            source_language: self.source_language.as_deref(),
+            source_translation_language: self.source_translation_language.as_deref(),
+            source_subtitle_ids: &self.source_subtitle_ids,
+            dictionary_entries: &self.dictionary_entries,
+        })
     }
 }
 
@@ -3886,44 +3886,50 @@ fn learning_error(code: &'static str, detail: impl Into<String>, retryable: bool
     }
 }
 
-fn validate_item_fields(
-    source_text: &str,
-    working_text: &str,
-    selected_text: Option<&str>,
-    source_translation: Option<&str>,
-    source_language: Option<&str>,
-    source_translation_language: Option<&str>,
-    source_subtitle_ids: &[i64],
-    dictionary_entries: &[DictionaryEntry],
-) -> Result<(), String> {
-    validate_text("source_text", source_text, 1, MAX_ITEM_TEXT_CHARS)?;
-    validate_text("working_text", working_text, 1, MAX_ITEM_TEXT_CHARS)?;
-    validate_optional_text("selected_text", selected_text, MAX_ITEM_TEXT_CHARS)?;
+struct ItemFieldRefs<'a> {
+    source_text: &'a str,
+    working_text: &'a str,
+    selected_text: Option<&'a str>,
+    source_translation: Option<&'a str>,
+    source_language: Option<&'a str>,
+    source_translation_language: Option<&'a str>,
+    source_subtitle_ids: &'a [i64],
+    dictionary_entries: &'a [DictionaryEntry],
+}
+
+fn validate_item_fields(fields: ItemFieldRefs<'_>) -> Result<(), String> {
+    validate_text("source_text", fields.source_text, 1, MAX_ITEM_TEXT_CHARS)?;
+    validate_text("working_text", fields.working_text, 1, MAX_ITEM_TEXT_CHARS)?;
+    validate_optional_text("selected_text", fields.selected_text, MAX_ITEM_TEXT_CHARS)?;
     validate_optional_text(
         "source_translation",
-        source_translation,
+        fields.source_translation,
         MAX_ITEM_TEXT_CHARS,
     )?;
-    validate_optional_text("source_language", source_language, MAX_LANGUAGE_CHARS)?;
+    validate_optional_text(
+        "source_language",
+        fields.source_language,
+        MAX_LANGUAGE_CHARS,
+    )?;
     validate_optional_text(
         "source_translation_language",
-        source_translation_language,
+        fields.source_translation_language,
         MAX_LANGUAGE_CHARS,
     )?;
     validate_array_len(
         "source_subtitle_ids",
-        source_subtitle_ids.len(),
+        fields.source_subtitle_ids.len(),
         MAX_SUBTITLE_IDS,
     )?;
-    if source_subtitle_ids.iter().any(|id| *id <= 0) {
+    if fields.source_subtitle_ids.iter().any(|id| *id <= 0) {
         return Err("source_subtitle_ids must contain positive integers".into());
     }
     validate_array_len(
         "dictionary_entries",
-        dictionary_entries.len(),
+        fields.dictionary_entries.len(),
         MAX_DICTIONARY_ENTRIES,
     )?;
-    for entry in dictionary_entries {
+    for entry in fields.dictionary_entries {
         validate_text("dictionary.term", &entry.term, 1, MAX_SHORT_TEXT_CHARS)?;
         validate_text(
             "dictionary.language",
