@@ -5996,7 +5996,7 @@ dependencies = [
 
 [[package]]
 name = "vrcs-core"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -6043,7 +6043,7 @@ dependencies = [
 
 [[package]]
 name = "vrcs-desktop"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "ash",
  "ashpd",

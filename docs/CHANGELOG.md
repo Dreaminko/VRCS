@@ -8,6 +8,44 @@
 
 # Changelog
 
+## [0.4.9] - 2026-12-05
+
+#### Features & Improvements
+
+- **Inline subtitle word breakdown, long-press gestures & streaming quick analysis**: Added inline word-for-word breakdown segments directly inside subtitle bubbles with aligned translation hover/selection, `SubtitleWordTooltip`, and direct per-word Anki card export. Added `useBubbleLongPress` with an animated hold ring and bounce trigger: left-click long-press runs inline word breakdown, while right-click long-press runs inline sentence analysis without auto-opening the popover (preserving short right-click and press-down deferred context menus across single and multi-selected bubbles). Streamed quick sentence analysis into `SubtitleAnalysisPopover` with cancel, retry, reanalyze, and detached layout fallback, and refined `SubtitleContextMenu` action icons and per-task loading states.
+- **Learning-language-oriented bilingual capture & side swapping**: Oriented bilingual subtitle captures toward the configured learning language while preserving `source_text` and `source_language`, persisted `source_translation_language` in SQLite (schema v12), and validated translation language compatibility before reusing stored translations in Core and fill-in-the-blank generation. Preserved detected item languages over mismatched presets, added **Study translation instead** and **Swap sides** actions in `LearningItemDetail` and `FillBlankBuilder`, and refined `LearningLanguagePresetField` with an inline fallback toggle and default badge.
+- **Configurable 12-hour & 24-hour time format**: Added a configurable **Time format** preference (`system`, `12h`, `24h`) in System Settings with cross-window synchronization, applied across live subtitles, conversation lists and notices, learning inbox/source browsers, and update check timestamps across all four locales.
+
+#### Bug Fixes & Improvements
+
+- **Shared analysis styling & Rust lint compliance**: Extracted shared `.learning-analysis` and `.learning-disclosure` rules into `styles/components/learning-analysis.css` for both the learning workspace and subtitle analysis popover, and grouped `validate_item_fields` arguments into `ItemFieldRefs` in `vrcs-core` to satisfy `clippy::too_many_arguments`.
+
+---
+
+#### 新功能与体验优化
+
+- **字幕气泡内逐词拆解、双键长按触发与流式快捷解析**：在字幕气泡内直接展示逐词拆解分段，支持原文与译文词级悬停／选中联动、`SubtitleWordTooltip` 释义浮窗以及单次多词直接导出 Anki 卡片。新增 `useBubbleLongPress` 环绕进度条与回弹长按触发：左键长按触发气泡内逐词拆解，右键长按在单条或多选字幕气泡上直接运行内联句型解析且不自动弹出浮窗（同时兼容常规短按右键与按下即触发的延迟上下文菜单）。为 `SubtitleAnalysisPopover` 接入流式句型解析、取消／重试／重新解析与脱离锚点回退布局，并细化 `SubtitleContextMenu` 菜单图标与分任务加载状态。
+- **面向学习语言的跨语种采集与正反侧对调**：双语字幕采集现默认面向目标学习语言组织学习内容并完整保留 `source_text` 与 `source_language`，在 SQLite（Schema v12）中持久化 `source_translation_language`，并在核心服务与填空卡生成中校验翻译语言兼容性。当预设学习语言与条目检测语言不一致时优先保留条目检测语言；在学习详情与填空卡构建器中新增 **改学译文侧** 与 **对调两侧** 操作，并优化语言预设的自动回退切换按钮与默认标签展示。
+- **可配置的 12 小时制与 24 小时制时间格式**：在系统设置中新增 **时间格式** 选项（跟随系统、12 小时制、24 小时制）并支持跨窗口实时同步，统一应用于实时字幕、对话列表与提示、学习收件箱／素材浏览及检查更新时间戳（覆盖全部四套语言包）。
+
+#### 问题修复与体验改进
+
+- **共用解析样式抽离与 Rust 代码规范修复**：抽离学习工作区与字幕解析浮窗共用的 `.learning-analysis` 与 `.learning-disclosure` 样式至 `styles/components/learning-analysis.css`，并将 `vrcs-core` 中 `validate_item_fields` 的参数收敛为 `ItemFieldRefs` 以满足 `clippy::too_many_arguments` 检查。
+
+---
+
+#### 新機能と改善
+
+- **字幕バブル内での逐語解説・長押しジェスチャー・ストリーミング簡易解析**: 字幕バブル内に逐語解説セグメントを直接表示し、対訳のホバー／選択連動、`SubtitleWordTooltip`、および選択単語の直接 Anki エクスポートに対応しました。アニメーション付きホールドリングとバウンスを備えた `useBubbleLongPress` を追加し、左長押しでバブル内逐語解説、右長押しでポップオーバーを自動表示せずに単体・複数選択バブルへインライン文型解析を実行できるようにしました（通常の短押し右クリックおよび押下時コンテキストメニューの遅延表示にも対応）。さらに `SubtitleAnalysisPopover` でのストリーミング解析（キャンセル・再試行・再解析・デタッチ時レイアウトフォールバック対応）と `SubtitleContextMenu` のアイコン・タスク別ローディング表示を改善しました。
+- **学習言語向けバイリンガル取り込みと表裏入れ替え**: バイリンガル字幕の取り込みを学習言語向けに向き付け（`source_text` と `source_language` は保持）、SQLite（スキーマ v12）に `source_translation_language` を永続化し、コアおよび穴埋めカード生成で保存済み訳文の言語整合性を検証するようにしました。プリセットと検出言語が異なる場合はアイテムの検出言語を優先して保持し、学習詳細および穴埋めカード作成画面に **翻訳側を学習** と **左右を入れ替え** 操作を追加、さらに学習言語プリセットのフォールバック切り替えボタンと既定バッジ表示を整えました。
+- **12 時間制・24 時間制の時刻形式設定**: システム設定にクロスウィンドウ同期対応の **時刻の形式** 設定（システムに従う・12時間制・24時間制）を追加し、リアルタイム字幕、会話一覧・通知、学習受信トレイ／素材ブラウザ、および更新確認タイムスタンプ全体（4 ロケール対応）に統一適用しました。
+
+#### 不具合修正と改善
+
+- **解析スタイルの共通化と Rust Lint 修正**: 学習ワークスペースと字幕解析ポップオーバーで共有する `.learning-analysis`／`.learning-disclosure` スタイルを `styles/components/learning-analysis.css` に抽出し、`vrcs-core` の `validate_item_fields` 引数を `ItemFieldRefs` にまとめて `clippy::too_many_arguments` を解消しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.4.8...0.4.9](https://github.com/Dreaminko/VRCS/compare/0.4.8...0.4.9)
+
 ## [0.4.8] - 2026-12-04
 
 #### Features & Improvements
