@@ -22,6 +22,7 @@ import type { LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { conversationTime } from "../app/app-utils";
+import { useTimeFormat } from "../app/useTimeFormat";
 import type { ConversationIcon, ConversationSummary } from "./conversations";
 
 const ICONS: Record<ConversationIcon, LucideIcon> = {
@@ -75,6 +76,7 @@ export function ConversationRow({
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? "en-US";
+  const { timeFormatPreference } = useTimeFormat();
   const inputRef = useRef<HTMLInputElement>(null);
   const cancelEditRef = useRef(false);
 
@@ -150,7 +152,7 @@ export function ConversationRow({
             {active && <i aria-label={t("conversations.current")} />}
           </span>
           <span className="conversation-button-meta">
-            <time>{conversationTime(conversation.startedAt, locale, t("date.today"), t("date.yesterday"))}</time>
+            <time>{conversationTime(conversation.startedAt, locale, t("date.today"), t("date.yesterday"), timeFormatPreference)}</time>
             <span>{t("conversations.subtitleCount", { count: conversation.subtitleCount })}</span>
           </span>
         </button>
@@ -183,7 +185,14 @@ export function RailConversationButton({
   onHideTooltip: () => void;
 }) {
   const { t } = useTranslation();
-  const time = conversationTime(conversation.startedAt, locale, t("date.today"), t("date.yesterday"));
+  const { timeFormatPreference } = useTimeFormat();
+  const time = conversationTime(
+    conversation.startedAt,
+    locale,
+    t("date.today"),
+    t("date.yesterday"),
+    timeFormatPreference,
+  );
   const generating = conversation.titleStatus === "pending" || conversation.titleStatus === "running";
   const detail = generating ? `${time} · ${t("conversations.titleGenerating")}` : time;
   return (

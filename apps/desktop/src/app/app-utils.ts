@@ -1,6 +1,13 @@
 import type { TFunction } from "i18next";
 
-import { ApiError, formatApiErrorMessage } from "../core-client/api-error";
+import { ApiError, formatApiErrorMessage } from "../core-client/api-error.ts";
+import {
+  currentTimeFormatPreference,
+  resolveTimeFormat,
+  timeFormatIntlOptions,
+  type ResolvedTimeFormat,
+  type TimeFormatPreference,
+} from "./time-format.ts";
 
 const timeFormatters = new Map<string, Intl.DateTimeFormat>();
 const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -8,21 +15,29 @@ const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
 function getDateTimeFormatter(
   cache: Map<string, Intl.DateTimeFormat>,
   locale: string,
+  resolvedFormat: ResolvedTimeFormat,
   options: Intl.DateTimeFormatOptions,
 ): Intl.DateTimeFormat {
-  let formatter = cache.get(locale);
+  const key = `${locale}|${resolvedFormat}`;
+  let formatter = cache.get(key);
   if (!formatter) {
     formatter = new Intl.DateTimeFormat(locale, options);
     if (cache.size >= 32) cache.clear();
-    cache.set(locale, formatter);
+    cache.set(key, formatter);
   }
   return formatter;
 }
 
-export function timestamp(value: string, locale: string): string {
-  return getDateTimeFormatter(timeFormatters, locale, {
+export function timestamp(
+  value: string,
+  locale: string,
+  timeFormat: TimeFormatPreference = currentTimeFormatPreference(),
+): string {
+  const resolved = resolveTimeFormat(timeFormat);
+  return getDateTimeFormatter(timeFormatters, locale, resolved, {
     hour: "2-digit",
     minute: "2-digit",
+    ...timeFormatIntlOptions(resolved),
   }).format(new Date(value));
 }
 
@@ -123,19 +138,22 @@ export function conversationTime(
   locale: string,
   todayLabel: string,
   yesterdayLabel: string,
+  timeFormat: TimeFormatPreference = currentTimeFormatPreference(),
 ) {
   const date = new Date(value);
   const today = new Date();
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
   const sameDay = (left: Date, right: Date) => left.toDateString() === right.toDateString();
-  if (sameDay(date, today)) return `${todayLabel} ${timestamp(value, locale)}`;
-  if (sameDay(date, yesterday)) return `${yesterdayLabel} ${timestamp(value, locale)}`;
-  return getDateTimeFormatter(dateTimeFormatters, locale, {
+  if (sameDay(date, today)) return `${todayLabel} ${timestamp(value, locale, timeFormat)}`;
+  if (sameDay(date, yesterday)) return `${yesterdayLabel} ${timestamp(value, locale, timeFormat)}`;
+  const resolved = resolveTimeFormat(timeFormat);
+  return getDateTimeFormatter(dateTimeFormatters, locale, resolved, {
     month: "numeric",
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    ...timeFormatIntlOptions(resolved),
   }).format(date);
 }
 

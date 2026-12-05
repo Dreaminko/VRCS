@@ -1206,7 +1206,7 @@
 .learning-material-group:last-child { border-bottom: 0; }
 .learning-material-group > div > article:last-child { border-bottom: 0; }
 .learning-material-list article {
-  grid-template-columns: 20px 80px minmax(0, 1fr) auto;
+  grid-template-columns: 20px minmax(80px, max-content) minmax(0, 1fr) auto;
   gap: 12px;
   content-visibility: auto;
   contain-intrinsic-size: auto 76px;
@@ -1252,7 +1252,7 @@
   cursor: pointer;
   user-select: none;
 }
-.learning-material-meta time { padding-top: 0; font: 11px/1.4 var(--font-mono); }
+.learning-material-meta time { padding-top: 0; font: 11px/1.4 var(--font-mono); white-space: nowrap; }
 .learning-material-source {
   display: inline-grid;
   width: 18px;

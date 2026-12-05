@@ -1,3 +1,9 @@
+import {
+  currentTimeFormatPreference,
+  timeFormatIntlOptions,
+  type TimeFormatPreference,
+} from "../app/time-format.ts";
+
 export const KNOWN_UPDATE_ERROR_CODES = new Set([
   "unavailable",
   "busy",
@@ -675,17 +681,24 @@ export function formatPublishDate(iso: string | null | undefined, locale: string
   }
 }
 
-export function formatLastCheckedTime(timestamp: number | null | undefined, locale: string): string | null {
+export function formatLastCheckedTime(
+  timestamp: number | null | undefined,
+  locale: string,
+  timeFormat: TimeFormatPreference = currentTimeFormatPreference(),
+): string | null {
   if (!timestamp || !Number.isFinite(timestamp) || timestamp <= 0) return null;
+  const hourOptions = timeFormatIntlOptions(timeFormat);
   try {
     return new Intl.DateTimeFormat(locale || "en-US", {
       dateStyle: "medium",
       timeStyle: "short",
+      ...hourOptions,
     }).format(new Date(timestamp));
   } catch {
     return new Intl.DateTimeFormat("en-US", {
       dateStyle: "medium",
       timeStyle: "short",
+      ...hourOptions,
     }).format(new Date(timestamp));
   }
 }

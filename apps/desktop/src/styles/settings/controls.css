@@ -39,6 +39,7 @@
 .system-text-setting,
 .system-scale-setting,
 .system-theme-setting,
+.system-time-format-setting,
 .system-onboarding-setting {
   display: grid;
   grid-template-columns: minmax(140px, 1fr) minmax(180px, 280px);
@@ -47,14 +48,17 @@
   min-height: var(--settings-row-min-height);
   padding: 5px 4px;
 }
+.system-time-format-setting { grid-template-columns: minmax(140px, 1fr) auto; }
 .system-select-setting > div:first-child,
 .system-text-setting > div:first-child,
 .system-scale-setting > div:first-child,
-.system-theme-setting > div:first-child { display: grid; gap: 4px; }
+.system-theme-setting > div:first-child,
+.system-time-format-setting > div:first-child { display: grid; gap: 4px; }
 .system-select-setting strong,
 .system-text-setting strong,
 .system-scale-setting strong,
-.system-theme-setting strong { color: var(--text); font-size: var(--settings-text-label); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-label); }
+.system-theme-setting strong,
+.system-time-format-setting strong { color: var(--text); font-size: var(--settings-text-label); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-label); }
 .system-text-setting input {
   width: 100%;
   min-width: 0;
@@ -71,7 +75,8 @@
 .system-text-setting input:focus { outline: none; border-color: var(--primary); box-shadow: var(--control-focus-shadow); }
 
 .system-select-setting .field { min-width: 0; }
-.theme-toggle-group {
+.theme-toggle-group,
+.time-format-toggle-group {
   display: inline-flex;
   justify-self: end;
   gap: 2px;
@@ -80,7 +85,8 @@
   border-radius: var(--radius-sm);
   background: var(--surface-subtle);
 }
-.theme-toggle-group button {
+.theme-toggle-group button,
+.time-format-toggle-group button {
   display: inline-flex;
   min-height: var(--settings-control-compact-height);
   flex: 1 1 auto;
@@ -98,11 +104,16 @@
   white-space: nowrap;
   transition: background-color 140ms ease-out, color 140ms ease-out, transform 120ms ease-out;
 }
-.theme-toggle-group button:hover:not(:disabled) { color: var(--text); }
-.theme-toggle-group button:active:not(.active):not(:disabled) { transform: scale(0.97); }
-.theme-toggle-group button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
-.theme-toggle-group button:disabled { opacity: 0.48; cursor: not-allowed; }
-.theme-toggle-group button.active { color: var(--primary-ink); background: var(--surface-selected); box-shadow: var(--control-shadow); }
+.theme-toggle-group button:hover:not(:disabled),
+.time-format-toggle-group button:hover:not(:disabled) { color: var(--text); }
+.theme-toggle-group button:active:not(.active):not(:disabled),
+.time-format-toggle-group button:active:not(.active):not(:disabled) { transform: scale(0.97); }
+.theme-toggle-group button:focus-visible,
+.time-format-toggle-group button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.theme-toggle-group button:disabled,
+.time-format-toggle-group button:disabled { opacity: 0.48; cursor: not-allowed; }
+.theme-toggle-group button.active,
+.time-format-toggle-group button.active { color: var(--primary-ink); background: var(--surface-selected); box-shadow: var(--control-shadow); }
 .system-scale-input {
   display: grid;
   width: 128px;

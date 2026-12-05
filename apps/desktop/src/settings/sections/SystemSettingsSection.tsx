@@ -26,6 +26,7 @@ import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { FeatureSettingsCard } from "../system/FeatureSettingsCard";
 import { DownloadSourceSettings } from "../system/DownloadSourceSettings";
 import { ThemeSettings } from "../system/ThemeSettings";
+import { TimeFormatSettings } from "../system/TimeFormatSettings";
 import { SoftwareUpdateSettings } from "../../updates/SoftwareUpdateSettings";
 import type { AppUpdaterState } from "../../updates/useAppUpdater";
 import { ConversationTitleSettingsSection } from "./ConversationTitleSettingsSection";
@@ -197,6 +198,7 @@ export function SystemSettingsSection({
               ...current, storage: { ...current.storage, model_download_source: source },
             }))} />
           <ThemeSettings />
+          <TimeFormatSettings />
           <div className="system-scale-setting">
             <div>
               <strong>{t("settings.system.interfaceScale")}</strong>

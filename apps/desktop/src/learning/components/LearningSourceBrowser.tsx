@@ -19,6 +19,7 @@ import {
 
 import { conversationTime, timestamp } from "../../app/app-utils";
 import type { LookupOrigin } from "../../app/app-types";
+import { useTimeFormat } from "../../app/useTimeFormat";
 import { conversationViewKey } from "../../conversations/conversation-state";
 import type { ConversationSummary } from "../../conversations/conversations";
 import { useConversationTransition } from "../../conversations/useConversationTransition";
@@ -89,6 +90,7 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? "en-US";
+  const { timeFormatPreference } = useTimeFormat();
   const [language, setLanguage] = useState("all");
   const [range, setRange] = useState("all");
   const [source, setSource] = useState("all");
@@ -221,11 +223,11 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
       label: item.title,
       description: [
         item.id === activeConversationId ? t("conversations.current") : null,
-        conversationTime(item.startedAt, locale, t("date.today"), t("date.yesterday")),
+        conversationTime(item.startedAt, locale, t("date.today"), t("date.yesterday"), timeFormatPreference),
         t("conversations.subtitleCount", { count: item.subtitleCount }),
       ].filter(Boolean).join(" · "),
     })),
-    [activeConversationId, conversations, locale, t],
+    [activeConversationId, conversations, locale, t, timeFormatPreference],
   );
 
   return (
@@ -482,6 +484,7 @@ const LearningMaterialRow = memo(function LearningMaterialRow({
   onCollected: (item: LearningItem) => void;
 }) {
   const { t } = useTranslation();
+  const { timeFormatPreference } = useTimeFormat();
   const translationPartial = useTranslationPartials(subtitle.id)[0];
   const visibleTranslation = translationPartial ?? subtitle.translation_partial ?? subtitle.translations[0];
   const key = subtitleLearningKey(subtitle);
@@ -525,7 +528,7 @@ const LearningMaterialRow = memo(function LearningMaterialRow({
             <Headphones size={11} />
           )}
         </span>
-        <time>{timestamp(subtitle.created_at, locale)}</time>
+        <time>{timestamp(subtitle.created_at, locale, timeFormatPreference)}</time>
       </div>
       <div className="learning-material-copy">
         <p lang={contentLanguageTag(subtitle.language)} onMouseUp={() => void onSelect(subtitle.text, origin)}>{subtitle.text}</p>

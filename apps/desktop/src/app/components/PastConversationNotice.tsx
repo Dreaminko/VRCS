@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import type { ConversationSummary } from "../../conversations/conversations";
 import { conversationTime } from "../app-utils";
+import { useTimeFormat } from "../useTimeFormat";
 
 export function PastConversationNotice({
   conversation,
@@ -14,6 +15,7 @@ export function PastConversationNotice({
   onReturnCurrent: () => void;
 }) {
   const { t } = useTranslation();
+  const { timeFormatPreference } = useTimeFormat();
 
   return (
     <div className="conversation-history-notice">
@@ -25,6 +27,7 @@ export function PastConversationNotice({
             locale,
             t("date.today"),
             t("date.yesterday"),
+            timeFormatPreference,
           ),
         })}
       </span>

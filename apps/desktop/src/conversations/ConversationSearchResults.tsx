@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { conversationTime, timestamp } from "../app/app-utils";
 import { contentLanguageTag } from "../app/ui-language";
+import { useTimeFormat } from "../app/useTimeFormat";
 import type { SubtitleSearchHit } from "../subtitles/types";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 import { matchingConversationTitles, type ConversationSummary } from "./conversations";
@@ -36,6 +37,7 @@ export function ConversationSearchResults({
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? "en-US";
+  const { timeFormatPreference } = useTimeFormat();
 
   const titleMatches = useMemo(() => matchingConversationTitles(conversations, query), [conversations, query]);
 
@@ -48,7 +50,7 @@ export function ConversationSearchResults({
           <span className="conversation-search-result-meta"><strong>
             <HighlightedText text={conversation.title} query={query.trim()} />
           </strong>
-            <time>{conversationTime(conversation.startedAt, locale, t("date.today"), t("date.yesterday"))}</time>
+            <time>{conversationTime(conversation.startedAt, locale, t("date.today"), t("date.yesterday"), timeFormatPreference)}</time>
           </span>
         </button>)}
       </>}
@@ -77,7 +79,7 @@ export function ConversationSearchResults({
             >
               <span className="conversation-search-result-meta">
                 <strong>{conversation?.title ?? t("conversations.untitled")}</strong>
-                <time>{timestamp(hit.subtitle.created_at, locale)}</time>
+                <time>{timestamp(hit.subtitle.created_at, locale, timeFormatPreference)}</time>
               </span>
               <span
                 className="conversation-search-result-match"

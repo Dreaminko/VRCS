@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { timestamp } from "../../app/app-utils";
 import type { LookupOrigin } from "../../app/app-types";
 import { contentLanguageTag } from "../../app/ui-language";
+import { useTimeFormat } from "../../app/useTimeFormat";
 import { useTranslationPartials } from "../../core-client/realtime-state";
 import {
   subtitleCopyText,
@@ -73,6 +74,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? "en-US";
+  const { timeFormatPreference } = useTimeFormat();
   const source: SubtitleSource = subtitle.source ?? "speaker";
   const speaker = useSpeakerIdentity(subtitle.speaker);
   const mine = !isOtherPlayerSource(source);
@@ -215,10 +217,10 @@ export const SubtitleBubble = memo(function SubtitleBubble({
     >
       <div className="message-meta">
         {!mine && <MessageSourceIcon source={source} className="message-source-icon" chatboxLabel={t("chatbox.title")} />}
-        {mine && <time>{timestamp(subtitle.created_at, locale)}</time>}
+        {mine && <time>{timestamp(subtitle.created_at, locale, timeFormatPreference)}</time>}
         <span className="speaker-name">{source === "vrchat_chatbox" ? speaker?.display_name || t("live.speakerNumber", { number: (speaker?.index ?? 0) + 1 }) : source === "chatbox" ? playerName || t("chatbox.title") : mine ? playerName || t("live.microphoneMe") : speaker?.display_name || t("live.speakerOther")}</span>
         {source === "speaker" && speaker && !speaker.display_name && <span>{t(isAudioTrack(speaker) ? "live.trackNumber" : "live.speakerNumber", { number: speaker.index + 1 })}</span>}
-        {!mine && <time>{timestamp(subtitle.created_at, locale)}</time>}
+        {!mine && <time>{timestamp(subtitle.created_at, locale, timeFormatPreference)}</time>}
         {source === "microphone" && <MessageSourceIcon source={source} className="message-source-icon" chatboxLabel={t("chatbox.title")} />}
         {source === "chatbox" && <MessageSourceIcon source={source} className="message-source-icon" chatboxLabel={t("chatbox.title")} />}
       </div>

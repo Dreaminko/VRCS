@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { BookOpenText, RefreshCw, Search, Settings, X } from "lucide-react";
 
 import { timestamp } from "../../app/app-utils";
+import { useTimeFormat } from "../../app/useTimeFormat";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
@@ -297,6 +298,7 @@ const LearningItemRow = memo(function LearningItemRow({
   onSelect: (id: number) => void;
 }) {
   const { t } = useTranslation();
+  const { timeFormatPreference } = useTimeFormat();
   const title = item.selected_text || item.working_text.split(/\r?\n/, 1)[0]?.trim();
   const context = item.selected_text ? item.working_text : item.working_text.slice(title?.length ?? 0).trim();
   const preview = item.source_translation || context;
@@ -307,7 +309,7 @@ const LearningItemRow = memo(function LearningItemRow({
       <span className="learning-item-row-meta">
         <span>{t(`learning.kinds.${item.kind}`)}</span>
         <span className={`learning-status learning-status-${item.status}`}>{t(`learning.statuses.${item.status}`)}</span>
-        <time>{timestamp(item.updated_at, locale)}</time>
+        <time>{timestamp(item.updated_at, locale, timeFormatPreference)}</time>
       </span>
     </button>
   );

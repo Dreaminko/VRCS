@@ -11,10 +11,13 @@
   .osc-strategy-setting,
   .system-scale-setting,
   .system-theme-setting,
+  .system-time-format-setting,
   .system-features-mode-setting,
   .system-onboarding-setting { grid-template-columns: 1fr; gap: 8px; padding-block: 9px; }
   .system-scale-input { justify-self: start; }
-  .theme-toggle-group { justify-self: start; }
+  .theme-toggle-group,
+  .time-format-toggle-group { justify-self: start; }
+  .time-format-toggle-group { max-width: 100%; flex-wrap: wrap; }
   .system-features-mode-group { flex-wrap: wrap; }
   .system-onboarding-setting .secondary-button { justify-self: start; }
   .external-api-address-grid { grid-template-columns: 1fr; }

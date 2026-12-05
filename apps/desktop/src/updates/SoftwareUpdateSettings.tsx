@@ -2,6 +2,7 @@ import { ExternalLink, FileText, RefreshCw } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useTimeFormat } from "../app/useTimeFormat";
 import { PreferenceToggle } from "../settings/SettingsControls";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 import { openReleasePage } from "./app-updater";
@@ -33,6 +34,7 @@ export function SoftwareUpdateSettings({
   transcriptionRunning?: boolean;
 }) {
   const { t, i18n } = useTranslation();
+  const { timeFormatPreference } = useTimeFormat();
   const [changelogOpen, setChangelogOpen] = useState(false);
   const changelogButtonRef = useRef<HTMLButtonElement | null>(null);
   const busy = updater.preferenceSaving || updater.phase === "checking"
@@ -41,7 +43,7 @@ export function SoftwareUpdateSettings({
   const statusKey = updateStatusKey(updater);
   const canInstall = updater.buildInfo?.canInstall ?? false;
   const currentIsNightly = isNightlyVersion(updater.buildInfo?.version);
-  const lastCheckedText = formatLastCheckedTime(updater.lastCheckedAt, i18n.language);
+  const lastCheckedText = formatLastCheckedTime(updater.lastCheckedAt, i18n.language, timeFormatPreference);
   const available = updater.update;
   const isSkipped = Boolean(available && updater.skippedVersion === available.version);
 
