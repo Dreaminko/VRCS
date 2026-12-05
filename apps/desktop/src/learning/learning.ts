@@ -9,6 +9,7 @@ import type {
 } from "./types";
 import type { Subtitle } from "../subtitles/types";
 import { canonicalLanguageTag } from "../translation/translation-languages.ts";
+import { normalizeLearningLanguage } from "./language-control.ts";
 
 export const LEARNING_PAGE_SIZE = 50;
 
@@ -19,7 +20,11 @@ export function explanationLanguageForUiLocale(locale?: string): string {
 export function buildSubtitleLearningCapture(
   subtitles: Subtitle[],
   selectedIds?: Iterable<number>,
-  options: { mergeFragments?: boolean } = {},
+  options: {
+    mergeFragments?: boolean;
+    learningLanguage?: string | null;
+    explanationLanguage?: string | null;
+  } = {},
 ): LearningItemCreateInput | null {
   const selected = selectedIds ? new Set(selectedIds) : null;
   const ordered = subtitles
@@ -27,17 +32,70 @@ export function buildSubtitleLearningCapture(
     .sort(compareSubtitlesChronologically);
   if (!ordered.length) return null;
 
-  const languages = new Set(ordered.map((subtitle) => subtitle.language));
-  const translations = ordered
-    .map((subtitle) => {
-      const translation = subtitle.translations.at(-1);
-      return translation?.source_group ? "" : translation?.text.trim() ?? "";
-    })
+  const rawSourceLanguages = new Set(ordered.map((subtitle) => subtitle.language));
+  const rawSourceLanguage = rawSourceLanguages.size === 1 ? ordered[0]?.language ?? null : null;
+  const translationRows = ordered.map((subtitle) => {
+    const translation = subtitle.translations.at(-1);
+    return !translation || translation.source_group
+      ? null
+      : {
+        text: translation.text.trim(),
+        language: translation.target_language?.trim() || null,
+        source: subtitle.source ?? "speaker",
+      };
+  });
+  const translations = translationRows
+    .map((row) => row?.text ?? "")
     .filter(Boolean);
   const sourceText = options.mergeFragments
     ? combineLearningSubtitleText(ordered)
     : ordered.map((subtitle) => subtitle.text.trim()).filter(Boolean).join("\n");
   if (!sourceText) return null;
+
+  const hasAllTranslations = translationRows.every((row) => Boolean(row?.text));
+  const rawTranslationLanguages = new Set(translationRows.map((row) => row?.language ?? null));
+  const rawTranslationLanguage = hasAllTranslations && rawTranslationLanguages.size === 1
+    ? translationRows[0]?.language ?? null
+    : null;
+
+  const normSource = normalizeLearningLanguage(rawSourceLanguage);
+  const normTrans = normalizeLearningLanguage(rawTranslationLanguage);
+  const prefLearning = options.learningLanguage && options.learningLanguage !== "auto"
+    ? normalizeLearningLanguage(options.learningLanguage)
+    : null;
+  const prefNative = normalizeLearningLanguage(options.explanationLanguage);
+
+  const shouldFlip = Boolean(
+    hasAllTranslations
+    && normSource
+    && normTrans
+    && normSource !== normTrans
+    && (
+      (prefLearning && normTrans === prefLearning && normSource !== prefLearning)
+      || (!prefLearning && prefNative && normSource === prefNative && normTrans !== prefNative)
+    ),
+  );
+
+  if (shouldFlip) {
+    const flippedWorkingText = options.mergeFragments
+      ? joinTextFragments(translationRows.map((row) => ({
+        text: row!.text,
+        language: row!.language,
+        source: row!.source,
+      })))
+      : translations.join("\n");
+    return {
+      kind: ordered.length === 1 || options.mergeFragments ? "sentence" : "excerpt",
+      source_text: sourceText,
+      working_text: flippedWorkingText,
+      selected_text: null,
+      source_translation: sourceText,
+      source_language: rawTranslationLanguage,
+      source_translation_language: rawSourceLanguage,
+      source_subtitle_ids: ordered.map((subtitle) => subtitle.id as number),
+      dictionary_entries: [],
+    };
+  }
 
   return {
     kind: ordered.length === 1 || options.mergeFragments ? "sentence" : "excerpt",
@@ -45,7 +103,8 @@ export function buildSubtitleLearningCapture(
     working_text: sourceText,
     selected_text: null,
     source_translation: translations.length ? translations.join("\n") : null,
-    source_language: languages.size === 1 ? ordered[0]?.language ?? null : null,
+    source_language: rawSourceLanguage,
+    source_translation_language: translations.length ? rawTranslationLanguage : null,
     source_subtitle_ids: ordered.map((subtitle) => subtitle.id as number),
     dictionary_entries: [],
   };
@@ -59,6 +118,7 @@ export function buildLookupLearningCapture(lookup: Lookup): LearningItemCreateIn
     selected_text: lookup.term.trim() || null,
     source_translation: lookup.origin?.translation?.trim() || null,
     source_language: lookup.origin?.language ?? lookup.entries[0]?.language ?? null,
+    source_translation_language: lookup.origin?.translationLanguage ?? null,
     source_subtitle_ids: lookup.origin?.id === null || lookup.origin?.id === undefined
       ? []
       : [lookup.origin.id],
@@ -128,10 +188,20 @@ export function learningItemCaptureKeys(item: LearningItem): string[] {
 }
 
 function combineLearningSubtitleText(subtitles: Subtitle[]): string {
-  const rows = subtitles.map((subtitle) => ({
+  return joinTextFragments(subtitles.map((subtitle) => ({
     text: subtitle.text.trim(),
-    language: subtitle.language?.trim().toLowerCase().split(/[-_]/)[0] ?? "",
+    language: subtitle.language,
     source: subtitle.source ?? "speaker",
+  })));
+}
+
+function joinTextFragments(
+  fragments: readonly { text: string; language: string | null; source: string }[],
+): string {
+  const rows = fragments.map((fragment) => ({
+    text: fragment.text.trim(),
+    language: fragment.language?.trim().toLowerCase().split(/[-_]/)[0] ?? "",
+    source: fragment.source,
   })).filter((row) => row.text);
   if (!rows.length) return "";
   const first = rows[0]!;

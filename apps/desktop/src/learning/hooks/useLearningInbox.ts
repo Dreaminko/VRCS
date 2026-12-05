@@ -21,6 +21,7 @@ import type {
   LearningCardType,
   LearningItem,
   LearningItemKind,
+  LearningItemPatchInput,
   LearningItemStatus,
   StreamingLearningAnalysis,
 } from "../types";
@@ -242,12 +243,17 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     }
   }, [applyItem, t]);
 
-  const updateWorkingText = useCallback((itemId: number, workingText: string) => runItemAction(
+  const patchItem = useCallback((itemId: number, patch: LearningItemPatchInput) => runItemAction(
     itemId,
     "save",
-    () => learningApi.updateLearningItem(itemId, { working_text: workingText }),
+    () => learningApi.updateLearningItem(itemId, patch),
     "errors.learning.save",
   ), [runItemAction]);
+
+  const updateWorkingText = useCallback(
+    (itemId: number, workingText: string) => patchItem(itemId, { working_text: workingText }),
+    [patchItem],
+  );
 
   const analyze = useCallback((itemId: number, input: LearningAnalysisInput) => {
     if (itemBusyRef.current.has(itemId)) {
@@ -444,6 +450,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     streamingAnalysisByItem,
     isItemBusy,
     applyItem,
+    patchItem,
     updateWorkingText,
     analyze,
     cancelAnalysis,
@@ -475,6 +482,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     loadMore,
     loading,
     loadingMore,
+    patchItem,
     reload,
     restoreItem,
     saveDraft,

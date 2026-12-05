@@ -1,3 +1,4 @@
+import { isSourceTranslationUsable } from "./language-control.ts";
 import type {
   FillBlankAlignment,
   FillBlankCardData,
@@ -158,18 +159,24 @@ function tokensFromBreakdownSegments(
 }
 
 export function buildLocalPrepareFallback(
-  item: Pick<LearningItem, "analysis" | "analysis_stale" | "source_translation">,
+  item: Pick<LearningItem, "analysis" | "analysis_stale" | "source_translation"> & {
+    source_language?: string | null;
+    source_translation_language?: string | null;
+  },
   workingText: string,
   nativeText: string,
   speakingLanguage?: string | null,
   explanationLanguage?: string | null,
 ): FillBlankPrepareResponse {
   const learningSentence = workingText.trim();
+  const usableTranslation = !explanationLanguage
+    || isSourceTranslationUsable(item, speakingLanguage, explanationLanguage)
+    ? item.source_translation?.trim() || ""
+    : "";
   const resolvedNative = (
     nativeText.trim()
     || (!item.analysis_stale ? item.analysis?.sentence_translation?.trim() : "")
-    || item.source_translation?.trim()
-    || ""
+    || usableTranslation
   );
   const analysisSegments = !item.analysis_stale && item.analysis?.task_type === "word_for_word_breakdown"
     ? item.analysis.segments

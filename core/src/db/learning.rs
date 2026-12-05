@@ -87,10 +87,10 @@ impl Database {
         transaction.execute(
             "INSERT INTO learning_items(
                  kind, status, source_text, working_text, selected_text,
-                 source_translation, source_language, source_subtitle_ids,
-                 dictionary_entries, analysis, draft, anki_note_id,
+                 source_translation, source_language, source_translation_language,
+                 source_subtitle_ids, dictionary_entries, analysis, draft, anki_note_id,
                  created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)",
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)",
             params![
                 input.kind.as_str(),
                 LearningStatus::Collected.as_str(),
@@ -99,6 +99,7 @@ impl Database {
                 input.selected_text,
                 input.source_translation,
                 input.source_language,
+                input.source_translation_language,
                 subtitle_ids,
                 dictionary_entries,
                 created_at,
@@ -214,12 +215,28 @@ impl Database {
             return Ok(None);
         };
         ensure_learning_item_editable(&item)?;
+        let mut content_changed = false;
         if let Some(working_text) = patch.working_text {
             if working_text != item.working_text {
-                item.analysis_stale = item.analysis.is_some();
-                item.draft_stale = item.draft.is_some();
+                content_changed = true;
             }
             item.working_text = working_text;
+        }
+        if let Some(source_translation) = patch.source_translation {
+            item.source_translation = source_translation;
+        }
+        if let Some(source_language) = patch.source_language {
+            if source_language != item.source_language {
+                content_changed = true;
+            }
+            item.source_language = source_language;
+        }
+        if let Some(source_translation_language) = patch.source_translation_language {
+            item.source_translation_language = source_translation_language;
+        }
+        if content_changed {
+            item.analysis_stale = item.analysis.is_some();
+            item.draft_stale = item.draft.is_some();
         }
         if let Some(draft) = patch.draft {
             item.mark_anki_sync_pending_if_changed(draft.as_ref());
@@ -371,9 +388,9 @@ impl Database {
         self.conn.execute(
             "UPDATE learning_items SET
                  kind = ?, status = ?, source_text = ?, working_text = ?, selected_text = ?,
-                 source_translation = ?, source_language = ?, source_subtitle_ids = ?,
-                 dictionary_entries = ?, analysis = ?, draft = ?, anki_note_id = ?,
-                 anki_sync_pending = ?, created_at = ?, updated_at = ?,
+                 source_translation = ?, source_language = ?, source_translation_language = ?,
+                 source_subtitle_ids = ?, dictionary_entries = ?, analysis = ?, draft = ?,
+                 anki_note_id = ?, anki_sync_pending = ?, created_at = ?, updated_at = ?,
                  analysis_stale = ?, draft_stale = ?
              WHERE id = ?",
             params![
@@ -384,6 +401,7 @@ impl Database {
                 item.selected_text,
                 item.source_translation,
                 item.source_language,
+                item.source_translation_language,
                 subtitle_ids,
                 dictionary_entries,
                 analysis,
@@ -427,7 +445,7 @@ fn learning_item_select() -> &'static str {
     "SELECT id, kind, status, source_text, working_text, selected_text,
             source_translation, source_language, source_subtitle_ids,
             dictionary_entries, analysis, draft, anki_note_id, created_at, updated_at,
-            anki_sync_pending, analysis_stale, draft_stale
+            anki_sync_pending, analysis_stale, draft_stale, source_translation_language
      FROM learning_items"
 }
 
@@ -447,6 +465,7 @@ fn learning_item_from_row(row: &Row<'_>) -> rusqlite::Result<LearningItem> {
         selected_text: row.get(5)?,
         source_translation: row.get(6)?,
         source_language: row.get(7)?,
+        source_translation_language: row.get(18)?,
         source_subtitle_ids: serde_json::from_str(&source_subtitle_ids)
             .map_err(|error| data_error(8, error.to_string()))?,
         dictionary_entries: serde_json::from_str(&dictionary_entries)
@@ -517,6 +536,7 @@ mod tests {
             selected_text: Some("食べる".into()),
             source_translation: Some("The cat eats fish".into()),
             source_language: Some("ja".into()),
+            source_translation_language: Some("en".into()),
             source_subtitle_ids: subtitle_ids,
             dictionary_entries: vec![DictionaryEntry {
                 term: "食べる".into(),
@@ -543,6 +563,9 @@ mod tests {
                 created.id,
                 PatchLearningItem {
                     working_text: Some("魚を食べる".into()),
+                    source_translation: None,
+                    source_language: None,
+                    source_translation_language: None,
                     draft: None,
                 },
             )
@@ -654,6 +677,9 @@ mod tests {
                 item.id,
                 PatchLearningItem {
                     working_text: Some(item.working_text.clone()),
+                    source_translation: None,
+                    source_language: None,
+                    source_translation_language: None,
                     draft: None,
                 },
             )
@@ -666,6 +692,9 @@ mod tests {
                 item.id,
                 PatchLearningItem {
                     working_text: Some("New working text".into()),
+                    source_translation: None,
+                    source_language: None,
+                    source_translation_language: None,
                     draft: None,
                 },
             )
@@ -698,6 +727,9 @@ mod tests {
                 item.id,
                 PatchLearningItem {
                     working_text: None,
+                    source_translation: None,
+                    source_language: None,
+                    source_translation_language: None,
                     draft: Some(Some(draft)),
                 },
             )
@@ -783,6 +815,9 @@ mod tests {
                 item.id,
                 PatchLearningItem {
                     working_text: None,
+                    source_translation: None,
+                    source_language: None,
+                    source_translation_language: None,
                     draft: Some(Some(updated_draft)),
                 },
             )
@@ -835,6 +870,9 @@ mod tests {
                 item.id,
                 PatchLearningItem {
                     working_text: Some("Updated text".into()),
+                    source_translation: None,
+                    source_language: None,
+                    source_translation_language: None,
                     draft: None,
                 },
             )
@@ -865,6 +903,9 @@ mod tests {
                 item.id,
                 PatchLearningItem {
                     working_text: None,
+                    source_translation: None,
+                    source_language: None,
+                    source_translation_language: None,
                     draft: Some(Some(edited.clone())),
                 },
             )
@@ -898,6 +939,9 @@ mod tests {
                 item.id,
                 PatchLearningItem {
                     working_text: None,
+                    source_translation: None,
+                    source_language: None,
+                    source_translation_language: None,
                     draft: Some(Some(edited.clone())),
                 },
             )
@@ -920,6 +964,9 @@ mod tests {
                 item.id,
                 PatchLearningItem {
                     working_text: Some("Changed during export".into()),
+                    source_translation: None,
+                    source_language: None,
+                    source_translation_language: None,
                     draft: None,
                 },
             )
@@ -1009,5 +1056,50 @@ mod tests {
         assert!(database.delete_learning_item(sentence.id).unwrap());
         assert!(database.delete_learning_item(excerpt.id).unwrap());
         assert!(database.learning_capture_keys().unwrap().is_empty());
+    }
+
+    #[test]
+    fn source_translation_language_persists_and_swap_patch_marks_stale() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut database = Database::open(&directory.path().join("swap.db")).unwrap();
+        let item = database
+            .create_learning_item(CreateLearningItem {
+                kind: LearningKind::Sentence,
+                source_text: "Figure out how to do it.".into(),
+                working_text: None,
+                selected_text: None,
+                source_translation: Some("어떻게 하는지 찾아내라.".into()),
+                source_language: Some("en".into()),
+                source_translation_language: Some("ko".into()),
+                source_subtitle_ids: vec![1],
+                dictionary_entries: Vec::new(),
+            })
+            .unwrap();
+        assert_eq!(item.source_translation_language.as_deref(), Some("ko"));
+        let analyzed = database
+            .save_learning_analysis(&item, analysis())
+            .unwrap()
+            .unwrap();
+        let swapped = database
+            .patch_learning_item(
+                analyzed.id,
+                PatchLearningItem {
+                    working_text: Some("어떻게 하는지 찾아내라.".into()),
+                    source_translation: Some(Some("Figure out how to do it.".into())),
+                    source_language: Some(Some("ko".into())),
+                    source_translation_language: Some(Some("en".into())),
+                    draft: None,
+                },
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(swapped.working_text, "어떻게 하는지 찾아내라.");
+        assert_eq!(
+            swapped.source_translation.as_deref(),
+            Some("Figure out how to do it.")
+        );
+        assert_eq!(swapped.source_language.as_deref(), Some("ko"));
+        assert_eq!(swapped.source_translation_language.as_deref(), Some("en"));
+        assert!(swapped.analysis_stale);
     }
 }

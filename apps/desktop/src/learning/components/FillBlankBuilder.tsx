@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { Dices, RefreshCw, RotateCcw, Shuffle, Sparkles, X } from "lucide-react";
+import { ArrowLeftRight, Dices, RefreshCw, RotateCcw, Shuffle, Sparkles, X } from "lucide-react";
 
 import { localizedLanguageName } from "../../translation/translation-languages";
 import { localizedError } from "../../app/app-utils";
+import { buildSwapItemTextPatch } from "../language-control";
 import {
   DEFAULT_FILL_BLANK_CHOICE_COUNT,
   MAX_FILL_BLANK_CHOICES,
@@ -314,6 +315,31 @@ export function FillBlankBuilder({
     applyDraftTransformation((data) => shuffleFillBlankCardData(data));
   };
 
+  const swapPatch = item.kind !== "word"
+    ? buildSwapItemTextPatch(
+      item,
+      workingText,
+      prepared.native_sentence,
+      workspace.preferences.defaultSpeakingLanguage,
+      explanationLanguage,
+    )
+    : null;
+
+  const handleSwapSides = async () => {
+    if (disabled || !swapPatch) return;
+    const saved = await workspace.patchItem(item.id, swapPatch);
+    if (!saved) return;
+    workspace.editItem(item.id, {
+      workingText: undefined,
+      speakingLanguage: undefined,
+      explanationLanguage: undefined,
+    });
+    setManualNativeText("");
+    setAiPrepared(null);
+    setPendingNativeTexts([]);
+    setSelectedLearningIds(new Set());
+  };
+
   const learningLanguageName = speakingLanguage
     ? localizedLanguageName(speakingLanguage, locale)
     : t("learning.ai.autoSpeaking");
@@ -448,6 +474,17 @@ export function FillBlankBuilder({
             >
               <Shuffle size={14} aria-hidden="true" />
               {t("learning.card.fillBlank.shuffleChoices")}
+            </button>
+          )}
+          {swapPatch && (
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={disabled}
+              onClick={() => void handleSwapSides()}
+            >
+              <ArrowLeftRight size={14} aria-hidden="true" />
+              {t("learning.card.fillBlank.swapSides")}
             </button>
           )}
         </div>

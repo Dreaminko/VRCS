@@ -25,9 +25,12 @@ const MAX_FILL_BLANK_PREPARE_CACHE = 64;
 
 export function useLearningWorkspace(active: boolean, ready = active, settings?: Settings | null) {
   const { t, i18n } = useTranslation();
-  const inbox = useLearningInbox(active, ready);
-  const capture = useLearningCapture(ready, inbox.applyItem);
   const ai = useLearningAiConfiguration(settings);
+  const inbox = useLearningInbox(active, ready);
+  const capture = useLearningCapture(ready, inbox.applyItem, {
+    learningLanguage: ai.preferences.defaultSpeakingLanguage,
+    explanationLanguage: ai.preferences.explanationLanguage,
+  });
   const [itemEdits, setItemEdits] = useState<Record<number, LearningItemEdits>>({});
   const prepareCacheRef = useRef(new Map<string, FillBlankPrepareResponse>());
   const editItem = useCallback((itemId: number, patch: LearningItemEdits) => {
@@ -261,6 +264,7 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     collectSubtitle: capture.collectSubtitle,
     collectSubtitles: capture.collectSubtitles,
     collectLookup: capture.collectLookup,
+    patchItem: inbox.patchItem,
     updateWorkingText: inbox.updateWorkingText,
     analyze,
     cancelAnalysis: inbox.cancelAnalysis,

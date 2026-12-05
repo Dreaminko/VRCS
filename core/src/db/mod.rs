@@ -25,7 +25,7 @@ const SEED_ENTRIES: [(&str, &str, &str); 4] = [
     ("ありがとう", "ja", "谢谢"),
 ];
 
-const LATEST_SCHEMA_VERSION: u32 = 11;
+const LATEST_SCHEMA_VERSION: u32 = 12;
 
 const MIGRATION_1_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS subtitles (
@@ -329,6 +329,18 @@ impl Database {
                      ON subtitles(json_extract(speaker, '$.id')) WHERE speaker IS NOT NULL;",
             )?;
             transaction.pragma_update(None, "user_version", 11)?;
+            transaction.commit()?;
+        }
+
+        if version < 12 {
+            let transaction = self.conn.transaction()?;
+            ensure_column(
+                &transaction,
+                "learning_items",
+                "source_translation_language",
+                "TEXT",
+            )?;
+            transaction.pragma_update(None, "user_version", 12)?;
             transaction.commit()?;
         }
 

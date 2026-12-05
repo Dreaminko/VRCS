@@ -169,3 +169,63 @@ test("a sentence capture does not mislabel a shared group translation as its own
   assert.equal(capture?.source_text, "Hello.");
   assert.equal(capture?.source_translation, null);
 });
+
+test("orients bilingual subtitle capture toward the learning language while keeping source_text", () => {
+  const selfSpoken = subtitle({
+    id: 42,
+    text: "Figure out how to do it.",
+    language: "en",
+    source: "microphone",
+    created_at: "2026-01-01T00:00:00Z",
+    translations: [{
+      text: "어떻게 하는지 찾아내라.",
+      source_language: "en",
+      target_language: "ko",
+      provider: "openai",
+      model: null,
+      created_at: "2026-01-01T00:00:00Z",
+    }],
+  });
+
+  const flippedByLearning = buildSubtitleLearningCapture([selfSpoken], undefined, {
+    learningLanguage: "ko",
+    explanationLanguage: "en",
+  });
+  assert.equal(flippedByLearning?.source_text, "Figure out how to do it.");
+  assert.equal(flippedByLearning?.working_text, "어떻게 하는지 찾아내라.");
+  assert.equal(flippedByLearning?.source_language, "ko");
+  assert.equal(flippedByLearning?.source_translation, "Figure out how to do it.");
+  assert.equal(flippedByLearning?.source_translation_language, "en");
+
+  const flippedByAuto = buildSubtitleLearningCapture([selfSpoken], undefined, {
+    learningLanguage: "auto",
+    explanationLanguage: "en",
+  });
+  assert.equal(flippedByAuto?.working_text, "어떻게 하는지 찾아내라.");
+  assert.equal(flippedByAuto?.source_language, "ko");
+  assert.equal(flippedByAuto?.source_translation_language, "en");
+
+  const otherSpoken = subtitle({
+    id: 43,
+    text: "어떻게 하는지 찾아내라.",
+    language: "ko",
+    source: "speaker",
+    created_at: "2026-01-01T00:00:01Z",
+    translations: [{
+      text: "Figure out how to do it.",
+      source_language: "ko",
+      target_language: "en",
+      provider: "openai",
+      model: null,
+      created_at: "2026-01-01T00:00:01Z",
+    }],
+  });
+  const unflipped = buildSubtitleLearningCapture([otherSpoken], undefined, {
+    learningLanguage: "ko",
+    explanationLanguage: "en",
+  });
+  assert.equal(unflipped?.working_text, "어떻게 하는지 찾아내라.");
+  assert.equal(unflipped?.source_language, "ko");
+  assert.equal(unflipped?.source_translation, "Figure out how to do it.");
+  assert.equal(unflipped?.source_translation_language, "en");
+});

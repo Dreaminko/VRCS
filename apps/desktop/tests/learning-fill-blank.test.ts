@@ -245,3 +245,21 @@ test("persists fillBlank preferences with clamped choice counts and default off 
     choiceCount: 1,
   });
 });
+
+test("local fallback ignores mismatched source_translation_language", () => {
+  const prepared = buildLocalPrepareFallback(
+    {
+      source_translation: "어떻게 하는지 찾아내라.",
+      source_language: "en",
+      source_translation_language: "ko",
+      analysis_stale: false,
+      analysis: null,
+    },
+    "Figure out how to do it.",
+    "",
+    "en",
+    "en",
+  );
+  assert.equal(prepared.native_sentence, "");
+  assert.deepEqual(prepared.native_tokens, []);
+});

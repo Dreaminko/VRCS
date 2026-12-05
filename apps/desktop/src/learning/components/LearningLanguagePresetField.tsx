@@ -80,26 +80,32 @@ export function LearningLanguagePresetField({
     if (code !== defaultLanguage) onChange(languages, code);
   };
 
+  const isFallbackDefault = defaultLanguage === fallbackValue;
+
   return (
     <section className="translation-route-group learning-language-preset-field" ref={animatedList.bindContainerRef}>
       <header className="translation-route-group-header learning-route-group-header">
-        <div>
+        <div className="learning-route-group-title-row">
           <strong>{label}</strong>
-          {hint && <small>{hint}</small>}
+          {languages.length > 0 && (
+            <button
+              className={`learning-route-fallback${isFallbackDefault ? " is-active" : ""}`}
+              type="button"
+              aria-pressed={isFallbackDefault}
+              onClick={() => setDefault(fallbackValue)}
+            >
+              {fallbackLabel}
+            </button>
+          )}
         </div>
-        {languages.length > 0 && defaultLanguage !== fallbackValue && (
-          <button
-            className="asr-language-clear"
-            type="button"
-            onClick={() => setDefault(fallbackValue)}
-          >
-            {fallbackLabel}
-          </button>
-        )}
+        {hint && <small>{hint}</small>}
       </header>
       <div className="translation-route-list">
         {languages.length === 0 ? (
-          <div className="learning-route-empty">{fallbackLabel}</div>
+          <div className="learning-route-empty">
+            <span>{fallbackLabel}</span>
+            <span className="learning-route-empty-badge">{t("learning.ai.defaultBadge")}</span>
+          </div>
         ) : (
           languages.map((code, index) => {
             const isDefault = defaultLanguage === code;

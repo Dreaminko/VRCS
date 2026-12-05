@@ -21,6 +21,10 @@ import type { Subtitle } from "../../subtitles/types";
 export function useLearningCapture(
   ready: boolean,
   onCollected: (item: LearningItem) => void,
+  languagePreferences?: {
+    learningLanguage?: string | null;
+    explanationLanguage?: string | null;
+  },
 ) {
   const { t } = useTranslation();
   const [error, setError] = useState("");
@@ -79,9 +83,12 @@ export function useLearningCapture(
   }, [onCollected, t]);
 
   const collectSubtitle = useCallback((subtitle: Subtitle) => {
-    const input = buildSubtitleLearningCapture([subtitle]);
+    const input = buildSubtitleLearningCapture([subtitle], undefined, {
+      learningLanguage: languagePreferences?.learningLanguage,
+      explanationLanguage: languagePreferences?.explanationLanguage,
+    });
     return input ? collectCapture(input, subtitleLearningKey(subtitle)) : Promise.resolve(null);
-  }, [collectCapture]);
+  }, [collectCapture, languagePreferences?.explanationLanguage, languagePreferences?.learningLanguage]);
 
   const collectSubtitles = useCallback((
     subtitles: Subtitle[],
@@ -89,11 +96,15 @@ export function useLearningCapture(
     options: { mergeFragments?: boolean } = {},
   ) => {
     const selectedIds = [...ids];
-    const input = buildSubtitleLearningCapture(subtitles, selectedIds, options);
+    const input = buildSubtitleLearningCapture(subtitles, selectedIds, {
+      ...options,
+      learningLanguage: languagePreferences?.learningLanguage,
+      explanationLanguage: languagePreferences?.explanationLanguage,
+    });
     return input
       ? collectCapture(input, subtitleSelectionLearningKey(selectedIds))
       : Promise.resolve(null);
-  }, [collectCapture]);
+  }, [collectCapture, languagePreferences?.explanationLanguage, languagePreferences?.learningLanguage]);
 
   const collectLookup = useCallback((lookup: Lookup) => (
     collectCapture(buildLookupLearningCapture(lookup), lookupLearningKey(lookup))

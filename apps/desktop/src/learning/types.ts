@@ -230,6 +230,7 @@ export interface LearningItem {
   selected_text: string | null;
   source_translation: string | null;
   source_language: string | null;
+  source_translation_language?: string | null;
   source_subtitle_ids: number[];
   dictionary_entries: DictionaryEntry[];
   analysis: LearningAnalysis | null;
@@ -249,12 +250,16 @@ export interface LearningItemCreateInput {
   selected_text: string | null;
   source_translation: string | null;
   source_language: string | null;
+  source_translation_language?: string | null;
   source_subtitle_ids: number[];
   dictionary_entries: DictionaryEntry[];
 }
 
 export interface LearningItemPatchInput {
   working_text?: string;
+  source_translation?: string | null;
+  source_language?: string | null;
+  source_translation_language?: string | null;
   draft?: LearningCardDraft | null;
 }
 

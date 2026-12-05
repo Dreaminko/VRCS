@@ -1013,6 +1013,8 @@ pub struct LearningItem {
     pub selected_text: Option<String>,
     pub source_translation: Option<String>,
     pub source_language: Option<String>,
+    #[serde(default)]
+    pub source_translation_language: Option<String>,
     pub source_subtitle_ids: Vec<i64>,
     pub dictionary_entries: Vec<DictionaryEntry>,
     pub analysis: Option<LearningAnalysis>,
@@ -1072,6 +1074,7 @@ impl LearningItem {
             self.selected_text.as_deref(),
             self.source_translation.as_deref(),
             self.source_language.as_deref(),
+            self.source_translation_language.as_deref(),
             &self.source_subtitle_ids,
             &self.dictionary_entries,
         )?;
@@ -1104,6 +1107,8 @@ pub struct CreateLearningItem {
     #[serde(default)]
     pub source_language: Option<String>,
     #[serde(default)]
+    pub source_translation_language: Option<String>,
+    #[serde(default)]
     pub source_subtitle_ids: Vec<i64>,
     #[serde(default)]
     pub dictionary_entries: Vec<DictionaryEntry>,
@@ -1126,6 +1131,7 @@ impl CreateLearningItem {
             self.selected_text.as_deref(),
             self.source_translation.as_deref(),
             self.source_language.as_deref(),
+            self.source_translation_language.as_deref(),
             &self.source_subtitle_ids,
             &self.dictionary_entries,
         )
@@ -1138,16 +1144,48 @@ pub struct PatchLearningItem {
     #[serde(default, deserialize_with = "deserialize_present_value")]
     pub working_text: Option<String>,
     #[serde(default, deserialize_with = "deserialize_present_option")]
+    pub source_translation: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_present_option")]
+    pub source_language: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_present_option")]
+    pub source_translation_language: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_present_option")]
     pub draft: Option<Option<LearningCardDraft>>,
 }
 
 impl PatchLearningItem {
     pub fn validate(&self) -> Result<(), String> {
-        if self.working_text.is_none() && self.draft.is_none() {
+        if self.working_text.is_none()
+            && self.source_translation.is_none()
+            && self.source_language.is_none()
+            && self.source_translation_language.is_none()
+            && self.draft.is_none()
+        {
             return Err("Learning item patch must contain at least one supported field".into());
         }
         if let Some(working_text) = &self.working_text {
             validate_text("working_text", working_text, 1, MAX_ITEM_TEXT_CHARS)?;
+        }
+        if let Some(source_translation) = &self.source_translation {
+            validate_optional_text(
+                "source_translation",
+                source_translation.as_deref(),
+                MAX_ITEM_TEXT_CHARS,
+            )?;
+        }
+        if let Some(source_language) = &self.source_language {
+            validate_optional_text(
+                "source_language",
+                source_language.as_deref(),
+                MAX_LANGUAGE_CHARS,
+            )?;
+        }
+        if let Some(source_translation_language) = &self.source_translation_language {
+            validate_optional_text(
+                "source_translation_language",
+                source_translation_language.as_deref(),
+                MAX_LANGUAGE_CHARS,
+            )?;
         }
         if let Some(Some(draft)) = &self.draft {
             draft.validate()?;
@@ -1833,7 +1871,9 @@ impl LearningService {
                 item.current_analysis()
                     .and_then(|value| non_empty(value.sentence_translation.as_deref()))
             })
-            .or_else(|| non_empty(item.source_translation.as_deref()));
+            .or_else(|| {
+                usable_source_translation(item, effective_speaking, &request.explanation_language)
+            });
         let (instructions, input) =
             fill_blank_prepare_prompt(item, request, effective_speaking, known_native);
         let llm_request = LlmRequest {
@@ -1904,12 +1944,18 @@ impl LearningService {
         let (profile, api_key) = resolve_generation_profile(profiles, &request.profile_id).await?;
         let deadline = Instant::now() + Duration::from_millis(profile.timeout_ms);
         let learning_sentence = item.working_text.trim();
+        let effective_speaking = request
+            .speaking_language
+            .as_deref()
+            .or(item.source_language.as_deref());
         let known_native = non_empty(request.native_sentence.as_deref())
             .or_else(|| {
                 item.current_analysis()
                     .and_then(|value| non_empty(value.sentence_translation.as_deref()))
             })
-            .or_else(|| non_empty(item.source_translation.as_deref()));
+            .or_else(|| {
+                usable_source_translation(item, effective_speaking, &request.explanation_language)
+            });
 
         let preset_blanks = if request.blanks.is_empty() {
             None
@@ -1919,10 +1965,6 @@ impl LearningService {
             Some(sorted)
         };
 
-        let effective_speaking = request
-            .speaking_language
-            .as_deref()
-            .or(item.source_language.as_deref());
         let (instructions, input) = fill_blank_generate_prompt(
             item,
             request,
@@ -3651,6 +3693,44 @@ fn selection_query_prompt(request: &SelectionQueryRequest) -> (String, String) {
     (instructions, payload.to_string())
 }
 
+fn canonical_language_bucket(tag: &str) -> String {
+    let normalized = tag.trim().to_ascii_lowercase().replace('_', "-");
+    match normalized.as_str() {
+        "zh" | "zh-cn" | "zh-sg" | "zh-hans" => "zh-hans".to_owned(),
+        "zh-tw" | "zh-hk" | "zh-mo" | "zh-hant" => "zh-hant".to_owned(),
+        _ => normalized.split('-').next().unwrap_or("").to_owned(),
+    }
+}
+
+fn language_matches(left: &str, right: &str) -> bool {
+    let a = canonical_language_bucket(left);
+    let b = canonical_language_bucket(right);
+    !a.is_empty() && a == b
+}
+
+fn usable_source_translation<'a>(
+    item: &'a LearningItem,
+    speaking_language: Option<&str>,
+    explanation_language: &str,
+) -> Option<&'a str> {
+    let translation = non_empty(item.source_translation.as_deref())?;
+    if let Some(tl) = non_empty(item.source_translation_language.as_deref()) {
+        if !language_matches(tl, explanation_language) {
+            return None;
+        }
+        return Some(translation);
+    }
+    if let Some(source_lang) = non_empty(item.source_language.as_deref())
+        && language_matches(source_lang, explanation_language)
+        && speaking_language
+            .and_then(|lang| non_empty(Some(lang)))
+            .is_some_and(|speaking| !language_matches(speaking, explanation_language))
+    {
+        return None;
+    }
+    Some(translation)
+}
+
 fn truncate_card_term(value: &str, max_chars: usize) -> String {
     let trimmed = value.trim();
     if trimmed.chars().count() <= max_chars {
@@ -3812,6 +3892,7 @@ fn validate_item_fields(
     selected_text: Option<&str>,
     source_translation: Option<&str>,
     source_language: Option<&str>,
+    source_translation_language: Option<&str>,
     source_subtitle_ids: &[i64],
     dictionary_entries: &[DictionaryEntry],
 ) -> Result<(), String> {
@@ -3824,6 +3905,11 @@ fn validate_item_fields(
         MAX_ITEM_TEXT_CHARS,
     )?;
     validate_optional_text("source_language", source_language, MAX_LANGUAGE_CHARS)?;
+    validate_optional_text(
+        "source_translation_language",
+        source_translation_language,
+        MAX_LANGUAGE_CHARS,
+    )?;
     validate_array_len(
         "source_subtitle_ids",
         source_subtitle_ids.len(),
@@ -4077,6 +4163,7 @@ mod tests {
             selected_text: Some("食べる".into()),
             source_translation: Some("The cat eats fish".into()),
             source_language: Some("ja".into()),
+            source_translation_language: Some("en".into()),
             source_subtitle_ids: vec![10],
             dictionary_entries: vec![DictionaryEntry {
                 term: "食べる".into(),
@@ -5182,5 +5269,29 @@ mod tests {
             vec![vec!["食べる".to_owned()]]
         );
         assert!(draft.definition.contains("#1. 食べる."));
+    }
+
+    #[test]
+    fn usable_source_translation_blocks_mismatched_and_inverted_languages() {
+        let mut current = item();
+        assert_eq!(
+            usable_source_translation(&current, Some("ja"), "en"),
+            Some("The cat eats fish")
+        );
+        current.source_translation_language = Some("ko".into());
+        assert_eq!(usable_source_translation(&current, Some("ja"), "en"), None);
+        assert_eq!(
+            usable_source_translation(&current, Some("ja"), "ko"),
+            Some("The cat eats fish")
+        );
+
+        // Legacy item without source_translation_language whose source matches explanation_language.
+        current.source_translation_language = None;
+        current.source_language = Some("en".into());
+        assert_eq!(usable_source_translation(&current, Some("ko"), "en"), None);
+        assert_eq!(
+            usable_source_translation(&current, Some("en"), "en"),
+            Some("The cat eats fish")
+        );
     }
 }

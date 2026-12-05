@@ -500,6 +500,7 @@ const LearningMaterialRow = memo(function LearningMaterialRow({
     source: subtitle.source ?? null,
     createdAt: subtitle.created_at,
     translation: visibleTranslation?.text ?? null,
+    translationLanguage: visibleTranslation?.target_language ?? null,
   };
   const handleToggle = (shiftKey: boolean) => {
     if (subtitle.id !== null) onToggle(subtitle.id, index, shiftKey);

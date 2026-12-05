@@ -12,6 +12,7 @@ import { localizedLanguageName } from "../../translation/translation-languages";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
 import {
   buildLanguageDropdownOptions,
+  buildSwapItemTextPatch,
   resolveLearningLanguages,
   swapLearningLanguages,
 } from "../language-control";
@@ -170,6 +171,15 @@ export function LearningItemDetail({
   const collapsedEntries = item.kind === "word" ? otherEntries : item.dictionary_entries;
   const wordReading = primaryEntry?.reading || item.analysis?.reading;
 
+  const swapWithTranslationPatch = item.kind !== "word"
+    ? buildSwapItemTextPatch(
+      item,
+      workingText,
+      "",
+      workspace.preferences.defaultSpeakingLanguage,
+      languages.explainInLanguage,
+    )
+    : null;
   const prepareWorkingText = async (): Promise<boolean> => {
     if (archived) return false;
     if (!workingTextDirty) return true;
@@ -322,8 +332,36 @@ export function LearningItemDetail({
                 ? renderHighlightedText(workingText, item.selected_text)
                 : workingText}
             </p>}
-            {item.source_translation && <div className="learning-source-translation"><span>{t("learning.detail.sourceTranslation")}</span><p>{item.source_translation}</p></div>}
-            {workingText !== item.source_text && <details className="learning-disclosure">
+            {item.source_translation && (
+              <div className="learning-source-translation">
+                <div className="learning-source-translation-header">
+                  <span>{t("learning.detail.sourceTranslation")}</span>
+                  {swapWithTranslationPatch && (
+                    <button
+                      className="secondary-button learning-swap-translation-button"
+                      type="button"
+                      disabled={busy || archived}
+                      onClick={() => {
+                        void workspace.patchItem(item.id, swapWithTranslationPatch).then((saved) => {
+                          if (!saved) return;
+                          workspace.editItem(item.id, {
+                            workingText: undefined,
+                            speakingLanguage: undefined,
+                            explanationLanguage: undefined,
+                          });
+                          setEditing(false);
+                        });
+                      }}
+                    >
+                      <ArrowLeftRight size={13} aria-hidden="true" />
+                      {t("learning.detail.swapWithTranslation")}
+                    </button>
+                  )}
+                </div>
+                <p>{item.source_translation}</p>
+              </div>
+            )}
+            {workingText !== item.source_text && item.source_text !== item.source_translation && <details className="learning-disclosure">
               <summary>{t("learning.detail.viewSource")}<ChevronDown size={15} aria-hidden="true" /></summary>
               <div className="learning-disclosure-body">
                 <span className="learning-inline-hint">{t("learning.detail.sourceText")}</span>

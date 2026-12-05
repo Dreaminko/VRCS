@@ -4,6 +4,8 @@ import type { TestContext } from "node:test";
 
 import {
   buildLanguageDropdownOptions,
+  buildSwapItemTextPatch,
+  isSourceTranslationUsable,
   normalizeLearningLanguage,
   resolveLearningLanguages,
   swapLearningLanguages,
@@ -226,4 +228,63 @@ test("normalizes and persists card template overrides, custom card types, and cu
   assert.deepEqual(pruned.customCardBlocks, []);
   assert.deepEqual(pruned.cardTemplates.vocabulary.front, ["grammar_points"]);
   assert.deepEqual(pruned.customCardTemplates[0]?.back, ["reading"]);
+});
+
+test("keeps detected item language over mismatched defaultSpeakingLanguage and builds swap patches", () => {
+  const prefs = readLearningPreferences(JSON.stringify({
+    speakingLanguages: ["ko", "zh-Hant"],
+    defaultSpeakingLanguage: "ko",
+    explainInLanguages: ["en"],
+    explanationLanguage: "en",
+  }));
+
+  const mismatched = resolveLearningLanguages({
+    itemSourceLanguage: "en",
+    preferences: prefs,
+    uiLocale: "en-US",
+  });
+  assert.equal(mismatched.speakingValue, "auto");
+  assert.equal(mismatched.effectiveSpeakingLanguage, "en");
+
+  const chinesePrefs = readLearningPreferences(JSON.stringify({
+    speakingLanguages: ["zh-Hant"],
+    defaultSpeakingLanguage: "zh-Hant",
+    explainInLanguages: ["en"],
+    explanationLanguage: "en",
+  }));
+  const scriptPreserved = resolveLearningLanguages({
+    itemSourceLanguage: "zh-Hans",
+    preferences: chinesePrefs,
+    uiLocale: "en-US",
+  });
+  assert.equal(scriptPreserved.effectiveSpeakingLanguage, "zh-Hant");
+
+  assert.equal(
+    isSourceTranslationUsable(
+      { source_translation: "어떻게 하는지 찾아내라.", source_language: "en", source_translation_language: "ko" },
+      "en",
+      "en",
+    ),
+    false,
+  );
+  assert.deepEqual(
+    buildSwapItemTextPatch(
+      {
+        working_text: "Figure out how to do it.",
+        source_translation: "어떻게 하는지 찾아내라.",
+        source_language: "en",
+        source_translation_language: null,
+      },
+      "Figure out how to do it.",
+      "",
+      "ko",
+      "en",
+    ),
+    {
+      working_text: "어떻게 하는지 찾아내라.",
+      source_translation: "Figure out how to do it.",
+      source_language: "ko",
+      source_translation_language: "en",
+    },
+  );
 });
