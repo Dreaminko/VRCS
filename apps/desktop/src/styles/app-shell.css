@@ -3,6 +3,7 @@
 @import "./primitives/chips.css";
 @import "./layout/update-notice.css";
 @import "./components/subtitle-context-menu.css";
+@import "./components/learning-analysis.css";
 @import "./components/subtitle-analysis-popover.css";
 @import "./layout/history-toolbar.css";
 @import "./components/dropdown.css";
