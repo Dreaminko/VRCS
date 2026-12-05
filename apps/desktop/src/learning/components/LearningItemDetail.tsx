@@ -15,6 +15,7 @@ import {
   resolveLearningLanguages,
   swapLearningLanguages,
 } from "../language-control";
+import { hasPartialLearningAnalysisContent } from "../analysis-format";
 import { learningTaskForKind } from "../learning";
 import { learningItemEditor } from "../learning-edits";
 import type { LearningAnalysisFocus, LearningItem, LearningTaskType } from "../types";
@@ -157,23 +158,7 @@ export function LearningItemDetail({
   const analyzing = workspace.busyByItem[item.id] === "analysis";
   const generating = workspace.busyByItem[item.id] === "draft";
   const streamingAnalysis = workspace.streamingAnalysisByItem?.[item.id];
-  const hasStreamingContent = Boolean(
-    streamingAnalysis && (
-      streamingAnalysis.partial.summary?.trim()
-      || streamingAnalysis.partial.sentence_translation?.trim()
-      || streamingAnalysis.partial.current_meaning?.trim()
-      || streamingAnalysis.partial.reading?.trim()
-      || streamingAnalysis.partial.base_form?.trim()
-      || streamingAnalysis.partial.part_of_speech?.trim()
-      || streamingAnalysis.partial.register?.trim()
-      || streamingAnalysis.partial.memory_tip?.trim()
-      || streamingAnalysis.partial.segments.length > 0
-      || streamingAnalysis.partial.grammar_points.length > 0
-      || streamingAnalysis.partial.examples.length > 0
-      || streamingAnalysis.partial.uncertainties.length > 0
-      || (streamingAnalysis.partial.custom_blocks?.length ?? 0) > 0
-    ),
-  );
+  const hasStreamingContent = hasPartialLearningAnalysisContent(streamingAnalysis?.partial);
   const textLabel = t(`learning.detail.textLabels.${item.kind}`);
   const selectedTerm = item.selected_text?.trim();
   const importedEntries = item.dictionary_entries.filter((entry) => Boolean(entry.dictionary?.trim()));

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import {
+  buildBreakdownAnkiCards,
+  buildInlineBreakdown,
+  resolveBreakdownHover,
+  selectedNativeIdsForBreakdown,
+  toggleBreakdownSelection,
+} from "../src/subtitles/inline-breakdown.ts";
 import { combineSubtitleText, subtitleCopyText, subtitleSelectionCopyText } from "../src/subtitles/subtitle-actions.ts";
 import type { Subtitle } from "../src/subtitles/types.ts";
 
@@ -57,4 +64,146 @@ test("copies a shared translation once with its complete source context", () => 
   assert.equal(subtitleSelectionCopyText([first, second], "translation"), translation.text);
   assert.equal(subtitleSelectionCopyText([second], "bilingual"), `${translation.source_group.text}\n${translation.text}`);
   assert.equal(subtitleSelectionCopyText([second], "original"), second.text);
+});
+
+test("builds inline breakdown runs preserving whitespace and matching segments sequentially", () => {
+  const data = buildInlineBreakdown(
+    "  今日は いい天気。 ",
+    [
+      { text: "今日は", reading: "きょうは", role: "topic", explanation: "今天" },
+      { text: "いい", reading: null, role: "adj", explanation: "好" },
+      { text: "天気", reading: "てんき", role: "noun", explanation: "天气" },
+    ],
+  );
+  assert.ok(data);
+  assert.deepEqual(
+    data.originalRuns.map((run) => run.text),
+    ["  ", "今日は", " ", "いい", "天気", "。 "],
+  );
+  assert.equal(data.translationRuns, null);
+});
+
+test("resolves bidirectional semantic hover between original segments and translation tokens", () => {
+  const data = buildInlineBreakdown(
+    "今日は いい天気",
+    [
+      { text: "今日は", reading: "きょうは", role: "topic", explanation: "今天" },
+      { text: "いい", reading: null, role: "adj", explanation: "好" },
+      { text: "天気", reading: "てんき", role: "noun", explanation: "天气" },
+    ],
+    "今天天气不错",
+    {
+      learning_sentence: "今日は いい天気",
+      native_sentence: "今天天气不错",
+      learning_tokens: [
+        { id: 0, text: "今日は", start: 0, end: 3, selectable: true, is_content: true },
+        { id: 1, text: " ", start: 3, end: 4, selectable: false, is_content: false },
+        { id: 2, text: "いい", start: 4, end: 6, selectable: true, is_content: true },
+        { id: 3, text: "天気", start: 6, end: 8, selectable: true, is_content: true },
+      ],
+      native_tokens: [
+        { id: 0, text: "今天", start: 0, end: 2, selectable: true, is_content: true },
+        { id: 1, text: "天气", start: 2, end: 4, selectable: true, is_content: true },
+        { id: 2, text: "不错", start: 4, end: 6, selectable: true, is_content: true },
+      ],
+      alignments: [
+        { learning_ids: [0], native_ids: [0] },
+        { learning_ids: [2, 3], native_ids: [1, 2] },
+      ],
+      provider: "openai",
+      model: "gpt-test",
+      prompt_version: "v1",
+    },
+  );
+  assert.ok(data?.translationRuns);
+
+  const fromOriginal = resolveBreakdownHover({ side: "original", segmentId: 1 }, data);
+  assert.deepEqual([...fromOriginal.hoveredOriginalIds], [1]);
+  assert.deepEqual([...fromOriginal.alignedOriginalIds], [2]);
+  assert.deepEqual([...fromOriginal.alignedNativeIds], [1, 2]);
+  assert.equal(fromOriginal.tooltipSegments[0]?.text, "いい");
+
+  const fromTranslation = resolveBreakdownHover({ side: "translation", nativeId: 1 }, data);
+  assert.deepEqual([...fromTranslation.hoveredNativeIds], [1]);
+  assert.deepEqual([...fromTranslation.alignedNativeIds], [2]);
+  assert.deepEqual([...fromTranslation.alignedOriginalIds], [1, 2]);
+  assert.deepEqual(fromTranslation.tooltipSegments.map((seg) => seg.text), ["いい", "天気"]);
+});
+
+test("toggles breakdown word selection directly and via aligned translation tokens", () => {
+  const data = buildInlineBreakdown(
+    "今日は いい天気",
+    [
+      { text: "今日は", reading: "きょうは", role: "topic", explanation: "今天" },
+      { text: "いい", reading: null, role: "adj", explanation: "好" },
+      { text: "天気", reading: "てんき", role: "noun", explanation: "天气" },
+    ],
+    "今天天气不错",
+    {
+      learning_sentence: "今日は いい天気",
+      native_sentence: "今天天气不错",
+      learning_tokens: [
+        { id: 0, text: "今日は", start: 0, end: 3, selectable: true, is_content: true },
+        { id: 1, text: " ", start: 3, end: 4, selectable: false, is_content: false },
+        { id: 2, text: "いい", start: 4, end: 6, selectable: true, is_content: true },
+        { id: 3, text: "天気", start: 6, end: 8, selectable: true, is_content: true },
+      ],
+      native_tokens: [
+        { id: 0, text: "今天", start: 0, end: 2, selectable: true, is_content: true },
+        { id: 1, text: "天气", start: 2, end: 4, selectable: true, is_content: true },
+        { id: 2, text: "不错", start: 4, end: 6, selectable: true, is_content: true },
+      ],
+      alignments: [
+        { learning_ids: [0], native_ids: [0] },
+        { learning_ids: [2, 3], native_ids: [1, 2] },
+      ],
+      provider: "openai",
+      model: "gpt-test",
+      prompt_version: "v1",
+    },
+  )!;
+
+  let selected = toggleBreakdownSelection(new Set(), { side: "original", segmentId: 0 }, data);
+  assert.deepEqual([...selected], [0]);
+  assert.deepEqual([...selectedNativeIdsForBreakdown(selected, data)], [0]);
+
+  selected = toggleBreakdownSelection(selected, { side: "translation", nativeId: 1 }, data);
+  assert.deepEqual([...selected], [0, 1, 2]);
+  assert.deepEqual([...selectedNativeIdsForBreakdown(selected, data)], [0, 1, 2]);
+
+  selected = toggleBreakdownSelection(selected, { side: "translation", nativeId: 1 }, data);
+  assert.deepEqual([...selected], [0]);
+});
+
+test("builds one independent Anki vocabulary card per selected breakdown word", () => {
+  const data = buildInlineBreakdown(
+    "今日は いい天気",
+    [
+      { text: "今日は", reading: "きょうは", role: "topic", explanation: "今天" },
+      { text: "いい", reading: null, role: "adj", explanation: "好" },
+      { text: "天気", reading: "てんき", role: "noun", explanation: "天气" },
+    ],
+  )!;
+
+  const cards = buildBreakdownAnkiCards(new Set([2, 0]), data, {
+    originalText: "今日は いい天気",
+    translationText: "今天天气不错",
+    language: "ja",
+    labels: { definition: "Definition", context: "Context" },
+  });
+
+  assert.equal(cards.length, 2);
+  assert.equal(cards[0]?.segmentId, 0);
+  assert.deepEqual(cards[0]?.card, {
+    term: "今日は",
+    reading: "きょうは",
+    definition: "[topic] 今天",
+    context: "今日は いい天気\n今天天气不错",
+    dictionary: null,
+    language: "ja",
+    labels: { definition: "Definition", context: "Context" },
+  });
+  assert.equal(cards[1]?.segmentId, 2);
+  assert.equal(cards[1]?.card.term, "天気");
+  assert.equal(cards[1]?.card.definition, "[noun] 天气");
 });

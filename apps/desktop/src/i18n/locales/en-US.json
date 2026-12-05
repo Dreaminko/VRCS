@@ -472,7 +472,9 @@
         "clearSelection": "Clear selection",
         "quickAnalysisTitle": "AI sentence analysis",
         "closeAnalysis": "Close analysis result",
-        "openFullAnalysis": "View full analysis in learning workspace"
+        "openFullAnalysis": "View full analysis in learning workspace",
+        "sendWordsToAnki": "Send to Anki ({{count}})",
+        "sentWordsToAnki": "Added {{count}} card(s) to Anki"
       }
     },
     "learning": {

@@ -472,7 +472,9 @@
         "clearSelection": "清除选择",
         "quickAnalysisTitle": "AI 句型分析",
         "closeAnalysis": "关闭分析结果",
-        "openFullAnalysis": "在学习工作台中查看完整分析"
+        "openFullAnalysis": "在学习工作台中查看完整分析",
+        "sendWordsToAnki": "发送到 Anki ({{count}})",
+        "sentWordsToAnki": "已发送 {{count}} 张词卡到 Anki"
       }
     },
     "learning": {

@@ -22,6 +22,7 @@ export function SubtitleContextMenu({
   learningCaptured,
   analyzing,
   analysisComplete,
+  breakdownComplete = false,
   selectionCount,
   onCopySelection,
   onCopyOriginal,
@@ -29,6 +30,7 @@ export function SubtitleContextMenu({
   onCopyBilingual,
   onTranslate,
   onAnalyze,
+  onBreakdown,
   onLearning,
   onClearSelection,
   onClose,
@@ -42,6 +44,7 @@ export function SubtitleContextMenu({
   learningCaptured: boolean;
   analyzing: boolean;
   analysisComplete: boolean;
+  breakdownComplete?: boolean;
   selectionCount?: number;
   onCopySelection: () => void;
   onCopyOriginal: () => void;
@@ -49,6 +52,7 @@ export function SubtitleContextMenu({
   onCopyBilingual: () => void;
   onTranslate?: () => void;
   onAnalyze?: () => void;
+  onBreakdown?: () => void;
   onLearning?: () => void;
   onClearSelection?: () => void;
   onClose: () => void;
@@ -111,7 +115,7 @@ export function SubtitleContextMenu({
           </button>
         </>
       )}
-      {(onTranslate || onAnalyze || onLearning) && <div className="subtitle-context-menu-separator" role="separator" />}
+      {(onTranslate || onAnalyze || onBreakdown || onLearning) && <div className="subtitle-context-menu-separator" role="separator" />}
       {onTranslate && (
         <button type="button" role="menuitem" disabled={translating} onClick={() => choose(onTranslate)}>
           {translating ? <LoaderCircle className="spinning" size={15} /> : <Languages size={15} />}
@@ -126,6 +130,12 @@ export function SubtitleContextMenu({
             : analysisComplete
               ? selectionMode ? "live.contextMenu.reanalyzeSelected" : "live.contextMenu.reanalyze"
               : selectionMode ? "live.contextMenu.analyzeSelected" : "live.contextMenu.analyze")}
+        </button>
+      )}
+      {onBreakdown && (
+        <button type="button" role="menuitem" disabled={analyzing} onClick={() => choose(onBreakdown)}>
+          {analyzing ? <LoaderCircle className="spinning" size={15} /> : breakdownComplete ? <Check size={15} /> : <Sparkles size={15} />}
+          {t("learning.ai.tasks.word_for_word_breakdown")}
         </button>
       )}
       {onLearning && (

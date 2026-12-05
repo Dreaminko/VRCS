@@ -7,10 +7,14 @@ export function LearningAnalysisView({
   analysis,
   streaming = false,
   showHeading = true,
+  showDetails = true,
+  showTranslation = true,
 }: {
   analysis: LearningAnalysis | PartialLearningAnalysis;
   streaming?: boolean;
   showHeading?: boolean;
+  showDetails?: boolean;
+  showTranslation?: boolean;
 }) {
   const { t } = useTranslation();
   const facts = [
@@ -33,7 +37,7 @@ export function LearningAnalysisView({
           <h3>{t("learning.analysis.title")}</h3>
         </div>
       )}
-      {analysis.sentence_translation && <div className="learning-analysis-summary learning-analysis-meaning">
+      {showTranslation && analysis.sentence_translation && <div className="learning-analysis-summary learning-analysis-meaning">
         <h4>{t("learning.analysis.sentenceTranslation")}</h4>
         <p>{analysis.sentence_translation}</p>
       </div>}
@@ -114,7 +118,7 @@ export function LearningAnalysisView({
           <ul>{uncertainties.map((value, index) => <li key={index}>{value}</li>)}</ul>
         </section>
       )}
-      {!streaming && "confidence" in analysis && (
+      {showDetails && !streaming && "confidence" in analysis && (
         <details className="learning-disclosure">
           <summary>{t("learning.analysis.details")}<ChevronDown size={15} aria-hidden="true" /></summary>
           <div className="learning-disclosure-body">

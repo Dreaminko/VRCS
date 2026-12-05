@@ -1273,8 +1273,6 @@
 .learning-material-actions { display: flex; grid-column: 4; grid-row: 1; align-self: center; gap: 3px; }
 .learning-material-actions .translation-action, .learning-material-actions .learning-add-action { margin: 0; white-space: nowrap; }
 
-.subtitle-actions { display: flex; align-items: center; gap: 2px; margin: 4px 7px 0; }
-.subtitle-actions .translation-action { margin: 0; }
 .learning-add-action {
   display: inline-flex;
   align-items: center;

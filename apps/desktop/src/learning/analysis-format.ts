@@ -626,6 +626,27 @@ function factEntries(analysis: LearningAnalysis, labels?: AnalysisFormatLabels):
   ].filter((entry): entry is [string, string] => Boolean(entry[1]));
 }
 
+export function hasPartialLearningAnalysisContent(
+  partial: PartialLearningAnalysis | null | undefined,
+): boolean {
+  if (!partial) return false;
+  return Boolean(
+    partial.summary?.trim()
+    || partial.sentence_translation?.trim()
+    || partial.current_meaning?.trim()
+    || partial.reading?.trim()
+    || partial.base_form?.trim()
+    || partial.part_of_speech?.trim()
+    || partial.register?.trim()
+    || partial.memory_tip?.trim()
+    || partial.segments.length > 0
+    || partial.grammar_points.length > 0
+    || partial.examples.length > 0
+    || partial.uncertainties.length > 0
+    || (partial.custom_blocks?.length ?? 0) > 0,
+  );
+}
+
 export function buildStreamingCardDraft(
   item: Pick<LearningItem, "kind" | "selected_text" | "source_language" | "dictionary_entries">,
   workingText: string,

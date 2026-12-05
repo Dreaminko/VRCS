@@ -7,7 +7,9 @@ import { subtitleVisible } from "../player-history";
 
 import type { LookupOrigin } from "../../app/app-types";
 import type { ConversationTransitionPhase } from "../../conversations/useConversationTransition";
-import type { SubtitleAnalysisOutcome } from "../subtitle-actions";
+import { subtitleLearningKey, subtitleSelectionLearningKey } from "../../learning/learning";
+import type { LearningTaskType, StreamingLearningAnalysis } from "../../learning/types";
+import type { SubtitleQuickAnalysis } from "../subtitle-actions";
 import type { Subtitle } from "../types";
 import { usePrependScrollAnchor } from "../hooks/usePrependScrollAnchor";
 import {
@@ -44,7 +46,16 @@ export const LiveView = memo(function LiveView({
   onAddLearningSelection,
   onOpenLearningSelection,
   onAnalyzeSelection,
+  quickAnalyses,
+  openQuickAnalysisKey = null,
+  streamingAnalysisByItem,
+  onReanalyzeQuickAnalysis,
+  onCancelQuickAnalysis,
+  onOpenQuickAnalysis,
+  onCloseQuickAnalysis,
+  onDismissQuickAnalysisError,
   onOpenLearningItem,
+  ankiEnabled = false,
   isLearningBusy,
   isLearningCaptured,
   isLearningSelectionBusy,
@@ -67,11 +78,20 @@ export const LiveView = memo(function LiveView({
   onTranslate?: (subtitleId: number) => void;
   onAddLearning?: (subtitle: Subtitle) => Promise<unknown>;
   onOpenLearning?: (subtitle: Subtitle) => Promise<unknown>;
-  onAnalyzeSentence?: (subtitle: Subtitle) => Promise<SubtitleAnalysisOutcome | null>;
+  onAnalyzeSentence?: (subtitle: Subtitle, options?: { taskType?: LearningTaskType; force?: boolean; openPopover?: boolean; nativeText?: string | null }) => Promise<unknown>;
   onAddLearningSelection?: (subtitles: Subtitle[]) => Promise<unknown>;
   onOpenLearningSelection?: (subtitles: Subtitle[]) => Promise<unknown>;
-  onAnalyzeSelection?: (subtitles: Subtitle[]) => Promise<SubtitleAnalysisOutcome | null>;
+  onAnalyzeSelection?: (subtitles: Subtitle[], anchorSubtitleId: number | null, options?: { taskType?: LearningTaskType; force?: boolean }) => Promise<unknown>;
+  quickAnalyses?: Record<string, SubtitleQuickAnalysis>;
+  openQuickAnalysisKey?: string | null;
+  streamingAnalysisByItem?: Record<number, StreamingLearningAnalysis | undefined>;
+  onReanalyzeQuickAnalysis?: (key: string, taskType?: LearningTaskType) => Promise<unknown>;
+  onCancelQuickAnalysis?: (key: string) => void;
+  onOpenQuickAnalysis?: (key: string) => void;
+  onCloseQuickAnalysis?: () => void;
+  onDismissQuickAnalysisError?: (key: string) => void;
   onOpenLearningItem?: (itemId: number) => void;
+  ankiEnabled?: boolean;
   isLearningBusy?: (subtitle: Subtitle) => boolean;
   isLearningCaptured?: (subtitle: Subtitle) => boolean;
   isLearningSelectionBusy?: (subtitles: Subtitle[]) => boolean;
@@ -119,6 +139,19 @@ export const LiveView = memo(function LiveView({
     [chronological, selectedIds],
   );
   const multiSelectionActive = selectedSubtitles.length > 1;
+  const selectionKey = multiSelectionActive
+    ? subtitleSelectionLearningKey(selectedSubtitles.flatMap((item) => item.id === null ? [] : [item.id]))
+    : null;
+  const anchoredMultiAnalyses = useMemo(() => {
+    const map = new Map<number, SubtitleQuickAnalysis>();
+    if (!quickAnalyses) return map;
+    for (const entry of Object.values(quickAnalyses)) {
+      if (entry.anchorSubtitleId !== null && entry.key.startsWith("subtitles:")) {
+        map.set(entry.anchorSubtitleId, entry);
+      }
+    }
+    return map;
+  }, [quickAnalyses]);
   const selectionLearningBusy = multiSelectionActive
     ? (isLearningSelectionBusy?.(selectedSubtitles) ?? false)
     : false;
@@ -228,6 +261,19 @@ export const LiveView = memo(function LiveView({
             }
             const selected = subtitle.id !== null && selectedIds.has(subtitle.id);
             const translating = subtitle.id !== null && translatingIds.has(subtitle.id);
+            const openEntry = openQuickAnalysisKey ? quickAnalyses?.[openQuickAnalysisKey] : undefined;
+            const singleAnalysis = quickAnalyses?.[subtitleLearningKey(subtitle)];
+            const anchoredMulti = subtitle.id !== null ? anchoredMultiAnalyses.get(subtitle.id) : undefined;
+            const selectedMulti = selected && selectionKey ? quickAnalyses?.[selectionKey] : undefined;
+            const analysis = selected && multiSelectionActive && selectedMulti?.anchorSubtitleId === subtitle.id
+              ? selectedMulti
+              : openEntry && openEntry.anchorSubtitleId === subtitle.id
+                ? openEntry
+                : singleAnalysis ?? anchoredMulti;
+            const analysisPopoverOpen = Boolean(analysis && openQuickAnalysisKey === analysis.key);
+            const streamingAnalysis = analysis?.status === "analyzing" && analysis.itemId !== null
+              ? streamingAnalysisByItem?.[analysis.itemId]
+              : undefined;
             return (
               <SubtitleBubble
                 key={subtitle.id ?? `${subtitle.created_at}-${index}`}
@@ -236,6 +282,9 @@ export const LiveView = memo(function LiveView({
                 focused={subtitle.id === focusedSubtitleId}
                 selected={selected}
                 selection={selected && selectedSubtitles.length > 1 ? selectedSubtitles : null}
+                analysis={analysis}
+                analysisPopoverOpen={analysisPopoverOpen}
+                streamingAnalysis={streamingAnalysis}
                 onClearSelection={clearSelection}
                 onSelect={onSelect}
                 onTranslate={onTranslate}
@@ -245,7 +294,13 @@ export const LiveView = memo(function LiveView({
                 onAddLearningSelection={onAddLearningSelection}
                 onOpenLearningSelection={onOpenLearningSelection}
                 onAnalyzeSelection={onAnalyzeSelection}
+                onReanalyzeQuickAnalysis={onReanalyzeQuickAnalysis}
+                onCancelQuickAnalysis={onCancelQuickAnalysis}
+                onOpenQuickAnalysis={onOpenQuickAnalysis}
+                onCloseQuickAnalysis={onCloseQuickAnalysis}
+                onDismissQuickAnalysisError={onDismissQuickAnalysisError}
                 onOpenLearningItem={onOpenLearningItem}
+                ankiEnabled={ankiEnabled}
                 onCopyFeedback={showCopyFeedback}
                 learningBusy={isLearningBusy?.(subtitle)}
                 learningCaptured={isLearningCaptured?.(subtitle)}

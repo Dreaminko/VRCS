@@ -472,7 +472,9 @@
         "clearSelection": "選択を解除",
         "quickAnalysisTitle": "AI 文型解析",
         "closeAnalysis": "解析結果を閉じる",
-        "openFullAnalysis": "学習ワークスペースで完全な解析を表示"
+        "openFullAnalysis": "学習ワークスペースで完全な解析を表示",
+        "sendWordsToAnki": "Anki に送る ({{count}})",
+        "sentWordsToAnki": "{{count}} 件のカードを Anki に追加しました"
       }
     },
     "learning": {

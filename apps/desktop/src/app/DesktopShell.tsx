@@ -469,7 +469,16 @@ export function DesktopShell({
                   onAddLearningSelection={features?.learning ? learning.actions.collectSubtitleSelection : undefined}
                   onOpenLearningSelection={features?.learning ? learning.actions.openSubtitleSelectionLearning : undefined}
                   onAnalyzeSelection={features?.learning ? learning.actions.analyzeSubtitleSelection : undefined}
+                  quickAnalyses={features?.learning ? learning.actions.quickAnalyses : undefined}
+                  openQuickAnalysisKey={features?.learning ? learning.actions.openQuickAnalysisKey : undefined}
+                  streamingAnalysisByItem={features?.learning ? learning.workspace.streamingAnalysisByItem : undefined}
+                  onReanalyzeQuickAnalysis={features?.learning ? learning.actions.reanalyzeQuickAnalysis : undefined}
+                  onCancelQuickAnalysis={features?.learning ? learning.actions.cancelQuickAnalysis : undefined}
+                  onOpenQuickAnalysis={features?.learning ? learning.actions.openQuickAnalysis : undefined}
+                  onCloseQuickAnalysis={features?.learning ? learning.actions.closeQuickAnalysis : undefined}
+                  onDismissQuickAnalysisError={features?.learning ? learning.actions.dismissQuickAnalysisError : undefined}
                   onOpenLearningItem={features?.learning ? learning.actions.openLearningItem : undefined}
+                  ankiEnabled={Boolean(features?.anki && settings.value?.anki.enabled)}
                   isLearningBusy={learning.actions.isSubtitleLearningBusy}
                   isLearningCaptured={learning.actions.isSubtitleLearningCaptured}
                   isLearningSelectionBusy={learning.actions.isSubtitleSelectionLearningBusy}

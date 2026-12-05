@@ -15,13 +15,14 @@
   pointer-events: none;
   animation: popover-out 140ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
+.subtitle-analysis-popover.popover-detached .popover-arrow { display: none; }
 .subtitle-analysis-popover-header {
   display: flex;
   flex: 0 0 auto;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 .subtitle-analysis-popover-title { display: flex; min-width: 0; align-items: flex-start; gap: 9px; }
 .subtitle-analysis-popover-title > span {
@@ -62,13 +63,47 @@
 .subtitle-analysis-popover-header > button:hover { color: var(--text); background: var(--surface-subtle); }
 .subtitle-analysis-popover-header > button:active { transform: scale(0.94); }
 .subtitle-analysis-popover-scroll {
-  min-height: 0;
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
   padding-right: 4px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.subtitle-analysis-popover-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  background: var(--surface-elevated);
+  font-size: 12px;
+}
+.subtitle-analysis-popover-status .spinning {
+  flex: 0 0 auto;
+  color: var(--primary-ink);
+  animation: vrcs-spin var(--motion-spin-duration) linear infinite;
+}
+.subtitle-analysis-popover-status > span { flex: 1 1 auto; min-width: 0; }
+.subtitle-analysis-popover-status > button {
+  flex: 0 0 auto;
+  min-height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+  transition: color 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out;
+}
+.subtitle-analysis-popover-status > button:hover { border-color: var(--border-strong); color: var(--text); background: var(--surface-subtle); }
 .subtitle-analysis-popover .learning-analysis {
   gap: 11px;
   padding: 0;
@@ -76,30 +111,45 @@
   border-radius: 0;
   background: transparent;
 }
-.subtitle-analysis-popover .learning-analysis-summary {
+.subtitle-analysis-popover .learning-analysis-meaning {
   padding: 10px 12px;
   border: 1px solid var(--primary-soft);
   border-radius: var(--radius-md);
   background: var(--primary-softer);
 }
-.subtitle-analysis-popover .learning-analysis-facts div { border: 1px solid var(--border); background: var(--surface-elevated); }
-.subtitle-analysis-popover-actions { flex: 0 0 auto; padding-top: 12px; }
+.subtitle-analysis-popover .learning-analysis-facts div,
+.subtitle-analysis-popover .learning-analysis-examples li,
+.subtitle-analysis-popover .learning-disclosure {
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+.subtitle-analysis-popover-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding-top: 12px;
+}
 .subtitle-analysis-popover-actions button {
   display: inline-flex;
-  width: 100%;
-  min-height: 38px;
+  min-height: 36px;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   padding: 0 12px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  color: var(--primary-ink);
+  color: var(--text-secondary);
   background: var(--surface-elevated);
   cursor: pointer;
   font-size: 11px;
   font-weight: 600;
-  transition: border-color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
+  white-space: nowrap;
+  transition: color 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
 }
-.subtitle-analysis-popover-actions button:hover { border-color: var(--primary); background: var(--primary-softer); }
+.subtitle-analysis-popover-actions button.subtitle-analysis-popover-primary {
+  flex: 1 1 auto;
+  color: var(--primary-ink);
+}
+.subtitle-analysis-popover-actions button:hover { border-color: var(--primary); color: var(--primary-ink); background: var(--primary-softer); }
 .subtitle-analysis-popover-actions button:active { transform: scale(0.985); }

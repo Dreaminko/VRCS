@@ -1,17 +1,29 @@
-import { memo, useEffect, useRef, useState } from "react";
-import { Check, LoaderCircle, Sparkles } from "lucide-react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Check, LoaderCircle, PlusCircle, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { timestamp } from "../../app/app-utils";
+import { prefersReducedMotion } from "../../app/app-motion";
+import { ankiApi } from "../../anki/api";
+import { localizedError, timestamp } from "../../app/app-utils";
 import type { LookupOrigin } from "../../app/app-types";
 import { contentLanguageTag } from "../../app/ui-language";
 import { useTimeFormat } from "../../app/useTimeFormat";
 import { useTranslationPartials } from "../../core-client/realtime-state";
+import { subtitleLearningKey, subtitleSelectionLearningKey } from "../../learning/learning";
+import type { LearningTaskType, StreamingLearningAnalysis } from "../../learning/types";
+import {
+  buildBreakdownAnkiCards,
+  buildInlineBreakdown,
+  resolveBreakdownHover,
+  selectedNativeIdsForBreakdown,
+  toggleBreakdownSelection,
+  type InlineHoverTarget,
+} from "../inline-breakdown";
 import {
   subtitleCopyText,
   subtitleSelectionCopyText,
-  type SubtitleAnalysisOutcome,
   type SubtitleCopyMode,
+  type SubtitleQuickAnalysis,
 } from "../subtitle-actions";
 import type { Subtitle } from "../types";
 import { useSpeakerIdentity } from "../speaker-state";
@@ -19,6 +31,8 @@ import { isAudioTrack, isOtherPlayerSource } from "../player-history";
 import { useAnimatedPresence } from "../../shared/hooks/use-animated-presence";
 import { SubtitleAnalysisPopover } from "./SubtitleAnalysisPopover";
 import { SubtitleContextMenu } from "./SubtitleContextMenu";
+import { SubtitleWordTooltip, type TooltipAnchorRect } from "./SubtitleWordTooltip";
+import { useBubbleLongPress } from "./useBubbleLongPress";
 import { MessageSourceIcon } from "./MessageSourceIcon";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 
@@ -30,6 +44,10 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   focused,
   selected,
   selection,
+  analysis,
+  analysisPopoverOpen = false,
+  streamingAnalysis,
+  ankiEnabled = false,
   onClearSelection,
   onSelect,
   onTranslate,
@@ -39,6 +57,11 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   onAddLearningSelection,
   onOpenLearningSelection,
   onAnalyzeSelection,
+  onReanalyzeQuickAnalysis,
+  onCancelQuickAnalysis,
+  onOpenQuickAnalysis,
+  onCloseQuickAnalysis,
+  onDismissQuickAnalysisError,
   onOpenLearningItem,
   onCopyFeedback,
   translating = false,
@@ -52,17 +75,25 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   playerName?: string;
   focused: boolean;
   selected: boolean;
-  selectionActive?: boolean;
   selection: Subtitle[] | null;
+  analysis?: SubtitleQuickAnalysis;
+  analysisPopoverOpen?: boolean;
+  streamingAnalysis?: StreamingLearningAnalysis;
+  ankiEnabled?: boolean;
   onClearSelection: () => void;
   onSelect: (context: string, origin?: LookupOrigin) => Promise<void>;
   onTranslate?: (subtitleId: number) => void;
   onAddLearning?: (subtitle: Subtitle) => Promise<unknown>;
   onOpenLearning?: (subtitle: Subtitle) => Promise<unknown>;
-  onAnalyzeSentence?: (subtitle: Subtitle) => Promise<SubtitleAnalysisOutcome | null>;
+  onAnalyzeSentence?: (subtitle: Subtitle, options?: { taskType?: LearningTaskType; force?: boolean; openPopover?: boolean; nativeText?: string | null }) => Promise<unknown>;
   onAddLearningSelection?: (subtitles: Subtitle[]) => Promise<unknown>;
   onOpenLearningSelection?: (subtitles: Subtitle[]) => Promise<unknown>;
-  onAnalyzeSelection?: (subtitles: Subtitle[]) => Promise<SubtitleAnalysisOutcome | null>;
+  onAnalyzeSelection?: (subtitles: Subtitle[], anchorSubtitleId: number | null, options?: { taskType?: LearningTaskType; force?: boolean }) => Promise<unknown>;
+  onReanalyzeQuickAnalysis?: (key: string, taskType?: LearningTaskType) => Promise<unknown>;
+  onCancelQuickAnalysis?: (key: string) => void;
+  onOpenQuickAnalysis?: (key: string) => void;
+  onCloseQuickAnalysis?: () => void;
+  onDismissQuickAnalysisError?: (key: string) => void;
   onOpenLearningItem?: (itemId: number) => void;
   onCopyFeedback: (tone: "success" | "error", text: string) => void;
   translating?: boolean;
@@ -99,26 +130,51 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   const actionTranslation = selectionMode
     ? subtitleSelectionCopyText(selection!, "translation") || null
     : completedTranslation?.text ?? null;
+  const singleTranslationText = completedTranslation && !completedTranslation.source_group
+    ? completedTranslation.text
+    : null;
   const actionLearningBusy = selectionMode ? selectionLearningBusy : learningBusy;
   const actionLearningCaptured = selectionMode ? selectionLearningCaptured : learningCaptured;
+  const singleSubtitleKey = subtitleLearningKey(subtitle);
   const actionTargetKey = selectionMode
-    ? `selection:${selection!.map((item) => item.id).join(",")}`
-    : `subtitle:${subtitle.id ?? subtitle.created_at}`;
+    ? subtitleSelectionLearningKey(selection!.flatMap((item) => item.id === null ? [] : [item.id]))
+    : singleSubtitleKey;
   const articleRef = useRef<HTMLElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
+  const prevBubbleHeightRef = useRef<number | null>(null);
+  const prevTokenLayoutKeyRef = useRef<string | null>(null);
+  const heightAnimationRef = useRef<Animation | null>(null);
   const [menuPosition, setMenuPosition] = useState<ReturnType<typeof subtitleContextMenuPosition> | null>(null);
   const [selectedText, setSelectedText] = useState("");
-  const [analysisState, setAnalysisState] = useState<"idle" | "analyzing" | "completed" | "error">("idle");
-  const [analysisError, setAnalysisError] = useState("");
-  const [analysisResult, setAnalysisResult] = useState<Extract<SubtitleAnalysisOutcome, { status: "completed" }> | null>(null);
-  const [analysisPopoverOpen, setAnalysisPopoverOpen] = useState(false);
+  const [hoveredWord, setHoveredWord] = useState<(InlineHoverTarget & { rect: TooltipAnchorRect }) | null>(null);
+  const [selectedSegmentIds, setSelectedSegmentIds] = useState<Set<number>>(() => new Set());
+  const [sentSegmentIds, setSentSegmentIds] = useState<Set<number>>(() => new Set());
+  const [ankiSending, setAnkiSending] = useState(false);
+  const [ankiError, setAnkiError] = useState("");
   const analysisAvailable = Boolean(selectionMode ? onAnalyzeSelection : onAnalyzeSentence);
-  const analysisAvailableRef = useRef(analysisAvailable);
-  analysisAvailableRef.current = analysisAvailable;
-  const analysisTargetRef = useRef(actionTargetKey);
-  analysisTargetRef.current = actionTargetKey;
+  const targetAnalysis = analysis?.key === actionTargetKey ? analysis : undefined;
+  const singleAnalysis = analysis?.key === singleSubtitleKey ? analysis : undefined;
+  const analyzingTarget = targetAnalysis?.status === "analyzing";
+  const completedSentenceAnalysis = targetAnalysis?.status === "completed" && targetAnalysis.taskType === "sentence_analysis";
+  const breakdownComplete = Boolean(targetAnalysis?.inlineBreakdownReady);
+  const inlineBreakdown = useMemo(() => {
+    const segments = singleAnalysis?.inlineSegments;
+    if (!segments?.length) return null;
+    return buildInlineBreakdown(subtitle.text, segments, singleTranslationText, singleAnalysis?.alignment);
+  }, [singleAnalysis?.alignment, singleAnalysis?.inlineSegments, singleTranslationText, subtitle.text]);
+  const tokenLayoutKey = `${Boolean(inlineBreakdown)}:${Boolean(inlineBreakdown?.translationRuns)}`;
+  const hoverState = useMemo(
+    () => (hoveredWord && inlineBreakdown ? resolveBreakdownHover(hoveredWord, inlineBreakdown) : null),
+    [hoveredWord, inlineBreakdown],
+  );
+  const selectedNativeIds = useMemo(
+    () => (inlineBreakdown && selectedSegmentIds.size > 0
+      ? selectedNativeIdsForBreakdown(selectedSegmentIds, inlineBreakdown)
+      : null),
+    [inlineBreakdown, selectedSegmentIds],
+  );
   const analysisPresence = useAnimatedPresence(
-    analysisAvailable && analysisPopoverOpen && analysisResult ? analysisResult : null,
+    analysisPopoverOpen && analysis ? analysis : null,
     140,
   );
   const menuPresence = useAnimatedPresence(menuPosition, 120);
@@ -134,11 +190,81 @@ export const SubtitleBubble = memo(function SubtitleBubble({
 
   useEffect(() => {
     setMenuPosition(null);
-    setAnalysisState("idle");
-    setAnalysisError("");
-    setAnalysisResult(null);
-    setAnalysisPopoverOpen(false);
-  }, [actionTargetKey, analysisAvailable]);
+  }, [actionTargetKey]);
+
+  useLayoutEffect(() => {
+    const bubble = bubbleRef.current;
+    if (!bubble) return;
+    const nextHeight = bubble.getBoundingClientRect().height;
+    const prevKey = prevTokenLayoutKeyRef.current;
+    const prevHeight = prevBubbleHeightRef.current;
+    prevTokenLayoutKeyRef.current = tokenLayoutKey;
+    prevBubbleHeightRef.current = nextHeight;
+
+    if (
+      prevKey === null
+      || prevKey === tokenLayoutKey
+      || prevHeight === null
+      || Math.abs(nextHeight - prevHeight) < 1
+      || prefersReducedMotion()
+      || typeof bubble.animate !== "function"
+    ) {
+      return;
+    }
+
+    heightAnimationRef.current?.cancel();
+    const animation = bubble.animate(
+      [
+        { height: `${prevHeight}px`, overflow: "hidden" },
+        { height: `${nextHeight}px`, overflow: "hidden" },
+      ],
+      {
+        duration: 380,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      },
+    );
+    heightAnimationRef.current = animation;
+    animation.onfinish = () => {
+      if (heightAnimationRef.current === animation) {
+        heightAnimationRef.current = null;
+      }
+    };
+  }, [tokenLayoutKey]);
+
+  useEffect(() => () => {
+    heightAnimationRef.current?.cancel();
+  }, []);
+
+  useEffect(() => {
+    setSelectedSegmentIds(new Set());
+    setSentSegmentIds(new Set());
+    setAnkiError("");
+  }, [singleAnalysis?.inlineSegments]);
+
+  useEffect(() => {
+    if (!inlineBreakdown || analysisPopoverOpen || menuPosition !== null) {
+      setHoveredWord(null);
+    }
+  }, [analysisPopoverOpen, inlineBreakdown, menuPosition]);
+
+  useEffect(() => {
+    if (!hoveredWord) return;
+    const clearHover = () => setHoveredWord(null);
+    window.addEventListener("scroll", clearHover, { capture: true, passive: true });
+    return () => window.removeEventListener("scroll", clearHover, true);
+  }, [hoveredWord]);
+
+  useEffect(() => {
+    if (selectedSegmentIds.size === 0 || analysisPopoverOpen || menuPosition !== null) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSelectedSegmentIds(new Set());
+        setAnkiError("");
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [analysisPopoverOpen, menuPosition, selectedSegmentIds.size]);
 
   const copyText = async (text: string) => {
     try {
@@ -162,45 +288,131 @@ export const SubtitleBubble = memo(function SubtitleBubble({
     void copyText(text);
   };
 
-  const analyzeSentence = async () => {
-    const analyze = selectionMode
-      ? onAnalyzeSelection && (() => onAnalyzeSelection(selection!))
-      : onAnalyzeSentence && (() => onAnalyzeSentence(subtitle));
-    if (!analyze || analysisState === "analyzing") return;
-    const targetKey = actionTargetKey;
-    setAnalysisPopoverOpen(false);
-    setAnalysisError("");
-    setAnalysisState("analyzing");
+  const triggerAnalysis = (force = false) => {
+    if (selectionMode) {
+      void onAnalyzeSelection?.(selection!, subtitle.id, { force });
+      return;
+    }
+    void onAnalyzeSentence?.(subtitle, {
+      taskType: "sentence_analysis",
+      nativeText: singleTranslationText,
+      openPopover: true,
+      force,
+    });
+  };
+
+  const triggerBreakdown = () => {
+    if (selectionMode || !onAnalyzeSentence) return;
+    void onAnalyzeSentence(subtitle, {
+      taskType: "word_for_word_breakdown",
+      nativeText: singleTranslationText,
+      openPopover: false,
+      force: breakdownComplete,
+    });
+  };
+
+  const longPress = useBubbleLongPress({
+    enabled: !selectionMode && Boolean(onAnalyzeSentence) && !analyzingTarget && menuPosition === null,
+    bubbleRef,
+    mine,
+    onTrigger: () => {
+      if (bubbleRef.current) {
+        prevBubbleHeightRef.current = bubbleRef.current.getBoundingClientRect().height;
+      }
+      triggerBreakdown();
+    },
+  });
+
+  const handleWordClick = (target: InlineHoverTarget) => {
+    if (longPress.consumeSuppressedClick()) return;
+    if (!ankiEnabled || !inlineBreakdown || ankiSending) return;
+    if (window.getSelection()?.toString().trim()) return;
+    setAnkiError("");
+    setSelectedSegmentIds((current) => toggleBreakdownSelection(current, target, inlineBreakdown));
+  };
+
+  const clearWordSelection = () => {
+    if (ankiSending) return;
+    setSelectedSegmentIds(new Set());
+    setAnkiError("");
+  };
+
+  const sendSelectedToAnki = async () => {
+    if (!ankiEnabled || !inlineBreakdown || ankiSending || selectedSegmentIds.size === 0) return;
+    const cards = buildBreakdownAnkiCards(selectedSegmentIds, inlineBreakdown, {
+      originalText: subtitle.text,
+      translationText: singleTranslationText,
+      language: subtitle.language,
+      labels: {
+        definition: t("anki.card.definition"),
+        context: t("anki.card.context"),
+      },
+    });
+    if (cards.length === 0) return;
+
+    setAnkiSending(true);
+    setAnkiError("");
+    const succeededIds: number[] = [];
     try {
-      const outcome = await analyze();
-      if (!analysisAvailableRef.current || analysisTargetRef.current !== targetKey) return;
-      if (!outcome) {
-        setAnalysisState("error");
-        return;
+      for (const entry of cards) {
+        await ankiApi.createCard(entry.card);
+        succeededIds.push(entry.segmentId);
       }
-      if (outcome.status === "failed") {
-        setAnalysisError(outcome.error);
-        setAnalysisState("error");
-        return;
+      onCopyFeedback("success", t("live.contextMenu.sentWordsToAnki", { count: succeededIds.length }));
+    } catch (reason) {
+      setAnkiError(localizedError(reason, t, "errors.anki.createCard"));
+    } finally {
+      if (succeededIds.length > 0) {
+        setSentSegmentIds((current) => {
+          const next = new Set(current);
+          for (const id of succeededIds) next.add(id);
+          return next;
+        });
+        setSelectedSegmentIds((current) => {
+          const next = new Set(current);
+          for (const id of succeededIds) next.delete(id);
+          return next;
+        });
       }
-      if (outcome.status === "completed") {
-        setAnalysisResult(outcome);
-        setAnalysisState("completed");
-        setAnalysisPopoverOpen(true);
-      } else {
-        setAnalysisState("idle");
-      }
-    } catch {
-      if (analysisAvailableRef.current && analysisTargetRef.current === targetKey) setAnalysisState("error");
+      setAnkiSending(false);
     }
   };
 
   const openContextMenu = (clientX: number, clientY: number) => {
     if (!selected) onClearSelection();
-    setAnalysisPopoverOpen(false);
+    if (analysisPopoverOpen) onCloseQuickAnalysis?.();
+    longPress.cancel();
+    if (bubbleRef.current) {
+      prevBubbleHeightRef.current = bubbleRef.current.getBoundingClientRect().height;
+    }
+    setHoveredWord(null);
     setSelectedText(selectedTextWithin(articleRef.current));
     setMenuPosition(subtitleContextMenuPosition(clientX, clientY));
   };
+
+  const wordHoverAnchor = (target: EventTarget & HTMLElement): TooltipAnchorRect => {
+    const rect = target.getBoundingClientRect();
+    return { top: rect.top, bottom: rect.bottom, left: rect.left, width: rect.width };
+  };
+
+  const showWordTooltip = Boolean(
+    hoveredWord
+    && hoverState
+    && hoverState.tooltipSegments.length > 0
+    && !analysisPopoverOpen
+    && menuPosition === null,
+  );
+  const showActionsBar = Boolean(analysis || (ankiEnabled && selectedSegmentIds.size > 0) || ankiError);
+  const actionsSnapshot = useMemo(() => (
+    showActionsBar
+      ? {
+          analysis,
+          ankiError,
+          selectedCount: ankiEnabled ? selectedSegmentIds.size : 0,
+        }
+      : null
+  ), [analysis, ankiEnabled, ankiError, selectedSegmentIds.size, showActionsBar]);
+  const actionsPresence = useAnimatedPresence(actionsSnapshot, 180);
 
   return (
     <article
@@ -224,17 +436,70 @@ export const SubtitleBubble = memo(function SubtitleBubble({
         {source === "microphone" && <MessageSourceIcon source={source} className="message-source-icon" chatboxLabel={t("chatbox.title")} />}
         {source === "chatbox" && <MessageSourceIcon source={source} className="message-source-icon" chatboxLabel={t("chatbox.title")} />}
       </div>
-      <div ref={bubbleRef} className="bubble">
+      <div
+        ref={bubbleRef}
+        className="bubble"
+        onPointerDown={longPress.onPointerDown}
+        onMouseDown={() => setHoveredWord(null)}
+        onMouseLeave={() => setHoveredWord(null)}
+      >
+        {longPress.ring && (
+          <svg
+            className={`bubble-long-press-ring is-${longPress.ring.phase}`}
+            viewBox={`0 0 ${longPress.ring.width} ${longPress.ring.height}`}
+            aria-hidden="true"
+          >
+            <path
+              ref={longPress.pathRef}
+              d={longPress.ring.path}
+              pathLength={1}
+              strokeDasharray="1 2"
+              strokeDashoffset={1}
+              style={{ opacity: 0 }}
+            />
+          </svg>
+        )}
         <p
           className="bubble-original"
           lang={contentLanguageTag(subtitle.language)}
           onMouseUp={(event) => {
             if (event.button === 0) {
-              setAnalysisPopoverOpen(false);
+              if (analysisPopoverOpen) onCloseQuickAnalysis?.();
               void onSelect(subtitle.text, origin);
             }
           }}
-        >{subtitle.text}</p>
+        >
+          {inlineBreakdown
+            ? inlineBreakdown.originalRuns.map((run) => {
+                if (run.kind === "text") return run.text;
+                const isSelectedWord = selectedSegmentIds.has(run.id);
+                const isSentWord = !isSelectedWord && sentSegmentIds.has(run.id);
+                const isHovered = Boolean(hoverState?.hoveredOriginalIds.has(run.id));
+                const isAligned = !isHovered && Boolean(hoverState?.alignedOriginalIds.has(run.id));
+                const tokenStyle = {
+                  "--token-enter-delay": `${Math.min(run.id, 16) * 32}ms`,
+                } as CSSProperties;
+                return (
+                  <span
+                    key={`seg-${run.id}`}
+                    style={tokenStyle}
+                    className={`bubble-word-token${ankiEnabled ? " is-selectable" : ""}${isSelectedWord ? " is-selected" : ""}${isSentWord ? " is-sent" : ""}${isHovered ? " is-hovered" : ""}${isAligned ? " is-aligned-hover" : ""}`}
+                    onClick={() => handleWordClick({ side: "original", segmentId: run.id })}
+                    onMouseEnter={(event) => {
+                      setHoveredWord({
+                        side: "original",
+                        segmentId: run.id,
+                        rect: wordHoverAnchor(event.currentTarget),
+                      });
+                    }}
+                    onMouseLeave={() => setHoveredWord(null)}
+                  >
+                    {run.text}
+                  </span>
+                );
+              })
+            : subtitle.text}
+        </p>
         {visibleTranslations.length > 0 && (
           <>
             <div className="bubble-translation-divider" aria-hidden="true" />
@@ -243,6 +508,11 @@ export const SubtitleBubble = memo(function SubtitleBubble({
                 (partial) => partial.target_language === translation.target_language,
               );
               const group = "source_group" in translation ? translation.source_group : undefined;
+              const useAlignedRuns = !group
+                && !streaming
+                && Boolean(inlineBreakdown?.translationRuns)
+                && translation.target_language === completedTranslation?.target_language
+                && translation.text === singleTranslationText;
               return (
                 <p
                   className={`bubble-translation ${streaming ? "streaming-translation" : ""}`}
@@ -254,7 +524,35 @@ export const SubtitleBubble = memo(function SubtitleBubble({
                       {t("live.sharedTranslation", { count: group.subtitle_ids.length })}
                     </small>
                   )}
-                  {translation.text}
+                  {useAlignedRuns
+                    ? inlineBreakdown!.translationRuns!.map((run) => {
+                        if (run.kind === "text") return run.text;
+                        const isSelectedWord = Boolean(selectedNativeIds?.has(run.tokenId));
+                        const isHovered = Boolean(hoverState?.hoveredNativeIds.has(run.tokenId));
+                        const isAligned = !isHovered && Boolean(hoverState?.alignedNativeIds.has(run.tokenId));
+                        const tokenStyle = {
+                          "--token-enter-delay": `${Math.min(run.tokenId, 16) * 26}ms`,
+                        } as CSSProperties;
+                        return (
+                          <span
+                            key={`nat-${run.tokenId}`}
+                            style={tokenStyle}
+                            className={`bubble-word-token${ankiEnabled ? " is-selectable" : ""}${isSelectedWord ? " is-selected" : ""}${isHovered ? " is-hovered" : ""}${isAligned ? " is-aligned-hover" : ""}`}
+                            onClick={() => handleWordClick({ side: "translation", nativeId: run.tokenId })}
+                            onMouseEnter={(event) => {
+                              setHoveredWord({
+                                side: "translation",
+                                nativeId: run.tokenId,
+                                rect: wordHoverAnchor(event.currentTarget),
+                              });
+                            }}
+                            onMouseLeave={() => setHoveredWord(null)}
+                          >
+                            {run.text}
+                          </span>
+                        );
+                      })
+                    : translation.text}
                   {streaming && <span className="streaming-ellipsis" aria-hidden="true">…</span>}
                 </p>
               );
@@ -262,46 +560,132 @@ export const SubtitleBubble = memo(function SubtitleBubble({
           </>
         )}
       </div>
-      <div className="subtitle-actions">
-        {analysisAvailable && analysisState === "analyzing" && (
-          <span className="subtitle-analysis-feedback analyzing" role="status">
-            <LoaderCircle className="spinning" size={13} />{t("live.contextMenu.analyzing")}
-          </span>
-        )}
-        {analysisAvailable && analysisState === "completed" && analysisResult && (
-          <button className="subtitle-analysis-feedback success" type="button" onClick={() => setAnalysisPopoverOpen(true)}>
-            <Check size={13} />{t("live.contextMenu.analysisComplete")}
-          </button>
-        )}
-        {analysisState === "error" && (selectionMode ? onAnalyzeSelection : onAnalyzeSentence) && (
-          analysisError ? (
-            <InlineAlert
-              tone="error"
-              compact
-              className="subtitle-analysis-error"
-              actionLabel={t("live.contextMenu.analysisRetry")}
-              onAction={() => void analyzeSentence()}
-            >
-              {analysisError}
-            </InlineAlert>
-          ) : (
-            <button
-              className="subtitle-analysis-feedback error"
-              type="button"
-              onClick={() => void analyzeSentence()}
-            >
-              <Sparkles size={13} />{t("live.contextMenu.analysisRetry")}
-            </button>
-          )
-        )}
-      </div>
+      {actionsPresence.mounted && actionsPresence.value && (
+        <div className={`subtitle-actions-reveal${actionsPresence.closing ? " closing" : ""}`}>
+          <div className="subtitle-actions-clip">
+            <div className="subtitle-actions">
+              {actionsPresence.value.analysis?.status === "analyzing" && (
+                <>
+                  <button
+                    key="analyzing"
+                    className="subtitle-analysis-feedback analyzing"
+                    type="button"
+                    onClick={() => onOpenQuickAnalysis?.(actionsPresence.value!.analysis!.key)}
+                  >
+                    <LoaderCircle className="spinning" size={13} />{t("live.contextMenu.analyzing")}
+                  </button>
+                  {onCancelQuickAnalysis && (
+                    <button
+                      key="analyzing-cancel"
+                      className="subtitle-analysis-cancel"
+                      type="button"
+                      onClick={() => onCancelQuickAnalysis(actionsPresence.value!.analysis!.key)}
+                    >
+                      {t("common.cancel")}
+                    </button>
+                  )}
+                </>
+              )}
+              {actionsPresence.value.analysis?.status === "completed" && (
+                <button
+                  key="completed"
+                  className="subtitle-analysis-feedback success"
+                  type="button"
+                  onClick={() => onOpenQuickAnalysis?.(actionsPresence.value!.analysis!.key)}
+                >
+                  <Check size={13} />{t("live.contextMenu.analysisComplete")}
+                </button>
+              )}
+              {actionsPresence.value.analysis?.status === "error" && (
+                actionsPresence.value.analysis.error ? (
+                  <InlineAlert
+                    key="error-alert"
+                    tone="error"
+                    compact
+                    className="subtitle-analysis-error"
+                    actionLabel={t("live.contextMenu.analysisRetry")}
+                    onAction={() => void onReanalyzeQuickAnalysis?.(
+                      actionsPresence.value!.analysis!.key,
+                      actionsPresence.value!.analysis!.taskType,
+                    )}
+                    onClose={onDismissQuickAnalysisError
+                      ? () => onDismissQuickAnalysisError(actionsPresence.value!.analysis!.key)
+                      : undefined}
+                  >
+                    {actionsPresence.value.analysis.error}
+                  </InlineAlert>
+                ) : (
+                  <button
+                    key="error"
+                    className="subtitle-analysis-feedback error"
+                    type="button"
+                    onClick={() => void onReanalyzeQuickAnalysis?.(
+                      actionsPresence.value!.analysis!.key,
+                      actionsPresence.value!.analysis!.taskType,
+                    )}
+                  >
+                    <Sparkles size={13} />{t("live.contextMenu.analysisRetry")}
+                  </button>
+                )
+              )}
+              {actionsPresence.value.selectedCount > 0 && (
+                <>
+                  <button
+                    className="subtitle-anki-send"
+                    type="button"
+                    disabled={ankiSending}
+                    onClick={() => void sendSelectedToAnki()}
+                  >
+                    {ankiSending
+                      ? <><LoaderCircle className="spinning" size={13} />{t("dictionary.anki.adding")}</>
+                      : <><PlusCircle size={13} />{t("live.contextMenu.sendWordsToAnki", { count: actionsPresence.value.selectedCount })}</>}
+                  </button>
+                  <button
+                    className="subtitle-analysis-cancel"
+                    type="button"
+                    disabled={ankiSending}
+                    onClick={clearWordSelection}
+                  >
+                    {t("live.contextMenu.clearSelection")}
+                  </button>
+                </>
+              )}
+              {actionsPresence.value.ankiError && (
+                <InlineAlert
+                  tone="error"
+                  compact
+                  className="subtitle-analysis-error"
+                  actionLabel={ankiEnabled && actionsPresence.value.selectedCount > 0 ? t("dictionary.anki.retry") : undefined}
+                  onAction={ankiEnabled && actionsPresence.value.selectedCount > 0 ? () => void sendSelectedToAnki() : undefined}
+                  onClose={() => setAnkiError("")}
+                >
+                  {actionsPresence.value.ankiError}
+                </InlineAlert>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {showWordTooltip && (
+        <SubtitleWordTooltip
+          anchorRect={hoveredWord!.rect}
+          segments={hoverState!.tooltipSegments}
+        />
+      )}
       {analysisPresence.mounted && analysisPresence.value && (
         <SubtitleAnalysisPopover
           anchorRef={bubbleRef}
-          analysis={analysisPresence.value.analysis}
+          entry={analysisPresence.value}
+          streaming={streamingAnalysis}
           closing={analysisPresence.closing}
-          onOpenLearning={onOpenLearningItem ? () => onOpenLearningItem(analysisPresence.value!.itemId) : undefined}
-          onClose={() => setAnalysisPopoverOpen(false)}
+          onReanalyze={onReanalyzeQuickAnalysis
+            ? (taskType) => void onReanalyzeQuickAnalysis(analysisPresence.value!.key, taskType)
+            : undefined}
+          onCancel={onCancelQuickAnalysis
+            ? () => onCancelQuickAnalysis(analysisPresence.value!.key)
+            : undefined}
+          onOpenLearning={onOpenLearningItem}
+          onClose={() => onCloseQuickAnalysis?.()}
         />
       )}
       {menuPresence.mounted && menuPresence.value && (
@@ -313,14 +697,16 @@ export const SubtitleBubble = memo(function SubtitleBubble({
           translating={selectionMode ? false : translating}
           learningBusy={actionLearningBusy}
           learningCaptured={actionLearningCaptured}
-          analyzing={analysisState === "analyzing"}
-          analysisComplete={analysisState === "completed"}
+          analyzing={analyzingTarget}
+          analysisComplete={completedSentenceAnalysis}
+          breakdownComplete={breakdownComplete}
           onCopySelection={() => void copyText(selectedText)}
           onCopyOriginal={() => copySubtitle("original")}
           onCopyTranslation={() => copySubtitle("translation")}
           onCopyBilingual={() => copySubtitle("bilingual")}
           onTranslate={!selectionMode && onTranslate && subtitle.id !== null ? () => onTranslate(subtitle.id!) : undefined}
-          onAnalyze={(selectionMode ? onAnalyzeSelection : onAnalyzeSentence) ? () => void analyzeSentence() : undefined}
+          onAnalyze={analysisAvailable ? () => triggerAnalysis(completedSentenceAnalysis) : undefined}
+          onBreakdown={!selectionMode && onAnalyzeSentence ? triggerBreakdown : undefined}
           onLearning={selectionMode
             ? (onAddLearningSelection || onOpenLearningSelection)
               ? () => {
@@ -352,7 +738,7 @@ function selectedTextWithin(root: HTMLElement | null): string {
 
 function subtitleContextMenuPosition(clientX: number, clientY: number) {
   const width = 236;
-  const expectedHeight = 330;
+  const expectedHeight = 368;
   const gap = 4;
   const side = window.innerHeight - clientY >= expectedHeight ? "below" : "above";
   return {
