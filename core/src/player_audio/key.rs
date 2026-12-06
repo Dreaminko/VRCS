@@ -1,7 +1,9 @@
 //! Native key acquisition; no key logging, files, or process-memory reads.
 use super::KeyScanProgress;
 use super::ntfs::{Ntfs, Run};
-use player_audio_scan::{ScanAbort, ScanBuffer, ScanControl, scan_candidates};
+#[cfg(test)]
+use player_audio_scan::scan_candidates;
+use player_audio_scan::{PreparedScanner, ScanAbort, ScanBuffer, ScanControl};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
@@ -56,8 +58,22 @@ fn scan_pagefile<R: std::io::Read + std::io::Seek + Send>(
         stop,
         started,
         Instant::now() + SCAN_TIMEOUT,
+        0,
         report,
     )
+}
+
+#[inline]
+fn chunk_offset_for_logical_index(
+    logical_index: u64,
+    total_chunks: u64,
+    priority_chunk: u64,
+) -> Option<u64> {
+    if logical_index >= total_chunks {
+        return None;
+    }
+    let chunk_index = (priority_chunk + logical_index) % total_chunks;
+    Some(chunk_index * SCAN_CHUNK)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -69,9 +85,16 @@ fn scan_pagefile_until<R: std::io::Read + std::io::Seek + Send>(
     stop: &AtomicBool,
     started: Instant,
     deadline: Instant,
+    priority_offset: u64,
     mut report: impl FnMut(KeyScanProgress),
 ) -> Result<Zeroizing<[u8; 32]>, String> {
     let scan_started = Instant::now();
+    let total_chunks = file_size.div_ceil(SCAN_CHUNK);
+    let priority_chunk = if total_chunks > 0 && priority_offset < file_size {
+        (priority_offset / SCAN_CHUNK) % total_chunks
+    } else {
+        0
+    };
     let next = AtomicU64::new(0);
     let finished = AtomicBool::new(false);
     let mut progress = KeyScanProgress {
@@ -84,6 +107,13 @@ fn scan_pagefile_until<R: std::io::Read + std::io::Seek + Send>(
         workers: readers.len(),
     };
     report(progress.clone());
+    let Some(scanner) = PreparedScanner::new(packets) else {
+        return Err(format!(
+            "No key authenticated the current session (0 / {} MiB, 0 candidates).",
+            file_size / MIB
+        ));
+    };
+    let scanner = &scanner;
     let (tx, rx) = std::sync::mpsc::sync_channel(readers.len().max(1) * 2);
     let mut found = None;
     let mut failure = None;
@@ -105,14 +135,18 @@ fn scan_pagefile_until<R: std::io::Read + std::io::Seek + Send>(
                 let result = (|| {
                     while !finished.load(Ordering::Relaxed) {
                         control.check().map_err(scan_abort)?;
-                        let at = next.fetch_add(SCAN_CHUNK, Ordering::Relaxed);
-                        if at >= file_size {
+                        let logical_index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(at) = chunk_offset_for_logical_index(
+                            logical_index,
+                            total_chunks,
+                            priority_chunk,
+                        ) else {
                             break;
-                        }
+                        };
                         let end = at.saturating_add(SCAN_CHUNK).min(file_size);
-                        // Include 39 bytes of overlap to find a 40-byte object
-                        // crossing a worker, sector, or physical extent boundary.
-                        let begin = at.saturating_sub(39);
+                        // Include 40 bytes of overlap (8-byte aligned) to find any
+                        // 40-byte object crossing a worker, sector, or extent boundary.
+                        let begin = at.saturating_sub(40);
                         if reader.range_is_sparse(extents, begin, end - begin) {
                             if tx
                                 .send(ScanMessage::Chunk {
@@ -134,8 +168,7 @@ fn scan_pagefile_until<R: std::io::Read + std::io::Seek + Send>(
                             scratch.bytes(),
                         )?;
                         let before = control.candidates;
-                        let key =
-                            scan_candidates(bytes, packets, &mut control).map_err(scan_abort)?;
+                        let key = scanner.scan(bytes, &mut control).map_err(scan_abort)?;
                         if key.is_some() {
                             finished.store(true, Ordering::Relaxed);
                         }
@@ -288,6 +321,7 @@ pub(super) fn acquire(
     let pager = Pager::new();
     let baseline = pager.modified_pages();
     let deadline = started + SCAN_TIMEOUT;
+    let mut previous_file_size = 0u64;
     // Try scanning after a single working-set trim first; only perform a second
     // trim + scan if the first pass misses and budget remains.
     for pass in 1..=2 {
@@ -327,9 +361,15 @@ pub(super) fn acquire(
             None => Ntfs::new(open()?)?,
         };
         let (file_size, extents) = primary.pagefile()?;
+        let priority_offset = if pass > 1 && file_size > previous_file_size {
+            previous_file_size
+        } else {
+            0
+        };
+        previous_file_size = file_size;
         let worker_count = std::thread::available_parallelism()
             .map_or(1, usize::from)
-            .clamp(1, 4)
+            .clamp(1, 8)
             .min(file_size.div_ceil(SCAN_CHUNK) as usize)
             .max(1);
         let mut readers = Vec::with_capacity(worker_count);
@@ -347,6 +387,7 @@ pub(super) fn acquire(
             stop,
             started,
             deadline,
+            priority_offset,
             |progress| {
                 if progress.stage == "verified" || last_logged.elapsed() >= Duration::from_secs(1) {
                     tracing::info!(
@@ -776,5 +817,27 @@ mod tests {
         assert!(scan_bytes(&bytes[..bytes.len() - 1], &packets, &stop).is_none());
         stop.store(true, Ordering::Relaxed);
         assert!(scan_bytes(&bytes, &packets, &stop).is_none());
+    }
+
+    #[test]
+    fn priority_chunk_mapping_visits_newly_grown_extents_first_without_gaps() {
+        let total_chunks = 5u64;
+        let priority_chunk = 3u64;
+        let offsets: Vec<u64> = (0..total_chunks)
+            .filter_map(|i| chunk_offset_for_logical_index(i, total_chunks, priority_chunk))
+            .collect();
+        assert_eq!(
+            offsets,
+            vec![
+                3 * SCAN_CHUNK,
+                4 * SCAN_CHUNK,
+                0,
+                SCAN_CHUNK,
+                2 * SCAN_CHUNK
+            ]
+        );
+        assert!(
+            chunk_offset_for_logical_index(total_chunks, total_chunks, priority_chunk).is_none()
+        );
     }
 }

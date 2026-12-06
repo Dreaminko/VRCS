@@ -4,7 +4,7 @@ use std::os::unix::fs::FileExt;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 use super::procfs;
 
@@ -12,9 +12,10 @@ const CHUNK: usize = 4 * 1024 * 1024;
 const OVERLAP: usize = 32 + 8;
 const MAX_REGION_SLICE: usize = 16 * 1024 * 1024;
 const SMALL_ANON_LIMIT: usize = 64 * 1024 * 1024;
-const MAX_WORKERS: usize = 4;
+const MAX_WORKERS: usize = 8;
 const PAGEMAP_BATCH: usize = 2048;
-const PAGEMAP_PRESENT_OR_SWAPPED: u64 = (1 << 63) | (1 << 62);
+const PAGEMAP_PRESENT: u64 = 1 << 63;
+const PAGEMAP_SWAPPED: u64 = 1 << 62;
 
 struct Region {
     start: usize,
@@ -88,8 +89,14 @@ pub(super) fn scan(
         });
     }
 
+    let Some(scanner) = player_audio_scan::PreparedScanner::new(packets) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid encrypted packet samples",
+        ));
+    };
+    let scanner = &scanner;
     let page = page_size();
-    let next_region = AtomicUsize::new(0);
     let found = AtomicBool::new(false);
     let scanned_total = AtomicU64::new(0);
     let candidates_total = AtomicU64::new(0);
@@ -101,142 +108,135 @@ pub(super) fn scan(
         .clamp(1, MAX_WORKERS)
         .min(regions.len());
 
-    std::thread::scope(|scope| {
-        for _ in 0..worker_count {
-            scope.spawn(|| {
-                let _bg = crate::work_priority::enter_background_thread();
-                let mut buffer = player_audio_scan::ScanBuffer::default();
-                buffer.bytes().resize(CHUNK + OVERLAP, 0);
-                let buf = buffer.bytes();
-                let mut pagemap_entries = vec![0u64; PAGEMAP_BATCH];
-                let mut worker_control = player_audio_scan::ScanControl {
-                    stop,
-                    deadline,
-                    candidates: 0,
-                };
-                let mut last_identity = Instant::now();
-                let mut reported_candidates = 0u64;
+    let pagemap_masks: &[u64] = if pagemap.is_some() {
+        &[PAGEMAP_PRESENT, PAGEMAP_SWAPPED]
+    } else {
+        &[PAGEMAP_PRESENT]
+    };
 
-                while let Some(region) = if found.load(Ordering::Acquire) {
-                    None
-                } else {
-                    regions.get(next_region.fetch_add(1, Ordering::Relaxed))
-                } {
-                    let mut address = region.start;
-                    let mut prev_end = address;
-                    let mut carry = 0;
-                    let mut high_water = 0;
-                    while address < region.end {
-                        if found.load(Ordering::Acquire) {
-                            break;
-                        }
-                        if let Err(abort) = worker_control.check() {
-                            record_error(&error_slot, scan_abort(abort));
-                            break;
-                        }
-                        if last_identity.elapsed() >= Duration::from_millis(250) {
-                            if let Err(err) = procfs::check_identity(pid, starttime) {
-                                record_error(&error_slot, err);
+    for &pagemap_mask in pagemap_masks {
+        if found.load(Ordering::Acquire) || error_slot.lock().unwrap().is_some() {
+            break;
+        }
+        let next_region = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..worker_count {
+                scope.spawn(|| {
+                    let _bg = crate::work_priority::enter_background_thread();
+                    let mut buffer = player_audio_scan::ScanBuffer::default();
+                    buffer.bytes().resize(CHUNK + OVERLAP, 0);
+                    let buf = buffer.bytes();
+                    let mut pagemap_cursor = PagemapCursor::new(PAGEMAP_BATCH);
+                    let mut worker_control = player_audio_scan::ScanControl {
+                        stop,
+                        deadline,
+                        candidates: 0,
+                    };
+                    let mut last_identity = Instant::now();
+                    let mut reported_candidates = 0u64;
+
+                    while let Some(region) = if found.load(Ordering::Acquire) {
+                        None
+                    } else {
+                        regions.get(next_region.fetch_add(1, Ordering::Relaxed))
+                    } {
+                        let mut address = region.start;
+                        let mut prev_end = address;
+                        let mut carry = 0;
+                        while address < region.end {
+                            if found.load(Ordering::Acquire) {
                                 break;
                             }
-                            last_identity = Instant::now();
-                        }
-
-                        let (run_start, run_end) = next_resident_run(
-                            pagemap.as_ref(),
-                            address,
-                            region.end,
-                            page,
-                            &mut pagemap_entries,
-                        );
-                        if run_start >= region.end {
-                            break;
-                        }
-                        if run_start != prev_end {
-                            if high_water > 0 {
-                                buf[..high_water].zeroize();
-                                high_water = 0;
-                            }
-                            carry = 0;
-                        }
-                        let length = (run_end - run_start).min(CHUNK);
-                        let result =
-                            read_memory(&memory, run_start, &mut buf[carry..carry + length]);
-                        if let Err(abort) = worker_control.check() {
-                            record_error(&error_slot, scan_abort(abort));
-                            break;
-                        }
-                        let read = match result {
-                            Ok(Some(read)) => read,
-                            Ok(None) => {
-                                if high_water > 0 {
-                                    buf[..high_water].zeroize();
-                                    high_water = 0;
-                                }
-                                carry = 0;
-                                address = run_start
-                                    .saturating_add(page - run_start % page)
-                                    .min(region.end);
-                                prev_end = address;
-                                continue;
-                            }
-                            Err(err) => {
-                                record_error(&error_slot, err);
-                                break;
-                            }
-                        };
-                        let valid = carry + read;
-                        if valid < high_water {
-                            buf[valid..high_water].zeroize();
-                        }
-                        high_water = valid;
-                        let key = match player_audio_scan::scan_candidates(
-                            &buf[..valid],
-                            packets,
-                            &mut worker_control,
-                        ) {
-                            Ok(key) => key,
-                            Err(abort) => {
+                            if let Err(abort) = worker_control.check() {
                                 record_error(&error_slot, scan_abort(abort));
                                 break;
                             }
-                        };
-                        let delta_candidates = worker_control.candidates - reported_candidates;
-                        reported_candidates = worker_control.candidates;
-                        if delta_candidates > 0 {
-                            candidates_total.fetch_add(delta_candidates, Ordering::Relaxed);
-                        }
-                        let total_scanned =
-                            scanned_total.fetch_add(read as u64, Ordering::Relaxed) + read as u64;
-
-                        if key.is_some() {
-                            if !found.swap(true, Ordering::AcqRel) {
-                                *key_slot.lock().unwrap() = key;
+                            if last_identity.elapsed() >= Duration::from_millis(250) {
+                                if let Err(err) = procfs::check_identity(pid, starttime) {
+                                    record_error(&error_slot, err);
+                                    break;
+                                }
+                                last_identity = Instant::now();
                             }
+
+                            let (run_start, run_end) = pagemap_cursor.next_run(
+                                pagemap.as_ref(),
+                                address,
+                                region.end,
+                                page,
+                                pagemap_mask,
+                            );
+                            if run_start >= region.end {
+                                break;
+                            }
+                            if run_start != prev_end {
+                                carry = 0;
+                            }
+                            let length = (run_end - run_start).min(CHUNK);
+                            let result =
+                                read_memory(&memory, run_start, &mut buf[carry..carry + length]);
+                            if let Err(abort) = worker_control.check() {
+                                record_error(&error_slot, scan_abort(abort));
+                                break;
+                            }
+                            let read = match result {
+                                Ok(Some(read)) => read,
+                                Ok(None) => {
+                                    carry = 0;
+                                    address = run_start
+                                        .saturating_add(page - run_start % page)
+                                        .min(region.end);
+                                    prev_end = address;
+                                    continue;
+                                }
+                                Err(err) => {
+                                    record_error(&error_slot, err);
+                                    break;
+                                }
+                            };
+                            let valid = carry + read;
+                            let key = match scanner.scan(&buf[..valid], &mut worker_control) {
+                                Ok(key) => key,
+                                Err(abort) => {
+                                    record_error(&error_slot, scan_abort(abort));
+                                    break;
+                                }
+                            };
+                            let delta_candidates = worker_control.candidates - reported_candidates;
+                            reported_candidates = worker_control.candidates;
+                            if delta_candidates > 0 {
+                                candidates_total.fetch_add(delta_candidates, Ordering::Relaxed);
+                            }
+                            let total_scanned = scanned_total
+                                .fetch_add(read as u64, Ordering::Relaxed)
+                                + read as u64;
+
+                            if key.is_some() {
+                                if !found.swap(true, Ordering::AcqRel) {
+                                    *key_slot.lock().unwrap() = key;
+                                }
+                                break;
+                            }
+                            if let Ok(mut guard) = progress_state.try_lock()
+                                && guard.1.elapsed() >= Duration::from_millis(250)
+                            {
+                                guard.1 = Instant::now();
+                                let cands = candidates_total.load(Ordering::Relaxed);
+                                (guard.0)(total_scanned, total, cands);
+                            }
+                            carry = valid.min(OVERLAP);
+                            buf.copy_within(valid - carry..valid, 0);
+                            address = run_start + read;
+                            prev_end = address;
+                        }
+                        if found.load(Ordering::Acquire) || error_slot.lock().unwrap().is_some() {
                             break;
                         }
-                        if let Ok(mut guard) = progress_state.try_lock()
-                            && guard.1.elapsed() >= Duration::from_millis(250)
-                        {
-                            guard.1 = Instant::now();
-                            let cands = candidates_total.load(Ordering::Relaxed);
-                            (guard.0)(total_scanned, total, cands);
-                        }
-                        carry = valid.min(OVERLAP);
-                        buf.copy_within(valid - carry..valid, 0);
-                        address = run_start + read;
-                        prev_end = address;
                     }
-                    if high_water > 0 {
-                        buf[..high_water].zeroize();
-                    }
-                    if found.load(Ordering::Acquire) || error_slot.lock().unwrap().is_some() {
-                        break;
-                    }
-                }
-            });
-        }
-    });
+                });
+            }
+        });
+    }
 
     let scanned = scanned_total.load(Ordering::Relaxed);
     let candidates = candidates_total.load(Ordering::Relaxed);
@@ -270,57 +270,88 @@ fn record_error(slot: &Mutex<Option<io::Error>>, error: io::Error) {
     }
 }
 
-fn next_resident_run(
-    pagemap: Option<&File>,
-    mut address: usize,
-    end: usize,
-    page: usize,
-    entries: &mut [u64],
-) -> (usize, usize) {
-    let Some(pagemap) = pagemap else {
-        return (address, (address + CHUNK).min(end));
-    };
-    while address < end {
-        let aligned = address - (address % page);
-        let max_pages = ((end - aligned).div_ceil(page)).min(entries.len());
-        let byte_offset = (aligned / page) as u64 * 8;
-        let byte_slice = unsafe {
-            std::slice::from_raw_parts_mut(entries.as_mut_ptr().cast::<u8>(), max_pages * 8)
-        };
-        let Ok(read_bytes) = pagemap.read_at(byte_slice, byte_offset) else {
-            return (address, (address + CHUNK).min(end));
-        };
-        let count = read_bytes / 8;
-        if count == 0 {
-            return (address, (address + CHUNK).min(end));
+struct PagemapCursor {
+    entries: Vec<u64>,
+    window_start: usize,
+    count: usize,
+}
+
+impl PagemapCursor {
+    fn new(batch: usize) -> Self {
+        Self {
+            entries: vec![0u64; batch],
+            window_start: 0,
+            count: 0,
         }
-        let mut first_resident = None;
-        for (idx, &entry) in entries[..count].iter().enumerate() {
-            if (entry & PAGEMAP_PRESENT_OR_SWAPPED) != 0 {
-                first_resident = Some(idx);
-                break;
-            }
-        }
-        let Some(start_idx) = first_resident else {
-            address = (aligned + count * page).min(end);
-            continue;
-        };
-        let mut end_idx = start_idx + 1;
-        while end_idx < count
-            && (entries[end_idx] & PAGEMAP_PRESENT_OR_SWAPPED) != 0
-            && (end_idx - start_idx) * page < CHUNK
-        {
-            end_idx += 1;
-        }
-        let run_start = if start_idx == 0 {
-            address
-        } else {
-            aligned + start_idx * page
-        };
-        let run_end = (aligned + end_idx * page).min(end).min(run_start + CHUNK);
-        return (run_start, run_end);
     }
-    (end, end)
+
+    fn next_run(
+        &mut self,
+        pagemap: Option<&File>,
+        mut address: usize,
+        end: usize,
+        page: usize,
+        mask: u64,
+    ) -> (usize, usize) {
+        let Some(pagemap) = pagemap else {
+            return (address, (address + CHUNK).min(end));
+        };
+        while address < end {
+            let aligned = address - (address % page);
+            let window_end = self.window_start.saturating_add(self.count * page);
+            if self.count == 0 || aligned < self.window_start || aligned >= window_end {
+                let max_pages = ((end - aligned).div_ceil(page)).min(self.entries.len());
+                let byte_offset = (aligned / page) as u64 * 8;
+                let byte_slice = unsafe {
+                    std::slice::from_raw_parts_mut(
+                        self.entries.as_mut_ptr().cast::<u8>(),
+                        max_pages * 8,
+                    )
+                };
+                let Ok(read_bytes) = pagemap.read_at(byte_slice, byte_offset) else {
+                    self.count = 0;
+                    return (address, (address + CHUNK).min(end));
+                };
+                let count = read_bytes / 8;
+                if count == 0 {
+                    self.count = 0;
+                    return (address, (address + CHUNK).min(end));
+                }
+                self.window_start = aligned;
+                self.count = count;
+            }
+
+            let base_idx = (aligned - self.window_start) / page;
+            let mut first_match = None;
+            for idx in base_idx..self.count {
+                if (self.entries[idx] & mask) != 0 {
+                    first_match = Some(idx);
+                    break;
+                }
+            }
+            let Some(start_idx) = first_match else {
+                address = (self.window_start + self.count * page).min(end);
+                continue;
+            };
+            let mut end_idx = start_idx + 1;
+            while end_idx < self.count
+                && (self.entries[end_idx] & mask) != 0
+                && (end_idx - start_idx) * page < CHUNK
+            {
+                end_idx += 1;
+            }
+            let run_start = if start_idx == base_idx {
+                address
+            } else {
+                self.window_start + start_idx * page
+            };
+            let run_end = (self.window_start + end_idx * page)
+                .min(end)
+                .min(run_start + CHUNK);
+            return (run_start, run_end);
+        }
+        (end, end)
+    }
 }
 
 fn scan_abort(abort: player_audio_scan::ScanAbort) -> io::Error {

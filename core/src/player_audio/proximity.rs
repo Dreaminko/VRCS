@@ -208,7 +208,8 @@ impl Registry {
         };
         let mut valid_until = (local.observed + POSITION_TTL).min(heading.observed + VIEW_TTL);
         let half = f64::from(horizontal_fov_deg).to_radians() * 0.5;
-        let minimum_cos = half.cos();
+        let min_cos = half.cos() - f64::EPSILON * 4.0;
+        let min_cos_sq = min_cos * min_cos;
         let yaw = f64::from(heading.yaw_deg).to_radians();
         let (forward_x, forward_z) = yaw.sin_cos();
         let mut visible = HashSet::new();
@@ -218,12 +219,17 @@ impl Registry {
             }
             let delta_x = f64::from(player.position.x) - f64::from(local.position.x);
             let delta_z = f64::from(player.position.z) - f64::from(local.position.z);
-            let distance = (delta_x * delta_x + delta_z * delta_z).sqrt();
-            if distance <= f64::EPSILON {
+            let dist_sq = delta_x * delta_x + delta_z * delta_z;
+            if dist_sq <= f64::EPSILON * f64::EPSILON {
                 continue;
             }
             let dot = forward_x * delta_x + forward_z * delta_z;
-            if dot / distance >= minimum_cos - f64::EPSILON * 4.0 {
+            let in_fov = if min_cos >= 0.0 {
+                dot >= 0.0 && dot * dot >= min_cos_sq * dist_sq
+            } else {
+                dot >= 0.0 || dot * dot <= min_cos_sq * dist_sq
+            };
+            if in_fov {
                 visible.insert(id.clone());
                 valid_until = valid_until.min(player.observed + POSITION_TTL);
             }
