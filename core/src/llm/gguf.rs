@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 
 const GGUF_MAGIC: [u8; 4] = *b"GGUF";
 const MAX_KV_COUNT: u64 = 16_384;
-const MAX_STRING_BYTES: usize = 256 * 1024;
-const MAX_ARRAY_LEN: usize = 65_536;
-const MAX_HEADER_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_STRING_BYTES: usize = 1024 * 1024;
+const MAX_ARRAY_LEN: usize = 2_000_000;
+const MAX_ARRAY_DEPTH: u8 = 4;
+const MAX_HEADER_BYTES: u64 = 128 * 1024 * 1024;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GgufMetadata {
@@ -418,6 +419,13 @@ impl<R: Read> BoundedReader<R> {
 
     fn skip_bytes(&mut self, count: u64) -> Result<(), String> {
         self.consume(count)?;
+        if count <= 64 {
+            let mut buf = [0u8; 64];
+            return self
+                .inner
+                .read_exact(&mut buf[..count as usize])
+                .map_err(|error| format!("Could not read GGUF metadata value: {error}"));
+        }
         std::io::copy(&mut self.inner.by_ref().take(count), &mut std::io::sink())
             .map_err(|error| format!("Could not read GGUF metadata value: {error}"))
             .and_then(|copied| {
@@ -460,40 +468,35 @@ impl<R: Read> BoundedReader<R> {
     }
 }
 
+fn fixed_scalar_size(value_type: u32) -> Option<u64> {
+    match value_type {
+        0 | 1 | 7 => Some(1),
+        2 | 3 => Some(2),
+        4..=6 => Some(4),
+        10..=12 => Some(8),
+        _ => None,
+    }
+}
+
 fn read_kv_value<R: Read>(
     reader: &mut BoundedReader<R>,
     value_type: u32,
     capture_string: bool,
 ) -> Result<GgufValue, String> {
+    read_kv_value_depth(reader, value_type, capture_string, 0)
+}
+
+fn read_kv_value_depth<R: Read>(
+    reader: &mut BoundedReader<R>,
+    value_type: u32,
+    capture_string: bool,
+    depth: u8,
+) -> Result<GgufValue, String> {
     match value_type {
-        0 => {
-            let v = reader.read_u8()?;
-            Ok(GgufValue::UInt(u64::from(v)))
-        }
-        1 => {
-            reader.skip_bytes(1)?;
-            Ok(GgufValue::Other)
-        }
-        2 => {
-            let v = reader.read_u16()?;
-            Ok(GgufValue::UInt(u64::from(v)))
-        }
-        3 => {
-            reader.skip_bytes(2)?;
-            Ok(GgufValue::Other)
-        }
-        4 => {
-            let v = reader.read_u32()?;
-            Ok(GgufValue::UInt(u64::from(v)))
-        }
-        5 | 6 => {
-            reader.skip_bytes(4)?;
-            Ok(GgufValue::Other)
-        }
-        7 => {
-            reader.skip_bytes(1)?;
-            Ok(GgufValue::Other)
-        }
+        0 => Ok(GgufValue::UInt(u64::from(reader.read_u8()?))),
+        2 => Ok(GgufValue::UInt(u64::from(reader.read_u16()?))),
+        4 => Ok(GgufValue::UInt(u64::from(reader.read_u32()?))),
+        10 => Ok(GgufValue::UInt(reader.read_u64()?)),
         8 => {
             if capture_string {
                 Ok(GgufValue::String(reader.read_string()?))
@@ -507,31 +510,45 @@ fn read_kv_value<R: Read>(
             }
         }
         9 => {
+            if depth >= MAX_ARRAY_DEPTH {
+                return Err("GGUF metadata array nesting exceeds limit".into());
+            }
             let item_type = reader.read_u32()?;
             let count = reader.read_u64()?;
-            let count = usize::try_from(count)
+            let count_usize = usize::try_from(count)
                 .ok()
-                .filter(|&count| count <= MAX_ARRAY_LEN)
+                .filter(|&c| c <= MAX_ARRAY_LEN)
                 .ok_or_else(|| format!("GGUF metadata array length exceeds limit: {count}"))?;
-            for _ in 0..count {
-                skip_kv_value(reader, item_type)?;
+            if let Some(elem_size) = fixed_scalar_size(item_type) {
+                let total = (count_usize as u64).saturating_mul(elem_size);
+                reader.skip_bytes(total)?;
+            } else {
+                for _ in 0..count_usize {
+                    skip_kv_value_depth(reader, item_type, depth + 1)?;
+                }
             }
             Ok(GgufValue::Other)
         }
-        10 => {
-            let v = reader.read_u64()?;
-            Ok(GgufValue::UInt(v))
-        }
-        11 | 12 => {
-            reader.skip_bytes(8)?;
+        other => {
+            let Some(size) = fixed_scalar_size(other) else {
+                return Err(format!("Unsupported GGUF value type: {other}"));
+            };
+            reader.skip_bytes(size)?;
             Ok(GgufValue::Other)
         }
-        other => Err(format!("Unsupported GGUF value type: {other}")),
     }
 }
 
 fn skip_kv_value<R: Read>(reader: &mut BoundedReader<R>, value_type: u32) -> Result<(), String> {
-    read_kv_value(reader, value_type, false).map(|_| ())
+    skip_kv_value_depth(reader, value_type, 0)
+}
+
+fn skip_kv_value_depth<R: Read>(
+    reader: &mut BoundedReader<R>,
+    value_type: u32,
+    depth: u8,
+) -> Result<(), String> {
+    read_kv_value_depth(reader, value_type, false, depth).map(|_| ())
 }
 
 #[cfg(test)]
@@ -682,6 +699,59 @@ mod tests {
         evil.extend_from_slice(&(u64::MAX).to_le_bytes());
         std::fs::write(&bad, evil).unwrap();
         let err = inspect_model_files(&bad, None).unwrap_err();
+        assert!(err.contains("exceeds limit"));
+    }
+
+    #[test]
+    fn skips_large_tokenizer_arrays_above_65k() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("large-vocab.gguf");
+        let count = 110_000usize;
+        let mut out = Vec::new();
+        out.extend_from_slice(b"GGUF");
+        out.extend_from_slice(&3u32.to_le_bytes());
+        out.extend_from_slice(&0u64.to_le_bytes());
+        out.extend_from_slice(&5u64.to_le_bytes());
+
+        // Large scalar array (u32 token types)
+        gguf_string(&mut out, "tokenizer.ggml.token_type");
+        out.extend_from_slice(&9u32.to_le_bytes());
+        out.extend_from_slice(&4u32.to_le_bytes());
+        out.extend_from_slice(&(count as u64).to_le_bytes());
+        out.resize(out.len() + count * 4, 1);
+
+        // Large string array (vocabulary tokens)
+        gguf_string(&mut out, "tokenizer.ggml.tokens");
+        out.extend_from_slice(&9u32.to_le_bytes());
+        out.extend_from_slice(&8u32.to_le_bytes());
+        out.extend_from_slice(&(count as u64).to_le_bytes());
+        for _ in 0..count {
+            gguf_string(&mut out, "tok");
+        }
+
+        gguf_kv_str(&mut out, "general.name", "Qwen3 Large Vocab");
+        gguf_kv_str(&mut out, "general.architecture", "qwen3");
+        gguf_kv_u32(&mut out, "qwen3.context_length", 32768);
+        std::fs::write(&path, out).unwrap();
+
+        let inspected = inspect_model_files(&path, None).unwrap();
+        assert_eq!(inspected.display_name, "Qwen3 Large Vocab");
+        assert_eq!(inspected.metadata.context_length, Some(32768));
+
+        // Arrays beyond MAX_ARRAY_LEN must still be rejected.
+        let oversized_path = dir.path().join("oversized-array.gguf");
+        let mut oversized = Vec::new();
+        oversized.extend_from_slice(b"GGUF");
+        oversized.extend_from_slice(&3u32.to_le_bytes());
+        oversized.extend_from_slice(&0u64.to_le_bytes());
+        oversized.extend_from_slice(&1u64.to_le_bytes());
+        gguf_string(&mut oversized, "tokenizer.ggml.tokens");
+        oversized.extend_from_slice(&9u32.to_le_bytes());
+        oversized.extend_from_slice(&8u32.to_le_bytes());
+        oversized.extend_from_slice(&((MAX_ARRAY_LEN as u64) + 1).to_le_bytes());
+        std::fs::write(&oversized_path, oversized).unwrap();
+
+        let err = inspect_model_files(&oversized_path, None).unwrap_err();
         assert!(err.contains("exceeds limit"));
     }
 }
