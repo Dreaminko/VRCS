@@ -43,6 +43,66 @@ function extractPath(selected: string | string[] | null): string | null {
   return Array.isArray(selected) ? (selected[0] ?? null) : selected;
 }
 
+function NumericTextField({
+  label,
+  value,
+  min,
+  max,
+  fallback,
+  disabled,
+  allowNegative = false,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  fallback: number;
+  disabled: boolean;
+  allowNegative?: boolean;
+  onChange: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  const pattern = allowNegative ? /^-?\d+$/ : /^\d+$/;
+
+  useEffect(() => {
+    setDraft(String(value));
+  }, [value]);
+
+  const commit = (raw: string) => {
+    const trimmed = raw.trim();
+    const next = pattern.test(trimmed)
+      ? Math.min(max, Math.max(min, Number(trimmed)))
+      : fallback;
+    setDraft(String(next));
+    onChange(next);
+  };
+
+  return (
+    <label className="field cloud-text-field">
+      <span>{label}</span>
+      <input
+        type="text"
+        inputMode="numeric"
+        spellCheck={false}
+        value={draft}
+        disabled={disabled}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setDraft(raw);
+          const trimmed = raw.trim();
+          if (!pattern.test(trimmed)) return;
+          const parsed = Number(trimmed);
+          if (parsed >= min && parsed <= max) {
+            onChange(parsed);
+          }
+        }}
+        onBlur={() => commit(draft)}
+      />
+    </label>
+  );
+}
+
 export function CustomLocalModelDialog({
   open,
   locale,
@@ -68,7 +128,6 @@ export function CustomLocalModelDialog({
     "text_translation",
   ]);
   const [options, setOptions] = useState<LocalLlamaOptions>(DEFAULT_OPTIONS);
-  const [gpuLayersText, setGpuLayersText] = useState(String(DEFAULT_OPTIONS.gpu_layers));
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [inspection, setInspection] = useState<GgufInspection | null>(null);
   const [inspecting, setInspecting] = useState(false);
@@ -87,7 +146,6 @@ export function CustomLocalModelDialog({
       setName(initial.name);
       setCapabilities(initial.capabilities);
       setOptions(nextOptions);
-      setGpuLayersText(String(nextOptions.gpu_layers));
       setInspection({
         model_path: cleanModelPath,
         mmproj_path: cleanMmprojPath || null,
@@ -105,7 +163,6 @@ export function CustomLocalModelDialog({
       setName("");
       setCapabilities(["text_generation", "text_translation"]);
       setOptions(DEFAULT_OPTIONS);
-      setGpuLayersText(String(DEFAULT_OPTIONS.gpu_layers));
       setInspection(null);
     }
     setAdvancedOpen(false);
@@ -416,45 +473,26 @@ export function CustomLocalModelDialog({
                   onChange={(device) => setOptions({ ...options, device: device as LocalLlamaOptions["device"] })}
                 />
 
-                <label className="field cloud-text-field">
-                  <span>{t("settings.localLlama.options.gpuLayers")}</span>
-                  <input
-                    type="number"
-                    min={-1}
-                    max={999}
-                    value={gpuLayersText}
-                    disabled={saving || options.device === "cpu"}
-                    onChange={(event) => {
-                      const raw = event.target.value;
-                      setGpuLayersText(raw);
-                      if (/^-?\d+$/.test(raw.trim())) {
-                        const parsed = Math.min(999, Math.max(-1, Number(raw.trim())));
-                        setOptions({ ...options, gpu_layers: parsed });
-                      }
-                    }}
-                    onBlur={() => {
-                      const trimmed = gpuLayersText.trim();
-                      const parsed = /^-?\d+$/.test(trimmed)
-                        ? Math.min(999, Math.max(-1, Number(trimmed)))
-                        : -1;
-                      setGpuLayersText(String(parsed));
-                      setOptions({ ...options, gpu_layers: parsed });
-                    }}
-                  />
-                </label>
+                <NumericTextField
+                  label={t("settings.localLlama.options.gpuLayers")}
+                  value={options.gpu_layers}
+                  min={-1}
+                  max={999}
+                  fallback={-1}
+                  allowNegative
+                  disabled={saving || options.device === "cpu"}
+                  onChange={(gpu_layers) => setOptions({ ...options, gpu_layers })}
+                />
 
-                <label className="field cloud-text-field">
-                  <span>{t("settings.localLlama.options.ctxSize")}</span>
-                  <input
-                    type="number"
-                    min={512}
-                    max={65536}
-                    step={512}
-                    value={options.ctx_size}
-                    disabled={saving}
-                    onChange={(event) => setOptions({ ...options, ctx_size: Math.max(512, Number(event.target.value) || 4096) })}
-                  />
-                </label>
+                <NumericTextField
+                  label={t("settings.localLlama.options.ctxSize")}
+                  value={options.ctx_size}
+                  min={512}
+                  max={65536}
+                  fallback={4096}
+                  disabled={saving}
+                  onChange={(ctx_size) => setOptions({ ...options, ctx_size })}
+                />
 
                 <label className="field cloud-text-field">
                   <span>{t("settings.localLlama.options.parallel")}</span>
@@ -484,32 +522,25 @@ export function CustomLocalModelDialog({
                   })}
                 />
 
-                <label className="field cloud-text-field">
-                  <span>{t("settings.localLlama.options.timeoutSeconds")}</span>
-                  <input
-                    type="number"
-                    min={5}
-                    max={300}
-                    value={Math.round(options.request_timeout_ms / 1000)}
-                    disabled={saving}
-                    onChange={(event) => {
-                      const sec = Math.min(300, Math.max(5, Number(event.target.value) || 60));
-                      setOptions({ ...options, request_timeout_ms: sec * 1000 });
-                    }}
-                  />
-                </label>
+                <NumericTextField
+                  label={t("settings.localLlama.options.timeoutSeconds")}
+                  value={Math.round(options.request_timeout_ms / 1000)}
+                  min={5}
+                  max={300}
+                  fallback={60}
+                  disabled={saving}
+                  onChange={(sec) => setOptions({ ...options, request_timeout_ms: sec * 1000 })}
+                />
 
-                <label className="field cloud-text-field">
-                  <span>{t("settings.localLlama.options.idleUnloadSeconds")}</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={86400}
-                    value={options.idle_unload_seconds}
-                    disabled={saving}
-                    onChange={(event) => setOptions({ ...options, idle_unload_seconds: Math.max(0, Number(event.target.value) || 0) })}
-                  />
-                </label>
+                <NumericTextField
+                  label={t("settings.localLlama.options.idleUnloadSeconds")}
+                  value={options.idle_unload_seconds}
+                  min={0}
+                  max={86400}
+                  fallback={0}
+                  disabled={saving}
+                  onChange={(idle_unload_seconds) => setOptions({ ...options, idle_unload_seconds })}
+                />
 
                 <div className="custom-llama-full-span">
                   <PreferenceToggle
