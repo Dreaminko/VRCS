@@ -927,6 +927,12 @@ mod tests {
                 "https://maas.qianwenaiapi.com/compatible-mode/v1/chat/completions",
             ),
             (
+                providers::ALIBABA_TOKEN_PLAN_PROVIDER,
+                None,
+                None,
+                "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+            ),
+            (
                 providers::ALIBABA_PROVIDER,
                 Some("singapore"),
                 None,
@@ -989,6 +995,11 @@ mod tests {
             ),
             (
                 "https://ws.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+                20_000_000,
+                "20 MB",
+            ),
+            (
+                "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
                 20_000_000,
                 "20 MB",
             ),

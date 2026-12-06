@@ -116,14 +116,16 @@ test("provider capabilities are derived from services", () => {
 });
 
 test("Groq and custom protocol defaults follow the requested policy", () => {
-  const allCapabilities: ApiCapability[] = ["speech_to_text", "text_generation", "text_translation"];
+  const allCapabilities: ApiCapability[] = [
+    "speech_to_text", "text_generation", "text_translation", "image_understanding",
+  ];
   assert.deepEqual(
     defaultEnabledCapabilities(definition("groq", "cloud_provider", allCapabilities)),
-    ["text_generation", "text_translation", "speech_to_text"],
+    ["text_generation", "text_translation", "image_understanding", "speech_to_text"],
   );
   assert.deepEqual(
     defaultEnabledCapabilities(definition("custom", "custom_protocol", allCapabilities)),
-    ["text_generation", "text_translation"],
+    ["text_generation", "text_translation", "image_understanding"],
   );
 });
 

@@ -36,7 +36,7 @@ export function defaultEnabledCapabilities(definition: ProviderDefinition | unde
   const available = providerCapabilities(definition);
   if (!definition) return [];
   if (definition.id === "groq") {
-    const preferred: ApiCapability[] = ["text_generation", "text_translation", "speech_to_text"];
+    const preferred: ApiCapability[] = ["text_generation", "text_translation", "image_understanding", "speech_to_text"];
     return preferred.filter((capability) => available.includes(capability));
   }
   if (definition.category === "custom_protocol") {

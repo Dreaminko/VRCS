@@ -61,8 +61,8 @@ test("vision defaults are explicit, flat and opt-in", () => {
 
 test("vision profiles with explicit image capability are selectable across supported providers", () => {
   for (const provider of [
-    "deepseek", "groq", "alibaba_cloud", "qwen_ai", "openai", "gemini",
-    "openai_compatible", "openrouter", "lm_studio", "ollama",
+    "deepseek", "groq", "alibaba_cloud", "alibaba_token_plan", "qwen_ai", "qwen_cloud",
+    "mimo", "openai", "gemini", "openai_compatible", "openrouter", "lm_studio", "ollama",
   ]) {
     assert.equal(supportsVision(profile(provider)), true, provider);
     assert.equal(supportsVision(profile(provider, "text_generation")), false, provider);

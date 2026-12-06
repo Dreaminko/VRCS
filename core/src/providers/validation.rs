@@ -380,12 +380,13 @@ mod tests {
     #[test]
     fn image_capability_is_explicit_and_uses_existing_profile_validation() {
         use crate::providers::{
-            CAPABILITY_IMAGE_UNDERSTANDING, GEMINI_PROVIDER, GROQ_PROVIDER, LM_STUDIO_PROVIDER,
-            MIMO_PROVIDER, OPENAI_PROVIDER, OPENROUTER_PROVIDER, QWEN_AI_PROVIDER, catalog,
-            profile_capabilities, supports_llm_models,
+            ALIBABA_TOKEN_PLAN_PROVIDER, CAPABILITY_IMAGE_UNDERSTANDING, GEMINI_PROVIDER,
+            GROQ_PROVIDER, LM_STUDIO_PROVIDER, MIMO_PROVIDER, OPENAI_PROVIDER, OPENROUTER_PROVIDER,
+            QWEN_AI_PROVIDER, catalog, profile_capabilities, supports_llm_models,
         };
         let supported = [
             ALIBABA_PROVIDER,
+            ALIBABA_TOKEN_PLAN_PROVIDER,
             DEEPSEEK_PROVIDER,
             GEMINI_PROVIDER,
             GROQ_PROVIDER,
