@@ -11,6 +11,7 @@ import { ApiCapabilitySelector } from "../api/ApiCapabilitySelector";
 import { SettingsDialog } from "../components/SettingsDialog";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import {
+  formatLocalPath,
   localLlamaApi,
   type CustomLocalModelView,
   type GgufInspection,
@@ -79,15 +80,17 @@ export function CustomLocalModelDialog({
     if (!open) return;
     if (initial) {
       const nextOptions = { ...DEFAULT_OPTIONS, ...initial.options };
-      setModelPath(initial.model_path);
-      setMmprojPath(initial.mmproj_path ?? "");
+      const cleanModelPath = formatLocalPath(initial.model_path);
+      const cleanMmprojPath = initial.mmproj_path ? formatLocalPath(initial.mmproj_path) : "";
+      setModelPath(cleanModelPath);
+      setMmprojPath(cleanMmprojPath);
       setName(initial.name);
       setCapabilities(initial.capabilities);
       setOptions(nextOptions);
       setGpuLayersText(String(nextOptions.gpu_layers));
       setInspection({
-        model_path: initial.model_path,
-        mmproj_path: initial.mmproj_path ?? null,
+        model_path: cleanModelPath,
+        mmproj_path: cleanMmprojPath || null,
         display_name: initial.name,
         total_bytes: initial.total_bytes,
         shard_files: initial.shard_files,
@@ -250,6 +253,7 @@ export function CustomLocalModelDialog({
               <input
                 type="text"
                 value={modelPath}
+                title={formatLocalPath(modelPath) || undefined}
                 disabled={saving}
                 spellCheck={false}
                 placeholder={t("settings.localLlama.modelFilePlaceholder")}
@@ -331,6 +335,7 @@ export function CustomLocalModelDialog({
               <input
                 type="text"
                 value={mmprojPath}
+                title={formatLocalPath(mmprojPath) || undefined}
                 disabled={saving}
                 spellCheck={false}
                 placeholder={t("settings.localLlama.mmprojPlaceholder")}

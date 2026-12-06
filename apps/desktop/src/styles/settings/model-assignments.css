@@ -337,8 +337,37 @@
 .custom-llama-path-row input { flex: 1; min-width: 0; }
 .custom-llama-path-row input:not(:placeholder-shown) {
   font-family: var(--font-mono), var(--font-ui);
-  font-size: 12px;
+  font-size: var(--settings-text-body);
+  line-height: var(--settings-leading-label);
 }
+.custom-llama-path-display {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  font: var(--settings-text-body)/1.45 var(--font-mono), var(--font-ui);
+}
+.custom-llama-path-display > svg { flex: 0 0 auto; color: var(--text-quiet); }
+.custom-llama-path-text { display: flex; min-width: 0; flex: 1; align-items: baseline; }
+.custom-llama-path-dir {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  color: var(--text-quiet);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.custom-llama-path-file {
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 0 auto;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-weight: var(--settings-weight-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.custom-llama-path-display.is-mmproj { opacity: 0.88; }
 .custom-llama-dialog-form input::placeholder {
   color: var(--text-quiet);
   font: inherit;

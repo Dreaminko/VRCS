@@ -240,9 +240,34 @@ pub fn read_gguf_metadata(path: &Path) -> Result<GgufMetadata, String> {
     })
 }
 
+pub fn clean_display_path(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(cleaned) = path.to_str().and_then(strip_verbatim_prefix) {
+            return PathBuf::from(cleaned);
+        }
+    }
+    path
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn strip_verbatim_prefix(raw: &str) -> Option<String> {
+    let rest = raw.strip_prefix(r"\\?\")?;
+    if let Some(unc) = rest.strip_prefix("UNC\\") {
+        return Some(format!(r"\\{unc}"));
+    }
+    let bytes = rest.as_bytes();
+    if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\' {
+        return Some(rest.to_owned());
+    }
+    None
+}
+
 fn canonical_gguf_file(path: &Path, label: &str) -> Result<PathBuf, String> {
-    let canonical = std::fs::canonicalize(path)
-        .map_err(|error| format!("{label} file {} is unavailable: {error}", path.display()))?;
+    let canonical = clean_display_path(
+        std::fs::canonicalize(path)
+            .map_err(|error| format!("{label} file {} is unavailable: {error}", path.display()))?,
+    );
     if !canonical.is_file() {
         return Err(format!("{label} path {} is not a file", path.display()));
     }
@@ -646,7 +671,10 @@ mod tests {
 
         std::fs::write(&shard2, b"GGUF").unwrap();
         let inspected = inspect_model_files(&shard2, None).unwrap();
-        assert_eq!(inspected.model_path, std::fs::canonicalize(&shard1).unwrap());
+        assert_eq!(
+            inspected.model_path,
+            clean_display_path(std::fs::canonicalize(&shard1).unwrap())
+        );
         assert_eq!(
             inspected.shard_files,
             vec![
@@ -753,5 +781,18 @@ mod tests {
 
         let err = inspect_model_files(&oversized_path, None).unwrap_err();
         assert!(err.contains("exceeds limit"));
+    }
+
+    #[test]
+    fn strips_windows_verbatim_prefixes() {
+        assert_eq!(
+            strip_verbatim_prefix(r"\\?\F:\Models\Qwen3\model.gguf").as_deref(),
+            Some(r"F:\Models\Qwen3\model.gguf")
+        );
+        assert_eq!(
+            strip_verbatim_prefix(r"\\?\UNC\nas\models\model.gguf").as_deref(),
+            Some(r"\\nas\models\model.gguf")
+        );
+        assert_eq!(strip_verbatim_prefix(r"F:\Models\model.gguf"), None);
     }
 }

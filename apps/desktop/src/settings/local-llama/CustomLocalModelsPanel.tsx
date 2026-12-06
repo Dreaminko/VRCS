@@ -1,4 +1,4 @@
-import { Cpu, Download, FlaskConical, LoaderCircle, Pencil, Play, Plus, RefreshCw, Square, Trash2 } from "lucide-react";
+import { Cpu, Download, FlaskConical, FolderOpen, Image, LoaderCircle, Pencil, Play, Plus, RefreshCw, Square, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -9,6 +9,7 @@ import { refreshApiProfileCatalog } from "../../providers/useApiProfileCatalog";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import {
   localLlamaApi,
+  splitLocalPath,
   type CustomLocalModelView,
   type LocalLlamaModelsState,
 } from "../local-llama-api";
@@ -334,7 +335,30 @@ export function CustomLocalModelsPanel({
                         <span className="model-selection-badge" key={`${index}:${badge}`}>{badge}</span>
                       ))}
                     </div>
-                    <code title={model.model_path}>{model.model_path}</code>
+                    {(() => {
+                      const mainPath = splitLocalPath(model.model_path);
+                      const mmprojPath = model.mmproj_path ? splitLocalPath(model.mmproj_path) : null;
+                      return (
+                        <>
+                          <div className="custom-llama-path-display" title={mainPath.full}>
+                            <FolderOpen size={13} aria-hidden="true" />
+                            <span className="custom-llama-path-text">
+                              {mainPath.dir && <span className="custom-llama-path-dir">{mainPath.dir}</span>}
+                              <span className="custom-llama-path-file">{mainPath.file}</span>
+                            </span>
+                          </div>
+                          {mmprojPath && (
+                            <div className="custom-llama-path-display is-mmproj" title={mmprojPath.full}>
+                              <Image size={13} aria-hidden="true" />
+                              <span className="custom-llama-path-text">
+                                {mmprojPath.dir && <span className="custom-llama-path-dir">{mmprojPath.dir}</span>}
+                                <span className="custom-llama-path-file">{mmprojPath.file}</span>
+                              </span>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                     {rowFeedback && (
                       <InlineAlert
                         tone={rowFeedback.tone === "error" ? "error" : "info"}

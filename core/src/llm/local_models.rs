@@ -165,12 +165,17 @@ impl CustomLocalModels {
     pub fn load(registry_path: PathBuf) -> Result<Self, String> {
         let records = match std::fs::read(&registry_path) {
             Ok(bytes) => {
-                let parsed: RegistryFile = serde_json::from_slice(&bytes).map_err(|error| {
+                let mut parsed: RegistryFile = serde_json::from_slice(&bytes).map_err(|error| {
                     format!(
                         "Could not parse custom local model registry {}: {error}",
                         registry_path.display()
                     )
                 })?;
+                for record in &mut parsed.models {
+                    record.model_path =
+                        gguf::clean_display_path(std::mem::take(&mut record.model_path));
+                    record.mmproj_path = record.mmproj_path.take().map(gguf::clean_display_path);
+                }
                 parsed.models
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),

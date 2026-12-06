@@ -734,8 +734,10 @@ pub(crate) fn launch_args(
 }
 
 fn checked_file(path: &Path, label: &str) -> Result<PathBuf, String> {
-    let absolute = std::fs::canonicalize(path)
-        .map_err(|error| format!("{label} {} is unavailable: {error}", path.display()))?;
+    let absolute = super::gguf::clean_display_path(
+        std::fs::canonicalize(path)
+            .map_err(|error| format!("{label} {} is unavailable: {error}", path.display()))?,
+    );
     if !absolute.is_file() {
         return Err(format!("{label} path is not a file: {}", path.display()));
     }

@@ -128,3 +128,23 @@ export const localLlamaApi = {
     { method: "POST", timeoutMs: 180_000 },
   ),
 };
+
+export function formatLocalPath(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("\\\\?\\")) return trimmed;
+  const rest = trimmed.slice(4);
+  if (rest.startsWith("UNC\\")) return `\\\\${rest.slice(4)}`;
+  if (/^[A-Za-z]:\\/.test(rest)) return rest;
+  return trimmed;
+}
+
+export function splitLocalPath(raw: string): { dir: string; file: string; full: string } {
+  const full = formatLocalPath(raw);
+  const sep = Math.max(full.lastIndexOf("\\"), full.lastIndexOf("/"));
+  if (sep < 0) return { dir: "", file: full, full };
+  return {
+    dir: full.slice(0, sep + 1),
+    file: full.slice(sep + 1),
+    full,
+  };
+}
