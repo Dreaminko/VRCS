@@ -14,7 +14,7 @@ export function WindowsCapabilities({ children, networkSupported = true, network
       os: "windows", arch: "x86_64",
       audio: { microphone: available, system_output: available, application_output: available, player_audio: network },
       credentials,
-      inference: { vad_cpu: available, qwen_cpu: available, qwen_vulkan: available, local_translation: available, ocr_cpu: available, ocr_directml: available },
+      inference: { vad_cpu: available, qwen_cpu: available, qwen_vulkan: available, local_translation: available, local_llama: available, ocr_cpu: available, ocr_directml: available },
       chatbox: { osc_send: available, network_receive: network },
     },
     desktop: {

@@ -14,7 +14,7 @@ export interface CoreCapabilities {
   arch: string;
   audio: { microphone: Capability; system_output: Capability; application_output: Capability; player_audio: Capability };
   credentials: Capability;
-  inference: { vad_cpu: Capability; qwen_cpu: Capability; qwen_vulkan: Capability; local_translation: Capability; ocr_cpu: Capability; ocr_directml: Capability };
+  inference: { vad_cpu: Capability; qwen_cpu: Capability; qwen_vulkan: Capability; local_translation: Capability; local_llama: Capability; ocr_cpu: Capability; ocr_directml: Capability };
   chatbox: { osc_send: Capability; network_receive: Capability };
 }
 

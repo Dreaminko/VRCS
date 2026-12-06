@@ -125,8 +125,9 @@ export function ApiManagementSettingsSection({
   const editorTriggerRef = useRef<HTMLButtonElement>(null);
   const removalTriggerRef = useRef<HTMLButtonElement>(null);
   const locked = profiles.isBusy("create");
+  const userProfiles = profiles.profiles.filter((profile) => !profile.managed && profile.provider !== "llama_local");
   const editingProfile = editor?.id
-    ? profiles.profiles.find((profile) => profile.id === editor.id)
+    ? userProfiles.find((profile) => profile.id === editor.id)
     : undefined;
   const editingFeedback = editingProfile && profiles.rowFeedback[editingProfile.id];
   const testableCapabilities = editingProfile ? profileEnabledCapabilities(editingProfile).filter(
@@ -261,14 +262,14 @@ export function ApiManagementSettingsSection({
 
       <div className="api-profile-list" aria-busy={profiles.loading || undefined}>
         {profiles.loading && <p className="api-profile-empty">{t("settings.apiManagement.checking")}</p>}
-        {!profiles.loading && !profiles.profiles.length && (
+        {!profiles.loading && !userProfiles.length && (
           <div className="api-profile-empty">
             <Cloud size={20} aria-hidden="true" />
             <strong>{t("settings.apiManagement.emptyTitle")}</strong>
             <small>{t("settings.apiManagement.emptyDescription")}</small>
           </div>
         )}
-        {profiles.profiles.map((profile) => {
+        {userProfiles.map((profile) => {
           const definition = providerDefinition(profiles.providerDefinitions, profile.provider);
           const locked = profiles.isBusy(profile.id);
           const unavailable = Boolean(profile.status && profile.status !== "ready");

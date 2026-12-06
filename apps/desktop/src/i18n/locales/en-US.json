@@ -12,6 +12,7 @@
       "credentials_unavailable": "Secure credential storage is not implemented for this platform yet. Use the existing environment-variable credentials; secrets are never saved as plain text.",
       "qwen_unavailable": "The managed Qwen runtime is not available on this platform or is not running. Cloud recognition remains available.",
       "local_translation_unavailable": "Local PLaMo translation is unavailable on this platform or is not running. Saved model bindings are preserved; choose a cloud profile explicitly if needed.",
+      "local_llama_unavailable": "Custom local GGUF models are unavailable on this platform. Saved model bindings are preserved; choose a cloud profile explicitly if needed.",
       "network_capture_unsupported": "This platform does not support experimental player audio or Chatbox network reception. OSC Chatbox sending is independent and remains available.",
       "network_helper_missing": "System network capture authorization is unavailable. Install the VRCS system package (/usr/bin/vrcs-desktop) with polkit before enabling player audio or Chatbox network reception.",
       "windows_only": "This option is only available on Windows.",
@@ -2156,6 +2157,57 @@
         "learningAi": "Learning AI",
         "visionQuestions": "Visual questions",
         "ocrVision": "OCR vision recognition"
+      },
+      "localLlama": {
+        "title": "Custom local models (GGUF)",
+        "importButton": "Import GGUF",
+        "checking": "Checking custom local models…",
+        "unload": "Unload model",
+        "emptyTitle": "No custom GGUF models imported",
+        "emptyDescription": "Reference local .gguf files in place to use them for general text, translation, or vision tasks via llama.cpp.",
+        "missingBadge": "File missing",
+        "testAction": "Test model",
+        "loadAction": "Load model",
+        "testSuccess": "Responded in {{ms}} ms on {{device}}: {{output}}",
+        "deleteTitle": "Remove custom local model",
+        "confirmDelete": "Remove \"{{name}}\" from VRCS? Your local GGUF files on disk will not be deleted.",
+        "importTitle": "Import GGUF model",
+        "editTitle": "Edit GGUF model",
+        "referenceNote": "VRCS references your .gguf files in place without copying them. Keep the files accessible at their original paths.",
+        "modelFile": "Model GGUF file",
+        "modelFilePlaceholder": "Path to .gguf file (or first shard)",
+        "browse": "Browse…",
+        "inspect": "Inspect",
+        "shardCount": "{{count}} shards",
+        "maxContext": "Max context {{tokens}}",
+        "missingChatTemplate": "No chat_template found in GGUF metadata. Responses may vary unless the model supports default formatting.",
+        "displayName": "Display name",
+        "displayNamePlaceholder": "Shown in Model assignments",
+        "mmprojFile": "Vision projector (mmproj, optional)",
+        "mmprojPlaceholder": "Path to mmproj*.gguf for image understanding",
+        "clearMmproj": "Clear mmproj path",
+        "capabilities": "Capabilities",
+        "advancedOptions": "Advanced runtime options",
+        "importAction": "Import",
+        "devices": {
+          "auto": "Auto (prefer GPU)",
+          "gpu": "GPU (Vulkan)",
+          "cpu": "CPU"
+        },
+        "options": {
+          "device": "Device",
+          "gpuLayers": "GPU layers (-1 = all)",
+          "ctxSize": "Context size",
+          "parallel": "Parallel slots",
+          "reasoningFormat": "Reasoning format",
+          "reasoningNone": "Disabled",
+          "timeoutSeconds": "Request timeout (s)",
+          "idleUnloadSeconds": "Idle unload (s, 0 = off)",
+          "jinja": "Enable Jinja chat template"
+        },
+        "validation": {
+          "modelRequired": "Choose a .gguf model file first."
+        }
       }
     },
     "onboarding": {
@@ -2320,6 +2372,13 @@
       "apiProfiles": {
         "operation": "The API profile operation failed.",
         "models": "Could not load models for this API profile. You can enter a model name manually."
+      },
+      "localLlama": {
+        "loadFailed": "Could not load custom local GGUF models.",
+        "inspectFailed": "Could not inspect the selected GGUF file.",
+        "saveFailed": "Could not save the custom local model.",
+        "runtimeFailed": "The local llama.cpp model action failed.",
+        "deleteFailed": "Could not remove the custom local model."
       },
       "translation": {
         "failed": "Translation failed.",

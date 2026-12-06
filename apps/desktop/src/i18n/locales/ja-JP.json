@@ -12,6 +12,7 @@
       "credentials_unavailable": "このプラットフォームの安全な認証情報保存は未実装です。既存の環境変数を利用できます。キーを平文で保存することはありません。",
       "qwen_unavailable": "管理対象の Qwen ランタイムは、このプラットフォームでは利用できないか未起動です。クラウド音声認識は明示的に選択できます。",
       "local_translation_unavailable": "ローカル PLaMo 翻訳は利用できないか未起動です。保存済みのモデル設定は保持されます。必要に応じてクラウド設定を明示的に選択してください。",
+      "local_llama_unavailable": "カスタムローカル GGUF モデルはこのプラットフォームでは利用できません。保存済みのモデル設定は保持されます。必要に応じてクラウド設定を明示的に選択してください。",
       "network_capture_unsupported": "このプラットフォームでは実験的なプレイヤー別音声と Chatbox ネットワーク受信に対応していません。OSC Chatbox 送信は独立して利用できます。",
       "network_helper_missing": "システムネットワークキャプチャの認証を利用できません。プレイヤー別音声または Chatbox ネットワーク受信を有効にする前に、polkit を含むシステムパッケージ（.deb / .rpm など）で VRCS をインストールしてください。",
       "windows_only": "このオプションは Windows でのみ使用できます。",
@@ -2156,6 +2157,57 @@
         "learningAi": "学習 AI",
         "visionQuestions": "画像への質問",
         "ocrVision": "OCR ビジョン認識"
+      },
+      "localLlama": {
+        "title": "カスタムローカルモデル (GGUF)",
+        "importButton": "GGUF をインポート",
+        "checking": "カスタムローカルモデルを確認中…",
+        "unload": "モデルをアンロード",
+        "emptyTitle": "カスタム GGUF モデルが未登録です",
+        "emptyDescription": "ローカルの .gguf ファイルをそのまま参照し、llama.cpp 経由で汎用テキスト・翻訳・ビジョンタスクに利用できます。",
+        "missingBadge": "ファイル未検出",
+        "testAction": "モデルをテスト",
+        "loadAction": "モデルを読み込む",
+        "testSuccess": "{{device}} で {{ms}} ms に応答: {{output}}",
+        "deleteTitle": "カスタムローカルモデルを削除",
+        "confirmDelete": "VRCS から「{{name}}」を登録解除しますか？ディスク上の GGUF ファイルは削除されません。",
+        "importTitle": "GGUF モデルをインポート",
+        "editTitle": "GGUF モデルを編集",
+        "referenceNote": "VRCS は .gguf ファイルをコピーせず元の場所で参照します。元のパスにファイルを保持してください。",
+        "modelFile": "モデル GGUF ファイル",
+        "modelFilePlaceholder": ".gguf ファイルのパス（分割モデルの場合は最初のファイル）",
+        "browse": "参照…",
+        "inspect": "メタデータを解析",
+        "shardCount": "{{count}} 分割",
+        "maxContext": "最大コンテキスト {{tokens}}",
+        "missingChatTemplate": "GGUF メタデータに chat_template が見つかりません。デフォルト形式で動作する場合があります。",
+        "displayName": "表示名",
+        "displayNamePlaceholder": "モデル割り当てに表示される名前",
+        "mmprojFile": "ビジョンプロジェクター (mmproj、任意)",
+        "mmprojPlaceholder": "画像理解用の mmproj*.gguf パス",
+        "clearMmproj": "mmproj パスをクリア",
+        "capabilities": "対応機能",
+        "advancedOptions": "詳細ランタイム設定",
+        "importAction": "インポート",
+        "devices": {
+          "auto": "自動（GPU 優先）",
+          "gpu": "GPU (Vulkan)",
+          "cpu": "CPU"
+        },
+        "options": {
+          "device": "実行デバイス",
+          "gpuLayers": "GPU レイヤー数（-1 = すべて）",
+          "ctxSize": "コンテキスト長",
+          "parallel": "並列スロット数",
+          "reasoningFormat": "推論フォーマット",
+          "reasoningNone": "無効",
+          "timeoutSeconds": "リクエストタイムアウト（秒）",
+          "idleUnloadSeconds": "アイドル時自動アンロード（秒、0 = 無効）",
+          "jinja": "Jinja チャットテンプレートを有効化"
+        },
+        "validation": {
+          "modelRequired": "先に .gguf モデルファイルを選択してください。"
+        }
       }
     },
     "onboarding": {
@@ -2320,6 +2372,13 @@
       "apiProfiles": {
         "operation": "API プロファイルの操作に失敗しました。",
         "models": "この API プロファイルのモデル一覧を取得できませんでした。モデル名は手動で入力できます。"
+      },
+      "localLlama": {
+        "loadFailed": "カスタムローカル GGUF モデル一覧を読み込めませんでした。",
+        "inspectFailed": "選択した GGUF ファイルを解析できませんでした。",
+        "saveFailed": "カスタムローカルモデル設定を保存できませんでした。",
+        "runtimeFailed": "ローカル llama.cpp モデルの操作に失敗しました。",
+        "deleteFailed": "カスタムローカルモデルを削除できませんでした。"
       },
       "translation": {
         "failed": "翻訳に失敗しました。",

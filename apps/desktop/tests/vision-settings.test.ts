@@ -87,9 +87,17 @@ test("vision catalogs filter known text-only models across providers and retain 
       vision: { input_modalities: ["text", "image"] },
     },
   };
-  for (const provider of ["openai", "gemini", "openrouter", "qwen_ai"]) {
+  for (const provider of ["openai", "gemini", "openrouter", "qwen_ai", "llama_local"]) {
     assert.deepEqual(visionModels(provider, catalog), ["vision", "unknown"]);
   }
+  const strictLocalCatalog = {
+    models: ["local-text", "local-vl"],
+    model_details: {
+      "local-text": { input_modalities: ["text"], output_modalities: ["text"] },
+      "local-vl": { input_modalities: ["text", "image"], output_modalities: ["text"] },
+    },
+  };
+  assert.deepEqual(visionModels("llama_local", strictLocalCatalog), ["local-vl"]);
 });
 
 test("vision edits preserve OCR", () => {

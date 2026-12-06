@@ -130,6 +130,7 @@ export interface ApiProfile extends ApiProfileInput {
 
 export interface ApiProfileView extends ApiProfile {
   provider_display_name: string;
+  managed?: boolean;
   active: boolean;
   translation_active: boolean;
   credential: CredentialStatus;

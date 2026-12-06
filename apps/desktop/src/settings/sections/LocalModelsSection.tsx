@@ -7,6 +7,7 @@ import type {
 } from "../settings-types";
 import type { Settings } from "../types";
 import { OcrModelManagerPanel } from "../ocr/OcrModelManagerPanel";
+import { CustomLocalModelsPanel } from "../local-llama/CustomLocalModelsPanel";
 import { ModelDirectorySetting } from "../recognition/ModelDirectorySetting";
 import { ModelManagerPanel } from "../recognition/ModelManagerPanel";
 import { LocalTranslationPanel } from "../translation/LocalTranslationPanel";
@@ -83,6 +84,14 @@ export function LocalModelsSection({
         locale={locale}
         disabled={disabled}
         runtimeUpdateAvailable={Boolean(models.qwenRuntime?.installation.update_available)}
+      />
+      </CapabilitySection>
+    </div>
+    <div className="local-model-category">
+      <CapabilitySection capability={core?.inference.local_llama}>
+      <CustomLocalModelsPanel
+        locale={locale}
+        disabled={disabled}
       />
       </CapabilitySection>
     </div>

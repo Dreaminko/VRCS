@@ -797,8 +797,10 @@ mod tests {
 
     #[test]
     fn launch_args_handle_cpu_gpu_and_mmproj() {
-        let mut opts = LocalLlamaOptions::default();
-        opts.reasoning_format = "none".into();
+        let mut opts = LocalLlamaOptions {
+            reasoning_format: "none".into(),
+            ..LocalLlamaOptions::default()
+        };
         let cpu = launch_args(
             Path::new("model.gguf"),
             Some(Path::new("mmproj.gguf")),

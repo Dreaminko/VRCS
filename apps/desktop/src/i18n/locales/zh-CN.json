@@ -12,6 +12,7 @@
       "credentials_unavailable": "当前平台尚未实现安全凭据存储。可使用现有环境变量方式，不会将密钥明文保存。",
       "qwen_unavailable": "当前平台的托管 Qwen 运行组件不可用或尚未运行，可显式选择云端识别。",
       "local_translation_unavailable": "当前平台的 PLaMo 本地翻译不可用或尚未运行。已保存的模型绑定会保留，需要时请显式选择云端配置。",
+      "local_llama_unavailable": "当前平台不支持自定义本地 GGUF 模型。已保存的模型绑定会保留，需要时请显式选择云端配置。",
       "network_capture_unsupported": "当前平台不支持实验性分玩家音轨和 Chatbox 网络接收；OSC Chatbox 发送独立可用。",
       "network_helper_missing": "系统网络采集授权不可用。启用分玩家音轨或 Chatbox 网络接收前，请先通过系统安装包（如 .deb / .rpm）安装 VRCS 与 polkit 策略。",
       "windows_only": "此选项仅在 Windows 上可用。",
@@ -2156,6 +2157,57 @@
         "learningAi": "学习 AI",
         "visionQuestions": "视觉提问",
         "ocrVision": "截图视觉识别"
+      },
+      "localLlama": {
+        "title": "自定义本地模型 (GGUF)",
+        "importButton": "导入 GGUF",
+        "checking": "正在检查自定义本地模型…",
+        "unload": "卸载模型",
+        "emptyTitle": "尚未导入自定义 GGUF 模型",
+        "emptyDescription": "原地引用本地 .gguf 文件，即可通过 llama.cpp 用于通用文本、翻译或视觉理解任务。",
+        "missingBadge": "文件缺失",
+        "testAction": "测试模型",
+        "loadAction": "加载模型",
+        "testSuccess": "已在 {{device}} 响应（{{ms}} ms）：{{output}}",
+        "deleteTitle": "移除自定义本地模型",
+        "confirmDelete": "从 VRCS 中移除“{{name}}”？磁盘上的本地 GGUF 文件不会被删除。",
+        "importTitle": "导入 GGUF 模型",
+        "editTitle": "编辑 GGUF 模型",
+        "referenceNote": "VRCS 仅原地引用你的 .gguf 文件，不会复制模型。请保持原路径文件可访问。",
+        "modelFile": "模型 GGUF 文件",
+        "modelFilePlaceholder": ".gguf 文件路径（多卷模型请选择首个分片）",
+        "browse": "浏览…",
+        "inspect": "解析元信息",
+        "shardCount": "{{count}} 个分片",
+        "maxContext": "最大上下文 {{tokens}}",
+        "missingChatTemplate": "GGUF 元信息中未找到 chat_template，模型输出效果可能受默认模板影响。",
+        "displayName": "显示名称",
+        "displayNamePlaceholder": "在模型分配中显示的名称",
+        "mmprojFile": "视觉投影文件（mmproj，可选）",
+        "mmprojPlaceholder": "用于图像理解的 mmproj*.gguf 路径",
+        "clearMmproj": "清除 mmproj 路径",
+        "capabilities": "模型能力",
+        "advancedOptions": "高级运行参数",
+        "importAction": "导入",
+        "devices": {
+          "auto": "自动（优先 GPU）",
+          "gpu": "GPU (Vulkan)",
+          "cpu": "CPU"
+        },
+        "options": {
+          "device": "运行设备",
+          "gpuLayers": "GPU 层数（-1 = 全部）",
+          "ctxSize": "上下文长度",
+          "parallel": "并发槽位",
+          "reasoningFormat": "推理标签格式",
+          "reasoningNone": "关闭",
+          "timeoutSeconds": "请求超时（秒）",
+          "idleUnloadSeconds": "空闲自动卸载（秒，0 = 不卸载）",
+          "jinja": "启用 Jinja 对话模板"
+        },
+        "validation": {
+          "modelRequired": "请先选择 .gguf 模型文件。"
+        }
       }
     },
     "onboarding": {
@@ -2320,6 +2372,13 @@
       "apiProfiles": {
         "operation": "API 配置操作失败。",
         "models": "无法获取此 API 配置的模型列表，可手动填写模型名。"
+      },
+      "localLlama": {
+        "loadFailed": "无法加载自定义本地 GGUF 模型列表。",
+        "inspectFailed": "无法解析所选 GGUF 文件。",
+        "saveFailed": "无法保存自定义本地模型配置。",
+        "runtimeFailed": "本地 llama.cpp 模型操作失败。",
+        "deleteFailed": "无法移除自定义本地模型。"
       },
       "translation": {
         "failed": "翻译失败。",
