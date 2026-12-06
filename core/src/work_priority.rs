@@ -236,47 +236,78 @@ pub(crate) fn lower_current_thread_priority() {
     }
 }
 
-pub(crate) struct BackgroundThreadGuard {
+pub(crate) struct CpuBelowNormalGuard {
     #[cfg(windows)]
-    active: bool,
+    previous: Option<i32>,
+    #[cfg(target_os = "linux")]
+    previous: Option<i32>,
 }
 
-impl Drop for BackgroundThreadGuard {
+impl Drop for CpuBelowNormalGuard {
     fn drop(&mut self) {
         #[cfg(windows)]
-        if self.active {
+        if let Some(previous) = self.previous {
             unsafe {
                 use windows::Win32::System::Threading::{
-                    GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_END,
+                    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY,
                 };
-                let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+                let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY(previous));
+            }
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(previous) = self.previous {
+            unsafe {
+                let _ = libc::setpriority(libc::PRIO_PROCESS, 0, previous);
             }
         }
     }
 }
 
-pub(crate) fn enter_background_thread() -> BackgroundThreadGuard {
+/// Lowers CPU priority only, preserving normal I/O priority so storage reads are not throttled.
+pub(crate) fn enter_cpu_below_normal_thread() -> CpuBelowNormalGuard {
     #[cfg(windows)]
     unsafe {
         use windows::Win32::System::Threading::{
-            GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
-            THREAD_PRIORITY_BELOW_NORMAL,
+            GetCurrentThread, GetThreadPriority, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
         };
+        const THREAD_PRIORITY_ERROR_RETURN: i32 = i32::MAX;
         let thread = GetCurrentThread();
-        if SetThreadPriority(thread, THREAD_MODE_BACKGROUND_BEGIN).is_ok() {
-            return BackgroundThreadGuard { active: true };
+        let current = GetThreadPriority(thread);
+        let previous = (current != THREAD_PRIORITY_ERROR_RETURN
+            && current != THREAD_PRIORITY_BELOW_NORMAL.0)
+            .then_some(current);
+        if SetThreadPriority(thread, THREAD_PRIORITY_BELOW_NORMAL).is_err() {
+            return CpuBelowNormalGuard { previous: None };
         }
-        let _ = SetThreadPriority(thread, THREAD_PRIORITY_BELOW_NORMAL);
-        BackgroundThreadGuard { active: false }
+        CpuBelowNormalGuard { previous }
     }
     #[cfg(not(windows))]
     {
         #[cfg(target_os = "linux")]
-        unsafe {
-            let _ = libc::setpriority(libc::PRIO_PROCESS, 0, 15);
+        let previous = unsafe {
+            let err_ptr = libc::__errno_location();
+            *err_ptr = 0;
+            let current = libc::getpriority(libc::PRIO_PROCESS, 0);
+            let prev = (*err_ptr == 0 && current < 10).then_some(current);
+            let _ = libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+            prev
+        };
+        CpuBelowNormalGuard {
+            #[cfg(target_os = "linux")]
+            previous,
         }
-        BackgroundThreadGuard {}
     }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) struct BackgroundThreadGuard {}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn enter_background_thread() -> BackgroundThreadGuard {
+    unsafe {
+        let _ = libc::setpriority(libc::PRIO_PROCESS, 0, 15);
+    }
+    BackgroundThreadGuard {}
 }
 
 #[cfg(test)]

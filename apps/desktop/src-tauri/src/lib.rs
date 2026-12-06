@@ -19,9 +19,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Manager, RunEvent, State, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_store::StoreExt;
 use uuid::Uuid;
+
+const CORE_STARTUP_CHANGED_EVENT: &str = "core-startup-changed";
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -355,15 +357,17 @@ fn launch_core(app: &tauri::AppHandle) -> Result<(), String> {
                     None,
                 );
                 tracing::error!(%report_id, "desktop Core startup panicked");
+                let failed = CoreStartup {
+                    state: CoreStartupState::Failed,
+                    error: Some(detail),
+                };
                 *self
                     .app
                     .state::<CoreRuntime>()
                     .startup
                     .lock()
-                    .unwrap_or_else(|error| error.into_inner()) = CoreStartup {
-                    state: CoreStartupState::Failed,
-                    error: Some(detail),
-                };
+                    .unwrap_or_else(|error| error.into_inner()) = failed.clone();
+                let _ = self.app.emit(CORE_STARTUP_CHANGED_EVENT, &failed);
             }
         }
 
@@ -420,13 +424,15 @@ fn launch_core(app: &tauri::AppHandle) -> Result<(), String> {
                     .handle
                     .lock()
                     .unwrap_or_else(|error| error.into_inner()) = Some(core);
-                *runtime
-                    .startup
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner()) = CoreStartup {
+                let ready = CoreStartup {
                     state: CoreStartupState::Ready,
                     error: None,
                 };
+                *runtime
+                    .startup
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()) = ready.clone();
+                let _ = app.emit(CORE_STARTUP_CHANGED_EVENT, &ready);
                 tracing::info!(
                     elapsed_ms = started.elapsed().as_millis(),
                     "desktop Core startup ready"
@@ -446,13 +452,15 @@ fn launch_core(app: &tauri::AppHandle) -> Result<(), String> {
                     elapsed_ms = started.elapsed().as_millis(),
                     "desktop Core startup failure recorded"
                 );
-                *runtime
-                    .startup
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner()) = CoreStartup {
+                let failed = CoreStartup {
                     state: CoreStartupState::Failed,
                     error: Some(error),
                 };
+                *runtime
+                    .startup
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner()) = failed.clone();
+                let _ = app.emit(CORE_STARTUP_CHANGED_EVENT, &failed);
             }
         }
         panic_guard.disarmed = true;

@@ -69,6 +69,9 @@ pub(super) async fn enforce(
         return next.run(request).await;
     }
     let required = required_features(request.uri().path(), request.method());
+    if required.is_empty() {
+        return next.run(request).await;
+    }
     let mut changes = state.config.features_tx.subscribe();
     {
         let config = state.config.config.read().expect("config lock");

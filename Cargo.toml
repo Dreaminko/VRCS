@@ -80,64 +80,7 @@ opt-level = 2
 opt-level = 2
 
 [profile.release]
-opt-level = "s"
+opt-level = 3
 lto = "fat"
 codegen-units = 1
 strip = "symbols"
-
-[profile.release.package.player-audio-scan]
-opt-level = 3
-
-[profile.release.package.ring]
-opt-level = 3
-
-[profile.release.package.memchr]
-opt-level = 3
-
-[profile.release.package.cosmic-text]
-opt-level = 3
-
-[profile.release.package.harfrust]
-opt-level = 3
-
-[profile.release.package.swash]
-opt-level = 3
-
-[profile.release.package."skrifa@0.40.0"]
-opt-level = 3
-
-[profile.release.package."read-fonts@0.37.0"]
-opt-level = 3
-
-[profile.release.package.fontdb]
-opt-level = 3
-
-[profile.release.package.ttf-parser]
-opt-level = 3
-
-[profile.release.package.taffy]
-opt-level = 3
-
-[profile.release.package.resvg]
-opt-level = 3
-
-[profile.release.package.usvg]
-opt-level = 3
-
-[profile.release.package.tiny-skia]
-opt-level = 3
-
-[profile.release.package.zeno]
-opt-level = 3
-
-[profile.release.package.kurbo]
-opt-level = 3
-
-[profile.release.package."png@0.17.16"]
-opt-level = 3
-
-[profile.release.package.flate2]
-opt-level = 3
-
-[profile.release.package.miniz_oxide]
-opt-level = 3

@@ -146,7 +146,7 @@ impl Database {
     ) -> AppResult<Vec<(i64, i64)>> {
         let expression = format!("\"{}\"", query.replace('"', "\"\""));
         let fetch_limit = limit.saturating_add(1);
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare_cached(
             "WITH matches AS (
                 SELECT
                     CASE
@@ -189,7 +189,7 @@ impl Database {
     ) -> AppResult<Vec<(i64, i64)>> {
         let pattern = format!("%{}%", escape_like(query));
         let fetch_limit = limit.saturating_add(1);
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare_cached(
             "WITH matches AS (
                 SELECT id AS subtitle_id, id * 2 AS search_rowid, 0 AS match_priority
                 FROM subtitles WHERE text LIKE ?1 ESCAPE '\\'

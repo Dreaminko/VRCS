@@ -93,7 +93,7 @@ impl SmartTurnRuntime {
         let features = Arc::clone(&self.features);
         let model_path = Arc::clone(&self.model_path);
         tokio::task::spawn_blocking(move || {
-            let _bg = crate::work_priority::enter_background_thread();
+            let _prio = crate::work_priority::enter_cpu_below_normal_thread();
             let input_features = features.get_or_init(WhisperFeatures::new).compute(&audio)?;
             let mut analyzer = analyzer
                 .lock()

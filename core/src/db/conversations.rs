@@ -179,7 +179,7 @@ impl Database {
         }
         let samples = count.min(200);
         let line_budget = 24_000 / samples as usize;
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare_cached(
             "WITH RECURSIVE samples(n) AS (
                  VALUES(0) UNION ALL SELECT n + 1 FROM samples WHERE n + 1 < ?2
              ), ranked AS (
@@ -360,7 +360,7 @@ pub(super) fn reset_after_history_clear(conn: &Connection) -> AppResult<()> {
     initialize_conversations(conn)?;
     conn.execute(
         "UPDATE conversations
-         SET automatic_title = NULL, updated_at = started_at
+         SET automatic_title = NULL, updated_at = started_at, subtitle_count = 0
          WHERE ended_at IS NULL",
         [],
     )?;
@@ -370,10 +370,7 @@ pub(super) fn reset_after_history_clear(conn: &Connection) -> AppResult<()> {
 pub(super) fn cleanup_empty_ended(conn: &Connection) -> AppResult<()> {
     conn.execute(
         "DELETE FROM conversations
-         WHERE ended_at IS NOT NULL
-           AND NOT EXISTS (
-               SELECT 1 FROM subtitles WHERE subtitles.conversation_id = conversations.id
-           )",
+         WHERE ended_at IS NOT NULL AND subtitle_count = 0",
         [],
     )?;
     Ok(())
@@ -390,20 +387,14 @@ pub(super) fn new_public_id(prefix: &str) -> String {
 }
 
 fn active_conversation(conn: &Connection) -> AppResult<ActiveConversation> {
-    Ok(conn.query_row(
-        "SELECT c.id, COUNT(s.id)
-         FROM conversations AS c
-         LEFT JOIN subtitles AS s ON s.conversation_id = c.id
-         WHERE c.ended_at IS NULL
-         GROUP BY c.id",
-        [],
-        |row| {
-            Ok(ActiveConversation {
-                id: row.get(0)?,
-                subtitle_count: row.get(1)?,
-            })
-        },
-    )?)
+    let mut statement =
+        conn.prepare_cached("SELECT id, subtitle_count FROM conversations WHERE ended_at IS NULL")?;
+    Ok(statement.query_row([], |row| {
+        Ok(ActiveConversation {
+            id: row.get(0)?,
+            subtitle_count: row.get(1)?,
+        })
+    })?)
 }
 
 pub(super) fn insert_active(conn: &Connection, started_at: &str) -> AppResult<String> {
@@ -419,15 +410,13 @@ pub(super) fn insert_active(conn: &Connection, started_at: &str) -> AppResult<St
 }
 
 fn catalog(conn: &Connection) -> AppResult<ConversationCatalog> {
-    let mut statement = conn.prepare(
-        "SELECT c.id, c.started_at, c.ended_at, c.automatic_title, c.custom_title,
-                c.icon, COUNT(s.id), COALESCE(MAX(s.created_at), c.started_at),
-                c.ended_at IS NULL, c.summary_title, c.title_generation_status,
-                c.title_generation_error_code
-         FROM conversations AS c
-         LEFT JOIN subtitles AS s ON s.conversation_id = c.id
-         GROUP BY c.id
-         ORDER BY c.started_at DESC, c.rowid DESC",
+    let mut statement = conn.prepare_cached(
+        "SELECT id, started_at, ended_at, automatic_title, custom_title,
+                icon, subtitle_count, updated_at,
+                ended_at IS NULL, summary_title, title_generation_status,
+                title_generation_error_code
+         FROM conversations
+         ORDER BY started_at DESC, rowid DESC",
     )?;
     let conversations = statement
         .query_map([], |row| {

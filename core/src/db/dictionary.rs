@@ -595,7 +595,7 @@ impl Database {
     }
 
     pub fn dictionary_sources(&self) -> AppResult<Vec<DictionarySource>> {
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare_cached(
             "SELECT id, title, revision, source_language, target_language, entry_count, imported_at
                  FROM dictionary_sources WHERE entry_count > 0
                  ORDER BY imported_at DESC, id DESC",

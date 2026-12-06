@@ -121,7 +121,7 @@ impl Database {
     pub fn learning_capture_keys(&self) -> AppResult<Vec<String>> {
         let mut statement = self
             .conn
-            .prepare("SELECT key FROM learning_capture_keys ORDER BY key")?;
+            .prepare_cached("SELECT key FROM learning_capture_keys ORDER BY key")?;
         let rows = statement.query_map([], |row| row.get(0))?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
@@ -195,7 +195,7 @@ impl Database {
 
     pub fn learning_item(&self, id: i64) -> AppResult<Option<LearningItem>> {
         let sql = format!("{} WHERE id = ?", learning_item_select());
-        let mut statement = self.conn.prepare(&sql)?;
+        let mut statement = self.conn.prepare_cached(&sql)?;
         let mut rows = statement.query([id])?;
         let Some(row) = rows.next()? else {
             return Ok(None);

@@ -6,9 +6,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentHealth as getStoredHealth, publishHealth } from "./health-store";
 import { runtimeApi } from "./runtime-api";
 import {
-  coreStartup,
-  initializeCoreApi,
   retryCore as retryCoreStartup,
+  watchCoreStartup,
 } from "./startup-api";
 import type { Health } from "./types";
 import type { PlatformState } from "./capabilities";
@@ -163,39 +162,20 @@ export function useCoreRuntime({
   }, [commitHealth]);
 
   useEffect(() => {
-    let cancelled = false;
-    let timer: number | null = null;
-    const pollStartup = async () => {
-      try {
-        const startup = await coreStartup();
-        if (cancelled) return;
+    return watchCoreStartup({
+      onState: (startup) => {
         setStartupState(startup.state);
         if (startup.state === "ready") {
           setCoreConfigured(true);
-          return;
-        }
-        if (startup.state === "failed") {
+        } else if (startup.state === "failed") {
           reportMessage("core", tRef.current("errors.core.initialize"));
-          return;
         }
-        timer = window.setTimeout(() => void pollStartup(), 150);
-      } catch (reason) {
-        if (!cancelled) {
-          setStartupState("failed");
-          reportError(reason, "errors.core.initialize", "core");
-        }
-      }
-    };
-    void initializeCoreApi().then(pollStartup).catch((reason) => {
-      if (!cancelled) {
+      },
+      onError: (reason) => {
         setStartupState("failed");
         reportError(reason, "errors.core.initialize", "core");
-      }
+      },
     });
-    return () => {
-      cancelled = true;
-      if (timer !== null) window.clearTimeout(timer);
-    };
   }, [reportError, reportMessage, startupAttempt]);
 
   useEffect(() => {

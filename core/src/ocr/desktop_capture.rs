@@ -1,6 +1,5 @@
 use std::{
     sync::{Arc, Condvar, Mutex, OnceLock},
-    thread,
     time::{Duration, Instant},
 };
 
@@ -23,13 +22,13 @@ use windows::{
         Graphics::{
             Direct3D::D3D_DRIVER_TYPE_HARDWARE,
             Direct3D11::{
-                D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
-                D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING, D3D11CreateDevice,
-                ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+                D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAP_READ,
+                D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
+                D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext,
+                ID3D11Texture2D,
             },
             Dwm::DwmFlush,
-            Dxgi::{Common::DXGI_FORMAT, DXGI_ERROR_WAS_STILL_DRAWING, IDXGIDevice},
+            Dxgi::{Common::DXGI_FORMAT, IDXGIDevice},
             Gdi::{EnumDisplayMonitors, HDC, HMONITOR},
         },
         System::{
@@ -319,6 +318,7 @@ fn capture_desktop_inner(excluded_windows: &[isize]) -> windows::core::Result<De
         let item: GraphicsCaptureItem = unsafe { interop.CreateForMonitor(monitor)? };
         pending.push(start_monitor_capture(&item, &capture_device, rect)?);
     }
+    let monitor_count = pending.len();
     let deadline = Instant::now() + Duration::from_secs(2);
     let capture_result = (|| -> windows::core::Result<()> {
         for (slot, started) in pending.into_iter().enumerate() {
@@ -326,7 +326,11 @@ fn capture_desktop_inner(excluded_windows: &[isize]) -> windows::core::Result<De
         }
         Ok(())
     })();
-    graphics.staging.clear();
+    if capture_result.is_err() {
+        graphics.staging.clear();
+    } else if graphics.staging.len() > monitor_count {
+        graphics.staging.truncate(monitor_count);
+    }
     capture_result?;
     if monitors()? != displays {
         return Err(Error::new(
@@ -518,17 +522,6 @@ fn wait_for_frame_signal(
     Ok(())
 }
 
-fn wait_for_frame(deadline: Instant) -> windows::core::Result<()> {
-    if Instant::now() >= deadline {
-        return Err(Error::new(
-            HRESULT::from_win32(ERROR_TIMEOUT.0),
-            "Timed out waiting for a desktop frame",
-        ));
-    }
-    thread::sleep(Duration::from_millis(2));
-    Ok(())
-}
-
 fn read_pixels_into(
     graphics: &mut CaptureDevice,
     slot: usize,
@@ -546,26 +539,19 @@ fn read_pixels_into(
             "The display layout changed; capture again",
         ));
     }
+    if Instant::now() >= deadline {
+        return Err(Error::new(
+            HRESULT::from_win32(ERROR_TIMEOUT.0),
+            "Timed out waiting for a desktop frame",
+        ));
+    }
     let staging = graphics.staging_texture(slot, &desc)?;
     unsafe {
         graphics.context.CopyResource(&staging, texture);
-        graphics.context.Flush();
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        loop {
-            match graphics.context.Map(
-                &staging,
-                0,
-                D3D11_MAP_READ,
-                D3D11_MAP_FLAG_DO_NOT_WAIT.0 as u32,
-                Some(&mut mapped),
-            ) {
-                Ok(()) => break,
-                Err(error) if error.code() == DXGI_ERROR_WAS_STILL_DRAWING => {
-                    wait_for_frame(deadline)?;
-                }
-                Err(error) => return Err(error),
-            }
-        }
+        graphics
+            .context
+            .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
         // The mapped staging texture stays alive and mapped until all rows are copied.
         let bgra = std::slice::from_raw_parts(
             mapped.pData as *const u8,
@@ -668,6 +654,7 @@ fn bgra_to_rgba(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::thread;
 
     #[test]
     #[ignore = "Requires an interactive Windows desktop"]

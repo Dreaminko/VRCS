@@ -25,7 +25,7 @@ const SEED_ENTRIES: [(&str, &str, &str); 4] = [
     ("ありがとう", "ja", "谢谢"),
 ];
 
-const LATEST_SCHEMA_VERSION: u32 = 12;
+const LATEST_SCHEMA_VERSION: u32 = 13;
 
 const MIGRATION_1_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS subtitles (
@@ -155,7 +155,11 @@ impl Database {
             file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
             tighten_wal_sidecar_permissions(path)?;
         }
-        let conn = Connection::open(path)?;
+        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
+            | rusqlite::OpenFlags::SQLITE_OPEN_CREATE
+            | rusqlite::OpenFlags::SQLITE_OPEN_URI
+            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = Connection::open_with_flags(path, flags)?;
         conn.execute_batch(
             "PRAGMA foreign_keys = ON;
              PRAGMA auto_vacuum = INCREMENTAL;
@@ -163,7 +167,7 @@ impl Database {
              PRAGMA journal_size_limit = 67108864;
              PRAGMA synchronous = NORMAL;
              PRAGMA temp_store = MEMORY;
-             PRAGMA cache_size = -8000;
+             PRAGMA cache_size = -32000;
              PRAGMA mmap_size = 268435456;
              PRAGMA busy_timeout = 5000;",
         )?;
@@ -190,7 +194,7 @@ impl Database {
         conn.execute_batch(
             "PRAGMA query_only = ON;
              PRAGMA temp_store = MEMORY;
-             PRAGMA cache_size = -4000;
+             PRAGMA cache_size = -32000;
              PRAGMA mmap_size = 268435456;
              PRAGMA busy_timeout = 5000;",
         )?;
@@ -341,6 +345,76 @@ impl Database {
                 "TEXT",
             )?;
             transaction.pragma_update(None, "user_version", 12)?;
+            transaction.commit()?;
+        }
+
+        if version < 13 {
+            let transaction = self.conn.transaction()?;
+            ensure_column(
+                &transaction,
+                "conversations",
+                "subtitle_count",
+                "INTEGER NOT NULL DEFAULT 0",
+            )?;
+            transaction.execute_batch(
+                "UPDATE conversations
+                 SET subtitle_count = (
+                         SELECT COUNT(*) FROM subtitles WHERE subtitles.conversation_id = conversations.id
+                     ),
+                     updated_at = COALESCE(
+                         (SELECT MAX(created_at) FROM subtitles WHERE subtitles.conversation_id = conversations.id),
+                         started_at
+                     );
+                 CREATE INDEX IF NOT EXISTS idx_subtitles_conversation_created_at
+                     ON subtitles(conversation_id, created_at DESC);
+                 CREATE TRIGGER IF NOT EXISTS conversations_subtitle_count_ai
+                 AFTER INSERT ON subtitles BEGIN
+                     UPDATE conversations
+                     SET subtitle_count = subtitle_count + 1,
+                         updated_at = CASE
+                             WHEN subtitle_count = 0 OR NEW.created_at > updated_at THEN NEW.created_at
+                             ELSE updated_at
+                         END
+                     WHERE id = NEW.conversation_id;
+                 END;
+                 CREATE TRIGGER IF NOT EXISTS conversations_subtitle_count_ad
+                 AFTER DELETE ON subtitles BEGIN
+                     UPDATE conversations
+                     SET subtitle_count = MAX(0, subtitle_count - 1),
+                         updated_at = CASE
+                             WHEN subtitle_count <= 1 THEN started_at
+                             WHEN OLD.created_at >= updated_at THEN COALESCE(
+                                 (SELECT MAX(created_at) FROM subtitles WHERE conversation_id = OLD.conversation_id),
+                                 started_at
+                             )
+                             ELSE updated_at
+                         END
+                     WHERE id = OLD.conversation_id;
+                 END;
+                 CREATE TRIGGER IF NOT EXISTS conversations_subtitle_count_au
+                 AFTER UPDATE OF conversation_id ON subtitles
+                 WHEN OLD.conversation_id <> NEW.conversation_id BEGIN
+                     UPDATE conversations
+                     SET subtitle_count = MAX(0, subtitle_count - 1),
+                         updated_at = CASE
+                             WHEN subtitle_count <= 1 THEN started_at
+                             WHEN OLD.created_at >= updated_at THEN COALESCE(
+                                 (SELECT MAX(created_at) FROM subtitles WHERE conversation_id = OLD.conversation_id),
+                                 started_at
+                             )
+                             ELSE updated_at
+                         END
+                     WHERE id = OLD.conversation_id;
+                     UPDATE conversations
+                     SET subtitle_count = subtitle_count + 1,
+                         updated_at = CASE
+                             WHEN subtitle_count = 0 OR NEW.created_at > updated_at THEN NEW.created_at
+                             ELSE updated_at
+                         END
+                     WHERE id = NEW.conversation_id;
+                 END;",
+            )?;
+            transaction.pragma_update(None, "user_version", 13)?;
             transaction.commit()?;
         }
 

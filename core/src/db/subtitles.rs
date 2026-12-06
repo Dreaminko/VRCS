@@ -142,18 +142,9 @@ impl Database {
         if set_auto_title {
             transaction.execute(
                 "UPDATE conversations
-                 SET automatic_title = ?1, updated_at = ?2
-                 WHERE id = ?3",
-                params![
-                    automatic_title(&subtitle.text),
-                    subtitle.created_at,
-                    conversation_id
-                ],
-            )?;
-        } else {
-            transaction.execute(
-                "UPDATE conversations SET updated_at = ?1 WHERE id = ?2",
-                params![subtitle.created_at, conversation_id],
+                 SET automatic_title = ?1
+                 WHERE id = ?2",
+                params![automatic_title(&subtitle.text), conversation_id],
             )?;
         }
         transaction.commit()?;
@@ -173,12 +164,12 @@ impl Database {
 
     /// Returns subtitle history ordered by `id` descending (newest first).
     pub fn subtitle_history(&self, limit: u32) -> AppResult<Vec<Subtitle>> {
-        let mut statement = self.conn.prepare(HISTORY_SQL)?;
+        let mut statement = self.conn.prepare_cached(HISTORY_SQL)?;
         collect_subtitles(&mut statement, [limit])
     }
 
     pub fn subtitle_history_before(&self, limit: u32, before_id: i64) -> AppResult<Vec<Subtitle>> {
-        let mut statement = self.conn.prepare(HISTORY_BEFORE_SQL)?;
+        let mut statement = self.conn.prepare_cached(HISTORY_BEFORE_SQL)?;
         collect_subtitles(&mut statement, params![before_id, limit])
     }
 
@@ -200,14 +191,14 @@ impl Database {
         let fetch_limit = limit.saturating_add(1);
         let mut items = match before_id {
             Some(before_id) => {
-                let mut statement = self.conn.prepare(CONVERSATION_HISTORY_BEFORE_SQL)?;
+                let mut statement = self.conn.prepare_cached(CONVERSATION_HISTORY_BEFORE_SQL)?;
                 collect_subtitles(
                     &mut statement,
                     params![conversation_id, before_id, fetch_limit],
                 )?
             }
             None => {
-                let mut statement = self.conn.prepare(CONVERSATION_HISTORY_SQL)?;
+                let mut statement = self.conn.prepare_cached(CONVERSATION_HISTORY_SQL)?;
                 collect_subtitles(&mut statement, params![conversation_id, fetch_limit])?
             }
         };
@@ -261,7 +252,7 @@ impl Database {
             params![conversation_id, subtitle_id, side_limit],
             |row| row.get::<_, i64>(0),
         )?;
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare_cached(
             "SELECT subtitle.id, subtitle.conversation_id, subtitle.text, subtitle.language,
                     subtitle.started_at, subtitle.ended_at, subtitle.source, subtitle.created_at, subtitle.speaker,
                     translation.id, translation.text, translation.source_language,
@@ -308,7 +299,7 @@ impl Database {
     }
 
     pub fn subtitle(&self, id: i64) -> AppResult<Option<Subtitle>> {
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare_cached(
             "SELECT id, conversation_id, text, language, started_at, ended_at, source, created_at, speaker
              FROM subtitles WHERE id = ?",
         )?;

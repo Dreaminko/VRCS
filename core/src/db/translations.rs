@@ -67,7 +67,7 @@ impl Database {
         &self,
         subtitle_id: i64,
     ) -> AppResult<Vec<SubtitleTranslation>> {
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare_cached(
             "SELECT text, source_language, target_language, provider, model, created_at, source_group
              FROM subtitle_translations WHERE subtitle_id = ? ORDER BY id",
         )?;

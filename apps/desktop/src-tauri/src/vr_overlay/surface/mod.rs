@@ -116,6 +116,23 @@ impl Default for Entry {
     }
 }
 
+#[cfg(any(windows, test))]
+fn has_indeterminate_stage(progress: &super::ocr_progress::ProgressView) -> bool {
+    progress.stages.iter().enumerate().any(|(index, stage)| {
+        if *stage != super::ocr_progress::Stage::Active {
+            return false;
+        }
+        if index == 2 {
+            progress
+                .translation_fraction
+                .filter(|&(_, total)| total > 0)
+                .is_none()
+        } else {
+            true
+        }
+    })
+}
+
 impl Entry {
     fn set_state(
         &mut self,
@@ -177,14 +194,14 @@ impl Entry {
         let animated = matches!(
             self.state.as_ref().map(|s| &s.view),
             Some(SurfaceView::OcrProgress {
-                progress: Some(_),
+                progress: Some(progress),
                 ..
-            })
+            }) if has_indeterminate_stage(progress)
         );
         animated
             && self
                 .last_anim_paint
-                .is_none_or(|at| now.saturating_duration_since(at) >= Duration::from_millis(16))
+                .is_none_or(|at| now.saturating_duration_since(at) >= Duration::from_millis(33))
     }
 
     #[cfg(not(windows))]
@@ -368,6 +385,10 @@ pub struct SurfaceRenderer {
 }
 
 impl SurfaceRenderer {
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+
     pub fn new(surface: SurfaceId) -> Self {
         Self {
             surface,
@@ -763,4 +784,85 @@ pub(crate) fn smoke(app: AppHandle, views: Vec<(SurfaceId, SurfaceView)>) {
         }
     }
     app.exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vr_overlay::ocr_progress::{ProgressLabels, ProgressTask, ProgressView, Stage};
+
+    fn sample_progress(
+        stages: [Stage; 4],
+        translation_fraction: Option<(usize, usize)>,
+    ) -> ProgressView {
+        ProgressView {
+            task: ProgressTask::Ocr,
+            scan_id: 1,
+            status: String::new(),
+            detail: String::new(),
+            elapsed_seconds: 0,
+            stages,
+            stage_labels: std::array::from_fn(|_| String::new()),
+            translation_fraction,
+        }
+    }
+
+    #[test]
+    fn indeterminate_stage_detection_ignores_completed_and_determinate_progress() {
+        let _ = ProgressLabels::default();
+        assert!(has_indeterminate_stage(&sample_progress(
+            [
+                Stage::Active,
+                Stage::Pending,
+                Stage::Pending,
+                Stage::Pending
+            ],
+            None,
+        )));
+        assert!(has_indeterminate_stage(&sample_progress(
+            [
+                Stage::Complete,
+                Stage::Complete,
+                Stage::Active,
+                Stage::Pending
+            ],
+            None,
+        )));
+        assert!(has_indeterminate_stage(&sample_progress(
+            [
+                Stage::Complete,
+                Stage::Complete,
+                Stage::Active,
+                Stage::Pending
+            ],
+            Some((0, 0)),
+        )));
+        assert!(!has_indeterminate_stage(&sample_progress(
+            [
+                Stage::Complete,
+                Stage::Complete,
+                Stage::Active,
+                Stage::Pending
+            ],
+            Some((2, 5)),
+        )));
+        assert!(!has_indeterminate_stage(&sample_progress(
+            [
+                Stage::Complete,
+                Stage::Complete,
+                Stage::Complete,
+                Stage::Complete
+            ],
+            None,
+        )));
+        assert!(!has_indeterminate_stage(&sample_progress(
+            [
+                Stage::Complete,
+                Stage::Failed,
+                Stage::Skipped,
+                Stage::Pending
+            ],
+            None,
+        )));
+    }
 }

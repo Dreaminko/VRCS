@@ -94,7 +94,7 @@ fn scan_pagefile_until<R: std::io::Read + std::io::Seek + Send>(
             let next = &next;
             let finished = &finished;
             handles.push(scope.spawn(move || {
-                let _bg = crate::work_priority::enter_background_thread();
+                let _prio = crate::work_priority::enter_cpu_below_normal_thread();
                 let mut output = ScanBuffer::default();
                 let mut scratch = ScanBuffer::default();
                 let mut control = ScanControl {
@@ -436,6 +436,7 @@ impl Pager {
             wait_cancellable(stop, Duration::from_secs(2));
             return;
         };
+        let _priv_guard = FlushPrivilegeGuard::enable();
         let started = Instant::now();
         let mut flush_reported = false;
         while started.elapsed() < Duration::from_secs(5) && !stop.load(Ordering::Relaxed) {
@@ -461,6 +462,97 @@ impl Pager {
                     break;
                 }
             }
+        }
+    }
+}
+
+#[cfg(windows)]
+struct FlushPrivilegeGuard {
+    token: windows::Win32::Foundation::HANDLE,
+    luid: windows::Win32::Foundation::LUID,
+    enabled: bool,
+}
+
+#[cfg(windows)]
+impl FlushPrivilegeGuard {
+    fn enable() -> Option<Self> {
+        use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, GetLastError, HANDLE, LUID};
+        use windows::Win32::Security::{
+            AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW,
+            SE_PRIVILEGE_ENABLED, SE_PROF_SINGLE_PROCESS_NAME, TOKEN_ADJUST_PRIVILEGES,
+            TOKEN_PRIVILEGES, TOKEN_QUERY,
+        };
+        use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+        let mut token = HANDLE::default();
+        if let Err(error) = unsafe {
+            OpenProcessToken(
+                GetCurrentProcess(),
+                TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+                &mut token,
+            )
+        } {
+            tracing::debug!(%error, "unable to open process token for modified-page flush");
+            return None;
+        }
+        let mut luid = LUID::default();
+        if let Err(error) =
+            unsafe { LookupPrivilegeValueW(None, SE_PROF_SINGLE_PROCESS_NAME, &mut luid) }
+        {
+            tracing::debug!(%error, "unable to look up SeProfileSingleProcessPrivilege");
+            unsafe {
+                let _ = CloseHandle(token);
+            }
+            return None;
+        }
+        let tp = TOKEN_PRIVILEGES {
+            PrivilegeCount: 1,
+            Privileges: [LUID_AND_ATTRIBUTES {
+                Luid: luid,
+                Attributes: SE_PRIVILEGE_ENABLED,
+            }],
+        };
+        let adjust_ok = unsafe { AdjustTokenPrivileges(token, false, Some(&tp), 0, None, None) };
+        let last_err = unsafe { GetLastError() };
+        if adjust_ok.is_err() || last_err != ERROR_SUCCESS {
+            tracing::debug!(
+                ?adjust_ok,
+                ?last_err,
+                "SeProfileSingleProcessPrivilege not assigned; modified-page flush stays best-effort"
+            );
+            unsafe {
+                let _ = CloseHandle(token);
+            }
+            return None;
+        }
+        Some(Self {
+            token,
+            luid,
+            enabled: true,
+        })
+    }
+}
+
+#[cfg(windows)]
+impl Drop for FlushPrivilegeGuard {
+    fn drop(&mut self) {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::Security::{
+            AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, TOKEN_PRIVILEGES,
+            TOKEN_PRIVILEGES_ATTRIBUTES,
+        };
+        unsafe {
+            if self.enabled {
+                let tp = TOKEN_PRIVILEGES {
+                    PrivilegeCount: 1,
+                    Privileges: [LUID_AND_ATTRIBUTES {
+                        Luid: self.luid,
+                        Attributes: TOKEN_PRIVILEGES_ATTRIBUTES(0),
+                    }],
+                };
+                let _ = AdjustTokenPrivileges(self.token, false, Some(&tp), 0, None, None);
+            }
+            let _ = CloseHandle(self.token);
         }
     }
 }

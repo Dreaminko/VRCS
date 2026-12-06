@@ -72,6 +72,7 @@ windows = { workspace = true, features = [
   "Win32_NetworkManagement_IpHelper",
   "Win32_NetworkManagement_Ndis",
   "Win32_Storage_FileSystem",
+  "Win32_Security",
   "Win32_Security_Credentials",
   "Win32_System_Com",
   "Win32_System_Diagnostics_ToolHelp",

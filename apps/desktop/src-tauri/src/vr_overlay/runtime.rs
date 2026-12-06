@@ -2011,8 +2011,9 @@ fn update_dashboard(
             return Ok(false);
         }
         let dark = lock_unpoisoned(&state.controls).dark();
+        let published_business = business && state.dashboard_surface.is_active();
         // Revoke stale input before polling; only the renderer owns recovery decisions.
-        if business {
+        if published_business {
             hub.publish(
                 app,
                 SurfaceId::Dashboard,
@@ -2176,7 +2177,7 @@ fn update_dashboard(
                 state.dashboard_repeat = Some(repeat);
             }
         }
-        let ready = if business || previous_ui != state.dashboard.ui {
+        let ready = if (business && !published_business) || previous_ui != state.dashboard.ui {
             state.dashboard_surface.present(
                 app,
                 backend,

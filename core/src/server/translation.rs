@@ -59,26 +59,28 @@ pub(super) async fn prompt_preview(
     let room_snapshot = state.content.room_context.snapshot();
     let vrcx = state.integrations.vrcx.clone();
     let prompt_config = input.prompt.clone();
-    let (context, room_context) = db_call(Arc::clone(&state.content.db), move |db| {
-        Ok(crate::translation::context::load_translation_context(
-            db,
-            &prompt_config,
-            None,
-            &vrcx,
-            include_vrcx,
-            &vrchat_context,
-            &room_snapshot,
-            None,
-        ))
-    })
-    .await
-    .map_err(|error| {
-        api_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "translation.context_load_failed",
-            error.to_string(),
-        )
-    })?;
+    let (context, room_context) = state
+        .content
+        .db_read_call(move |db| {
+            Ok(crate::translation::context::load_translation_context(
+                db,
+                &prompt_config,
+                None,
+                &vrcx,
+                include_vrcx,
+                &vrchat_context,
+                &room_snapshot,
+                None,
+            ))
+        })
+        .await
+        .map_err(|error| {
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "translation.context_load_failed",
+                error.to_string(),
+            )
+        })?;
     let target = input.target_language.as_deref().unwrap_or("zh-Hans");
     let mut prompt = input.prompt;
     prompt.glossary = state.content.glossary.entries_for_llm();
@@ -147,25 +149,27 @@ pub(crate) async fn translate_chatbox_text(
         config.features.vrcx && config.vrcx.enabled && config.vrcx.include_in_llm_context;
     let room_snapshot = state.content.room_context.snapshot();
     let vrcx = state.integrations.vrcx.clone();
-    let (context, room_context) = db_call(Arc::clone(&state.content.db), move |db| {
-        Ok(crate::translation::context::load_translation_context(
-            db,
-            &prompt_config,
-            None,
-            &vrcx,
-            include_vrcx,
-            &vrchat_context,
-            &room_snapshot,
-            None,
-        ))
-    })
-    .await
-    .map_err(|error| TranslationError {
-        code: "translation.context_load_failed",
-        detail: error.to_string(),
-        retryable: false,
-        retry_after: None,
-    })?;
+    let (context, room_context) = state
+        .content
+        .db_read_call(move |db| {
+            Ok(crate::translation::context::load_translation_context(
+                db,
+                &prompt_config,
+                None,
+                &vrcx,
+                include_vrcx,
+                &vrchat_context,
+                &room_snapshot,
+                None,
+            ))
+        })
+        .await
+        .map_err(|error| TranslationError {
+            code: "translation.context_load_failed",
+            detail: error.to_string(),
+            retryable: false,
+            retry_after: None,
+        })?;
     let mut target = config
         .translation
         .microphone_targets
@@ -220,25 +224,25 @@ pub(super) async fn subtitle_translate(
     State(state): State<ServiceContext>,
     Path(subtitle_id): Path<i64>,
 ) -> ApiResult<Json<Value>> {
-    let subtitle = db_call(Arc::clone(&state.content.db), move |db| {
-        db.subtitle(subtitle_id)
-    })
-    .await
-    .map_err(|error| {
-        api_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "translation.subtitle_load_failed",
-            error.to_string(),
-        )
-    })?
-    .ok_or_else(|| {
-        api_error_with_params(
-            StatusCode::NOT_FOUND,
-            "translation.subtitle_not_found",
-            json!({ "subtitle_id": subtitle_id }),
-            "Subtitle not found",
-        )
-    })?;
+    let subtitle = state
+        .content
+        .db_read_call(move |db| db.subtitle(subtitle_id))
+        .await
+        .map_err(|error| {
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "translation.subtitle_load_failed",
+                error.to_string(),
+            )
+        })?
+        .ok_or_else(|| {
+            api_error_with_params(
+                StatusCode::NOT_FOUND,
+                "translation.subtitle_not_found",
+                json!({ "subtitle_id": subtitle_id }),
+                "Subtitle not found",
+            )
+        })?;
     let global = state.config.config.read().expect("config lock").clone();
     let config = state
         .config
@@ -256,17 +260,17 @@ pub(super) async fn subtitle_translate(
     let message_id = format!("translation-{}", uuid::Uuid::new_v4());
     let source = subtitle.source.clone();
     let prompt_config = config.translation.prompt.clone();
-    let mut context = db_call(Arc::clone(&state.content.db), move |db| {
-        db.recent_translation_context(&prompt_config, Some(subtitle_id))
-    })
-    .await
-    .map_err(|error| {
-        api_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "translation.context_load_failed",
-            error.to_string(),
-        )
-    })?;
+    let mut context = state
+        .content
+        .db_read_call(move |db| db.recent_translation_context(&prompt_config, Some(subtitle_id)))
+        .await
+        .map_err(|error| {
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "translation.context_load_failed",
+                error.to_string(),
+            )
+        })?;
     append_vrcx_context(&state, &mut context);
     let targets = if matches!(subtitle.source.as_str(), "microphone" | "chatbox") {
         &config.translation.microphone_targets
