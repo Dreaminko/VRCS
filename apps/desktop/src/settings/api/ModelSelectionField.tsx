@@ -142,7 +142,11 @@ function ModelBackendToggle({
               model: value.model,
             };
             const remembered = localBinding.current;
-            if (remembered) {
+            const rememberedValid = remembered && (
+              (capability === "text_translation" && remembered.backend === "plamo_local")
+              || (Boolean(remembered.model.trim()) && eligibleLocal.some((item) => item.id === remembered.model))
+            );
+            if (rememberedValid) {
               if (capability === "text_translation" && remembered.backend === "plamo_local") {
                 onChange(switchTranslationBackend(value, "plamo_local"));
               } else {
@@ -173,9 +177,12 @@ function ModelBackendToggle({
               model: value.model,
             };
             const remembered = cloudBinding.current;
+            const rememberedValid = remembered && Boolean(
+              remembered.profile_id && cloudProfiles.some((profile) => profile.id === remembered.profile_id),
+            );
             onChange({
               ...value,
-              ...(remembered ?? {
+              ...(rememberedValid ? remembered : {
                 backend: "api",
                 profile_id: cloudProfiles[0]?.id ?? null,
                 model: "",

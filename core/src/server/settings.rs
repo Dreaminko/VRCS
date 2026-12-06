@@ -191,11 +191,7 @@ fn protect_profile_owned_settings(
     }
 
     let profile_exists = |profile_id: &str| {
-        current
-            .asr
-            .api_profiles
-            .iter()
-            .any(|profile| profile.id == profile_id)
+        providers::find_profile(&current.asr.api_profiles, profile_id).is_some()
     };
     let unknown_profile =
         |profile_id: Option<&str>| profile_id.is_some_and(|id| !profile_exists(id));
@@ -509,6 +505,66 @@ mod tests {
                 .asr
                 .service_settings
                 .contains_key(SERVICE_GROQ_TRANSCRIPTION)
+        );
+    }
+
+    #[test]
+    fn protect_profile_owned_settings_preserves_managed_llama_profile() {
+        let mut current = AppConfig::default();
+        current.model_defaults.text.profile_id = Some("previous-cloud".into());
+        current.model_defaults.text.model = "gpt-4o-mini".into();
+        let mut candidate = current.clone();
+        let managed = Some(crate::providers::MANAGED_LLAMA_PROFILE_ID.to_owned());
+
+        candidate.model_defaults.text = crate::config::ModelBinding {
+            backend: crate::config::TranslationBackend::Api,
+            profile_id: managed.clone(),
+            model: "local-qwen".into(),
+        };
+        candidate.model_defaults.translation = crate::config::ModelBinding {
+            backend: crate::config::TranslationBackend::Api,
+            profile_id: managed.clone(),
+            model: "local-translate".into(),
+        };
+        candidate.model_defaults.vision = crate::config::ModelBinding {
+            backend: crate::config::TranslationBackend::Api,
+            profile_id: managed.clone(),
+            model: "local-vl".into(),
+        };
+        candidate.learning_ai.use_default_model = false;
+        candidate.learning_ai.profile_id = managed.clone();
+        candidate.learning_ai.model = "local-qwen".into();
+        candidate.vision.use_default_model = false;
+        candidate.vision.profile_id = managed.clone();
+        candidate.vision.model = "local-vl".into();
+        candidate.conversation_titles.use_default_model = false;
+        candidate.conversation_titles.profile_id = managed.clone();
+        candidate.conversation_titles.model = "local-qwen".into();
+        candidate.translation.model_selection.use_default_model = false;
+        candidate.translation.model_selection.backend = crate::config::TranslationBackend::Api;
+        candidate.translation.model_selection.profile_id = managed.clone();
+        candidate.translation.model_selection.model = "local-translate".into();
+        candidate.ocr.vision_model.use_default_model = false;
+        candidate.ocr.vision_model.profile_id = managed.clone();
+        candidate.ocr.vision_model.model = "local-vl".into();
+
+        protect_profile_owned_settings(&mut candidate, &current, true);
+
+        assert_eq!(candidate.model_defaults.text.profile_id, managed);
+        assert_eq!(candidate.model_defaults.translation.profile_id, managed);
+        assert_eq!(candidate.model_defaults.vision.profile_id, managed);
+        assert_eq!(candidate.learning_ai.profile_id, managed);
+        assert_eq!(candidate.vision.profile_id, managed);
+        assert_eq!(candidate.conversation_titles.profile_id, managed);
+        assert_eq!(candidate.translation.model_selection.profile_id, managed);
+        assert_eq!(candidate.ocr.vision_model.profile_id, managed);
+
+        // Truly unknown profile IDs must still revert to current.
+        candidate.model_defaults.text.profile_id = Some("missing-profile".into());
+        protect_profile_owned_settings(&mut candidate, &current, true);
+        assert_eq!(
+            candidate.model_defaults.text.profile_id.as_deref(),
+            Some("previous-cloud")
         );
     }
 }
