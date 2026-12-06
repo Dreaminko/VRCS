@@ -98,6 +98,9 @@ export function LocalModelsSection({
       </CapabilitySection>
     </div>
     <div className="local-model-category">
+      <OcrModelManagerPanel locale={locale} disabled={disabled} />
+    </div>
+    <div className="local-model-category">
       <CapabilitySection capability={core?.inference.local_llama}>
       <CustomLocalModelsPanel
         locale={locale}
@@ -106,9 +109,6 @@ export function LocalModelsSection({
         runtimeAvailable={Boolean(models.qwenRuntime?.available)}
       />
       </CapabilitySection>
-    </div>
-    <div className="local-model-category">
-      <OcrModelManagerPanel locale={locale} disabled={disabled} />
     </div>
   </div>;
 }
