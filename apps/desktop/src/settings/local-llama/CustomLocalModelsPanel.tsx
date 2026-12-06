@@ -25,9 +25,13 @@ interface RowFeedback {
 export function CustomLocalModelsPanel({
   locale,
   disabled,
+  hideRuntimeRow = false,
+  runtimeAvailable,
 }: {
   locale: string;
   disabled: boolean;
+  hideRuntimeRow?: boolean;
+  runtimeAvailable?: boolean;
 }) {
   const { t } = useTranslation();
   const [state, setState] = useState<LocalLlamaModelsState | null>(null);
@@ -68,7 +72,7 @@ export function CustomLocalModelsPanel({
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, runtimeAvailable]);
 
   const runtime = state?.runtime ?? null;
   const installing = runtime?.installation.status === "downloading"
@@ -214,7 +218,7 @@ export function CustomLocalModelsPanel({
         </div>
       ) : (
         <div className="model-list">
-          {runtime && (!runtime.runtime_available || runtime.error) && (
+          {!hideRuntimeRow && runtime && (!runtime.runtime_available || runtime.error) && (
             <article className={`model-row model-status-${runtime.status}`}>
               <div className="model-row-body">
                 <div className="model-row-title">
@@ -445,9 +449,9 @@ export function CustomLocalModelsPanel({
         </div>
       )}
 
-      {loadError && (
+      {(loadError || (hideRuntimeRow && runtime?.error)) && (
         <InlineAlert tone="error" compact className="model-manager-feedback is-error">
-          {loadError}
+          {loadError || runtime?.error}
         </InlineAlert>
       )}
 

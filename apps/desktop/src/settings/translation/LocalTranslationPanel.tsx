@@ -22,10 +22,14 @@ export function LocalTranslationPanel({
   locale,
   disabled,
   runtimeUpdateAvailable = false,
+  hideRuntimeRow = false,
+  runtimeAvailable,
 }: {
   locale: string;
   disabled: boolean;
   runtimeUpdateAvailable?: boolean;
+  hideRuntimeRow?: boolean;
+  runtimeAvailable?: boolean;
 }) {
   const { t } = useTranslation();
   const [status, setStatus] = useState<LocalTranslationStatus | null>(null);
@@ -65,7 +69,7 @@ export function LocalTranslationPanel({
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, runtimeAvailable]);
 
   useEffect(() => {
     if (!transferBusy) return;
@@ -121,7 +125,7 @@ export function LocalTranslationPanel({
   const runtime = status?.runtime;
   const license = status?.license;
   const downloading = model?.status === "downloading" || model?.status === "verifying";
-  const needsRuntime = Boolean(runtime && (!runtime.runtime_available || runtime.error));
+  const needsRuntime = Boolean(!hideRuntimeRow && runtime && (!runtime.runtime_available || runtime.error));
   return <section className="model-section local-translation-model" aria-labelledby="local-translation-heading">
     <div className="section-heading">
       <div>
@@ -230,9 +234,12 @@ export function LocalTranslationPanel({
     {license && <p className="local-model-license-note">
       {license.attribution}
     </p>}
-    {(statusError || actionMessage) && (
+    {(statusError || actionMessage || (hideRuntimeRow && runtime?.error)) && (
       <InlineAlert tone="error" compact className="model-manager-feedback is-error">
-        {statusError || actionMessage}
+        {statusError || actionMessage || localizedError({
+          code: "translation.local_runtime_unavailable",
+          detail: runtime?.error ?? "",
+        }, t, "errors.translation.failed")}
       </InlineAlert>
     )}
     <ConfirmDialog open={confirmDelete} title={t("settings.translation.deleteLocalModel")}

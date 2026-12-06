@@ -8,6 +8,7 @@ import type {
 import type { Settings } from "../types";
 import { OcrModelManagerPanel } from "../ocr/OcrModelManagerPanel";
 import { CustomLocalModelsPanel } from "../local-llama/CustomLocalModelsPanel";
+import { LlamaRuntimePanel } from "../local-llama/LlamaRuntimePanel";
 import { ModelDirectorySetting } from "../recognition/ModelDirectorySetting";
 import { ModelManagerPanel } from "../recognition/ModelManagerPanel";
 import { LocalTranslationPanel } from "../translation/LocalTranslationPanel";
@@ -49,6 +50,17 @@ export function LocalModelsSection({
       />
     </div>
     <div className="local-model-category">
+      <CapabilitySection capability={core?.inference.local_llama ?? core?.inference.qwen_cpu}>
+        <LlamaRuntimePanel
+          runtime={models.qwenRuntime}
+          locale={locale}
+          disabled={disabled}
+          onDownload={actions.downloadQwenRuntime}
+          onCancelDownload={actions.cancelQwenRuntimeDownload}
+        />
+      </CapabilitySection>
+    </div>
+    <div className="local-model-category">
       <CapabilitySection capability={core?.inference.qwen_cpu}>
       <ModelManagerPanel
         qwen={{
@@ -62,10 +74,6 @@ export function LocalModelsSection({
           onCancel: actions.cancelQwenDownload,
           onRemove: actions.removeQwenModel,
         }}
-        runtime={models.qwenRuntime}
-        onDownloadRuntime={actions.downloadQwenRuntime}
-        onCancelRuntimeDownload={actions.cancelQwenRuntimeDownload}
-        showInstalledRuntime
         title={t("settings.recognition.qwenModels")}
         locale={locale}
         disabled={disabled}
@@ -84,6 +92,8 @@ export function LocalModelsSection({
         locale={locale}
         disabled={disabled}
         runtimeUpdateAvailable={Boolean(models.qwenRuntime?.installation.update_available)}
+        hideRuntimeRow
+        runtimeAvailable={Boolean(models.qwenRuntime?.available)}
       />
       </CapabilitySection>
     </div>
@@ -92,6 +102,8 @@ export function LocalModelsSection({
       <CustomLocalModelsPanel
         locale={locale}
         disabled={disabled}
+        hideRuntimeRow
+        runtimeAvailable={Boolean(models.qwenRuntime?.available)}
       />
       </CapabilitySection>
     </div>
