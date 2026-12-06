@@ -1098,7 +1098,7 @@ async fn fetch_service_models(
         )
         .list_model_catalog(profile, api_key)
         .await
-            .map_err(|error| api_error(StatusCode::BAD_GATEWAY, error.code, error.detail))?;
+        .map_err(|error| api_error(StatusCode::BAD_GATEWAY, error.code, error.detail))?;
         catalog.models = providers::compatible_service_models(service, catalog.models);
         catalog
             .model_details

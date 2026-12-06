@@ -284,7 +284,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             delete(local_translation::delete),
         )
         .route("/api/local-models/llama", get(local_llama::status))
-        .route("/api/local-models/llama/inspect", post(local_llama::inspect))
+        .route(
+            "/api/local-models/llama/inspect",
+            post(local_llama::inspect),
+        )
         .route("/api/local-models/llama/import", post(local_llama::import))
         .route(
             "/api/local-models/llama/{id}",
@@ -292,7 +295,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/api/local-models/llama/{id}/load", post(local_llama::load))
         .route("/api/local-models/llama/unload", post(local_llama::unload))
-        .route("/api/local-models/llama/{id}/test", post(local_llama::test_model))
+        .route(
+            "/api/local-models/llama/{id}/test",
+            post(local_llama::test_model),
+        )
         .route("/api/glossaries/status", get(glossaries::statuses))
         .route("/api/glossaries/{id}/refresh", post(glossaries::refresh))
         .route(

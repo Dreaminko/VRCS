@@ -82,10 +82,7 @@ pub fn inspect_model_files(
     };
 
     let total_bytes = model_bytes.saturating_add(mmproj_bytes);
-    let recommended_ctx_size = metadata
-        .context_length
-        .unwrap_or(4096)
-        .clamp(512, 4096);
+    let recommended_ctx_size = metadata.context_length.unwrap_or(4096).clamp(512, 4096);
     let estimated_memory_bytes = estimate_memory_bytes(total_bytes, recommended_ctx_size);
     let display_name = metadata
         .name
@@ -120,10 +117,7 @@ pub fn verify_model_files_exist(
         let Some(parent) = model_path.parent() else {
             return false;
         };
-        if !shard_files
-            .iter()
-            .all(|name| parent.join(name).is_file())
-        {
+        if !shard_files.iter().all(|name| parent.join(name).is_file()) {
             return false;
         }
     }
@@ -146,7 +140,9 @@ pub fn read_gguf_metadata(path: &Path) -> Result<GgufMetadata, String> {
     let _tensor_count = reader.read_u64()?;
     let kv_count = reader.read_u64()?;
     if kv_count > MAX_KV_COUNT {
-        return Err(format!("GGUF metadata entry count exceeds limit: {kv_count}"));
+        return Err(format!(
+            "GGUF metadata entry count exceeds limit: {kv_count}"
+        ));
     }
 
     let mut name = None;
@@ -223,8 +219,7 @@ pub fn read_gguf_metadata(path: &Path) -> Result<GgufMetadata, String> {
         .file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.to_ascii_lowercase().contains("mmproj"));
-    let is_mmproj =
-        architecture.as_deref() == Some("clip") || has_clip_key || filename_mmproj;
+    let is_mmproj = architecture.as_deref() == Some("clip") || has_clip_key || filename_mmproj;
     let quantization = file_type.and_then(file_type_label).map(str::to_owned);
 
     Ok(GgufMetadata {
@@ -317,11 +312,17 @@ fn resolve_shards(canonical_model: &Path) -> Result<(PathBuf, Vec<String>, u64),
         .metadata()
         .map_err(|error| format!("Could not inspect model file size: {error}"))?
         .len();
-    Ok((canonical_model.to_path_buf(), vec![file_name.to_owned()], bytes))
+    Ok((
+        canonical_model.to_path_buf(),
+        vec![file_name.to_owned()],
+        bytes,
+    ))
 }
 
 fn parse_split_filename(name: &str) -> Option<(&str, u16, u16, usize)> {
-    let stem = name.strip_suffix(".gguf").or_else(|| name.strip_suffix(".GGUF"))?;
+    let stem = name
+        .strip_suffix(".gguf")
+        .or_else(|| name.strip_suffix(".GGUF"))?;
     let (prefix_and_index, count_str) = stem.rsplit_once("-of-")?;
     let (prefix, index_str) = prefix_and_index.rsplit_once('-')?;
     if index_str.len() < 4 || index_str.len() != count_str.len() {
@@ -637,7 +638,10 @@ mod tests {
                     ("general.architecture", TestVal::Str("qwen3")),
                     ("general.file_type", TestVal::U32(15)),
                     ("qwen3.context_length", TestVal::U32(32768)),
-                    ("tokenizer.chat_template", TestVal::Str("{% for m in messages %}")),
+                    (
+                        "tokenizer.chat_template",
+                        TestVal::Str("{% for m in messages %}"),
+                    ),
                 ],
             );
             std::fs::write(&path, bytes).unwrap();
@@ -677,10 +681,7 @@ mod tests {
         );
         assert_eq!(
             inspected.shard_files,
-            vec![
-                "qwen-00001-of-00002.gguf",
-                "qwen-00002-of-00002.gguf"
-            ]
+            vec!["qwen-00001-of-00002.gguf", "qwen-00002-of-00002.gguf"]
         );
         assert_eq!(inspected.total_bytes, (bytes.len() + 4) as u64);
     }

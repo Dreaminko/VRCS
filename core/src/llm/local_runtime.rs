@@ -166,9 +166,8 @@ impl LocalLlamaRuntime {
         if !crate::platform_capabilities::qwen_vulkan_supported() {
             return Vec::new();
         }
-        let Ok(executable) =
-            crate::asr::llama_server_executable_path(&self.runtime_directory)
-                .and_then(|path| checked_file(&path, "llama-server executable"))
+        let Ok(executable) = crate::asr::llama_server_executable_path(&self.runtime_directory)
+            .and_then(|path| checked_file(&path, "llama-server executable"))
         else {
             return Vec::new();
         };
@@ -415,9 +414,7 @@ impl LocalLlamaRuntime {
             .await;
         match result {
             Err(error)
-                if requested_device == "auto"
-                    && device == "gpu"
-                    && Instant::now() < deadline =>
+                if requested_device == "auto" && device == "gpu" && Instant::now() < deadline =>
             {
                 {
                     let mut state = self.state.lock().await;
@@ -453,11 +450,15 @@ impl LocalLlamaRuntime {
                 .map_err(|error| llm_error("llm.request_failed", error.to_string(), true))?
                 .port();
             let token = uuid::Uuid::new_v4().simple().to_string();
-            let threads = selection.options.threads.map(usize::from).unwrap_or_else(|| {
-                std::thread::available_parallelism()
-                    .map(|count| (count.get() / 2).clamp(1, 4))
-                    .unwrap_or(1)
-            });
+            let threads = selection
+                .options
+                .threads
+                .map(usize::from)
+                .unwrap_or_else(|| {
+                    std::thread::available_parallelism()
+                        .map(|count| (count.get() / 2).clamp(1, 4))
+                        .unwrap_or(1)
+                });
 
             let mut command = runtime_command(&selection.executable);
             command
@@ -534,31 +535,27 @@ impl LocalLlamaRuntime {
             };
 
             let origin = format!("http://127.0.0.1:{port}");
-            let probe_http = self
-                .http
-                .clone();
+            let probe_http = self.http.clone();
             loop {
-                let exited_error = {
-                    let mut state = self.state.lock().await;
-                    let _ = check_child(&mut state);
-                    if state.generation != generation {
-                        return Err(llm_error(
-                            "llm.request_failed",
-                            "Local llama.cpp startup was cancelled",
-                            false,
-                        ));
-                    }
-                    if state.child.is_none() {
-                        Some(
-                            state
-                                .error
-                                .clone()
-                                .unwrap_or_else(|| "Local llama-server exited during startup".into()),
-                        )
-                    } else {
-                        None
-                    }
-                };
+                let exited_error =
+                    {
+                        let mut state = self.state.lock().await;
+                        let _ = check_child(&mut state);
+                        if state.generation != generation {
+                            return Err(llm_error(
+                                "llm.request_failed",
+                                "Local llama.cpp startup was cancelled",
+                                false,
+                            ));
+                        }
+                        if state.child.is_none() {
+                            Some(state.error.clone().unwrap_or_else(|| {
+                                "Local llama-server exited during startup".into()
+                            }))
+                        } else {
+                            None
+                        }
+                    };
                 if let Some(error) = exited_error {
                     if let Some(task) = stderr_task.take() {
                         let _ = tokio::time::timeout(Duration::from_millis(200), task).await;
@@ -729,10 +726,7 @@ pub(crate) fn launch_args(
     } else if options.gpu_layers < 0 {
         args.extend(["--gpu-layers".into(), "all".into()]);
     } else {
-        args.extend([
-            "--gpu-layers".into(),
-            options.gpu_layers.to_string().into(),
-        ]);
+        args.extend(["--gpu-layers".into(), options.gpu_layers.to_string().into()]);
     }
     args
 }

@@ -522,12 +522,13 @@ impl VrOcrService {
             .ok_or_else(|| {
                 VisionCallError::Failed("The selected OCR vision profile does not exist".into())
             })?;
-        resolve_profile_capability(base_profile.as_ref(), CAPABILITY_IMAGE_UNDERSTANDING)
-            .map_err(|detail| {
+        resolve_profile_capability(base_profile.as_ref(), CAPABILITY_IMAGE_UNDERSTANDING).map_err(
+            |detail| {
                 VisionCallError::Failed(format!(
                     "The selected OCR vision profile does not support image understanding: {detail}"
                 ))
-            })?;
+            },
+        )?;
         let api_key = if base_profile.requires_api_key() {
             read_credential_async(&base_profile.id, &base_profile.provider)
                 .await

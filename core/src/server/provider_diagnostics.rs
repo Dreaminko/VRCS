@@ -295,20 +295,20 @@ async fn test_text_generation(
         std::sync::Arc::clone(&state.content.local_llama_runtime),
     )
     .generate(
-            profile,
-            &api_key,
-            crate::llm::LlmRequest {
-                model: &model,
-                instructions: "Reply with OK only.",
-                input: "Connection test",
-                max_output_tokens: None,
-                thinking_enabled: false,
-                reasoning_control: None,
-            },
-            None,
-        )
-        .await
-        .map_err(|error| api_error(StatusCode::SERVICE_UNAVAILABLE, error.code, error.detail))?;
+        profile,
+        &api_key,
+        crate::llm::LlmRequest {
+            model: &model,
+            instructions: "Reply with OK only.",
+            input: "Connection test",
+            max_output_tokens: None,
+            thinking_enabled: false,
+            reasoning_control: None,
+        },
+        None,
+    )
+    .await
+    .map_err(|error| api_error(StatusCode::SERVICE_UNAVAILABLE, error.code, error.detail))?;
     Ok(())
 }
 
@@ -517,7 +517,7 @@ async fn test_model(
         std::sync::Arc::clone(&state.content.local_llama_runtime),
     )
     .list_model_catalog(profile, &api_key)
-        .await
+    .await
     {
         Ok(mut catalog) => {
             catalog.models = providers::compatible_service_models(service, catalog.models);

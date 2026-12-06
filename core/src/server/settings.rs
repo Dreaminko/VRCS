@@ -190,9 +190,8 @@ fn protect_profile_owned_settings(
         }
     }
 
-    let profile_exists = |profile_id: &str| {
-        providers::find_profile(&current.asr.api_profiles, profile_id).is_some()
-    };
+    let profile_exists =
+        |profile_id: &str| providers::find_profile(&current.asr.api_profiles, profile_id).is_some();
     let unknown_profile =
         |profile_id: Option<&str>| profile_id.is_some_and(|id| !profile_exists(id));
     let any_target_unknown = |targets: &[crate::config::TranslationTargetConfig]| {

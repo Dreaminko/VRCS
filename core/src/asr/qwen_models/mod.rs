@@ -4,9 +4,9 @@ mod manifest;
 mod migration;
 mod package;
 
-pub(crate) use download::download_file_from_sources;
 #[cfg(test)]
 pub(super) use download::download_file;
+pub(crate) use download::download_file_from_sources;
 pub(crate) fn verify_file(path: &std::path::Path, spec: AssetSpec) -> Result<bool, String> {
     package::verify_asset(path, spec, false)
 }

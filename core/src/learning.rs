@@ -1909,7 +1909,13 @@ impl LearningService {
             reasoning_control: request.reasoning_control.clone(),
         };
         let output = self
-            .generate(profile.as_ref(), &api_key, llm_request.clone(), deadline, None)
+            .generate(
+                profile.as_ref(),
+                &api_key,
+                llm_request.clone(),
+                deadline,
+                None,
+            )
             .await?;
         let parsed = match parse_fill_blank_prepare_response(&output) {
             Ok(parsed) => parsed,
@@ -2005,7 +2011,13 @@ impl LearningService {
             reasoning_control: request.reasoning_control.clone(),
         };
         let output = self
-            .generate(profile.as_ref(), &api_key, llm_request.clone(), deadline, None)
+            .generate(
+                profile.as_ref(),
+                &api_key,
+                llm_request.clone(),
+                deadline,
+                None,
+            )
             .await?;
 
         let raw_seed = uuid::Uuid::new_v4().as_u128();

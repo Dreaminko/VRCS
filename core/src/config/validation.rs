@@ -305,12 +305,13 @@ fn validate_conversation_titles(config: &AppConfig) -> Result<(), SettingsValida
                 "Select a text generation profile for conversation titles",
             ));
         };
-        let profile = providers::find_profile(&config.asr.api_profiles, profile_id).ok_or_else(|| {
-            SettingsValidationError::coded(
-                "settings.conversation_titles_profile_unavailable",
-                "Select a text generation profile for conversation titles",
-            )
-        })?;
+        let profile =
+            providers::find_profile(&config.asr.api_profiles, profile_id).ok_or_else(|| {
+                SettingsValidationError::coded(
+                    "settings.conversation_titles_profile_unavailable",
+                    "Select a text generation profile for conversation titles",
+                )
+            })?;
         providers::resolve_profile_capability(
             profile.as_ref(),
             providers::CAPABILITY_TEXT_GENERATION,
@@ -961,7 +962,9 @@ fn validate_api_profiles(asr: &AsrConfig) -> Result<(), String> {
         if profile.id == providers::MANAGED_LLAMA_PROFILE_ID
             || profile.provider == providers::LOCAL_LLAMA_PROVIDER
         {
-            return Err("Managed local llama.cpp profiles cannot be stored as user API profiles".into());
+            return Err(
+                "Managed local llama.cpp profiles cannot be stored as user API profiles".into(),
+            );
         }
         let valid_id = !profile.id.is_empty()
             && profile.id.len() <= 64

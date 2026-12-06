@@ -129,16 +129,17 @@ impl RuntimeAssembly {
             qwen_runtime_dir.clone(),
             Arc::clone(&local_llama_models),
         ));
-        let translation_service =
-            Arc::new(translation::TranslationService::with_local_translation(
+        let translation_service = Arc::new(
+            translation::TranslationService::with_local_translation(
                 Arc::clone(&glossary),
                 Arc::clone(&plamo_runtime),
                 Arc::clone(&local_translation_models),
             )?
-            .with_local_llama(Arc::clone(&local_llama_runtime)));
-        let learning_service = Arc::new(learning::LearningService::with_local_llama(
-            Arc::clone(&local_llama_runtime),
-        )?);
+            .with_local_llama(Arc::clone(&local_llama_runtime)),
+        );
+        let learning_service = Arc::new(learning::LearningService::with_local_llama(Arc::clone(
+            &local_llama_runtime,
+        ))?);
 
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         crate::llm::models_dev::initialize(

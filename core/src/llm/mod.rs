@@ -483,9 +483,10 @@ impl LlmClient {
             retry_after: None,
         })?;
         if resolved.service.adapter == ServiceAdapter::ManagedLlamaChatCompletions {
-            let runtime = self.local_llama.as_ref().ok_or_else(|| {
-                unsupported_adapter(ServiceAdapter::ManagedLlamaChatCompletions)
-            })?;
+            let runtime = self
+                .local_llama
+                .as_ref()
+                .ok_or_else(|| unsupported_adapter(ServiceAdapter::ManagedLlamaChatCompletions))?;
             let (conn, record) = runtime
                 .ensure_ready(request.model, CAPABILITY_TEXT_GENERATION, false)
                 .await?;
@@ -560,11 +561,8 @@ impl LlmClient {
                 Duration::from_millis(record.options.request_timeout_ms),
             )
             .await?;
-        let ephemeral = ephemeral_llama_profile(
-            &conn.origin,
-            capability,
-            record.options.request_timeout_ms,
-        );
+        let ephemeral =
+            ephemeral_llama_profile(&conn.origin, capability, record.options.request_timeout_ms);
         let result = match image {
             Some(bytes) => {
                 openai_compatible::generate_with_image(

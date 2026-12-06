@@ -192,7 +192,10 @@ impl CustomLocalModels {
         })
     }
 
-    pub fn inspect(model_path: &Path, mmproj_path: Option<&Path>) -> Result<GgufInspection, String> {
+    pub fn inspect(
+        model_path: &Path,
+        mmproj_path: Option<&Path>,
+    ) -> Result<GgufInspection, String> {
         gguf::inspect_model_files(model_path, mmproj_path)
     }
 
@@ -251,10 +254,8 @@ impl CustomLocalModels {
             options.ctx_size = options.ctx_size.min(max_ctx).max(512);
         }
 
-        let capabilities = normalize_capabilities(
-            input.capabilities,
-            inspected.mmproj_path.is_some(),
-        )?;
+        let capabilities =
+            normalize_capabilities(input.capabilities, inspected.mmproj_path.is_some())?;
 
         let mut records = self.records.write().expect("custom local models lock");
         let id = unique_model_id(&name, &records);
@@ -305,8 +306,7 @@ impl CustomLocalModels {
             Some(None) => None,
             None => next.mmproj_path.clone(),
         };
-        let paths_changed =
-            patch.model_path.is_some() || patch.mmproj_path.is_some();
+        let paths_changed = patch.model_path.is_some() || patch.mmproj_path.is_some();
         if paths_changed {
             let inspected = Self::inspect(&next_model_path, next_mmproj_path.as_deref())?;
             next.model_path = inspected.model_path;
@@ -338,7 +338,8 @@ impl CustomLocalModels {
                 .iter()
                 .any(|cap| cap == CAPABILITY_IMAGE_UNDERSTANDING)
         {
-            next.capabilities.push(CAPABILITY_IMAGE_UNDERSTANDING.into());
+            next.capabilities
+                .push(CAPABILITY_IMAGE_UNDERSTANDING.into());
         }
 
         let mut updated = records.clone();

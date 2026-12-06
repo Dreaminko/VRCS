@@ -8,9 +8,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::llm::local_models::{
-    CustomLocalModels, ImportLocalModelInput, UpdateLocalModelInput,
-};
+use crate::llm::local_models::{CustomLocalModels, ImportLocalModelInput, UpdateLocalModelInput};
 use crate::llm::{LlmClient, LlmRequest};
 use crate::providers::{
     CAPABILITY_IMAGE_UNDERSTANDING, CAPABILITY_TEXT_GENERATION, CAPABILITY_TEXT_TRANSLATION,
@@ -54,7 +52,13 @@ pub(super) async fn inspect(Json(input): Json<InspectInput>) -> ApiResult<Json<V
     })
     .await
     .map_err(|error| internal_error(error.to_string()))?
-    .map_err(|detail| api_error(StatusCode::UNPROCESSABLE_ENTITY, "local_llama.invalid_gguf", detail))?;
+    .map_err(|detail| {
+        api_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "local_llama.invalid_gguf",
+            detail,
+        )
+    })?;
     Ok(Json(json!(inspected)))
 }
 
@@ -166,11 +170,13 @@ pub(super) async fn test_model(
     AxumPath(id): AxumPath<String>,
 ) -> ApiResult<Json<Value>> {
     require_supported()?;
-    let record = state
-        .content
-        .local_llama_models
-        .get(&id)
-        .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "local_llama.not_found", "Custom local model not found"))?;
+    let record = state.content.local_llama_models.get(&id).ok_or_else(|| {
+        api_error(
+            StatusCode::NOT_FOUND,
+            "local_llama.not_found",
+            "Custom local model not found",
+        )
+    })?;
     let capability = [
         CAPABILITY_TEXT_GENERATION,
         CAPABILITY_TEXT_TRANSLATION,
