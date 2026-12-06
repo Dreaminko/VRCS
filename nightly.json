@@ -1,13 +1,13 @@
 {
-  "version": "0.4.10-nightly.20261205",
-  "notes": "VRCS 0.4.10-nightly.20261205 Nightly (2026-12-05, `bbc38f8`)\n\n### Features\n- **desktop**: add configurable 12-hour and 24-hour time format setting (`bd1ee73`)\n- **subtitles**: add inline word breakdown, long-press trigger, and streaming quick analysis (`f1a6e16`)\n- **learning**: orient bilingual captures toward learning language and support swapping item sides (`7d53e8a`)\n- **subtitles**: add right-click long press for inline sentence analysis and refine context menu (`38cfbc6`)\n\n### Fixes\n- **core**: group validate_item_fields arguments into ItemFieldRefs (`e1f5327`)\n\n### Improvements\n- **desktop**: extract shared learning analysis styles (`499e6d7`)\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/9bd25da42f164535006d32c624443fb62e1e1002...bbc38f8fae68a54d9f23f79bc46426ac96b47ba4)",
-  "pub_date": "2026-12-05T22:52:51.3662386Z",
+  "version": "0.4.11-nightly.20261206",
+  "notes": "VRCS 0.4.11-nightly.20261206 Nightly (2026-12-06, `43f9809`)\n\n### Features\n- **core**: add GGUF inspector, reference model registry, and local llama runtime (`13097a6`)\n- **core**: wire managed local llama provider, LlmClient integration, and REST endpoints (`44aaaef`)\n- **desktop**: add custom local GGUF model import UI and model assignment support (`7365e8a`)\n- **desktop**: add cloud/local model toggle for text, translation, and vision bindings (`899b849`)\n- **desktop**: extract llama.cpp runtime into standalone local models section (`c89fa8f`)\n- **providers**: enable Groq vision default and expand provider tests (`8bbb870`)\n\n### Fixes\n- **core**: support large GGUF tokenizer metadata arrays (`1efb740`)\n- **local-llama**: clean Windows verbatim paths and improve path readability (`77956e2`)\n- **settings**: allow managed local llama profile in settings updates (`6b00c87`)\n- **local-llama**: control llama-server thinking, per-slot context, and test token limit (`8ab713f`)\n- **models**: update PLaMo revision and add ModelScope mirrors (`fafeec4`)\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/bbc38f8fae68a54d9f23f79bc46426ac96b47ba4...43f9809ea528a7fd4f968a6a0b01b544504e024e)",
+  "pub_date": "2026-12-06T22:58:59.2510974Z",
   "platforms": {
     "windows-x86_64-standard": {
-      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261205/VRCS-0.4.10-nightly.20261205-windows-x64.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL2RjbWZTLzVlcERubVVjVTBiM1J0dEJVZ2YzcSt4NXVNeXVKNTE2R2FnMWx0MmVvRmhreTVOaDE5WGxxelNpYW9zR21YdnpCRW5pRXNkTEl6eW5IL2drPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NTExMTY3CWZpbGU6VlJDU18wLjQuMTAtbmlnaHRseS4yMDI2MTIwNV94NjQtc2V0dXAuZXhlClR3Q2REakNWOGlTVjFtRVZkbUZWb0dUcjlpdzNjRktiV0Q0YTlPbW5qN2FrMXRsUjJPbFBkSDROWUlBem13dUtaZlNVczU2aGd2ZUptWUxQZzdEZ0NBPT0K"
+      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261206/VRCS-0.4.11-nightly.20261206-windows-x64.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL2NzZEdHVGRpZ0Y3VUpzME9naThhY1NKT1hrSHZPMlV0T0VFcFZwcmM2bzJLb1I1cDM3cm5mVVd3SktTYWFxU0g3bEg3YjhndHI3NVNhMnA1MmpnTVFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NTk3OTM1CWZpbGU6VlJDU18wLjQuMTEtbmlnaHRseS4yMDI2MTIwNl94NjQtc2V0dXAuZXhlClFoQm80RDZDOEFlUUR1NzBlU3lHUmFBMWVMOVBabzhUckJNanVZbmhVMVVJaHVHK0xlZ3RBT1JXcFRPK0RjZWt6UHZEVmU5QldScmFKQVZmQmIzc0FBPT0K"
     }
   },
-  "build_date": "2026-12-05",
-  "source_sha": "bbc38f8fae68a54d9f23f79bc46426ac96b47ba4"
+  "build_date": "2026-12-06",
+  "source_sha": "43f9809ea528a7fd4f968a6a0b01b544504e024e"
 }
