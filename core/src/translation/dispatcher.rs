@@ -284,7 +284,10 @@ fn resources(job: &TranslationJob) -> (usize, usize) {
     let local = job
         .targets
         .iter()
-        .filter(|target| target.backend == TranslationBackend::PlamoLocal)
+        .filter(|target| {
+            target.backend == TranslationBackend::PlamoLocal
+                || target.profile_id.as_deref() == Some(crate::providers::MANAGED_LLAMA_PROFILE_ID)
+        })
         .count();
     (job.targets.len() - local, local)
 }

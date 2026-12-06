@@ -11,6 +11,7 @@ pub(crate) struct StartupPlan {
     pub(crate) session_token: String,
     pub(crate) database_path: PathBuf,
     pub(crate) glossary_cache_path: PathBuf,
+    pub(crate) custom_local_models_path: PathBuf,
     pub(crate) vad_model_path: PathBuf,
     pub(crate) managed_vad_model: bool,
     pub(crate) defer_managed_vad: bool,
@@ -57,6 +58,9 @@ impl StartupPlan {
         let glossary_cache_path = options
             .config_path
             .with_file_name("glossary-subscription-cache.json");
+        let custom_local_models_path = options
+            .config_path
+            .with_file_name("custom-local-models.json");
 
         Ok(Self {
             config_path: options.config_path,
@@ -65,6 +69,7 @@ impl StartupPlan {
             session_token,
             database_path,
             glossary_cache_path,
+            custom_local_models_path,
             vad_model_path,
             managed_vad_model,
             defer_managed_vad,

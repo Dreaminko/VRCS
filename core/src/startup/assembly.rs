@@ -122,13 +122,23 @@ impl RuntimeAssembly {
             Arc::clone(&config_runtime.download_sources),
         )?);
         let plamo_runtime = Arc::new(translation::PlamoRuntime::new(qwen_runtime_dir.clone()));
+        let local_llama_models = Arc::new(crate::llm::local_models::CustomLocalModels::load(
+            plan.custom_local_models_path.clone(),
+        )?);
+        let local_llama_runtime = Arc::new(crate::llm::local_runtime::LocalLlamaRuntime::new(
+            qwen_runtime_dir.clone(),
+            Arc::clone(&local_llama_models),
+        ));
         let translation_service =
             Arc::new(translation::TranslationService::with_local_translation(
                 Arc::clone(&glossary),
                 Arc::clone(&plamo_runtime),
                 Arc::clone(&local_translation_models),
-            )?);
-        let learning_service = Arc::new(learning::LearningService::new()?);
+            )?
+            .with_local_llama(Arc::clone(&local_llama_runtime)));
+        let learning_service = Arc::new(learning::LearningService::with_local_llama(
+            Arc::clone(&local_llama_runtime),
+        )?);
 
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         crate::llm::models_dev::initialize(
@@ -198,6 +208,8 @@ impl RuntimeAssembly {
             glossary,
             local_translation_models,
             plamo_runtime,
+            local_llama_models,
+            local_llama_runtime,
             room_context: room_context.reader(),
         });
         let integration_runtime = IntegrationRuntime::new(IntegrationRuntimeInput {

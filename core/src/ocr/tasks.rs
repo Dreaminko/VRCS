@@ -223,8 +223,8 @@ impl VrOcrService {
                 let Some(id) = target.profile_id.as_deref() else {
                     return true;
                 };
-                current.asr.api_profiles.iter().find(|p| p.id == id)
-                    == snapshot.asr.api_profiles.iter().find(|p| p.id == id)
+                crate::providers::find_profile(&current.asr.api_profiles, id)
+                    == crate::providers::find_profile(&snapshot.asr.api_profiles, id)
             }) && (!snapshot.ocr.use_vision_model
                 || snapshot
                     .ocr
@@ -232,8 +232,8 @@ impl VrOcrService {
                     .profile_id
                     .as_deref()
                     .is_none_or(|id| {
-                        current.asr.api_profiles.iter().find(|p| p.id == id)
-                            == snapshot.asr.api_profiles.iter().find(|p| p.id == id)
+                        crate::providers::find_profile(&current.asr.api_profiles, id)
+                            == crate::providers::find_profile(&snapshot.asr.api_profiles, id)
                     }));
             ocr_matches
                 && profiles_match
@@ -309,16 +309,14 @@ impl VrOcrService {
             .iter()
             .map(|target| {
                 target_configured(target).then(|| {
-                    let profile = config
-                        .asr
-                        .api_profiles
-                        .iter()
-                        .find(|profile| Some(&profile.id) == target.profile_id.as_ref());
+                    let profile = target.profile_id.as_deref().and_then(|id| {
+                        crate::providers::find_profile(&config.asr.api_profiles, id)
+                    });
                     let mut hasher = Sha256::new();
                     hasher.update(
                         serde_json::to_vec(&(
                             target,
-                            profile,
+                            profile.as_deref(),
                             &config.translation.prompt,
                             glossary,
                             crate::translation::MODEL_REVISION,

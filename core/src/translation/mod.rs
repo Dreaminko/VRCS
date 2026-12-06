@@ -24,6 +24,8 @@ mod prompt;
 
 pub use dispatcher::TranslationDispatcher;
 pub(crate) use local_models::LocalTranslationModels;
+#[cfg(test)]
+pub(crate) use local_models::official_asset_urls as plamo_official_asset_urls;
 pub(crate) use plamo::{
     MODEL_ID, MODEL_REVISION, PROMPT_VERSION, SUPPORTED_LANGUAGE_CODES,
     build_prompt_with_room_context as build_plamo_prompt_with_room_context,
@@ -95,6 +97,14 @@ impl TranslationService {
             Some(local) => local.runtime.stop().await,
             None => Ok(()),
         }
+    }
+
+    pub(crate) fn with_local_llama(
+        mut self,
+        local_llama: Arc<crate::llm::local_runtime::LocalLlamaRuntime>,
+    ) -> Self {
+        self.llm = LlmClient::with_local_llama(self.http.clone(), local_llama);
+        self
     }
 
     pub(crate) fn ocr_glossary_text(&self, prompt: &TranslationPromptConfig) -> String {
@@ -246,18 +256,34 @@ impl TranslationService {
             self.resolve_remote_profile(target_config, profiles).await?;
         match adapter {
             ServiceAdapter::DeepLTextTranslation => {
-                deepl::translate(&self.http, profile, &api_key, text, source_language, target).await
+                deepl::translate(
+                    &self.http,
+                    profile.as_ref(),
+                    &api_key,
+                    text,
+                    source_language,
+                    target,
+                )
+                .await
             }
             ServiceAdapter::MicrosoftTextTranslation => {
-                microsoft::translate(&self.http, profile, &api_key, text, source_language, target)
-                    .await
+                microsoft::translate(
+                    &self.http,
+                    profile.as_ref(),
+                    &api_key,
+                    text,
+                    source_language,
+                    target,
+                )
+                .await
             }
             ServiceAdapter::OpenAiResponses
             | ServiceAdapter::OpenAiChatCompletions { .. }
+            | ServiceAdapter::ManagedLlamaChatCompletions
             | ServiceAdapter::AlibabaChatCompletions
             | ServiceAdapter::GeminiGenerateContent => {
                 self.llm(
-                    profile,
+                    profile.as_ref(),
                     &api_key,
                     &target_config.model,
                     target_config.thinking_enabled,
@@ -290,11 +316,11 @@ impl TranslationService {
         let Some(profile_id) = target_config.profile_id.as_deref() else {
             return false;
         };
-        let Some(profile) = profiles.iter().find(|profile| profile.id == profile_id) else {
+        let Some(profile) = providers::find_profile(profiles, profile_id) else {
             return false;
         };
         let Ok(resolved) =
-            providers::resolve_profile_capability(profile, CAPABILITY_TEXT_TRANSLATION)
+            providers::resolve_profile_capability(profile.as_ref(), CAPABILITY_TEXT_TRANSLATION)
         else {
             return false;
         };
@@ -302,6 +328,7 @@ impl TranslationService {
             resolved.service.adapter,
             ServiceAdapter::OpenAiResponses
                 | ServiceAdapter::OpenAiChatCompletions { .. }
+                | ServiceAdapter::ManagedLlamaChatCompletions
                 | ServiceAdapter::AlibabaChatCompletions
                 | ServiceAdapter::GeminiGenerateContent
         )
@@ -331,6 +358,7 @@ impl TranslationService {
             adapter,
             ServiceAdapter::OpenAiResponses
                 | ServiceAdapter::OpenAiChatCompletions { .. }
+                | ServiceAdapter::ManagedLlamaChatCompletions
                 | ServiceAdapter::AlibabaChatCompletions
                 | ServiceAdapter::GeminiGenerateContent
         ) {
@@ -370,7 +398,7 @@ Return ONLY a valid JSON array of translated strings in the exact same order and
         let raw = self
             .llm
             .generate_for_capability(
-                profile,
+                profile.as_ref(),
                 &api_key,
                 CAPABILITY_TEXT_TRANSLATION,
                 LlmRequest {
@@ -403,7 +431,7 @@ Return ONLY a valid JSON array of translated strings in the exact same order and
         &self,
         target_config: &TranslationTargetConfig,
         profiles: &'a [ApiProfile],
-    ) -> Result<(&'a ApiProfile, String, ServiceAdapter), TranslationError> {
+    ) -> Result<(std::borrow::Cow<'a, ApiProfile>, String, ServiceAdapter), TranslationError> {
         let target = &target_config.target_language;
         let profile_id = target_config.profile_id.as_deref().ok_or_else(|| {
             error(
@@ -412,17 +440,14 @@ Return ONLY a valid JSON array of translated strings in the exact same order and
                 false,
             )
         })?;
-        let profile = profiles
-            .iter()
-            .find(|profile| profile.id == profile_id)
-            .ok_or_else(|| {
-                error(
-                    "translation.not_configured",
-                    "The selected translation API profile does not exist",
-                    false,
-                )
-            })?;
-        if !providers::supports_translation_language(profile, target) {
+        let profile = providers::find_profile(profiles, profile_id).ok_or_else(|| {
+            error(
+                "translation.not_configured",
+                "The selected translation API profile does not exist",
+                false,
+            )
+        })?;
+        if !providers::supports_translation_language(profile.as_ref(), target) {
             return Err(error(
                 "translation.invalid_target_language",
                 format!(
@@ -445,8 +470,9 @@ Return ONLY a valid JSON array of translated strings in the exact same order and
         } else {
             String::new()
         };
-        let resolved = providers::resolve_profile_capability(profile, CAPABILITY_TEXT_TRANSLATION)
-            .map_err(|detail| error("translation.unsupported_provider", detail, false))?;
+        let resolved =
+            providers::resolve_profile_capability(profile.as_ref(), CAPABILITY_TEXT_TRANSLATION)
+                .map_err(|detail| error("translation.unsupported_provider", detail, false))?;
         Ok((profile, api_key, resolved.service.adapter))
     }
 

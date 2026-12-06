@@ -217,21 +217,6 @@ impl CustomLocalModels {
             .any(record_files_ready)
     }
 
-    pub fn has_ready_vision(&self) -> bool {
-        self.records
-            .read()
-            .expect("custom local models lock")
-            .iter()
-            .any(|record| {
-                record_files_ready(record)
-                    && record.mmproj_path.is_some()
-                    && record
-                        .capabilities
-                        .iter()
-                        .any(|cap| cap == CAPABILITY_IMAGE_UNDERSTANDING)
-            })
-    }
-
     pub fn get(&self, id: &str) -> Option<CustomLocalModelRecord> {
         self.records
             .read()

@@ -126,6 +126,14 @@ impl VrOcrService {
         .map_err(|_| "OCR task timed out".to_string())?
     }
 
+    pub(crate) fn with_local_llama(
+        mut self,
+        local_llama: Arc<crate::llm::local_runtime::LocalLlamaRuntime>,
+    ) -> Self {
+        self.llm = crate::llm::LlmClient::with_local_llama(crate::http_client(), local_llama);
+        self
+    }
+
     pub(crate) fn with_config_changed(
         mut self,
         config_changed: tokio::sync::watch::Receiver<u64>,

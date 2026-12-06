@@ -7,6 +7,7 @@ pub const AUDIO_UNAVAILABLE: &str = "platform.audio_unavailable";
 pub const CREDENTIALS_UNAVAILABLE: &str = "platform.credentials_unavailable";
 pub const QWEN_UNAVAILABLE: &str = "platform.qwen_unavailable";
 pub const LOCAL_TRANSLATION_UNAVAILABLE: &str = "platform.local_translation_unavailable";
+pub const LOCAL_LLAMA_UNAVAILABLE: &str = "platform.local_llama_unavailable";
 pub const NETWORK_CAPTURE_UNSUPPORTED: &str = "platform.network_capture_unsupported";
 pub const NETWORK_HELPER_MISSING: &str = "platform.network_helper_missing";
 pub const DIRECTML_UNSUPPORTED: &str = "platform.directml_unsupported";
@@ -57,6 +58,7 @@ pub struct InferenceCapabilities {
     pub qwen_cpu: Capability,
     pub qwen_vulkan: Capability,
     pub local_translation: Capability,
+    pub local_llama: Capability,
     pub ocr_cpu: Capability,
     pub ocr_directml: Capability,
 }

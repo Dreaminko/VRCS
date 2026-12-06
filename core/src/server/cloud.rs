@@ -209,6 +209,7 @@ fn adapter_id(adapter: ServiceAdapter) -> &'static str {
         ServiceAdapter::AlibabaChatCompletions => "alibaba_chat_completions",
         ServiceAdapter::OpenAiResponses => "openai_responses",
         ServiceAdapter::OpenAiChatCompletions { .. } => "openai_chat_completions",
+        ServiceAdapter::ManagedLlamaChatCompletions => "managed_llama_chat_completions",
         ServiceAdapter::GeminiGenerateContent => "gemini_generate_content",
         ServiceAdapter::DeepLTextTranslation => "deepl_text_translation",
         ServiceAdapter::MicrosoftTextTranslation => "microsoft_text_translation",
@@ -514,7 +515,44 @@ async fn profile_list_response(state: &SettingsContext) -> ApiResult<Json<Value>
             }
         });
     }
+    if state.content.local_llama_models.has_any() || config_uses_managed_llama(&config) {
+        let managed = providers::managed_llama_profile();
+        if let Ok(mut value) = profile_value_resolved(&managed, &config).await {
+            if let Some(object) = value.as_object_mut() {
+                object.insert("managed".into(), json!(true));
+            }
+            profiles.push(value);
+        }
+    }
     Ok(Json(json!({ "profiles": profiles })))
+}
+
+fn config_uses_managed_llama(config: &crate::config::AppConfig) -> bool {
+    let id = Some(providers::MANAGED_LLAMA_PROFILE_ID);
+    config.model_defaults.text.profile_id.as_deref() == id
+        || config.model_defaults.translation.profile_id.as_deref() == id
+        || config.model_defaults.vision.profile_id.as_deref() == id
+        || config.translation.model_selection.profile_id.as_deref() == id
+        || config.ocr.model_selection.profile_id.as_deref() == id
+        || config.ocr.vision_model.profile_id.as_deref() == id
+        || config.vision.profile_id.as_deref() == id
+        || config.conversation_titles.profile_id.as_deref() == id
+        || config.learning_ai.profile_id.as_deref() == id
+        || config
+            .translation
+            .speaker_targets
+            .iter()
+            .any(|t| t.profile_id.as_deref() == id)
+        || config
+            .translation
+            .microphone_targets
+            .iter()
+            .any(|t| t.profile_id.as_deref() == id)
+        || config
+            .ocr
+            .targets
+            .iter()
+            .any(|t| t.profile_id.as_deref() == id)
 }
 
 pub(super) async fn profile_create(
@@ -522,6 +560,12 @@ pub(super) async fn profile_create(
     Json(input): Json<CreateProfileInput>,
 ) -> ApiResult<Json<Value>> {
     credentials::finish_mutation(async move {
+        if input.provider == providers::LOCAL_LLAMA_PROVIDER {
+            return Err(profile_invalid(
+                "Managed local llama.cpp profiles are built-in and cannot be created manually"
+                    .to_string(),
+            ));
+        }
         let _config_control = state.config.config_control.lock().await;
         let enabled_capabilities = match input.enabled_capabilities {
             Some(capabilities) => capabilities,
@@ -591,6 +635,11 @@ pub(super) async fn profile_update(
     Json(input): Json<UpdateProfileInput>,
 ) -> ApiResult<Json<Value>> {
     credentials::finish_mutation(async move {
+        if profile_id == providers::MANAGED_LLAMA_PROFILE_ID {
+            return Err(profile_invalid(
+                "Managed local llama.cpp profile is read-only".to_string(),
+            ));
+        }
         let _config_control = state.config.config_control.lock().await;
         let current = state.config.config.read().expect("config lock").clone();
         let mut candidate = current.clone();
@@ -703,6 +752,11 @@ pub(super) async fn profile_delete(
     Query(query): Query<ProfileMutationQuery>,
 ) -> ApiResult<Json<Value>> {
     credentials::finish_mutation(async move {
+        if profile_id == providers::MANAGED_LLAMA_PROFILE_ID {
+            return Err(profile_invalid(
+                "Managed local llama.cpp profile is read-only".to_string(),
+            ));
+        }
         let _config_control = state.config.config_control.lock().await;
         let current = state.config.config.read().expect("config lock").clone();
         let mut candidate = current.clone();
@@ -934,11 +988,7 @@ pub(super) async fn profile_models(
     Query(query): Query<ModelCatalogQuery>,
 ) -> ApiResult<Json<Value>> {
     let config = state.config.config.read().expect("config lock").clone();
-    let profile = config
-        .asr
-        .api_profiles
-        .iter()
-        .find(|profile| profile.id == profile_id)
+    let profile = providers::find_profile(&config.asr.api_profiles, &profile_id)
         .ok_or_else(profile_not_found)?;
     let resolved = [
         CAPABILITY_TEXT_GENERATION,
@@ -946,7 +996,7 @@ pub(super) async fn profile_models(
         CAPABILITY_IMAGE_UNDERSTANDING,
     ]
     .into_iter()
-    .find_map(|capability| providers::resolve_profile_capability(profile, capability).ok())
+    .find_map(|capability| providers::resolve_profile_capability(profile.as_ref(), capability).ok())
     .ok_or_else(|| {
         api_error(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -954,7 +1004,7 @@ pub(super) async fn profile_models(
             "This API profile does not expose LLM models",
         )
     })?;
-    service_models(&state, profile, resolved.service, query).await
+    service_models(&state, profile.as_ref(), resolved.service, query).await
 }
 
 pub(super) async fn profile_service_models(
@@ -963,15 +1013,11 @@ pub(super) async fn profile_service_models(
     Query(query): Query<ModelCatalogQuery>,
 ) -> ApiResult<Json<Value>> {
     let config = state.config.config.read().expect("config lock").clone();
-    let profile = config
-        .asr
-        .api_profiles
-        .iter()
-        .find(|profile| profile.id == profile_id)
+    let profile = providers::find_profile(&config.asr.api_profiles, &profile_id)
         .ok_or_else(profile_not_found)?;
-    let resolved =
-        providers::resolve_profile_service(profile, &service_id).map_err(profile_invalid)?;
-    service_models(&state, profile, resolved.service, query).await
+    let resolved = providers::resolve_profile_service(profile.as_ref(), &service_id)
+        .map_err(profile_invalid)?;
+    service_models(&state, profile.as_ref(), resolved.service, query).await
 }
 
 async fn service_models(
@@ -980,6 +1026,11 @@ async fn service_models(
     service: &ProviderServiceDefinition,
     query: ModelCatalogQuery,
 ) -> ApiResult<Json<Value>> {
+    if profile.provider == providers::LOCAL_LLAMA_PROVIDER {
+        let mut catalog = json!(state.content.local_llama_models.model_catalog());
+        catalog["updated_at"] = json!(chrono::Utc::now().timestamp());
+        return Ok(Json(catalog));
+    }
     let api_key = if profile.requires_api_key()
         && (service.supports_model_listing
             || service.id == providers::SERVICE_OPENROUTER_TRANSCRIPTION)
@@ -1041,9 +1092,12 @@ async fn fetch_service_models(
         return Ok(Json(json!(catalog)));
     }
     if service.supports_model_listing {
-        let mut catalog = crate::llm::LlmClient::new(state.integrations.http.clone())
-            .list_model_catalog(profile, api_key)
-            .await
+        let mut catalog = crate::llm::LlmClient::with_local_llama(
+            state.integrations.http.clone(),
+            std::sync::Arc::clone(&state.content.local_llama_runtime),
+        )
+        .list_model_catalog(profile, api_key)
+        .await
             .map_err(|error| api_error(StatusCode::BAD_GATEWAY, error.code, error.detail))?;
         catalog.models = providers::compatible_service_models(service, catalog.models);
         catalog

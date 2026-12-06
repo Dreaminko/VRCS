@@ -56,9 +56,10 @@ pub struct VisionAnswer {
 
 impl VisionService {
     pub(crate) fn new(state: Arc<AppState>) -> Self {
+        let local_llama = Arc::clone(&state.content.local_llama_runtime);
         Self {
             state,
-            llm: LlmClient::new(crate::http_client()),
+            llm: LlmClient::with_local_llama(crate::http_client(), local_llama),
             runtime: tokio::runtime::Handle::try_current().ok(),
         }
     }
@@ -86,14 +87,8 @@ impl VisionService {
         config
             .vision
             .profile_id
-            .as_ref()
-            .and_then(|id| {
-                config
-                    .asr
-                    .api_profiles
-                    .iter()
-                    .find(|profile| &profile.id == id)
-            })
+            .as_deref()
+            .and_then(|id| providers::find_profile(&config.asr.api_profiles, id))
             .map(|profile| profile.name.clone())
             .unwrap_or_default()
     }
@@ -157,7 +152,7 @@ impl VisionService {
         }
         let profile = vision_profile(&snapshot)?;
         let credential_revision = crate::credentials::revision();
-        let api_key = credential(profile)?;
+        let api_key = credential(profile.as_ref())?;
         let question_asr = snapshot.asr.for_source("microphone");
         crate::asr::validate_question_backend(&question_asr)?;
         if question_asr.backend != crate::config::QWEN_MANAGED_BACKEND {
@@ -285,7 +280,7 @@ impl VisionService {
 
     fn matches_credential(&self, snapshot: &AppConfig, api_key: &str) -> bool {
         vision_profile(snapshot)
-            .and_then(credential)
+            .and_then(|profile| credential(profile.as_ref()))
             .is_ok_and(|current| current == api_key)
     }
 
@@ -293,7 +288,7 @@ impl VisionService {
         let Ok(profile) = vision_profile(snapshot) else {
             return false;
         };
-        credential_async(profile)
+        credential_async(profile.as_ref())
             .await
             .is_ok_and(|current| current == api_key)
     }
@@ -337,7 +332,7 @@ impl VisionService {
         if !snapshot.vision.enabled || *self.state.integrations.shutdown.borrow() {
             return Err("Visual questions are disabled".into());
         }
-        let api_key = credential_async(vision_profile(&snapshot)?).await?;
+        let api_key = credential_async(vision_profile(&snapshot)?.as_ref()).await?;
         let answer = self
             .generate_checked(mode, &snapshot, &api_key, &question, &image, on_progress)
             .await?;
@@ -388,7 +383,7 @@ impl VisionService {
         on_progress: Option<&LlmProgress>,
     ) -> Result<String, String> {
         validate_image(image, &snapshot.vision)?;
-        let mut profile = vision_profile(snapshot)?.clone();
+        let mut profile = vision_profile(snapshot)?.into_owned();
         // Vision owns this request's deadline; the shared profile stays unchanged.
         profile.timeout_ms = u64::from(snapshot.vision.request_timeout_seconds) * 1000;
         let instructions = format!(
@@ -425,7 +420,7 @@ impl VisionService {
             return Err("The visual question feature is unavailable".into());
         }
         let profile = vision_profile(&snapshot)?;
-        let api_key = credential_async(profile).await?;
+        let api_key = credential_async(profile.as_ref()).await?;
         self.generate(
             &snapshot,
             &api_key,
@@ -609,7 +604,7 @@ fn effective_vision_config(config: &AppConfig, mode: VisionMode) -> VisionConfig
 fn resolve_vision_profile<'a>(
     config: &'a AppConfig,
     vision: &VisionConfig,
-) -> Result<&'a ApiProfile, String> {
+) -> Result<std::borrow::Cow<'a, ApiProfile>, String> {
     if vision.model.trim().is_empty() {
         return Err("Select a model that supports image input".into());
     }
@@ -617,17 +612,13 @@ fn resolve_vision_profile<'a>(
         .profile_id
         .as_deref()
         .ok_or("Select an image-input API profile")?;
-    let profile = config
-        .asr
-        .api_profiles
-        .iter()
-        .find(|profile| profile.id == id)
+    let profile = providers::find_profile(&config.asr.api_profiles, id)
         .ok_or("The image-input API profile is unavailable")?;
-    providers::resolve_profile_capability(profile, CAPABILITY_IMAGE_UNDERSTANDING)?;
+    providers::resolve_profile_capability(profile.as_ref(), CAPABILITY_IMAGE_UNDERSTANDING)?;
     Ok(profile)
 }
 
-fn vision_profile(config: &AppConfig) -> Result<&ApiProfile, String> {
+fn vision_profile(config: &AppConfig) -> Result<std::borrow::Cow<'_, ApiProfile>, String> {
     resolve_vision_profile(config, &config.vision)
 }
 

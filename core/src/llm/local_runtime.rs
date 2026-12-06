@@ -122,10 +122,6 @@ impl LocalLlamaRuntime {
         &self.http
     }
 
-    pub fn runtime_directory(&self) -> &Path {
-        &self.runtime_directory
-    }
-
     fn cancel_idle_unload(&self) {
         if let Ok(mut slot) = self.idle_unload.lock()
             && let Some(task) = slot.take()

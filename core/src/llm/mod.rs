@@ -1,8 +1,9 @@
 //! Provider-neutral LLM client facade.
 
-use std::time::Instant;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use crate::config::{ApiProfile, ReasoningSetting};
+use crate::config::{ApiAuthMode, ApiProfile, ReasoningSetting};
 use crate::providers::{
     self, CAPABILITY_IMAGE_UNDERSTANDING, CAPABILITY_TEXT_GENERATION, OpenAiProtocolBehavior,
     ServiceAdapter,
@@ -46,6 +47,7 @@ pub struct LlmError {
 pub struct LlmClient {
     http: reqwest::Client,
     openrouter_catalog: openrouter::CatalogCache,
+    local_llama: Option<Arc<local_runtime::LocalLlamaRuntime>>,
 }
 
 impl LlmClient {
@@ -53,7 +55,26 @@ impl LlmClient {
         Self {
             http,
             openrouter_catalog: Default::default(),
+            local_llama: None,
         }
+    }
+
+    pub fn with_local_llama(
+        http: reqwest::Client,
+        local_llama: Arc<local_runtime::LocalLlamaRuntime>,
+    ) -> Self {
+        Self {
+            http,
+            openrouter_catalog: Default::default(),
+            local_llama: Some(local_llama),
+        }
+    }
+
+    pub fn local_llama_timeout_ms(&self, model_id: &str) -> Option<u64> {
+        self.local_llama
+            .as_ref()
+            .and_then(|runtime| runtime.models().get(model_id))
+            .map(|record| record.options.request_timeout_ms)
     }
 
     pub async fn openrouter_models(
@@ -230,6 +251,15 @@ impl LlmClient {
                 )
                 .await
             }
+            ServiceAdapter::ManagedLlamaChatCompletions => {
+                self.generate_managed_llama(
+                    CAPABILITY_IMAGE_UNDERSTANDING,
+                    request,
+                    Some(image),
+                    on_progress,
+                )
+                .await
+            }
             adapter => Err(unsupported_adapter(adapter)),
         };
         tracing::info!(
@@ -287,6 +317,10 @@ impl LlmClient {
                 ServiceAdapter::GeminiGenerateContent => {
                     gemini::generate(&self.http, profile, api_key, request, on_progress).await
                 }
+                ServiceAdapter::ManagedLlamaChatCompletions => {
+                    self.generate_managed_llama(capability, request, None, on_progress)
+                        .await
+                }
                 adapter => Err(unsupported_adapter(adapter)),
             },
             Err(detail) => Err(LlmError {
@@ -340,6 +374,7 @@ impl LlmClient {
                         ServiceAdapter::AlibabaChatCompletions
                             | ServiceAdapter::OpenAiResponses
                             | ServiceAdapter::OpenAiChatCompletions { .. }
+                            | ServiceAdapter::ManagedLlamaChatCompletions
                             | ServiceAdapter::GeminiGenerateContent
                     )
             })
@@ -362,6 +397,13 @@ impl LlmClient {
         profile: &ApiProfile,
         api_key: &str,
     ) -> Result<model_catalog::ModelCatalog, LlmError> {
+        if profile.provider == providers::LOCAL_LLAMA_PROVIDER {
+            return Ok(self
+                .local_llama
+                .as_ref()
+                .map(|runtime| runtime.models().model_catalog())
+                .unwrap_or_default());
+        }
         if profile.provider == providers::OPENROUTER_PROVIDER {
             return self
                 .openrouter_models(profile, api_key)
@@ -396,6 +438,13 @@ impl LlmClient {
         api_key: &str,
         adapter: ServiceAdapter,
     ) -> Result<Vec<String>, LlmError> {
+        if profile.provider == providers::LOCAL_LLAMA_PROVIDER {
+            return Ok(self
+                .local_llama
+                .as_ref()
+                .map(|runtime| runtime.models().model_catalog().models)
+                .unwrap_or_default());
+        }
         if profile.provider == providers::OPENROUTER_PROVIDER {
             return self
                 .openrouter_models(profile, api_key)
@@ -433,6 +482,38 @@ impl LlmClient {
             retryable: false,
             retry_after: None,
         })?;
+        if resolved.service.adapter == ServiceAdapter::ManagedLlamaChatCompletions {
+            let runtime = self.local_llama.as_ref().ok_or_else(|| {
+                unsupported_adapter(ServiceAdapter::ManagedLlamaChatCompletions)
+            })?;
+            let (conn, record) = runtime
+                .ensure_ready(request.model, CAPABILITY_TEXT_GENERATION, false)
+                .await?;
+            let _permit = runtime
+                .acquire_slot(
+                    record.options.parallel,
+                    Duration::from_millis(record.options.request_timeout_ms),
+                )
+                .await?;
+            let ephemeral = ephemeral_llama_profile(
+                &conn.origin,
+                CAPABILITY_TEXT_GENERATION,
+                record.options.request_timeout_ms,
+            );
+            let result = openai_compatible::test_streaming(
+                runtime.http(),
+                &ephemeral,
+                &conn.token,
+                request,
+                "Local llama.cpp",
+                OpenAiProtocolBehavior::Standard,
+                None,
+                on_progress,
+            )
+            .await;
+            runtime.schedule_idle_unload(record.options.idle_unload_seconds, conn.generation);
+            return result;
+        }
         let ServiceAdapter::OpenAiChatCompletions { behavior } = resolved.service.adapter else {
             return Err(LlmError {
                 code: "llm.models_unsupported",
@@ -455,6 +536,80 @@ impl LlmClient {
             on_progress,
         )
         .await
+    }
+
+    async fn generate_managed_llama(
+        &self,
+        capability: &str,
+        request: LlmRequest<'_>,
+        image: Option<&[u8]>,
+        on_progress: Option<&LlmProgress>,
+    ) -> Result<String, LlmError> {
+        let runtime = self.local_llama.as_ref().ok_or_else(|| LlmError {
+            code: "llm.unsupported_provider",
+            detail: "Local llama.cpp runtime is unavailable in this context".into(),
+            retryable: false,
+            retry_after: None,
+        })?;
+        let (conn, record) = runtime
+            .ensure_ready(request.model, capability, image.is_some())
+            .await?;
+        let _permit = runtime
+            .acquire_slot(
+                record.options.parallel,
+                Duration::from_millis(record.options.request_timeout_ms),
+            )
+            .await?;
+        let ephemeral = ephemeral_llama_profile(
+            &conn.origin,
+            capability,
+            record.options.request_timeout_ms,
+        );
+        let result = match image {
+            Some(bytes) => {
+                openai_compatible::generate_with_image(
+                    runtime.http(),
+                    &ephemeral,
+                    &conn.token,
+                    request,
+                    bytes,
+                    "Local llama.cpp",
+                    OpenAiProtocolBehavior::Standard,
+                    None,
+                    on_progress,
+                )
+                .await
+            }
+            None => {
+                openai_compatible::generate(
+                    runtime.http(),
+                    &ephemeral,
+                    &conn.token,
+                    request,
+                    "Local llama.cpp",
+                    OpenAiProtocolBehavior::Standard,
+                    None,
+                    on_progress,
+                )
+                .await
+            }
+        };
+        runtime.schedule_idle_unload(record.options.idle_unload_seconds, conn.generation);
+        result
+    }
+}
+
+fn ephemeral_llama_profile(origin: &str, capability: &str, timeout_ms: u64) -> ApiProfile {
+    ApiProfile {
+        id: providers::MANAGED_LLAMA_PROFILE_ID.into(),
+        name: "Local Models (llama.cpp)".into(),
+        provider: providers::OPENAI_COMPATIBLE_PROVIDER.into(),
+        base_url: Some(format!("{origin}/v1")),
+        enabled_capabilities: vec![capability.into()],
+        auth_mode: ApiAuthMode::Bearer,
+        is_local: true,
+        timeout_ms,
+        ..ApiProfile::default()
     }
 }
 

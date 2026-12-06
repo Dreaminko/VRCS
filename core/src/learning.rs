@@ -1671,6 +1671,7 @@ pub struct LearningService {
 }
 
 impl LearningService {
+    #[cfg(test)]
     pub fn new() -> Result<Self, String> {
         let http = crate::http_client_builder()
             .build()
@@ -1678,6 +1679,29 @@ impl LearningService {
         Ok(Self {
             llm: LlmClient::new(http),
         })
+    }
+
+    pub(crate) fn with_local_llama(
+        local_llama: std::sync::Arc<crate::llm::local_runtime::LocalLlamaRuntime>,
+    ) -> Result<Self, String> {
+        let http = crate::http_client_builder()
+            .build()
+            .map_err(|error| format!("Failed to create learning HTTP client: {error}"))?;
+        Ok(Self {
+            llm: LlmClient::with_local_llama(http, local_llama),
+        })
+    }
+
+    fn request_deadline(&self, profile: &ApiProfile, model: &str) -> Instant {
+        let timeout_ms = if profile.provider == crate::providers::LOCAL_LLAMA_PROVIDER {
+            self.llm
+                .local_llama_timeout_ms(model)
+                .unwrap_or(profile.timeout_ms)
+                .max(90_000)
+        } else {
+            profile.timeout_ms
+        };
+        Instant::now() + Duration::from_millis(timeout_ms)
     }
 
     pub async fn analyze(
@@ -1700,8 +1724,8 @@ impl LearningService {
             .validate()
             .map_err(|detail| learning_error("learning.invalid_request", detail, false))?;
         let (profile, api_key) = resolve_generation_profile(profiles, &request.profile_id).await?;
-        let deadline = Instant::now() + Duration::from_millis(profile.timeout_ms);
-        let (instructions, input) = analysis_prompt(item, request, profile);
+        let deadline = self.request_deadline(profile.as_ref(), &request.model);
+        let (instructions, input) = analysis_prompt(item, request, profile.as_ref());
         let llm_request = LlmRequest {
             model: &request.model,
             instructions: &instructions,
@@ -1758,14 +1782,14 @@ impl LearningService {
             progress_closure.as_ref().map(|cb| cb as &LlmProgress);
         let output = self
             .generate(
-                profile,
+                profile.as_ref(),
                 &api_key,
                 llm_request.clone(),
                 deadline,
                 on_progress,
             )
             .await?;
-        match parse_analysis_response(&output, request, profile) {
+        match parse_analysis_response(&output, request, profile.as_ref()) {
             Ok(analysis) => Ok(analysis),
             Err(first_error) => {
                 tracing::warn!(
@@ -1783,10 +1807,10 @@ impl LearningService {
                     .as_deref()
                     .or(item.source_language.as_deref());
                 let (repair_instructions, repair_input) =
-                    repair_prompt(&output, request, profile, effective_speaking);
+                    repair_prompt(&output, request, profile.as_ref(), effective_speaking);
                 let repaired = self
                     .generate(
-                        profile,
+                        profile.as_ref(),
                         &api_key,
                         LlmRequest {
                             instructions: &repair_instructions,
@@ -1799,7 +1823,7 @@ impl LearningService {
                         None,
                     )
                     .await?;
-                parse_analysis_response(&repaired, request, profile)
+                parse_analysis_response(&repaired, request, profile.as_ref())
                     .map_err(|detail| learning_error("learning.invalid_response", detail, false))
             }
         }
@@ -1823,11 +1847,11 @@ impl LearningService {
             .validate()
             .map_err(|detail| learning_error("learning.invalid_request", detail, false))?;
         let (profile, api_key) = resolve_generation_profile(profiles, &request.profile_id).await?;
-        let deadline = Instant::now() + Duration::from_millis(profile.timeout_ms);
+        let deadline = self.request_deadline(profile.as_ref(), &request.model);
         let (instructions, input) = selection_query_prompt(request);
         let output = self
             .generate(
-                profile,
+                profile.as_ref(),
                 &api_key,
                 LlmRequest {
                     model: &request.model,
@@ -1861,7 +1885,7 @@ impl LearningService {
             .validate()
             .map_err(|detail| learning_error("learning.invalid_request", detail, false))?;
         let (profile, api_key) = resolve_generation_profile(profiles, &request.profile_id).await?;
-        let deadline = Instant::now() + Duration::from_millis(profile.timeout_ms);
+        let deadline = self.request_deadline(profile.as_ref(), &request.model);
         let effective_speaking = request
             .speaking_language
             .as_deref()
@@ -1885,7 +1909,7 @@ impl LearningService {
             reasoning_control: request.reasoning_control.clone(),
         };
         let output = self
-            .generate(profile, &api_key, llm_request.clone(), deadline, None)
+            .generate(profile.as_ref(), &api_key, llm_request.clone(), deadline, None)
             .await?;
         let parsed = match parse_fill_blank_prepare_response(&output) {
             Ok(parsed) => parsed,
@@ -1906,7 +1930,7 @@ impl LearningService {
                 );
                 let repaired = self
                     .generate(
-                        profile,
+                        profile.as_ref(),
                         &api_key,
                         LlmRequest {
                             instructions: &repair_instructions,
@@ -1942,7 +1966,7 @@ impl LearningService {
             .validate()
             .map_err(|detail| learning_error("learning.invalid_request", detail, false))?;
         let (profile, api_key) = resolve_generation_profile(profiles, &request.profile_id).await?;
-        let deadline = Instant::now() + Duration::from_millis(profile.timeout_ms);
+        let deadline = self.request_deadline(profile.as_ref(), &request.model);
         let learning_sentence = item.working_text.trim();
         let effective_speaking = request
             .speaking_language
@@ -1981,7 +2005,7 @@ impl LearningService {
             reasoning_control: request.reasoning_control.clone(),
         };
         let output = self
-            .generate(profile, &api_key, llm_request.clone(), deadline, None)
+            .generate(profile.as_ref(), &api_key, llm_request.clone(), deadline, None)
             .await?;
 
         let raw_seed = uuid::Uuid::new_v4().as_u128();
@@ -2014,7 +2038,7 @@ impl LearningService {
                 );
                 let repaired = self
                     .generate(
-                        profile,
+                        profile.as_ref(),
                         &api_key,
                         LlmRequest {
                             instructions: &repair_instructions,
@@ -2065,18 +2089,15 @@ impl LearningService {
 async fn resolve_generation_profile<'a>(
     profiles: &'a [ApiProfile],
     profile_id: &str,
-) -> Result<(&'a ApiProfile, String), LearningError> {
-    let profile = profiles
-        .iter()
-        .find(|profile| profile.id == profile_id)
-        .ok_or_else(|| {
-            learning_error(
-                "learning.not_configured",
-                "The selected AI profile does not exist",
-                false,
-            )
-        })?;
-    if !providers::supports_text_generation(profile) {
+) -> Result<(std::borrow::Cow<'a, ApiProfile>, String), LearningError> {
+    let profile = crate::providers::find_profile(profiles, profile_id).ok_or_else(|| {
+        learning_error(
+            "learning.not_configured",
+            "The selected AI profile does not exist",
+            false,
+        )
+    })?;
+    if !providers::supports_text_generation(profile.as_ref()) {
         return Err(learning_error(
             "learning.unsupported_provider",
             "The selected provider does not support text generation",

@@ -40,11 +40,7 @@ pub(super) async fn credential_test(
     let started = std::time::Instant::now();
     let mut config = state.config.config.read().expect("config lock").clone();
     config.resolve_model_assignments();
-    let profile = config
-        .asr
-        .api_profiles
-        .iter()
-        .find(|profile| profile.id == profile_id)
+    let profile = providers::find_profile(&config.asr.api_profiles, &profile_id)
         .ok_or_else(profile_not_found)?;
     let capability = query
         .capability
@@ -53,7 +49,7 @@ pub(super) async fn credential_test(
         .ok_or_else(|| diagnostic_invalid("Select a capability to test".into()))?;
     let resolved = match query.service_id.as_deref() {
         Some(service_id) => {
-            let resolved = providers::resolve_profile_service(profile, service_id)
+            let resolved = providers::resolve_profile_service(profile.as_ref(), service_id)
                 .map_err(diagnostic_invalid)?;
             if !resolved.service.capabilities.contains(&capability) {
                 return Err(diagnostic_invalid(format!(
@@ -62,7 +58,7 @@ pub(super) async fn credential_test(
             }
             resolved
         }
-        None => providers::resolve_profile_capability(profile, capability)
+        None => providers::resolve_profile_capability(profile.as_ref(), capability)
             .map_err(diagnostic_invalid)?,
     };
     let service = resolved.service;
@@ -125,24 +121,36 @@ pub(super) async fn credential_test(
                     .first()
                     .map(|t| t.target_language.clone());
             }
-            test_recognition_service(&asr_config, profile, service).await
+            test_recognition_service(&asr_config, profile.as_ref(), service).await
         }
         CAPABILITY_TEXT_GENERATION => {
             if matches!(
                 service.adapter,
                 ServiceAdapter::OpenAiChatCompletions { .. }
+                    | ServiceAdapter::ManagedLlamaChatCompletions
             ) {
-                return compatible_diagnostic(&state, profile, text_model.as_deref()).await;
+                return compatible_diagnostic(&state, profile.as_ref(), text_model.as_deref())
+                    .await;
             }
-            test_text_generation(&state, profile, service, text_model.as_deref()).await
+            test_text_generation(&state, profile.as_ref(), service, text_model.as_deref()).await
         }
         CAPABILITY_TEXT_TRANSLATION => {
-            test_translation(&state, profile, service, &config, text_model.as_deref()).await
+            test_translation(
+                &state,
+                profile.as_ref(),
+                service,
+                &config,
+                text_model.as_deref(),
+            )
+            .await
         }
         CAPABILITY_IMAGE_UNDERSTANDING => {
             async {
-                let key = profile_api_key(profile).await?;
-                let client = crate::llm::LlmClient::new(state.integrations.http.clone());
+                let key = profile_api_key(profile.as_ref()).await?;
+                let client = crate::llm::LlmClient::with_local_llama(
+                    state.integrations.http.clone(),
+                    std::sync::Arc::clone(&state.content.local_llama_runtime),
+                );
                 let preferred = query
                     .model
                     .as_deref()
@@ -161,10 +169,11 @@ pub(super) async fn credential_test(
                             == Some(profile.id.as_str()))
                         .then_some(config.model_defaults.vision.model.as_str())
                     });
-                let model = test_model(&state, profile, service, capability, preferred).await?;
+                let model =
+                    test_model(&state, profile.as_ref(), service, capability, preferred).await?;
                 client
                     .generate_with_image(
-                        profile,
+                        profile.as_ref(),
                         &key,
                         crate::llm::LlmRequest {
                             model: &model,
@@ -281,8 +290,11 @@ async fn test_text_generation(
         requested_model,
     )
     .await?;
-    crate::llm::LlmClient::new(state.integrations.http.clone())
-        .generate(
+    crate::llm::LlmClient::with_local_llama(
+        state.integrations.http.clone(),
+        std::sync::Arc::clone(&state.content.local_llama_runtime),
+    )
+    .generate(
             profile,
             &api_key,
             crate::llm::LlmRequest {
@@ -312,6 +324,7 @@ async fn test_translation(
         ServiceAdapter::AlibabaChatCompletions
             | ServiceAdapter::OpenAiResponses
             | ServiceAdapter::OpenAiChatCompletions { .. }
+            | ServiceAdapter::ManagedLlamaChatCompletions
             | ServiceAdapter::GeminiGenerateContent
             | ServiceAdapter::DeepLTextTranslation
             | ServiceAdapter::MicrosoftTextTranslation
@@ -390,7 +403,10 @@ async fn compatible_diagnostic(
             return Ok(diagnostic_value(false, started, checks));
         }
     };
-    let client = crate::llm::LlmClient::new(state.integrations.http.clone());
+    let client = crate::llm::LlmClient::with_local_llama(
+        state.integrations.http.clone(),
+        std::sync::Arc::clone(&state.content.local_llama_runtime),
+    );
     let requested_model = requested_model
         .map(str::trim)
         .filter(|model| !model.is_empty())
@@ -496,8 +512,11 @@ async fn test_model(
             .ok_or_else(|| test_model_unavailable(capability));
     }
     let api_key = profile_api_key(profile).await?;
-    let catalog = match crate::llm::LlmClient::new(state.integrations.http.clone())
-        .list_model_catalog(profile, &api_key)
+    let catalog = match crate::llm::LlmClient::with_local_llama(
+        state.integrations.http.clone(),
+        std::sync::Arc::clone(&state.content.local_llama_runtime),
+    )
+    .list_model_catalog(profile, &api_key)
         .await
     {
         Ok(mut catalog) => {

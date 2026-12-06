@@ -104,6 +104,14 @@ pub(crate) async fn snapshot(state: &AppState) -> PlatformCapabilities {
     } else {
         false
     };
+    let local_llama_runtime_available = managed
+        && state
+            .capture
+            .qwen_runtime
+            .executable_path()
+            .is_ok_and(|path| path.is_file());
+    let local_llama_ready =
+        local_llama_runtime_available && state.content.local_llama_models.has_ready();
     PlatformCapabilities {
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
@@ -168,6 +176,11 @@ pub(crate) async fn snapshot(state: &AppState) -> PlatformCapabilities {
                     && plamo.status != "error",
                 reason_code: (!platform::local_translation_supported())
                     .then_some(platform::LOCAL_TRANSLATION_UNAVAILABLE),
+            },
+            local_llama: Capability {
+                supported: managed,
+                available: local_llama_ready,
+                reason_code: (!managed).then_some(platform::LOCAL_LLAMA_UNAVAILABLE),
             },
             ocr_cpu: Capability {
                 supported: true,

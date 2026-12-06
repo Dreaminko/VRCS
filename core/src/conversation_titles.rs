@@ -17,16 +17,19 @@ pub(crate) struct TitleConfiguration {
 
 pub(crate) fn configuration(config: &AppConfig) -> Option<TitleConfiguration> {
     let titles = &config.conversation_titles;
-    let profile = config.asr.api_profiles.iter().find(|profile| {
-        Some(&profile.id) == titles.profile_id.as_ref()
-            && resolve_profile_capability(profile, CAPABILITY_TEXT_GENERATION).is_ok()
-    })?;
+    let profile = titles
+        .profile_id
+        .as_deref()
+        .and_then(|id| crate::providers::find_profile(&config.asr.api_profiles, id))
+        .filter(|profile| {
+            resolve_profile_capability(profile.as_ref(), CAPABILITY_TEXT_GENERATION).is_ok()
+        })?;
     let model = titles.model.trim();
     if model.is_empty() || model.len() > 256 || model.chars().any(char::is_control) {
         return None;
     }
     Some(TitleConfiguration {
-        profile: profile.clone(),
+        profile: profile.into_owned(),
         model: model.into(),
         language: titles.output_language.clone(),
     })
@@ -140,7 +143,10 @@ async fn run(state: &ServiceContext, job: TitleJob, automatic: bool) -> AppResul
         match key {
             Ok(key) => {
                 generate(
-                    &LlmClient::new(state.integrations.http.clone()),
+                    &LlmClient::with_local_llama(
+                        state.integrations.http.clone(),
+                        std::sync::Arc::clone(&state.content.local_llama_runtime),
+                    ),
                     &config,
                     &key,
                     &input,

@@ -12,6 +12,7 @@ mod external;
 mod feature_gate;
 mod glossaries;
 mod learning;
+mod local_llama;
 mod local_translation;
 mod model_cache;
 mod ocr;
@@ -282,6 +283,16 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/local-translation/models/{id}",
             delete(local_translation::delete),
         )
+        .route("/api/local-models/llama", get(local_llama::status))
+        .route("/api/local-models/llama/inspect", post(local_llama::inspect))
+        .route("/api/local-models/llama/import", post(local_llama::import))
+        .route(
+            "/api/local-models/llama/{id}",
+            patch(local_llama::update).delete(local_llama::delete),
+        )
+        .route("/api/local-models/llama/{id}/load", post(local_llama::load))
+        .route("/api/local-models/llama/unload", post(local_llama::unload))
+        .route("/api/local-models/llama/{id}/test", post(local_llama::test_model))
         .route("/api/glossaries/status", get(glossaries::statuses))
         .route("/api/glossaries/{id}/refresh", post(glossaries::refresh))
         .route(

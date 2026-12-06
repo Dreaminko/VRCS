@@ -179,6 +179,8 @@ pub(crate) struct ContentServices {
     pub(crate) glossary: Arc<crate::glossary::GlossaryStore>,
     pub(crate) local_translation_models: Arc<crate::translation::LocalTranslationModels>,
     pub(crate) plamo_runtime: Arc<crate::translation::PlamoRuntime>,
+    pub(crate) local_llama_models: Arc<crate::llm::local_models::CustomLocalModels>,
+    pub(crate) local_llama_runtime: Arc<crate::llm::local_runtime::LocalLlamaRuntime>,
     pub(crate) room_context: crate::room_context::RoomContextReader,
     pub(crate) chatbox_preferences: RwLock<crate::chatbox::ChatboxPreferences>,
 }
@@ -194,6 +196,8 @@ pub(crate) struct ContentServicesInput {
     pub(crate) glossary: Arc<crate::glossary::GlossaryStore>,
     pub(crate) local_translation_models: Arc<crate::translation::LocalTranslationModels>,
     pub(crate) plamo_runtime: Arc<crate::translation::PlamoRuntime>,
+    pub(crate) local_llama_models: Arc<crate::llm::local_models::CustomLocalModels>,
+    pub(crate) local_llama_runtime: Arc<crate::llm::local_runtime::LocalLlamaRuntime>,
     pub(crate) room_context: crate::room_context::RoomContextReader,
 }
 
@@ -211,6 +215,8 @@ impl ContentServices {
             glossary: input.glossary,
             local_translation_models: input.local_translation_models,
             plamo_runtime: input.plamo_runtime,
+            local_llama_models: input.local_llama_models,
+            local_llama_runtime: input.local_llama_runtime,
             room_context: input.room_context,
             chatbox_preferences: RwLock::new(crate::chatbox::ChatboxPreferences::default()),
         }
