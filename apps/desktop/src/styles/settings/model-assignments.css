@@ -437,6 +437,19 @@
   font-variant-numeric: tabular-nums;
 }
 .custom-llama-full-span { grid-column: 1 / -1; }
+.system-scale-input.custom-llama-stepper-input {
+  width: 100%;
+  justify-self: stretch;
+}
+.system-scale-input.custom-llama-stepper-input input {
+  padding: 0 12px;
+  text-align: left;
+}
+.system-scale-input.custom-llama-stepper-input input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.system-scale-input.custom-llama-stepper-input.is-disabled { opacity: 0.62; }
 .custom-llama-models .spinning,
 .custom-llama-dialog-form .spinning { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 @media (prefers-reduced-motion: reduce) {

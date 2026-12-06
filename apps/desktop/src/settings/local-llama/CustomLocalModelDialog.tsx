@@ -1,6 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
-import { ChevronRight, FolderOpen, LoaderCircle, RefreshCw, X } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, FolderOpen, LoaderCircle, RefreshCw, X } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -100,6 +100,114 @@ function NumericTextField({
         onBlur={() => commit(draft)}
       />
     </label>
+  );
+}
+
+function NumericStepperField({
+  id,
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  fallback,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  fallback: number;
+  disabled: boolean;
+  onChange: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+
+  useEffect(() => {
+    setDraft(String(value));
+  }, [value]);
+
+  const commit = (next: number) => {
+    const clamped = Math.min(max, Math.max(min, Math.round(next)));
+    setDraft(String(clamped));
+    onChange(clamped);
+  };
+
+  const stepBy = (delta: number) => {
+    if (disabled) return;
+    commit(value + delta);
+  };
+
+  return (
+    <div className="field">
+      <span>{label}</span>
+      <div
+        className={disabled ? "system-scale-input custom-llama-stepper-input is-disabled" : "system-scale-input custom-llama-stepper-input"}
+        role="group"
+        aria-label={label}
+      >
+        <span className="system-scale-value">
+          <input
+            id={id}
+            type="number"
+            inputMode="numeric"
+            min={min}
+            max={max}
+            step={step}
+            value={draft}
+            disabled={disabled}
+            aria-label={label}
+            onChange={(event) => {
+              const raw = event.target.value;
+              setDraft(raw);
+              const trimmed = raw.trim();
+              if (!/^\d+$/.test(trimmed)) return;
+              const parsed = Number(trimmed);
+              if (parsed >= min && parsed <= max) {
+                onChange(parsed);
+              }
+            }}
+            onBlur={() => {
+              const trimmed = draft.trim();
+              const parsed = Number(trimmed);
+              commit(trimmed !== "" && Number.isFinite(parsed) ? parsed : fallback);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                event.preventDefault();
+                stepBy(event.key === "ArrowUp" ? step : -step);
+              }
+              if (event.key === "Enter") {
+                event.currentTarget.blur();
+              }
+            }}
+          />
+        </span>
+        <span className="system-scale-stepper">
+          <button
+            type="button"
+            disabled={disabled || value >= max}
+            aria-label={`${label} +${step}`}
+            data-tooltip={`+${step}`}
+            onClick={() => stepBy(step)}
+          >
+            <ChevronUp size={13} strokeWidth={2} />
+          </button>
+          <button
+            type="button"
+            disabled={disabled || value <= min}
+            aria-label={`${label} -${step}`}
+            data-tooltip={`-${step}`}
+            onClick={() => stepBy(-step)}
+          >
+            <ChevronDown size={13} strokeWidth={2} />
+          </button>
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -494,17 +602,17 @@ export function CustomLocalModelDialog({
                   onChange={(ctx_size) => setOptions({ ...options, ctx_size })}
                 />
 
-                <label className="field cloud-text-field">
-                  <span>{t("settings.localLlama.options.parallel")}</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={4}
-                    value={options.parallel}
-                    disabled={saving}
-                    onChange={(event) => setOptions({ ...options, parallel: Math.min(4, Math.max(1, Number(event.target.value) || 1)) })}
-                  />
-                </label>
+                <NumericStepperField
+                  id="custom-llama-parallel"
+                  label={t("settings.localLlama.options.parallel")}
+                  value={options.parallel}
+                  min={1}
+                  max={4}
+                  step={1}
+                  fallback={1}
+                  disabled={saving}
+                  onChange={(parallel) => setOptions({ ...options, parallel })}
+                />
 
                 <Select
                   label={t("settings.localLlama.options.reasoningFormat")}
