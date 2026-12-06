@@ -150,6 +150,47 @@ pub(crate) async fn stop_child(child: &mut Option<Child>, label: &str) -> Result
     Ok(())
 }
 
+pub(crate) async fn list_vulkan_devices(executable: &Path) -> Vec<String> {
+    let mut command = runtime_command(executable);
+    command.arg("--list-devices").kill_on_drop(true);
+    let Ok(Ok(output)) =
+        tokio::time::timeout(std::time::Duration::from_secs(5), command.output()).await
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter(|line| {
+            let trimmed = line.trim_start();
+            if !trimmed.starts_with("Vulkan") {
+                return false;
+            }
+            let lower = trimmed.to_ascii_lowercase();
+            !lower.contains("llvmpipe")
+                && !lower.contains("lavapipe")
+                && !lower.contains("swiftshader")
+        })
+        .map(|line| line.trim().to_owned())
+        .collect()
+}
+
+pub(crate) fn is_address_in_use_diagnostic(diagnostics: &Mutex<VecDeque<String>>) -> bool {
+    let tail = diagnostics.lock().expect("runtime diagnostics lock");
+    tail.iter().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        lower.contains("address already in use")
+            || lower.contains("only one usage of each socket address")
+            || lower.contains("eaddrinuse")
+            || lower.contains("couldn't bind")
+            || lower.contains("failed to bind")
+            || lower.contains("failed to listen")
+            || lower.contains("10048")
+    })
+}
+
 pub(crate) fn with_diagnostics(error: String, tail: &Mutex<VecDeque<String>>) -> String {
     let lines = tail
         .lock()

@@ -1,0 +1,650 @@
+//! Reference-only registry for user-imported local GGUF models.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::RwLock;
+
+use serde::{Deserialize, Serialize};
+
+use crate::providers::{
+    CAPABILITY_IMAGE_UNDERSTANDING, CAPABILITY_TEXT_GENERATION, CAPABILITY_TEXT_TRANSLATION,
+};
+
+use super::gguf::{self, GgufInspection, GgufMetadata};
+use super::model_catalog::{ModelCatalog, ModelDetails, ReasoningControl, ReasoningOptions};
+
+const ALLOWED_CAPABILITIES: [&str; 3] = [
+    CAPABILITY_TEXT_GENERATION,
+    CAPABILITY_TEXT_TRANSLATION,
+    CAPABILITY_IMAGE_UNDERSTANDING,
+];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LocalLlamaOptions {
+    pub device: String,
+    pub gpu_layers: i32,
+    pub ctx_size: u32,
+    pub parallel: u8,
+    pub threads: Option<u16>,
+    pub jinja: bool,
+    pub reasoning_format: String,
+    pub request_timeout_ms: u64,
+    pub idle_unload_seconds: u32,
+}
+
+impl Default for LocalLlamaOptions {
+    fn default() -> Self {
+        Self {
+            device: "auto".into(),
+            gpu_layers: -1,
+            ctx_size: 4096,
+            parallel: 2,
+            threads: None,
+            jinja: true,
+            reasoning_format: "auto".into(),
+            request_timeout_ms: 60_000,
+            idle_unload_seconds: 300,
+        }
+    }
+}
+
+impl LocalLlamaOptions {
+    pub fn validate(&self) -> Result<(), String> {
+        if !matches!(self.device.as_str(), "auto" | "gpu" | "cpu") {
+            return Err(format!("Unsupported device mode: {}", self.device));
+        }
+        if !(-1..=999).contains(&self.gpu_layers) {
+            return Err("gpu_layers must be -1 (all) or between 0 and 999".into());
+        }
+        if !(512..=65_536).contains(&self.ctx_size) {
+            return Err("ctx_size must be between 512 and 65536".into());
+        }
+        if !(1..=4).contains(&self.parallel) {
+            return Err("parallel must be between 1 and 4".into());
+        }
+        if let Some(threads) = self.threads
+            && !(1..=64).contains(&threads)
+        {
+            return Err("threads must be between 1 and 64".into());
+        }
+        if !matches!(self.reasoning_format.as_str(), "auto" | "deepseek" | "none") {
+            return Err(format!(
+                "Unsupported reasoning_format: {}",
+                self.reasoning_format
+            ));
+        }
+        if !(5_000..=300_000).contains(&self.request_timeout_ms) {
+            return Err("request_timeout_ms must be between 5000 and 300000".into());
+        }
+        if self.idle_unload_seconds > 86_400 {
+            return Err("idle_unload_seconds must not exceed 86400".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomLocalModelRecord {
+    pub id: String,
+    pub name: String,
+    pub model_path: PathBuf,
+    #[serde(default)]
+    pub shard_files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mmproj_path: Option<PathBuf>,
+    pub total_bytes: u64,
+    pub metadata: GgufMetadata,
+    pub capabilities: Vec<String>,
+    #[serde(default)]
+    pub options: LocalLlamaOptions,
+    pub imported_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CustomLocalModelView {
+    #[serde(flatten)]
+    pub record: CustomLocalModelRecord,
+    pub status: &'static str,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportLocalModelInput {
+    pub model_path: String,
+    #[serde(default)]
+    pub mmproj_path: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub capabilities: Option<Vec<String>>,
+    #[serde(default)]
+    pub options: Option<LocalLlamaOptions>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateLocalModelInput {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub model_path: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_nullable_string")]
+    pub mmproj_path: Option<Option<String>>,
+    #[serde(default)]
+    pub capabilities: Option<Vec<String>>,
+    #[serde(default)]
+    pub options: Option<LocalLlamaOptions>,
+}
+
+fn deserialize_nullable_string<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer).map(Some)
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct RegistryFile {
+    #[serde(default = "default_registry_version")]
+    version: u32,
+    #[serde(default)]
+    models: Vec<CustomLocalModelRecord>,
+}
+
+fn default_registry_version() -> u32 {
+    1
+}
+
+pub struct CustomLocalModels {
+    registry_path: PathBuf,
+    records: RwLock<Vec<CustomLocalModelRecord>>,
+}
+
+impl CustomLocalModels {
+    pub fn load(registry_path: PathBuf) -> Result<Self, String> {
+        let records = match std::fs::read(&registry_path) {
+            Ok(bytes) => {
+                let parsed: RegistryFile = serde_json::from_slice(&bytes).map_err(|error| {
+                    format!(
+                        "Could not parse custom local model registry {}: {error}",
+                        registry_path.display()
+                    )
+                })?;
+                parsed.models
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => {
+                return Err(format!(
+                    "Could not read custom local model registry {}: {error}",
+                    registry_path.display()
+                ));
+            }
+        };
+        Ok(Self {
+            registry_path,
+            records: RwLock::new(records),
+        })
+    }
+
+    pub fn inspect(model_path: &Path, mmproj_path: Option<&Path>) -> Result<GgufInspection, String> {
+        gguf::inspect_model_files(model_path, mmproj_path)
+    }
+
+    pub fn list(&self) -> Vec<CustomLocalModelView> {
+        self.records
+            .read()
+            .expect("custom local models lock")
+            .iter()
+            .cloned()
+            .map(record_to_view)
+            .collect()
+    }
+
+    pub fn has_any(&self) -> bool {
+        !self
+            .records
+            .read()
+            .expect("custom local models lock")
+            .is_empty()
+    }
+
+    pub fn has_ready(&self) -> bool {
+        self.records
+            .read()
+            .expect("custom local models lock")
+            .iter()
+            .any(record_files_ready)
+    }
+
+    pub fn has_ready_vision(&self) -> bool {
+        self.records
+            .read()
+            .expect("custom local models lock")
+            .iter()
+            .any(|record| {
+                record_files_ready(record)
+                    && record.mmproj_path.is_some()
+                    && record
+                        .capabilities
+                        .iter()
+                        .any(|cap| cap == CAPABILITY_IMAGE_UNDERSTANDING)
+            })
+    }
+
+    pub fn get(&self, id: &str) -> Option<CustomLocalModelRecord> {
+        self.records
+            .read()
+            .expect("custom local models lock")
+            .iter()
+            .find(|record| record.id == id)
+            .cloned()
+    }
+
+    pub fn import(&self, input: ImportLocalModelInput) -> Result<CustomLocalModelView, String> {
+        let model_path = trimmed_path(&input.model_path, "Model path is required")?;
+        let mmproj_path = input
+            .mmproj_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from);
+        let inspected = Self::inspect(&model_path, mmproj_path.as_deref())?;
+
+        let name = normalize_name(input.name.as_deref(), &inspected.display_name)?;
+        let mut options = input.options.unwrap_or_else(|| LocalLlamaOptions {
+            ctx_size: inspected.recommended_ctx_size,
+            ..LocalLlamaOptions::default()
+        });
+        options.validate()?;
+        if let Some(max_ctx) = inspected.metadata.context_length {
+            options.ctx_size = options.ctx_size.min(max_ctx).max(512);
+        }
+
+        let capabilities = normalize_capabilities(
+            input.capabilities,
+            inspected.mmproj_path.is_some(),
+        )?;
+
+        let mut records = self.records.write().expect("custom local models lock");
+        let id = unique_model_id(&name, &records);
+        let record = CustomLocalModelRecord {
+            id,
+            name,
+            model_path: inspected.model_path,
+            shard_files: inspected.shard_files,
+            mmproj_path: inspected.mmproj_path,
+            total_bytes: inspected.total_bytes,
+            metadata: inspected.metadata,
+            capabilities,
+            options,
+            imported_at: crate::models::now_iso8601(),
+        };
+        let mut updated = records.clone();
+        updated.push(record.clone());
+        save_registry(&self.registry_path, &updated)?;
+        *records = updated;
+        Ok(record_to_view(record))
+    }
+
+    pub fn update(
+        &self,
+        id: &str,
+        patch: UpdateLocalModelInput,
+    ) -> Result<CustomLocalModelView, String> {
+        let mut records = self.records.write().expect("custom local models lock");
+        let index = records
+            .iter()
+            .position(|record| record.id == id)
+            .ok_or_else(|| format!("Unknown custom local model: {id}"))?;
+        let mut next = records[index].clone();
+
+        let next_model_path = match patch.model_path.as_deref() {
+            Some(raw) => trimmed_path(raw, "Model path must not be empty")?,
+            None => next.model_path.clone(),
+        };
+        let next_mmproj_path = match &patch.mmproj_path {
+            Some(Some(raw)) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(PathBuf::from(trimmed))
+                }
+            }
+            Some(None) => None,
+            None => next.mmproj_path.clone(),
+        };
+        let paths_changed =
+            patch.model_path.is_some() || patch.mmproj_path.is_some();
+        if paths_changed {
+            let inspected = Self::inspect(&next_model_path, next_mmproj_path.as_deref())?;
+            next.model_path = inspected.model_path;
+            next.shard_files = inspected.shard_files;
+            next.mmproj_path = inspected.mmproj_path;
+            next.total_bytes = inspected.total_bytes;
+            next.metadata = inspected.metadata;
+        }
+        if let Some(raw_name) = patch.name.as_deref() {
+            next.name = normalize_name(Some(raw_name), &next.name)?;
+        }
+        if let Some(options) = patch.options {
+            options.validate()?;
+            next.options = options;
+        }
+        if let Some(capabilities) = patch.capabilities {
+            next.capabilities =
+                normalize_capabilities(Some(capabilities), next.mmproj_path.is_some())?;
+        } else if next.mmproj_path.is_none() {
+            next.capabilities
+                .retain(|cap| cap != CAPABILITY_IMAGE_UNDERSTANDING);
+            if next.capabilities.is_empty() {
+                next.capabilities.push(CAPABILITY_TEXT_GENERATION.into());
+            }
+        } else if patch.mmproj_path.is_some()
+            && next.mmproj_path.is_some()
+            && !next
+                .capabilities
+                .iter()
+                .any(|cap| cap == CAPABILITY_IMAGE_UNDERSTANDING)
+        {
+            next.capabilities.push(CAPABILITY_IMAGE_UNDERSTANDING.into());
+        }
+
+        let mut updated = records.clone();
+        updated[index] = next.clone();
+        save_registry(&self.registry_path, &updated)?;
+        *records = updated;
+        Ok(record_to_view(next))
+    }
+
+    /// Removes the registry entry only. Never deletes files referenced on disk.
+    pub fn delete(&self, id: &str) -> Result<bool, String> {
+        let mut records = self.records.write().expect("custom local models lock");
+        let Some(index) = records.iter().position(|record| record.id == id) else {
+            return Ok(false);
+        };
+        let mut updated = records.clone();
+        updated.remove(index);
+        save_registry(&self.registry_path, &updated)?;
+        *records = updated;
+        Ok(true)
+    }
+
+    pub fn model_catalog(&self) -> ModelCatalog {
+        let records = self.records.read().expect("custom local models lock");
+        let mut catalog = ModelCatalog::default();
+        for record in records.iter() {
+            catalog.models.push(record.id.clone());
+            let mut details = ModelDetails::default();
+            let supports_vision = record.mmproj_path.is_some()
+                && record
+                    .capabilities
+                    .iter()
+                    .any(|cap| cap == CAPABILITY_IMAGE_UNDERSTANDING);
+            details.input_modalities = if supports_vision {
+                vec!["text".into(), "image".into()]
+            } else {
+                vec!["text".into()]
+            };
+            details.output_modalities = vec!["text".into()];
+            details.context_tokens = Some(record.options.ctx_size);
+            if record.options.reasoning_format != "none" {
+                details.reasoning = Some(ReasoningOptions {
+                    supported: Some(true),
+                    can_disable: Some(true),
+                    controls: vec![ReasoningControl::Toggle],
+                    ..Default::default()
+                });
+            }
+            details
+                .field_sources
+                .insert("input_modalities".into(), "provider_api".into());
+            details.status = Some(
+                if record_files_ready(record) {
+                    "ready"
+                } else {
+                    "missing"
+                }
+                .into(),
+            );
+            catalog.model_details.insert(record.id.clone(), details);
+        }
+        catalog
+    }
+}
+
+pub fn record_files_ready(record: &CustomLocalModelRecord) -> bool {
+    gguf::verify_model_files_exist(
+        &record.model_path,
+        &record.shard_files,
+        record.mmproj_path.as_deref(),
+    )
+}
+
+fn record_to_view(record: CustomLocalModelRecord) -> CustomLocalModelView {
+    let status = if record_files_ready(&record) {
+        "ready"
+    } else {
+        "missing"
+    };
+    CustomLocalModelView { record, status }
+}
+
+fn trimmed_path(raw: &str, empty_error: &str) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(empty_error.into());
+    }
+    Ok(PathBuf::from(trimmed))
+}
+
+fn normalize_name(requested: Option<&str>, fallback: &str) -> Result<String, String> {
+    let candidate = requested
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(fallback)
+        .trim();
+    if candidate.is_empty() {
+        return Err("Model display name must not be empty".into());
+    }
+    if candidate.chars().count() > 120 || candidate.chars().any(char::is_control) {
+        return Err("Model display name must be at most 120 single-line characters".into());
+    }
+    Ok(candidate.to_owned())
+}
+
+fn normalize_capabilities(
+    requested: Option<Vec<String>>,
+    has_mmproj: bool,
+) -> Result<Vec<String>, String> {
+    let items = match requested {
+        Some(list) => list,
+        None => {
+            let mut defaults = vec![
+                CAPABILITY_TEXT_GENERATION.to_owned(),
+                CAPABILITY_TEXT_TRANSLATION.to_owned(),
+            ];
+            if has_mmproj {
+                defaults.push(CAPABILITY_IMAGE_UNDERSTANDING.to_owned());
+            }
+            return Ok(defaults);
+        }
+    };
+    if items.is_empty() {
+        return Err("Select at least one model capability".into());
+    }
+    let mut seen = HashSet::new();
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        if !ALLOWED_CAPABILITIES.contains(&item.as_str()) {
+            return Err(format!("Unsupported local model capability: {item}"));
+        }
+        if item == CAPABILITY_IMAGE_UNDERSTANDING && !has_mmproj {
+            return Err("Image understanding requires an mmproj GGUF file".into());
+        }
+        if seen.insert(item.clone()) {
+            out.push(item);
+        }
+    }
+    Ok(out)
+}
+
+fn unique_model_id(name: &str, existing: &[CustomLocalModelRecord]) -> String {
+    let mut slug = String::new();
+    let mut last_dash = false;
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash && !slug.is_empty() {
+            slug.push('-');
+            last_dash = true;
+        }
+        if slug.len() >= 40 {
+            break;
+        }
+    }
+    let slug = slug.trim_matches('-');
+    let base = if slug.is_empty() { "model" } else { slug };
+    loop {
+        let suffix = &uuid::Uuid::new_v4().simple().to_string()[..6];
+        let candidate = format!("local-{base}-{suffix}");
+        if !existing.iter().any(|record| record.id == candidate) {
+            return candidate;
+        }
+    }
+}
+
+fn save_registry(path: &Path, records: &[CustomLocalModelRecord]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("Could not create registry directory: {error}"))?;
+    }
+    let payload = RegistryFile {
+        version: default_registry_version(),
+        models: records.to_vec(),
+    };
+    let bytes = serde_json::to_vec_pretty(&payload)
+        .map_err(|error| format!("Could not serialize custom local model registry: {error}"))?;
+    let temporary = path.with_extension("json.tmp");
+    std::fs::write(&temporary, bytes)
+        .map_err(|error| format!("Could not write custom local model registry: {error}"))?;
+    if cfg!(windows) && path.exists() {
+        std::fs::remove_file(path)
+            .map_err(|error| format!("Could not update custom local model registry: {error}"))?;
+    }
+    std::fs::rename(&temporary, path)
+        .map_err(|error| format!("Could not save custom local model registry: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_test_gguf(path: &Path, arch: &str, name: &str) {
+        let mut out = Vec::new();
+        out.extend_from_slice(b"GGUF");
+        out.extend_from_slice(&3u32.to_le_bytes());
+        out.extend_from_slice(&0u64.to_le_bytes());
+        out.extend_from_slice(&2u64.to_le_bytes());
+        for (k, v) in [("general.architecture", arch), ("general.name", name)] {
+            out.extend_from_slice(&(k.len() as u64).to_le_bytes());
+            out.extend_from_slice(k.as_bytes());
+            out.extend_from_slice(&8u32.to_le_bytes());
+            out.extend_from_slice(&(v.len() as u64).to_le_bytes());
+            out.extend_from_slice(v.as_bytes());
+        }
+        std::fs::write(path, out).unwrap();
+    }
+
+    #[test]
+    fn import_update_catalog_and_delete_preserves_disk_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let model = dir.path().join("qwen3.gguf");
+        let mmproj = dir.path().join("mmproj-f16.gguf");
+        write_test_gguf(&model, "qwen3", "Qwen3 Test");
+        write_test_gguf(&mmproj, "clip", "CLIP Projector");
+        let registry_path = dir.path().join("custom-local-models.json");
+
+        let store = CustomLocalModels::load(registry_path.clone()).unwrap();
+        assert!(!store.has_any());
+
+        let view = store
+            .import(ImportLocalModelInput {
+                model_path: model.to_string_lossy().into_owned(),
+                mmproj_path: None,
+                name: None,
+                capabilities: None,
+                options: None,
+            })
+            .unwrap();
+        assert_eq!(view.status, "ready");
+        assert_eq!(view.record.name, "Qwen3 Test");
+        assert_eq!(
+            view.record.capabilities,
+            vec![CAPABILITY_TEXT_GENERATION, CAPABILITY_TEXT_TRANSLATION]
+        );
+
+        let catalog = store.model_catalog();
+        assert_eq!(
+            catalog.model_details[&view.record.id].input_modalities,
+            vec!["text"]
+        );
+
+        let updated = store
+            .update(
+                &view.record.id,
+                UpdateLocalModelInput {
+                    name: Some("Qwen3 VL".into()),
+                    mmproj_path: Some(Some(mmproj.to_string_lossy().into_owned())),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(
+            updated
+                .record
+                .capabilities
+                .contains(&CAPABILITY_IMAGE_UNDERSTANDING.to_owned())
+        );
+        let catalog = store.model_catalog();
+        assert_eq!(
+            catalog.model_details[&view.record.id].input_modalities,
+            vec!["text", "image"]
+        );
+
+        // Reload from disk verifies persistence.
+        let reloaded = CustomLocalModels::load(registry_path).unwrap();
+        assert_eq!(reloaded.list().len(), 1);
+
+        // Deleting removes only the registry record and leaves files untouched.
+        assert!(reloaded.delete(&view.record.id).unwrap());
+        assert!(!reloaded.has_any());
+        assert!(model.is_file());
+        assert!(mmproj.is_file());
+    }
+
+    #[test]
+    fn missing_file_is_reported_without_breaking_registry() {
+        let dir = tempfile::tempdir().unwrap();
+        let model = dir.path().join("temp.gguf");
+        write_test_gguf(&model, "llama", "Temp Model");
+        let store = CustomLocalModels::load(dir.path().join("custom-local-models.json")).unwrap();
+        let view = store
+            .import(ImportLocalModelInput {
+                model_path: model.to_string_lossy().into_owned(),
+                mmproj_path: None,
+                name: None,
+                capabilities: None,
+                options: None,
+            })
+            .unwrap();
+        std::fs::remove_file(&model).unwrap();
+
+        let listed = store.list();
+        assert_eq!(listed[0].status, "missing");
+        assert!(!store.has_ready());
+        assert!(store.get(&view.record.id).is_some());
+    }
+}

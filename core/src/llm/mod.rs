@@ -10,8 +10,11 @@ use crate::providers::{
 
 mod alibaba;
 mod gemini;
+pub mod gguf;
 mod http;
 pub(crate) mod llama_server;
+pub mod local_models;
+pub mod local_runtime;
 pub mod model_catalog;
 pub mod models_dev;
 mod openai;
