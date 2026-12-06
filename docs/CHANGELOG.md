@@ -8,6 +8,47 @@
 
 # Changelog
 
+## [0.4.10] - 2026-12-06
+
+#### Features & Improvements
+
+- **Custom local GGUF model runtime & management (`local_llama`)**: Added a GGUF header/metadata inspector (with split-shard detection, `mmproj` multimodal pairing, memory estimation, and large tokenizer metadata array support), a reference-only local model registry (`CustomLocalModels`), and managed `llama-server` lifecycle management (`LocalLlamaRuntime`) supporting Vulkan/CPU execution, GPU layer offloading, per-slot context scaling, parallel slots (`1..=4`), thread tuning, Jinja templating, reasoning format, request timeouts, and idle auto-unload. Wired the managed `local_llama` provider into `LlmClient` and `/api/local-models/llama/*` REST endpoints (`status`, `inspect`, `import`, load/unload, update/delete, and text/vision connection tests), alongside `LlamaCpp` thinking control and `<think>` tag filtering.
+- **Local Models settings reorganization & Cloud/Local model toggle**: Added `CustomLocalModelsPanel` and `CustomLocalModelDialog` for inspecting, importing, configuring, loading, and testing custom local GGUF models, extracted the shared `llama.cpp` runtime installer into a standalone `LlamaRuntimePanel` in `LocalModelsSection` (placing OCR models above custom local models), and added a Cloud / Local toggle in `ModelSelectionField` for text generation, translation, and vision bindings.
+- **Groq default vision capability & provider tests**: Enabled `image_understanding` in Groq's default capability set and expanded provider catalog and validation test coverage for Alibaba Token Plan, Qwen Cloud, and MiMo.
+
+#### Bug Fixes & Improvements
+
+- **PLaMo translation model revision & ModelScope mirrors**: Updated the PLaMo 3 translate 0.8B Q4_K_M revision, byte size, SHA-256, and license checksums, added pinned ModelScope mirror entries with tests, and unified asset downloads via `download_file_from_sources`.
+- **Local model paths, validation & UI polish**: Normalized Windows verbatim (`\\?\`) paths for display and storage, allowed the managed `local_llama` profile during settings validation updates, and aligned custom local GGUF dialog inputs, parallel slot steppers, and tooltips with the VRCS design system.
+
+---
+
+#### 新功能与体验优化
+
+- **自定义本地 GGUF 模型运行时与管理（`local_llama`）**：新增 GGUF 文件头与元数据解析器（支持分片模型检测、`mmproj` 多模态投影配对、显存／内存占用估算以及大型分词器元数据数组解析）、基于本地文件引用的自定义模型注册表（`CustomLocalModels`）以及受管 `llama-server` 生命周期管理（`LocalLlamaRuntime`），支持 Vulkan/CPU 执行模式、GPU 层数卸载、按并发槽位缩放上下文长度、并发槽位数（`1..=4`）、线程数、Jinja 模板、推理格式、请求超时及空闲自动卸载。同时将受管 `local_llama` 提供方接入 `LlmClient` 与 `/api/local-models/llama/*` REST 接口（状态查询、检测、导入、加载／卸载、更新／删除及文本／视觉连通性测试），并支持 `LlamaCpp` 思考模式控制与 `<think>` 标签过滤。
+- **本地模型设置重组与云端／本地模型切换**：新增 `CustomLocalModelsPanel` 与 `CustomLocalModelDialog` 用于检测、导入、配置、加载和测试本地 GGUF 模型；将共享 `llama.cpp` 运行时安装面板抽离为 `LocalModelsSection` 中独立的 `LlamaRuntimePanel`（并将 OCR 模型面板调整至自定义本地模型之前），同时在 `ModelSelectionField` 中为文本生成、翻译与视觉模型绑定新增云端／本地切换开关。
+- **Groq 默认视觉能力与提供方测试扩展**：在 Groq 默认能力中启用 `image_understanding`，并补充了阿里云 Token Plan、Qwen Cloud 与 MiMo 的提供方目录与校验测试覆盖。
+
+#### 问题修复与体验改进
+
+- **PLaMo 本地翻译模型修订与 ModelScope 镜像**：更新了 PLaMo 3 translate 0.8B Q4_K_M 的版本修订号、字节大小、SHA-256 与许可证校验和，新增固定版本的 ModelScope 镜像源及测试，并统一复用 `download_file_from_sources` 下载模型资源。
+- **本地模型路径清理、配置校验与界面打磨**：清理 Windows 逐字路径前缀（`\\?\`）以提升展示与存储可读性，允许在设置更新校验中使用受管 `local_llama` 配置档案，并统一调整自定义本地 GGUF 弹窗输入框、并发槽位步进器排版与按钮提示样式以契合 VRCS 设计规范。
+
+---
+
+#### 新機能と改善
+
+- **カスタムローカル GGUF モデルランタイムと管理（`local_llama`）**: 分割シャード検出、`mmproj` マルチモーダル組み合わせ、メモリ使用量見積もり、大規模トークナイザメタデータ配列に対応した GGUF インスペクタ、参照専用ローカルモデルレジストリ（`CustomLocalModels`）、および Vulkan/CPU 実行・GPU レイヤーオフロード・スロットごとのコンテキストスケーリング・並列スロット（`1..=4`）・スレッド数・Jinja テンプレート・推論フォーマット・リクエストタイムアウト・アイドル自動アンロードを備えた `llama-server` ランタイム管理（`LocalLlamaRuntime`）を追加しました。さらに `local_llama` プロバイダーを `LlmClient` および `/api/local-models/llama/*` REST API（状態確認・検査・インポート・ロード／アンロード・更新／削除・テキスト／視覚テスト）に統合し、`LlamaCpp` の思考制御と `<think>` タグフィルタリングに対応しました。
+- **ローカルモデル設定の再構成とクラウド／ローカル切り替え**: ローカル GGUF モデルの検査・インポート・設定・ロード・テストを行う `CustomLocalModelsPanel` と `CustomLocalModelDialog` を追加し、共有 `llama.cpp` ランタイム導入 UI を `LocalModelsSection` 内の独立した `LlamaRuntimePanel` へ分離しました（OCR モデルパネルをカスタムローカルモデルの上位に配置）。あわせて `ModelSelectionField` にテキスト生成・翻訳・視覚バインディング用のクラウド／ローカル切り替えスイッチを追加しました。
+- **Groq 既定視覚対応とプロバイダーテスト拡充**: Groq の既定機能に `image_understanding` を有効化し、Alibaba Token Plan、Qwen Cloud、MiMo のプロバイダーカタログおよび検証テストを追加しました。
+
+#### 不具合修正と改善
+
+- **PLaMo 翻訳モデル更新と ModelScope ミラー追加**: PLaMo 3 translate 0.8B Q4_K_M のリビジョン、バイトサイズ、SHA-256、ライセンスチェックサムを更新し、バージョン固定の ModelScope ミラーとテストを追加、アセットダウンロードを `download_file_from_sources` に統一しました。
+- **ローカルモデルパス整形・設定検証・UI 調整**: Windows の逐語的パスプレフィックス（`\\?\`）を整形して可読性を向上し、設定更新時の検証で管理対象 `local_llama` プロファイルを許可するとともに、カスタムローカル GGUF ダイアログの数値入力欄、並列ステッパーのタイポグラフィ、ツールチップを VRCS デザインシステムに合わせて統一しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.4.9...0.4.10](https://github.com/Dreaminko/VRCS/compare/0.4.9...0.4.10)
+
 ## [0.4.9] - 2026-12-05
 
 #### Features & Improvements
