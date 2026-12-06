@@ -49,6 +49,7 @@ impl TapResampler {
             (samples.len() as u64 * u64::from(self.output_rate) / u64::from(self.input_rate) + 1)
                 as usize,
         );
+        let rate_ratio = f64::from(self.input_rate) / f64::from(self.output_rate);
         for &sample in samples {
             let frame = self.source_frames;
             while self
@@ -56,8 +57,7 @@ impl TapResampler {
                 .saturating_mul(u64::from(self.input_rate))
                 <= frame.saturating_mul(u64::from(self.output_rate))
             {
-                let position = self.output_frames as f64 * f64::from(self.input_rate)
-                    / f64::from(self.output_rate);
+                let position = self.output_frames as f64 * rate_ratio;
                 let fraction = (position - frame.saturating_sub(1) as f64).clamp(0.0, 1.0) as f32;
                 output.push(if frame == 0 {
                     sample

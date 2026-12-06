@@ -128,10 +128,11 @@ struct ValidatedSilero {
 
 struct CachedSilero {
     meta: ValidatedSilero,
-    session: Arc<Mutex<Session>>,
+    sessions: Vec<Arc<Mutex<Session>>>,
 }
 
 static SHARED_SILERO: Mutex<Option<CachedSilero>> = Mutex::new(None);
+static NEXT_SILERO_SHARD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 pub(crate) fn clear_shared_silero() {
     if let Ok(mut guard) = SHARED_SILERO.lock() {
@@ -145,29 +146,38 @@ struct VadJob {
     reply: tokio::sync::oneshot::Sender<Result<(Vec<f32>, bool), String>>,
 }
 
-fn vad_worker() -> &'static std::sync::mpsc::Sender<VadJob> {
-    static SENDER: std::sync::OnceLock<std::sync::mpsc::Sender<VadJob>> =
+fn silero_shard_count() -> usize {
+    std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(1, 4))
+}
+
+fn vad_workers() -> &'static [std::sync::mpsc::Sender<VadJob>] {
+    static WORKERS: std::sync::OnceLock<Vec<std::sync::mpsc::Sender<VadJob>>> =
         std::sync::OnceLock::new();
-    SENDER.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<VadJob>();
-        std::thread::Builder::new()
-            .name("vrcs-vad".into())
-            .spawn(move || {
-                crate::work_priority::lower_current_thread_priority();
-                while let Ok(job) = rx.recv() {
-                    let result = job
-                        .detector
-                        .lock()
-                        .map_err(|_| "VAD detector lock is poisoned".to_string())
-                        .map(|mut detector| {
-                            let speech = detector.is_speech(&job.chunk);
-                            (job.chunk, speech)
-                        });
-                    let _ = job.reply.send(result);
-                }
+    WORKERS.get_or_init(|| {
+        let count = silero_shard_count();
+        (0..count)
+            .map(|shard| {
+                let (tx, rx) = std::sync::mpsc::channel::<VadJob>();
+                std::thread::Builder::new()
+                    .name(format!("vrcs-vad-{shard}"))
+                    .spawn(move || {
+                        crate::work_priority::lower_current_thread_priority();
+                        while let Ok(job) = rx.recv() {
+                            let result = job
+                                .detector
+                                .lock()
+                                .map_err(|_| "VAD detector lock is poisoned".to_string())
+                                .map(|mut detector| {
+                                    let speech = detector.is_speech(&job.chunk);
+                                    (job.chunk, speech)
+                                });
+                            let _ = job.reply.send(result);
+                        }
+                    })
+                    .expect("spawn VAD worker thread");
+                tx
             })
-            .expect("spawn VAD worker thread");
-        tx
+            .collect()
     })
 }
 
@@ -176,7 +186,10 @@ pub(crate) async fn infer_silero(
     chunk: Vec<f32>,
 ) -> Result<(Vec<f32>, bool), String> {
     let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
-    vad_worker()
+    let workers = vad_workers();
+    let shard = (Arc::as_ptr(&detector) as usize / std::mem::align_of::<Mutex<VoiceDetector>>())
+        % workers.len();
+    workers[shard]
         .send(VadJob {
             detector,
             chunk,
@@ -481,7 +494,8 @@ impl SileroVad {
                 && entry.meta.bytes == bytes
                 && entry.meta.modified_nanos == modified
             {
-                return Ok(Arc::clone(&entry.session));
+                let idx = NEXT_SILERO_SHARD.fetch_add(1, Ordering::Relaxed) % entry.sessions.len();
+                return Ok(Arc::clone(&entry.sessions[idx]));
             }
         }
         match model_file_is_valid_sync(model_path) {
@@ -489,15 +503,22 @@ impl SileroVad {
             Ok(false) => return Err(LoadError::ValidationFailed),
             Err(error) => return Err(LoadError::ValidationError(error)),
         }
-        let session = (|| -> ort::Result<Session> {
+        let shard_count = silero_shard_count();
+        let sessions = (|| -> ort::Result<Vec<Arc<Mutex<Session>>>> {
             let env = crate::ort_environment()?;
-            Session::builder(&env)?
-                .with_intra_threads(1)?
-                .with_inter_threads(1)?
-                .with_parallel_execution(false)?
-                .with_intra_op_spinning(false)?
-                .with_inter_op_spinning(false)?
-                .commit_from_file(model_path)
+            let mut list = Vec::with_capacity(shard_count);
+            for _ in 0..shard_count {
+                let session = Session::builder(&env)?
+                    .with_optimization_level(ort::session::builder::GraphOptimizationLevel::Level3)?
+                    .with_intra_threads(1)?
+                    .with_inter_threads(1)?
+                    .with_parallel_execution(false)?
+                    .with_intra_op_spinning(false)?
+                    .with_inter_op_spinning(false)?
+                    .commit_from_file(model_path)?;
+                list.push(Arc::new(Mutex::new(session)));
+            }
+            Ok(list)
         })()
         .map_err(|error| LoadError::Init(error.to_string()))?;
         let mut guard = SHARED_SILERO
@@ -508,18 +529,19 @@ impl SileroVad {
             && entry.meta.bytes == bytes
             && entry.meta.modified_nanos == modified
         {
-            return Ok(Arc::clone(&entry.session));
+            let idx = NEXT_SILERO_SHARD.fetch_add(1, Ordering::Relaxed) % entry.sessions.len();
+            return Ok(Arc::clone(&entry.sessions[idx]));
         }
-        let session = Arc::new(Mutex::new(session));
+        let first = Arc::clone(&sessions[0]);
         *guard = Some(CachedSilero {
             meta: ValidatedSilero {
                 path: model_path.to_path_buf(),
                 bytes,
                 modified_nanos: modified,
             },
-            session: Arc::clone(&session),
+            sessions,
         });
-        Ok(session)
+        Ok(first)
     }
 
     fn load(model_path: &Path) -> Result<Self, LoadError> {

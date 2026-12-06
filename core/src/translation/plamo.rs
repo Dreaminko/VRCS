@@ -238,6 +238,14 @@ pub(crate) async fn translate(
     Ok(output.to_owned())
 }
 
+fn fits_without_tokenize(prompt: &str) -> bool {
+    if prompt.len() < MAX_PROMPT_TOKENS {
+        return true;
+    }
+    // Conservative CJK/multilingual upper bound (< ~1.5 tokens/char) skips HTTP /tokenize.
+    prompt.chars().count().saturating_mul(3) / 2 < MAX_PROMPT_TOKENS
+}
+
 async fn fit_prompt(
     http: &reqwest::Client,
     origin: &str,
@@ -256,7 +264,7 @@ async fn fit_prompt(
         )
     };
     let full = build_context(min_start)?;
-    if full.len() < MAX_PROMPT_TOKENS
+    if fits_without_tokenize(&full)
         || token_count(http, origin, token, &full).await? <= MAX_PROMPT_TOKENS
     {
         return Ok(full);

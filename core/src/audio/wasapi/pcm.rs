@@ -118,12 +118,57 @@ pub(super) fn append_mono_f32(
     if !packet.len().is_multiple_of(frame_bytes) {
         return Err(AudioError::new("WASAPI returned an incomplete audio frame"));
     }
-    for frame in packet.make_contiguous().chunks_exact(frame_bytes) {
-        let sum = frame
-            .chunks_exact(sample_bytes)
-            .map(|sample| f64::from(decode_sample(sample, format.encoding)))
-            .sum::<f64>();
-        pending.push_back((sum / channels as f64) as f32);
+    let slice = packet.make_contiguous();
+    pending.reserve(slice.len() / frame_bytes);
+    match (format.encoding, channels) {
+        (SampleEncoding::Float32, 1) => {
+            for sample in slice.as_chunks::<4>().0 {
+                pending.push_back(f32::from_le_bytes(*sample));
+            }
+        }
+        (SampleEncoding::Float32, 2) => {
+            for frame in slice.as_chunks::<8>().0 {
+                let l = f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]);
+                let r = f32::from_le_bytes([frame[4], frame[5], frame[6], frame[7]]);
+                pending.push_back(0.5 * (l + r));
+            }
+        }
+        (
+            SampleEncoding::SignedInt {
+                valid_bits: 16,
+                container_bytes: 2,
+            },
+            1,
+        ) => {
+            const INV_I16: f32 = 1.0 / 32768.0;
+            for sample in slice.as_chunks::<2>().0 {
+                pending.push_back(f32::from(i16::from_le_bytes(*sample)) * INV_I16);
+            }
+        }
+        (
+            SampleEncoding::SignedInt {
+                valid_bits: 16,
+                container_bytes: 2,
+            },
+            2,
+        ) => {
+            const INV_I16_2: f32 = 0.5 / 32768.0;
+            for frame in slice.as_chunks::<4>().0 {
+                let l = i32::from(i16::from_le_bytes([frame[0], frame[1]]));
+                let r = i32::from(i16::from_le_bytes([frame[2], frame[3]]));
+                pending.push_back((l + r) as f32 * INV_I16_2);
+            }
+        }
+        _ => {
+            let inv_channels = 1.0 / channels as f64;
+            for frame in slice.chunks_exact(frame_bytes) {
+                let sum = frame
+                    .chunks_exact(sample_bytes)
+                    .map(|sample| f64::from(decode_sample(sample, format.encoding)))
+                    .sum::<f64>();
+                pending.push_back((sum * inv_channels) as f32);
+            }
+        }
     }
     Ok(())
 }

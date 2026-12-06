@@ -84,17 +84,23 @@ impl SmartTurnRuntime {
     }
 
     pub async fn predict(&self, audio: Vec<f32>) -> Result<f32, String> {
+        let features = Arc::clone(&self.features);
+        let input_features = tokio::task::spawn_blocking(move || {
+            let _prio = crate::work_priority::enter_cpu_below_normal_thread();
+            features.get_or_init(WhisperFeatures::new).compute(&audio)
+        })
+        .await
+        .map_err(|error| format!("Smart Turn feature task failed: {error}"))??;
+
         let _permit = self
             .infer_slots
             .acquire()
             .await
             .map_err(|_| "Smart Turn inference semaphore closed".to_string())?;
         let analyzer = Arc::clone(&self.analyzer);
-        let features = Arc::clone(&self.features);
         let model_path = Arc::clone(&self.model_path);
         tokio::task::spawn_blocking(move || {
             let _prio = crate::work_priority::enter_cpu_below_normal_thread();
-            let input_features = features.get_or_init(WhisperFeatures::new).compute(&audio)?;
             let mut analyzer = analyzer
                 .lock()
                 .map_err(|_| "Smart Turn runtime lock is poisoned".to_string())?;
@@ -165,65 +171,190 @@ impl SmartTurnAnalyzer {
 
 struct MelFilter {
     start_bin: usize,
-    weights: Vec<f64>,
+    weights: Vec<f32>,
+}
+
+#[derive(Clone, Copy)]
+struct C32(f32, f32);
+
+impl C32 {
+    #[inline(always)]
+    fn add(self, o: Self) -> Self {
+        Self(self.0 + o.0, self.1 + o.1)
+    }
+    #[inline(always)]
+    fn sub(self, o: Self) -> Self {
+        Self(self.0 - o.0, self.1 - o.1)
+    }
+    #[inline(always)]
+    fn mul(self, o: Self) -> Self {
+        Self(self.0 * o.0 - self.1 * o.1, self.0 * o.1 + self.1 * o.0)
+    }
+    #[inline(always)]
+    fn scale(self, s: f32) -> Self {
+        Self(self.0 * s, self.1 * s)
+    }
+    #[inline(always)]
+    fn mul_neg_i(self) -> Self {
+        Self(self.1, -self.0)
+    }
+    #[inline(always)]
+    fn mul_pos_i(self) -> Self {
+        Self(-self.1, self.0)
+    }
+    #[inline(always)]
+    fn norm_sq(self) -> f32 {
+        self.0 * self.0 + self.1 * self.1
+    }
+}
+
+#[inline(always)]
+fn dft4(x: [C32; 4]) -> [C32; 4] {
+    let t0 = x[0].add(x[2]);
+    let t1 = x[0].sub(x[2]);
+    let t2 = x[1].add(x[3]);
+    let t3 = x[1].sub(x[3]);
+    [
+        t0.add(t2),
+        t1.add(t3.mul_neg_i()),
+        t0.sub(t2),
+        t1.add(t3.mul_pos_i()),
+    ]
+}
+
+#[inline(always)]
+fn dft5(x: [C32; 5]) -> [C32; 5] {
+    // cos(2pi/5), sin(2pi/5), cos(4pi/5), sin(4pi/5)
+    const C1: f32 = 0.309_017;
+    const S1: f32 = 0.951_056_54;
+    const C2: f32 = -0.809_017;
+    const S2: f32 = 0.587_785_24;
+
+    let t1 = x[1].add(x[4]);
+    let t2 = x[2].add(x[3]);
+    let t3 = x[1].sub(x[4]);
+    let t4 = x[2].sub(x[3]);
+    let y0 = x[0].add(t1).add(t2);
+    let r1 = x[0].add(t1.scale(C1)).add(t2.scale(C2));
+    let r2 = x[0].add(t1.scale(C2)).add(t2.scale(C1));
+    let i1 = t3.scale(S1).add(t4.scale(S2)).mul_neg_i();
+    let i2 = t3.scale(S2).sub(t4.scale(S1)).mul_neg_i();
+    [y0, r1.add(i1), r2.add(i2), r2.sub(i2), r1.sub(i1)]
 }
 
 struct Fft400 {
-    w20: [(f64, f64); 20],
-    twiddle: [[(f64, f64); 20]; 20],
+    tw16: [[C32; 4]; 4],
+    tw25: [[C32; 5]; 5],
+    tw400: [[C32; 25]; 16],
 }
 
 impl Fft400 {
     fn new() -> Self {
-        let w20 = std::array::from_fn(|m| {
-            let angle = -std::f64::consts::TAU * m as f64 / 20.0;
-            (angle.cos(), angle.sin())
-        });
-        let twiddle = std::array::from_fn(|n1| {
-            std::array::from_fn(|k1| {
-                let angle = -std::f64::consts::TAU * (n1 * k1) as f64 / N_FFT as f64;
-                (angle.cos(), angle.sin())
-            })
-        });
-        Self { w20, twiddle }
+        let tw = |n: usize, d: f64| {
+            let angle = -std::f64::consts::TAU * n as f64 / d;
+            C32(angle.cos() as f32, angle.sin() as f32)
+        };
+        Self {
+            tw16: std::array::from_fn(|b| std::array::from_fn(|d| tw(b * d, 16.0))),
+            tw25: std::array::from_fn(|b| std::array::from_fn(|d| tw(b * d, 25.0))),
+            tw400: std::array::from_fn(|k1| std::array::from_fn(|n2| tw(k1 * n2, 400.0))),
+        }
     }
 
-    fn power_spectrum(&self, input: &[f64; N_FFT], power: &mut [f64; N_FFT / 2 + 1]) {
-        let mut stage1 = [[(0.0_f64, 0.0_f64); 20]; 20];
-        for n1 in 0..20 {
-            for k1 in 0..20 {
-                let mut re = 0.0;
-                let mut im = 0.0;
-                for n2 in 0..20 {
-                    let x = input[n1 + 20 * n2];
-                    let (wr, wi) = self.w20[(n2 * k1) % 20];
-                    re += x * wr;
-                    im += x * wi;
+    fn fft400_complex(&self, buf: &mut [C32; N_FFT]) {
+        // Stage 1: 25 columns of 16-pt (4x4) FFT + twiddle W_400^(k1 * n2).
+        for n2 in 0..25 {
+            let mut stage = [[C32(0.0, 0.0); 4]; 4];
+            for b in 0..4 {
+                let col = dft4([
+                    buf[25 * b + n2],
+                    buf[25 * (4 + b) + n2],
+                    buf[25 * (8 + b) + n2],
+                    buf[25 * (12 + b) + n2],
+                ]);
+                for d in 0..4 {
+                    stage[b][d] = col[d].mul(self.tw16[b][d]);
                 }
-                let (tr, ti) = self.twiddle[n1][k1];
-                stage1[n1][k1] = (re * tr - im * ti, re * ti + im * tr);
+            }
+            for d in 0..4 {
+                let out = dft4([stage[0][d], stage[1][d], stage[2][d], stage[3][d]]);
+                for (c, val) in out.into_iter().enumerate() {
+                    let k1 = 4 * c + d;
+                    buf[25 * k1 + n2] = val.mul(self.tw400[k1][n2]);
+                }
             }
         }
-        for k2 in 0..=10 {
-            let k1_limit = if k2 == 10 { 1 } else { 20 };
-            for k1 in 0..k1_limit {
-                let mut re = 0.0;
-                let mut im = 0.0;
-                for n1 in 0..20 {
-                    let (ar, ai) = stage1[n1][k1];
-                    let (wr, wi) = self.w20[(n1 * k2) % 20];
-                    re += ar * wr - ai * wi;
-                    im += ar * wi + ai * wr;
+        // Stage 2: 16 rows of 25-pt (5x5) FFT; output index k = 16 * k2 + k1.
+        let mut row_out = [C32(0.0, 0.0); N_FFT];
+        for k1 in 0..16 {
+            let base = 25 * k1;
+            let mut stage = [[C32(0.0, 0.0); 5]; 5];
+            for b in 0..5 {
+                let col = dft5([
+                    buf[base + b],
+                    buf[base + 5 + b],
+                    buf[base + 10 + b],
+                    buf[base + 15 + b],
+                    buf[base + 20 + b],
+                ]);
+                for d in 0..5 {
+                    stage[b][d] = col[d].mul(self.tw25[b][d]);
                 }
-                power[k1 + 20 * k2] = re * re + im * im;
             }
+            for d in 0..5 {
+                let out = dft5([
+                    stage[0][d],
+                    stage[1][d],
+                    stage[2][d],
+                    stage[3][d],
+                    stage[4][d],
+                ]);
+                for (c, val) in out.into_iter().enumerate() {
+                    let k2 = 5 * c + d;
+                    row_out[16 * k2 + k1] = val;
+                }
+            }
+        }
+        *buf = row_out;
+    }
+
+    fn power_spectrum_pair(
+        &self,
+        a: &[f32; N_FFT],
+        b: &[f32; N_FFT],
+        power_a: &mut [f32; N_FFT / 2 + 1],
+        power_b: &mut [f32; N_FFT / 2 + 1],
+    ) {
+        let mut z = std::array::from_fn(|i| C32(a[i], b[i]));
+        self.fft400_complex(&mut z);
+        power_a[0] = z[0].0 * z[0].0;
+        power_b[0] = z[0].1 * z[0].1;
+        power_a[N_FFT / 2] = z[N_FFT / 2].0 * z[N_FFT / 2].0;
+        power_b[N_FFT / 2] = z[N_FFT / 2].1 * z[N_FFT / 2].1;
+        for k in 1..(N_FFT / 2) {
+            let zk = z[k];
+            let zc = z[N_FFT - k];
+            let ar = 0.5 * (zk.0 + zc.0);
+            let ai = 0.5 * (zk.1 - zc.1);
+            let br = 0.5 * (zk.1 + zc.1);
+            let bi = 0.5 * (zc.0 - zk.0);
+            power_a[k] = ar * ar + ai * ai;
+            power_b[k] = br * br + bi * bi;
+        }
+    }
+
+    fn power_spectrum(&self, input: &[f32; N_FFT], power: &mut [f32; N_FFT / 2 + 1]) {
+        let mut z = std::array::from_fn(|i| C32(input[i], 0.0));
+        self.fft400_complex(&mut z);
+        for (dst, &val) in power.iter_mut().zip(z.iter()) {
+            *dst = val.norm_sq();
         }
     }
 }
 
 struct WhisperFeatures {
     fft: Fft400,
-    hann: [f64; N_FFT],
+    hann: [f32; N_FFT],
     mel_filters: Vec<MelFilter>,
 }
 
@@ -232,9 +363,21 @@ impl WhisperFeatures {
         Self {
             fft: Fft400::new(),
             hann: std::array::from_fn(|index| {
-                0.5 - 0.5 * (std::f64::consts::TAU * index as f64 / N_FFT as f64).cos()
+                (0.5 - 0.5 * (std::f64::consts::TAU * index as f64 / N_FFT as f64).cos()) as f32
             }),
             mel_filters: build_mel_filters(),
+        }
+    }
+
+    fn mel_into(&self, power: &[f32; N_FFT / 2 + 1], dst: &mut [f32; N_MELS]) {
+        for (slot, filter) in dst.iter_mut().zip(&self.mel_filters) {
+            let energy = power[filter.start_bin..filter.start_bin + filter.weights.len()]
+                .iter()
+                .zip(&filter.weights)
+                .map(|(p, w)| p * w)
+                .sum::<f32>()
+                .max(MEL_FLOOR);
+            *slot = energy.log10();
         }
     }
 
@@ -244,52 +387,121 @@ impl WhisperFeatures {
         let mut waveform = fixed_audio_window(audio);
         normalize(&mut waveform);
         let padded = reflect_pad(&waveform, N_FFT / 2);
-        let mut mel = vec![0.0_f64; N_MELS * (N_FRAMES + 1)];
-        let mut windowed = [0.0_f64; N_FFT];
-        let mut power = [0.0_f64; N_FFT / 2 + 1];
-        let mut has_const_mel = false;
 
-        for frame in 0..=N_FRAMES {
-            let start = frame * HOP_LENGTH;
-            if const_prefix_len.is_some_and(|limit| start + N_FFT <= limit) && has_const_mel {
-                for mel_index in 0..N_MELS {
-                    let offset = mel_index * (N_FRAMES + 1);
-                    mel[offset + frame] = mel[offset];
-                }
-                continue;
+        let const_frames = const_prefix_len
+            .filter(|&limit| N_FFT <= limit)
+            .map_or(0, |limit| ((limit - N_FFT) / HOP_LENGTH + 1).min(N_FRAMES));
+
+        let mut frame_mels = vec![[0.0_f32; N_MELS]; N_FRAMES];
+        let mut const_mel = [0.0_f32; N_MELS];
+        if const_frames > 0 {
+            let mut win = [0.0_f32; N_FFT];
+            let mut pow = [0.0_f32; N_FFT / 2 + 1];
+            for (d, (&s, &h)) in win.iter_mut().zip(padded[..N_FFT].iter().zip(&self.hann)) {
+                *d = s * h;
             }
-            for index in 0..N_FFT {
-                windowed[index] = f64::from(padded[start + index]) * self.hann[index];
-            }
-            self.fft.power_spectrum(&windowed, &mut power);
-            for (mel_index, filter) in self.mel_filters.iter().enumerate() {
-                let value = power[filter.start_bin..filter.start_bin + filter.weights.len()]
-                    .iter()
-                    .zip(&filter.weights)
-                    .map(|(p, w)| p * w)
-                    .sum::<f64>()
-                    .max(f64::from(MEL_FLOOR))
-                    .log10();
-                mel[mel_index * (N_FRAMES + 1) + frame] = value;
-            }
-            if frame == 0 && const_prefix_len.is_some_and(|limit| N_FFT <= limit) {
-                has_const_mel = true;
+            self.fft.power_spectrum(&win, &mut pow);
+            self.mel_into(&pow, &mut const_mel);
+            for slot in &mut frame_mels[..const_frames] {
+                *slot = const_mel;
             }
         }
 
-        let maximum = mel.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let compute_slice = |start_frame: usize, dst_frames: &mut [[f32; N_MELS]]| {
+            let mut win_a = [0.0_f32; N_FFT];
+            let mut win_b = [0.0_f32; N_FFT];
+            let mut pow_a = [0.0_f32; N_FFT / 2 + 1];
+            let mut pow_b = [0.0_f32; N_FFT / 2 + 1];
+            let mut idx = 0usize;
+            while idx + 1 < dst_frames.len() {
+                let s0 = (start_frame + idx) * HOP_LENGTH;
+                let s1 = s0 + HOP_LENGTH;
+                for (d, (&s, &h)) in win_a
+                    .iter_mut()
+                    .zip(padded[s0..s0 + N_FFT].iter().zip(&self.hann))
+                {
+                    *d = s * h;
+                }
+                for (d, (&s, &h)) in win_b
+                    .iter_mut()
+                    .zip(padded[s1..s1 + N_FFT].iter().zip(&self.hann))
+                {
+                    *d = s * h;
+                }
+                self.fft
+                    .power_spectrum_pair(&win_a, &win_b, &mut pow_a, &mut pow_b);
+                self.mel_into(&pow_a, &mut dst_frames[idx]);
+                self.mel_into(&pow_b, &mut dst_frames[idx + 1]);
+                idx += 2;
+            }
+            if idx < dst_frames.len() {
+                let s0 = (start_frame + idx) * HOP_LENGTH;
+                for (d, (&s, &h)) in win_a
+                    .iter_mut()
+                    .zip(padded[s0..s0 + N_FFT].iter().zip(&self.hann))
+                {
+                    *d = s * h;
+                }
+                self.fft.power_spectrum(&win_a, &mut pow_a);
+                self.mel_into(&pow_a, &mut dst_frames[idx]);
+            }
+        };
+
+        let remaining = N_FRAMES - const_frames;
+        let workers = if remaining >= 64 {
+            std::thread::available_parallelism()
+                .map(|n| n.get().clamp(1, 4))
+                .unwrap_or(1)
+        } else {
+            1
+        };
+        if workers <= 1 {
+            compute_slice(const_frames, &mut frame_mels[const_frames..]);
+        } else {
+            let per_worker = remaining.div_ceil(workers).next_multiple_of(2);
+            std::thread::scope(|scope| {
+                let mut offset = const_frames;
+                for chunk in frame_mels[const_frames..].chunks_mut(per_worker) {
+                    let start_frame = offset;
+                    offset += chunk.len();
+                    scope.spawn(move || compute_slice(start_frame, chunk));
+                }
+            });
+        }
+
+        // Preserve exact frame 800 inclusion in the global max normalization (Whisper parity).
+        let mut last_win = [0.0_f32; N_FFT];
+        let mut last_pow = [0.0_f32; N_FFT / 2 + 1];
+        let mut last_mel = [0.0_f32; N_MELS];
+        let last_start = N_FRAMES * HOP_LENGTH;
+        for (d, (&s, &h)) in last_win.iter_mut().zip(
+            padded[last_start..last_start + N_FFT]
+                .iter()
+                .zip(&self.hann),
+        ) {
+            *d = s * h;
+        }
+        self.fft.power_spectrum(&last_win, &mut last_pow);
+        self.mel_into(&last_pow, &mut last_mel);
+
+        let mut maximum = f32::NEG_INFINITY;
+        for frame in &frame_mels {
+            for &v in frame {
+                maximum = maximum.max(v);
+            }
+        }
+        for &v in &last_mel {
+            maximum = maximum.max(v);
+        }
         if !maximum.is_finite() {
             return Err("Smart Turn feature extraction produced invalid values".into());
         }
         let floor = maximum - 8.0;
-        let mut output = Vec::with_capacity(N_MELS * N_FRAMES);
-        for mel_index in 0..N_MELS {
-            let offset = mel_index * (N_FRAMES + 1);
-            output.extend(
-                mel[offset..offset + N_FRAMES]
-                    .iter()
-                    .map(|value| ((value.max(floor) + 4.0) / 4.0) as f32),
-            );
+        let mut output = vec![0.0_f32; N_MELS * N_FRAMES];
+        for (frame_idx, frame) in frame_mels.iter().enumerate() {
+            for (mel_idx, &val) in frame.iter().enumerate() {
+                output[mel_idx * N_FRAMES + frame_idx] = (val.max(floor) + 4.0) * 0.25;
+            }
         }
         Ok(output)
     }
@@ -378,7 +590,7 @@ fn build_mel_filters() -> Vec<MelFilter> {
         filters.push(match start_bin {
             Some(start) => MelFilter {
                 start_bin: start,
-                weights: row[start..end_bin].to_vec(),
+                weights: row[start..end_bin].iter().map(|&w| w as f32).collect(),
             },
             None => MelFilter {
                 start_bin: 0,
@@ -563,18 +775,44 @@ mod tests {
 
     #[test]
     fn fft400_matches_direct_dft_power_spectrum() {
-        let input: [f64; N_FFT] =
-            std::array::from_fn(|i| (0.17 * i as f64).sin() + 0.35 * (0.61 * i as f64).cos());
-        let mut power = [0.0_f64; N_FFT / 2 + 1];
-        Fft400::new().power_spectrum(&input, &mut power);
-        for (k, &got) in power.iter().enumerate() {
-            let (mut re, mut im) = (0.0_f64, 0.0_f64);
-            for (n, &x) in input.iter().enumerate() {
+        let input_a: [f32; N_FFT] = std::array::from_fn(|i| {
+            ((0.17 * i as f64).sin() + 0.35 * (0.61 * i as f64).cos()) as f32
+        });
+        let input_b: [f32; N_FFT] = std::array::from_fn(|i| {
+            ((0.41 * i as f64).cos() - 0.25 * (0.29 * i as f64).sin()) as f32
+        });
+        let fft = Fft400::new();
+        let mut power_single = [0.0_f32; N_FFT / 2 + 1];
+        fft.power_spectrum(&input_a, &mut power_single);
+        let mut power_a = [0.0_f32; N_FFT / 2 + 1];
+        let mut power_b = [0.0_f32; N_FFT / 2 + 1];
+        fft.power_spectrum_pair(&input_a, &input_b, &mut power_a, &mut power_b);
+
+        for k in 0..=(N_FFT / 2) {
+            let (mut re_a, mut im_a) = (0.0_f64, 0.0_f64);
+            let (mut re_b, mut im_b) = (0.0_f64, 0.0_f64);
+            for n in 0..N_FFT {
                 let angle = -std::f64::consts::TAU * (n * k) as f64 / N_FFT as f64;
-                re += x * angle.cos();
-                im += x * angle.sin();
+                let (sin, cos) = angle.sin_cos();
+                re_a += f64::from(input_a[n]) * cos;
+                im_a += f64::from(input_a[n]) * sin;
+                re_b += f64::from(input_b[n]) * cos;
+                im_b += f64::from(input_b[n]) * sin;
             }
-            assert!((got - (re * re + im * im)).abs() < 1e-9, "bin {k}");
+            let expected_a = re_a * re_a + im_a * im_a;
+            let expected_b = re_b * re_b + im_b * im_b;
+            assert!(
+                (f64::from(power_single[k]) - expected_a).abs() < 1e-2,
+                "single bin {k}"
+            );
+            assert!(
+                (f64::from(power_a[k]) - expected_a).abs() < 1e-2,
+                "pair-a bin {k}"
+            );
+            assert!(
+                (f64::from(power_b[k]) - expected_b).abs() < 1e-2,
+                "pair-b bin {k}"
+            );
         }
     }
 
