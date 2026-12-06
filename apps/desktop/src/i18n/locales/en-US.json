@@ -2171,7 +2171,6 @@
         "runtimeSectionTitle": "llama.cpp runtime",
         "runtimeChecking": "Checking llama.cpp runtime…",
         "runtimeSharedMissing": "Shared llama.cpp runtime required by Qwen ASR, PLaMo translation, and custom GGUF models.",
-        "runtimeUpToDate": "llama.cpp {{version}} is installed and shared across local Qwen ASR, PLaMo, and custom GGUF models.",
         "importButton": "Import GGUF",
         "checking": "Checking custom local models…",
         "unload": "Unload model",

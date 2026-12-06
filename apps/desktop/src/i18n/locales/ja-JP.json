@@ -2171,7 +2171,6 @@
         "runtimeSectionTitle": "llama.cpp ランタイム",
         "runtimeChecking": "llama.cpp ランタイムを確認中…",
         "runtimeSharedMissing": "Qwen ASR、PLaMo ローカル翻訳、およびカスタム GGUF モデルで共有される llama.cpp ランタイムです。",
-        "runtimeUpToDate": "llama.cpp {{version}} はインストール済みで、Qwen ASR・PLaMo・カスタム GGUF モデルで共有されています。",
         "importButton": "GGUF をインポート",
         "checking": "カスタムローカルモデルを確認中…",
         "unload": "モデルをアンロード",

@@ -83,18 +83,18 @@ export function LlamaRuntimePanel({
                   <span className="model-size">{formatBytes(installation.total_bytes, locale)}</span>
                 )}
               </div>
-              <p role="status">
-                {installing
-                  ? t(`settings.recognition.qwenStatus.${installation.status}`)
-                  : runtime.available
-                    ? t("settings.localLlama.runtimeUpToDate", { version: installation.version })
+              {!runtime.available && (
+                <p role="status">
+                  {installing
+                    ? t(`settings.recognition.qwenStatus.${installation.status}`)
                     : updateAvailable
                       ? t("settings.recognition.qwenRuntimeUpdateAvailable", {
                         current: installation.installed_version ?? "",
                         next: installation.version,
                       })
                       : t("settings.localLlama.runtimeSharedMissing")}
-              </p>
+                </p>
+              )}
               {installing && (
                 <div className="model-progress-wrap">
                   <div

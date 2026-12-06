@@ -2171,7 +2171,6 @@
         "runtimeSectionTitle": "llama.cpp 运行组件",
         "runtimeChecking": "正在检查 llama.cpp 运行组件…",
         "runtimeSharedMissing": "Qwen ASR、PLaMo 本地翻译与自定义 GGUF 模型共用的 llama.cpp 运行组件，下载后即可运行。",
-        "runtimeUpToDate": "llama.cpp {{version}} 已安装，供本地 Qwen ASR、PLaMo 翻译及自定义 GGUF 模型共用。",
         "importButton": "导入 GGUF",
         "checking": "正在检查自定义本地模型…",
         "unload": "卸载模型",
