@@ -48,7 +48,8 @@
 .model-default-card > .model-binding-editor[data-backend="api"] {
   animation: model-binding-api-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
-.model-default-card > .model-binding-editor[data-backend="plamo_local"] {
+.model-default-card > .model-binding-editor[data-backend="plamo_local"],
+.model-default-card > .model-binding-editor[data-backend="local"] {
   animation: model-binding-local-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 @keyframes translation-backend-icon-in {

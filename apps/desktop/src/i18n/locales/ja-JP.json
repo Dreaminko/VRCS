@@ -2156,7 +2156,15 @@
         "conversationTitles": "会話タイトル",
         "learningAi": "学習 AI",
         "visionQuestions": "画像への質問",
-        "ocrVision": "OCR ビジョン認識"
+        "ocrVision": "OCR ビジョン認識",
+        "backends": {
+          "cloud": "クラウド API",
+          "local": "ローカルモデル"
+        },
+        "localModel": "ローカルモデル",
+        "selectLocalModel": "ローカル GGUF モデルを選択",
+        "noLocalModels": "先に「ローカルモデル」から対応する GGUF モデルをインポートしてください。",
+        "noLocalVisionModels": "先に「ローカルモデル」から mmproj を関連付けた GGUF モデルをインポートしてください。"
       },
       "localLlama": {
         "title": "カスタムローカルモデル (GGUF)",

@@ -2156,7 +2156,15 @@
         "conversationTitles": "Conversation titles",
         "learningAi": "Learning AI",
         "visionQuestions": "Visual questions",
-        "ocrVision": "OCR vision recognition"
+        "ocrVision": "OCR vision recognition",
+        "backends": {
+          "cloud": "Cloud API",
+          "local": "Local model"
+        },
+        "localModel": "Local model",
+        "selectLocalModel": "Select a local GGUF model",
+        "noLocalModels": "Import a compatible GGUF model in Local models first.",
+        "noLocalVisionModels": "Import a GGUF model with a vision projector (mmproj) in Local models first."
       },
       "localLlama": {
         "title": "Custom local models (GGUF)",

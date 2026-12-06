@@ -1,5 +1,21 @@
+import { useEffect, useSyncExternalStore } from "react";
+
 import { request } from "../core-client/transport";
-import type { ApiCapability, QwenRuntimeStatus } from "../providers/types";
+import type { ApiCapability, ApiProfileView, QwenRuntimeStatus } from "../providers/types";
+
+export const MANAGED_LLAMA_PROFILE_ID = "managed_llama_local";
+
+export function isLocalLlamaProfile(
+  profile: Pick<ApiProfileView, "id" | "provider" | "managed"> | undefined,
+): boolean {
+  return Boolean(
+    profile && (
+      profile.managed
+      || profile.provider === "llama_local"
+      || profile.id === MANAGED_LLAMA_PROFILE_ID
+    ),
+  );
+}
 
 export interface GgufMetadata {
   name: string | null;
@@ -146,5 +162,76 @@ export function splitLocalPath(raw: string): { dir: string; file: string; full: 
     dir: full.slice(0, sep + 1),
     file: full.slice(sep + 1),
     full,
+  };
+}
+
+export function localLlamaModelsForCapability(
+  models: CustomLocalModelView[],
+  capability: ApiCapability,
+): CustomLocalModelView[] {
+  return models.filter((model) => (
+    model.capabilities.includes(capability)
+    && (capability !== "image_understanding" || Boolean(model.mmproj_path))
+  ));
+}
+
+interface LocalLlamaStoreState {
+  models: CustomLocalModelView[];
+  loading: boolean;
+}
+
+let storeState: LocalLlamaStoreState = { models: [], loading: true };
+let storeLoaded = false;
+let storeFailed = false;
+let storeRequestVersion = 0;
+let storePending: Promise<CustomLocalModelView[]> | undefined;
+const storeListeners = new Set<() => void>();
+
+function publishStore(patch: Partial<LocalLlamaStoreState>) {
+  storeState = { ...storeState, ...patch };
+  storeListeners.forEach((listener) => listener());
+}
+
+function subscribeStore(listener: () => void) {
+  storeListeners.add(listener);
+  return () => {
+    storeListeners.delete(listener);
+  };
+}
+
+export function refreshLocalLlamaModels(force = false): Promise<CustomLocalModelView[]> {
+  if (!force && storePending) return storePending;
+  if (!force && storeLoaded && !storeFailed) return Promise.resolve(storeState.models);
+  const version = ++storeRequestVersion;
+  publishStore({ loading: !storeLoaded });
+  storePending = localLlamaApi.status().then(
+    (state) => {
+      if (version !== storeRequestVersion) return state.models;
+      storeLoaded = true;
+      storeFailed = false;
+      publishStore({ models: state.models, loading: false });
+      return state.models;
+    },
+    (error: unknown) => {
+      if (version === storeRequestVersion) {
+        storeFailed = true;
+        publishStore({ loading: false });
+      }
+      throw error;
+    },
+  ).finally(() => {
+    if (version === storeRequestVersion) storePending = undefined;
+  });
+  return storePending;
+}
+
+export function useLocalLlamaModels(enabled = true) {
+  const snapshot = useSyncExternalStore(subscribeStore, () => storeState);
+  useEffect(() => {
+    if (enabled) void refreshLocalLlamaModels().catch(() => undefined);
+  }, [enabled]);
+  return {
+    ...snapshot,
+    refresh: () => refreshLocalLlamaModels(true),
   };
 }

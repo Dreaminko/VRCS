@@ -2156,7 +2156,15 @@
         "conversationTitles": "總結標題",
         "learningAi": "學習 AI",
         "visionQuestions": "視覺提問",
-        "ocrVision": "截圖視覺辨識"
+        "ocrVision": "截圖視覺辨識",
+        "backends": {
+          "cloud": "雲端 API",
+          "local": "本機模型"
+        },
+        "localModel": "本機模型",
+        "selectLocalModel": "選擇本機 GGUF 模型",
+        "noLocalModels": "請先在「本機模型」中匯入支援此能力的 GGUF 模型。",
+        "noLocalVisionModels": "請先在「本機模型」中匯入已指定視覺投影（mmproj）的 GGUF 模型。"
       },
       "localLlama": {
         "title": "自訂本機模型 (GGUF)",

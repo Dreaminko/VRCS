@@ -8,6 +8,7 @@ import {
 } from "../translation/translation-languages.ts";
 import type { LearningAiSettings, ModelBinding, ModelSelection, Settings } from "./types";
 
+export const MANAGED_LLAMA_PROFILE_ID = "managed_llama_local";
 export const EMPTY_MODEL_BINDING: ModelBinding = { backend: "api", profile_id: null, model: "" };
 export const DEFAULT_MODEL_SELECTION: ModelSelection = { ...EMPTY_MODEL_BINDING, use_default_model: true };
 export const DEFAULT_LEARNING_AI: LearningAiSettings = {
@@ -57,6 +58,9 @@ export function defaultBindingNeedsModel(
   binding: ModelBinding,
   profiles: ApiProfileView[],
 ): boolean {
+  if ((binding.backend ?? "api") === "api" && binding.profile_id === MANAGED_LLAMA_PROFILE_ID && !binding.model.trim()) {
+    return true;
+  }
   if (capability === "text_translation") {
     return binding.backend === "api" && !translationSelectionReady(binding, profiles);
   }

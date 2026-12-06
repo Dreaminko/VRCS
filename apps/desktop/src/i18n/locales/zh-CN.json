@@ -2156,7 +2156,15 @@
         "conversationTitles": "总结标题",
         "learningAi": "学习 AI",
         "visionQuestions": "视觉提问",
-        "ocrVision": "截图视觉识别"
+        "ocrVision": "截图视觉识别",
+        "backends": {
+          "cloud": "云端 API",
+          "local": "本地模型"
+        },
+        "localModel": "本地模型",
+        "selectLocalModel": "选择本地 GGUF 模型",
+        "noLocalModels": "请先在「本地模型」中导入支持该能力的 GGUF 模型。",
+        "noLocalVisionModels": "请先在「本地模型」中导入已关联视觉投影（mmproj）的 GGUF 模型。"
       },
       "localLlama": {
         "title": "自定义本地模型 (GGUF)",

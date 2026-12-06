@@ -9,6 +9,7 @@ import { refreshApiProfileCatalog } from "../../providers/useApiProfileCatalog";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import {
   localLlamaApi,
+  refreshLocalLlamaModels,
   splitLocalPath,
   type CustomLocalModelView,
   type LocalLlamaModelsState,
@@ -83,7 +84,10 @@ export function CustomLocalModelsPanel({
 
   const handleSaved = async () => {
     await load();
-    await refreshApiProfileCatalog(true).catch(() => undefined);
+    await Promise.all([
+      refreshApiProfileCatalog(true),
+      refreshLocalLlamaModels(true),
+    ]).catch(() => undefined);
   };
 
   const runRuntimeAction = async (action: () => Promise<unknown>) => {
@@ -150,7 +154,10 @@ export function CustomLocalModelsPanel({
     try {
       const result = await localLlamaApi.deleteModel(pendingDelete.id);
       if (mountedRef.current) setState(result.state);
-      await refreshApiProfileCatalog(true).catch(() => undefined);
+      await Promise.all([
+        refreshApiProfileCatalog(true),
+        refreshLocalLlamaModels(true),
+      ]).catch(() => undefined);
     } catch (reason) {
       if (mountedRef.current) {
         setLoadError(localizedError(reason, t, "errors.localLlama.deleteFailed"));

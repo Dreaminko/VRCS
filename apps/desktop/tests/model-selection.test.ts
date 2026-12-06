@@ -137,4 +137,24 @@ test("defaultBindingNeedsModel buffers incomplete API profile switches across ca
     defaultBindingNeedsModel("text_translation", { backend: "plamo_local", profile_id: null, model: "plamo-3-translate-0.8b-q4_k_m" }, profiles),
     false,
   );
+  assert.equal(
+    defaultBindingNeedsModel("text_generation", { backend: "api", profile_id: "managed_llama_local", model: "" }, profiles),
+    true,
+  );
+  assert.equal(
+    defaultBindingNeedsModel("text_translation", { backend: "api", profile_id: "managed_llama_local", model: "   " }, profiles),
+    true,
+  );
+  assert.equal(
+    defaultBindingNeedsModel("image_understanding", { backend: "api", profile_id: "managed_llama_local", model: "" }, profiles),
+    true,
+  );
+  assert.equal(
+    defaultBindingNeedsModel("text_generation", { backend: "api", profile_id: "managed_llama_local", model: "qwen3-4b" }, profiles),
+    false,
+  );
+  assert.equal(
+    defaultBindingNeedsModel("image_understanding", { backend: "api", profile_id: "managed_llama_local", model: "qwen3-vl" }, profiles),
+    false,
+  );
 });

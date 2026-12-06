@@ -17,22 +17,52 @@ import { normalizeReasoningControlForModel } from "../../translation/translation
 import type { ReasoningSetting } from "../../translation/translation-thinking";
 import { SettingsDialog } from "../components/SettingsDialog";
 import { useProfileModels } from "../hooks/useProfileModels";
+import {
+  isLocalLlamaProfile,
+  localLlamaModelsForCapability,
+  MANAGED_LLAMA_PROFILE_ID,
+  useLocalLlamaModels,
+  type CustomLocalModelView,
+} from "../local-llama-api";
 import { defaultBindingNeedsModel, resolveModelSelection } from "../model-selection";
 import { ReasoningControlField } from "../ReasoningControlField";
 import type { ModelBinding, ModelSelection, TranslationTargetSettings } from "../types";
 import { visionModels } from "../vision-settings";
 import { CapabilityNotice, usePlatformCapabilities } from "../../core-client/capabilities";
 
+const PLAMO_LOCAL_OPTION_VALUE = "__plamo_local__";
+
 export interface ModelChoice extends ModelSelection {
   thinking_enabled?: boolean;
   reasoning_control?: ReasoningSetting | null;
 }
 
-export function modelBindingLabel(value: ModelBinding, profiles: ApiProfileView[], empty: string): string {
+function isLocalBinding(
+  capability: ApiCapability,
+  value: Pick<ModelBinding, "backend" | "profile_id">,
+): boolean {
+  if (capability === "text_translation" && value.backend === "plamo_local") {
+    return true;
+  }
+  return (value.backend ?? "api") === "api" && value.profile_id === MANAGED_LLAMA_PROFILE_ID;
+}
+
+export function modelBindingLabel(
+  value: ModelBinding,
+  profiles: ApiProfileView[],
+  empty: string,
+  localModels: CustomLocalModelView[] = [],
+): string {
   if (value.backend === "plamo_local") return "PLaMo 3 Translate 0.8B";
   if (!value.profile_id) return empty;
   const profile = profiles.find((item) => item.id === value.profile_id);
-  return [profile?.name ?? value.profile_id, value.model].filter(Boolean).join(" / ");
+  const modelLabel = value.profile_id === MANAGED_LLAMA_PROFILE_ID
+    ? (localModels.find((item) => item.id === value.model)?.name ?? value.model)
+    : value.model;
+  const profileLabel = profile?.name ?? (
+    value.profile_id === MANAGED_LLAMA_PROFILE_ID ? "Local llama.cpp" : value.profile_id
+  );
+  return [profileLabel, modelLabel].filter(Boolean).join(" / ");
 }
 
 export function ModelSourceToggle({ useDefaultModel, label, onChange }: {
@@ -51,54 +81,111 @@ export function ModelSourceToggle({ useDefaultModel, label, onChange }: {
   </div>;
 }
 
-function TranslationBackendToggle({ value, profiles, disabled = false, iconOnly = false, onChange }: {
+function ModelBackendToggle({
+  capability,
+  value,
+  profiles,
+  localModels,
+  disabled = false,
+  iconOnly = false,
+  onChange,
+}: {
+  capability: ApiCapability;
   value: ModelChoice;
   profiles: ApiProfileView[];
+  localModels: CustomLocalModelView[];
   disabled?: boolean;
   iconOnly?: boolean;
   onChange: (value: ModelChoice) => void;
 }) {
   const { t } = useTranslation();
   const { core } = usePlatformCapabilities();
-  const apiBinding = useRef<ModelBinding | null>(
-    (value.backend ?? "api") === "api"
-      ? { backend: "api", profile_id: value.profile_id, model: value.model }
-      : null,
+  const isLocal = isLocalBinding(capability, value);
+  const cloudBinding = useRef<ModelBinding | null>(
+    !isLocal ? { backend: "api", profile_id: value.profile_id, model: value.model } : null,
   );
-  const compatible = profiles.filter((profile) => profileSupportsCapability(profile, "text_translation"));
+  const localBinding = useRef<ModelBinding | null>(
+    isLocal ? { backend: value.backend ?? "api", profile_id: value.profile_id, model: value.model } : null,
+  );
+  const cloudProfiles = profiles.filter(
+    (profile) => profileSupportsCapability(profile, capability) && !isLocalLlamaProfile(profile),
+  );
+  const eligibleLocal = localLlamaModelsForCapability(localModels, capability);
+  const localSupported = capability === "text_translation"
+    ? Boolean(core?.inference.local_translation.supported || core?.inference.local_llama.supported)
+    : Boolean(core?.inference.local_llama.supported);
+  const localUnavailableTitle = !localSupported
+    ? t(
+      capability === "text_translation"
+        ? "platform.local_translation_unavailable"
+        : "platform.local_llama_unavailable",
+    )
+    : undefined;
+
   return <div className={`theme-toggle-group translation-backend-toggle${iconOnly ? " icon-only" : ""}`}
     role="group" aria-label={t("settings.translation.backend")}>
-    {(["api", "plamo_local"] as const).map((backend) => {
-      const label = t(`settings.translation.backends.${backend}`);
-      return <button key={backend} type="button" aria-label={label}
-        aria-pressed={(value.backend ?? "api") === backend}
-        className={(value.backend ?? "api") === backend ? "active" : ""}
-        disabled={disabled || (backend === "plamo_local" && !core?.inference.local_translation.supported)}
-        title={backend === "plamo_local" && !core?.inference.local_translation.supported
-          ? t("platform.local_translation_unavailable") : undefined}
+    {(["cloud", "local"] as const).map((mode) => {
+      const active = (mode === "local") === isLocal;
+      const label = t(`settings.modelAssignments.backends.${mode}`);
+      return <button key={mode} type="button" aria-label={label}
+        aria-pressed={active}
+        className={active ? "active" : ""}
+        disabled={disabled || (mode === "local" && !localSupported)}
+        title={mode === "local" ? localUnavailableTitle : undefined}
         data-tooltip={iconOnly ? label : undefined}
         onClick={() => {
-          if ((value.backend ?? "api") === backend) return;
-          if (backend === "plamo_local") {
-            apiBinding.current = {
+          if (active) return;
+          if (mode === "local") {
+            cloudBinding.current = {
               backend: "api",
               profile_id: value.profile_id,
               model: value.model,
             };
-            onChange(switchTranslationBackend(value, backend));
-          } else {
+            const remembered = localBinding.current;
+            if (remembered) {
+              if (capability === "text_translation" && remembered.backend === "plamo_local") {
+                onChange(switchTranslationBackend(value, "plamo_local"));
+              } else {
+                onChange({
+                  ...value,
+                  ...remembered,
+                  backend: "api",
+                  ...("thinking_enabled" in value ? { reasoning_control: null } : {}),
+                });
+              }
+              return;
+            }
+            if (capability === "text_translation" && core?.inference.local_translation.supported) {
+              onChange(switchTranslationBackend(value, "plamo_local"));
+              return;
+            }
             onChange({
               ...value,
-              ...(apiBinding.current ?? {
+              backend: "api",
+              profile_id: MANAGED_LLAMA_PROFILE_ID,
+              model: eligibleLocal[0]?.id ?? "",
+              ...("thinking_enabled" in value ? { reasoning_control: null } : {}),
+            });
+          } else {
+            localBinding.current = {
+              backend: value.backend ?? "api",
+              profile_id: value.profile_id,
+              model: value.model,
+            };
+            const remembered = cloudBinding.current;
+            onChange({
+              ...value,
+              ...(remembered ?? {
                 backend: "api",
-                profile_id: compatible[0]?.id ?? null,
+                profile_id: cloudProfiles[0]?.id ?? null,
                 model: "",
               }),
               backend: "api",
+              ...("thinking_enabled" in value ? { reasoning_control: null } : {}),
             });
           }
         }}>
-        {iconOnly ? (backend === "api" ? <Cloud size={14} /> : <Cpu size={14} />) : label}
+        {iconOnly ? (mode === "cloud" ? <Cloud size={14} /> : <Cpu size={14} />) : label}
       </button>;
     })}
   </div>;
@@ -112,17 +199,21 @@ export function DefaultModelEditor({ title, icon, value, profiles, capability, o
   capability: ApiCapability;
   onChange: (value: ModelBinding) => void;
 }) {
-  const translation = capability === "text_translation";
+  const localCatalog = useLocalLlamaModels();
   const [pending, setPending] = useState<{ binding: ModelBinding; autoSelect: boolean } | null>(null);
   const displayed = pending?.binding ?? value;
-  const apply = (next: ModelChoice) => {
+  const apply = (next: ModelChoice, fromModeSwitch = false) => {
     const binding = {
       backend: next.backend ?? "api",
       profile_id: next.profile_id,
       model: next.model.trim(),
     } satisfies ModelBinding;
-    if (defaultBindingNeedsModel(capability, binding, profiles)) {
+    if (
+      defaultBindingNeedsModel(capability, binding, profiles)
+      || (fromModeSwitch && !isLocalBinding(capability, binding) && !binding.profile_id)
+    ) {
       const autoSelect = (capability === "text_translation" || capability === "text_generation")
+        && !isLocalBinding(capability, binding)
         && (binding.profile_id !== displayed.profile_id
           || binding.backend !== (displayed.backend ?? "api"));
       setPending({ binding, autoSelect });
@@ -134,17 +225,34 @@ export function DefaultModelEditor({ title, icon, value, profiles, capability, o
   return <section className="system-settings-group model-default-card">
     <div className="section-heading model-default-heading">
       <div>{icon}<h3>{title}</h3>
-        {translation && <TranslationBackendToggle iconOnly value={displayed} profiles={profiles} onChange={apply} />}
+        <ModelBackendToggle
+          iconOnly
+          capability={capability}
+          value={displayed}
+          profiles={profiles}
+          localModels={localCatalog.models}
+          onChange={(next) => apply(next, true)}
+        />
       </div>
     </div>
-    <ModelBindingEditor value={displayed} profiles={profiles} capability={capability}
-      autoSelectModel={Boolean(pending?.autoSelect)} hideBackend={translation} onChange={apply} />
+    <ModelBindingEditor
+      value={displayed}
+      profiles={profiles}
+      localModels={localCatalog.models}
+      localLoading={localCatalog.loading}
+      capability={capability}
+      autoSelectModel={Boolean(pending?.autoSelect)}
+      hideBackend
+      onChange={(next) => apply(next, false)}
+    />
   </section>;
 }
 
 export function ModelBindingEditor({
   value,
   profiles,
+  localModels: localModelsProp,
+  localLoading: localLoadingProp,
   capability,
   disabled = false,
   hideBinding = false,
@@ -155,6 +263,8 @@ export function ModelBindingEditor({
 }: {
   value: ModelChoice;
   profiles: ApiProfileView[];
+  localModels?: CustomLocalModelView[];
+  localLoading?: boolean;
   capability: ApiCapability;
   disabled?: boolean;
   hideBinding?: boolean;
@@ -165,15 +275,40 @@ export function ModelBindingEditor({
 }) {
   const { t } = useTranslation();
   const { core } = usePlatformCapabilities();
-  const local = capability === "text_translation" && value.backend === "plamo_local";
+  const ownLocalCatalog = useLocalLlamaModels(localModelsProp === undefined);
+  const localModels = localModelsProp ?? ownLocalCatalog.models;
+  const localLoading = localLoadingProp ?? ownLocalCatalog.loading;
+
+  const local = isLocalBinding(capability, value);
+  const plamoLocal = capability === "text_translation" && value.backend === "plamo_local";
+  const localLlamaSelected = local && !plamoLocal;
+
   const compatible = profiles.filter((profile) => profileSupportsCapability(profile, capability));
-  const selected = compatible.find((profile) => profile.id === value.profile_id);
-  const usesModels = capability !== "text_translation" || Boolean(selected?.capabilities.supports_model_listing);
-  const catalog = useProfileModels(selected, usesModels && !disabled);
+  const cloudProfiles = compatible.filter((profile) => !isLocalLlamaProfile(profile));
+  const localLlamaProfile = compatible.find((profile) => isLocalLlamaProfile(profile));
+  const eligibleLocal = localLlamaModelsForCapability(localModels, capability);
+  const selectedLocalModel = localLlamaSelected
+    ? localModels.find((item) => item.id === value.model)
+    : undefined;
+  const selected = !local
+    ? cloudProfiles.find((profile) => profile.id === value.profile_id)
+    : localLlamaSelected
+      ? localLlamaProfile
+      : undefined;
+  const usesCloudModels = !local
+    && (capability !== "text_translation" || Boolean(selected?.capabilities.supports_model_listing));
+  const catalog = useProfileModels(selected, (usesCloudModels || localLlamaSelected) && !disabled);
   const models = capability === "image_understanding"
     ? visionModels(selected?.provider, { models: catalog.models, model_details: catalog.modelDetails })
     : translationModels(catalog.models, catalog.modelDetails);
-  const unavailable = Boolean(value.profile_id && !selected);
+  const unavailable = !local && Boolean(value.profile_id && !selected);
+  const missingLocalModelFile = Boolean(
+    localLlamaSelected && !localLoading && selectedLocalModel && selectedLocalModel.status === "missing",
+  );
+  const missingLocalRegistryEntry = Boolean(
+    localLlamaSelected && !localLoading && value.model && !selectedLocalModel,
+  );
+
   useEffect(() => {
     if (!autoSelectModel || local || !selected?.capabilities.supports_model_listing
       || value.model.trim() || catalog.loading || catalog.error || !models.length) return;
@@ -190,35 +325,138 @@ export function ModelBindingEditor({
     selected,
     value,
   ]);
-  return <div className="model-binding-editor" data-backend={value.backend ?? "api"}>
-    {!hideBinding && !hideBackend && capability === "text_translation" && <div className="field model-backend-field">
+
+  const localOptions = capability === "text_translation"
+    ? [
+        {
+          value: PLAMO_LOCAL_OPTION_VALUE,
+          label: "PLaMo 3 Translate 0.8B",
+          description: "PLaMo · CPU",
+          disabled: !core?.inference.local_translation.supported,
+        },
+        ...eligibleLocal.map((item) => ({
+          value: item.id,
+          label: item.name,
+          description: [
+            item.metadata.quantization,
+            "llama.cpp",
+            item.status === "missing" ? t("settings.localLlama.missingBadge") : null,
+          ].filter(Boolean).join(" · "),
+        })),
+        ...(!plamoLocal && value.model && !eligibleLocal.some((item) => item.id === value.model)
+          ? [{
+              value: value.model,
+              label: value.model,
+              description: t("settings.modelAssignments.unavailable"),
+            }]
+          : []),
+      ]
+    : [
+        { value: "", label: t("settings.modelAssignments.selectLocalModel") },
+        ...eligibleLocal.map((item) => ({
+          value: item.id,
+          label: item.name,
+          description: [
+            item.metadata.architecture,
+            item.metadata.quantization,
+            item.status === "missing" ? t("settings.localLlama.missingBadge") : "llama.cpp",
+          ].filter(Boolean).join(" · "),
+        })),
+        ...(value.model && !eligibleLocal.some((item) => item.id === value.model)
+          ? [{
+              value: value.model,
+              label: value.model,
+              description: t("settings.modelAssignments.unavailable"),
+            }]
+          : []),
+      ];
+
+  return <div className="model-binding-editor" data-backend={local ? "local" : "api"}>
+    {!hideBinding && !hideBackend && <div className="field model-backend-field">
       <span>{t("settings.translation.backend")}</span>
-      <TranslationBackendToggle iconOnly value={value} profiles={profiles} disabled={disabled} onChange={onChange} />
+      <ModelBackendToggle
+        iconOnly
+        capability={capability}
+        value={value}
+        profiles={profiles}
+        localModels={localModels}
+        disabled={disabled}
+        onChange={onChange}
+      />
     </div>}
-    {local && <div className="model-selection-inherited-card" role="status">
-      <span>{t("settings.translation.localModel")}</span>
-      <strong>PLaMo 3 Translate 0.8B · CPU</strong>
+
+    {local && !hideBinding && <div className="field">
+      <span>{t("settings.modelAssignments.localModel")}</span>
+      <DropdownField
+        label={t("settings.modelAssignments.localModel")}
+        value={plamoLocal ? PLAMO_LOCAL_OPTION_VALUE : value.model}
+        floating
+        floatingLayer={floatingLayer}
+        disabled={disabled}
+        options={localOptions}
+        onChange={(selectedValue) => {
+          if (capability === "text_translation" && selectedValue === PLAMO_LOCAL_OPTION_VALUE) {
+            onChange(switchTranslationBackend(value, "plamo_local"));
+            return;
+          }
+          onChange({
+            ...value,
+            backend: "api",
+            profile_id: MANAGED_LLAMA_PROFILE_ID,
+            model: selectedValue,
+            ...("thinking_enabled" in value ? { reasoning_control: null } : {}),
+          });
+        }}
+      />
     </div>}
-    {local && <CapabilityNotice capability={core?.inference.local_translation} />}
+
+    {local && (
+      <CapabilityNotice
+        capability={plamoLocal ? core?.inference.local_translation : core?.inference.local_llama}
+      />
+    )}
+
+    {localLlamaSelected && !localLoading && eligibleLocal.length === 0 && (
+      <small>
+        {t(
+          capability === "image_understanding"
+            ? "settings.modelAssignments.noLocalVisionModels"
+            : "settings.modelAssignments.noLocalModels",
+        )}
+      </small>
+    )}
+
+    {missingLocalRegistryEntry && (
+      <InlineAlert tone="warning" compact role="status" className="api-model-catalog-error">
+        {t("settings.modelAssignments.unavailable")}
+      </InlineAlert>
+    )}
+
+    {missingLocalModelFile && (
+      <InlineAlert tone="warning" compact role="status" className="api-model-catalog-error">
+        {t("settings.localLlama.missingBadge")}
+      </InlineAlert>
+    )}
+
     {!local && !hideBinding && <div className="field">
       <span>{t("settings.translation.profile")}</span>
       <DropdownField label={t("settings.translation.profile")} value={value.profile_id ?? ""}
         floating floatingLayer={floatingLayer} searchable disabled={disabled}
         options={[
           { value: "", label: t("settings.modelAssignments.selectProfile") },
-          ...compatible.map((profile) => ({ value: profile.id, label: profile.name, description: profile.provider_display_name })),
-          ...(unavailable ? [{ value: value.profile_id!, label: modelBindingLabel(value, profiles, ""),
+          ...cloudProfiles.map((profile) => ({ value: profile.id, label: profile.name, description: profile.provider_display_name })),
+          ...(unavailable ? [{ value: value.profile_id!, label: modelBindingLabel(value, profiles, "", localModels),
             description: t("settings.modelAssignments.unavailable") }] : []),
         ]}
         onChange={(profile_id) => {
-          const next = compatible.find((profile) => profile.id === profile_id);
+          const next = cloudProfiles.find((profile) => profile.id === profile_id);
           onChange("target_language" in value && next
             ? { ...switchTranslationProfile(value as TranslationTargetSettings, next), reasoning_control: null }
             : { ...value, profile_id: profile_id || null, model: "",
               ...("thinking_enabled" in value ? { reasoning_control: null } : {}) });
         }} />
     </div>}
-    {!local && !hideBinding && usesModels && <div className="field">
+    {!local && !hideBinding && usesCloudModels && <div className="field">
       <span>{t("settings.translation.model")}</span>
       <div className="translation-model-input-row">
         <EditableDropdownField label={t("settings.translation.model")} value={value.model}
@@ -253,12 +491,20 @@ export function ModelBindingEditor({
         {catalog.error}
       </InlineAlert>
     )}
-    {!local && usesModels && selected && !catalog.loading && !catalog.error && !models.length
+    {!local && usesCloudModels && selected && !catalog.loading && !catalog.error && !models.length
       && <small>{t("settings.apiManagement.modelsUnavailable")}</small>}
-    {!local && "thinking_enabled" in value && <ReasoningControlField provider={selected?.provider} model={value.model}
-      details={catalog.modelDetails[value.model]} thinkingEnabled={value.thinking_enabled ?? false}
-      value={value.reasoning_control} disabled={disabled || !selected} floatingLayer={floatingLayer}
-      onChange={(patch) => onChange({ ...value, ...patch })} />}
+    {(!local || (localLlamaSelected && selected)) && "thinking_enabled" in value && (
+      <ReasoningControlField
+        provider={selected?.provider}
+        model={value.model}
+        details={catalog.modelDetails[value.model]}
+        thinkingEnabled={value.thinking_enabled ?? false}
+        value={value.reasoning_control}
+        disabled={disabled || !selected}
+        floatingLayer={floatingLayer}
+        onChange={(patch) => onChange({ ...value, ...patch })}
+      />
+    )}
   </div>;
 }
 
@@ -275,19 +521,36 @@ export function ModelSelectionField({ label, dialogLabel, icon, code, value, fal
   onChange: (value: ModelChoice) => void;
 }) {
   const { t } = useTranslation();
+  const localCatalog = useLocalLlamaModels();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
   const triggerRef = useRef<HTMLButtonElement>(null);
+
   const resolved = resolveModelSelection(value, fallback);
+  const eligibleLocal = localLlamaModelsForCapability(localCatalog.models, capability);
+  const resolvedLocal = isLocalBinding(capability, resolved);
+  const resolvedPlamo = capability === "text_translation" && resolved.backend === "plamo_local";
+  const resolvedLocalModel = resolvedLocal && !resolvedPlamo
+    ? eligibleLocal.find((item) => item.id === resolved.model)
+    : undefined;
   const profile = profiles.find((item) => item.id === resolved.profile_id);
-  const unavailable = Boolean(resolved.profile_id && (!profile || !profileSupportsCapability(profile, capability)
-    || (profile.status && profile.status !== "ready")));
+  const unavailable = resolvedPlamo
+    ? false
+    : resolvedLocal
+      ? !localCatalog.loading && (!resolvedLocalModel || resolvedLocalModel.status === "missing")
+      : Boolean(resolved.profile_id && (!profile || !profileSupportsCapability(profile, capability)
+        || (profile.status && profile.status !== "ready")));
+
   const draftResolved = resolveModelSelection(draft, fallback);
-  const draftLocal = capability === "text_translation" && draftResolved.backend === "plamo_local";
+  const draftLocal = isLocalBinding(capability, draftResolved);
+  const draftPlamo = capability === "text_translation" && draftResolved.backend === "plamo_local";
   const draftProfile = profiles.find((item) => item.id === draftResolved.profile_id);
   const modelRequired = !draftLocal && (capability !== "text_translation" || draftProfile?.capabilities.supports_model_listing);
-  const canSave = draftLocal || Boolean(draftProfile && profileSupportsCapability(draftProfile, capability)
-    && (!modelRequired || draftResolved.model.trim()));
+  const canSave = draftPlamo || (draftLocal
+    ? Boolean(draftResolved.model.trim() && eligibleLocal.some((item) => item.id === draftResolved.model))
+    : Boolean(draftProfile && profileSupportsCapability(draftProfile, capability)
+      && (!modelRequired || draftResolved.model.trim())));
+
   const changeSource = (useDefaultModel: boolean) => setDraft({ ...draft, ...draftResolved, use_default_model: useDefaultModel });
   const targetTitle = dialogLabel ?? label;
   return <div className="model-selection-field">
@@ -300,8 +563,8 @@ export function ModelSelectionField({ label, dialogLabel, icon, code, value, fal
         </div>
       </div>
       <div className="model-selection-summary">
-        <span className={unavailable ? "api-model-catalog-error" : !resolved.profile_id ? "model-selection-unconfigured" : undefined}>
-          {modelBindingLabel(resolved, profiles, t("settings.apiManagement.notConfigured"))}
+        <span className={unavailable ? "api-model-catalog-error" : (!resolved.profile_id && !resolvedPlamo) ? "model-selection-unconfigured" : undefined}>
+          {modelBindingLabel(resolved, profiles, t("settings.apiManagement.notConfigured"), localCatalog.models)}
         </span>
         <div className="model-selection-badges">
           <small className={`model-selection-badge ${value.use_default_model ? "default" : "independent"}`}>
@@ -328,10 +591,11 @@ export function ModelSelectionField({ label, dialogLabel, icon, code, value, fal
           </div>
           {draft.use_default_model && <div className="model-selection-inherited-card">
             <span>{t("settings.modelAssignments.followingDefault")}</span>
-            <strong>{modelBindingLabel(fallback, profiles, t("settings.apiManagement.notConfigured"))}</strong>
+            <strong>{modelBindingLabel(fallback, profiles, t("settings.apiManagement.notConfigured"), localCatalog.models)}</strong>
           </div>}
           {(!draft.use_default_model || "thinking_enabled" in draft) && <ModelBindingEditor value={draftResolved}
-            profiles={profiles} capability={capability} hideBinding={draft.use_default_model}
+            profiles={profiles} localModels={localCatalog.models} localLoading={localCatalog.loading}
+            capability={capability} hideBinding={draft.use_default_model}
             floatingLayer="dialog" onChange={setDraft} />}
         </div>
         <div className="model-default-actions model-selection-dialog-actions">
