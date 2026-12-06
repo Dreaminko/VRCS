@@ -143,6 +143,7 @@ fn content_range_length(value: &str, offset: u64, total: u64) -> Option<u64> {
     Some(end - start + 1)
 }
 
+#[cfg(test)]
 pub(crate) async fn download_file(
     client: &reqwest::Client,
     url: reqwest::Url,

@@ -70,7 +70,7 @@ Linux GNU x86_64 的 Vulkan 构建下载对应的固定 Vulkan 运行包，包�
 Windows 构建的本地 PP-OCRv6 small 支持 ONNX Runtime DirectML，无需 CUDA 或 Vulkan SDK。`ocr.device` 默认为 `cpu`，设为 `directml` 时会优先选择高性能兼容 GPU；模型加载或推理失败后回退 CPU。回退后的 CPU 会话保持使用，直到切换推理设备或重新启动服务。`GET /api/ocr/runtime` 返回最近请求的设备、实际加载的设备和回退原因。其他平台会回退 CPU。
 
 Windows x64 与 Linux GNU x86_64 上的本地 PLaMo 翻译使用固定 `plamo-3-translate-0.8b-Q4_K_M.gguf`
-（revision `dbeb0856cb0b004b484f190bb71dd65876297013`，573,123,200 字节），
+（revision `7de4409f84a9d70e3a5e87b81e84883d49f77b58`，573,126,848 字节），
 下载后验证 SHA-256 与许可证文件；使用前须确认对应 revision 的 PLaMo Community License。
 在 API 和模型设置中下载共享 llama.cpp 运行组件与 PLaMo 模型，将翻译模型设为 Local PLaMo。
 纯 CPU、无需云端凭据；完整安装后可离线翻译。Linux 启动子进程不继承

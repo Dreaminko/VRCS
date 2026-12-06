@@ -29,7 +29,8 @@ pub(crate) use question::{
 };
 pub(crate) use qwen_models::is_supported as is_supported_qwen_package;
 pub(crate) use qwen_models::{
-    AssetSpec as ModelAssetSpec, download_file as download_model_file,
+    AssetSpec as ModelAssetSpec,
+    download_file_from_sources as download_model_file_from_sources,
     verify_file as verify_model_file, verify_file_forced as verify_model_file_forced,
 };
 pub(crate) use qwen_runtime::QwenRuntime;

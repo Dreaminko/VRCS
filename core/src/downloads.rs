@@ -8,7 +8,7 @@ use crate::config::ModelDownloadSource;
 
 // Revisions belong to each hosting service. Keep these mappings pinned to the
 // exact assets verified by the model manifests; never rewrite arbitrary URLs.
-const MIRRORS: [(&str, &str); 7] = [
+const MIRRORS: [(&str, &str); 9] = [
     (
         "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/928ab958557df9aa2ef1c93e0e83c7ad0933fae2/Qwen3-ASR-0.6B-Q8_0.gguf",
         "https://modelscope.cn/api/v1/models/ggml-org/Qwen3-ASR-0.6B-GGUF/repo?Revision=86222636b790fae434fb24c03c46fc817dfb27b2&FilePath=Qwen3-ASR-0.6B-Q8_0.gguf",
@@ -36,6 +36,14 @@ const MIRRORS: [(&str, &str); 7] = [
     (
         "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx",
         "https://modelscope.cn/api/v1/models/pipecat-ai/smart-turn-v3/repo?Revision=dd6b4b37fa45d30a8d0d56735a1727c96c11711e&FilePath=smart-turn-v3.2-cpu.onnx",
+    ),
+    (
+        "https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF/resolve/7de4409f84a9d70e3a5e87b81e84883d49f77b58/plamo-3-translate-0.8b-Q4_K_M.gguf",
+        "https://modelscope.cn/api/v1/models/pfnet/plamo-3-translate-0.8b-GGUF/repo?Revision=5c240395be9b0f3a1c34ee8db7348e53e696b6a4&FilePath=plamo-3-translate-0.8b-Q4_K_M.gguf",
+    ),
+    (
+        "https://huggingface.co/pfnet/plamo-3-translate-0.8b-GGUF/resolve/7de4409f84a9d70e3a5e87b81e84883d49f77b58/LICENSE/en",
+        "https://modelscope.cn/api/v1/models/pfnet/plamo-3-translate-0.8b-GGUF/repo?Revision=5c240395be9b0f3a1c34ee8db7348e53e696b6a4&FilePath=LICENSE/en",
     ),
 ];
 
@@ -547,6 +555,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn plamo_assets_have_pinned_modelscope_mirrors_and_respect_preferences() {
+        let sources = DownloadSources::new(Mirror);
+        for official in crate::translation::plamo_official_asset_urls() {
+            let mirror_urls = sources.urls(&official).await;
+            assert_eq!(mirror_urls.len(), 2, "{official}");
+            assert!(
+                mirror_urls[0].starts_with(
+                    "https://modelscope.cn/api/v1/models/pfnet/plamo-3-translate-0.8b-GGUF/repo?Revision=5c240395be9b0f3a1c34ee8db7348e53e696b6a4&FilePath="
+                ),
+                "{}",
+                mirror_urls[0]
+            );
+            assert_eq!(mirror_urls[1], official);
+        }
+
+        sources.set_preference(Official);
+        for official in crate::translation::plamo_official_asset_urls() {
+            assert_eq!(sources.urls(&official).await, vec![official]);
+        }
+
+        let auto = DownloadSources::new(Auto);
+        *auto.probe.lock().await = Some(Mirror);
+        for official in crate::translation::plamo_official_asset_urls() {
+            let urls = auto.urls(&official).await;
+            assert_eq!(urls.len(), 2, "{official}");
+            assert!(urls[0].starts_with("https://modelscope.cn/"), "{}", urls[0]);
+            assert_eq!(urls[1], official);
+        }
+
+        *auto.probe.lock().await = Some(Official);
+        for official in crate::translation::plamo_official_asset_urls() {
+            let urls = auto.urls(&official).await;
+            assert_eq!(urls.len(), 2, "{official}");
+            assert_eq!(urls[0], official);
+            assert!(urls[1].starts_with("https://modelscope.cn/"), "{}", urls[1]);
+        }
+    }
+
+    #[tokio::test]
     #[ignore = "requires network access to the pinned ModelScope mirrors"]
     async fn live_modelscope_mirrors_support_range_probes() {
         let client = client_builder()
@@ -555,7 +602,14 @@ mod tests {
             .build()
             .unwrap();
         for (_, mirror) in MIRRORS {
-            assert!(probe_url(&client, mirror).await.is_some(), "{mirror}");
+            if mirror.ends_with("FilePath=LICENSE/en") {
+                // Non-LFS git blobs on ModelScope return 200 OK instead of 206 Partial Content.
+                let response = client.get(mirror).send().await.unwrap();
+                assert_eq!(response.status(), reqwest::StatusCode::OK, "{mirror}");
+                assert_eq!(response.content_length(), Some(14_585), "{mirror}");
+            } else {
+                assert!(probe_url(&client, mirror).await.is_some(), "{mirror}");
+            }
         }
     }
 }
