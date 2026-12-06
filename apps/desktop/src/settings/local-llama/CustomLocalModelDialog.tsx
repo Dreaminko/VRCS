@@ -191,7 +191,6 @@ function NumericStepperField({
             type="button"
             disabled={disabled || value >= max}
             aria-label={`${label} +${step}`}
-            data-tooltip={`+${step}`}
             onClick={() => stepBy(step)}
           >
             <ChevronUp size={13} strokeWidth={2} />
@@ -200,7 +199,6 @@ function NumericStepperField({
             type="button"
             disabled={disabled || value <= min}
             aria-label={`${label} -${step}`}
-            data-tooltip={`-${step}`}
             onClick={() => stepBy(-step)}
           >
             <ChevronDown size={13} strokeWidth={2} />

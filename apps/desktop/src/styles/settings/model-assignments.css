@@ -443,6 +443,10 @@
 }
 .system-scale-input.custom-llama-stepper-input input {
   padding: 0 12px;
+  font: inherit;
+  font-size: var(--settings-text-label);
+  line-height: var(--settings-leading-label);
+  font-variant-numeric: tabular-nums;
   text-align: left;
 }
 .system-scale-input.custom-llama-stepper-input input:disabled {
