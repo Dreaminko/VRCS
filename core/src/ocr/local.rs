@@ -88,7 +88,7 @@ impl LocalOcrRuntime {
             return;
         };
         let ttl = match device {
-            OcrDevice::Directml => std::time::Duration::from_secs(180),
+            OcrDevice::Directml => std::time::Duration::from_secs(600),
             OcrDevice::Cpu => std::time::Duration::from_secs(300),
         };
         let gate = self.inference_gate.clone();
@@ -521,16 +521,18 @@ fn load_session(
             2
         } else {
             std::thread::available_parallelism()
-                .map(|n| (n.get() / 2).clamp(2, 6))
+                .map(|n| (n.get() / 2).clamp(2, 8))
                 .unwrap_or(2)
         };
+        let cpu_only = device != OcrDevice::Directml;
         let builder = Session::builder(&env)?
+            .with_optimization_level(ort::session::builder::GraphOptimizationLevel::Level3)?
             .with_intra_threads(intra_threads)?
             .with_inter_threads(1)?
             .with_parallel_execution(false)?
-            .with_intra_op_spinning(false)?
+            .with_intra_op_spinning(cpu_only)?
             .with_inter_op_spinning(false)?
-            .with_memory_pattern(false)?;
+            .with_memory_pattern(cpu_only)?;
         let mut builder = if device == OcrDevice::Directml {
             #[cfg(windows)]
             {
@@ -650,6 +652,7 @@ impl Engine {
                 Err(_) => skipped += 1,
             }
         }
+        let active_device = self.execution.active_device.unwrap_or(OcrDevice::Cpu);
         let recognizer = self
             .recognizer
             .as_mut()
@@ -659,7 +662,14 @@ impl Engine {
             .first()
             .and_then(|input| input.dtype().tensor_shape())
             .is_some_and(|shape| shape.first() == Some(&-1));
-        let batch_size = if dynamic_batch { 8 } else { 1 };
+        let bucket_widths = active_device == OcrDevice::Directml;
+        let batch_size = if !dynamic_batch {
+            1
+        } else if active_device == OcrDevice::Directml {
+            16
+        } else {
+            8
+        };
         prepared.sort_by_key(|(_, _, crop)| crop.resized_w);
         let mut decoded = Vec::with_capacity(prepared.len());
         for chunk in prepared.chunks(batch_size) {
@@ -667,11 +677,12 @@ impl Engine {
             let preparation = std::time::Instant::now();
             let batch_refs: Vec<&processors::PreparedCrop> =
                 chunk.iter().map(|(_, _, crop)| crop).collect();
-            let input = Value::from_array(processors::crop_and_rec_batch(
+            let input = Value::from_array(processors::crop_and_rec_batch_with_bucketing(
                 pixels,
                 image.width,
                 image.height,
                 &batch_refs,
+                bucket_widths,
             ))
             .map_err(|error| format!("Could not create OCR recognition input: {error}"))?;
             preparation_time += preparation.elapsed();

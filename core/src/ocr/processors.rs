@@ -45,42 +45,71 @@ pub fn det_input(rgba: &[u8], width: u32, height: u32) -> Result<Array4<f32>, St
     let (plane_b, rest) = data.split_at_mut(plane);
     let (plane_g, plane_r) = rest.split_at_mut(plane);
     let row_stride = width as usize * 4;
-    for y in 0..h {
-        let sy = (y as f32 + 0.5) * height as f32 / h as f32 - 0.5;
-        let iy = sy.floor() as isize;
-        let fy = sy - sy.floor();
-        let inv_fy = 1.0 - fy;
-        let row0 = iy.clamp(0, max_y) as usize * row_stride;
-        let row1 = (iy + 1).clamp(0, max_y) as usize * row_stride;
-        let out_row = y * w;
-        let dst_b = &mut plane_b[out_row..out_row + w];
-        let dst_g = &mut plane_g[out_row..out_row + w];
-        let dst_r = &mut plane_r[out_row..out_row + w];
-        for (x, &(x0, x1, inv_fx, fx)) in x_table.iter().enumerate() {
-            let w00 = inv_fx * inv_fy;
-            let w01 = fx * inv_fy;
-            let w10 = inv_fx * fy;
-            let w11 = fx * fy;
-            let o00 = row0 + x0;
-            let o01 = row0 + x1;
-            let o10 = row1 + x0;
-            let o11 = row1 + x1;
-            let r = rgba[o00] as f32 * w00
-                + rgba[o01] as f32 * w01
-                + rgba[o10] as f32 * w10
-                + rgba[o11] as f32 * w11;
-            let g = rgba[o00 + 1] as f32 * w00
-                + rgba[o01 + 1] as f32 * w01
-                + rgba[o10 + 1] as f32 * w10
-                + rgba[o11 + 1] as f32 * w11;
-            let b = rgba[o00 + 2] as f32 * w00
-                + rgba[o01 + 2] as f32 * w01
-                + rgba[o10 + 2] as f32 * w10
-                + rgba[o11 + 2] as f32 * w11;
-            dst_b[x] = b.round().mul_add(scale[0], bias[0]);
-            dst_g[x] = g.round().mul_add(scale[1], bias[1]);
-            dst_r[x] = r.round().mul_add(scale[2], bias[2]);
-        }
+    let fill_rows =
+        |y_start: usize, dst_b_rows: &mut [f32], dst_g_rows: &mut [f32], dst_r_rows: &mut [f32]| {
+            let row_count = dst_b_rows.len() / w;
+            for local_y in 0..row_count {
+                let y = y_start + local_y;
+                let sy = (y as f32 + 0.5) * height as f32 / h as f32 - 0.5;
+                let iy = sy.floor() as isize;
+                let fy = sy - sy.floor();
+                let inv_fy = 1.0 - fy;
+                let row0 = iy.clamp(0, max_y) as usize * row_stride;
+                let row1 = (iy + 1).clamp(0, max_y) as usize * row_stride;
+                let out_row = local_y * w;
+                let dst_b = &mut dst_b_rows[out_row..out_row + w];
+                let dst_g = &mut dst_g_rows[out_row..out_row + w];
+                let dst_r = &mut dst_r_rows[out_row..out_row + w];
+                for (x, &(x0, x1, inv_fx, fx)) in x_table.iter().enumerate() {
+                    let w00 = inv_fx * inv_fy;
+                    let w01 = fx * inv_fy;
+                    let w10 = inv_fx * fy;
+                    let w11 = fx * fy;
+                    let o00 = row0 + x0;
+                    let o01 = row0 + x1;
+                    let o10 = row1 + x0;
+                    let o11 = row1 + x1;
+                    let r = rgba[o00] as f32 * w00
+                        + rgba[o01] as f32 * w01
+                        + rgba[o10] as f32 * w10
+                        + rgba[o11] as f32 * w11;
+                    let g = rgba[o00 + 1] as f32 * w00
+                        + rgba[o01 + 1] as f32 * w01
+                        + rgba[o10 + 1] as f32 * w10
+                        + rgba[o11 + 1] as f32 * w11;
+                    let b = rgba[o00 + 2] as f32 * w00
+                        + rgba[o01 + 2] as f32 * w01
+                        + rgba[o10 + 2] as f32 * w10
+                        + rgba[o11 + 2] as f32 * w11;
+                    dst_b[x] = b.round().mul_add(scale[0], bias[0]);
+                    dst_g[x] = g.round().mul_add(scale[1], bias[1]);
+                    dst_r[x] = r.round().mul_add(scale[2], bias[2]);
+                }
+            }
+        };
+    let workers = if h >= 256 {
+        std::thread::available_parallelism()
+            .map(|n| n.get().clamp(1, 4))
+            .unwrap_or(1)
+    } else {
+        1
+    };
+    if workers <= 1 {
+        fill_rows(0, plane_b, plane_g, plane_r);
+    } else {
+        let rows_per_chunk = h.div_ceil(workers);
+        let floats_per_chunk = rows_per_chunk * w;
+        std::thread::scope(|scope| {
+            for (chunk_idx, ((b_chunk, g_chunk), r_chunk)) in plane_b
+                .chunks_mut(floats_per_chunk)
+                .zip(plane_g.chunks_mut(floats_per_chunk))
+                .zip(plane_r.chunks_mut(floats_per_chunk))
+                .enumerate()
+            {
+                let y_start = chunk_idx * rows_per_chunk;
+                scope.spawn(move || fill_rows(y_start, b_chunk, g_chunk, r_chunk));
+            }
+        });
     }
     Ok(input)
 }
@@ -276,14 +305,38 @@ pub(super) fn prepare_rec_crop(
     })
 }
 
+#[cfg(test)]
 pub(super) fn crop_and_rec_batch(
     rgba: &[u8],
     width: u32,
     height: u32,
     crops: &[&PreparedCrop],
 ) -> Array4<f32> {
+    crop_and_rec_batch_with_bucketing(rgba, width, height, crops, false)
+}
+
+fn bucket_rec_width(max_w: usize, bucket_widths: bool) -> usize {
+    if bucket_widths {
+        const BUCKETS: [usize; 5] = [320, 640, 1280, 2560, 3200];
+        BUCKETS
+            .iter()
+            .copied()
+            .find(|&bucket| max_w <= bucket)
+            .unwrap_or(3200)
+    } else {
+        max_w.max(320).next_multiple_of(32).min(3200)
+    }
+}
+
+pub(super) fn crop_and_rec_batch_with_bucketing(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    crops: &[&PreparedCrop],
+    bucket_widths: bool,
+) -> Array4<f32> {
     let max_w = crops.iter().map(|c| c.resized_w).max().unwrap_or(1);
-    let input_w = max_w.max(320).next_multiple_of(32).min(3200);
+    let input_w = bucket_rec_width(max_w, bucket_widths);
     let mut input = Array4::zeros((crops.len(), 3, 48, input_w));
     let data = input.as_slice_mut().expect("OCR input is contiguous");
     let plane = 48 * input_w;
@@ -291,9 +344,8 @@ pub(super) fn crop_and_rec_batch(
     let img_w = width as usize;
     let img_h = height as usize;
 
-    for (b, crop) in crops.iter().enumerate() {
-        let base = b * batch_stride;
-        let (plane0, rest) = data[base..base + batch_stride].split_at_mut(plane);
+    let fill_crop = |crop: &PreparedCrop, slot: &mut [f32]| {
+        let (plane0, rest) = slot.split_at_mut(plane);
         let (plane1, plane2) = rest.split_at_mut(plane);
         let (crop_w, crop_h) = if crop.rotated {
             (crop.h, crop.w)
@@ -347,6 +399,33 @@ pub(super) fn crop_and_rec_batch(
                 dst2[x] = color[0].round().clamp(0.0, 255.0) / 127.5 - 1.0;
             }
         }
+    };
+
+    let workers = if crops.len() >= 4 {
+        std::thread::available_parallelism()
+            .map(|n| n.get().clamp(1, 4))
+            .unwrap_or(1)
+    } else {
+        1
+    };
+    if workers <= 1 {
+        for (crop, slot) in crops.iter().zip(data.chunks_mut(batch_stride)) {
+            fill_crop(crop, slot);
+        }
+    } else {
+        let crops_per_worker = crops.len().div_ceil(workers);
+        std::thread::scope(|scope| {
+            for (crop_group, slot_group) in crops
+                .chunks(crops_per_worker)
+                .zip(data.chunks_mut(crops_per_worker * batch_stride))
+            {
+                scope.spawn(move || {
+                    for (crop, slot) in crop_group.iter().zip(slot_group.chunks_mut(batch_stride)) {
+                        fill_crop(crop, slot);
+                    }
+                });
+            }
+        });
     }
     input
 }
@@ -366,17 +445,16 @@ pub fn ctc_decode(
     for row in prob.chunks_exact(classes) {
         let mut best = 0;
         let mut best_value = row[0];
-        if !best_value.is_finite() {
-            return Err("Invalid OCR recognizer output or dictionary".into());
-        }
+        let mut finite_acc = best_value * 0.0;
         for (id, &value) in row.iter().enumerate().skip(1) {
-            if !value.is_finite() {
-                return Err("Invalid OCR recognizer output or dictionary".into());
-            }
+            finite_acc += value * 0.0;
             if value > best_value {
                 best = id;
                 best_value = value;
             }
+        }
+        if !finite_acc.is_finite() || !best_value.is_finite() {
+            return Err("Invalid OCR recognizer output or dictionary".into());
         }
         if best != 0 && best != previous {
             text.push_str(&characters[best]);
@@ -915,5 +993,42 @@ mod tests {
             "expected sub-pixel coordinates, got {:?}",
             boxes[0]
         );
+    }
+
+    #[test]
+    fn ctc_decode_rejects_non_finite_values_and_buckets_rec_widths() {
+        let chars = ["", "a", "b"].map(String::from);
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(ctc_decode(&[0.5, 0.2, bad], 1, 3, &chars).is_err());
+            assert!(ctc_decode(&[bad, 0.2, 0.5], 1, 3, &chars).is_err());
+        }
+        assert_eq!(bucket_rec_width(100, true), 320);
+        assert_eq!(bucket_rec_width(321, true), 640);
+        assert_eq!(bucket_rec_width(1280, true), 1280);
+        assert_eq!(bucket_rec_width(1281, true), 2560);
+        assert_eq!(bucket_rec_width(3100, true), 3200);
+        assert_eq!(bucket_rec_width(321, false), 352);
+    }
+
+    #[test]
+    fn parallel_det_and_rec_batches_produce_valid_outputs() {
+        let img = solid_image(640, 480, [10, 20, 30, 255]);
+        let det = det_input(&img, 640, 480).unwrap();
+        assert_eq!(det.shape()[0..2], [1, 3]);
+        assert!(det.shape()[2] >= 736);
+
+        let crops: Vec<PreparedCrop> = (0..5)
+            .map(|_| {
+                prepare_rec_crop(
+                    640,
+                    480,
+                    [[10.0, 10.0], [210.0, 10.0], [210.0, 40.0], [10.0, 40.0]],
+                )
+                .unwrap()
+            })
+            .collect();
+        let refs: Vec<&PreparedCrop> = crops.iter().collect();
+        let batch = crop_and_rec_batch_with_bucketing(&img, 640, 480, &refs, true);
+        assert_eq!(batch.shape(), &[5, 3, 48, 320]);
     }
 }

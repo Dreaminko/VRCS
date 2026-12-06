@@ -95,10 +95,35 @@ pub fn encode_png(image: &Image) -> Result<Vec<u8>, String> {
         let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
         let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
         writer
             .write_image_data(&image.pixels)
             .map_err(|e| e.to_string())?;
+    }
+    Ok(bytes)
+}
+
+pub fn encode_rgb_png(image: &Image) -> Result<Vec<u8>, String> {
+    let expected = (image.width as usize)
+        .checked_mul(image.height as usize)
+        .and_then(|n| n.checked_mul(4));
+    if image.width == 0 || image.height == 0 || expected != Some(image.pixels.len()) {
+        return Err("capture.invalid_frame".into());
+    }
+    let rgb_len = image.width as usize * image.height as usize * 3;
+    let mut rgb = Vec::with_capacity(rgb_len);
+    for px in image.pixels.as_chunks::<4>().0 {
+        rgb.extend_from_slice(&px[..3]);
+    }
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        writer.write_image_data(&rgb).map_err(|e| e.to_string())?;
     }
     Ok(bytes)
 }
@@ -122,5 +147,26 @@ mod tests {
         assert_eq!((decoded.width, decoded.height), (2, 2));
         assert_eq!(decoded.pixels, image.pixels);
         assert!(decode_png(b"not a png").is_err());
+    }
+
+    #[test]
+    fn encode_rgb_png_strips_alpha_and_decodes_cleanly() {
+        let image = Image {
+            width: 2,
+            height: 2,
+            pixels: vec![
+                10, 20, 30, 12, 40, 50, 60, 128, //
+                70, 80, 90, 255, 100, 110, 120, 0,
+            ],
+        };
+        let encoded = encode_rgb_png(&image).unwrap();
+        let decoded = decode_png(&encoded).unwrap();
+        assert_eq!(
+            decoded.pixels,
+            vec![
+                10, 20, 30, 255, 40, 50, 60, 255, //
+                70, 80, 90, 255, 100, 110, 120, 255,
+            ]
+        );
     }
 }

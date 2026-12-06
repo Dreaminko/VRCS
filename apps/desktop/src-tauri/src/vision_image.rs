@@ -1,4 +1,4 @@
-use crate::desktop_capture::image::{Image, encode_png};
+use crate::desktop_capture::image::{Image, encode_rgb_png};
 
 pub(crate) trait ImageSource {
     fn dimensions(&self) -> (u32, u32);
@@ -51,30 +51,56 @@ pub(crate) fn resize(source: &impl ImageSource, max_edge: u32) -> Image {
     let sh = source_height as usize;
     let dw = width as usize;
     let dh = height as usize;
+    let mut horiz = vec![0u8; dw * sh * 4];
+    let x_ranges: Vec<(usize, usize)> = (0..dw)
+        .map(|x| {
+            let x0 = (x * sw) / dw;
+            let x1 = (((x + 1) * sw).div_ceil(dw)).min(sw).max(x0 + 1);
+            (x0, x1)
+        })
+        .collect();
+    for y in 0..sh {
+        let src_row = &src[y * sw * 4..(y + 1) * sw * 4];
+        let dst_row = &mut horiz[y * dw * 4..(y + 1) * dw * 4];
+        for (x, &(x0, x1)) in x_ranges.iter().enumerate() {
+            let count = (x1 - x0) as u32;
+            let half = count / 2;
+            let mut sum = [0u32; 4];
+            for sx in x0..x1 {
+                let idx = sx * 4;
+                sum[0] += src_row[idx] as u32;
+                sum[1] += src_row[idx + 1] as u32;
+                sum[2] += src_row[idx + 2] as u32;
+                sum[3] += src_row[idx + 3] as u32;
+            }
+            let dst = x * 4;
+            dst_row[dst] = ((sum[0] + half) / count) as u8;
+            dst_row[dst + 1] = ((sum[1] + half) / count) as u8;
+            dst_row[dst + 2] = ((sum[2] + half) / count) as u8;
+            dst_row[dst + 3] = ((sum[3] + half) / count) as u8;
+        }
+    }
     let mut pixels = vec![0u8; dw * dh * 4];
     for y in 0..dh {
         let y0 = (y * sh) / dh;
         let y1 = (((y + 1) * sh).div_ceil(dh)).min(sh).max(y0 + 1);
+        let count = (y1 - y0) as u32;
+        let half = count / 2;
+        let dst_row = &mut pixels[y * dw * 4..(y + 1) * dw * 4];
         for x in 0..dw {
-            let x0 = (x * sw) / dw;
-            let x1 = (((x + 1) * sw).div_ceil(dw)).min(sw).max(x0 + 1);
-            let mut sum = [0u64; 4];
-            let count = ((x1 - x0) * (y1 - y0)) as u64;
+            let mut sum = [0u32; 4];
             for sy in y0..y1 {
-                let row = sy * sw * 4;
-                for sx in x0..x1 {
-                    let idx = row + sx * 4;
-                    sum[0] += src[idx] as u64;
-                    sum[1] += src[idx + 1] as u64;
-                    sum[2] += src[idx + 2] as u64;
-                    sum[3] += src[idx + 3] as u64;
-                }
+                let idx = (sy * dw + x) * 4;
+                sum[0] += horiz[idx] as u32;
+                sum[1] += horiz[idx + 1] as u32;
+                sum[2] += horiz[idx + 2] as u32;
+                sum[3] += horiz[idx + 3] as u32;
             }
-            let dst = (y * dw + x) * 4;
-            let half = count / 2;
-            for c in 0..4 {
-                pixels[dst + c] = ((sum[c] + half) / count) as u8;
-            }
+            let dst = x * 4;
+            dst_row[dst] = ((sum[0] + half) / count) as u8;
+            dst_row[dst + 1] = ((sum[1] + half) / count) as u8;
+            dst_row[dst + 2] = ((sum[2] + half) / count) as u8;
+            dst_row[dst + 3] = ((sum[3] + half) / count) as u8;
         }
     }
     Image {
@@ -102,7 +128,7 @@ pub(crate) fn prepare_image(
         resize(&image, max_edge)
     };
     loop {
-        let bytes = encode_png(&image)?;
+        let bytes = encode_rgb_png(&image)?;
         if bytes.len() <= config.image_max_bytes {
             return Ok(bytes);
         }

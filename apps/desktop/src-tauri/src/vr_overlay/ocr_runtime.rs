@@ -37,6 +37,7 @@ use vrcs_core::{
 enum Update {
     Anchor(u64, Option<VisionAnchor>),
     Phase(u64, Phase),
+    Geometry(u64, Box<super::ocr_plane::Geometry>),
     Finished(u64, Result<OcrFrame, String>),
 }
 
@@ -1046,8 +1047,14 @@ impl OcrRuntime {
         if capture_requested {
             backend.hide(OverlayKind::OcrProgress);
             let started = std::time::Instant::now();
+            let capture_mode =
+                if config.display_mode == VrOcrDisplayMode::Stereo || self.selection.is_some() {
+                    VrOcrDisplayMode::Stereo
+                } else {
+                    VrOcrDisplayMode::Wrist
+                };
             let capture_config = VrOcrConfig {
-                display_mode: VrOcrDisplayMode::Stereo,
+                display_mode: capture_mode,
                 ..config.clone()
             };
             backend.begin_ocr_capture(&capture_config, self.selection.as_ref())?;
@@ -1096,6 +1103,9 @@ impl OcrRuntime {
                         Phase::Recognizing => OcrState::Recognizing,
                         Phase::Translating => OcrState::Translating,
                     }
+                }
+                Update::Geometry(id, geometry) if id == self.status.scan_id => {
+                    self.plane_renderer.set_geometry(*geometry);
                 }
                 Update::Finished(id, result) if id == self.status.scan_id => {
                     self.sync_pipeline();
@@ -1397,7 +1407,10 @@ impl OcrRuntime {
     fn next_current_update(&mut self) -> Option<Update> {
         while let Ok(update) = self.receiver.try_recv() {
             let id = match &update {
-                Update::Anchor(id, _) | Update::Phase(id, _) | Update::Finished(id, _) => *id,
+                Update::Anchor(id, _)
+                | Update::Phase(id, _)
+                | Update::Geometry(id, _)
+                | Update::Finished(id, _) => *id,
             };
             if id == self.status.scan_id && self.capture.is_some() {
                 return Some(update);
@@ -1868,6 +1881,25 @@ impl OcrRuntime {
                 success = result.is_ok(),
                 "OCR worker finished"
             );
+            if let Ok(frame) = &result
+                && settings.ocr().display_mode == VrOcrDisplayMode::Stereo
+                && capture.eyes.len() >= 2
+                && !frame.blocks[0].is_empty()
+            {
+                let cap = capture.clone();
+                let blocks = frame.blocks[0].clone();
+                if let Ok(Some(geometry)) = tokio::task::spawn_blocking(move || {
+                    let eyes_arr: &[super::ocr_capture::EyeCapture; 2] =
+                        cap.eyes.as_slice().try_into().ok()?;
+                    Some(Box::new(super::ocr_plane::Geometry::build(
+                        eyes_arr, &blocks,
+                    )))
+                })
+                .await
+                {
+                    let _ = sender.send(Update::Geometry(id, geometry)).await;
+                }
+            }
             let _ = sender.send(Update::Finished(id, result)).await;
         }));
         Ok(())

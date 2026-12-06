@@ -73,7 +73,7 @@ struct PlaneSpec {
     block_indices: Vec<usize>,
 }
 
-struct Geometry {
+pub(super) struct Geometry {
     eyes: [EyeCapture; 2],
     sources: Vec<(TextBlock, Vec<TextBlock>)>,
     planes: Vec<PlaneSpec>,
@@ -81,6 +81,10 @@ struct Geometry {
 }
 
 impl Geometry {
+    pub(super) fn build(eyes: &[EyeCapture; 2], blocks: &[TranslatedBlock]) -> Self {
+        Self::new(eyes, blocks)
+    }
+
     fn matches(&self, eyes: &[EyeCapture; 2], blocks: &[TranslatedBlock]) -> bool {
         self.eyes.iter().zip(eyes).all(|(a, b)| {
             a.image.width == b.image.width
@@ -154,6 +158,10 @@ impl Geometry {
 }
 
 impl PlaneRenderer {
+    pub(super) fn set_geometry(&mut self, geometry: Geometry) {
+        self.geometry = Some(geometry);
+    }
+
     pub fn render(
         &mut self,
         eyes: &[EyeCapture; 2],

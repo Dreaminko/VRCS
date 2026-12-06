@@ -138,18 +138,22 @@ impl Device {
         if left >= right || top >= bottom || right > desc.Width || bottom > desc.Height {
             return Err("Invalid mirror capture region".into());
         }
-        desc.Width = right - left;
-        desc.Height = bottom - top;
-        desc.MipLevels = 1;
-        desc.Usage = D3D11_USAGE_STAGING;
-        desc.BindFlags = 0;
-        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
-        desc.MiscFlags = 0;
+        let copy_w = right - left;
+        let copy_h = bottom - top;
         let format = desc.Format.0 as u32;
         let slot = self.staging.get_mut(eye).ok_or("Invalid capture eye")?;
         if slot.as_ref().is_none_or(|cached| {
-            cached.width != desc.Width || cached.height != desc.Height || cached.format != format
+            cached.width < copy_w || cached.height < copy_h || cached.format != format
         }) {
+            let alloc_w = slot.as_ref().map_or(copy_w, |c| copy_w.max(c.width));
+            let alloc_h = slot.as_ref().map_or(copy_h, |c| copy_h.max(c.height));
+            desc.Width = alloc_w;
+            desc.Height = alloc_h;
+            desc.MipLevels = 1;
+            desc.Usage = D3D11_USAGE_STAGING;
+            desc.BindFlags = 0;
+            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+            desc.MiscFlags = 0;
             let mut staging = None;
             unsafe { self.device.CreateTexture2D(&desc, None, Some(&mut staging)) }.map_err(
                 |e| format!("Create mirror staging texture failed: 0x{:08x}", e.code().0),
@@ -157,8 +161,8 @@ impl Device {
             let staging = staging.ok_or("Create mirror staging texture returned null")?;
             *slot = Some(Rc::new(StagingTexture {
                 texture: staging,
-                width: desc.Width,
-                height: desc.Height,
+                width: alloc_w,
+                height: alloc_h,
                 format,
             }));
         }
@@ -214,14 +218,22 @@ impl Device {
                 ));
             }
         }
-        if mapped.pData.is_null() || mapped.RowPitch < staging.width * 4 {
+        let copy_w = readback.bounds[2].saturating_sub(readback.bounds[0]);
+        let copy_h = readback.bounds[3].saturating_sub(readback.bounds[1]);
+        if mapped.pData.is_null()
+            || copy_w == 0
+            || copy_h == 0
+            || copy_w > staging.width
+            || copy_h > staging.height
+            || mapped.RowPitch < copy_w * 4
+        {
             unsafe { self.context.Unmap(&staging.texture, 0) };
             return Err("Invalid mapped mirror row pitch".into());
         }
-        let row_bytes = staging.width as usize * 4;
-        let mut pixels = vec![0u8; row_bytes * staging.height as usize];
+        let row_bytes = copy_w as usize * 4;
+        let mut pixels = vec![0u8; row_bytes * copy_h as usize];
         let bgra = readback.bgra;
-        for row in 0..staging.height as usize {
+        for row in 0..copy_h as usize {
             let data = unsafe {
                 std::slice::from_raw_parts(
                     mapped
@@ -254,8 +266,8 @@ impl Device {
         }
         unsafe { self.context.Unmap(&staging.texture, 0) };
         Ok(Some(Texture {
-            width: staging.width,
-            height: staging.height,
+            width: copy_w,
+            height: copy_h,
             pixels,
         }))
     }
