@@ -487,6 +487,7 @@ pub(super) fn thinking_control(behavior: OpenAiProtocolBehavior, model: &str) ->
                 ThinkingControl::Unsupported
             }
         }
+        OpenAiProtocolBehavior::LlamaCpp => ThinkingControl::DisableSupported,
         OpenAiProtocolBehavior::Standard => ThinkingControl::Unsupported,
     }
 }
@@ -523,6 +524,12 @@ pub(super) fn apply_chat_completion_reasoning(
                 body["enable_thinking"] = json!(enabled);
             }
         }
+        OpenAiProtocolBehavior::LlamaCpp => {
+            body["chat_template_kwargs"] = json!({ "enable_thinking": enabled });
+            if !enabled {
+                body["reasoning_effort"] = json!("none");
+            }
+        }
         OpenAiProtocolBehavior::Standard => {}
     }
 }
@@ -531,11 +538,12 @@ pub(super) fn should_filter_inline_reasoning(
     behavior: OpenAiProtocolBehavior,
     model: &str,
 ) -> bool {
-    behavior == OpenAiProtocolBehavior::Groq
-        && matches!(
-            normalized_model(model),
-            "qwen/qwen3.6-27b" | "qwen/qwen3.8-27b" | "minimaxai/minimax-m2.7"
-        )
+    behavior == OpenAiProtocolBehavior::LlamaCpp
+        || (behavior == OpenAiProtocolBehavior::Groq
+            && matches!(
+                normalized_model(model),
+                "qwen/qwen3.6-27b" | "qwen/qwen3.8-27b" | "minimaxai/minimax-m2.7"
+            ))
 }
 
 pub(super) fn sanitize_response_text(
@@ -1137,5 +1145,44 @@ mod tests {
         assert_eq!(filter.push("nk>Visible"), "Visible");
         assert_eq!(filter.push(" answer"), " answer");
         assert_eq!(filter.finish(), "");
+    }
+
+    #[test]
+    fn llama_cpp_reasoning_controls_thinking_and_strips_inline_tags() {
+        assert_eq!(
+            thinking_control(OpenAiProtocolBehavior::LlamaCpp, "local-model"),
+            ThinkingControl::DisableSupported
+        );
+
+        let mut disabled = json!({});
+        apply_chat_completion_reasoning(
+            &mut disabled,
+            OpenAiProtocolBehavior::LlamaCpp,
+            "local-model",
+            false,
+            false,
+        );
+        assert_eq!(disabled["chat_template_kwargs"]["enable_thinking"], false);
+        assert_eq!(disabled["reasoning_effort"], "none");
+
+        let mut enabled = json!({});
+        apply_chat_completion_reasoning(
+            &mut enabled,
+            OpenAiProtocolBehavior::LlamaCpp,
+            "local-model",
+            true,
+            false,
+        );
+        assert_eq!(enabled["chat_template_kwargs"]["enable_thinking"], true);
+        assert!(enabled.get("reasoning_effort").is_none());
+
+        assert_eq!(
+            sanitize_response_text(
+                OpenAiProtocolBehavior::LlamaCpp,
+                "local-model",
+                "<think>internal thoughts</think>OK"
+            ),
+            "OK"
+        );
     }
 }

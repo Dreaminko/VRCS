@@ -678,6 +678,10 @@ pub(crate) fn launch_args(
     threads: usize,
     options: &LocalLlamaOptions,
 ) -> Vec<OsString> {
+    let parallel = options.parallel.clamp(1, 4);
+    let total_ctx = u64::from(options.ctx_size)
+        .saturating_mul(u64::from(parallel))
+        .min(131_072);
     let mut args = vec![
         "--model".into(),
         model.as_os_str().into(),
@@ -691,9 +695,9 @@ pub(crate) fn launch_args(
         "--cors-origins".into(),
         "localhost".into(),
         "--ctx-size".into(),
-        options.ctx_size.to_string().into(),
+        total_ctx.to_string().into(),
         "--parallel".into(),
-        options.parallel.clamp(1, 4).to_string().into(),
+        parallel.to_string().into(),
         "--threads".into(),
         threads.to_string().into(),
         "--threads-batch".into(),
@@ -819,12 +823,15 @@ mod tests {
         assert!(cpu.windows(2).any(|w| w == ["--mmproj", "mmproj.gguf"]));
         assert!(cpu.windows(2).any(|w| w == ["--device", "none"]));
         assert!(cpu.windows(2).any(|w| w == ["--gpu-layers", "0"]));
+        assert!(cpu.windows(2).any(|w| w == ["--ctx-size", "4096"]));
+        assert!(cpu.windows(2).any(|w| w == ["--parallel", "1"]));
         assert!(cpu.windows(2).any(|w| w == ["--reasoning-format", "none"]));
         assert!(cpu.contains(&"--no-mmproj-offload".into()));
         assert!(cpu.contains(&"--jinja".into()));
         assert!(!cpu.contains(&"--api-key".into()));
 
         opts.reasoning_format = "auto".into();
+        opts.parallel = 2;
         let gpu = launch_args(
             Path::new("model.gguf"),
             None,
@@ -838,6 +845,8 @@ mod tests {
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect::<Vec<_>>();
         assert!(!gpu.iter().any(|a| a == "--reasoning-format"));
+        assert!(gpu.windows(2).any(|w| w == ["--ctx-size", "8192"]));
+        assert!(gpu.windows(2).any(|w| w == ["--parallel", "2"]));
         if cfg!(feature = "vulkan") {
             assert!(gpu.windows(2).any(|w| w == ["--gpu-layers", "all"]));
         } else {

@@ -302,6 +302,7 @@ pub enum OpenAiProtocolBehavior {
     DeepSeek,
     Groq,
     Mimo,
+    LlamaCpp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -474,7 +475,7 @@ const QWEN_CLOUD_SERVICES: &[ProviderServiceDefinition] = &[
 ];
 
 const ALIBABA_TOKEN_PLAN_SERVICES: &[ProviderServiceDefinition] = &[
-    text_service(
+    multimodal_service(
         "alibaba_token_plan_chat_completions",
         "Token Plan Chat Completions",
         ServiceAdapter::OpenAiChatCompletions {
@@ -2118,10 +2119,26 @@ mod tests {
         );
 
         assert_eq!(provider.services.len(), 2);
+        assert!(provider.capabilities.supports_image_understanding);
         assert!(
             provider.services[0]
                 .capabilities
                 .contains(&CAPABILITY_TEXT_GENERATION)
+        );
+        assert!(
+            provider.services[0]
+                .capabilities
+                .contains(&CAPABILITY_IMAGE_UNDERSTANDING)
+        );
+        let image_profile = profile(
+            ALIBABA_TOKEN_PLAN_PROVIDER,
+            &[CAPABILITY_IMAGE_UNDERSTANDING],
+        );
+        let resolved_image =
+            resolve_profile_capability(&image_profile, CAPABILITY_IMAGE_UNDERSTANDING).unwrap();
+        assert_eq!(
+            resolved_image.service.id,
+            "alibaba_token_plan_chat_completions"
         );
         let realtime = provider
             .services

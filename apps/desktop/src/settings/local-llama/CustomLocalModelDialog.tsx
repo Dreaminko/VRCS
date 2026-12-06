@@ -24,7 +24,7 @@ const DEFAULT_OPTIONS: LocalLlamaOptions = {
   device: "auto",
   gpu_layers: -1,
   ctx_size: 4096,
-  parallel: 2,
+  parallel: 1,
   threads: null,
   jinja: true,
   reasoning_format: "auto",

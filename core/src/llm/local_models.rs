@@ -39,7 +39,7 @@ impl Default for LocalLlamaOptions {
             device: "auto".into(),
             gpu_layers: -1,
             ctx_size: 4096,
-            parallel: 2,
+            parallel: 1,
             threads: None,
             jinja: true,
             reasoning_format: "auto".into(),

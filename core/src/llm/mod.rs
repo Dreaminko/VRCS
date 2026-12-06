@@ -506,7 +506,7 @@ impl LlmClient {
                 &conn.token,
                 request,
                 "Local llama.cpp",
-                OpenAiProtocolBehavior::Standard,
+                OpenAiProtocolBehavior::LlamaCpp,
                 None,
                 on_progress,
             )
@@ -574,7 +574,7 @@ impl LlmClient {
                     request,
                     bytes,
                     "Local llama.cpp",
-                    OpenAiProtocolBehavior::Standard,
+                    OpenAiProtocolBehavior::LlamaCpp,
                     None,
                     on_progress,
                 )
@@ -587,7 +587,7 @@ impl LlmClient {
                     &conn.token,
                     request,
                     "Local llama.cpp",
-                    OpenAiProtocolBehavior::Standard,
+                    OpenAiProtocolBehavior::LlamaCpp,
                     None,
                     on_progress,
                 )
