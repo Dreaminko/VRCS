@@ -334,7 +334,16 @@
   line-height: var(--settings-leading-copy);
 }
 .custom-llama-path-row { display: flex; min-width: 0; align-items: center; gap: 8px; }
-.custom-llama-path-row input { flex: 1; min-width: 0; font: 12px var(--font-mono); }
+.custom-llama-path-row input { flex: 1; min-width: 0; }
+.custom-llama-path-row input:not(:placeholder-shown) {
+  font-family: var(--font-mono), var(--font-ui);
+  font-size: 12px;
+}
+.custom-llama-dialog-form input::placeholder {
+  color: var(--text-quiet);
+  font: inherit;
+  opacity: 1;
+}
 .custom-llama-path-row .secondary-button { flex: none; min-height: var(--settings-control-height); }
 .custom-llama-meta-card {
   display: grid;
