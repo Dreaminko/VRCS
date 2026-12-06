@@ -2165,6 +2165,12 @@
         "unload": "モデルをアンロード",
         "emptyTitle": "カスタム GGUF モデルが未登録です",
         "emptyDescription": "ローカルの .gguf ファイルをそのまま参照し、llama.cpp 経由で汎用テキスト・翻訳・ビジョンタスクに利用できます。",
+        "runtimeTitle": "llama.cpp ランタイムコンポーネント",
+        "runtimeMissing": "共有 llama.cpp ランタイムが未インストールです。カスタム GGUF モデルを実行する前にダウンロードしてください。",
+        "runtimeUpdate": "このバージョンでは新しい共有 llama.cpp ランタイムが必要です。更新してからカスタム GGUF モデルをご利用ください。",
+        "loadingBadge": "読み込み中",
+        "mmprojBadge": "ビジョン (mmproj)",
+        "mmprojRequiredHint": "画像理解を有効にするには上の欄で mmproj GGUF ファイルを指定してください。",
         "missingBadge": "ファイル未検出",
         "testAction": "モデルをテスト",
         "loadAction": "モデルを読み込む",
@@ -2203,7 +2209,8 @@
           "reasoningNone": "無効",
           "timeoutSeconds": "リクエストタイムアウト（秒）",
           "idleUnloadSeconds": "アイドル時自動アンロード（秒、0 = 無効）",
-          "jinja": "Jinja チャットテンプレートを有効化"
+          "jinja": "Jinja チャットテンプレートを有効化",
+          "jinjaDescription": "GGUF に埋め込まれた Jinja テンプレートやツール呼び出し形式を使用します。"
         },
         "validation": {
           "modelRequired": "先に .gguf モデルファイルを選択してください。"

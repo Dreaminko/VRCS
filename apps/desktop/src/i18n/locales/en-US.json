@@ -2165,6 +2165,12 @@
         "unload": "Unload model",
         "emptyTitle": "No custom GGUF models imported",
         "emptyDescription": "Reference local .gguf files in place to use them for general text, translation, or vision tasks via llama.cpp.",
+        "runtimeTitle": "llama.cpp runtime components",
+        "runtimeMissing": "The shared llama.cpp runtime is not installed. Download it before running custom GGUF models.",
+        "runtimeUpdate": "A newer shared llama.cpp runtime is required for this version. Update to continue using custom GGUF models.",
+        "loadingBadge": "Loading",
+        "mmprojBadge": "Vision (mmproj)",
+        "mmprojRequiredHint": "Attach an mmproj GGUF file above to enable image understanding.",
         "missingBadge": "File missing",
         "testAction": "Test model",
         "loadAction": "Load model",
@@ -2203,7 +2209,8 @@
           "reasoningNone": "Disabled",
           "timeoutSeconds": "Request timeout (s)",
           "idleUnloadSeconds": "Idle unload (s, 0 = off)",
-          "jinja": "Enable Jinja chat template"
+          "jinja": "Enable Jinja chat template",
+          "jinjaDescription": "Required for tool calling and structured chat templates embedded in GGUF."
         },
         "validation": {
           "modelRequired": "Choose a .gguf model file first."

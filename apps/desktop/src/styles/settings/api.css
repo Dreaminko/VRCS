@@ -256,6 +256,7 @@
 }
 .api-profile-capability-row:last-child { border-bottom: 0; }
 .api-profile-capability-row.required { background: var(--primary-softer); }
+.api-profile-capability-row.is-disabled { opacity: 0.62; }
 .api-profile-capability-icon {
   display: grid;
   width: 34px;

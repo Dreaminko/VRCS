@@ -21,6 +21,10 @@ export function ApiCapabilitySelector({
   enabled,
   disabled,
   requiredCapability,
+  disabledCapabilities,
+  descriptions,
+  legend,
+  description,
   onToggle,
   tests,
   children,
@@ -29,6 +33,10 @@ export function ApiCapabilitySelector({
   enabled: ApiCapability[];
   disabled: boolean;
   requiredCapability?: ApiCapability;
+  disabledCapabilities?: ApiCapability[];
+  descriptions?: Partial<Record<ApiCapability, string>>;
+  legend?: string;
+  description?: string;
   onToggle: (capability: ApiCapability) => void;
   tests?: ApiCapabilityTests;
   children?: ReactNode;
@@ -38,17 +46,18 @@ export function ApiCapabilitySelector({
 
   return (
     <fieldset className="api-profile-capabilities">
-      <legend>{t("settings.apiManagement.capabilities.label")}</legend>
-      <p>{t("settings.apiManagement.capabilities.description")}</p>
+      <legend>{legend ?? t("settings.apiManagement.capabilities.label")}</legend>
+      <p>{description ?? t("settings.apiManagement.capabilities.description")}</p>
       <div className="api-profile-capability-list">
         {options.map(({ id, icon: Icon }) => {
           const checked = enabled.includes(id);
           const required = id === requiredCapability;
-          const controlDisabled = disabled || required;
+          const capDisabled = Boolean(disabledCapabilities?.includes(id));
+          const controlDisabled = disabled || required || capDisabled;
           const label = t(`settings.apiManagement.capabilities.${id}`);
 
           return (
-            <div className={`api-profile-capability-row${required ? " required" : ""}`} key={id}>
+            <div className={`api-profile-capability-row${required ? " required" : ""}${capDisabled ? " is-disabled" : ""}`} key={id}>
               <span className="api-profile-capability-icon" aria-hidden="true">
                 <Icon size={17} />
               </span>
@@ -57,7 +66,7 @@ export function ApiCapabilitySelector({
                   <strong>{label}</strong>
                   {required && <small className="api-profile-capability-required">{t("settings.apiManagement.capabilities.required")}</small>}
                 </span>
-                <small>{t(`settings.apiManagement.capabilities.${id}_description`)}</small>
+                <small>{descriptions?.[id] ?? t(`settings.apiManagement.capabilities.${id}_description`)}</small>
               </span>
               <div className="api-profile-capability-actions">
                 {tests?.[id]}

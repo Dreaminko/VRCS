@@ -2165,6 +2165,12 @@
         "unload": "卸载模型",
         "emptyTitle": "尚未导入自定义 GGUF 模型",
         "emptyDescription": "原地引用本地 .gguf 文件，即可通过 llama.cpp 用于通用文本、翻译或视觉理解任务。",
+        "runtimeTitle": "llama.cpp 运行组件",
+        "runtimeMissing": "尚未安装共享 llama.cpp 运行组件，请先下载后再运行自定义 GGUF 模型。",
+        "runtimeUpdate": "当前版本需要更新的共享 llama.cpp 运行组件，请更新后继续使用自定义 GGUF 模型。",
+        "loadingBadge": "加载中",
+        "mmprojBadge": "视觉投影 (mmproj)",
+        "mmprojRequiredHint": "请在上方关联 mmproj GGUF 文件后启用图像理解能力。",
         "missingBadge": "文件缺失",
         "testAction": "测试模型",
         "loadAction": "加载模型",
@@ -2203,7 +2209,8 @@
           "reasoningNone": "关闭",
           "timeoutSeconds": "请求超时（秒）",
           "idleUnloadSeconds": "空闲自动卸载（秒，0 = 不卸载）",
-          "jinja": "启用 Jinja 对话模板"
+          "jinja": "启用 Jinja 对话模板",
+          "jinjaDescription": "用于支持 GGUF 内嵌的 Jinja 对话模板与工具调用格式。"
         },
         "validation": {
           "modelRequired": "请先选择 .gguf 模型文件。"

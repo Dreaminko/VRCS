@@ -1,4 +1,4 @@
-import { Cpu, Download, FlaskConical, Pencil, Play, Plus, RefreshCw, Square, Trash2 } from "lucide-react";
+import { Cpu, Download, FlaskConical, LoaderCircle, Pencil, Play, Plus, RefreshCw, Square, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -30,7 +30,10 @@ export function CustomLocalModelsPanel({
   const { t } = useTranslation();
   const [state, setState] = useState<LocalLlamaModelsState | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<{
+    id: string;
+    kind: "load" | "test" | "delete";
+  } | null>(null);
   const [runtimeBusy, setRuntimeBusy] = useState(false);
   const [feedback, setFeedback] = useState<Record<string, RowFeedback>>({});
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -97,8 +100,8 @@ export function CustomLocalModelsPanel({
   };
 
   const runModelAction = async (model: CustomLocalModelView, kind: "load" | "test") => {
-    if (busyId) return;
-    setBusyId(model.id);
+    if (busyAction) return;
+    setBusyAction({ id: model.id, kind });
     setFeedback((current) => {
       const next = { ...current };
       delete next[model.id];
@@ -136,13 +139,13 @@ export function CustomLocalModelsPanel({
         }));
       }
     } finally {
-      if (mountedRef.current) setBusyId(null);
+      if (mountedRef.current) setBusyAction(null);
     }
   };
 
   const confirmDelete = async () => {
-    if (!pendingDelete || busyId) return;
-    setBusyId(pendingDelete.id);
+    if (!pendingDelete || busyAction) return;
+    setBusyAction({ id: pendingDelete.id, kind: "delete" });
     try {
       const result = await localLlamaApi.deleteModel(pendingDelete.id);
       if (mountedRef.current) setState(result.state);
@@ -153,7 +156,7 @@ export function CustomLocalModelsPanel({
       }
     } finally {
       if (mountedRef.current) {
-        setBusyId(null);
+        setBusyAction(null);
         setPendingDelete(null);
       }
     }
@@ -168,7 +171,7 @@ export function CustomLocalModelsPanel({
           <Cpu size={18} />
           <h3 id="custom-llama-heading">{t("settings.localLlama.title")}</h3>
         </div>
-        <div className="custom-llama-header-actions">
+        <div className="settings-inline-actions custom-llama-header-actions">
           {runtime && runtime.status === "ready" && (
             <button
               className="secondary-button"
@@ -182,15 +185,15 @@ export function CustomLocalModelsPanel({
           )}
           <button
             ref={addButtonRef}
-            className="primary-button"
+            className="primary-button api-add-button custom-llama-import-button"
             type="button"
-            disabled={disabled || Boolean(busyId)}
+            disabled={disabled || Boolean(busyAction)}
             onClick={() => {
               setEditing(null);
               setDialogOpen(true);
             }}
           >
-            <Plus size={16} />
+            <Plus size={16} aria-hidden="true" />
             {t("settings.localLlama.importButton")}
           </button>
         </div>
@@ -207,18 +210,38 @@ export function CustomLocalModelsPanel({
             <article className={`model-row model-status-${runtime.status}`}>
               <div className="model-row-body">
                 <div className="model-row-title">
-                  <strong>{t("settings.translation.localRuntimeTitle")}</strong>
+                  <strong>{t("settings.localLlama.runtimeTitle")}</strong>
                   {runtime.device && (
-                    <span className="model-size">{runtime.device.toUpperCase()}</span>
+                    <span className="model-selection-badge">{runtime.device.toUpperCase()}</span>
+                  )}
+                  {runtime.installation.total_bytes > 0 && (
+                    <span className="model-size">{formatBytes(runtime.installation.total_bytes, locale)}</span>
                   )}
                 </div>
                 <p role="status">
-                  {runtime.runtime_available
-                    ? t(`settings.translation.localStatus.${runtime.status}`)
-                    : runtime.installation.update_available
-                      ? t("settings.translation.localRuntimeUpdate")
-                      : t("settings.translation.localRuntimeMissing")}
+                  {installing
+                    ? t(`settings.recognition.qwenStatus.${runtime.installation.status}`)
+                    : runtime.runtime_available
+                      ? t(`settings.translation.localStatus.${runtime.status}`)
+                      : runtime.installation.update_available
+                        ? t("settings.localLlama.runtimeUpdate")
+                        : t("settings.localLlama.runtimeMissing")}
                 </p>
+                {installing && (
+                  <div className="model-progress-wrap">
+                    <div
+                      className="model-progress-track"
+                      role="progressbar"
+                      aria-label={t("settings.localLlama.runtimeTitle")}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.round(runtime.installation.progress * 100)}
+                    >
+                      <span style={{ width: `${Math.max(0.02, runtime.installation.progress) * 100}%` }} />
+                    </div>
+                    <span>{Math.round(runtime.installation.progress * 100)}%</span>
+                  </div>
+                )}
                 {runtime.error && (
                   <InlineAlert tone="error" compact className="model-error">
                     {runtime.error}
@@ -258,23 +281,28 @@ export function CustomLocalModelsPanel({
           )}
 
           {models.length === 0 ? (
-            <article className="model-row custom-llama-empty">
-              <div className="model-row-body">
-                <strong>{t("settings.localLlama.emptyTitle")}</strong>
-                <p>{t("settings.localLlama.emptyDescription")}</p>
-              </div>
-            </article>
+            <div className="api-profile-empty">
+              <Cpu size={20} aria-hidden="true" />
+              <strong>{t("settings.localLlama.emptyTitle")}</strong>
+              <small>{t("settings.localLlama.emptyDescription")}</small>
+            </div>
           ) : (
             models.map((model) => {
               const active = runtime?.active_model_id === model.id && runtime.status === "ready";
               const loadingThis = runtime?.active_model_id === model.id && runtime.status === "loading";
-              const rowBusy = busyId === model.id || loadingThis;
+              const testingThis = busyAction?.id === model.id && busyAction.kind === "test";
+              const loadingAction = busyAction?.id === model.id && busyAction.kind === "load";
+              const rowBusy = busyAction?.id === model.id || loadingThis;
               const rowFeedback = feedback[model.id];
-              const metaParts = [
+              const badgeItems = [
                 model.metadata.architecture,
                 model.metadata.quantization,
+                model.shard_files.length > 1
+                  ? t("settings.localLlama.shardCount", { count: model.shard_files.length })
+                  : null,
+                model.mmproj_path ? t("settings.localLlama.mmprojBadge") : null,
                 ...model.capabilities.map((cap) => t(`settings.apiManagement.capabilities.${cap}`)),
-              ].filter(Boolean);
+              ].filter((item): item is string => Boolean(item));
               return (
                 <article
                   key={model.id}
@@ -288,6 +316,12 @@ export function CustomLocalModelsPanel({
                           {t("settings.recognition.inUse")} · {(runtime?.device ?? "cpu").toUpperCase()}
                         </span>
                       )}
+                      {loadingThis && (
+                        <span className="model-active-chip is-loading">
+                          <LoaderCircle size={11} className="spinning" aria-hidden="true" />
+                          {t("settings.localLlama.loadingBadge")}
+                        </span>
+                      )}
                       {model.status === "missing" && (
                         <span className="model-active-chip is-missing">
                           {t("settings.localLlama.missingBadge")}
@@ -295,7 +329,11 @@ export function CustomLocalModelsPanel({
                       )}
                       <span className="model-size">{formatBytes(model.total_bytes, locale)}</span>
                     </div>
-                    <p>{metaParts.join(" · ")}</p>
+                    <div className="model-selection-badges custom-llama-row-badges">
+                      {badgeItems.map((badge, index) => (
+                        <span className="model-selection-badge" key={`${index}:${badge}`}>{badge}</span>
+                      ))}
+                    </div>
                     <code title={model.model_path}>{model.model_path}</code>
                     {rowFeedback && (
                       <InlineAlert
@@ -316,7 +354,7 @@ export function CustomLocalModelsPanel({
                       data-tooltip={t("settings.localLlama.testAction")}
                       onClick={() => void runModelAction(model, "test")}
                     >
-                      <FlaskConical size={15} className={busyId === model.id ? "spin" : undefined} />
+                      {testingThis ? <LoaderCircle size={14} className="spinning" /> : <FlaskConical size={15} />}
                     </button>
                     {active ? (
                       <button
@@ -338,7 +376,7 @@ export function CustomLocalModelsPanel({
                         data-tooltip={t("settings.localLlama.loadAction")}
                         onClick={() => void runModelAction(model, "load")}
                       >
-                        <Play size={14} />
+                        {loadingAction ? <LoaderCircle size={14} className="spinning" /> : <Play size={14} />}
                       </button>
                     )}
                     <button
@@ -396,7 +434,7 @@ export function CustomLocalModelsPanel({
         title={t("settings.localLlama.deleteTitle")}
         message={t("settings.localLlama.confirmDelete", { name: pendingDelete?.name ?? "" })}
         confirmLabel={t("common.delete")}
-        busy={Boolean(pendingDelete && busyId === pendingDelete.id)}
+        busy={Boolean(pendingDelete && busyAction?.id === pendingDelete.id && busyAction.kind === "delete")}
         icon={<Trash2 size={16} />}
         returnFocusRef={deleteButtonRef}
         onClose={() => setPendingDelete(null)}
