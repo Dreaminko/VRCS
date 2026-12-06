@@ -414,7 +414,7 @@ pub fn render_headset(
         + (lang_count.saturating_sub(rows)) as f32 * 8.0
         + rows.saturating_sub(1) as f32 * 12.0;
     let scale = ((avail_h - lang_count as f32) / required_h.max(1.0)).clamp(0.01, 1.0);
-    let size = base_font * scale;
+    let size = ((base_font * scale) * 2.0).floor().max(2.0) * 0.5;
 
     // Fit each language line with `visible_tail` matching `HeadsetCaptions`.
     let card_inner_w = (inner_w - 16.0).max(16.0);
@@ -588,7 +588,7 @@ pub fn render_headset(
             },
             BoxPaint::new(),
         );
-        let speaker_size = (size * 0.75).max(8.0);
+        let speaker_size = ((size * 0.75).max(8.0) * 2.0).floor() * 0.5;
         let speaker_row = ui.add_box(
             card,
             Style {

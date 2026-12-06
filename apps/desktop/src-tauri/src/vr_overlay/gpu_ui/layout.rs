@@ -92,7 +92,7 @@ enum NodeContent {
     RichText {
         spans: Vec<(String, TextStyle)>,
         base: TextStyle,
-        shaped: Option<ShapedText>,
+        shaped: Option<Arc<ShapedText>>,
     },
     Icon {
         id: IconId,
@@ -528,7 +528,7 @@ impl<'a> UiBuilder<'a> {
                             align: cosmic_text::Align::Left,
                             ..*base
                         };
-                        let s = text.shape_spans(&borrowed, max_w, measure_base);
+                        let s = text.shape_spans_cached(&borrowed, max_w, measure_base);
                         let w = known.width.unwrap_or(s.width);
                         let h = known.height.unwrap_or(s.height);
                         *shaped = Some(s);
@@ -770,213 +770,229 @@ fn emit_node(
         ctx.tooltips.push(([x, y, w, h], label.clone(), *below));
     }
 
-    if let Some(shadow) = meta.paint.shadow_color
-        && w > 0.0
-        && h > 0.0
-    {
-        let exp = meta.paint.shadow_expand;
-        ctx.draw.instances.push(Instance::rect(
-            [
-                draw_x - exp,
-                draw_y - exp,
-                draw_w + exp * 2.0,
-                draw_h + exp * 2.0,
-            ],
-            meta.paint
-                .radii
-                .map(|r| if r > 0.0 { r + exp } else { 0.0 }),
-            shadow.scale_alpha(alpha),
-            0.0,
-            Color::TRANSPARENT,
-            clip_rect,
-            clip_radius,
-        ));
-    }
+    let cull_pad = meta
+        .paint
+        .shadow_expand
+        .max(meta.paint.outline_offset + meta.paint.outline_width)
+        + 2.0;
+    let visible_in_clip = draw_x + draw_w + cull_pad >= clip_rect[0]
+        && draw_x - cull_pad <= clip_rect[2]
+        && draw_y + draw_h + cull_pad >= clip_rect[1]
+        && draw_y - cull_pad <= clip_rect[3];
 
-    if (meta.paint.bg.is_some() || meta.paint.border_width > 0.0) && w > 0.0 && h > 0.0 {
-        let bg = meta
-            .paint
-            .bg
-            .unwrap_or(Color::TRANSPARENT)
-            .scale_alpha(alpha);
-        let bc = meta.paint.border_color.scale_alpha(alpha);
-        let mut inst = Instance::rect(
-            [draw_x, draw_y, draw_w, draw_h],
-            meta.paint.radii,
-            bg,
-            meta.paint.border_width,
-            bc,
-            clip_rect,
-            clip_radius,
-        );
-        inst.flags = meta.paint.border_flags;
-        ctx.draw.instances.push(inst);
-    }
-
-    if meta.paint.outline_width > 0.0 && w > 0.0 && h > 0.0 {
-        let off = meta.paint.outline_offset;
-        let ow = meta.paint.outline_width;
-        let ox = draw_x - off - ow;
-        let oy = draw_y - off - ow;
-        let ow_box = draw_w + (off + ow) * 2.0;
-        let oh_box = draw_h + (off + ow) * 2.0;
-        let mut inst = Instance::rect(
-            [ox, oy, ow_box, oh_box],
-            meta.paint.radii.map(|r| (r + off + ow).max(0.0)),
-            Color::TRANSPARENT,
-            ow,
-            meta.paint.outline_color.scale_alpha(alpha),
-            clip_rect,
-            clip_radius,
-        );
-        inst.flags = meta.paint.outline_flags;
-        ctx.draw.instances.push(inst);
-    }
-
-    match &meta.content {
-        NodeContent::None => {}
-        NodeContent::Text {
-            text: raw,
-            style,
-            shaped: Some(shaped),
-        } => {
-            let content_x = draw_x + layout.padding.left + layout.border.left;
-            let content_y = draw_y + layout.padding.top + layout.border.top;
-            let content_w = (draw_w
-                - layout.padding.left
-                - layout.padding.right
-                - layout.border.left
-                - layout.border.right)
-                .max(1.0);
-            let reshaper;
-            let final_shaped = if style.align != cosmic_text::Align::Left
-                || (style.ellipsis && shaped.width > content_w + 1.0)
-            {
-                reshaper = ctx.text.shape_text_cached(raw, Some(content_w), *style);
-                &reshaper
-            } else {
-                shaped
-            };
-            final_shaped.emit_colored(
-                ctx.draw,
-                content_x,
-                content_y,
-                style.color.scale_alpha(alpha),
-                clip_rect,
-                clip_radius,
-            );
-        }
-        #[cfg(windows)]
-        NodeContent::RichText {
-            spans,
-            base,
-            shaped: Some(shaped),
-        } => {
-            let content_x = draw_x + layout.padding.left + layout.border.left;
-            let content_y = draw_y + layout.padding.top + layout.border.top;
-            let content_w = (draw_w
-                - layout.padding.left
-                - layout.padding.right
-                - layout.border.left
-                - layout.border.right)
-                .max(1.0);
-            let reshaper;
-            let final_shaped = if base.align != cosmic_text::Align::Left {
-                let borrowed: Vec<TextSpan<'_>> = spans
-                    .iter()
-                    .map(|(t, st)| TextSpan {
-                        text: t.as_str(),
-                        style: *st,
-                    })
-                    .collect();
-                reshaper = ctx.text.shape_spans(&borrowed, Some(content_w), *base);
-                &reshaper
-            } else {
-                shaped
-            };
-            final_shaped.emit_with_alpha(
-                ctx.draw,
-                content_x,
-                content_y,
-                alpha,
-                clip_rect,
-                clip_radius,
-            );
-        }
-        NodeContent::Text { shaped: None, .. } => {}
-        #[cfg(windows)]
-        NodeContent::RichText { shaped: None, .. } => {}
-        NodeContent::Icon {
-            id,
-            size,
-            stroke,
-            color,
-        } => {
-            let px = (*size * scale).round().max(1.0) as u32;
-            if let Some(region) = ctx.text.atlas.icon(*id, px, *stroke) {
-                ctx.draw.instances.push(Instance::mask_r8(
-                    [draw_x, draw_y, draw_w, draw_h],
-                    region.uv,
-                    color.scale_alpha(alpha),
-                    clip_rect,
-                    clip_radius,
-                ));
-            }
-        }
-        NodeContent::Logo { size } => {
-            let px = size.round().max(1.0) as u32;
-            if let Some(region) = ctx.text.atlas.logo(px) {
-                ctx.draw.instances.push(Instance::sprite_rgba8(
-                    [draw_x, draw_y, draw_w, draw_h],
-                    region.uv,
-                    Color::WHITE.with_alpha(alpha),
-                    clip_rect,
-                    clip_radius,
-                ));
-            }
-        }
-        #[cfg(all(windows, debug_assertions, feature = "vr-preview"))]
-        NodeContent::Thumbnail => {
-            if let Some(region) = ctx.text.atlas.thumbnail() {
-                ctx.draw.instances.push(Instance::sprite_rgba8(
-                    [draw_x, draw_y, draw_w, draw_h],
-                    region.uv,
-                    Color::WHITE.with_alpha(alpha),
-                    clip_rect,
-                    clip_radius,
-                ));
-            }
-        }
-        NodeContent::Arc {
-            start_rad,
-            sweep_rad,
-            stroke,
-            color,
-        } => {
-            ctx.draw.instances.push(Instance::arc(
-                [draw_x, draw_y, draw_w, draw_h],
-                *start_rad,
-                *sweep_rad,
-                *stroke,
-                color.scale_alpha(alpha),
-                clip_rect,
-            ));
-        }
-        NodeContent::Dot { color } => {
-            let r = w.min(h) * 0.5;
+    if visible_in_clip {
+        if let Some(shadow) = meta.paint.shadow_color
+            && w > 0.0
+            && h > 0.0
+        {
+            let exp = meta.paint.shadow_expand;
             ctx.draw.instances.push(Instance::rect(
-                [draw_x, draw_y, draw_w, draw_h],
-                [r; 4],
-                color.scale_alpha(alpha),
+                [
+                    draw_x - exp,
+                    draw_y - exp,
+                    draw_w + exp * 2.0,
+                    draw_h + exp * 2.0,
+                ],
+                meta.paint
+                    .radii
+                    .map(|r| if r > 0.0 { r + exp } else { 0.0 }),
+                shadow.scale_alpha(alpha),
                 0.0,
                 Color::TRANSPARENT,
                 clip_rect,
                 clip_radius,
             ));
         }
-        NodeContent::ScrollViewport { .. } => {}
+
+        if (meta.paint.bg.is_some() || meta.paint.border_width > 0.0) && w > 0.0 && h > 0.0 {
+            let bg = meta
+                .paint
+                .bg
+                .unwrap_or(Color::TRANSPARENT)
+                .scale_alpha(alpha);
+            let bc = meta.paint.border_color.scale_alpha(alpha);
+            let mut inst = Instance::rect(
+                [draw_x, draw_y, draw_w, draw_h],
+                meta.paint.radii,
+                bg,
+                meta.paint.border_width,
+                bc,
+                clip_rect,
+                clip_radius,
+            );
+            inst.flags = meta.paint.border_flags;
+            ctx.draw.instances.push(inst);
+        }
+
+        if meta.paint.outline_width > 0.0 && w > 0.0 && h > 0.0 {
+            let off = meta.paint.outline_offset;
+            let ow = meta.paint.outline_width;
+            let ox = draw_x - off - ow;
+            let oy = draw_y - off - ow;
+            let ow_box = draw_w + (off + ow) * 2.0;
+            let oh_box = draw_h + (off + ow) * 2.0;
+            let mut inst = Instance::rect(
+                [ox, oy, ow_box, oh_box],
+                meta.paint.radii.map(|r| (r + off + ow).max(0.0)),
+                Color::TRANSPARENT,
+                ow,
+                meta.paint.outline_color.scale_alpha(alpha),
+                clip_rect,
+                clip_radius,
+            );
+            inst.flags = meta.paint.outline_flags;
+            ctx.draw.instances.push(inst);
+        }
+
+        match &meta.content {
+            NodeContent::None => {}
+            NodeContent::Text {
+                text: raw,
+                style,
+                shaped: Some(shaped),
+            } => {
+                let content_x = draw_x + layout.padding.left + layout.border.left;
+                let content_y = draw_y + layout.padding.top + layout.border.top;
+                let content_w = (draw_w
+                    - layout.padding.left
+                    - layout.padding.right
+                    - layout.border.left
+                    - layout.border.right)
+                    .max(1.0);
+                let reshaper;
+                let final_shaped = if style.align != cosmic_text::Align::Left
+                    || (style.ellipsis && shaped.width > content_w + 1.0)
+                {
+                    reshaper = ctx.text.shape_text_cached(raw, Some(content_w), *style);
+                    &reshaper
+                } else {
+                    shaped
+                };
+                final_shaped.emit_colored(
+                    ctx.draw,
+                    content_x,
+                    content_y,
+                    style.color.scale_alpha(alpha),
+                    clip_rect,
+                    clip_radius,
+                );
+            }
+            #[cfg(windows)]
+            NodeContent::RichText {
+                spans,
+                base,
+                shaped: Some(shaped),
+            } => {
+                let content_x = draw_x + layout.padding.left + layout.border.left;
+                let content_y = draw_y + layout.padding.top + layout.border.top;
+                let content_w = (draw_w
+                    - layout.padding.left
+                    - layout.padding.right
+                    - layout.border.left
+                    - layout.border.right)
+                    .max(1.0);
+                let reshaper;
+                let final_shaped = if base.align != cosmic_text::Align::Left {
+                    let borrowed: Vec<TextSpan<'_>> = spans
+                        .iter()
+                        .map(|(t, st)| TextSpan {
+                            text: t.as_str(),
+                            style: *st,
+                        })
+                        .collect();
+                    reshaper = ctx
+                        .text
+                        .shape_spans_cached(&borrowed, Some(content_w), *base);
+                    &reshaper
+                } else {
+                    shaped
+                };
+                final_shaped.emit_with_alpha(
+                    ctx.draw,
+                    content_x,
+                    content_y,
+                    alpha,
+                    clip_rect,
+                    clip_radius,
+                );
+            }
+            NodeContent::Text { shaped: None, .. } => {}
+            #[cfg(windows)]
+            NodeContent::RichText { shaped: None, .. } => {}
+            NodeContent::Icon {
+                id,
+                size,
+                stroke,
+                color,
+            } => {
+                let px = (*size * scale).round().max(1.0) as u32;
+                if let Some(region) = ctx.text.atlas.icon(*id, px, *stroke) {
+                    ctx.draw.instances.push(Instance::mask_r8(
+                        [draw_x, draw_y, draw_w, draw_h],
+                        region.uv,
+                        color.scale_alpha(alpha),
+                        clip_rect,
+                        clip_radius,
+                    ));
+                }
+            }
+            NodeContent::Logo { size } => {
+                let px = size.round().max(1.0) as u32;
+                if let Some(region) = ctx.text.atlas.logo(px) {
+                    ctx.draw.instances.push(Instance::sprite_rgba8(
+                        [draw_x, draw_y, draw_w, draw_h],
+                        region.uv,
+                        Color::WHITE.with_alpha(alpha),
+                        clip_rect,
+                        clip_radius,
+                    ));
+                }
+            }
+            #[cfg(all(windows, debug_assertions, feature = "vr-preview"))]
+            NodeContent::Thumbnail => {
+                if let Some(region) = ctx.text.atlas.thumbnail() {
+                    ctx.draw.instances.push(Instance::sprite_rgba8(
+                        [draw_x, draw_y, draw_w, draw_h],
+                        region.uv,
+                        Color::WHITE.with_alpha(alpha),
+                        clip_rect,
+                        clip_radius,
+                    ));
+                }
+            }
+            NodeContent::Arc {
+                start_rad,
+                sweep_rad,
+                stroke,
+                color,
+            } => {
+                ctx.draw.instances.push(Instance::arc(
+                    [draw_x, draw_y, draw_w, draw_h],
+                    *start_rad,
+                    *sweep_rad,
+                    *stroke,
+                    color.scale_alpha(alpha),
+                    clip_rect,
+                ));
+            }
+            NodeContent::Dot { color } => {
+                let r = w.min(h) * 0.5;
+                ctx.draw.instances.push(Instance::rect(
+                    [draw_x, draw_y, draw_w, draw_h],
+                    [r; 4],
+                    color.scale_alpha(alpha),
+                    0.0,
+                    Color::TRANSPARENT,
+                    clip_rect,
+                    clip_radius,
+                ));
+            }
+            NodeContent::ScrollViewport { .. } => {}
+        }
     }
 
+    let clips_subtree =
+        meta.clip_children || matches!(meta.content, NodeContent::ScrollViewport { .. });
     let (child_clip, child_clip_radius, scroll_y) =
         if let NodeContent::ScrollViewport { scroll_y, .. } = meta.content {
             (
@@ -1004,7 +1020,9 @@ fn emit_node(
             (clip_rect, clip_radius, 0.0)
         };
 
-    if let Ok(children) = tree.children(node) {
+    let clip_empty =
+        clips_subtree && (child_clip[0] >= child_clip[2] || child_clip[1] >= child_clip[3]);
+    if !clip_empty && let Ok(children) = tree.children(node) {
         for child in children {
             emit_node(
                 tree,

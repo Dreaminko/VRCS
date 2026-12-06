@@ -301,8 +301,7 @@ impl UiRuntime {
     }
 
     pub fn fast_tick(&self) -> bool {
-        self.menu_visible
-            || self.menu_fade.animating()
+        self.menu_fade.animating()
             || self.dialogue_fade.animating()
             || self.router.active()
             || self.pointer.is_some()

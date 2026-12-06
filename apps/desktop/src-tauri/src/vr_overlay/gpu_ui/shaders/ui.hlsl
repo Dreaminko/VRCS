@@ -5,6 +5,7 @@ cbuffer DrawParams : register(b0) {
     float4 h_row1;
     float4 h_row2;
     float4 card_info; // [card_w, card_h, card_w / scratch_w, card_h / scratch_h]
+    float4 card_uv_off; // [uv_x0, uv_y0, 0, 0]
 };
 
 Texture2D<float> r8_atlas : register(t0);
@@ -221,7 +222,7 @@ CardPsIn CardQuadVS(uint vertex_id : SV_VertexID) {
     float ndc_x = hx * inv_rt_size.x * 2.0 - hw;
     float ndc_y = hw - hy * inv_rt_size.y * 2.0;
     o.pos = float4(ndc_x, ndc_y, 0.0, hw);
-    o.uv = c * card_info.zw;
+    o.uv = card_uv_off.xy + c * card_info.zw;
     return o;
 }
 

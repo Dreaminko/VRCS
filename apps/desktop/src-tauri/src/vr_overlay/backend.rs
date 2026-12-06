@@ -2880,8 +2880,15 @@ use crate::vr_overlay::pose::{DeviceId, PointerId, PointerInput, Pose, SpaceId, 
 /// The closed backend boundary used by the worker and shared VR modules.
 ///
 /// One backend is active per process; shared code never sees native handles.
+#[cfg(any(windows, linux_vr))]
+type TrackingResult = Result<(Pose, u32, SpaceId), String>;
+
 pub struct Backend {
     inner: Inner,
+    #[cfg(any(windows, linux_vr))]
+    tracking_cache: std::cell::RefCell<Option<TrackingResult>>,
+    #[cfg(any(windows, linux_vr))]
+    dashboard_visible_cache: std::cell::Cell<Option<bool>>,
 }
 
 enum Inner {
@@ -2927,6 +2934,22 @@ pub struct OpenXrProbe {
 }
 
 impl Backend {
+    fn from_inner(inner: Inner) -> Self {
+        Self {
+            inner,
+            #[cfg(any(windows, linux_vr))]
+            tracking_cache: std::cell::RefCell::new(None),
+            #[cfg(any(windows, linux_vr))]
+            dashboard_visible_cache: std::cell::Cell::new(None),
+        }
+    }
+
+    #[cfg(any(windows, linux_vr))]
+    pub fn clear_tick_cache(&self) {
+        *self.tracking_cache.borrow_mut() = None;
+        self.dashboard_visible_cache.set(None);
+    }
+
     pub fn kind(&self) -> BackendKind {
         match self.inner {
             Inner::Vr(_) => BackendKind::OpenVr,
@@ -2956,9 +2979,9 @@ impl Backend {
             "openxr" => {
                 #[cfg(all(linux_vr, target_arch = "x86_64"))]
                 {
-                    Ok(Self {
-                        inner: Inner::Xr(Box::new(OpenXrBackend::connect()?)),
-                    })
+                    Ok(Self::from_inner(Inner::Xr(Box::new(
+                        OpenXrBackend::connect()?,
+                    ))))
                 }
                 #[cfg(not(all(linux_vr, target_arch = "x86_64")))]
                 {
@@ -2968,17 +2991,13 @@ impl Backend {
             "auto" => {
                 #[cfg(all(linux_vr, target_arch = "x86_64"))]
                 if crate::vr_overlay::xr::probe().is_ok() {
-                    return Ok(Self {
-                        inner: Inner::Xr(Box::new(OpenXrBackend::connect()?)),
-                    });
+                    return Ok(Self::from_inner(Inner::Xr(Box::new(
+                        OpenXrBackend::connect()?,
+                    ))));
                 }
-                Ok(Self {
-                    inner: Inner::Vr(Box::new(VrBackend::connect()?)),
-                })
+                Ok(Self::from_inner(Inner::Vr(Box::new(VrBackend::connect()?))))
             }
-            "openvr" => Ok(Self {
-                inner: Inner::Vr(Box::new(VrBackend::connect()?)),
-            }),
+            "openvr" => Ok(Self::from_inner(Inner::Vr(Box::new(VrBackend::connect()?)))),
             other => Err(format!("Unsupported VR Overlay backend: {other}")),
         }
     }
@@ -3053,6 +3072,8 @@ impl Backend {
     }
 
     pub fn close_dashboard(&mut self) {
+        #[cfg(any(windows, linux_vr))]
+        self.dashboard_visible_cache.set(None);
         backend_mut!(self, close_dashboard());
     }
 
@@ -3067,6 +3088,8 @@ impl Backend {
     /// Begin one backend frame. OpenVR returns immediately; OpenXR blocks in
     /// `xrWaitFrame`. `false` means the session is not ready for rendering.
     pub fn begin_frame(&mut self) -> Result<bool, String> {
+        #[cfg(any(windows, linux_vr))]
+        self.clear_tick_cache();
         match &mut self.inner {
             Inner::Vr(_) => Ok(true),
             #[cfg(all(linux_vr, target_arch = "x86_64"))]
@@ -3257,17 +3280,27 @@ impl Backend {
     }
 
     pub fn ocr_tracking(&self) -> Result<(Pose, u32, SpaceId), String> {
-        match &self.inner {
+        if let Some(cached) = self.tracking_cache.borrow().as_ref() {
+            return cached.clone();
+        }
+        let res = match &self.inner {
             Inner::Vr(vr) => vr
                 .ocr_tracking()
                 .map(|(pose, pid, origin)| (pose, pid, SpaceId(origin as u32))),
             #[cfg(all(linux_vr, target_arch = "x86_64"))]
             Inner::Xr(xr) => xr.ocr_tracking(),
-        }
+        };
+        *self.tracking_cache.borrow_mut() = Some(res.clone());
+        res
     }
 
     pub fn system_dashboard_visible(&mut self) -> bool {
-        backend_mut!(self, system_dashboard_visible())
+        if let Some(cached) = self.dashboard_visible_cache.get() {
+            return cached;
+        }
+        let visible = backend_mut!(self, system_dashboard_visible());
+        self.dashboard_visible_cache.set(Some(visible));
+        visible
     }
 
     pub fn ensure_dashboard(&mut self) -> Result<(), String> {
@@ -3285,6 +3318,7 @@ impl Backend {
     /// Open or close the application-owned settings quad. OpenVR's dashboard is
     /// owned by SteamVR, so only the OpenXR backend can change it here.
     pub fn toggle_dashboard(&mut self) -> Result<bool, String> {
+        self.dashboard_visible_cache.set(None);
         match &mut self.inner {
             #[cfg(all(linux_vr, target_arch = "x86_64"))]
             Inner::Xr(xr) => xr.toggle_dashboard(),

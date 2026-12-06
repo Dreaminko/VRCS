@@ -72,7 +72,9 @@ export function useVrDashboardBridge(
   const captionNotice = settings?.features.vr_overlay
     ? playerAudioNotice(capture.playerAudio, capture.running || Boolean(capture.networkRunning), t)
     : null;
-  const captionNoticeKey = captionNotice ? JSON.stringify(captionNotice) : "";
+  const captionNoticeKey = captionNotice
+    ? `${captionNotice.key}\0${captionNotice.text}\0${captionNotice.duration_ms ?? ""}`
+    : "";
   const captionNoticeRef = useRef(captionNotice);
   captionNoticeRef.current = captionNotice;
 
@@ -85,12 +87,22 @@ export function useVrDashboardBridge(
   useEffect(() => {
     let disposed = false;
     let unlisten: () => void = () => undefined;
+    const applyStatus = (next: VrOverlayStatus) => {
+      statusRef.current = next;
+      setStatus((prev) => (
+        prev?.state === next.state
+        && prev.headset.sample_visible === next.headset.sample_visible
+        && prev.wrist.sample_visible === next.wrist.sample_visible
+          ? prev
+          : next
+      ));
+    };
     void getVrOverlayStatus().then((next) => {
-      if (!disposed) setStatus(next);
+      if (!disposed) applyStatus(next);
     }).catch((reason) => {
       console.warn("Failed to load VR overlay status", reason);
     });
-    void listenVrOverlayStatus((next) => setStatus(next)).then((next) => {
+    void listenVrOverlayStatus((next) => applyStatus(next)).then((next) => {
       if (disposed) next();
       else unlisten = next;
     }).catch((reason) => {

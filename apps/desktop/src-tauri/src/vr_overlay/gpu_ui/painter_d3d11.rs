@@ -49,6 +49,7 @@ struct DrawParams {
     h_row1: [f32; 4],
     h_row2: [f32; 4],
     card_info: [f32; 4],
+    card_uv_off: [f32; 4],
 }
 
 pub struct SurfaceSlot {
@@ -415,6 +416,7 @@ impl D3d11Painter {
         }
     }
 
+    #[cfg(any(test, all(debug_assertions, feature = "vr-preview")))]
     pub fn render(
         &mut self,
         target: &mut D3d11SurfaceTarget,
@@ -422,6 +424,14 @@ impl D3d11Painter {
         draw: &DrawList,
     ) -> Result<(usize, [u32; 4]), String> {
         self.sync_atlases(atlas);
+        self.render_synced(target, draw)
+    }
+
+    pub fn render_synced(
+        &mut self,
+        target: &mut D3d11SurfaceTarget,
+        draw: &DrawList,
+    ) -> Result<(usize, [u32; 4]), String> {
         target.resize(draw.width, draw.height);
         let slot_idx = target.next_slot;
         let device = self.shared.device.clone();
@@ -481,68 +491,129 @@ impl D3d11Painter {
         // 2. Main UI instances
         self.draw_instances(&device, &ctx, &draw.instances)?;
 
-        // 3. Perspective-warped OCR cards via scratch RT
+        // 3. Perspective-warped OCR cards batched via shelf-packed scratch RT
         if !draw.ocr_cards.is_empty() {
             if self.scratch.is_none() {
                 self.scratch = Some(ScratchTarget::new(&device)?);
             }
-            for card in &draw.ocr_cards {
-                let Some(h_mat) = quad_homography(&card.quad, card.width, card.height) else {
-                    continue;
-                };
-                let cw = card.width.ceil().clamp(1.0, SCRATCH_SIZE as f32);
-                let ch = card.height.ceil().clamp(1.0, SCRATCH_SIZE as f32);
+            let (scratch_rtv, scratch_srv) = {
+                let scratch = self.scratch.as_ref().expect("scratch initialized");
+                (scratch.rtv.clone(), scratch.srv.clone())
+            };
+            const PAD: f32 = 2.0;
+            let scratch_size = SCRATCH_SIZE as f32;
+            let inv_scratch = 1.0 / scratch_size;
+            let mut cursor_x = 0.0f32;
+            let mut cursor_y = 0.0f32;
+            let mut shelf_h = 0.0f32;
+            let mut used_w = 1.0f32;
+            let mut used_h = 1.0f32;
+            let mut batch_instances: Vec<Instance> = Vec::new();
+            let mut batch_cards: Vec<(f32, f32, f32, f32, [f32; 9])> = Vec::new();
 
-                // Clear & render local card instances into scratch RT
-                let (scratch_rtv, scratch_srv) = {
-                    let scratch = self.scratch.as_ref().expect("scratch initialized");
-                    (scratch.rtv.clone(), scratch.srv.clone())
-                };
+            let flush_batch = |painter: &mut Self,
+                               instances: &mut Vec<Instance>,
+                               cards: &mut Vec<(f32, f32, f32, f32, [f32; 9])>,
+                               max_x: f32,
+                               max_y: f32|
+             -> Result<(), String> {
+                if cards.is_empty() {
+                    return Ok(());
+                }
                 let null_srvs = [None, None, None];
                 unsafe {
                     ctx.PSSetShaderResources(0, Some(&null_srvs));
                     ctx.ClearRenderTargetView(&scratch_rtv, &clear);
                 }
-                self.bind_target(
+                painter.bind_target(
                     &ctx,
                     &scratch_rtv,
-                    SCRATCH_SIZE as f32,
-                    SCRATCH_SIZE as f32,
-                    Some((cw, ch)),
+                    scratch_size,
+                    scratch_size,
+                    Some((max_x.min(scratch_size), max_y.min(scratch_size))),
                 )?;
-                self.draw_instances(&device, &ctx, &card.instances)?;
+                painter.draw_instances(&device, &ctx, instances)?;
 
-                // Unbind scratch RT, bind target RT, and draw warped card quad
-                self.bind_target(&ctx, &target_rtv, w, h, None)?;
-                self.upload_params(
-                    &ctx,
-                    &DrawParams {
-                        rt_size: [w, h],
-                        inv_rt_size: [1.0 / w, 1.0 / h],
-                        h_row0: [h_mat[0], h_mat[1], h_mat[2], 0.0],
-                        h_row1: [h_mat[3], h_mat[4], h_mat[5], 0.0],
-                        h_row2: [h_mat[6], h_mat[7], h_mat[8], 0.0],
-                        card_info: [
-                            card.width,
-                            card.height,
-                            card.width / SCRATCH_SIZE as f32,
-                            card.height / SCRATCH_SIZE as f32,
-                        ],
-                    },
-                )?;
+                painter.set_render_target(&ctx, &target_rtv, w, h, None);
                 unsafe {
                     let srvs = [
-                        Some(self.r8_srv.clone()),
-                        Some(self.rgba_srv.clone()),
-                        Some(scratch_srv),
+                        Some(painter.r8_srv.clone()),
+                        Some(painter.rgba_srv.clone()),
+                        Some(scratch_srv.clone()),
                     ];
                     ctx.PSSetShaderResources(0, Some(&srvs));
                     ctx.IASetInputLayout(None);
-                    ctx.VSSetShader(&self.card_vs, None);
-                    ctx.PSSetShader(&self.card_ps, None);
-                    ctx.Draw(6, 0);
+                    ctx.VSSetShader(&painter.card_vs, None);
+                    ctx.PSSetShader(&painter.card_ps, None);
                 }
+                for &(ox, oy, card_w, card_h, h_mat) in cards.iter() {
+                    painter.upload_params(
+                        &ctx,
+                        &DrawParams {
+                            rt_size: [w, h],
+                            inv_rt_size: [1.0 / w, 1.0 / h],
+                            h_row0: [h_mat[0], h_mat[1], h_mat[2], 0.0],
+                            h_row1: [h_mat[3], h_mat[4], h_mat[5], 0.0],
+                            h_row2: [h_mat[6], h_mat[7], h_mat[8], 0.0],
+                            card_info: [card_w, card_h, card_w * inv_scratch, card_h * inv_scratch],
+                            card_uv_off: [ox * inv_scratch, oy * inv_scratch, 0.0, 0.0],
+                        },
+                    )?;
+                    unsafe {
+                        ctx.Draw(6, 0);
+                    }
+                }
+                instances.clear();
+                cards.clear();
+                Ok(())
+            };
+
+            for card in &draw.ocr_cards {
+                let Some(h_mat) = quad_homography(&card.quad, card.width, card.height) else {
+                    continue;
+                };
+                let cw = card.width.ceil().clamp(1.0, scratch_size);
+                let ch = card.height.ceil().clamp(1.0, scratch_size);
+
+                if cursor_x > 0.0 && cursor_x + cw > scratch_size {
+                    cursor_x = 0.0;
+                    cursor_y += shelf_h + PAD;
+                    shelf_h = 0.0;
+                }
+                if !batch_cards.is_empty() && cursor_y + ch > scratch_size {
+                    flush_batch(self, &mut batch_instances, &mut batch_cards, used_w, used_h)?;
+                    cursor_x = 0.0;
+                    cursor_y = 0.0;
+                    shelf_h = 0.0;
+                    used_w = 1.0;
+                    used_h = 1.0;
+                }
+
+                let ox = cursor_x;
+                let oy = cursor_y;
+                batch_instances.reserve(card.instances.len());
+                for inst in &card.instances {
+                    let mut shifted = *inst;
+                    shifted.rect[0] += ox;
+                    shifted.rect[1] += oy;
+                    if shifted.kind == 4 {
+                        shifted.rect[2] += ox;
+                        shifted.rect[3] += oy;
+                    }
+                    shifted.clip_rect[0] += ox;
+                    shifted.clip_rect[1] += oy;
+                    shifted.clip_rect[2] += ox;
+                    shifted.clip_rect[3] += oy;
+                    batch_instances.push(shifted);
+                }
+                batch_cards.push((ox, oy, card.width, card.height, h_mat));
+                used_w = used_w.max(ox + cw);
+                used_h = used_h.max(oy + ch);
+                cursor_x += cw + PAD;
+                shelf_h = shelf_h.max(ch);
             }
+
+            flush_batch(self, &mut batch_instances, &mut batch_cards, used_w, used_h)?;
         }
 
         unsafe {
@@ -554,25 +625,14 @@ impl D3d11Painter {
         Ok((shared_handle, draw.capture_bounds))
     }
 
-    fn bind_target(
+    fn set_render_target(
         &self,
         ctx: &ID3D11DeviceContext,
         rtv: &ID3D11RenderTargetView,
         w: f32,
         h: f32,
         scissor_wh: Option<(f32, f32)>,
-    ) -> Result<(), String> {
-        self.upload_params(
-            ctx,
-            &DrawParams {
-                rt_size: [w, h],
-                inv_rt_size: [1.0 / w, 1.0 / h],
-                h_row0: [0.0; 4],
-                h_row1: [0.0; 4],
-                h_row2: [0.0; 4],
-                card_info: [0.0; 4],
-            },
-        )?;
+    ) {
         let (vw, vh) = scissor_wh.unwrap_or((w, h));
         let vp = D3D11_VIEWPORT {
             TopLeftX: 0.0,
@@ -593,6 +653,29 @@ impl D3d11Painter {
             ctx.RSSetViewports(Some(&[vp]));
             ctx.RSSetScissorRects(Some(&[rect]));
         }
+    }
+
+    fn bind_target(
+        &self,
+        ctx: &ID3D11DeviceContext,
+        rtv: &ID3D11RenderTargetView,
+        w: f32,
+        h: f32,
+        scissor_wh: Option<(f32, f32)>,
+    ) -> Result<(), String> {
+        self.upload_params(
+            ctx,
+            &DrawParams {
+                rt_size: [w, h],
+                inv_rt_size: [1.0 / w, 1.0 / h],
+                h_row0: [0.0; 4],
+                h_row1: [0.0; 4],
+                h_row2: [0.0; 4],
+                card_info: [0.0; 4],
+                card_uv_off: [0.0; 4],
+            },
+        )?;
+        self.set_render_target(ctx, rtv, w, h, scissor_wh);
         Ok(())
     }
 

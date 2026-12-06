@@ -24,6 +24,27 @@ function VrPlayerDisplayBridge({ epoch, workspace }: { epoch: number; workspace:
   return null;
 }
 
+function VrDashboardBridge(props: {
+  settings: ReturnType<typeof useAppWorkspace>["settings"]["value"];
+  save: ReturnType<typeof useAppWorkspace>["settings"]["update"];
+  profiles: ReturnType<typeof useAppWorkspace>["providers"]["catalog"]["profiles"];
+  capture: Parameters<typeof useVrDashboardBridge>[3];
+  display: Parameters<typeof useVrDashboardBridge>[4];
+  sceneCapture: boolean;
+  providerDefinitions: Parameters<typeof useVrDashboardBridge>[6];
+}) {
+  useVrDashboardBridge(
+    props.settings,
+    props.save,
+    props.profiles,
+    props.capture,
+    props.display,
+    props.sceneCapture,
+    props.providerDefinitions,
+  );
+  return null;
+}
+
 function App() {
   const [page, setPage] = useState<Page>("live");
   const [settingsInitialCategory, setSettingsInitialCategory] = useState<SettingsCategory>("system");
@@ -57,7 +78,7 @@ function App() {
     playerAudioStatus: workspace.runtime.health?.network_capture ?? workspace.runtime.health?.player_audio,
     chatboxStatus: workspace.runtime.health?.vrchat_chatbox,
   });
-  useVrDashboardBridge(workspace.settings.value, workspace.settings.update, workspace.providers.catalog.profiles, {
+  const dashboardCapture = {
     playerAudio: workspace.runtime.health?.network_capture ?? workspace.runtime.health?.player_audio,
     running: workspace.runtime.health?.capture_requested ?? false,
     available: workspace.runtime.ready && !workspace.capture.pending && workspace.onboarding.status === "complete"
@@ -66,7 +87,7 @@ function App() {
     networkVisible: workspace.capture.networkCaptureVisible,
     networkRunning: workspace.runtime.health?.network_capture_requested ?? false,
     networkAvailable: networkAvailable && !workspace.capture.networkPending && (Boolean(workspace.runtime.health?.network_capture_requested) || workspace.capture.networkAvailable),
-  }, workspace.playerDisplay, vrSceneCapture, workspace.providers.catalog.providerDefinitions);
+  };
 
   useEffect(() => {
     const preventBrowserContextMenu = (event: MouseEvent) => event.preventDefault();
@@ -81,6 +102,15 @@ function App() {
 
   return (
     <PlatformCapabilitiesContext.Provider value={workspace.runtime.capabilities}>
+      <VrDashboardBridge
+        settings={workspace.settings.value}
+        save={workspace.settings.update}
+        profiles={workspace.providers.catalog.profiles}
+        capture={dashboardCapture}
+        display={workspace.playerDisplay}
+        sceneCapture={vrSceneCapture}
+        providerDefinitions={workspace.providers.catalog.providerDefinitions}
+      />
       {vrPlayerDisplayEnabled && <VrPlayerDisplayBridge epoch={controlEpoch} workspace={workspace} />}
       {!onboardingComplete && (
         <OnboardingEntry

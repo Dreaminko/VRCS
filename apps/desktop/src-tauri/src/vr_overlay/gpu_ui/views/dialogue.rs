@@ -532,18 +532,6 @@ pub fn render_dialogue(
         );
     }
 
-    ui.compute_layout();
-    if let Some(m) = ui.scroll_measurement() {
-        runtime.client_height = m.client_height;
-        runtime.scroll_height = m.scroll_height;
-        let max_scroll = (m.scroll_height - m.client_height).max(0.0);
-        if runtime.dialogue_following {
-            runtime.scroll_y = max_scroll;
-        } else {
-            runtime.scroll_y = runtime.scroll_y.clamp(0.0, max_scroll);
-        }
-        ui.set_scroll_y(runtime.scroll_y);
-    }
     if let Some(ov) = edit_mode {
         super::add_edit_chrome(
             &mut ui,
@@ -562,7 +550,19 @@ pub fn render_dialogue(
                 hit_size: 74.0,
             },
         );
-        ui.compute_layout();
+    }
+
+    ui.compute_layout();
+    if let Some(m) = ui.scroll_measurement() {
+        runtime.client_height = m.client_height;
+        runtime.scroll_height = m.scroll_height;
+        let max_scroll = (m.scroll_height - m.client_height).max(0.0);
+        if runtime.dialogue_following {
+            runtime.scroll_y = max_scroll;
+        } else {
+            runtime.scroll_y = runtime.scroll_y.clamp(0.0, max_scroll);
+        }
+        ui.set_scroll_y(runtime.scroll_y);
     }
     ui.emit(SurfaceId::Dialogue, key_for(state), 1)
 }

@@ -12,6 +12,7 @@ import { defaultHiddenSourceLanguages, isAudioTrack } from "../subtitles/player-
 import { useSpeakerIdentities } from "../subtitles/speaker-state";
 import type { SpeakerIdentity, Subtitle } from "../subtitles/types";
 import { localizedLanguageName } from "../translation/translation-languages";
+import type { TranslationTargetSettings } from "../settings/types";
 import { createPlayerDisplayExecutor, createPlayerDisplayPublisher, createPlayerDisplayReceiver, type PlayerDisplayRequest, type PlayerDisplayView } from "./player-display-protocol";
 
 const EMPTY_NAMES: Record<string, string> = {};
@@ -86,6 +87,61 @@ interface VrPlayerHealthSlice {
   languageSession: Health["language_session"] | undefined;
 }
 
+function isStringArrayEqual(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function isTranslationTargetsEqual(
+  a: readonly TranslationTargetSettings[],
+  b: readonly TranslationTargetSettings[],
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const ta = a[i]!;
+    const tb = b[i]!;
+    if (ta === tb) continue;
+    if (
+      ta.target_language !== tb.target_language
+      || ta.use_default_model !== tb.use_default_model
+      || ta.backend !== tb.backend
+      || ta.profile_id !== tb.profile_id
+      || ta.model !== tb.model
+      || ta.thinking_enabled !== tb.thinking_enabled
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isLanguageSessionEqual(
+  a: Health["language_session"] | undefined,
+  b: Health["language_session"] | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return !a && !b;
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "global") return true;
+  if (b.kind === "global") return false;
+  if (a.kind === "preset" && b.kind === "preset") {
+    if (a.preset_id !== b.preset_id || a.preset_name !== b.preset_name) return false;
+  }
+  return (
+    a.osc_translation_strategy === b.osc_translation_strategy
+    && a.translation.mode === b.translation.mode
+    && isStringArrayEqual(a.speaker_recognition_languages, b.speaker_recognition_languages)
+    && isStringArrayEqual(a.microphone_recognition_languages, b.microphone_recognition_languages)
+    && isTranslationTargetsEqual(a.translation.speaker_targets, b.translation.speaker_targets)
+    && isTranslationTargetsEqual(a.translation.microphone_targets, b.translation.microphone_targets)
+  );
+}
+
 function quantizeDistance(distance?: number): number | null {
   return distance !== undefined && Number.isFinite(distance) ? Math.round(distance * 10) : null;
 }
@@ -96,7 +152,7 @@ function isVrPlayerHealthEqual(previous: VrPlayerHealthSlice, next: VrPlayerHeal
     || previous.viewHealth?.local_view !== next.viewHealth?.local_view) {
     return false;
   }
-  if (JSON.stringify(previous.languageSession ?? null) !== JSON.stringify(next.languageSession ?? null)) {
+  if (!isLanguageSessionEqual(previous.languageSession, next.languageSession)) {
     return false;
   }
   if (previous.roster.length !== next.roster.length) return false;
@@ -303,9 +359,37 @@ export function useVrPlayerDisplayBridge(epoch: number, workspace: AppWorkspace)
     };
   }, [epoch]);
 
+  const lastReactivePublishAt = useRef(0);
+  const reactivePublishTimer = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (reactivePublishTimer.current !== null) {
+      window.clearTimeout(reactivePublishTimer.current);
+      reactivePublishTimer.current = null;
+    }
+  }, [epoch]);
+
   useEffect(() => {
     if (!epoch) return;
-    void publisher.current?.().catch(error => console.warn("VR player display state update failed", error));
+    const flush = () => {
+      lastReactivePublishAt.current = performance.now();
+      void publisher.current?.().catch(error => console.warn("VR player display state update failed", error));
+    };
+    const elapsed = performance.now() - lastReactivePublishAt.current;
+    if (elapsed >= 150) {
+      if (reactivePublishTimer.current !== null) {
+        window.clearTimeout(reactivePublishTimer.current);
+        reactivePublishTimer.current = null;
+      }
+      flush();
+      return;
+    }
+    if (reactivePublishTimer.current === null) {
+      reactivePublishTimer.current = window.setTimeout(() => {
+        reactivePublishTimer.current = null;
+        flush();
+      }, 150 - elapsed);
+    }
   }, [
     epoch,
     activeSettings,

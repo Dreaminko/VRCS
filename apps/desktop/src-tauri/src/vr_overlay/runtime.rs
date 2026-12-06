@@ -1135,6 +1135,7 @@ fn worker_loop(
                 && let Some(backend) = state.backend.as_mut()
             {
                 if started >= next_pointer {
+                    backend.clear_tick_cache();
                     if state.player_audio.active() {
                         state.player_audio.update_pointer(&app, backend);
                     } else {
@@ -1733,6 +1734,8 @@ fn tick(
         state.reset_ui();
         return;
     };
+    #[cfg(any(windows, linux_vr))]
+    backend.clear_tick_cache();
     let openxr = backend.kind() == BackendKind::OpenXr;
     if !openxr || state.xr_session_ready {
         status.state = RuntimeState::Ready;

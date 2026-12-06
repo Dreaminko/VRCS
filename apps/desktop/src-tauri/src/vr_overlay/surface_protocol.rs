@@ -362,7 +362,7 @@ pub(crate) fn reader_identity(_view: &SurfaceView) -> Option<ReaderIdentity> {
     None
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Region {
     pub id: u8,
@@ -375,7 +375,7 @@ pub struct Region {
     pub menu: Option<super::wrist_menu::Command>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Panel {
     pub bounds: [f32; 4],

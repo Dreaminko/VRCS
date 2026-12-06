@@ -294,7 +294,16 @@ impl ShapedText {
     ) {
         let scale = alpha < 0.999;
         for g in &self.glyphs {
-            let rect = [offset_x + g.x, offset_y + g.y, g.w, g.h];
+            let gx = offset_x + g.x;
+            let gy = offset_y + g.y;
+            if gx + g.w < clip_rect[0]
+                || gx > clip_rect[2]
+                || gy + g.h < clip_rect[1]
+                || gy > clip_rect[3]
+            {
+                continue;
+            }
+            let rect = [gx, gy, g.w, g.h];
             let color = if scale {
                 g.color.scale_alpha(alpha)
             } else {
@@ -325,7 +334,16 @@ impl ShapedText {
         clip_radius: f32,
     ) {
         for g in &self.glyphs {
-            let rect = [offset_x + g.x, offset_y + g.y, g.w, g.h];
+            let gx = offset_x + g.x;
+            let gy = offset_y + g.y;
+            if gx + g.w < clip_rect[0]
+                || gx > clip_rect[2]
+                || gy + g.h < clip_rect[1]
+                || gy > clip_rect[3]
+            {
+                continue;
+            }
+            let rect = [gx, gy, g.w, g.h];
             if g.is_rgba {
                 draw.instances.push(Instance::sprite_rgba8(
                     rect,
@@ -368,6 +386,111 @@ struct MeasureKey {
     text: String,
     font_size: u32,
     weight: u16,
+}
+
+#[derive(PartialEq, Eq)]
+struct WrappedMeasureKey {
+    text: String,
+    max_width_q: Option<i32>,
+    font_size: u32,
+    line_height: u32,
+    weight: u16,
+    italic: bool,
+    mono: bool,
+    align: u8,
+    wrap: u8,
+    max_lines: Option<usize>,
+}
+
+#[derive(PartialEq, Eq)]
+struct RichSpanKey {
+    text: String,
+    font_size: u32,
+    line_height: u32,
+    weight: u16,
+    italic: bool,
+    mono: bool,
+    color: [u8; 4],
+}
+
+#[derive(PartialEq, Eq)]
+struct RichShapeKey {
+    max_width_q: Option<i32>,
+    base_font_size: u32,
+    base_line_height: u32,
+    base_weight: u16,
+    base_italic: bool,
+    base_mono: bool,
+    align: u8,
+    wrap: u8,
+    max_lines: Option<usize>,
+    ellipsis: bool,
+    base_color: [u8; 4],
+    spans: Vec<RichSpanKey>,
+}
+
+fn color_key(c: Color) -> [u8; 4] {
+    [
+        (c.r * 255.0).round() as u8,
+        (c.g * 255.0).round() as u8,
+        (c.b * 255.0).round() as u8,
+        (c.a * 255.0).round() as u8,
+    ]
+}
+
+#[allow(clippy::too_many_arguments)]
+fn hash_wrapped_measure_key(
+    text: &str,
+    max_width_q: Option<i32>,
+    font_size: u32,
+    line_height: u32,
+    weight: u16,
+    italic: bool,
+    mono: bool,
+    align: u8,
+    wrap: u8,
+    max_lines: Option<usize>,
+) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    text.hash(&mut h);
+    max_width_q.hash(&mut h);
+    font_size.hash(&mut h);
+    line_height.hash(&mut h);
+    weight.hash(&mut h);
+    italic.hash(&mut h);
+    mono.hash(&mut h);
+    align.hash(&mut h);
+    wrap.hash(&mut h);
+    max_lines.hash(&mut h);
+    h.finish()
+}
+
+fn hash_rich_shape_key(spans: &[TextSpan<'_>], max_width_q: Option<i32>, base: &TextStyle) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    max_width_q.hash(&mut h);
+    base.font_size.to_bits().hash(&mut h);
+    base.line_height.to_bits().hash(&mut h);
+    base.weight.hash(&mut h);
+    base.italic.hash(&mut h);
+    base.mono.hash(&mut h);
+    align_tag(base.align).hash(&mut h);
+    wrap_tag(base.wrap).hash(&mut h);
+    base.max_lines.hash(&mut h);
+    base.ellipsis.hash(&mut h);
+    color_key(base.color).hash(&mut h);
+    spans.len().hash(&mut h);
+    for s in spans {
+        s.text.hash(&mut h);
+        s.style.font_size.to_bits().hash(&mut h);
+        s.style.line_height.to_bits().hash(&mut h);
+        s.style.weight.hash(&mut h);
+        s.style.italic.hash(&mut h);
+        s.style.mono.hash(&mut h);
+        color_key(s.style.color).hash(&mut h);
+    }
+    h.finish()
 }
 
 fn hash_measure_key(text: &str, font_size: u32, weight: u16) -> u64 {
@@ -594,7 +717,9 @@ pub struct TextEngine {
     can_use_native_italic: bool,
     scratch: Buffer,
     shape_cache: HashMap<u64, (ShapeKey, Arc<ShapedText>)>,
+    rich_shape_cache: HashMap<u64, (RichShapeKey, Arc<ShapedText>)>,
     measure_cache: HashMap<u64, (MeasureKey, f32)>,
+    wrapped_measure_cache: HashMap<u64, (WrappedMeasureKey, (f32, f32))>,
     cache_reset_gens: (u64, u64),
 }
 
@@ -627,7 +752,9 @@ impl TextEngine {
             can_use_native_italic: false,
             scratch,
             shape_cache: HashMap::new(),
+            rich_shape_cache: HashMap::new(),
             measure_cache: HashMap::new(),
+            wrapped_measure_cache: HashMap::new(),
             cache_reset_gens,
         };
         engine.refresh_font_profile();
@@ -662,6 +789,7 @@ impl TextEngine {
         let cur = (self.atlas.r8_reset_gen, self.atlas.rgba_reset_gen);
         if cur != self.cache_reset_gens {
             self.shape_cache.clear();
+            self.rich_shape_cache.clear();
             self.cache_reset_gens = cur;
         }
     }
@@ -683,7 +811,9 @@ impl TextEngine {
         }
         self.refresh_font_profile();
         self.shape_cache.clear();
+        self.rich_shape_cache.clear();
         self.measure_cache.clear();
+        self.wrapped_measure_cache.clear();
         true
     }
 
@@ -787,6 +917,38 @@ impl TextEngine {
         if text.is_empty() {
             return (0.0, 0.0);
         }
+        let max_width_q = max_width.map(|w| (w.max(1.0) * 4.0).round() as i32);
+        let font_size_bits = style.font_size.to_bits();
+        let line_height_bits = style.line_height.to_bits();
+        let align = align_tag(style.align);
+        let wrap = wrap_tag(style.wrap);
+        let hash = hash_wrapped_measure_key(
+            text,
+            max_width_q,
+            font_size_bits,
+            line_height_bits,
+            style.weight,
+            style.italic,
+            style.mono,
+            align,
+            wrap,
+            style.max_lines,
+        );
+        if let Some((stored, dims)) = self.wrapped_measure_cache.get(&hash)
+            && stored.max_width_q == max_width_q
+            && stored.font_size == font_size_bits
+            && stored.line_height == line_height_bits
+            && stored.weight == style.weight
+            && stored.italic == style.italic
+            && stored.mono == style.mono
+            && stored.align == align
+            && stored.wrap == wrap
+            && stored.max_lines == style.max_lines
+            && stored.text == text
+        {
+            return *dims;
+        }
+
         let metrics = Metrics::new(style.font_size.max(1.0), style.line_height.max(1.0));
         self.scratch.set_metrics(&mut self.font_system, metrics);
         self.scratch.set_wrap(&mut self.font_system, style.wrap);
@@ -816,7 +978,29 @@ impl TextEngine {
             max_w = max_w.max(run.line_w);
             total_h = run.line_top + run.line_height;
         }
-        (max_w.ceil(), total_h.ceil())
+        let dims = (max_w.ceil(), total_h.ceil());
+        if self.wrapped_measure_cache.len() > 4096 {
+            self.wrapped_measure_cache.clear();
+        }
+        self.wrapped_measure_cache.insert(
+            hash,
+            (
+                WrappedMeasureKey {
+                    text: text.to_owned(),
+                    max_width_q,
+                    font_size: font_size_bits,
+                    line_height: line_height_bits,
+                    weight: style.weight,
+                    italic: style.italic,
+                    mono: style.mono,
+                    align,
+                    wrap,
+                    max_lines: style.max_lines,
+                },
+                dims,
+            ),
+        );
+        dims
     }
 
     pub fn shape_text_cached(
@@ -899,6 +1083,83 @@ impl TextEngine {
     ) -> ShapedText {
         let span = [TextSpan { text, style }];
         self.shape_spans(&span, max_width, style)
+    }
+
+    pub fn shape_spans_cached(
+        &mut self,
+        spans: &[TextSpan<'_>],
+        max_width: Option<f32>,
+        base: TextStyle,
+    ) -> Arc<ShapedText> {
+        if spans.is_empty() || spans.iter().all(|s| s.text.is_empty()) {
+            return Arc::new(ShapedText::default());
+        }
+        self.sync_cache_generation();
+        let max_width_q = max_width.map(|w| (w.max(1.0) * 4.0).round() as i32);
+        let base_font_size = base.font_size.to_bits();
+        let base_line_height = base.line_height.to_bits();
+        let align = align_tag(base.align);
+        let wrap = wrap_tag(base.wrap);
+        let base_color = color_key(base.color);
+        let hash = hash_rich_shape_key(spans, max_width_q, &base);
+        if let Some((stored, hit)) = self.rich_shape_cache.get(&hash)
+            && stored.max_width_q == max_width_q
+            && stored.base_font_size == base_font_size
+            && stored.base_line_height == base_line_height
+            && stored.base_weight == base.weight
+            && stored.base_italic == base.italic
+            && stored.base_mono == base.mono
+            && stored.align == align
+            && stored.wrap == wrap
+            && stored.max_lines == base.max_lines
+            && stored.ellipsis == base.ellipsis
+            && stored.base_color == base_color
+            && stored.spans.len() == spans.len()
+            && stored.spans.iter().zip(spans.iter()).all(|(a, b)| {
+                a.font_size == b.style.font_size.to_bits()
+                    && a.line_height == b.style.line_height.to_bits()
+                    && a.weight == b.style.weight
+                    && a.italic == b.style.italic
+                    && a.mono == b.style.mono
+                    && a.color == color_key(b.style.color)
+                    && a.text == b.text
+            })
+        {
+            return Arc::clone(hit);
+        }
+        let shaped = Arc::new(self.shape_spans(spans, max_width, base));
+        self.sync_cache_generation();
+        if self.rich_shape_cache.len() > 2048 {
+            self.rich_shape_cache.clear();
+        }
+        let key = RichShapeKey {
+            max_width_q,
+            base_font_size,
+            base_line_height,
+            base_weight: base.weight,
+            base_italic: base.italic,
+            base_mono: base.mono,
+            align,
+            wrap,
+            max_lines: base.max_lines,
+            ellipsis: base.ellipsis,
+            base_color,
+            spans: spans
+                .iter()
+                .map(|s| RichSpanKey {
+                    text: s.text.to_owned(),
+                    font_size: s.style.font_size.to_bits(),
+                    line_height: s.style.line_height.to_bits(),
+                    weight: s.style.weight,
+                    italic: s.style.italic,
+                    mono: s.style.mono,
+                    color: color_key(s.style.color),
+                })
+                .collect(),
+        };
+        self.rich_shape_cache
+            .insert(hash, (key, Arc::clone(&shaped)));
+        shaped
     }
 
     pub fn shape_spans(
@@ -1196,5 +1457,44 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn wrapped_measure_and_rich_shape_caches_hit_and_invalidate_on_locale() {
+        let mut engine = TextEngine::new();
+        let _ = engine.set_locale("en-US");
+        let style = TextStyle {
+            font_size: 20.0,
+            line_height: 28.0,
+            ..Default::default()
+        };
+        let first_dims =
+            engine.measure_wrapped_text("Hello world wrapping test", Some(120.0), style);
+        assert_eq!(engine.wrapped_measure_cache.len(), 1);
+        let second_dims =
+            engine.measure_wrapped_text("Hello world wrapping test", Some(120.0), style);
+        assert_eq!(first_dims, second_dims);
+
+        let spans = [
+            TextSpan {
+                text: "Hello ",
+                style,
+            },
+            TextSpan {
+                text: "bold",
+                style: TextStyle {
+                    weight: 700,
+                    ..style
+                },
+            },
+        ];
+        let a = engine.shape_spans_cached(&spans, Some(240.0), style);
+        let b = engine.shape_spans_cached(&spans, Some(240.0), style);
+        assert!(Arc::ptr_eq(&a, &b));
+        assert_eq!(engine.rich_shape_cache.len(), 1);
+
+        assert!(engine.set_locale("ja-JP"));
+        assert!(engine.wrapped_measure_cache.is_empty());
+        assert!(engine.rich_shape_cache.is_empty());
     }
 }

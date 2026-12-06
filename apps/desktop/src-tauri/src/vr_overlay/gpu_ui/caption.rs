@@ -232,11 +232,14 @@ pub fn visible_tail(text: &str, mut fits: impl FnMut(&str) -> bool) -> String {
     }
     let mut starts: Vec<usize> = text.grapheme_indices(true).map(|(i, _)| i).collect();
     starts.push(text.len());
+    let mut cand = String::with_capacity(text.len() + 3);
     let mut low = 0usize;
     let mut high = starts.len() - 1;
     while low < high {
         let mid = (low + high) / 2;
-        let cand = format!("…{}", &text[starts[mid]..]);
+        cand.clear();
+        cand.push('…');
+        cand.push_str(&text[starts[mid]..]);
         if fits(&cand) {
             high = mid;
         } else {
@@ -244,7 +247,10 @@ pub fn visible_tail(text: &str, mut fits: impl FnMut(&str) -> bool) -> String {
         }
     }
     let mut start = starts[low];
-    let fitted = format!("…{}", &text[start..]);
+    cand.clear();
+    cand.push('…');
+    cand.push_str(&text[start..]);
+    let fitted = cand.clone();
     if start > 0 {
         let prev_ascii = text[..start]
             .chars()
@@ -264,8 +270,10 @@ pub fn visible_tail(text: &str, mut fits: impl FnMut(&str) -> bool) -> String {
             }
         }
     }
-    let readable = format!("…{}", text[start..].trim_start());
-    if fits(&readable) { readable } else { fitted }
+    cand.clear();
+    cand.push('…');
+    cand.push_str(text[start..].trim_start());
+    if fits(&cand) { cand } else { fitted }
 }
 
 #[cfg(windows)]
