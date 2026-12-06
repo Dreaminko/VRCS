@@ -245,9 +245,11 @@ export function useTranslationPartials(
 export function useTranslationPartialsForSubtitles(subtitleIds: readonly (number | null)[]) {
   // Equivalent ID lists must share a store even when a caller creates a fresh
   // array. Otherwise getSnapshot changes on every render and React keeps retrying.
-  const idsKey = JSON.stringify(subtitleIds);
+  const idsKey = subtitleIds.map((id) => (id === null ? "" : String(id))).join(",");
   const store = useMemo(() => {
-    const ids: (number | null)[] = JSON.parse(idsKey);
+    const ids: (number | null)[] = idsKey
+      ? idsKey.split(",").map((part) => (part === "" ? null : Number(part)))
+      : [];
     const read = () => ids.map((id) => id === null
       ? EMPTY_TRANSLATION_PARTIALS
       : translationPartials.get(id) ?? EMPTY_TRANSLATION_PARTIALS);

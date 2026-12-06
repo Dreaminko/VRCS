@@ -1,8 +1,9 @@
+import { useMemo } from "react";
 import { MessageSquare } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { contentLanguageTag } from "../../app/ui-language";
-import { livePartialHasSubtitle, useLivePartials } from "../../core-client/realtime-state";
+import { useLivePartials } from "../../core-client/realtime-state";
 import { useDocumentHidden } from "../../shared/hooks/use-document-hidden";
 import type { SpeakerIdentity, Subtitle } from "../types";
 import { useSpeakerIdentity } from "../speaker-state";
@@ -22,6 +23,15 @@ function PartialMeta({ identity, source, playerName }: { identity?: SpeakerIdent
 
 export function LivePartials({ subtitles, playerName, hiddenTracks = [], hiddenSourceLanguages }: { subtitles: Subtitle[]; playerName?: string; hiddenTracks?: readonly string[]; hiddenSourceLanguages?: readonly string[] }) {
   const { t } = useTranslation();
+  const subtitleKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const subtitle of subtitles) {
+      if (subtitle.utterance_id) {
+        keys.add(`${subtitle.source ?? "speaker"}:${subtitle.utterance_id}`);
+      }
+    }
+    return keys;
+  }, [subtitles]);
   const hidden = useDocumentHidden();
   const speaker = useLivePartials("speaker", !hidden);
   const microphone = useLivePartials("microphone", !hidden);
@@ -36,7 +46,7 @@ export function LivePartials({ subtitles, playerName, hiddenTracks = [], hiddenS
     );
   }
   return partials.filter((partial) => livePartialVisible(partial, hiddenTracks, hiddenSourceLanguages)
-    && !livePartialHasSubtitle(partial, subtitles)).map((partial) => {
+    && !(partial.source_utterance_id && subtitleKeys.has(`${partial.source}:${partial.source_utterance_id}`))).map((partial) => {
     const preview = partial.conversation_preview ?? partial;
     const translation = preview.translation;
     if (!preview.text && !translation) return null;

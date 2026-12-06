@@ -171,6 +171,10 @@ pub(crate) struct ContentServices {
     pub(crate) conversation_title_slots: tokio::sync::Semaphore,
     pub(crate) db: Arc<Mutex<Database>>,
     pub(crate) db_read: Arc<Mutex<Database>>,
+    pub(crate) db_read_pool: Vec<Arc<Mutex<Database>>>,
+    pub(crate) db_read_cursor: std::sync::atomic::AtomicUsize,
+    pub(crate) dictionary_lookup_cache:
+        Mutex<std::collections::HashMap<(String, u32), Vec<crate::models::DictionaryEntry>>>,
     pub(crate) conversation_catalog_tx: broadcast::Sender<ConversationCatalog>,
     pub(crate) subtitle_output: SubtitleLifecyclePublisher,
     pub(crate) translation_service: Arc<TranslationService>,
@@ -188,6 +192,7 @@ pub(crate) struct ContentServices {
 pub(crate) struct ContentServicesInput {
     pub(crate) db: Arc<Mutex<Database>>,
     pub(crate) db_read: Arc<Mutex<Database>>,
+    pub(crate) db_read_pool: Vec<Arc<Mutex<Database>>>,
     pub(crate) conversation_catalog_tx: broadcast::Sender<ConversationCatalog>,
     pub(crate) subtitle_output: SubtitleLifecyclePublisher,
     pub(crate) translation_service: Arc<TranslationService>,
@@ -203,10 +208,18 @@ pub(crate) struct ContentServicesInput {
 
 impl ContentServices {
     pub(crate) fn new(input: ContentServicesInput) -> Self {
+        let db_read_pool = if input.db_read_pool.is_empty() {
+            vec![Arc::clone(&input.db_read)]
+        } else {
+            input.db_read_pool
+        };
         Self {
             conversation_title_slots: tokio::sync::Semaphore::new(1),
             db: input.db,
             db_read: input.db_read,
+            db_read_pool,
+            db_read_cursor: std::sync::atomic::AtomicUsize::new(0),
+            dictionary_lookup_cache: Mutex::new(std::collections::HashMap::new()),
             conversation_catalog_tx: input.conversation_catalog_tx,
             subtitle_output: input.subtitle_output,
             translation_service: input.translation_service,
@@ -222,12 +235,17 @@ impl ContentServices {
         }
     }
 
+    pub(crate) fn next_read_db(&self) -> Arc<Mutex<Database>> {
+        let index = self.db_read_cursor.fetch_add(1, Ordering::Relaxed) % self.db_read_pool.len();
+        Arc::clone(&self.db_read_pool[index])
+    }
+
     pub(crate) async fn db_read_call<T, F>(&self, operation: F) -> crate::error::AppResult<T>
     where
         T: Send + 'static,
         F: FnOnce(&mut Database) -> crate::error::AppResult<T> + Send + 'static,
     {
-        super::db_call(Arc::clone(&self.db_read), operation).await
+        super::db_call(self.next_read_db(), operation).await
     }
 }
 

@@ -84,7 +84,7 @@ fn remove_import(import_id: &str) {
 pub(super) async fn subtitle_history(
     State(state): State<ContentState>,
     Query(params): Query<HashMap<String, String>>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<Vec<crate::models::Subtitle>>> {
     let limit = match params.get("limit") {
         None => 100,
         Some(raw) => raw
@@ -127,13 +127,13 @@ pub(super) async fn subtitle_history(
                 error.to_string(),
             )
         })?;
-    Ok(Json(json!(subtitles)))
+    Ok(Json(subtitles))
 }
 
 pub(super) async fn dictionary_lookup(
     State(state): State<ContentState>,
     Query(params): Query<HashMap<String, String>>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<Vec<crate::models::DictionaryEntry>>> {
     let query = params
         .get("q")
         .filter(|value| !value.is_empty() && value.chars().count() <= 100)
@@ -144,9 +144,20 @@ pub(super) async fn dictionary_lookup(
                 "q must contain 1 to 100 characters",
             )
         })?;
-    let query = query.clone();
+    let cache_key = (query.trim().to_owned(), 10u32);
+    if !cache_key.0.is_empty()
+        && let Some(cached) = state
+            .dictionary_lookup_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&cache_key)
+            .cloned()
+    {
+        return Ok(Json(cached));
+    }
+    let query_clone = query.clone();
     let entries = state
-        .db_read_call(move |db| db.lookup(&query, 10))
+        .db_read_call(move |db| db.lookup(&query_clone, 10))
         .await
         .map_err(|error| {
             api_error(
@@ -155,10 +166,22 @@ pub(super) async fn dictionary_lookup(
                 error.to_string(),
             )
         })?;
-    Ok(Json(json!(entries)))
+    if !cache_key.0.is_empty() {
+        let mut cache = state
+            .dictionary_lookup_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if cache.len() >= 512 {
+            cache.clear();
+        }
+        cache.insert(cache_key, entries.clone());
+    }
+    Ok(Json(entries))
 }
 
-pub(super) async fn dictionary_list(State(state): State<ContentState>) -> ApiResult<Json<Value>> {
+pub(super) async fn dictionary_list(
+    State(state): State<ContentState>,
+) -> ApiResult<Json<Vec<crate::models::DictionarySource>>> {
     let sources = state
         .db_read_call(|db| db.dictionary_sources())
         .await
@@ -169,7 +192,7 @@ pub(super) async fn dictionary_list(State(state): State<ContentState>) -> ApiRes
                 error.to_string(),
             )
         })?;
-    Ok(Json(json!(sources)))
+    Ok(Json(sources))
 }
 
 pub(super) async fn dictionary_import(
@@ -178,7 +201,7 @@ pub(super) async fn dictionary_import(
     Extension(import_permit): Extension<Arc<OwnedSemaphorePermit>>,
     headers: HeaderMap,
     body: axum::body::Bytes,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<crate::models::DictionarySource>> {
     let import_id = headers
         .get(IMPORT_ID_HEADER)
         .map(|value| value.to_str().unwrap_or(""))
@@ -237,10 +260,15 @@ pub(super) async fn dictionary_import(
     .and_then(|result| result);
     match result {
         Ok(imported) => {
+            state
+                .dictionary_lookup_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
             if let Some(progress) = progress {
                 progress.store(IMPORT_PROGRESS_SCALE, Ordering::Relaxed);
             }
-            Ok(Json(json!(imported)))
+            Ok(Json(imported))
         }
         Err(error) => {
             if let Some(import_id) = import_id {
@@ -318,6 +346,11 @@ pub(super) async fn dictionary_delete(
             "Dictionary does not exist",
         ));
     }
+    state
+        .dictionary_lookup_cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
     Ok(Json(json!({ "deleted": true })))
 }
 

@@ -5,7 +5,11 @@ use std::cell::Cell;
 use std::io::{Cursor, Read};
 use std::rc::Rc;
 
-use serde::de::{DeserializeSeed, Error as DeError, SeqAccess, Visitor};
+use serde::Deserialize as _;
+use serde::de::{
+    DeserializeSeed, Error as DeError, IgnoredAny, MapAccess, SeqAccess, Visitor,
+    value::{MapAccessDeserializer, SeqAccessDeserializer},
+};
 use serde_json::Value;
 use zip::ZipArchive;
 
@@ -387,12 +391,15 @@ fn stream_term_bank(
         )));
     }
     let bytes_read = Rc::new(Cell::new(0u64));
-    let reader = std::io::BufReader::new(LimitedJsonReader::new(
-        entry.take(MAX_JSON_FILE_BYTES + 1),
-        Rc::clone(&bytes_read),
-        MAX_JSON_FILE_BYTES,
-        name,
-    ));
+    let reader = std::io::BufReader::with_capacity(
+        64 * 1024,
+        LimitedJsonReader::new(
+            entry.take(MAX_JSON_FILE_BYTES + 1),
+            Rc::clone(&bytes_read),
+            MAX_JSON_FILE_BYTES,
+            name,
+        ),
+    );
     let mut app_error: Option<AppError> = None;
     let mut deserializer = serde_json::Deserializer::from_reader(reader);
     let seed = TermBankSeed {
@@ -465,7 +472,7 @@ where
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
         let mut index = 0usize;
-        while let Some(raw) = seq.next_element::<Value>()? {
+        while let Some(entry) = seq.next_element_seed(TermEntrySeed)? {
             if index.is_multiple_of(256) {
                 let bank_progress = self.bytes_read.get().min(self.file_bytes) as f64;
                 (self.report_progress)(
@@ -473,7 +480,13 @@ where
                         / self.total_file_bytes as f64,
                 );
             }
-            let Value::Array(fields) = &raw else {
+            let ParsedTermEntry::Valid {
+                term,
+                reading,
+                score,
+                definition,
+            } = entry
+            else {
                 *self.app_error = Some(AppError::validation(format!(
                     "Term {} in {} has an invalid format",
                     index + 1,
@@ -481,18 +494,8 @@ where
                 )));
                 return Err(A::Error::custom("app_error"));
             };
-            if fields.len() < 6 {
-                *self.app_error = Some(AppError::validation(format!(
-                    "Term {} in {} has an invalid format",
-                    index + 1,
-                    self.name
-                )));
-                return Err(A::Error::custom("app_error"));
-            }
             index += 1;
-            let term = json_text(&fields[0]);
-            let reading = json_text(&fields[1]);
-            let Value::Array(glossary) = &fields[5] else {
+            let Some(mut definition) = definition else {
                 continue;
             };
             if term.is_empty() {
@@ -507,7 +510,6 @@ where
                 )));
                 return Err(A::Error::custom("app_error"));
             }
-            let mut definition = glossary_text(glossary);
             if definition.is_empty() {
                 continue;
             }
@@ -537,7 +539,7 @@ where
                 reading,
                 language: self.source_language.to_owned(),
                 definition,
-                score: fields[4].as_f64().unwrap_or(0.0),
+                score,
             }) {
                 *self.app_error = Some(err);
                 return Err(A::Error::custom("app_error"));
@@ -548,71 +550,411 @@ where
     }
 }
 
-/// Stringifies a term field (the first two Yomitan fields are normally strings, with a fallback for numbers).
-fn json_text(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.trim().to_owned(),
-        other => other.to_string().trim().to_owned(),
+enum ParsedTermEntry {
+    InvalidFormat,
+    Valid {
+        term: String,
+        reading: String,
+        score: f64,
+        definition: Option<String>,
+    },
+}
+
+struct TermEntrySeed;
+
+impl<'de> DeserializeSeed<'de> for TermEntrySeed {
+    type Value = ParsedTermEntry;
+
+    fn deserialize<D: serde::Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> Result<ParsedTermEntry, D::Error> {
+        deserializer.deserialize_any(self)
     }
 }
 
-fn glossary_text(glossary: &[Value]) -> String {
-    let mut output = String::new();
-    for value in glossary {
-        let before_separator = output.len();
-        if !output.is_empty() {
-            output.push('\n');
-        }
-        let before_content = output.len();
-        append_text_content(value, &mut output);
-        if output[before_content..].trim().is_empty() {
-            output.truncate(before_separator);
-        }
+impl<'de> Visitor<'de> for TermEntrySeed {
+    type Value = ParsedTermEntry;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a term entry array")
     }
-    normalize_glossary_whitespace(&mut output);
-    output
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<ParsedTermEntry, A::Error> {
+        let Some(term) = seq.next_element_seed(TermTextSeed)? else {
+            return Ok(ParsedTermEntry::InvalidFormat);
+        };
+        let Some(reading) = seq.next_element_seed(TermTextSeed)? else {
+            return Ok(ParsedTermEntry::InvalidFormat);
+        };
+        if seq.next_element::<IgnoredAny>()?.is_none() {
+            return Ok(ParsedTermEntry::InvalidFormat);
+        }
+        if seq.next_element::<IgnoredAny>()?.is_none() {
+            return Ok(ParsedTermEntry::InvalidFormat);
+        }
+        let Some(score) = seq.next_element_seed(ScoreSeed)? else {
+            return Ok(ParsedTermEntry::InvalidFormat);
+        };
+        let Some(definition) = seq.next_element_seed(GlossaryFieldSeed)? else {
+            return Ok(ParsedTermEntry::InvalidFormat);
+        };
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(ParsedTermEntry::Valid {
+            term,
+            reading,
+            score,
+            definition,
+        })
+    }
+
+    fn visit_bool<E: DeError>(self, _: bool) -> Result<ParsedTermEntry, E> {
+        Ok(ParsedTermEntry::InvalidFormat)
+    }
+    fn visit_i64<E: DeError>(self, _: i64) -> Result<ParsedTermEntry, E> {
+        Ok(ParsedTermEntry::InvalidFormat)
+    }
+    fn visit_u64<E: DeError>(self, _: u64) -> Result<ParsedTermEntry, E> {
+        Ok(ParsedTermEntry::InvalidFormat)
+    }
+    fn visit_f64<E: DeError>(self, _: f64) -> Result<ParsedTermEntry, E> {
+        Ok(ParsedTermEntry::InvalidFormat)
+    }
+    fn visit_str<E: DeError>(self, _: &str) -> Result<ParsedTermEntry, E> {
+        Ok(ParsedTermEntry::InvalidFormat)
+    }
+    fn visit_unit<E: DeError>(self) -> Result<ParsedTermEntry, E> {
+        Ok(ParsedTermEntry::InvalidFormat)
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<ParsedTermEntry, A::Error> {
+        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(ParsedTermEntry::InvalidFormat)
+    }
 }
 
-/// Extracts plain text from Yomitan structured content (uses alt text for images and converts `br` tags to newlines).
-fn append_text_content(value: &Value, output: &mut String) {
-    match value {
-        Value::String(text) => push_normalized_text(text, output),
-        Value::Array(items) => {
-            for item in items {
-                append_text_content(item, output);
+struct TermTextSeed;
+
+impl<'de> DeserializeSeed<'de> for TermTextSeed {
+    type Value = String;
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<String, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for TermTextSeed {
+    type Value = String;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a string or primitive term value")
+    }
+
+    fn visit_str<E: DeError>(self, value: &str) -> Result<String, E> {
+        Ok(value.trim().to_owned())
+    }
+
+    fn visit_string<E: DeError>(self, mut value: String) -> Result<String, E> {
+        let trimmed = value.trim();
+        if trimmed.len() == value.len() {
+            Ok(value)
+        } else {
+            let owned = trimmed.to_owned();
+            value.clear();
+            Ok(owned)
+        }
+    }
+
+    fn visit_bool<E: DeError>(self, value: bool) -> Result<String, E> {
+        Ok(if value { "true".into() } else { "false".into() })
+    }
+
+    fn visit_i64<E: DeError>(self, value: i64) -> Result<String, E> {
+        Ok(value.to_string())
+    }
+
+    fn visit_u64<E: DeError>(self, value: u64) -> Result<String, E> {
+        Ok(value.to_string())
+    }
+
+    fn visit_f64<E: DeError>(self, value: f64) -> Result<String, E> {
+        Ok(value.to_string())
+    }
+
+    fn visit_unit<E: DeError>(self) -> Result<String, E> {
+        Ok("null".into())
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<String, A::Error> {
+        let val = Value::deserialize(SeqAccessDeserializer::new(seq))?;
+        Ok(val.to_string().trim().to_owned())
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<String, A::Error> {
+        let val = Value::deserialize(MapAccessDeserializer::new(map))?;
+        Ok(val.to_string().trim().to_owned())
+    }
+}
+
+struct ScoreSeed;
+
+impl<'de> DeserializeSeed<'de> for ScoreSeed {
+    type Value = f64;
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<f64, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for ScoreSeed {
+    type Value = f64;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a numeric score")
+    }
+
+    fn visit_f64<E: DeError>(self, value: f64) -> Result<f64, E> {
+        Ok(value)
+    }
+    fn visit_i64<E: DeError>(self, value: i64) -> Result<f64, E> {
+        Ok(value as f64)
+    }
+    fn visit_u64<E: DeError>(self, value: u64) -> Result<f64, E> {
+        Ok(value as f64)
+    }
+    fn visit_bool<E: DeError>(self, _: bool) -> Result<f64, E> {
+        Ok(0.0)
+    }
+    fn visit_str<E: DeError>(self, _: &str) -> Result<f64, E> {
+        Ok(0.0)
+    }
+    fn visit_unit<E: DeError>(self) -> Result<f64, E> {
+        Ok(0.0)
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<f64, A::Error> {
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(0.0)
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<f64, A::Error> {
+        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(0.0)
+    }
+}
+
+struct GlossaryFieldSeed;
+
+impl<'de> DeserializeSeed<'de> for GlossaryFieldSeed {
+    type Value = Option<String>;
+
+    fn deserialize<D: serde::Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> Result<Option<String>, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for GlossaryFieldSeed {
+    type Value = Option<String>;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a glossary array")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Option<String>, A::Error> {
+        let mut output = String::new();
+        while let Some(()) = seq.next_element_seed(GlossaryItemSeed(&mut output))? {}
+        normalize_glossary_whitespace(&mut output);
+        Ok(Some(output))
+    }
+
+    fn visit_bool<E: DeError>(self, _: bool) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+    fn visit_i64<E: DeError>(self, _: i64) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+    fn visit_u64<E: DeError>(self, _: u64) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+    fn visit_f64<E: DeError>(self, _: f64) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+    fn visit_str<E: DeError>(self, _: &str) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+    fn visit_unit<E: DeError>(self) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Option<String>, A::Error> {
+        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(None)
+    }
+}
+
+struct GlossaryItemSeed<'a>(&'a mut String);
+
+impl<'de> DeserializeSeed<'de> for GlossaryItemSeed<'_> {
+    type Value = ();
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        let before_separator = self.0.len();
+        if !self.0.is_empty() {
+            self.0.push('\n');
+        }
+        let before_content = self.0.len();
+        StructuredContentSeed(self.0).deserialize(deserializer)?;
+        if self.0[before_content..].trim().is_empty() {
+            self.0.truncate(before_separator);
+        }
+        Ok(())
+    }
+}
+
+struct OptStrSeed;
+
+impl<'de> DeserializeSeed<'de> for OptStrSeed {
+    type Value = Option<String>;
+
+    fn deserialize<D: serde::Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> Result<Option<String>, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for OptStrSeed {
+    type Value = Option<String>;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("an optional string")
+    }
+
+    fn visit_str<E: DeError>(self, value: &str) -> Result<Option<String>, E> {
+        Ok(Some(value.to_owned()))
+    }
+    fn visit_string<E: DeError>(self, value: String) -> Result<Option<String>, E> {
+        Ok(Some(value))
+    }
+    fn visit_bool<E: DeError>(self, _: bool) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+    fn visit_i64<E: DeError>(self, _: i64) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+    fn visit_u64<E: DeError>(self, _: u64) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+    fn visit_f64<E: DeError>(self, _: f64) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+    fn visit_unit<E: DeError>(self) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Option<String>, A::Error> {
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(None)
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Option<String>, A::Error> {
+        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(None)
+    }
+}
+
+struct StructuredContentSeed<'a>(&'a mut String);
+
+impl<'de> DeserializeSeed<'de> for StructuredContentSeed<'_> {
+    type Value = ();
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for StructuredContentSeed<'_> {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Yomitan structured glossary content")
+    }
+
+    fn visit_str<E: DeError>(self, text: &str) -> Result<(), E> {
+        push_normalized_text(text, self.0);
+        Ok(())
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        while let Some(()) = seq.next_element_seed(StructuredContentSeed(self.0))? {}
+        Ok(())
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        let mut entry_type: Option<String> = None;
+        let mut tag: Option<String> = None;
+        let mut text: Option<String> = None;
+        let mut alt: Option<String> = None;
+        let mut description: Option<String> = None;
+        let mut title: Option<String> = None;
+        let mut content: Option<String> = None;
+
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "type" => entry_type = map.next_value_seed(OptStrSeed)?,
+                "tag" => tag = map.next_value_seed(OptStrSeed)?,
+                "text" => text = map.next_value_seed(OptStrSeed)?,
+                "alt" => alt = map.next_value_seed(OptStrSeed)?,
+                "description" => description = map.next_value_seed(OptStrSeed)?,
+                "title" => title = map.next_value_seed(OptStrSeed)?,
+                "content" => {
+                    let buf = content.get_or_insert_with(String::new);
+                    buf.clear();
+                    map.next_value_seed(StructuredContentSeed(buf))?;
+                }
+                _ => {
+                    let _ = map.next_value::<IgnoredAny>()?;
+                }
             }
         }
-        Value::Object(map) => {
-            let entry_type = map.get("type").and_then(Value::as_str);
-            let tag = map.get("tag").and_then(Value::as_str);
-            if entry_type == Some("text") {
-                push_normalized_text(
-                    map.get("text").and_then(Value::as_str).unwrap_or(""),
-                    output,
-                );
-            } else if entry_type == Some("image") || tag == Some("img") {
-                output.push_str(
-                    map.get("alt")
-                        .or_else(|| map.get("description"))
-                        .or_else(|| map.get("title"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .trim(),
-                );
-            } else if tag == Some("br") {
-                output.push('\n');
-            } else if let Some(content) = map.get("content") {
-                let is_block = matches!(tag, Some("div" | "p" | "li" | "tr"));
-                if is_block && !output.is_empty() && !output.ends_with('\n') {
-                    output.push('\n');
-                }
-                append_text_content(content, output);
-                if is_block && !output.is_empty() && !output.ends_with('\n') {
-                    output.push('\n');
-                }
+
+        if entry_type.as_deref() == Some("text") {
+            push_normalized_text(text.as_deref().unwrap_or(""), self.0);
+        } else if entry_type.as_deref() == Some("image") || tag.as_deref() == Some("img") {
+            let label = alt
+                .as_deref()
+                .or(description.as_deref())
+                .or(title.as_deref())
+                .unwrap_or("")
+                .trim();
+            self.0.push_str(label);
+        } else if tag.as_deref() == Some("br") {
+            self.0.push('\n');
+        } else if let Some(content) = content {
+            let is_block = matches!(tag.as_deref(), Some("div" | "p" | "li" | "tr"));
+            if is_block && !self.0.is_empty() && !self.0.ends_with('\n') {
+                self.0.push('\n');
+            }
+            self.0.push_str(&content);
+            if is_block && !self.0.is_empty() && !self.0.ends_with('\n') {
+                self.0.push('\n');
             }
         }
-        _ => {}
+        Ok(())
+    }
+
+    fn visit_bool<E: DeError>(self, _: bool) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_i64<E: DeError>(self, _: i64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_u64<E: DeError>(self, _: u64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_f64<E: DeError>(self, _: f64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_unit<E: DeError>(self) -> Result<(), E> {
+        Ok(())
     }
 }
 
@@ -704,6 +1046,14 @@ mod tests {
         assert_eq!(records[0].reading, "たべる");
         assert_eq!(records[0].definition, "吃\n食用");
         assert_eq!(records[0].score, 5.0);
+    }
+
+    fn glossary_text(glossary: &[Value]) -> String {
+        GlossaryFieldSeed
+            .deserialize(Value::Array(glossary.to_vec()))
+            .ok()
+            .flatten()
+            .unwrap_or_default()
     }
 
     #[test]

@@ -196,7 +196,13 @@ export const SubtitleBubble = memo(function SubtitleBubble({
     setMenuPosition(null);
   }, [actionTargetKey]);
 
+  const hasTargetAnalysis = Boolean(targetAnalysis);
+
   useLayoutEffect(() => {
+    if (!hasTargetAnalysis && prevTokenLayoutKeyRef.current === null) {
+      prevTokenLayoutKeyRef.current = tokenLayoutKey;
+      return;
+    }
     const bubble = bubbleRef.current;
     if (!bubble) return;
     const nextHeight = bubble.getBoundingClientRect().height;
@@ -233,7 +239,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
         heightAnimationRef.current = null;
       }
     };
-  }, [tokenLayoutKey]);
+  }, [tokenLayoutKey, hasTargetAnalysis]);
 
   useEffect(() => () => {
     heightAnimationRef.current?.cancel();

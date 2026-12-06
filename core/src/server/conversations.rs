@@ -62,22 +62,24 @@ pub(super) struct SubtitleContextQuery {
     radius: Option<String>,
 }
 
-pub(super) async fn catalog(State(state): State<ContentState>) -> ApiResult<Json<Value>> {
+pub(super) async fn catalog(
+    State(state): State<ContentState>,
+) -> ApiResult<Json<crate::db::conversations::ConversationCatalog>> {
     let catalog = state
         .db_read_call(|db| db.conversation_catalog())
         .await
         .map_err(conversation_error("conversations.catalog_failed"))?;
-    Ok(Json(json!(catalog)))
+    Ok(Json(catalog))
 }
 
 pub(super) async fn create(
     State(state): State<ServiceContext>,
     Json(_input): Json<EmptyRequest>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<crate::db::conversations::ConversationCatalog>> {
     let catalog = archive_active_conversation(state)
         .await
         .map_err(conversation_error("conversations.create_failed"))?;
-    Ok(Json(json!(catalog)))
+    Ok(Json(catalog))
 }
 
 pub(crate) async fn archive_active_conversation(
@@ -105,7 +107,10 @@ pub(super) async fn generate_title(
     State(state): State<ServiceContext>,
     Path(id): Path<String>,
     Json(input): Json<GenerateTitleRequest>,
-) -> ApiResult<(StatusCode, Json<Value>)> {
+) -> ApiResult<(
+    StatusCode,
+    Json<crate::db::conversations::ConversationCatalog>,
+)> {
     validate_path_id(&id)?;
     let configured = {
         let config = state.config.config.read().expect("config lock");
@@ -155,7 +160,7 @@ pub(super) async fn generate_title(
         } else {
             StatusCode::OK
         },
-        Json(json!(catalog)),
+        Json(catalog),
     ))
 }
 
@@ -163,7 +168,7 @@ pub(super) async fn update(
     State(state): State<ContentState>,
     Path(id): Path<String>,
     Json(input): Json<UpdateConversationRequest>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<crate::db::conversations::ConversationCatalog>> {
     validate_path_id(&id)?;
     let custom_title = normalize_title_update(input.custom_title)?;
     let icon = validate_icon_update(input.icon)?;
@@ -182,13 +187,13 @@ pub(super) async fn update(
     .await
     .map_err(conversation_error("conversations.update_failed"))?
     .ok_or_else(conversation_not_found)?;
-    Ok(Json(json!(catalog)))
+    Ok(Json(catalog))
 }
 
 pub(super) async fn delete_conversation(
     State(state): State<ContentState>,
     Path(id): Path<String>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<crate::db::conversations::ConversationCatalog>> {
     validate_path_id(&id)?;
     let conversation_catalog = state.conversation_catalog_tx.clone();
     let catalog = db_call(Arc::clone(&state.db), move |db| {
@@ -201,7 +206,7 @@ pub(super) async fn delete_conversation(
     .await
     .map_err(conversation_error("conversations.delete_failed"))?
     .ok_or_else(conversation_not_found)?;
-    Ok(Json(json!(catalog)))
+    Ok(Json(catalog))
 }
 
 pub(super) async fn subtitles(

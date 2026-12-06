@@ -9,7 +9,7 @@ use crate::error::{AppError, AppResult};
 use crate::models::{DictionaryEntry, DictionarySource};
 use crate::yomitan::{DictionaryMetadata, DictionaryRecord, YomitanImporter};
 
-pub(super) const INSERT_BATCH_SIZE: usize = 500;
+pub(super) const INSERT_BATCH_SIZE: usize = 2000;
 const DELETE_BATCH_SIZE: usize = 5_000;
 const STAGED_TITLE_PREFIX: &str = "\0importing:";
 const MAX_DEINFLECT_CANDIDATES: usize = 24;
@@ -492,8 +492,14 @@ impl Database {
         source_id: i64,
         records: &mut Vec<DictionaryRecord>,
     ) -> AppResult<()> {
-        let mut statement = self.conn.prepare(&insert_sql(records.len()))?;
-        insert_batch(&mut statement, source_id, records)
+        let sql = insert_sql(records.len());
+        if records.len() == INSERT_BATCH_SIZE {
+            let mut statement = self.conn.prepare_cached(&sql)?;
+            insert_batch(&mut statement, source_id, records)
+        } else {
+            let mut statement = self.conn.prepare(&sql)?;
+            insert_batch(&mut statement, source_id, records)
+        }
     }
 
     fn publish_dictionary_source(

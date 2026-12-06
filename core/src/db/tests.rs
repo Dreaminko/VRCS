@@ -1154,7 +1154,7 @@ fn feature_switches_cancel_dictionary_replacement_without_losing_existing_entrie
             .query_row("SELECT COUNT(*) FROM dictionary_entries", [], |row| row
                 .get::<_, i64>(0))
             .unwrap(),
-        501
+        i64::try_from(INSERT_BATCH_SIZE + 1).unwrap()
     );
 }
 
@@ -1197,7 +1197,8 @@ fn dictionary_import_flushes_full_and_partial_batches() {
         || false,
     )
     .unwrap();
-    assert_eq!(imported.entry_count, 501);
+    let expected = i64::try_from(INSERT_BATCH_SIZE + 1).unwrap();
+    assert_eq!(imported.entry_count, expected);
     assert_eq!(progress.first(), Some(&0.0));
     assert_eq!(progress.last(), Some(&1.0));
     assert!(progress.windows(2).all(|pair| pair[0] <= pair[1]));
@@ -1208,7 +1209,7 @@ fn dictionary_import_flushes_full_and_partial_batches() {
             .query_row("SELECT COUNT(*) FROM dictionary_entries", [], |row| row
                 .get::<_, i64>(0))
             .unwrap(),
-        501
+        expected
     );
 
     let reimported = import_yomitan(&db, &archive);
@@ -1221,7 +1222,7 @@ fn dictionary_import_flushes_full_and_partial_batches() {
             .query_row("SELECT COUNT(*) FROM dictionary_entries", [], |row| row
                 .get::<_, i64>(0))
             .unwrap(),
-        501
+        expected
     );
 }
 
@@ -1474,4 +1475,33 @@ fn version_13_maintains_conversation_subtitle_count_and_updated_at() {
     let catalog = db.conversation_catalog().unwrap();
     assert_eq!(catalog.conversations.len(), 1);
     assert_eq!(catalog.conversations[0].subtitle_count, 0);
+}
+
+#[test]
+fn version_14_adds_dictionary_lookup_covering_indexes() {
+    let db = Database::open(std::path::Path::new(":memory:")).unwrap();
+    let version: u32 = db
+        .conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 14);
+    let mut stmt = db
+        .conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'dictionary_entries'")
+        .unwrap();
+    let names: Vec<String> = stmt
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(
+        names
+            .iter()
+            .any(|n| n == "idx_dictionary_entries_term_lookup")
+    );
+    assert!(
+        names
+            .iter()
+            .any(|n| n == "idx_dictionary_entries_reading_lookup")
+    );
 }

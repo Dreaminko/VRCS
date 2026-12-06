@@ -25,7 +25,7 @@ const SEED_ENTRIES: [(&str, &str, &str); 4] = [
     ("ありがとう", "ja", "谢谢"),
 ];
 
-const LATEST_SCHEMA_VERSION: u32 = 13;
+const LATEST_SCHEMA_VERSION: u32 = 14;
 
 const MIGRATION_1_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS subtitles (
@@ -415,6 +415,18 @@ impl Database {
                  END;",
             )?;
             transaction.pragma_update(None, "user_version", 13)?;
+            transaction.commit()?;
+        }
+
+        if version < 14 {
+            let transaction = self.conn.transaction()?;
+            transaction.execute_batch(
+                "CREATE INDEX IF NOT EXISTS idx_dictionary_entries_term_lookup
+                     ON dictionary_entries(term COLLATE NOCASE, LENGTH(term) ASC, score DESC, id ASC);
+                 CREATE INDEX IF NOT EXISTS idx_dictionary_entries_reading_lookup
+                     ON dictionary_entries(reading COLLATE NOCASE, LENGTH(term) ASC, score DESC, id ASC);",
+            )?;
+            transaction.pragma_update(None, "user_version", 14)?;
             transaction.commit()?;
         }
 

@@ -5,7 +5,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::sync::watch;
+use tokio::sync::Notify;
 use tokio::time::Instant;
 
 #[derive(Clone, Default)]
@@ -44,7 +44,6 @@ pub(crate) struct Gate(Arc<Inner>);
 
 struct Inner {
     state: Mutex<State>,
-    changed: watch::Sender<()>,
     interval: Option<Duration>,
     max_waiting: usize,
 }
@@ -62,15 +61,28 @@ struct Waiter {
     id: u64,
     context: Context,
     queued_at: Instant,
+    notify: Arc<Notify>,
 }
 
 pub(crate) struct Permit(Arc<Inner>);
 
+fn wake_target(state: &State, now: Instant) -> Option<Arc<Notify>> {
+    if state.available == 0 {
+        return None;
+    }
+    next_waiter(state, now).map(|index| Arc::clone(&state.waiting[index].notify))
+}
+
 impl Drop for Permit {
     fn drop(&mut self) {
-        lock_state(&self.0.state).available += 1;
-        // Return capacity before waking waiters, including on cancellation/panic.
-        self.0.changed.send_replace(());
+        let to_wake = {
+            let mut state = lock_state(&self.0.state);
+            state.available += 1;
+            wake_target(&state, Instant::now())
+        };
+        if let Some(notify) = to_wake {
+            notify.notify_one();
+        }
     }
 }
 
@@ -81,11 +93,17 @@ struct Waiting {
 
 impl Drop for Waiting {
     fn drop(&mut self) {
-        let mut state = lock_state(&self.inner.state);
-        if let Some(index) = state.waiting.iter().position(|waiter| waiter.id == self.id) {
-            state.waiting.remove(index);
-            drop(state);
-            self.inner.changed.send_replace(());
+        let to_wake = {
+            let mut state = lock_state(&self.inner.state);
+            if let Some(index) = state.waiting.iter().position(|waiter| waiter.id == self.id) {
+                state.waiting.remove(index);
+                wake_target(&state, Instant::now())
+            } else {
+                None
+            }
+        };
+        if let Some(notify) = to_wake {
+            notify.notify_one();
         }
     }
 }
@@ -106,7 +124,6 @@ impl Gate {
                 priority_burst: 0,
                 last_player: None,
             }),
-            changed: watch::channel(()).0,
             interval: None,
             max_waiting,
         }))
@@ -121,17 +138,35 @@ impl Gate {
     }
 
     pub(crate) fn defer_until(&self, until: Instant) {
-        let mut state = lock_state(&self.0.state);
-        state.next_start = state.next_start.max(until);
-        drop(state);
-        self.0.changed.send_replace(());
+        let to_wake = {
+            let mut state = lock_state(&self.0.state);
+            state.next_start = state.next_start.max(until);
+            wake_target(&state, Instant::now())
+        };
+        if let Some(notify) = to_wake {
+            notify.notify_one();
+        }
     }
 
     pub(crate) async fn acquire(&self) -> Result<Permit, &'static str> {
-        // Subscribe before publishing the waiter so a release cannot be lost.
-        let mut changed = self.0.changed.subscribe();
+        let context = Context::current();
+        let notify = Arc::new(Notify::new());
         let id = {
             let mut state = lock_state(&self.0.state);
+            let now = Instant::now();
+            if state.waiting.is_empty() && state.available > 0 && state.next_start <= now {
+                state.priority_burst = if context.is_priority() {
+                    (state.priority_burst + 1).min(3)
+                } else {
+                    0
+                };
+                state.last_player = context.player;
+                state.available -= 1;
+                if let Some(interval) = self.0.interval {
+                    state.next_start = now + interval;
+                }
+                return Ok(Permit(Arc::clone(&self.0)));
+            }
             if state.waiting.len() >= self.0.max_waiting {
                 return Err("Work admission queue is full");
             }
@@ -139,8 +174,9 @@ impl Gate {
             let id = state.next_id;
             state.waiting.push(Waiter {
                 id,
-                context: Context::current(),
-                queued_at: Instant::now(),
+                context,
+                queued_at: now,
+                notify: Arc::clone(&notify),
             });
             id
         };
@@ -148,45 +184,59 @@ impl Gate {
             inner: Arc::clone(&self.0),
             id,
         };
-        self.0.changed.send_replace(());
+        let mut notified = std::pin::pin!(notify.notified());
         loop {
-            let deadline = {
+            notified.as_mut().enable();
+            let (deadline, to_wake) = {
                 let mut state = lock_state(&self.0.state);
                 let now = Instant::now();
-                if state.available > 0
-                    && state.next_start <= now
-                    && let Some(index) = next_waiter(&state, now)
-                    && state.waiting[index].id == id
-                {
-                    let waiter = state.waiting.remove(index);
-                    state.priority_burst = if waiter.context.is_priority() {
-                        (state.priority_burst + 1).min(3)
-                    } else {
-                        0
-                    };
-                    state.last_player = waiter.context.player;
-                    state.available -= 1;
-                    if let Some(interval) = self.0.interval {
-                        state.next_start = now + interval;
+                let selected = (state.available > 0)
+                    .then(|| next_waiter(&state, now))
+                    .flatten();
+                if let Some(index) = selected {
+                    if state.next_start <= now && state.waiting[index].id == id {
+                        let waiter = state.waiting.remove(index);
+                        state.priority_burst = if waiter.context.is_priority() {
+                            (state.priority_burst + 1).min(3)
+                        } else {
+                            0
+                        };
+                        state.last_player = waiter.context.player;
+                        state.available -= 1;
+                        if let Some(interval) = self.0.interval {
+                            state.next_start = now + interval;
+                        }
+                        let to_wake = wake_target(&state, now);
+                        drop(state);
+                        if let Some(next_notify) = to_wake {
+                            next_notify.notify_one();
+                        }
+                        return Ok(Permit(Arc::clone(&self.0)));
                     }
-                    drop(state);
-                    self.0.changed.send_replace(());
-                    return Ok(Permit(Arc::clone(&self.0)));
-                }
-                (state.available > 0).then_some(if state.next_start > now {
-                    state.next_start
+                    let selected_id = state.waiting[index].id;
+                    if state.next_start > now && selected_id == id {
+                        (Some(state.next_start), None)
+                    } else if selected_id != id {
+                        (None, Some(Arc::clone(&state.waiting[index].notify)))
+                    } else {
+                        (None, None)
+                    }
                 } else {
-                    now + Duration::from_millis(50)
-                })
+                    (None, None)
+                }
             };
+            if let Some(other_notify) = to_wake {
+                other_notify.notify_one();
+            }
             if let Some(deadline) = deadline {
                 tokio::select! {
-                    _ = changed.changed() => {}
+                    _ = &mut notified => {}
                     _ = tokio::time::sleep_until(deadline) => {}
                 }
             } else {
-                let _ = changed.changed().await;
+                (&mut notified).await;
             }
+            notified.set(notify.notified());
         }
     }
 }

@@ -578,7 +578,7 @@ where
     T: Send + 'static,
     F: FnOnce(&mut crate::db::Database) -> crate::error::AppResult<T> + Send + 'static,
 {
-    learning_db_call_on(state, Arc::clone(&state.content.db_read), operation).await
+    learning_db_call_on(state, state.content.next_read_db(), operation).await
 }
 
 async fn load_item(state: &ServiceContext, id: i64) -> ApiResult<LearningItem> {

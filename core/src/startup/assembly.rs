@@ -89,17 +89,23 @@ impl RuntimeAssembly {
         let (translation_tx, _) = broadcast::channel(100);
         let domain_events = domain_events::DomainEventHub::new();
         let db = Arc::new(Mutex::new(database));
-        let db_read = if plan.database_path == std::path::Path::new(":memory:") {
-            Arc::clone(&db)
+        let (db_read, db_read_pool) = if plan.database_path == std::path::Path::new(":memory:") {
+            (Arc::clone(&db), vec![Arc::clone(&db)])
         } else {
-            let mut reader = Database::open_read_only(&plan.database_path).map_err(|error| {
-                format!(
-                    "Failed to open read-only database {}: {error}",
-                    plan.database_path.display()
-                )
-            })?;
-            reader.set_read_only_quota(plan.config.storage.subtitle_history_max_bytes);
-            Arc::new(Mutex::new(reader))
+            const READ_POOL_SIZE: usize = 4;
+            let mut pool = Vec::with_capacity(READ_POOL_SIZE);
+            for _ in 0..READ_POOL_SIZE {
+                let mut reader =
+                    Database::open_read_only(&plan.database_path).map_err(|error| {
+                        format!(
+                            "Failed to open read-only database {}: {error}",
+                            plan.database_path.display()
+                        )
+                    })?;
+                reader.set_read_only_quota(plan.config.storage.subtitle_history_max_bytes);
+                pool.push(Arc::new(Mutex::new(reader)));
+            }
+            (Arc::clone(&pool[0]), pool)
         };
         let osc = osc::OscChatboxDispatcher::new_with_db_and_events(
             effective.osc.clone(),
@@ -148,12 +154,16 @@ impl RuntimeAssembly {
             shutdown_rx.clone(),
         );
         let vrcx = vrcx::VrcxIntegration::new(shutdown_rx.clone());
-        let vrcx_token = match credentials::blocking(credentials::read_vrcx_token).await {
-            Ok(token) => token,
-            Err(error) => {
-                tracing::warn!(%error, "VRCX-0 token could not be read");
-                None
+        let vrcx_token = if effective.vrcx.enabled {
+            match credentials::blocking(credentials::read_vrcx_token).await {
+                Ok(token) => token,
+                Err(error) => {
+                    tracing::warn!(%error, "VRCX-0 token could not be read");
+                    None
+                }
             }
+        } else {
+            None
         };
         vrcx.reconfigure(effective.vrcx.clone(), vrcx_token).await;
         let vrchat_log = crate::vrchat_log::VrchatLog::start(shutdown_rx.clone());
@@ -201,6 +211,7 @@ impl RuntimeAssembly {
         let content_services = ContentServices::new(ContentServicesInput {
             db,
             db_read,
+            db_read_pool,
             conversation_catalog_tx,
             subtitle_output,
             translation_service,

@@ -7,6 +7,7 @@ use axum::extract::{Query, State, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt};
+use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 
@@ -18,6 +19,27 @@ use super::{ALLOWED_ORIGINS, RealtimeContext, api_error, token_eq};
 const WS_OUTBOUND_CAPACITY: usize = 256;
 const WS_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 const TOKEN_PROTOCOL_PREFIX: &str = "vrcs.token.";
+
+#[derive(Serialize)]
+struct AudioLevelFrame<'a> {
+    r#type: &'static str,
+    source: &'a str,
+    rms_dbfs: f32,
+    peak_dbfs: f32,
+    speech: bool,
+}
+
+#[derive(Serialize)]
+struct ConversationCatalogFrame<'a> {
+    r#type: &'static str,
+    catalog: &'a crate::db::conversations::ConversationCatalog,
+}
+
+#[derive(Serialize)]
+struct VrchatMuteStatusFrame<'a> {
+    r#type: &'static str,
+    status: &'a crate::vrchat_mute_sync::VrchatMuteStatus,
+}
 
 pub(super) async fn ws_handler(
     State(state): State<RealtimeContext>,
@@ -130,11 +152,11 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
         .await
     {
         Ok(catalog) => {
-            let payload = json!({
-                "type": "conversation_catalog",
-                "catalog": catalog,
+            let payload = serde_json::to_string(&ConversationCatalogFrame {
+                r#type: "conversation_catalog",
+                catalog: &catalog,
             })
-            .to_string();
+            .expect("conversation catalog serialization");
             if !enqueue_text(&outbound_tx, payload, false) {
                 writer_task.abort();
                 return;
@@ -195,8 +217,7 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
                     }
                     Err(broadcast::error::RecvError::Lagged(dropped)) => {
                         tracing::warn!(dropped, "recognition event stream lagged; resetting client state");
-                        let payload = json!({ "type": "recognition_reset" }).to_string();
-                        if !enqueue_text(&outbound_tx, payload, false) {
+                        if !enqueue_text(&outbound_tx, r#"{"type":"recognition_reset"}"#, false) {
                             kicked_slow_client = true;
                             break;
                         }
@@ -207,14 +228,15 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
             event = live_receiver.recv() => {
                 match event {
                     Ok(LiveTranscription::AudioLevel { source, rms_dbfs, peak_dbfs, speech }) => {
-                        let payload = json!({
-                            "type": "audio_level",
-                            "source": source,
-                            "rms_dbfs": rms_dbfs,
-                            "peak_dbfs": peak_dbfs,
-                            "speech": speech,
-                        });
-                        if !enqueue_text(&outbound_tx, payload.to_string(), true) {
+                        let payload = serde_json::to_string(&AudioLevelFrame {
+                            r#type: "audio_level",
+                            source: &source,
+                            rms_dbfs,
+                            peak_dbfs,
+                            speech,
+                        })
+                        .expect("audio level serialization");
+                        if !enqueue_text(&outbound_tx, payload, true) {
                             break;
                         }
                     }
@@ -226,10 +248,11 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
             catalog = catalog_receiver.recv() => {
                 match catalog {
                     Ok(catalog) => {
-                        let payload = json!({
-                            "type": "conversation_catalog",
-                            "catalog": catalog,
-                        }).to_string();
+                        let payload = serde_json::to_string(&ConversationCatalogFrame {
+                            r#type: "conversation_catalog",
+                            catalog: &catalog,
+                        })
+                        .expect("conversation catalog serialization");
                         if !enqueue_text(&outbound_tx, payload, false) {
                             kicked_slow_client = true;
                             break;
@@ -268,10 +291,11 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
                 if changed.is_err() {
                     break;
                 }
-                let payload = json!({
-                    "type": "vrchat_mute_status",
-                    "status": mute_receiver.borrow().clone(),
-                }).to_string();
+                let payload = serde_json::to_string(&VrchatMuteStatusFrame {
+                    r#type: "vrchat_mute_status",
+                    status: &mute_receiver.borrow(),
+                })
+                .expect("vrchat mute status serialization");
                 if !enqueue_text(&outbound_tx, payload, false) {
                     kicked_slow_client = true;
                     break;

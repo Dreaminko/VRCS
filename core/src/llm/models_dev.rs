@@ -231,21 +231,33 @@ fn shared() -> &'static Arc<Store> {
 }
 
 pub fn initialize(config_path: &Path, profiles: &[ApiProfile], shutdown: watch::Receiver<bool>) {
-    let store = shared();
     let cache_path = config_path.with_file_name("models-dev-cache.json");
-    let mut current = store.snapshot.write().expect("catalog lock");
-    if let Some(cache) = load_cache(&cache_path, current.updated_at) {
-        *current = cache;
-    }
-    drop(current);
-    *store.runtime.lock().expect("catalog runtime lock") =
-        Some((cache_path, shutdown, tokio::runtime::Handle::current()));
-    if profiles
+    let has_provider = profiles
         .iter()
-        .any(|profile| provider_id(profile).is_some())
-    {
-        store.schedule_refresh();
-    }
+        .any(|profile| provider_id(profile).is_some());
+    let handle = tokio::runtime::Handle::current();
+    let task_handle = handle.clone();
+    handle.spawn_blocking(move || {
+        if *shutdown.borrow() {
+            return;
+        }
+        let store = shared();
+        let min_updated = {
+            let current = store.snapshot.read().expect("catalog lock");
+            current.updated_at
+        };
+        if let Some(cache) = load_cache(&cache_path, min_updated) {
+            let mut current = store.snapshot.write().expect("catalog lock");
+            if cache.updated_at >= current.updated_at {
+                *current = cache;
+            }
+        }
+        *store.runtime.lock().expect("catalog runtime lock") =
+            Some((cache_path, shutdown, task_handle));
+        if has_provider {
+            store.schedule_refresh();
+        }
+    });
 }
 
 pub fn model_details(profile: &ApiProfile, model: &str) -> Option<ModelDetails> {
