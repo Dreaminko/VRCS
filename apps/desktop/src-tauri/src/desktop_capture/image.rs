@@ -83,6 +83,7 @@ pub fn decode_png(bytes: &[u8]) -> Result<Image, String> {
     })
 }
 
+#[cfg(any(windows, test))]
 pub fn encode_png(image: &Image) -> Result<Vec<u8>, String> {
     let expected = (image.width as usize)
         .checked_mul(image.height as usize)
