@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -10,12 +10,14 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Child;
 use tokio::sync::Mutex;
 
+use crate::config::LocalTranslationConfig;
+use crate::gpu::{GpuCatalog, GpuDevice};
 use crate::work_priority::{Gate, Permit};
 
 use super::plamo::{self, CompletionRequest, MODEL_ID};
 use super::{LlmProgress, TranslationError};
 use crate::llm::llama_server::{
-    probe_ready, runtime_command, stop_child as stop_managed, with_diagnostics,
+    append_gpu_args, probe_ready, runtime_command, stop_child as stop_managed, with_diagnostics,
 };
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -33,9 +35,13 @@ struct Connection {
 struct RuntimeState {
     child: Option<Child>,
     model: Option<PathBuf>,
+    selection_key: Option<(PathBuf, String, String)>,
     connection: Option<Connection>,
     generation: u64,
     status: &'static str,
+    device: Option<&'static str>,
+    device_name: Option<String>,
+    fallback: Option<String>,
     error: Option<String>,
 }
 
@@ -44,9 +50,13 @@ impl Default for RuntimeState {
         Self {
             child: None,
             model: None,
+            selection_key: None,
             connection: None,
             generation: 0,
             status: "not_loaded",
+            device: None,
+            device_name: None,
+            fallback: None,
             error: None,
         }
     }
@@ -56,6 +66,8 @@ impl Default for RuntimeState {
 pub(crate) struct PlamoRuntimeStatus {
     pub(crate) status: &'static str,
     pub(crate) device: &'static str,
+    pub(crate) device_name: Option<String>,
+    pub(crate) fallback: Option<String>,
     pub(crate) model: &'static str,
     pub(crate) runtime_available: bool,
     pub(crate) error: Option<String>,
@@ -63,6 +75,8 @@ pub(crate) struct PlamoRuntimeStatus {
 
 pub(crate) struct PlamoRuntime {
     runtime_directory: PathBuf,
+    gpu_catalog: Arc<GpuCatalog>,
+    config: StdRwLock<LocalTranslationConfig>,
     state: Arc<Mutex<RuntimeState>>,
     startup: Mutex<()>,
     slots: Gate,
@@ -79,6 +93,11 @@ impl Drop for PlamoRuntime {
 impl PlamoRuntime {
     pub(crate) fn new(runtime_directory: PathBuf) -> Self {
         Self {
+            gpu_catalog: Arc::new(GpuCatalog::new(
+                runtime_directory.clone(),
+                "auto".to_owned(),
+            )),
+            config: StdRwLock::new(LocalTranslationConfig::default()),
             runtime_directory,
             state: Arc::new(Mutex::new(RuntimeState::default())),
             startup: Mutex::new(()),
@@ -91,6 +110,20 @@ impl PlamoRuntime {
                 .build()
                 .expect("static local PLaMo HTTP options are valid"),
         }
+    }
+
+    pub(crate) fn with_gpu_catalog(mut self, gpu_catalog: Arc<GpuCatalog>) -> Self {
+        self.gpu_catalog = gpu_catalog;
+        self
+    }
+
+    pub(crate) fn with_config(self, config: LocalTranslationConfig) -> Self {
+        self.set_config(config);
+        self
+    }
+
+    pub(crate) fn set_config(&self, config: LocalTranslationConfig) {
+        *self.config.write().expect("PLaMo config lock") = config;
     }
 
     fn cancel_idle_unload(&self) {
@@ -112,7 +145,11 @@ impl PlamoRuntime {
             let mut state = state.lock().await;
             if state.generation == expected_generation && state.child.is_some() {
                 state.model = None;
+                state.selection_key = None;
                 state.status = "not_loaded";
+                state.device = None;
+                state.device_name = None;
+                state.fallback = None;
                 state.error = None;
                 state.generation = state.generation.wrapping_add(1);
                 if let Err(error) = stop_child(&mut state).await {
@@ -131,18 +168,27 @@ impl PlamoRuntime {
         self.cancel_idle_unload();
         ensure_supported_platform()?;
         let model = checked_model(model)?;
+        let cfg = self.config.read().expect("PLaMo config lock").clone();
+        let effective_gpu = self
+            .gpu_catalog
+            .effective_preference(cfg.gpu_device.as_deref());
+        let selection_key = (model.clone(), cfg.device.clone(), effective_gpu.clone());
         let _startup = self.startup.lock().await;
         let generation = {
             let mut state = self.state.lock().await;
             check_child(&mut state)?;
-            if state.model.as_ref() == Some(&model) && state.connection.is_some() {
+            if state.selection_key.as_ref() == Some(&selection_key) && state.connection.is_some() {
                 return Ok(());
             }
             stop_child(&mut state).await.map_err(|detail| {
                 local_error("translation.local_runtime_unavailable", detail, true)
             })?;
             state.model = Some(model.clone());
+            state.selection_key = Some(selection_key);
             state.status = "loading";
+            state.device = None;
+            state.device_name = None;
+            state.fallback = None;
             state.error = None;
             state.generation = state.generation.wrapping_add(1);
             state.generation
@@ -155,7 +201,11 @@ impl PlamoRuntime {
                         let mut state = state.lock().await;
                         if state.generation == generation && state.connection.is_none() {
                             state.model = None;
+                            state.selection_key = None;
                             state.status = "not_loaded";
+                            state.device = None;
+                            state.device_name = None;
+                            state.fallback = None;
                             state.error = None;
                             state.generation = state.generation.wrapping_add(1);
                             let _ = stop_child(&mut state).await;
@@ -173,12 +223,96 @@ impl PlamoRuntime {
                 return Err(error);
             }
         };
-        let result = self.launch(&executable, &model, generation).await;
+        let result = self
+            .start_with_device(&executable, &model, &cfg, &effective_gpu, generation)
+            .await;
         if let Err(error) = &result {
             self.fail_startup(generation, &error.detail).await?;
         }
         std::mem::DropGuard::dismiss(guard);
         result
+    }
+
+    async fn start_with_device(
+        &self,
+        executable: &Path,
+        model: &Path,
+        cfg: &LocalTranslationConfig,
+        effective_gpu: &str,
+        generation: u64,
+    ) -> Result<(), TranslationError> {
+        let mut pre_fallback: Option<String> = None;
+        let gpu_target = if cfg.device == "cpu" {
+            None
+        } else if !crate::platform_capabilities::qwen_vulkan_supported() {
+            if cfg.device == "gpu" {
+                return Err(local_error(
+                    "translation.local_runtime_unavailable",
+                    "This build does not include the Vulkan backend for local PLaMo",
+                    false,
+                ));
+            }
+            None
+        } else {
+            match self
+                .gpu_catalog
+                .resolve_vulkan_device(cfg.gpu_device.as_deref())
+                .await
+            {
+                Ok(gpu) => Some(gpu),
+                Err(err) if cfg.device == "gpu" => {
+                    return Err(local_error(
+                        "translation.local_runtime_unavailable",
+                        err,
+                        false,
+                    ));
+                }
+                Err(err) => {
+                    if effective_gpu != "auto" {
+                        pre_fallback = Some(err);
+                    }
+                    None
+                }
+            }
+        };
+        let deadline = Instant::now() + STARTUP_TIMEOUT;
+        let first_deadline = if cfg.device == "auto" && gpu_target.is_some() {
+            Instant::now() + STARTUP_TIMEOUT / 2
+        } else {
+            deadline
+        };
+        if let Some(reason) = pre_fallback {
+            let mut state = self.state.lock().await;
+            if state.generation == generation {
+                state.fallback = Some(reason);
+            }
+        }
+        let result = self
+            .launch(
+                executable,
+                model,
+                gpu_target.as_ref(),
+                generation,
+                first_deadline,
+            )
+            .await;
+        match result {
+            Err(error)
+                if cfg.device == "auto" && gpu_target.is_some() && Instant::now() < deadline =>
+            {
+                {
+                    let mut state = self.state.lock().await;
+                    if state.generation != generation {
+                        return Err(error);
+                    }
+                    let _ = stop_child(&mut state).await;
+                    state.fallback = Some(error.detail);
+                }
+                self.launch(executable, model, None, generation, deadline)
+                    .await
+            }
+            other => other,
+        }
     }
 
     pub(crate) async fn translate(
@@ -256,9 +390,22 @@ impl PlamoRuntime {
             state.status = "error";
             state.error = Some(error.detail);
         }
+        let configured_device = self
+            .config
+            .read()
+            .expect("PLaMo config lock")
+            .device
+            .clone();
+        let device = state.device.unwrap_or(if configured_device == "gpu" {
+            "gpu"
+        } else {
+            "cpu"
+        });
         PlamoRuntimeStatus {
             status: state.status,
-            device: "cpu",
+            device,
+            device_name: state.device_name.clone(),
+            fallback: state.fallback.clone(),
             model: MODEL_ID,
             runtime_available: crate::platform_capabilities::local_translation_supported()
                 && crate::asr::llama_server_executable_path(&self.runtime_directory)
@@ -271,7 +418,11 @@ impl PlamoRuntime {
         self.cancel_idle_unload();
         let mut state = self.state.lock().await;
         state.model = None;
+        state.selection_key = None;
         state.status = "not_loaded";
+        state.device = None;
+        state.device_name = None;
+        state.fallback = None;
         state.error = None;
         state.generation = state.generation.wrapping_add(1);
         stop_child(&mut state).await
@@ -281,9 +432,12 @@ impl PlamoRuntime {
         &self,
         executable: &Path,
         model: &Path,
+        gpu_target: Option<&GpuDevice>,
         generation: u64,
+        deadline: Instant,
     ) -> Result<(), TranslationError> {
-        let deadline = Instant::now() + STARTUP_TIMEOUT;
+        let device = if gpu_target.is_some() { "gpu" } else { "cpu" };
+        let vulkan_id = gpu_target.map(|gpu| gpu.id.as_str());
         'attempts: for attempt in 0..3usize {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|error| {
                 local_error(
@@ -308,7 +462,7 @@ impl PlamoRuntime {
                 .unwrap_or(1);
             let mut command = runtime_command(executable);
             command
-                .args(launch_args(model, port, threads))
+                .args(launch_args(model, port, threads, vulkan_id))
                 .env("LLAMA_API_KEY", &token)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -325,6 +479,8 @@ impl PlamoRuntime {
                     ));
                 }
                 state.status = "loading";
+                state.device = Some(device);
+                state.device_name = gpu_target.map(|gpu| gpu.name.clone());
                 state.error = None;
             }
             drop(listener);
@@ -567,8 +723,13 @@ async fn stop_child(state: &mut RuntimeState) -> Result<(), String> {
     stop_managed(&mut state.child, "the local PLaMo").await
 }
 
-fn launch_args(model: &Path, port: u16, threads: usize) -> Vec<OsString> {
-    vec![
+fn launch_args(
+    model: &Path,
+    port: u16,
+    threads: usize,
+    vulkan_device: Option<&str>,
+) -> Vec<OsString> {
+    let mut args = vec![
         "--model".into(),
         model.as_os_str().into(),
         "--host".into(),
@@ -588,12 +749,9 @@ fn launch_args(model: &Path, port: u16, threads: usize) -> Vec<OsString> {
         threads.to_string().into(),
         "--threads-batch".into(),
         threads.to_string().into(),
-        "--device".into(),
-        "none".into(),
-        "--gpu-layers".into(),
-        "0".into(),
-        "--no-op-offload".into(),
-    ]
+    ];
+    append_gpu_args(&mut args, vulkan_device, -1, false);
+    args
 }
 
 #[cfg(test)]
@@ -604,7 +762,7 @@ mod tests {
 
     #[test]
     fn launch_arguments_isolate_plamo_from_the_asr_runtime() {
-        let arguments = launch_args(Path::new("plamo.gguf"), 43210, 3)
+        let arguments = launch_args(Path::new("plamo.gguf"), 43210, 3, None)
             .iter()
             .map(|argument| argument.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
@@ -632,6 +790,18 @@ mod tests {
         assert!(arguments.contains(&"--no-webui".into()));
         assert!(arguments.contains(&"--no-op-offload".into()));
         assert!(!arguments.iter().any(|argument| argument.contains("mmproj")));
+
+        let gpu = launch_args(Path::new("plamo.gguf"), 43210, 3, Some("Vulkan1"))
+            .iter()
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        if cfg!(feature = "vulkan") {
+            assert!(gpu.windows(2).any(|pair| pair == ["--device", "Vulkan1"]));
+            assert!(gpu.windows(2).any(|pair| pair == ["--split-mode", "none"]));
+            assert!(gpu.windows(2).any(|pair| pair == ["--gpu-layers", "all"]));
+        } else {
+            assert!(gpu.windows(2).any(|pair| pair == ["--gpu-layers", "0"]));
+        }
     }
 
     #[cfg(all(
@@ -646,6 +816,7 @@ mod tests {
         {
             let mut state = runtime.state.lock().await;
             state.model = Some(model.clone());
+            state.selection_key = Some((model.clone(), "cpu".into(), "auto".into()));
             state.connection = Some(Connection {
                 origin: "http://127.0.0.1:1".into(),
                 token: "token".into(),

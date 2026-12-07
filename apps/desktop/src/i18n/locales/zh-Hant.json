@@ -2226,6 +2226,21 @@
         "validation": {
           "modelRequired": "請先選擇 .gguf 模型檔案。"
         }
+      },
+      "localGpu": {
+        "title": "本機推論 GPU 選擇",
+        "defaultDevice": "本機模型預設 GPU",
+        "targetGpu": "目標 GPU",
+        "followGlobal": "跟隨本機模型預設 GPU",
+        "activeDevice": "目前實際執行裝置：{{device}}",
+        "options": {
+          "auto": "自動選擇"
+        },
+        "kinds": {
+          "integrated": "整合式顯示卡",
+          "discrete": "獨立顯示卡",
+          "other": "GPU"
+        }
       }
     },
     "onboarding": {

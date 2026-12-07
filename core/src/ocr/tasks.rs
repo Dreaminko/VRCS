@@ -211,6 +211,8 @@ impl VrOcrService {
                 && desktop_enabled == snapshot.ocr.desktop_enabled
                 && current.ocr.master_enabled == snapshot.ocr.master_enabled
                 && current.ocr.device == snapshot.ocr.device
+                && current.ocr.gpu_device == snapshot.ocr.gpu_device
+                && current.local_inference == snapshot.local_inference
                 && current.ocr.display_mode == snapshot.ocr.display_mode
                 && current.ocr.timeout_seconds == snapshot.ocr.timeout_seconds
                 && current.ocr.minimum_confidence == snapshot.ocr.minimum_confidence

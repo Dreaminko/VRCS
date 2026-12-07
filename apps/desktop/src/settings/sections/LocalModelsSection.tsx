@@ -1,6 +1,8 @@
+import { Cpu, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type {
+  ApplySettings,
   RecognitionActions,
   RecognitionModels,
   SaveState,
@@ -13,6 +15,8 @@ import { ModelDirectorySetting } from "../recognition/ModelDirectorySetting";
 import { ModelManagerPanel } from "../recognition/ModelManagerPanel";
 import { LocalTranslationPanel } from "../translation/LocalTranslationPanel";
 import { CapabilitySection, usePlatformCapabilities } from "../../core-client/capabilities";
+import { Select } from "../SettingsControls";
+import { buildGpuSelectOptions, useLocalGpuInventory } from "../local-gpu";
 
 export function LocalModelsSection({
   settings,
@@ -21,6 +25,7 @@ export function LocalModelsSection({
   saveState,
   models,
   actions,
+  applySettings,
 }: {
   settings: Settings;
   locale: string;
@@ -28,9 +33,13 @@ export function LocalModelsSection({
   saveState: SaveState;
   models: RecognitionModels;
   actions: RecognitionActions;
+  applySettings?: ApplySettings;
 }) {
   const { t } = useTranslation();
   const { core } = usePlatformCapabilities();
+  const { inventory: gpuInventory, loading: gpuLoading, refresh: refreshGpus } = useLocalGpuInventory();
+  const globalGpuPreference = settings.local_inference?.gpu_preference ?? "auto";
+  const allKnownGpus = gpuInventory.vulkan.length > 0 ? gpuInventory.vulkan : gpuInventory.directml;
   const qwenDownloading = models.qwen.some((model) =>
     model.status === "downloading" || model.status === "verifying");
   const runtimeInstalling = models.qwenRuntime?.installation
@@ -49,6 +58,39 @@ export function LocalModelsSection({
         onChooseDirectory={actions.chooseModelDirectory}
       />
     </div>
+    {applySettings && (
+      <div className="local-model-category">
+        <section className="model-section" aria-labelledby="local-gpu-heading">
+          <div className="section-heading">
+            <div>
+              <Cpu size={18} />
+              <h3 id="local-gpu-heading">{t("settings.localGpu.title")}</h3>
+            </div>
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={disabled || gpuLoading}
+              onClick={() => void refreshGpus(true)}
+            >
+              <RefreshCw size={14} className={gpuLoading ? "spinning" : undefined} />
+              {t("common.refresh")}
+            </button>
+          </div>
+          <div className="local-gpu-select-row">
+            <Select
+              label={t("settings.localGpu.defaultDevice")}
+              value={globalGpuPreference}
+              options={buildGpuSelectOptions(allKnownGpus, t, { currentValue: globalGpuPreference })}
+              disabled={disabled}
+              onChange={(gpu_preference) => applySettings((current) => ({
+                ...current,
+                local_inference: { ...current.local_inference, gpu_preference },
+              }))}
+            />
+          </div>
+        </section>
+      </div>
+    )}
     <div className="local-model-category">
       <CapabilitySection capability={core?.inference.local_llama ?? core?.inference.qwen_cpu}>
         <LlamaRuntimePanel
@@ -94,6 +136,11 @@ export function LocalModelsSection({
         runtimeUpdateAvailable={Boolean(models.qwenRuntime?.installation.update_available)}
         hideRuntimeRow
         runtimeAvailable={Boolean(models.qwenRuntime?.available)}
+        localTranslation={settings.local_translation}
+        globalGpuPreference={globalGpuPreference}
+        onUpdateLocalTranslation={applySettings
+          ? (local_translation) => applySettings((current) => ({ ...current, local_translation }))
+          : undefined}
       />
       </CapabilitySection>
     </div>

@@ -13,6 +13,7 @@ pub mod downloads;
 mod error;
 mod external_api;
 mod glossary;
+pub(crate) mod gpu;
 mod language_detect;
 mod language_session;
 mod learning;

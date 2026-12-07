@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AnkiConfig, AsrConfig, AudioConfig, DictionaryConfig, ExternalApiConfig, FeatureConfig,
-    GlossaryConfig, LanguagePreset, OscConfig, ServerConfig, StorageConfig, TranslationConfig,
-    UniTextConfig, VadConfig, VrOcrConfig, VrOverlayConfig, VrchatChatboxConfig,
+    GlossaryConfig, LanguagePreset, LocalInferenceConfig, OscConfig, ServerConfig, StorageConfig,
+    TranslationConfig, UniTextConfig, VadConfig, VrOcrConfig, VrOverlayConfig, VrchatChatboxConfig,
     VrchatContextConfig, VrcxConfig,
 };
 
@@ -43,6 +43,8 @@ pub struct AppConfig {
     pub glossary: GlossaryConfig,
     #[serde(default)]
     pub translation: TranslationConfig,
+    #[serde(default)]
+    pub local_inference: LocalInferenceConfig,
     #[serde(default)]
     pub local_translation: super::LocalTranslationConfig,
     #[serde(default)]
@@ -88,6 +90,7 @@ impl Default for AppConfig {
             dictionary: DictionaryConfig::default(),
             glossary: GlossaryConfig::default(),
             translation: TranslationConfig::default(),
+            local_inference: LocalInferenceConfig::default(),
             local_translation: super::LocalTranslationConfig::default(),
             language_presets: Vec::new(),
             osc: OscConfig::default(),
@@ -163,6 +166,7 @@ mod tests {
                 "glossary",
                 "language_presets",
                 "learning_ai",
+                "local_inference",
                 "local_translation",
                 "model_defaults",
                 "ocr",
@@ -286,6 +290,7 @@ mod tests {
                 "speaker_targets",
             ],
         );
+        assert_keys(&value["local_inference"], ["gpu_preference"]);
         assert_keys(&value["local_translation"], ["device"]);
         assert_keys(
             &value["translation"]["speaker_targets"][0],

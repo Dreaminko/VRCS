@@ -8,6 +8,11 @@ import type { Settings } from "../types";
 import { Select } from "../SettingsControls";
 import { formatBytes } from "../settings-derived";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import {
+  buildGpuSelectOptions,
+  FOLLOW_GLOBAL_GPU_VALUE,
+  useLocalGpuInventory,
+} from "../local-gpu";
 
 export function QwenRuntimePanel({
   runtime,
@@ -122,8 +127,12 @@ export function ManagedQwenSettings({
   onCancelRuntimeDownload?: () => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const { inventory: gpuInventory } = useLocalGpuInventory();
   const installation = runtime?.installation;
   const installing = installation?.status === "downloading" || installation?.status === "verifying";
+  const hasVulkanGpu = Boolean(runtime?.gpu_devices.length || gpuInventory.vulkan.length);
+  const globalGpuPreference = draft.local_inference?.gpu_preference ?? "auto";
+  const gpuDeviceValue = draft.asr.managed_qwen.gpu_device ?? FOLLOW_GLOBAL_GPU_VALUE;
   return <>
     {runtime && !runtime.available && installation && (
       onDownloadRuntime && onCancelRuntimeDownload
@@ -171,16 +180,37 @@ export function ManagedQwenSettings({
           options={[
             { value: "auto", label: t("common.autoSelect") },
             { value: "cpu", label: "CPU" },
-            ...(runtime?.gpu_devices.length ? [{ value: "gpu", label: "GPU (Vulkan)" }] : []),
-            ...(draft.asr.managed_qwen.device === "gpu" && !runtime?.gpu_devices.length
+            ...(hasVulkanGpu ? [{ value: "gpu", label: "GPU (Vulkan)" }] : []),
+            ...(draft.asr.managed_qwen.device === "gpu" && !hasVulkanGpu
               ? [{ value: "gpu", label: `GPU (Vulkan) · ${t("common.unavailable")}` }]
               : []),
           ]}
           disabled={disabled}
           onChange={(value) => onUpdateQwen("device", value as "auto" | "cpu" | "gpu")}
         />
+        {draft.asr.managed_qwen.device !== "cpu" && (
+          <Select
+            label={t("settings.localGpu.targetGpu")}
+            value={gpuDeviceValue}
+            options={buildGpuSelectOptions(gpuInventory.vulkan, t, {
+              includeFollowGlobal: true,
+              globalPreference: globalGpuPreference,
+              currentValue: draft.asr.managed_qwen.gpu_device,
+            })}
+            disabled={disabled}
+            onChange={(value) => onUpdateQwen(
+              "gpu_device",
+              value === FOLLOW_GLOBAL_GPU_VALUE ? null : value,
+            )}
+          />
+        )}
       </div>
     </div>
+    {runtime?.status === "ready" && runtime.device === "gpu" && runtime.device_name && (
+      <p className="model-manager-feedback" role="status">
+        {t("settings.localGpu.activeDevice", { device: `GPU (Vulkan) · ${runtime.device_name}` })}
+      </p>
+    )}
     {runtime?.fallback && <p className="model-manager-feedback" role="status">{t("settings.recognition.qwenCpuFallback")}</p>}
     {runtime?.error && (
       <InlineAlert tone="error" compact className="model-error">

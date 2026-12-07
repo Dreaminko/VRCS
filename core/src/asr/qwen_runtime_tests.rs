@@ -6,13 +6,14 @@ use super::{QwenRuntime, launch_args, probe_ready};
 #[tokio::test]
 async fn managed_qwen_explicit_gpu_is_rejected_without_the_vulkan_feature() {
     let runtime = QwenRuntime::new(std::path::PathBuf::new());
-    *runtime.devices.lock().await = Some(vec!["Vulkan0: test GPU".into()]);
     let selection = super::Selection {
         executable: "unused.exe".into(),
         model: "unused.gguf".into(),
         mmproj: "unused-mmproj.gguf".into(),
         alias: "vrcs-qwen".into(),
         device: "gpu".into(),
+        gpu_device: None,
+        effective_gpu: "auto".into(),
     };
     assert!(
         runtime
@@ -31,7 +32,7 @@ fn managed_qwen_gpu_arguments_respect_the_vulkan_feature() {
         Path::new("mmproj.gguf"),
         43210,
         "vrcs-qwen",
-        "gpu",
+        Some("Vulkan1"),
         2,
     )
     .iter()
@@ -43,6 +44,23 @@ fn managed_qwen_gpu_arguments_respect_the_vulkan_feature() {
             .windows(2)
             .any(|pair| pair == ["--gpu-layers", layers])
     );
+    if cfg!(feature = "vulkan") {
+        assert!(
+            arguments
+                .windows(2)
+                .any(|pair| pair == ["--device", "Vulkan1"])
+        );
+        assert!(
+            arguments
+                .windows(2)
+                .any(|pair| pair == ["--split-mode", "none"])
+        );
+        assert!(
+            arguments
+                .windows(2)
+                .any(|pair| pair == ["--mmproj-device", "Vulkan1"])
+        );
+    }
     assert_eq!(
         arguments.contains(&"--no-mmproj-offload".into()),
         !cfg!(feature = "vulkan")
@@ -122,6 +140,7 @@ async fn real_managed_qwen_transcribes_both_channels_and_recovers_after_exit() {
                 &assets.join(spec.files[1].name),
                 spec.id,
                 "cpu",
+                None,
                 Duration::from_secs(120),
             )
             .await
@@ -219,6 +238,7 @@ async fn real_managed_qwen_transcribes_both_channels_and_recovers_after_exit() {
             &package.join(spec.files[1].name),
             spec.id,
             "cpu",
+            None,
             Duration::from_secs(10),
         )
         .await
@@ -242,7 +262,7 @@ fn managed_qwen_command_binds_loopback_and_uses_both_assets() {
         Path::new("C:/models/mmproj.gguf"),
         43210,
         "vrcs-qwen",
-        "cpu",
+        None,
         2,
     )
     .iter()
@@ -368,6 +388,7 @@ async fn managed_qwen_rejects_missing_assets_before_starting_a_process() {
                 &missing,
                 "vrcs-qwen",
                 "auto",
+                None,
                 std::time::Duration::from_secs(1),
             )
             .await

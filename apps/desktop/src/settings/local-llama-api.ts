@@ -43,6 +43,7 @@ export interface GgufInspection {
 
 export interface LocalLlamaOptions {
   device: "auto" | "gpu" | "cpu";
+  gpu_device?: string | null;
   gpu_layers: number;
   ctx_size: number;
   parallel: number;
@@ -71,6 +72,7 @@ export interface LocalLlamaRuntimeState {
   status: "not_loaded" | "loading" | "ready" | "error";
   active_model_id: string | null;
   device: "cpu" | "gpu" | null;
+  device_name?: string | null;
   fallback: string | null;
   runtime_available: boolean;
   gpu_devices: string[];
@@ -104,6 +106,7 @@ export interface LocalLlamaTestResult {
   latency_ms: number;
   output_preview: string;
   device: "cpu" | "gpu" | null;
+  device_name?: string | null;
   fallback: string | null;
 }
 

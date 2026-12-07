@@ -62,6 +62,7 @@ export function ApiSettingsSection({
       saveState={saveState}
       models={asrModels}
       actions={asrActions}
+      applySettings={applySettings}
     />}
     {activeTab === "profiles" && <ApiManagementSettingsSection
       settings={settings}

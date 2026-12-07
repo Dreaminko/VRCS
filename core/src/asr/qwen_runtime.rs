@@ -12,8 +12,9 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Child;
 use tokio::sync::Mutex;
 
+use crate::gpu::{GpuCatalog, GpuDevice};
 use crate::llm::llama_server::{
-    probe_ready, runtime_command, stop_child as stop_managed, with_diagnostics,
+    append_gpu_args, probe_ready, runtime_command, stop_child as stop_managed, with_diagnostics,
 };
 
 #[cfg(test)]
@@ -36,6 +37,8 @@ struct Selection {
     mmproj: PathBuf,
     alias: String,
     device: String,
+    gpu_device: Option<String>,
+    effective_gpu: String,
 }
 
 #[derive(Serialize)]
@@ -43,6 +46,7 @@ pub(crate) struct RuntimeSnapshot {
     pub(crate) status: &'static str,
     pub(crate) error: Option<String>,
     pub(crate) device: Option<&'static str>,
+    pub(crate) device_name: Option<String>,
     fallback: Option<String>,
 }
 
@@ -55,6 +59,7 @@ struct RuntimeState {
     status: &'static str,
     error: Option<String>,
     device: Option<&'static str>,
+    device_name: Option<String>,
     fallback: Option<String>,
 }
 impl Default for RuntimeState {
@@ -68,6 +73,7 @@ impl Default for RuntimeState {
             status: "not_loaded",
             error: None,
             device: None,
+            device_name: None,
             fallback: None,
         }
     }
@@ -77,9 +83,9 @@ const IDLE_UNLOAD_TTL: Duration = Duration::from_secs(300);
 
 pub(crate) struct QwenRuntime {
     pub(super) directory: PathBuf,
+    gpu_catalog: Arc<GpuCatalog>,
     state: Arc<Mutex<RuntimeState>>,
     startup: Mutex<()>,
-    devices: Mutex<Option<Vec<String>>>,
     leases: Arc<AtomicUsize>,
     deferred_stop: Arc<AtomicBool>,
     idle_unload: StdMutex<Option<tokio::task::JoinHandle<()>>>,
@@ -120,11 +126,12 @@ impl Drop for QwenRuntime {
 
 impl QwenRuntime {
     pub(crate) fn new(directory: PathBuf) -> Self {
+        let gpu_catalog = Arc::new(GpuCatalog::new(directory.clone(), "auto".to_owned()));
         Self {
+            gpu_catalog,
             directory: super::qwen_runtime_download::runtime_directory(&directory),
             state: Arc::new(Mutex::new(RuntimeState::default())),
             startup: Mutex::new(()),
-            devices: Mutex::new(None),
             leases: Arc::new(AtomicUsize::new(0)),
             deferred_stop: Arc::new(AtomicBool::new(false)),
             idle_unload: StdMutex::new(None),
@@ -136,6 +143,11 @@ impl QwenRuntime {
                 .build()
                 .expect("static local HTTP client options are valid"),
         }
+    }
+
+    pub(crate) fn with_gpu_catalog(mut self, gpu_catalog: Arc<GpuCatalog>) -> Self {
+        self.gpu_catalog = gpu_catalog;
+        self
     }
 
     fn cancel_idle_unload(&self) {
@@ -184,49 +196,19 @@ impl QwenRuntime {
     }
 
     pub(crate) async fn devices(&self) -> Vec<String> {
-        if !crate::platform_capabilities::qwen_vulkan_supported() {
-            return Vec::new();
-        }
-        // A missing runtime must not cache an empty result before its download.
-        let Ok(executable) = self.executable_path().and_then(|path| checked_file(&path)) else {
-            return Vec::new();
-        };
-        if let Some(cached) = self.devices.lock().await.as_ref() {
-            return cached.clone();
-        }
-        let mut command = runtime_command(&executable);
-        command.arg("--list-devices").kill_on_drop(true);
-        let Ok(Ok(output)) = tokio::time::timeout(Duration::from_secs(5), command.output()).await
-        else {
-            return Vec::new();
-        };
-        if !output.status.success() {
-            return Vec::new();
-        }
-        let devices: Vec<String> = String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .filter(|line| {
-                let trimmed = line.trim_start();
-                if !trimmed.starts_with("Vulkan") {
-                    return false;
-                }
-                let lower = trimmed.to_ascii_lowercase();
-                !lower.contains("llvmpipe")
-                    && !lower.contains("lavapipe")
-                    && !lower.contains("swiftshader")
-            })
-            .map(|line| line.trim().to_owned())
-            .collect();
-        if !devices.is_empty() {
-            *self.devices.lock().await = Some(devices.clone());
-        }
-        devices
+        self.gpu_catalog
+            .vulkan_devices(false)
+            .await
+            .into_iter()
+            .map(|device| device.raw_label)
+            .collect()
     }
 
     pub(crate) fn executable_path(&self) -> Result<PathBuf, String> {
         executable_path_in(&self.directory)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn ensure_started(
         &self,
         executable: &Path,
@@ -234,14 +216,18 @@ impl QwenRuntime {
         mmproj: &Path,
         alias: &str,
         device: &str,
+        gpu_device: Option<&str>,
         timeout: Duration,
     ) -> Result<QwenConnection, String> {
+        let effective_gpu = self.gpu_catalog.effective_preference(gpu_device);
         let selection = Selection {
             executable: checked_file(executable)?,
             model: checked_file(model)?,
             mmproj: checked_file(mmproj)?,
             alias: alias.to_owned(),
             device: device.to_owned(),
+            gpu_device: gpu_device.map(str::to_owned),
+            effective_gpu,
         };
         if alias.trim().is_empty() {
             return Err("A Qwen ASR model alias is required".into());
@@ -321,32 +307,65 @@ impl QwenRuntime {
         session: u64,
         timeout: Duration,
     ) -> Result<QwenConnection, String> {
-        let gpu_available = selection.device != "cpu" && !self.devices().await.is_empty();
-        let device = if selection.device == "cpu" || (selection.device == "auto" && !gpu_available)
-        {
-            "cpu"
+        let mut pre_fallback: Option<String> = None;
+        let gpu_target = if selection.device == "cpu" {
+            None
+        } else if !crate::platform_capabilities::qwen_vulkan_supported() {
+            if selection.device == "gpu" {
+                let err = "This build does not include the Vulkan backend for Qwen ASR".to_owned();
+                let mut state = self.state.lock().await;
+                if state.session == session {
+                    stop_child(&mut state).await?;
+                    state.status = "error";
+                    state.error = Some(err.clone());
+                }
+                return Err(err);
+            }
+            None
         } else {
-            "gpu"
+            match self
+                .gpu_catalog
+                .resolve_vulkan_device(selection.gpu_device.as_deref())
+                .await
+            {
+                Ok(gpu) => Some(gpu),
+                Err(err) if selection.device == "gpu" => {
+                    let mut state = self.state.lock().await;
+                    if state.session == session {
+                        stop_child(&mut state).await?;
+                        state.status = "error";
+                        state.error = Some(err.clone());
+                    }
+                    return Err(err);
+                }
+                Err(err) => {
+                    if selection.effective_gpu != "auto" {
+                        pre_fallback = Some(err);
+                    }
+                    None
+                }
+            }
         };
         let deadline = Instant::now() + timeout;
-        let first_deadline = if selection.device == "auto" && device == "gpu" {
+        let first_deadline = if selection.device == "auto" && gpu_target.is_some() {
             Instant::now() + timeout / 2
         } else {
             deadline
         };
-        let result = if device == "gpu" && !gpu_available {
-            Err(if cfg!(feature = "vulkan") {
-                "No Vulkan GPU is available for Qwen ASR".into()
-            } else {
-                "This build does not include the Vulkan backend for Qwen ASR".into()
-            })
-        } else {
-            self.launch(&selection, session, device, first_deadline)
-                .await
-        };
+        if let Some(reason) = pre_fallback {
+            let mut state = self.state.lock().await;
+            if state.session == session {
+                state.fallback = Some(reason);
+            }
+        }
+        let result = self
+            .launch(&selection, session, gpu_target.as_ref(), first_deadline)
+            .await;
         let result = match result {
             Err(error)
-                if selection.device == "auto" && device == "gpu" && Instant::now() < deadline =>
+                if selection.device == "auto"
+                    && gpu_target.is_some()
+                    && Instant::now() < deadline =>
             {
                 let mut state = self.state.lock().await;
                 if state.session != session {
@@ -355,7 +374,7 @@ impl QwenRuntime {
                 stop_child(&mut state).await?;
                 state.fallback = Some(error);
                 drop(state);
-                self.launch(&selection, session, "cpu", deadline).await
+                self.launch(&selection, session, None, deadline).await
             }
             result => result,
         };
@@ -374,9 +393,11 @@ impl QwenRuntime {
         &self,
         selection: &Selection,
         session: u64,
-        device: &'static str,
+        gpu_target: Option<&GpuDevice>,
         deadline: Instant,
     ) -> Result<QwenConnection, String> {
+        let device = if gpu_target.is_some() { "gpu" } else { "cpu" };
+        let vulkan_id = gpu_target.map(|gpu| gpu.id.as_str());
         'attempts: for attempt in 0..3usize {
             let listener = std::net::TcpListener::bind("127.0.0.1:0")
                 .map_err(|error| format!("Could not reserve a Qwen ASR port: {error}"))?;
@@ -395,7 +416,7 @@ impl QwenRuntime {
                     &selection.mmproj,
                     port,
                     &selection.alias,
-                    device,
+                    vulkan_id,
                     threads,
                 ))
                 .env("LLAMA_API_KEY", &token)
@@ -436,6 +457,7 @@ impl QwenRuntime {
                 state.generation = state.generation.wrapping_add(1);
                 state.child = Some(child);
                 state.device = Some(device);
+                state.device_name = gpu_target.map(|gpu| gpu.name.clone());
                 Some(handle)
             };
             let origin = format!("http://127.0.0.1:{port}");
@@ -547,6 +569,7 @@ impl QwenRuntime {
             status: state.status,
             error: state.error.clone(),
             device: state.device,
+            device_name: state.device_name.clone(),
             fallback: state.fallback.clone(),
         }
     }
@@ -700,6 +723,7 @@ async fn stop_session(state: &mut RuntimeState) -> Result<(), String> {
     state.selection = None;
     state.status = "not_loaded";
     state.device = None;
+    state.device_name = None;
     state.fallback = None;
     stop_child(state).await
 }
@@ -708,7 +732,7 @@ pub(super) fn launch_args(
     mmproj: &Path,
     port: u16,
     alias: &str,
-    device: &str,
+    vulkan_device: Option<&str>,
     threads: usize,
 ) -> Vec<OsString> {
     let mut args = vec![
@@ -734,17 +758,6 @@ pub(super) fn launch_args(
         "--threads-batch".into(),
         threads.to_string().into(),
     ];
-    if device == "cpu" || !cfg!(feature = "vulkan") {
-        args.extend([
-            "--device".into(),
-            "none".into(),
-            "--gpu-layers".into(),
-            "0".into(),
-            "--no-mmproj-offload".into(),
-            "--no-op-offload".into(),
-        ]);
-    } else {
-        args.extend(["--gpu-layers".into(), "all".into()]);
-    }
+    append_gpu_args(&mut args, vulkan_device, -1, true);
     args
 }

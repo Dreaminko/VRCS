@@ -12,6 +12,7 @@ export interface AsrSettings {
   managed_qwen: {
     package_id: string;
     device: "auto" | "cpu" | "gpu";
+    gpu_device?: string | null;
   };
   active_profile_id: string | null;
   service_settings: Record<string, RecognitionServiceSettings>;
@@ -213,6 +214,7 @@ export interface QwenRuntimeStatus {
   status: "not_loaded" | "loading" | "ready" | "error";
   error: string | null;
   device: "cpu" | "gpu" | null;
+  device_name?: string | null;
   fallback: string | null;
   gpu_devices: string[];
   installation: {

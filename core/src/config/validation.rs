@@ -180,8 +180,18 @@ impl AppConfig {
         if let Some(control) = &self.learning_ai.reasoning_control {
             control.validate()?;
         }
-        if self.local_translation.device != "cpu" {
-            return Err("Local translation device must be cpu".into());
+        crate::gpu::validate_gpu_preference(&self.local_inference.gpu_preference)?;
+        if !matches!(
+            self.local_translation.device.as_str(),
+            "cpu" | "auto" | "gpu"
+        ) {
+            return Err("Local translation device must be cpu, auto, or gpu".into());
+        }
+        if let Some(gpu_device) = &self.local_translation.gpu_device {
+            crate::gpu::validate_gpu_preference(gpu_device)?;
+        }
+        if let Some(gpu_device) = &self.ocr.gpu_device {
+            crate::gpu::validate_gpu_preference(gpu_device)?;
         }
         validate_translation_selection(
             "translation.model_selection",
@@ -662,6 +672,9 @@ fn validate_recognition_options(asr: &AsrConfig) -> Result<(), String> {
             "Unsupported managed Qwen ASR device: {}",
             asr.managed_qwen.device
         ));
+    }
+    if let Some(gpu_device) = &asr.managed_qwen.gpu_device {
+        crate::gpu::validate_gpu_preference(gpu_device)?;
     }
     if asr.backend != QWEN_MANAGED_BACKEND && !asr.service_settings.contains_key(&asr.backend) {
         return Err(format!(

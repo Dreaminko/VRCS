@@ -223,6 +223,7 @@ pub(crate) async fn prepare_managed_qwen(
             &directory.join(mmproj.name),
             spec.id,
             &config.managed_qwen.device,
+            config.managed_qwen.gpu_device.as_deref(),
             Duration::from_secs(120),
         )
         .await

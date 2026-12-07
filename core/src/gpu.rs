@@ -1,0 +1,570 @@
+//! Unified GPU discovery, integrated/discrete classification, and device selection
+//! shared across local inference runtimes (Vulkan llama-server and DirectML OCR).
+
+use std::path::PathBuf;
+use std::sync::{Mutex as StdMutex, RwLock as StdRwLock};
+
+use serde::Serialize;
+use tokio::sync::Mutex as AsyncMutex;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuKind {
+    Integrated,
+    Discrete,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GpuDevice {
+    pub id: String,
+    pub backend: &'static str,
+    pub index: u32,
+    pub name: String,
+    pub kind: GpuKind,
+    pub vram_total_mib: Option<u64>,
+    pub vram_free_mib: Option<u64>,
+    pub raw_label: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct GpuInventory {
+    pub vulkan: Vec<GpuDevice>,
+    pub directml: Vec<GpuDevice>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct DirectmlTarget {
+    pub device_id: Option<i32>,
+    #[cfg(windows)]
+    pub preference: ort::ep::directml::PerformancePreference,
+    pub gpu_name: Option<String>,
+}
+
+pub fn validate_gpu_preference(value: &str) -> Result<(), String> {
+    if value == "auto" {
+        return Ok(());
+    }
+    if let Some(name) = value.strip_prefix("gpu:") {
+        let trimmed = name.trim();
+        if trimmed.is_empty()
+            || trimmed != name
+            || trimmed.len() > 160
+            || trimmed.chars().any(char::is_control)
+        {
+            return Err("Invalid GPU device selector".into());
+        }
+        return Ok(());
+    }
+    Err(format!("Unsupported GPU preference: {value}"))
+}
+
+pub(crate) struct GpuCatalog {
+    runtime_directory: PathBuf,
+    global_preference: StdRwLock<String>,
+    vulkan_cache: AsyncMutex<Option<Vec<GpuDevice>>>,
+    directml_cache: StdMutex<Option<Vec<GpuDevice>>>,
+}
+
+impl Default for GpuCatalog {
+    fn default() -> Self {
+        Self::new(PathBuf::new(), "auto".to_owned())
+    }
+}
+
+impl GpuCatalog {
+    pub(crate) fn new(runtime_directory: PathBuf, global_preference: String) -> Self {
+        Self {
+            runtime_directory,
+            global_preference: StdRwLock::new(global_preference),
+            vulkan_cache: AsyncMutex::new(None),
+            directml_cache: StdMutex::new(None),
+        }
+    }
+
+    pub(crate) fn global_preference(&self) -> String {
+        self.global_preference
+            .read()
+            .expect("GPU preference lock")
+            .clone()
+    }
+
+    pub(crate) fn set_global_preference(&self, preference: &str) {
+        *self.global_preference.write().expect("GPU preference lock") = preference.to_owned();
+    }
+
+    pub(crate) fn effective_preference(&self, override_pref: Option<&str>) -> String {
+        override_pref
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| self.global_preference())
+    }
+
+    pub(crate) async fn vulkan_devices(&self, refresh: bool) -> Vec<GpuDevice> {
+        if !crate::platform_capabilities::qwen_vulkan_supported() {
+            return Vec::new();
+        }
+        let Some(executable) = crate::asr::llama_server_executable_path(&self.runtime_directory)
+            .ok()
+            .filter(|path| path.is_file())
+        else {
+            // Do not cache empty while llama-server is not yet installed.
+            return Vec::new();
+        };
+        if !refresh && let Some(cached) = self.vulkan_cache.lock().await.as_ref() {
+            return cached.clone();
+        }
+        let dxgi = self.directml_devices(refresh);
+        let devices = enumerate_vulkan_devices(&executable, &dxgi).await;
+        if !devices.is_empty() || refresh {
+            *self.vulkan_cache.lock().await = Some(devices.clone());
+        }
+        devices
+    }
+
+    pub(crate) fn directml_devices(&self, refresh: bool) -> Vec<GpuDevice> {
+        if !cfg!(windows) {
+            return Vec::new();
+        }
+        if !refresh && let Some(cached) = self.directml_cache.lock().expect("DXGI cache").as_ref() {
+            return cached.clone();
+        }
+        let devices = enumerate_directml_devices();
+        *self.directml_cache.lock().expect("DXGI cache") = Some(devices.clone());
+        devices
+    }
+
+    pub(crate) async fn inventory(&self, refresh: bool) -> GpuInventory {
+        let directml = self.directml_devices(refresh);
+        let vulkan = self.vulkan_devices(refresh).await;
+        GpuInventory { vulkan, directml }
+    }
+
+    pub(crate) async fn resolve_vulkan_device(
+        &self,
+        override_pref: Option<&str>,
+    ) -> Result<GpuDevice, String> {
+        if !crate::platform_capabilities::qwen_vulkan_supported() {
+            return Err("This build does not include the Vulkan backend".into());
+        }
+        let devices = self.vulkan_devices(false).await;
+        if devices.is_empty() {
+            return Err("No Vulkan GPU device is available".into());
+        }
+        let pref = self.effective_preference(override_pref);
+        select_gpu(&pref, &devices)
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn resolve_directml_target(
+        &self,
+        override_pref: Option<&str>,
+    ) -> Result<DirectmlTarget, String> {
+        use ort::ep::directml::PerformancePreference;
+        let pref = self.effective_preference(override_pref);
+        let devices = self.directml_devices(false);
+        if devices.is_empty() {
+            return match pref.as_str() {
+                other if other.starts_with("gpu:") => Err(format!(
+                    "Selected DirectML GPU '{}' is not available",
+                    &other[4..]
+                )),
+                _ => Ok(DirectmlTarget {
+                    device_id: None,
+                    preference: PerformancePreference::HighPerformance,
+                    gpu_name: None,
+                }),
+            };
+        }
+        if pref == "auto" {
+            let preferred = devices
+                .iter()
+                .find(|device| device.kind == GpuKind::Discrete)
+                .or_else(|| devices.first());
+            return Ok(DirectmlTarget {
+                device_id: None,
+                preference: PerformancePreference::HighPerformance,
+                gpu_name: preferred.map(|device| device.name.clone()),
+            });
+        }
+        let selected = select_gpu(&pref, &devices)?;
+        let preference = match selected.kind {
+            GpuKind::Integrated => PerformancePreference::MinimumPower,
+            GpuKind::Discrete | GpuKind::Other => PerformancePreference::HighPerformance,
+        };
+        Ok(DirectmlTarget {
+            device_id: Some(selected.index as i32),
+            preference,
+            gpu_name: Some(selected.name),
+        })
+    }
+
+    #[cfg(not(windows))]
+    pub(crate) fn resolve_directml_target(
+        &self,
+        _override_pref: Option<&str>,
+    ) -> Result<DirectmlTarget, String> {
+        Err("DirectML requires Windows".into())
+    }
+}
+
+pub(crate) fn select_gpu(preference: &str, devices: &[GpuDevice]) -> Result<GpuDevice, String> {
+    if devices.is_empty() {
+        return Err("No GPU device is available".into());
+    }
+    match preference {
+        "auto" => Ok(devices[0].clone()),
+        other => {
+            let target = other.strip_prefix("gpu:").unwrap_or(other).trim();
+            let normalized_target = normalize_gpu_name(target);
+            devices
+                .iter()
+                .find(|device| {
+                    device.id.eq_ignore_ascii_case(target)
+                        || device.name.eq_ignore_ascii_case(target)
+                        || normalize_gpu_name(&device.name) == normalized_target
+                })
+                .cloned()
+                .ok_or_else(|| format!("Selected GPU '{target}' is not available"))
+        }
+    }
+}
+
+async fn enumerate_vulkan_devices(
+    executable: &std::path::Path,
+    dxgi_devices: &[GpuDevice],
+) -> Vec<GpuDevice> {
+    let mut command = crate::llm::llama_server::runtime_command(executable);
+    command.arg("--list-devices").kill_on_drop(true);
+    let Ok(Ok(output)) =
+        tokio::time::timeout(std::time::Duration::from_secs(5), command.output()).await
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    parse_vulkan_devices(&String::from_utf8_lossy(&output.stdout), dxgi_devices)
+}
+
+pub(crate) fn parse_vulkan_devices(stdout: &str, dxgi_devices: &[GpuDevice]) -> Vec<GpuDevice> {
+    let mut devices = Vec::new();
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed.strip_prefix("Vulkan") else {
+            continue;
+        };
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.contains("llvmpipe")
+            || lower.contains("lavapipe")
+            || lower.contains("swiftshader")
+            || lower.contains("microsoft basic render driver")
+        {
+            continue;
+        }
+        let Some((index_str, desc)) = rest.split_once(':') else {
+            continue;
+        };
+        let Ok(index) = index_str.trim().parse::<u32>() else {
+            continue;
+        };
+        let desc = desc.trim();
+        let (name, vram_total_mib, vram_free_mib) = parse_vulkan_description(desc);
+        let kind = match_dxgi_kind(&name, dxgi_devices)
+            .unwrap_or_else(|| classify_gpu_kind(&name, None, None));
+        devices.push(GpuDevice {
+            id: format!("Vulkan{index}"),
+            backend: "vulkan",
+            index,
+            name,
+            kind,
+            vram_total_mib,
+            vram_free_mib,
+            raw_label: trimmed.to_owned(),
+        });
+    }
+    devices
+}
+
+fn parse_vulkan_description(desc: &str) -> (String, Option<u64>, Option<u64>) {
+    // Format from llama-server: "Intel(R) Arc(TM) Graphics (18338 MiB, 17570 MiB free)"
+    if let Some(open) = desc.rfind('(')
+        && desc.ends_with(')')
+    {
+        let inside = &desc[open + 1..desc.len() - 1];
+        if inside.contains("MiB") {
+            let name = desc[..open].trim().to_owned();
+            let mut total = None;
+            let mut free = None;
+            for part in inside.split(',') {
+                let part = part.trim();
+                if let Some(num) = part
+                    .split_whitespace()
+                    .next()
+                    .and_then(|s| s.parse::<u64>().ok())
+                {
+                    if part.contains("free") {
+                        free = Some(num);
+                    } else if total.is_none() {
+                        total = Some(num);
+                    }
+                }
+            }
+            if !name.is_empty() {
+                return (name, total, free);
+            }
+        }
+    }
+    (desc.to_owned(), None, None)
+}
+
+fn match_dxgi_kind(name: &str, dxgi_devices: &[GpuDevice]) -> Option<GpuKind> {
+    let norm = normalize_gpu_name(name);
+    dxgi_devices
+        .iter()
+        .find(|dxgi| normalize_gpu_name(&dxgi.name) == norm)
+        .or_else(|| {
+            dxgi_devices.iter().find(|dxgi| {
+                let dxgi_norm = normalize_gpu_name(&dxgi.name);
+                !norm.is_empty() && (dxgi_norm.contains(&norm) || norm.contains(&dxgi_norm))
+            })
+        })
+        .map(|dxgi| dxgi.kind)
+}
+
+fn normalize_gpu_name(name: &str) -> String {
+    name.to_ascii_lowercase()
+        .replace("(r)", "")
+        .replace("(tm)", "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub(crate) fn classify_gpu_kind(
+    name: &str,
+    vendor_id: Option<u32>,
+    dedicated_vram_bytes: Option<u64>,
+) -> GpuKind {
+    let lower = name.to_ascii_lowercase();
+    if lower.contains("nvidia")
+        || lower.contains("geforce")
+        || lower.contains("quadro")
+        || lower.contains("rtx")
+        || vendor_id == Some(0x10DE)
+    {
+        return GpuKind::Discrete;
+    }
+    if vendor_id == Some(0x8086) || lower.contains("intel") {
+        // Intel Arc A-series / B-series are discrete GPUs; Core Ultra / Iris / UHD / "Arc(TM) Graphics" are integrated.
+        let is_discrete_intel_arc = [
+            "arc a", "arc b", "a310", "a350", "a380", "a580", "a750", "a770", "b570", "b580",
+            "pro a", "pro b",
+        ]
+        .iter()
+        .any(|token| lower.contains(token));
+        if is_discrete_intel_arc
+            || dedicated_vram_bytes.is_some_and(|vram| vram >= 2 * 1024 * 1024 * 1024)
+        {
+            return GpuKind::Discrete;
+        }
+        return GpuKind::Integrated;
+    }
+    if vendor_id == Some(0x1002) || lower.contains("amd") || lower.contains("radeon") {
+        let is_discrete_amd = lower.contains("rx ")
+            || lower.contains("radeon pro")
+            || lower.contains("firepro")
+            || lower.contains("instinct");
+        if is_discrete_amd
+            || dedicated_vram_bytes.is_some_and(|vram| vram >= 2 * 1024 * 1024 * 1024)
+        {
+            return GpuKind::Discrete;
+        }
+        if lower.contains("radeon(tm) graphics")
+            || lower.contains("radeon graphics")
+            || lower.contains("vega")
+            || [
+                "610m", "660m", "680m", "740m", "760m", "780m", "880m", "890m",
+            ]
+            .iter()
+            .any(|token| lower.contains(token))
+        {
+            return GpuKind::Integrated;
+        }
+    }
+    if lower.contains("apple") || lower.contains("adreno") || lower.contains("mali") {
+        return GpuKind::Integrated;
+    }
+    GpuKind::Other
+}
+
+#[cfg(windows)]
+fn enumerate_directml_devices() -> Vec<GpuDevice> {
+    use windows::Win32::Foundation::LUID;
+    use windows::Win32::Graphics::Dxgi::{
+        CreateDXGIFactory1, DXGI_ADAPTER_DESC1, DXGI_ADAPTER_FLAG_SOFTWARE,
+        DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, DXGI_GPU_PREFERENCE_MINIMUM_POWER, IDXGIAdapter1,
+        IDXGIFactory1, IDXGIFactory6,
+    };
+    use windows::core::Interface;
+
+    let Ok(factory1) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else {
+        return Vec::new();
+    };
+    let factory6 = factory1.cast::<IDXGIFactory6>().ok();
+    let min_power_luid: Option<LUID> = factory6.as_ref().and_then(|f6| unsafe {
+        f6.EnumAdapterByGpuPreference::<IDXGIAdapter1>(0, DXGI_GPU_PREFERENCE_MINIMUM_POWER)
+            .ok()
+            .and_then(|adapter| adapter.GetDesc1().ok())
+            .filter(|desc| (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) == 0)
+            .map(|desc| desc.AdapterLuid)
+    });
+    let high_perf_luid: Option<LUID> = factory6.as_ref().and_then(|f6| unsafe {
+        f6.EnumAdapterByGpuPreference::<IDXGIAdapter1>(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE)
+            .ok()
+            .and_then(|adapter| adapter.GetDesc1().ok())
+            .filter(|desc| (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) == 0)
+            .map(|desc| desc.AdapterLuid)
+    });
+    let distinct_power_tiers = matches!(
+        (min_power_luid, high_perf_luid),
+        (Some(min_luid), Some(high_luid))
+            if min_luid.LowPart != high_luid.LowPart || min_luid.HighPart != high_luid.HighPart
+    );
+
+    let mut devices = Vec::new();
+    let mut index = 0u32;
+    while let Ok(adapter) = unsafe { factory1.EnumAdapters1(index) } {
+        let current_index = index;
+        index += 1;
+        let Ok(desc): Result<DXGI_ADAPTER_DESC1, _> = (unsafe { adapter.GetDesc1() }) else {
+            continue;
+        };
+        if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
+            continue;
+        }
+        let end = desc
+            .Description
+            .iter()
+            .position(|&ch| ch == 0)
+            .unwrap_or(desc.Description.len());
+        let name = String::from_utf16_lossy(&desc.Description[..end])
+            .trim()
+            .to_owned();
+        if name.is_empty()
+            || name
+                .to_ascii_lowercase()
+                .contains("microsoft basic render driver")
+        {
+            continue;
+        }
+        let luid = desc.AdapterLuid;
+        let same_luid = |other: Option<LUID>| {
+            other.is_some_and(|o| o.LowPart == luid.LowPart && o.HighPart == luid.HighPart)
+        };
+        let dedicated = desc.DedicatedVideoMemory as u64;
+        let kind = if distinct_power_tiers && same_luid(min_power_luid) {
+            GpuKind::Integrated
+        } else if distinct_power_tiers && same_luid(high_perf_luid) {
+            GpuKind::Discrete
+        } else {
+            classify_gpu_kind(&name, Some(desc.VendorId), Some(dedicated))
+        };
+        let vram_bytes = if dedicated > 512 * 1024 * 1024 {
+            dedicated
+        } else {
+            (desc.SharedSystemMemory as u64).max(dedicated)
+        };
+        let vram_total_mib = (vram_bytes > 0).then_some(vram_bytes / (1024 * 1024));
+        devices.push(GpuDevice {
+            id: format!("dml:{current_index}"),
+            backend: "directml",
+            index: current_index,
+            raw_label: format!("DirectML{current_index}: {name}"),
+            name,
+            kind,
+            vram_total_mib,
+            vram_free_mib: None,
+        });
+    }
+    devices
+}
+
+#[cfg(not(windows))]
+fn enumerate_directml_devices() -> Vec<GpuDevice> {
+    Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_vulkan_devices_filters_software_and_classifies_igpu() {
+        let dxgi = vec![
+            GpuDevice {
+                id: "dml:0".into(),
+                backend: "directml",
+                index: 0,
+                name: "NVIDIA GeForce RTX 4070 Laptop GPU".into(),
+                kind: GpuKind::Discrete,
+                vram_total_mib: Some(7948),
+                vram_free_mib: None,
+                raw_label: String::new(),
+            },
+            GpuDevice {
+                id: "dml:1".into(),
+                backend: "directml",
+                index: 1,
+                name: "Intel(R) Arc(TM) Graphics".into(),
+                kind: GpuKind::Integrated,
+                vram_total_mib: Some(18338),
+                vram_free_mib: None,
+                raw_label: String::new(),
+            },
+        ];
+        let stdout = "\
+Available devices:
+  Vulkan0: NVIDIA GeForce RTX 4070 Laptop GPU (7948 MiB, 7180 MiB free)
+  Vulkan1: Intel(R) Arc(TM) Graphics (18338 MiB, 17570 MiB free)
+  Vulkan2: llvmpipe (LLVM 17.0.6, 256 bits) (16000 MiB, 16000 MiB free)
+";
+        let parsed = parse_vulkan_devices(stdout, &dxgi);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].id, "Vulkan0");
+        assert_eq!(parsed[0].kind, GpuKind::Discrete);
+        assert_eq!(parsed[0].vram_total_mib, Some(7948));
+        assert_eq!(parsed[1].id, "Vulkan1");
+        assert_eq!(parsed[1].name, "Intel(R) Arc(TM) Graphics");
+        assert_eq!(parsed[1].kind, GpuKind::Integrated);
+        assert_eq!(parsed[1].vram_free_mib, Some(17570));
+
+        assert_eq!(select_gpu("auto", &parsed).unwrap().id, "Vulkan0");
+        assert_eq!(
+            select_gpu("gpu:Intel(R) Arc(TM) Graphics", &parsed)
+                .unwrap()
+                .id,
+            "Vulkan1"
+        );
+        assert!(select_gpu("gpu:Missing GPU", &parsed).is_err());
+    }
+
+    #[test]
+    fn validates_gpu_preferences() {
+        for valid in ["auto", "gpu:Intel(R) Arc(TM) Graphics"] {
+            assert!(validate_gpu_preference(valid).is_ok(), "{valid}");
+        }
+        for invalid in [
+            "",
+            "integrated",
+            "discrete",
+            "gpu:",
+            "gpu: trailing ",
+            "gpu:\nline",
+            "unknown",
+        ] {
+            assert!(validate_gpu_preference(invalid).is_err(), "{invalid}");
+        }
+    }
+}

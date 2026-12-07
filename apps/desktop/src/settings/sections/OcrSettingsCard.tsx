@@ -20,13 +20,19 @@ import { usePlatformCapabilities } from "../../core-client/capabilities";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { LanguagePicker } from "../../shared/ui/LanguagePicker";
 import { TRANSLATION_LANGUAGE_CODES } from "../../translation/translation-languages";
+import {
+  buildGpuSelectOptions,
+  FOLLOW_GLOBAL_GPU_VALUE,
+  useLocalGpuInventory,
+} from "../local-gpu";
 
-export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = EMPTY_MODEL_BINDING, defaultVisionModel = EMPTY_MODEL_BINDING, disabled: saving, runtime, desktopStatus, onChange }: {
+export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = EMPTY_MODEL_BINDING, defaultVisionModel = EMPTY_MODEL_BINDING, globalGpuPreference = "auto", disabled: saving, runtime, desktopStatus, onChange }: {
   vrAvailable: boolean;
   config: VrOcrSettings;
   profiles: ApiProfileView[];
   defaultModel?: ModelBinding;
   defaultVisionModel?: ModelBinding;
+  globalGpuPreference?: string;
   disabled: boolean;
   runtime?: VrOcrStatus;
   desktopStatus: DesktopOcrStatus | null;
@@ -34,6 +40,7 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
 }) {
   const { t } = useTranslation();
   const { core, desktop } = usePlatformCapabilities();
+  const { inventory: gpuInventory } = useLocalGpuInventory();
   const disabled = saving || !config.master_enabled;
   const { models } = useOcrModels();
   const [execution, setExecution] = useState<OcrExecutionStatus | null>(null);
@@ -95,7 +102,7 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
       controller?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [needsLocalRuntime, vrAvailable, config.device, config.master_enabled, config.enabled, config.desktop_enabled, desktopStatus?.state, runtime?.state]);
+  }, [needsLocalRuntime, vrAvailable, config.device, config.gpu_device, globalGpuPreference, config.master_enabled, config.enabled, config.desktop_enabled, desktopStatus?.state, runtime?.state]);
 
   const wrist = config.wrist ?? DEFAULT_OCR_WRIST_SETTINGS;
   const updateWrist = (patch: Partial<VrOcrWristSettings>) => onChange({ wrist: { ...wrist, ...patch } });
@@ -175,10 +182,31 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
                     description: !core?.inference.ocr_directml.supported ? t("platform.directml_unsupported") : undefined },
                 ]}
                 disabled={disabled} onChange={(device) => onChange({ device: device as VrOcrSettings["device"] })} />
+              {config.device === "directml" && (
+                <Select
+                  label={t("settings.localGpu.targetGpu")}
+                  value={config.gpu_device ?? FOLLOW_GLOBAL_GPU_VALUE}
+                  options={buildGpuSelectOptions(gpuInventory.directml, t, {
+                    includeFollowGlobal: true,
+                    globalPreference: globalGpuPreference,
+                    currentValue: config.gpu_device,
+                  })}
+                  disabled={disabled}
+                  onChange={(value) => onChange({
+                    gpu_device: value === FOLLOW_GLOBAL_GPU_VALUE ? null : value,
+                  })}
+                />
+              )}
               {timeoutField}
             </div>
             {execution?.active_device && <p role="status">
-              {t("settings.vrOcr.activeDevice", { device: execution.active_device === "directml" ? "GPU (DirectML)" : "CPU" })}
+              {t("settings.vrOcr.activeDevice", {
+                device: execution.active_device === "directml"
+                  ? (execution.active_gpu_name
+                    ? `GPU (DirectML) · ${execution.active_gpu_name}`
+                    : "GPU (DirectML)")
+                  : "CPU",
+              })}
             </p>}
             {execution?.fallback_reason && (
               <InlineAlert

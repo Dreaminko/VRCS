@@ -9,7 +9,13 @@ import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { providersApi } from "../../providers/api";
 import { localTranslationApi } from "../local-translation-api";
 import { formatBytes } from "../settings-derived";
-import type { LocalTranslationStatus } from "../types";
+import { Select } from "../SettingsControls";
+import {
+  buildGpuSelectOptions,
+  FOLLOW_GLOBAL_GPU_VALUE,
+  useLocalGpuInventory,
+} from "../local-gpu";
+import type { LocalTranslationStatus, Settings } from "../types";
 
 function isLocalTranslationBusy(status: LocalTranslationStatus | null): boolean {
   if (!status) return false;
@@ -24,14 +30,21 @@ export function LocalTranslationPanel({
   runtimeUpdateAvailable = false,
   hideRuntimeRow = false,
   runtimeAvailable,
+  localTranslation,
+  globalGpuPreference = "auto",
+  onUpdateLocalTranslation,
 }: {
   locale: string;
   disabled: boolean;
   runtimeUpdateAvailable?: boolean;
   hideRuntimeRow?: boolean;
   runtimeAvailable?: boolean;
+  localTranslation?: Settings["local_translation"];
+  globalGpuPreference?: string;
+  onUpdateLocalTranslation?: (next: Settings["local_translation"]) => void;
 }) {
   const { t } = useTranslation();
+  const { inventory: gpuInventory } = useLocalGpuInventory();
   const [status, setStatus] = useState<LocalTranslationStatus | null>(null);
   const [statusError, setStatusError] = useState("");
   const [actionMessage, setActionMessage] = useState("");
@@ -175,7 +188,8 @@ export function LocalTranslationPanel({
             <div className="model-row-title">
               <strong>PLaMo 3 Translate 0.8B Q4_K_M</strong>
               {runtime.status === "ready" && <span className="model-active-chip">
-                {t("settings.recognition.inUse")}
+                {t("settings.recognition.inUse")} · {runtime.device.toUpperCase()}
+                {runtime.device === "gpu" && runtime.device_name ? ` · ${runtime.device_name}` : ""}
               </span>}
               <span className="model-size">{formatBytes(model!.total_bytes, locale)}</span>
             </div>
@@ -231,6 +245,46 @@ export function LocalTranslationPanel({
           </span>
         </label>}
       </div>}
+    {localTranslation && onUpdateLocalTranslation && (
+      <div className="local-translation-device-grid">
+        <Select
+          label={t("settings.recognition.device")}
+          value={localTranslation.device}
+          options={[
+            { value: "auto", label: t("common.autoSelect") },
+            ...(gpuInventory.vulkan.length > 0 ? [{ value: "gpu", label: "GPU (Vulkan)" }] : []),
+            ...(localTranslation.device === "gpu" && gpuInventory.vulkan.length === 0
+              ? [{ value: "gpu", label: `GPU (Vulkan) · ${t("common.unavailable")}` }]
+              : []),
+            { value: "cpu", label: "CPU" },
+          ]}
+          disabled={disabled}
+          onChange={(value) => onUpdateLocalTranslation({
+            ...localTranslation,
+            device: value as Settings["local_translation"]["device"],
+          })}
+        />
+        {localTranslation.device !== "cpu" && (
+          <Select
+            label={t("settings.localGpu.targetGpu")}
+            value={localTranslation.gpu_device ?? FOLLOW_GLOBAL_GPU_VALUE}
+            options={buildGpuSelectOptions(gpuInventory.vulkan, t, {
+              includeFollowGlobal: true,
+              globalPreference: globalGpuPreference,
+              currentValue: localTranslation.gpu_device,
+            })}
+            disabled={disabled}
+            onChange={(value) => onUpdateLocalTranslation({
+              ...localTranslation,
+              gpu_device: value === FOLLOW_GLOBAL_GPU_VALUE ? null : value,
+            })}
+          />
+        )}
+      </div>
+    )}
+    {runtime?.fallback && (
+      <p className="model-manager-feedback" role="status">{t("settings.recognition.qwenCpuFallback")}</p>
+    )}
     {license && <p className="local-model-license-note">
       {license.attribution}
     </p>}

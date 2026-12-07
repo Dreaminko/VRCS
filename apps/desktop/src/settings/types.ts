@@ -41,8 +41,12 @@ export interface Settings {
   vad: VadSettings;
   asr: AsrSettings;
   translation: TranslationSettings;
+  local_inference?: {
+    gpu_preference: string;
+  };
   local_translation: {
-    device: "cpu";
+    device: "cpu" | "auto" | "gpu";
+    gpu_device?: string | null;
   };
   language_presets: LanguagePreset[];
   glossary: GlossarySettings;
@@ -261,7 +265,9 @@ export interface LocalTranslationModelStatus {
 
 export interface LocalTranslationRuntimeStatus {
   status: "not_loaded" | "loading" | "ready" | "error";
-  device: "cpu";
+  device: "cpu" | "gpu";
+  device_name?: string | null;
+  fallback?: string | null;
   model: "plamo-3-translate-0.8b-q4_k_m";
   runtime_available: boolean;
   error: string | null;

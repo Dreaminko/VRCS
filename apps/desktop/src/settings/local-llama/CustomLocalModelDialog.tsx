@@ -19,9 +19,15 @@ import {
 } from "../local-llama-api";
 import { formatBytes } from "../settings-derived";
 import { PreferenceToggle, Select } from "../SettingsControls";
+import {
+  buildGpuSelectOptions,
+  FOLLOW_GLOBAL_GPU_VALUE,
+  useLocalGpuInventory,
+} from "../local-gpu";
 
 const DEFAULT_OPTIONS: LocalLlamaOptions = {
   device: "auto",
+  gpu_device: null,
   gpu_layers: -1,
   ctx_size: 4096,
   parallel: 1,
@@ -225,6 +231,7 @@ export function CustomLocalModelDialog({
   onSaved: () => Promise<void> | void;
 }) {
   const { t } = useTranslation();
+  const { inventory: gpuInventory } = useLocalGpuInventory();
   const editing = Boolean(initial);
   const [modelPath, setModelPath] = useState("");
   const [mmprojPath, setMmprojPath] = useState("");
@@ -578,6 +585,23 @@ export function CustomLocalModelDialog({
                   ]}
                   onChange={(device) => setOptions({ ...options, device: device as LocalLlamaOptions["device"] })}
                 />
+
+                {options.device !== "cpu" && (
+                  <Select
+                    label={t("settings.localGpu.targetGpu")}
+                    value={options.gpu_device ?? FOLLOW_GLOBAL_GPU_VALUE}
+                    disabled={saving}
+                    floating="dialog"
+                    options={buildGpuSelectOptions(gpuInventory.vulkan, t, {
+                      includeFollowGlobal: true,
+                      currentValue: options.gpu_device,
+                    })}
+                    onChange={(value) => setOptions({
+                      ...options,
+                      gpu_device: value === FOLLOW_GLOBAL_GPU_VALUE ? null : value,
+                    })}
+                  />
+                )}
 
                 <NumericTextField
                   label={t("settings.localLlama.options.gpuLayers")}

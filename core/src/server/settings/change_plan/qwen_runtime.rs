@@ -5,6 +5,7 @@ use super::super::super::SettingsContext;
 pub(super) struct QwenRuntimeChange {
     preload: bool,
     stop: bool,
+    previous_gpu_preference: String,
 }
 
 impl QwenRuntimeChange {
@@ -24,7 +25,9 @@ impl QwenRuntimeChange {
             stop: current.asr.backend == QWEN_MANAGED_BACKEND
                 && (model_directory_changed
                     || candidate.asr.backend != QWEN_MANAGED_BACKEND
-                    || current.asr.managed_qwen != candidate.asr.managed_qwen),
+                    || current.asr.managed_qwen != candidate.asr.managed_qwen
+                    || current.local_inference != candidate.local_inference),
+            previous_gpu_preference: current.local_inference.gpu_preference.clone(),
         }
     }
 
@@ -33,6 +36,10 @@ impl QwenRuntimeChange {
         state: &SettingsContext,
         candidate: &AppConfig,
     ) -> Result<(), String> {
+        state
+            .config
+            .gpu_catalog
+            .set_global_preference(&candidate.local_inference.gpu_preference);
         if self.stop {
             state.capture.qwen_runtime.stop().await?;
         }
@@ -48,6 +55,10 @@ impl QwenRuntimeChange {
     }
 
     pub(super) async fn rollback(&self, state: &SettingsContext) -> Result<(), String> {
+        state
+            .config
+            .gpu_catalog
+            .set_global_preference(&self.previous_gpu_preference);
         if self.preload {
             state.capture.qwen_runtime.stop().await?;
         }

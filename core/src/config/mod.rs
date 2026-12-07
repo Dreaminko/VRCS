@@ -46,7 +46,8 @@ pub use recognition::{
     default_service_settings,
 };
 pub use runtime::{
-    ExternalApiConfig, ModelDownloadSource, ServerConfig, StorageConfig, VrcxConfig,
+    ExternalApiConfig, LocalInferenceConfig, ModelDownloadSource, ServerConfig, StorageConfig,
+    VrcxConfig,
 };
 pub use schema::{AppConfig, SCHEMA_VERSION};
 #[cfg(test)]

@@ -2226,6 +2226,21 @@
         "validation": {
           "modelRequired": "先に .gguf モデルファイルを選択してください。"
         }
+      },
+      "localGpu": {
+        "title": "ローカル推論 GPU 設定",
+        "defaultDevice": "ローカルモデルの既定 GPU",
+        "targetGpu": "対象 GPU",
+        "followGlobal": "ローカルモデルの既定 GPU に従う",
+        "activeDevice": "現在の実行デバイス: {{device}}",
+        "options": {
+          "auto": "自動"
+        },
+        "kinds": {
+          "integrated": "内蔵 GPU",
+          "discrete": "専用 GPU",
+          "other": "GPU"
+        }
       }
     },
     "onboarding": {

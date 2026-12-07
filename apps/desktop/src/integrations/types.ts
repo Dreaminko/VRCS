@@ -120,6 +120,7 @@ export interface VrOcrSettings {
   desktop_enabled: boolean;
   shortcut: string;
   device: "cpu" | "directml";
+  gpu_device?: string | null;
   display_mode: "wrist" | "stereo";
   timeout_seconds: number;
   minimum_confidence: number;
@@ -145,6 +146,7 @@ export interface VrOcrModelStatus {
 export interface OcrExecutionStatus {
   requested_device: VrOcrSettings["device"];
   active_device: VrOcrSettings["device"] | null;
+  active_gpu_name?: string | null;
   fallback_reason: string | null;
 }
 

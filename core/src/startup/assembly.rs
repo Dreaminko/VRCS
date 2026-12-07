@@ -123,18 +123,26 @@ impl RuntimeAssembly {
             effective.glossary.clone(),
         )?);
         let qwen_runtime_dir = plan.config_path.with_file_name("runtimes").join("qwen");
+        let gpu_catalog = Arc::clone(&config_runtime.gpu_catalog);
         let local_translation_models = Arc::new(translation::LocalTranslationModels::new(
             plan.asr_model_dir.clone(),
             Arc::clone(&config_runtime.download_sources),
         )?);
-        let plamo_runtime = Arc::new(translation::PlamoRuntime::new(qwen_runtime_dir.clone()));
+        let plamo_runtime = Arc::new(
+            translation::PlamoRuntime::new(qwen_runtime_dir.clone())
+                .with_gpu_catalog(Arc::clone(&gpu_catalog))
+                .with_config(plan.config.local_translation.clone()),
+        );
         let local_llama_models = Arc::new(crate::llm::local_models::CustomLocalModels::load(
             plan.custom_local_models_path.clone(),
         )?);
-        let local_llama_runtime = Arc::new(crate::llm::local_runtime::LocalLlamaRuntime::new(
-            qwen_runtime_dir.clone(),
-            Arc::clone(&local_llama_models),
-        ));
+        let local_llama_runtime = Arc::new(
+            crate::llm::local_runtime::LocalLlamaRuntime::new(
+                qwen_runtime_dir.clone(),
+                Arc::clone(&local_llama_models),
+            )
+            .with_gpu_catalog(Arc::clone(&gpu_catalog)),
+        );
         let translation_service = Arc::new(
             translation::TranslationService::with_local_translation(
                 Arc::clone(&glossary),
@@ -199,6 +207,7 @@ impl RuntimeAssembly {
 
         let capture_runtime = CaptureRuntime::new(CaptureRuntimeInput {
             qwen_runtime_dir,
+            gpu_catalog,
             live_tx,
             vad_runtime: vad_runtime.clone(),
             vad_preparer,

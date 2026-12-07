@@ -12,13 +12,14 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Child;
 use tokio::sync::Mutex;
 
+use crate::gpu::{GpuCatalog, GpuDevice};
 use crate::providers::CAPABILITY_IMAGE_UNDERSTANDING;
 use crate::work_priority::{Gate, Permit};
 
 use super::LlmError;
 use super::gguf;
 use super::llama_server::{
-    is_address_in_use_diagnostic, list_vulkan_devices, probe_ready, runtime_command,
+    append_gpu_args, is_address_in_use_diagnostic, probe_ready, runtime_command,
     stop_child as stop_managed, with_diagnostics,
 };
 use super::local_models::{CustomLocalModelRecord, CustomLocalModels, LocalLlamaOptions};
@@ -40,6 +41,7 @@ struct Selection {
     mmproj_path: Option<PathBuf>,
     alias: String,
     options: LocalLlamaOptions,
+    effective_gpu: String,
 }
 
 struct RuntimeState {
@@ -49,6 +51,7 @@ struct RuntimeState {
     generation: u64,
     status: &'static str,
     device: Option<&'static str>,
+    device_name: Option<String>,
     fallback: Option<String>,
     error: Option<String>,
 }
@@ -62,6 +65,7 @@ impl Default for RuntimeState {
             generation: 0,
             status: "not_loaded",
             device: None,
+            device_name: None,
             fallback: None,
             error: None,
         }
@@ -73,6 +77,7 @@ pub struct LocalLlamaRuntimeSnapshot {
     pub status: &'static str,
     pub active_model_id: Option<String>,
     pub device: Option<&'static str>,
+    pub device_name: Option<String>,
     pub fallback: Option<String>,
     pub runtime_available: bool,
     pub gpu_devices: Vec<String>,
@@ -81,10 +86,10 @@ pub struct LocalLlamaRuntimeSnapshot {
 
 pub struct LocalLlamaRuntime {
     runtime_directory: PathBuf,
+    gpu_catalog: Arc<GpuCatalog>,
     models: Arc<CustomLocalModels>,
     state: Arc<Mutex<RuntimeState>>,
     startup: Mutex<()>,
-    devices: Mutex<Option<Vec<String>>>,
     slots: StdMutex<(u8, Arc<Gate>)>,
     idle_unload: StdMutex<Option<tokio::task::JoinHandle<()>>>,
     http: reqwest::Client,
@@ -99,11 +104,14 @@ impl Drop for LocalLlamaRuntime {
 impl LocalLlamaRuntime {
     pub fn new(runtime_directory: PathBuf, models: Arc<CustomLocalModels>) -> Self {
         Self {
+            gpu_catalog: Arc::new(GpuCatalog::new(
+                runtime_directory.clone(),
+                "auto".to_owned(),
+            )),
             runtime_directory,
             models,
             state: Arc::new(Mutex::new(RuntimeState::default())),
             startup: Mutex::new(()),
-            devices: Mutex::new(None),
             slots: StdMutex::new((2, Arc::new(Gate::new(2, MAX_WAITING_REQUESTS)))),
             idle_unload: StdMutex::new(None),
             http: crate::http_client_builder()
@@ -112,6 +120,11 @@ impl LocalLlamaRuntime {
                 .build()
                 .expect("static local llama HTTP options are valid"),
         }
+    }
+
+    pub(crate) fn with_gpu_catalog(mut self, gpu_catalog: Arc<GpuCatalog>) -> Self {
+        self.gpu_catalog = gpu_catalog;
+        self
     }
 
     pub fn models(&self) -> &Arc<CustomLocalModels> {
@@ -147,6 +160,7 @@ impl LocalLlamaRuntime {
                 state.selection = None;
                 state.status = "not_loaded";
                 state.device = None;
+                state.device_name = None;
                 state.fallback = None;
                 state.error = None;
                 state.generation = state.generation.wrapping_add(1);
@@ -163,22 +177,12 @@ impl LocalLlamaRuntime {
     }
 
     pub async fn devices(&self) -> Vec<String> {
-        if !crate::platform_capabilities::qwen_vulkan_supported() {
-            return Vec::new();
-        }
-        let Ok(executable) = crate::asr::llama_server_executable_path(&self.runtime_directory)
-            .and_then(|path| checked_file(&path, "llama-server executable"))
-        else {
-            return Vec::new();
-        };
-        if let Some(cached) = self.devices.lock().await.as_ref() {
-            return cached.clone();
-        }
-        let devices = list_vulkan_devices(&executable).await;
-        if !devices.is_empty() {
-            *self.devices.lock().await = Some(devices.clone());
-        }
-        devices
+        self.gpu_catalog
+            .vulkan_devices(false)
+            .await
+            .into_iter()
+            .map(|device| device.raw_label)
+            .collect()
     }
 
     pub async fn ensure_ready(
@@ -245,12 +249,16 @@ impl LocalLlamaRuntime {
             ),
             None => None,
         };
+        let effective_gpu = self
+            .gpu_catalog
+            .effective_preference(record.options.gpu_device.as_deref());
         let selection = Selection {
             executable,
             model_path,
             mmproj_path,
             alias: record.id.clone(),
             options: record.options.clone(),
+            effective_gpu,
         };
 
         self.cancel_idle_unload();
@@ -269,6 +277,7 @@ impl LocalLlamaRuntime {
             state.selection = Some(selection.clone());
             state.status = "loading";
             state.device = None;
+            state.device_name = None;
             state.fallback = None;
             state.error = None;
             state.generation = state.generation.wrapping_add(1);
@@ -334,6 +343,7 @@ impl LocalLlamaRuntime {
         state.selection = None;
         state.status = "not_loaded";
         state.device = None;
+        state.device_name = None;
         state.fallback = None;
         state.error = None;
         state.generation = state.generation.wrapping_add(1);
@@ -372,6 +382,7 @@ impl LocalLlamaRuntime {
                 .as_ref()
                 .map(|selection| selection.alias.clone()),
             device: state.device,
+            device_name: state.device_name.clone(),
             fallback: state.fallback.clone(),
             runtime_available,
             gpu_devices,
@@ -385,36 +396,58 @@ impl LocalLlamaRuntime {
         generation: u64,
     ) -> Result<LocalLlamaConnection, LlmError> {
         let requested_device = selection.options.device.as_str();
-        let gpu_available = requested_device != "cpu"
-            && crate::platform_capabilities::qwen_vulkan_supported()
-            && !self.devices().await.is_empty();
-        let use_gpu = requested_device == "gpu" || (requested_device == "auto" && gpu_available);
-        let device = if use_gpu { "gpu" } else { "cpu" };
-        if requested_device == "gpu" && !gpu_available {
-            return Err(llm_error(
-                "llm.request_failed",
-                if cfg!(feature = "vulkan") {
-                    "No Vulkan GPU device is available for local llama.cpp"
-                } else {
-                    "This build does not include the Vulkan backend for local llama.cpp"
-                },
-                false,
-            ));
-        }
+        let mut pre_fallback: Option<String> = None;
+        let gpu_target = if requested_device == "cpu" || selection.options.gpu_layers == 0 {
+            None
+        } else if !crate::platform_capabilities::qwen_vulkan_supported() {
+            if requested_device == "gpu" {
+                return Err(llm_error(
+                    "llm.request_failed",
+                    "This build does not include the Vulkan backend for local llama.cpp",
+                    false,
+                ));
+            }
+            None
+        } else {
+            match self
+                .gpu_catalog
+                .resolve_vulkan_device(selection.options.gpu_device.as_deref())
+                .await
+            {
+                Ok(gpu) => Some(gpu),
+                Err(err) if requested_device == "gpu" => {
+                    return Err(llm_error("llm.request_failed", err, false));
+                }
+                Err(err) => {
+                    if selection.effective_gpu != "auto" {
+                        pre_fallback = Some(err);
+                    }
+                    None
+                }
+            }
+        };
 
         let deadline = Instant::now() + STARTUP_TIMEOUT;
-        let first_deadline = if requested_device == "auto" && device == "gpu" {
+        let first_deadline = if requested_device == "auto" && gpu_target.is_some() {
             Instant::now() + STARTUP_TIMEOUT / 2
         } else {
             deadline
         };
+        if let Some(reason) = pre_fallback {
+            let mut state = self.state.lock().await;
+            if state.generation == generation {
+                state.fallback = Some(reason);
+            }
+        }
 
         let result = self
-            .launch(selection, generation, device, first_deadline)
+            .launch(selection, generation, gpu_target.as_ref(), first_deadline)
             .await;
         match result {
             Err(error)
-                if requested_device == "auto" && device == "gpu" && Instant::now() < deadline =>
+                if requested_device == "auto"
+                    && gpu_target.is_some()
+                    && Instant::now() < deadline =>
             {
                 {
                     let mut state = self.state.lock().await;
@@ -424,7 +457,7 @@ impl LocalLlamaRuntime {
                     let _ = stop_child(&mut state).await;
                     state.fallback = Some(error.detail);
                 }
-                self.launch(selection, generation, "cpu", deadline).await
+                self.launch(selection, generation, None, deadline).await
             }
             other => other,
         }
@@ -434,9 +467,11 @@ impl LocalLlamaRuntime {
         &self,
         selection: &Selection,
         generation: u64,
-        device: &'static str,
+        gpu_target: Option<&GpuDevice>,
         deadline: Instant,
     ) -> Result<LocalLlamaConnection, LlmError> {
+        let device = if gpu_target.is_some() { "gpu" } else { "cpu" };
+        let vulkan_id = gpu_target.map(|gpu| gpu.id.as_str());
         'attempts: for attempt in 0..3usize {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|error| {
                 llm_error(
@@ -467,7 +502,7 @@ impl LocalLlamaRuntime {
                     selection.mmproj_path.as_deref(),
                     port,
                     &selection.alias,
-                    device,
+                    vulkan_id,
                     threads,
                     &selection.options,
                 ))
@@ -489,6 +524,7 @@ impl LocalLlamaRuntime {
                 }
                 state.status = "loading";
                 state.device = Some(device);
+                state.device_name = gpu_target.map(|gpu| gpu.name.clone());
                 state.error = None;
             }
             drop(listener);
@@ -671,7 +707,7 @@ pub(crate) fn launch_args(
     mmproj: Option<&Path>,
     port: u16,
     alias: &str,
-    device: &str,
+    vulkan_device: Option<&str>,
     threads: usize,
     options: &LocalLlamaOptions,
 ) -> Vec<OsString> {
@@ -712,22 +748,12 @@ pub(crate) fn launch_args(
             options.reasoning_format.clone().into(),
         ]);
     }
-    if device == "cpu" || !cfg!(feature = "vulkan") || options.gpu_layers == 0 {
-        args.extend([
-            "--device".into(),
-            "none".into(),
-            "--gpu-layers".into(),
-            "0".into(),
-            "--no-op-offload".into(),
-        ]);
-        if mmproj.is_some() {
-            args.push("--no-mmproj-offload".into());
-        }
-    } else if options.gpu_layers < 0 {
-        args.extend(["--gpu-layers".into(), "all".into()]);
-    } else {
-        args.extend(["--gpu-layers".into(), options.gpu_layers.to_string().into()]);
-    }
+    append_gpu_args(
+        &mut args,
+        vulkan_device,
+        options.gpu_layers,
+        mmproj.is_some(),
+    );
     args
 }
 
@@ -771,6 +797,7 @@ fn startup_guard(state: &Arc<Mutex<RuntimeState>>, generation: u64) -> StartupGu
                     state.selection = None;
                     state.status = "not_loaded";
                     state.device = None;
+                    state.device_name = None;
                     state.fallback = None;
                     state.error = None;
                     state.generation = state.generation.wrapping_add(1);
@@ -806,7 +833,7 @@ mod tests {
             Some(Path::new("mmproj.gguf")),
             41000,
             "local-demo",
-            "cpu",
+            None,
             4,
             &opts,
         )
@@ -828,10 +855,10 @@ mod tests {
         opts.parallel = 2;
         let gpu = launch_args(
             Path::new("model.gguf"),
-            None,
+            Some(Path::new("mmproj.gguf")),
             41001,
             "local-demo",
-            "gpu",
+            Some("Vulkan1"),
             4,
             &opts,
         )
@@ -843,6 +870,9 @@ mod tests {
         assert!(gpu.windows(2).any(|w| w == ["--parallel", "2"]));
         if cfg!(feature = "vulkan") {
             assert!(gpu.windows(2).any(|w| w == ["--gpu-layers", "all"]));
+            assert!(gpu.windows(2).any(|w| w == ["--device", "Vulkan1"]));
+            assert!(gpu.windows(2).any(|w| w == ["--split-mode", "none"]));
+            assert!(gpu.windows(2).any(|w| w == ["--mmproj-device", "Vulkan1"]));
         } else {
             assert!(gpu.windows(2).any(|w| w == ["--gpu-layers", "0"]));
         }
@@ -861,6 +891,7 @@ mod tests {
                 mmproj_path: None,
                 alias: "local-a".into(),
                 options: LocalLlamaOptions::default(),
+                effective_gpu: "auto".into(),
             });
             state.status = "ready";
             state.generation = 5;

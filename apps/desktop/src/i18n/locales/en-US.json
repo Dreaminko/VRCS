@@ -2226,6 +2226,21 @@
         "validation": {
           "modelRequired": "Choose a .gguf model file first."
         }
+      },
+      "localGpu": {
+        "title": "Local inference GPU",
+        "defaultDevice": "Default GPU for local models",
+        "targetGpu": "Target GPU",
+        "followGlobal": "Follow default local GPU",
+        "activeDevice": "Active execution device: {{device}}",
+        "options": {
+          "auto": "Auto"
+        },
+        "kinds": {
+          "integrated": "Integrated GPU",
+          "discrete": "Discrete GPU",
+          "other": "GPU"
+        }
       }
     },
     "onboarding": {

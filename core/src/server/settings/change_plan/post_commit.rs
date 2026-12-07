@@ -12,6 +12,9 @@ pub(super) struct PostCommitUpdates {
     vrcx_changed: bool,
     vr_overlay_changed: bool,
     vision_changed: bool,
+    local_inference_changed: bool,
+    local_translation_changed: bool,
+    ocr_device_changed: bool,
 }
 
 impl PostCommitUpdates {
@@ -22,6 +25,10 @@ impl PostCommitUpdates {
             vrcx_changed: candidate.vrcx != current.vrcx,
             vr_overlay_changed: candidate.vr_overlay != current.vr_overlay
                 || candidate.ocr != current.ocr,
+            local_inference_changed: candidate.local_inference != current.local_inference,
+            local_translation_changed: candidate.local_translation != current.local_translation,
+            ocr_device_changed: candidate.ocr.device != current.ocr.device
+                || candidate.ocr.gpu_device != current.ocr.gpu_device,
             vision_changed: candidate.vision != current.vision
                 || candidate.features != current.features
                 || current.vision.profile_id.as_ref().is_some_and(|id| {
@@ -58,6 +65,26 @@ impl PostCommitUpdates {
             .config
             .download_sources
             .set_preference(candidate.storage.model_download_source);
+        state
+            .config
+            .gpu_catalog
+            .set_global_preference(&candidate.local_inference.gpu_preference);
+        if self.local_translation_changed {
+            state
+                .content
+                .plamo_runtime
+                .set_config(candidate.local_translation.clone());
+        }
+        if (self.local_translation_changed || self.local_inference_changed)
+            && let Err(error) = state.content.plamo_runtime.stop().await
+        {
+            tracing::warn!(%error, "Failed to stop local PLaMo runtime after GPU setting update");
+        }
+        if self.local_inference_changed
+            && let Err(error) = state.content.local_llama_runtime.stop().await
+        {
+            tracing::warn!(%error, "Failed to stop local llama runtime after GPU setting update");
+        }
         state.config.features_tx.send_if_modified(|features| {
             if *features == candidate.features {
                 return false;
@@ -81,6 +108,8 @@ impl PostCommitUpdates {
                 && !(effective_candidate.ocr.enabled
                     && effective_candidate.ocr.display_mode
                         == crate::config::VrOcrDisplayMode::Stereo))
+            || self.ocr_device_changed
+            || self.local_inference_changed
         {
             state.config.local_ocr.unload_engine();
         }

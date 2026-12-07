@@ -24,6 +24,7 @@ pub(crate) struct ConfigRuntime {
     pub(crate) config_changed: watch::Sender<u64>,
     pub(crate) question_microphone: Arc<AtomicBool>,
     pub(crate) local_ocr: Arc<crate::ocr::LocalOcrRuntime>,
+    pub(crate) gpu_catalog: Arc<crate::gpu::GpuCatalog>,
     pub(crate) download_sources: Arc<crate::downloads::DownloadSources>,
     pub(crate) config_path: PathBuf,
     pub(crate) asr_model_dir_override: Option<PathBuf>,
@@ -47,6 +48,11 @@ impl ConfigRuntime {
             input.config.storage.model_download_source,
         ));
         let ocr_directory = crate::ocr::model_directory(&input.model_directory);
+        let qwen_runtime_dir = input.config_path.with_file_name("runtimes").join("qwen");
+        let gpu_catalog = Arc::new(crate::gpu::GpuCatalog::new(
+            qwen_runtime_dir,
+            input.config.local_inference.gpu_preference.clone(),
+        ));
         Self {
             features_tx: watch::channel(input.config.features.clone()).0,
             vision_config_tx: watch::channel(
@@ -57,8 +63,10 @@ impl ConfigRuntime {
             question_microphone: Arc::new(AtomicBool::new(false)),
             local_ocr: Arc::new(
                 crate::ocr::LocalOcrRuntime::new(ocr_directory)
-                    .with_download_sources(Arc::clone(&download_sources)),
+                    .with_download_sources(Arc::clone(&download_sources))
+                    .with_gpu_catalog(Arc::clone(&gpu_catalog)),
             ),
+            gpu_catalog,
             download_sources,
             config_path: input.config_path,
             asr_model_dir_override: input.asr_model_dir_override,
@@ -95,6 +103,7 @@ pub(crate) struct CaptureRuntime {
 
 pub(crate) struct CaptureRuntimeInput {
     pub(crate) qwen_runtime_dir: PathBuf,
+    pub(crate) gpu_catalog: Arc<crate::gpu::GpuCatalog>,
     pub(crate) live_tx: broadcast::Sender<LiveTranscription>,
     pub(crate) vad_runtime: vad::VadRuntimeState,
     pub(crate) vad_preparer: vad::VadPreparer,
@@ -121,7 +130,9 @@ impl CaptureRuntime {
             vad_runtime: input.vad_runtime.clone(),
             vad_preparer: input.vad_preparer.clone(),
             model_manager: input.model_manager,
-            qwen_runtime: Arc::new(asr::QwenRuntime::new(input.qwen_runtime_dir)),
+            qwen_runtime: Arc::new(
+                asr::QwenRuntime::new(input.qwen_runtime_dir).with_gpu_catalog(input.gpu_catalog),
+            ),
             capture_control: AsyncMutex::new(()),
             capture_requested: AtomicBool::new(false),
             capture_requested_tx,
@@ -471,6 +482,7 @@ impl FromRef<Arc<AppState>> for OutputContext {
 
 #[derive(Clone)]
 pub(crate) struct RealtimeContext {
+    pub(crate) config: Arc<ConfigRuntime>,
     pub(crate) capture: Arc<CaptureRuntime>,
     pub(crate) content: Arc<ContentServices>,
     pub(crate) integrations: Arc<IntegrationRuntime>,
@@ -479,6 +491,7 @@ pub(crate) struct RealtimeContext {
 impl FromRef<Arc<AppState>> for RealtimeContext {
     fn from_ref(state: &Arc<AppState>) -> Self {
         Self {
+            config: Arc::clone(&state.config),
             capture: Arc::clone(&state.capture),
             content: Arc::clone(&state.content),
             integrations: Arc::clone(&state.integrations),

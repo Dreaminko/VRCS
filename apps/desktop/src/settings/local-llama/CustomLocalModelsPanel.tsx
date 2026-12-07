@@ -130,7 +130,9 @@ export function CustomLocalModelsPanel({
               tone: "info",
               text: t("settings.localLlama.testSuccess", {
                 ms: result.latency_ms,
-                device: (result.device ?? "cpu").toUpperCase(),
+                device: result.device === "gpu" && result.device_name
+                  ? `GPU (${result.device_name})`
+                  : (result.device ?? "cpu").toUpperCase(),
                 output: result.output_preview || "OK",
               }),
             },
@@ -326,6 +328,7 @@ export function CustomLocalModelsPanel({
                       {active && (
                         <span className="model-active-chip">
                           {t("settings.recognition.inUse")} · {(runtime?.device ?? "cpu").toUpperCase()}
+                          {runtime?.device === "gpu" && runtime.device_name ? ` · ${runtime.device_name}` : ""}
                         </span>
                       )}
                       {loadingThis && (

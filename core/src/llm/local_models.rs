@@ -23,6 +23,8 @@ const ALLOWED_CAPABILITIES: [&str; 3] = [
 #[serde(default, deny_unknown_fields)]
 pub struct LocalLlamaOptions {
     pub device: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_device: Option<String>,
     pub gpu_layers: i32,
     pub ctx_size: u32,
     pub parallel: u8,
@@ -37,6 +39,7 @@ impl Default for LocalLlamaOptions {
     fn default() -> Self {
         Self {
             device: "auto".into(),
+            gpu_device: None,
             gpu_layers: -1,
             ctx_size: 4096,
             parallel: 1,
@@ -53,6 +56,9 @@ impl LocalLlamaOptions {
     pub fn validate(&self) -> Result<(), String> {
         if !matches!(self.device.as_str(), "auto" | "gpu" | "cpu") {
             return Err(format!("Unsupported device mode: {}", self.device));
+        }
+        if let Some(gpu_device) = &self.gpu_device {
+            crate::gpu::validate_gpu_preference(gpu_device)?;
         }
         if !(-1..=999).contains(&self.gpu_layers) {
             return Err("gpu_layers must be -1 (all) or between 0 and 999".into());

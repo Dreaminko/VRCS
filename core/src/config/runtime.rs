@@ -1,5 +1,19 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LocalInferenceConfig {
+    pub gpu_preference: String,
+}
+
+impl Default for LocalInferenceConfig {
+    fn default() -> Self {
+        Self {
+            gpu_preference: "auto".into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ServerConfig {
     #[serde(default = "default_host")]

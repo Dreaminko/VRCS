@@ -99,6 +99,8 @@ pub struct VrOcrConfig {
     pub desktop_enabled: bool,
     pub shortcut: String,
     pub device: OcrDevice,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_device: Option<String>,
     pub display_mode: VrOcrDisplayMode,
     pub timeout_seconds: u32,
     pub minimum_confidence: f32,
@@ -196,6 +198,7 @@ impl Default for VrOcrConfig {
             desktop_enabled: false,
             shortcut: "Ctrl+Alt+O".into(),
             device: OcrDevice::Cpu,
+            gpu_device: None,
             display_mode: VrOcrDisplayMode::Stereo,
             timeout_seconds: 30,
             minimum_confidence: 0.6,

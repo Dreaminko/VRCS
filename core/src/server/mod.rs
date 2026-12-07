@@ -284,6 +284,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             delete(local_translation::delete),
         )
         .route("/api/local-models/llama", get(local_llama::status))
+        .route("/api/local-models/gpus", get(local_llama::gpus))
         .route(
             "/api/local-models/llama/inspect",
             post(local_llama::inspect),

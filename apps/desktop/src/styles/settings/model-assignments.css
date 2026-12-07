@@ -269,6 +269,14 @@
 .local-model-category .model-section { margin: 0; }
 .local-model-category > .capability-notice { margin-bottom: 12px; }
 .local-model-category .section-heading { margin-bottom: 14px; }
+.local-gpu-select-row,
+.local-translation-device-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.local-model-category .spinning { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 .local-model-category .model-directory-setting { margin-bottom: 14px; }
 .global-model-directory .model-directory-setting {
   margin: 0;

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use axum::Json;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -23,6 +23,19 @@ pub(super) struct InspectInput {
     model_path: String,
     #[serde(default)]
     mmproj_path: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct GpuQuery {
+    #[serde(default)]
+    refresh: bool,
+}
+
+pub(super) async fn gpus(
+    State(state): State<RealtimeContext>,
+    Query(query): Query<GpuQuery>,
+) -> Json<crate::gpu::GpuInventory> {
+    Json(state.config.gpu_catalog.inventory(query.refresh).await)
 }
 
 pub(super) async fn status(State(state): State<RealtimeContext>) -> ApiResult<Json<Value>> {
@@ -233,6 +246,7 @@ pub(super) async fn test_model(
         "latency_ms": started.elapsed().as_millis() as u64,
         "output_preview": output.trim().chars().take(120).collect::<String>(),
         "device": snapshot.device,
+        "device_name": snapshot.device_name,
         "fallback": snapshot.fallback,
     })))
 }
@@ -252,6 +266,7 @@ async fn state_value(state: &RealtimeContext) -> ApiResult<Value> {
             "status": runtime.status,
             "active_model_id": runtime.active_model_id,
             "device": runtime.device,
+            "device_name": runtime.device_name,
             "fallback": runtime.fallback,
             "runtime_available": runtime.runtime_available,
             "gpu_devices": runtime.gpu_devices,

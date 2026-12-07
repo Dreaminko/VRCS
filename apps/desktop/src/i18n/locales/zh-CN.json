@@ -2226,6 +2226,21 @@
         "validation": {
           "modelRequired": "请先选择 .gguf 模型文件。"
         }
+      },
+      "localGpu": {
+        "title": "本地推理 GPU 选择",
+        "defaultDevice": "本地模型默认 GPU",
+        "targetGpu": "目标 GPU",
+        "followGlobal": "跟随本地模型默认 GPU",
+        "activeDevice": "当前实际运行设备：{{device}}",
+        "options": {
+          "auto": "自动选择"
+        },
+        "kinds": {
+          "integrated": "集成显卡",
+          "discrete": "独立显卡",
+          "other": "GPU"
+        }
       }
     },
     "onboarding": {
