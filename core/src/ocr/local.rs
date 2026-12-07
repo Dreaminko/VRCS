@@ -88,7 +88,7 @@ impl LocalOcrRuntime {
             return;
         };
         let ttl = match device {
-            OcrDevice::Directml => std::time::Duration::from_secs(600),
+            OcrDevice::Directml => std::time::Duration::from_secs(180),
             OcrDevice::Cpu => std::time::Duration::from_secs(300),
         };
         let gate = self.inference_gate.clone();
