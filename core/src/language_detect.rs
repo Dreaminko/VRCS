@@ -177,6 +177,36 @@ pub fn attach_detected_language_json(obj: &mut Value, text: &str) {
     }
 }
 
+pub fn is_traditional_chinese_locale(locale: &str) -> bool {
+    let normalized = locale.trim().replace('_', "-").to_ascii_lowercase();
+    let mut parts = normalized.split('-').filter(|part| !part.is_empty());
+    let Some(base) = parts.next() else {
+        return false;
+    };
+    matches!(base, "zh" | "cmn") && parts.any(|tag| matches!(tag, "hant" | "tw" | "hk" | "mo"))
+}
+
+pub fn should_convert_asr_to_traditional(language: Option<&str>, text: &str) -> bool {
+    if let Some(lang) = language.filter(|lang| has_explicit_language(Some(lang))) {
+        if is_traditional_chinese_locale(lang) {
+            return false;
+        }
+        let normalized = lang.trim().replace('_', "-").to_ascii_lowercase();
+        let base = normalized.split('-').next().unwrap_or("");
+        return matches!(base, "zh" | "cmn" | "yue");
+    }
+    detect_language(text) == Some("zh")
+}
+
+pub fn to_traditional_chinese_s2t(text: &str) -> String {
+    static S2T: std::sync::OnceLock<ferrous_opencc::OpenCC> = std::sync::OnceLock::new();
+    let converter = S2T.get_or_init(|| {
+        ferrous_opencc::OpenCC::from_config(ferrous_opencc::config::BuiltinConfig::S2t)
+            .expect("embedded OpenCC s2t config must load")
+    });
+    converter.convert(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,5 +249,28 @@ mod tests {
         ] {
             assert_eq!(detect_language(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn traditional_chinese_helpers_convert_chinese_and_skip_non_chinese() {
+        assert!(is_traditional_chinese_locale("zh-Hant"));
+        assert!(is_traditional_chinese_locale("zh_TW"));
+        assert!(is_traditional_chinese_locale("cmn-Hant-HK"));
+        assert!(!is_traditional_chinese_locale("zh-CN"));
+        assert!(!is_traditional_chinese_locale("zh-Hans"));
+
+        assert!(should_convert_asr_to_traditional(Some("zh"), "你好"));
+        assert!(should_convert_asr_to_traditional(Some("yue"), "唔该"));
+        assert!(!should_convert_asr_to_traditional(Some("zh-Hant"), "你好"));
+        assert!(!should_convert_asr_to_traditional(Some("ja"), "漢字"));
+        assert!(should_convert_asr_to_traditional(
+            None,
+            "今天我们测试中文过滤"
+        ));
+        assert!(!should_convert_asr_to_traditional(None, "東京"));
+        assert!(!should_convert_asr_to_traditional(None, "今日はテスト"));
+
+        assert_eq!(to_traditional_chinese_s2t("头发发现"), "頭髮發現");
+        assert_eq!(to_traditional_chinese_s2t("汉字转换测试"), "漢字轉換測試");
     }
 }

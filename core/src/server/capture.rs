@@ -455,6 +455,7 @@ fn pipeline_dependencies(state: &CaptureContext) -> PipelineDependencies {
     )
     .with_room_context(state.capture.room_context.reader())
     .with_asr_context_source(asr_context_source(state))
+    .with_prefer_traditional_chinese(Arc::clone(&state.config.prefer_traditional_chinese_asr))
 }
 
 async fn start_speaker_pipeline(
@@ -470,7 +471,11 @@ async fn start_speaker_pipeline(
         .then_some(output.device_id)
         .flatten();
     let process_name = (output.mode == "vrchat").then_some("VRChat.exe");
-    let asr = effective_asr_config(config, "speaker");
+    let mut asr = effective_asr_config(config, "speaker");
+    asr.prefer_traditional_chinese = state
+        .config
+        .prefer_traditional_chinese_asr
+        .load(std::sync::atomic::Ordering::Relaxed);
     if output.mode == "vrchat_players" {
         #[cfg(not(any(windows, target_os = "linux")))]
         {
@@ -552,7 +557,11 @@ async fn start_microphone_pipeline(
     let microphone_id = (config.audio.microphone.mode == "device")
         .then_some(config.audio.microphone.device_id)
         .flatten();
-    let asr = effective_asr_config(config, "microphone");
+    let mut asr = effective_asr_config(config, "microphone");
+    asr.prefer_traditional_chinese = state
+        .config
+        .prefer_traditional_chinese_asr
+        .load(std::sync::atomic::Ordering::Relaxed);
     state
         .capture
         .microphone_pipeline
@@ -1159,7 +1168,11 @@ pub(crate) async fn resume_microphone(state: &CaptureContext) -> Result<(), Stri
         .then_some(config.audio.microphone.device_id)
         .flatten();
     let dependencies = pipeline_dependencies(state);
-    let asr = effective_asr_config(&config, "microphone");
+    let mut asr = effective_asr_config(&config, "microphone");
+    asr.prefer_traditional_chinese = state
+        .config
+        .prefer_traditional_chinese_asr
+        .load(std::sync::atomic::Ordering::Relaxed);
     state
         .capture
         .microphone_pipeline

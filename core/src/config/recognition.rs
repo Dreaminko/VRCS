@@ -44,6 +44,9 @@ pub struct AsrConfig {
     /// Collect source transcript events for an isolated question session.
     #[serde(skip)]
     pub question_source: bool,
+    /// Runtime UI locale preference for Traditional Chinese ASR output; never persisted.
+    #[serde(skip)]
+    pub prefer_traditional_chinese: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -238,6 +241,7 @@ impl Default for AsrConfig {
             live_translation_phrases: BTreeMap::new(),
             single_speaker: false,
             question_source: false,
+            prefer_traditional_chinese: false,
         }
     }
 }

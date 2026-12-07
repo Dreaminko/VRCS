@@ -823,7 +823,7 @@ fn subtitle_search_finds_originals_and_translations_without_duplicates() {
             .collect::<std::collections::HashSet<_>>(),
         [first.id.unwrap(), second.id.unwrap()]
             .into_iter()
-            .collect()
+            .collect::<std::collections::HashSet<_>>()
     );
     let translated = database.search_subtitles("going to the", 50, 0).unwrap();
     assert_eq!(translated.items.len(), 1);

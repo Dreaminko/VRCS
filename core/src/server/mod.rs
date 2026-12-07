@@ -310,6 +310,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/settings",
             get(settings::get_settings).put(settings::update_settings),
         )
+        .route("/api/ui-language", axum::routing::put(update_ui_language))
         .route(
             "/api/external-api/token",
             get(external::token_status)
@@ -468,6 +469,24 @@ pub fn router(state: Arc<AppState>) -> Router {
         .layer(middleware::from_fn_with_state(state.clone(), authenticate))
         .layer(cors)
         .with_state(state)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UiLanguageInput {
+    locale: String,
+}
+
+async fn update_ui_language(
+    State(state): State<Arc<AppState>>,
+    Json(input): Json<UiLanguageInput>,
+) -> Json<Value> {
+    let prefer_traditional = crate::language_detect::is_traditional_chinese_locale(&input.locale);
+    state
+        .config
+        .prefer_traditional_chinese_asr
+        .store(prefer_traditional, std::sync::atomic::Ordering::Relaxed);
+    Json(json!({ "ok": true }))
 }
 
 async fn health(State(state): State<HealthContext>) -> Json<Value> {

@@ -231,6 +231,15 @@ impl ChatboxConsumer {
         } else {
             translation.speaker_targets
         };
+        let detected_language = crate::language_detect::detect_language(&saved.text);
+        let targets = targets
+            .into_iter()
+            .filter(|target| {
+                !detected_language.is_some_and(|source| {
+                    crate::translation::same_translation_language(source, &target.target_language)
+                })
+            })
+            .collect::<Vec<_>>();
         if translation.mode != "automatic" || targets.is_empty() {
             return Ok(());
         }
@@ -622,7 +631,7 @@ mod tests {
                         body["messages"].as_array().unwrap().last().unwrap()["content"]
                             .as_str()
                             .unwrap()
-                            .contains("Self chatbox line")
+                            .contains("自分チャットボックスの行")
                     );
                     let delta = json!({"choices":[{"delta":{"content":"Self translation"}}]});
                     (
@@ -694,14 +703,14 @@ mod tests {
         let mut translations = consumer.output.subscribe_translations();
 
         let mut own = message(TaskValidity::new());
-        own.text = "Self chatbox line".into();
+        own.text = "自分チャットボックスの行".into();
         own.is_self = true;
         consumer.record(own).await.unwrap();
 
         let subtitle = subtitles.recv().await.unwrap();
         assert_eq!(subtitle.source, "chatbox");
         assert_eq!(subtitle.speaker, None);
-        assert_eq!(subtitle.text, "Self chatbox line");
+        assert_eq!(subtitle.text, "自分チャットボックスの行");
 
         let mut completed = Vec::new();
         while completed.is_empty() {
@@ -740,6 +749,18 @@ mod tests {
                 .await
                 .is_err()
         );
+
+        let mut same_language = message(TaskValidity::new());
+        same_language.text = "This is already written in English".into();
+        same_language.is_self = true;
+        consumer.record(same_language).await.unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), translations.recv())
+                .await
+                .is_err()
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
         server.abort();
     }
 

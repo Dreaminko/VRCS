@@ -7,4 +7,8 @@ export const runtimeApi = {
   health: () => request<Health>("/health"),
   capabilities: () => request<CoreCapabilities>("/api/capabilities"),
   platformCapabilities: () => isTauri() ? invoke<DesktopCapabilities>("platform_capabilities") : Promise.resolve(null),
+  setUiLanguage: (locale: string) => request<{ ok: boolean }>("/api/ui-language", {
+    method: "PUT",
+    body: JSON.stringify({ locale }),
+  }),
 };

@@ -30,6 +30,7 @@ pub(crate) struct ConfigRuntime {
     pub(crate) asr_model_dir_override: Option<PathBuf>,
     pub(crate) config: Arc<RwLock<AppConfig>>,
     pub(crate) language_session: Arc<RwLock<crate::language_session::ActiveLanguageSession>>,
+    pub(crate) prefer_traditional_chinese_asr: Arc<AtomicBool>,
     pub(crate) config_epoch: String,
     pub(crate) config_revision: AtomicU64,
     pub(crate) config_control: AsyncMutex<()>,
@@ -74,6 +75,7 @@ impl ConfigRuntime {
             language_session: Arc::new(RwLock::new(
                 crate::language_session::ActiveLanguageSession::Global,
             )),
+            prefer_traditional_chinese_asr: Arc::new(AtomicBool::new(false)),
             config_epoch: uuid::Uuid::new_v4().to_string(),
             config_revision: AtomicU64::new(0),
             config_control: AsyncMutex::new(()),

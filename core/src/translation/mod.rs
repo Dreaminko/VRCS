@@ -675,24 +675,43 @@ fn parse_batch_translations(raw: &str, expected: usize) -> Option<Vec<String>> {
 }
 
 pub fn same_translation_language(source: &str, target: &str) -> bool {
-    let source = canonical_translation_language(source);
-    let target = canonical_translation_language(target);
-    if source == target {
-        return true;
+    let (source_base, source_variant) = canonical_translation_language(source);
+    let (target_base, target_variant) = canonical_translation_language(target);
+    if source_base.is_empty() || source_base != target_base {
+        return false;
     }
-    if !target.contains('-') {
-        return source.split('-').next() == Some(target.as_str());
+    match (source_variant, target_variant) {
+        (Some(source), Some(target)) => source == target,
+        _ => true,
     }
-    false
 }
 
-fn canonical_translation_language(language: &str) -> String {
-    let language = language.replace('_', "-").to_ascii_lowercase();
-    match language.as_str() {
-        "zh-cn" | "zh-sg" | "zh-hans" => "zh-hans".into(),
-        "zh-tw" | "zh-hk" | "zh-mo" | "zh-hant" => "zh-hant".into(),
-        _ => language,
-    }
+fn canonical_translation_language(language: &str) -> (String, Option<String>) {
+    let normalized = language.trim().replace('_', "-").to_ascii_lowercase();
+    let mut parts = normalized.split('-').filter(|part| !part.is_empty());
+    let Some(raw_base) = parts.next() else {
+        return (String::new(), None);
+    };
+    let base = match raw_base {
+        "cmn" => "zh",
+        "tl" => "fil",
+        "in" => "id",
+        "iw" => "he",
+        other => other,
+    };
+    let subtags: Vec<&str> = parts.collect();
+    let variant = if base == "zh" {
+        subtags.iter().find_map(|tag| match *tag {
+            "hans" | "cn" | "sg" => Some("hans".to_owned()),
+            "hant" | "tw" | "hk" | "mo" => Some("hant".to_owned()),
+            _ => None,
+        })
+    } else if subtags.is_empty() {
+        None
+    } else {
+        Some(subtags.join("-"))
+    };
+    (base.to_owned(), variant)
 }
 
 pub(super) fn error(
@@ -844,38 +863,46 @@ mod tests {
     #[test]
     fn compares_language_codes_by_script_and_base_language() {
         assert!(same_translation_language("zh", "zh"));
-        assert!(!same_translation_language("zh", "zh-Hans"));
+        assert!(same_translation_language("zh", "zh-Hans"));
+        assert!(same_translation_language("zh", "zh-Hant"));
+        assert!(same_translation_language("cmn-Hans-CN", "zh-Hans"));
         assert!(same_translation_language("zh_SG", "zh-Hans"));
-        assert!(!same_translation_language("zh", "zh-Hant"));
         assert!(same_translation_language("zh-CN", "zh-Hans"));
         assert!(same_translation_language("zh-HK", "zh-Hant"));
-        assert!(!same_translation_language("ja", "en"));
+        assert!(same_translation_language("yue", "yue-Hant"));
+        assert!(same_translation_language("pt", "pt-BR"));
+        assert!(same_translation_language("tl", "fil"));
         assert!(same_translation_language("en-US", "en"));
+        assert!(!same_translation_language("zh-Hans", "zh-Hant"));
+        assert!(!same_translation_language("zh-CN", "zh-Hant"));
+        assert!(!same_translation_language("ja", "en"));
         assert!(!same_translation_language("en-US", "en-GB"));
         assert!(!same_translation_language("pt-BR", "pt-PT"));
     }
 
     #[tokio::test]
     async fn matching_languages_do_not_require_a_translation_profile() {
-        let result = TranslationService::new()
-            .unwrap()
-            .translate(
-                &TranslationTargetConfig::new("zh-Hans"),
-                &TranslationPromptConfig::default(),
-                &[],
-                "你好",
-                Some("zh-CN"),
-                &[],
-            )
-            .await
-            .unwrap();
+        for source in ["zh", "zh-CN"] {
+            let result = TranslationService::new()
+                .unwrap()
+                .translate(
+                    &TranslationTargetConfig::new("zh-Hans"),
+                    &TranslationPromptConfig::default(),
+                    &[],
+                    "你好",
+                    Some(source),
+                    &[],
+                )
+                .await
+                .unwrap();
 
-        assert_eq!(result.text, "你好");
-        assert_eq!(result.provider, "local");
+            assert_eq!(result.text, "你好");
+            assert_eq!(result.provider, "local");
+        }
     }
 
     #[tokio::test]
-    async fn ambiguous_chinese_source_does_not_skip_an_explicit_script_target() {
+    async fn explicit_chinese_script_mismatch_still_requires_a_translation_profile() {
         let error = TranslationService::new()
             .unwrap()
             .translate(
@@ -883,7 +910,7 @@ mod tests {
                 &TranslationPromptConfig::default(),
                 &[],
                 "漢字",
-                Some("zh"),
+                Some("zh-Hant"),
                 &[],
             )
             .await

@@ -91,7 +91,7 @@ export function useCoreRuntime({
   reportError: ReportRuntimeError;
   reportMessage: (source: string, message: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const tRef = useRef(t);
   tRef.current = t;
   const [coreConfigured, setCoreConfigured] = useState(false);
@@ -269,6 +269,12 @@ export function useCoreRuntime({
       }
     };
   }, [clearErrorFrom, commitHealth, coreConfigured, reportError]);
+
+  const uiLocale = i18n.resolvedLanguage ?? i18n.language;
+  useEffect(() => {
+    if (!coreConfigured || !uiLocale) return;
+    void runtimeApi.setUiLanguage(uiLocale).catch(() => undefined);
+  }, [coreConfigured, startupState, uiLocale]);
 
   const retry = useCallback(async () => {
     clearError();

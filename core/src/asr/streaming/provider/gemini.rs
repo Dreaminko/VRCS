@@ -27,7 +27,7 @@ pub(super) fn setup(config: &AsrConfig) -> Result<Value, String> {
     let language_codes: Vec<&str> = config
         .preferred_languages
         .iter()
-        .map(|language| language_code(language))
+        .map(|language| language_code(language, config.prefer_traditional_chinese))
         .collect();
     let vocabulary = custom_vocabulary(&settings.context);
     let mut transcription = json!({ "languageCodes": language_codes });
@@ -123,11 +123,17 @@ pub(super) fn commit_message() -> Message {
     )
 }
 
-fn language_code(language: &str) -> &str {
+fn language_code(language: &str, prefer_traditional_chinese: bool) -> &str {
     match language {
         "en" => "en-US",
         "ja" => "ja-JP",
-        "zh" => "cmn-Hans-CN",
+        "zh" => {
+            if prefer_traditional_chinese {
+                "cmn-Hant-TW"
+            } else {
+                "cmn-Hans-CN"
+            }
+        }
         "yue" => "yue-Hant-HK",
         "ko" => "ko-KR",
         "es" => "es-419",
@@ -197,6 +203,13 @@ mod tests {
         assert_eq!(
             message.pointer("/setup/inputAudioTranscription/customVocabulary"),
             Some(&json!(["VRChat", "Gemini"]))
+        );
+
+        config.prefer_traditional_chinese = true;
+        let traditional = setup(&config).unwrap();
+        assert_eq!(
+            traditional.pointer("/setup/inputAudioTranscription/languageCodes"),
+            Some(&json!(["cmn-Hant-TW", "yue-Hant-HK", "ja-JP"]))
         );
     }
 
