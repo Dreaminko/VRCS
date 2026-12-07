@@ -402,6 +402,7 @@ struct WrappedMeasureKey {
     max_lines: Option<usize>,
 }
 
+#[cfg(any(windows, test))]
 #[derive(PartialEq, Eq)]
 struct RichSpanKey {
     text: String,
@@ -413,6 +414,7 @@ struct RichSpanKey {
     color: [u8; 4],
 }
 
+#[cfg(any(windows, test))]
 #[derive(PartialEq, Eq)]
 struct RichShapeKey {
     max_width_q: Option<i32>,
@@ -429,6 +431,7 @@ struct RichShapeKey {
     spans: Vec<RichSpanKey>,
 }
 
+#[cfg(any(windows, test))]
 fn color_key(c: Color) -> [u8; 4] {
     [
         (c.r * 255.0).round() as u8,
@@ -466,6 +469,7 @@ fn hash_wrapped_measure_key(
     h.finish()
 }
 
+#[cfg(any(windows, test))]
 fn hash_rich_shape_key(spans: &[TextSpan<'_>], max_width_q: Option<i32>, base: &TextStyle) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
@@ -717,6 +721,7 @@ pub struct TextEngine {
     can_use_native_italic: bool,
     scratch: Buffer,
     shape_cache: HashMap<u64, (ShapeKey, Arc<ShapedText>)>,
+    #[cfg(any(windows, test))]
     rich_shape_cache: HashMap<u64, (RichShapeKey, Arc<ShapedText>)>,
     measure_cache: HashMap<u64, (MeasureKey, f32)>,
     wrapped_measure_cache: HashMap<u64, (WrappedMeasureKey, (f32, f32))>,
@@ -752,6 +757,7 @@ impl TextEngine {
             can_use_native_italic: false,
             scratch,
             shape_cache: HashMap::new(),
+            #[cfg(any(windows, test))]
             rich_shape_cache: HashMap::new(),
             measure_cache: HashMap::new(),
             wrapped_measure_cache: HashMap::new(),
@@ -789,6 +795,7 @@ impl TextEngine {
         let cur = (self.atlas.r8_reset_gen, self.atlas.rgba_reset_gen);
         if cur != self.cache_reset_gens {
             self.shape_cache.clear();
+            #[cfg(any(windows, test))]
             self.rich_shape_cache.clear();
             self.cache_reset_gens = cur;
         }
@@ -811,6 +818,7 @@ impl TextEngine {
         }
         self.refresh_font_profile();
         self.shape_cache.clear();
+        #[cfg(any(windows, test))]
         self.rich_shape_cache.clear();
         self.measure_cache.clear();
         self.wrapped_measure_cache.clear();
@@ -1085,6 +1093,7 @@ impl TextEngine {
         self.shape_spans(&span, max_width, style)
     }
 
+    #[cfg(any(windows, test))]
     pub fn shape_spans_cached(
         &mut self,
         spans: &[TextSpan<'_>],

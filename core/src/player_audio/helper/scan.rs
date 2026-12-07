@@ -322,17 +322,14 @@ impl PagemapCursor {
             }
 
             let base_idx = (aligned - self.window_start) / page;
-            let mut first_match = None;
-            for idx in base_idx..self.count {
-                if (self.entries[idx] & mask) != 0 {
-                    first_match = Some(idx);
-                    break;
-                }
-            }
-            let Some(start_idx) = first_match else {
+            let Some(rel_idx) = self.entries[base_idx..self.count]
+                .iter()
+                .position(|&entry| (entry & mask) != 0)
+            else {
                 address = (self.window_start + self.count * page).min(end);
                 continue;
             };
+            let start_idx = base_idx + rel_idx;
             let mut end_idx = start_idx + 1;
             while end_idx < self.count
                 && (self.entries[end_idx] & mask) != 0

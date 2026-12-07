@@ -35,6 +35,7 @@ pub struct GpuInventory {
 
 #[derive(Debug, Clone)]
 pub(crate) struct DirectmlTarget {
+    #[cfg(windows)]
     pub device_id: Option<i32>,
     #[cfg(windows)]
     pub preference: ort::ep::directml::PerformancePreference,
