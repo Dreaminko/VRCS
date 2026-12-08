@@ -349,7 +349,7 @@ export function ChatboxComposer({
           <p className={`chatbox-inline-message ${feedback.tone}`} role="status">{feedback.text}</p>
         )
       )}
-      {outputEnabled && !feedback && !expanded && Boolean(draft.original.trim()) && sendDisabledReason && (
+      {outputEnabled && !feedback && (!inline || !expanded) && Boolean(draft.original.trim()) && sendDisabledReason && (
         <InlineAlert tone="error" compact role="status" className="chatbox-inline-message error">
           {sendDisabledReason}
         </InlineAlert>
