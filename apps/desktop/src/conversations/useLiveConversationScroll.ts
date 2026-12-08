@@ -168,7 +168,8 @@ export function useLiveConversationScroll({
     const scrollRegion = liveScrollRef.current;
     if (scrollRegion) observer.observe(scrollRegion);
     const content = scrollRegion?.firstElementChild;
-    if (content) observer.observe(content);
+    // The Chatbox also changes the bottom padding while opening and closing.
+    if (content) observer.observe(content, { box: "border-box" });
     return () => observer.disconnect();
   }, [
     autoScrollLiveViewToBottom,

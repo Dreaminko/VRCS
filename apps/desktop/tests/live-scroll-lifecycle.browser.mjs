@@ -13,20 +13,28 @@ const browser = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], pro
     join(root, "Microsoft/Edge/Application/msedge.exe"),
   ]).find(existsSync);
 
-test("return to latest works after delayed desktop mount and remount", {
-  timeout: 30000, skip: !browser && "Chrome or Edge is required",
-}, async () => {
+for (const [label, width, height] of [["desktop", 1180, 760], ["small window at 150% scale", 573, 413]]) {
+  test("live subtitles follow the Chatbox and return to latest after remount: " + label, {
+    timeout: 30000, skip: !browser && "Chrome or Edge is required",
+  }, () => checkLiveScroll(width, height));
+}
+
+async function checkLiveScroll(width, height) {
   const bundle = await build({
-    stdin: { resolveDir: join(testDirectory, ".."), loader: "tsx", contents: `
+    stdin: { resolveDir: join(testDirectory, ".."), loader: "tsx", contents: String.raw`
       import React, { StrictMode, useState } from 'react';
       import { createRoot } from 'react-dom/client';
       import { flushSync } from 'react-dom';
       import i18next from 'i18next';
       import { initReactI18next } from 'react-i18next';
       import en from './src/i18n/locales/en-US.json';
+      import { prefersReducedMotion, updateReducedMotionPreference } from './src/app/app-motion';
       import { DesktopShell } from './src/app/DesktopShell';
+      import { previewChatboxLocally } from './src/chatbox/chatbox';
+      import { useChatboxWorkspace } from './src/chatbox/useChatboxWorkspace';
       import { useConversationWorkspace } from './src/conversations/useConversationWorkspace';
       import './src/styles.css';
+      import './src/styles/app-shell.css';
 
       await i18next.use(initReactI18next).init({ lng: 'en-US', resources: { 'en-US': { translation: en.translation } } });
       const noop = () => {};
@@ -34,14 +42,18 @@ test("return to latest works after delayed desktop mount and remount", {
       const conversation = { id: 'current', active: true, subtitle_count: 30,
         started_at: '2026-10-31T00:00:00Z', updated_at: '2026-10-31T00:00:00Z',
         ended_at: null, automatic_title: null, custom_title: null, icon: null };
-      window.fetch = async () => new Response(JSON.stringify({ conversations: [conversation] }));
+      window.fetch = async (url, init) => Response.json(String(url).endsWith('/api/chatbox/preview')
+        ? previewChatboxLocally(JSON.parse(init.body)) : { conversations: [conversation] });
       const subtitle = id => ({ id, conversation_id: 'current', text: 'Message ' + id,
         source: 'speaker', language: 'en', created_at: conversation.started_at,
         started_at: null, ended_at: null, translations: [] });
-      let showDesktop, appendSubtitle;
+      const settings = { asr: { backend: 'test' }, audio: { output: { mode: 'system' } }, osc: { enabled: true } };
+      let showDesktop, appendSubtitle, editDraft;
       function Fixture() {
         // The workspace survives while onboarding or compact mode replaces the desktop.
         const [shown, setShown] = useState(false);
+        const chatbox = useChatboxWorkspace(settings);
+        editDraft = changes => flushSync(() => chatbox.setDraft({ ...chatbox.draft, ...changes }));
         const [rows, setRows] = useState(() => Array.from({ length: 30 }, (_, i) => subtitle(30 - i)));
         showDesktop = value => flushSync(() => setShown(value));
         appendSubtitle = () => flushSync(() => setRows(current => [subtitle(current.length + 1), ...current]));
@@ -51,11 +63,11 @@ test("return to latest works after delayed desktop mount and remount", {
           reportError, clearErrorFrom: noop });
         return shown ? <DesktopShell page="live" settingsInitialCategory="system"
           setPage={noop} setSettingsInitialCategory={noop} workspace={{
-            conversations, locale: 'en-US', runtime: { ready: true, connection: 'connected', health: null },
-            capture: { playerAudioStart: {} }, compact: {}, settings: { value: null },
+            conversations, locale: 'en-US', runtime: { ready: true, connection: 'connected', health: null, capabilities: {} },
+            capture: { playerAudioStart: {} }, compact: {}, settings: { value: settings },
             subtitles: { openedConversationId: 'current', loadingConversation: false, focusedSubtitleId: null, loadOlder: noop },
             learning: { workspace: {}, actions: {} }, selection: { clear: noop, selectText: noop },
-            providers: { catalog: { profiles: [], providerDefinitions: [] } }, chatbox: { open: false },
+            providers: { catalog: { profiles: [], providerDefinitions: [] }, translationLanguageCodes: ['ja'] }, chatbox,
             integrations: { updater: { downloadedBytes: 0, totalBytes: null, noticeVisible: false } },
             dictionary: {}, onboarding: {}, playerDisplay: { defaultLanguages: [],
               preferences: { hiddenTracks: [], hiddenSourceLanguages: null },
@@ -74,6 +86,73 @@ test("return to latest works after delayed desktop mount and remount", {
       const region = () => document.querySelector('.app-scroll-region');
       const button = () => document.querySelector('.live-scroll-to-bottom');
       const atBottom = () => Math.abs(region().scrollHeight - region().clientHeight - region().scrollTop) <= 1;
+      const toggleChatbox = () => flushSync(() => document.querySelector('.bottom-dock button[aria-expanded]').click());
+      const composer = () => document.querySelector('.chatbox-composer');
+      const latestBubble = () => Array.from(document.querySelectorAll('.conversation .bubble')).at(-1);
+      const latestBottom = () => latestBubble().getBoundingClientRect().bottom;
+      const toggleSendSettings = async () => {
+        await Promise.all(composer().parentElement.getAnimations().map(animation => animation.finished));
+        const scroll = region();
+        const height = scroll.clientHeight;
+        const top = scroll.scrollTop;
+        const bubbleBottom = latestBottom();
+        const panel = composer().querySelector('.chatbox-details-reveal');
+        flushSync(() => composer().querySelector('.chatbox-expand-button').click());
+        do {
+          await new Promise(requestAnimationFrame);
+          check(scroll.clientHeight === height && Math.abs(scroll.scrollTop - top) <= 1 && Math.abs(latestBottom() - bubbleBottom) <= 1,
+            'Opening and closing send settings keeps the subtitle viewport and bubble position fixed');
+        } while (panel.getAnimations().length);
+        return panel;
+      };
+      const checkChatboxLayout = async () => {
+        const baseline = latestBottom();
+        const fullHeight = region().parentElement.clientHeight;
+        check(region().clientHeight === fullHeight, 'The closed Chatbox leaves the full scroll area available');
+        const positions = new Set();
+        let frame;
+        const sample = () => { positions.add(Math.round(latestBottom())); frame = requestAnimationFrame(sample); };
+        sample();
+        try {
+          toggleChatbox();
+          await wait(() => composer() && latestBottom() <= baseline - composer().offsetHeight + 1 && atBottom());
+        } finally { cancelAnimationFrame(frame); }
+        if (prefersReducedMotion()) {
+          check(parseFloat(getComputedStyle(composer().parentElement).transitionDuration) < 0.001,
+            'Reduced motion skips the layout transition');
+        } else {
+          check(positions.size > 2, 'The latest bubble moves through intermediate positions');
+        }
+        const clearOfPanel = () => latestBottom() < composer().getBoundingClientRect().top;
+        check(clearOfPanel(), 'The latest bubble clears the Chatbox input');
+        const collapsedHeight = composer().offsetHeight;
+        editDraft({ original: 'First line\nSecond line\nThird line' });
+        await wait(() => composer().offsetHeight > collapsedHeight && clearOfPanel() && atBottom());
+        const panel = await toggleSendSettings();
+        const bounds = panel.getBoundingClientRect();
+        check(bounds.height > 0 && bounds.top >= region().getBoundingClientRect().top && bounds.bottom <= composer().getBoundingClientRect().top + 1,
+          'Send settings open above the input bar within the workspace');
+        check(panel.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2)),
+          'The floating settings receive pointer input');
+        const details = composer().querySelector('.chatbox-details');
+        details.scrollTop = details.scrollHeight;
+        check(details.clientHeight >= 30 && details.lastElementChild.getBoundingClientRect().bottom <= details.getBoundingClientRect().bottom + 1,
+          'All send settings are reachable');
+        check(composer().querySelector('.chatbox-send-button').getBoundingClientRect().bottom <= composer().getBoundingClientRect().bottom,
+          'The send button stays visible');
+        const previousMessage = latestBubble();
+        appendSubtitle(); await wait(() => latestBubble() !== previousMessage && atBottom() && clearOfPanel());
+        await toggleSendSettings();
+        check(panel.inert && panel.getAttribute('aria-hidden') === 'true', 'Collapsed send settings do not intercept input');
+        editDraft({ original: 'x'.repeat(145), translation: 'Translated' });
+        const warning = () => composer().querySelector('.chatbox-inline-message.error');
+        await wait(() => warning() && atBottom());
+        await toggleSendSettings();
+        check(warning(), 'The over-limit warning stays with the input bar while settings are open');
+        toggleChatbox();
+        await wait(() => !composer() && atBottom() && Math.abs(latestBottom() - baseline) <= 1);
+        editDraft({ original: '', translation: null });
+      };
       try {
         flushSync(() => createRoot(document.getElementById('root')).render(<StrictMode><Fixture /></StrictMode>));
         await settle();
@@ -89,6 +168,11 @@ test("return to latest works after delayed desktop mount and remount", {
           check(button(), phase + ': scrolling up reveals the return button');
           check(button().getBoundingClientRect().height > 0, phase + ': the button is visible');
           const top = scroll.scrollTop;
+          toggleChatbox(); await wait(composer);
+          await toggleSendSettings();
+          await toggleSendSettings();
+          toggleChatbox(); await wait(() => !composer());
+          check(Math.abs(scroll.scrollTop - top) <= 1, phase + ': toggling Chatbox preserves the reading position');
           appendSubtitle();
           await settle();
           check(Math.abs(scroll.scrollTop - top) <= 1, phase + ': new messages preserve history position');
@@ -100,6 +184,8 @@ test("return to latest works after delayed desktop mount and remount", {
           await wait(() => !button() && atBottom());
           appendSubtitle();
           await wait(atBottom);
+          updateReducedMotionPreference(phase === 'desktop remount');
+          await checkChatboxLayout();
           showDesktop(false);
           await settle();
         }
@@ -109,13 +195,14 @@ test("return to latest works after delayed desktop mount and remount", {
       }
     ` },
     plugins: [{ name: "locale-catalog-fixture", setup(build) {
-      build.onResolve({ filter: /i18n\/catalog$/ }, () => ({ path: "locale-catalog", namespace: "fixture" }));
+      build.onResolve({ filter: /(?:i18n\/catalog|^\.\/catalog)$/ }, () => ({ path: "locale-catalog", namespace: "fixture" }));
       build.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
         resolveDir: join(testDirectory, ".."),
         contents: 'import en from "./src/i18n/locales/en-US.json"; export const localeCatalog = [en]; export const supportedUiLocales = ["en-US"]; export const localeResources = { "en-US": { translation: en.translation } };',
       }));
     } }],
     bundle: true, write: false, outfile: "test.js", format: "esm", platform: "browser", jsx: "automatic",
+    loader: { ".md": "text" },
     define: { "import.meta.env.VITE_VRCS_SESSION_TOKEN": '""' },
   });
   const directory = mkdtempSync(join(testDirectory, ".live-scroll-lifecycle-browser-"));
@@ -124,12 +211,13 @@ test("return to latest works after delayed desktop mount and remount", {
     const javascript = bundle.outputFiles.find(file => file.path.endsWith(".js")).text;
     const stylesheet = bundle.outputFiles.find(file => file.path.endsWith(".css")).text;
     const html = join(directory, "test.html");
-    writeFileSync(html, '<!doctype html><style>' + stylesheet + '</style><div id="root"></div><pre id="result">PENDING</pre><script type="module">'
+    writeFileSync(html, '<!doctype html><style>' + stylesheet + '</style><div id="root"></div><pre id="result">PENDING</pre>'
+      + '<script>window.addEventListener("error", e => document.getElementById("result").textContent = e.error?.stack ?? e.message)</script><script type="module">'
       + javascript.replace(/<\/script/gi, "<\\/script") + '</script>');
     browserProcess = spawn(browser, [
       "--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking", "--disable-extensions",
       "--window-size=1180,760", "--remote-debugging-port=0",
-      "--user-data-dir=" + join(directory, "profile"), pathToFileURL(html).href,
+      "--user-data-dir=" + join(directory, "profile"), "about:blank",
     ], { timeout: 20000, windowsHide: true });
     const endpoint = await new Promise((resolve, reject) => {
       let stderr = "";
@@ -164,8 +252,11 @@ test("return to latest works after delayed desktop mount and remount", {
     const { targetInfos } = await send("Target.getTargets");
     const page = targetInfos.find(target => target.type === "page");
     const { sessionId } = await send("Target.attachToTarget", { targetId: page.targetId, flatten: true });
+    await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+    await send("Page.navigate", { url: pathToFileURL(html).href }, sessionId);
     let outcome;
-    for (let attempt = 0; attempt < 150; attempt++) {
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
       const response = await send("Runtime.evaluate", {
         expression: "document.getElementById('result')?.textContent", returnByValue: true,
       }, sessionId);
@@ -183,4 +274,4 @@ test("return to latest works after delayed desktop mount and remount", {
     }
     rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
-});
+}

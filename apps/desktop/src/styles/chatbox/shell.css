@@ -1,17 +1,13 @@
 .chatbox-composer {
   container-type: inline-size;
   container-name: chatbox-composer;
-  position: fixed;
+  position: relative;
   z-index: 300;
-  bottom: 100px;
-  left: 50%;
   display: grid;
-  width: min(580px, calc(100vw - var(--dock-sidebar-offset) - var(--dock-sidebar-offset) - 32px));
-  max-height: min(440px, calc(100vh - 164px));
+  width: min(580px, calc(100% - 32px));
   gap: 0;
   padding: 8px;
   overflow: hidden;
-  transform: translateX(calc(-50% + var(--dock-sidebar-offset)));
   transform-origin: 76% bottom;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
@@ -25,13 +21,32 @@
   animation: chatbox-composer-out 130ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
+.live-chatbox-slot > .chatbox-composer {
+  overflow: visible;
+}
+.live-chatbox-slot .chatbox-details-reveal {
+  /* Anchor the temporary settings above the input without resizing the subtitle viewport. */
+  position: absolute;
+  inset-inline: -1px;
+  bottom: calc(100% + 8px);
+  max-height: calc(var(--live-workspace-height, 100dvh) - var(--chatbox-dock-clearance) - 100% - 16px);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: inherit;
+  background: var(--surface);
+  box-shadow: var(--overlay-shadow);
+}
+.live-chatbox-slot .chatbox-details-clip {
+  display: flex;
+  flex-direction: column;
+}
+
 .chatbox-details {
   display: flex;
   min-height: 0;
   max-height: min(360px, calc(100vh - 244px));
   flex-direction: column;
   gap: 10px;
-  margin-bottom: 8px;
   padding: 8px 8px 10px;
   overflow-x: hidden;
   overflow-y: auto;

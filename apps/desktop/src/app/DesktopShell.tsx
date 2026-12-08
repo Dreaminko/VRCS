@@ -361,6 +361,27 @@ export function DesktopShell({
           page={page}
           scrollRef={liveScroll.liveScrollRef}
           onScroll={liveScroll.onLiveScroll}
+          chatbox={chatboxMounted && (
+            <Suspense fallback={null}>
+              <ChatboxComposer
+                draft={chatbox.draft}
+                preferredTarget={chatbox.preferredTarget}
+                preview={chatbox.preview}
+                busy={chatbox.busy}
+                feedback={chatbox.feedback}
+                translationStale={chatbox.translationStale}
+                oscEnabled={settings.value?.osc.enabled ?? false}
+                unitextEnabled={settings.value?.unitext?.enabled ?? false}
+                languageCodes={providers.translationLanguageCodes}
+                allowCustomLanguage={providers.allowCustomTranslationLanguage}
+                closing={chatboxPresence.closing}
+                onDraftChange={chatbox.setDraft}
+                onTranslate={chatbox.translate}
+                onSend={chatbox.send}
+                onClose={closeChatbox}
+              />
+            </Suspense>
+          )}
           toolbar={
             <TopStatus
               connection={runtime.connection}
@@ -617,28 +638,6 @@ export function DesktopShell({
         onCapture={() => void capture.toggleCapture()}
         onNetworkCapture={() => void capture.toggleNetworkCapture()}
       />
-
-      {chatboxMounted && (
-        <Suspense fallback={null}>
-          <ChatboxComposer
-            draft={chatbox.draft}
-            preferredTarget={chatbox.preferredTarget}
-            preview={chatbox.preview}
-            busy={chatbox.busy}
-            feedback={chatbox.feedback}
-            translationStale={chatbox.translationStale}
-            oscEnabled={settings.value?.osc.enabled ?? false}
-            unitextEnabled={settings.value?.unitext?.enabled ?? false}
-            languageCodes={providers.translationLanguageCodes}
-            allowCustomLanguage={providers.allowCustomTranslationLanguage}
-            closing={chatboxPresence.closing}
-            onDraftChange={chatbox.setDraft}
-            onTranslate={chatbox.translate}
-            onSend={chatbox.send}
-            onClose={closeChatbox}
-          />
-        </Suspense>
-      )}
 
       {!hidden && (
         <>

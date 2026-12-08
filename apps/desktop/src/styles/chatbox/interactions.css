@@ -37,12 +37,12 @@
 }
 
 @keyframes chatbox-composer-in {
-  from { opacity: 0; transform: translateX(calc(-50% + var(--dock-sidebar-offset))) translateY(7px) scale(0.98); }
-  to { opacity: 1; transform: translateX(calc(-50% + var(--dock-sidebar-offset))) translateY(0) scale(1); }
+  from { opacity: 0; transform: translateY(7px) scale(0.98); }
+  to { opacity: 1; transform: none; }
 }
 
 @keyframes chatbox-composer-out {
-  from { opacity: 1; transform: translateX(calc(-50% + var(--dock-sidebar-offset))) translateY(0) scale(1); }
-  to { opacity: 0; transform: translateX(calc(-50% + var(--dock-sidebar-offset))) translateY(7px) scale(0.98); }
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(7px) scale(0.98); }
 }
 

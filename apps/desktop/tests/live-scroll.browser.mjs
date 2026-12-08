@@ -30,11 +30,16 @@ test("live translation scroll follows layout changes and respects user input", {
       import { WorkspaceFrame } from './src/app/components/WorkspaceFrame';
       import { publishTranslationPartial, clearTranslationPartial, publishLivePartial, clearLivePartials } from './src/core-client/realtime-state';
       import './src/styles.css';
+      import './src/styles/app-shell.css';
       await i18next.use(initReactI18next).init({ lng: 'en-US', resources: { 'en-US': { translation: en.translation } } });
       const subtitle = id => ({ id, text: 'Conversation message ' + id + ': Testing translation follow behavior.',
         language: 'en-US', source: 'speaker', created_at: '2026-10-19T00:00:00Z',
         started_at: null, ended_at: null, conversation_id: 'current', translations: [] });
       const initial = () => Array.from({ length: 18 }, (_, index) => subtitle(18 - index));
+      const savedPlayers = Object.fromEntries(Array.from({ length: 24 }, (_, index) => [
+        'usr_00000000-0000-4000-8000-' + String(index).padStart(12, '0'),
+        { chatbox_disabled: false, voice_disabled: false },
+      ]));
       let api, setRows, setStamp, setFocused;
       function App() {
         const [rows, updateRows] = useState(initial);
@@ -47,11 +52,12 @@ test("live translation scroll follows layout changes and respects user input", {
           selectedConversationUpdatedAt: stamp, focusedSubtitleId: focused });
         return <div className="app-shell live-shell sidebar-collapsed" style={{ height: 520 }}>
           <div className="window-chrome">Live scroll test</div>
-          <div className="app-body"><WorkspaceFrame page="live" scrollRef={api.liveScrollRef} onScroll={api.onLiveScroll} toolbar={<>
-            <TopStatus connection="connected" health={null} settings={null}/>
-            <PlayerHistoryControls subtitles={rows} enabled={false} defaultLanguages={['zh']}
-              preferences={preferences} onPreferences={setPreferences}/>
-          </>}>
+          <div className="app-body"><WorkspaceFrame page="live" scrollRef={api.liveScrollRef} onScroll={api.onLiveScroll} toolbar={
+            <TopStatus connection="connected" health={null} settings={null} controls={
+              <PlayerHistoryControls subtitles={rows} enabled={false} defaultLanguages={['zh']} sourceOverrides={savedPlayers}
+                preferences={preferences} onPreferences={setPreferences}/>
+            }/>
+          }>
               <input id="editor" aria-label="Editable text" />
               <LiveView subtitles={rows} scrollContainerRef={api.liveScrollRef} running={true} hasOlder={false}
                 loading={false} loadingOlder={false} onLoadOlder={async () => {}} onSelect={async () => {}} />
@@ -95,15 +101,6 @@ test("live translation scroll follows layout changes and respects user input", {
           if (clampedTop >= longTop - 100) throw new Error('Clearing the live preview must clamp the offset');
           flushSync(() => { setRows(rows => [subtitle(19), ...rows]); setStamp(String(performance.now())); });
           partial('Saved translation. '.repeat(250));
-          await settle();
-        },
-        async fillPanel() {
-          flushSync(() => setRows([
-            ...initial(),
-            ...Array.from({ length: 24 }, (_, index) => ({ ...subtitle(100 + index),
-              speaker: { id: 'panel-player-' + index, index: index + 20 } })),
-          ]));
-          setStamp(String(performance.now()));
           await settle();
         },
         async showHistory() {
@@ -287,7 +284,6 @@ test("live translation scroll follows layout changes and respects user input", {
     });
     await t.test("expanded panel scrolls independently without moving live chat", async () => {
       await evaluate("fixture.reset();");
-      await evaluate("fixture.fillPanel()");
       await evaluate("fixture.expandPanel(true)");
       await evaluate("fixture.showHistory()");
       await followingBottom();

@@ -1,6 +1,6 @@
 @media (max-width: 680px) {
   .chatbox-composer {
-    width: calc(100vw - 24px);
+    width: calc(100% - 24px);
   }
 }
 
