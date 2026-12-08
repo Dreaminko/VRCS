@@ -101,7 +101,13 @@ impl AppConfig {
     }
 
     pub fn validate_settings_detailed(&self) -> Result<(), SettingsValidationError> {
-        validate_runtime(&self.server, &self.storage, &self.external_api, &self.vrcx)?;
+        validate_runtime(
+            &self.server,
+            &self.storage,
+            &self.external_api,
+            &self.mcp,
+            &self.vrcx,
+        )?;
         validate_audio(&self.audio, &self.vad)?;
         validate_recognition_options(&self.asr)?;
         validate_api_profiles(&self.asr)?;
@@ -511,6 +517,7 @@ fn validate_runtime(
     server: &ServerConfig,
     storage: &StorageConfig,
     external_api: &ExternalApiConfig,
+    mcp: &McpConfig,
     vrcx: &VrcxConfig,
 ) -> Result<(), String> {
     if server.port == 0 {
@@ -525,6 +532,22 @@ fn validate_runtime(
     }
     if !external_host.is_loopback() && !external_api.require_token {
         return Err("External API token authentication is required outside loopback".into());
+    }
+    let mcp_host = mcp
+        .host
+        .parse::<std::net::IpAddr>()
+        .map_err(|_| "MCP host must be an IP address".to_string())?;
+    if mcp.port == 0 {
+        return Err("MCP port must be between 1 and 65535".into());
+    }
+    if !mcp_host.is_loopback() && !mcp.require_token {
+        return Err("MCP token authentication is required outside loopback".into());
+    }
+    if mcp.enabled && mcp.port == server.port {
+        return Err("MCP port must differ from the Core server port".into());
+    }
+    if mcp.enabled && external_api.enabled && mcp.port == external_api.port {
+        return Err("MCP port must differ from the External API port".into());
     }
     if vrcx.port == 0 {
         return Err("VRCX-0 Integration API port must be between 1 and 65535".into());

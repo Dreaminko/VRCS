@@ -57,6 +57,9 @@ fn required_features(path: &str, method: &Method) -> &'static [FeatureKey] {
     if path == "/api/external-api/token" && method != Method::GET {
         return &[ExternalApi];
     }
+    if path == "/api/mcp/token" && method != Method::GET {
+        return &[Mcp];
+    }
     &[]
 }
 

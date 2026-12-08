@@ -194,6 +194,7 @@ test("feature presets and custom switches commit visibility and roll back on sav
             visual_question_answering: false,
             vr_overlay: false,
             external_api: false,
+            mcp: false,
           };
           check(
             Object.entries(expectedTranslationOnly).every(([key, value]) => persisted.features[key] === value)

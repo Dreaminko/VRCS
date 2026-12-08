@@ -1,7 +1,7 @@
 use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 
 use axum::extract::FromRef;
 use tokio::sync::{Mutex as AsyncMutex, broadcast, watch};
@@ -275,6 +275,9 @@ pub(crate) struct IntegrationRuntime {
     pub(crate) domain_events: crate::domain_events::DomainEventHub,
     pub(crate) external_api_server: AsyncMutex<Option<crate::external_api::ExternalApiServer>>,
     pub(crate) external_api_status: RwLock<crate::external_api::ExternalApiRuntimeStatus>,
+    pub(crate) mcp_server: AsyncMutex<Option<crate::mcp::McpServer>>,
+    pub(crate) mcp_status: RwLock<crate::mcp::McpRuntimeStatus>,
+    app_state: OnceLock<Weak<AppState>>,
     pub(crate) shutdown: watch::Receiver<bool>,
     pub(crate) vrchat_mute_sync: crate::vrchat_mute_sync::VrchatMuteSync,
     pub(crate) vrcx: crate::vrcx::VrcxIntegration,
@@ -310,10 +313,21 @@ impl IntegrationRuntime {
             domain_events: input.domain_events,
             external_api_server: AsyncMutex::new(input.external_api_server),
             external_api_status: RwLock::new(input.external_api_status),
+            mcp_server: AsyncMutex::new(None),
+            mcp_status: RwLock::new(crate::mcp::McpRuntimeStatus::disabled()),
+            app_state: OnceLock::new(),
             shutdown: input.shutdown,
             vrchat_mute_sync: input.vrchat_mute_sync,
             vrcx: input.vrcx,
         }
+    }
+
+    pub(crate) fn set_app_state(&self, state: &Arc<AppState>) {
+        let _ = self.app_state.set(Arc::downgrade(state));
+    }
+
+    pub(crate) fn app_state(&self) -> Option<Arc<AppState>> {
+        self.app_state.get().and_then(Weak::upgrade)
     }
 }
 

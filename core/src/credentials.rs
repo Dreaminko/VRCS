@@ -105,81 +105,110 @@ pub struct CredentialStatus {
 
 const EXTERNAL_API_TARGET: &str = "VRCS/ExternalAPI/token";
 const EXTERNAL_API_ENV: &str = "VRCS_EXTERNAL_API_TOKEN";
+const MCP_TARGET: &str = "VRCS/MCP/token";
+const MCP_ENV: &str = "VRCS_MCP_TOKEN";
 const VRCX_TARGET: &str = "VRCS/VRCXIntegration/token";
 const VRCX_ENV: &str = "VRCS_VRCX_INTEGRATION_TOKEN";
-pub fn external_api_token_status() -> Result<CredentialStatus, String> {
-    let environment_override =
-        std::env::var(EXTERNAL_API_ENV).is_ok_and(|value| !value.trim().is_empty());
+
+fn integration_token_status(target_name: &str, env_name: &str) -> Result<CredentialStatus, String> {
+    let environment_override = std::env::var(env_name).is_ok_and(|value| !value.trim().is_empty());
     Ok(status_from_storage(
         environment_override,
-        stored_status(&[EXTERNAL_API_TARGET.into()]),
+        stored_status(&[target_name.into()]),
     ))
+}
+
+fn read_integration_token(target_name: &str, env_name: &str) -> Result<Option<String>, String> {
+    if let Ok(value) = std::env::var(env_name)
+        && !value.trim().is_empty()
+    {
+        return Ok(Some(value));
+    }
+    read_stored(target_name)
+}
+
+fn read_integration_token_for_use(
+    target_name: &str,
+    env_name: &str,
+) -> Result<Option<String>, String> {
+    if let Ok(value) = std::env::var(env_name)
+        && !value.trim().is_empty()
+    {
+        return Ok(Some(value));
+    }
+    read_stored_for_use(target_name)
+}
+
+fn write_integration_token(target_name: &str, label: &str, value: &str) -> Result<(), String> {
+    let value = value.trim();
+    if value.is_empty() || value.len() > 4096 {
+        return Err(format!("{label} token length is invalid"));
+    }
+    write_stored(target_name, value)?;
+    bump_revision();
+    Ok(())
+}
+
+fn delete_integration_token(target_name: &str) -> Result<(), String> {
+    delete_stored(target_name)?;
+    bump_revision();
+    Ok(())
+}
+
+pub fn external_api_token_status() -> Result<CredentialStatus, String> {
+    integration_token_status(EXTERNAL_API_TARGET, EXTERNAL_API_ENV)
 }
 
 pub fn read_external_api_token() -> Result<Option<String>, String> {
-    if let Ok(value) = std::env::var(EXTERNAL_API_ENV)
-        && !value.trim().is_empty()
-    {
-        return Ok(Some(value));
-    }
-    read_stored_external_api_token()
-}
-
-pub(crate) fn read_stored_external_api_token() -> Result<Option<String>, String> {
-    read_stored(EXTERNAL_API_TARGET)
+    read_integration_token(EXTERNAL_API_TARGET, EXTERNAL_API_ENV)
 }
 
 pub fn write_external_api_token(value: &str) -> Result<(), String> {
-    let value = value.trim();
-    if value.is_empty() || value.len() > 4096 {
-        return Err("External API token length is invalid".into());
-    }
-    write_stored(EXTERNAL_API_TARGET, value)?;
-    bump_revision();
-    Ok(())
+    write_integration_token(EXTERNAL_API_TARGET, "External API", value)
 }
 
 pub fn delete_external_api_token() -> Result<(), String> {
-    delete_stored(EXTERNAL_API_TARGET)?;
-    bump_revision();
-    Ok(())
+    delete_integration_token(EXTERNAL_API_TARGET)
+}
+
+pub fn mcp_token_status() -> Result<CredentialStatus, String> {
+    integration_token_status(MCP_TARGET, MCP_ENV)
+}
+
+pub fn read_mcp_token() -> Result<Option<String>, String> {
+    read_integration_token(MCP_TARGET, MCP_ENV)
+}
+
+pub fn read_mcp_token_for_use() -> Result<Option<String>, String> {
+    read_integration_token_for_use(MCP_TARGET, MCP_ENV)
+}
+
+pub(crate) fn read_stored_mcp_token_for_use() -> Result<Option<String>, String> {
+    read_stored_for_use(MCP_TARGET)
+}
+
+pub fn write_mcp_token(value: &str) -> Result<(), String> {
+    write_integration_token(MCP_TARGET, "MCP", value)
+}
+
+pub fn delete_mcp_token() -> Result<(), String> {
+    delete_integration_token(MCP_TARGET)
 }
 
 pub fn vrcx_token_status() -> Result<CredentialStatus, String> {
-    let environment_override = std::env::var(VRCX_ENV).is_ok_and(|value| !value.trim().is_empty());
-    Ok(status_from_storage(
-        environment_override,
-        stored_status(&[VRCX_TARGET.into()]),
-    ))
+    integration_token_status(VRCX_TARGET, VRCX_ENV)
 }
 
 pub fn read_vrcx_token() -> Result<Option<String>, String> {
-    if let Ok(value) = std::env::var(VRCX_ENV)
-        && !value.trim().is_empty()
-    {
-        return Ok(Some(value));
-    }
-    read_stored_vrcx_token()
-}
-
-pub(crate) fn read_stored_vrcx_token() -> Result<Option<String>, String> {
-    read_stored(VRCX_TARGET)
+    read_integration_token(VRCX_TARGET, VRCX_ENV)
 }
 
 pub fn write_vrcx_token(value: &str) -> Result<(), String> {
-    let value = value.trim();
-    if value.is_empty() || value.len() > 4096 {
-        return Err("VRCX-0 token length is invalid".into());
-    }
-    write_stored(VRCX_TARGET, value)?;
-    bump_revision();
-    Ok(())
+    write_integration_token(VRCX_TARGET, "VRCX-0", value)
 }
 
 pub fn delete_vrcx_token() -> Result<(), String> {
-    delete_stored(VRCX_TARGET)?;
-    bump_revision();
-    Ok(())
+    delete_integration_token(VRCX_TARGET)
 }
 
 fn environment_variables(
@@ -256,12 +285,7 @@ pub(crate) fn read_profile_stored_for_use(
 }
 
 pub fn read_external_api_token_for_use() -> Result<Option<String>, String> {
-    if let Ok(value) = std::env::var(EXTERNAL_API_ENV)
-        && !value.trim().is_empty()
-    {
-        return Ok(Some(value));
-    }
-    read_stored_for_use(EXTERNAL_API_TARGET)
+    read_integration_token_for_use(EXTERNAL_API_TARGET, EXTERNAL_API_ENV)
 }
 
 pub(crate) fn read_stored_external_api_token_for_use() -> Result<Option<String>, String> {
@@ -269,12 +293,7 @@ pub(crate) fn read_stored_external_api_token_for_use() -> Result<Option<String>,
 }
 
 pub fn read_vrcx_token_for_use() -> Result<Option<String>, String> {
-    if let Ok(value) = std::env::var(VRCX_ENV)
-        && !value.trim().is_empty()
-    {
-        return Ok(Some(value));
-    }
-    read_stored_for_use(VRCX_TARGET)
+    read_integration_token_for_use(VRCX_TARGET, VRCX_ENV)
 }
 
 pub fn write_credential(profile_id: &str, provider: &str, value: &str) -> Result<(), String> {
@@ -652,10 +671,14 @@ mod tests {
     #[test]
     fn integration_tokens_use_independent_credential_targets() {
         assert_eq!(EXTERNAL_API_TARGET, "VRCS/ExternalAPI/token");
+        assert_eq!(MCP_TARGET, "VRCS/MCP/token");
         assert_eq!(VRCX_TARGET, "VRCS/VRCXIntegration/token");
+        assert_ne!(EXTERNAL_API_TARGET, MCP_TARGET);
         assert_ne!(EXTERNAL_API_TARGET, VRCX_TARGET);
+        assert_ne!(MCP_TARGET, VRCX_TARGET);
         assert_ne!(VRCX_TARGET, target("profile"));
         assert!(write_external_api_token(" ").is_err());
+        assert!(write_mcp_token(" ").is_err());
         assert!(write_vrcx_token(" ").is_err());
     }
 }

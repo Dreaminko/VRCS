@@ -994,7 +994,8 @@
         "visual_question_answering": "画像質問応答",
         "ocr": "OCR",
         "vr_overlay": "VR Overlay",
-        "external_api": "外部 API"
+        "external_api": "外部 API",
+        "mcp": "MCP サーバー"
       },
       "vrDashboard": {
         "resetPosition": "位置と回転をリセット",
@@ -1379,6 +1380,63 @@
             "running": "現在の実行状態：{{address}} で待機中。",
             "failed": "現在の実行状態：利用不可、{{error}}"
           }
+        },
+        "mcp": {
+          "title": "MCP サーバー",
+          "enabled": "MCP サーバーを有効にする",
+          "host": "リッスンアドレス",
+          "port": "ポート",
+          "portConflict": "MCP ポートが Core または外部 API のポートと競合しています。",
+          "requireToken": "Token 認証を要求する",
+          "token": "アクセス Token",
+          "tokenChecking": "Token の状態を確認しています。",
+          "tokenConfigured": "安全に保存されています。再生成または削除できます。",
+          "tokenMissing": "Token は未設定です。認証を無効にしたループバック接続でのみ使用できます。",
+          "tokenEnvironment": "VRCS_MCP_TOKEN 環境変数で管理されています。",
+          "generateToken": "Token を生成",
+          "tokenInput": "既存の Token を入力",
+          "saveToken": "Token を保存",
+          "deleteToken": "Token を削除",
+          "copyToken": "コピー",
+          "tokenSaved": "Token を生成し、安全に保存しました。",
+          "tokenDeleted": "保存済み Token を削除しました。",
+          "tokenLoadFailed": "Token の状態を読み込めませんでした。",
+          "tokenSaveFailed": "Token を保存できませんでした。",
+          "tokenDeleteFailed": "Token を削除できませんでした。",
+          "statusLoadFailed": "MCP サーバーの現在の状態を取得できませんでした。",
+          "runtime": {
+            "checking": "MCP の状態を確認中",
+            "disabled": "MCP サーバーはオフです",
+            "running": "MCP リクエストを待機中",
+            "failed": "MCP サーバーを利用できません",
+            "metrics": "アクティブセッション {{sessions}} 件 · ツール {{tools}} 個"
+          },
+          "permissions": {
+            "allow_read": {
+              "title": "読み取り専用・字幕・設定ドライラン",
+              "description": "ルーム情報、字幕、辞書、翻訳の参照および設定変更のプレビューを許可します。"
+            },
+            "allow_learning_write": {
+              "title": "学習項目の作成と Anki エクスポート",
+              "description": "学習項目の保存および Anki カードの追加を許可します。"
+            },
+            "allow_chatbox_send": {
+              "title": "OSC Chatbox と UniText メッセージの送信",
+              "description": "VRChat へのメッセージ送信を許可します（ミュート同期と文字数制限は引き続き適用されます）。"
+            },
+            "allow_runtime_control": {
+              "title": "収録・会話・言語プリセットの制御",
+              "description": "通常の音声収録の開始/停止、新しい会話の作成、言語プリセットの適用を許可します。"
+            },
+            "allow_settings_write": {
+              "title": "VRCS 設定の変更",
+              "description": "保護されたマージパッチによる VRCS 設定の更新を許可します。"
+            }
+          },
+          "writeRiskWarning": "MCP クライアントに対して Chatbox 送信または設定変更が許可されています。信頼できるローカルクライアントのみを接続してください。",
+          "copyHttpSnippet": "HTTP 設定をコピー",
+          "copyStdioSnippet": "Stdio 設定をコピー",
+          "snippetCopied": "クライアント設定をクリップボードにコピーしました。"
         }
       },
       "storage": {
@@ -2617,7 +2675,16 @@
         "asr_update_task_failed": "音声認識の更新を開始できませんでした。",
         "asr_update_failed": "音声認識エンジンを更新できませんでした。",
         "asr_preload_failed": "音声認識モデルを事前読み込みできませんでした。",
-        "osc_inbound_reload_failed": "OSC 受信リスナーを開始できませんでした。"
+        "osc_inbound_reload_failed": "OSC 受信リスナーを開始できませんでした。",
+        "mcp_reload_failed": "MCP サーバーリスナーを開始できませんでした。"
+      },
+      "mcp": {
+        "token_required": "Token 認証を有効にする前に MCP Token を生成または保存してください。",
+        "token_status_failed": "MCP Token の状態を読み込めませんでした。",
+        "token_environment_override": "VRCS_MCP_TOKEN が保存済み Token を上書きしています。",
+        "token_invalid": "MCP Token が無効です。",
+        "token_reload_failed": "MCP Token を保存しましたが、MCP サーバーを再読み込みできませんでした。",
+        "token_delete_failed": "MCP Token を削除できませんでした。"
       },
       "window": {
         "compactToggle": "字幕モードを変更できませんでした。",

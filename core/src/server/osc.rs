@@ -29,7 +29,7 @@ pub(super) async fn test_unitext(State(state): State<IntegrationState>) -> ApiRe
     Ok(Json(json!({ "queued": true })))
 }
 
-pub(super) async fn clear_unitext(State(state): State<IntegrationState>) -> ApiResult<Json<Value>> {
+pub(crate) async fn clear_unitext(State(state): State<IntegrationState>) -> ApiResult<Json<Value>> {
     state.unitext.clear().map_err(map_unitext_error)?;
     Ok(Json(json!({ "cleared": true })))
 }

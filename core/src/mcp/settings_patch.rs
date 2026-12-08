@@ -1,0 +1,485 @@
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use serde_json::{Map, Value, json};
+
+use crate::audio;
+use crate::config::{AppConfig, GlossarySource, QWEN_MANAGED_BACKEND};
+use crate::models::SettingsUpdate;
+use crate::providers;
+use crate::server::{
+    AppState, SettingsContext, apply_validated_candidate_update, dry_run_candidate_update,
+};
+
+const MAX_DIFF_ITEMS: usize = 200;
+
+#[derive(Debug)]
+pub(crate) struct McpToolError {
+    pub(crate) code: String,
+    pub(crate) detail: String,
+}
+
+impl McpToolError {
+    pub(crate) fn new(code: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            detail: detail.into(),
+        }
+    }
+
+    pub(crate) fn from_api(
+        (status, axum::Json(body)): (axum::http::StatusCode, axum::Json<Value>),
+    ) -> Self {
+        let code = body
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or("mcp.internal_error")
+            .to_owned();
+        let detail = body
+            .get("detail")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("Request failed with status {status}"));
+        Self { code, detail }
+    }
+}
+
+pub(crate) fn get_settings_payload(
+    state: &Arc<AppState>,
+    sections: Option<&[String]>,
+) -> Result<Value, McpToolError> {
+    let mut config = state.config.config.read().expect("config lock").clone();
+    config.resolve_model_assignments();
+    let revision_num = state.config.config_revision.load(Ordering::SeqCst);
+    let revision = crate::server::revision_token_for(&state.config, revision_num);
+    let mut sanitized = sanitize_config_json(&config);
+    if let Some(sections) = sections {
+        let Some(map) = sanitized.as_object() else {
+            return Err(McpToolError::new(
+                "mcp.internal_error",
+                "Invalid settings object",
+            ));
+        };
+        let mut filtered = Map::new();
+        for key in sections {
+            if let Some(value) = map.get(key.as_str()) {
+                filtered.insert(key.clone(), value.clone());
+            } else {
+                return Err(McpToolError::new(
+                    "mcp.invalid_arguments",
+                    format!("Unknown settings section: {key}"),
+                ));
+            }
+        }
+        sanitized = Value::Object(filtered);
+    }
+    Ok(json!({
+        "revision": revision,
+        "settings": sanitized,
+    }))
+}
+
+pub(crate) async fn get_settings_catalog_payload(
+    state: &Arc<AppState>,
+) -> Result<Value, McpToolError> {
+    let audio_devices = tokio::task::spawn_blocking(audio::list_devices)
+        .await
+        .map_err(|error| McpToolError::new("mcp.internal_error", error.to_string()))?
+        .unwrap_or_default();
+    let manager = Arc::clone(&state.capture.model_manager);
+    let qwen_models = tokio::task::spawn_blocking(move || manager.list_qwen())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    let local_translation = state.content.local_translation_models.status();
+    let custom_local_models = state.content.local_llama_models.list();
+    let qwen_gpus = state.capture.qwen_runtime.devices().await;
+    let directml_gpus = state.config.gpu_catalog.directml_devices(false);
+
+    let config = state.config.config.read().expect("config lock").clone();
+    let profiles: Vec<Value> = config
+        .asr
+        .api_profiles
+        .iter()
+        .map(|profile| {
+            json!({
+                "id": profile.id,
+                "name": profile.name,
+                "provider": profile.provider,
+                "enabled_capabilities": profile.enabled_capabilities,
+                "is_local": profile.is_local,
+            })
+        })
+        .collect();
+    let recognition_services: Vec<&str> = std::iter::once(QWEN_MANAGED_BACKEND)
+        .chain(
+            providers::catalog()
+                .into_iter()
+                .flat_map(|p| p.services.iter())
+                .filter(|s| {
+                    s.capabilities
+                        .contains(&providers::CAPABILITY_SPEECH_TO_TEXT)
+                })
+                .map(|s| s.id),
+        )
+        .collect();
+
+    Ok(json!({
+        "audio_devices": audio_devices,
+        "api_profiles": profiles,
+        "qwen_asr_models": qwen_models,
+        "local_translation_model": local_translation,
+        "custom_local_models": custom_local_models,
+        "gpus": {
+            "qwen": qwen_gpus,
+            "directml": directml_gpus,
+        },
+        "enums": {
+            "asr_backends": recognition_services,
+            "asr_languages": crate::config::ASR_LANGUAGES,
+            "translation_modes": ["disabled", "manual", "automatic"],
+            "translation_languages": providers::LLM_TRANSLATION_LANGUAGES,
+            "title_output_languages": crate::config::TITLE_OUTPUT_LANGUAGES,
+            "osc_translation_strategies": ["preferred_only", "round_robin", "all_languages"],
+            "chatbox_formats": [
+                "original_newline_translation",
+                "translation_newline_original",
+                "slash_separated",
+                "custom"
+            ],
+            "vr_overlay_backends": ["auto", "openvr", "openxr"],
+            "vr_overlay_translation_displays": ["preferred_only", "all_languages"],
+        },
+        "language_presets": config.language_presets.iter().map(|p| json!({
+            "id": p.id,
+            "name": p.name,
+        })).collect::<Vec<_>>(),
+    }))
+}
+
+fn build_candidate_config(
+    current: &AppConfig,
+    patch: &Value,
+) -> Result<Box<AppConfig>, McpToolError> {
+    if !patch.is_object() {
+        return Err(McpToolError::new(
+            "mcp.invalid_arguments",
+            "patch must be a JSON object",
+        ));
+    }
+
+    let current_json = serde_json::to_value(current)
+        .map_err(|error| McpToolError::new("mcp.internal_error", error.to_string()))?;
+
+    check_protected_patch(current, &current_json, patch)?;
+
+    let mut candidate_json = current_json;
+    json_merge_patch(&mut candidate_json, patch);
+    check_protected_candidate(current, &candidate_json)?;
+
+    let bytes = serde_json::to_vec(&candidate_json)
+        .map_err(|error| McpToolError::new("mcp.internal_error", error.to_string()))?;
+    let mut ignored = Vec::new();
+    let mut deserializer = serde_json::Deserializer::from_slice(&bytes);
+    let update: SettingsUpdate = serde_ignored::deserialize(&mut deserializer, |path| {
+        ignored.push(path.to_string());
+    })
+    .map_err(|error| McpToolError::new("settings.invalid", error.to_string()))?;
+    if let Some(path) = ignored.first() {
+        return Err(McpToolError::new(
+            "settings.invalid",
+            format!("Settings patch contains an unknown field: {path}"),
+        ));
+    }
+    if update.schema_version != crate::config::SCHEMA_VERSION {
+        return Err(McpToolError::new(
+            "settings.invalid",
+            "schema_version cannot be modified",
+        ));
+    }
+
+    let candidate = Box::new(AppConfig {
+        schema_version: update.schema_version,
+        model_defaults: update.model_defaults,
+        learning_ai: update.learning_ai,
+        features: update.features,
+        server: update.server,
+        storage: update.storage,
+        conversation_titles: update.conversation_titles,
+        audio: update.audio,
+        vrchat_chatbox: update.vrchat_chatbox,
+        vrchat_context: update.vrchat_context,
+        vrchat_player_id: update.vrchat_player_id,
+        vad: update.vad,
+        asr: update.asr,
+        glossary: update.glossary,
+        translation: update.translation,
+        local_inference: update.local_inference,
+        local_translation: update.local_translation,
+        mcp: update.mcp,
+        language_presets: update.language_presets,
+        osc: update.osc,
+        unitext: update.unitext,
+        dictionary: update.dictionary,
+        anki: update.anki,
+        external_api: update.external_api,
+        vrcx: update.vrcx,
+        vr_overlay: update.vr_overlay,
+        ocr: update.ocr,
+        vision: update.vision,
+    });
+
+    if candidate.storage.subtitle_history_max_bytes < current.storage.subtitle_history_max_bytes {
+        return Err(McpToolError::new(
+            "mcp.settings_field_protected",
+            "Settings path 'storage.subtitle_history_max_bytes (cannot decrease quota)' is protected and cannot be modified via MCP",
+        ));
+    }
+
+    Ok(candidate)
+}
+
+pub(crate) fn update_settings_with_patch<'a>(
+    state: &'a Arc<AppState>,
+    patch: Value,
+    expected_revision: Option<String>,
+    dry_run: bool,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, McpToolError>> + Send + 'a>> {
+    Box::pin(async move {
+        let current = Box::new({
+            let mut cfg = state.config.config.read().expect("config lock").clone();
+            cfg.resolve_model_assignments();
+            cfg
+        });
+        let candidate = build_candidate_config(&current, &patch)?;
+
+        let ctx = SettingsContext::from_app(state);
+        let current_sanitized = sanitize_config_json(&current);
+
+        if dry_run {
+            let rev = Box::pin(dry_run_candidate_update(
+                &ctx,
+                *candidate.clone(),
+                expected_revision,
+            ))
+            .await
+            .map_err(McpToolError::from_api)?;
+            let mut preview_candidate = *candidate;
+            preview_candidate.resolve_model_assignments();
+            let after_sanitized = sanitize_config_json(&preview_candidate);
+            let mut changes = Vec::new();
+            collect_diff("", &current_sanitized, &after_sanitized, &mut changes);
+            return Ok(json!({
+                "dry_run": true,
+                "revision": crate::server::revision_token_for(&state.config, rev),
+                "change_count": changes.len(),
+                "changes": changes,
+            }));
+        }
+
+        let (rev, committed) = Box::pin(apply_validated_candidate_update(
+            &ctx,
+            *candidate,
+            expected_revision,
+        ))
+        .await
+        .map_err(McpToolError::from_api)?;
+        let after_sanitized = sanitize_config_json(&committed);
+        let mut changes = Vec::new();
+        collect_diff("", &current_sanitized, &after_sanitized, &mut changes);
+        Ok(json!({
+            "dry_run": false,
+            "revision": crate::server::revision_token_for(&state.config, rev),
+            "change_count": changes.len(),
+            "changes": changes,
+        }))
+    })
+}
+
+fn sanitize_config_json(config: &AppConfig) -> Value {
+    let mut value = serde_json::to_value(config).unwrap_or_else(|_| json!({}));
+    if let Some(profiles) = value
+        .pointer_mut("/asr/api_profiles")
+        .and_then(Value::as_array_mut)
+    {
+        for profile in profiles {
+            if let Some(headers) = profile.get_mut("headers").and_then(Value::as_array_mut) {
+                for header in headers {
+                    if let Some(obj) = header.as_object_mut()
+                        && obj.contains_key("value")
+                    {
+                        obj.insert("value".into(), Value::String("***".into()));
+                    }
+                }
+            }
+        }
+    }
+    value
+}
+
+fn json_merge_patch(target: &mut Value, patch: &Value) {
+    let Some(patch_obj) = patch.as_object() else {
+        *target = patch.clone();
+        return;
+    };
+    if !target.is_object() {
+        *target = Value::Object(Map::new());
+    }
+    let target_obj = target.as_object_mut().expect("target is object");
+    for (key, value) in patch_obj {
+        if value.is_null() {
+            target_obj.remove(key);
+        } else if let Some(existing) = target_obj.get_mut(key) {
+            json_merge_patch(existing, value);
+        } else {
+            let mut empty = Value::Null;
+            json_merge_patch(&mut empty, value);
+            target_obj.insert(key.clone(), empty);
+        }
+    }
+}
+
+fn check_protected_patch(
+    current: &AppConfig,
+    _current_json: &Value,
+    patch: &Value,
+) -> Result<(), McpToolError> {
+    let protected = |path: &str| {
+        Err(McpToolError::new(
+            "mcp.settings_field_protected",
+            format!("Settings path '{path}' is protected and cannot be modified via MCP"),
+        ))
+    };
+
+    if patch.get("schema_version").is_some() {
+        return protected("schema_version");
+    }
+    if patch.get("mcp").is_some() {
+        return protected("mcp");
+    }
+    if patch.pointer("/features/mcp").is_some() {
+        return protected("features.mcp");
+    }
+    if patch.get("external_api").is_some() {
+        return protected("external_api");
+    }
+    if patch.pointer("/features/external_api").is_some() {
+        return protected("features.external_api");
+    }
+    if patch.get("server").is_some() {
+        return protected("server");
+    }
+    if patch.pointer("/storage/database_path").is_some() {
+        return protected("storage.database_path");
+    }
+    if patch.pointer("/storage/model_directory").is_some() {
+        return protected("storage.model_directory");
+    }
+    if let Some(new_bytes) = patch
+        .pointer("/storage/subtitle_history_max_bytes")
+        .and_then(Value::as_u64)
+        && new_bytes < current.storage.subtitle_history_max_bytes
+    {
+        return protected("storage.subtitle_history_max_bytes (cannot decrease quota)");
+    }
+    if patch
+        .pointer("/audio/output/player_audio/opus_library_path")
+        .is_some()
+    {
+        return protected("audio.output.player_audio.opus_library_path");
+    }
+    if patch
+        .pointer("/audio/output/player_audio/pagefile_drive")
+        .is_some()
+    {
+        return protected("audio.output.player_audio.pagefile_drive");
+    }
+    if patch
+        .pointer("/audio/output/player_audio/enabled")
+        .is_some()
+    {
+        return protected("audio.output.player_audio.enabled");
+    }
+    if patch.pointer("/asr/api_profiles").is_some() {
+        return protected("asr.api_profiles");
+    }
+    Ok(())
+}
+
+fn check_protected_candidate(current: &AppConfig, candidate: &Value) -> Result<(), McpToolError> {
+    let Some(sources) = candidate
+        .pointer("/glossary/sources")
+        .and_then(Value::as_array)
+    else {
+        return Ok(());
+    };
+    let parsed: Vec<GlossarySource> = serde_json::from_value(Value::Array(sources.clone()))
+        .map_err(|error| McpToolError::new("settings.invalid", error.to_string()))?;
+    for source in parsed {
+        if let GlossarySource::Subscription {
+            id,
+            url,
+            display_name,
+            ..
+        } = source
+        {
+            let unchanged = current.glossary.sources.iter().any(|existing| {
+                matches!(
+                    existing,
+                    GlossarySource::Subscription {
+                        id: eid,
+                        url: eurl,
+                        display_name: edisplay,
+                        ..
+                    } if eid == &id && eurl == &url && edisplay == &display_name
+                )
+            });
+            if !unchanged {
+                return Err(McpToolError::new(
+                    "mcp.settings_field_protected",
+                    "Adding or modifying remote glossary subscription URLs is protected via MCP",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn collect_diff(prefix: &str, before: &Value, after: &Value, out: &mut Vec<Value>) {
+    if out.len() >= MAX_DIFF_ITEMS || before == after {
+        return;
+    }
+    if let (Some(b_obj), Some(a_obj)) = (before.as_object(), after.as_object()) {
+        for (key, b_val) in b_obj {
+            if out.len() >= MAX_DIFF_ITEMS {
+                break;
+            }
+            let path = if prefix.is_empty() {
+                key.clone()
+            } else {
+                format!("{prefix}.{key}")
+            };
+            collect_diff(&path, b_val, a_obj.get(key).unwrap_or(&Value::Null), out);
+        }
+        for (key, a_val) in a_obj {
+            if out.len() >= MAX_DIFF_ITEMS {
+                break;
+            }
+            if !b_obj.contains_key(key) {
+                let path = if prefix.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{prefix}.{key}")
+                };
+                collect_diff(&path, &Value::Null, a_val, out);
+            }
+        }
+        return;
+    }
+    out.push(json!({
+        "path": prefix,
+        "before": before,
+        "after": after,
+    }));
+}

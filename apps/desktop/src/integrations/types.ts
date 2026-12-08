@@ -11,6 +11,30 @@ export interface ExternalApiRuntimeStatus {
   error: string | null;
 }
 
+export interface McpPermissionsSettings {
+  allow_read: boolean;
+  allow_learning_write: boolean;
+  allow_chatbox_send: boolean;
+  allow_runtime_control: boolean;
+  allow_settings_write: boolean;
+}
+
+export interface McpSettings {
+  enabled: boolean;
+  host: string;
+  port: number;
+  require_token: boolean;
+  permissions: McpPermissionsSettings;
+}
+
+export interface McpRuntimeStatus {
+  state: "disabled" | "running" | "failed";
+  address: string | null;
+  active_sessions: number;
+  active_tools: number;
+  error: string | null;
+}
+
 export interface VrcxSettings {
   enabled: boolean;
   port: number;

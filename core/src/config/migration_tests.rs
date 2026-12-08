@@ -257,6 +257,7 @@ fn feature_switches_default_on_when_upgrading_v29() {
         "ocr",
         "vr_overlay",
         "external_api",
+        "mcp",
     ] {
         assert_eq!(value["features"][key], true, "{key}");
     }

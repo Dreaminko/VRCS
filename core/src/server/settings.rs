@@ -104,6 +104,7 @@ fn config_from_update(update: SettingsUpdate) -> AppConfig {
         translation: update.translation,
         local_inference: update.local_inference,
         local_translation: update.local_translation,
+        mcp: update.mcp,
         language_presets: update.language_presets,
         osc: update.osc,
         unitext: update.unitext,
@@ -151,8 +152,81 @@ pub(super) async fn reload_external_api_runtime(
     change_plan::reload_external_api_runtime(state, config, token).await
 }
 
+pub(super) async fn reload_mcp_runtime(
+    state: &SettingsContext,
+    config: &crate::config::McpConfig,
+    token: Option<String>,
+) -> Result<(), String> {
+    change_plan::reload_mcp_runtime(state, config, token).await
+}
+
+pub(crate) async fn apply_validated_candidate_update(
+    state: &SettingsContext,
+    candidate: AppConfig,
+    expected_revision: Option<String>,
+) -> ApiResult<(u64, AppConfig)> {
+    let state = state.clone();
+    crate::credentials::finish_mutation(async move {
+        let state = &state;
+        let _config_control = state.config.config_control.lock().await;
+        let current_revision = state.config.config_revision.load(Ordering::SeqCst);
+        let current_revision_token = revision_token(state, current_revision);
+        if expected_revision
+            .as_deref()
+            .is_some_and(|revision| revision != current_revision_token)
+        {
+            return Err(api_error(
+                StatusCode::CONFLICT,
+                "settings.stale",
+                "Settings changed since they were loaded; reload and try again",
+            ));
+        }
+        let _capture_control = state.capture.capture_control.lock().await;
+        let plan = Box::pin(change_plan::SettingsChangePlan::prepare_update(
+            state, candidate, true,
+        ))
+        .await?;
+        let result = Box::pin(plan.apply(state)).await?;
+        Ok((result.revision, result.config))
+    })
+    .await
+    .map_err(|error| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "credentials.task_failed",
+            error,
+        )
+    })?
+}
+
+pub(crate) async fn dry_run_candidate_update(
+    state: &SettingsContext,
+    candidate: AppConfig,
+    expected_revision: Option<String>,
+) -> ApiResult<u64> {
+    let _config_control = state.config.config_control.lock().await;
+    let current_revision = state.config.config_revision.load(Ordering::SeqCst);
+    let current_revision_token = revision_token(state, current_revision);
+    if expected_revision
+        .as_deref()
+        .is_some_and(|revision| revision != current_revision_token)
+    {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "settings.stale",
+            "Settings changed since they were loaded; reload and try again",
+        ));
+    }
+    let _capture_control = state.capture.capture_control.lock().await;
+    Box::pin(change_plan::SettingsChangePlan::prepare_update(
+        state, candidate, true,
+    ))
+    .await?;
+    Ok(current_revision)
+}
+
 fn revision_token(state: &SettingsContext, revision: u64) -> String {
-    format!("{}:{revision}", state.config.config_epoch)
+    super::revision_token_for(&state.config, revision)
 }
 
 fn revision_headers(state: &SettingsContext, revision: u64) -> HeaderMap {
@@ -288,6 +362,7 @@ pub(super) fn parse_settings_update(body: &[u8]) -> Result<SettingsUpdate, Strin
         "visual_question_answering",
         "vr_overlay",
         "external_api",
+        "mcp",
     ] {
         if !features.contains_key(key) {
             return Err(format!("Settings payload is missing features.{key}"));

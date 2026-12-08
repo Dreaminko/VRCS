@@ -34,6 +34,13 @@ fn main() -> ExitCode {
         eprintln!("Refusing to run VRCS Core under pkexec; only --network-helper is permitted.");
         return ExitCode::FAILURE;
     }
+    if std::env::args().nth(1).as_deref() == Some("--mcp-stdio") {
+        if let Err(error) = vrcs_core::run_mcp_stdio(std::env::args().skip(2)) {
+            eprintln!("vrcs-mcp-stdio: {error}");
+            return ExitCode::FAILURE;
+        }
+        return ExitCode::SUCCESS;
+    }
     let worker_threads = std::thread::available_parallelism()
         .map(|n| n.get().clamp(2, 4))
         .unwrap_or(2);

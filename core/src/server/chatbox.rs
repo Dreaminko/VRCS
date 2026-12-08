@@ -250,7 +250,7 @@ pub(crate) async fn process_osc_inbound_chatbox(
     })
 }
 
-async fn send_input(
+pub(crate) async fn send_input(
     state: &OutputContext,
     input: ChatboxComposeInput,
     source: &str,

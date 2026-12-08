@@ -93,6 +93,10 @@ async function putSettings(settings: Settings): Promise<Settings> {
   return (await response.json()) as Settings;
 }
 
+export function isCurrentSettingsRevision(token: string): boolean {
+  return configRevision?.token === token;
+}
+
 export const settingsApi = {
   settings: (signal?: AbortSignal) => fetchSettings(signal),
   saveSettings: (settings: Settings) => putSettings(settings),

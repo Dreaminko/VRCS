@@ -46,8 +46,8 @@ pub use recognition::{
     default_service_settings,
 };
 pub use runtime::{
-    ExternalApiConfig, LocalInferenceConfig, ModelDownloadSource, ServerConfig, StorageConfig,
-    VrcxConfig,
+    ExternalApiConfig, LocalInferenceConfig, McpConfig, McpPermissionsConfig, ModelDownloadSource,
+    ServerConfig, StorageConfig, VrcxConfig,
 };
 pub use schema::{AppConfig, SCHEMA_VERSION};
 #[cfg(test)]
@@ -57,7 +57,8 @@ pub use translation::{
     TranslationPromptConfig, TranslationTargetConfig,
 };
 pub use validation::{
-    SettingsValidationError, validate_glossary_source_url, validate_translation_prompt,
+    ASR_LANGUAGES, SettingsValidationError, validate_glossary_source_url,
+    validate_translation_prompt,
 };
 pub use vr_overlay::{
     VrOverlayConfig, VrOverlayHeadsetConfig, VrOverlayWristConfig, VrOverlayWristMenuConfig,

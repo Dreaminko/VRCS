@@ -67,6 +67,13 @@ fn main() {
         );
         std::process::exit(1);
     }
+    if std::env::args().nth(1).as_deref() == Some("--mcp-stdio") {
+        if let Err(error) = vrcs_core::run_mcp_stdio(std::env::args().skip(2)) {
+            eprintln!("vrcs-mcp-stdio: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(target_os = "linux")]
     configure_openvr_env();
     if std::env::args().any(|argument| argument == "--release-self-test") {

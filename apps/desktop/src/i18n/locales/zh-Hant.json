@@ -994,7 +994,8 @@
         "visual_question_answering": "視覺問答",
         "ocr": "OCR",
         "vr_overlay": "VR Overlay",
-        "external_api": "外部 API"
+        "external_api": "外部 API",
+        "mcp": "MCP 服務"
       },
       "vrDashboard": {
         "resetPosition": "恢復預設位置與旋轉",
@@ -1379,6 +1380,63 @@
             "running": "目前執行狀態：正在監聽 {{address}}。",
             "failed": "目前執行狀態：不可用，{{error}}"
           }
+        },
+        "mcp": {
+          "title": "MCP 服務",
+          "enabled": "啟用 MCP 服務",
+          "host": "監聽位址",
+          "port": "連線埠",
+          "portConflict": "MCP 連線埠與 Core 或第三方輸出 API 連線埠衝突。",
+          "requireToken": "要求權杖驗證",
+          "token": "存取權杖",
+          "tokenChecking": "正在讀取權杖狀態。",
+          "tokenConfigured": "已安全儲存，可重新產生或刪除。",
+          "tokenMissing": "尚未設定權杖。只有回送位址且未啟用驗證時才能使用。",
+          "tokenEnvironment": "由 VRCS_MCP_TOKEN 環境變數管理。",
+          "generateToken": "產生權杖",
+          "tokenInput": "輸入現有權杖",
+          "saveToken": "儲存權杖",
+          "deleteToken": "刪除權杖",
+          "copyToken": "複製",
+          "tokenSaved": "權杖已產生並安全儲存。",
+          "tokenDeleted": "已刪除儲存的權杖。",
+          "tokenLoadFailed": "無法讀取權杖狀態。",
+          "tokenSaveFailed": "無法儲存權杖。",
+          "tokenDeleteFailed": "無法刪除權杖。",
+          "statusLoadFailed": "無法讀取 MCP 服務的目前狀態。",
+          "runtime": {
+            "checking": "正在檢查 MCP 狀態",
+            "disabled": "MCP 服務已關閉",
+            "running": "正在監聽 MCP 請求",
+            "failed": "MCP 服務不可用",
+            "metrics": "{{sessions}} 個使用中工作階段 · {{tools}} 個工具"
+          },
+          "permissions": {
+            "allow_read": {
+              "title": "唯讀查詢、字幕與設定預演",
+              "description": "允許 MCP 用戶端讀取房間脈絡、字幕、字典、翻譯並預演設定變更。"
+            },
+            "allow_learning_write": {
+              "title": "建立學習項目與匯出 Anki",
+              "description": "允許 MCP 用戶端儲存學習項目並將卡片匯出至 Anki。"
+            },
+            "allow_chatbox_send": {
+              "title": "傳送 OSC Chatbox 與 UniText 訊息",
+              "description": "允許 MCP 用戶端向 VRChat 傳送訊息（仍受靜音同步與字數上限限制）。"
+            },
+            "allow_runtime_control": {
+              "title": "控制擷取、對話與語言預設",
+              "description": "允許 MCP 用戶端啟停一般擷取、建立新對話並切換語言預設。"
+            },
+            "allow_settings_write": {
+              "title": "修改 VRCS 設定",
+              "description": "允許 MCP 用戶端透過受保護的增量修補提交設定變更。"
+            }
+          },
+          "writeRiskWarning": "已向 MCP 用戶端開放 Chatbox 傳送或設定修改權限，請僅連線受信任的本機用戶端。",
+          "copyHttpSnippet": "複製 HTTP 設定",
+          "copyStdioSnippet": "複製 Stdio 設定",
+          "snippetCopied": "用戶端設定已複製到剪貼簿。"
         }
       },
       "storage": {
@@ -2617,7 +2675,16 @@
         "asr_update_task_failed": "無法啟動辨識更新。",
         "asr_update_failed": "無法更新辨識引擎。",
         "asr_preload_failed": "無法預載語音辨識模型。",
-        "osc_inbound_reload_failed": "無法啟動 OSC 入站監聽。"
+        "osc_inbound_reload_failed": "無法啟動 OSC 入站監聽。",
+        "mcp_reload_failed": "無法啟動 MCP 服務監聽。"
+      },
+      "mcp": {
+        "token_required": "啟用權杖驗證前，請先產生或儲存 MCP 權杖。",
+        "token_status_failed": "無法讀取 MCP 權杖狀態。",
+        "token_environment_override": "VRCS_MCP_TOKEN 環境變數會覆寫已儲存的權杖。",
+        "token_invalid": "MCP 權杖無效。",
+        "token_reload_failed": "已儲存 MCP 權杖，但 MCP 服務無法重新載入。",
+        "token_delete_failed": "無法刪除 MCP 權杖。"
       },
       "window": {
         "compactToggle": "無法切換字幕模式。",

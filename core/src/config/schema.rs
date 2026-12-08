@@ -2,12 +2,12 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AnkiConfig, AsrConfig, AudioConfig, DictionaryConfig, ExternalApiConfig, FeatureConfig,
-    GlossaryConfig, LanguagePreset, LocalInferenceConfig, OscConfig, ServerConfig, StorageConfig,
-    TranslationConfig, UniTextConfig, VadConfig, VrOcrConfig, VrOverlayConfig, VrchatChatboxConfig,
-    VrchatContextConfig, VrcxConfig,
+    GlossaryConfig, LanguagePreset, LocalInferenceConfig, McpConfig, OscConfig, ServerConfig,
+    StorageConfig, TranslationConfig, UniTextConfig, VadConfig, VrOcrConfig, VrOverlayConfig,
+    VrchatChatboxConfig, VrchatContextConfig, VrcxConfig,
 };
 
-pub const SCHEMA_VERSION: u32 = 51;
+pub const SCHEMA_VERSION: u32 = 52;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -47,6 +47,8 @@ pub struct AppConfig {
     pub local_inference: LocalInferenceConfig,
     #[serde(default)]
     pub local_translation: super::LocalTranslationConfig,
+    #[serde(default)]
+    pub mcp: McpConfig,
     #[serde(default)]
     pub language_presets: Vec<LanguagePreset>,
     #[serde(default)]
@@ -92,6 +94,7 @@ impl Default for AppConfig {
             translation: TranslationConfig::default(),
             local_inference: LocalInferenceConfig::default(),
             local_translation: super::LocalTranslationConfig::default(),
+            mcp: McpConfig::default(),
             language_presets: Vec::new(),
             osc: OscConfig::default(),
             unitext: UniTextConfig::default(),
@@ -168,6 +171,7 @@ mod tests {
                 "learning_ai",
                 "local_inference",
                 "local_translation",
+                "mcp",
                 "model_defaults",
                 "ocr",
                 "osc",
@@ -366,6 +370,20 @@ mod tests {
         assert_keys(
             &value["external_api"],
             ["enabled", "host", "port", "require_token"],
+        );
+        assert_keys(
+            &value["mcp"],
+            ["enabled", "host", "permissions", "port", "require_token"],
+        );
+        assert_keys(
+            &value["mcp"]["permissions"],
+            [
+                "allow_chatbox_send",
+                "allow_learning_write",
+                "allow_read",
+                "allow_runtime_control",
+                "allow_settings_write",
+            ],
         );
         assert_keys(
             &value["vr_overlay"],

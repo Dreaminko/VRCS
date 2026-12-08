@@ -14,6 +14,7 @@ mod glossaries;
 mod learning;
 mod local_llama;
 mod local_translation;
+mod mcp;
 mod model_cache;
 mod ocr;
 mod osc;
@@ -44,17 +45,25 @@ use crate::db::Database;
 use crate::error::{AppError, AppResult};
 use crate::yomitan;
 
-pub(crate) use chatbox::osc_inbound_callback;
+pub(crate) use capture::{capture_start, capture_stop};
+pub(crate) use chatbox::{osc_inbound_callback, send_input as send_chatbox_input};
 pub(crate) use conversations::archive_active_conversation;
+pub(crate) use osc::clear_unitext;
 pub(crate) use runtime::{
     AppState, CaptureContext, CaptureRuntime, CaptureRuntimeInput, ConfigRuntime,
     ConfigRuntimeInput, ContentServices, ContentServicesInput, ContentState, HealthContext,
     IntegrationRuntime, IntegrationRuntimeInput, IntegrationState, ModelContext, OutputContext,
     RealtimeContext, ServiceContext, SettingsContext,
 };
+pub(crate) use settings::{apply_validated_candidate_update, dry_run_candidate_update};
+pub(crate) use translation::translate_chatbox_text;
 
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
 const CONFIG_REVISION_HEADER: &str = "x-vrcs-config-revision";
+
+pub(crate) fn revision_token_for(config: &ConfigRuntime, revision: u64) -> String {
+    format!("{}:{revision}", config.config_epoch)
+}
 const ALLOWED_ORIGINS: [&str; 4] = [
     "http://tauri.localhost",
     "https://tauri.localhost",
@@ -319,6 +328,13 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/api/external-api/status", get(external::runtime_status))
         .route(
+            "/api/mcp/token",
+            get(mcp::token_status)
+                .put(mcp::token_write)
+                .delete(mcp::token_delete),
+        )
+        .route("/api/mcp/status", get(mcp::runtime_status))
+        .route(
             "/api/vrcx/token",
             get(vrcx::token_status)
                 .put(vrcx::token_write)
@@ -490,6 +506,10 @@ async fn update_ui_language(
 }
 
 async fn health(State(state): State<HealthContext>) -> Json<Value> {
+    Json(health_snapshot(&state).await)
+}
+
+pub(crate) async fn health_snapshot(state: &HealthContext) -> Value {
     let (config_schema, microphone_enabled, managed_qwen) = {
         let config = state.config.config.read().expect("config lock");
         (
@@ -573,7 +593,7 @@ async fn health(State(state): State<HealthContext>) -> Json<Value> {
         .read()
         .expect("language session lock")
         .clone();
-    Json(json!({
+    json!({
         "status": "ok",
         "service": "vrcs-core",
         "version": CORE_VERSION,
@@ -608,7 +628,7 @@ async fn health(State(state): State<HealthContext>) -> Json<Value> {
         "unitext": unitext,
         "language_session": language_session,
         "vrchat_mute_sync": vrchat_mute_sync,
-    }))
+    })
 }
 
 #[cfg(test)]

@@ -994,7 +994,8 @@
         "visual_question_answering": "Visual question answering",
         "ocr": "OCR",
         "vr_overlay": "VR Overlay",
-        "external_api": "External API"
+        "external_api": "External API",
+        "mcp": "MCP server"
       },
       "vrDashboard": {
         "resetPosition": "Reset position and rotation",
@@ -1379,6 +1380,63 @@
             "running": "Current runtime status: listening on {{address}}.",
             "failed": "Current runtime status: unavailable, {{error}}"
           }
+        },
+        "mcp": {
+          "title": "MCP server",
+          "enabled": "Enable MCP server",
+          "host": "Listen address",
+          "port": "Port",
+          "portConflict": "MCP port conflicts with the Core or External API port.",
+          "requireToken": "Require token authentication",
+          "token": "Access token",
+          "tokenChecking": "Checking the token status.",
+          "tokenConfigured": "Stored securely. You can regenerate or delete it.",
+          "tokenMissing": "No token is configured. This is valid only on loopback when authentication is off.",
+          "tokenEnvironment": "Managed by the VRCS_MCP_TOKEN environment variable.",
+          "generateToken": "Generate token",
+          "tokenInput": "Enter an existing token",
+          "saveToken": "Save token",
+          "deleteToken": "Delete token",
+          "copyToken": "Copy",
+          "tokenSaved": "The token was generated and stored securely.",
+          "tokenDeleted": "The stored token was deleted.",
+          "tokenLoadFailed": "Could not load the token status.",
+          "tokenSaveFailed": "Could not save the token.",
+          "tokenDeleteFailed": "Could not delete the token.",
+          "statusLoadFailed": "Could not read the current MCP server status.",
+          "runtime": {
+            "checking": "Checking MCP status",
+            "disabled": "MCP server is off",
+            "running": "Listening for MCP requests",
+            "failed": "MCP server unavailable",
+            "metrics": "{{sessions}} active sessions · {{tools}} tools"
+          },
+          "permissions": {
+            "allow_read": {
+              "title": "Read context, subtitles & dry-run settings",
+              "description": "Allow MCP clients to read room context, subtitles, dictionaries, translations, and preview settings changes."
+            },
+            "allow_learning_write": {
+              "title": "Create learning items & export to Anki",
+              "description": "Allow MCP clients to save study items and add Anki flashcards."
+            },
+            "allow_chatbox_send": {
+              "title": "Send OSC Chatbox & UniText messages",
+              "description": "Allow MCP clients to send messages into VRChat (still subject to mute sync and length limits)."
+            },
+            "allow_runtime_control": {
+              "title": "Control capture, conversations & presets",
+              "description": "Allow MCP clients to start/stop standard capture, start new conversations, and apply language presets."
+            },
+            "allow_settings_write": {
+              "title": "Modify VRCS settings",
+              "description": "Allow MCP clients to commit settings changes via protected merge patches."
+            }
+          },
+          "writeRiskWarning": "Chatbox sending or settings writes are enabled for MCP clients. Only connect trusted local clients.",
+          "copyHttpSnippet": "Copy HTTP config",
+          "copyStdioSnippet": "Copy Stdio config",
+          "snippetCopied": "Client configuration copied to clipboard."
         }
       },
       "storage": {
@@ -2617,7 +2675,16 @@
         "asr_update_task_failed": "Could not start the recognition update.",
         "asr_update_failed": "Could not update the recognition engine.",
         "asr_preload_failed": "Could not preload the speech recognition model.",
-        "osc_inbound_reload_failed": "Could not start the OSC inbound listener."
+        "osc_inbound_reload_failed": "Could not start the OSC inbound listener.",
+        "mcp_reload_failed": "Could not start the MCP server listener."
+      },
+      "mcp": {
+        "token_required": "Generate or save an MCP token before enabling token authentication.",
+        "token_status_failed": "Could not read the MCP token status.",
+        "token_environment_override": "VRCS_MCP_TOKEN overrides the stored token.",
+        "token_invalid": "The MCP token is invalid.",
+        "token_reload_failed": "Saved the MCP token, but the MCP server could not reload.",
+        "token_delete_failed": "Could not delete the MCP token."
       },
       "window": {
         "compactToggle": "Could not change subtitle mode.",

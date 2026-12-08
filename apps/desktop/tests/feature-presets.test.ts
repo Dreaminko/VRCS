@@ -25,6 +25,7 @@ test("translation_only keeps glossary enabled, disables optional modules, and pr
     visual_question_answering: false,
     vr_overlay: true,
     external_api: false,
+    mcp: false,
   });
   assert.equal(matchFeaturePreset(appliedOn), "translation_only");
   assert.deepEqual(applyFeaturePreset(appliedOn, "translation_only"), appliedOn);
@@ -46,6 +47,7 @@ test("full preset enables every feature switch including vr_overlay", () => {
     visual_question_answering: false,
     vr_overlay: false,
     external_api: false,
+    mcp: false,
   };
   const applied = applyFeaturePreset(starting, "full");
 

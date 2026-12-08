@@ -12,6 +12,7 @@ import { playerAudioTrackEnabled } from "../../capture/vrchat-network";
 import { PreferenceToggle, Select } from "../SettingsControls";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import { ExternalApiSettingsCard } from "../system/ExternalApiSettingsCard";
+import { DEFAULT_MCP_SETTINGS, McpSettingsCard } from "../system/McpSettingsCard";
 import { VrcxIntegrationSettingsCard } from "../system/VrcxIntegrationSettingsCard";
 import { AnkiSettingsSection } from "./AnkiSettingsSection";
 import { OscInboundSettingsCard } from "./OscInboundSettingsCard";
@@ -139,6 +140,21 @@ export function ConnectionSettingsSection({
     applySettings((current) => ({
       ...current,
       external_api: { ...current.external_api, ...patch },
+    }));
+  };
+  const updateMcp = (patch: Partial<NonNullable<Settings["mcp"]>>) => {
+    applySettings((current) => ({
+      ...current,
+      mcp: {
+        ...DEFAULT_MCP_SETTINGS,
+        ...current.mcp,
+        ...patch,
+        permissions: {
+          ...DEFAULT_MCP_SETTINGS.permissions,
+          ...current.mcp?.permissions,
+          ...patch.permissions,
+        },
+      },
     }));
   };
   const updateVrcx = (patch: Partial<Settings["vrcx"]>) => {
@@ -386,6 +402,14 @@ export function ConnectionSettingsSection({
           config={draft.external_api}
           saveState={saveState}
           onChange={updateExternalApi}
+        />}
+        {features.mcp && <McpSettingsCard
+          config={draft.mcp}
+          serverPort={draft.server?.port ?? 8766}
+          externalApiEnabled={Boolean(features.external_api && draft.external_api.enabled)}
+          externalApiPort={draft.external_api.port}
+          saveState={saveState}
+          onChange={updateMcp}
         />}
       </div>
     </div>

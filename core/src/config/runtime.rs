@@ -56,6 +56,50 @@ pub struct ExternalApiConfig {
     pub require_token: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct McpPermissionsConfig {
+    pub allow_read: bool,
+    pub allow_learning_write: bool,
+    pub allow_chatbox_send: bool,
+    pub allow_runtime_control: bool,
+    pub allow_settings_write: bool,
+}
+
+impl Default for McpPermissionsConfig {
+    fn default() -> Self {
+        Self {
+            allow_read: true,
+            allow_learning_write: true,
+            allow_chatbox_send: false,
+            allow_runtime_control: false,
+            allow_settings_write: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct McpConfig {
+    pub enabled: bool,
+    pub host: String,
+    pub port: u16,
+    pub require_token: bool,
+    pub permissions: McpPermissionsConfig,
+}
+
+impl Default for McpConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            host: default_external_api_host(),
+            port: default_mcp_port(),
+            require_token: true,
+            permissions: McpPermissionsConfig::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VrcxConfig {
     #[serde(default)]
@@ -82,6 +126,10 @@ fn default_external_api_host() -> String {
 
 fn default_external_api_port() -> u16 {
     8767
+}
+
+fn default_mcp_port() -> u16 {
+    8768
 }
 
 fn default_vrcx_port() -> u16 {

@@ -10,6 +10,7 @@ use super::super::{ApiResult, SettingsContext, api_error, api_error_with_params}
 
 mod capture;
 mod external_api;
+mod mcp;
 mod model_directory;
 mod osc_inbound;
 mod persisted_config;
@@ -19,6 +20,7 @@ mod validation;
 
 use capture::CaptureChange;
 use external_api::ExternalApiChange;
+use mcp::McpChange;
 use model_directory::ModelDirectoryChange;
 use osc_inbound::OscInboundChange;
 use persisted_config::PersistedConfigChange;
@@ -42,6 +44,7 @@ pub(super) struct SettingsChangePlan {
     asr_runtime: QwenRuntimeChange,
     persisted_config: PersistedConfigChange,
     external_api: ExternalApiChange,
+    mcp: McpChange,
     osc_inbound: OscInboundChange,
     post_commit: PostCommitUpdates,
     in_memory_config_applied: bool,
@@ -144,6 +147,7 @@ impl SettingsChangePlan {
             capture.reload && capture.resume,
         );
         let external_api = ExternalApiChange::between(&effective_current, &effective_candidate);
+        let mcp = McpChange::between(&effective_current, &effective_candidate);
         let osc_inbound = OscInboundChange::between(&effective_current, &effective_candidate);
         let post_commit = PostCommitUpdates::between(&effective_current, &effective_candidate);
 
@@ -157,6 +161,7 @@ impl SettingsChangePlan {
             asr_runtime,
             persisted_config: PersistedConfigChange::default(),
             external_api,
+            mcp,
             osc_inbound,
             post_commit,
             in_memory_config_applied: false,
@@ -213,6 +218,10 @@ impl SettingsChangePlan {
             return Err(self.rollback_or(state, error).await);
         }
 
+        if let Err(error) = self.mcp.apply(state, &self.effective_candidate).await {
+            return Err(self.rollback_or(state, error).await);
+        }
+
         if let Err(error) = self
             .osc_inbound
             .apply(state, &self.effective_candidate)
@@ -223,11 +232,11 @@ impl SettingsChangePlan {
 
         // The durable and fallible runtime changes are complete. Updates below are
         // best-effort projections of the committed configuration and are not rolled back.
+        let revision = state.config.config_revision.fetch_add(1, Ordering::SeqCst) + 1;
         self.post_commit
             .apply(state, &self.candidate, &self.effective_candidate)
             .await;
         state.capture.room_context.notify_settings_changed();
-        let revision = state.config.config_revision.fetch_add(1, Ordering::SeqCst) + 1;
         Ok(SettingsCommitResult {
             revision,
             config: self.candidate,
@@ -250,6 +259,9 @@ impl SettingsChangePlan {
             .rollback(state, &self.effective_current)
             .await
         {
+            errors.push(error);
+        }
+        if let Err(error) = self.mcp.rollback(state, &self.effective_current).await {
             errors.push(error);
         }
         if let Err(error) = self
@@ -294,6 +306,14 @@ pub(super) async fn reload_external_api_runtime(
     token: Option<String>,
 ) -> Result<(), String> {
     external_api::reload_external_api_runtime(state, config, token).await
+}
+
+pub(super) async fn reload_mcp_runtime(
+    state: &SettingsContext,
+    config: &crate::config::McpConfig,
+    token: Option<String>,
+) -> Result<(), String> {
+    mcp::reload_mcp_runtime(state, config, token).await
 }
 
 fn api_detail(error: &ApiError) -> String {

@@ -41,6 +41,12 @@ struct VrchatMuteStatusFrame<'a> {
     status: &'a crate::vrchat_mute_sync::VrchatMuteStatus,
 }
 
+#[derive(Serialize)]
+struct SettingsUpdatedFrame {
+    r#type: &'static str,
+    revision: String,
+}
+
 pub(super) async fn ws_handler(
     State(state): State<RealtimeContext>,
     Query(params): Query<HashMap<String, String>>,
@@ -113,6 +119,7 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
     let mut catalog_receiver = state.content.conversation_catalog_tx.subscribe();
     let mut translation_receiver = state.content.subtitle_output.subscribe_translations();
     let mut mute_receiver = state.integrations.vrchat_mute_sync.subscribe();
+    let mut config_receiver = state.config.config_changed.subscribe();
     let mut shutdown = state.integrations.shutdown.clone();
     let (mut sender, mut incoming) = socket.split();
     let (outbound_tx, mut outbound_rx) = mpsc::channel::<Message>(WS_OUTBOUND_CAPACITY);
@@ -296,6 +303,24 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
                     status: &mute_receiver.borrow(),
                 })
                 .expect("vrchat mute status serialization");
+                if !enqueue_text(&outbound_tx, payload, false) {
+                    kicked_slow_client = true;
+                    break;
+                }
+            }
+            changed = config_receiver.changed() => {
+                if changed.is_err() {
+                    break;
+                }
+                let revision = state
+                    .config
+                    .config_revision
+                    .load(std::sync::atomic::Ordering::SeqCst);
+                let payload = serde_json::to_string(&SettingsUpdatedFrame {
+                    r#type: "settings_updated",
+                    revision: super::revision_token_for(&state.config, revision),
+                })
+                .expect("settings updated serialization");
                 if !enqueue_text(&outbound_tx, payload, false) {
                     kicked_slow_client = true;
                     break;

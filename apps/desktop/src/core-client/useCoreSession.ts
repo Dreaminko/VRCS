@@ -3,7 +3,8 @@ import { useSubtitleStream } from "../subtitles/hooks/useSubtitleStream";
 import { useCaptureRuntime } from "../capture/useCaptureRuntime";
 import { useDictionaryRuntime } from "../dictionary/useDictionaryRuntime";
 import { useSettingsRuntime } from "../settings/hooks/useSettingsRuntime";
-import { subscribeCoreStreamResync } from "./useCoreEventStream";
+import { subscribeCoreSettingsUpdated, subscribeCoreStreamResync } from "./useCoreEventStream";
+import { isCurrentSettingsRevision } from "../settings/api";
 import { useCoreRuntime } from "./useCoreRuntime";
 import { useRuntimeErrors } from "./useRuntimeErrors";
 import { usePlayerAudioStart } from "../capture/usePlayerAudioStart";
@@ -65,6 +66,11 @@ export function useCoreSession(resourcesActive: boolean) {
   useEffect(() => subscribeCoreStreamResync(() => {
     void resyncRef.current.refreshHealth();
     void resyncRef.current.refreshCapabilities();
+    void resyncRef.current.refreshSettings().catch(() => undefined);
+  }), []);
+  useEffect(() => subscribeCoreSettingsUpdated((revision) => {
+    if (isCurrentSettingsRevision(revision)) return;
+    void resyncRef.current.refreshHealth();
     void resyncRef.current.refreshSettings().catch(() => undefined);
   }), []);
 

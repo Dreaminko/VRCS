@@ -13,6 +13,7 @@ pub struct FeatureConfig {
     pub visual_question_answering: bool,
     pub vr_overlay: bool,
     pub external_api: bool,
+    pub mcp: bool,
 }
 
 impl Default for FeatureConfig {
@@ -26,6 +27,7 @@ impl Default for FeatureConfig {
             visual_question_answering: false,
             vr_overlay: true,
             external_api: true,
+            mcp: true,
         }
     }
 }
@@ -40,6 +42,7 @@ pub enum FeatureKey {
     VisualQuestionAnswering,
     VrOverlay,
     ExternalApi,
+    Mcp,
 }
 
 impl FeatureKey {
@@ -53,6 +56,7 @@ impl FeatureKey {
             Self::VisualQuestionAnswering => "visual_question_answering",
             Self::VrOverlay => "vr_overlay",
             Self::ExternalApi => "external_api",
+            Self::Mcp => "mcp",
         }
     }
 
@@ -66,6 +70,7 @@ impl FeatureKey {
             Self::VisualQuestionAnswering => features.visual_question_answering,
             Self::VrOverlay => features.vr_overlay,
             Self::ExternalApi => features.external_api,
+            Self::Mcp => features.mcp,
         }
     }
 }
@@ -96,6 +101,7 @@ pub fn apply_feature_gates(config: &AppConfig) -> AppConfig {
     effective.unitext.mute_sync_enabled &= effective.unitext.enabled;
     effective.vrcx.enabled &= features.vrcx;
     effective.external_api.enabled &= features.external_api;
+    effective.mcp.enabled &= features.mcp;
     effective.vr_overlay.enabled &= features.vr_overlay;
     effective.ocr.enabled &= features.ocr && features.vr_overlay && config.ocr.master_enabled;
     effective.ocr.desktop_enabled &= features.ocr && config.ocr.master_enabled;

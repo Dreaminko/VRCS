@@ -68,6 +68,28 @@ pub(super) async fn validate_candidate(
             ));
         }
     }
+    if candidate.features.mcp && candidate.mcp.enabled && candidate.mcp.require_token {
+        let token =
+            if candidate.mcp != current.mcp || candidate.features.mcp != current.features.mcp {
+                credentials::blocking(credentials::read_mcp_token_for_use).await
+            } else {
+                credentials::blocking(credentials::read_mcp_token).await
+            }
+            .map_err(|error| {
+                api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    credentials::error_reason_code(&error).unwrap_or("mcp.token_status_failed"),
+                    error,
+                )
+            })?;
+        if token.is_none() {
+            return Err(api_error(
+                StatusCode::CONFLICT,
+                "mcp.token_required",
+                "Save an MCP token before enabling token authentication",
+            ));
+        }
+    }
     if candidate.audio.output.player_audio.enabled
         && candidate.vrchat_chatbox.enabled
         && candidate.vrchat_chatbox != current.vrchat_chatbox

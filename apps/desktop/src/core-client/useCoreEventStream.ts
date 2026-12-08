@@ -41,6 +41,7 @@ type EventHandlers = {
 };
 
 const resyncListeners = new Set<() => void>();
+const settingsUpdatedListeners = new Set<(revision: string) => void>();
 
 export function subscribeCoreStreamResync(listener: () => void): () => void {
   resyncListeners.add(listener);
@@ -49,8 +50,19 @@ export function subscribeCoreStreamResync(listener: () => void): () => void {
   };
 }
 
+export function subscribeCoreSettingsUpdated(listener: (revision: string) => void): () => void {
+  settingsUpdatedListeners.add(listener);
+  return () => {
+    settingsUpdatedListeners.delete(listener);
+  };
+}
+
 function notifyCoreStreamResync(): void {
   resyncListeners.forEach((listener) => listener());
+}
+
+function notifyCoreSettingsUpdated(revision: string): void {
+  settingsUpdatedListeners.forEach((listener) => listener(revision));
 }
 
 export function useCoreEventStream({
@@ -155,6 +167,9 @@ export function useCoreEventStream({
             clearSpeakerIdentities();
             handlersRef.current.onConnected();
             notifyCoreStreamResync();
+            break;
+          case "settings_updated":
+            notifyCoreSettingsUpdated(message.revision);
             break;
           case "speaker_updated":
             publishSpeakerIdentity(message.speaker);

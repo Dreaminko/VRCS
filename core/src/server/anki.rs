@@ -19,7 +19,7 @@ pub(super) async fn anki_status(State(state): State<ServiceContext>) -> Json<Val
     Json(anki_service::status(&state.integrations.http, &config).await)
 }
 
-pub(super) async fn anki_add_card(
+pub(crate) async fn anki_add_card(
     State(state): State<ServiceContext>,
     Json(card): Json<CardRequest>,
 ) -> ApiResult<Json<Value>> {

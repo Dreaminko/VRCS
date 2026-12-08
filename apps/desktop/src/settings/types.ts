@@ -3,6 +3,7 @@ import type { AudioOutputSettings, MicrophoneSettings, VadSettings } from "../ca
 import type { ChatboxMessageFormat } from "../chatbox/types";
 import type {
   ExternalApiSettings,
+  McpSettings,
   OscInboundSettings,
   UniTextSettings,
   VrOverlaySettings,
@@ -15,7 +16,7 @@ export type ModelDownloadSource = "auto" | "official" | "mirror";
 export type TranslationBackend = "api" | "plamo_local";
 
 export interface Settings {
-  schema_version: 50;
+  schema_version: 52;
   model_defaults: ModelDefaults;
   learning_ai: LearningAiSettings;
   vrchat_chatbox: VrchatChatboxConfig;
@@ -66,6 +67,7 @@ export interface Settings {
   };
   anki: AnkiSettings;
   external_api: ExternalApiSettings;
+  mcp?: McpSettings;
   vrcx: VrcxSettings;
   vr_overlay: VrOverlaySettings;
   ocr: VrOcrSettings;
@@ -99,6 +101,7 @@ export interface FeatureSettings {
   visual_question_answering: boolean;
   vr_overlay: boolean;
   external_api: boolean;
+  mcp: boolean;
 }
 
 export type FeatureKey = keyof FeatureSettings;

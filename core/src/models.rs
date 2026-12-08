@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{
     AnkiConfig, AsrConfig, AudioConfig, DictionaryConfig, ExternalApiConfig, GlossaryConfig,
-    OscConfig, ServerConfig, StorageConfig, TranslationConfig, UniTextConfig, VadConfig,
+    McpConfig, OscConfig, ServerConfig, StorageConfig, TranslationConfig, UniTextConfig, VadConfig,
     VrOcrConfig, VrOverlayConfig, VrchatChatboxConfig,
 };
 
@@ -133,6 +133,8 @@ pub struct SettingsUpdate {
     pub anki: AnkiConfig,
     #[serde(default)]
     pub external_api: ExternalApiConfig,
+    #[serde(default)]
+    pub mcp: McpConfig,
     #[serde(default)]
     pub vrcx: crate::config::VrcxConfig,
     #[serde(default)]

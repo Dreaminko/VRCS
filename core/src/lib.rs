@@ -18,6 +18,7 @@ mod language_detect;
 mod language_session;
 mod learning;
 mod llm;
+mod mcp;
 mod microphone_monitor;
 mod models;
 pub mod ocr;
@@ -73,6 +74,10 @@ pub use crate::translation::same_translation_language;
 #[cfg(target_os = "linux")]
 pub fn run_network_helper(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     player_audio::run_network_helper(args)
+}
+
+pub fn run_mcp_stdio(args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    mcp::stdio::run(args)
 }
 
 pub struct CoreOptions {
@@ -149,6 +154,18 @@ impl CoreHandle {
             .and_then(|address| address.parse().ok())
     }
 
+    #[cfg(test)]
+    pub fn mcp_address(&self) -> Option<SocketAddr> {
+        self.state
+            .integrations
+            .mcp_status
+            .read()
+            .expect("MCP status lock")
+            .address
+            .as_deref()
+            .and_then(|address| address.parse().ok())
+    }
+
     pub fn subscribe_presentation_events(&self) -> broadcast::Receiver<PresentationEvent> {
         self.state
             .content
@@ -215,6 +232,9 @@ impl CoreHandle {
             .await
             .take()
         {
+            server.stop().await;
+        }
+        if let Some(server) = self.state.integrations.mcp_server.lock().await.take() {
             server.stop().await;
         }
         if let Some(server) = self
@@ -403,6 +423,9 @@ where
                     let _ = task.await;
                 }
                 if let Some(server) = state.integrations.external_api_server.lock().await.take() {
+                    server.stop().await;
+                }
+                if let Some(server) = state.integrations.mcp_server.lock().await.take() {
                     server.stop().await;
                 }
                 if let Some(server) = state.integrations.osc_inbound_server.lock().await.take() {

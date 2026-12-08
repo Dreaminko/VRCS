@@ -251,6 +251,8 @@ impl RuntimeAssembly {
             content_services,
             integration_runtime,
         ));
+        state.integrations.set_app_state(&state);
+        start_mcp(&state, &effective.mcp, shutdown_rx.clone()).await;
         start_osc_inbound(&state, &effective.osc, shutdown_rx.clone()).await;
 
         Ok(Self {
@@ -349,6 +351,50 @@ async fn start_external_api(
             (None, external_api::ExternalApiRuntimeStatus::failed(error))
         }
     }
+}
+
+async fn start_mcp(
+    state: &Arc<AppState>,
+    config: &crate::config::McpConfig,
+    shutdown: watch::Receiver<bool>,
+) {
+    let result = if config.enabled {
+        let token_needed = config.require_token
+            || !config
+                .host
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback());
+        let token = if token_needed {
+            credentials::blocking(credentials::read_mcp_token)
+                .await
+                .map_err(|error| format!("Failed to read the MCP token: {error}"))
+        } else {
+            Ok(None)
+        };
+        match token {
+            Ok(token) => crate::mcp::start(config, Arc::clone(state), token, shutdown).await,
+            Err(error) => Err(error),
+        }
+    } else {
+        Ok(None)
+    };
+    let (server, status) = match result {
+        Ok(Some(server)) => {
+            let status = crate::mcp::McpRuntimeStatus::running(server.address, config);
+            (Some(server), status)
+        }
+        Ok(None) => (None, crate::mcp::McpRuntimeStatus::disabled()),
+        Err(error) => {
+            tracing::error!(%error, "MCP listener could not start");
+            (None, crate::mcp::McpRuntimeStatus::failed(error))
+        }
+    };
+    *state.integrations.mcp_server.lock().await = server;
+    *state
+        .integrations
+        .mcp_status
+        .write()
+        .expect("MCP status lock") = status;
 }
 
 async fn start_osc_inbound(

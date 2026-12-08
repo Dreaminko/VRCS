@@ -984,7 +984,7 @@ pub(super) async fn network_capture_stop(State(state): State<CaptureContext>) ->
     }))
 }
 
-pub(super) async fn capture_start(
+pub(crate) async fn capture_start(
     State(state): State<CaptureContext>,
     input: Option<Json<crate::language_session::CaptureStartInput>>,
 ) -> ApiResult<Json<Value>> {
@@ -1098,7 +1098,7 @@ pub(super) async fn capture_start(
     })))
 }
 
-pub(super) async fn capture_stop(State(state): State<CaptureContext>) -> Json<Value> {
+pub(crate) async fn capture_stop(State(state): State<CaptureContext>) -> Json<Value> {
     if let Err(error) = state.capture.qwen_runtime.cancel_loading().await {
         tracing::warn!(%error, "could not cancel Qwen ASR startup");
     }
