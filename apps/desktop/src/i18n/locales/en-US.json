@@ -575,7 +575,9 @@
       },
       "settings": {
         "title": "Learning settings",
-        "description": "Configure default source/study and explanation languages and presets for AI analysis."
+        "description": "Configure default source/study and explanation languages and presets for AI analysis.",
+        "showOriginalSource": "Show original source after correction",
+        "showOriginalSourceDescription": "Display a collapsed read-only original capture below \"Translation at collection\" after correcting text."
       },
       "ai": {
         "title": "AI analysis",
@@ -619,6 +621,7 @@
         "mode": "Analysis type",
         "analyze": "Analyze",
         "reanalyze": "Analyze again",
+        "saveAndAnalyze": "Save & analyze",
         "analyzing": "Analyzing…",
         "repairing": "Formatting analysis…"
       },
@@ -685,7 +688,7 @@
         "appendDuplicate": "This card already contains those analysis sections.",
         "appendTruncated": "Appended analysis, truncated to fit the length limit.",
         "undoAppend": "Undo append",
-        "generateBreakdownWithAi": "Break down with AI",
+        "generateBreakdownWithAi": "AI breakdown",
         "blocks": {
           "reading": "Reading",
           "meaning": "Meaning",

@@ -9,6 +9,7 @@
 @import "./settings/controls.css";
 @import "./settings/audio.css";
 @import "./settings/integrations.css";
+@import "./settings/learning.css";
 @import "./settings/vr-overlay.css";
 @import "./settings/ocr.css";
 @import "./settings/vision.css";

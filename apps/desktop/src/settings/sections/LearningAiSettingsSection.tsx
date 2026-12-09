@@ -2,6 +2,7 @@ import { Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { DropdownField } from "../../shared/ui/DropdownField";
+import { PreferenceToggle } from "../SettingsControls";
 import { useLearningAiConfiguration } from "../../learning/hooks/useLearningAiConfiguration";
 import { LearningLanguagePresetField } from "../../learning/components/LearningLanguagePresetField";
 import type { Settings } from "../types";
@@ -47,6 +48,15 @@ export function LearningAiSettingsSection({ settings }: {
             onChange={ai.setExplanationLevel}
           />
         </div>
+      </div>
+      <div className="settings-toggle-list learning-settings-toggle">
+        <PreferenceToggle
+          title={t("learning.settings.showOriginalSource")}
+          description={t("learning.settings.showOriginalSourceDescription")}
+          checked={ai.preferences.showOriginalSource}
+          disabled={false}
+          onChange={ai.setShowOriginalSource}
+        />
       </div>
 
     </section>

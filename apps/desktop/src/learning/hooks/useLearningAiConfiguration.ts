@@ -63,6 +63,10 @@ export function useLearningAiConfiguration(settings?: Settings | null) {
     setExplanationLevel: (explanationLevel: string) => setPreferences((current) => ({
       ...current, explanationLevel: normalizeLearningLevel(explanationLevel),
     })),
+    setShowOriginalSource: (showOriginalSource: boolean) => setPreferences((current) => ({
+      ...current,
+      showOriginalSource,
+    })),
     cardTemplates: templates.cardTemplates,
     customCardTemplates: templates.customCardTemplates,
     customCardBlocks: templates.customCardBlocks,

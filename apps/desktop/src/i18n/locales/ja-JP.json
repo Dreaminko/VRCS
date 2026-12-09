@@ -575,7 +575,9 @@
       },
       "settings": {
         "title": "学習設定",
-        "description": "AI 分析のデフォルトの原文言語・説明言語とプリセットを設定します。"
+        "description": "AI 分析のデフォルトの原文言語・説明言語とプリセットを設定します。",
+        "showOriginalSource": "修正後に元のテキストを表示",
+        "showOriginalSourceDescription": "テキストを修正した後、「収集時の翻訳」の下に折りたたみ式の読み取り専用原文を表示します。"
       },
       "ai": {
         "title": "AI 分析",
@@ -619,6 +621,7 @@
         "mode": "分析方法",
         "analyze": "分析する",
         "reanalyze": "再分析",
+        "saveAndAnalyze": "保存して分析",
         "analyzing": "分析中…",
         "repairing": "形式を整えています…"
       },
@@ -685,7 +688,7 @@
         "appendDuplicate": "カードにはすでに該当する分析項目が含まれています。",
         "appendTruncated": "分析を追記しました（文字数上限を超えた分は省略されました）。",
         "undoAppend": "追記を取り消す",
-        "generateBreakdownWithAi": "AI で逐語分解して入力",
+        "generateBreakdownWithAi": "AI 逐語分解",
         "blocks": {
           "reading": "読み",
           "meaning": "意味",

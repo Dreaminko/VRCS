@@ -410,7 +410,6 @@ test("learning source and explanation language fields animate add, scroll, reord
     import { LearningLanguagePresetField } from './src/learning/components/LearningLanguagePresetField';
     import './src/styles.css';
     import './src/styles/settings.css';
-    import './src/styles/layout/learning-workspace.css';
     import './src/styles/responsive.css';
 
     await i18next.use(initReactI18next).init({

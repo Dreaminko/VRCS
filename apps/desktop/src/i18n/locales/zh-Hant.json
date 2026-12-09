@@ -575,7 +575,9 @@
       },
       "settings": {
         "title": "學習設定",
-        "description": "設定 AI 分析的預設原句語言與解釋語言及常用預設。"
+        "description": "設定 AI 分析的預設原句語言與解釋語言及常用預設。",
+        "showOriginalSource": "校正後顯示來源原文",
+        "showOriginalSourceDescription": "校正文字後，在「收集時譯文」下方顯示預設折疊的唯讀原始擷取文字。"
       },
       "ai": {
         "title": "AI 分析",
@@ -619,6 +621,7 @@
         "mode": "分析方式",
         "analyze": "開始分析",
         "reanalyze": "重新分析",
+        "saveAndAnalyze": "儲存並分析",
         "analyzing": "正在分析…",
         "repairing": "正在校準格式…"
       },
@@ -685,7 +688,7 @@
         "appendDuplicate": "目前卡片已包含對應分析區塊。",
         "appendTruncated": "已追加分析，超出字元上限部分已截斷。",
         "undoAppend": "復原追加",
-        "generateBreakdownWithAi": "AI 逐詞拆解並填入",
+        "generateBreakdownWithAi": "AI 逐詞拆解",
         "blocks": {
           "reading": "讀音",
           "meaning": "釋義",

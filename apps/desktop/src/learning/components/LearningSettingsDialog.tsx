@@ -2,6 +2,7 @@ import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { SettingsDialog } from "../../settings/components/SettingsDialog";
+import { PreferenceToggle } from "../../settings/SettingsControls";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { useLearningAiConfiguration } from "../hooks/useLearningAiConfiguration";
 import { CardTemplateLayoutEditor } from "./CardTemplateLayoutEditor";
@@ -80,6 +81,15 @@ export function LearningSettingsDialog({
                     { value: "advanced", label: t("learning.ai.levels.advanced") },
                   ]}
                   onChange={ai.setExplanationLevel}
+                />
+              </div>
+              <div className="settings-toggle-list learning-settings-toggle">
+                <PreferenceToggle
+                  title={t("learning.settings.showOriginalSource")}
+                  description={t("learning.settings.showOriginalSourceDescription")}
+                  checked={ai.preferences.showOriginalSource}
+                  disabled={false}
+                  onChange={ai.setShowOriginalSource}
                 />
               </div>
             </>

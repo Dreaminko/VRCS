@@ -43,6 +43,7 @@ export interface LearningPreferences {
   explainInLanguages: string[];
   explanationLanguage: string;
   explanationLevel: LearningLevel;
+  showOriginalSource: boolean;
   thinkingEnabled: boolean;
   reasoningControl: ReasoningSetting | null;
 }
@@ -55,6 +56,7 @@ const DEFAULT_PREFERENCES: LearningPreferences = {
   explainInLanguages: [],
   explanationLanguage: "ui",
   explanationLevel: "beginner",
+  showOriginalSource: true,
   thinkingEnabled: false,
   reasoningControl: null,
 };
@@ -105,6 +107,7 @@ export function readLearningPreferences(serialized: string | null): LearningPref
       explainInLanguages,
       explanationLanguage,
       explanationLevel: normalizeLearningLevel(parsed.explanationLevel),
+      showOriginalSource: parsed.showOriginalSource !== false,
       thinkingEnabled: parsed.thinkingEnabled === true,
       reasoningControl: readReasoningControl(parsed.reasoningControl),
     };
@@ -164,6 +167,7 @@ export function updateLearningPreferences(
     explainInLanguages,
     explanationLanguage,
     explanationLevel: updated.explanationLevel,
+    showOriginalSource: updated.showOriginalSource !== false,
   });
   if (next === serialized) return;
   window.localStorage.setItem(LEARNING_PREFERENCES_KEY, next);

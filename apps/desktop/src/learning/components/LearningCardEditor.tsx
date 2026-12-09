@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, CreditCard, LayoutTemplate, Plus, PlusCircle, RefreshCw, RotateCcw, Sparkles } from "lucide-react";
+import { Check, ChevronDown, CreditCard, LayoutTemplate, Plus, PlusCircle, RefreshCw, RotateCcw, WholeWord } from "lucide-react";
 
 import { prefersReducedMotion } from "../../app/app-motion";
 import {
@@ -444,7 +444,7 @@ export function LearningCardEditor({
               disabled={disabled || !workingText.trim()}
               onClick={() => void generateBreakdownWithAi()}
             >
-              {analyzing ? <RefreshCw className="learning-spin" size={14} /> : <Sparkles size={14} />}
+              {analyzing ? <RefreshCw className="learning-spin" size={14} /> : <WholeWord size={14} aria-hidden="true" />}
               {t(analyzing ? "learning.ai.analyzing" : "learning.card.generateBreakdownWithAi")}
             </button>
           )}

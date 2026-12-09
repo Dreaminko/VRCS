@@ -40,6 +40,7 @@ test("preserves saved language choices, AI configuration, and legacy detail leve
       defaultSpeakingLanguage: "auto",
       explainInLanguages: normalizedExplainIn ? [normalizedExplainIn] : [],
       explanationLevel: "intermediate",
+      showOriginalSource: true,
       thinkingEnabled: false,
       reasoningControl: null,
     });
@@ -138,6 +139,7 @@ test("keeps legacy bindings for import and clears only model fields after migrat
     explainInLanguages: ["zh-Hant", "ja"],
     explanationLanguage: "zh-Hant",
     explanationLevel: "advanced",
+    showOriginalSource: true,
   });
 });
 
@@ -287,4 +289,14 @@ test("keeps detected item language over mismatched defaultSpeakingLanguage and b
       source_translation_language: "en",
     },
   );
+});
+
+test("defaults showOriginalSource to true and persists toggle updates", (t) => {
+  mockWindow(t);
+  assert.equal(readLearningPreferences(null).showOriginalSource, true);
+  assert.equal(readLearningPreferences("{}").showOriginalSource, true);
+  updateLearningPreferences((current) => ({ ...current, showOriginalSource: false }));
+  assert.equal(readLearningPreferences(learningPreferencesSnapshot()).showOriginalSource, false);
+  updateLearningPreferences((current) => ({ ...current, showOriginalSource: true }));
+  assert.equal(readLearningPreferences(learningPreferencesSnapshot()).showOriginalSource, true);
 });

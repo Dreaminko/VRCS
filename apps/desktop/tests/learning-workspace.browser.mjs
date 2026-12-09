@@ -33,12 +33,13 @@ for (const scenario of scenarios) {
         import { initReactI18next } from 'react-i18next';
         import en from './src/i18n/locales/en-US.json';
         import zh from './src/i18n/locales/zh-CN.json';
+        import './src/styles.css';
+        import './src/styles/app-shell.css';
         import { LearningWorkspace } from './src/learning/components/LearningWorkspace';
         import { BottomDock } from './src/shell/BottomDock';
         import { updateLearningItemEdits } from './src/learning/learning-edits';
         import { applyInterfaceScale } from './src/app/interface-scale';
         import { updateReducedMotionPreference } from './src/app/app-motion';
-        import './src/styles.css';
         await i18next.use(initReactI18next).init({ lng: '${scenario.locale}', resources: {
           'en-US': { translation: en.translation }, 'zh-CN': { translation: zh.translation },
         } });
@@ -330,8 +331,9 @@ for (const scenario of scenarios) {
           const correctedText = '一緒に温かいお茶でも飲みませんか。';
           await input(document.querySelector('.learning-copy-section textarea'), correctedText);
           const beforeAnalysis = window.calls.length;
-          await click(button('learning.ai.analyze'));
+          await click(button('learning.ai.saveAndAnalyze'));
           check(window.calls.slice(beforeAnalysis).join(',') === 'text,analysis', 'Analysis saves corrected text before sending the request');
+          check(!document.querySelector('.learning-copy-section textarea'), 'Saving and analyzing closes the text editor');
           check(window.aiRequests.at(-1).working_text === correctedText && window.aiRequests.at(-1).task_type === 'contextual_word_explanation', 'The request uses the selected task and corrected text');
           check(button('learning.ai.analyzing')?.disabled && document.querySelector('.learning-task-actions .dropdown-trigger').disabled && [...document.querySelectorAll('.learning-focus-actions button')].every(element => element.disabled), 'Analysis controls prevent duplicate requests while loading');
           check(document.querySelector('.learning-ai-section [role=status]').textContent === t('learning.ai.analyzing') && visible(document.querySelector('.learning-analysis')), 'Analysis reports progress while retaining the current result');
@@ -341,7 +343,6 @@ for (const scenario of scenarios) {
           await click(button('learning.ai.focus.examples'));
           check(window.aiRequests.at(-1).task_type === 'contextual_word_explanation' && window.aiRequests.at(-1).focus === 'examples', 'Follow-up actions use the displayed analysis type');
           window.finishAnalysis(); await settle();
-          await click(button('learning.detail.saveWorkingText'));
           const captureTarget = document.querySelector('${scenario.capture === "segments" ? ".learning-analysis-segments" : scenario.capture === "examples" ? ".learning-analysis-examples" : ".learning-ai-section"}');
           detail().scrollTop += rect(captureTarget).top - rect(detail()).top - 12;
           await settle();

@@ -16,6 +16,7 @@ const preferences: LearningPreferences = {
   explainInLanguages: ["zh-Hans"],
   explanationLanguage: "zh-CN",
   explanationLevel: "intermediate",
+  showOriginalSource: true,
   thinkingEnabled: false,
   reasoningControl: null,
 };

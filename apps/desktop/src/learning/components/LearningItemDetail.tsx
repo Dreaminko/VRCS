@@ -184,11 +184,15 @@ export function LearningItemDetail({
     if (archived) return false;
     if (!workingTextDirty) return true;
     const saved = await workspace.updateWorkingText(item.id, workingText);
-    if (saved) workspace.editItem(item.id, { workingText: undefined });
+    if (saved) {
+      workspace.editItem(item.id, { workingText: undefined });
+      setEditing(false);
+    }
     return Boolean(saved);
   };
   const analyze = async (taskType: LearningTaskType, focus?: LearningAnalysisFocus) => {
     if (analysisDisabled || !await prepareWorkingText()) return;
+    setEditing(false);
     await workspace.analyze(item.id, taskType, focus, {
       speakingLanguage: languages.effectiveSpeakingLanguage,
       explanationLanguage: languages.explainInLanguage,
@@ -361,7 +365,7 @@ export function LearningItemDetail({
                 <p>{item.source_translation}</p>
               </div>
             )}
-            {workingText !== item.source_text && item.source_text !== item.source_translation && <details className="learning-disclosure">
+            {workspace.preferences.showOriginalSource !== false && workingText !== item.source_text && item.source_text !== item.source_translation && <details className="learning-disclosure">
               <summary>{t("learning.detail.viewSource")}<ChevronDown size={15} aria-hidden="true" /></summary>
               <div className="learning-disclosure-body">
                 <span className="learning-inline-hint">{t("learning.detail.sourceText")}</span>
@@ -459,9 +463,9 @@ export function LearningItemDetail({
                   onChange={(value) => setTask(value as LearningTaskType)}
                 />
               </div>
-              <button className={aiIsPrimary ? "primary-button" : "secondary-button"} type="button" aria-busy={analyzing} disabled={analysisDisabled} onClick={() => void analyze(task)}>
+              <button className={aiIsPrimary || (canUseAi && workingTextDirty) ? "primary-button" : "secondary-button"} type="button" aria-busy={analyzing} disabled={analysisDisabled} onClick={() => void analyze(task)}>
                 {analyzing && <RefreshCw className="learning-spin" size={15} />}
-                {t(analyzing ? "learning.ai.analyzing" : item.analysis?.task_type === task ? "learning.ai.reanalyze" : "learning.ai.analyze")}
+                {t(analyzing ? "learning.ai.analyzing" : workingTextDirty ? "learning.ai.saveAndAnalyze" : item.analysis?.task_type === task ? "learning.ai.reanalyze" : "learning.ai.analyze")}
               </button>
             </div>
             {!canUseAi && <div className="learning-ai-setup">
