@@ -8,6 +8,44 @@
 
 # Changelog
 
+## [0.5.0] - 2026-12-09
+
+#### Features & Improvements
+
+- **Built-in MCP server**: Added a Model Context Protocol (MCP) server supporting Streamable HTTP/SSE and `--mcp-stdio` transports, exposing VRCS context, subtitles, dictionary/translation tools, and protected settings patches. Added MCP Server settings with token authentication, granular permission controls, live runtime status, and one-click HTTP/Stdio client config snippets.
+- **Learning workflow & settings improvements**: Added a **Show original source after correction** toggle in Learning settings, streamlined edited-text analysis with a **Save & analyze** action that exits edit mode automatically, and refined the card editor toolbar and **AI breakdown** button.
+
+#### Bug Fixes & Improvements
+
+- **Live subtitles clearance above Chatbox input**: Kept live subtitles smoothly positioned above the Chatbox input bar so incoming subtitles are not obscured while composing messages.
+- **Standalone Learning settings styling**: Extracted learning settings and card template styles into a dedicated stylesheet so Learning settings render properly without opening the Learning workspace first.
+
+---
+
+#### 新功能与体验优化
+
+- **内置 MCP 服务**：新增支持 Streamable HTTP/SSE 与 `--mcp-stdio` 传输方式的 Model Context Protocol（MCP）服务，向外部 AI 客户端开放房间上下文、字幕、词典与翻译查询以及受保护的设置增量修改能力；在桌面端新增 MCP 服务设置卡片，支持 Token 鉴权、细粒度权限开关、实时运行状态与一键复制 HTTP／Stdio 客户端配置。
+- **学习工作区与设置体验优化**：在学习设置中新增 **校正后显示来源原文** 开关；优化文本校正后的分析流程，有未保存改动时自动显示 **保存并分析** 并在保存或分析后退出编辑态；同时精简卡片编辑器工具栏与 **AI 逐词拆解** 按钮布局。
+
+#### 问题修复与体验改进
+
+- **实时字幕为 Chatbox 输入栏让位**：优化实时字幕与 Chatbox 输入栏之间的布局避让，输入消息时字幕平滑上移，不再被输入框遮挡。
+- **学习设置独立样式加载**：将学习设置与卡片模板样式拆分为独立样式表，修复未进入学习工作区时直接打开学习设置可能缺少样式的问题。
+
+---
+
+#### 新機能と改善
+
+- **MCP サーバー内蔵**: Streamable HTTP/SSE および `--mcp-stdio` トランスポートに対応した Model Context Protocol（MCP）サーバーを追加し、ルーム状況・字幕・辞書／翻訳ツールおよび保護付き設定パッチを外部クライアントへ公開できるようにしました。デスクトップ設定にはトークン認証、権限ごとの切り替え、稼働状況表示、HTTP／Stdio クライアント設定のワンクリックコピーを追加しました。
+- **学習ワークスペースと設定の改善**: 学習設定に **修正後に元のテキストを表示** トグルを追加し、未保存の修正がある場合は **保存して分析** として表示して保存・分析開始時に編集モードを自動で閉じるようにしました。また、カードエディターのツールバーと **AI 逐語分解** ボタンのレイアウトを改善しました。
+
+#### 不具合修正と改善
+
+- **Chatbox 入力欄との字幕重なり解消**: リアルタイム字幕が Chatbox 入力欄の上へスムーズに退避するようにし、入力中も字幕が隠れないようにしました。
+- **学習設定の独立スタイル読み込み**: 学習設定およびカードテンプレートのスタイルを独立したスタイルシートへ分離し、学習ワークスペースを開く前に学習設定を表示しても正しく描画されるようにしました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.4.11...0.5.0](https://github.com/Dreaminko/VRCS/compare/0.4.11...0.5.0)
+
 ## [0.4.11] - 2026-12-07
 
 #### Features & Improvements
