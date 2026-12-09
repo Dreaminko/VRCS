@@ -1,13 +1,13 @@
 {
-  "version": "0.4.12-nightly.20261207",
-  "notes": "VRCS 0.4.12-nightly.20261207 Nightly (2026-12-07, `c2c8191`)\n\n### Features\n- **gpu**: add unified GPU discovery and device selection for local runtimes (`10b80cb`)\n\n### Fixes\n- **ci**: resolve Linux dead_code and clippy warnings (`3fb98dc`)\n- **ci**: gate Windows-only encode_png to avoid Linux dead_code error (`0eaf334`)\n- **core,desktop**: normalize same-language filtering and zh-Hant ASR output (`a259236`)\n\n### Improvements\n- implement Phase 1 quick-win optimizations across core, db, ocr, scan, vr and startup (`b893d99`)\n- **scan**: add AVX2 scan, tag-only AES-NI/PCLMULQDQ verifier, and player_audio hot-path optimizations (`d1f820c`)\n- **ocr**: tune ORT/bucketing/ctc_decode, offload VR stereo plane fit, pool staging textures, and speed up Vision PNG (`fd7e3a3`)\n- **audio**: add f32 mixed-radix Smart Turn FFT, PLaMo cache/tokenize fast-path, sharded Silero VAD, and zero-alloc DSP/SSE (`6112b96`)\n- **vr**: cache wrapped/rich text shaping, cull offscreen layout, batch D3D11 OCR cards, cache per-tick tracking, and isolate VR bridges (`7bd90cf`)\n- **core,ui**: add WAL read pool, zero-Value Yomitan streaming, lookup index/cache, zero-DOM JSON/WS, targeted gate wakeup, and React/Vite optimizations (`4e72288`)\n- **db,ocr**: tighten SQLite pool cache_size and DirectML OCR idle TTL for lower RAM/VRAM usage (`ed69716`)\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/43f9809ea528a7fd4f968a6a0b01b544504e024e...c2c819114439002c5dc3de8a11e12f0a64b02793)",
-  "pub_date": "2026-12-08T05:16:36.4556348Z",
+  "version": "0.4.12-nightly.20261208",
+  "notes": "VRCS 0.4.12-nightly.20261208 Nightly (2026-12-08, `f34c9a3`)\n\n### Features\n- **mcp**: add MCP server with HTTP/stdio transports and desktop settings (`7b0be7e`)\n\n### Fixes\n- **desktop**: keep live subtitles above the Chatbox input (`2d671a3`)\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/c2c819114439002c5dc3de8a11e12f0a64b02793...f34c9a3421c72ff305cf2ec0931c4525c4904293)",
+  "pub_date": "2026-12-09T02:14:15.9340543Z",
   "platforms": {
     "windows-x86_64-standard": {
-      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261207/VRCS-0.4.12-nightly.20261207-windows-x64.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL1ozQ0RiY2hjbUFxYlVyNmNNQTVOVXQvY0RwRHg1V0JoWFdxVWkyNDNraGY1dWh6cjF1eXVjbGJadzlwNWdpdFpOL3ZzSkpnRk9ITmJOZ3R1dk92VndFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NzA2OTkzCWZpbGU6VlJDU18wLjQuMTItbmlnaHRseS4yMDI2MTIwN194NjQtc2V0dXAuZXhlClBoNUZlZkJzRStweXJXZndlLzFNWDNXb2RDemFhUk1XUTU3eEU4YVluR0J4T3VxZk1COGx2VGt1M0Z4Z3V4NGFqTDFpNTV1NVZxc0pjQ2tDcThhN0RRPT0K"
+      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261208/VRCS-0.4.12-nightly.20261208-windows-x64.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL1FtQ0ZFVHI3UlBBc0NScGljMU5FZ0dValBWVUVaenllaFA3c2d5RVhwVGRwNFA0ZzJkY2RGQ0ZnMTN2MThXWmVmREtXMklPV2RSUUZ1Y3k0elFzNEFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NzgyNDUwCWZpbGU6VlJDU18wLjQuMTItbmlnaHRseS4yMDI2MTIwOF94NjQtc2V0dXAuZXhlCktXSjBrMzJRTG1MTEZIc2k0VENQaHpPNDBzd1M0S1lmbDNEK09BWncxUEc1Q2FjQlJ2a2t1T3U4YXBIRWNXbmwvWHRQT2dJaVE5U3U3RFVHUEZwY0N3PT0K"
     }
   },
-  "build_date": "2026-12-07",
-  "source_sha": "c2c819114439002c5dc3de8a11e12f0a64b02793"
+  "build_date": "2026-12-08",
+  "source_sha": "f34c9a3421c72ff305cf2ec0931c4525c4904293"
 }
