@@ -418,39 +418,53 @@ impl ModelAssets {
         let mut file = tokio::fs::File::create(temporary)
             .await
             .map_err(|error| format!("Could not create the OCR download file: {error}"))?;
-        let mut stream = response.bytes_stream();
-        let mut bytes = 0;
-        let mut digest = Sha256::new();
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|error| {
-                format!(
-                    "OCR model download was interrupted: {}",
-                    error.without_url()
-                )
-            })?;
-            bytes += chunk.len() as u64;
-            if bytes > asset.bytes {
-                return Err("OCR model download exceeds the expected size".into());
+        let download_result: Result<(), String> = async {
+            let mut stream = response.bytes_stream();
+            let mut bytes = 0;
+            let mut digest = Sha256::new();
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.map_err(|error| {
+                    format!(
+                        "OCR model download was interrupted: {}",
+                        error.without_url()
+                    )
+                })?;
+                bytes += chunk.len() as u64;
+                if bytes > asset.bytes {
+                    return Err("OCR model download exceeds the expected size".into());
+                }
+                digest.update(&chunk);
+                file.write_all(&chunk)
+                    .await
+                    .map_err(|error| format!("Could not write the OCR model download: {error}"))?;
+                self.add_progress(chunk.len() as u64);
             }
-            digest.update(&chunk);
-            file.write_all(&chunk)
+            file.flush()
                 .await
-                .map_err(|error| format!("Could not write the OCR model download: {error}"))?;
-            self.add_progress(chunk.len() as u64);
+                .map_err(|error| format!("Could not flush the OCR model download: {error}"))?;
+            if bytes != asset.bytes || format!("{:x}", digest.finalize()) != asset.sha256 {
+                return Err(format!(
+                    "OCR asset {} failed integrity verification",
+                    asset.name
+                ));
+            }
+            file.sync_all()
+                .await
+                .map_err(|error| format!("Could not save the OCR model download: {error}"))?;
+            Ok(())
         }
-        if bytes != asset.bytes || format!("{:x}", digest.finalize()) != asset.sha256 {
-            return Err(format!(
-                "OCR asset {} failed integrity verification",
-                asset.name
-            ));
+        .await;
+        if let Err(error) = download_result {
+            let _ = file.flush().await;
+            drop(file);
+            let _ = tokio::fs::remove_file(temporary).await;
+            return Err(error);
         }
-        file.sync_all()
-            .await
-            .map_err(|error| format!("Could not save the OCR model download: {error}"))?;
         drop(file);
-        tokio::fs::rename(temporary, path)
-            .await
-            .map_err(|error| format!("Could not install the OCR model download: {error}"))?;
+        if let Err(error) = tokio::fs::rename(temporary, path).await {
+            let _ = tokio::fs::remove_file(temporary).await;
+            return Err(format!("Could not install the OCR model download: {error}"));
+        }
         let modified = path.metadata().and_then(|meta| meta.modified()).ok();
         let mut cache = self.verified_cache.lock().expect("OCR cache lock");
         if let Some(modified) = modified {
@@ -836,6 +850,7 @@ mod tests {
                 .contains("integrity")
         );
         assert_eq!(std::fs::read(&path).unwrap(), b"previous");
+        assert!(!temporary.exists());
         corrupt.store(false, Ordering::Release);
         assets
             .download_file(&client, &asset, asset.url, &temporary, &path)
