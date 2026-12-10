@@ -1,0 +1,39 @@
+name: Localization / 界面翻译
+description: Report a translation error, missing key, or propose a new UI language / 反馈翻译错误、缺失词条或申请新增界面语言
+title: "[i18n]: "
+labels:
+  - localization
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Adding or updating a language in VRCS is a file-only contribution—you can also submit a PR directly following [docs/LOCALIZATION.md](https://github.com/Dreaminko/VRCS/blob/main/docs/LOCALIZATION.md).
+        在 VRCS 中新增或修改界面翻译仅需改动语言 JSON 文件，也欢迎直接参考翻译指南提交 PR。
+
+  - type: dropdown
+    id: type
+    attributes:
+      label: Request Type / 问题类型
+      options:
+        - Add a new language / 新增界面语言
+        - Fix or improve an existing translation / 修正或优化现有翻译
+        - Missing translation key or layout issue (truncation, RTL, etc.) / 缺失词条或界面布局问题（截断、RTL 等）
+    validations:
+      required: true
+
+  - type: input
+    id: locale
+    attributes:
+      label: Target Locale / 目标语言代码
+      description: Provide the BCP 47 locale code and native language name. / 填写 BCP 47 语言代码及本地语言名称。
+      placeholder: "e.g. zh-CN (简体中文) / ja-JP (日本語) / fr-FR (Français) / ko-KR (한국어)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Details & Screenshots / 具体说明或截图
+      description: Describe the UI location, current text vs. suggested text, or attach screenshots for truncation/layout issues. / 说明所在界面位置、当前文本与建议文本，或附上截断/布局截图。
+    validations:
+      required: true

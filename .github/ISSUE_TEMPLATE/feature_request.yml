@@ -1,0 +1,62 @@
+name: Feature Request / 功能建议
+description: Suggest a new feature, provider integration, or workflow improvement / 提交新功能想法、服务适配或体验改进建议
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea to make VRCS better? Please search [existing issues](https://github.com/Dreaminko/VRCS/issues) first to see if it has already been proposed.
+        欢迎提出功能建议！提交前请先搜索是否已有类似提案。
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Related Area / 所属模块
+      options:
+        - Audio capture & VAD / 音频采集与 VAD
+        - Local ASR (Qwen3) or Local Translation (PLaMo) / 本地识别或本地翻译
+        - Cloud ASR or Cloud Translation / 云端识别或云端翻译
+        - VR Overlay, Dashboard & Controller Input / VR 字幕、手腕覆盖层与仪表盘
+        - VRChat OSC, Chatbox & UniText / OSC、Chatbox 与 UniText
+        - OCR & Visual Q&A / OCR 与视觉问答
+        - Language Learning (Yomitan, Ask AI, Anki) / 语言学习（词典、Ask AI、Anki）
+        - Experimental VRChat Network Capture / 实验性 VRChat 网络采集
+        - Desktop UI, Settings & Updates / 桌面界面、设置与更新
+        - MCP Server / MCP 服务
+        - Other / 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use Case & Problem / 使用场景与痛点
+      description: Describe the problem you are trying to solve or the VRChat scenario where this would help. / 描述你在什么场景下遇到了什么不便或需求。
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution / 期望的方案
+      description: Describe how you envision this feature working. / 描述你期望该功能如何交互或工作。
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or References / 替代方案或参考资料（可选）
+      description: Mention any workarounds, related tools, API docs, or UI mockups. / 可补充现有变通方案、相关 API 文档或界面参考。
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribution / 参与意愿（可选）
+      options:
+        - label: I am willing to help implement or test this feature. / 我愿意协助开发或测试此功能。
+          required: false

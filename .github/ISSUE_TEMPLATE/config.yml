@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Discord Community / Discord 社区
+    url: https://discord.gg/aCDnfX7paC
+    about: Ask usage questions, share tips, or get community support on Discord. / 在 Discord 交流使用问题与经验。
+  - name: QQ Group / QQ 交流群
+    url: https://qm.qq.com/q/i9kOOxFn44
+    about: Join the QQ group for usage help and discussion. / 加入 QQ 群反馈日常使用问题与交流讨论。
+  - name: Localization Guide / 界面翻译指南
+    url: https://github.com/Dreaminko/VRCS/blob/main/docs/LOCALIZATION.md
+    about: Learn how to contribute a new UI language or update existing translations directly via PR. / 查看如何通过 PR 直接提交新语言或修正现有翻译。

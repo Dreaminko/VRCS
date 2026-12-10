@@ -1,0 +1,105 @@
+name: Bug Report / 问题反馈
+description: Report a bug, crash, or unexpected behavior in VRCS / 反馈程序错误、崩溃或异常行为
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug! Please search [existing issues](https://github.com/Dreaminko/VRCS/issues) first to avoid duplicates.
+        感谢反馈问题！提交前请先搜索已有 Issue，并注意**不要在日志或截图中暴露 API 密钥、私密对话或抓包文件**。
+
+  - type: input
+    id: version
+    attributes:
+      label: VRCS Version / 软件版本
+      description: Check in **Settings → About** (`设置 → 关于`), or provide the Nightly tag / source commit hash.
+      placeholder: "e.g. 0.5.0 / nightly-20261210 / commit abc1234"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform & Installation Method / 系统平台与安装方式
+      options:
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+        - Linux x86_64 (.deb)
+        - Linux x86_64 (.rpm)
+        - Linux x86_64 (AppImage)
+        - Linux x86_64 (AUR / vrcs-bin)
+        - Built from source / 源码构建
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area / 所属模块
+      options:
+        - Audio capture & VAD / 音频采集与 VAD
+        - Local ASR (Qwen3) or Local Translation (PLaMo) / 本地识别或本地翻译
+        - Cloud ASR or Cloud Translation / 云端识别或云端翻译
+        - VR Overlay, Dashboard & Controller Input / VR 字幕、手腕覆盖层与仪表盘
+        - VRChat OSC, Chatbox & UniText / OSC、Chatbox 与 UniText
+        - OCR & Visual Q&A / OCR 与视觉问答
+        - Language Learning (Yomitan, Ask AI, Anki) / 语言学习（词典、Ask AI、Anki）
+        - Experimental VRChat Network Capture / 实验性 VRChat 网络采集
+        - Desktop UI, Settings & Updates / 桌面界面、设置与更新
+        - MCP Server / MCP 服务
+        - Other / 其他
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment Details / 补充环境信息（可选）
+      description: GPU & driver (for Vulkan/DirectML), Linux distro & X11/Wayland compositor, SteamVR/OpenXR runtime, or ASR/translation provider.
+      placeholder: "e.g. RTX 4070 + Vulkan, SteamVR OpenXR / Arch Linux + niri Wayland"
+    validations:
+      required: false
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Problem Description / 问题描述
+      description: Clearly describe what happened and what you expected to happen. / 清晰描述实际现象与预期行为。
+      placeholder: "Actual behavior / 实际表现:\n\nExpected behavior / 预期表现:"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce / 复现步骤
+      description: List the steps needed to trigger the issue. / 列出稳定或偶发复现该问题的操作步骤。
+      placeholder: |
+        1. Open Settings → ...
+        2. Enable ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error Report, Logs & Screenshots / 错误报告、日志或截图（可选）
+      description: |
+        You can export diagnostics via **Settings → System → Debug → Export error report** or open logs via **Open log folder** (`设置 → 系统 → Debug → 导出错误报告 / 打开日志目录`).
+        Drag and drop screenshots or redacted log files here, or paste relevant log lines below.
+      placeholder: Paste relevant log lines or attach exported error report / screenshots here.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Pre-submission Checklist / 提交前确认
+      options:
+        - label: I have searched existing issues to confirm this is not a duplicate. / 我已搜索现有 Issue，确认未重复提交。
+          required: true
+        - label: I have removed any API keys, tokens, private transcripts, or raw network captures. / 我已移除 API 密钥、令牌、私密对话及原始抓包数据。
+          required: true
