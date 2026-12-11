@@ -1,13 +1,13 @@
 {
-  "version": "0.5.1-nightly.20261209",
-  "notes": "VRCS 0.5.1-nightly.20261209 Nightly (2026-12-09, `98dcec0`)\n\n### Features\n- **learning**: add original-source toggle, save-and-analyze flow, and standalone settings styles (`0269f05`)\n\n### Fixes\n- **ocr**: flush and remove temporary download file on error (`98dcec0`)\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/f34c9a3421c72ff305cf2ec0931c4525c4904293...98dcec0ded34a2b2744ff0efa2f020c5b6a18a9a)",
-  "pub_date": "2026-12-10T06:29:17.8626852Z",
+  "version": "0.5.1-nightly.20261210",
+  "notes": "VRCS 0.5.1-nightly.20261210 Nightly (2026-12-10, `a692e7d`)\n\n### Improvements\n- **contributing**: reorganize guide, fix outdated CI/Vulkan notes, and deduplicate Linux section (`d968ac2`)\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/98dcec0ded34a2b2744ff0efa2f020c5b6a18a9a...a692e7d643609d15e72cfd67c1186120ec46ad8f)",
+  "pub_date": "2026-12-11T08:27:36.7989716Z",
   "platforms": {
     "windows-x86_64-standard": {
-      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261209/VRCS-0.5.1-nightly.20261209-windows-x64.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL1ovaDNvOUNVNE0yY0pEV1JCYW1URkIvMkRpQzI1SVVoa1E5TjFNckJaeGRGZUJpR1RNQXVrRk5oVGtQcVowQ3l0dzd5LzZvcEZWN0hmcmo5UzMvYVFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODg0MTUyCWZpbGU6VlJDU18wLjUuMS1uaWdodGx5LjIwMjYxMjA5X3g2NC1zZXR1cC5leGUKYW44RzZoaWM0ZVQyTitSTFZRVm82aWgvaWVUMXVUaG9rVjZuYW03emtGZTlKalBHbmo3ZHQyN3B0NXJ1RzR1ckVXTlF0Q2x2UkRwbmtIUGtRVHNZRHc9PQo="
+      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261210/VRCS-0.5.1-nightly.20261210-windows-x64.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL1ZUV3dUY1VadGJpY2VmTmx2QndsM0V0RXdxYWpSZ1RSMVIxWTBuMEUxNm5vSDVXQ2dsZFNJaDBVcmtEV0ludDI0OXBLSWhucnRSU0NmZGM2blpjZWdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTc3NjUxCWZpbGU6VlJDU18wLjUuMS1uaWdodGx5LjIwMjYxMjEwX3g2NC1zZXR1cC5leGUKQmRadVpkVndRblo0R1gzaXB0Y1B6TEhHYUxlYm9iQUVzemNRajc4dVc3VERKY2ZtUzdRWHFjMDN6TEJpcWxMZzJxN0J1Q3cvaTdDM2RmcmJYN3BIQXc9PQo="
     }
   },
-  "build_date": "2026-12-09",
-  "source_sha": "98dcec0ded34a2b2744ff0efa2f020c5b6a18a9a"
+  "build_date": "2026-12-10",
+  "source_sha": "a692e7d643609d15e72cfd67c1186120ec46ad8f"
 }
