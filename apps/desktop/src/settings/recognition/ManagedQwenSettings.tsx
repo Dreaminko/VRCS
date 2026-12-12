@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { QwenModelRecord, QwenRuntimeStatus } from "../../providers/types";
 import { managedQwenModelLabel } from "../../providers/recognition-services";
 import type { Settings } from "../types";
-import { Select } from "../SettingsControls";
+import { PreferenceToggle, Select } from "../SettingsControls";
 import { formatBytes } from "../settings-derived";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import {
@@ -204,6 +204,13 @@ export function ManagedQwenSettings({
             )}
           />
         )}
+        <PreferenceToggle
+          title={t("settings.recognition.qwenKeepLoaded")}
+          description={t("settings.recognition.qwenKeepLoadedDescription")}
+          checked={draft.asr.managed_qwen.keep_loaded === true}
+          disabled={disabled}
+          onChange={(enabled) => onUpdateQwen("keep_loaded", enabled)}
+        />
       </div>
     </div>
     {runtime?.status === "ready" && runtime.device === "gpu" && runtime.device_name && (

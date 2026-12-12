@@ -1810,6 +1810,8 @@
         "qwenRuntimeUpdateAvailable": "llama.cpp ランタイムの更新があります（{{current}} → {{next}}）。更新して古いバージョンを置き換えてください。",
         "qwenRuntimeUpToDate": "llama.cpp ランタイム {{version}} はインストール済みで最新です。",
         "qwenCpuFallback": "GPU の読み込みに失敗したため、CPU に自動切り替えしました。",
+        "qwenKeepLoaded": "Qwen ASR を読み込んだままにする",
+        "qwenKeepLoadedDescription": "音声入力が長時間途切れても、ローカル音声認識モデルをメモリに保持します。",
         "qwenStatus": {
           "not_downloaded": "未ダウンロード",
           "downloading": "ダウンロード中",

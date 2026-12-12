@@ -1810,6 +1810,8 @@
         "qwenRuntimeUpdateAvailable": "偵測到 llama.cpp 執行階段版本更新（{{current}} → {{next}}），請更新以取代舊版本。",
         "qwenRuntimeUpToDate": "llama.cpp 執行階段 {{version}} 已安裝且為最新版本。",
         "qwenCpuFallback": "GPU 載入失敗，已自動切換至 CPU。",
+        "qwenKeepLoaded": "保持 Qwen ASR 已載入",
+        "qwenKeepLoadedDescription": "長時間沒有語音時，也將本機辨識模型保留在記憶體中。",
         "qwenStatus": {
           "not_downloaded": "尚未下載",
           "downloading": "下載中",

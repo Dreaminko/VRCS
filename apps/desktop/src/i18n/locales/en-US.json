@@ -1810,6 +1810,8 @@
         "qwenRuntimeUpdateAvailable": "A new llama.cpp runtime is available ({{current}} → {{next}}). Update to replace the older version.",
         "qwenRuntimeUpToDate": "llama.cpp runtime {{version}} is installed and up to date.",
         "qwenCpuFallback": "GPU loading failed. Switched to CPU automatically.",
+        "qwenKeepLoaded": "Keep Qwen ASR loaded",
+        "qwenKeepLoadedDescription": "Keep the local recognition model in memory during long pauses in audio.",
         "qwenStatus": {
           "not_downloaded": "Not downloaded",
           "downloading": "Downloading",

@@ -143,6 +143,12 @@ async fn idle_unload_releases_the_process_and_retains_the_capture_session() {
         });
     }
     runtime.schedule_idle_unload();
+    runtime.set_keep_loaded(true);
+    tokio::time::advance(super::IDLE_UNLOAD_TTL).await;
+    assert!(runtime.state.lock().await.child.is_some());
+    assert!(runtime.idle_unload.lock().unwrap().is_none());
+
+    runtime.set_keep_loaded(false);
     tokio::task::yield_now().await;
     tokio::time::advance(super::IDLE_UNLOAD_TTL).await;
     tokio::task::yield_now().await;

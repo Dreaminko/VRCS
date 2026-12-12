@@ -177,7 +177,9 @@ fn asr_config_runtime_changed(current: &AsrConfig, candidate: &AsrConfig) -> boo
     }
 
     if (current.backend == QWEN_MANAGED_BACKEND || candidate.backend == QWEN_MANAGED_BACKEND)
-        && current.managed_qwen != candidate.managed_qwen
+        && !current
+            .managed_qwen
+            .same_model_selection(&candidate.managed_qwen)
     {
         return true;
     }

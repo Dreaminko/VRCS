@@ -217,6 +217,9 @@ impl RuntimeAssembly {
             vrchat_log,
             room_context: room_context.clone(),
         });
+        capture_runtime
+            .qwen_runtime
+            .set_keep_loaded(effective.asr.managed_qwen.keep_loaded);
         let content_services = ContentServices::new(ContentServicesInput {
             db,
             db_read,

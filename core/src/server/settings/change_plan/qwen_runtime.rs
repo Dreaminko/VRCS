@@ -25,7 +25,10 @@ impl QwenRuntimeChange {
             stop: current.asr.backend == QWEN_MANAGED_BACKEND
                 && (model_directory_changed
                     || candidate.asr.backend != QWEN_MANAGED_BACKEND
-                    || current.asr.managed_qwen != candidate.asr.managed_qwen
+                    || !current
+                        .asr
+                        .managed_qwen
+                        .same_model_selection(&candidate.asr.managed_qwen)
                     || current.local_inference != candidate.local_inference),
             previous_gpu_preference: current.local_inference.gpu_preference.clone(),
         }
@@ -102,5 +105,19 @@ mod tests {
         candidate.asr.managed_qwen.device = "cpu".into();
         assert!(QwenRuntimeChange::between(&current, &candidate, false, false).stop);
         assert!(!QwenRuntimeChange::between(&current, &current, false, false).stop);
+    }
+
+    #[test]
+    fn changing_qwen_idle_policy_does_not_restart_recognition() {
+        let mut current = AppConfig::default();
+        current.asr.backend = QWEN_MANAGED_BACKEND.into();
+        let mut candidate = current.clone();
+        candidate.asr.managed_qwen.keep_loaded = true;
+        let change = QwenRuntimeChange::between(&current, &candidate, false, true);
+        assert!(!change.stop);
+        assert!(!change.preload);
+        assert!(
+            crate::server::capture::CaptureReloadPlan::between(&current, &candidate).is_empty()
+        );
     }
 }

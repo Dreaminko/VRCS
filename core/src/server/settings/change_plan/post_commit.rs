@@ -69,6 +69,10 @@ impl PostCommitUpdates {
             .config
             .gpu_catalog
             .set_global_preference(&candidate.local_inference.gpu_preference);
+        state
+            .capture
+            .qwen_runtime
+            .set_keep_loaded(candidate.asr.managed_qwen.keep_loaded);
         if self.local_translation_changed {
             state
                 .content

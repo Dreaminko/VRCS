@@ -88,6 +88,7 @@ pub(crate) struct QwenRuntime {
     startup: Mutex<()>,
     leases: Arc<AtomicUsize>,
     deferred_stop: Arc<AtomicBool>,
+    keep_loaded: Arc<AtomicBool>,
     idle_unload: StdMutex<Option<tokio::task::JoinHandle<()>>>,
     http: reqwest::Client,
     pub(crate) requests: crate::work_priority::Gate,
@@ -134,6 +135,7 @@ impl QwenRuntime {
             startup: Mutex::new(()),
             leases: Arc::new(AtomicUsize::new(0)),
             deferred_stop: Arc::new(AtomicBool::new(false)),
+            keep_loaded: Arc::new(AtomicBool::new(false)),
             idle_unload: StdMutex::new(None),
             requests: crate::work_priority::Gate::new(2, 32),
             http: crate::http_client_builder()
@@ -159,29 +161,39 @@ impl QwenRuntime {
     }
 
     fn schedule_idle_unload(&self) {
-        self.cancel_idle_unload();
+        let Ok(mut slot) = self.idle_unload.lock() else {
+            return;
+        };
+        if let Some(task) = slot.take() {
+            task.abort();
+        }
+        if self.keep_loaded.load(Ordering::Acquire) {
+            return;
+        }
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
             return;
         };
         let state = Arc::clone(&self.state);
         let leases = Arc::clone(&self.leases);
-        let task = handle.spawn(async move {
+        let keep_loaded = Arc::clone(&self.keep_loaded);
+        *slot = Some(handle.spawn(async move {
             tokio::time::sleep(IDLE_UNLOAD_TTL).await;
-            if leases.load(Ordering::Acquire) > 0 {
-                return;
-            }
             let mut state = state.lock().await;
-            if leases.load(Ordering::Acquire) == 0 && state.child.is_some() {
+            if !keep_loaded.load(Ordering::Acquire)
+                && leases.load(Ordering::Acquire) == 0
+                && state.child.is_some()
+            {
                 tracing::debug!(session = state.session, "Idle-unloading Qwen ASR runtime");
                 if let Err(error) = unload_runtime(&mut state).await {
                     tracing::warn!(%error, "Failed to idle-unload Qwen ASR runtime");
                 }
             }
-        });
-        if let Ok(mut slot) = self.idle_unload.lock() {
-            *slot = Some(task);
-        } else {
-            task.abort();
+        }));
+    }
+
+    pub(crate) fn set_keep_loaded(&self, enabled: bool) {
+        if self.keep_loaded.swap(enabled, Ordering::AcqRel) != enabled {
+            self.schedule_idle_unload();
         }
     }
 
