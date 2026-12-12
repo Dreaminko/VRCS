@@ -1,4 +1,5 @@
 mod app_updates;
+mod compact_lock;
 mod desktop_capture;
 mod desktop_ocr;
 mod desktop_vision;
@@ -632,7 +633,10 @@ fn compute_compact_window_resize(
 fn resize_compact_window(
     window: tauri::WebviewWindow,
     args: CompactWindowResizeArgs,
-) -> Result<CompactWindowResizeResult, String> {
+) -> Result<Option<CompactWindowResizeResult>, String> {
+    if compact_lock::is_locked(&window) {
+        return Ok(None);
+    }
     if !args.base_height.is_finite()
         || !args.chatbox_height.is_finite()
         || !args.previous_native_height.is_finite()
@@ -647,7 +651,7 @@ fn resize_compact_window(
         || !scale_factor.is_finite()
         || scale_factor <= 0.0
     {
-        return Ok(CompactWindowResizeResult {
+        return Ok(Some(CompactWindowResizeResult {
             width: COMPACT_WINDOW_MIN_WIDTH,
             height: args
                 .previous_native_height
@@ -657,7 +661,7 @@ fn resize_compact_window(
                 .base_height
                 .round()
                 .clamp(COMPACT_WINDOW_MIN_HEIGHT, COMPACT_WINDOW_MAX_HEIGHT),
-        });
+        }));
     }
     let current_width = f64::from(inner_size.width) / scale_factor;
     let current_height = f64::from(inner_size.height) / scale_factor;
@@ -686,7 +690,7 @@ fn resize_compact_window(
             .set_size(target_size)
             .map_err(|error| error.to_string())?;
     }
-    Ok(result)
+    Ok(Some(result))
 }
 
 #[tauri::command]
@@ -726,7 +730,9 @@ fn show_main_window(app: &tauri::AppHandle) {
         let _ = window.unminimize();
         let _ = window.show();
         reassert_compact_topmost(&window, "window_shown");
-        let _ = window.set_focus();
+        if !compact_lock::is_locked(&window) {
+            let _ = window.set_focus();
+        }
     }
 }
 
@@ -941,6 +947,7 @@ pub fn run() {
             app_updates::download_and_install_update,
             update_native_labels,
             set_compact_window_topmost,
+            compact_lock::configure_compact_lock,
             resize_compact_window,
             vr_overlay::vr_overlay_status,
             vr_overlay::vr_overlay_retry,
@@ -983,6 +990,8 @@ pub fn run() {
             desktop_vision::desktop_vision_close
         ])
         .setup(move |app| {
+            #[cfg(windows)]
+            app.manage(compact_lock::State::default());
             tracing::info!(
                 session_id = %app.state::<diagnostics::DiagnosticState>().session_id(),
                 version = %app.package_info().version,

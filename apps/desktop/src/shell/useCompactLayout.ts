@@ -12,8 +12,8 @@ import {
 } from "./compact-mode";
 import { latestCaptionsByTrack } from "./player-previews";
 import {
-  allocateLatestLines, COMPACT_FONT_PRESETS, fitRecentGroups,
-  type CompactFontSize, type CompactTextBudget,
+  allocateLatestLines, compactFontMetrics, fitRecentGroups,
+  type CompactTextBudget,
 } from "./compact-layout";
 
 export interface CompactGroup {
@@ -150,7 +150,7 @@ function useCandidateGroups(subtitles: Subtitle[], previews: LiveTranscription[]
 export function useCompactLayout({ subtitles, previews, fontSize, selectionTarget, transparentBackground, perPlayer = false, scrollStream = false }: {
   subtitles: Subtitle[];
   previews: LiveTranscription[];
-  fontSize: CompactFontSize;
+  fontSize: number;
   selectionTarget: SelectionTarget | null;
   transparentBackground: boolean;
   perPlayer?: boolean;
@@ -158,7 +158,7 @@ export function useCompactLayout({ subtitles, previews, fontSize, selectionTarge
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
-  const preset = COMPACT_FONT_PRESETS[fontSize];
+  const preset = compactFontMetrics(fontSize);
   const minLineHeight = Math.min(preset.originalLine, preset.translationLine);
   // A nonempty group takes at least one line. This only bounds DOM work.
   const [viewportLimit, setViewportLimit] = useState(() => Math.ceil(window.innerHeight / minLineHeight) + 1);

@@ -1,6 +1,7 @@
 import type { Subtitle } from "../subtitles/types";
 import type { LiveTranscription } from "../capture/types";
 import { subtitleSourceLanguage } from "../subtitles/player-history.ts";
+import { COMPACT_FONT_SIZE, normalizeCompactFontSize } from "./compact-layout.ts";
 
 export const COMPACT_WINDOW_SIZE = { width: 720, height: 160 } as const;
 export const COMPACT_PANEL_WINDOW_SIZE = { width: 720, height: 520 } as const;
@@ -8,9 +9,78 @@ export const COMPACT_WINDOW_MIN_WIDTH = 480;
 export const COMPACT_WINDOW_MAX_HEIGHT = 720;
 export const COMPACT_DISPLAY_MODE_KEY = "vrcs.compact-display-mode.v1";
 export const COMPACT_ALWAYS_ON_TOP_KEY = "vrcs.compact-always-on-top.v1";
+export const COMPACT_LOCK_SHORTCUT_KEY = "vrcs.compact-lock-shortcut.v1";
+export const DEFAULT_COMPACT_LOCK_SHORTCUT = "Ctrl+Alt+L";
+const COMPACT_FONT_SIZE_KEY = "vrcs.compact-font-size.v1";
+const COMPACT_POSITION_KEY = "vrcs.compact-position.v1";
 export const COMPACT_SCROLL_HISTORY_LIMIT = 50;
 
 export type CompactDisplayMode = "scroll" | "fixed";
+
+export interface CompactWindowPosition {
+  x: number;
+  y: number;
+}
+
+export function readCompactWindowPosition(): CompactWindowPosition | null {
+  try {
+    const value = JSON.parse(globalThis.localStorage?.getItem(COMPACT_POSITION_KEY) ?? "null");
+    return Number.isSafeInteger(value?.x) && Number.isSafeInteger(value?.y)
+      ? { x: value.x, y: value.y }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCompactWindowPosition({ x, y }: CompactWindowPosition): void {
+  try {
+    globalThis.localStorage?.setItem(COMPACT_POSITION_KEY, JSON.stringify({ x, y }));
+  } catch {
+    /* Storage is optional for compact mode. */
+  }
+}
+
+export function fitCompactWindowPosition(
+  position: CompactWindowPosition,
+  window: { width: number; height: number },
+  area: { position: CompactWindowPosition; size: { width: number; height: number } },
+): CompactWindowPosition {
+  const { x, y } = area.position;
+  return {
+    x: Math.round(Math.max(x, Math.min(position.x, x + area.size.width - window.width))),
+    y: Math.round(Math.max(y, Math.min(position.y, y + area.size.height - window.height))),
+  };
+}
+
+export function readCompactFontSize(): number {
+  try {
+    const stored = globalThis.localStorage?.getItem(COMPACT_FONT_SIZE_KEY);
+    return stored ? normalizeCompactFontSize(Number(stored)) : COMPACT_FONT_SIZE.default;
+  } catch {
+    return COMPACT_FONT_SIZE.default;
+  }
+}
+
+export function writeCompactFontSize(size: number): void {
+  try {
+    globalThis.localStorage?.setItem(COMPACT_FONT_SIZE_KEY, String(size));
+  } catch {
+    /* The current session can still use the chosen size. */
+  }
+}
+
+export function readCompactLockShortcut(): string {
+  try {
+    return globalThis.localStorage?.getItem(COMPACT_LOCK_SHORTCUT_KEY) || DEFAULT_COMPACT_LOCK_SHORTCUT;
+  } catch {
+    return DEFAULT_COMPACT_LOCK_SHORTCUT;
+  }
+}
+
+export function writeCompactLockShortcut(shortcut: string): void {
+  globalThis.localStorage.setItem(COMPACT_LOCK_SHORTCUT_KEY, shortcut);
+}
 
 export function parseCompactAlwaysOnTop(value: string | null | undefined): boolean {
   return value !== "false";

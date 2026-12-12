@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import { NATIVE_APP } from "../app/app-environment";
 import { runtimeApi } from "../core-client/runtime-api";
@@ -8,30 +9,43 @@ import {
   DEFAULT_INTERFACE_SCALE,
   readInterfaceScale,
 } from "../app/interface-scale";
-import type { CompactFontSize } from "./compact-layout";
+import { normalizeCompactFontSize } from "./compact-layout";
 import {
   clampCompactWindowHeight,
   compactWindowConstraints,
   COMPACT_WINDOW_SIZE,
   compactWindowSize,
+  fitCompactWindowPosition,
   readCompactAlwaysOnTop,
   readCompactDisplayMode,
+  readCompactFontSize,
+  readCompactLockShortcut,
+  readCompactWindowPosition,
   writeCompactAlwaysOnTop,
   writeCompactDisplayMode,
+  writeCompactFontSize,
+  writeCompactWindowPosition,
   type CompactDisplayMode,
   type CompactPanelState,
+  type CompactWindowPosition,
 } from "./compact-mode";
 
 export function useCompactWindow({
   alwaysOnTopAvailable,
+  desktopOs,
   clearErrorFrom,
   reportError,
 }: {
   alwaysOnTopAvailable?: boolean;
+  desktopOs?: string;
   clearErrorFrom: (source: string) => void;
   reportError: (reason: unknown, fallbackKey: string, source?: string) => void;
 }) {
   const [compact, setCompact] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [lockShortcut, setLockShortcut] = useState<string | null>(null);
+  const lockedRef = useRef(false);
+  const lockListenerRef = useRef<UnlistenFn | null>(null);
   const [displayMode, setDisplayMode] = useState<CompactDisplayMode>(() => readCompactDisplayMode());
   const toggleDisplayMode = useCallback(() => {
     setDisplayMode((previous) => {
@@ -40,7 +54,12 @@ export function useCompactWindow({
       return next;
     });
   }, []);
-  const [fontSize, setFontSize] = useState<CompactFontSize>("medium");
+  const [fontSize, setFontSizeState] = useState(readCompactFontSize);
+  const setFontSize = useCallback((size: number) => {
+    const next = normalizeCompactFontSize(size);
+    setFontSizeState(next);
+    writeCompactFontSize(next);
+  }, []);
   const [alwaysOnTop, setAlwaysOnTop] = useState<boolean>(() => readCompactAlwaysOnTop());
   const alwaysOnTopEnabledRef = useRef(alwaysOnTop);
   alwaysOnTopEnabledRef.current = alwaysOnTop;
@@ -59,8 +78,7 @@ export function useCompactWindow({
   const preCompactWindowRef = useRef<{
     width: number;
     height: number;
-    x?: number;
-    y?: number;
+    position?: CompactWindowPosition;
     maximized: boolean;
   } | null>(null);
   // null means a native adjustment was interrupted or only partially applied.
@@ -71,6 +89,38 @@ export function useCompactWindow({
   const autoCaptionHeightRef = useRef<number | null>(null);
   const heightRef = useRef<number>(COMPACT_WINDOW_SIZE.height);
   const nativeHeightRef = useRef<number>(COMPACT_WINDOW_SIZE.height);
+
+  const startLockShortcut = useCallback(async () => {
+    let unlisten: UnlistenFn | undefined;
+    try {
+      const os = desktopOs ?? (await runtimeApi.platformCapabilities())?.os;
+      if (os !== "windows") return;
+      const shortcut = readCompactLockShortcut();
+      unlisten = await listen<{ locked: boolean; error?: string }>("compact-lock-changed", ({ payload }) => {
+        lockedRef.current = payload.locked;
+        setLocked(payload.locked);
+        if (payload.error) reportError(payload.error, "errors.window.compactLock", "compactLock");
+        else clearErrorFrom("compactLock");
+      });
+      await invoke("configure_compact_lock", { shortcut });
+      lockListenerRef.current = unlisten;
+      setLockShortcut(shortcut);
+    } catch (reason) {
+      unlisten?.();
+      reportError(reason, "errors.window.compactLockShortcut", "compactLock");
+    }
+  }, [clearErrorFrom, desktopOs, reportError]);
+
+  const stopLockShortcut = useCallback(async () => {
+    if (!lockListenerRef.current) return;
+    await invoke("configure_compact_lock", { shortcut: null });
+    lockListenerRef.current();
+    lockListenerRef.current = null;
+    lockedRef.current = false;
+    setLocked(false);
+    setLockShortcut(null);
+    clearErrorFrom("compactLock");
+  }, [clearErrorFrom]);
 
   const rememberUserResize = useCallback((nativeHeight: number) => {
     // Apply only the user's delta, not temporary composer space or capped height.
@@ -86,11 +136,22 @@ export function useCompactWindow({
     if (!NATIVE_APP || !compact) return;
 
     let disposed = false;
+    let stopPositionTracking: UnlistenFn | undefined;
+    void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
+      if (disposed) return;
+      const unlisten = await getCurrentWindow().onMoved(({ payload }) => {
+        if (!disposed && compactModeRef.current && !lockedRef.current) {
+          writeCompactWindowPosition(payload);
+        }
+      });
+      if (disposed) unlisten();
+      else stopPositionTracking = unlisten;
+    }).catch((reason) => console.warn("Could not track compact window position", reason));
     let heightReadId = 0;
     const syncHeight = async () => {
       const task = panelTaskRef.current;
       const panelState = panelStateRef.current;
-      if (!compactModeRef.current || panelState === true || panelState === null || task?.running) return;
+      if (!compactModeRef.current || lockedRef.current || panelState === true || panelState === null || task?.running) return;
       const readId = ++heightReadId;
       try {
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
@@ -101,7 +162,7 @@ export function useCompactWindow({
         ]);
         // Read native geometry for delayed resize events, and discard reads
         // that overlap a panel adjustment, even if that task already finished.
-        if (disposed || readId !== heightReadId || !compactModeRef.current || panelStateRef.current !== panelState
+        if (disposed || readId !== heightReadId || !compactModeRef.current || lockedRef.current || panelStateRef.current !== panelState
           || task !== panelTaskRef.current || task?.running) return;
         rememberUserResize(innerSize.toLogical(scaleFactor).height);
       } catch (reason) {
@@ -122,6 +183,7 @@ export function useCompactWindow({
     window.addEventListener("resize", onResize);
     return () => {
       disposed = true;
+      stopPositionTracking?.();
       if (resizeFrame !== null) window.cancelAnimationFrame(resizeFrame);
       window.removeEventListener("resize", onResize);
     };
@@ -130,6 +192,7 @@ export function useCompactWindow({
   const resizeCompactWindow = useCallback((panelState: CompactPanelState): Promise<void> => {
     if (!compactModeRef.current) return Promise.resolve();
     requestedPanelStateRef.current = panelState;
+    if (lockedRef.current) return Promise.resolve();
     const currentTask = panelTaskRef.current;
     if (currentTask?.running) return currentTask.promise;
     const atTarget = (target: CompactPanelState) => panelStateRef.current === target
@@ -148,14 +211,14 @@ export function useCompactWindow({
     task.promise = (async () => {
       let failure: { reason: unknown } | undefined;
       try {
-        for (let attempt = 0; attempt < 4 && compactModeRef.current; attempt += 1) {
+        for (let attempt = 0; attempt < 4 && compactModeRef.current && !lockedRef.current; attempt += 1) {
           const target = requestedPanelStateRef.current;
           if (atTarget(target)) break;
           try {
             const syncUserHeight = panelStateRef.current !== true && panelStateRef.current !== null;
             const previousNativeHeight = nativeHeightRef.current;
             panelStateRef.current = null;
-            const result = await invoke<{ width: number; height: number; baseHeight: number }>(
+            const result = await invoke<{ width: number; height: number; baseHeight: number } | null>(
               "resize_compact_window",
               {
                 args: {
@@ -168,6 +231,8 @@ export function useCompactWindow({
               },
             );
             if (!compactModeRef.current) break;
+            // The native hotkey can lock the window before its event reaches this webview.
+            if (!result) break;
             if (syncUserHeight && result.baseHeight !== heightRef.current) {
               userHeightRef.current = result.baseHeight;
               autoCaptionHeightRef.current = null;
@@ -190,8 +255,15 @@ export function useCompactWindow({
     return task.promise;
   }, []);
 
+  useEffect(() => {
+    if (!compact || locked) return;
+    void resizeCompactWindow(requestedPanelStateRef.current).catch((reason) => {
+      reportError(reason, "errors.window.compactResize", "window");
+    });
+  }, [compact, locked, reportError, resizeCompactWindow]);
+
   const ensureCaptionHeight = useCallback(async (minimum: number) => {
-    if (!compactModeRef.current || requestedPanelStateRef.current === true) return;
+    if (!compactModeRef.current || lockedRef.current || requestedPanelStateRef.current === true) return;
     let target: number;
     if (minimum <= 0) {
       if (autoCaptionHeightRef.current === null) return;
@@ -225,12 +297,14 @@ export function useCompactWindow({
     const run = async (): Promise<boolean> => {
       if (compactModeRef.current === next) return true;
       const previousMode = compactModeRef.current;
+      const hadLockShortcut = lockListenerRef.current !== null;
       compactModeRef.current = next;
       try {
         if (!next) {
           // Stop new panel work immediately and let any issued native call finish
           // before restoring the main window. Its caller reports panel failures.
           await panelTaskRef.current?.promise.catch(() => undefined);
+          await stopLockShortcut();
         }
         await topmostTaskRef.current?.catch(() => undefined);
         if (!NATIVE_APP) {
@@ -244,33 +318,29 @@ export function useCompactWindow({
           return true;
         }
 
-        const { getCurrentWindow, LogicalPosition, LogicalSize } = await import(
+        const { availableMonitors, currentMonitor, getCurrentWindow, LogicalSize, PhysicalPosition } = await import(
           "@tauri-apps/api/window"
         );
         const appWindow = getCurrentWindow();
         const canTopmost = await resolveCanTopmost();
         if (next) {
           try {
-            const [maximized, innerSize, outerPosition, scaleFactor] = await Promise.all([
-              appWindow.isMaximized().catch(() => false),
+            const maximized = await appWindow.isMaximized().catch(() => false);
+            if (maximized) {
+              await appWindow.unmaximize().catch((reason) => console.warn("Failed to unmaximize compact window", reason));
+            }
+            const [innerSize, outerPosition, scaleFactor] = await Promise.all([
               appWindow.innerSize(),
               appWindow.outerPosition().catch(() => null),
               appWindow.scaleFactor(),
             ]);
-            if (maximized) {
-              preCompactWindowRef.current = { width: 1180, height: 760, maximized: true };
-              await appWindow.unmaximize().catch((reason) => console.warn("Failed to unmaximize compact window", reason));
-            } else {
-              const logicalSize = innerSize.toLogical(scaleFactor);
-              const logicalPos = outerPosition?.toLogical(scaleFactor);
-              preCompactWindowRef.current = {
-                width: Math.max(860, Math.round(logicalSize.width)),
-                height: Math.max(620, Math.round(logicalSize.height)),
-                x: logicalPos ? Math.round(logicalPos.x) : undefined,
-                y: logicalPos ? Math.round(logicalPos.y) : undefined,
-                maximized: false,
-              };
-            }
+            const logicalSize = innerSize.toLogical(scaleFactor);
+            preCompactWindowRef.current = {
+              width: Math.max(860, Math.round(logicalSize.width)),
+              height: Math.max(620, Math.round(logicalSize.height)),
+              position: outerPosition ?? undefined,
+              maximized,
+            };
           } catch {
             preCompactWindowRef.current = null;
           }
@@ -288,8 +358,33 @@ export function useCompactWindow({
           await appWindow.setSize(new LogicalSize(compactSize.width, compactSize.height));
           nativeHeightRef.current = compactSize.height;
           await appWindow.setResizable(true);
+          const savedPosition = readCompactWindowPosition();
+          if (savedPosition) {
+            try {
+              const [monitors, outerSize, currentScale] = await Promise.all([
+                availableMonitors(), appWindow.outerSize(), appWindow.scaleFactor(),
+              ]);
+              const savedMonitor = monitors.find(({ position, size }) =>
+                savedPosition.x >= position.x && savedPosition.x < position.x + size.width
+                && savedPosition.y >= position.y && savedPosition.y < position.y + size.height);
+              const targetMonitor = savedMonitor ?? await currentMonitor();
+              if (targetMonitor) {
+                const scale = targetMonitor.scaleFactor / currentScale;
+                const target = fitCompactWindowPosition(
+                  savedMonitor ? savedPosition : await appWindow.outerPosition(),
+                  { width: outerSize.width * scale, height: outerSize.height * scale },
+                  targetMonitor.workArea,
+                );
+                await appWindow.setPosition(new PhysicalPosition(target.x, target.y));
+              }
+            } catch (reason) {
+              console.warn("Could not restore compact window position", reason);
+            }
+          }
           setHeight(compactSize.height);
         } else {
+          const position = await appWindow.outerPosition().catch(() => null);
+          if (position) writeCompactWindowPosition(position);
           const saved = preCompactWindowRef.current;
           preCompactWindowRef.current = null;
           autoCaptionHeightRef.current = null;
@@ -297,12 +392,12 @@ export function useCompactWindow({
           if (canTopmost) await invoke("set_compact_window_topmost", { enabled: false });
           await appWindow.setResizable(true);
           await appWindow.setSizeConstraints({ minWidth: 860, minHeight: 620 });
-          await appWindow.setSize(new LogicalSize(saved?.width ?? 1180, saved?.height ?? 760));
-          if (saved?.x !== undefined && saved?.y !== undefined) {
-            await appWindow.setPosition(new LogicalPosition(saved.x, saved.y)).catch((reason) =>
+          if (saved?.position) {
+            await appWindow.setPosition(new PhysicalPosition(saved.position.x, saved.position.y)).catch((reason) =>
               console.warn("Failed to restore compact window position", reason),
             );
           }
+          await appWindow.setSize(new LogicalSize(saved?.width ?? 1180, saved?.height ?? 760));
           if (saved?.maximized) {
             await appWindow.maximize().catch((reason) =>
               console.warn("Failed to restore compact window maximization", reason),
@@ -316,9 +411,11 @@ export function useCompactWindow({
         await applyInterfaceScale(next ? DEFAULT_INTERFACE_SCALE : readInterfaceScale());
         setCompact(next);
         clearErrorFrom("window");
+        if (next) await startLockShortcut();
         return true;
       } catch (reason) {
         compactModeRef.current = previousMode;
+        if (hadLockShortcut && !lockListenerRef.current) await startLockShortcut();
         void applyInterfaceScale(previousMode ? DEFAULT_INTERFACE_SCALE : readInterfaceScale());
         reportError(
           reason,
@@ -331,7 +428,7 @@ export function useCompactWindow({
     const queued = modeTaskRef.current.then(run, run);
     modeTaskRef.current = queued;
     return queued;
-  }, [clearErrorFrom, reportError, resolveCanTopmost]);
+  }, [clearErrorFrom, reportError, resolveCanTopmost, startLockShortcut, stopLockShortcut]);
 
   const toggleAlwaysOnTop = useCallback(async (): Promise<boolean> => {
     if (topmostPendingRef.current) return false;
@@ -407,6 +504,8 @@ export function useCompactWindow({
 
   return useMemo(() => ({
     compact,
+    locked,
+    lockShortcut,
     displayMode,
     toggleDisplayMode,
     fontSize,
@@ -437,7 +536,10 @@ export function useCompactWindow({
     exitCompact,
     fontSize,
     height,
+    locked,
+    lockShortcut,
     resizeCompactWindow,
+    setFontSize,
     startCompactResize,
     toggleAlwaysOnTop,
     toggleCompactBackground,

@@ -33,24 +33,27 @@ test("compact controls use themed tooltips instead of native titles", {
       import {initReactI18next} from 'react-i18next';
       import locale from './src/i18n/locales/zh-CN.json';
       import {CompactView} from './src/shell/CompactView';
-      import {COMPACT_LAYOUT,COMPACT_FONT_PRESETS} from './src/shell/compact-layout';
+      import {COMPACT_LAYOUT,compactFontMetrics} from './src/shell/compact-layout';
       import {WindowChrome} from './src/shell/WindowChrome';
       import {ControlTooltip} from './src/shared/ui/ControlTooltip';
       import {applyInterfaceScale, INTERFACE_LAYOUT_CHANGE_EVENT} from './src/app/interface-scale';
       import './src/styles.css';
       await i18next.use(initReactI18next).init({lng:'zh-CN',resources:{'zh-CN':{translation:locale.translation}}});
-      const preset=COMPACT_FONT_PRESETS.medium;
+      const preset=compactFontMetrics(19);
       const layoutVariables={...Object.fromEntries(Object.entries(COMPACT_LAYOUT).map(([name,value])=>[
         '--compact-'+name.replace(/[A-Z]/g,letter=>'-'+letter.toLowerCase()),value+'px'])),
         '--compact-original-size':preset.original+'px','--compact-original-line':preset.originalLine+'px',
         '--compact-translation-size':preset.translation+'px','--compact-translation-line':preset.translationLine+'px'};
-      let setTransparent, setRunning, setMounted, setPerPlayer, setAlwaysOnTopDisabled;
+      let setTransparent, setRunning, setMounted, setPerPlayer, setAlwaysOnTopDisabled, setLocked;
       function Fixture(){
         const [transparent,updateTransparent]=useState(false), [running,updateRunning]=useState(false), [mounted,updateMounted]=useState(true), [perPlayer,updatePerPlayer]=useState(false), [displayMode,setDisplayMode]=useState('fixed'), [alwaysOnTop,setAlwaysOnTop]=useState(true), [alwaysOnTopDisabled,updateAlwaysOnTopDisabled]=useState(false);
+        const [fontSize,setFontSize]=useState(19), [locked,updateLocked]=useState(false);
         setTransparent=updateTransparent;setRunning=updateRunning;setMounted=updateMounted;setPerPlayer=updatePerPlayer;setAlwaysOnTopDisabled=updateAlwaysOnTopDisabled;
+        setLocked=updateLocked;
         return <><div className={'compact-root'+(transparent?' compact-root-transparent':'')} style={layoutVariables}>
         {mounted && <CompactView transparentBackground={transparent} onToggleBackground={()=>updateTransparent(value=>!value)} backgroundOpacity={75}
-          onBackgroundOpacityChange={()=>{}} fontSize="medium" onFontSizeChange={()=>{}}
+          onBackgroundOpacityChange={()=>{}} fontSize={fontSize} onFontSizeChange={setFontSize}
+          locked={locked} lockShortcut="Ctrl+Alt+L"
           alwaysOnTop={alwaysOnTop} alwaysOnTopDisabled={alwaysOnTopDisabled} onToggleAlwaysOnTop={()=>setAlwaysOnTop(value=>!value)}
           playerLimit={perPlayer?4:undefined} displayMode={perPlayer?displayMode:undefined} onToggleDisplayMode={perPlayer?()=>setDisplayMode(mode=>mode==='fixed'?'scroll':'fixed'):undefined}
           subtitles={[]} subtitleHistory={[]} selectionTarget={null} running={running} vrchatMuted={false}
@@ -72,7 +75,7 @@ test("compact controls use themed tooltips instead of native titles", {
         await tick();
         check(!document.querySelector('#root [title]'),'Compact and window controls must not expose native title tooltips');
         const controls=[...document.querySelectorAll('.compact-root [data-tooltip]')];
-        check(controls.length===9,'All compact controls, status and resize grip have custom hints');
+        check(controls.length===10,'All compact controls, status and resize grip have custom hints');
         for(const element of controls){
           over(element);await tick();check(!tooltip(),'Pointer tooltips wait before showing');
           await wait(()=>tooltip()?.textContent===element.dataset.tooltip);bounds();
@@ -101,8 +104,22 @@ test("compact controls use themed tooltips instead of native titles", {
         await hover(font);font.click();await wait(()=>document.querySelector('.compact-font-menu'));
         over(font);await new Promise(resolve=>setTimeout(resolve,220));
         check(!tooltip(),'Open menus suppress their trigger hints');
-        document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+        const fontInput=document.querySelector('#compact-font-size');
+        check(document.activeElement===fontInput,'Opening the font control focuses its numeric field');
+        const setFontInput=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+        setFontInput.call(fontInput,'60');fontInput.dispatchEvent(new Event('input',{bubbles:true}));
+        check(!fontInput.validity.valid,'Font values outside the supported range are rejected');
+        setFontInput.call(fontInput,'27');fontInput.dispatchEvent(new Event('input',{bubbles:true}));
+        await wait(()=>font.getAttribute('aria-label').includes('27 px'));
+        fontInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
         await wait(()=>!document.querySelector('.compact-font-menu'));font.blur();
+        const lock=document.querySelector('.compact-lock-status');
+        check(lock.dataset.locked==='false','Compact window shows an open lock by default');
+        setLocked(true);
+        await wait(()=>lock.dataset.locked==='true');
+        check(font.disabled && document.querySelector('.compact-resize-grip').hidden,'Locked mode disables compact editing controls');
+        setLocked(false);
+        await wait(()=>lock.dataset.locked==='false');
         const capture=document.querySelector('.compact-capture-button');
         await hover(capture);const oldLabel=tooltip().textContent;setRunning(true);
         await wait(()=>tooltip()?.textContent===capture.dataset.tooltip&&tooltip().textContent!==oldLabel);
@@ -132,7 +149,7 @@ test("compact controls use themed tooltips instead of native titles", {
         leave(document.querySelector('.compact-font-button'));await wait(()=>!tooltip());
         setTransparent(false);await wait(()=>document.querySelector('.compact-opacity-control'));
         setPerPlayer(true);await wait(()=>document.querySelector('.compact-display-mode-toggle'));
-        check(document.querySelectorAll('.compact-root [data-tooltip]').length===10,'Per-player mode adds the display mode toggle hint');
+        check(document.querySelectorAll('.compact-root [data-tooltip]').length===controls.length+1,'Per-player mode adds the display mode toggle hint');
         const modeToggle=document.querySelector('.compact-display-mode-toggle');
         check(!modeToggle.hasAttribute('title'),'Display mode toggle has no native title');
         await hover(modeToggle);

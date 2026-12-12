@@ -1,0 +1,119 @@
+#[cfg(windows)]
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+#[cfg(windows)]
+use tauri::{Emitter, Manager};
+
+#[cfg(windows)]
+use crate::desktop_capture::hotkey::{Action, Hotkey};
+
+#[cfg(windows)]
+#[derive(Default)]
+pub struct State {
+    hotkey: Mutex<Option<Hotkey>>,
+    locked: AtomicBool,
+}
+
+#[tauri::command]
+pub fn configure_compact_lock(
+    window: tauri::WebviewWindow,
+    shortcut: Option<String>,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        if window.label() != "main" {
+            return Err("Unsupported compact subtitle window".into());
+        }
+        let state = window.state::<State>();
+        let mut hotkey = state.hotkey.lock().unwrap();
+        if let Some(shortcut) = shortcut {
+            if hotkey.is_some() {
+                return Err("Compact subtitle shortcut is already registered".into());
+            }
+            let worker = Hotkey::new(window.app_handle().clone(), Action::CompactLock)?;
+            worker.register(shortcut)?;
+            *hotkey = Some(worker);
+        } else {
+            if state.locked.load(Ordering::Acquire) {
+                apply(&window, false)?;
+                state.locked.store(false, Ordering::Release);
+            }
+            hotkey.take();
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, shortcut);
+        Err("Compact subtitle locking requires Windows".into())
+    }
+}
+
+pub fn is_locked(window: &tauri::WebviewWindow) -> bool {
+    #[cfg(windows)]
+    {
+        window.label() == "main" && window.state::<State>().locked.load(Ordering::Acquire)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        false
+    }
+}
+
+#[cfg(windows)]
+pub fn toggle(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let state = app.state::<State>();
+    if state.hotkey.lock().unwrap().is_none() {
+        return;
+    }
+    let locked = is_locked(&window);
+    let event = match apply(&window, !locked) {
+        Ok(()) => {
+            state.locked.store(!locked, Ordering::Release);
+            serde_json::json!({ "locked": !locked })
+        }
+        Err(error) => {
+            tracing::warn!(%error, "Compact subtitle lock could not be changed");
+            serde_json::json!({ "locked": locked, "error": error })
+        }
+    };
+    let _ = window.emit("compact-lock-changed", event);
+}
+
+#[cfg(windows)]
+fn apply(window: &tauri::WebviewWindow, locked: bool) -> Result<(), String> {
+    use windows_sys::Win32::UI::{
+        Input::KeyboardAndMouse::SetActiveWindow,
+        WindowsAndMessaging::{GetForegroundWindow, SendMessageW, WM_CANCELMODE},
+    };
+
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?.0 as _;
+    window
+        .set_focusable(!locked)
+        .map_err(|error| error.to_string())?;
+    if let Err(error) = window.set_ignore_cursor_events(locked) {
+        let _ = window.set_focusable(locked);
+        return Err(error.to_string());
+    }
+    if let Err(error) = window.set_skip_taskbar(locked) {
+        let _ = window.set_ignore_cursor_events(!locked);
+        let _ = window.set_focusable(locked);
+        return Err(error.to_string());
+    }
+    if locked {
+        unsafe {
+            // A hotkey pressed from the game must leave its active window alone.
+            if GetForegroundWindow() == hwnd {
+                SendMessageW(hwnd, WM_CANCELMODE, 0, 0);
+                SetActiveWindow(std::ptr::null_mut());
+            }
+        }
+    }
+    Ok(())
+}

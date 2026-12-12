@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import { Check, Maximize2, MessageSquare, Mic, Pin, PinOff, Radar, ScrollText, Square, Users, X } from "lucide-react";
+import { Lock, LockOpen, Maximize2, MessageSquare, Mic, Pin, PinOff, Radar, ScrollText, Square, Users, X } from "lucide-react";
 
 import type { LookupOrigin, SelectionTarget } from "../app/app-types";
 import type { LiveTranscription } from "../capture/types";
@@ -11,23 +11,25 @@ import { useSpeakerIdentity } from "../subtitles/speaker-state";
 import { livePartialVisible, subtitleVisible } from "../subtitles/player-history";
 import { MessageSourceIcon } from "../subtitles/components/MessageSourceIcon";
 import { selectPlayerHistory, selectPlayerPreviews } from "./player-previews";
-import { compactLivePreview, type CompactDisplayMode } from "./compact-mode";
+import { COMPACT_WINDOW_SIZE, compactLivePreview, type CompactDisplayMode } from "./compact-mode";
 import { useBatchedPreview } from "../shared/hooks/streaming-preview";
 import { useDropdownMenuMotion } from "../shared/hooks/use-dropdown-menu-motion";
-import { playerCaptionMinimumHeight, type CompactFontSize, type CompactTextBudget } from "./compact-layout";
+import { COMPACT_FONT_SIZE, playerCaptionMinimumHeight, type CompactTextBudget } from "./compact-layout";
 import { useCompactLayout, type CompactGroup } from "./useCompactLayout";
 import { CompactBackgroundControls, CompactWindowIcon } from "./CompactBackgroundControls";
 
 const EMPTY_PREVIEWS: LiveTranscription[] = [];
 const EMPTY_FILTER: readonly string[] = [];
 
-export function CompactView({ transparentBackground, onToggleBackground, backgroundOpacity, onBackgroundOpacityChange, fontSize, onFontSizeChange, alwaysOnTop = true, alwaysOnTopDisabled = false, onToggleAlwaysOnTop, subtitles, subtitleHistory, playerName, selectionTarget, playerLimit, displayMode, onToggleDisplayMode, hiddenTracks = EMPTY_FILTER, hiddenSourceLanguages = EMPTY_FILTER, onCaptionHeight, running, vrchatMuted, captureDisabled, captureReason, networkCaptureVisible = false, networkCaptureRunning = false, networkCaptureDisabled = false, onNetworkCapture, chatboxOpen, chatboxDisabled, chatboxButtonRef, onChatbox, onSelect, onCapture, onRestore, onClose, onResize }: {
+export function CompactView({ transparentBackground, onToggleBackground, backgroundOpacity, onBackgroundOpacityChange, fontSize, onFontSizeChange, locked = false, lockShortcut, alwaysOnTop = true, alwaysOnTopDisabled = false, onToggleAlwaysOnTop, subtitles, subtitleHistory, playerName, selectionTarget, playerLimit, displayMode, onToggleDisplayMode, hiddenTracks = EMPTY_FILTER, hiddenSourceLanguages = EMPTY_FILTER, onCaptionHeight, running, vrchatMuted, captureDisabled, captureReason, networkCaptureVisible = false, networkCaptureRunning = false, networkCaptureDisabled = false, onNetworkCapture, chatboxOpen, chatboxDisabled, chatboxButtonRef, onChatbox, onSelect, onCapture, onRestore, onClose, onResize }: {
   transparentBackground: boolean;
   onToggleBackground: () => void;
   backgroundOpacity: number;
   onBackgroundOpacityChange: (value: number) => void;
-  fontSize: CompactFontSize;
-  onFontSizeChange: (size: CompactFontSize) => void;
+  fontSize: number;
+  onFontSizeChange: (size: number) => void;
+  locked?: boolean;
+  lockShortcut?: string | null;
   alwaysOnTop?: boolean;
   alwaysOnTopDisabled?: boolean;
   onToggleAlwaysOnTop?: () => void;
@@ -91,17 +93,11 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
   });
   const captionTracks = layout.visibleGroups.filter(group => group.source !== "chatbox").length;
   const minimumRows = captionTracks + Number(layout.visibleGroups.some(group => group.source === "chatbox"));
-  const wasParallelRef = useRef(false);
   useEffect(() => {
-    if (layout.frozen) return;
-    if (layout.parallel) {
-      wasParallelRef.current = true;
-      void onCaptionHeight?.(playerCaptionMinimumHeight(minimumRows, fontSize));
-    } else if (wasParallelRef.current) {
-      wasParallelRef.current = false;
-      void onCaptionHeight?.(0);
-    }
-  }, [layout.parallel, layout.frozen, minimumRows, fontSize, onCaptionHeight]);
+    if (locked || layout.frozen) return;
+    const minimum = playerCaptionMinimumHeight(layout.parallel ? minimumRows : 1, fontSize);
+    void onCaptionHeight?.(minimum > COMPACT_WINDOW_SIZE.height ? minimum : 0);
+  }, [layout.parallel, layout.frozen, minimumRows, fontSize, locked, onCaptionHeight]);
   const latest = layout.visibleGroups.at(-1);
   const visibleKeys = layout.visibleGroups.map(group => group.key).join("\0");
   const followingRef = useRef(true);
@@ -182,6 +178,9 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
   const alwaysOnTopLabel = alwaysOnTopDisabled
     ? t("platform.window_stacking_unavailable")
     : t(pinned ? "window.alwaysOnTopDisable" : "window.alwaysOnTopEnable");
+  const lockLabel = lockShortcut
+    ? t(locked ? "window.compactLocked" : "window.compactUnlocked", { shortcut: lockShortcut })
+    : undefined;
   return (
     <div className="compact-shell">
       <header className="compact-header" data-tauri-drag-region>
@@ -207,7 +206,7 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
               <CompactWindowIcon icon={fixedPlayerMode ? Users : ScrollText} />
             </button>
           )}
-          <CompactFontMenu value={fontSize} onChange={onFontSizeChange} />
+          <CompactFontMenu value={fontSize} onChange={onFontSizeChange} disabled={locked} />
           <CompactBackgroundControls transparentBackground={transparentBackground} onToggleBackground={onToggleBackground}
             opacity={backgroundOpacity} onOpacityChange={onBackgroundOpacityChange} />
           {onToggleAlwaysOnTop && (
@@ -223,6 +222,9 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
               <CompactWindowIcon icon={pinned ? Pin : PinOff} />
             </button>
           )}
+          {lockLabel && <span className="compact-lock-status" data-locked={locked} data-tooltip={lockLabel} role="status" aria-label={lockLabel}>
+            <CompactWindowIcon icon={locked ? Lock : LockOpen} />
+          </span>}
           <button type="button" aria-label={t("window.restore")} data-tooltip={t("window.restore")} onClick={onRestore}><CompactWindowIcon icon={Maximize2} /></button>
           <button className="compact-close-button" type="button" aria-label={t("window.close")} data-tooltip={t("window.close")} onClick={onClose}><CompactWindowIcon icon={X} /></button>
         </div>
@@ -275,7 +277,7 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
           </button>
         </div>
       </div>
-      <div className="compact-resize-grip" data-tooltip={t("window.resize")} onPointerDown={(event) => {
+      <div hidden={locked} className="compact-resize-grip" data-tooltip={t("window.resize")} onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return;
         event.preventDefault();
         event.stopPropagation();
@@ -290,73 +292,75 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
   );
 }
 
-const FONT_SIZES: CompactFontSize[] = ["small", "medium", "large"];
-const FONT_LABELS = { small: "window.subtitleFontSizeSmall", medium: "window.subtitleFontSizeMedium", large: "window.subtitleFontSizeLarge" } as const;
-
-function CompactFontMenu({ value, onChange }: { value: CompactFontSize; onChange: (size: CompactFontSize) => void }) {
+function CompactFontMenu({ value, onChange, disabled }: {
+  value: number;
+  onChange: (size: number) => void;
+  disabled: boolean;
+}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(String(value));
   const controlRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const { menuRef, mounted: menuMounted } = useDropdownMenuMotion(open);
-  const label = t("window.subtitleFontSizeCurrent", { size: t(FONT_LABELS[value]) });
-  const close = () => { setOpen(false); buttonRef.current?.focus({ preventScroll: true }); };
+  const label = t("window.subtitleFontSizeCurrent", { size: value });
 
   useLayoutEffect(() => {
-    if (open) menuRef.current?.querySelector<HTMLButtonElement>(`[data-size="${value}"]`)?.focus({ preventScroll: true });
-  }, [open, value]);
+    if (!open || !menuMounted) return;
+    inputRef.current?.focus({ preventScroll: true });
+    inputRef.current?.select();
+  }, [open, menuMounted]);
+
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
+
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
-      if (!controlRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-        buttonRef.current?.focus({ preventScroll: true });
-      }
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      setOpen(false);
-      buttonRef.current?.focus({ preventScroll: true });
+      if (!controlRef.current?.contains(event.target as Node)) setOpen(false);
     };
     document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape, true);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape, true);
-    };
+    return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
+
+  const show = () => {
+    setDraft(String(value));
+    setOpen(true);
+  };
 
   return (
     <div ref={controlRef} className="compact-font-control" onBlur={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
     }}>
-      <button ref={buttonRef} type="button" className="compact-font-button" aria-label={label} data-tooltip={label}
-        aria-haspopup="menu" aria-expanded={open} aria-controls={open ? "compact-font-menu" : undefined}
-        onClick={() => setOpen((previous) => !previous)} onKeyDown={(event) => {
-          if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setOpen(true); }
-        }}>Aa</button>
-      {menuMounted && <div ref={menuRef} id="compact-font-menu" className="compact-font-menu" role="menu" aria-label={t("window.subtitleFontSize")}
-        aria-hidden={!open || undefined} inert={!open || undefined}
+      <button ref={buttonRef} type="button" className="compact-font-button" aria-label={label} data-tooltip={open ? undefined : label}
+        aria-expanded={open} aria-controls={open ? "compact-font-menu" : undefined} disabled={disabled}
+        onClick={() => { if (open) setOpen(false); else show(); }}
         onKeyDown={(event) => {
-          const options = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? []);
-          const index = options.indexOf(document.activeElement as HTMLButtonElement);
-          let next: number;
-          if (event.key === "ArrowDown") next = (index + 1) % options.length;
-          else if (event.key === "ArrowUp") next = (index + options.length - 1) % options.length;
-          else if (event.key === "Home") next = 0;
-          else if (event.key === "End") next = options.length - 1;
-          else if (event.key === "Tab") { event.preventDefault(); close(); return; }
-          else return;
-          event.preventDefault();
-          options[next]?.focus();
-        }}>
-        {FONT_SIZES.map((size) => <button key={size} data-size={size} type="button" role="menuitemradio" aria-checked={value === size}
-          tabIndex={-1} onClick={() => { onChange(size); close(); }}>
-          <span>{t(FONT_LABELS[size])}</span>
-          {value === size && <Check size={14} aria-hidden="true" />}
-        </button>)}
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); show(); }
+        }}>Aa</button>
+      {menuMounted && <div ref={menuRef} id="compact-font-menu" className="compact-font-menu"
+        aria-hidden={!open || undefined} inert={!open || undefined}>
+        <label htmlFor="compact-font-size">{t("window.subtitleFontSize")}</label>
+        <div className="compact-font-input">
+          <input id="compact-font-size" ref={inputRef} type="number" inputMode="numeric" required
+            min={COMPACT_FONT_SIZE.min} max={COMPACT_FONT_SIZE.max} step={1} value={draft}
+            onChange={(event) => {
+              setDraft(event.currentTarget.value);
+              const next = event.currentTarget.valueAsNumber;
+              if (event.currentTarget.validity.valid && Number.isFinite(next)) onChange(next);
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" && event.key !== "Escape") return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (event.key === "Enter" && !event.currentTarget.reportValidity()) return;
+              setOpen(false);
+              buttonRef.current?.focus({ preventScroll: true });
+            }} />
+          <span aria-hidden="true">px</span>
+        </div>
       </div>}
     </div>
   );

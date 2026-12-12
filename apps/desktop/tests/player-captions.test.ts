@@ -98,8 +98,8 @@ test("VR captions keep waiting and failure notices without duplicating key acqui
 
 
 test("vertical caption height reserves names, both languages and all row gaps", () => {
-  const four = playerCaptionMinimumHeight(4, "medium");
+  const four = playerCaptionMinimumHeight(4, 19);
   assert.ok(four >= 340 && four < 400);
-  assert.ok(playerCaptionMinimumHeight(4, "large") > four);
-  assert.ok(playerCaptionMinimumHeight(2, "medium") < four);
+  assert.ok(playerCaptionMinimumHeight(4, 23) > four);
+  assert.ok(playerCaptionMinimumHeight(2, 19) < four);
 });

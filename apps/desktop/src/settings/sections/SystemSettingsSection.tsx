@@ -32,6 +32,8 @@ import type { AppUpdaterState } from "../../updates/useAppUpdater";
 import { ConversationTitleSettingsSection } from "./ConversationTitleSettingsSection";
 import { DebugSettingsSection } from "./DebugSettingsSection";
 import { CapabilityNotice, usePlatformCapabilities } from "../../core-client/capabilities";
+import { ShortcutField } from "../../shared/ui/ShortcutField";
+import { readCompactLockShortcut, writeCompactLockShortcut } from "../../shell/compact-mode";
 
 export function SystemSettingsSection({
   desktopPreferences,
@@ -74,6 +76,8 @@ export function SystemSettingsSection({
 }) {
   const { t } = useTranslation();
   const { core, desktop } = usePlatformCapabilities();
+  const [compactLockShortcut, setCompactLockShortcut] = useState(readCompactLockShortcut);
+  const [compactLockSaveFailed, setCompactLockSaveFailed] = useState(false);
   const reducedMotion = useSyncExternalStore(subscribeReducedMotionPreference, currentReducedMotionPreference);
   const [interfaceScaleText, setInterfaceScaleText] = useState(() => String(interfaceScale));
   const [playerIdText, setPlayerIdText] = useState(() => draft.vrchat_player_id ?? "");
@@ -259,6 +263,21 @@ export function SystemSettingsSection({
               </span>
             </div>
           </div>
+          {desktop?.os === "windows" && <>
+            <ShortcutField label={t("settings.system.compactLockShortcut")} value={compactLockShortcut}
+              onChange={(shortcut) => {
+                try {
+                  writeCompactLockShortcut(shortcut);
+                  setCompactLockShortcut(shortcut);
+                  setCompactLockSaveFailed(false);
+                } catch {
+                  setCompactLockSaveFailed(true);
+                }
+              }} />
+            {compactLockSaveFailed && <InlineAlert tone="error" role="alert">
+              {t("errors.window.compactLockSave")}
+            </InlineAlert>}
+          </>}
           <div className="settings-toggle-list">
             <PreferenceToggle
               title={t("settings.system.reduceMotion")}

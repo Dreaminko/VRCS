@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { ChatboxComposer } from "../chatbox/ChatboxComposer";
 import { ErrorBanner } from "./components/ErrorBanner";
 import { CompactView } from "../shell/CompactView";
-import { COMPACT_FONT_PRESETS, COMPACT_LAYOUT } from "../shell/compact-layout";
+import { compactFontMetrics, COMPACT_LAYOUT } from "../shell/compact-layout";
 import { COMPACT_WINDOW_MAX_HEIGHT } from "../shell/compact-mode";
 import { NATIVE_APP } from "./app-environment";
 import { prefersReducedMotion } from "./app-motion";
@@ -289,7 +289,7 @@ export function CompactEntry({
     chatbox.close();
     requestAnimationFrame(() => chatboxButtonRef.current?.focus());
   };
-  const preset = COMPACT_FONT_PRESETS[compact.fontSize];
+  const preset = compactFontMetrics(compact.fontSize);
   const playerLimit = settings.value?.audio.output.mode === "vrchat_players"
     ? settings.value.audio.output.player_audio?.max_visible_players ?? 4
     : undefined;
@@ -314,6 +314,8 @@ export function CompactEntry({
         onBackgroundOpacityChange={compact.setBackgroundOpacity}
         fontSize={compact.fontSize}
         onFontSizeChange={compact.setFontSize}
+        locked={compact.locked}
+        lockShortcut={compact.lockShortcut}
         alwaysOnTop={compact.alwaysOnTop}
         alwaysOnTopDisabled={compact.alwaysOnTopAvailable === false}
         onToggleAlwaysOnTop={() => void compact.toggleAlwaysOnTop()}
