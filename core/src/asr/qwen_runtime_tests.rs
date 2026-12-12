@@ -106,6 +106,56 @@ async fn explicit_stop_prevents_reconnecting_an_old_session() {
     );
 }
 
+#[cfg(any(windows, unix))]
+#[tokio::test(start_paused = true)]
+async fn idle_unload_releases_the_process_and_retains_the_capture_session() {
+    let runtime = QwenRuntime::new(std::path::PathBuf::new());
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = tokio::process::Command::new("ping.exe");
+        command.args(["-n", "30", "127.0.0.1"]);
+        command
+    };
+    #[cfg(unix)]
+    let mut command = {
+        let mut command = tokio::process::Command::new("sleep");
+        command.arg("30");
+        command
+    };
+    let child = command
+        .stdout(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    {
+        let mut state = runtime.state.lock().await;
+        state.session = 7;
+        state.status = "ready";
+        state.child = Some(child);
+        state.selection = Some(super::Selection {
+            executable: "unused".into(),
+            model: "unused.gguf".into(),
+            mmproj: "unused-mmproj.gguf".into(),
+            alias: "vrcs-qwen".into(),
+            device: "cpu".into(),
+            gpu_device: None,
+            effective_gpu: "auto".into(),
+        });
+    }
+    runtime.schedule_idle_unload();
+    tokio::task::yield_now().await;
+    tokio::time::advance(super::IDLE_UNLOAD_TTL).await;
+    tokio::task::yield_now().await;
+    let task = runtime.idle_unload.lock().unwrap().take().unwrap();
+    task.await.unwrap();
+
+    let state = runtime.state.lock().await;
+    assert_eq!(state.session, 7);
+    assert_eq!(state.selection.as_ref().unwrap().alias, "vrcs-qwen");
+    assert_eq!(state.status, "not_loaded");
+    assert!(state.child.is_none());
+}
+
 #[tokio::test]
 #[ignore = "requires staged llama.cpp runtime, verified Qwen model package, and models/qwen-asr/jfk.wav"]
 async fn real_managed_qwen_transcribes_both_channels_and_recovers_after_exit() {

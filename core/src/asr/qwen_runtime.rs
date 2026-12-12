@@ -171,11 +171,11 @@ impl QwenRuntime {
                 return;
             }
             let mut state = state.lock().await;
-            if leases.load(Ordering::Acquire) == 0
-                && state.child.is_some()
-                && let Err(error) = stop_session(&mut state).await
-            {
-                tracing::warn!(%error, "Failed to idle-unload Qwen ASR runtime");
+            if leases.load(Ordering::Acquire) == 0 && state.child.is_some() {
+                tracing::debug!(session = state.session, "Idle-unloading Qwen ASR runtime");
+                if let Err(error) = unload_runtime(&mut state).await {
+                    tracing::warn!(%error, "Failed to idle-unload Qwen ASR runtime");
+                }
             }
         });
         if let Ok(mut slot) = self.idle_unload.lock() {
@@ -721,7 +721,14 @@ async fn stop_child(state: &mut RuntimeState) -> Result<(), String> {
 async fn stop_session(state: &mut RuntimeState) -> Result<(), String> {
     state.session = state.session.wrapping_add(1);
     state.selection = None;
+    unload_runtime(state).await
+}
+
+// Idle unload releases the model while existing recognition workers can still
+// reconnect the same selection. Explicit stop also invalidates those workers.
+async fn unload_runtime(state: &mut RuntimeState) -> Result<(), String> {
     state.status = "not_loaded";
+    state.error = None;
     state.device = None;
     state.device_name = None;
     state.fallback = None;
