@@ -1122,8 +1122,8 @@
           "stereo": "叠加显示"
         },
         "device": "本地 OCR 推理设备",
-        "keepLoaded": "保持本地 OCR 模型已加载",
-        "keepLoadedDescription": "长时间未执行扫描时，也将本地 OCR 模型保留在内存中。",
+        "keepLoaded": "空闲时保持本地 OCR 模型加载",
+        "keepLoadedDescription": "长时间未扫描时，也将本地 OCR 模型保留在内存中。",
         "useVisionModel": "使用视觉模型",
         "useVisionModelDescription": "使用多模态大语言模型直接完成 OCR 文本识别与翻译。",
         "visionModel": "视觉识别模型",
