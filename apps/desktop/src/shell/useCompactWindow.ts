@@ -105,6 +105,7 @@ export function useCompactWindow({
       await invoke("configure_compact_lock", { shortcut });
       lockListenerRef.current = unlisten;
       setLockShortcut(shortcut);
+      clearErrorFrom("compactLock");
     } catch (reason) {
       unlisten?.();
       reportError(reason, "errors.window.compactLockShortcut", "compactLock");
@@ -112,7 +113,10 @@ export function useCompactWindow({
   }, [clearErrorFrom, desktopOs, reportError]);
 
   const stopLockShortcut = useCallback(async () => {
-    if (!lockListenerRef.current) return;
+    if (!lockListenerRef.current) {
+      clearErrorFrom("compactLock");
+      return;
+    }
     await invoke("configure_compact_lock", { shortcut: null });
     lockListenerRef.current();
     lockListenerRef.current = null;
