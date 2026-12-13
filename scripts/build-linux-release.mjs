@@ -330,8 +330,11 @@ async function bundleAndCollectAsync({ config, sourceBin, channel, outputPath, d
     ...(signed && channel === "appimage" ? [] : ["--no-sign"]),
   ], { env: { ...env, CARGO_TARGET_DIR: channelTargetRoot } });
   const suffix = { deb: ".deb", rpm: ".rpm", appimage: ".AppImage" }[channel];
-  const packages = files(bundleDirectory).filter((path) => path.endsWith(suffix) && !path.endsWith(".src.rpm"));
-  if (packages.length !== 1) throw new Error(`Expected exactly one ${channel} package`);
+  // tauri-bundler writes the final package directly under bundle/<channel>/ and may stage helper AppImages under tools/.
+  const packages = readdirSync(bundleDirectory, { withFileTypes: true })
+    .filter((item) => !item.isDirectory() && item.name.endsWith(suffix) && !item.name.endsWith(".src.rpm"))
+    .map((item) => join(bundleDirectory, item.name));
+  if (packages.length !== 1) throw new Error(`Expected exactly one ${channel} package, found ${packages.length}`);
   rmSync(`${outputPath}.sig`, { force: true });
   copyFileSync(packages[0], outputPath);
   if (channel === "appimage" && signed) copyFileSync(`${packages[0]}.sig`, `${outputPath}.sig`);
