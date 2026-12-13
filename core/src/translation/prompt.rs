@@ -405,8 +405,14 @@ mod tests {
 
         for other in ["zh-Hans", "yue-Hant", "en"] {
             let prompt = builder.build(Some("en"), other, &[], "hello");
-            assert!(!prompt.instructions.contains("Traditional Chinese"), "{other}");
-            assert!(!prompt.instructions.contains("do not use Cantonese"), "{other}");
+            assert!(
+                !prompt.instructions.contains("Traditional Chinese"),
+                "{other}"
+            );
+            assert!(
+                !prompt.instructions.contains("do not use Cantonese"),
+                "{other}"
+            );
         }
     }
 }
