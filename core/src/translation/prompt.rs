@@ -44,6 +44,12 @@ pub struct TranslationContextEntry {
     pub speaker: Option<SpeakerIdentity>,
 }
 
+pub(crate) fn traditional_chinese_guidance(target_language: &str) -> Option<&'static str> {
+    crate::language_detect::is_traditional_chinese_locale(target_language).then_some(
+        "When translating into Traditional Chinese, use Traditional Chinese characters strictly and prefer natural Taiwan/Hong Kong vocabulary and phrasing over Mainland Simplified Chinese idioms.",
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuiltTranslationPrompt {
     pub instructions: String,
@@ -100,6 +106,12 @@ impl<'a> TranslationPromptBuilder<'a> {
         )
         .trim()
         .to_owned();
+        if let Some(guidance) = traditional_chinese_guidance(target_language) {
+            if !instructions.is_empty() {
+                instructions.push('\n');
+            }
+            instructions.push_str(guidance);
+        }
         if let Some(room) = self.room_context.filter(|room| !room.is_empty()) {
             instructions.push_str(&format_room_context(room));
         }
@@ -378,5 +390,21 @@ mod tests {
         assert!(prompt.instructions.contains("\"{glossary} Bar\""));
         assert!(!prompt.instructions.contains("usr_"));
         assert!(!prompt.instructions.contains("track-1"));
+    }
+
+    #[test]
+    fn traditional_chinese_target_adds_tw_hk_phrasing_guidance() {
+        let config = TranslationPromptConfig::default();
+        let builder = TranslationPromptBuilder::new(&config);
+
+        let hant = builder.build(Some("en"), "zh-Hant", &[], "hello");
+        assert!(hant.instructions.contains("Traditional Chinese"));
+        assert!(hant.instructions.contains("Taiwan/Hong Kong"));
+
+        let hans = builder.build(Some("en"), "zh-Hans", &[], "hello");
+        assert!(!hans.instructions.contains("Taiwan/Hong Kong"));
+
+        let en = builder.build(Some("ja"), "en", &[], "こんにちは");
+        assert!(!en.instructions.contains("Taiwan/Hong Kong"));
     }
 }

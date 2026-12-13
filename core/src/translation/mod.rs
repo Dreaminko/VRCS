@@ -32,7 +32,7 @@ pub(crate) use plamo::{
     supports_language as plamo_supports_language,
 };
 pub(crate) use plamo_runtime::PlamoRuntime;
-pub(crate) use prompt::RoomTranslationContext;
+pub(crate) use prompt::{RoomTranslationContext, traditional_chinese_guidance};
 pub use prompt::{TranslationContextEntry, TranslationPromptBuilder};
 
 #[derive(Debug, Clone, PartialEq)]
