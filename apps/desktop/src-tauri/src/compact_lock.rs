@@ -27,7 +27,10 @@ pub fn configure_compact_lock(
             return Err("Unsupported compact subtitle window".into());
         }
         let state = window.state::<State>();
-        let mut hotkey = state.hotkey.lock().unwrap();
+        let mut hotkey = state
+            .hotkey
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         if let Some(shortcut) = shortcut {
             if hotkey.is_some() {
                 return Err("Compact subtitle shortcut is already registered".into());
@@ -69,10 +72,14 @@ pub fn toggle(app: &tauri::AppHandle) {
         return;
     };
     let state = app.state::<State>();
-    if state.hotkey.lock().unwrap().is_none() {
+    let hotkey = state
+        .hotkey
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    if hotkey.is_none() {
         return;
     }
-    let locked = is_locked(&window);
+    let locked = state.locked.load(Ordering::Acquire);
     let event = match apply(&window, !locked) {
         Ok(()) => {
             state.locked.store(!locked, Ordering::Release);
@@ -83,7 +90,32 @@ pub fn toggle(app: &tauri::AppHandle) {
             serde_json::json!({ "locked": locked, "error": error })
         }
     };
+    drop(hotkey);
     let _ = window.emit("compact-lock-changed", event);
+}
+
+pub fn reset(app: &tauri::AppHandle) {
+    #[cfg(windows)]
+    {
+        let Some(state) = app.try_state::<State>() else {
+            return;
+        };
+        let mut hotkey = state
+            .hotkey
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if state.locked.swap(false, Ordering::AcqRel)
+            && let Some(window) = app.get_webview_window("main")
+            && let Err(error) = apply(&window, false)
+        {
+            tracing::warn!(%error, "Compact subtitle lock reset failed");
+        }
+        hotkey.take();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+    }
 }
 
 #[cfg(windows)]

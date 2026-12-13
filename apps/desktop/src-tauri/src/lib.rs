@@ -780,6 +780,7 @@ pub(crate) fn prepare_for_exit(app: &tauri::AppHandle) {
     if EXIT_PREPARED.swap(true, Ordering::AcqRel) {
         return;
     }
+    compact_lock::reset(app);
     app.state::<desktop_ocr::Manager>().stop();
     app.state::<desktop_vision::Manager>().stop();
     let vr_stopped = app.state::<vr_overlay::Manager>().stop();
@@ -1110,9 +1111,12 @@ pub fn run() {
         .on_page_load(|webview, payload| {
             if webview.label() == "main"
                 && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
-                && let Some(manager) = webview.app_handle().try_state::<vr_overlay::Manager>() {
+            {
+                compact_lock::reset(webview.app_handle());
+                if let Some(manager) = webview.app_handle().try_state::<vr_overlay::Manager>() {
                     manager.revoke_controls();
                 }
+            }
         })
         .on_window_event(|window, event| {
             #[cfg(all(windows, debug_assertions, feature = "vr-preview"))]
@@ -1135,6 +1139,7 @@ pub fn run() {
                 }
             if window.label() == "main" {
                 if matches!(event, WindowEvent::Destroyed) {
+                    compact_lock::reset(window.app_handle());
                     window
                         .app_handle()
                         .state::<vr_overlay::Manager>()
