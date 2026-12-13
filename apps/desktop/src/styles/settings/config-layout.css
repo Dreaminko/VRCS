@@ -51,3 +51,9 @@
 .recognition-config-fields > * { min-width: 0; }
 .recognition-config-fields .field > small { overflow-wrap: anywhere; }
 .vad-smart-turn-setting { grid-column: 1 / -1; }
+.qwen-keep-loaded-setting { grid-column: 1 / -1; }
+.qwen-keep-loaded-setting > .settings-toggle-row {
+  min-height: 0;
+  justify-content: space-between;
+  padding: 8px 0 0;
+}

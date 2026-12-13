@@ -204,13 +204,15 @@ export function ManagedQwenSettings({
             )}
           />
         )}
-        <PreferenceToggle
-          title={t("settings.recognition.qwenKeepLoaded")}
-          description={t("settings.recognition.qwenKeepLoadedDescription")}
-          checked={draft.asr.managed_qwen.keep_loaded === true}
-          disabled={disabled}
-          onChange={(enabled) => onUpdateQwen("keep_loaded", enabled)}
-        />
+        <div className="qwen-keep-loaded-setting">
+          <PreferenceToggle
+            title={t("settings.recognition.qwenKeepLoaded")}
+            description={t("settings.recognition.qwenKeepLoadedDescription")}
+            checked={draft.asr.managed_qwen.keep_loaded === true}
+            disabled={disabled}
+            onChange={(enabled) => onUpdateQwen("keep_loaded", enabled)}
+          />
+        </div>
       </div>
     </div>
     {runtime?.status === "ready" && runtime.device === "gpu" && runtime.device_name && (
