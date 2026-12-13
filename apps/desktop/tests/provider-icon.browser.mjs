@@ -15,7 +15,7 @@ const browser = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], pro
     join(root, "Microsoft/Edge/Application/msedge.exe"),
   ]).find(existsSync);
 
-test("api management rows render lobe brand marks for light and dark themes", {
+test("api management rows render local SVG brand marks for light and dark themes", {
   timeout: 45000, skip: !browser && "No installed Chrome or Edge executable was found.",
 }, async () => {
   const bundle = await build({

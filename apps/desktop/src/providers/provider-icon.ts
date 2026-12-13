@@ -1,40 +1,42 @@
-import type { IconType } from "@lobehub/icons/es/types";
-import AlibabaCloud from "@lobehub/icons/es/AlibabaCloud/components/Color";
-import DeepL from "@lobehub/icons/es/DeepL/components/Color";
-import DeepSeek from "@lobehub/icons/es/DeepSeek/components/Color";
-import Gemini from "@lobehub/icons/es/Gemini/components/Color";
-import Groq from "@lobehub/icons/es/Groq/components/Mono";
-import LmStudio from "@lobehub/icons/es/LmStudio/components/Mono";
-import Microsoft from "@lobehub/icons/es/Microsoft/components/Color";
-import Ollama from "@lobehub/icons/es/Ollama/components/Mono";
-import OpenAI from "@lobehub/icons/es/OpenAI/components/Mono";
-import OpenRouter from "@lobehub/icons/es/OpenRouter/components/Color";
-import Qwen from "@lobehub/icons/es/Qwen/components/Color";
-import XiaomiMiMo from "@lobehub/icons/es/XiaomiMiMo/components/Mono";
+import {
+  AlibabaCloudColor,
+  DeepLColor,
+  DeepSeekColor,
+  GeminiColor,
+  GroqMono,
+  LmStudioMono,
+  MicrosoftColor,
+  OllamaMono,
+  OpenAIMono,
+  OpenRouterColor,
+  type ProviderIconComponent,
+  QwenColor,
+  XiaomiMiMoMono,
+} from "./provider-icon-marks.ts";
 
 export interface ProviderIconInput {
   provider: string;
 }
 
 // Color marks carry the official brand palette. Mono marks inherit currentColor.
-const PROVIDER_ICONS: Record<string, IconType> = {
-  openai: OpenAI,
-  gemini: Gemini,
-  groq: Groq,
-  deepseek: DeepSeek,
-  mimo: XiaomiMiMo,
-  openrouter: OpenRouter,
-  alibaba_cloud: AlibabaCloud,
-  alibaba_token_plan: AlibabaCloud,
-  qwen_ai: Qwen,
-  qwen_cloud: Qwen,
-  qwen_local: Qwen,
-  lm_studio: LmStudio,
-  ollama: Ollama,
-  deepl: DeepL,
-  microsoft_translator: Microsoft,
+const PROVIDER_ICONS: Record<string, ProviderIconComponent> = {
+  openai: OpenAIMono,
+  gemini: GeminiColor,
+  groq: GroqMono,
+  deepseek: DeepSeekColor,
+  mimo: XiaomiMiMoMono,
+  openrouter: OpenRouterColor,
+  alibaba_cloud: AlibabaCloudColor,
+  alibaba_token_plan: AlibabaCloudColor,
+  qwen_ai: QwenColor,
+  qwen_cloud: QwenColor,
+  qwen_local: QwenColor,
+  lm_studio: LmStudioMono,
+  ollama: OllamaMono,
+  deepl: DeepLColor,
+  microsoft_translator: MicrosoftColor,
 };
 
-export function providerIcon({ provider }: ProviderIconInput): IconType | null {
+export function providerIcon({ provider }: ProviderIconInput): ProviderIconComponent | null {
   return PROVIDER_ICONS[provider] ?? null;
 }
