@@ -46,7 +46,7 @@ pub struct TranslationContextEntry {
 
 pub(crate) fn traditional_chinese_guidance(target_language: &str) -> Option<&'static str> {
     crate::language_detect::is_traditional_chinese_locale(target_language).then_some(
-        "When translating into Traditional Chinese, use Traditional Chinese characters strictly and prefer natural Taiwan/Hong Kong vocabulary and phrasing over Mainland Simplified Chinese idioms.",
+        "When translating into Traditional Chinese, strictly use Traditional Chinese characters and natural Standard Traditional Chinese (Mandarin, preferring Taiwan vocabulary and phrasing over Mainland Simplified Chinese idioms); do not use Cantonese vocabulary, grammar, or colloquialisms.",
     )
 }
 
@@ -393,18 +393,20 @@ mod tests {
     }
 
     #[test]
-    fn traditional_chinese_target_adds_tw_hk_phrasing_guidance() {
+    fn traditional_chinese_target_adds_standard_non_cantonese_guidance() {
         let config = TranslationPromptConfig::default();
         let builder = TranslationPromptBuilder::new(&config);
 
         let hant = builder.build(Some("en"), "zh-Hant", &[], "hello");
         assert!(hant.instructions.contains("Traditional Chinese"));
-        assert!(hant.instructions.contains("Taiwan/Hong Kong"));
+        assert!(hant.instructions.contains("Taiwan"));
+        assert!(hant.instructions.contains("do not use Cantonese"));
+        assert!(!hant.instructions.contains("Hong Kong"));
 
-        let hans = builder.build(Some("en"), "zh-Hans", &[], "hello");
-        assert!(!hans.instructions.contains("Taiwan/Hong Kong"));
-
-        let en = builder.build(Some("ja"), "en", &[], "こんにちは");
-        assert!(!en.instructions.contains("Taiwan/Hong Kong"));
+        for other in ["zh-Hans", "yue-Hant", "en"] {
+            let prompt = builder.build(Some("en"), other, &[], "hello");
+            assert!(!prompt.instructions.contains("Traditional Chinese"), "{other}");
+            assert!(!prompt.instructions.contains("do not use Cantonese"), "{other}");
+        }
     }
 }
