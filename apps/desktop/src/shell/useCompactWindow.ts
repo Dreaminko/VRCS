@@ -137,12 +137,26 @@ export function useCompactWindow({
 
     let disposed = false;
     let stopPositionTracking: UnlistenFn | undefined;
+    let positionSaveTimer: number | null = null;
+    let pendingPosition: CompactWindowPosition | null = null;
     void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
       if (disposed) return;
-      const unlisten = await getCurrentWindow().onMoved(({ payload }) => {
-        if (!disposed && compactModeRef.current && !lockedRef.current) {
-          writeCompactWindowPosition(payload);
-        }
+      const appWindow = getCurrentWindow();
+      const unlisten = await appWindow.onMoved(({ payload }) => {
+        if (disposed || !compactModeRef.current || lockedRef.current) return;
+        pendingPosition = payload;
+        if (positionSaveTimer !== null) window.clearTimeout(positionSaveTimer);
+        positionSaveTimer = window.setTimeout(() => {
+          positionSaveTimer = null;
+          const next = pendingPosition;
+          pendingPosition = null;
+          if (!next || disposed || !compactModeRef.current || lockedRef.current) return;
+          void appWindow.isMinimized().then((minimized) => {
+            if (!minimized && !disposed && compactModeRef.current && !lockedRef.current) {
+              writeCompactWindowPosition(next);
+            }
+          }).catch(() => undefined);
+        }, 150);
       });
       if (disposed) unlisten();
       else stopPositionTracking = unlisten;
@@ -184,6 +198,8 @@ export function useCompactWindow({
     return () => {
       disposed = true;
       stopPositionTracking?.();
+      pendingPosition = null;
+      if (positionSaveTimer !== null) window.clearTimeout(positionSaveTimer);
       if (resizeFrame !== null) window.cancelAnimationFrame(resizeFrame);
       window.removeEventListener("resize", onResize);
     };
@@ -383,8 +399,11 @@ export function useCompactWindow({
           }
           setHeight(compactSize.height);
         } else {
-          const position = await appWindow.outerPosition().catch(() => null);
-          if (position) writeCompactWindowPosition(position);
+          const [minimized, position] = await Promise.all([
+            appWindow.isMinimized().catch(() => false),
+            appWindow.outerPosition().catch(() => null),
+          ]);
+          if (!minimized && position) writeCompactWindowPosition(position);
           const saved = preCompactWindowRef.current;
           preCompactWindowRef.current = null;
           autoCaptionHeightRef.current = null;
