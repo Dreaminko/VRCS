@@ -493,9 +493,8 @@ pub(crate) fn hex_lower(bytes: impl AsRef<[u8]>) -> String {
 ))]
 pub(crate) fn base64_standard() -> &'static base64::engine::simd::Simd {
     static ENGINE: std::sync::OnceLock<base64::engine::simd::Simd> = std::sync::OnceLock::new();
-    ENGINE.get_or_init(|| {
-        base64::engine::simd::Simd::standard(base64::engine::general_purpose::PAD)
-    })
+    ENGINE
+        .get_or_init(|| base64::engine::simd::Simd::standard(base64::engine::general_purpose::PAD))
 }
 
 #[cfg(not(any(

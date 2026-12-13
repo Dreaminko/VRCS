@@ -84,7 +84,9 @@ impl Database {
         while self.subtitle_history_over_limit()? {
             let transaction = self.conn.unchecked_transaction()?;
             let subtitle_count =
-                transaction.query_row("SELECT COUNT(*) FROM subtitles", [], |row| row.get::<_, u64>(0))?;
+                transaction.query_row("SELECT COUNT(*) FROM subtitles", [], |row| {
+                    row.get::<_, u64>(0)
+                })?;
             if subtitle_count <= 1 {
                 break;
             }

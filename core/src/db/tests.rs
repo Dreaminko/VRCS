@@ -172,7 +172,9 @@ fn version_3_clears_old_conversations_but_preserves_learning_and_dictionary_data
         .unwrap();
     let subtitle_count = database
         .conn
-        .query_row("SELECT COUNT(*) FROM subtitles", [], |row| row.get::<_, u64>(0))
+        .query_row("SELECT COUNT(*) FROM subtitles", [], |row| {
+            row.get::<_, u64>(0)
+        })
         .unwrap();
     let translation_count = database
         .conn

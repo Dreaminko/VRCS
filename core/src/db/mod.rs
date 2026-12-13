@@ -492,7 +492,9 @@ impl Database {
         )?;
 
         let subtitle_count =
-            transaction.query_row("SELECT COUNT(*) FROM subtitles", [], |row| row.get::<_, u64>(0))?;
+            transaction.query_row("SELECT COUNT(*) FROM subtitles", [], |row| {
+                row.get::<_, u64>(0)
+            })?;
         let started_at = transaction
             .query_row("SELECT MIN(created_at) FROM subtitles", [], |row| {
                 row.get::<_, Option<String>>(0)
