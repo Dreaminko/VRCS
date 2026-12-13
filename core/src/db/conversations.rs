@@ -196,13 +196,16 @@ impl Database {
              WHERE r.rank IN (SELECT n * (?3 - 1) / max(?2 - 1, 1) FROM samples)
              ORDER BY s.id",
         )?;
-        let rows = statement.query_map(params![id, samples, count, line_budget], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, Option<u64>>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })?;
+        let rows = statement.query_map(
+            params![id, samples, count, line_budget],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<u64>>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        )?;
         let mut input = String::new();
         for row in rows {
             let (source, speaker, text) = row?;

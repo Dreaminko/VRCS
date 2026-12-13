@@ -81,7 +81,7 @@ impl Drop for Registration {
     }
 }
 
-struct SessionGuard(Option<Session<'static, GlobalShortcuts<'static>>>);
+struct SessionGuard(Option<Session<GlobalShortcuts>>);
 impl Drop for SessionGuard {
     fn drop(&mut self) {
         if let Some(session) = self.0.take() {
@@ -185,7 +185,7 @@ fn extract_bindings(shortcuts: &[Shortcut]) -> Vec<String> {
 
 async fn start_registration(
     app: &AppHandle,
-    proxy: GlobalShortcuts<'static>,
+    proxy: GlobalShortcuts,
     guard: SessionGuard,
     config: (Option<String>, Option<String>),
     initial_shortcuts: &[Shortcut],
@@ -201,7 +201,19 @@ async fn start_registration(
         .as_str()
         .ok_or("capture.invalid_session")?
         .to_owned();
-    let mut closed = session.receive_closed().await.map_err(|e| e.to_string())?;
+    let session_proxy: ashpd::zbus::Proxy<'static> =
+        ashpd::zbus::proxy::Builder::new(proxy.connection())
+            .destination("org.freedesktop.portal.Desktop")
+            .path(session_path.clone())
+            .interface("org.freedesktop.portal.Session")
+            .cache_properties(ashpd::zbus::proxy::CacheProperties::No)
+            .build()
+            .await
+            .map_err(|e| e.to_string())?;
+    let mut closed = session_proxy
+        .receive_signal("Closed")
+        .await
+        .map_err(|e| e.to_string())?;
     let bindings = Arc::new(Mutex::new(extract_bindings(initial_shortcuts)));
     let task_bindings = Arc::clone(&bindings);
     let stop = Arc::new(AtomicBool::new(false));
@@ -213,6 +225,7 @@ async fn start_registration(
 
     let task = tauri::async_runtime::spawn(async move {
         let _proxy = proxy;
+        let _session_proxy = session_proxy;
         let wait_stop = async {
             loop {
                 let notified = stop_wait.notified();
@@ -353,11 +366,14 @@ pub fn sync(app: AppHandle) {
         {
             return;
         }
-        let Ok(session) = proxy.create_session().await else {
+        let Ok(session) = proxy.create_session(Default::default()).await else {
             return;
         };
         let guard = SessionGuard(Some(session));
-        let Ok(request) = proxy.list_shortcuts(guard.0.as_ref().unwrap()).await else {
+        let Ok(request) = proxy
+            .list_shortcuts(guard.0.as_ref().unwrap(), Default::default())
+            .await
+        else {
             return;
         };
         let Ok(response) = request.response() else {
@@ -442,12 +458,17 @@ pub async fn desktop_capture_register_shortcuts(
         return Err("capture.shortcuts_unavailable".into());
     }
     let session = proxy
-        .create_session()
+        .create_session(Default::default())
         .await
         .map_err(|_| "capture.shortcuts_unavailable")?;
     let guard = SessionGuard(Some(session));
     let response = proxy
-        .bind_shortcuts(guard.0.as_ref().unwrap(), &shortcuts, None)
+        .bind_shortcuts(
+            guard.0.as_ref().unwrap(),
+            &shortcuts,
+            None,
+            Default::default(),
+        )
         .await
         .map_err(|e| e.to_string())?
         .response()

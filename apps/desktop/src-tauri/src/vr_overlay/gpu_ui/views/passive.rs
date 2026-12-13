@@ -154,7 +154,7 @@ pub fn render_ocr_progress(
         panel,
         Style {
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(12.0),
                 height: length(0.0),
@@ -233,7 +233,7 @@ pub fn render_ocr_progress(
             col,
             Style {
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(8.0),
                     height: length(0.0),
@@ -461,8 +461,8 @@ pub fn render_headset(
             top: length(pad),
             bottom: length(pad),
         },
-        align_items: Some(AlignItems::Center),
-        justify_content: Some(JustifyContent::Center),
+        align_items: AlignItems::CENTER,
+        justify_content: JustifyContent::CENTER,
         ..Default::default()
     });
 
@@ -495,7 +495,7 @@ pub fn render_headset(
                 height: length(if edit_mode.is_some() { 200.0 } else { 0.0 }),
             },
             flex_direction: FlexDirection::Column,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             padding: Rect {
                 left: length(24.0),
                 right: length(24.0),
@@ -577,7 +577,7 @@ pub fn render_headset(
                     height: auto(),
                 },
                 flex_direction: FlexDirection::Column,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 padding: Rect {
                     left: length(8.0),
                     right: length(8.0),
@@ -593,8 +593,8 @@ pub fn render_headset(
             card,
             Style {
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
+                align_items: AlignItems::CENTER,
+                justify_content: JustifyContent::CENTER,
                 gap: Size {
                     width: length(speaker_size * 0.35),
                     height: length(0.0),
@@ -748,8 +748,8 @@ pub fn render_vision_draft(
             top: length(outer_pad),
             bottom: length(outer_pad),
         },
-        align_items: Some(AlignItems::Center),
-        justify_content: Some(JustifyContent::Center),
+        align_items: AlignItems::CENTER,
+        justify_content: JustifyContent::CENTER,
         ..Default::default()
     });
 
@@ -765,8 +765,8 @@ pub fn render_vision_draft(
                 width: percent(1.0),
                 height: auto(),
             },
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::CENTER,
             padding: Rect {
                 left: length(pad_x),
                 right: length(pad_x),

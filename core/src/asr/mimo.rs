@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::Engine as _;
 use serde_json::{Value, json};
 
 use crate::config::{ApiProfile, RecognitionServiceSettings};
@@ -75,7 +75,7 @@ fn request_body(
     }
     let data = format!(
         "{AUDIO_DATA_PREFIX}{}",
-        STANDARD.encode(encode_wav(samples))
+        crate::base64_standard().encode(encode_wav(samples))
     );
     if data.len() > MAX_AUDIO_DATA_BYTES {
         return Err("MiMo transcription audio exceeds the 10 MB Base64 limit".into());
@@ -128,7 +128,6 @@ fn parse_transcription(
 mod tests {
     use super::*;
     use crate::config::{ApiProfile, RecognitionServiceSettings};
-    use base64::{Engine, engine::general_purpose::STANDARD};
     use serde_json::{Value, json};
 
     fn settings() -> RecognitionServiceSettings {
@@ -152,7 +151,9 @@ mod tests {
             let content = &body["messages"][0]["content"][0];
             assert_eq!(content["type"], "input_audio");
             let data = content["input_audio"]["data"].as_str().unwrap();
-            let wav = STANDARD.decode(data.strip_prefix("data:audio/wav;base64,").unwrap()).unwrap();
+            let wav = crate::base64_standard()
+                .decode(data.strip_prefix("data:audio/wav;base64,").unwrap())
+                .unwrap();
             assert_eq!(&wav[..4], b"RIFF");
             assert_eq!(wav.len(), 44 + 16_000 * 2);
             assert!(body.get("prompt").is_none());

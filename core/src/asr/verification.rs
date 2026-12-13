@@ -43,5 +43,5 @@ pub(super) fn file_sha256(path: &Path) -> Result<String, String> {
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(crate::hex_lower(hasher.finalize()))
 }

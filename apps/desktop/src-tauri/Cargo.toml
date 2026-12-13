@@ -47,22 +47,22 @@ tauri-plugin-updater = "2"
 tokio = { workspace = true, features = ["macros", "sync"] }
 uuid = { workspace = true, features = ["v4"] }
 vrcs-core = { path = "../../../core", default-features = false }
-png = "0.17"
-taffy = "0.9"
-cosmic-text = "0.18"
+png.workspace = true
+taffy = "0.16"
+cosmic-text = "0.19"
 pulldown-cmark = { version = "0.13", default-features = false }
 unicode-segmentation = "1"
-resvg = { version = "0.45", default-features = false }
+resvg = { version = "0.51", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 futures-util.workspace = true
 libc.workspace = true
-ashpd = { version = "0.11", default-features = false, features = ["tokio"] }
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "screenshot", "global_shortcuts"] }
 
 [target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
 openvr = "=0.9.0"
 openvr_sys = "=2.1.4"
-openxr = { version = "=0.22.0", default-features = false, features = ["loaded"] }
+openxr = { version = "=0.23.0", default-features = false, features = ["loaded"] }
 ash = "=0.38.0"
 
 [target.'cfg(windows)'.dependencies]

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::Engine as _;
 use futures_util::StreamExt;
 use reqwest::header;
 use serde_json::{Value, json};
@@ -159,7 +159,7 @@ fn image_request_body(
     let mut body = request_body(request, max_output_tokens);
     body["input"] = json!([{ "role": "user", "content": [
         { "type": "input_text", "text": request.input },
-        { "type": "input_image", "image_url": format!("data:image/png;base64,{}", STANDARD.encode(image)) }
+        { "type": "input_image", "image_url": format!("data:image/png;base64,{}", crate::base64_standard().encode(image)) }
     ] }]);
     body
 }

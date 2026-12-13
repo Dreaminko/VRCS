@@ -358,7 +358,7 @@ fn known_local_app_data_low() -> Option<PathBuf> {
         .unwrap_or_else(|| PathBuf::from("C:\\Windows"));
     let library = unsafe { libloading::Library::new(system.join("System32/shell32.dll")) }.ok()?;
     let func: libloading::Symbol<'_, FnGetKnownFolderPath> =
-        unsafe { library.get(b"SHGetKnownFolderPath\0") }.ok()?;
+        unsafe { library.get(c"SHGetKnownFolderPath") }.ok()?;
     let mut raw_path = PWSTR::null();
     let hr = unsafe {
         func(

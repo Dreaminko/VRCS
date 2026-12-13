@@ -240,7 +240,7 @@ async fn download_wheel(
         .map_err(|error| format!("Could not save ONNX Runtime archive: {error}"))?;
     drop(file);
 
-    if format!("{:x}", digest.finalize()) != expected_sha256 {
+    if crate::hex_lower(digest.finalize()) != expected_sha256 {
         return Err("ONNX Runtime archive failed SHA-256 verification".into());
     }
     Ok(())

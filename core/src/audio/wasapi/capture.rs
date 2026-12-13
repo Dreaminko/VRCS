@@ -13,8 +13,7 @@ use crate::models::AudioDevice;
 use super::super::tap::{TAP_RATE, TapResampler};
 use super::super::{AudioError, CHUNK_FRAMES};
 use super::devices::{
-    ComApartment, default_device_id, endpoint_info, err, init_com, is_endpoint_invalidation,
-    resolve_device,
+    ComApartment, endpoint_info, err, init_com, is_endpoint_invalidation, resolve_device,
 };
 use super::pcm::{NativeFormat, SampleEncoding, append_mono_f32};
 use super::{CaptureTarget, DeviceDirection};
@@ -25,7 +24,6 @@ const EVENT_WAIT_MS: u32 = 200;
 const POLLING_WAIT: std::time::Duration = std::time::Duration::from_millis(10);
 const DEFAULT_RECOVERY_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
 const MAX_RECOVERY_DELAY: std::time::Duration = std::time::Duration::from_secs(10);
-const DEFAULT_DEVICE_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CaptureTiming {
@@ -105,7 +103,7 @@ fn initialize_shared_client(
         }
         let mode = plan.stream_mode(autoconvert);
         match client
-            .initialize_client(wave_format, &Direction::Capture, &mode)
+            .initialize_client(wave_format, Direction::Capture, mode, None)
             .map_err(|error| err(error).at_stage(plan.stage()))
         {
             Ok(()) => return Ok((client, plan.timing)),
@@ -163,7 +161,7 @@ fn initialize_capture_mix_format(
         .get_mixformat()
         .map_err(|error| err(error).at_stage("read_mix_format"))?;
     let wave_format = client
-        .is_supported(&mix_format, &ShareMode::Shared)
+        .is_supported(&mix_format, ShareMode::Shared)
         .map_err(|error| err(error).at_stage("check_format"))?
         .unwrap_or(mix_format);
     let native = NativeFormat::from_wave_format(&wave_format)?;
@@ -196,7 +194,7 @@ fn initialize_capture_client(
                 .get_iaudioclient()
                 .map_err(|error| err(error).at_stage("activate_client"))?;
             let wave_format =
-                WaveFormat::new(32, 32, &SampleType::Float, output_rate as usize, 1, None);
+                WaveFormat::new(32, 32, SampleType::Float, output_rate as usize, 1, None);
             let (client, timing) = initialize_shared_client(
                 client,
                 || {
@@ -222,14 +220,43 @@ fn initialize_capture_client(
     }
 }
 
+struct DefaultDeviceWatcher {
+    _registration: ::wasapi::DeviceEventRegistration,
+    changed: Arc<AtomicBool>,
+}
+
+fn watch_default_device(
+    wasapi_direction: Direction,
+    opened_id: String,
+) -> Result<DefaultDeviceWatcher, AudioError> {
+    let enumerator = ::wasapi::DeviceEnumerator::new().map_err(err)?;
+    let changed = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&changed);
+    let mut callbacks = ::wasapi::DeviceEventCallbacks::new();
+    callbacks.set_default_device_callback(move |dir, role, id| {
+        if dir == wasapi_direction
+            && role == ::wasapi::Role::Console
+            && default_endpoint_changed(&opened_id, id.as_deref())
+        {
+            flag.store(true, Ordering::Release);
+        }
+    });
+    let registration = enumerator
+        .register_notification_callback(callbacks)
+        .map_err(err)?;
+    Ok(DefaultDeviceWatcher {
+        _registration: registration,
+        changed,
+    })
+}
+
 struct CaptureStream {
     capture: AudioCaptureClient,
     wait: CaptureWait,
     client: AudioClient,
     device: AudioDevice,
     native: NativeFormat,
-    endpoint_id: String,
-    default_direction: Option<Direction>,
+    default_watcher: Option<DefaultDeviceWatcher>,
 }
 
 enum CaptureWait {
@@ -257,7 +284,7 @@ fn open_stream(
     output_rate: u32,
 ) -> Result<CaptureStream, AudioError> {
     let process_loopback = matches!(target, CaptureTarget::Process(_));
-    let (client, device, native, timing, selection, endpoint_id, default_direction) = match target {
+    let (client, device, native, timing, selection, endpoint_id, default_watcher) = match target {
         CaptureTarget::Process(process_id) => {
             let render_device = resolve_device(com, None, &Direction::Render)?;
             let wave_format = render_device
@@ -329,7 +356,11 @@ fn open_stream(
                 DeviceDirection::Render => initialize_loopback_client(&device)?,
                 DeviceDirection::Capture => initialize_capture_client(&device, output_rate)?,
             };
-            let default_direction = follows_default.then_some(wasapi_direction);
+            let default_watcher = if follows_default {
+                Some(watch_default_device(wasapi_direction, endpoint_id.clone())?)
+            } else {
+                None
+            };
             (
                 client,
                 info,
@@ -337,7 +368,7 @@ fn open_stream(
                 timing,
                 selection,
                 endpoint_id,
-                default_direction,
+                default_watcher,
             )
         }
     };
@@ -372,8 +403,7 @@ fn open_stream(
         client,
         device,
         native,
-        endpoint_id,
-        default_direction,
+        default_watcher,
     })
 }
 
@@ -385,8 +415,8 @@ fn stream_failure(error: ::wasapi::WasapiError, process_loopback: bool) -> Strea
     }
 }
 
-fn default_endpoint_changed(opened: &str, current: &str) -> bool {
-    opened != current
+fn default_endpoint_changed(opened: &str, current: Option<&str>) -> bool {
+    current != Some(opened)
 }
 
 fn should_recover_default(
@@ -417,7 +447,6 @@ fn run_stream(
     let mut output_resampler =
         TapResampler::with_output_rate(stream.native.sample_rate, output_rate);
     let mut tap_resampler = TapResampler::new(stream.native.sample_rate);
-    let mut next_default_check = std::time::Instant::now() + DEFAULT_DEVICE_CHECK_INTERVAL;
     while !stop.load(Ordering::Relaxed) {
         match &stream.wait {
             CaptureWait::Event(event) => {
@@ -425,28 +454,18 @@ fn run_stream(
             }
             CaptureWait::Polling => std::thread::sleep(POLLING_WAIT),
         }
-        if let Some(direction) = &stream.default_direction {
-            let now = std::time::Instant::now();
-            if now >= next_default_check {
-                next_default_check = now + DEFAULT_DEVICE_CHECK_INTERVAL;
-                match default_device_id(direction) {
-                    Ok(current) if default_endpoint_changed(&stream.endpoint_id, &current) => {
-                        return Err(StreamFailure {
-                            error: AudioError::retryable_with_code(
-                                "audio.device_unavailable",
-                                "The Windows default audio device changed",
-                            ),
-                            endpoint_invalidated: true,
-                        });
-                    }
-                    Ok(_) => {}
-                    Err(error) => tracing::debug!(
-                        ?direction,
-                        detail = %error,
-                        "could not inspect the current default audio endpoint"
-                    ),
-                }
-            }
+        if stream
+            .default_watcher
+            .as_ref()
+            .is_some_and(|w| w.changed.load(Ordering::Acquire))
+        {
+            return Err(StreamFailure {
+                error: AudioError::retryable_with_code(
+                    "audio.device_unavailable",
+                    "The Windows default audio device changed",
+                ),
+                endpoint_invalidated: true,
+            });
         }
         while let Some(size) = stream
             .capture
@@ -628,9 +647,8 @@ pub(crate) fn capture_main(
                     stop.load(Ordering::Relaxed),
                 ) =>
             {
-                let endpoint_id = stream.endpoint_id.clone();
                 tracing::warn!(
-                    endpoint_id = %endpoint_id,
+                    device_name = %stream.device.name,
                     detail = %failure.error,
                     "default audio endpoint changed or was invalidated; rebuilding capture"
                 );
@@ -762,8 +780,9 @@ mod tests {
 
     #[test]
     fn default_endpoint_change_requests_a_reopen() {
-        assert!(!default_endpoint_changed("endpoint-a", "endpoint-a"));
-        assert!(default_endpoint_changed("endpoint-a", "endpoint-b"));
+        assert!(!default_endpoint_changed("endpoint-a", Some("endpoint-a")));
+        assert!(default_endpoint_changed("endpoint-a", Some("endpoint-b")));
+        assert!(default_endpoint_changed("endpoint-a", None));
     }
 
     #[test]

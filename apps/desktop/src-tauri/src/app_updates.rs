@@ -183,6 +183,8 @@ fn classify_install_error(error: &tauri_plugin_updater::Error) -> UpdateError {
         tauri_plugin_updater::Error::Minisign(_)
         | tauri_plugin_updater::Error::Base64(_)
         | tauri_plugin_updater::Error::SignatureUtf8(_)
+        | tauri_plugin_updater::Error::SignedVersionMismatch { .. }
+        | tauri_plugin_updater::Error::MissingSignedVersion
         | tauri_plugin_updater::Error::InsecureTransportProtocol => UpdateError::SignatureInvalid,
         tauri_plugin_updater::Error::Io(_)
         | tauri_plugin_updater::Error::TempDirNotOnSameMountPoint
@@ -675,6 +677,17 @@ mod tests {
             classify_install_error(&tauri_plugin_updater::Error::SignatureUtf8(
                 "bad sig".into()
             )),
+            UpdateError::SignatureInvalid
+        );
+        assert_eq!(
+            classify_install_error(&tauri_plugin_updater::Error::SignedVersionMismatch {
+                signed: "1.0.0".into(),
+                announced: "2.0.0".into(),
+            }),
+            UpdateError::SignatureInvalid
+        );
+        assert_eq!(
+            classify_install_error(&tauri_plugin_updater::Error::MissingSignedVersion),
             UpdateError::SignatureInvalid
         );
         assert_eq!(

@@ -29,7 +29,13 @@ pub fn decode_png(bytes: &[u8]) -> Result<Image, String> {
     let (Some(expected), true, true) = (expected, width > 0, height > 0) else {
         return Err("capture.invalid_frame".into());
     };
-    let mut buffer = vec![0u8; reader.output_buffer_size()];
+    let Some(buffer_size) = reader
+        .output_buffer_size()
+        .filter(|n| *n <= MAX_IMAGE_BYTES)
+    else {
+        return Err("capture.invalid_frame".into());
+    };
+    let mut buffer = vec![0u8; buffer_size];
     let frame = reader
         .next_frame(&mut buffer)
         .map_err(|_| "capture.invalid_frame".to_string())?;

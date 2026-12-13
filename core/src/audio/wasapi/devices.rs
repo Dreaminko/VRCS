@@ -56,7 +56,9 @@ pub(super) struct ComApartment(std::marker::PhantomData<std::rc::Rc<()>>);
 
 impl Drop for ComApartment {
     fn drop(&mut self) {
-        deinitialize();
+        // SAFETY: `ComApartment` is only constructed after a balanced `initialize_mta`
+        // success on the current thread and is declared before all COM objects it guards.
+        unsafe { deinitialize() };
     }
 }
 
@@ -90,14 +92,6 @@ pub(super) fn endpoint_info(
     })
 }
 
-pub(super) fn default_device_id(direction: &Direction) -> Result<String, AudioError> {
-    DeviceEnumerator::new()
-        .map_err(err)?
-        .get_default_device(direction)
-        .and_then(|device| device.get_id())
-        .map_err(err)
-}
-
 fn push_enumerated_device(
     devices: &mut Vec<AudioDevice>,
     result: Result<AudioDevice, AudioError>,
@@ -122,7 +116,7 @@ fn enumerate_direction(
     default_id: Option<&str>,
     devices: &mut Vec<AudioDevice>,
 ) -> Result<(), AudioError> {
-    let collection = enumerator.get_device_collection(direction).map_err(err)?;
+    let collection = enumerator.get_device_collection(*direction).map_err(err)?;
     let count = collection.get_nbr_devices().map_err(err)?;
     for index in 0..count {
         let endpoint = collection.get_device_at_index(index).and_then(|device| {
@@ -154,11 +148,11 @@ pub(crate) fn list_devices() -> Result<Vec<AudioDevice>, AudioError> {
     let _com = init_com()?;
     let enumerator = DeviceEnumerator::new().map_err(err)?;
     let default_render_id = enumerator
-        .get_default_device(&Direction::Render)
+        .get_default_device(Direction::Render)
         .and_then(|device| device.get_id())
         .ok();
     let default_capture_id = enumerator
-        .get_default_device(&Direction::Capture)
+        .get_default_device(Direction::Capture)
         .and_then(|device| device.get_id())
         .ok();
     let mut devices = Vec::new();
@@ -200,7 +194,7 @@ pub(crate) fn resolve_device_id(
     };
     let _com = init_com()?;
     let enumerator = DeviceEnumerator::new().map_err(err)?;
-    let collection = enumerator.get_device_collection(&direction).map_err(err)?;
+    let collection = enumerator.get_device_collection(direction).map_err(err)?;
     for index in 0..collection.get_nbr_devices().map_err(err)? {
         let wasapi_id = match collection
             .get_device_at_index(index)
@@ -216,10 +210,7 @@ pub(crate) fn resolve_device_id(
             return Ok(wasapi_id);
         }
     }
-    Err(AudioError::with_code(
-        "audio.device_unavailable",
-        "The selected audio device is no longer available",
-    ))
+    Err(device_unavailable(false))
 }
 
 pub(crate) fn find_process_id(process_name: &str) -> Result<Option<u32>, AudioError> {
@@ -267,16 +258,11 @@ pub(super) fn resolve_device(
     direction: &Direction,
 ) -> Result<Device, AudioError> {
     let enumerator = DeviceEnumerator::new().map_err(err)?;
-    let follows_default = wasapi_id.is_none();
-    let endpoint_id = match wasapi_id {
-        Some(id) => id.to_owned(),
-        None => enumerator
-            .get_default_device(direction)
-            .and_then(|device| device.get_id())
-            .map_err(err)?,
+    let Some(endpoint_id) = wasapi_id else {
+        return enumerator.get_default_device(*direction).map_err(err);
     };
 
-    let collection = enumerator.get_device_collection(direction).map_err(err)?;
+    let collection = enumerator.get_device_collection(*direction).map_err(err)?;
     for index in 0..collection.get_nbr_devices().map_err(err)? {
         let endpoint = collection
             .get_device_at_index(index)
@@ -292,7 +278,7 @@ pub(super) fn resolve_device(
             return Ok(device);
         }
     }
-    Err(device_unavailable(follows_default))
+    Err(device_unavailable(false))
 }
 
 fn device_unavailable(follows_default: bool) -> AudioError {
@@ -347,11 +333,13 @@ mod tests {
 
             let second = ::wasapi::initialize_mta();
             if second.is_ok() {
-                ::wasapi::deinitialize();
+                // SAFETY: Balances the `initialize_mta()` call above; no WASAPI objects exist on this thread.
+                unsafe { ::wasapi::deinitialize() };
             }
             let balanced = second == windows::core::HRESULT(0);
             if second == windows::core::HRESULT(1) {
-                ::wasapi::deinitialize();
+                // SAFETY: Balances `S_FALSE` from `initialize_mta()` if COM remained initialized.
+                unsafe { ::wasapi::deinitialize() };
             }
             assert!(balanced, "COM remained initialized after the guard dropped");
         })

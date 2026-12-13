@@ -80,7 +80,7 @@ pub fn render_dialogue(
                 height: length(tb_height),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(8.0),
                 height: length(0.0),
@@ -142,8 +142,8 @@ pub fn render_dialogue(
                 height: length(68.0),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::CENTER,
             gap: Size {
                 width: length(16.0),
                 height: length(0.0),
@@ -281,7 +281,7 @@ pub fn render_dialogue(
                 bottom: length(16.0),
             },
             flex_direction: FlexDirection::Column,
-            justify_content: Some(JustifyContent::FlexEnd),
+            justify_content: JustifyContent::FLEX_END,
             padding: Rect {
                 left: length(24.0),
                 right: length(24.0),
@@ -353,7 +353,7 @@ pub fn render_dialogue(
             content,
             Style {
                 flex_direction: FlexDirection::Column,
-                justify_content: Some(JustifyContent::FlexEnd),
+                justify_content: JustifyContent::FLEX_END,
                 size: Size {
                     width: percent(1.0),
                     height: auto(),
@@ -436,9 +436,9 @@ pub fn render_dialogue(
                         height: auto(),
                     },
                     align_self: Some(if right {
-                        AlignSelf::FlexEnd
+                        AlignSelf::FLEX_END
                     } else {
-                        AlignSelf::FlexStart
+                        AlignSelf::FLEX_START
                     }),
                     flex_direction: FlexDirection::Column,
                     padding: Rect {
@@ -455,7 +455,7 @@ pub fn render_dialogue(
                 bubble,
                 Style {
                     flex_direction: FlexDirection::Row,
-                    align_items: Some(AlignItems::Center),
+                    align_items: AlignItems::CENTER,
                     gap: Size {
                         width: length(font_px * 0.35),
                         height: length(0.0),

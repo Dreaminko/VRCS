@@ -79,8 +79,8 @@ fn add_pill_button(
                 height: length(52.0),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::CENTER,
             gap: Size {
                 width: length(8.0),
                 height: length(0.0),
@@ -141,7 +141,7 @@ pub fn render_edit_toolbar(
                 height: percent(1.0_f32),
             },
             flex_direction: FlexDirection::Column,
-            justify_content: Some(JustifyContent::SpaceBetween),
+            justify_content: JustifyContent::SPACE_BETWEEN,
             gap: Size {
                 width: length(0.0),
                 height: length(12.0),
@@ -177,8 +177,8 @@ pub fn render_edit_toolbar(
                 height: length(48.0),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::SpaceBetween),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::SPACE_BETWEEN,
             gap: Size {
                 width: length(12.0),
                 height: length(0.0),
@@ -199,7 +199,7 @@ pub fn render_edit_toolbar(
         header,
         Style {
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(10.0),
                 height: length(0.0),
@@ -266,7 +266,7 @@ pub fn render_edit_toolbar(
                 height: length(52.0),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(10.0),
                 height: length(0.0),
@@ -309,7 +309,7 @@ pub fn render_edit_toolbar(
                 height: length(52.0),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(10.0),
                 height: length(0.0),
@@ -364,7 +364,7 @@ pub fn render_edit_toolbar(
                 height: length(52.0),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(10.0),
                 height: length(0.0),

@@ -98,10 +98,13 @@ pub async fn capture_region(
         return Ok(None);
     }
 
-    let path = screenshot.uri().to_file_path().map_err(|_| {
-        tracing::warn!(uri = %screenshot.uri(), "Screenshot portal returned non-file URI");
-        "capture.portal_failed".to_string()
-    })?;
+    let path = tauri::Url::parse(screenshot.uri().as_str())
+        .ok()
+        .and_then(|url| url.to_file_path().ok())
+        .ok_or_else(|| {
+            tracing::warn!(uri = %screenshot.uri(), "Screenshot portal returned non-file URI");
+            "capture.portal_failed".to_string()
+        })?;
 
     let image = tauri::async_runtime::spawn_blocking(move || {
         let bytes = std::fs::read(&path).map_err(|error| {

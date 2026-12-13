@@ -690,7 +690,7 @@ async fn download_model(
         .map_err(|error| format!("Failed to persist Smart Turn model: {error}"))?;
     drop(file);
 
-    let digest = format!("{:x}", hasher.finalize());
+    let digest = crate::hex_lower(hasher.finalize());
     validate_model_metadata(downloaded, &digest)?;
     if cfg!(windows) && model_path.exists() {
         tokio::fs::remove_file(model_path)
@@ -714,7 +714,7 @@ async fn model_file_is_valid(path: &Path) -> Result<bool, String> {
         .await
         .map_err(|error| format!("Failed to read Smart Turn model: {error}"))?;
     debug_assert_eq!(metadata.len(), bytes.len() as u64);
-    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let digest = crate::hex_lower(Sha256::digest(&bytes));
     Ok(validate_model_metadata(bytes.len() as u64, &digest).is_ok())
 }
 
@@ -728,7 +728,7 @@ fn model_file_is_valid_sync(path: &Path) -> Result<bool, String> {
     let bytes =
         std::fs::read(path).map_err(|error| format!("Failed to read Smart Turn model: {error}"))?;
     debug_assert_eq!(metadata.len(), bytes.len() as u64);
-    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let digest = crate::hex_lower(Sha256::digest(&bytes));
     Ok(validate_model_metadata(bytes.len() as u64, &digest).is_ok())
 }
 

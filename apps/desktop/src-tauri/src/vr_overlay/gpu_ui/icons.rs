@@ -196,7 +196,8 @@ pub fn rasterize_icon_r8(icon: IconId, size_px: u32, stroke_width: f32) -> Vec<u
         icon.svg_body()
     );
     let opt = resvg::usvg::Options::default();
-    let Ok(tree) = resvg::usvg::Tree::from_str(&svg, &opt) else {
+    let resolvers = resvg::usvg::Resolvers::default();
+    let Ok(tree) = resvg::usvg::Tree::from_str(&svg, &opt, &resolvers) else {
         return vec![0; (size * size) as usize];
     };
     let Some(mut pixmap) = resvg::tiny_skia::Pixmap::new(size, size) else {
@@ -220,7 +221,8 @@ pub fn rasterize_logo_rgba8(size_px: u32) -> Vec<u8> {
     let size = size_px.max(1);
     let svg = include_str!("../../../../public/logos/VRCS_Logo_Small.svg");
     let opt = resvg::usvg::Options::default();
-    let Ok(tree) = resvg::usvg::Tree::from_str(svg, &opt) else {
+    let resolvers = resvg::usvg::Resolvers::default();
+    let Ok(tree) = resvg::usvg::Tree::from_str(svg, &opt, &resolvers) else {
         return vec![0; (size * size * 4) as usize];
     };
     let Some(mut pixmap) = resvg::tiny_skia::Pixmap::new(size, size) else {

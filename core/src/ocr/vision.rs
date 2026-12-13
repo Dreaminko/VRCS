@@ -784,7 +784,7 @@ mod tests {
             data: OcrImageData::Rgba(vec![120; 2400 * 1200 * 4]),
         };
         let bytes = encode_vision_png(&image).unwrap();
-        let decoder = png::Decoder::new(bytes.as_slice());
+        let decoder = png::Decoder::new(std::io::Cursor::new(bytes.as_slice()));
         let reader = decoder.read_info().unwrap();
         assert_eq!((reader.info().width, reader.info().height), (1536, 768));
     }

@@ -110,8 +110,8 @@ pub fn render_reader(
         panel,
         Style {
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::SpaceBetween),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::SPACE_BETWEEN,
             gap: Size {
                 width: length(24.0),
                 height: length(0.0),
@@ -142,7 +142,7 @@ pub fn render_reader(
         header,
         Style {
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(14.0),
                 height: length(0.0),
@@ -204,8 +204,8 @@ pub fn render_reader(
                 height: length(48.0),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::SpaceBetween),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::SPACE_BETWEEN,
             gap: Size {
                 width: length(16.0),
                 height: length(0.0),
@@ -457,7 +457,7 @@ pub fn render_reader(
                 bottom: length(36.0),
             },
             flex_direction: FlexDirection::Row,
-            justify_content: Some(JustifyContent::Center),
+            justify_content: JustifyContent::CENTER,
             ..Default::default()
         },
         BoxPaint::new(),
@@ -466,7 +466,7 @@ pub fn render_reader(
         toolbar_overlay,
         Style {
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(8.0),
                 height: length(0.0),
@@ -868,7 +868,7 @@ fn emit_markdown_blocks(
                                 height: auto(),
                             },
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::FlexStart),
+                            align_items: AlignItems::FLEX_START,
                             gap: Size {
                                 width: length(font_px * 0.5),
                                 height: length(0.0),
@@ -1118,7 +1118,7 @@ pub fn build_player_audio_prompt(
         panel,
         Style {
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(16.0),
                 height: length(0.0),
@@ -1295,7 +1295,7 @@ pub fn build_player_audio_prompt(
         footer,
         Style {
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(12.0),
                 height: length(0.0),
@@ -1343,8 +1343,8 @@ pub fn build_player_audio_prompt(
                     width: length(72.0),
                     height: length(68.0),
                 },
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
+                align_items: AlignItems::CENTER,
+                justify_content: JustifyContent::CENTER,
                 padding: Rect {
                     left: length(22.0),
                     right: length(22.0),

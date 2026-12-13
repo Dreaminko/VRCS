@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::Engine as _;
 use futures_util::StreamExt;
 use reqwest::header;
 use serde_json::{Value, json};
@@ -201,7 +201,7 @@ async fn generate_chat_completion(
             { "type": "text", "text": request.input },
             {
                 "type": "image_url",
-                "image_url": { "url": format!("data:image/png;base64,{}", STANDARD.encode(image)) }
+                "image_url": { "url": format!("data:image/png;base64,{}", crate::base64_standard().encode(image)) }
             }
         ]);
     }

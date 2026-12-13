@@ -442,7 +442,7 @@ impl ModelAssets {
             file.flush()
                 .await
                 .map_err(|error| format!("Could not flush the OCR model download: {error}"))?;
-            if bytes != asset.bytes || format!("{:x}", digest.finalize()) != asset.sha256 {
+            if bytes != asset.bytes || crate::hex_lower(digest.finalize()) != asset.sha256 {
                 return Err(format!(
                     "OCR asset {} failed integrity verification",
                     asset.name
@@ -636,7 +636,7 @@ fn verify_file(path: &Path, asset: &Asset) -> Result<bool, String> {
         }
         digest.update(&buffer[..count]);
     }
-    Ok(format!("{:x}", digest.finalize()) == asset.sha256)
+    Ok(crate::hex_lower(digest.finalize()) == asset.sha256)
 }
 
 #[cfg(test)]

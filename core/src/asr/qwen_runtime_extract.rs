@@ -94,7 +94,7 @@ pub(in crate::asr) fn extract_archive(
     for license in &asset.licenses {
         let bytes = std::fs::read(directory.join(&license.name)).map_err(|e| e.to_string())?;
         if bytes.len() as u64 != license.bytes
-            || format!("{:x}", Sha256::digest(&bytes)) != license.sha256
+            || crate::hex_lower(Sha256::digest(&bytes)) != license.sha256
         {
             return Err(format!(
                 "Qwen runtime license failed verification: {}",
@@ -123,18 +123,23 @@ fn extract_zip(archive: &Path, directory: &Path, asset: &RuntimeAsset) -> Result
     let mut total = 0;
     let mut seen = HashSet::new();
     for index in 0..archive.len() {
+        let name = {
+            let entry = archive.by_index_data(index).map_err(|e| e.to_string())?;
+            add_size(&mut total, entry.size())?;
+            let name = entry.name().map_err(|e| e.to_string())?.into_owned();
+            if !asset.runtime_file(&name) || name == "LICENSE" {
+                continue;
+            }
+            if entry.is_symlink() || !seen.insert(name.clone()) {
+                return Err("Duplicate or symbolic runtime ZIP entry".into());
+            }
+            name
+        };
         let mut entry = archive.by_index(index).map_err(|e| e.to_string())?;
-        add_size(&mut total, entry.size())?;
-        if !asset.runtime_file(entry.name()) || entry.name() == "LICENSE" {
-            continue;
-        }
-        if entry.is_symlink() || !seen.insert(entry.name().to_owned()) {
-            return Err("Duplicate or symbolic runtime ZIP entry".into());
-        }
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(directory.join(entry.name()))
+            .open(directory.join(&name))
             .map_err(|e| e.to_string())?;
         std::io::copy(&mut entry, &mut file).map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())?;

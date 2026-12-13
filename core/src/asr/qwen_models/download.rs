@@ -297,7 +297,7 @@ async fn download_file_with_attempts(
     if downloaded != asset.bytes {
         return Err(last_error);
     }
-    let digest = format!("{:x}", digest.finalize());
+    let digest = crate::hex_lower(digest.finalize());
     if digest != asset.sha256 {
         return Err(format!(
             "Model asset {} failed SHA-256 verification",

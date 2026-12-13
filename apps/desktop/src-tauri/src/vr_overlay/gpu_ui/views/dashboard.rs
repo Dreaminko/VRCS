@@ -276,11 +276,11 @@ pub fn render_dashboard(
                     height: length(if switch_only { 44.0 } else { 52.0 }),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 justify_content: if switch_only {
-                    Some(JustifyContent::Center)
+                    JustifyContent::CENTER
                 } else {
-                    Some(JustifyContent::SpaceBetween)
+                    JustifyContent::SPACE_BETWEEN
                 },
                 gap: Size {
                     width: length(10.0),
@@ -381,8 +381,8 @@ pub fn render_dashboard(
                         width: length(0.0),
                         height: length(44.0),
                     },
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
+                    align_items: AlignItems::CENTER,
+                    justify_content: JustifyContent::CENTER,
                     padding: Rect {
                         left: length(12.0),
                         right: length(12.0),
@@ -471,7 +471,7 @@ pub fn render_dashboard(
             box_node,
             Style {
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(4.0),
                     height: length(0.0),
@@ -489,8 +489,8 @@ pub fn render_dashboard(
                     width: length(icon_size),
                     height: length(icon_size),
                 },
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
+                align_items: AlignItems::CENTER,
+                justify_content: JustifyContent::CENTER,
                 ..Default::default()
             },
             BtnOpts {
@@ -523,8 +523,8 @@ pub fn render_dashboard(
                     width: length(icon_size),
                     height: length(icon_size),
                 },
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
+                align_items: AlignItems::CENTER,
+                justify_content: JustifyContent::CENTER,
                 ..Default::default()
             },
             BtnOpts {
@@ -546,7 +546,7 @@ pub fn render_dashboard(
                 height: length(58.0),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(16.0),
                 height: length(0.0),
@@ -565,7 +565,7 @@ pub fn render_dashboard(
                 height: auto(),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(12.0),
                 height: length(0.0),
@@ -613,7 +613,7 @@ pub fn render_dashboard(
         title_box,
         Style {
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(8.0),
                 height: length(0.0),
@@ -685,7 +685,7 @@ pub fn render_dashboard(
         header,
         Style {
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(12.0),
                 height: length(0.0),
@@ -705,7 +705,7 @@ pub fn render_dashboard(
                 height: length(52.0),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(10.0),
                 height: length(0.0),
@@ -747,7 +747,7 @@ pub fn render_dashboard(
                     height: length(52.0),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(10.0),
                     height: length(0.0),
@@ -799,7 +799,7 @@ pub fn render_dashboard(
                 height: length(52.0),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(10.0),
                 height: length(0.0),
@@ -849,8 +849,8 @@ pub fn render_dashboard(
                 width: length(52.0),
                 height: length(52.0),
             },
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::CENTER,
             ..Default::default()
         },
         BtnOpts {
@@ -866,7 +866,7 @@ pub fn render_dashboard(
         panel,
         Style {
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(8.0),
                 height: length(0.0),
@@ -920,8 +920,8 @@ pub fn render_dashboard(
                     height: length(48.0),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
+                align_items: AlignItems::CENTER,
+                justify_content: JustifyContent::CENTER,
                 gap: Size {
                     width: length(10.0),
                     height: length(0.0),
@@ -980,7 +980,7 @@ pub fn render_dashboard(
                     height: length(44.0),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(12.0),
                     height: length(0.0),
@@ -1038,7 +1038,7 @@ pub fn render_dashboard(
                     height: length(56.0),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(10.0),
                     height: length(0.0),
@@ -1099,8 +1099,8 @@ pub fn render_dashboard(
                 top: length(0.0),
                 bottom: length(0.0),
             },
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::CENTER,
             ..Default::default()
         };
         let (cbtn, cfg) = add_btn(
@@ -1182,7 +1182,7 @@ pub fn render_dashboard(
                     height: length(44.0),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(12.0),
                     height: length(0.0),
@@ -1236,8 +1236,8 @@ pub fn render_dashboard(
                     right: auto(),
                 },
                 flex_direction: FlexDirection::Column,
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
+                align_items: AlignItems::CENTER,
+                justify_content: JustifyContent::CENTER,
                 gap: Size {
                     width: length(0.0),
                     height: length(16.0),
@@ -1262,8 +1262,8 @@ pub fn render_dashboard(
                     width: length(72.0),
                     height: length(72.0),
                 },
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
+                align_items: AlignItems::CENTER,
+                justify_content: JustifyContent::CENTER,
                 ..Default::default()
             },
             BoxPaint::new().bg(theme.error_soft).radius(36.0),
@@ -1351,8 +1351,8 @@ pub fn render_dashboard(
                     width: length(0.0),
                     height: length(56.0),
                 },
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
+                align_items: AlignItems::CENTER,
+                justify_content: JustifyContent::CENTER,
                 ..Default::default()
             },
             BtnOpts::default(),
@@ -1375,8 +1375,8 @@ pub fn render_dashboard(
                     width: length(0.0),
                     height: length(56.0),
                 },
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
+                align_items: AlignItems::CENTER,
+                justify_content: JustifyContent::CENTER,
                 ..Default::default()
             },
             BtnOpts {
@@ -1420,7 +1420,7 @@ pub fn render_dashboard(
             card,
             Style {
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(12.0),
                     height: length(0.0),
@@ -1445,7 +1445,7 @@ pub fn render_dashboard(
                     height: length(52.0),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(10.0),
                     height: length(0.0),
@@ -1481,7 +1481,7 @@ pub fn render_dashboard(
                     height: auto(),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(10.0),
                     height: length(0.0),
@@ -1547,7 +1547,7 @@ pub fn render_dashboard(
                 phead,
                 Style {
                     flex_direction: FlexDirection::Row,
-                    align_items: Some(AlignItems::Center),
+                    align_items: AlignItems::CENTER,
                     gap: Size {
                         width: length(10.0),
                         height: length(0.0),
@@ -1577,8 +1577,8 @@ pub fn render_dashboard(
                         width: length(52.0),
                         height: length(52.0),
                     },
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
+                    align_items: AlignItems::CENTER,
+                    justify_content: JustifyContent::CENTER,
                     ..Default::default()
                 },
                 BtnOpts {
@@ -1598,8 +1598,8 @@ pub fn render_dashboard(
                         width: length(52.0),
                         height: length(52.0),
                     },
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
+                    align_items: AlignItems::CENTER,
+                    justify_content: JustifyContent::CENTER,
                     ..Default::default()
                 },
                 BtnOpts {
@@ -1632,8 +1632,8 @@ pub fn render_dashboard(
                     width: length(if single_col { 620.0 } else { 920.0 }),
                     height: auto(),
                 },
-                align_self: Some(AlignSelf::Center),
-                justify_content: Some(JustifyContent::Center),
+                align_self: Some(AlignSelf::CENTER),
+                justify_content: JustifyContent::CENTER,
                 display: Display::Grid,
                 grid_template_columns: vec![minmax(length(0.0), fr(1.0_f32)); cols],
                 gap: Size {
@@ -1675,8 +1675,8 @@ pub fn render_dashboard(
                         height: length(if compact { 76.0 } else { 0.0 }),
                     },
                     flex_direction: FlexDirection::Row,
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::SpaceBetween),
+                    align_items: AlignItems::CENTER,
+                    justify_content: JustifyContent::SPACE_BETWEEN,
                     padding: Rect {
                         left: length(18.0),
                         right: length(18.0),
@@ -1748,7 +1748,7 @@ pub fn render_dashboard(
             card,
             Style {
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(12.0),
                     height: length(0.0),
@@ -1767,7 +1767,7 @@ pub fn render_dashboard(
                     height: length(52.0),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(10.0),
                     height: length(0.0),
@@ -1803,7 +1803,7 @@ pub fn render_dashboard(
                     height: auto(),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(10.0),
                     height: length(0.0),
@@ -1882,7 +1882,7 @@ pub fn render_dashboard(
                     height: length(52.0),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(8.0),
                     height: length(0.0),
@@ -1918,7 +1918,7 @@ pub fn render_dashboard(
                     height: length(64.0),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 padding: Rect {
                     left: length(12.0),
                     right: length(12.0),
@@ -1966,7 +1966,7 @@ pub fn render_dashboard(
                             height: length(46.0),
                         },
                         flex_direction: FlexDirection::Row,
-                        align_items: Some(AlignItems::Center),
+                        align_items: AlignItems::CENTER,
                         gap: Size {
                             width: length(6.0),
                             height: length(0.0),
@@ -2050,8 +2050,8 @@ pub fn render_dashboard(
                                 width: length(34.0),
                                 height: length(34.0),
                             },
-                            align_items: Some(AlignItems::Center),
-                            justify_content: Some(JustifyContent::Center),
+                            align_items: AlignItems::CENTER,
+                            justify_content: JustifyContent::CENTER,
                             ..Default::default()
                         },
                         BtnOpts {
@@ -2075,8 +2075,8 @@ pub fn render_dashboard(
                             width: length(34.0),
                             height: length(34.0),
                         },
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::Center),
+                        align_items: AlignItems::CENTER,
+                        justify_content: JustifyContent::CENTER,
                         ..Default::default()
                     },
                     BtnOpts {
@@ -2095,7 +2095,7 @@ pub fn render_dashboard(
                 card,
                 Style {
                     flex_direction: FlexDirection::Row,
-                    align_items: Some(AlignItems::Center),
+                    align_items: AlignItems::CENTER,
                     gap: Size {
                         width: length(10.0),
                         height: length(0.0),
@@ -2182,8 +2182,8 @@ pub fn render_dashboard(
                     width: length(if single_col { 620.0 } else { 920.0 }),
                     height: auto(),
                 },
-                align_self: Some(AlignSelf::Center),
-                justify_content: Some(JustifyContent::Center),
+                align_self: Some(AlignSelf::CENTER),
+                justify_content: JustifyContent::CENTER,
                 display: Display::Grid,
                 grid_template_columns: vec![minmax(length(0.0), fr(1.0_f32)); cols],
                 gap: Size {
@@ -2228,7 +2228,7 @@ pub fn render_dashboard(
                         height: length(if compact { 76.0 } else { 0.0 }),
                     },
                     flex_direction: FlexDirection::Row,
-                    align_items: Some(AlignItems::Center),
+                    align_items: AlignItems::CENTER,
                     gap: Size {
                         width: length(10.0),
                         height: length(0.0),
@@ -2324,7 +2324,7 @@ pub fn render_dashboard(
             card,
             Style {
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(12.0),
                     height: length(0.0),
@@ -2343,7 +2343,7 @@ pub fn render_dashboard(
                     height: length(52.0),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(10.0),
                     height: length(0.0),
@@ -2379,7 +2379,7 @@ pub fn render_dashboard(
                     height: auto(),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(10.0),
                     height: length(0.0),
@@ -2442,7 +2442,7 @@ pub fn render_dashboard(
                     height: length(52.0),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(10.0),
                     height: length(0.0),
@@ -2500,8 +2500,8 @@ pub fn render_dashboard(
                 sec,
                 Style {
                     flex_direction: FlexDirection::Row,
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::SpaceBetween),
+                    align_items: AlignItems::CENTER,
+                    justify_content: JustifyContent::SPACE_BETWEEN,
                     ..Default::default()
                 },
                 BoxPaint::new(),
@@ -2563,7 +2563,7 @@ pub fn render_dashboard(
                 card,
                 Style {
                     flex_direction: FlexDirection::Row,
-                    align_items: Some(AlignItems::Center),
+                    align_items: AlignItems::CENTER,
                     gap: Size {
                         width: length(12.0),
                         height: length(0.0),
@@ -2644,8 +2644,8 @@ pub fn render_dashboard(
                             width: length(0.0),
                             height: length(44.0),
                         },
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::Center),
+                        align_items: AlignItems::CENTER,
+                        justify_content: JustifyContent::CENTER,
                         padding: Rect {
                             left: length(12.0),
                             right: length(12.0),
@@ -2693,7 +2693,7 @@ pub fn render_dashboard(
                         height: length(44.0),
                     },
                     flex_direction: FlexDirection::Row,
-                    align_items: Some(AlignItems::Center),
+                    align_items: AlignItems::CENTER,
                     gap: Size {
                         width: length(8.0),
                         height: length(0.0),
@@ -2732,7 +2732,7 @@ pub fn render_dashboard(
         let rrow = ui.add_box(
             card,
             Style {
-                justify_content: Some(JustifyContent::Center),
+                justify_content: JustifyContent::CENTER,
                 ..Default::default()
             },
             BoxPaint::new(),
@@ -2752,8 +2752,8 @@ pub fn render_dashboard(
                 },
                 flex_grow: 1.0,
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
+                align_items: AlignItems::CENTER,
+                justify_content: JustifyContent::CENTER,
                 gap: Size {
                     width: length(10.0),
                     height: length(0.0),
@@ -2777,7 +2777,7 @@ pub fn render_dashboard(
                     main,
                     Style {
                         flex_direction: FlexDirection::Row,
-                        align_items: Some(AlignItems::Center),
+                        align_items: AlignItems::CENTER,
                         gap: Size {
                             width: length(16.0),
                             height: length(0.0),
@@ -2837,8 +2837,8 @@ pub fn render_dashboard(
                                 height: length(42.0),
                             },
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
-                            justify_content: Some(JustifyContent::Center),
+                            align_items: AlignItems::CENTER,
+                            justify_content: JustifyContent::CENTER,
                             gap: Size {
                                 width: length(8.0),
                                 height: length(0.0),
@@ -2928,7 +2928,7 @@ pub fn render_dashboard(
                                 height: length(44.0),
                             },
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
+                            align_items: AlignItems::CENTER,
                             gap: Size {
                                 width: length(12.0),
                                 height: length(0.0),
@@ -3030,7 +3030,7 @@ pub fn render_dashboard(
                                 height: length(52.0),
                             },
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
+                            align_items: AlignItems::CENTER,
                             gap: Size {
                                 width: length(14.0),
                                 height: length(0.0),
@@ -3235,8 +3235,8 @@ pub fn render_dashboard(
                                 height: length(52.0),
                             },
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
-                            justify_content: Some(JustifyContent::Center),
+                            align_items: AlignItems::CENTER,
+                            justify_content: JustifyContent::CENTER,
                             gap: Size {
                                 width: length(10.0),
                                 height: length(0.0),
@@ -3269,8 +3269,8 @@ pub fn render_dashboard(
                                 height: length(52.0),
                             },
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
-                            justify_content: Some(JustifyContent::Center),
+                            align_items: AlignItems::CENTER,
+                            justify_content: JustifyContent::CENTER,
                             gap: Size {
                                 width: length(10.0),
                                 height: length(0.0),
@@ -3301,7 +3301,7 @@ pub fn render_dashboard(
                     main,
                     Style {
                         flex_direction: FlexDirection::Row,
-                        align_items: Some(AlignItems::Center),
+                        align_items: AlignItems::CENTER,
                         gap: Size {
                             width: length(12.0),
                             height: length(0.0),
@@ -3376,7 +3376,7 @@ pub fn render_dashboard(
                         tools,
                         Style {
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
+                            align_items: AlignItems::CENTER,
                             gap: Size {
                                 width: length(12.0),
                                 height: length(0.0),
@@ -3402,7 +3402,7 @@ pub fn render_dashboard(
                         tools,
                         Style {
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
+                            align_items: AlignItems::CENTER,
                             gap: Size {
                                 width: length(10.0),
                                 height: length(0.0),
@@ -3466,8 +3466,8 @@ pub fn render_dashboard(
                             },
                             flex_shrink: 0.0,
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
-                            justify_content: Some(JustifyContent::Center),
+                            align_items: AlignItems::CENTER,
+                            justify_content: JustifyContent::CENTER,
                             gap: Size {
                                 width: length(8.0),
                                 height: length(0.0),
@@ -3569,7 +3569,7 @@ pub fn render_dashboard(
                                 height: length(74.0),
                             },
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
+                            align_items: AlignItems::CENTER,
                             gap: Size {
                                 width: length(12.0),
                                 height: length(0.0),
@@ -3643,7 +3643,7 @@ pub fn render_dashboard(
                                 height: length(44.0),
                             },
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
+                            align_items: AlignItems::CENTER,
                             gap: Size {
                                 width: length(12.0),
                                 height: length(0.0),
@@ -3739,7 +3739,7 @@ pub fn render_dashboard(
                                 height: length(44.0),
                             },
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
+                            align_items: AlignItems::CENTER,
                             gap: Size {
                                 width: length(12.0),
                                 height: length(0.0),
@@ -3799,7 +3799,7 @@ pub fn render_dashboard(
                                     height: length(52.0),
                                 },
                                 flex_direction: FlexDirection::Row,
-                                align_items: Some(AlignItems::Center),
+                                align_items: AlignItems::CENTER,
                                 gap: Size {
                                     width: length(10.0),
                                     height: length(0.0),
@@ -3899,8 +3899,8 @@ pub fn render_dashboard(
                                         width: length(52.0),
                                         height: length(52.0),
                                     },
-                                    align_items: Some(AlignItems::Center),
-                                    justify_content: Some(JustifyContent::Center),
+                                    align_items: AlignItems::CENTER,
+                                    justify_content: JustifyContent::CENTER,
                                     ..Default::default()
                                 },
                                 BtnOpts {
@@ -3924,8 +3924,8 @@ pub fn render_dashboard(
                                         width: length(52.0),
                                         height: length(52.0),
                                     },
-                                    align_items: Some(AlignItems::Center),
-                                    justify_content: Some(JustifyContent::Center),
+                                    align_items: AlignItems::CENTER,
+                                    justify_content: JustifyContent::CENTER,
                                     ..Default::default()
                                 },
                                 BtnOpts {
@@ -3948,8 +3948,8 @@ pub fn render_dashboard(
                                         width: length(52.0),
                                         height: length(52.0),
                                     },
-                                    align_items: Some(AlignItems::Center),
-                                    justify_content: Some(JustifyContent::Center),
+                                    align_items: AlignItems::CENTER,
+                                    justify_content: JustifyContent::CENTER,
                                     ..Default::default()
                                 },
                                 BtnOpts {
@@ -3972,8 +3972,8 @@ pub fn render_dashboard(
                                 height: length(52.0),
                             },
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
-                            justify_content: Some(JustifyContent::Center),
+                            align_items: AlignItems::CENTER,
+                            justify_content: JustifyContent::CENTER,
                             gap: Size {
                                 width: length(10.0),
                                 height: length(0.0),
@@ -4000,7 +4000,7 @@ pub fn render_dashboard(
                     main,
                     Style {
                         flex_direction: FlexDirection::Row,
-                        align_items: Some(AlignItems::Center),
+                        align_items: AlignItems::CENTER,
                         gap: Size {
                             width: length(12.0),
                             height: length(0.0),
@@ -4074,7 +4074,7 @@ pub fn render_dashboard(
                             },
                             flex_shrink: 0.0,
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
+                            align_items: AlignItems::CENTER,
                             gap: Size {
                                 width: length(10.0),
                                 height: length(0.0),
@@ -4109,7 +4109,7 @@ pub fn render_dashboard(
                         },
                         flex_shrink: 0.0,
                         flex_direction: FlexDirection::Row,
-                        align_items: Some(AlignItems::Center),
+                        align_items: AlignItems::CENTER,
                         gap: Size {
                             width: length(10.0),
                             height: length(0.0),
@@ -4147,7 +4147,7 @@ pub fn render_dashboard(
                             },
                             flex_shrink: 0.0,
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
+                            align_items: AlignItems::CENTER,
                             gap: Size {
                                 width: length(10.0),
                                 height: length(0.0),
@@ -4205,7 +4205,7 @@ pub fn render_dashboard(
                             height: length(44.0),
                         },
                         flex_direction: FlexDirection::Row,
-                        align_items: Some(AlignItems::Center),
+                        align_items: AlignItems::CENTER,
                         gap: Size {
                             width: length(12.0),
                             height: length(0.0),
@@ -4388,7 +4388,7 @@ pub fn render_dashboard(
                             height: length(44.0),
                         },
                         flex_direction: FlexDirection::Row,
-                        align_items: Some(AlignItems::Center),
+                        align_items: AlignItems::CENTER,
                         gap: Size {
                             width: length(12.0),
                             height: length(0.0),
@@ -4462,7 +4462,7 @@ pub fn render_dashboard(
                                 height: length(40.0),
                             },
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
+                            align_items: AlignItems::CENTER,
                             gap: Size {
                                 width: length(10.0),
                                 height: length(0.0),

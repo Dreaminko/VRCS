@@ -16,13 +16,13 @@ vulkan = []
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
-tower-http = { version = "0.6", features = ["cors"] }
+tower-http = { version = "0.7", features = ["cors"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 reqwest = { version = "0.13", features = ["json", "rustls-no-provider", "stream", "multipart", "query"], default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
-zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 regex = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 tracing.workspace = true
@@ -31,33 +31,33 @@ tracing-appender = "0.2"
 ndarray = "0.17"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "tracing", "load-dynamic", "api-22"] }
 futures-util.workspace = true
-base64 = "0.22"
-tokio-tungstenite = { version = "0.29", features = ["rustls-tls-native-roots"] }
-sha2 = "0.10"
+base64 = "0.23"
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
+sha2 = "0.11"
 ring.workspace = true
 zeroize.workspace = true
-libloading = "0.8"
+libloading = "0.9"
 player-audio-scan = { path = "../crates/player-audio-scan" }
 serde_ignored = "0.1"
 uuid = { workspace = true, features = ["v4"] }
 thiserror = "2"
 rosc = "0.11"
-mdns-sd = "=0.20.3"
-flate2 = "=1.1.9"
+mdns-sd = "=0.22.1"
+flate2 = "=1.1.11"
 tar = { version = "=0.4.46", default-features = false }
-whatlang = "0.16"
+whatlang = "0.18"
 ferrous-opencc = { version = "0.4", default-features = false, features = ["s2t-conversion"] }
-png = "0.17"
+png.workspace = true
 vrchat-output-log = "0.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
 pipewire = { version = "=0.10.1", features = ["v0_3_65"] }
-secret-service = { version = "=5.2.0", default-features = false, features = ["rt-tokio-crypto-rust"] }
+secret-service = { version = "=6.0.0", default-features = false, features = ["rt-default", "crypto-rust"] }
 
 [target.'cfg(windows)'.dependencies]
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["directml"] }
-wasapi = "0.23"
+wasapi = "0.28"
 windows = { workspace = true, features = [
   "Graphics_Capture",
   "Graphics_DirectX_Direct3D11",

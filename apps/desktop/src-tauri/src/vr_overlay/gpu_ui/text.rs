@@ -884,14 +884,14 @@ impl TextEngine {
             ..Default::default()
         };
         let attrs = self.attrs_for(&style);
-        self.scratch.set_metrics(
-            &mut self.font_system,
-            Metrics::new(style.font_size.max(1.0), style.line_height.max(1.0)),
-        );
-        self.scratch.set_wrap(&mut self.font_system, Wrap::None);
-        self.scratch.set_size(&mut self.font_system, None, None);
-        self.scratch
-            .set_text(&mut self.font_system, text, &attrs, Shaping::Advanced, None);
+        self.scratch.set_metrics(Metrics::new(
+            style.font_size.max(1.0),
+            style.line_height.max(1.0),
+        ));
+        self.scratch.set_wrap(Wrap::None);
+        self.scratch.set_ellipsize(cosmic_text::Ellipsize::None);
+        self.scratch.set_size(None, None);
+        self.scratch.set_text(text, &attrs, Shaping::Advanced, None);
         self.scratch
             .shape_until_scroll(&mut self.font_system, false);
         let width = self
@@ -958,21 +958,13 @@ impl TextEngine {
         }
 
         let metrics = Metrics::new(style.font_size.max(1.0), style.line_height.max(1.0));
-        self.scratch.set_metrics(&mut self.font_system, metrics);
-        self.scratch.set_wrap(&mut self.font_system, style.wrap);
-        self.scratch
-            .set_size(&mut self.font_system, max_width.map(|w| w.max(1.0)), None);
+        self.scratch.set_metrics(metrics);
+        self.scratch.set_wrap(style.wrap);
+        self.scratch.set_ellipsize(cosmic_text::Ellipsize::None);
+        self.scratch.set_size(max_width.map(|w| w.max(1.0)), None);
         let attrs = self.attrs_for(&style);
-        self.scratch.set_text(
-            &mut self.font_system,
-            text,
-            &attrs,
-            Shaping::Advanced,
-            Some(style.align),
-        );
-        for line in &mut self.scratch.lines {
-            line.set_align(Some(style.align));
-        }
+        self.scratch
+            .set_text(text, &attrs, Shaping::Advanced, Some(style.align));
         self.scratch
             .shape_until_scroll(&mut self.font_system, false);
         let mut max_w = 0.0f32;
@@ -1181,11 +1173,17 @@ impl TextEngine {
             return ShapedText::default();
         }
         let metrics = Metrics::new(base.font_size.max(1.0), base.line_height.max(1.0));
-        self.scratch.set_metrics(&mut self.font_system, metrics);
-        self.scratch.set_wrap(&mut self.font_system, base.wrap);
+        self.scratch.set_metrics(metrics);
+        self.scratch.set_wrap(base.wrap);
         let width_limit = max_width.map(|w| w.max(1.0));
-        self.scratch
-            .set_size(&mut self.font_system, width_limit, None);
+        self.scratch.set_size(width_limit, None);
+        let ellipsize = match (base.ellipsis, base.max_lines, width_limit) {
+            (true, Some(lines), Some(_)) => {
+                cosmic_text::Ellipsize::End(cosmic_text::EllipsizeHeightLimit::Lines(lines))
+            }
+            _ => cosmic_text::Ellipsize::None,
+        };
+        self.scratch.set_ellipsize(ellipsize);
 
         let default_attrs = self.attrs_for(&base);
         let rich: Vec<(&str, Attrs<'_>)> = spans
@@ -1198,64 +1196,14 @@ impl TextEngine {
             .collect();
 
         if rich.len() == 1 {
-            self.scratch.set_text(
-                &mut self.font_system,
-                rich[0].0,
-                &rich[0].1,
-                Shaping::Advanced,
-                Some(base.align),
-            );
+            self.scratch
+                .set_text(rich[0].0, &rich[0].1, Shaping::Advanced, Some(base.align));
         } else {
-            self.scratch.set_rich_text(
-                &mut self.font_system,
-                rich,
-                &default_attrs,
-                Shaping::Advanced,
-                Some(base.align),
-            );
-        }
-        for line in &mut self.scratch.lines {
-            line.set_align(Some(base.align));
+            self.scratch
+                .set_rich_text(rich, &default_attrs, Shaping::Advanced, Some(base.align));
         }
         self.scratch
             .shape_until_scroll(&mut self.font_system, false);
-
-        // If single-line ellipsis is requested and overflows, binary-search a fitting prefix.
-        if base.ellipsis
-            && base.max_lines == Some(1)
-            && let Some(limit) = width_limit
-            && spans.len() == 1
-        {
-            let total_w = self
-                .scratch
-                .layout_runs()
-                .map(|r| r.line_w)
-                .fold(0.0f32, f32::max);
-            if total_w > limit + 0.5 {
-                let raw = spans[0].text;
-                let mut bounds: Vec<usize> = raw.char_indices().map(|(i, _)| i).collect();
-                bounds.push(raw.len());
-                let mut lo = 0usize;
-                let mut hi = bounds.len() - 1;
-                while lo < hi {
-                    let mid = (lo + hi).div_ceil(2);
-                    let candidate = format!("{}…", &raw[..bounds[mid]]);
-                    if self.measure_line_width(&candidate, base.font_size, base.weight) <= limit {
-                        lo = mid;
-                    } else {
-                        hi = mid - 1;
-                    }
-                }
-                let truncated = if lo == 0 {
-                    "…".to_owned()
-                } else {
-                    format!("{}…", raw[..bounds[lo]].trim_end())
-                };
-                let mut single = base;
-                single.ellipsis = false;
-                return self.shape_text(&truncated, max_width, single);
-            }
-        }
 
         let mut max_w = 0.0f32;
         let mut total_h = 0.0f32;
@@ -1408,22 +1356,13 @@ mod tests {
                     ..Default::default()
                 };
                 let attrs = engine.attrs_for(&style);
+                engine.scratch.set_metrics(Metrics::new(24.0, 32.0));
+                engine.scratch.set_wrap(Wrap::WordOrGlyph);
+                engine.scratch.set_ellipsize(cosmic_text::Ellipsize::None);
+                engine.scratch.set_size(Some(800.0), None);
                 engine
                     .scratch
-                    .set_metrics(&mut engine.font_system, Metrics::new(24.0, 32.0));
-                engine
-                    .scratch
-                    .set_wrap(&mut engine.font_system, Wrap::WordOrGlyph);
-                engine
-                    .scratch
-                    .set_size(&mut engine.font_system, Some(800.0), None);
-                engine.scratch.set_text(
-                    &mut engine.font_system,
-                    sample,
-                    &attrs,
-                    Shaping::Advanced,
-                    None,
-                );
+                    .set_text(sample, &attrs, Shaping::Advanced, None);
                 engine
                     .scratch
                     .shape_until_scroll(&mut engine.font_system, false);

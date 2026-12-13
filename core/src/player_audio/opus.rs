@@ -25,12 +25,12 @@ impl Opus {
         unsafe {
             let create = self
                 ._library
-                .get::<EncoderCreate>(b"opus_encoder_create\0")
+                .get::<EncoderCreate>(c"opus_encoder_create")
                 .unwrap();
-            let encode = self._library.get::<Encode>(b"opus_encode_float\0").unwrap();
+            let encode = self._library.get::<Encode>(c"opus_encode_float").unwrap();
             let destroy = self
                 ._library
-                .get::<Destroy>(b"opus_encoder_destroy\0")
+                .get::<Destroy>(c"opus_encoder_destroy")
                 .unwrap();
             let mut error = 0;
             let encoder = create(48_000, 2, 2049, &mut error);
@@ -93,17 +93,17 @@ impl Opus {
                 )
             })?;
             let create = *library
-                .get::<Create>(b"opus_decoder_create\0")
+                .get::<Create>(c"opus_decoder_create")
                 .map_err(|e| e.to_string())?;
             let decode = *library
-                .get::<Decode>(b"opus_decode_float\0")
+                .get::<Decode>(c"opus_decode_float")
                 .map_err(|e| e.to_string())?;
             let ctl = library
-                .get::<Ctl>(b"opus_decoder_ctl\0")
+                .get::<Ctl>(c"opus_decoder_ctl")
                 .ok()
                 .map(|symbol| *symbol);
             let destroy = *library
-                .get::<Destroy>(b"opus_decoder_destroy\0")
+                .get::<Destroy>(c"opus_decoder_destroy")
                 .map_err(|e| e.to_string())?;
             Ok(Arc::new(Self {
                 _library: library,

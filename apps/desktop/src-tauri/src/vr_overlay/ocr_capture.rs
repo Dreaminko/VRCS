@@ -710,7 +710,7 @@ mod tests {
         let mut decoder = png::Decoder::new(std::io::Cursor::new(encoded))
             .read_info()
             .unwrap();
-        let mut decoded = vec![0; decoder.output_buffer_size()];
+        let mut decoded = vec![0; decoder.output_buffer_size().unwrap()];
         let output = decoder.next_frame(&mut decoded).unwrap();
         assert_eq!((output.width, output.height), (3, 2));
         assert_eq!(&decoded[..output.buffer_size()], &pixels);

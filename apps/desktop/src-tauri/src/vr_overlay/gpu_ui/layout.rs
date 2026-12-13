@@ -483,62 +483,69 @@ impl<'a> UiBuilder<'a> {
             height: AvailableSpace::Definite(self.height as f32),
         };
         self.tree
-            .compute_layout_with_measure(root, avail, |known, available, _node_id, ctx, _style| {
-                let Some(meta) = ctx else {
-                    return Size::ZERO;
-                };
-                let max_w = known.width.or(match available.width {
-                    AvailableSpace::Definite(w) => Some(w),
-                    AvailableSpace::MinContent => Some(1.0),
-                    AvailableSpace::MaxContent => None,
-                });
-                match &mut meta.content {
-                    NodeContent::Text {
-                        text: raw,
-                        style,
-                        shaped,
-                    } => {
-                        let measure_style = TextStyle {
-                            align: cosmic_text::Align::Left,
-                            ..*style
+            .compute_layout_with_measure(root, avail, |inputs, _node_id, ctx, style| {
+                taffy::compute_leaf_layout(
+                    inputs,
+                    style,
+                    |_, _| 0.0,
+                    |known, available| {
+                        let Some(meta) = ctx else {
+                            return Size::ZERO;
                         };
-                        let s = text.shape_text_cached(raw, max_w, measure_style);
-                        let w = known.width.unwrap_or(s.width);
-                        let h = known.height.unwrap_or(s.height);
-                        *shaped = Some(s);
-                        Size {
-                            width: w,
-                            height: h,
+                        let max_w = known.width.or(match available.width {
+                            AvailableSpace::Definite(w) => Some(w),
+                            AvailableSpace::MinContent => Some(1.0),
+                            AvailableSpace::MaxContent => None,
+                        });
+                        match &mut meta.content {
+                            NodeContent::Text {
+                                text: raw,
+                                style,
+                                shaped,
+                            } => {
+                                let measure_style = TextStyle {
+                                    align: cosmic_text::Align::Left,
+                                    ..*style
+                                };
+                                let s = text.shape_text_cached(raw, max_w, measure_style);
+                                let w = known.width.unwrap_or(s.width);
+                                let h = known.height.unwrap_or(s.height);
+                                *shaped = Some(s);
+                                Size {
+                                    width: w,
+                                    height: h,
+                                }
+                            }
+                            #[cfg(windows)]
+                            NodeContent::RichText {
+                                spans,
+                                base,
+                                shaped,
+                            } => {
+                                let borrowed: Vec<TextSpan<'_>> = spans
+                                    .iter()
+                                    .map(|(t, st)| TextSpan {
+                                        text: t.as_str(),
+                                        style: *st,
+                                    })
+                                    .collect();
+                                let measure_base = TextStyle {
+                                    align: cosmic_text::Align::Left,
+                                    ..*base
+                                };
+                                let s = text.shape_spans_cached(&borrowed, max_w, measure_base);
+                                let w = known.width.unwrap_or(s.width);
+                                let h = known.height.unwrap_or(s.height);
+                                *shaped = Some(s);
+                                Size {
+                                    width: w,
+                                    height: h,
+                                }
+                            }
+                            _ => Size::ZERO,
                         }
-                    }
-                    #[cfg(windows)]
-                    NodeContent::RichText {
-                        spans,
-                        base,
-                        shaped,
-                    } => {
-                        let borrowed: Vec<TextSpan<'_>> = spans
-                            .iter()
-                            .map(|(t, st)| TextSpan {
-                                text: t.as_str(),
-                                style: *st,
-                            })
-                            .collect();
-                        let measure_base = TextStyle {
-                            align: cosmic_text::Align::Left,
-                            ..*base
-                        };
-                        let s = text.shape_spans_cached(&borrowed, max_w, measure_base);
-                        let w = known.width.unwrap_or(s.width);
-                        let h = known.height.unwrap_or(s.height);
-                        *shaped = Some(s);
-                        Size {
-                            width: w,
-                            height: h,
-                        }
-                    }
-                    _ => Size::ZERO,
-                }
+                    },
+                )
             })
             .expect("taffy compute layout");
     }

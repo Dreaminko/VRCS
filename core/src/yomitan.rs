@@ -95,11 +95,15 @@ impl<'a> YomitanImporter<'a> {
         }
         let mut files: Vec<(String, u64)> = Vec::new();
         for i in 0..zip.len() {
-            let entry = zip.by_index(i).map_err(|e| e.to_string())?;
+            let entry = zip.by_index_data(i).map_err(|e| e.to_string())?;
             if entry.is_dir() {
                 continue;
             }
-            files.push((entry.name().to_string(), entry.size()));
+            let name = entry
+                .name()
+                .map_err(|e| format!("Invalid ZIP entry name: {e}"))?
+                .into_owned();
+            files.push((name, entry.size()));
         }
         let uncompressed = files.iter().try_fold(0u64, |total, (_, size)| {
             total

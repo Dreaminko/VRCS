@@ -80,8 +80,8 @@ pub fn render_menu(
                 height: length(240.0),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::SpaceAround),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::SPACE_AROUND,
             padding: Rect {
                 left: length(16.0),
                 right: length(16.0),
@@ -143,8 +143,8 @@ pub fn render_menu(
                         height: length(160.0),
                     },
                     flex_shrink: 1.0,
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
+                    align_items: AlignItems::CENTER,
+                    justify_content: JustifyContent::CENTER,
                     ..Default::default()
                 },
                 BoxPaint::new().bg(bg).radius(80.0),
@@ -264,8 +264,8 @@ pub fn render_menu(
                     height: length(160.0),
                 },
                 flex_shrink: 1.0,
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
+                align_items: AlignItems::CENTER,
+                justify_content: JustifyContent::CENTER,
                 ..Default::default()
             },
             paint,
@@ -355,8 +355,8 @@ pub fn render_menu(
                     height: length(160.0),
                 },
                 flex_shrink: 1.0,
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
+                align_items: AlignItems::CENTER,
+                justify_content: JustifyContent::CENTER,
                 ..Default::default()
             },
             BoxPaint::new().bg(bg).radius(80.0),
@@ -502,8 +502,8 @@ fn build_player_display_panel(
                 height: length(72.0),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::SpaceBetween),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::SPACE_BETWEEN,
             gap: Size {
                 width: length(20.0),
                 height: length(0.0),
@@ -578,8 +578,8 @@ fn build_player_display_panel(
                 width: length(72.0),
                 height: length(72.0),
             },
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::CENTER,
             ..Default::default()
         },
         16.0,
@@ -645,8 +645,8 @@ fn build_player_display_panel(
                     height: length(72.0),
                 },
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
-                justify_content: Some(JustifyContent::Center),
+                align_items: AlignItems::CENTER,
+                justify_content: JustifyContent::CENTER,
                 gap: Size {
                     width: length(10.0),
                     height: length(0.0),
@@ -691,8 +691,8 @@ fn build_player_display_panel(
                         top: length(0.0),
                         bottom: length(0.0),
                     },
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
+                    align_items: AlignItems::CENTER,
+                    justify_content: JustifyContent::CENTER,
                     ..Default::default()
                 },
                 BoxPaint::new()
@@ -775,8 +775,8 @@ fn build_player_display_panel(
                         width: length(0.0),
                         height: length(72.0),
                     },
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
+                    align_items: AlignItems::CENTER,
+                    justify_content: JustifyContent::CENTER,
                     padding: Rect {
                         left: length(12.0),
                         right: length(12.0),
@@ -820,7 +820,7 @@ fn build_player_display_panel(
                 parent,
                 Style {
                     flex_direction: FlexDirection::Row,
-                    align_items: Some(AlignItems::Center),
+                    align_items: AlignItems::CENTER,
                     gap: Size {
                         width: length(10.0),
                         height: length(0.0),
@@ -854,8 +854,8 @@ fn build_player_display_panel(
                         width: length(72.0),
                         height: length(72.0),
                     },
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
+                    align_items: AlignItems::CENTER,
+                    justify_content: JustifyContent::CENTER,
                     ..Default::default()
                 },
                 16.0,
@@ -887,8 +887,8 @@ fn build_player_display_panel(
                         width: length(72.0),
                         height: length(72.0),
                     },
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
+                    align_items: AlignItems::CENTER,
+                    justify_content: JustifyContent::CENTER,
                     ..Default::default()
                 },
                 16.0,
@@ -916,7 +916,7 @@ fn build_player_display_panel(
                 panel,
                 Style {
                     flex_direction: FlexDirection::Row,
-                    align_items: Some(AlignItems::Center),
+                    align_items: AlignItems::CENTER,
                     gap: Size {
                         width: length(12.0),
                         height: length(0.0),
@@ -984,8 +984,8 @@ fn build_player_display_panel(
                             height: length(72.0),
                         },
                         flex_direction: FlexDirection::Row,
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::Center),
+                        align_items: AlignItems::CENTER,
+                        justify_content: JustifyContent::CENTER,
                         gap: Size {
                             width: length(10.0),
                             height: length(0.0),
@@ -1037,8 +1037,8 @@ fn build_player_display_panel(
                             top: length(0.0),
                             bottom: length(0.0),
                         },
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::Center),
+                        align_items: AlignItems::CENTER,
+                        justify_content: JustifyContent::CENTER,
                         ..Default::default()
                     },
                     BoxPaint::new()
@@ -1077,7 +1077,7 @@ fn build_player_display_panel(
                             length(72.0),
                             length(72.0),
                         ],
-                        align_items: Some(AlignItems::Center),
+                        align_items: AlignItems::CENTER,
                         gap: Size {
                             width: length(14.0),
                             height: length(0.0),
@@ -1155,7 +1155,7 @@ fn build_player_display_panel(
                             start: line(1),
                             end: span(PLAYERS_PER_PAGE as u16),
                         },
-                        align_self: Some(AlignSelf::Center),
+                        align_self: Some(AlignSelf::CENTER),
                         size: Size {
                             width: percent(1.0),
                             height: auto(),
@@ -1175,7 +1175,7 @@ fn build_player_display_panel(
                                 length(72.0),
                                 length(72.0),
                             ],
-                            align_items: Some(AlignItems::Center),
+                            align_items: AlignItems::CENTER,
                             gap: Size {
                                 width: length(14.0),
                                 height: length(0.0),
@@ -1306,8 +1306,8 @@ fn build_player_display_panel(
                                     width: length(72.0),
                                     height: length(72.0),
                                 },
-                                align_items: Some(AlignItems::Center),
-                                justify_content: Some(JustifyContent::Center),
+                                align_items: AlignItems::CENTER,
+                                justify_content: JustifyContent::CENTER,
                                 ..Default::default()
                             },
                             16.0,
@@ -1333,8 +1333,8 @@ fn build_player_display_panel(
                         height: length(72.0),
                     },
                     flex_direction: FlexDirection::Row,
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::SpaceBetween),
+                    align_items: AlignItems::CENTER,
+                    justify_content: JustifyContent::SPACE_BETWEEN,
                     gap: Size {
                         width: length(14.0),
                         height: length(0.0),
@@ -1381,8 +1381,8 @@ fn build_player_display_panel(
                             height: length(72.0),
                         },
                         flex_direction: FlexDirection::Row,
-                        align_items: Some(AlignItems::Center),
-                        justify_content: Some(JustifyContent::SpaceBetween),
+                        align_items: AlignItems::CENTER,
+                        justify_content: JustifyContent::SPACE_BETWEEN,
                         gap: Size {
                             width: length(12.0),
                             height: length(0.0),
@@ -1451,8 +1451,8 @@ fn build_player_display_panel(
                         height: length(118.0),
                     },
                     flex_direction: FlexDirection::Row,
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::SpaceBetween),
+                    align_items: AlignItems::CENTER,
+                    justify_content: JustifyContent::SPACE_BETWEEN,
                     gap: Size {
                         width: length(20.0),
                         height: length(0.0),
@@ -1479,7 +1479,7 @@ fn build_player_display_panel(
                         height: auto(),
                     },
                     flex_direction: FlexDirection::Row,
-                    align_items: Some(AlignItems::Center),
+                    align_items: AlignItems::CENTER,
                     gap: Size {
                         width: length(14.0),
                         height: length(0.0),
@@ -1524,7 +1524,7 @@ fn build_player_display_panel(
                             height: length(52.0),
                         },
                         flex_direction: FlexDirection::Row,
-                        align_items: Some(AlignItems::Center),
+                        align_items: AlignItems::CENTER,
                         gap: Size {
                             width: length(12.0),
                             height: length(0.0),
@@ -1676,7 +1676,7 @@ fn build_player_display_panel(
                             start: line(1),
                             end: span(6),
                         },
-                        align_self: Some(AlignSelf::Center),
+                        align_self: Some(AlignSelf::CENTER),
                         size: Size {
                             width: percent(1.0),
                             height: auto(),
@@ -1703,8 +1703,8 @@ fn build_player_display_panel(
                                 height: length(72.0),
                             },
                             flex_direction: FlexDirection::Row,
-                            align_items: Some(AlignItems::Center),
-                            justify_content: Some(JustifyContent::FlexStart),
+                            align_items: AlignItems::CENTER,
+                            justify_content: JustifyContent::FLEX_START,
                             gap: Size {
                                 width: length(12.0),
                                 height: length(0.0),
@@ -1729,8 +1729,8 @@ fn build_player_display_panel(
                                 height: length(30.0),
                             },
                             flex_shrink: 0.0,
-                            align_items: Some(AlignItems::Center),
-                            justify_content: Some(JustifyContent::Center),
+                            align_items: AlignItems::CENTER,
+                            justify_content: JustifyContent::CENTER,
                             ..Default::default()
                         },
                         BoxPaint::new().border(2.0, fg).radius(7.0),
@@ -1762,8 +1762,8 @@ fn build_player_display_panel(
                         height: length(72.0),
                     },
                     flex_direction: FlexDirection::Row,
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::SpaceBetween),
+                    align_items: AlignItems::CENTER,
+                    justify_content: JustifyContent::SPACE_BETWEEN,
                     gap: Size {
                         width: length(14.0),
                         height: length(0.0),
@@ -1776,7 +1776,7 @@ fn build_player_display_panel(
                 footer,
                 Style {
                     flex_direction: FlexDirection::Row,
-                    align_items: Some(AlignItems::Center),
+                    align_items: AlignItems::CENTER,
                     gap: Size {
                         width: length(14.0),
                         height: length(0.0),
@@ -1797,8 +1797,8 @@ fn build_player_display_panel(
                         width: length(72.0),
                         height: length(72.0),
                     },
-                    align_items: Some(AlignItems::Center),
-                    justify_content: Some(JustifyContent::Center),
+                    align_items: AlignItems::CENTER,
+                    justify_content: JustifyContent::CENTER,
                     padding: Rect {
                         left: length(16.0),
                         right: length(16.0),
@@ -1904,8 +1904,8 @@ fn build_rule_slider_card(
                 height: length(72.0),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::SpaceBetween),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::SPACE_BETWEEN,
             gap: Size {
                 width: length(16.0),
                 height: length(0.0),
@@ -1923,7 +1923,7 @@ fn build_rule_slider_card(
                 height: auto(),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(14.0),
                 height: length(0.0),
@@ -1988,7 +1988,7 @@ fn build_rule_slider_card(
         head,
         Style {
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(14.0),
                 height: length(0.0),
@@ -2004,8 +2004,8 @@ fn build_rule_slider_card(
                 width: length(112.0),
                 height: length(42.0),
             },
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::CENTER,
             padding: Rect {
                 left: length(16.0),
                 right: length(16.0),
@@ -2075,8 +2075,8 @@ fn build_rule_slider_card(
                 width: length(88.0),
                 height: length(72.0),
             },
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::CENTER,
             padding: Rect {
                 left: length(12.0),
                 right: length(12.0),
@@ -2130,8 +2130,8 @@ fn build_rule_slider_card(
     let slider_wrap = ui.add_box(
         card,
         Style {
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::CENTER,
             ..Default::default()
         },
         BoxPaint::new(),
@@ -2246,7 +2246,7 @@ fn build_rule_slider_card(
                 top: auto(),
             },
             flex_direction: FlexDirection::Row,
-            justify_content: Some(JustifyContent::SpaceBetween),
+            justify_content: JustifyContent::SPACE_BETWEEN,
             ..Default::default()
         },
         BoxPaint::new(),
@@ -2269,7 +2269,7 @@ fn build_rule_slider_card(
             card,
             Style {
                 flex_direction: FlexDirection::Row,
-                align_items: Some(AlignItems::Center),
+                align_items: AlignItems::CENTER,
                 gap: Size {
                     width: length(10.0),
                     height: length(0.0),

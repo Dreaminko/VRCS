@@ -455,6 +455,8 @@ where
 }
 
 pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
+    // Keep ring as the TLS crypto provider to avoid CMake/NASM build toolchain requirements.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder()
 }
@@ -472,6 +474,36 @@ pub(crate) fn http_client() -> reqwest::Client {
 
 pub(crate) fn ort_environment() -> ort::Result<ort::environment::Environment> {
     ort_runtime::environment()
+}
+
+pub(crate) fn hex_lower(bytes: impl AsRef<[u8]>) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let bytes = bytes.as_ref();
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
+}
+
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_feature = "neon")
+))]
+pub(crate) fn base64_standard() -> &'static base64::engine::simd::Simd {
+    static ENGINE: std::sync::OnceLock<base64::engine::simd::Simd> = std::sync::OnceLock::new();
+    ENGINE.get_or_init(|| {
+        base64::engine::simd::Simd::standard(base64::engine::general_purpose::PAD)
+    })
+}
+
+#[cfg(not(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_feature = "neon")
+)))]
+pub(crate) fn base64_standard() -> &'static base64::engine::general_purpose::GeneralPurpose {
+    &base64::engine::general_purpose::STANDARD
 }
 
 #[cfg(test)]

@@ -446,11 +446,11 @@ impl Pager {
         let library = unsafe { libloading::Library::new(system.join("System32/ntdll.dll")) }.ok();
         let query = library
             .as_ref()
-            .and_then(|l| unsafe { l.get::<Query>(b"NtQuerySystemInformation\0") }.ok())
+            .and_then(|l| unsafe { l.get::<Query>(c"NtQuerySystemInformation") }.ok())
             .map(|s| *s);
         let set = library
             .as_ref()
-            .and_then(|l| unsafe { l.get::<Set>(b"NtSetSystemInformation\0") }.ok())
+            .and_then(|l| unsafe { l.get::<Set>(c"NtSetSystemInformation") }.ok())
             .map(|s| *s);
         Self {
             _library: library,

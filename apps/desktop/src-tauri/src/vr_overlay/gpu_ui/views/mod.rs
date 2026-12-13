@@ -148,7 +148,7 @@ pub(super) fn add_edit_chrome(
                 bottom: auto(),
             },
             flex_direction: FlexDirection::Row,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::CENTER,
             gap: Size {
                 width: length(8.0),
                 height: length(0.0),
@@ -339,8 +339,8 @@ pub(super) fn add_circle_button(
                 height: length(size),
             },
             flex_shrink: 0.0,
-            align_items: Some(AlignItems::Center),
-            justify_content: Some(JustifyContent::Center),
+            align_items: AlignItems::CENTER,
+            justify_content: JustifyContent::CENTER,
             ..Default::default()
         },
         paint,

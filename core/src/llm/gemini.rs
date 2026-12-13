@@ -1,4 +1,4 @@
-use base64::{Engine, engine::general_purpose::STANDARD};
+use base64::Engine as _;
 use futures_util::StreamExt;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -189,7 +189,7 @@ fn image_request_body(request: &LlmRequest<'_>, image: &[u8]) -> Value {
     }
     body["contents"][0]["parts"] = json!([
         { "text": request.input },
-        { "inlineData": { "mimeType": "image/png", "data": STANDARD.encode(image) } }
+        { "inlineData": { "mimeType": "image/png", "data": crate::base64_standard().encode(image) } }
     ]);
     body
 }
