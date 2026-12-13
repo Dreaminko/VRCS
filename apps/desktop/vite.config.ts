@@ -7,21 +7,18 @@ export default defineConfig({
   clearScreen: false,
   build: {
     target: ["es2022", "chrome114", "safari16"],
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
       },
       output: {
-        manualChunks(id) {
-          const normalizedId = id.replaceAll("\\", "/");
-          if (
-            normalizedId.includes("/node_modules/react/")
-            || normalizedId.includes("/node_modules/react-dom/")
-            || normalizedId.includes("/node_modules/scheduler/")
-          ) {
-            return "react-runtime";
-          }
-          return undefined;
+        codeSplitting: {
+          groups: [
+            {
+              name: "react-runtime",
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+            },
+          ],
         },
       },
     },

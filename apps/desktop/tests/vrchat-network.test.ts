@@ -30,7 +30,7 @@ test("network preparation requires the master switch and a voice or Chatbox cons
 
 test("the status bar reports the active VRChat network capture phase", () => {
   const t = ((key: string, values?: { players?: number }) =>
-    values?.players === undefined ? key : `${key}:${values.players}`) as TFunction;
+    values?.players === undefined ? key : `${key}:${values.players}`) as unknown as TFunction;
   const settings = {
     audio: { output: { mode: "vrchat_players", player_audio: { enabled: true } } },
     vrchat_chatbox: { enabled: false },

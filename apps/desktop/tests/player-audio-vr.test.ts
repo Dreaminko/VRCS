@@ -4,7 +4,7 @@ import type { TFunction } from "i18next";
 import type { PlayerAudioStatus } from "../src/core-client/types.ts";
 import { playerAudioPrompt, playerAudioProgress } from "../src/capture/player-audio-vr.ts";
 
-const t = ((key: string, values?: { seconds?: number }) => `${key}${values?.seconds === undefined ? "" : `:${values.seconds}`}`) as TFunction;
+const t = ((key: string, values?: { seconds?: number }) => `${key}${values?.seconds === undefined ? "" : `:${values.seconds}`}`) as unknown as TFunction;
 const status: PlayerAudioStatus = { phase: "waiting_game", captured_packets: 0, decrypted_packets: 0, pcm_frames: 0,
   active_players: 0, dropped_frames: 0, decode_errors: 0, detail: null };
 
