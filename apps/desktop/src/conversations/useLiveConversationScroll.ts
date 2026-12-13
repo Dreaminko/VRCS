@@ -27,11 +27,12 @@ export function useLiveConversationScroll({
   const followingLiveSubtitlesRef = useRef(true);
   const smoothLiveScrollRef = useRef(false);
   const [followingLiveSubtitles, setFollowingLiveSubtitles] = useState(true);
-  const liveAutoScrollActive = page === "live"
+  const liveViewportReady = page === "live"
     && focusedSubtitleId === null
     && selectedConversationId !== null
     && openedConversationId === selectedConversationId
-    && !loadingConversationSubtitles
+    && !loadingConversationSubtitles;
+  const liveAutoScrollActive = liveViewportReady
     && selectedConversationId === activeConversationId;
 
   const setFollowingLive = useCallback((following: boolean) => {
@@ -75,22 +76,14 @@ export function useLiveConversationScroll({
   }, [page]);
 
   useLayoutEffect(() => {
-    if (
-      page !== "live"
-      || selectedConversationId === null
-      || openedConversationId !== selectedConversationId
-      || loadingConversationSubtitles
-      || focusedSubtitleId !== null
-    ) return;
+    if (!liveViewportReady) return;
     smoothLiveScrollRef.current = false;
     setFollowingLive(true);
     autoScrollLiveViewToBottom();
   }, [
-    loadingConversationSubtitles,
+    liveViewportReady,
     openedConversationId,
-    page,
     selectedConversationId,
-    focusedSubtitleId,
     setFollowingLive,
     autoScrollLiveViewToBottom,
   ]);
@@ -162,7 +155,7 @@ export function useLiveConversationScroll({
   }, [page, setFollowingLive]);
 
   useEffect(() => {
-    if (!liveAutoScrollActive || !followingLiveSubtitles) return;
+    if (!liveViewportReady || !followingLiveSubtitles) return;
     // Delta updates grow the preview without changing the saved conversation.
     const observer = new ResizeObserver(autoScrollLiveViewToBottom);
     const scrollRegion = liveScrollRef.current;
@@ -174,7 +167,7 @@ export function useLiveConversationScroll({
   }, [
     autoScrollLiveViewToBottom,
     followingLiveSubtitles,
-    liveAutoScrollActive,
+    liveViewportReady,
   ]);
 
   useEffect(() => {

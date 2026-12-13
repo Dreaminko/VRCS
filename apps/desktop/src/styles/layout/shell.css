@@ -118,24 +118,21 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
   width: 100%;
   flex-direction: column;
   padding-top: 12px;
-  padding-bottom: calc(clamp(108px, 25vh, 128px) - var(--chatbox-dock-clearance, 0px));
+  padding-bottom: calc(clamp(108px, 25vh, 128px) + var(--chatbox-clearance, 0px));
+  transition: padding-bottom 130ms var(--motion-ease-exit);
 }
-.workspace-frame:has(> .live-chatbox-slot:not(:empty)) {
-  /* Move the dock clearance out of the scrollable area while the composer is mounted. */
-  --chatbox-dock-clearance: 100px;
+.workspace-frame:has(> .live-chatbox-slot > .chatbox-composer:not(.closing)) .workspace-live {
+  --chatbox-clearance: var(--chatbox-composer-height, 0px);
+  transition: padding-bottom var(--motion-duration-normal) var(--motion-ease-enter);
 }
 .live-chatbox-slot {
-  display: grid;
-  flex: none;
-  grid-template-rows: minmax(0, 0fr);
-  align-items: start;
-  justify-items: center;
-  margin-bottom: var(--chatbox-dock-clearance, 0px);
-  transition: grid-template-rows 130ms var(--motion-ease-exit);
-}
-.live-chatbox-slot:has(> .chatbox-composer:not(.closing)) {
-  grid-template-rows: minmax(0, 1fr);
-  transition: grid-template-rows var(--motion-duration-normal) var(--motion-ease-enter);
+  --chatbox-dock-clearance: 100px;
+  position: absolute;
+  z-index: 300;
+  inset: auto 0 var(--chatbox-dock-clearance);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
 }
 .workspace-live > .error-banner,
 .workspace-live > .conversation-stage,

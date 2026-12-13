@@ -23,6 +23,13 @@
 
 .live-chatbox-slot > .chatbox-composer {
   overflow: visible;
+  pointer-events: auto;
+}
+.live-chatbox-slot > .chatbox-composer.closing {
+  pointer-events: none;
+}
+.live-chatbox-slot .chatbox-details-reveal:not([data-open="true"]) {
+  pointer-events: none;
 }
 .live-chatbox-slot .chatbox-details-reveal {
   /* Anchor the temporary settings above the input without resizing the subtitle viewport. */

@@ -22,7 +22,7 @@ for (const [label, width, height] of [["desktop", 1180, 760], ["small window at 
 async function checkLiveScroll(width, height) {
   const bundle = await build({
     stdin: { resolveDir: join(testDirectory, ".."), loader: "tsx", contents: String.raw`
-      import React, { StrictMode, useState } from 'react';
+      import React, { StrictMode, useCallback, useState } from 'react';
       import { createRoot } from 'react-dom/client';
       import { flushSync } from 'react-dom';
       import i18next from 'i18next';
@@ -42,30 +42,42 @@ async function checkLiveScroll(width, height) {
       const conversation = { id: 'current', active: true, subtitle_count: 30,
         started_at: '2026-10-31T00:00:00Z', updated_at: '2026-10-31T00:00:00Z',
         ended_at: null, automatic_title: null, custom_title: null, icon: null };
+      const pastConversation = { id: 'past', active: false, subtitle_count: 30,
+        started_at: '2026-10-30T00:00:00Z', updated_at: '2026-10-30T00:00:00Z',
+        ended_at: '2026-10-30T01:00:00Z', automatic_title: null, custom_title: null, icon: null };
       window.fetch = async (url, init) => Response.json(String(url).endsWith('/api/chatbox/preview')
-        ? previewChatboxLocally(JSON.parse(init.body)) : { conversations: [conversation] });
-      const subtitle = id => ({ id, conversation_id: 'current', text: 'Message ' + id,
-        source: 'speaker', language: 'en', created_at: conversation.started_at,
+        ? previewChatboxLocally(JSON.parse(init.body)) : { conversations: [conversation, pastConversation] });
+      const subtitle = (id, conversationId = 'current') => ({ id, conversation_id: conversationId, text: 'Message ' + id,
+        source: 'speaker', language: 'en', created_at: conversationId === 'past' ? pastConversation.started_at : conversation.started_at,
         started_at: null, ended_at: null, translations: [] });
       const settings = { asr: { backend: 'test' }, audio: { output: { mode: 'system' } }, osc: { enabled: true } };
-      let showDesktop, appendSubtitle, editDraft;
+      let showDesktop, appendSubtitle, editDraft, selectConversation;
       function Fixture() {
         // The workspace survives while onboarding or compact mode replaces the desktop.
         const [shown, setShown] = useState(false);
+        const [openedId, setOpenedId] = useState('current');
         const chatbox = useChatboxWorkspace(settings);
         editDraft = changes => flushSync(() => chatbox.setDraft({ ...chatbox.draft, ...changes }));
-        const [rows, setRows] = useState(() => Array.from({ length: 30 }, (_, i) => subtitle(30 - i)));
+        const [rowsByConversation, setRowsByConversation] = useState(() => ({
+          current: Array.from({ length: 30 }, (_, i) => subtitle(30 - i, 'current')),
+          past: Array.from({ length: 30 }, (_, i) => subtitle(1030 - i, 'past')),
+        }));
         showDesktop = value => flushSync(() => setShown(value));
-        appendSubtitle = () => flushSync(() => setRows(current => [subtitle(current.length + 1), ...current]));
+        appendSubtitle = () => flushSync(() => setRowsByConversation(current => ({
+          ...current,
+          current: [subtitle(current.current.length + 1, 'current'), ...current.current],
+        })));
+        const openConversation = useCallback(async id => setOpenedId(id ?? 'current'), []);
         const conversations = useConversationWorkspace({ coreReady: true, page: 'live',
-          openedConversationId: 'current', subtitles: rows, conversationCatalogEvent: null,
-          openConversation: noop, openConversationAt: noop, hasOlderSubtitles: false,
+          openedConversationId: openedId, subtitles: rowsByConversation[openedId] ?? [], conversationCatalogEvent: null,
+          openConversation, openConversationAt: noop, hasOlderSubtitles: false,
           reportError, clearErrorFrom: noop });
+        selectConversation = id => conversations.selectConversation(id);
         return shown ? <DesktopShell page="live" settingsInitialCategory="system"
           setPage={noop} setSettingsInitialCategory={noop} workspace={{
             conversations, locale: 'en-US', runtime: { ready: true, connection: 'connected', health: null, capabilities: {} },
             capture: { playerAudioStart: {} }, compact: {}, settings: { value: settings },
-            subtitles: { openedConversationId: 'current', loadingConversation: false, focusedSubtitleId: null, loadOlder: noop },
+            subtitles: { openedConversationId: openedId, loadingConversation: false, focusedSubtitleId: null, loadOlder: noop },
             learning: { workspace: {}, actions: {} }, selection: { clear: noop, selectText: noop },
             providers: { catalog: { profiles: [], providerDefinitions: [] }, translationLanguageCodes: ['ja'] }, chatbox,
             integrations: { updater: { downloadedBytes: 0, totalBytes: null, noticeVisible: false } },
@@ -91,7 +103,13 @@ async function checkLiveScroll(width, height) {
       const latestBubble = () => Array.from(document.querySelectorAll('.conversation .bubble')).at(-1);
       const latestBottom = () => latestBubble().getBoundingClientRect().bottom;
       const toggleSendSettings = async () => {
-        await Promise.all(composer().parentElement.getAnimations().map(animation => animation.finished));
+        await wait(() => {
+          const slot = composer().parentElement;
+          const recorded = parseFloat(getComputedStyle(document.querySelector('.workspace-frame'))
+            .getPropertyValue('--chatbox-composer-height'));
+          return Math.abs(recorded - slot.offsetHeight) <= 1;
+        });
+        await Promise.all(region().firstElementChild.getAnimations().map(animation => animation.finished));
         const scroll = region();
         const height = scroll.clientHeight;
         const top = scroll.scrollTop;
@@ -104,6 +122,28 @@ async function checkLiveScroll(width, height) {
             'Opening and closing send settings keeps the subtitle viewport and bubble position fixed');
         } while (panel.getAnimations().length);
         return panel;
+      };
+      const checkFloatingHitTest = messagePrefix => {
+        const regionBounds = region().getBoundingClientRect();
+        const composerBounds = composer().getBoundingClientRect();
+        const scrim = document.querySelector('.sidebar-scrim');
+        const checkPoint = (x, y, label) => {
+          const hit = document.elementFromPoint(x, y);
+          check(hit && !composer().parentElement.contains(hit),
+            messagePrefix + label + ' does not hit the floating Chatbox slot');
+          if (!scrim) {
+            check(region().contains(hit),
+              messagePrefix + label + ' reaches the conversation');
+          }
+        };
+        if (composerBounds.left - regionBounds.left >= 8) {
+          const sideX = Math.max(regionBounds.left + 4, composerBounds.left - 4);
+          const midY = composerBounds.top + composerBounds.height / 2;
+          checkPoint(sideX, midY, 'pointer input beside the floating Chatbox');
+        }
+        const belowY = composerBounds.bottom + 8;
+        const centerX = composerBounds.left + composerBounds.width / 2;
+        checkPoint(centerX, belowY, 'pointer input below the floating Chatbox');
       };
       const checkChatboxLayout = async () => {
         const baseline = latestBottom();
@@ -118,11 +158,17 @@ async function checkLiveScroll(width, height) {
           await wait(() => composer() && latestBottom() <= baseline - composer().offsetHeight + 1 && atBottom());
         } finally { cancelAnimationFrame(frame); }
         if (prefersReducedMotion()) {
-          check(parseFloat(getComputedStyle(composer().parentElement).transitionDuration) < 0.001,
+          check(parseFloat(getComputedStyle(region().firstElementChild).transitionDuration) < 0.001,
             'Reduced motion skips the layout transition');
         } else {
           check(positions.size > 2, 'The latest bubble moves through intermediate positions');
         }
+        check(region().clientHeight === fullHeight, 'The open Chatbox floats without shrinking the scroll area');
+        check(getComputedStyle(composer().parentElement).backgroundColor === 'rgba(0, 0, 0, 0)',
+          'The floating Chatbox slot has no background placeholder');
+        check(getComputedStyle(composer().parentElement).pointerEvents === 'none',
+          'The floating Chatbox slot passes pointer events outside the composer');
+        checkFloatingHitTest('');
         const clearOfPanel = () => latestBottom() < composer().getBoundingClientRect().top;
         check(clearOfPanel(), 'The latest bubble clears the Chatbox input');
         const collapsedHeight = composer().offsetHeight;
@@ -146,7 +192,7 @@ async function checkLiveScroll(width, height) {
         check(panel.inert && panel.getAttribute('aria-hidden') === 'true', 'Collapsed send settings do not intercept input');
         editDraft({ original: 'x'.repeat(145), translation: 'Translated' });
         const warning = () => composer().querySelector('.chatbox-inline-message.error');
-        await wait(() => warning() && atBottom());
+        await wait(() => warning() && clearOfPanel() && atBottom());
         await toggleSendSettings();
         check(warning(), 'The over-limit warning stays with the input bar while settings are open');
         toggleChatbox();
@@ -169,6 +215,9 @@ async function checkLiveScroll(width, height) {
           check(button().getBoundingClientRect().height > 0, phase + ': the button is visible');
           const top = scroll.scrollTop;
           toggleChatbox(); await wait(composer);
+          check(scroll.clientHeight === scroll.parentElement.clientHeight,
+            phase + ': open Chatbox keeps full scroll height while reading history');
+          checkFloatingHitTest(phase + ': ');
           await toggleSendSettings();
           await toggleSendSettings();
           toggleChatbox(); await wait(() => !composer());
@@ -186,6 +235,31 @@ async function checkLiveScroll(width, height) {
           await wait(atBottom);
           updateReducedMotionPreference(phase === 'desktop remount');
           await checkChatboxLayout();
+          selectConversation('past');
+          await wait(() => latestBubble()?.textContent === 'Message 1030' && atBottom());
+          await settle();
+          const pastBaseline = latestBottom();
+          const pastFullHeight = scroll.parentElement.clientHeight;
+          toggleChatbox();
+          await wait(() => composer()
+            && latestBottom() <= pastBaseline - composer().offsetHeight + 1
+            && latestBottom() < composer().getBoundingClientRect().top
+            && atBottom());
+          check(scroll.clientHeight === pastFullHeight,
+            phase + ': past conversation open Chatbox keeps full scroll height');
+          toggleChatbox();
+          await wait(() => !composer() && atBottom() && Math.abs(latestBottom() - pastBaseline) <= 1);
+          scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: -240, bubbles: true }));
+          scroll.scrollTop -= 240;
+          await settle();
+          check(button(), phase + ': past conversation scrolling up reveals the return button');
+          const pastTop = scroll.scrollTop;
+          toggleChatbox(); await wait(composer);
+          toggleChatbox(); await wait(() => !composer());
+          check(Math.abs(scroll.scrollTop - pastTop) <= 1,
+            phase + ': past conversation toggling Chatbox preserves reading position');
+          selectConversation('current');
+          await wait(() => latestBubble()?.textContent !== 'Message 1030' && atBottom());
           showDesktop(false);
           await settle();
         }
