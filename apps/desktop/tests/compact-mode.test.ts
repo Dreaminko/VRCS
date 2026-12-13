@@ -13,6 +13,7 @@ import {
   compactLivePreview,
   compactWindowConstraints,
   compactWindowSize,
+  fitCompactWindowPosition,
   parseCompactAlwaysOnTop,
   parseCompactDisplayMode,
   readCompactAlwaysOnTop,
@@ -22,6 +23,14 @@ import {
   writeCompactDisplayMode,
 } from "../src/shell/compact-mode.ts";
 import type { Subtitle } from "../src/subtitles/types.ts";
+
+test("compact position retains negative monitor coordinates and fits within the work area", () => {
+  const area = { position: { x: -1920, y: 0 }, size: { width: 1920, height: 1040 } };
+  const window = { width: 720, height: 160 };
+  assert.deepEqual(fitCompactWindowPosition({ x: -1200, y: 300 }, window, area), { x: -1200, y: 300 });
+  assert.deepEqual(fitCompactWindowPosition({ x: -10, y: 1000 }, window, area), { x: -720, y: 880 });
+  assert.deepEqual(fitCompactWindowPosition({ x: -2000, y: -20 }, window, area), { x: -1920, y: 0 });
+});
 
 const subtitles: Subtitle[] = [
   {

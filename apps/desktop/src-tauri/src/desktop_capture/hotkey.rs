@@ -17,6 +17,7 @@ use windows_sys::Win32::{
 pub enum Action {
     Ocr,
     Vision(u64),
+    CompactLock,
 }
 
 impl Action {
@@ -24,6 +25,7 @@ impl Action {
         let prefix = match self {
             Self::Ocr => "desktop_ocr",
             Self::Vision(_) => "desktop_vision",
+            Self::CompactLock => "compact_lock",
         };
         format!("{prefix}.{code}")
     }
@@ -36,6 +38,7 @@ impl Action {
             Self::Vision(lifecycle) => app
                 .state::<crate::desktop_vision::Manager>()
                 .shortcut_error_for(lifecycle, error),
+            Self::CompactLock => {}
         }
     }
 
@@ -54,12 +57,17 @@ impl Action {
                     tracing::warn!(%error, "Desktop vision shortcut trigger failed");
                 }
             }
+            Self::CompactLock => crate::compact_lock::toggle(app),
         }
     }
 }
 
 enum Command {
-    Update(Option<String>, Option<String>),
+    Update(
+        Option<String>,
+        Option<String>,
+        Option<Sender<Result<(), String>>>,
+    ),
     Pause(bool, Sender<Result<(), String>>),
 }
 
@@ -80,9 +88,9 @@ impl Binding {
         })
     }
 
-    fn apply(&self, app: &AppHandle, action: Action, registered: &mut bool) {
+    fn apply(&self, app: &AppHandle, action: Action, registered: &mut bool) -> Result<(), String> {
         let Some(binding) = self.registration() else {
-            return;
+            return Err(action.error("shortcut_paused"));
         };
         if *registered {
             unsafe {
@@ -106,11 +114,12 @@ impl Binding {
         };
         let error = error.or_else(|| self.preflight_error.clone());
         if let Some(error) = &error {
-            tracing::warn!(?action, %error, "Desktop screenshot shortcut registration failed");
+            tracing::warn!(?action, %error, "Desktop shortcut registration failed");
         } else if *registered {
-            tracing::info!(?action, "Desktop screenshot shortcut registered");
+            tracing::info!(?action, "Desktop shortcut registered");
         }
-        action.report(app, error);
+        action.report(app, error.clone());
+        error.map_or(Ok(()), Err)
     }
 }
 
@@ -144,10 +153,13 @@ impl Hotkey {
                     if message.message == WM_APP {
                         for command in receiver.try_iter() {
                             match command {
-                                Command::Update(shortcut, preflight_error) => {
+                                Command::Update(shortcut, preflight_error, acknowledged) => {
                                     binding.shortcut = shortcut;
                                     binding.preflight_error = preflight_error;
-                                    binding.apply(&app, action, &mut registered);
+                                    let result = binding.apply(&app, action, &mut registered);
+                                    if let Some(acknowledged) = acknowledged {
+                                        let _ = acknowledged.send(result);
+                                    }
                                 }
                                 Command::Pause(paused, acknowledged) => {
                                     let result = if paused && registered {
@@ -176,7 +188,7 @@ impl Hotkey {
                                     };
                                     if result.is_ok() && binding.paused != paused {
                                         binding.paused = paused;
-                                        binding.apply(&app, action, &mut registered);
+                                        let _ = binding.apply(&app, action, &mut registered);
                                     }
                                     let _ = acknowledged.send(result);
                                 }
@@ -219,7 +231,17 @@ impl Hotkey {
         shortcut: Option<String>,
         error: Option<String>,
     ) -> Result<(), String> {
-        self.send(Command::Update(shortcut, error))
+        self.send(Command::Update(shortcut, error, None))
+    }
+
+    pub fn register(&self, shortcut: String) -> Result<(), String> {
+        let (acknowledged, receiver) = mpsc::channel();
+        self.send(Command::Update(Some(shortcut), None, Some(acknowledged)))?;
+        receiver
+            .recv_timeout(Duration::from_secs(2))
+            .map_err(|error| {
+                format!("Desktop shortcut registration was not acknowledged: {error}")
+            })?
     }
 
     pub fn set_paused(&self, paused: bool) -> Result<(), String> {

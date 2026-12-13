@@ -57,6 +57,16 @@ pub struct ManagedQwenConfig {
     pub device: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gpu_device: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_loaded: bool,
+}
+
+impl ManagedQwenConfig {
+    pub(crate) fn same_model_selection(&self, other: &Self) -> bool {
+        self.package_id == other.package_id
+            && self.device == other.device
+            && self.gpu_device == other.gpu_device
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -252,6 +262,7 @@ impl Default for ManagedQwenConfig {
             package_id: default_managed_qwen_package(),
             device: default_device(),
             gpu_device: None,
+            keep_loaded: false,
         }
     }
 }

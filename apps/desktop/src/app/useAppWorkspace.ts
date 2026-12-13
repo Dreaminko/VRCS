@@ -56,6 +56,7 @@ export function useAppWorkspace({
   }, [learningAvailable, page, setPage, settings.value]);
   const compactWindow = useCompactWindow({
     alwaysOnTopAvailable: runtime.capabilities.desktop?.always_on_top.available,
+    desktopOs: runtime.capabilities.desktop?.os,
     clearErrorFrom: runtime.clearErrorFrom,
     reportError: runtime.reportError,
   });

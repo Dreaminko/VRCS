@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   allocateLatestLines,
-  COMPACT_FONT_PRESETS,
+  COMPACT_FONT_SIZE,
+  compactFontMetrics,
   COMPACT_LAYOUT,
   fitRecentGroups,
-  type CompactFontSize,
 } from "../src/shell/compact-layout.ts";
 
 test("compact layout fits the newest contiguous groups including their gaps", () => {
@@ -34,30 +34,30 @@ test("compact capacity follows measured growth and can exceed four entries", () 
 });
 
 test("long bilingual subtitles receive complete lines at each font size", () => {
-  assert.deepEqual(allocateLatestLines({ original: 126, translation: 114 }, 112, "small"),
+  assert.deepEqual(allocateLatestLines({ original: 126, translation: 114 }, 112, 16),
     { original: 42, translation: 57 });
-  assert.deepEqual(allocateLatestLines({ original: 150, translation: 138 }, 112, "medium"),
+  assert.deepEqual(allocateLatestLines({ original: 150, translation: 138 }, 112, 19),
     { original: 50, translation: 46 });
-  assert.deepEqual(allocateLatestLines({ original: 180, translation: 162 }, 112, "large"),
+  assert.deepEqual(allocateLatestLines({ original: 180, translation: 162 }, 112, 23),
     { original: 30, translation: 54 });
 });
 
 test("line allocation gives spare space to the longer language without phantom gaps", () => {
-  assert.deepEqual(allocateLatestLines({ original: 25, translation: 230 }, 112, "medium"),
+  assert.deepEqual(allocateLatestLines({ original: 25, translation: 230 }, 112, 19),
     { original: 25, translation: 69 });
-  assert.deepEqual(allocateLatestLines({ original: 250, translation: 23 }, 112, "medium"),
+  assert.deepEqual(allocateLatestLines({ original: 250, translation: 23 }, 112, 19),
     { original: 75, translation: 23 });
-  assert.deepEqual(allocateLatestLines({ original: 250, translation: 0 }, 100, "medium"),
+  assert.deepEqual(allocateLatestLines({ original: 250, translation: 0 }, 100, 19),
     { original: 100, translation: 0 });
-  assert.deepEqual(allocateLatestLines({ original: 0, translation: 230 }, 92, "medium"),
+  assert.deepEqual(allocateLatestLines({ original: 0, translation: 230 }, 92, 19),
     { original: 0, translation: 92 });
-  assert.deepEqual(allocateLatestLines({ original: 0, translation: 0 }, 112, "medium"),
+  assert.deepEqual(allocateLatestLines({ original: 0, translation: 0 }, 112, 19),
     { original: 0, translation: 0 });
 });
 
 test("line budgets stay within the viewport and natural text heights across font sizes", () => {
-  for (const fontSize of Object.keys(COMPACT_FONT_PRESETS) as CompactFontSize[]) {
-    const preset = COMPACT_FONT_PRESETS[fontSize];
+  for (let fontSize = COMPACT_FONT_SIZE.min; fontSize <= COMPACT_FONT_SIZE.max; fontSize++) {
+    const preset = compactFontMetrics(fontSize);
     for (const [originalLines, translationLines] of [[12, 9], [1, 9], [12, 1], [0, 9], [12, 0]]) {
       const natural = {
         original: originalLines * preset.originalLine,

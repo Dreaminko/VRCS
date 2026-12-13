@@ -13,6 +13,7 @@ export interface AsrSettings {
     package_id: string;
     device: "auto" | "cpu" | "gpu";
     gpu_device?: string | null;
+    keep_loaded?: boolean;
   };
   active_profile_id: string | null;
   service_settings: Record<string, RecognitionServiceSettings>;

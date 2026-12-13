@@ -114,6 +114,7 @@ html:has(.compact-root) #root {
 .compact-status.muted i { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-ring); }
 .compact-window-actions { display: flex; flex: 0 0 auto; gap: var(--compact-header-button-gap); }
 .compact-window-actions button,
+.compact-lock-status,
 .compact-actions button {
   display: grid;
   place-items: center;
@@ -124,7 +125,9 @@ html:has(.compact-root) #root {
   cursor: pointer;
   transition: color 140ms ease-out, background-color 140ms ease-out, opacity 140ms ease-out, transform 140ms ease-out;
 }
-.compact-window-actions button { width: var(--compact-header-button-size); height: var(--compact-header-button-size); border-radius: var(--radius-sm); }
+.compact-window-actions button,
+.compact-lock-status { width: var(--compact-header-button-size); height: var(--compact-header-button-size); border-radius: var(--radius-sm); }
+.compact-lock-status { cursor: default; }
 .compact-font-control,
 .compact-opacity-control { position: relative; }
 .compact-font-button { font-size: 13px; font-weight: 600; }
@@ -133,33 +136,42 @@ html:has(.compact-root) #root {
   position: absolute;
   top: calc(100% + var(--compact-menu-gap));
   right: 0;
-  width: var(--compact-menu-width);
   max-width: calc(100vw - 16px);
-  padding: var(--compact-menu-padding);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+.compact-font-menu {
+  width: max-content;
+  padding: 8px 10px;
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+}
+.compact-font-input { display: flex; gap: 6px; align-items: center; color: var(--text-secondary); }
+.compact-font-input input {
+  box-sizing: border-box;
+  width: 64px;
+  min-height: 28px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  background: var(--surface);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
 }
 .compact-opacity-popover { width: 210px; padding: 10px 12px; color: var(--text); font-size: 12px; }
 .compact-opacity-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .compact-opacity-heading output { flex: 0 0 auto; color: var(--primary-ink); font-variant-numeric: tabular-nums; }
 .compact-opacity-slider { display: block; margin: 8px 0 4px; }
 .compact-opacity-bounds { display: flex; justify-content: space-between; color: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
-.compact-window-actions .compact-font-menu button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  height: var(--compact-menu-item-height);
-  padding: 0 8px;
-  color: var(--text);
-  font-size: 13px;
-}
-.compact-font-menu button[aria-checked="true"] { background: var(--primary-softer); }
 .compact-window-actions button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .compact-window-actions button:disabled { opacity: 0.45; pointer-events: none; }
 .compact-window-actions .compact-chatbox-toggle[aria-expanded="true"],
+.compact-lock-status[data-locked="true"],
 .compact-window-actions .compact-always-on-top-toggle[aria-pressed="true"] { color: var(--primary-ink); background: var(--primary-softer); }
 .compact-window-icon { display: grid; pointer-events: none; }
 .compact-window-icon svg { grid-area: 1 / 1; }
@@ -282,7 +294,9 @@ html:has(.compact-root) #root {
 
 /* 15px icons use a 24-unit viewBox: (5.2 - 2) * 15 / 24 / 2 = 1px. */
 .compact-root-transparent .compact-icon-outline { display: block; }
-.compact-root-transparent .compact-window-actions button { color: var(--text); }
+.compact-root-transparent .compact-window-actions button,
+.compact-root-transparent .compact-lock-status { color: var(--text); }
+.compact-root-transparent .compact-lock-status[data-locked="true"],
 .compact-root-transparent .compact-window-actions .compact-always-on-top-toggle[aria-pressed="true"] {
   color: var(--primary-ink);
   background: transparent;
