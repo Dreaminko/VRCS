@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
-import { Lock, LockOpen, Maximize2, MessageSquare, Mic, Pin, PinOff, Radar, ScrollText, Square, Users, X } from "lucide-react";
+import { Lock, LockOpen, Maximize2, MessageSquare, Mic, Minus, Pin, PinOff, Plus, Radar, ScrollText, Square, Users, X } from "lucide-react";
 
 import type { LookupOrigin, SelectionTarget } from "../app/app-types";
 import type { LiveTranscription } from "../capture/types";
@@ -14,7 +14,7 @@ import { selectPlayerHistory, selectPlayerPreviews } from "./player-previews";
 import { COMPACT_WINDOW_SIZE, compactLivePreview, type CompactDisplayMode } from "./compact-mode";
 import { useBatchedPreview } from "../shared/hooks/streaming-preview";
 import { useDropdownMenuMotion } from "../shared/hooks/use-dropdown-menu-motion";
-import { COMPACT_FONT_SIZE, playerCaptionMinimumHeight, type CompactTextBudget } from "./compact-layout";
+import { COMPACT_FONT_SIZE, normalizeCompactFontSize, playerCaptionMinimumHeight, type CompactTextBudget } from "./compact-layout";
 import { useCompactLayout, type CompactGroup } from "./useCompactLayout";
 import { CompactBackgroundControls, CompactWindowIcon } from "./CompactBackgroundControls";
 
@@ -320,6 +320,15 @@ function CompactFontMenu({ value, onChange, disabled }: {
   const inputRef = useRef<HTMLInputElement>(null);
   const { menuRef, mounted: menuMounted } = useDropdownMenuMotion(open);
   const label = t("window.subtitleFontSizeCurrent", { size: value });
+  const closeAndFocusTrigger = useCallback(() => {
+    setOpen(false);
+    buttonRef.current?.focus({ preventScroll: true });
+  }, []);
+  const applyValue = useCallback((next: number) => {
+    const clamped = normalizeCompactFontSize(next);
+    setDraft(String(clamped));
+    onChange(clamped);
+  }, [onChange]);
 
   useLayoutEffect(() => {
     if (!open || !menuMounted) return;
@@ -336,45 +345,89 @@ function CompactFontMenu({ value, onChange, disabled }: {
     const outside = (event: PointerEvent) => {
       if (!controlRef.current?.contains(event.target as Node)) setOpen(false);
     };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeAndFocusTrigger();
+    };
     document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [open]);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape, true);
+    };
+  }, [open, closeAndFocusTrigger]);
 
   const show = () => {
     setDraft(String(value));
     setOpen(true);
   };
 
+  const trimmedDraft = draft.trim();
+  const parsedDraft = Number(trimmedDraft);
+  const isDraftInvalid = trimmedDraft === ""
+    || !Number.isInteger(parsedDraft)
+    || parsedDraft < COMPACT_FONT_SIZE.min
+    || parsedDraft > COMPACT_FONT_SIZE.max;
+
   return (
     <div ref={controlRef} className="compact-font-control" onBlur={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
     }}>
       <button ref={buttonRef} type="button" className="compact-font-button" aria-label={label} data-tooltip={open ? undefined : label}
-        aria-expanded={open} aria-controls={open ? "compact-font-menu" : undefined} disabled={disabled}
+        aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? "compact-font-menu" : undefined} disabled={disabled}
         onClick={() => { if (open) setOpen(false); else show(); }}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); show(); }
         }}>Aa</button>
       {menuMounted && <div ref={menuRef} id="compact-font-menu" className="compact-font-menu"
+        role="dialog" aria-label={t("window.subtitleFontSize")}
         aria-hidden={!open || undefined} inert={!open || undefined}>
-        <label htmlFor="compact-font-size">{t("window.subtitleFontSize")}</label>
-        <div className="compact-font-input">
-          <input id="compact-font-size" ref={inputRef} type="number" inputMode="numeric" required
-            min={COMPACT_FONT_SIZE.min} max={COMPACT_FONT_SIZE.max} step={1} value={draft}
-            onChange={(event) => {
-              setDraft(event.currentTarget.value);
-              const next = event.currentTarget.valueAsNumber;
-              if (event.currentTarget.validity.valid && Number.isFinite(next)) onChange(next);
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" && event.key !== "Escape") return;
+        <div className={`compact-font-stepper${isDraftInvalid ? " is-invalid" : ""}`}>
+          <button
+            type="button"
+            className="compact-font-step-button"
+            disabled={value <= COMPACT_FONT_SIZE.min}
+            aria-label={`${t("window.subtitleFontSize")} -1 px`}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => applyValue(value - 1)}
+          >
+            <Minus size={12} strokeWidth={2.25} aria-hidden="true" />
+          </button>
+          <div className="compact-font-input" onMouseDown={(event) => {
+            if (event.target !== inputRef.current) {
               event.preventDefault();
-              event.stopPropagation();
-              if (event.key === "Enter" && !event.currentTarget.reportValidity()) return;
-              setOpen(false);
-              buttonRef.current?.focus({ preventScroll: true });
-            }} />
-          <span aria-hidden="true">px</span>
+              inputRef.current?.focus({ preventScroll: true });
+            }
+          }}>
+            <input id="compact-font-size" ref={inputRef} type="number" inputMode="numeric" required
+              aria-label={t("window.subtitleFontSize")}
+              min={COMPACT_FONT_SIZE.min} max={COMPACT_FONT_SIZE.max} step={1} value={draft}
+              onChange={(event) => {
+                setDraft(event.currentTarget.value);
+                const next = event.currentTarget.valueAsNumber;
+                if (event.currentTarget.validity.valid && Number.isFinite(next)) onChange(next);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (!event.currentTarget.reportValidity()) return;
+                closeAndFocusTrigger();
+              }} />
+            <span className="compact-font-unit" aria-hidden="true">px</span>
+          </div>
+          <button
+            type="button"
+            className="compact-font-step-button"
+            disabled={value >= COMPACT_FONT_SIZE.max}
+            aria-label={`${t("window.subtitleFontSize")} +1 px`}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => applyValue(value + 1)}
+          >
+            <Plus size={12} strokeWidth={2.25} aria-hidden="true" />
+          </button>
         </div>
       </div>}
     </div>

@@ -103,6 +103,7 @@ test("compact controls use themed tooltips instead of native titles", {
         restore.removeAttribute('aria-expanded');
         const font=document.querySelector('.compact-font-button');
         await hover(font);font.click();await wait(()=>document.querySelector('.compact-font-menu'));
+        for(const animation of document.getAnimations()) animation.finish();
         over(font);await new Promise(resolve=>setTimeout(resolve,220));
         check(!tooltip(),'Open menus suppress their trigger hints');
         const fontInput=document.querySelector('#compact-font-size');
@@ -113,7 +114,7 @@ test("compact controls use themed tooltips instead of native titles", {
         setFontInput.call(fontInput,'27');fontInput.dispatchEvent(new Event('input',{bubbles:true}));
         await wait(()=>font.getAttribute('aria-label').includes('27 px'));
         fontInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
-        await wait(()=>!document.querySelector('.compact-font-menu'));font.blur();
+        await wait(()=>{for(const animation of document.getAnimations())animation.finish();return !document.querySelector('.compact-font-menu');});font.blur();
         const lock=document.querySelector('.compact-lock-toggle');
         check(lock instanceof HTMLButtonElement && !lock.hasAttribute('title'),'Compact lock control is a button without a native title');
         check(lock.getAttribute('aria-pressed')==='false','Compact window shows an open lock by default');

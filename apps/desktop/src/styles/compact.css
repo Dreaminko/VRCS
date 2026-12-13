@@ -1,3 +1,5 @@
+@import "./primitives/range.css";
+
 /* Leave the native transparent window visible outside the CSS rounded surface. */
 html:has(.compact-root),
 html:has(.compact-root) body,
@@ -127,7 +129,7 @@ html:has(.compact-root) #root {
 .compact-window-actions button { width: var(--compact-header-button-size); height: var(--compact-header-button-size); border-radius: var(--radius-sm); }
 .compact-font-control,
 .compact-opacity-control { position: relative; }
-.compact-font-button { font-size: 13px; font-weight: 600; }
+.compact-font-button { font-size: 12.5px; font-weight: 650; letter-spacing: -0.02em; line-height: 1; }
 .compact-font-menu,
 .compact-opacity-popover {
   position: absolute;
@@ -135,30 +137,123 @@ html:has(.compact-root) #root {
   right: 0;
   max-width: calc(100vw - 16px);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--surface);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+:root[data-theme="dark"] .compact-font-menu,
+:root[data-theme="dark"] .compact-opacity-popover {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.24);
 }
 .compact-font-menu {
+  right: auto;
+  left: 50%;
+  translate: -50% 0;
+  transform-origin: top center;
+  display: inline-flex;
   width: max-content;
-  padding: 8px 10px;
-  display: grid;
-  gap: 6px;
+  align-items: center;
+  padding: 5px;
   font-size: 12px;
   color: var(--text);
 }
-.compact-font-input { display: flex; gap: 6px; align-items: center; color: var(--text-secondary); }
+.compact-font-stepper {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: 26px auto 26px;
+  height: 28px;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+  box-shadow: var(--control-shadow);
+  transition: border-color 140ms ease-out, background-color 140ms ease-out, box-shadow 140ms ease-out;
+}
+:root[data-theme="dark"] .compact-font-stepper {
+  border-color: var(--border-strong);
+  background: var(--canvas);
+}
+.compact-font-stepper:hover { border-color: var(--border-strong); }
+.compact-font-stepper.is-invalid,
+.compact-font-stepper:has(input:invalid) {
+  border-color: var(--error);
+  box-shadow: 0 0 0 3px var(--error-ring);
+}
+.compact-font-stepper.is-invalid input,
+.compact-font-stepper:has(input:invalid) input {
+  color: var(--error);
+}
+.compact-font-input {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 6px;
+  color: var(--text-quiet);
+  cursor: text;
+}
 .compact-font-input input {
   box-sizing: border-box;
-  width: 64px;
-  min-height: 28px;
-  padding: 4px 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  width: 24px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  appearance: textfield;
   color: var(--text);
-  background: var(--surface);
-  font: inherit;
+  background: transparent;
+  font: 600 12.5px/1 var(--font-mono);
   font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.compact-font-input input:focus,
+.compact-font-input input:focus-visible { outline: none; }
+.compact-font-input input::-webkit-inner-spin-button,
+.compact-font-input input::-webkit-outer-spin-button { margin: 0; appearance: none; }
+.compact-font-unit {
+  color: var(--text-quiet);
+  font: 500 10.5px/1 var(--font-mono);
+  user-select: none;
+}
+.compact-window-actions .compact-font-menu button.compact-font-step-button,
+.compact-root-transparent .compact-window-actions .compact-font-menu button.compact-font-step-button {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  color: var(--text-secondary);
+  background: transparent;
+}
+.compact-window-actions .compact-font-menu button.compact-font-step-button:first-child,
+.compact-root-transparent .compact-window-actions .compact-font-menu button.compact-font-step-button:first-child {
+  border-right: 1px solid var(--border);
+}
+.compact-window-actions .compact-font-menu button.compact-font-step-button:last-child,
+.compact-root-transparent .compact-window-actions .compact-font-menu button.compact-font-step-button:last-child {
+  border-left: 1px solid var(--border);
+}
+.compact-window-actions .compact-font-menu button.compact-font-step-button:hover:not(:disabled),
+.compact-root-transparent .compact-window-actions .compact-font-menu button.compact-font-step-button:hover:not(:disabled) {
+  color: var(--primary-ink);
+  background: var(--primary-softer);
+}
+.compact-window-actions .compact-font-menu button.compact-font-step-button:active:not(:disabled),
+.compact-root-transparent .compact-window-actions .compact-font-menu button.compact-font-step-button:active:not(:disabled) {
+  color: var(--primary);
+  background: var(--primary-soft);
+  transform: none;
+}
+.compact-window-actions .compact-font-menu button.compact-font-step-button:focus-visible,
+.compact-root-transparent .compact-window-actions .compact-font-menu button.compact-font-step-button:focus-visible {
+  outline: 0;
+  color: var(--primary-ink);
+  background: var(--primary-softer);
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+}
+.compact-window-actions .compact-font-menu button.compact-font-step-button:disabled,
+.compact-root-transparent .compact-window-actions .compact-font-menu button.compact-font-step-button:disabled {
+  opacity: 0.35;
+  pointer-events: none;
 }
 .compact-opacity-popover { width: 210px; padding: 10px 12px; color: var(--text); font-size: 12px; }
 .compact-opacity-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -167,6 +262,8 @@ html:has(.compact-root) #root {
 .compact-opacity-bounds { display: flex; justify-content: space-between; color: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
 .compact-window-actions button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .compact-window-actions button:disabled { opacity: 0.45; pointer-events: none; }
+.compact-window-actions .compact-font-button[aria-expanded="true"],
+.compact-window-actions .compact-opacity-control button[aria-expanded="true"],
 .compact-window-actions .compact-chatbox-toggle[aria-expanded="true"],
 .compact-window-actions .compact-lock-toggle[aria-pressed="true"],
 .compact-window-actions .compact-always-on-top-toggle[aria-pressed="true"] { color: var(--primary-ink); background: var(--primary-softer); }
@@ -301,6 +398,14 @@ html:has(.compact-root) #root {
 .compact-root-transparent .compact-font-button { -webkit-text-stroke: 1.5px #ffffff; paint-order: stroke fill; }
 .compact-root-transparent .compact-window-actions button:is(:hover, :focus-visible) {
   color: var(--text);
+  background: var(--surface);
+}
+.compact-root-transparent .compact-window-actions button.compact-font-button:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  -webkit-text-stroke: 0;
+}
+.compact-root-transparent .compact-window-actions button.compact-font-button[aria-expanded="true"],
+.compact-root-transparent .compact-window-actions .compact-opacity-control button[aria-expanded="true"] {
+  color: var(--primary-ink);
   background: var(--surface);
 }
 .compact-root-transparent .compact-window-actions .compact-lock-toggle[aria-pressed="true"]:is(:hover, :focus-visible) {
