@@ -8,6 +8,65 @@
 
 # Changelog
 
+## [0.5.2] - 2026-12-13
+
+#### Dependency Upgrades & Improvements
+
+- **Event-driven Windows audio device monitoring (`wasapi` 0.28)**: Switched Windows default audio device tracking from 1-second polling to `DeviceEventCallbacks`, enabling instant reaction to default microphone/playback device changes without periodic polling overhead.
+- **Native VR GPU text truncation & graphics updates (`cosmic-text` 0.19, `taffy` 0.16, `resvg` 0.51, `png` 0.18)**: Replaced custom ellipsis truncation in the VR GPU UI with `cosmic-text`'s native `Ellipsize` support and updated layout, SVG, and PNG rendering crates.
+- **SIMD Base64 & lighter archive/database core (`base64` 0.23, `zip` 9, `rusqlite` 0.44, `sha2` 0.11, `libloading` 0.9)**: Enabled SIMD-accelerated Base64 encoding on x86_64 and AArch64 NEON, switched Yomitan dictionary and Qwen runtime ZIP validation to metadata-only entry inspection (`by_index_data`), and consolidated shared hex/Base64 helpers in `vrcs-core`.
+- **Stricter updater verification & platform crate upgrades (`tauri-plugin-updater`, `ashpd` 0.14, `openxr` 0.23.0, `secret-service` 6.0.0)**: Added explicit handling for `SignedVersionMismatch` and `MissingSignedVersion` update errors, updated Linux screenshot/global-shortcut portal integrations, and upgraded networking/service crates (`tower-http` 0.7, `tokio-tungstenite` 0.30, `mdns-sd` 0.22.1, `whatlang` 0.18, `webview2-com` 0.39.1) on Rust `1.100.1`.
+- **React 19.3 (`useEffectEvent`), Vite 8 & TypeScript 7**: Upgraded the desktop frontend to React 19.3 (adopting `useEffectEvent` in event stream, session, OCR, and VR bridge hooks to eliminate manual handler-ref sync and avoid redundant re-subscriptions), Tauri 2.13, i18next 27.2 / react-i18next 18.0, Vite 8.4 (Rolldown bundling), TypeScript 7.0 (`verbatimModuleSyntax` & `erasableSyntaxOnly`), and Node 26 in CI/release workflows.
+- **Local SVG provider icons (removed `@lobehub/icons`)**: Replaced `@lobehub/icons` with lightweight local SVG brand components, reducing third-party package footprint and frontend bundle overhead.
+
+#### Bug Fixes & Improvements
+
+- **Standard Traditional Chinese prompt guidance**: Refined the Traditional Chinese guidance shared by translation and vision OCR prompts to specify Standard Traditional Chinese (Mandarin, preferring Taiwan phrasing) and disallow Cantonese vocabulary, grammar, or colloquialisms.
+
+#### Documentation & Notices
+
+- **READMEs, core guide & third-party notices**: Updated multi-language READMEs, `core/README.md`, and `docs/THIRD_PARTY_NOTICES.md` to document local GGUF models, GPU selection, the built-in MCP server, OpenAI-compatible segmented ASR, and `ferrous-opencc` / `vrchat-output-log` notices.
+
+---
+
+#### 依赖升级与底层优化
+
+- **Windows 默认音频设备事件驱动监听（`wasapi` 0.28）**：将 Windows 默认音频设备变更检测由每秒轮询切换为基于 `DeviceEventCallbacks` 的事件回调，在切换默认麦克风或播放设备时可即时响应重连，减少周期性轮询开销。
+- **VR GPU 界面原生文本省略与图形依赖升级（`cosmic-text` 0.19、`taffy` 0.16、`resvg` 0.51、`png` 0.18）**：使用 `cosmic-text` 原生 `Ellipsize` 替代手写文本截断逻辑，并升级排版布局、SVG 矢量渲染与 PNG 编解码依赖。
+- **SIMD Base64 编码与更轻量的压缩包／数据库核心（`base64` 0.23、`zip` 9、`rusqlite` 0.44、`sha2` 0.11、`libloading` 0.9）**：在 x86_64 与 AArch64 NEON 平台启用 SIMD 加速 Base64 编码；Yomitan 词典导入与 Qwen 运行时校验改用仅读取元数据的 `by_index_data` 检查 ZIP 条目；同时在 `vrcs-core` 中统一了十六进制与 Base64 辅助实现。
+- **更严格的更新签名校验与跨平台组件升级（`tauri-plugin-updater`、`ashpd` 0.14、`openxr` 0.23.0、`secret-service` 6.0.0）**：新增对 `SignedVersionMismatch` 与 `MissingSignedVersion` 更新校验错误的分类处理，升级 Linux 截图与全局快捷键 Portal 适配，并将工具链与网络／运行依赖更新至 Rust `1.100.1`、`tower-http` 0.7、`tokio-tungstenite` 0.30、`mdns-sd` 0.22.1、`whatlang` 0.18 与 `webview2-com` 0.39.1。
+- **React 19.3（`useEffectEvent`）、Vite 8 与 TypeScript 7**：桌面端升级至 React 19.3，在核心事件流、会话管理、OCR 与 VR 桥接 Hook 中采用 `useEffectEvent` 移除手动 ref 同步样板代码并避免不必要的副作用重订阅；同步升级 Tauri 2.13、i18next 27.2 / react-i18next 18.0、Vite 8.4（基于 Rolldown 打包）、TypeScript 7.0（启用 `verbatimModuleSyntax` 与 `erasableSyntaxOnly` 严格类型约束）以及 CI／发布工作流的 Node 26 环境。
+- **本地化 SVG 供应商图标（移除 `@lobehub/icons`）**：使用轻量本地 SVG 品牌组件替代 `@lobehub/icons`，降低第三方依赖体积与前端打包开销。
+
+#### 问题修复与体验改进
+
+- **繁体中文提示词标准用语约束**：优化翻译与视觉 OCR 共用的繁体中文提示词引导，明确要求使用标准繁体中文（国语／台湾惯用表达）并避免混入粤语词汇、语法或口语表达。
+
+#### 文档与声明更新
+
+- **说明文档与第三方声明同步**：更新多语言 README、`core/README.md` 与 `docs/THIRD_PARTY_NOTICES.md`，补充自定义本地 GGUF 模型、GPU 选择、内置 MCP 服务、OpenAI 兼容分段语音识别以及 `ferrous-opencc` / `vrchat-output-log` 的开源声明。
+
+---
+
+#### 依存関係の更新と改善
+
+- **Windows 既定オーディオデバイスのイベント駆動監視（`wasapi` 0.28）**: Windows の既定オーディオデバイス変更検知を 1 秒ごとのポーリングから `DeviceEventCallbacks` ベースへ切り替え、デバイスの切り替えを即時に検知して不要な定期ポーリングをなくしました。
+- **VR GPU UI のネイティブ省略表示と描画クレート更新（`cosmic-text` 0.19、`taffy` 0.16、`resvg` 0.51、`png` 0.18）**: VR GPU UI の独自省略処理を `cosmic-text` のネイティブ `Ellipsize` に置き換え、レイアウト・SVG・PNG 描画関連クレートを更新しました。
+- **SIMD 対応 Base64 と軽量なアーカイブ／DB コア（`base64` 0.23、`zip` 9、`rusqlite` 0.44、`sha2` 0.11、`libloading` 0.9）**: x86_64 および AArch64 NEON 環境で SIMD 高速化された Base64 エンコードを有効化し、Yomitan 辞書インポートと Qwen ランタイム展開でメタデータのみを参照する `by_index_data` による ZIP 検証へ移行し、`vrcs-core` の共通ヘルパーを整理しました。
+- **アップデータ署名検証の強化とプラットフォームクレート更新（`tauri-plugin-updater`、`ashpd` 0.14、`openxr` 0.23.0、`secret-service` 6.0.0）**: `SignedVersionMismatch` と `MissingSignedVersion` エラーの明示的な分類処理を追加し、Linux のスクリーンショット／グローバルショートカットポータル連携や各種通信・ランタイムクレート（`tower-http` 0.7、`tokio-tungstenite` 0.30、`mdns-sd` 0.22.1、`whatlang` 0.18、`webview2-com` 0.39.1）を Rust `1.100.1` に合わせて更新しました。
+- **React 19.3（`useEffectEvent`）・Vite 8・TypeScript 7 への移行**: フロントエンドを React 19.3 へ更新して各種フックに `useEffectEvent` を導入し、手動の ref 同期や不要な再購読を削減しました。あわせて Tauri 2.13、i18next 27.2 / react-i18next 18.0、Vite 8.4（Rolldown ベースバンドル）、TypeScript 7.0（`verbatimModuleSyntax` / `erasableSyntaxOnly` 有効化）、CI／リリースワークフローの Node 26 へ更新しました。
+- **プロバイダーアイコンのローカル SVG 化（`@lobehub/icons` を削除）**: `@lobehub/icons` を軽量のローカル SVG コンポーネントへ置き換え、外部依存とフロントエンドバンドル負荷を削減しました。
+
+#### 不具合修正と改善
+
+- **標準繁体字中国語プロンプトの調整**: 翻訳とビジョン OCR で共有する繁体字中国語向けプロンプト案内を更新し、標準的な繁体字中国語（国語・台湾の自然な表現）を徹底し、広東語の語彙・文法・口語表現を混ぜないよう明記しました。
+
+#### ドキュメントとライセンス表記
+
+- **README・コアガイド・サードパーティ表記の更新**: 各言語版 README、`core/README.md`、`docs/THIRD_PARTY_NOTICES.md` を更新し、カスタムローカル GGUF モデル、GPU 選択、内蔵 MCP サーバー、OpenAI 互換分割 ASR、および `ferrous-opencc` / `vrchat-output-log` の表記を反映しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.5.1...0.5.2](https://github.com/Dreaminko/VRCS/compare/0.5.1...0.5.2)
+
 ## [0.5.1] - 2026-12-13
 
 #### Features & Improvements
