@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { request } from "../../core-client/transport";
@@ -6,8 +6,9 @@ import type { VrOcrModelStatus } from "../../integrations/types";
 
 export function useOcrModels() {
   const { t } = useTranslation();
-  const tRef = useRef(t);
-  tRef.current = t;
+  const onPollFailed = useEffectEvent(() => {
+    setError(t("settings.vrOcr.modelFailed"));
+  });
   const [models, setModels] = useState<VrOcrModelStatus | null>(null);
   const stateRef = useRef<VrOcrModelStatus["state"] | undefined>(undefined);
   stateRef.current = models?.state;
@@ -53,7 +54,7 @@ export function useOcrModels() {
         if (next.state === "downloading") schedule(1_000);
       } catch {
         if (disposed || nextController.signal.aborted) return;
-        setError(tRef.current("settings.vrOcr.modelFailed"));
+        onPollFailed();
         schedule(3_000);
       }
     };

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { useSubtitleStream } from "../subtitles/hooks/useSubtitleStream";
 import { useCaptureRuntime } from "../capture/useCaptureRuntime";
 import { useDictionaryRuntime } from "../dictionary/useDictionaryRuntime";
@@ -53,26 +53,18 @@ export function useCoreSession(resourcesActive: boolean) {
     reportError: errors.reportError,
   });
 
-  const resyncRef = useRef({
-    refreshHealth: runtime.health.refreshQuietly,
-    refreshCapabilities: runtime.refreshCapabilities,
-    refreshSettings: settings.refresh,
+  const onStreamResync = useEffectEvent(() => {
+    void runtime.health.refreshQuietly();
+    void runtime.refreshCapabilities();
+    void settings.refresh().catch(() => undefined);
   });
-  resyncRef.current = {
-    refreshHealth: runtime.health.refreshQuietly,
-    refreshCapabilities: runtime.refreshCapabilities,
-    refreshSettings: settings.refresh,
-  };
-  useEffect(() => subscribeCoreStreamResync(() => {
-    void resyncRef.current.refreshHealth();
-    void resyncRef.current.refreshCapabilities();
-    void resyncRef.current.refreshSettings().catch(() => undefined);
-  }), []);
-  useEffect(() => subscribeCoreSettingsUpdated((revision) => {
+  const onSettingsUpdated = useEffectEvent((revision: string) => {
     if (isCurrentSettingsRevision(revision)) return;
-    void resyncRef.current.refreshHealth();
-    void resyncRef.current.refreshSettings().catch(() => undefined);
-  }), []);
+    void runtime.health.refreshQuietly();
+    void settings.refresh().catch(() => undefined);
+  });
+  useEffect(() => subscribeCoreStreamResync(() => onStreamResync()), []);
+  useEffect(() => subscribeCoreSettingsUpdated((revision) => onSettingsUpdated(revision)), []);
 
   return {
     runtime: {

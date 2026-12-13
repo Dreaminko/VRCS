@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { coreWebSocketUrl, initializeCoreTransport } from "./transport";
 import { ApiError } from "./api-error";
@@ -80,12 +80,17 @@ export function useCoreEventStream({
   const [conversationCatalogEvent, setConversationCatalogEvent] = useState<ConversationCatalogEvent | null>(null);
   const [vrchatMuteStatus, setVrchatMuteStatus] = useState<VrchatMuteStatus | null>(null);
   const catalogSequenceRef = useRef(0);
-  const handlersRef = useRef(handlers);
-  const reportErrorRef = useRef(reportError);
-  const clearErrorFromRef = useRef(clearErrorFrom);
-  handlersRef.current = handlers;
-  reportErrorRef.current = reportError;
-  clearErrorFromRef.current = clearErrorFrom;
+  const onConnected = useEffectEvent(() => handlers.onConnected());
+  const onDisconnected = useEffectEvent(() => handlers.onDisconnected?.());
+  const onSubtitle = useEffectEvent((subtitle: Subtitle) => handlers.onSubtitle(subtitle));
+  const onTranslationStarted = useEffectEvent((subtitleId: number) => handlers.onTranslationStarted(subtitleId));
+  const onTranslationCompleted = useEffectEvent(
+    (subtitleId: number, translation: SubtitleTranslation, preferred: boolean) =>
+      handlers.onTranslationCompleted(subtitleId, translation, preferred),
+  );
+  const onTranslationFailed = useEffectEvent((subtitleId: number) => handlers.onTranslationFailed(subtitleId));
+  const onReportError = useEffectEvent(reportError);
+  const onClearErrorFrom = useEffectEvent(clearErrorFrom);
 
   const clearPartials = useCallback(() => {
     clearLivePartials();
@@ -136,7 +141,7 @@ export function useCoreEventStream({
         console.warn("Failed to open Core WebSocket", reason);
         setConnection("disconnected");
         clearPartials();
-        handlersRef.current.onDisconnected?.();
+        onDisconnected();
         setVrchatMuteStatus(null);
         scheduleReconnect(true);
         return;
@@ -148,7 +153,7 @@ export function useCoreEventStream({
         hasConnected = true;
         clearSpeakerIdentities();
         setConnection("connected");
-        handlersRef.current.onConnected();
+        onConnected();
         if (reconnected) notifyCoreStreamResync();
       };
       socket.onmessage = (event) => {
@@ -165,7 +170,7 @@ export function useCoreEventStream({
             clearLivePartials();
             clearTranslationPartials();
             clearSpeakerIdentities();
-            handlersRef.current.onConnected();
+            onConnected();
             notifyCoreStreamResync();
             break;
           case "settings_updated":
@@ -190,11 +195,11 @@ export function useCoreEventStream({
                 }
               }
             }
-            handlersRef.current.onSubtitle({
+            onSubtitle({
               ...message.subtitle,
               ...(message.utterance_id ? { utterance_id: message.utterance_id } : {}),
             });
-            clearErrorFromRef.current(`stream:${source}`);
+            onClearErrorFrom(`stream:${source}`);
             break;
           }
           case "conversation_catalog":
@@ -209,7 +214,7 @@ export function useCoreEventStream({
             break;
           case "partial":
             publishLivePartial(message);
-            clearErrorFromRef.current(`stream:${message.source}`);
+            onClearErrorFrom(`stream:${message.source}`);
             break;
           case "audio_level":
             publishAudioLevel(message);
@@ -236,7 +241,7 @@ export function useCoreEventStream({
                 resetLivePartial(message.source);
               }
             }
-            reportErrorRef.current(
+            onReportError(
               new ApiError({
                 code: message.code ?? "asr.cloud_connect_failed",
                 detail: message.detail ?? "",
@@ -248,7 +253,7 @@ export function useCoreEventStream({
             break;
           case "translation_started":
             clearTranslationPartial(message.subtitle_id, message.target_language);
-            handlersRef.current.onTranslationStarted(message.subtitle_id);
+            onTranslationStarted(message.subtitle_id);
             break;
           case "translation_partial":
             publishTranslationPartial(message.subtitle_id, {
@@ -259,17 +264,17 @@ export function useCoreEventStream({
             break;
           case "translation_completed":
             clearTranslationPartial(message.subtitle_id, message.translation.target_language);
-            handlersRef.current.onTranslationCompleted(
+            onTranslationCompleted(
               message.subtitle_id,
               message.translation,
               message.preferred ?? false,
             );
-            clearErrorFromRef.current(`translation:${message.subtitle_id}`);
+            onClearErrorFrom(`translation:${message.subtitle_id}`);
             break;
           case "translation_failed":
             clearTranslationPartial(message.subtitle_id, message.target_language);
-            handlersRef.current.onTranslationFailed(message.subtitle_id);
-            reportErrorRef.current(
+            onTranslationFailed(message.subtitle_id);
+            onReportError(
               new ApiError({
                 code: message.code ?? "translation.request_failed",
                 detail: message.detail ?? "",
@@ -285,7 +290,7 @@ export function useCoreEventStream({
         if (closed) return;
         setConnection("disconnected");
         clearPartials();
-        handlersRef.current.onDisconnected?.();
+        onDisconnected();
         setVrchatMuteStatus(null);
         scheduleReconnect(event.code === 1008 || event.code === 4001 || event.code === 4401);
       };

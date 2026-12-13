@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
@@ -93,8 +93,7 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
   const { t } = useTranslation();
   const current = useRef(options);
   current.current = options;
-  const tRef = useRef(t);
-  tRef.current = t;
+  const translate = useEffectEvent((key: string) => t(key));
   const [epoch, setEpoch] = useState(0);
   const revision = useRef(0);
   const stateRevision = useRef(0);
@@ -114,7 +113,7 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
     const seen = new Map<string, number>();
     const waiting: Array<() => void> = [];
     const publish = async () => {
-      const nextView = buildControlView(current.current, owner, revision.current, tRef.current);
+      const nextView = buildControlView(current.current, owner, revision.current, translate);
       lastControlRef.current = controlKey(nextView);
       lastControlStateRef.current = controlStateKey(nextView);
       const next = await invoke<ControlSnapshot>("vr_overlay_control_update", { view: nextView });
@@ -198,7 +197,7 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
         }
       }));
       if (disposed) { stops.forEach((stop) => stop()); return; }
-      const initialView = buildControlView(current.current, 0, revision.current, tRef.current);
+      const initialView = buildControlView(current.current, 0, revision.current, translate);
       lastControlRef.current = controlKey(initialView);
       lastControlStateRef.current = controlStateKey(initialView);
       const ready = await invoke<ControlSnapshot>("vr_overlay_control_ready", { view: initialView });

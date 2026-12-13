@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PlayerAudioStatus } from "../core-client/types";
 import { playerAudioNotice } from "../capture/player-audio-notice";
@@ -61,11 +61,12 @@ export function useVrDashboardBridge(
   const [saveError, setSaveError] = useState<string | null>(null);
   const settingsRef = useRef(settings);
   const statusRef = useRef(status);
-  const saveRef = useRef(save);
   const saveVersionRef = useRef(0);
-  const profilesRef = useRef(profiles);
-  const providerDefinitionsRef = useRef(providerDefinitions);
   const lastPublishedRef = useRef("");
+  const applyDashboardAction = useEffectEvent((target: Settings, action: VrDashboardAction) =>
+    applyVrDashboardAction(target, action, profiles, providerDefinitions),
+  );
+  const saveSettings = useEffectEvent(save);
   const statusState = status?.state ?? null;
   const headsetSampleVisible = status?.headset.sample_visible ?? false;
   const wristSampleVisible = status?.wrist.sample_visible ?? false;
@@ -75,14 +76,10 @@ export function useVrDashboardBridge(
   const captionNoticeKey = captionNotice
     ? `${captionNotice.key}\0${captionNotice.text}\0${captionNotice.duration_ms ?? ""}`
     : "";
-  const captionNoticeRef = useRef(captionNotice);
-  captionNoticeRef.current = captionNotice;
+  const getCaptionNotice = useEffectEvent(() => captionNotice);
 
   settingsRef.current = settings;
   statusRef.current = status;
-  saveRef.current = save;
-  profilesRef.current = profiles;
-  providerDefinitionsRef.current = providerDefinitions;
 
   useEffect(() => {
     let disposed = false;
@@ -137,7 +134,7 @@ export function useVrDashboardBridge(
       if (typeof action === "object" && "save_language_preset" in action) {
         action = { save_language_preset: t("settings.translation.presetDefaultName", { count: current.language_presets.length + 1 }) };
       }
-      const applied = applyVrDashboardAction(current, action, profilesRef.current, providerDefinitionsRef.current);
+      const applied = applyDashboardAction(current, action);
       if (applied === current) return;
       const next = applyModelDefaults(applied);
       settingsRef.current = next;
@@ -145,8 +142,8 @@ export function useVrDashboardBridge(
       setSaveState("saving");
       setSaveError(null);
       try {
-        const saved = await saveRef.current((latest) => {
-          const updated = applyVrDashboardAction(latest, action, profilesRef.current, providerDefinitionsRef.current);
+        const saved = await saveSettings((latest) => {
+          const updated = applyDashboardAction(latest, action);
           return updated === latest ? latest : applyModelDefaults(updated);
         });
         if (version !== saveVersionRef.current) return;
@@ -389,7 +386,7 @@ export function useVrDashboardBridge(
       locale,
       caption_visibility: { hidden_tracks: display.hiddenTracks, hidden_source_languages: display.hiddenSourceLanguages },
       max_visible_players: settings.audio.output.mode === "vrchat_players" ? settings.audio.output.player_audio?.max_visible_players ?? 4 : null,
-      caption_notice: captionNoticeRef.current,
+      caption_notice: getCaptionNotice(),
       labels: staticLabels,
       enabled: overlay.enabled,
       capture: { running: capture.running, available: capture.available },
