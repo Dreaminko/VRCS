@@ -208,7 +208,7 @@
       "subtitleFontSize": "字幕の文字サイズ",
       "subtitleFontSizeCurrent": "字幕の文字サイズ：{{size}} px",
       "compactLocked": "字幕ウィンドウをロック中 · {{shortcut}} で解除",
-      "compactUnlocked": "字幕ウィンドウを移動できます · {{shortcut}} でロック",
+      "compactUnlocked": "字幕ウィンドウをロック（{{shortcut}}）",
       "backgroundOpacity": "背景の不透明度",
       "backgroundOpacityCurrent": "背景の不透明度：{{percent}}%",
       "subtitleOnlyMode": "字幕のみモードに切り替え",

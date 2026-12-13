@@ -273,6 +273,18 @@
 }
 .shortcut-recorder-action { margin-left: auto; color: var(--text-quiet); font-size: var(--settings-text-caption); }
 .shortcut-recorder.recording .shortcut-recorder-action { color: var(--primary-ink); }
+.system-shortcut-setting {
+  grid-template-columns: minmax(140px, 1fr) minmax(0, auto);
+  align-content: center;
+  gap: 8px 16px;
+  min-height: var(--settings-row-min-height);
+  padding: 5px 4px;
+}
+.system-shortcut-setting .shortcut-recorder {
+  justify-self: end;
+  min-height: var(--settings-control-height);
+  padding: 7px 12px;
+}
 .settings-validation-error { margin: 0 0 12px; font-size: var(--settings-text-body); }
 .settings-inline-message {
   margin: 0;

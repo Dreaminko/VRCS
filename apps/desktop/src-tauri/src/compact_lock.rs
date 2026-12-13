@@ -54,6 +54,48 @@ pub fn configure_compact_lock(
     }
 }
 
+#[tauri::command]
+pub fn set_compact_lock(window: tauri::WebviewWindow, locked: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        if window.label() != "main" {
+            return Err("Unsupported compact subtitle window".into());
+        }
+        let state = window.state::<State>();
+        let hotkey = state
+            .hotkey
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if locked && hotkey.is_none() {
+            return Err("Compact subtitle shortcut is not registered".into());
+        }
+        if state.locked.load(Ordering::Acquire) == locked {
+            return Ok(());
+        }
+        match apply(&window, locked) {
+            Ok(()) => {
+                state.locked.store(locked, Ordering::Release);
+                drop(hotkey);
+                let _ = window.emit(
+                    "compact-lock-changed",
+                    serde_json::json!({ "locked": locked }),
+                );
+                Ok(())
+            }
+            Err(error) => {
+                tracing::warn!(%error, "Compact subtitle lock could not be changed");
+                drop(hotkey);
+                Err(error)
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, locked);
+        Err("Compact subtitle locking requires Windows".into())
+    }
+}
+
 pub fn is_locked(window: &tauri::WebviewWindow) -> bool {
     #[cfg(windows)]
     {

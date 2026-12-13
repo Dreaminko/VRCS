@@ -208,7 +208,7 @@
       "subtitleFontSize": "字幕字号",
       "subtitleFontSizeCurrent": "字幕字号：{{size}} px",
       "compactLocked": "字幕窗口已锁定 · 按 {{shortcut}} 解锁",
-      "compactUnlocked": "字幕窗口未锁定 · 按 {{shortcut}} 锁定",
+      "compactUnlocked": "锁定字幕窗口（{{shortcut}}）",
       "backgroundOpacity": "背景不透明度",
       "backgroundOpacityCurrent": "背景不透明度：{{percent}}%",
       "subtitleOnlyMode": "切换到纯字幕模式",

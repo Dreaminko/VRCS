@@ -10,6 +10,7 @@
   .system-text-setting,
   .osc-strategy-setting,
   .system-scale-setting,
+  .system-shortcut-setting,
   .system-theme-setting,
   .system-time-format-setting,
   .system-features-mode-setting,
@@ -19,7 +20,8 @@
   .time-format-toggle-group { justify-self: start; }
   .time-format-toggle-group { max-width: 100%; flex-wrap: wrap; }
   .system-features-mode-group { flex-wrap: wrap; }
-  .system-onboarding-setting .secondary-button { justify-self: start; }
+  .system-onboarding-setting .secondary-button,
+  .system-shortcut-setting .shortcut-recorder { justify-self: start; }
   .external-api-address-grid { grid-template-columns: 1fr; }
   .external-api-token-row { align-items: stretch; flex-direction: column; }
   .external-api-token-actions { justify-content: flex-start; }

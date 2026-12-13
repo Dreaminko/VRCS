@@ -114,7 +114,6 @@ html:has(.compact-root) #root {
 .compact-status.muted i { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-ring); }
 .compact-window-actions { display: flex; flex: 0 0 auto; gap: var(--compact-header-button-gap); }
 .compact-window-actions button,
-.compact-lock-status,
 .compact-actions button {
   display: grid;
   place-items: center;
@@ -125,9 +124,7 @@ html:has(.compact-root) #root {
   cursor: pointer;
   transition: color 140ms ease-out, background-color 140ms ease-out, opacity 140ms ease-out, transform 140ms ease-out;
 }
-.compact-window-actions button,
-.compact-lock-status { width: var(--compact-header-button-size); height: var(--compact-header-button-size); border-radius: var(--radius-sm); }
-.compact-lock-status { cursor: default; }
+.compact-window-actions button { width: var(--compact-header-button-size); height: var(--compact-header-button-size); border-radius: var(--radius-sm); }
 .compact-font-control,
 .compact-opacity-control { position: relative; }
 .compact-font-button { font-size: 13px; font-weight: 600; }
@@ -171,7 +168,7 @@ html:has(.compact-root) #root {
 .compact-window-actions button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .compact-window-actions button:disabled { opacity: 0.45; pointer-events: none; }
 .compact-window-actions .compact-chatbox-toggle[aria-expanded="true"],
-.compact-lock-status[data-locked="true"],
+.compact-window-actions .compact-lock-toggle[aria-pressed="true"],
 .compact-window-actions .compact-always-on-top-toggle[aria-pressed="true"] { color: var(--primary-ink); background: var(--primary-softer); }
 .compact-window-icon { display: grid; pointer-events: none; }
 .compact-window-icon svg { grid-area: 1 / 1; }
@@ -294,9 +291,8 @@ html:has(.compact-root) #root {
 
 /* 15px icons use a 24-unit viewBox: (5.2 - 2) * 15 / 24 / 2 = 1px. */
 .compact-root-transparent .compact-icon-outline { display: block; }
-.compact-root-transparent .compact-window-actions button,
-.compact-root-transparent .compact-lock-status { color: var(--text); }
-.compact-root-transparent .compact-lock-status[data-locked="true"],
+.compact-root-transparent .compact-window-actions button { color: var(--text); }
+.compact-root-transparent .compact-window-actions .compact-lock-toggle[aria-pressed="true"],
 .compact-root-transparent .compact-window-actions .compact-always-on-top-toggle[aria-pressed="true"] {
   color: var(--primary-ink);
   background: transparent;
@@ -305,6 +301,10 @@ html:has(.compact-root) #root {
 .compact-root-transparent .compact-window-actions button:is(:hover, :focus-visible) {
   color: var(--text);
   background: var(--surface);
+}
+.compact-root-transparent .compact-window-actions .compact-lock-toggle[aria-pressed="true"]:is(:hover, :focus-visible) {
+  color: var(--primary-ink);
+  background: transparent;
 }
 .compact-root-transparent .compact-window-actions .compact-always-on-top-toggle[aria-pressed="true"]:is(:hover, :focus-visible) {
   color: var(--primary-ink);

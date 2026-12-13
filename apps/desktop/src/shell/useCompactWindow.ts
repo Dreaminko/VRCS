@@ -73,6 +73,8 @@ export function useCompactWindow({
   alwaysOnTopRef.current = alwaysOnTopAvailable;
   const topmostTaskRef = useRef<Promise<void> | null>(null);
   const topmostPendingRef = useRef(false);
+  const lockTaskRef = useRef<Promise<void> | null>(null);
+  const lockPendingRef = useRef(false);
   const compactModeRef = useRef(false);
   const modeTaskRef = useRef<Promise<boolean>>(Promise.resolve(true));
   const preCompactWindowRef = useRef<{
@@ -324,6 +326,7 @@ export function useCompactWindow({
           // Stop new panel work immediately and let any issued native call finish
           // before restoring the main window. Its caller reports panel failures.
           await panelTaskRef.current?.promise.catch(() => undefined);
+          await lockTaskRef.current?.catch(() => undefined);
           await stopLockShortcut();
         }
         await topmostTaskRef.current?.catch(() => undefined);
@@ -493,6 +496,32 @@ export function useCompactWindow({
     return applied;
   }, [clearErrorFrom, reportError, resolveCanTopmost]);
 
+  const toggleLock = useCallback(async (): Promise<boolean> => {
+    if (lockPendingRef.current || !compactModeRef.current || !lockListenerRef.current) return false;
+    const next = !lockedRef.current;
+    lockPendingRef.current = true;
+    let applied = false;
+    let task: Promise<void> | null = null;
+    task = (async () => {
+      try {
+        if (!compactModeRef.current || !lockListenerRef.current) return;
+        await invoke("set_compact_lock", { locked: next });
+        clearErrorFrom("compactLock");
+        applied = true;
+      } catch (reason) {
+        if (compactModeRef.current && lockListenerRef.current) {
+          reportError(reason, "errors.window.compactLock", "compactLock");
+        }
+      } finally {
+        lockPendingRef.current = false;
+        if (lockTaskRef.current === task) lockTaskRef.current = null;
+      }
+    })();
+    lockTaskRef.current = task;
+    await task;
+    return applied;
+  }, [clearErrorFrom, reportError]);
+
   const enterCompact = useCallback(
     () => setCompactMode(true),
     [setCompactMode],
@@ -529,6 +558,7 @@ export function useCompactWindow({
     compact,
     locked,
     lockShortcut,
+    toggleLock,
     displayMode,
     toggleDisplayMode,
     fontSize,
@@ -567,6 +597,7 @@ export function useCompactWindow({
     toggleAlwaysOnTop,
     toggleCompactBackground,
     toggleDisplayMode,
+    toggleLock,
     transparentBackground,
   ]);
 }

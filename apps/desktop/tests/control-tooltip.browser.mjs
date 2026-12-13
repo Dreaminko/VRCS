@@ -38,6 +38,7 @@ test("compact controls use themed tooltips instead of native titles", {
       import {ControlTooltip} from './src/shared/ui/ControlTooltip';
       import {applyInterfaceScale, INTERFACE_LAYOUT_CHANGE_EVENT} from './src/app/interface-scale';
       import './src/styles.css';
+      import './src/styles/compact.css';
       await i18next.use(initReactI18next).init({lng:'zh-CN',resources:{'zh-CN':{translation:locale.translation}}});
       const preset=compactFontMetrics(19);
       const layoutVariables={...Object.fromEntries(Object.entries(COMPACT_LAYOUT).map(([name,value])=>[
@@ -53,7 +54,7 @@ test("compact controls use themed tooltips instead of native titles", {
         return <><div className={'compact-root'+(transparent?' compact-root-transparent':'')} style={layoutVariables}>
         {mounted && <CompactView transparentBackground={transparent} onToggleBackground={()=>updateTransparent(value=>!value)} backgroundOpacity={75}
           onBackgroundOpacityChange={()=>{}} fontSize={fontSize} onFontSizeChange={setFontSize}
-          locked={locked} lockShortcut="Ctrl+Alt+L"
+          locked={locked} lockShortcut="Ctrl+Alt+L" onToggleLock={()=>updateLocked(value=>!value)}
           alwaysOnTop={alwaysOnTop} alwaysOnTopDisabled={alwaysOnTopDisabled} onToggleAlwaysOnTop={()=>setAlwaysOnTop(value=>!value)}
           playerLimit={perPlayer?4:undefined} displayMode={perPlayer?displayMode:undefined} onToggleDisplayMode={perPlayer?()=>setDisplayMode(mode=>mode==='fixed'?'scroll':'fixed'):undefined}
           subtitles={[]} subtitleHistory={[]} selectionTarget={null} running={running} vrchatMuted={false}
@@ -113,19 +114,29 @@ test("compact controls use themed tooltips instead of native titles", {
         await wait(()=>font.getAttribute('aria-label').includes('27 px'));
         fontInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
         await wait(()=>!document.querySelector('.compact-font-menu'));font.blur();
-        const lock=document.querySelector('.compact-lock-status');
-        check(lock.dataset.locked==='false','Compact window shows an open lock by default');
-        setLocked(true);
-        await wait(()=>lock.dataset.locked==='true');
+        const lock=document.querySelector('.compact-lock-toggle');
+        check(lock instanceof HTMLButtonElement && !lock.hasAttribute('title'),'Compact lock control is a button without a native title');
+        check(lock.getAttribute('aria-pressed')==='false','Compact window shows an open lock by default');
+        await hover(lock);
+        check(tooltip()?.textContent===locale.translation.window.compactUnlocked.replace('{{shortcut}}','Ctrl+Alt+L'),'Lock toggle shows clickable lock hint initially');
+        lock.focus();
+        lock.click();await wait(()=>!tooltip());
+        await wait(()=>lock.getAttribute('aria-pressed')==='true');
+        check(document.activeElement!==lock,'Locking blurs the lock toggle button');
         check(font.disabled && document.querySelector('.compact-resize-grip').hidden,'Locked mode disables compact editing controls');
         setLocked(false);
-        await wait(()=>lock.dataset.locked==='false');
+        await wait(()=>lock.getAttribute('aria-pressed')==='false');
         const capture=document.querySelector('.compact-capture-button');
         await hover(capture);const oldLabel=tooltip().textContent;setRunning(true);
         await wait(()=>tooltip()?.textContent===capture.dataset.tooltip&&tooltip().textContent!==oldLabel);
         leave(capture);await wait(()=>!tooltip());
         document.documentElement.dataset.theme='dark';setTransparent(true);
         await wait(()=>!document.querySelector('.compact-opacity-control'));
+        setLocked(true);
+        await wait(()=>lock.getAttribute('aria-pressed')==='true');
+        check(getComputedStyle(lock).backgroundColor==='rgba(0, 0, 0, 0)','Transparent mode keeps locked toggle background transparent');
+        setLocked(false);
+        await wait(()=>lock.getAttribute('aria-pressed')==='false');
         for(const scale of [75,150]){
           await applyInterfaceScale(scale);
           const close=document.querySelector('.compact-close-button');
@@ -213,6 +224,7 @@ test("VRChat room context help trigger displays prose tooltip on hover", {
       import {VrchatRoomContextSettings} from './src/settings/sections/VrchatRoomContextSettings';
       import {ControlTooltip} from './src/shared/ui/ControlTooltip';
       import './src/styles.css';
+      import './src/styles/settings.css';
       await i18next.use(initReactI18next).init({lng:'zh-CN',resources:{'zh-CN':{translation:locale.translation}}});
       const draft={vrchat_context:{include_in_asr_context:false,include_in_translation_context:false,include_world_name:true}};
       createRoot(document.getElementById('root')).render(

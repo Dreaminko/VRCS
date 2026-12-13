@@ -14,10 +14,11 @@ function setNativeRecording(recording: boolean): Promise<void> {
   return transition;
 }
 
-export function ShortcutField({ label, value, disabled = false, onChange }: {
+export function ShortcutField({ label, value, disabled = false, className, onChange }: {
   label: string;
   value: string;
   disabled?: boolean;
+  className?: string;
 
   onChange: (shortcut: string) => void;
 }) {
@@ -111,7 +112,7 @@ export function ShortcutField({ label, value, disabled = false, onChange }: {
 
   const display = recording ? preview : value;
   const status = error || (recording ? (ready ? "listeningHint" : "preparing") : null);
-  return <div className="field shortcut-field">
+  return <div className={className ? `field shortcut-field ${className}` : "field shortcut-field"}>
     <span id={`${id}-label`}>{label}</span>
     <button type="button" className={`shortcut-recorder${recording ? " recording" : ""}`}
       disabled={disabled} aria-labelledby={`${id}-label ${id}-preview`} aria-describedby={status ? `${id}-hint` : undefined}

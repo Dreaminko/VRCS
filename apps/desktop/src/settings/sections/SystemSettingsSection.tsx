@@ -265,6 +265,7 @@ export function SystemSettingsSection({
           </div>
           {desktop?.os === "windows" && <>
             <ShortcutField label={t("settings.system.compactLockShortcut")} value={compactLockShortcut}
+              className="system-shortcut-setting"
               onChange={(shortcut) => {
                 try {
                   writeCompactLockShortcut(shortcut);
@@ -274,7 +275,7 @@ export function SystemSettingsSection({
                   setCompactLockSaveFailed(true);
                 }
               }} />
-            {compactLockSaveFailed && <InlineAlert tone="error" role="alert">
+            {compactLockSaveFailed && <InlineAlert tone="error" role="alert" className="settings-validation-error">
               {t("errors.window.compactLockSave")}
             </InlineAlert>}
           </>}

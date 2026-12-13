@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-compact-lock"
+description = "Enables the set_compact_lock command without any pre-configured scope."
+commands.allow = ["set_compact_lock"]
+
+[[permission]]
+identifier = "deny-set-compact-lock"
+description = "Denies the set_compact_lock command without any pre-configured scope."
+commands.deny = ["set_compact_lock"]

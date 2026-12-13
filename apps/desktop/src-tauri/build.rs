@@ -25,6 +25,7 @@ const COMMANDS: &[&str] = &[
     "update_native_labels",
     "set_compact_window_topmost",
     "configure_compact_lock",
+    "set_compact_lock",
     "resize_compact_window",
     "vr_overlay_status",
     "vr_overlay_retry",

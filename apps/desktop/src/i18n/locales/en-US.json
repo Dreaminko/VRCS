@@ -208,7 +208,7 @@
       "subtitleFontSize": "Subtitle size",
       "subtitleFontSizeCurrent": "Subtitle size: {{size}} px",
       "compactLocked": "Subtitles locked · {{shortcut}} to unlock",
-      "compactUnlocked": "Subtitles unlocked · {{shortcut}} to lock",
+      "compactUnlocked": "Lock subtitle window ({{shortcut}})",
       "backgroundOpacity": "Background opacity",
       "backgroundOpacityCurrent": "Background opacity: {{percent}}%",
       "subtitleOnlyMode": "Switch to subtitle-only mode",

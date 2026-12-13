@@ -21,7 +21,7 @@ import { CompactBackgroundControls, CompactWindowIcon } from "./CompactBackgroun
 const EMPTY_PREVIEWS: LiveTranscription[] = [];
 const EMPTY_FILTER: readonly string[] = [];
 
-export function CompactView({ transparentBackground, onToggleBackground, backgroundOpacity, onBackgroundOpacityChange, fontSize, onFontSizeChange, locked = false, lockShortcut, alwaysOnTop = true, alwaysOnTopDisabled = false, onToggleAlwaysOnTop, subtitles, subtitleHistory, playerName, selectionTarget, playerLimit, displayMode, onToggleDisplayMode, hiddenTracks = EMPTY_FILTER, hiddenSourceLanguages = EMPTY_FILTER, onCaptionHeight, running, vrchatMuted, captureDisabled, captureReason, networkCaptureVisible = false, networkCaptureRunning = false, networkCaptureDisabled = false, onNetworkCapture, chatboxOpen, chatboxDisabled, chatboxButtonRef, onChatbox, onSelect, onCapture, onRestore, onClose, onResize }: {
+export function CompactView({ transparentBackground, onToggleBackground, backgroundOpacity, onBackgroundOpacityChange, fontSize, onFontSizeChange, locked = false, lockShortcut, onToggleLock, alwaysOnTop = true, alwaysOnTopDisabled = false, onToggleAlwaysOnTop, subtitles, subtitleHistory, playerName, selectionTarget, playerLimit, displayMode, onToggleDisplayMode, hiddenTracks = EMPTY_FILTER, hiddenSourceLanguages = EMPTY_FILTER, onCaptionHeight, running, vrchatMuted, captureDisabled, captureReason, networkCaptureVisible = false, networkCaptureRunning = false, networkCaptureDisabled = false, onNetworkCapture, chatboxOpen, chatboxDisabled, chatboxButtonRef, onChatbox, onSelect, onCapture, onRestore, onClose, onResize }: {
   transparentBackground: boolean;
   onToggleBackground: () => void;
   backgroundOpacity: number;
@@ -30,6 +30,7 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
   onFontSizeChange: (size: number) => void;
   locked?: boolean;
   lockShortcut?: string | null;
+  onToggleLock?: () => void;
   alwaysOnTop?: boolean;
   alwaysOnTopDisabled?: boolean;
   onToggleAlwaysOnTop?: () => void;
@@ -181,6 +182,11 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
   const lockLabel = lockShortcut
     ? t(locked ? "window.compactLocked" : "window.compactUnlocked", { shortcut: lockShortcut })
     : undefined;
+  useEffect(() => {
+    if (locked && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }, [locked]);
   return (
     <div className="compact-shell">
       <header className="compact-header" data-tauri-drag-region>
@@ -222,9 +228,18 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
               <CompactWindowIcon icon={pinned ? Pin : PinOff} />
             </button>
           )}
-          {lockLabel && <span className="compact-lock-status" data-locked={locked} data-tooltip={lockLabel} role="status" aria-label={lockLabel}>
-            <CompactWindowIcon icon={locked ? Lock : LockOpen} />
-          </span>}
+          {lockLabel && onToggleLock && (
+            <button
+              type="button"
+              className="compact-lock-toggle"
+              aria-label={lockLabel}
+              data-tooltip={lockLabel}
+              aria-pressed={locked}
+              onClick={onToggleLock}
+            >
+              <CompactWindowIcon icon={locked ? Lock : LockOpen} />
+            </button>
+          )}
           <button type="button" aria-label={t("window.restore")} data-tooltip={t("window.restore")} onClick={onRestore}><CompactWindowIcon icon={Maximize2} /></button>
           <button className="compact-close-button" type="button" aria-label={t("window.close")} data-tooltip={t("window.close")} onClick={onClose}><CompactWindowIcon icon={X} /></button>
         </div>

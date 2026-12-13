@@ -316,6 +316,7 @@ export function CompactEntry({
         onFontSizeChange={compact.setFontSize}
         locked={compact.locked}
         lockShortcut={compact.lockShortcut}
+        onToggleLock={() => void compact.toggleLock()}
         alwaysOnTop={compact.alwaysOnTop}
         alwaysOnTopDisabled={compact.alwaysOnTopAvailable === false}
         onToggleAlwaysOnTop={() => void compact.toggleAlwaysOnTop()}
