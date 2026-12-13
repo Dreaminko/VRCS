@@ -41,6 +41,42 @@ pub(crate) struct VisionDrag {
     pub width_m: f32,
     pub depth_m: f32,
     pub stereo_measured: bool,
+    pub last_tick: Instant,
+}
+
+impl VisionDrag {
+    pub(crate) fn update(
+        &mut self,
+        controller: [[f32; 4]; 3],
+        ray: Option<[[f32; 4]; 3]>,
+        scroll_y: f32,
+        dt_secs: f32,
+    ) {
+        transform::adjust_drag_depth(&mut self.relative, controller, ray, scroll_y, dt_secs);
+        self.pose = transform::compose(controller, self.relative);
+    }
+
+    pub(crate) fn take_dt(&mut self, now: Instant) -> f32 {
+        let dt = now.saturating_duration_since(self.last_tick).as_secs_f32();
+        self.last_tick = now;
+        dt
+    }
+}
+
+pub(crate) fn drag_hand_input(
+    backend: &Backend,
+    device: u32,
+    space: SpaceId,
+) -> (Option<[[f32; 4]; 3]>, f32) {
+    let inputs = backend.pointer_inputs();
+    let Some(input) = inputs.into_iter().find(|input| input.device.0 == device) else {
+        return (None, 0.0);
+    };
+    let ray = backend
+        .pointer_pose(input.pointer)
+        .filter(|ray| ray.space == space)
+        .map(|ray| ray.pose);
+    (ray, input.scroll_y)
 }
 
 enum Update {
@@ -567,14 +603,22 @@ impl VisionRuntime {
             width_m,
             depth_m,
             stereo_measured,
+            last_tick: Instant::now(),
         });
     }
 
-    fn grab_move(&mut self, device: u32, controller: [[f32; 4]; 3]) {
+    fn grab_move(
+        &mut self,
+        device: u32,
+        controller: [[f32; 4]; 3],
+        ray: Option<[[f32; 4]; 3]>,
+        scroll_y: f32,
+        dt_secs: f32,
+    ) {
         if let Some(drag) = &mut self.drag
             && drag.device == device
         {
-            drag.pose = transform::compose(controller, drag.relative);
+            drag.update(controller, ray, scroll_y, dt_secs);
         }
     }
 
@@ -615,6 +659,18 @@ impl VisionRuntime {
         subtitle_wrist: &vrcs_core::VrOverlayWristConfig,
     ) {
         self.head_pose = backend.ocr_tracking().ok().map(|t| t.0);
+        if let Some(device) = self.drag.as_ref().map(|d| d.device) {
+            if let Some(ctrl) = backend.controller_pose(DeviceId(device)) {
+                let (ray, scroll_y) = drag_hand_input(backend, device, ctrl.space);
+                let dt = self
+                    .drag
+                    .as_mut()
+                    .map_or(0.0, |drag| drag.take_dt(Instant::now()));
+                self.grab_move(device, ctrl.pose, ray, scroll_y, dt);
+            } else {
+                self.drag = None;
+            }
+        }
         for event in events.iter().copied() {
             match event {
                 LaserEvent::Grab { device } => {
@@ -664,13 +720,6 @@ impl VisionRuntime {
             }
             if let Some(action) = self.pointer.event(event, hovered) {
                 self.action(action);
-            }
-        }
-        if let Some(device) = self.drag.as_ref().map(|d| d.device) {
-            if let Some(ctrl) = backend.controller_pose(DeviceId(device)) {
-                self.grab_move(device, ctrl.pose);
-            } else {
-                self.drag = None;
             }
         }
         if (!focused || self.view.is_none()) && self.drag.is_none() {
@@ -1277,7 +1326,7 @@ mod tests {
         runtime.grab_start(2, ctrl_start, initial_pose, SpaceId(1), 7, 0.42);
         assert!(runtime.dragging());
         assert!(runtime.needs_fast_tick());
-        runtime.grab_move(2, ctrl_moved);
+        runtime.grab_move(2, ctrl_moved, None, 0.0, 0.016);
         runtime.grab_release(2);
         assert!(!runtime.dragging());
         let anchored = runtime.anchor.expect("world anchor after drag");
@@ -1296,5 +1345,26 @@ mod tests {
         assert!(runtime.forced_wrist);
         assert!(!runtime.anchor.unwrap().follow_view);
         assert!(!runtime.needs_fast_tick());
+    }
+
+    #[test]
+    fn vision_drag_thumbstick_adjusts_distance_and_persists_into_anchor() {
+        let mut runtime = VisionRuntime::new();
+        runtime.configuration = Some(VisionConfig::default());
+        runtime.view = Some(VisionRuntime::view("complete", "q", "a"));
+        runtime.head_pose = Some(transform::matrix(0.0, 0.0, 0.0, [0.0, 1.5, 0.0]));
+
+        let initial_pose = transform::matrix(0.0, 0.0, 0.0, [0.0, 1.5, -1.2]);
+        let ctrl = transform::matrix(0.0, 0.0, 0.0, [0.0, 1.3, -0.4]);
+        let ray = transform::compose(ctrl, transform::matrix(0.0, 0.0, 0.0, [0.0, 0.0, -0.05]));
+
+        runtime.grab_start(2, ctrl, initial_pose, SpaceId(1), 7, 0.42);
+        runtime.grab_move(2, ctrl, Some(ray), 1.0, 0.05);
+        runtime.grab_move(2, ctrl, Some(ray), -0.5, 0.04);
+        runtime.grab_release(2);
+
+        let anchored = runtime.anchor.expect("world anchor after depth drag");
+        // Net delta: (+1.0 * 0.05 - 0.5 * 0.04) * 1.2 = 0.036m further along -Z.
+        assert!((anchored.pose[2][3] + 1.236).abs() < 1e-4);
     }
 }

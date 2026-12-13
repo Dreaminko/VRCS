@@ -215,7 +215,10 @@ impl Preview {
         }
         controls.labels = [
             ("emptyDialogue", "No recent dialogue"),
-            ("dragHint", "Point at the handle and hold grip to drag"),
+            (
+                "dragHint",
+                "Point at the handle and hold grip to drag; move stick up/down to adjust distance",
+            ),
             ("anchorWrist", "Attach to wrist"),
             ("anchorWorld", "Anchor in space"),
             ("followView", "Follow view"),
@@ -859,7 +862,7 @@ impl Preview {
         {
             let mut p = self.placement.lock().expect("vr placement lock");
             if self.panel == 2 && !edit_routing && p.dragging().is_some() {
-                p.drag(1, controller);
+                p.drag(1, controller, None, 0.0, 0.0);
             }
         }
         if matches!(self.panel, 5 | 9)

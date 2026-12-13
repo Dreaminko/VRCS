@@ -179,8 +179,8 @@ pub fn install_manifest(directory: &Path) -> Result<std::path::PathBuf, String> 
                 "/actions/ocr/in/previous_page":"Previous OCR page (point at panel)",
                 "/actions/ocr/in/next_page":"Next OCR page (point at panel)",
                 "/actions/ocr/in/left_grip":"Frame drag left grip", "/actions/ocr/in/right_grip":"Frame drag right grip",
-                "/actions/ocr/in/left_scroll":"Scroll reader with left stick (point at panel)",
-                "/actions/ocr/in/right_scroll":"Scroll reader with right stick (point at panel)",
+                "/actions/ocr/in/left_scroll":"Scroll panel or adjust drag distance with left stick",
+                "/actions/ocr/in/right_scroll":"Scroll panel or adjust drag distance with right stick",
                 "/actions/ocr/in/left_pose":"Frame left corner", "/actions/ocr/in/right_pose":"Frame right corner",
                 "/actions/ocr/in/left_hand":"Left hand camera frame", "/actions/ocr/in/right_hand":"Right hand camera frame"}]
         }),

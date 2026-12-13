@@ -1,5 +1,5 @@
 #[cfg(any(windows, linux_vr, test))]
-use super::transform::{compose, inverse};
+use super::transform::{adjust_drag_depth, compose, inverse};
 use serde::{Deserialize, Serialize};
 
 #[cfg(any(windows, linux_vr, test))]
@@ -206,11 +206,19 @@ impl Placement {
         true
     }
     #[cfg(any(windows, linux_vr, test))]
-    pub fn drag(&mut self, device: u32, controller: Pose) -> Option<Pose> {
+    pub fn drag(
+        &mut self,
+        device: u32,
+        controller: Pose,
+        ray: Option<Pose>,
+        scroll_y: f32,
+        dt_secs: f32,
+    ) -> Option<Pose> {
         let drag = self
             .drag
             .as_mut()
             .filter(|d| d.device == device && valid(controller))?;
+        adjust_drag_depth(&mut drag.relative, controller, ray, scroll_y, dt_secs);
         drag.pose = compose(controller, drag.relative);
         Some(drag.pose)
     }
@@ -332,10 +340,10 @@ mod tests {
         let panel = matrix(12., 24., 36., [1., 2., 3.]);
         let controller = matrix(0., 90., 0., [0.2, 0.3, 0.4]);
         assert!(p.grab(7, controller, panel));
-        close(p.drag(7, controller).unwrap(), panel);
+        close(p.drag(7, controller, None, 0.0, 0.0).unwrap(), panel);
         let moved = matrix(0., 90., 0., [0.5, 0.4, 0.6]);
         close(
-            p.drag(7, moved).unwrap(),
+            p.drag(7, moved, None, 0.0, 0.0).unwrap(),
             compose(matrix(0., 0., 0., [0.3, 0.1, 0.2]), panel),
         );
     }
@@ -359,7 +367,7 @@ mod tests {
         let request = p.set_mode(Mode::World, Some(pose)).unwrap();
         p.resolve(request.id, true, None);
         p.grab(2, matrix(0., 0., 0., [0.; 3]), pose);
-        p.drag(2, matrix(0., 0., 0., [1., 0., 0.]));
+        p.drag(2, matrix(0., 0., 0., [1., 0., 0.]), None, 0.0, 0.0);
         p.cancel();
         close(p.absolute_pose().unwrap(), pose);
         p.reset_tracking();
@@ -374,7 +382,7 @@ mod tests {
         p.initialize_world(pose);
         p.grab(1, pose, pose);
         let moved = matrix(0., 20., 0., [0.1, 0., -1.]);
-        p.drag(1, moved);
+        p.drag(1, moved, None, 0.0, 0.0);
         assert!(p.release(1).is_none());
         close(p.absolute_pose().unwrap(), moved);
         let request = p.set_mode(Mode::Wrist, None).unwrap();
@@ -426,7 +434,9 @@ mod tests {
         let moved_head = matrix(0., 30., 0., [0.2, 1.7, 0.]);
         p.update_head(moved_head);
         close(p.absolute_pose().unwrap(), panel);
-        let dragged = p.drag(1, matrix(10., 0., 0., [0.3, 0., 0.])).unwrap();
+        let dragged = p
+            .drag(1, matrix(10., 0., 0., [0.3, 0., 0.]), None, 0.0, 0.0)
+            .unwrap();
         assert!(p.release(1).is_none());
         close(p.absolute_pose().unwrap(), dragged);
         let relative = compose(inverse(moved_head), dragged);
@@ -483,5 +493,42 @@ mod tests {
         p.initialize_world(recovered_panel);
         close(p.absolute_pose().unwrap(), recovered_panel);
         assert!(p.head_relative_pose().is_some());
+    }
+
+    #[test]
+    fn thumbstick_adjusts_drag_distance_and_persists_across_move_and_release() {
+        let head = matrix(0., 0., 0., [0., 1.7, 0.]);
+        let panel = matrix(0., 0., 0., [0., 1.4, -1.2]);
+        let mut p = world_panel(head, panel);
+        p.sync_follow_view(true);
+
+        let controller = matrix(0., 0., 0., [0., 1.2, -0.3]);
+        let ray = compose(controller, matrix(0., 0., 0., [0., 0., -0.05]));
+        assert!(p.grab(4, controller, panel));
+
+        // Non-dragging device is ignored.
+        assert!(p.drag(9, controller, Some(ray), 1.0, 0.05).is_none());
+
+        // Push forward (+scroll_y) moves panel further along ray -Z.
+        let pushed = p.drag(4, controller, Some(ray), 1.0, 0.05).unwrap();
+        close(pushed, matrix(0., 0., 0., [0., 1.4, -1.26]));
+
+        // Pull back (-scroll_y) brings it closer.
+        let pulled = p.drag(4, controller, Some(ray), -0.5, 0.04).unwrap();
+        close(pulled, matrix(0., 0., 0., [0., 1.4, -1.236]));
+
+        // Subsequent controller rotation carries the panel at the new distance.
+        let rotated_ctrl = matrix(0., 90., 0., [0., 1.2, -0.3]);
+        let carried = p.drag(4, rotated_ctrl, None, 0.0, 0.016).unwrap();
+        let expected_rel = compose(inverse(controller), pulled);
+        close(carried, compose(rotated_ctrl, expected_rel));
+
+        // Release persists the adjusted pose and recaptures follow-view head-relative offset.
+        assert!(p.release(4).is_none());
+        close(p.absolute_pose().unwrap(), carried);
+        let moved_head = matrix(0., 45., 0., [1., 1.7, -0.5]);
+        let rel_to_head = compose(inverse(head), carried);
+        p.update_head(moved_head);
+        close(p.absolute_pose().unwrap(), compose(moved_head, rel_to_head));
     }
 }

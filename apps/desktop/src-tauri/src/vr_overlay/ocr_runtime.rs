@@ -12,7 +12,7 @@ use super::{
     surface::{SurfaceHub, SurfaceRenderer, frame, render_ocr_result_direct},
     surface_protocol::{READER_DRAG_REGION, SurfaceId, SurfaceKey, SurfaceView},
     transform,
-    vision_runtime::{VisionAnchor, VisionDrag, compute_vision_anchor},
+    vision_runtime::{VisionAnchor, VisionDrag, compute_vision_anchor, drag_hand_input},
 };
 use std::{
     cell::RefCell,
@@ -289,14 +289,22 @@ impl OcrRuntime {
             width_m,
             depth_m,
             stereo_measured,
+            last_tick: std::time::Instant::now(),
         });
     }
 
-    fn reader_grab_move(&mut self, device: u32, controller: [[f32; 4]; 3]) {
+    fn reader_grab_move(
+        &mut self,
+        device: u32,
+        controller: [[f32; 4]; 3],
+        ray: Option<[[f32; 4]; 3]>,
+        scroll_y: f32,
+        dt_secs: f32,
+    ) {
         if let Some(drag) = &mut self.reader_drag
             && drag.device == device
         {
-            drag.pose = transform::compose(controller, drag.relative);
+            drag.update(controller, ray, scroll_y, dt_secs);
         }
     }
 
@@ -733,6 +741,19 @@ impl OcrRuntime {
         subtitle_wrist: &vrcs_core::VrOverlayWristConfig,
     ) -> bool {
         self.head_pose = backend.ocr_tracking().ok().map(|t| t.0);
+        if let Some(device) = self.reader_drag.as_ref().map(|d| d.device) {
+            if let Some(ctrl) = backend.controller_pose(DeviceId(device)) {
+                let (ray, scroll_y) = drag_hand_input(backend, device, ctrl.space);
+                let dt = self
+                    .reader_drag
+                    .as_mut()
+                    .map_or(0.0, |drag| drag.take_dt(std::time::Instant::now()));
+                self.reader_grab_move(device, ctrl.pose, ray, scroll_y, dt);
+            } else {
+                self.reader_drag = None;
+                self.reader_dirty = true;
+            }
+        }
         let mut pointer_events = Vec::with_capacity(events.len());
         for event in events.iter().copied() {
             match event {
@@ -773,14 +794,6 @@ impl OcrRuntime {
         }
         let reading_focus =
             self.update_wrist_pointer(&pointer_events, focused || self.reader_dragging());
-        if let Some(device) = self.reader_drag.as_ref().map(|d| d.device) {
-            if let Some(ctrl) = backend.controller_pose(DeviceId(device)) {
-                self.reader_grab_move(device, ctrl.pose);
-            } else {
-                self.reader_drag = None;
-                self.reader_dirty = true;
-            }
-        }
         reading_focus || self.reader_dragging()
     }
 
@@ -2780,12 +2793,31 @@ mod tests {
         assert!(!runtime.expired(now, 15.0));
 
         let moved_ctrl = transform::matrix(0., 0., 0., [0.5, 1.2, -0.4]);
-        runtime.reader_grab_move(2, moved_ctrl);
+        runtime.reader_grab_move(2, moved_ctrl, None, 0.0, 0.016);
         runtime.reader_grab_release(2);
         assert!(!runtime.reader_dragging());
         assert!(!runtime.reader_forced_wrist);
         assert!(runtime.reader_anchor_ready);
         let anchor = runtime.reader_anchor.unwrap();
         assert!((anchor.pose[0][3] - 0.2).abs() < 1e-4);
+    }
+
+    #[test]
+    fn ocr_reader_drag_thumbstick_adjusts_distance_and_persists_into_anchor() {
+        let mut runtime = OcrRuntime::new(None, None);
+        let ctrl = transform::matrix(0., 0., 0., [0.0, 1.2, -0.4]);
+        let ray = transform::compose(ctrl, transform::matrix(0., 0., 0., [0.0, 0.0, -0.05]));
+        let panel = transform::matrix(0., 0., 0., [0.0, 1.4, -1.0]);
+
+        runtime.reader_grab_start(2, ctrl, panel, SpaceId(1), 1, 0.45);
+        runtime.reader_grab_move(2, ctrl, Some(ray), 1.0, 0.05);
+        runtime.reader_grab_move(2, ctrl, Some(ray), -0.5, 0.04);
+        runtime.reader_grab_release(2);
+
+        let anchor = runtime
+            .reader_anchor
+            .expect("reader anchor after depth drag");
+        // Net delta: (+1.0 * 0.05 - 0.5 * 0.04) * 1.2 = 0.036m further along -Z.
+        assert!((anchor.pose[2][3] + 1.036).abs() < 1e-4);
     }
 }

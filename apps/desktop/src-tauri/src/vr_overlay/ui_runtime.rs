@@ -658,13 +658,6 @@ impl UiRuntime {
         if let Some((head, _, _)) = tracking {
             placement.initialize_world(dialogue::in_front(head));
         }
-        if let Some(device) = placement.dragging() {
-            if let Some(controller) = backend.controller_pose(DeviceId(device)) {
-                placement.drag(device, controller.pose);
-            } else {
-                placement.cancel_drag();
-            }
-        }
         let head = tracking.map(|t| t.0);
         let (
             edit_active,
@@ -1042,22 +1035,24 @@ impl UiRuntime {
         } else {
             events.push(LaserEvent::Leave);
         }
-        if let Some(pointer) = pointer.filter(|p| input_allowed && p.key.surface == Surface::Reader)
-            && let Err(error) = surfaces.scroll_reader(app, scroll_delta(pointer.scroll_y, elapsed))
-        {
-            tracing::debug!(%error, "VR reader scroll unavailable");
-        }
-        if let Some(pointer) = pointer.filter(|p| {
-            input_allowed
-                && p.key.surface == Surface::Dialogue
-                && !was_active
-                && !self.router.active()
-        }) && let Err(error) = surfaces.scroll(
-            app,
-            SurfaceId::Dialogue,
-            scroll_delta(pointer.scroll_y, elapsed),
-        ) {
-            tracing::debug!(%error, "VR dialogue scroll unavailable");
+        if !edit_active && !was_active && !self.router.active() {
+            if let Some(pointer) =
+                pointer.filter(|p| input_allowed && p.key.surface == Surface::Reader)
+                && let Err(error) =
+                    surfaces.scroll_reader(app, scroll_delta(pointer.scroll_y, elapsed))
+            {
+                tracing::debug!(%error, "VR reader scroll unavailable");
+            }
+            if let Some(pointer) =
+                pointer.filter(|p| input_allowed && p.key.surface == Surface::Dialogue)
+                && let Err(error) = surfaces.scroll(
+                    app,
+                    SurfaceId::Dialogue,
+                    scroll_delta(pointer.scroll_y, elapsed),
+                )
+            {
+                tracing::debug!(%error, "VR dialogue scroll unavailable");
+            }
         }
         let mut save = None;
         let mut action = None;
@@ -1069,11 +1064,11 @@ impl UiRuntime {
             {
                 let mut edit = super::runtime::lock_unpoisoned(&self.layout_edit);
                 if let Some(grab_dev) = edit_grabbing_device {
-                    if let Some(ctrl) = backend.controller_pose(DeviceId(grab_dev)).map(|p| p.pose)
-                    {
+                    if let Some(ctrl) = backend.controller_pose(DeviceId(grab_dev)) {
                         let input = inputs.iter().find(|i| i.device.0 == grab_dev);
                         let ray = input
                             .and_then(|i| backend.pointer_pose(i.pointer))
+                            .filter(|p| p.space == ctrl.space)
                             .map(|p| p.pose);
                         let scroll = input.map_or(0.0, |i| i.scroll_y);
                         let anchor = match edit_grabbing_target {
@@ -1083,7 +1078,7 @@ impl UiRuntime {
                         };
                         edit.update_drag(
                             grab_dev,
-                            ctrl,
+                            ctrl.pose,
                             ray,
                             head,
                             anchor,
@@ -1248,6 +1243,19 @@ impl UiRuntime {
             }
         } else {
             let mut placement = super::runtime::lock_unpoisoned(&self.placement);
+            if let Some(device) = placement.dragging() {
+                if let Some(controller) = backend.controller_pose(DeviceId(device)) {
+                    let input = inputs.iter().find(|i| i.device.0 == device);
+                    let ray = input
+                        .and_then(|i| backend.pointer_pose(i.pointer))
+                        .filter(|p| p.space == controller.space)
+                        .map(|p| p.pose);
+                    let scroll = input.map_or(0.0, |i| i.scroll_y);
+                    placement.drag(device, controller.pose, ray, scroll, elapsed.as_secs_f32());
+                } else {
+                    placement.cancel_drag();
+                }
+            }
             for event in output.events {
                 match event.hit.key.surface {
                     Surface::Menu => match event.kind {

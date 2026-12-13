@@ -156,6 +156,72 @@ pub fn face_point(position: [f32; 3], target: [f32; 3]) -> Option<[[f32; 4]; 3]>
     Some(basis_pose(right, up, z, position))
 }
 
+#[cfg(any(windows, linux_vr, test))]
+pub const DRAG_DEPTH_SPEED_MPS: f32 = 1.2;
+#[cfg(any(windows, linux_vr, test))]
+pub const MIN_DRAG_DISTANCE_M: f32 = 0.20;
+#[cfg(any(windows, linux_vr, test))]
+pub const MAX_DRAG_DISTANCE_M: f32 = 5.0;
+#[cfg(any(windows, linux_vr, test))]
+const DRAG_DEPTH_DEADZONE: f32 = 0.01;
+#[cfg(any(windows, linux_vr, test))]
+const MAX_DRAG_DT_SECS: f32 = 0.05;
+
+#[cfg(any(windows, linux_vr, test))]
+fn finite_pose(pose: [[f32; 4]; 3]) -> bool {
+    pose.iter().flatten().all(|v| v.is_finite())
+}
+
+#[cfg(any(windows, linux_vr, test))]
+fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// Adjusts a controller-local drag offset along the pointing ray's `-Z` axis.
+#[cfg(any(windows, linux_vr, test))]
+pub fn adjust_drag_depth(
+    relative: &mut [[f32; 4]; 3],
+    controller: [[f32; 4]; 3],
+    ray: Option<[[f32; 4]; 3]>,
+    scroll_y: f32,
+    dt_secs: f32,
+) {
+    if !scroll_y.is_finite() || scroll_y.abs() <= DRAG_DEPTH_DEADZONE || !dt_secs.is_finite() {
+        return;
+    }
+    let dt = dt_secs.clamp(0.0, MAX_DRAG_DT_SECS);
+    if dt <= 0.0 || !finite_pose(controller) || !finite_pose(*relative) {
+        return;
+    }
+    let (origin_local, dir_local) = ray
+        .filter(|r| finite_pose(*r))
+        .and_then(|r| {
+            let local = compose(inverse(controller), r);
+            let dir = normalize([-local[0][2], -local[1][2], -local[2][2]])?;
+            Some(([local[0][3], local[1][3], local[2][3]], dir))
+        })
+        .unwrap_or(([0.0, 0.0, 0.0], [0.0, 0.0, -1.0]));
+    let offset = [
+        relative[0][3] - origin_local[0],
+        relative[1][3] - origin_local[1],
+        relative[2][3] - origin_local[2],
+    ];
+    let current_depth = dot3(offset, dir_local);
+    if !current_depth.is_finite() {
+        return;
+    }
+    let min_depth = MIN_DRAG_DISTANCE_M.min(current_depth);
+    let max_depth = MAX_DRAG_DISTANCE_M.max(current_depth);
+    let step = scroll_y.clamp(-1.0, 1.0) * dt * DRAG_DEPTH_SPEED_MPS;
+    let next_depth = (current_depth + step).clamp(min_depth, max_depth);
+    let applied = next_depth - current_depth;
+    if applied != 0.0 {
+        for (row, dir) in relative.iter_mut().zip(dir_local) {
+            row[3] += dir * applied;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,5 +319,117 @@ mod tests {
         assert_close(center_x, rotated.offset_x_m);
         assert_close(center_y, rotated.offset_y_m);
         assert_close(center_z, rotated.offset_z_m);
+    }
+
+    #[test]
+    fn adjust_drag_depth_moves_along_ray_and_preserves_rotation() {
+        let controller = matrix(10.0, 45.0, -5.0, [0.2, 1.1, -0.3]);
+        let panel = matrix(-15.0, 30.0, 5.0, [0.0, 1.4, -1.5]);
+        let mut relative = compose(inverse(controller), panel);
+        let original_rot = [
+            [relative[0][0], relative[0][1], relative[0][2]],
+            [relative[1][0], relative[1][1], relative[1][2]],
+            [relative[2][0], relative[2][1], relative[2][2]],
+        ];
+
+        // Fallback to controller -Z when ray is None.
+        let before = relative;
+        adjust_drag_depth(&mut relative, controller, None, 1.0, 0.05);
+        assert_close(relative[0][3], before[0][3]);
+        assert_close(relative[1][3], before[1][3]);
+        assert_close(relative[2][3], before[2][3] - 0.05 * DRAG_DEPTH_SPEED_MPS);
+        for row in 0..3 {
+            for col in 0..3 {
+                assert_close(relative[row][col], original_rot[row][col]);
+            }
+        }
+
+        // Tilted ray relative to rotated controller moves along ray's -Z in controller space.
+        let ray_local = matrix(-30.0, 0.0, 0.0, [0.0, 0.04, -0.05]);
+        let ray_world = compose(controller, ray_local);
+        let before_ray = relative;
+        adjust_drag_depth(&mut relative, controller, Some(ray_world), -0.5, 0.04);
+        let step = -0.5 * 0.04 * DRAG_DEPTH_SPEED_MPS;
+        let expected_dir = [-ray_local[0][2], -ray_local[1][2], -ray_local[2][2]];
+        for row in 0..3 {
+            assert_close(
+                relative[row][3],
+                before_ray[row][3] + expected_dir[row] * step,
+            );
+            for col in 0..3 {
+                assert_close(relative[row][col], original_rot[row][col]);
+            }
+        }
+    }
+
+    #[test]
+    fn adjust_drag_depth_ignores_deadzone_invalid_inputs_and_caps_dt() {
+        let controller = matrix(0.0, 0.0, 0.0, [0.0, 0.0, 0.0]);
+        let initial = matrix(15.0, -20.0, 5.0, [0.1, -0.2, -1.2]);
+
+        for (scroll, dt) in [
+            (0.0, 0.02),
+            (0.01, 0.02),
+            (-0.01, 0.02),
+            (f32::NAN, 0.02),
+            (f32::INFINITY, 0.02),
+            (1.0, 0.0),
+            (1.0, -0.02),
+            (1.0, f32::NAN),
+        ] {
+            let mut relative = initial;
+            adjust_drag_depth(&mut relative, controller, None, scroll, dt);
+            assert_eq!(relative, initial);
+        }
+
+        // dt > 0.05 is capped to 0.05, scroll > 1.0 is clamped to 1.0.
+        let mut capped = initial;
+        adjust_drag_depth(&mut capped, controller, None, 2.5, 0.5);
+        assert_close(capped[2][3], initial[2][3] - 0.05 * DRAG_DEPTH_SPEED_MPS);
+    }
+
+    #[test]
+    fn adjust_drag_depth_clamps_without_overshoot_or_boundary_jumps() {
+        let controller = matrix(0.0, 0.0, 0.0, [0.0, 0.0, 0.0]);
+
+        // Clamp at MIN_DRAG_DISTANCE_M and reverse immediately on opposite input.
+        let mut near = matrix(0.0, 0.0, 0.0, [0.0, 0.0, -(MIN_DRAG_DISTANCE_M + 0.02)]);
+        for _ in 0..5 {
+            adjust_drag_depth(&mut near, controller, None, -1.0, 0.05);
+        }
+        assert_close(near[2][3], -MIN_DRAG_DISTANCE_M);
+        adjust_drag_depth(&mut near, controller, None, 1.0, 0.05);
+        assert_close(
+            near[2][3],
+            -(MIN_DRAG_DISTANCE_M + 0.05 * DRAG_DEPTH_SPEED_MPS),
+        );
+
+        // Clamp at MAX_DRAG_DISTANCE_M and reverse immediately on opposite input.
+        let mut far = matrix(0.0, 0.0, 0.0, [0.0, 0.0, -(MAX_DRAG_DISTANCE_M - 0.02)]);
+        for _ in 0..5 {
+            adjust_drag_depth(&mut far, controller, None, 1.0, 0.05);
+        }
+        assert_close(far[2][3], -MAX_DRAG_DISTANCE_M);
+        adjust_drag_depth(&mut far, controller, None, -1.0, 0.05);
+        assert_close(
+            far[2][3],
+            -(MAX_DRAG_DISTANCE_M - 0.05 * DRAG_DEPTH_SPEED_MPS),
+        );
+
+        // Grab starting closer than MIN_DRAG_DISTANCE_M must not jump when pulling closer,
+        // and must move smoothly when pushing away.
+        let mut too_close = matrix(0.0, 0.0, 0.0, [0.0, 0.0, -0.05]);
+        adjust_drag_depth(&mut too_close, controller, None, -1.0, 0.05);
+        assert_close(too_close[2][3], -0.05);
+        adjust_drag_depth(&mut too_close, controller, None, 1.0, 0.05);
+        assert_close(too_close[2][3], -(0.05 + 0.05 * DRAG_DEPTH_SPEED_MPS));
+
+        // Grab starting farther than MAX_DRAG_DISTANCE_M must not jump when pushing further,
+        // and must move smoothly when pulling closer.
+        let mut too_far = matrix(0.0, 0.0, 0.0, [0.0, 0.0, -6.5]);
+        adjust_drag_depth(&mut too_far, controller, None, 1.0, 0.05);
+        assert_close(too_far[2][3], -6.5);
+        adjust_drag_depth(&mut too_far, controller, None, -1.0, 0.05);
+        assert_close(too_far[2][3], -(6.5 - 0.05 * DRAG_DEPTH_SPEED_MPS));
     }
 }

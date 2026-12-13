@@ -167,7 +167,7 @@ pub fn render_dialogue(
             lbl(
                 &controls.labels,
                 "dragHint",
-                "Point at the handle and hold grip to drag",
+                "Point at the handle and hold grip to drag; move stick up/down to adjust distance",
             ),
             true,
         );

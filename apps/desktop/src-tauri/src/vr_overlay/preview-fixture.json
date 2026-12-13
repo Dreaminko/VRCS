@@ -76,7 +76,7 @@
       "pin": "Pin",
       "unpin": "Unpin",
       "pinned": "Pinned",
-      "dragHint": "Point at the handle and hold grip to drag",
+      "dragHint": "Point at the handle and hold grip to drag; move stick up/down to adjust distance",
       "anchorWrist": "Attach to wrist",
       "followView": "Follow view",
       "close": "Close",

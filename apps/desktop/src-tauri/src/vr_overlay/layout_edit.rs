@@ -5,8 +5,8 @@ use vrcs_core::{
 
 use super::placement::Pose;
 use super::transform::{
-    WRIST_MENU_CAPSULE_OFFSET, compose, decompose, face_point, inverse, level_roll, matrix, wrist,
-    wrist_menu,
+    WRIST_MENU_CAPSULE_OFFSET, adjust_drag_depth, compose, decompose, face_point, inverse,
+    level_roll, matrix, wrist, wrist_menu,
 };
 
 pub const EDIT_TOOLBAR_COMMIT_EVENT: &str = "vr-overlay-layout-edit-commit";
@@ -111,7 +111,6 @@ pub enum EditToolbarAction {
 enum GrabKind {
     MoveFree {
         relative: Pose,
-        ray_push: f32,
     },
     ResizeUniform {
         plane: Pose,
@@ -345,7 +344,6 @@ impl LayoutEditSession {
                     device,
                     kind: GrabKind::MoveFree {
                         relative: compose(inverse(controller_pose), panel_world),
-                        ray_push: 0.0,
                     },
                 });
             }
@@ -357,7 +355,6 @@ impl LayoutEditSession {
                     device,
                     kind: GrabKind::MoveFree {
                         relative: compose(inverse(controller_pose), panel_world),
-                        ray_push: 0.0,
                     },
                 });
             }
@@ -368,7 +365,6 @@ impl LayoutEditSession {
                     device,
                     kind: GrabKind::MoveFree {
                         relative: compose(inverse(controller_pose), panel_world),
-                        ray_push: 0.0,
                     },
                 });
             }
@@ -378,7 +374,6 @@ impl LayoutEditSession {
                     device,
                     kind: GrabKind::MoveFree {
                         relative: compose(inverse(controller_pose), panel_world),
-                        ray_push: 0.0,
                     },
                 });
             }
@@ -458,19 +453,10 @@ impl LayoutEditSession {
         let Some(draft) = &mut self.draft else {
             return false;
         };
-        let dt = dt_secs.clamp(0.0, 0.05);
         match &mut grab.kind {
-            GrabKind::MoveFree { relative, ray_push } => {
-                if scroll_y.is_finite() && scroll_y.abs() > 0.01 {
-                    *ray_push += scroll_y * dt * 1.2;
-                }
+            GrabKind::MoveFree { relative } => {
+                adjust_drag_depth(relative, controller_pose, ray_pose, scroll_y, dt_secs);
                 let mut world = compose(controller_pose, *relative);
-                if *ray_push != 0.0 {
-                    // Push along controller -Z pointing axis.
-                    for i in 0..3 {
-                        world[i][3] += -controller_pose[i][2] * *ray_push;
-                    }
-                }
                 match grab.target {
                     GrabTarget::Component(EditTarget::Headset) => {
                         if self.face_head
@@ -1062,5 +1048,32 @@ mod tests {
         let req = session.begin_commit(2).unwrap().unwrap();
         assert_eq!(req.headset.unwrap().width_m, 1.45);
         assert!(!session.draft.as_ref().unwrap().headset.enabled);
+    }
+
+    #[test]
+    fn move_free_adjusts_depth_along_ray_and_clamps_without_overshoot() {
+        let mut session = LayoutEditSession::default();
+        let cfg = test_config();
+        let head = matrix(0.0, 0.0, 0.0, [0.0, 1.7, 0.0]);
+        session.enter(&cfg, false, Some(head));
+
+        let ctrl = matrix(0.0, 0.0, 0.0, [0.0, 1.4, -0.3]);
+        let ray = compose(ctrl, matrix(0.0, 0.0, 0.0, [0.0, 0.0, -0.05]));
+        let toolbar = session.toolbar_pose.unwrap();
+        assert!(session.begin_move(GrabTarget::Toolbar, 1, ctrl, toolbar));
+
+        let z_before = session.toolbar_pose.unwrap()[2][3];
+        assert!(session.update_drag(1, ctrl, Some(ray), Some(head), None, 1.0, 0.05));
+        let z_pushed = session.toolbar_pose.unwrap()[2][3];
+        assert!((z_pushed - (z_before - 0.06)).abs() < 1e-4);
+
+        // Push well past MAX_DRAG_DISTANCE_M and verify immediate pull-back reversal works.
+        for _ in 0..100 {
+            assert!(session.update_drag(1, ctrl, Some(ray), Some(head), None, 1.0, 0.05));
+        }
+        let z_max = session.toolbar_pose.unwrap()[2][3];
+        assert!(session.update_drag(1, ctrl, Some(ray), Some(head), None, -1.0, 0.05));
+        let z_pulled = session.toolbar_pose.unwrap()[2][3];
+        assert!((z_pulled - (z_max + 0.06)).abs() < 1e-4);
     }
 }
