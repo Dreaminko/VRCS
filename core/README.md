@@ -23,7 +23,7 @@ Linux 助手按目标进程持有的 socket inode、本地/远端端点确认流
 `GET /api/capabilities` 沿用 Bearer 鉴权，返回 OS、arch 与各功能的
 `supported`／`available`／`reason_code`，不包含凭据。已接入 PipeWire 麦克风／系统输出／VRChat 进程音频采集、
 Secret Service 和固定 llama.cpp b12774（v1.1.0）的托管 Qwen CPU/Vulkan（当前面向 GNU x86_64，ARM64 暂缓发布）。
-Linux GNU x86_64 支持 PLaMo 本地 CPU 翻译，复用 b12774 运行组件（ARM64 PLaMo 保持禁用）。网络接收仅支持 x86_64 且需系统安装匹配的 `/usr/bin/vrcs-desktop` 与策略，AppImage 不含系统安装的程序。OSC 发送独立，用户偏好与模型绑定保留。
+Linux GNU x86_64 支持 PLaMo 本地翻译（默认 CPU，支持 Vulkan GPU 加速），复用 b12774 运行组件（ARM64 PLaMo 保持禁用）。网络接收仅支持 x86_64 且需系统安装匹配的 `/usr/bin/vrcs-desktop` 与策略，AppImage 不含系统安装的程序。OSC 发送独立，用户偏好与模型绑定保留。
 schema 42 增加 `audio.output.device_key`／`audio.microphone.device_key`，保留旧 `device_id`。
 PipeWire key 不存在时要求重选，不回退其他设备；旧 Windows 数值 ID 不在 Linux 猜测映射。
 schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升级时保留 schema 41／42
@@ -36,7 +36,7 @@ schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升�
 
 | 能力 | 状态 |
 |---|---|
-| 配置读写、schema v1→v49 迁移 | 已实现（`src/config/`） |
+| 配置读写、schema v1→v52 迁移 | 已实现（`src/config/`） |
 | 字幕历史存储与裁剪（SQLite） | 已实现（`src/db/`） |
 | 词典查询、Yomitan 词典包导入/删除 | 已实现（`src/db/dictionary.rs`、`src/yomitan.rs`） |
 | AnkiConnect 状态探测与制卡 | 已实现（`src/anki/`） |
@@ -44,8 +44,11 @@ schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升�
 | 音频设备枚举（回环+麦克风）与设置校验 | 已实现（`src/audio/`、`/api/audio/devices`） |
 | 音频采集（系统回环/进程回环/麦克风，`AudioCapture`） | 已实现并接入管线（`src/audio/`） |
 | VAD | 已实现 Silero ONNX、能量检测回退与流式语音分段（`src/vad.rs`） |
-| ASR | 已实现应用管理的本地 Qwen3 ASR、外部本机 Qwen HTTP 服务，以及云端 Qwen3 ASR / Fun-ASR / OpenAI / Gemini / Groq / OpenRouter / Xiaomi MiMo 与实时音频直译适配（`src/asr/`） |
+| ASR | 已实现应用管理的本地 Qwen3 ASR、外部本机 Qwen HTTP 服务，以及云端 Qwen3 ASR / Fun-ASR / OpenAI / Gemini / Groq / OpenRouter / Xiaomi MiMo / OpenAI 兼容分段识别与实时音频直译适配（`src/asr/`） |
 | 识别管线与 `/api/capture/start` `/api/capture/stop` | 已实现双音源采集、VAD 上传门控、增量事件、最终结果 SQLite 写入与 WebSocket 发布（`src/pipeline/`） |
+| 本地推理与自定义 GGUF | 已实现本地 PLaMo 翻译、自定义本地 GGUF 文本/视觉模型（`llama-server`）及统一 GPU 发现与设备选择（`src/gpu.rs`、`src/llm/`、`src/translation/plamo_runtime.rs`） |
+| 本地 OCR 与视觉问答 | 已实现 PP-OCRv6（CPU / DirectML）、视觉模型 OCR 及多模态视觉问答 SSE 流式输出（`src/ocr/`、`src/vision/`） |
+| 内置 MCP 服务 | 已实现 Streamable HTTP/SSE 与 `--mcp-stdio` 传输，提供上下文、字幕、词典/翻译工具及受保护设置修改（`src/mcp/`、`src/server/mcp.rs`） |
 | OSC Chatbox / UniText / Mute Sync | 已实现麦克风字幕与译文的本机 UDP 输出、限长、限速、静音发送门、UniText 道具输出（`src/unitext/`）、OSC 输入接管中继（`src/osc/inbound.rs`），以及通过 OSCQuery 发现并同步 VRChat 麦克风静音状态（`src/osc/`、`src/vrchat_mute_sync.rs`） |
 
 SQLite DDL 与 Python 版完全一致，可直接打开已有的 `vrcs.db`。配置文件格式、环境变量（`VRCS_CONFIG` / `VRCS_HOST` / `VRCS_PORT` / `VRCS_SESSION_TOKEN`）与 Python 版一致。回环监听未设置 token 时会自动生成临时 token；监听非回环地址时必须显式设置非空的 `VRCS_SESSION_TOKEN`。Yomitan 压缩包上限为 128 MiB，并额外限制解压大小、压缩比、单文件大小和词条文本总量。
@@ -67,13 +70,13 @@ Linux GNU x86_64 的 Vulkan 构建下载对应的固定 Vulkan 运行包，包�
 
 升级配置时，旧本地 Whisper 选择迁移为托管 Qwen；已有 Qwen 设置、目录及校验记录保留。缺少 Qwen 模型或运行时时，需要先安装再开始识别。云端连接失败继续重连，不再回退到 Whisper。远程服务的 Whisper 模型仍可使用。
 
-Windows 构建的本地 PP-OCRv6 small 支持 ONNX Runtime DirectML，无需 CUDA 或 Vulkan SDK。`ocr.device` 默认为 `cpu`，设为 `directml` 时会优先选择高性能兼容 GPU；模型加载或推理失败后回退 CPU。回退后的 CPU 会话保持使用，直到切换推理设备或重新启动服务。`GET /api/ocr/runtime` 返回最近请求的设备、实际加载的设备和回退原因。其他平台会回退 CPU。
+Windows 构建的本地 PP-OCRv6 small 支持 ONNX Runtime DirectML，无需 CUDA 或 Vulkan SDK。`ocr.device` 默认为 `cpu`，设为 `directml` 时会按全局 GPU 偏好或 `ocr.gpu_device` 选择兼容 GPU（默认优先高性能显卡）；模型加载或推理失败后回退 CPU。回退后的 CPU 会话保持使用，直到切换推理设备或重新启动服务。`GET /api/ocr/runtime` 返回最近请求的设备、实际加载的设备和回退原因。其他平台会回退 CPU。
 
 Windows x64 与 Linux GNU x86_64 上的本地 PLaMo 翻译使用固定 `plamo-3-translate-0.8b-Q4_K_M.gguf`
 （revision `7de4409f84a9d70e3a5e87b81e84883d49f77b58`，573,126,848 字节），
 下载后验证 SHA-256 与许可证文件；使用前须确认对应 revision 的 PLaMo Community License。
 在 API 和模型设置中下载共享 llama.cpp 运行组件与 PLaMo 模型，将翻译模型设为 Local PLaMo。
-纯 CPU、无需云端凭据；完整安装后可离线翻译。Linux 启动子进程不继承
+默认使用 CPU（可通过 `local_translation.device` 与 GPU 偏好启用 Vulkan 加速），无需云端凭据；完整安装后可离线翻译。Linux 启动子进程不继承
 `LD_LIBRARY_PATH`／`LD_PRELOAD`，不需要手工指定系统库路径。
 PLaMo 与 Qwen 使用独立进程、loopback 端口和会话 token，共享已校验的 runtime 文件。
 ARM64 目前暂缓发布，ARM64 PLaMo 前后端保持禁用。

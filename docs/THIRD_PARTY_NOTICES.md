@@ -5,6 +5,8 @@ notices and license terms remain applicable.
 
 - Tauri — MIT OR Apache-2.0
 - whatlang (local original-language inference) — MIT
+- ferrous-opencc (Simplified/Traditional Chinese conversion) — Apache-2.0
+- vrchat-output-log — MIT OR Apache-2.0
 - React and React DOM — MIT
 - react-markdown and remark-gfm — MIT
 - pulldown-cmark — MIT

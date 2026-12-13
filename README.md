@@ -32,23 +32,27 @@
 
 ### Real-time Subtitles & Translation
 
-- **Dual-stream subtitles**: Capture system or VRChat process audio alongside your microphone with independent controls, a compact overlay, and local session history.
-- **Local & cloud speech recognition**: Run local Qwen3 ASR (CPU or Vulkan) or cloud providers (Qwen3 ASR, Fun-ASR, OpenAI Realtime, Gemini, Groq, OpenRouter, Xiaomi MiMo) with built-in voice activity and turn detection.
-- **Flexible & live translation**: Translate each stream into up to three languages using offline local PLaMo, DeepL, Microsoft Translator, OpenAI, Gemini, Alibaba Cloud, DeepSeek, Ollama, LM Studio, or OpenAI-compatible APIs—or use direct live audio translation via Qwen, Gemini, or OpenAI Realtime.
+- **Dual-stream subtitles**: Capture system or VRChat process audio alongside your microphone with independent controls, a compact overlay (with click-through lock on Windows), and local session history.
+- **Local & cloud speech recognition**: Run local Qwen3 ASR (CPU or Vulkan) or cloud providers (Qwen3 ASR, Fun-ASR, OpenAI Realtime, Gemini, Groq, OpenRouter, Xiaomi MiMo, and OpenAI-compatible endpoints) with built-in voice activity and turn detection.
+- **Flexible & live translation**: Translate each stream into up to three languages using offline local PLaMo, custom local GGUF models (via `llama.cpp`), DeepL, Microsoft Translator, OpenAI, Gemini, Alibaba Cloud, DeepSeek, Ollama, LM Studio, or OpenAI-compatible APIs—or use direct live audio translation via Qwen, Gemini, or OpenAI Realtime.
 - **Context & terminology**: Improve accuracy with custom prompts, local or subscribed glossaries, room and subtitle context (with optional [VRCX-0](https://vrcx-0.dev/) integration), and one-click language presets.
 
 ### VR Immersion & Visual AI
 
-- **VR overlay**: View multilingual subtitles in your headset or on your wrist via SteamVR (OpenXR & OpenVR), and adjust layout, languages, and Chatbox settings directly from the VR dashboard.
+- **VR overlay**: View multilingual subtitles in your headset or on your wrist via SteamVR (OpenXR & OpenVR), reposition overlays in VR layout edit mode, and adjust display, languages, and Chatbox settings directly from the VR dashboard.
 - **VRChat OSC Chatbox & UniText**: Send mic captions and translations to the Chatbox (with quick input, translation preview, mute sync, and third-party OSC relay), or display captions on an avatar-mounted [UniText](https://github.com/Dreaminko/UniText) prop.
-- **Local OCR translation**: Select text on desktop or in VR using local PP-OCRv6 and view translations in a window, on your wrist, or overlaid on the source text in VR.
+- **OCR translation**: Select text on desktop or in VR using local PP-OCRv6 or a multimodal vision model, and view translations in a window, on your wrist, or overlaid on the source text in VR.
 - **Visual Q&A**: Ask questions about selected desktop or VR regions by typing or voice. *(VR OCR and Visual Q&A are currently Windows-only.)*
 
 ### Language Learning Workflow
 
-- **Yomitan & Ask AI**: Import Yomitan dictionaries to look up words or Ask AI directly from subtitles for definitions, sentence patterns, and session reviews.
-- **Anki export**: Edit vocabulary, sentence-pattern, or cloze cards and export them straight to Anki via AnkiConnect.
+- **Yomitan, word breakdown & Ask AI**: Import Yomitan dictionaries to look up words, trigger inline word-for-word breakdown and sentence analysis from subtitles, or Ask AI for multi-turn explanations and session reviews.
+- **Anki export**: Customize card templates and analysis blocks, create vocabulary, sentence-pattern, word-breakdown, or interactive fill-in-the-blank cards, and export them straight to Anki via AnkiConnect.
 - **Conversation history**: Search past sessions locally and optionally generate AI summary titles.
+
+### MCP Server
+
+- **Built-in MCP server**: Connect external AI clients over Streamable HTTP/SSE or `--mcp-stdio` to read room context, subtitles, and dictionary/translation tools, or apply permission-scoped settings updates.
 
 ### Experimental VRChat Network Capture
 
@@ -67,14 +71,14 @@
 
 ## Privacy
 
-VRCS never saves raw audio; subtitle history, learning items, dictionaries, and settings stay local by default, and local ASR, translation, and OCR run fully on your device.
+VRCS never saves raw audio; subtitle history, learning items, dictionaries, and settings stay local by default, and local ASR, local LLMs/translation, and local OCR run fully on your device.
 
 <details>
 <summary>Details on cloud services & data handling</summary>
 
-VRCS does not save raw audio. Subtitle history, learning items, dictionaries, and settings are stored locally by default. Local Qwen ASR, local PLaMo translation, and local OCR process audio, text, and images on your device; cloud speech recognition sends speech segments to the selected provider.
+VRCS does not save raw audio. Subtitle history, learning items, dictionaries, and settings are stored locally by default. Local Qwen ASR, local PLaMo and custom GGUF models, and local OCR process audio, text, and images on your device; cloud speech recognition sends speech segments to the selected provider.
 
-Cloud translation, learning analysis, and Ask AI send relevant text, explicitly selected context, and submitted questions to the configured service. Whether locally recognized text stays on-device or leaves your machine depends on the translation and AI services you choose (if you use local PLaMo for translation, translated text also stays on your device).
+Cloud translation, learning analysis, and Ask AI send relevant text, explicitly selected context, and submitted questions to the configured service. Whether locally recognized text stays on-device or leaves your machine depends on the translation and AI services you choose (if you use local PLaMo or a custom local GGUF model, text also stays on your device).
 
 Conversation title generation sends part or all of a conversation's original transcript to the selected model service (provider charges may apply). Translations, raw audio, and other conversations are excluded; long transcripts are sampled, and existing history is never batch-processed automatically.
 
@@ -93,7 +97,7 @@ npm install
 npm run dev
 ```
 
-The default build uses CPU for local Qwen ASR. Use `npm run dev:vulkan` for Vulkan acceleration; the loader is prepared automatically with no GPU SDK or shader compiler required. Download local runtimes and models inside **Settings › API and models › Local models**. For standalone backend development, see [Core README](core/README.md).
+The default build uses CPU for local `llama.cpp` inference. Use `npm run dev:vulkan` for Vulkan GPU acceleration (supporting local Qwen ASR, PLaMo, and custom GGUF models); the loader is prepared automatically with no GPU SDK or shader compiler required. Download local runtimes and models, and configure GPU selection, inside **Settings › API and models › Local models**. For standalone backend development, see [Core README](core/README.md).
 
 On Linux (`x86_64`), install system build dependencies with `bash scripts/install-linux-deps.sh`, run `npm ci`, and start with `npm run dev` or `npm run dev:vulkan`. See [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) for Linux build prerequisites and network-capture development details.
 
