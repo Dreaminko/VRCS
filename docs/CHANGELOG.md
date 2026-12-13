@@ -8,6 +8,53 @@
 
 # Changelog
 
+## [0.5.1] - 2026-12-13
+
+#### Features & Improvements
+
+- **Compact subtitle window lock, position memory & font stepper**: Added a configurable Windows click-through lock for the compact subtitle window (with a clickable toolbar toggle, **Subtitle window lock shortcut** configuration in System settings, and automatic reset on window minimize or exit), remembered the compact window position across mode switches, and redesigned the subtitle font size menu as a centered numeric stepper.
+- **Optional idle unloading for Qwen ASR and local OCR**: Added **Keep model loaded while idle** for managed Qwen ASR (while keeping sessions reconnectable after idle unload) and **Keep local OCR loaded while idle** for local OCR so local models can remain in memory during long pauses.
+- **VR Overlay thumbstick drag depth**: Added controller thumbstick up/down distance adjustment along the pointing ray while dragging VR overlay panels.
+- **Traditional Chinese localization & phrasing**: Added Traditional Chinese (Taiwan/Hong Kong) phrasing guidance to translation and vision OCR prompts, matched Chinese system locales by script (`zh-Hant` / `zh-Hans`), and added a dedicated Traditional Chinese UI font stack.
+
+#### Bug Fixes & Improvements
+
+- **Floating live Chatbox & scroll preservation**: Floated the live Chatbox composer over the subtitle scroll region without shrinking the viewport, passed surrounding pointer events through to the conversation, and preserved scroll positions across current and past conversations.
+- **Text selection boundaries**: Restricted text selection to selectable content (subtitles, dictionary entries, learning cards, diagnostics, and error messages) and form inputs instead of UI chrome or placeholder text.
+- **Local OCR download cleanup**: Flushed pending file writes and removed temporary download files on every error path so failed attempts cannot corrupt subsequent retries.
+
+---
+
+#### 新功能与体验优化
+
+- **精简字幕窗口锁定、位置记忆与字号步进器**：在 Windows 下为精简字幕窗口新增可配置的鼠标穿透锁定（支持标题栏锁定按钮点击切换、系统设置中的 **字幕窗口锁定快捷键**，以及最小化或退出精简模式时自动解锁），支持跨模式记忆精简窗口位置，并将字号弹出菜单重构为居中数字步进器。
+- **Qwen ASR 与本地 OCR 空闲保持加载开关**：为托管 Qwen ASR 新增 **空闲时保持模型加载** 开关（并在空闲卸载后保持会话可重连），为本地 OCR 新增 **空闲时保持本地 OCR 模型加载** 开关，方便在长时间无语音或未扫描时保留模型在内存中；同时优化了 Qwen 开关的整行布局与提示文案。
+- **VR 遮罩摇杆调节拖动距离**：在 VR 中按住握持键拖动面板时，支持上下推动手柄摇杆沿射线方向调节面板远近。
+- **繁体中文提示词与界面匹配优化**：在翻译与视觉 OCR 提示词中加入台湾/香港用语习惯及严格繁体中文输出引导；桌面端支持按文字变体识别繁/简体中文系统语言并新增繁体中文界面字体栈。
+
+#### 问题修复与体验改进
+
+- **悬浮实时 Chatbox 与滚动位置保持**：将主视图实时 Chatbox 悬浮覆盖在滚动区域之上，使周边区域点击/滚轮穿透至对话列表，并保持切换历史会话及收起展开输入框时的阅读滚动位置。
+- **文本选择边界优化**：默认禁止选中非内容区界面元素与占位提示文案，仅允许选中字幕、词典释义、学习卡片、诊断信息、错误详情与输入框等可复制内容。
+- **本地 OCR 下载失败清理**：在下载出错的各路径上先刷新待写入数据再删除临时文件，避免失败尝试的延迟写入影响后续重试。
+
+---
+
+#### 新機能と改善
+
+- **コンパクト字幕ウィンドウのロック・位置記憶・文字サイズステッパー**: Windows 向けにクリックスルーロック（タイトルバーのトグルボタン、システム設定の **字幕ウィンドウをロックするショートカット**、最小化や終了時の自動解除）を追加し、ウィンドウ位置を記憶するようにしたほか、文字サイズメニューを中央配置の数値ステッパーへ刷新しました。
+- **Qwen ASR とローカル OCR の待機中メモリ保持オプション**: マネージド Qwen ASR に **待機中もモデルを読み込んだままにする**（およびアイドルアンロード後の再接続維持）、ローカル OCR に **待機中もローカル OCR モデルを読み込んだままにする** を追加し、長時間の無音・未スキャン時もモデルをメモリに保持できるようにしました。
+- **VR オーバーレイのスティック距離調整**: VR でパネルを掴んで移動する際、コントローラーのスティック上下でレイ方向の奥行きを調整できるようにしました。
+- **繁体字中国語のローカライズと表現調整**: 翻訳およびビジョン OCR のプロンプトに台湾・香港の自然な表現と厳密な繁体字出力の案内を追加し、システム言語の文字体系（`zh-Hant` / `zh-Hans`）に応じた自動判別と繁体字用 UI フォントスタックに対応しました。
+
+#### 不具合修正と改善
+
+- **フローティング Chatbox とスクロール位置の保持**: ライブ画面の Chatbox をスクロール領域の上に浮かべて周囲のポインター操作を会話側へ透過させ、現在・過去の会話を切り替えても閲覧スクロール位置を維持するようにしました。
+- **テキスト選択範囲の整理**: UI 装飾やプレースホルダー文字列の誤選択を防ぎ、字幕・辞書・学習カード・診断情報・エラー詳細・入力欄などコピー対象コンテンツのみを選択可能にしました。
+- **ローカル OCR ダウンロード失敗時のクリーンアップ**: すべてのエラー経路で書き込みフラッシュ後に一時ファイルを削除し、失敗時の遅延書き込みが再試行を破損しないようにしました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.5.0...0.5.1](https://github.com/Dreaminko/VRCS/compare/0.5.0...0.5.1)
+
 ## [0.5.0] - 2026-12-09
 
 #### Features & Improvements
