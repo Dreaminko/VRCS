@@ -69,6 +69,7 @@
   font: 10px/1.5 var(--font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
+  user-select: text;
 }
 .model-progress-wrap,
 .dictionary-import-progress { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: center; gap: 8px; margin-top: 5px; }

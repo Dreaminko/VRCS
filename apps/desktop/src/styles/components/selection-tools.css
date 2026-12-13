@@ -75,6 +75,7 @@
   font-size: 10px;
   font-weight: 650;
 }
+.selection-ai-context q { user-select: text; }
 .selection-ai-learning-button {
   display: inline-flex;
   min-height: 24px;
@@ -100,7 +101,7 @@
 }
 .selection-ai-thread { display: grid; gap: 8px; }
 .selection-ai-answer-heading { display: flex; align-items: center; gap: 8px; }
-.selection-ai-answer-heading strong { min-width: 0; overflow: hidden; color: var(--text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.selection-ai-answer-heading strong { min-width: 0; overflow: hidden; color: var(--text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
 .selection-ai-answer-heading span {
   min-width: 0;
   margin-left: auto;
@@ -110,7 +111,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.selection-ai-markdown { margin-top: 8px; color: var(--text); font-size: 13px; line-height: 1.68; }
+.selection-ai-markdown { margin-top: 8px; color: var(--text); font-size: 13px; line-height: 1.68; user-select: text; }
 .selection-ai-markdown .vision-answer-markdown :is(p, ul, ol, blockquote, pre) { margin-bottom: 0.7em; }
 .selection-ai-markdown .vision-answer-markdown > :last-child { margin-bottom: 0; }
 .selection-ai-cancel-button {

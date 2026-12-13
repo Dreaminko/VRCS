@@ -45,6 +45,10 @@
   white-space: pre-wrap;
 }
 
+.chatbox-preview p:not(.is-placeholder) {
+  user-select: text;
+}
+
 .chatbox-preview p.is-placeholder {
   color: var(--text-quiet);
   font-size: 12px;

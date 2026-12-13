@@ -227,7 +227,8 @@ html:has(.compact-root) #root {
   white-space: pre-wrap;
 }
 .compact-original { cursor: text; color: var(--text); font-size: var(--compact-original-size); font-weight: 500; line-height: var(--compact-original-line); user-select: text; }
-.compact-translation { color: var(--text-secondary); font-size: var(--compact-translation-size); font-weight: 400; line-height: var(--compact-translation-line); }
+.compact-translation { cursor: text; color: var(--text-secondary); font-size: var(--compact-translation-size); font-weight: 400; line-height: var(--compact-translation-line); user-select: text; }
+.compact-original.compact-placeholder { cursor: default; user-select: none; }
 .compact-subtitle-history .compact-original { color: var(--text-secondary); font-weight: 400; }
 .compact-subtitle-history .compact-translation { color: var(--text-quiet); }
 /* Natural text only: never measure the clipped visible paragraphs. */

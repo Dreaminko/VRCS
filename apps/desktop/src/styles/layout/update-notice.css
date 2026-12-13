@@ -234,6 +234,7 @@
   font-size: 13px;
   line-height: 1.65;
   overflow-wrap: anywhere;
+  user-select: text;
 }
 .update-notes-markdown > :first-child { margin-top: 0; }
 .update-notes-markdown > :last-child { margin-bottom: 0; }
@@ -276,6 +277,7 @@
   color: var(--text-secondary);
   font: 12px/1.6 var(--font-mono);
   white-space: pre-wrap;
+  user-select: text;
 }
 
 @media (max-width: 680px) {

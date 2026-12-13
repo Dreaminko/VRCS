@@ -13,6 +13,7 @@
   padding: 8px 0 4px;
 }
 .about-brand img { display: block; width: min(220px, 100%); height: auto; }
+.about-brand > span { user-select: text; }
 .about-brand > span,
 .about-description,
 .about-contributor-status,

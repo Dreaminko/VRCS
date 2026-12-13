@@ -257,7 +257,7 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
             ))}
             {layout.visibleGroups.length === 0 && (
               <div className="compact-subtitle-row compact-subtitle-current">
-                <p className="compact-original">{t("live.waiting")}</p>
+                <p className="compact-original compact-placeholder">{t("live.waiting")}</p>
               </div>
             )}
           </div>

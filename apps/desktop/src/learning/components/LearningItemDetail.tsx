@@ -225,7 +225,7 @@ export function LearningItemDetail({
       <header className="learning-detail-header">
         <div className="learning-detail-title">
           <span>{t(`learning.kinds.${item.kind}`)} · {t(`learning.statuses.${item.status}`)}</span>
-          <h2>{item.kind === "word" ? item.selected_text || primaryEntry?.term || item.working_text : t(`learning.detail.titles.${item.kind}`)}</h2>
+          <h2 className={item.kind === "word" ? "learning-word-title" : undefined}>{item.kind === "word" ? item.selected_text || primaryEntry?.term || item.working_text : t(`learning.detail.titles.${item.kind}`)}</h2>
           {item.kind === "word" && wordReading && <p className="learning-word-reading" lang={item.source_language ?? undefined}>{wordReading}</p>}
         </div>
         <div className="learning-detail-header-controls">

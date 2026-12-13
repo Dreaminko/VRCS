@@ -60,7 +60,7 @@
 .external-api-token-status.checking::before { animation: external-api-pulse 1.3s ease-in-out infinite; }
 .external-api-token-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .external-api-generated-token { display: flex; align-items: center; gap: 8px; }
-.external-api-generated-token code { min-width: 0; flex: 1; overflow: hidden; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-secondary); background: var(--surface-subtle); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); text-overflow: ellipsis; white-space: nowrap; }
+.external-api-generated-token code { min-width: 0; flex: 1; overflow: hidden; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-secondary); background: var(--surface-subtle); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); text-overflow: ellipsis; white-space: nowrap; user-select: text; }
 .external-api-token-input { display: flex; align-items: center; gap: 8px; }
 .external-api-token-input input { min-width: 0; flex: 1; padding: 0 12px; }
 .external-api-settings .secondary-button { transition: border-color 140ms ease-out, background-color 140ms ease-out, color 140ms ease-out, transform 120ms ease-out; }

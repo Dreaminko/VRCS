@@ -197,6 +197,7 @@
   color: var(--text-quiet);
   font: 10px/1.5 var(--font-mono);
   white-space: nowrap;
+  user-select: text;
 }
 .anki-section .spin,
 .translation-model-input-row .spin,
@@ -230,6 +231,7 @@
   color: var(--text-secondary);
   background: var(--surface-subtle);
   font: 13px var(--font-mono);
+  user-select: text;
 }
 .osc-endpoint-field > small { color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
 .osc-endpoint-field > small.error { color: var(--error); }

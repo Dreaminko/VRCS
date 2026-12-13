@@ -271,6 +271,7 @@
 .learning-detail-title { min-width: 0; flex: 1; }
 .learning-detail-title > span { display: block; color: var(--text-quiet); font-size: 10px; }
 .learning-detail-header h2 { display: -webkit-box; margin: 2px 0 0; overflow: hidden; overflow-wrap: anywhere; font-size: 18px; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.learning-word-title { user-select: text; }
 .learning-detail-header-controls { display: flex; flex-shrink: 0; align-items: center; gap: 8px; }
 .learning-detail-navigation { display: flex; align-items: center; gap: 8px; }
 .learning-detail-navigation .learning-back-button { display: none; }
@@ -300,10 +301,10 @@
 }
 .learning-reading-text { margin: 0; overflow-wrap: anywhere; font-size: 15px; line-height: 1.85; white-space: pre-wrap; user-select: text; }
 .learning-reading-text mark { padding: 1px 3px; border-radius: 4px; color: var(--primary-ink); background: var(--primary-soft); }
-.learning-word-reading { margin: 4px 0 0; color: var(--text-secondary); font-size: 12px; }
+.learning-word-reading { margin: 4px 0 0; color: var(--text-secondary); font-size: 12px; user-select: text; }
 .learning-dictionary-meaning { display: grid; gap: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
 .learning-dictionary-meaning > span { color: var(--text-secondary); font-size: 10px; }
-.learning-dictionary-meaning p { margin: 0; overflow-wrap: anywhere; font-size: 14px; line-height: 1.7; white-space: pre-line; }
+.learning-dictionary-meaning p { margin: 0; overflow-wrap: anywhere; font-size: 14px; line-height: 1.7; white-space: pre-line; user-select: text; }
 .learning-source-translation > span { color: var(--text-secondary); font-size: 10px; font-weight: 650; }
 .learning-copy-actions { display: flex; grid-column: 1 / -1; justify-content: flex-end; gap: 8px; }
 .learning-workspace .learning-copy-actions :is(.primary-button, .secondary-button) { height: 36px; min-height: 36px; padding: 0 14px; font-size: 12px; }
@@ -311,7 +312,7 @@
 .learning-source-translation-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .learning-source-translation-header > span { color: var(--text-secondary); font-size: 10px; font-weight: 650; }
 .learning-workspace .learning-swap-translation-button { min-height: 24px; gap: 5px; padding: 0 8px; font-size: 11px; }
-.learning-source-translation p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.6; white-space: pre-line; }
+.learning-source-translation p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.6; white-space: pre-line; user-select: text; }
 .learning-dictionary-snapshot { min-width: 0; grid-column: 1 / -1; overflow: hidden; border-radius: 9px; background: var(--surface); }
 .learning-dictionary-snapshot > summary {
   display: flex;
@@ -334,7 +335,7 @@
 .learning-dictionary-count { min-width: 20px; padding: 2px 6px; border-radius: var(--radius-pill); color: var(--text-quiet); background: var(--surface-subtle); text-align: center; font-size: 9px; font-variant-numeric: tabular-nums; }
 .learning-dictionary-entries { display: grid; max-height: min(320px, 42vh); gap: 8px; margin-bottom: 4px; padding: 2px 12px 8px; overflow-y: auto; overscroll-behavior: contain; }
 .learning-dictionary-entries::-webkit-scrollbar-track { margin: 2px 0 6px; }
-.learning-dictionary-entries p { display: grid; gap: 3px; margin: 0; color: var(--text-secondary); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
+.learning-dictionary-entries p { display: grid; gap: 3px; margin: 0; color: var(--text-secondary); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; user-select: text; }
 .learning-dictionary-entries strong { color: var(--text); }
 
 .learning-section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
@@ -481,12 +482,12 @@
 .learning-card-preview > .learning-section-heading { padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .learning-card-preview .learning-tabs button { min-height: 28px; padding: 0 10px; }
 .learning-card-preview-content { display: grid; min-height: 120px; align-content: start; gap: 10px; animation: learning-view-in 200ms cubic-bezier(0.22, 1, 0.36, 1); }
-.learning-card-preview-reading { margin: 0; color: var(--text-secondary); font-size: 12px; }
+.learning-card-preview-reading { margin: 0; color: var(--text-secondary); font-size: 12px; user-select: text; }
 .learning-card-preview-back { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .learning-card-preview-front-notes { padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px; line-height: 1.7; }
 .learning-card-preview-definition { font-size: 13px; line-height: 1.7; }
 .learning-card-preview-blocks { display: grid; gap: 12px; overflow-wrap: anywhere; }
-.learning-card-preview-block { display: grid; gap: 6px; }
+.learning-card-preview-block { display: grid; gap: 6px; user-select: text; }
 .learning-card-preview-block > .learning-card-inline-textarea { margin: 0; padding: 6px 7px; }
 .learning-card-preview-block p { margin: 0; white-space: pre-wrap; }
 .learning-card-preview-block ul, .learning-card-preview-block ol { display: grid; gap: 4px; margin: 0; padding-left: 18px; }
@@ -720,6 +721,10 @@
   color: var(--primary-ink);
   font-size: 13px;
   font-weight: 600;
+}
+.learning-fill-blank-preview-text,
+.learning-fill-blank-answers {
+  user-select: text;
 }
 .learning-fill-blank-ai-hint {
   display: inline-flex;

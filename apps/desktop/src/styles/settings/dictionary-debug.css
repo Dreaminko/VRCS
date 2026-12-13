@@ -72,12 +72,14 @@
 .diagnostic-card-copy > span,
 .diagnostic-card-copy > small,
 .diagnostic-feedback { color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
+.diagnostic-card-copy > small { user-select: text; }
 .diagnostic-card-copy > code {
   overflow: hidden;
   color: var(--text-secondary);
   font: 11px/1.5 var(--font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
+  user-select: text;
 }
 .diagnostic-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .diagnostic-feedback { grid-column: 1 / -1; }
@@ -103,6 +105,7 @@
   color: var(--text);
   font: 12px/1.5 var(--font-mono);
   font-weight: 500;
+  user-select: text;
 }
 @media (max-width: 680px) {
   .diagnostic-card { grid-template-columns: 1fr; }

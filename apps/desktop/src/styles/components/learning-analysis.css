@@ -9,16 +9,16 @@
 }
 .learning-analysis-summary, .learning-analysis-block { display: grid; min-width: 0; gap: 8px; }
 .learning-analysis-summary h4, .learning-analysis-block h4 { margin: 0; color: var(--text-secondary); font-size: 12px; font-weight: 650; }
-.learning-analysis-summary p, .learning-analysis-block p { margin: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; white-space: pre-line; }
+.learning-analysis-summary p, .learning-analysis-block p { margin: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; white-space: pre-line; user-select: text; }
 .learning-analysis-meaning { padding: 14px; border-radius: var(--radius-sm); background: var(--primary-softer); }
 .learning-analysis-meaning p { color: var(--primary-ink); font-size: 15px; }
 .learning-analysis-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
 .learning-analysis-facts div { min-width: 0; padding: 9px 10px; border-radius: 8px; background: var(--surface); }
 .learning-analysis-facts dt { color: var(--text-secondary); font-size: 11px; }
-.learning-analysis-facts dd { margin: 4px 0 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; }
+.learning-analysis-facts dd { margin: 4px 0 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; user-select: text; }
 .learning-analysis-block { padding-top: 16px; border-top: 1px solid var(--border); }
 .learning-analysis-block ul, .learning-analysis-block ol { display: grid; gap: 14px; margin: 0; padding-left: 20px; }
-.learning-analysis-block li { min-width: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; white-space: pre-line; }
+.learning-analysis-block li { min-width: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; white-space: pre-line; user-select: text; }
 .learning-analysis-segments li::marker { color: var(--text-quiet); font-size: 11px; }
 .learning-analysis-term { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 4px; }
 .learning-analysis-term strong, .learning-analysis-entries strong { font-weight: 650; }
@@ -30,7 +30,7 @@
 .learning-analysis-examples li { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface); }
 .learning-analysis-tip p { color: var(--primary-ink); }
 .learning-analysis-caveats li { color: var(--text-secondary); font-size: 12px; }
-.learning-analysis-meta { margin: 0; overflow-wrap: anywhere; color: var(--text-quiet); font: 10px/1.5 var(--font-mono); }
+.learning-analysis-meta { margin: 0; overflow-wrap: anywhere; color: var(--text-quiet); font: 10px/1.5 var(--font-mono); user-select: text; }
 
 .learning-disclosure { min-width: 0; grid-column: 1 / -1; overflow: hidden; border-radius: 9px; background: var(--surface); }
 .learning-disclosure > summary {

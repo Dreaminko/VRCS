@@ -38,6 +38,7 @@
 .vision-window-error { margin: 0; justify-content: flex-start; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.6; }
 .vision-window-error > svg { flex: none; margin-top: 2px; }
 .vision-window-error > div { min-width: 0; }
+.vision-window-error > div > span { user-select: text; }
 .vision-window-error details { margin-top: 8px; }
 .vision-window-error summary { cursor: pointer; }
 .vision-window-error details p { margin-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

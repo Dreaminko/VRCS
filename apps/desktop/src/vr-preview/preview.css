@@ -20,7 +20,7 @@
 .vr-preview-pointer { position: absolute; z-index: 50; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid #ffffff; border-radius: 50%; background: rgba(116, 214, 255, 0.35); box-shadow: 0 0 0 1.5px rgba(15, 23, 42, 0.6); transform: translate(-50%, -50%); pointer-events: none; }
 .vr-preview-pointer.is-menu { transform: translate(-50%, -50%) scale(1.25); }
 .vr-preview-hint { margin: 12px 0; }
-.vr-preview-output { display: block; min-height: 50px; padding: 12px; border-radius: var(--radius-md); background: var(--surface-subtle); font-size: 12px; overflow-wrap: anywhere; }
+.vr-preview-output { display: block; min-height: 50px; padding: 12px; border-radius: var(--radius-md); background: var(--surface-subtle); font-size: 12px; overflow-wrap: anywhere; user-select: text; }
 .vr-preview-output.is-error { border: 1px solid var(--error-border); color: var(--error); background: var(--error-soft); }
 .vr-preview-options { display: flex; flex-direction: column; gap: 14px; }
 .vr-preview-options section > * + * { margin-top: 10px; }
@@ -29,5 +29,5 @@
 .vr-preview-options input[type="range"] { display: block; width: 100%; accent-color: var(--primary-ink); }
 .vr-preview-options .vr-preview-check { display: flex; align-items: center; gap: 8px; }
 .vr-preview-check input { accent-color: var(--primary-ink); }
-.vr-preview-pose { display: block; white-space: pre; font: 10px/1.6 var(--font-mono); color: var(--text-secondary); }
+.vr-preview-pose { display: block; white-space: pre; font: 10px/1.6 var(--font-mono); color: var(--text-secondary); user-select: text; }
 @media (max-width: 1000px) { .vr-preview { padding: 16px; } .vr-preview-layout { grid-template-columns: minmax(0, 1fr) 240px; gap: 12px; } }

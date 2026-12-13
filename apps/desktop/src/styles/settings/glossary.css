@@ -43,7 +43,7 @@
 .glossary-type.local { color: var(--primary-ink); background: var(--primary-softer); }
 .glossary-type.subscription { color: var(--text-secondary); background: var(--surface-subtle); }
 .glossary-card-detail { overflow-wrap: anywhere; color: var(--text-quiet); font-size: var(--settings-text-micro); line-height: var(--settings-leading-copy); }
-.glossary-card-detail.subscription { font-family: var(--font-mono); }
+.glossary-card-detail.subscription { font-family: var(--font-mono); user-select: text; }
 .glossary-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; color: var(--text-secondary); font-size: var(--settings-text-micro); line-height: var(--settings-leading-label); }
 .glossary-status.ready { color: var(--primary-ink); background: var(--primary-softer); }
 .glossary-status.pending { color: var(--text-secondary); background: var(--surface-subtle); }

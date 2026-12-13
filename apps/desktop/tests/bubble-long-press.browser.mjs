@@ -165,7 +165,7 @@ test("subtitle bubble supports right-click long press for sentence analysis and 
 
         return (
           <div style={{ padding: 24 }}>
-            <div id="external-selection-target">External selectable phrase</div>
+            <div id="external-selection-target" style={{ userSelect: 'text' }}>External selectable phrase</div>
             <SubtitleBubble
               subtitle={singleSubtitle}
               focused={false}

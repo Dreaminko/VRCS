@@ -451,7 +451,8 @@ button.subtitle-analysis-feedback:active { transform: scale(0.96); }
 }
 .streaming-message { margin-top: 2px; }
 .streaming-message .bubble { color: var(--text-secondary); }
-.streaming-ellipsis { color: var(--primary-ink); }
+.streaming-message .bubble[role="status"] { user-select: none; }
+.streaming-ellipsis { color: var(--primary-ink); user-select: none; }
 
 .empty-state {
   display: grid;
@@ -466,4 +467,4 @@ button.subtitle-analysis-feedback:active { transform: scale(0.96); }
 .workspace-live > .conversation > .empty-state,
 .conversation-stage > .conversation > .empty-state { flex: 1; transform: translateY(-12px); }
 
-.bubble-translation-group { display: block; margin-bottom: 4px; color: var(--text-quiet); font-size: 0.8em; }
+.bubble-translation-group { display: block; margin-bottom: 4px; color: var(--text-quiet); font-size: 0.8em; user-select: none; }

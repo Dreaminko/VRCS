@@ -257,6 +257,7 @@
   white-space: pre-wrap;
   color: var(--text-secondary);
   font: 11px/1.55 var(--font-mono);
+  user-select: text;
 }
 .translation-context-setting {
   overflow: hidden;

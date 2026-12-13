@@ -135,9 +135,11 @@ body {
   margin: 0;
   overflow: hidden;
   background: var(--canvas);
+  user-select: none;
 }
 
 button, input, select, textarea { font: inherit; }
+input, textarea, [contenteditable="true"] { user-select: text; }
 button { color: inherit; }
 button, label, select { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, select:focus-visible, input:focus-visible {
