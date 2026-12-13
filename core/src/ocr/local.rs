@@ -1015,7 +1015,10 @@ mod tests {
         runtime.schedule_idle_unload();
         runtime.set_keep_loaded(true);
         tokio::time::advance(super::CPU_IDLE_UNLOAD_TTL).await;
-        assert_eq!(runtime.execution_status().active_device, Some(OcrDevice::Cpu));
+        assert_eq!(
+            runtime.execution_status().active_device,
+            Some(OcrDevice::Cpu)
+        );
         assert!(runtime.idle_unload.lock().unwrap().is_none());
 
         runtime.set_keep_loaded(false);
