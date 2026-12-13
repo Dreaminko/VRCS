@@ -1,6 +1,7 @@
 :root {
   --font-ui: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "Yu Gothic UI", "Meiryo UI", sans-serif;
   --font-ui-zh-hans: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "Segoe UI", sans-serif;
+  --font-ui-zh-hant: "Microsoft JhengHei UI", "Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC", "Noto Sans TC", "Source Han Sans TC", "Segoe UI", sans-serif;
   --font-ui-ja: "Yu Gothic UI", "Meiryo UI", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", "Segoe UI", sans-serif;
   --font-ui-ko: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Noto Sans KR", "Segoe UI", sans-serif;
   --font-mono: "Cascadia Mono", "Consolas", monospace;
@@ -82,6 +83,14 @@
 :lang(zh-SG),
 :lang(zh-Hans) {
   font-family: var(--font-ui-zh-hans);
+}
+
+:lang(zh-Hant),
+:lang(zh-TW),
+:lang(zh-HK),
+:lang(zh-MO),
+:lang(yue-Hant) {
+  font-family: var(--font-ui-zh-hant);
 }
 
 :lang(ja) {

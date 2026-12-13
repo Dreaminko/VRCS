@@ -41,6 +41,16 @@ export function isUiLanguagePreference(
     || (typeof value === "string" && supportedLocales.includes(value));
 }
 
+function chineseScriptVariant(locale: string): "hant" | "hans" | null {
+  const parts = locale.trim().replaceAll("_", "-").toLowerCase().split("-").filter(Boolean);
+  if (parts[0] !== "zh" && parts[0] !== "cmn") return null;
+  for (const tag of parts.slice(1)) {
+    if (tag === "hant" || tag === "tw" || tag === "hk" || tag === "mo") return "hant";
+    if (tag === "hans" || tag === "cn" || tag === "sg") return "hans";
+  }
+  return null;
+}
+
 export function resolveUiLocale(
   preference: UiLanguagePreference,
   supportedLocales: readonly string[],
@@ -49,15 +59,24 @@ export function resolveUiLocale(
 ): UiLocale {
   if (preference !== "system" && supportedLocales.includes(preference)) return preference;
 
-  const normalizedLocales = supportedLocales.map((locale) => ({
-    locale,
-    normalized: locale.toLowerCase(),
-    language: locale.split("-")[0].toLowerCase(),
-  }));
+  const normalizedLocales = supportedLocales.map((locale) => {
+    const normalized = locale.trim().replaceAll("_", "-").toLowerCase();
+    return {
+      locale,
+      normalized,
+      language: normalized.split("-")[0],
+      zhVariant: chineseScriptVariant(locale),
+    };
+  });
   for (const language of systemLanguages) {
-    const normalized = language.toLowerCase();
+    const normalized = language.trim().replaceAll("_", "-").toLowerCase();
     const exact = normalizedLocales.find((candidate) => candidate.normalized === normalized);
     if (exact) return exact.locale;
+    const zhVariant = chineseScriptVariant(language);
+    if (zhVariant) {
+      const sameVariant = normalizedLocales.find((candidate) => candidate.zhVariant === zhVariant);
+      if (sameVariant) return sameVariant.locale;
+    }
     const languageCode = normalized.split("-")[0];
     const sameLanguage = normalizedLocales.find(
       (candidate) => candidate.language === languageCode,

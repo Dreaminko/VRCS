@@ -14,6 +14,14 @@ test("resolves supported system language variants", () => {
   assert.equal(resolveUiLocale("system", supportedLocales, ["en-GB"]), "en-US");
 });
 
+test("resolves Traditional and Simplified Chinese system locales by script", () => {
+  const localesWithHant = ["en-US", "ja-JP", "zh-CN", "zh-Hant"];
+  assert.equal(resolveUiLocale("system", localesWithHant, ["zh-Hant-TW"]), "zh-Hant");
+  assert.equal(resolveUiLocale("system", localesWithHant, ["zh-TW"]), "zh-Hant");
+  assert.equal(resolveUiLocale("system", localesWithHant, ["zh-HK"]), "zh-Hant");
+  assert.equal(resolveUiLocale("system", localesWithHant, ["zh-Hans-SG"]), "zh-CN");
+});
+
 test("falls back to English and honors an explicit preference", () => {
   assert.equal(resolveUiLocale("system", supportedLocales, ["fr-FR"]), "en-US");
   assert.equal(resolveUiLocale("zh-CN", supportedLocales, ["ja-JP"]), "zh-CN");
