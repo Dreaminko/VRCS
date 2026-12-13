@@ -34,7 +34,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
 
       - name: Install pinned Rust toolchain
@@ -133,7 +133,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
       - name: Install native desktop dependencies
         run: bash scripts/install-linux-deps.sh --ci

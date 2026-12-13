@@ -40,7 +40,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
       - name: Verify release version
         run: node scripts/release-metadata.mjs check-version "$GITHUB_REF_NAME"
       - name: Find complete CI for the release commit
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/setup-node@v6
         if: startsWith(github.ref, 'refs/tags/')
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
       - name: Install frontend dependencies
         if: startsWith(github.ref, 'refs/tags/')
@@ -157,7 +157,7 @@ jobs:
       - uses: actions/setup-node@v6
         if: startsWith(github.ref, 'refs/tags/')
         with:
-          node-version: "24"
+          node-version: "26"
           cache: npm
       - name: Install frontend dependencies
         if: startsWith(github.ref, 'refs/tags/')
@@ -244,7 +244,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version: "26"
       - uses: actions/download-artifact@v8
         with:
           pattern: release-*-${{ github.sha }}

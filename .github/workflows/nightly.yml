@@ -44,7 +44,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v6
         with:
-          node-version: '24'
+          node-version: '26'
       - name: Select the last main change of the Beijing day
         id: detect
         env:
@@ -102,7 +102,7 @@ jobs:
           workspaces: . -> .build
       - uses: actions/setup-node@v6
         with:
-          node-version: '24'
+          node-version: '26'
           cache: npm
       - name: Install frontend dependencies
         run: npm ci
@@ -153,7 +153,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v6
         with:
-          node-version: '24'
+          node-version: '26'
       - uses: actions/download-artifact@v8
         if: needs.detect.outputs.published != 'true'
         with:
