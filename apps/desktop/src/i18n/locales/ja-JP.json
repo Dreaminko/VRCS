@@ -1122,6 +1122,8 @@
           "stereo": "オーバーレイ表示"
         },
         "device": "ローカル OCR の推論デバイス",
+        "keepLoaded": "ローカル OCR モデルを読み込んだままにする",
+        "keepLoadedDescription": "長時間スキャンを行わなくても、ローカル OCR モデルをメモリに保持します。",
         "useVisionModel": "ビジョンモデルを使用",
         "useVisionModelDescription": "マルチモーダル LLM を使って OCR の文字認識と翻訳をまとめて実行します。",
         "visionModel": "ビジョン認識モデル",

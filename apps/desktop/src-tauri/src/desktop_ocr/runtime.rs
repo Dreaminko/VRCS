@@ -52,7 +52,11 @@ impl State {
     }
 
     fn configure(&mut self, config: &VrOcrConfig) -> bool {
-        if self.config.as_ref() == Some(config) {
+        if self
+            .config
+            .as_ref()
+            .is_some_and(|current| current.same_runtime_settings(config))
+        {
             return false;
         }
         if !self

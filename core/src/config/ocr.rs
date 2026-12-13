@@ -101,6 +101,8 @@ pub struct VrOcrConfig {
     pub device: OcrDevice,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gpu_device: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_loaded: bool,
     pub display_mode: VrOcrDisplayMode,
     pub timeout_seconds: u32,
     pub minimum_confidence: f32,
@@ -190,6 +192,16 @@ pub enum VrOcrDisplayMode {
     Stereo,
 }
 
+impl VrOcrConfig {
+    pub fn same_runtime_settings(&self, other: &Self) -> bool {
+        let mut a = self.clone();
+        let mut b = other.clone();
+        a.keep_loaded = false;
+        b.keep_loaded = false;
+        a == b
+    }
+}
+
 impl Default for VrOcrConfig {
     fn default() -> Self {
         Self {
@@ -199,6 +211,7 @@ impl Default for VrOcrConfig {
             shortcut: "Ctrl+Alt+O".into(),
             device: OcrDevice::Cpu,
             gpu_device: None,
+            keep_loaded: false,
             display_mode: VrOcrDisplayMode::Stereo,
             timeout_seconds: 30,
             minimum_confidence: 0.6,

@@ -199,6 +199,13 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
               )}
               {timeoutField}
             </div>
+            <PreferenceToggle
+              title={t("settings.vrOcr.keepLoaded")}
+              description={t("settings.vrOcr.keepLoadedDescription")}
+              checked={config.keep_loaded === true}
+              disabled={disabled}
+              onChange={(keep_loaded) => onChange({ keep_loaded })}
+            />
             {execution?.active_device && <p role="status">
               {t("settings.vrOcr.activeDevice", {
                 device: execution.active_device === "directml"

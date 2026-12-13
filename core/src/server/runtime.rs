@@ -65,7 +65,8 @@ impl ConfigRuntime {
             local_ocr: Arc::new(
                 crate::ocr::LocalOcrRuntime::new(ocr_directory)
                     .with_download_sources(Arc::clone(&download_sources))
-                    .with_gpu_catalog(Arc::clone(&gpu_catalog)),
+                    .with_gpu_catalog(Arc::clone(&gpu_catalog))
+                    .with_keep_loaded(input.config.ocr.keep_loaded),
             ),
             gpu_catalog,
             download_sources,

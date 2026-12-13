@@ -1122,6 +1122,8 @@
           "stereo": "疊加顯示"
         },
         "device": "本機 OCR 推論裝置",
+        "keepLoaded": "保持本機 OCR 模型已載入",
+        "keepLoadedDescription": "長時間未執行掃描時，也將本機 OCR 模型保留在記憶體中。",
         "useVisionModel": "使用視覺模型",
         "useVisionModelDescription": "使用多模態大型語言模型直接完成 OCR 文字辨識與翻譯。",
         "visionModel": "視覺辨識模型",

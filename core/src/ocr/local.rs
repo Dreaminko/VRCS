@@ -19,12 +19,16 @@ pub(crate) struct OcrExecutionStatus {
     pub fallback_reason: Option<String>,
 }
 
+const DIRECTML_IDLE_UNLOAD_TTL: std::time::Duration = std::time::Duration::from_secs(180);
+const CPU_IDLE_UNLOAD_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+
 pub(crate) struct LocalOcrRuntime {
     assets: ModelAssets,
     gpu_catalog: Arc<GpuCatalog>,
     engine: Arc<Mutex<Option<Engine>>>,
     inference_gate: Arc<tokio::sync::Semaphore>,
     execution: Arc<RwLock<OcrExecutionStatus>>,
+    keep_loaded: Arc<AtomicBool>,
     idle_unload: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
 }
 
@@ -47,6 +51,7 @@ impl LocalOcrRuntime {
             engine: Arc::new(Mutex::new(None)),
             inference_gate: Arc::new(tokio::sync::Semaphore::new(1)),
             execution: Arc::new(RwLock::new(OcrExecutionStatus::default())),
+            keep_loaded: Arc::new(AtomicBool::new(false)),
             idle_unload: Arc::new(Mutex::new(None)),
         }
     }
@@ -54,6 +59,17 @@ impl LocalOcrRuntime {
     pub(crate) fn with_gpu_catalog(mut self, gpu_catalog: Arc<GpuCatalog>) -> Self {
         self.gpu_catalog = gpu_catalog;
         self
+    }
+
+    pub(crate) fn with_keep_loaded(self, enabled: bool) -> Self {
+        self.keep_loaded.store(enabled, Ordering::Release);
+        self
+    }
+
+    pub(crate) fn set_keep_loaded(&self, enabled: bool) {
+        if self.keep_loaded.swap(enabled, Ordering::AcqRel) != enabled {
+            self.schedule_idle_unload();
+        }
     }
 
     fn cancel_idle_unload(&self) {
@@ -91,7 +107,13 @@ impl LocalOcrRuntime {
     }
 
     fn schedule_idle_unload(&self) {
-        self.cancel_idle_unload();
+        let mut slot = self.idle_unload.lock().expect("OCR idle unload lock");
+        if let Some(task) = slot.take() {
+            task.abort();
+        }
+        if self.keep_loaded.load(Ordering::Acquire) {
+            return;
+        }
         let Some(device) = self.execution_status().active_device else {
             return;
         };
@@ -99,19 +121,26 @@ impl LocalOcrRuntime {
             return;
         };
         let ttl = match device {
-            OcrDevice::Directml => std::time::Duration::from_secs(180),
-            OcrDevice::Cpu => std::time::Duration::from_secs(300),
+            OcrDevice::Directml => DIRECTML_IDLE_UNLOAD_TTL,
+            OcrDevice::Cpu => CPU_IDLE_UNLOAD_TTL,
         };
         let gate = self.inference_gate.clone();
         let engine = self.engine.clone();
         let execution = self.execution.clone();
-        let task = handle.spawn(async move {
+        let keep_loaded = Arc::clone(&self.keep_loaded);
+        *slot = Some(handle.spawn(async move {
             tokio::time::sleep(ttl).await;
+            if keep_loaded.load(Ordering::Acquire) {
+                return;
+            }
             let Ok(permit) = gate.try_acquire_owned() else {
                 return;
             };
             let _ = tokio::task::spawn_blocking(move || {
                 let _permit = permit;
+                if keep_loaded.load(Ordering::Acquire) {
+                    return;
+                }
                 if let Ok(mut engine) = engine.lock() {
                     *engine = None;
                 }
@@ -120,8 +149,7 @@ impl LocalOcrRuntime {
                 }
             })
             .await;
-        });
-        *self.idle_unload.lock().expect("OCR idle unload lock") = Some(task);
+        }));
     }
 
     pub(crate) fn with_download_sources(
@@ -976,6 +1004,28 @@ mod tests {
         );
         assert!(!path.exists());
         assert_eq!(runtime.inference_gate.available_permits(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keep_loaded_prevents_idle_unload_until_disabled() {
+        let directory = tempfile::tempdir().unwrap();
+        let runtime = LocalOcrRuntime::new(directory.path().into());
+        runtime.execution.write().unwrap().active_device = Some(OcrDevice::Cpu);
+
+        runtime.schedule_idle_unload();
+        runtime.set_keep_loaded(true);
+        tokio::time::advance(super::CPU_IDLE_UNLOAD_TTL).await;
+        assert_eq!(runtime.execution_status().active_device, Some(OcrDevice::Cpu));
+        assert!(runtime.idle_unload.lock().unwrap().is_none());
+
+        runtime.set_keep_loaded(false);
+        tokio::task::yield_now().await;
+        tokio::time::advance(super::CPU_IDLE_UNLOAD_TTL).await;
+        tokio::task::yield_now().await;
+        let task = runtime.idle_unload.lock().unwrap().take().unwrap();
+        task.await.unwrap();
+
+        assert!(runtime.execution_status().active_device.is_none());
     }
 
     #[test]

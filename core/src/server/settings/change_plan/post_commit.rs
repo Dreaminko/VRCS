@@ -24,7 +24,7 @@ impl PostCommitUpdates {
                 != current.storage.subtitle_history_max_bytes,
             vrcx_changed: candidate.vrcx != current.vrcx,
             vr_overlay_changed: candidate.vr_overlay != current.vr_overlay
-                || candidate.ocr != current.ocr,
+                || !candidate.ocr.same_runtime_settings(&current.ocr),
             local_inference_changed: candidate.local_inference != current.local_inference,
             local_translation_changed: candidate.local_translation != current.local_translation,
             ocr_device_changed: candidate.ocr.device != current.ocr.device
@@ -105,6 +105,10 @@ impl PostCommitUpdates {
         if !candidate.features.ocr {
             state.config.local_ocr.cancel_download().await;
         }
+        state
+            .config
+            .local_ocr
+            .set_keep_loaded(effective_candidate.ocr.keep_loaded);
         if !effective_candidate.features.ocr
             || !effective_candidate.ocr.master_enabled
             || (!effective_candidate.ocr.enabled && !effective_candidate.ocr.desktop_enabled)
@@ -271,5 +275,11 @@ mod tests {
         assert!(updates.vrcx_changed);
         assert!(!updates.vr_overlay_changed);
         assert!(!updates.vision_changed);
+
+        let mut ocr_keep_loaded = current.clone();
+        ocr_keep_loaded.ocr.keep_loaded = true;
+        let ocr_updates = PostCommitUpdates::between(&current, &ocr_keep_loaded);
+        assert!(!ocr_updates.vr_overlay_changed);
+        assert!(!ocr_updates.ocr_device_changed);
     }
 }

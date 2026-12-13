@@ -1122,6 +1122,8 @@
           "stereo": "Overlay display"
         },
         "device": "Local OCR device",
+        "keepLoaded": "Keep local OCR loaded",
+        "keepLoadedDescription": "Keep the local OCR model in memory instead of unloading it while idle.",
         "useVisionModel": "Use vision model",
         "useVisionModelDescription": "Use a multimodal vision LLM for OCR recognition and translation instead of local text-only OCR.",
         "visionModel": "Vision model",

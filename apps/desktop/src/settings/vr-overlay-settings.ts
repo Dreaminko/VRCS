@@ -181,6 +181,7 @@ export const DEFAULT_OCR_SETTINGS: VrOcrSettings = {
   desktop_enabled: false,
   shortcut: "Ctrl+Alt+O",
   device: "cpu",
+  keep_loaded: false,
   display_mode: "stereo",
   timeout_seconds: 30,
   minimum_confidence: 0.6,

@@ -37,9 +37,12 @@ test("OCR requires prepared local models", () => {
 test("OCR acceleration is opt-in", () => {
   const settings = { ocr: DEFAULT_OCR_SETTINGS } as Settings;
   assert.equal(settings.ocr.device, "cpu");
-  const patched = patchOcr(settings, { device: "directml" });
+  assert.equal(settings.ocr.keep_loaded, false);
+  const patched = patchOcr(settings, { device: "directml", keep_loaded: true });
   assert.equal(patched.ocr.device, "directml");
+  assert.equal(patched.ocr.keep_loaded, true);
   assert.equal(settings.ocr.device, "cpu");
+  assert.equal(settings.ocr.keep_loaded, false);
 });
 
 test("OCR wrist defaults have their own readable appearance and position", () => {

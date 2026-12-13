@@ -145,6 +145,7 @@ export interface VrOcrSettings {
   shortcut: string;
   device: "cpu" | "directml";
   gpu_device?: string | null;
+  keep_loaded?: boolean;
   display_mode: "wrist" | "stereo";
   timeout_seconds: number;
   minimum_confidence: number;

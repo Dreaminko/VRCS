@@ -1173,7 +1173,7 @@ fn worker_loop(
                     state.dialogue_policy += 1;
                 }
                 #[cfg(windows)]
-                if state.ocr_config != ocr_config
+                if !state.ocr_config.same_runtime_settings(&ocr_config)
                     && !state.ocr.vision.visible()
                     && !state.ocr.vision.busy()
                 {
