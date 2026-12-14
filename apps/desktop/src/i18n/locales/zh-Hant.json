@@ -1720,6 +1720,7 @@
         "transcriptionActive": "目前轉錄",
         "transcriptionDefault": "該供應商預設",
         "translationActive": "翻譯使用中",
+        "builtIn": "內建",
         "setActive": "設為目前",
         "setDefault": "設為供應商預設",
         "emptyTitle": "尚未新增 API 連線",

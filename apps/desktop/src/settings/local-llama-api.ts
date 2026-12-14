@@ -6,12 +6,11 @@ import type { ApiCapability, ApiProfileView, QwenRuntimeStatus } from "../provid
 export const MANAGED_LLAMA_PROFILE_ID = "managed_llama_local";
 
 export function isLocalLlamaProfile(
-  profile: Pick<ApiProfileView, "id" | "provider" | "managed"> | undefined,
+  profile: Pick<ApiProfileView, "id" | "provider"> | undefined,
 ): boolean {
   return Boolean(
     profile && (
-      profile.managed
-      || profile.provider === "llama_local"
+      profile.provider === "llama_local"
       || profile.id === MANAGED_LLAMA_PROFILE_ID
     ),
   );

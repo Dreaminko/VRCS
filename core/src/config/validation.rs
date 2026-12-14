@@ -1008,6 +1008,11 @@ fn validate_api_profiles(asr: &AsrConfig) -> Result<(), String> {
                 "Managed local llama.cpp profiles cannot be stored as user API profiles".into(),
             );
         }
+        if profile.id == providers::MANAGED_INDEX_TRANSLATE_PROFILE_ID {
+            return Err(
+                "Built-in Index-Translate profile cannot be stored as a user API profile".into(),
+            );
+        }
         let valid_id = !profile.id.is_empty()
             && profile.id.len() <= 64
             && profile

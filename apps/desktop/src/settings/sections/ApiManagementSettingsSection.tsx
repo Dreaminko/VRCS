@@ -10,7 +10,7 @@ import {
   createApiProfileDraft,
   type ApiProfileEditorDraft,
 } from "../../providers/api-profile-draft";
-import { profileEnabledCapabilities, providerDefinition, providerDetail } from "../../providers/provider-catalog";
+import { profileEnabledCapabilities, providerDefinition } from "../../providers/provider-catalog";
 import { providerIcon } from "../../providers/provider-icon";
 import { recognitionServicesForProfile, selectRecognitionProfile } from "../../providers/recognition-services";
 import { localizedLanguageName } from "../../translation/translation-languages";
@@ -27,15 +27,8 @@ import { ApiProfileEditor } from "../api/ApiProfileEditor";
 import type { ApiCapabilityTests } from "../api/ApiCapabilitySelector";
 import { SettingsDialog } from "../components/SettingsDialog";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { isLocalLlamaProfile } from "../local-llama-api";
 import { useApiProfiles } from "../useApiProfiles";
-
-
-
-function supportLevel(profile: ApiProfileView) {
-  const levels = [profile.support_levels.asr, profile.support_levels.translation].filter(Boolean);
-  if (new Set(levels).size > 1) return "mixed";
-  return levels[0] ?? null;
-}
 
 function ApiProfileEditorDialog({
   open = true,
@@ -125,9 +118,9 @@ export function ApiManagementSettingsSection({
   const editorTriggerRef = useRef<HTMLButtonElement>(null);
   const removalTriggerRef = useRef<HTMLButtonElement>(null);
   const locked = profiles.isBusy("create");
-  const userProfiles = profiles.profiles.filter((profile) => !profile.managed && profile.provider !== "llama_local");
+  const visibleProfiles = profiles.profiles.filter((profile) => !isLocalLlamaProfile(profile));
   const editingProfile = editor?.id
-    ? userProfiles.find((profile) => profile.id === editor.id)
+    ? visibleProfiles.find((profile) => profile.id === editor.id && !profile.managed)
     : undefined;
   const editingFeedback = editingProfile && profiles.rowFeedback[editingProfile.id];
   const testableCapabilities = editingProfile ? profileEnabledCapabilities(editingProfile).filter(
@@ -218,6 +211,7 @@ export function ApiManagementSettingsSection({
   };
 
   const requestRemoval = async (profile: ApiProfileView, button: HTMLButtonElement) => {
+    if (profile.managed) return;
     removalTriggerRef.current = button;
     const preview = await profiles.previewDeletion(profile.id);
     if (!preview) return;
@@ -262,34 +256,31 @@ export function ApiManagementSettingsSection({
 
       <div className="api-profile-list" aria-busy={profiles.loading || undefined}>
         {profiles.loading && <p className="api-profile-empty">{t("settings.apiManagement.checking")}</p>}
-        {!profiles.loading && !userProfiles.length && (
+        {!profiles.loading && !visibleProfiles.length && (
           <div className="api-profile-empty">
             <Cloud size={20} aria-hidden="true" />
             <strong>{t("settings.apiManagement.emptyTitle")}</strong>
             <small>{t("settings.apiManagement.emptyDescription")}</small>
           </div>
         )}
-        {userProfiles.map((profile) => {
+        {visibleProfiles.map((profile) => {
+          const readOnly = Boolean(profile.managed);
           const definition = providerDefinition(profiles.providerDefinitions, profile.provider);
           const locked = profiles.isBusy(profile.id);
           const unavailable = Boolean(profile.status && profile.status !== "ready");
           const supportsModels = supportsLlmModels(profile);
-          const profileSupportLevel = supportLevel(profile);
           const modelCatalog = profiles.modelCatalogs[profile.id];
           const credentialReady = !profile.capabilities.requires_api_key
             || profile.credential.configured;
           const transcriptionActive = profile.active;
           const translationActive = profile.translation_active
             && settings.translation.mode !== "disabled";
-          const detail = providerDetail(profile, definition);
           const Logo = providerIcon(profile);
           const initial = (definition?.display_name ?? profile.provider_display_name)
             .trim()
             .charAt(0)
             .toUpperCase();
-          const capabilityLabels = formatLocalizedList(profileEnabledCapabilities(profile).map(
-            (capability) => t(`settings.apiManagement.capabilities.${capability}`),
-          ), locale);
+          const enabledCapabilities = profileEnabledCapabilities(profile);
           const feedback = profiles.rowFeedback[profile.id];
           return (
             <section className={`api-profile-row ${transcriptionActive || translationActive ? "active" : ""}`} aria-label={profile.name} key={profile.id}>
@@ -302,8 +293,18 @@ export function ApiManagementSettingsSection({
                     )}
                   </span>
                   <span>
-                    <strong>{profile.name}</strong>
-                    <small>{definition?.display_name ?? profile.provider_display_name} · {capabilityLabels}{profileSupportLevel ? ` · ${t(`settings.apiManagement.supportLevels.${profileSupportLevel}`)}` : ""}{detail ? ` · ${detail}` : ""}</small>
+                    <span className="api-profile-heading">
+                      <strong>{profile.name}</strong>
+                      {enabledCapabilities.length > 0 && (
+                        <span className="api-profile-capability-pills" aria-label={t("settings.apiManagement.capabilities.label")}>
+                          {enabledCapabilities.map((capability) => (
+                            <span className="api-capability-pill" key={capability} data-capability={capability}>
+                              {t(`settings.apiManagement.capabilities.${capability}`)}
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                    </span>
                     {unavailable && (
                       <InlineAlert tone="error" compact role="status" className="api-model-catalog-error">
                         {t(`settings.apiManagement.profileStatus.${profile.status}`)}
@@ -335,6 +336,7 @@ export function ApiManagementSettingsSection({
                 </div>
                 <div className="api-profile-actions">
                   {!unavailable && <>
+                  {readOnly && <span className="api-builtin-badge">{t("settings.apiManagement.builtIn")}</span>}
                   {transcriptionActive && (
                     <span className="api-active-badge"><Check size={13} aria-hidden="true" />{t("settings.apiManagement.transcriptionActive")}</span>
                   )}
@@ -351,21 +353,25 @@ export function ApiManagementSettingsSection({
                       <RefreshCw className={modelCatalog?.loading ? "spin" : ""} size={15} aria-hidden="true" />
                     </button>
                   )}
-                  <button
-                    className="api-row-icon-button"
-                    type="button"
-                    aria-label={t("common.edit")}
-                    disabled={locked || Boolean(editor)}
-                    onClick={(event) => {
-                      editorTriggerRef.current = event.currentTarget;
-                      profiles.clearEditorError();
-                      setEditor(apiProfileDraftFromView(profile, profiles.providerDefinitions));
-                    }}
-                  >
-                    <Pencil size={15} />
-                  </button>
+                  {!readOnly && (
+                    <button
+                      className="api-row-icon-button"
+                      type="button"
+                      aria-label={t("common.edit")}
+                      disabled={locked || Boolean(editor)}
+                      onClick={(event) => {
+                        editorTriggerRef.current = event.currentTarget;
+                        profiles.clearEditorError();
+                        setEditor(apiProfileDraftFromView(profile, profiles.providerDefinitions));
+                      }}
+                    >
+                      <Pencil size={15} />
+                    </button>
+                  )}
                   </>}
-                  <button className="api-row-icon-button danger" type="button" aria-label={t("common.delete")} disabled={locked} onClick={(event) => void requestRemoval(profile, event.currentTarget)}><Trash2 size={15} /></button>
+                  {!readOnly && (
+                    <button className="api-row-icon-button danger" type="button" aria-label={t("common.delete")} disabled={locked} onClick={(event) => void requestRemoval(profile, event.currentTarget)}><Trash2 size={15} /></button>
+                  )}
                 </div>
             </section>
           );

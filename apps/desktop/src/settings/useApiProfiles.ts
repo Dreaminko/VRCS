@@ -7,6 +7,7 @@ import { ApiError } from "../core-client/api-error";
 import { formatLocalizedList } from "../i18n/format-list";
 import { refreshApiProfileCatalog, useApiProfileCatalog } from "../providers/useApiProfileCatalog";
 import { supportsLlmModels } from "../providers/api-profile-purpose";
+import { isLocalLlamaProfile } from "./local-llama-api";
 import type {
   ApiCapability,
   ApiProfile,
@@ -79,7 +80,7 @@ export function useApiProfiles(onRefreshSettings: () => Promise<void>) {
 
   useEffect(() => {
     for (const profile of catalog.profiles) {
-      if (supportsLlmModels(profile) && (!profile.status || profile.status === "ready")
+      if (!isLocalLlamaProfile(profile) && supportsLlmModels(profile) && (!profile.status || profile.status === "ready")
         && !busyKeys.has(profile.id) && (!profile.capabilities.requires_api_key || profile.credential.configured) && !modelCatalogs[profile.id]) {
         void refreshModels(profile.id, true);
       }

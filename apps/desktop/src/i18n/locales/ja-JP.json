@@ -1720,6 +1720,7 @@
         "transcriptionActive": "現在の文字起こし",
         "transcriptionDefault": "プロバイダーの既定",
         "translationActive": "翻訳で使用中",
+        "builtIn": "内蔵",
         "setActive": "現在の API に設定",
         "setDefault": "プロバイダーの既定に設定",
         "emptyTitle": "API 接続がありません",

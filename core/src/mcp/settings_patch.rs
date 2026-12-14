@@ -98,6 +98,7 @@ pub(crate) async fn get_settings_catalog_payload(
     let directml_gpus = state.config.gpu_catalog.directml_devices(false);
 
     let config = state.config.config.read().expect("config lock").clone();
+    let built_in_index = providers::managed_index_translate_profile();
     let profiles: Vec<Value> = config
         .asr
         .api_profiles
@@ -111,6 +112,14 @@ pub(crate) async fn get_settings_catalog_payload(
                 "is_local": profile.is_local,
             })
         })
+        .chain(std::iter::once(json!({
+            "id": built_in_index.id,
+            "name": built_in_index.name,
+            "provider": built_in_index.provider,
+            "enabled_capabilities": built_in_index.enabled_capabilities,
+            "is_local": built_in_index.is_local,
+            "managed": true,
+        })))
         .collect();
     let recognition_services: Vec<&str> = std::iter::once(QWEN_MANAGED_BACKEND)
         .chain(

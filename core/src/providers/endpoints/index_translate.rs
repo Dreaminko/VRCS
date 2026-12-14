@@ -1,13 +1,14 @@
 use serde_json::{Value, json};
 
-use crate::config::ApiAuthMode;
+use crate::config::{ApiAuthMode, ApiProfile};
 use crate::llm::model_catalog::{ModelDetails, modalities, positive_limit};
 
 use super::super::spec::{
     EndpointSpec, LLM_PURPOSES, LlmHooks, TRANSLATION_CAPABILITY, connection,
 };
 use super::super::{
-    BaseUrlPolicy, INDEX_TRANSLATE_PROVIDER, OpenAiProtocolBehavior, ProviderCategory,
+    BaseUrlPolicy, CAPABILITY_TEXT_TRANSLATION, INDEX_TRANSLATE_PROVIDER,
+    MANAGED_INDEX_TRANSLATE_PROFILE_ID, OpenAiProtocolBehavior, ProviderCategory,
     ProviderServiceDefinition, RecognitionLanguageSupport, ServiceAdapter, SupportLevel,
 };
 
@@ -48,6 +49,7 @@ const LLM_HOOKS: LlmHooks = LlmHooks {
 };
 
 pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
+    in_catalog: false,
     default_timeout_ms: 15_000,
     diagnostic_models: INDEX_TRANSLATE_MODELS,
     filter_service_model: Some(filter_service_model),
@@ -106,4 +108,17 @@ fn should_filter_inline_reasoning(_model: &str) -> bool {
 fn filter_service_model(_service: &ProviderServiceDefinition, model: &str) -> bool {
     let normalized = model.to_ascii_lowercase();
     !normalized.starts_with("index-echo-") && !normalized.starts_with("index-homura-")
+}
+
+pub fn managed_index_translate_profile() -> ApiProfile {
+    ApiProfile {
+        id: MANAGED_INDEX_TRANSLATE_PROFILE_ID.into(),
+        name: "Index-Translate".into(),
+        provider: INDEX_TRANSLATE_PROVIDER.into(),
+        enabled_capabilities: vec![CAPABILITY_TEXT_TRANSLATION.into()],
+        auth_mode: ApiAuthMode::None,
+        is_local: false,
+        timeout_ms: ENDPOINT.default_timeout_ms,
+        ..ApiProfile::default()
+    }
 }

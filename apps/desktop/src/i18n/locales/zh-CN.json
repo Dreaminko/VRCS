@@ -1720,6 +1720,7 @@
         "transcriptionActive": "当前转写",
         "transcriptionDefault": "该供应商默认",
         "translationActive": "翻译使用中",
+        "builtIn": "内置",
         "setActive": "设为当前",
         "setDefault": "设为默认",
         "emptyTitle": "还没有 API 配置",

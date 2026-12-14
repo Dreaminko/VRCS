@@ -36,6 +36,52 @@
 .api-profile-identity > span:last-child { display: grid; min-width: 0; gap: 3px; }
 .api-profile-identity strong { color: var(--text); font-size: var(--settings-text-label); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-label); }
 .api-profile-identity small { overflow-wrap: anywhere; color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
+.api-profile-heading {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.api-profile-heading > strong {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.api-profile-capability-pills {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.api-profile-capability-pills::-webkit-scrollbar {
+  display: none;
+}
+.api-capability-pill {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  background: var(--surface-subtle);
+  font-size: var(--settings-text-micro);
+  font-weight: var(--settings-weight-label);
+  line-height: var(--settings-leading-label);
+  white-space: nowrap;
+}
+:root[data-theme="dark"] .api-capability-pill {
+  border-color: var(--border-strong);
+  background: var(--surface-elevated);
+}
 .api-model-catalog-error:not(.inline-alert),
 .api-profile-identity .api-model-catalog-error:not(.inline-alert),
 .field > .api-model-catalog-error:not(.inline-alert) {
@@ -76,6 +122,20 @@
   border-radius: var(--radius-pill);
   color: var(--primary-ink);
   background: var(--surface);
+  font-size: var(--settings-text-micro);
+  font-weight: var(--settings-weight-heading);
+  line-height: var(--settings-leading-label);
+  white-space: nowrap;
+}
+.api-builtin-badge {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text-quiet);
+  background: var(--canvas);
   font-size: var(--settings-text-micro);
   font-weight: var(--settings-weight-heading);
   line-height: var(--settings-leading-label);

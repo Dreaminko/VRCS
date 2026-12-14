@@ -1516,3 +1516,26 @@ fn ocr_vision_mode_inherits_defaults_and_validates_cleanly() {
     let legacy: Result<AppConfig, _> = serde_json::from_str(r#"{"ocr":{"backend":"vision"}}"#);
     assert!(legacy.is_err());
 }
+
+#[test]
+fn managed_index_translate_profile_validates_without_saved_profile() {
+    let mut config = AppConfig::default();
+    config.model_defaults.translation = ModelBinding {
+        backend: TranslationBackend::Api,
+        profile_id: Some(crate::providers::MANAGED_INDEX_TRANSLATE_PROFILE_ID.into()),
+        model: "Index-Translate-35B-A3B".into(),
+    };
+    config.translation.mode = "manual".into();
+    config.resolve_model_assignments();
+    assert!(config.validate_settings().is_ok());
+
+    config.asr.api_profiles.push(ApiProfile {
+        id: crate::providers::MANAGED_INDEX_TRANSLATE_PROFILE_ID.into(),
+        name: "Index-Translate".into(),
+        provider: crate::providers::INDEX_TRANSLATE_PROVIDER.into(),
+        enabled_capabilities: vec![crate::providers::CAPABILITY_TEXT_TRANSLATION.into()],
+        auth_mode: crate::config::ApiAuthMode::None,
+        ..ApiProfile::default()
+    });
+    assert!(config.validate_settings().is_err());
+}

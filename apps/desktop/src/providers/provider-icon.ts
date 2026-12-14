@@ -1,5 +1,6 @@
 import {
   AlibabaCloudColor,
+  BilibiliIndexMono,
   DeepLColor,
   DeepSeekColor,
   GeminiColor,
@@ -25,6 +26,7 @@ const PROVIDER_ICONS: Record<string, ProviderIconComponent> = {
   groq: GroqMono,
   deepseek: DeepSeekColor,
   mimo: XiaomiMiMoMono,
+  index_translate: BilibiliIndexMono,
   openrouter: OpenRouterColor,
   alibaba_cloud: AlibabaCloudColor,
   alibaba_token_plan: AlibabaCloudColor,

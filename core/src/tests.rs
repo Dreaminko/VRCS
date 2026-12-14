@@ -2438,7 +2438,16 @@ async fn concurrent_api_profile_creates_do_not_lose_updates() {
         .json()
         .await
         .unwrap();
-    assert_eq!(profiles["profiles"].as_array().unwrap().len(), 16);
+    let items = profiles["profiles"].as_array().unwrap();
+    let user_count = items
+        .iter()
+        .filter(|item| item["managed"] != serde_json::json!(true))
+        .count();
+    assert_eq!(user_count, 16);
+    assert!(items.iter().any(|item| {
+        item["id"] == crate::providers::MANAGED_INDEX_TRANSLATE_PROFILE_ID
+            && item["managed"] == serde_json::json!(true)
+    }));
     handle.shutdown().await.unwrap();
 }
 

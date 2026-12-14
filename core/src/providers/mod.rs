@@ -9,6 +9,7 @@ mod validation;
 
 #[cfg(test)]
 pub(crate) use endpoints::alibaba::qwen_cloud::QWEN_CLOUD_REGIONS;
+pub use endpoints::index_translate::managed_index_translate_profile;
 pub use endpoints::local::managed_llama_profile;
 pub use endpoints::mimo::MIMO_ASR_LANGUAGES;
 #[cfg(test)]
@@ -73,6 +74,14 @@ pub const OLLAMA_PROVIDER: &str = "ollama";
 pub const QWEN_LOCAL_PROVIDER: &str = "qwen_local";
 pub const LOCAL_LLAMA_PROVIDER: &str = "llama_local";
 pub const MANAGED_LLAMA_PROFILE_ID: &str = "managed_llama_local";
+pub const MANAGED_INDEX_TRANSLATE_PROFILE_ID: &str = "managed_index_translate";
+
+pub fn is_managed_profile_id(id: &str) -> bool {
+    matches!(
+        id,
+        MANAGED_LLAMA_PROFILE_ID | MANAGED_INDEX_TRANSLATE_PROFILE_ID
+    )
+}
 
 pub const API_PURPOSE_ASR: &str = "asr";
 pub const API_PURPOSE_LLM: &str = "llm";
@@ -313,6 +322,9 @@ pub fn find_profile<'a>(
 ) -> Option<std::borrow::Cow<'a, ApiProfile>> {
     if id == MANAGED_LLAMA_PROFILE_ID {
         return Some(std::borrow::Cow::Owned(managed_llama_profile()));
+    }
+    if id == MANAGED_INDEX_TRANSLATE_PROFILE_ID {
+        return Some(std::borrow::Cow::Owned(managed_index_translate_profile()));
     }
     profiles
         .iter()
@@ -1278,5 +1290,18 @@ mod tests {
         let mut override_url = profile;
         override_url.base_url = Some("https://example.com/v1".into());
         assert!(validation::validate_profile(&override_url).is_err());
+
+        assert!(
+            !catalog()
+                .iter()
+                .any(|entry| entry.id == INDEX_TRANSLATE_PROVIDER)
+        );
+        let built_in = find_profile(&[], MANAGED_INDEX_TRANSLATE_PROFILE_ID).unwrap();
+        assert_eq!(built_in.id, MANAGED_INDEX_TRANSLATE_PROFILE_ID);
+        assert_eq!(built_in.provider, INDEX_TRANSLATE_PROVIDER);
+        assert_eq!(built_in.enabled_capabilities, [CAPABILITY_TEXT_TRANSLATION]);
+        assert_eq!(built_in.auth_mode, ApiAuthMode::None);
+        assert!(!built_in.is_local);
+        assert_eq!(built_in.timeout_ms, 15_000);
     }
 }

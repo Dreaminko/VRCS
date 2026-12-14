@@ -496,10 +496,23 @@ pub(super) async fn profile_list(State(state): State<SettingsContext>) -> ApiRes
     profile_list_response(&state).await
 }
 
+async fn push_managed_profile(
+    profiles: &mut Vec<Value>,
+    profile: &ApiProfile,
+    config: &crate::config::AppConfig,
+) {
+    if let Ok(mut value) = profile_value_resolved(profile, config).await {
+        if let Some(object) = value.as_object_mut() {
+            object.insert("managed".into(), json!(true));
+        }
+        profiles.push(value);
+    }
+}
+
 async fn profile_list_response(state: &SettingsContext) -> ApiResult<Json<Value>> {
     let mut config = state.config.config.read().expect("config lock").clone();
     config.resolve_model_assignments();
-    let mut profiles = Vec::with_capacity(config.asr.api_profiles.len());
+    let mut profiles = Vec::with_capacity(config.asr.api_profiles.len() + 1);
     for profile in &config.asr.api_profiles {
         profiles.push(match profile_value_resolved(profile, &config).await {
             Ok(value) => value,
@@ -513,14 +526,15 @@ async fn profile_list_response(state: &SettingsContext) -> ApiResult<Json<Value>
             }
         });
     }
+    push_managed_profile(
+        &mut profiles,
+        &providers::managed_index_translate_profile(),
+        &config,
+    )
+    .await;
     if state.content.local_llama_models.has_any() || config_uses_managed_llama(&config) {
         let managed = providers::managed_llama_profile();
-        if let Ok(mut value) = profile_value_resolved(&managed, &config).await {
-            if let Some(object) = value.as_object_mut() {
-                object.insert("managed".into(), json!(true));
-            }
-            profiles.push(value);
-        }
+        push_managed_profile(&mut profiles, &managed, &config).await;
     }
     Ok(Json(json!({ "profiles": profiles })))
 }
@@ -561,6 +575,12 @@ pub(super) async fn profile_create(
         if input.provider == providers::LOCAL_LLAMA_PROVIDER {
             return Err(profile_invalid(
                 "Managed local llama.cpp profiles are built-in and cannot be created manually"
+                    .to_string(),
+            ));
+        }
+        if input.provider == providers::INDEX_TRANSLATE_PROVIDER {
+            return Err(profile_invalid(
+                "Index-Translate is a built-in API profile and cannot be created manually"
                     .to_string(),
             ));
         }
@@ -633,9 +653,9 @@ pub(super) async fn profile_update(
     Json(input): Json<UpdateProfileInput>,
 ) -> ApiResult<Json<Value>> {
     credentials::finish_mutation(async move {
-        if profile_id == providers::MANAGED_LLAMA_PROFILE_ID {
+        if providers::is_managed_profile_id(&profile_id) {
             return Err(profile_invalid(
-                "Managed local llama.cpp profile is read-only".to_string(),
+                "Built-in API profiles are read-only".to_string(),
             ));
         }
         let _config_control = state.config.config_control.lock().await;
@@ -750,9 +770,9 @@ pub(super) async fn profile_delete(
     Query(query): Query<ProfileMutationQuery>,
 ) -> ApiResult<Json<Value>> {
     credentials::finish_mutation(async move {
-        if profile_id == providers::MANAGED_LLAMA_PROFILE_ID {
+        if providers::is_managed_profile_id(&profile_id) {
             return Err(profile_invalid(
-                "Managed local llama.cpp profile is read-only".to_string(),
+                "Built-in API profiles are read-only".to_string(),
             ));
         }
         let _config_control = state.config.config_control.lock().await;
