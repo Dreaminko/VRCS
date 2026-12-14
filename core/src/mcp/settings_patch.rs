@@ -142,6 +142,7 @@ pub(crate) async fn get_settings_catalog_payload(
             "translation_languages": providers::LLM_TRANSLATION_LANGUAGES,
             "title_output_languages": crate::config::TITLE_OUTPUT_LANGUAGES,
             "osc_translation_strategies": ["preferred_only", "round_robin", "all_languages"],
+            "osc_overflow_policies": ["smart_truncate", "split"],
             "chatbox_formats": [
                 "original_newline_translation",
                 "translation_newline_original",

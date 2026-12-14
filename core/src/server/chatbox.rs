@@ -301,17 +301,18 @@ async fn send_input_with_outcome(
     };
     let mut osc_sent = false;
     let mut partial_error: Option<ManualSendError> = None;
+    let osc_chunks = if preview.chunks.is_empty() {
+        vec![preview.text.clone()]
+    } else {
+        preview.chunks.clone()
+    };
     let sent = match (send_osc, send_unitext) {
         (false, false) => Err(ManualSendError {
             code: "chatbox.output_disabled",
             detail: "Enable OSC or UniText in Settings before sending".into(),
         }),
         (true, false) => {
-            let res = state
-                .integrations
-                .osc
-                .send_manual(preview.text.clone())
-                .await;
+            let res = state.integrations.osc.send_manual(osc_chunks).await;
             osc_sent = res.is_ok();
             res
         }
@@ -329,7 +330,7 @@ async fn send_input_with_outcome(
         }
         (true, true) => {
             let (osc_res, unitext_res) = tokio::join!(
-                state.integrations.osc.send_manual(preview.text.clone()),
+                state.integrations.osc.send_manual(osc_chunks),
                 state.integrations.unitext.send_manual(
                     message_id.clone(),
                     unitext_payload.0,

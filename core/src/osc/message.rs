@@ -13,6 +13,7 @@ pub(super) fn format_chatbox(
         preserve_original_text,
         crate::chatbox::ChatboxMessageFormat::OriginalNewlineTranslation,
         None,
+        crate::chatbox::ChatboxOverflowPolicy::SmartTruncate,
     )
     .text
 }
@@ -23,6 +24,7 @@ pub(super) fn format_chatbox_preview(
     preserve_original_text: bool,
     message_format: crate::chatbox::ChatboxMessageFormat,
     custom_format: Option<&str>,
+    overflow_policy: crate::chatbox::ChatboxOverflowPolicy,
 ) -> crate::chatbox::ChatboxPreview {
     let compact_original = crate::chatbox::compact_text(original);
     let compact_translation = translation.map(crate::chatbox::compact_text);
@@ -35,5 +37,6 @@ pub(super) fn format_chatbox_preview(
         preserve_original_text,
         message_format,
         custom_format,
+        overflow_policy,
     )
 }

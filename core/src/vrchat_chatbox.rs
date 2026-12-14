@@ -802,7 +802,7 @@ mod tests {
         );
         let mut subtitles = consumer.output.subscribe_subtitles();
 
-        osc.send_manual("Hello from VRCS\nこんにちは".into())
+        osc.send_manual(vec!["Hello from VRCS\nこんにちは".into()])
             .await
             .unwrap();
         let mut buf = [0u8; 512];

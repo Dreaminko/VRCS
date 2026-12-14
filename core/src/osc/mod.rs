@@ -166,7 +166,7 @@ enum OscEvent {
     },
     Manual {
         config_revision: u64,
-        text: String,
+        chunks: Vec<String>,
         responder: oneshot::Sender<Result<String, ManualSendError>>,
     },
 }
@@ -230,7 +230,7 @@ struct PendingMessage {
     completed_targets: Vec<String>,
     expected_targets: Vec<String>,
     failed_targets: HashSet<String>,
-    rendered_text: Option<String>,
+    rendered_chunks: Option<Vec<String>>,
     ready_at: Instant,
     responder: Option<oneshot::Sender<Result<String, ManualSendError>>>,
 }
@@ -249,8 +249,27 @@ impl PendingMessage {
             completed_targets: self.completed_targets.clone(),
             expected_targets: self.expected_targets.clone(),
             failed_targets: self.failed_targets.clone(),
-            rendered_text: None,
+            rendered_chunks: None,
             ready_at: self.ready_at,
+            responder: None,
+        }
+    }
+
+    fn continuation_placeholder(message_id: String) -> Self {
+        Self {
+            message_id,
+            subtitle_id: None,
+            original: String::new(),
+            preferred_target: None,
+            desired_target: None,
+            translations: HashMap::new(),
+            translation_origins: HashMap::new(),
+            translation_originals: HashMap::new(),
+            completed_targets: Vec::new(),
+            expected_targets: Vec::new(),
+            failed_targets: HashSet::new(),
+            rendered_chunks: None,
+            ready_at: Instant::now(),
             responder: None,
         }
     }
@@ -392,13 +411,13 @@ impl OscChatboxDispatcher {
             })
     }
 
-    pub async fn send_manual(&self, text: String) -> Result<String, ManualSendError> {
+    pub async fn send_manual(&self, chunks: Vec<String>) -> Result<String, ManualSendError> {
         let config_revision = self.active_manual_revision().map_err(manual_gate_error)?;
         let (responder, receiver) = oneshot::channel();
         self.sender
             .try_send(OscEvent::Manual {
                 config_revision,
-                text,
+                chunks,
                 responder,
             })
             .map_err(|_| {
@@ -508,9 +527,17 @@ impl OscChatboxDispatcher {
     }
 }
 
+struct ActiveChunkSequence {
+    message_id: String,
+    is_manual: bool,
+    remaining: VecDeque<String>,
+    next_send_at: Instant,
+}
+
 struct OscWorkerState {
     config: OscConfigState,
     queue: VecDeque<PendingMessage>,
+    active_chunks: Option<ActiveChunkSequence>,
     current_sent: Option<SentMessage>,
     last_send: Option<Instant>,
     round_robin_index: usize,
@@ -521,6 +548,7 @@ impl OscWorkerState {
         Self {
             config,
             queue: VecDeque::new(),
+            active_chunks: None,
             current_sent: None,
             last_send: None,
             round_robin_index: 0,
@@ -547,6 +575,10 @@ enum OscWorkerInput {
 struct OscSendRequest {
     message: PendingMessage,
     rendered_text: String,
+    history_text: String,
+    remaining_chunks: VecDeque<String>,
+    is_manual: bool,
+    is_continuation: bool,
     truncated: bool,
     port: u16,
     preserve_original_text: bool,
@@ -557,7 +589,7 @@ struct OscSendRequest {
 
 impl OscSendRequest {
     fn is_manual(&self) -> bool {
-        self.message.responder.is_some()
+        self.is_manual
     }
 }
 
@@ -587,6 +619,7 @@ fn reduce_osc_event(state: &mut OscWorkerState, input: OscWorkerInput) -> Vec<Os
         OscWorkerInput::ConfigChanged(next) => reduce_config_change(state, next),
         OscWorkerInput::SendCancelledByConfig(next) => {
             state.config = next;
+            state.active_chunks = None;
             state.current_sent = None;
             state.last_send = None;
             discard_all_pending(&mut state.queue)
@@ -607,10 +640,18 @@ fn reduce_osc_event(state: &mut OscWorkerState, input: OscWorkerInput) -> Vec<Os
 
 fn reduce_config_change(state: &mut OscWorkerState, next: OscConfigState) -> Vec<OscEffect> {
     let effects = if next.config_revision != state.config.config_revision {
+        state.active_chunks = None;
         state.current_sent = None;
         state.last_send = None;
         discard_all_pending(&mut state.queue)
     } else if next.automatic_revision != state.config.automatic_revision {
+        if state
+            .active_chunks
+            .as_ref()
+            .is_some_and(|seq| !seq.is_manual)
+        {
+            state.active_chunks = None;
+        }
         state.current_sent = None;
         discard_automatic_pending(&mut state.queue)
     } else {
@@ -647,14 +688,14 @@ fn reduce_received_event(
                 completed_targets: Vec::new(),
                 expected_targets: Vec::new(),
                 failed_targets: HashSet::new(),
-                rendered_text: None,
+                rendered_chunks: None,
                 ready_at: now,
                 responder: None,
             },
             false,
         ),
         OscEvent::Manual {
-            text, responder, ..
+            chunks, responder, ..
         } => enqueue_pending(
             &mut state.queue,
             PendingMessage {
@@ -669,7 +710,7 @@ fn reduce_received_event(
                 completed_targets: Vec::new(),
                 expected_targets: Vec::new(),
                 failed_targets: HashSet::new(),
-                rendered_text: Some(text),
+                rendered_chunks: Some(chunks),
                 ready_at: now,
                 responder: Some(responder),
             },
@@ -705,7 +746,7 @@ fn reduce_received_event(
                     completed_targets: Vec::new(),
                     expected_targets: target_languages,
                     failed_targets: HashSet::new(),
-                    rendered_text: None,
+                    rendered_chunks: None,
                     ready_at: now
                         + if wait_for_translation {
                             TRANSLATION_GRACE
@@ -855,51 +896,105 @@ fn reduce_translation_completed(
 
 fn reduce_tick(state: &mut OscWorkerState, now: Instant) -> Vec<OscEffect> {
     if !state.config.config.enabled {
+        state.active_chunks = None;
         return discard_all_pending(&mut state.queue);
     }
     let mut effects = if state.config.send_gate != SendGate::Open {
+        if state
+            .active_chunks
+            .as_ref()
+            .is_some_and(|seq| !seq.is_manual)
+        {
+            state.active_chunks = None;
+        }
         discard_automatic_pending(&mut state.queue)
     } else {
         Vec::new()
     };
-    let ready = state
-        .queue
-        .front()
-        .is_some_and(|message| message.ready_at <= now);
     let rate_ready = state
         .last_send
         .is_none_or(|sent| now.saturating_duration_since(sent) >= SEND_INTERVAL);
-    if !ready || !rate_ready {
+    if !rate_ready {
         return effects;
     }
-    let Some(message) = state.queue.pop_front() else {
+    let queue_ready = state
+        .queue
+        .front()
+        .is_some_and(|message| message.ready_at <= now);
+    if queue_ready {
+        let Some(message) = state.queue.pop_front() else {
+            return effects;
+        };
+        // Any new ready message (speech or manual) interrupts active split chunks.
+        state.active_chunks = None;
+        let is_manual = message.responder.is_some();
+        let translation =
+            selected_translation_text(&message, &state.config.config.translation_strategy);
+        let (chunks, history_text, truncated) = match message.rendered_chunks.clone() {
+            Some(chunks) => {
+                let history_text = chunks.first().cloned().unwrap_or_default();
+                (chunks, history_text, false)
+            }
+            None => {
+                let preview = format_chatbox_preview(
+                    selected_original(&message, &state.config.config.translation_strategy),
+                    translation.as_deref(),
+                    state.config.config.preserve_original_text,
+                    state.config.config.message_format,
+                    state.config.config.custom_format.as_deref(),
+                    state.config.config.overflow_policy,
+                );
+                (preview.chunks, preview.text, preview.truncated)
+            }
+        };
+        let mut remaining_chunks = VecDeque::from(chunks);
+        let rendered_text = remaining_chunks.pop_front().unwrap_or_default();
+        effects.push(OscEffect::Send(OscSendRequest {
+            message,
+            rendered_text,
+            history_text,
+            remaining_chunks,
+            is_manual,
+            is_continuation: false,
+            truncated,
+            port: state.config.config.port,
+            preserve_original_text: state.config.config.preserve_original_text,
+            message_format: state.config.config.message_format,
+            custom_format: state.config.config.custom_format.clone(),
+            translation_strategy: state.config.config.translation_strategy.clone(),
+        }));
         return effects;
-    };
-    let translation =
-        selected_translation_text(&message, &state.config.config.translation_strategy);
-    let (rendered_text, truncated) = match message.rendered_text.clone() {
-        Some(text) => (text, false),
-        None => {
-            let preview = format_chatbox_preview(
-                selected_original(&message, &state.config.config.translation_strategy),
-                translation.as_deref(),
-                state.config.config.preserve_original_text,
-                state.config.config.message_format,
-                state.config.config.custom_format.as_deref(),
-            );
-            (preview.text, preview.truncated)
+    }
+
+    let chunk_ready = state
+        .active_chunks
+        .as_ref()
+        .is_some_and(|seq| seq.next_send_at <= now);
+    if chunk_ready && let Some(seq) = state.active_chunks.as_mut() {
+        let Some(rendered_text) = seq.remaining.pop_front() else {
+            state.active_chunks = None;
+            return effects;
+        };
+        let message_id = seq.message_id.clone();
+        let is_manual = seq.is_manual;
+        if seq.remaining.is_empty() {
+            state.active_chunks = None;
         }
-    };
-    effects.push(OscEffect::Send(OscSendRequest {
-        message,
-        rendered_text,
-        truncated,
-        port: state.config.config.port,
-        preserve_original_text: state.config.config.preserve_original_text,
-        message_format: state.config.config.message_format,
-        custom_format: state.config.config.custom_format.clone(),
-        translation_strategy: state.config.config.translation_strategy.clone(),
-    }));
+        effects.push(OscEffect::Send(OscSendRequest {
+            message: PendingMessage::continuation_placeholder(message_id),
+            rendered_text,
+            history_text: String::new(),
+            remaining_chunks: VecDeque::new(),
+            is_manual,
+            is_continuation: true,
+            truncated: false,
+            port: state.config.config.port,
+            preserve_original_text: state.config.config.preserve_original_text,
+            message_format: state.config.config.message_format,
+            custom_format: state.config.config.custom_format.clone(),
+            translation_strategy: state.config.config.translation_strategy.clone(),
+        }));
+    }
     effects
 }
 
@@ -911,17 +1006,36 @@ fn reduce_send_completed(
 ) -> Vec<OscEffect> {
     if matches!(outcome, OscSendOutcome::Sent { .. }) {
         state.last_send = Some(completed_at);
-        if let Some(sent) = &state.current_sent
-            && sent.message.message_id != request.message.message_id
+        let chunk_delay =
+            Duration::from_secs(u64::from(state.config.config.chunk_interval_seconds))
+                .max(SEND_INTERVAL);
+        if !request.is_continuation {
+            if let Some(sent) = &state.current_sent
+                && sent.message.message_id != request.message.message_id
+            {
+                state
+                    .queue
+                    .retain(|message| message.message_id != sent.message.message_id);
+            }
+            state.current_sent = request.message.subtitle_id.map(|_| SentMessage {
+                message: request.message.automatic_snapshot(),
+                sent_at: completed_at,
+            });
+            if !request.remaining_chunks.is_empty() {
+                state.active_chunks = Some(ActiveChunkSequence {
+                    message_id: request.message.message_id.clone(),
+                    is_manual: request.is_manual,
+                    remaining: request.remaining_chunks.clone(),
+                    next_send_at: completed_at + chunk_delay,
+                });
+            }
+        } else if let Some(seq) = state.active_chunks.as_mut()
+            && seq.message_id == request.message.message_id
         {
-            state
-                .queue
-                .retain(|message| message.message_id != sent.message.message_id);
+            seq.next_send_at = completed_at + chunk_delay;
         }
-        state.current_sent = request.message.subtitle_id.map(|_| SentMessage {
-            message: request.message.automatic_snapshot(),
-            sent_at: completed_at,
-        });
+    } else if request.is_continuation {
+        state.active_chunks = None;
     }
     vec![OscEffect::FinalizeSend { request, outcome }]
 }
@@ -1027,14 +1141,29 @@ async fn execute_send(
 }
 
 fn next_tick_deadline(state: &OscWorkerState) -> Option<Instant> {
-    let front = state.queue.front()?;
-    if !state.config.config.enabled || state.config.send_gate != SendGate::Open {
+    let has_automatic_active = state
+        .active_chunks
+        .as_ref()
+        .is_some_and(|seq| !seq.is_manual);
+    if (!state.config.config.enabled && (state.active_chunks.is_some() || !state.queue.is_empty()))
+        || (state.config.send_gate != SendGate::Open
+            && (has_automatic_active || state.queue.iter().any(|m| m.responder.is_none())))
+    {
         return Some(Instant::now());
     }
-    Some(match state.last_send {
+    let queue_due = state.queue.front().map(|front| match state.last_send {
         Some(sent) => front.ready_at.max(sent + SEND_INTERVAL),
         None => front.ready_at,
-    })
+    });
+    let chunk_due = state.active_chunks.as_ref().map(|seq| match state.last_send {
+        Some(sent) => seq.next_send_at.max(sent + SEND_INTERVAL),
+        None => seq.next_send_at,
+    });
+    match (queue_due, chunk_due) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(a), None) | (None, Some(a)) => Some(a),
+        (None, None) => None,
+    }
 }
 
 async fn execute_osc_effect(
@@ -1078,25 +1207,27 @@ async fn execute_osc_effect(
                     }
                 }
             }
-            record_automatic_message(AutomaticMessageRecord {
-                db,
-                events,
-                message: &request.message,
-                rendered_text: &request.rendered_text,
-                outcome: AutomaticMessageOutcome {
-                    status: outcome_status,
-                    error_detail,
-                    sent_at,
-                },
-                formatting: AutomaticMessageFormatting {
-                    preserve_original_text: request.preserve_original_text,
-                    message_format: request.message_format,
-                    custom_format: request.custom_format.as_deref(),
-                    truncated: request.truncated,
-                    translation_strategy: &request.translation_strategy,
-                },
-            })
-            .await;
+            if !request.is_continuation {
+                record_automatic_message(AutomaticMessageRecord {
+                    db,
+                    events,
+                    message: &request.message,
+                    rendered_text: &request.history_text,
+                    outcome: AutomaticMessageOutcome {
+                        status: outcome_status,
+                        error_detail,
+                        sent_at,
+                    },
+                    formatting: AutomaticMessageFormatting {
+                        preserve_original_text: request.preserve_original_text,
+                        message_format: request.message_format,
+                        custom_format: request.custom_format.as_deref(),
+                        truncated: request.truncated,
+                        translation_strategy: &request.translation_strategy,
+                    },
+                })
+                .await;
+            }
             if let Some(responder) = responder {
                 let reply = match outcome {
                     OscSendOutcome::Sent { sent_at } => Ok(sent_at),
@@ -1199,7 +1330,7 @@ async fn record_automatic_message(record: AutomaticMessageRecord<'_>) {
         outcome,
         formatting,
     } = record;
-    if message.subtitle_id.is_none() || message.rendered_text.is_some() {
+    if message.subtitle_id.is_none() || message.rendered_chunks.is_some() {
         return;
     }
     let Some(db) = db else { return };
@@ -1434,7 +1565,7 @@ mod tests {
             completed_targets: Vec::new(),
             expected_targets: targets.iter().map(|target| (*target).into()).collect(),
             failed_targets: HashSet::new(),
-            rendered_text: None,
+            rendered_chunks: None,
             ready_at: Instant::now(),
             responder: None,
         }
@@ -1454,7 +1585,7 @@ mod tests {
             completed_targets: Vec::new(),
             expected_targets: Vec::new(),
             failed_targets: HashSet::new(),
-            rendered_text: Some(text.into()),
+            rendered_chunks: Some(vec![text.into()]),
             ready_at,
             responder: Some(responder),
         }
@@ -1965,11 +2096,15 @@ mod tests {
                 completed_targets: vec!["en".into()],
                 expected_targets: vec!["en".into()],
                 failed_targets: HashSet::new(),
-                rendered_text: None,
+                rendered_chunks: None,
                 ready_at: now,
                 responder: None,
             },
             rendered_text: "こんにちは\nHello".into(),
+            history_text: "こんにちは\nHello".into(),
+            remaining_chunks: VecDeque::new(),
+            is_manual: false,
+            is_continuation: false,
             truncated: false,
             port: 9000,
             preserve_original_text: true,
@@ -2192,7 +2327,7 @@ mod tests {
             ..OscConfig::default()
         });
         dispatcher.update_mute_status(Some(true));
-        let send = tokio::spawn(async move { dispatcher.send_manual("手动消息".into()).await });
+        let send = tokio::spawn(async move { dispatcher.send_manual(vec!["手动消息".into()]).await });
 
         let mut buffer = [0u8; 512];
         let (length, _) =
@@ -2465,7 +2600,10 @@ mod tests {
             ..OscConfig::default()
         });
 
-        dispatcher.send_manual("Hello\nWorld".into()).await.unwrap();
+        dispatcher
+            .send_manual(vec!["Hello\nWorld".into()])
+            .await
+            .unwrap();
         let mut buffer = [0u8; 512];
         let _ = tokio::time::timeout(Duration::from_secs(2), receiver.recv_from(&mut buffer))
             .await
@@ -2475,5 +2613,89 @@ mod tests {
         assert!(!dispatcher.consume_recent_sent("Other message"));
         assert!(dispatcher.consume_recent_sent("  Hello\r\nWorld  "));
         assert!(!dispatcher.consume_recent_sent("Hello\nWorld"));
+    }
+
+    #[test]
+    fn split_chunks_advance_on_configured_interval_with_rate_floor() {
+        let now = Instant::now();
+        let mut cfg = config_state();
+        cfg.config.chunk_interval_seconds = 5;
+        let mut state = OscWorkerState::new(cfg);
+
+        let (responder, _rx) = oneshot::channel();
+        reduce_received_event(
+            &mut state,
+            OscEvent::Manual {
+                config_revision: 0,
+                chunks: vec!["(1/2) first".into(), "(2/2) second".into()],
+                responder,
+            },
+            now,
+            Some("m-1".into()),
+        );
+        assert_eq!(send_next(&mut state, now), "(1/2) first");
+        assert!(reduce_tick(&mut state, now + Duration::from_secs(4)).is_empty());
+        assert_eq!(
+            send_next(&mut state, now + Duration::from_secs(5)),
+            "(2/2) second"
+        );
+        assert!(state.active_chunks.is_none());
+
+        state.config.config.chunk_interval_seconds = 0;
+        let (responder2, _rx2) = oneshot::channel();
+        let t0 = now + Duration::from_secs(10);
+        reduce_received_event(
+            &mut state,
+            OscEvent::Manual {
+                config_revision: 0,
+                chunks: vec!["(1/2) a".into(), "(2/2) b".into()],
+                responder: responder2,
+            },
+            t0,
+            Some("m-2".into()),
+        );
+        assert_eq!(send_next(&mut state, t0), "(1/2) a");
+        assert!(reduce_tick(&mut state, t0 + Duration::from_millis(1_400)).is_empty());
+        assert_eq!(send_next(&mut state, t0 + SEND_INTERVAL), "(2/2) b");
+    }
+
+    #[test]
+    fn new_voice_message_interrupts_active_split_chunks() {
+        let now = Instant::now();
+        let mut cfg = config_state();
+        cfg.config.chunk_interval_seconds = 5;
+        let mut state = OscWorkerState::new(cfg);
+
+        let (responder, _rx) = oneshot::channel();
+        reduce_received_event(
+            &mut state,
+            OscEvent::Manual {
+                config_revision: 0,
+                chunks: vec!["(1/2) old".into(), "(2/2) old-tail".into()],
+                responder,
+            },
+            now,
+            Some("m-old".into()),
+        );
+        assert_eq!(send_next(&mut state, now), "(1/2) old");
+        assert!(state.active_chunks.is_some());
+
+        reduce_received_event(
+            &mut state,
+            OscEvent::Subtitle {
+                generation: 0,
+                message_id: "voice-1".into(),
+                subtitle: subtitle(7, "microphone", "new voice"),
+                wait_for_translation: false,
+                target_languages: Vec::new(),
+            },
+            now + Duration::from_secs(2),
+            None,
+        );
+        assert_eq!(
+            send_next(&mut state, now + Duration::from_secs(2)),
+            "new voice"
+        );
+        assert!(state.active_chunks.is_none());
     }
 }

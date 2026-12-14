@@ -58,6 +58,10 @@ pub struct OscConfig {
     pub message_format: crate::chatbox::ChatboxMessageFormat,
     #[serde(default)]
     pub custom_format: Option<String>,
+    #[serde(default = "default_osc_overflow_policy")]
+    pub overflow_policy: crate::chatbox::ChatboxOverflowPolicy,
+    #[serde(default = "default_chunk_interval_seconds")]
+    pub chunk_interval_seconds: u8,
     #[serde(default)]
     pub inbound: OscInboundConfig,
 }
@@ -147,6 +151,14 @@ impl Default for DictionaryConfig {
     }
 }
 
+fn default_osc_overflow_policy() -> crate::chatbox::ChatboxOverflowPolicy {
+    crate::chatbox::ChatboxOverflowPolicy::Split
+}
+
+fn default_chunk_interval_seconds() -> u8 {
+    8
+}
+
 impl Default for OscConfig {
     fn default() -> Self {
         Self {
@@ -157,6 +169,8 @@ impl Default for OscConfig {
             translation_strategy: super::language::default_translation_strategy(),
             message_format: crate::chatbox::ChatboxMessageFormat::default(),
             custom_format: None,
+            overflow_policy: default_osc_overflow_policy(),
+            chunk_interval_seconds: default_chunk_interval_seconds(),
             inbound: OscInboundConfig::default(),
         }
     }

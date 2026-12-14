@@ -457,7 +457,7 @@ fn chatbox_schema() -> Value {
             "translate": { "type": "boolean", "default": false },
             "target_language": { "type": "string" },
             "output_target": { "type": "string", "enum": ["osc", "unitext", "both"], "default": "both" },
-            "overflow_policy": { "type": "string", "enum": ["block", "smart_truncate"], "default": "block" }
+            "overflow_policy": { "type": "string", "enum": ["block", "smart_truncate", "split"], "default": "split" }
         },
         "additionalProperties": false
     })
@@ -969,7 +969,7 @@ pub(crate) async fn call_tool(
                 input.output_target,
                 input
                     .overflow_policy
-                    .unwrap_or(ChatboxOverflowPolicy::Block),
+                    .unwrap_or(ChatboxOverflowPolicy::Split),
             )
             .await?;
             if name == "vrcs_preview_chatbox" {

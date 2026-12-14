@@ -52,11 +52,13 @@ impl ChatboxMessageFormat {
     }
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ChatboxOverflowPolicy {
     Block,
     SmartTruncate,
+    #[default]
+    Split,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -76,7 +78,7 @@ impl Default for ChatboxPreferences {
             target_language: "ja".into(),
             send_mode: ChatboxSendMode::Bilingual,
             output_target: ChatboxOutputTarget::Both,
-            overflow_policy: ChatboxOverflowPolicy::Block,
+            overflow_policy: ChatboxOverflowPolicy::Split,
         }
     }
 }
@@ -118,6 +120,7 @@ pub struct ChatboxPreview {
     pub over_limit: bool,
     pub truncated: bool,
     pub sendable: bool,
+    pub chunks: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -194,6 +197,7 @@ pub fn preview_chatbox_with_limit(
 
     if !enforce_osc_limit {
         return Ok(ChatboxPreview {
+            chunks: vec![full_text.clone()],
             text: full_text,
             char_count: full_length,
             limit: None,
@@ -205,6 +209,7 @@ pub fn preview_chatbox_with_limit(
 
     if full_length <= CHATBOX_LIMIT {
         return Ok(ChatboxPreview {
+            chunks: vec![full_text.clone()],
             text: full_text,
             char_count: full_length,
             limit: Some(CHATBOX_LIMIT),
@@ -216,12 +221,31 @@ pub fn preview_chatbox_with_limit(
 
     if input.overflow_policy == ChatboxOverflowPolicy::Block {
         return Ok(ChatboxPreview {
+            chunks: Vec::new(),
             text: full_text,
             char_count: full_length,
             limit: Some(CHATBOX_LIMIT),
             over_limit: true,
             truncated: false,
             sendable: false,
+        });
+    }
+
+    if input.overflow_policy == ChatboxOverflowPolicy::Split {
+        let chunks = split_chatbox(
+            input.send_mode,
+            &template,
+            &original,
+            translation.as_deref().unwrap_or_default(),
+        )?;
+        return Ok(ChatboxPreview {
+            chunks,
+            text: full_text,
+            char_count: full_length,
+            limit: Some(CHATBOX_LIMIT),
+            over_limit: true,
+            truncated: false,
+            sendable: true,
         });
     }
 
@@ -237,6 +261,7 @@ pub fn preview_chatbox_with_limit(
         )?,
     };
     Ok(ChatboxPreview {
+        chunks: vec![text.clone()],
         char_count: text.chars().count(),
         text,
         limit: Some(CHATBOX_LIMIT),
@@ -252,6 +277,7 @@ pub fn automatic_chatbox_preview(
     preserve_original_text: bool,
     message_format: ChatboxMessageFormat,
     custom_format: Option<&str>,
+    overflow_policy: ChatboxOverflowPolicy,
 ) -> ChatboxPreview {
     let mut input = ChatboxComposeInput {
         original: original.into(),
@@ -267,7 +293,10 @@ pub fn automatic_chatbox_preview(
         output_target: ChatboxOutputTarget::Both,
         message_format,
         custom_format: custom_format.map(str::to_owned),
-        overflow_policy: ChatboxOverflowPolicy::SmartTruncate,
+        overflow_policy: match overflow_policy {
+            ChatboxOverflowPolicy::Block => ChatboxOverflowPolicy::SmartTruncate,
+            other => other,
+        },
     };
     preview_chatbox(&input).unwrap_or_else(|_| {
         if input.message_format == ChatboxMessageFormat::Custom {
@@ -284,6 +313,7 @@ pub fn automatic_chatbox_preview(
             over_limit: false,
             truncated: false,
             sendable: false,
+            chunks: Vec::new(),
         }
     })
 }
@@ -399,6 +429,173 @@ pub(crate) fn validate_custom_format(value: &str) -> Result<String, ChatboxValid
         ));
     }
     Ok(value.into())
+}
+
+fn split_chatbox(
+    send_mode: ChatboxSendMode,
+    template: &str,
+    original: &str,
+    translation: &str,
+) -> Result<Vec<String>, ChatboxValidationError> {
+    with_chunk_prefixes(|limit| match send_mode {
+        ChatboxSendMode::Original => Ok(split_single(original, limit)),
+        ChatboxSendMode::Translation => Ok(split_single(translation, limit)),
+        ChatboxSendMode::Bilingual => split_bilingual(template, original, translation, limit),
+    })
+}
+
+fn with_chunk_prefixes(
+    mut build: impl FnMut(usize) -> Result<Vec<String>, ChatboxValidationError>,
+) -> Result<Vec<String>, ChatboxValidationError> {
+    let mut reserve = 6usize; // Fits "(1/9) "
+    for _ in 0..3 {
+        let Some(limit) = CHATBOX_LIMIT.checked_sub(reserve) else {
+            return Err(validation(
+                "chatbox.invalid_format",
+                "Message format leaves no room for text",
+            ));
+        };
+        let chunks = build(limit)?;
+        let total = chunks.len();
+        if total <= 1 {
+            return Ok(chunks);
+        }
+        let needed = format!("({total}/{total}) ").chars().count();
+        if needed <= reserve {
+            return Ok(chunks
+                .into_iter()
+                .enumerate()
+                .map(|(index, chunk)| format!("({}/{total}) {chunk}", index + 1))
+                .collect());
+        }
+        reserve = needed;
+    }
+    Err(validation(
+        "chatbox.invalid_format",
+        "Message requires too many chunks",
+    ))
+}
+
+fn split_single(text: &str, limit: usize) -> Vec<String> {
+    let mut remaining = text.trim();
+    let mut chunks = Vec::new();
+    while !remaining.is_empty() {
+        let (chunk, rest) = take_chunk(remaining, limit);
+        if !chunk.is_empty() {
+            chunks.push(chunk.to_owned());
+        }
+        remaining = rest;
+    }
+    chunks
+}
+
+fn split_bilingual(
+    template: &str,
+    original: &str,
+    translation: &str,
+    limit: usize,
+) -> Result<Vec<String>, ChatboxValidationError> {
+    let fixed = template
+        .replace("{original}", "")
+        .replace("{translation}", "")
+        .chars()
+        .count();
+    if fixed + 2 > limit {
+        return Err(validation(
+            "chatbox.invalid_format",
+            "Message format leaves no room for text",
+        ));
+    }
+    let available = limit - fixed;
+    let mut rem_orig = original.trim();
+    let mut rem_trans = translation.trim();
+    let mut chunks = Vec::new();
+
+    while !rem_orig.is_empty() || !rem_trans.is_empty() {
+        if rem_orig.is_empty() {
+            let (chunk, rest) = take_chunk(rem_trans, limit);
+            if !chunk.is_empty() {
+                chunks.push(chunk.to_owned());
+            }
+            rem_trans = rest;
+            continue;
+        }
+        if rem_trans.is_empty() {
+            let (chunk, rest) = take_chunk(rem_orig, limit);
+            if !chunk.is_empty() {
+                chunks.push(chunk.to_owned());
+            }
+            rem_orig = rest;
+            continue;
+        }
+
+        let orig_len = rem_orig.chars().count();
+        let trans_len = rem_trans.chars().count();
+        let mut orig_budget = (available * orig_len / (orig_len + trans_len)).clamp(1, available - 1);
+        let mut trans_budget = available - orig_budget;
+        if orig_len < orig_budget {
+            trans_budget += orig_budget - orig_len;
+            orig_budget = orig_len;
+        } else if trans_len < trans_budget {
+            orig_budget += trans_budget - trans_len;
+            trans_budget = trans_len;
+        }
+
+        let (o_chunk, next_orig) = take_chunk(rem_orig, orig_budget);
+        let spare = orig_budget.saturating_sub(o_chunk.chars().count());
+        let (t_chunk, next_trans) = take_chunk(rem_trans, trans_budget + spare);
+        chunks.push(render(template, o_chunk, Some(t_chunk)));
+        rem_orig = next_orig;
+        rem_trans = next_trans;
+    }
+
+    Ok(chunks)
+}
+
+fn take_chunk(text: &str, max_chars: usize) -> (&str, &str) {
+    let text = text.trim();
+    if max_chars == 0 || text.is_empty() {
+        return ("", text);
+    }
+    let mut byte_at_limit = None;
+    let mut sentence_break = None;
+    let mut clause_break = None;
+    let mut space_break = None;
+    let min_natural = max_chars / 2;
+
+    for (char_idx, (byte_idx, ch)) in text.char_indices().enumerate() {
+        if char_idx == max_chars {
+            byte_at_limit = Some(byte_idx);
+            break;
+        }
+        let next_byte = byte_idx + ch.len_utf8();
+        if char_idx + 1 >= min_natural {
+            if matches!(ch, '。' | '！' | '？' | '.' | '!' | '?' | '…') {
+                sentence_break = Some(next_byte);
+            } else if matches!(ch, '，' | '、' | '；' | ',' | ';' | ':') {
+                clause_break = Some(next_byte);
+            } else if ch.is_whitespace() && char_idx >= min_natural {
+                space_break = Some(byte_idx);
+            }
+        }
+    }
+
+    let Some(limit_byte) = byte_at_limit else {
+        return (text, "");
+    };
+    let split_byte = sentence_break
+        .or(clause_break)
+        .or(space_break)
+        .unwrap_or(limit_byte);
+    let (head, tail) = text.split_at(split_byte);
+    let head = head.trim_end();
+    let tail = tail.trim_start();
+    if head.is_empty() {
+        let (head, tail) = text.split_at(limit_byte);
+        (head.trim_end(), tail.trim_start())
+    } else {
+        (head, tail)
+    }
 }
 
 fn truncate_bilingual(
@@ -641,5 +838,40 @@ mod tests {
             preview.text,
             format!("{}\n{}", "原".repeat(160), "訳".repeat(160))
         );
+    }
+
+    #[test]
+    fn splits_long_single_language_with_prefixes_and_word_boundaries() {
+        let mut draft = input(
+            "This is a fairly long sentence that should split cleanly across multiple VRChat chatbox messages without cutting any word right down the middle of it.",
+            None,
+        );
+        draft.overflow_policy = ChatboxOverflowPolicy::Split;
+        let preview = preview_chatbox(&draft).unwrap();
+        assert!(preview.over_limit);
+        assert!(!preview.truncated);
+        assert!(preview.sendable);
+        assert_eq!(preview.chunks.len(), 2);
+        assert!(preview.chunks[0].starts_with("(1/2) "));
+        assert!(preview.chunks[1].starts_with("(2/2) "));
+        for chunk in &preview.chunks {
+            assert!(chunk.chars().count() <= CHATBOX_LIMIT);
+        }
+    }
+
+    #[test]
+    fn splits_bilingual_messages_preserving_both_languages_per_chunk() {
+        let mut draft = input(&"原".repeat(100), Some(&"訳".repeat(100)));
+        draft.overflow_policy = ChatboxOverflowPolicy::Split;
+        let preview = preview_chatbox(&draft).unwrap();
+        assert!(preview.sendable);
+        assert!(!preview.truncated);
+        assert!(preview.chunks.len() >= 2);
+        let total = preview.chunks.len();
+        for (idx, chunk) in preview.chunks.iter().enumerate() {
+            assert!(chunk.starts_with(&format!("({}/{total}) ", idx + 1)));
+            assert!(chunk.contains('原') && chunk.contains('訳'));
+            assert!(chunk.chars().count() <= CHATBOX_LIMIT);
+        }
     }
 }
