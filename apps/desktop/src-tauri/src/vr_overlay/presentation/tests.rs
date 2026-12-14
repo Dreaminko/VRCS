@@ -550,6 +550,7 @@ fn wrist_ignored_events_do_not_extend_idle_deadline() {
         idle_hide_seconds: 15,
         show_partials: false,
         show_translation_partials: false,
+        include_microphone: false,
         ..Default::default()
     };
     let mut excluded = subtitle(2, "local");
@@ -1313,7 +1314,10 @@ fn recognition_reset_clears_only_matching_wrist_source() {
 #[test]
 fn disabled_or_unknown_sources_are_not_presented() {
     let now = Instant::now();
-    let config = VrOverlayHeadsetConfig::default();
+    let config = VrOverlayHeadsetConfig {
+        include_microphone: false,
+        ..Default::default()
+    };
     let mut state = HeadsetPresentation::default();
     let mut item = subtitle(1, "private");
     item.source = "microphone".into();

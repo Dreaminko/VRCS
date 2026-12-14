@@ -84,7 +84,7 @@ pub struct VrOverlayHeadsetConfig {
     pub show_translation_partials: bool,
     #[serde(default = "default_true")]
     pub include_speaker: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub include_microphone: bool,
     #[serde(default)]
     pub include_chatbox: bool,
@@ -137,7 +137,7 @@ pub struct VrOverlayWristConfig {
     pub show_translation_partials: bool,
     #[serde(default = "default_true")]
     pub include_speaker: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub include_microphone: bool,
     #[serde(default)]
     pub include_chatbox: bool,
@@ -291,7 +291,7 @@ impl Default for VrOverlayHeadsetConfig {
             show_partials: default_true(),
             show_translation_partials: default_true(),
             include_speaker: default_true(),
-            include_microphone: false,
+            include_microphone: default_true(),
             include_chatbox: false,
             offset_x_m: 0.0,
             offset_y_m: default_headset_offset_y_m(),
@@ -322,7 +322,7 @@ impl Default for VrOverlayWristConfig {
             show_partials: default_true(),
             show_translation_partials: default_true(),
             include_speaker: default_true(),
-            include_microphone: false,
+            include_microphone: default_true(),
             include_chatbox: false,
             max_entries: default_wrist_max_entries(),
             idle_hide_seconds: default_wrist_idle_hide_seconds(),
@@ -484,5 +484,32 @@ mod tests {
         let config: VrOverlayConfig = serde_json::from_value(serde_json::json!({})).unwrap();
 
         assert_eq!(config.translation_display, "all_languages");
+    }
+
+    #[test]
+    fn subtitle_sources_default_to_speaker_and_microphone_enabled() {
+        let defaults = VrOverlayConfig::default();
+        let deserialized: VrOverlayConfig = serde_json::from_value(serde_json::json!({})).unwrap();
+
+        for config in [&defaults, &deserialized] {
+            assert!(config.headset.include_speaker);
+            assert!(config.headset.include_microphone);
+            assert!(!config.headset.include_chatbox);
+            assert!(config.wrist.include_speaker);
+            assert!(config.wrist.include_microphone);
+            assert!(!config.wrist.include_chatbox);
+        }
+
+        let explicit: VrOverlayConfig = serde_json::from_value(serde_json::json!({
+            "headset": { "include_speaker": false, "include_microphone": false },
+            "wrist": { "include_speaker": false, "include_microphone": false }
+        }))
+        .unwrap();
+        let round_tripped: VrOverlayConfig =
+            serde_json::from_value(serde_json::to_value(&explicit).unwrap()).unwrap();
+        assert!(!round_tripped.headset.include_speaker);
+        assert!(!round_tripped.headset.include_microphone);
+        assert!(!round_tripped.wrist.include_speaker);
+        assert!(!round_tripped.wrist.include_microphone);
     }
 }

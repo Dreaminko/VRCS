@@ -74,8 +74,14 @@ test("VR Overlay defaults keep OCR settings separate", () => {
   ]);
   assert.equal(DEFAULT_VR_OVERLAY_HEADSET_SETTINGS.show_partials, true);
   assert.equal(DEFAULT_VR_OVERLAY_HEADSET_SETTINGS.show_translation_partials, true);
+  assert.equal(DEFAULT_VR_OVERLAY_HEADSET_SETTINGS.include_speaker, true);
+  assert.equal(DEFAULT_VR_OVERLAY_HEADSET_SETTINGS.include_microphone, true);
+  assert.equal(DEFAULT_VR_OVERLAY_HEADSET_SETTINGS.include_chatbox, false);
   assert.equal(DEFAULT_VR_OVERLAY_WRIST_SETTINGS.show_partials, true);
   assert.equal(DEFAULT_VR_OVERLAY_WRIST_SETTINGS.show_translation_partials, true);
+  assert.equal(DEFAULT_VR_OVERLAY_WRIST_SETTINGS.include_speaker, true);
+  assert.equal(DEFAULT_VR_OVERLAY_WRIST_SETTINGS.include_microphone, true);
+  assert.equal(DEFAULT_VR_OVERLAY_WRIST_SETTINGS.include_chatbox, false);
   assert.equal(DEFAULT_VR_OVERLAY_WRIST_SETTINGS.idle_hide_seconds, 15);
   assert.equal(DEFAULT_VR_OVERLAY_WRIST_SETTINGS.follow_view, false);
   assert.equal(DEFAULT_VR_OVERLAY_HEADSET_SETTINGS.opacity, 0.9);
