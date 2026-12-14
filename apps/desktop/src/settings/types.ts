@@ -59,6 +59,8 @@ export interface Settings {
     translation_strategy: OscTranslationStrategy;
     message_format?: ChatboxMessageFormat;
     custom_format?: string | null;
+    overflow_policy?: "smart_truncate" | "split";
+    chunk_interval_seconds?: number;
     inbound?: OscInboundSettings;
   };
   unitext: UniTextSettings;

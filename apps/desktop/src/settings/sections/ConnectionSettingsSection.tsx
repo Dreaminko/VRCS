@@ -11,6 +11,7 @@ import { isValidChatboxCustomFormat } from "../../chatbox/chatbox";
 import { playerAudioTrackEnabled } from "../../capture/vrchat-network";
 import { PreferenceToggle, Select } from "../SettingsControls";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { ExternalApiSettingsCard } from "../system/ExternalApiSettingsCard";
 import { DEFAULT_MCP_SETTINGS, McpSettingsCard } from "../system/McpSettingsCard";
 import { VrcxIntegrationSettingsCard } from "../system/VrcxIntegrationSettingsCard";
@@ -53,8 +54,12 @@ export function ConnectionSettingsSection({
   const [portText, setPortText] = useState(String(draft.osc.port));
   const [portError, setPortError] = useState("");
   const oscMessageFormat = draft.osc.message_format ?? "original_newline_translation";
+  const oscOverflowPolicy = draft.osc.overflow_policy ?? "split";
+  const oscChunkInterval = draft.osc.chunk_interval_seconds ?? 8;
   const [customFormatText, setCustomFormatText] = useState(draft.osc.custom_format ?? "");
   const [customFormatError, setCustomFormatError] = useState("");
+  const [chunkIntervalText, setChunkIntervalText] = useState(String(oscChunkInterval));
+  const [chunkIntervalError, setChunkIntervalError] = useState("");
   const [testing, setTesting] = useState(false);
   const [message, setMessage] = useState("");
   const [testFailed, setTestFailed] = useState(false);
@@ -67,6 +72,10 @@ export function ConnectionSettingsSection({
     setCustomFormatText(draft.osc.custom_format ?? "");
     setCustomFormatError("");
   }, [draft.osc.custom_format, oscMessageFormat]);
+  useEffect(() => {
+    setChunkIntervalText(String(oscChunkInterval));
+    setChunkIntervalError("");
+  }, [oscChunkInterval]);
   useEffect(() => {
     if (!draft.osc.enabled) {
       setTestFailed(false);
@@ -101,6 +110,20 @@ export function ConnectionSettingsSection({
     applySettings((current) => ({
       ...current,
       osc: { ...current.osc, message_format: "custom", custom_format: customFormatText },
+    }));
+  };
+
+  const commitChunkInterval = () => {
+    const chunk_interval_seconds = Number(chunkIntervalText);
+    if (!Number.isInteger(chunk_interval_seconds) || chunk_interval_seconds < 0 || chunk_interval_seconds > 60) {
+      setChunkIntervalError(t("settings.osc.invalidChunkInterval"));
+      return;
+    }
+    setChunkIntervalError("");
+    if (chunk_interval_seconds === oscChunkInterval) return;
+    applySettings((current) => ({
+      ...current,
+      osc: { ...current.osc, chunk_interval_seconds },
     }));
   };
 
@@ -310,6 +333,26 @@ export function ConnectionSettingsSection({
                     {customFormatError && <small id="osc-custom-format-help" className="error">{customFormatError}</small>}
                   </label>
                 )}
+                <div className="osc-strategy-setting">
+                  <strong>{t("settings.osc.overflowPolicy")}</strong>
+                  <Select
+                    label={t("settings.osc.overflowPolicy")}
+                    hideLabel
+                    value={oscOverflowPolicy}
+                    disabled={false}
+                    options={[
+                      { value: "split", label: t("settings.osc.overflowPolicies.split") },
+                      { value: "smart_truncate", label: t("settings.osc.overflowPolicies.smartTruncate") },
+                    ]}
+                    onChange={(overflow_policy) => applySettings((current) => ({
+                      ...current,
+                      osc: {
+                        ...current.osc,
+                        overflow_policy: overflow_policy as "smart_truncate" | "split",
+                      },
+                    }))}
+                  />
+                </div>
                 <PreferenceToggle
                   title={t("settings.osc.preserveOriginal")}
                   description={t("settings.osc.preserveOriginalDescription")}
@@ -355,7 +398,29 @@ export function ConnectionSettingsSection({
                   />
                   {portError && <small id="osc-port-help" className="error">{portError}</small>}
                 </label>
+                <label className="osc-endpoint-field osc-port-field">
+                  <span>{t("settings.osc.chunkIntervalSeconds")}</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={chunkIntervalText}
+                    aria-invalid={Boolean(chunkIntervalError)}
+                    aria-describedby={chunkIntervalError ? "osc-chunk-interval-help" : undefined}
+                    onChange={(event) => setChunkIntervalText(event.target.value.replace(/\D/g, "").slice(0, 2))}
+                    onBlur={commitChunkInterval}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        event.currentTarget.blur();
+                      }
+                    }}
+                  />
+                  {chunkIntervalError && <small id="osc-chunk-interval-help" className="error">{chunkIntervalError}</small>}
+                </label>
               </div>
+              <InlineAlert tone="warning" compact className="osc-chunk-warning">
+                {t("settings.osc.chunkIntervalWarning")}
+              </InlineAlert>
             </div>
           </SettingsDisclosure>
         </section>

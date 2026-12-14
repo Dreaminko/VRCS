@@ -2062,6 +2062,14 @@
         "translationStrategy": "OSC 多语言发送",
         "messageFormat": "OSC 发送格式",
         "customFormat": "自定义发送格式",
+        "overflowPolicy": "自动消息超长处理",
+        "overflowPolicies": {
+          "split": "自动分段发送（不截断）",
+          "smartTruncate": "智能截断至 144 字符"
+        },
+        "chunkIntervalSeconds": "分段切换间隔（0–60 秒）",
+        "invalidChunkInterval": "请输入 0 到 60 之间的整数秒。",
+        "chunkIntervalWarning": "请将此间隔设置得低于 VRChat 游戏内 Chatbox 的“显示时长（Display Duration）”，否则上一段消失后到下一段发送前，头顶会出现空白无字期。受 VRChat OSC 频率限制，实际发送间隔不低于约 1.5 秒。",
         "translationStrategies": {
           "preferredOnly": "仅首选语言",
           "roundRobin": "轮换发送",

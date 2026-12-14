@@ -2062,6 +2062,14 @@
         "translationStrategy": "OSC multilingual output",
         "messageFormat": "OSC message format",
         "customFormat": "Custom message format",
+        "overflowPolicy": "Long automatic messages",
+        "overflowPolicies": {
+          "split": "Split into parts (no truncation)",
+          "smartTruncate": "Smart truncate to 144 characters"
+        },
+        "chunkIntervalSeconds": "Chunk interval (0–60 s)",
+        "invalidChunkInterval": "Enter an integer between 0 and 60 seconds.",
+        "chunkIntervalWarning": "Set this lower than VRChat's in-game Chatbox \"Display Duration\" (2–60 s), otherwise there will be a blank period above your avatar after the previous part disappears. VRChat OSC also enforces a ~1.5 s minimum send rate.",
         "translationStrategies": {
           "preferredOnly": "Preferred language only",
           "roundRobin": "Round robin",
