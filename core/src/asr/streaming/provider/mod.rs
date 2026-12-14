@@ -28,26 +28,81 @@ pub(super) const MAX_ACTIVE_TRANSCRIPTS: usize = 32;
 pub(super) const MAX_TRANSCRIPT_BYTES: usize = 64 * 1024;
 
 #[derive(Default)]
+enum ModeState {
+    #[default]
+    None,
+    OpenAiLiveTranslate(live_translation::State),
+    GeminiLiveTranslate(gemini_live_translate::State),
+    QwenLiveTranslate(qwen_live_translate::State),
+    QuestionSource(question_source::State),
+}
+
+#[derive(Default)]
 pub(super) struct NormalizationState {
     pub(super) transcripts: HashMap<String, String>,
     fallback_id: Option<String>,
     snapshot_id: Option<String>,
-    live_translation: live_translation::State,
-    gemini_translation: gemini_live_translate::State,
-    qwen_translation: qwen_live_translate::State,
-    question_source: question_source::State,
+    mode: ModeState,
 }
 
 impl NormalizationState {
+    fn openai_translation(&mut self) -> &mut live_translation::State {
+        if !matches!(self.mode, ModeState::OpenAiLiveTranslate(_)) {
+            self.mode = ModeState::OpenAiLiveTranslate(Default::default());
+        }
+        let ModeState::OpenAiLiveTranslate(state) = &mut self.mode else {
+            unreachable!()
+        };
+        state
+    }
+
+    fn gemini_translation(&mut self) -> &mut gemini_live_translate::State {
+        if !matches!(self.mode, ModeState::GeminiLiveTranslate(_)) {
+            self.mode = ModeState::GeminiLiveTranslate(Default::default());
+        }
+        let ModeState::GeminiLiveTranslate(state) = &mut self.mode else {
+            unreachable!()
+        };
+        state
+    }
+
+    fn qwen_translation(&mut self) -> &mut qwen_live_translate::State {
+        if !matches!(self.mode, ModeState::QwenLiveTranslate(_)) {
+            self.mode = ModeState::QwenLiveTranslate(Default::default());
+        }
+        let ModeState::QwenLiveTranslate(state) = &mut self.mode else {
+            unreachable!()
+        };
+        state
+    }
+
+    fn question_source(&mut self) -> &mut question_source::State {
+        if !matches!(self.mode, ModeState::QuestionSource(_)) {
+            self.mode = ModeState::QuestionSource(Default::default());
+        }
+        let ModeState::QuestionSource(state) = &mut self.mode else {
+            unreachable!()
+        };
+        state
+    }
+
     pub(super) fn live_source_len(&self) -> usize {
-        self.live_translation.source_len()
-            + self.gemini_translation.source_len()
-            + self.qwen_translation.source_len()
-            + self.question_source.source_len()
+        match &self.mode {
+            ModeState::None => 0,
+            ModeState::OpenAiLiveTranslate(state) => state.source_len(),
+            ModeState::GeminiLiveTranslate(state) => state.source_len(),
+            ModeState::QwenLiveTranslate(state) => state.source_len(),
+            ModeState::QuestionSource(state) => state.source_len(),
+        }
     }
 
     pub(super) fn live_activity_count(&self) -> u64 {
-        self.gemini_translation.activity_count() + self.live_source_len() as u64
+        match &self.mode {
+            ModeState::GeminiLiveTranslate(state) => {
+                state.activity_count() + state.source_len() as u64
+            }
+            _ => self.live_source_len() as u64,
+        }
     }
 
     fn delta_id(&mut self, value: &Value) -> String {
@@ -163,6 +218,83 @@ pub(super) enum InitializationEvent {
 }
 
 impl Provider {
+    pub(super) fn needs_silence_probe_on_test(self) -> bool {
+        self == Self::FunAsr
+    }
+
+    pub(super) fn is_live_translate(self) -> bool {
+        matches!(
+            self,
+            Self::OpenAiLiveTranslate | Self::GeminiLiveTranslate | Self::QwenLiveTranslate
+        )
+    }
+
+    pub(super) fn replay_audio_on_reconnect(self) -> bool {
+        self != Self::OpenAiLiveTranslate
+    }
+
+    pub(super) fn closes_on_finish_event(self) -> bool {
+        self == Self::OpenAiLiveTranslate
+    }
+
+    pub(super) fn uses_padded_silence_finish(self) -> bool {
+        self == Self::GeminiLiveTranslate
+    }
+
+    pub(super) fn finish_drain_timeout(self) -> (std::time::Duration, bool) {
+        match self {
+            Self::QwenLiveTranslate => (std::time::Duration::from_secs(15), true),
+            Self::OpenAiLiveTranslate => (std::time::Duration::from_secs(5), false),
+            _ => (std::time::Duration::from_secs(3), false),
+        }
+    }
+
+    pub(super) fn propagates_finish_timeout(self) -> bool {
+        self == Self::OpenAiLiveTranslate
+    }
+
+    pub(super) fn requires_finish_confirmation(self) -> bool {
+        matches!(
+            self,
+            Self::Qwen | Self::FunAsr | Self::QwenLiveTranslate | Self::OpenAiLiveTranslate
+        )
+    }
+
+    pub(super) fn quota_error_code(self, detail: &str) -> Option<&'static str> {
+        matches!(
+            self,
+            Self::Qwen | Self::QwenLiveTranslate | Self::TokenPlan | Self::FunAsr
+        )
+        .then(|| crate::asr::quota_error_code(detail))
+        .flatten()
+    }
+
+    pub(super) fn wrap_quota_error(
+        self,
+        detail: String,
+        config: &AsrConfig,
+        profile: &ApiProfile,
+    ) -> String {
+        if matches!(
+            self,
+            Self::Qwen | Self::QwenLiveTranslate | Self::TokenPlan | Self::FunAsr
+        ) {
+            crate::asr::alibaba_quota::with_context(detail, config, profile)
+        } else {
+            detail
+        }
+    }
+
+    pub(super) fn connection_gate(
+        self,
+        config: &AsrConfig,
+        profile: &ApiProfile,
+    ) -> Option<std::sync::Arc<super::rate_limit::ConnectionGate>> {
+        (self == Self::QwenLiveTranslate)
+            .then(|| super::rate_limit::gate(config, profile))
+            .flatten()
+    }
+
     pub(super) fn free_tier_exhausted(self, value: &Value) -> bool {
         matches!(
             self,
@@ -198,11 +330,9 @@ impl Provider {
         }
         match self {
             Self::GeminiLiveTranslate => {
-                gemini_live_translate::poll(config, &mut state.gemini_translation)
+                gemini_live_translate::poll(config, state.gemini_translation())
             }
-            Self::OpenAiLiveTranslate => {
-                live_translation::poll(config, &mut state.live_translation)
-            }
+            Self::OpenAiLiveTranslate => live_translation::poll(config, state.openai_translation()),
             _ => None,
         }
     }
@@ -216,12 +346,12 @@ impl Provider {
             return None;
         }
         match self {
-            Self::QwenLiveTranslate => state.qwen_translation.finish(config),
+            Self::QwenLiveTranslate => state.qwen_translation().finish(config),
             Self::GeminiLiveTranslate => {
-                gemini_live_translate::finish(config, &mut state.gemini_translation)
+                gemini_live_translate::finish(config, state.gemini_translation())
             }
             Self::OpenAiLiveTranslate => {
-                live_translation::finish(config, &mut state.live_translation)
+                live_translation::finish(config, state.openai_translation())
             }
             _ => None,
         }
@@ -387,26 +517,21 @@ impl Provider {
         state: &mut NormalizationState,
     ) -> Result<Option<CloudEvent>, String> {
         if config.question_source {
-            return question_source::normalize_event(
-                self,
-                config,
-                value,
-                &mut state.question_source,
-            );
+            return question_source::normalize_event(self, config, value, state.question_source());
         }
         match self {
             Self::Qwen | Self::TokenPlan => qwen::normalize_event(config, value, state),
             Self::QwenLiveTranslate => {
-                qwen_live_translate::normalize_event(config, value, &mut state.qwen_translation)
+                qwen_live_translate::normalize_event(config, value, state.qwen_translation())
             }
             Self::FunAsr => fun_asr::normalize_event(config, value, state),
             Self::OpenAi => openai::normalize_event(config, value, state),
             Self::OpenAiLiveTranslate => {
-                openai_live_translate::normalize_event(config, value, &mut state.live_translation)
+                openai_live_translate::normalize_event(config, value, state.openai_translation())
             }
             Self::Gemini => gemini::normalize_event(config, value, state),
             Self::GeminiLiveTranslate => {
-                gemini_live_translate::normalize_event(config, value, &mut state.gemini_translation)
+                gemini_live_translate::normalize_event(config, value, state.gemini_translation())
             }
         }
     }
@@ -470,7 +595,7 @@ impl Provider {
         self,
         state: &mut NormalizationState,
     ) -> Result<Vec<CloudEvent>, String> {
-        question_source::finish(self, &mut state.question_source)
+        question_source::finish(self, state.question_source())
     }
 
     pub(super) fn connection_error(self, error: impl std::fmt::Display) -> String {

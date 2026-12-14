@@ -269,11 +269,10 @@ async fn real_managed_qwen_transcribes_both_channels_and_recovers_after_exit() {
         let recovered = runtime.reconnect(&connection).await.unwrap();
         assert_ne!(recovered.generation, connection.generation);
         assert_eq!(recovered.session, connection.session);
-        let result = crate::asr::openai_audio_transcriptions::transcribe_managed_qwen(
-            &recovered, "en", &samples,
-        )
-        .await
-        .unwrap();
+        let result =
+            crate::asr::qwen_local_asr::transcribe_managed_qwen(&recovered, "en", &samples)
+                .await
+                .unwrap();
         assert!(result.text.to_ascii_lowercase().contains("country"));
         runtime.stop().await.unwrap();
         assert!(runtime.connection().await.unwrap().is_none());

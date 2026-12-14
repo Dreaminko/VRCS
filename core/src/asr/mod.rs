@@ -6,6 +6,7 @@ mod migration;
 mod mimo;
 mod openai_audio_transcriptions;
 mod question;
+mod qwen_local_asr;
 mod qwen_models;
 mod qwen_runtime;
 mod qwen_runtime_download;
@@ -41,6 +42,10 @@ pub use session::{
 pub(crate) use session::{
     prepare_managed_qwen, spawn_cloud_recognition_session_with_context, spawn_managed_qwen_session,
 };
+pub(crate) fn quota_error_code(detail: &str) -> Option<&'static str> {
+    alibaba_quota::exhausted(detail).then_some(alibaba_quota::ERROR_CODE)
+}
+
 #[cfg(any(windows, target_os = "linux"))]
 pub(crate) use streaming::connection_rate_controlled;
 pub use streaming::{

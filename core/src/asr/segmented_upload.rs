@@ -10,12 +10,85 @@ use super::SharedAudio;
 use super::qwen_runtime::{QwenConnection, QwenRuntime};
 use super::runtime_context::AsrContextSource;
 use super::streaming::{CloudEvent, SegmentationMode};
-use super::{mimo, openai_audio_transcriptions};
+use super::{mimo, openai_audio_transcriptions, qwen_local_asr};
 
 const MAX_AUDIO_SECONDS: usize = 300;
 const MAX_AUDIO_SAMPLES: usize = 16_000 * MAX_AUDIO_SECONDS;
 const UPLOAD_QUEUE_CAPACITY: usize = 4;
 const EVENT_QUEUE_CAPACITY: usize = 32;
+
+#[derive(Clone, Copy)]
+enum SegmentedDriver {
+    OpenAiMultipart,
+    LocalQwen,
+    Mimo,
+}
+
+impl SegmentedDriver {
+    fn for_profile(profile: &ApiProfile) -> Self {
+        match profile.provider.as_str() {
+            crate::providers::MIMO_PROVIDER => Self::Mimo,
+            crate::providers::QWEN_LOCAL_PROVIDER => Self::LocalQwen,
+            _ => Self::OpenAiMultipart,
+        }
+    }
+
+    fn max_audio_samples(self) -> usize {
+        match self {
+            Self::Mimo => mimo::MAX_AUDIO_SAMPLES,
+            Self::OpenAiMultipart | Self::LocalQwen => MAX_AUDIO_SAMPLES,
+        }
+    }
+
+    fn http_client(self) -> reqwest::Client {
+        match self {
+            Self::LocalQwen => qwen_local_asr::http_client().clone(),
+            Self::OpenAiMultipart | Self::Mimo => crate::http_client(),
+        }
+    }
+
+    async fn transcribe(
+        self,
+        http: &reqwest::Client,
+        profile: &ApiProfile,
+        api_key: &str,
+        settings: &RecognitionServiceSettings,
+        language: &str,
+        samples: &[f32],
+        allow_empty: bool,
+    ) -> Result<super::transcription::Transcription, String> {
+        match self {
+            Self::Mimo => {
+                mimo::transcribe(
+                    http,
+                    profile,
+                    api_key,
+                    settings,
+                    language,
+                    samples,
+                    allow_empty,
+                )
+                .await
+            }
+            Self::LocalQwen => {
+                qwen_local_asr::transcribe(http, profile, api_key, settings, language, samples)
+                    .await
+            }
+            Self::OpenAiMultipart => {
+                openai_audio_transcriptions::transcribe_result_with_empty(
+                    http,
+                    profile,
+                    api_key,
+                    settings,
+                    language,
+                    samples,
+                    allow_empty,
+                )
+                .await
+            }
+        }
+    }
+}
 
 fn upload_gate(
     profile: &ApiProfile,
@@ -100,11 +173,8 @@ impl SegmentedUploadSession {
         language: String,
         context: Option<Box<(AsrContextSource, AsrConfig)>>,
     ) -> Self {
-        let max_audio_samples = if profile.provider == crate::providers::MIMO_PROVIDER {
-            mimo::MAX_AUDIO_SAMPLES
-        } else {
-            MAX_AUDIO_SAMPLES
-        };
+        let driver = SegmentedDriver::for_profile(&profile);
+        let max_audio_samples = driver.max_audio_samples();
         let (jobs_tx, jobs_rx) = mpsc::channel(UPLOAD_QUEUE_CAPACITY);
         let (events_tx, events_rx) = mpsc::channel(EVENT_QUEUE_CAPACITY);
         let priority = crate::work_priority::Context::current();
@@ -262,12 +332,11 @@ async fn run_worker(
     mut jobs: mpsc::Receiver<UploadJob>,
     events: mpsc::Sender<CloudEvent>,
 ) {
-    let http = match &target {
-        UploadTarget::Profile { profile, .. } => {
-            Some(openai_audio_transcriptions::http_client(profile))
-        }
+    let driver = match &target {
+        UploadTarget::Profile { profile, .. } => Some(SegmentedDriver::for_profile(profile)),
         UploadTarget::ManagedQwen { .. } => None,
     };
+    let http = driver.map(SegmentedDriver::http_client);
     while let Some(job) = jobs.recv().await {
         let mut echo_guard = None;
         let result = match &mut target {
@@ -301,8 +370,9 @@ async fn run_worker(
                         continue;
                     }
                 };
-                if profile.provider == crate::providers::MIMO_PROVIDER {
-                    mimo::transcribe(
+                driver
+                    .expect("profile driver exists")
+                    .transcribe(
                         http,
                         profile,
                         api_key,
@@ -312,18 +382,6 @@ async fn run_worker(
                         job.allow_empty,
                     )
                     .await
-                } else {
-                    openai_audio_transcriptions::transcribe_result_with_empty(
-                        http,
-                        profile,
-                        api_key,
-                        active_settings,
-                        &language,
-                        &job.samples,
-                        job.allow_empty,
-                    )
-                    .await
-                }
             }
             UploadTarget::ManagedQwen {
                 connection,
@@ -334,7 +392,7 @@ async fn run_worker(
                     Ok(_permit) => match runtime.reconnect(connection).await {
                         Ok(current) => {
                             *connection = current;
-                            let result = openai_audio_transcriptions::transcribe_managed_qwen(
+                            let result = qwen_local_asr::transcribe_managed_qwen(
                                 connection,
                                 &language,
                                 &job.samples,

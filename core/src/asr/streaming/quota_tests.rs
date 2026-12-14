@@ -114,6 +114,7 @@ async fn fun_asr_connection_test_checks_quota_after_sending_silence() {
             ..Default::default()
         };
         let probe = probe_fun_asr(
+            Provider::FunAsr,
             &mut client,
             &config,
             Some("test-task"),

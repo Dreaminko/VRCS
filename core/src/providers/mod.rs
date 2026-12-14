@@ -47,6 +47,10 @@ pub(crate) fn normalize_model_id<'a>(provider: &str, model: &'a str) -> &'a str 
         .map_or(model, |normalize| normalize(model))
 }
 
+pub(crate) fn allow_unverified_diagnostic_models(provider: &str) -> bool {
+    endpoint(provider).is_some_and(|spec| spec.allow_unverified_diagnostic_models)
+}
+
 pub const ALIBABA_PROVIDER: &str = "alibaba_cloud";
 pub const QWEN_AI_PROVIDER: &str = "qwen_ai";
 pub const QWEN_CLOUD_PROVIDER: &str = "qwen_cloud";

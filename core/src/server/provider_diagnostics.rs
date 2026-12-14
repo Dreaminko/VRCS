@@ -9,7 +9,7 @@ use crate::config::ApiProfile;
 use crate::llm::model_catalog::ModelCatalog;
 use crate::providers::{
     self, CAPABILITY_IMAGE_UNDERSTANDING, CAPABILITY_SPEECH_TO_TEXT, CAPABILITY_TEXT_GENERATION,
-    CAPABILITY_TEXT_TRANSLATION, GROQ_PROVIDER, ProviderServiceDefinition, ServiceAdapter,
+    CAPABILITY_TEXT_TRANSLATION, ProviderServiceDefinition, ServiceAdapter,
 };
 
 use super::cloud::{ensure_asr_profile_ready, profile_api_key, profile_not_found};
@@ -228,12 +228,8 @@ async fn test_recognition_service(
             asr::test_streaming_connection(config, &profile.id, Some(service.id))
                 .await
                 .map_err(|error| {
-                    if asr::alibaba_quota::exhausted(&error) {
-                        return api_error(
-                            StatusCode::SERVICE_UNAVAILABLE,
-                            asr::alibaba_quota::ERROR_CODE,
-                            error,
-                        );
+                    if let Some(code) = asr::quota_error_code(&error) {
+                        return api_error(StatusCode::SERVICE_UNAVAILABLE, code, error);
                     }
                     api_error(
                         StatusCode::SERVICE_UNAVAILABLE,
@@ -603,13 +599,7 @@ fn select_test_model(
             if !known_input
                 && recommendation == usize::MAX
                 && preferred != Some(model.as_str())
-                && !matches!(
-                    profile.provider.as_str(),
-                    GROQ_PROVIDER
-                        | providers::OPENAI_COMPATIBLE_PROVIDER
-                        | providers::LM_STUDIO_PROVIDER
-                        | providers::OLLAMA_PROVIDER
-                )
+                && !providers::allow_unverified_diagnostic_models(&profile.provider)
             {
                 return None;
             }
@@ -752,8 +742,9 @@ fn endpoint_error(code: &str) -> bool {
 mod tests {
     use super::*;
     use crate::providers::{
-        ALIBABA_TOKEN_PLAN_PROVIDER, DEEPSEEK_PROVIDER, GEMINI_PROVIDER, LM_STUDIO_PROVIDER,
-        OLLAMA_PROVIDER, OPENAI_COMPATIBLE_PROVIDER, OPENAI_PROVIDER, SERVICE_GROQ_TRANSCRIPTION,
+        ALIBABA_TOKEN_PLAN_PROVIDER, DEEPSEEK_PROVIDER, GEMINI_PROVIDER, GROQ_PROVIDER,
+        LM_STUDIO_PROVIDER, OLLAMA_PROVIDER, OPENAI_COMPATIBLE_PROVIDER, OPENAI_PROVIDER,
+        SERVICE_GROQ_TRANSCRIPTION,
     };
 
     fn select_listed_model(provider: &str, models: Vec<String>) -> Option<String> {

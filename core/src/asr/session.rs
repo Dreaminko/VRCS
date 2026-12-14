@@ -11,7 +11,7 @@ use super::qwen_runtime::{QwenConnection, QwenRuntime};
 use super::read_credential;
 use super::segmented_upload::SegmentedUploadSession;
 use super::streaming::{self, CloudEvent, SegmentationMode, StreamingSession};
-use super::{mimo, openai_audio_transcriptions};
+use super::{mimo, openai_audio_transcriptions, qwen_local_asr};
 
 pub enum CloudRecognitionSession {
     Realtime(StreamingSession),
@@ -269,7 +269,7 @@ pub async fn test_cloud_service(
             let samples = connection_test_audio();
             if resolved.service.adapter == ServiceAdapter::MimoTranscription {
                 return mimo::transcribe(
-                    &openai_audio_transcriptions::http_client(profile),
+                    &crate::http_client(),
                     profile,
                     &key,
                     settings,
@@ -280,8 +280,19 @@ pub async fn test_cloud_service(
                 .await
                 .map(|_| ());
             }
+            if profile.provider == providers::QWEN_LOCAL_PROVIDER {
+                return qwen_local_asr::test_connection(
+                    qwen_local_asr::http_client(),
+                    profile,
+                    &key,
+                    settings,
+                    language,
+                    &samples,
+                )
+                .await;
+            }
             openai_audio_transcriptions::test_connection(
-                &openai_audio_transcriptions::http_client(profile),
+                &crate::http_client(),
                 profile,
                 &key,
                 settings,

@@ -403,8 +403,9 @@ pub async fn test_streaming_connection(
     let provider = Provider::from_config(&test_config)?;
     let (mut socket, task_id) =
         connect_initialized(provider, &test_config, profile, 0.4, &key).await?;
-    let result = if provider == Provider::FunAsr {
+    let result = if provider.needs_silence_probe_on_test() {
         probe_fun_asr(
+            provider,
             &mut socket,
             &test_config,
             task_id.as_deref(),
@@ -424,17 +425,17 @@ pub async fn test_streaming_connection(
         )
         .await
     };
-    result.map_err(|detail| alibaba_quota::with_context(detail, &test_config, profile))
+    result.map_err(|detail| provider.wrap_quota_error(detail, &test_config, profile))
 }
 
 // DashScope can admit a task and check its quota only when it receives PCM.
 async fn probe_fun_asr(
+    provider: Provider,
     socket: &mut Socket,
     config: &AsrConfig,
     task_id: Option<&str>,
     timeout: Duration,
 ) -> Result<(), String> {
-    let provider = Provider::FunAsr;
     send_audio(provider, socket, &[0.0; 1600]).await?;
     tokio::time::timeout(
         timeout,
@@ -513,12 +514,12 @@ async fn run_with_reconnect_context(
     mut stop: watch::Receiver<bool>,
 ) {
     let report_failure = async |fallback: &'static str, detail: String| {
-        let exhausted = alibaba_quota::exhausted(&detail);
-        let permanent = exhausted || is_permanent_failure(&detail);
-        let (code, detail) = if exhausted {
+        let quota_code = provider.quota_error_code(&detail);
+        let permanent = quota_code.is_some() || is_permanent_failure(&detail);
+        let (code, detail) = if let Some(quota_code) = quota_code {
             (
-                alibaba_quota::ERROR_CODE,
-                alibaba_quota::with_context(detail, &base_config, &profile),
+                quota_code,
+                provider.wrap_quota_error(detail, &base_config, &profile),
             )
         } else {
             (fallback, detail)
@@ -539,7 +540,7 @@ async fn run_with_reconnect_context(
         .map(|prepared| prepared.asr_config.clone())
         .unwrap_or_else(|| base_config.clone());
     let mut context_rx = context_source.as_ref().map(|source| source.subscribe());
-    let quota = rate_limit::gate(&config, &profile);
+    let quota = provider.connection_gate(&config, &profile);
     let mut backoff = Duration::from_millis(500);
     let mut replay = VecDeque::new();
     let mut last_intra_refresh = None;
@@ -617,7 +618,7 @@ async fn run_with_reconnect_context(
                         Err(error) => {
                             if *stop.borrow()
                                 || !resume.has_capacity()
-                                || alibaba_quota::exhausted(&error)
+                                || provider.quota_error_code(&error).is_some()
                             {
                                 break Err(error);
                             }
@@ -739,7 +740,7 @@ async fn run_with_reconnect_context(
         task_id = next_task_id;
         backoff = Duration::from_millis(500);
         // OpenAI translation restarts from live speech rather than stale audio.
-        if provider != Provider::OpenAiLiveTranslate {
+        if provider.replay_audio_on_reconnect() {
             replay.extend(pending.into_inputs());
         }
     }
@@ -864,10 +865,8 @@ async fn run_session_buffered(
         },
     )
     .await;
-    if matches!(
-        provider,
-        Provider::OpenAiLiveTranslate | Provider::GeminiLiveTranslate | Provider::QwenLiveTranslate
-    ) && outcome.is_err()
+    if provider.is_live_translate()
+        && outcome.is_err()
         && let Some(event) = provider.finish_translation(config, &mut normalization)
     {
         let _ = events.send(event).await;
@@ -1093,14 +1092,14 @@ async fn run_session_inner(
                         )
                         .await
                         .map_err(|detail| {
-                            if alibaba_quota::exhausted(&detail) {
+                            if let Some(code) = provider.quota_error_code(&detail) {
                                 let detail = match active_profile(config) {
                                     Ok(profile) => {
-                                        alibaba_quota::with_context(detail, config, profile)
+                                        provider.wrap_quota_error(detail, config, profile)
                                     }
                                     Err(_) => detail,
                                 };
-                                format!("{}: {detail}", alibaba_quota::ERROR_CODE)
+                                format!("{code}: {detail}")
                             } else {
                                 detail
                             }
@@ -1145,7 +1144,7 @@ async fn run_session_inner(
                     tracing::info!("Gemini Live Translate received goAway; scheduling graceful resumption");
                     handoff_pending = Some(Instant::now());
                 }
-                if provider == Provider::OpenAiLiveTranslate && provider.is_finished(&value) {
+                if provider.closes_on_finish_event() && provider.is_finished(&value) {
                     if let Some(event) = provider.finish_translation(config, normalization) {
                         let _ = events.send(event).await;
                     }
@@ -1208,7 +1207,7 @@ async fn suspend_idle_session(
         pending_audio,
     );
     if let Err(error) = idle::collect_until(closing, audio, &mut resume).await {
-        if alibaba_quota::exhausted(&error) {
+        if provider.quota_error_code(&error).is_some() {
             return Err(error);
         }
         // A failed close must not discard speech captured for the next session.
@@ -1265,7 +1264,7 @@ async fn connect_initialized_with_resumption(
     key: &str,
     resumption_handle: Option<&str>,
 ) -> Result<(Socket, Option<String>), String> {
-    let quota = rate_limit::gate(config, profile);
+    let quota = provider.connection_gate(config, profile);
     if let Some(quota) = &quota {
         quota.acquire().await?;
     }
@@ -1286,7 +1285,7 @@ async fn connect_initialized_with_resumption(
         }
         Err(error) => Err(error),
     }
-    .map_err(|detail| alibaba_quota::with_context(detail, config, profile));
+    .map_err(|detail| provider.wrap_quota_error(detail, config, profile));
     if let (Some(quota), Err(detail)) = (&quota, &result) {
         quota.failed(detail);
     }
@@ -1498,13 +1497,7 @@ async fn finish_confirmed(
     state: &mut NormalizationState,
     events: Option<&mpsc::Sender<CloudEvent>>,
 ) -> Result<(), String> {
-    if !matches!(
-        provider,
-        Provider::Qwen
-            | Provider::FunAsr
-            | Provider::QwenLiveTranslate
-            | Provider::OpenAiLiveTranslate
-    ) {
+    if !provider.requires_finish_confirmation() {
         return Err("Unsupported recognition completion protocol".into());
     }
     let message = provider
@@ -1572,7 +1565,7 @@ async fn finish_aligned(
     events: &mpsc::Sender<CloudEvent>,
     had_audio: bool,
 ) -> Result<(), String> {
-    if provider == Provider::GeminiLiveTranslate {
+    if provider.uses_padded_silence_finish() {
         let mut socket_closed = false;
         if had_audio {
             let mut silent_frames = 0usize;
@@ -1677,27 +1670,19 @@ async fn finish_aligned(
     if let Some(message) = provider.finish_message(task_id) {
         send_ws_message(socket, message, "Failed to close cloud recognition session").await?;
     }
-    // Qwen can continue generating several speaker segments after finish.
-    // Give each progress event time to arrive, with a bounded total drain.
-    let qwen_drain = provider == Provider::QwenLiveTranslate;
-    let deadline = tokio::time::sleep(Duration::from_secs(if qwen_drain {
-        15
-    } else if provider == Provider::OpenAiLiveTranslate {
-        5
-    } else {
-        3
-    }));
+    let (step_timeout, progressive_drain) = provider.finish_drain_timeout();
+    let deadline = tokio::time::sleep(step_timeout);
     tokio::pin!(deadline);
     let total_deadline = tokio::time::sleep(Duration::from_secs(60));
     tokio::pin!(total_deadline);
     let outcome = loop {
         tokio::select! {
-            _ = &mut total_deadline, if qwen_drain => break Err("Timed out draining Qwen translation results".to_owned()),
+            _ = &mut total_deadline, if progressive_drain => break Err("Timed out draining Qwen translation results".to_owned()),
             _ = &mut deadline => break Err("Timed out waiting for cloud recognition to finish".to_owned()),
             message = receive_event(provider, socket) => {
                 let value = match message { Ok(value) => value, Err(error) => break Err(error) };
-                if qwen_drain {
-                    deadline.as_mut().reset(tokio::time::Instant::now() + Duration::from_secs(15));
+                if progressive_drain {
+                    deadline.as_mut().reset(tokio::time::Instant::now() + step_timeout);
                 }
                 let finished = provider.is_finished(&value);
                 match provider.normalize_event(config, &value, state) {
@@ -1714,10 +1699,10 @@ async fn finish_aligned(
     if let Some(event) = provider.finish_translation(config, state) {
         let _ = events.send(event).await;
     }
-    if provider == Provider::OpenAiLiveTranslate
+    if provider.propagates_finish_timeout()
         || outcome
             .as_ref()
-            .is_err_and(|err| alibaba_quota::exhausted(err))
+            .is_err_and(|err| provider.quota_error_code(err).is_some())
     {
         outcome
     } else {
@@ -1837,7 +1822,7 @@ mod tests {
             .unwrap();
             let task = tokio::spawn(async move {
                 let mut config = translation_config();
-                if provider == Provider::GeminiLiveTranslate {
+                if provider.uses_padded_silence_finish() {
                     config.backend = crate::providers::SERVICE_GEMINI_LIVE_TRANSLATE.into();
                 }
                 run_session(
@@ -2797,7 +2782,7 @@ mod tests {
         for provider in [Provider::OpenAiLiveTranslate, Provider::GeminiLiveTranslate] {
             let (mut client, mut server) = socket_pair().await;
             let mut config = translation_config();
-            if provider == Provider::GeminiLiveTranslate {
+            if provider.uses_padded_silence_finish() {
                 config.backend = providers::SERVICE_GEMINI_LIVE_TRANSLATE.into();
             }
             let (_audio_tx, mut audio_rx) = mpsc::channel(4);
