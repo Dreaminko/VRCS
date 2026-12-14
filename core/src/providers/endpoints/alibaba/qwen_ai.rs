@@ -21,6 +21,7 @@ const QWEN_AI_SERVICES: &[ProviderServiceDefinition] = &[
 
 pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
     diagnostic_models: ALIBABA_DIAGNOSTIC_MODELS,
+    llm: &super::chat::QWEN_PLATFORM_HOOKS,
     ..EndpointSpec::base(
         QWEN_AI_PROVIDER,
         "千问AI平台",

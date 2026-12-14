@@ -171,68 +171,10 @@ impl ModelDetails {
     }
 
     pub fn from_native(entry: &Value, provider: &str) -> Self {
-        let mut details = Self::default();
-        match provider {
-            "mimo" => {
-                // /models returns IDs only. Capabilities come from the native model guide.
-                // https://mimo.mi.com/docs/zh-CN/quick-start/summary/model
-                let model = entry.get("id").and_then(Value::as_str).unwrap_or_default();
-                if crate::providers::MIMO_CHAT_MODELS.contains(&model) {
-                    details.input_modalities = vec!["text".into(), "image".into()];
-                    details.output_modalities = vec!["text".into()];
-                    details.context_tokens = Some(1_048_576);
-                    details.max_output_tokens = Some(131_072);
-                } else if model == "mimo-v2.5-asr" {
-                    details.input_modalities = vec!["audio".into()];
-                    details.output_modalities = vec!["text".into()];
-                }
-            }
-            "gemini" => {
-                details.context_tokens = positive_limit(entry.get("inputTokenLimit"));
-                details.max_output_tokens = positive_limit(entry.get("outputTokenLimit"));
-            }
-            "groq" => {
-                details.context_tokens = positive_limit(entry.get("context_window"));
-                details.max_output_tokens = positive_limit(entry.get("max_completion_tokens"));
-            }
-            "deepseek" => {
-                details.context_tokens = positive_limit(entry.get("context_window"));
-                details.max_output_tokens = positive_limit(entry.get("max_output_tokens"));
-                details.input_modalities = modalities(entry.get("input_modalities"));
-                details.output_modalities = modalities(entry.get("output_modalities"));
-                let efforts = modalities(entry.pointer("/effort/supported_levels"));
-                if !efforts.is_empty() {
-                    let default = entry
-                        .pointer("/effort/default_level")
-                        .and_then(Value::as_str)
-                        .filter(|level| efforts.iter().any(|effort| effort == level))
-                        .map(str::to_owned);
-                    details.reasoning = Some(ReasoningOptions {
-                        supported: Some(true),
-                        mandatory: Some(false),
-                        default_effort: default,
-                        controls: vec![
-                            ReasoningControl::Toggle,
-                            ReasoningControl::Effort {
-                                values: efforts.clone(),
-                            },
-                        ],
-                        supported_efforts: Some(efforts),
-                        can_disable: Some(true),
-                        ..Default::default()
-                    });
-                }
-            }
-            "openai"
-                if entry
-                    .get("shutdown_date")
-                    .and_then(Value::as_str)
-                    .is_some_and(|date| !date.is_empty()) =>
-            {
-                details.status = Some("deprecated".into())
-            }
-            _ => {}
-        }
+        let hooks = crate::providers::llm_hooks(provider);
+        let mut details = hooks
+            .parse_native_model_details
+            .map_or_else(Self::default, |parse| parse(entry));
         for (field, known) in [
             ("context_tokens", details.context_tokens.is_some()),
             ("max_output_tokens", details.max_output_tokens.is_some()),
@@ -242,15 +184,9 @@ impl ModelDetails {
             ("status", details.status.is_some()),
         ] {
             if known {
-                details.field_sources.insert(
-                    field.into(),
-                    if provider == "mimo" {
-                        "builtin"
-                    } else {
-                        "provider_api"
-                    }
-                    .into(),
-                );
+                details
+                    .field_sources
+                    .insert(field.into(), hooks.native_facts_source.into());
             }
         }
         details
@@ -258,19 +194,16 @@ impl ModelDetails {
 
     /// Apply public metadata only to protocols implemented by VRCS.
     pub fn apply_request(&self, body: &mut Value, provider: &str, enabled: bool) {
-        let output_key = match provider {
-            "gemini" => "/generationConfig/maxOutputTokens",
-            "openai" => "/max_output_tokens",
-            "mimo" => "/max_completion_tokens",
-            _ => "/max_tokens",
-        };
+        let hooks = crate::providers::llm_hooks(provider);
         if (!self.stale
             || self
                 .field_sources
                 .get("max_output_tokens")
                 .is_some_and(|s| s == "provider_api"))
-            && let (Some(limit), Some(value)) =
-                (self.max_output_tokens, body.pointer_mut(output_key))
+            && let (Some(limit), Some(value)) = (
+                self.max_output_tokens,
+                body.pointer_mut(hooks.output_limit_pointer),
+            )
             && let Some(current) = value.as_u64()
         {
             *value = json!(current.min(limit as u64));
@@ -282,7 +215,7 @@ impl ModelDetails {
                     .get("temperature")
                     .is_some_and(|s| s == "provider_api"))
         {
-            let target = if provider == "gemini" {
+            let target = if hooks.output_limit_pointer.starts_with("/generationConfig/") {
                 &mut body["generationConfig"]
             } else {
                 &mut *body
@@ -303,43 +236,18 @@ impl ModelDetails {
             return;
         };
         if options.supported == Some(false) {
-            match provider {
-                "openai" => {
-                    if let Some(fields) = body.as_object_mut() {
-                        fields.remove("reasoning");
-                    }
+            let target = if hooks.output_limit_pointer.starts_with("/generationConfig/") {
+                &mut body["generationConfig"]
+            } else {
+                &mut *body
+            };
+            if let Some(fields) = target.as_object_mut() {
+                for field in hooks.reasoning.strip_when_unsupported {
+                    fields.remove(*field);
                 }
-                "gemini" => {
-                    if let Some(fields) = body["generationConfig"].as_object_mut() {
-                        fields.remove("thinkingConfig");
-                    }
-                }
-                "deepseek" | "groq" | "alibaba_cloud" | "alibaba_token_plan" => {
-                    if let Some(fields) = body.as_object_mut() {
-                        for field in [
-                            "thinking",
-                            "enable_thinking",
-                            "reasoning_effort",
-                            "include_reasoning",
-                            "reasoning_format",
-                        ] {
-                            fields.remove(field);
-                        }
-                    }
-                }
-                _ => {}
             }
             return;
         }
-        let has_toggle = (!self.stale
-            || self
-                .field_sources
-                .get("reasoning.controls")
-                .is_none_or(|s| s != "models_dev"))
-            && options
-                .controls
-                .iter()
-                .any(|control| matches!(control, ReasoningControl::Toggle));
         let efforts = options.supported_efforts.as_deref().filter(|_| {
             !self.stale
                 || self
@@ -360,53 +268,36 @@ impl ModelDetails {
             order
                 .iter()
                 .find(|candidate| {
-                    let mapped = match provider {
-                        "gemini" => ["minimal", "low", "medium", "high"].contains(candidate),
-                        "groq" => ["none", "default", "low", "medium", "high"].contains(candidate),
-                        _ => true,
-                    };
+                    let mapped = hooks
+                        .reasoning
+                        .allowed_catalog_efforts
+                        .is_none_or(|allowed| allowed.contains(candidate));
                     mapped && values.iter().any(|value| value == **candidate)
                 })
                 .copied()
         });
-        match provider {
-            "openai" if effort.is_some() => {
-                body["reasoning"] = json!({"effort": effort});
+        let has_toggle = (!self.stale
+            || self
+                .field_sources
+                .get("reasoning.controls")
+                .is_none_or(|s| s != "models_dev"))
+            && options
+                .controls
+                .iter()
+                .any(|control| matches!(control, ReasoningControl::Toggle));
+        if let Some(apply) = hooks.apply_catalog_reasoning {
+            let mut filtered = options.clone();
+            if !has_toggle {
+                filtered
+                    .controls
+                    .retain(|control| !matches!(control, ReasoningControl::Toggle));
             }
-            "gemini" if effort.is_some() => {
-                body["generationConfig"]["thinkingConfig"] = json!({"thinkingLevel": effort});
-            }
-            "alibaba_cloud" | "alibaba_token_plan" if options.mandatory == Some(true) => {
-                if let Some(fields) = body.as_object_mut() {
-                    fields.remove("enable_thinking");
-                }
-            }
-            "deepseek" if options.mandatory == Some(true) => {
-                body["thinking"] = json!({"type": "enabled"});
-                if effort.is_some() {
-                    body["reasoning_effort"] = json!(effort);
-                }
-            }
-            "alibaba_cloud" | "alibaba_token_plan"
-                if has_toggle && options.mandatory != Some(true) =>
-            {
-                body["enable_thinking"] = json!(enabled);
-            }
-            "deepseek" if has_toggle && options.mandatory != Some(true) => {
-                body["thinking"] = json!({"type": if enabled {"enabled"} else {"disabled"}});
-                if enabled && effort.is_some() {
-                    body["reasoning_effort"] = json!(effort);
-                }
-            }
-            "groq" if effort.is_some() => {
-                body["reasoning_effort"] = json!(effort);
-            }
-            _ => {}
+            apply(body, &filtered, enabled, effort);
         }
     }
 }
 
-pub(super) fn modalities(value: Option<&Value>) -> Vec<String> {
+pub(crate) fn modalities(value: Option<&Value>) -> Vec<String> {
     value
         .and_then(Value::as_array)
         .filter(|values| values.iter().all(Value::is_string))
@@ -417,7 +308,7 @@ pub(super) fn modalities(value: Option<&Value>) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn positive_limit(value: Option<&Value>) -> Option<u32> {
+pub(crate) fn positive_limit(value: Option<&Value>) -> Option<u32> {
     value
         .and_then(Value::as_u64)
         .and_then(|value| u32::try_from(value).ok())
@@ -659,5 +550,25 @@ mod tests {
         let mut body = json!({"enable_thinking": true});
         direct.apply_request(&mut body, "alibaba_cloud", true);
         assert!(body.get("enable_thinking").is_none());
+    }
+
+    #[test]
+    fn index_translate_native_catalog_extracts_modalities_and_limits() {
+        let entry = json!({
+            "id": "Index-Translate-35B-A3B",
+            "input_modalities": ["text", "image"],
+            "output_modalities": ["text"],
+            "context_length": 24576,
+            "max_output_tokens": 4096,
+        });
+        let details = ModelDetails::from_native(&entry, "index_translate");
+        assert_eq!(details.input_modalities, ["text", "image"]);
+        assert_eq!(details.output_modalities, ["text"]);
+        assert_eq!(details.context_tokens, Some(24576));
+        assert_eq!(details.max_output_tokens, Some(4096));
+        assert_eq!(details.field_sources["input_modalities"], "provider_api");
+        assert_eq!(details.field_sources["output_modalities"], "provider_api");
+        assert_eq!(details.field_sources["context_tokens"], "provider_api");
+        assert_eq!(details.field_sources["max_output_tokens"], "provider_api");
     }
 }

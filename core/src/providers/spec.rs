@@ -1,4 +1,6 @@
-use crate::config::{ApiAuthMode, ApiProfile};
+use crate::config::{ApiAuthMode, ApiProfile, ReasoningSetting};
+use crate::llm::LlmError;
+use crate::llm::model_catalog::{ModelDetails, ReasoningOptions};
 
 use super::validation::ProfileValidationError;
 use super::{
@@ -7,6 +9,111 @@ use super::{
     ProviderConnectionDefinition, ProviderPreset, ProviderServiceDefinition,
     RecognitionLanguageSupport, RecognitionTransport, ServiceAdapter, SupportLevel,
 };
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ThinkingControl {
+    Unsupported,
+    HideOnly,
+    DisableSupported,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EffortWireStyle {
+    ReasoningEffortField,
+    OpenAiReasoningObject,
+    OpenRouterReasoning,
+    GeminiThinkingLevel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BudgetWireStyle {
+    None,
+    ThinkingBudgetField,
+    OpenRouterMaxTokens,
+    GeminiThinkingBudget,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ReasoningProtocol {
+    pub supports_explicit_control: bool,
+    pub requires_provider_api_source: bool,
+    pub supports_dynamic_budget: bool,
+    pub effort_wire: EffortWireStyle,
+    pub budget_wire: BudgetWireStyle,
+    pub allowed_catalog_efforts: Option<&'static [&'static str]>,
+    pub strip_when_unsupported: &'static [&'static str],
+}
+
+impl ReasoningProtocol {
+    pub(crate) const NONE: Self = Self {
+        supports_explicit_control: false,
+        requires_provider_api_source: false,
+        supports_dynamic_budget: false,
+        effort_wire: EffortWireStyle::ReasoningEffortField,
+        budget_wire: BudgetWireStyle::None,
+        allowed_catalog_efforts: None,
+        strip_when_unsupported: &[],
+    };
+}
+
+#[derive(Clone, Copy)]
+#[allow(dead_code)]
+pub(crate) struct LlmHooks {
+    pub max_tokens_field: &'static str,
+    pub output_limit_pointer: &'static str,
+    pub user_agent: Option<&'static str>,
+    pub uses_native_model_catalog: bool,
+    pub native_facts_source: &'static str,
+    pub reasoning: ReasoningProtocol,
+    pub parse_native_model_details: Option<fn(&serde_json::Value) -> ModelDetails>,
+    pub builtin_reasoning_options: Option<fn(&str) -> Option<ReasoningOptions>>,
+    pub thinking_control: Option<fn(&str) -> ThinkingControl>,
+    pub apply_chat_reasoning: Option<fn(&mut serde_json::Value, &str, bool, bool)>,
+    pub apply_catalog_reasoning:
+        Option<fn(&mut serde_json::Value, &ReasoningOptions, bool, Option<&str>)>,
+    pub should_filter_inline_reasoning: Option<fn(&str) -> bool>,
+    pub check_request_size: Option<fn(&str, &serde_json::Value) -> Result<(), String>>,
+    pub classify_http_error: Option<
+        fn(reqwest::StatusCode, &serde_json::Value, Option<std::time::Duration>, &mut LlmError),
+    >,
+    pub post_explicit_reasoning:
+        Option<fn(&mut serde_json::Value, &ReasoningSetting, &ReasoningOptions, bool, bool)>,
+}
+
+impl LlmHooks {
+    pub(crate) const DEFAULT: Self = Self {
+        max_tokens_field: "max_tokens",
+        output_limit_pointer: "/max_tokens",
+        user_agent: None,
+        uses_native_model_catalog: false,
+        native_facts_source: "provider_api",
+        reasoning: ReasoningProtocol::NONE,
+        parse_native_model_details: None,
+        builtin_reasoning_options: None,
+        thinking_control: None,
+        apply_chat_reasoning: None,
+        apply_catalog_reasoning: None,
+        should_filter_inline_reasoning: None,
+        check_request_size: None,
+        classify_http_error: None,
+        post_explicit_reasoning: None,
+    };
+}
+
+pub(crate) fn effort_reasoning_options(efforts: &[&str], can_disable: bool) -> ReasoningOptions {
+    let values = efforts
+        .iter()
+        .map(|value| (*value).to_owned())
+        .collect::<Vec<_>>();
+    ReasoningOptions {
+        supported: Some(true),
+        mandatory: Some(!can_disable),
+        can_disable: Some(can_disable),
+        supported_efforts: Some(values.clone()),
+        controls: vec![crate::llm::model_catalog::ReasoningControl::Effort { values }],
+        ..Default::default()
+    }
+}
 
 pub(crate) const TEXT_CAPABILITIES: &[&str] =
     &[CAPABILITY_TEXT_GENERATION, CAPABILITY_TEXT_TRANSLATION];
@@ -78,6 +185,8 @@ pub(crate) struct EndpointSpec {
     pub filter_service_model: Option<fn(&ProviderServiceDefinition, &str) -> bool>,
     pub models_dev_provider: Option<fn(&ApiProfile) -> Option<&'static str>>,
     pub normalize_model_id: Option<fn(&str) -> &str>,
+    pub resolve_chat_base_url: Option<fn(&ApiProfile) -> Result<String, String>>,
+    pub llm: &'static LlmHooks,
 }
 
 impl EndpointSpec {
@@ -112,8 +221,26 @@ impl EndpointSpec {
             filter_service_model: None,
             models_dev_provider: None,
             normalize_model_id: None,
+            resolve_chat_base_url: None,
+            llm: &LlmHooks::DEFAULT,
         }
     }
+}
+
+pub(crate) fn check_max_serialized_body(
+    body: &serde_json::Value,
+    max_bytes: usize,
+    limit_name: &str,
+) -> Result<(), String> {
+    let bytes = serde_json::to_vec(body)
+        .map_err(|error| format!("Could not serialize {limit_name}: {error}"))?;
+    if bytes.len() > max_bytes {
+        return Err(format!(
+            "{limit_name} exceeds the serialized JSON body limit: {} bytes > {max_bytes} bytes. Reduce the image or prompt size; this request cannot be retried unchanged.",
+            bytes.len()
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) const fn connection(

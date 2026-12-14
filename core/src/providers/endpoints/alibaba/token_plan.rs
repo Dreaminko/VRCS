@@ -41,6 +41,7 @@ const ALIBABA_TOKEN_PLAN_SERVICES: &[ProviderServiceDefinition] = &[
 pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
     diagnostic_models: ALIBABA_DIAGNOSTIC_MODELS,
     models_dev_provider: Some(models_dev_provider),
+    llm: &super::chat::TOKEN_PLAN_HOOKS,
     ..EndpointSpec::base(
         ALIBABA_TOKEN_PLAN_PROVIDER,
         "Alibaba Cloud Token Plan",

@@ -1,7 +1,13 @@
-use crate::config::{ApiAuthMode, ApiProfile};
+use reqwest::StatusCode;
+use serde_json::Value;
+
+use crate::config::{ApiAuthMode, ApiProfile, ReasoningSetting};
+use crate::llm::LlmError;
+use crate::llm::model_catalog::ReasoningOptions;
 
 use super::super::spec::{
-    EndpointSpec, RecognitionServiceSpec, SHARED_PURPOSES, connection, multimodal_service,
+    BudgetWireStyle, EffortWireStyle, EndpointSpec, LlmHooks, ReasoningProtocol,
+    RecognitionServiceSpec, SHARED_PURPOSES, connection, multimodal_service,
     recognition_service_definition,
 };
 use super::super::{
@@ -49,9 +55,25 @@ const OPENROUTER_SERVICES: &[ProviderServiceDefinition] = &[
     },
 ];
 
+const LLM_HOOKS: LlmHooks = LlmHooks {
+    reasoning: ReasoningProtocol {
+        supports_explicit_control: true,
+        requires_provider_api_source: true,
+        supports_dynamic_budget: false,
+        effort_wire: EffortWireStyle::OpenRouterReasoning,
+        budget_wire: BudgetWireStyle::OpenRouterMaxTokens,
+        allowed_catalog_efforts: None,
+        strip_when_unsupported: &[],
+    },
+    classify_http_error: Some(classify_http_error),
+    post_explicit_reasoning: Some(post_explicit_reasoning),
+    ..LlmHooks::DEFAULT
+};
+
 pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
     diagnostic_models: OPENROUTER_DIAGNOSTIC_MODELS,
     models_dev_provider: Some(models_dev_provider),
+    llm: &LLM_HOOKS,
     ..EndpointSpec::base(
         OPENROUTER_PROVIDER,
         "OpenRouter",
@@ -70,4 +92,34 @@ pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
 
 fn models_dev_provider(_: &ApiProfile) -> Option<&'static str> {
     Some("openrouter")
+}
+
+pub(crate) fn classify_http_error(
+    status: StatusCode,
+    value: &Value,
+    retry_after: Option<std::time::Duration>,
+    error: &mut LlmError,
+) {
+    if status == StatusCode::PAYMENT_REQUIRED
+        && retry_after.is_some()
+        && value
+            .pointer("/error/metadata/limit_source")
+            .and_then(Value::as_str)
+            == Some("openrouter_in_flight_budget")
+    {
+        error.code = "llm.provider_unavailable";
+        error.retryable = true;
+    }
+}
+
+fn post_explicit_reasoning(
+    body: &mut Value,
+    _setting: &ReasoningSetting,
+    _options: &ReasoningOptions,
+    _has_toggle: bool,
+    _can_disable: bool,
+) {
+    if let Some(fields) = body.as_object_mut() {
+        fields.remove("reasoning_effort");
+    }
 }

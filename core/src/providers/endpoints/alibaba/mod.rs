@@ -1,3 +1,4 @@
+pub mod chat;
 pub mod model_studio;
 pub mod qwen_ai;
 pub mod qwen_cloud;

@@ -79,7 +79,12 @@ async fn fetch_catalog_for_output(
         .map_err(http::network_error)?;
     let status = response.status();
     if !status.is_success() {
-        return Err(http::response_status_error(response, status).await);
+        return Err(http::response_status_error_for_provider(
+            response,
+            status,
+            Some(&profile.provider),
+        )
+        .await);
     }
     let value = response.json().await.map_err(http::invalid_response)?;
     let catalog = parse_catalog_for_output(&value, output);

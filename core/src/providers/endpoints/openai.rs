@@ -1,7 +1,11 @@
+use serde_json::{Value, json};
+
 use crate::config::{ApiAuthMode, ApiProfile};
+use crate::llm::model_catalog::{ModelDetails, ReasoningOptions};
 
 use super::super::spec::{
-    EndpointSpec, RecognitionServiceSpec, SHARED_PURPOSES, connection, multimodal_service,
+    BudgetWireStyle, EffortWireStyle, LlmHooks, ReasoningProtocol, RecognitionServiceSpec,
+    SHARED_PURPOSES, connection, effort_reasoning_options, multimodal_service,
     recognition_service_definition,
 };
 use super::super::{
@@ -54,10 +58,29 @@ const OPENAI_SERVICES: &[ProviderServiceDefinition] = &[
     ),
 ];
 
-pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
+const LLM_HOOKS: LlmHooks = LlmHooks {
+    max_tokens_field: "max_output_tokens",
+    output_limit_pointer: "/max_output_tokens",
+    reasoning: ReasoningProtocol {
+        supports_explicit_control: true,
+        requires_provider_api_source: false,
+        supports_dynamic_budget: false,
+        effort_wire: EffortWireStyle::OpenAiReasoningObject,
+        budget_wire: BudgetWireStyle::None,
+        allowed_catalog_efforts: None,
+        strip_when_unsupported: &["reasoning"],
+    },
+    parse_native_model_details: Some(parse_native_model_details),
+    builtin_reasoning_options: Some(builtin_reasoning_options),
+    apply_catalog_reasoning: Some(apply_catalog_reasoning),
+    ..LlmHooks::DEFAULT
+};
+
+pub(crate) const ENDPOINT: super::super::spec::EndpointSpec = super::super::spec::EndpointSpec {
     diagnostic_models: OPENAI_DIAGNOSTIC_MODELS,
     models_dev_provider: Some(models_dev_provider),
-    ..EndpointSpec::base(
+    llm: &LLM_HOOKS,
+    ..super::super::spec::EndpointSpec::base(
         OPENAI_PROVIDER,
         "OpenAI",
         ProviderCategory::CloudProvider,
@@ -75,6 +98,64 @@ pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
 
 fn models_dev_provider(_: &ApiProfile) -> Option<&'static str> {
     Some("openai")
+}
+
+fn parse_native_model_details(entry: &Value) -> ModelDetails {
+    let mut details = ModelDetails::default();
+    if entry
+        .get("shutdown_date")
+        .and_then(Value::as_str)
+        .is_some_and(|date| !date.is_empty())
+    {
+        details.status = Some("deprecated".into());
+    }
+    details
+}
+
+fn builtin_reasoning_options(model: &str) -> Option<ReasoningOptions> {
+    let matches = |families: &[&str]| {
+        families.iter().any(|family| {
+            model == *family
+                || model
+                    .strip_prefix(*family)
+                    .and_then(|suffix| suffix.strip_prefix('-'))
+                    .is_some_and(|date| {
+                        date.len() == 10
+                            && chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+                    })
+        })
+    };
+    let efforts: &[&str] = if matches(&["gpt-5", "gpt-5-mini", "gpt-5-nano"]) {
+        &["minimal", "low", "medium", "high"]
+    } else if matches(&["gpt-5.1"]) {
+        &["none", "low", "medium", "high"]
+    } else if matches(&[
+        "gpt-5.2",
+        "gpt-5.4",
+        "gpt-5.4-mini",
+        "gpt-5.4-nano",
+        "gpt-5.5",
+    ]) {
+        &["none", "low", "medium", "high", "xhigh"]
+    } else if matches(&["gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]) {
+        &["none", "low", "medium", "high", "xhigh", "max"]
+    } else if matches(&["gpt-5.2-pro", "gpt-5.4-pro", "gpt-5.5-pro"]) {
+        &["medium", "high", "xhigh"]
+    } else {
+        return None;
+    };
+    Some(effort_reasoning_options(efforts, efforts.contains(&"none")))
+}
+
+fn apply_catalog_reasoning(
+    body: &mut Value,
+    _options: &ReasoningOptions,
+    _enabled: bool,
+    effort: Option<&str>,
+) {
+    if let Some(effort) = effort {
+        body["reasoning"] = json!({"effort": effort});
+    }
 }
 
 pub fn openai_translation_language(language: &str) -> Result<&str, String> {

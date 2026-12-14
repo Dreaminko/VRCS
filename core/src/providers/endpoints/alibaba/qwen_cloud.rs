@@ -98,6 +98,7 @@ pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
     diagnostic_models: ALIBABA_DIAGNOSTIC_MODELS,
     validate_profile: Some(validate_profile),
     resolve_base_url: Some(resolve_base_url),
+    llm: &super::chat::QWEN_PLATFORM_HOOKS,
     ..EndpointSpec::base(
         QWEN_CLOUD_PROVIDER,
         "QwenCloud",

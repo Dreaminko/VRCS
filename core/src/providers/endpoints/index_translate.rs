@@ -1,6 +1,11 @@
-use crate::config::ApiAuthMode;
+use serde_json::{Value, json};
 
-use super::super::spec::{EndpointSpec, LLM_PURPOSES, TRANSLATION_CAPABILITY, connection};
+use crate::config::ApiAuthMode;
+use crate::llm::model_catalog::{ModelDetails, modalities, positive_limit};
+
+use super::super::spec::{
+    EndpointSpec, LLM_PURPOSES, LlmHooks, TRANSLATION_CAPABILITY, connection,
+};
 use super::super::{
     BaseUrlPolicy, INDEX_TRANSLATE_PROVIDER, OpenAiProtocolBehavior, ProviderCategory,
     ProviderServiceDefinition, RecognitionLanguageSupport, ServiceAdapter, SupportLevel,
@@ -33,10 +38,20 @@ const INDEX_TRANSLATE_SERVICES: &[ProviderServiceDefinition] = &[ProviderService
     min_silence_seconds: 0.1,
 }];
 
+const LLM_HOOKS: LlmHooks = LlmHooks {
+    user_agent: Some("Index-Translate-Client/1.0"),
+    uses_native_model_catalog: true,
+    parse_native_model_details: Some(parse_native_model_details),
+    apply_chat_reasoning: Some(apply_chat_reasoning),
+    should_filter_inline_reasoning: Some(should_filter_inline_reasoning),
+    ..LlmHooks::DEFAULT
+};
+
 pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
     default_timeout_ms: 15_000,
     diagnostic_models: INDEX_TRANSLATE_MODELS,
     filter_service_model: Some(filter_service_model),
+    llm: &LLM_HOOKS,
     ..EndpointSpec::base(
         INDEX_TRANSLATE_PROVIDER,
         "Index-Translate",
@@ -52,6 +67,41 @@ pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
         LLM_PURPOSES,
     )
 };
+
+fn parse_native_model_details(entry: &Value) -> ModelDetails {
+    ModelDetails {
+        input_modalities: modalities(
+            entry
+                .get("input_modalities")
+                .or_else(|| entry.pointer("/architecture/input_modalities")),
+        ),
+        output_modalities: modalities(
+            entry
+                .get("output_modalities")
+                .or_else(|| entry.pointer("/architecture/output_modalities")),
+        ),
+        context_tokens: positive_limit(
+            entry
+                .get("context_length")
+                .or_else(|| entry.get("max_context_length")),
+        ),
+        max_output_tokens: positive_limit(
+            entry
+                .get("max_output_tokens")
+                .or_else(|| entry.get("max_tokens")),
+        ),
+        ..Default::default()
+    }
+}
+
+fn apply_chat_reasoning(body: &mut Value, _model: &str, _enabled: bool, _stream: bool) {
+    body["chat_template_kwargs"] = json!({ "enable_thinking": false });
+    body["temperature"] = json!(0.0);
+}
+
+fn should_filter_inline_reasoning(_model: &str) -> bool {
+    true
+}
 
 fn filter_service_model(_service: &ProviderServiceDefinition, model: &str) -> bool {
     let normalized = model.to_ascii_lowercase();

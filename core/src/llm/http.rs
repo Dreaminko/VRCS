@@ -89,29 +89,27 @@ pub(super) fn max_serialized_body(
     max_bytes: usize,
     limit_name: &str,
 ) -> Result<(), LlmError> {
-    let bytes = serde_json::to_vec(body).map_err(|error| LlmError {
-        code: "llm.request_failed",
-        detail: format!("Could not serialize {limit_name}: {error}"),
-        retryable: false,
-        retry_after: None,
-    })?;
-    if bytes.len() > max_bytes {
-        return Err(LlmError {
+    crate::providers::check_max_serialized_body(body, max_bytes, limit_name).map_err(|detail| {
+        LlmError {
             code: "llm.request_failed",
-            detail: format!(
-                "{limit_name} exceeds the serialized JSON body limit: {} bytes > {max_bytes} bytes. Reduce the image or prompt size; this request cannot be retried unchanged.",
-                bytes.len()
-            ),
+            detail,
             retryable: false,
             retry_after: None,
-        });
-    }
-    Ok(())
+        }
+    })
 }
 
 pub(super) async fn response_status_error(
     response: reqwest::Response,
     status: StatusCode,
+) -> LlmError {
+    response_status_error_for_provider(response, status, None).await
+}
+
+pub(super) async fn response_status_error_for_provider(
+    response: reqwest::Response,
+    status: StatusCode,
+    provider: Option<&str>,
 ) -> LlmError {
     let retry_after = response
         .headers()
@@ -131,15 +129,10 @@ pub(super) async fn response_status_error(
     };
     let mut error = status_error(status, &value);
     error.retry_after = retry_after;
-    if status == StatusCode::PAYMENT_REQUIRED
-        && retry_after.is_some()
-        && value
-            .pointer("/error/metadata/limit_source")
-            .and_then(Value::as_str)
-            == Some("openrouter_in_flight_budget")
+    if let Some(classify) =
+        provider.and_then(|id| crate::providers::llm_hooks(id).classify_http_error)
     {
-        error.code = "llm.provider_unavailable";
-        error.retryable = true;
+        classify(status, &value, retry_after, &mut error);
     }
     error
 }
@@ -452,7 +445,12 @@ mod tests {
                     )
                     .unwrap(),
             );
-            let error = response_status_error(response, StatusCode::PAYMENT_REQUIRED).await;
+            let error = response_status_error_for_provider(
+                response,
+                StatusCode::PAYMENT_REQUIRED,
+                Some(crate::providers::OPENROUTER_PROVIDER),
+            )
+            .await;
             assert_eq!(error.retryable, expected);
         }
     }

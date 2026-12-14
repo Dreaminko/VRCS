@@ -1,8 +1,10 @@
+use serde_json::{Value, json};
+
 use crate::config::{ApiAuthMode, ApiProfile};
 
 use super::super::spec::{
-    ASR_PURPOSES, EndpointSpec, LLM_PURPOSES, RecognitionServiceSpec, connection,
-    multimodal_service, recognition_service_definition,
+    ASR_PURPOSES, EndpointSpec, LLM_PURPOSES, LlmHooks, RecognitionServiceSpec, ThinkingControl,
+    connection, multimodal_service, recognition_service_definition,
 };
 use super::super::validation::{
     ProfileValidationError, is_loopback_url, validate_editable_base_url,
@@ -114,8 +116,16 @@ pub(crate) const QWEN_LOCAL_ENDPOINT: EndpointSpec = EndpointSpec {
     )
 };
 
+const LOCAL_LLAMA_HOOKS: LlmHooks = LlmHooks {
+    thinking_control: Some(llama_thinking_control),
+    apply_chat_reasoning: Some(llama_apply_chat_reasoning),
+    should_filter_inline_reasoning: Some(llama_should_filter_inline_reasoning),
+    ..LlmHooks::DEFAULT
+};
+
 pub(crate) const LOCAL_LLAMA_ENDPOINT: EndpointSpec = EndpointSpec {
     in_catalog: false,
+    llm: &LOCAL_LLAMA_HOOKS,
     ..EndpointSpec::base(
         LOCAL_LLAMA_PROVIDER,
         "Local Models (llama.cpp)",
@@ -131,6 +141,21 @@ pub(crate) const LOCAL_LLAMA_ENDPOINT: EndpointSpec = EndpointSpec {
         LLM_PURPOSES,
     )
 };
+
+fn llama_thinking_control(_model: &str) -> ThinkingControl {
+    ThinkingControl::DisableSupported
+}
+
+fn llama_apply_chat_reasoning(body: &mut Value, _model: &str, enabled: bool, _stream: bool) {
+    body["chat_template_kwargs"] = json!({ "enable_thinking": enabled });
+    if !enabled {
+        body["reasoning_effort"] = json!("none");
+    }
+}
+
+fn llama_should_filter_inline_reasoning(_model: &str) -> bool {
+    true
+}
 
 fn validate_qwen_local_profile(profile: &ApiProfile) -> Result<(), ProfileValidationError> {
     if profile.region.is_some() || profile.workspace_id.is_some() {

@@ -43,7 +43,9 @@ pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
     normalize_profile: Some(normalize_profile),
     validate_profile: Some(validate_profile),
     ensure_asr_ready: Some(ensure_asr_ready),
+    resolve_chat_base_url: Some(super::resolve_http_base_url),
     models_dev_provider: Some(models_dev_provider),
+    llm: &super::chat::MODEL_STUDIO_HOOKS,
     ..EndpointSpec::base(
         ALIBABA_PROVIDER,
         "Alibaba Cloud Model Studio",

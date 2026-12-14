@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 use crate::config::ApiProfile;
 use crate::providers::{self, OPENROUTER_PROVIDER, OpenAiProtocolBehavior};
 
-use super::http::{completion_error, invalid_response, network_error, response_status_error};
+use super::http::{
+    completion_error, invalid_response, network_error, response_status_error_for_provider,
+};
 use super::reasoning::{self, InlineReasoningFilter};
 use super::{LlmError, LlmProgress, LlmRequest};
 
@@ -139,14 +141,16 @@ pub(super) async fn test_streaming(
         model_details.or(fallback_details.as_ref()),
     )?;
     let endpoint = chat_completions_url(profile)?;
-    check_request_size(&endpoint, &body)?;
+    check_request_size(&profile.provider, &endpoint, &body)?;
     let response = apply_profile_request(http.post(endpoint).json(&body), profile, api_key)?
         .send()
         .await
         .map_err(network_error)?;
     let status = response.status();
     if !status.is_success() {
-        return Err(response_status_error(response, status).await);
+        return Err(
+            response_status_error_for_provider(response, status, Some(&profile.provider)).await,
+        );
     }
     if !is_event_stream(&response) {
         return Err(LlmError {
@@ -205,13 +209,15 @@ async fn generate_chat_completion(
             }
         ]);
     }
-    check_request_size(&endpoint, &body)?;
+    check_request_size(&profile.provider, &endpoint, &body)?;
     let builder = http.post(endpoint).json(&body);
     let builder = apply_profile_request(builder, profile, api_key)?;
     let response = builder.send().await.map_err(network_error)?;
     let status = response.status();
     if !status.is_success() {
-        return Err(response_status_error(response, status).await);
+        return Err(
+            response_status_error_for_provider(response, status, Some(&profile.provider)).await,
+        );
     }
     if let Some(progress) = on_progress.filter(|_| is_event_stream(&response)) {
         return stream_chat_completion(response, progress, provider_name, behavior, request.model)
@@ -255,11 +261,8 @@ fn chat_completion_body(
         "stream": stream
     });
     if let Some(limit) = request.max_output_tokens {
-        if behavior == OpenAiProtocolBehavior::Mimo {
-            body["max_completion_tokens"] = json!(limit);
-        } else {
-            body["max_tokens"] = json!(limit);
-        }
+        let field = providers::llm_hooks_for_behavior(behavior).max_tokens_field;
+        body[field] = json!(limit);
     }
     reasoning::apply_chat_completion_reasoning(
         &mut body,
@@ -277,6 +280,9 @@ pub(super) fn apply_profile_request(
     api_key: &str,
 ) -> Result<reqwest::RequestBuilder, LlmError> {
     builder = builder.timeout(Duration::from_millis(profile.timeout_ms));
+    if let Some(user_agent) = providers::llm_hooks(&profile.provider).user_agent {
+        builder = builder.header(reqwest::header::USER_AGENT, user_agent);
+    }
     if profile.requires_api_key() {
         builder = builder.bearer_auth(api_key);
     }
@@ -549,65 +555,23 @@ fn is_event_stream(response: &reqwest::Response) -> bool {
         .is_some_and(|value| value.contains("text/event-stream"))
 }
 
-fn check_request_size(endpoint: &str, body: &Value) -> Result<(), LlmError> {
-    let Ok(url) = reqwest::Url::parse(endpoint) else {
-        return Ok(());
-    };
-    if url.path() != "/compatible-mode/v1/chat/completions" {
-        return Ok(());
-    }
-    let host = url.host_str().unwrap_or_default();
-    if host == "maas.qianwenaiapi.com"
-        || providers::QWEN_CLOUD_REGIONS
-            .iter()
-            .any(|(_, _, expected)| host == *expected)
-    {
-        // Qwen AI and QwenCloud limit each Data URI to 20 MB and the body to 64 MB.
-        // https://docs.qwencloud.com/developer-guides/multimodal/vision
-        // https://platform.qianwenai.com/docs/developer-guides/multimodal/vision
-        for content in body["messages"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .flat_map(|message| message["content"].as_array().into_iter().flatten())
-        {
-            if let Some(uri) = content.pointer("/image_url/url").and_then(Value::as_str)
-                && uri.starts_with("data:")
-                && uri.len() > 20_000_000
-            {
-                return Err(LlmError {
-                    code: "llm.request_failed",
-                    detail: "Qwen image Data URI exceeds the 20 MB limit. Reduce the image size."
-                        .into(),
-                    retryable: false,
-                    retry_after: None,
-                });
-            }
-        }
-        super::http::max_serialized_body(body, 64_000_000, "Qwen request (64 MB)")?;
-    } else if host.ends_with(".maas.aliyuncs.com") {
-        // The 20 MB JSON body cap also bounds every embedded Data URI to 20 MB.
-        super::http::max_serialized_body(
-            body,
-            20_000_000,
-            "Alibaba MaaS request and Data URI (20 MB)",
-        )?;
-    } else if matches!(
-        host,
-        "dashscope.aliyuncs.com" | "dashscope-intl.aliyuncs.com" | "dashscope-us.aliyuncs.com"
-    ) {
-        super::http::max_serialized_body(
-            body,
-            16 * 1024 * 1024,
-            "Alibaba DashScope request (16 MiB)",
-        )?;
+fn check_request_size(provider: &str, endpoint: &str, body: &Value) -> Result<(), LlmError> {
+    if let Some(check) = providers::llm_hooks(provider).check_request_size {
+        check(endpoint, body).map_err(|detail| LlmError {
+            code: "llm.request_failed",
+            detail,
+            retryable: false,
+            retry_after: None,
+        })?;
     }
     Ok(())
 }
 
 fn chat_completions_url(profile: &ApiProfile) -> Result<String, LlmError> {
-    let base_url = if profile.provider == providers::ALIBABA_PROVIDER {
-        super::alibaba::base_url(profile)?
+    let base_url = if let Some(resolve) =
+        providers::endpoint(&profile.provider).and_then(|spec| spec.resolve_chat_base_url)
+    {
+        resolve(profile).map_err(invalid_profile)?
     } else {
         providers::effective_base_url(profile).map_err(invalid_profile)?
     };
@@ -1021,10 +985,11 @@ mod tests {
             ),
         ] {
             body["messages"][0]["content"][0]["text"] = json!("a".repeat(limit - overhead));
-            check_request_size(endpoint, &body).unwrap();
+            check_request_size(providers::ALIBABA_PROVIDER, endpoint, &body).unwrap();
 
             body["messages"][0]["content"][0]["text"] = json!("a".repeat(limit - overhead + 1));
-            let error = check_request_size(endpoint, &body).unwrap_err();
+            let error =
+                check_request_size(providers::ALIBABA_PROVIDER, endpoint, &body).unwrap_err();
             assert!(error.detail.contains(name));
             assert!(error.detail.contains("serialized JSON body limit"));
             assert!(!error.retryable);
@@ -1033,6 +998,7 @@ mod tests {
         body["messages"][0]["content"][1]["image_url"]["url"] =
             json!(format!("data:image/png;base64,{}", "A".repeat(20_000_000)));
         let error = check_request_size(
+            providers::ALIBABA_PROVIDER,
             "https://ws.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
             &body,
         )
@@ -1048,7 +1014,7 @@ mod tests {
             "https://custom-dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
             "https://dashscope.aliyuncs.com/other/chat/completions",
         ] {
-            check_request_size(endpoint, &body).unwrap();
+            check_request_size(providers::ALIBABA_PROVIDER, endpoint, &body).unwrap();
         }
     }
 
@@ -1140,25 +1106,26 @@ mod tests {
         let prefix = "data:image/png;base64,";
         body["messages"][0]["content"][0]["image_url"]["url"] =
             json!(format!("{prefix}{}", "A".repeat(20_000_000 - prefix.len())));
-        check_request_size(endpoint, &body).unwrap();
+        check_request_size(providers::QWEN_AI_PROVIDER, endpoint, &body).unwrap();
         body["messages"][0]["content"][0]["image_url"]["url"] = json!(format!(
             "{prefix}{}",
             "A".repeat(20_000_000 - prefix.len() + 1)
         ));
-        let error = check_request_size(endpoint, &body).unwrap_err();
+        let error = check_request_size(providers::QWEN_AI_PROVIDER, endpoint, &body).unwrap_err();
         assert_eq!(error.code, "llm.request_failed");
         assert!(!error.retryable);
         assert!(error.detail.contains("Data URI"));
         for (_, _, host) in providers::QWEN_CLOUD_REGIONS {
             let endpoint = format!("https://{host}/compatible-mode/v1/chat/completions");
             assert!(
-                check_request_size(&endpoint, &body)
+                check_request_size(providers::QWEN_CLOUD_PROVIDER, &endpoint, &body)
                     .unwrap_err()
                     .detail
                     .contains("Data URI")
             );
         }
         check_request_size(
+            providers::QWEN_AI_PROVIDER,
             "https://maas.qianwenaiapi.com.example/compatible-mode/v1/chat/completions",
             &body,
         )
@@ -1167,9 +1134,9 @@ mod tests {
         let mut body = json!({"messages": [{"content": ""}]});
         let overhead = serde_json::to_vec(&body).unwrap().len();
         body["messages"][0]["content"] = json!("a".repeat(64_000_000 - overhead));
-        check_request_size(endpoint, &body).unwrap();
+        check_request_size(providers::QWEN_AI_PROVIDER, endpoint, &body).unwrap();
         body["messages"][0]["content"] = json!("a".repeat(64_000_000 - overhead + 1));
-        let error = check_request_size(endpoint, &body).unwrap_err();
+        let error = check_request_size(providers::QWEN_AI_PROVIDER, endpoint, &body).unwrap_err();
         assert_eq!(error.code, "llm.request_failed");
         assert!(!error.retryable);
         assert!(error.detail.contains("serialized JSON body limit"));
@@ -1757,5 +1724,159 @@ mod tests {
         assert_eq!(models, ["one"]);
         assert!(request.contains("x-test-client: vrcs"));
         assert!(!request.contains("authorization:"));
+    }
+
+    #[tokio::test]
+    async fn index_translate_sends_waf_user_agent_disables_thinking_and_strips_think_tags() {
+        use axum::{
+            Json, Router,
+            body::Body,
+            http::HeaderMap,
+            response::Response,
+            routing::{get, post},
+        };
+        let captured = Arc::new(Mutex::new(Vec::<(Option<String>, bool, Value)>::new()));
+        let captured_post = Arc::clone(&captured);
+        let models_ua = Arc::new(Mutex::new(None::<String>));
+        let models_ua_get = Arc::clone(&models_ua);
+        let app = Router::new()
+            .route(
+                "/models",
+                get(move |headers: HeaderMap| {
+                    let models_ua_get = Arc::clone(&models_ua_get);
+                    async move {
+                        *models_ua_get.lock().unwrap() = headers
+                            .get(header::USER_AGENT)
+                            .and_then(|v| v.to_str().ok())
+                            .map(str::to_owned);
+                        assert!(!headers.contains_key(header::AUTHORIZATION));
+                        Json(json!({
+                            "data": [{
+                                "id": "Index-Translate-35B-A3B",
+                                "input_modalities": ["text", "image"],
+                                "output_modalities": ["text"],
+                                "context_length": 24576,
+                                "max_output_tokens": 4096
+                            }]
+                        }))
+                    }
+                }),
+            )
+            .route(
+                "/chat/completions",
+                post(move |headers: HeaderMap, Json(body): Json<Value>| {
+                    let captured_post = Arc::clone(&captured_post);
+                    async move {
+                        let ua = headers
+                            .get(header::USER_AGENT)
+                            .and_then(|v| v.to_str().ok())
+                            .map(str::to_owned);
+                        let has_auth = headers.contains_key(header::AUTHORIZATION);
+                        let stream = body["stream"].as_bool().unwrap_or(false);
+                        captured_post.lock().unwrap().push((ua, has_auth, body));
+                        if stream {
+                            let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"<think>hidden</think>Hello\"}}]}\n\n\
+                                       data: {\"choices\":[{\"delta\":{\"content\":\" world\"},\"finish_reason\":\"stop\"}]}\n\n\
+                                       data: [DONE]\n\n";
+                            Response::builder()
+                                .header("content-type", "text/event-stream")
+                                .body(Body::from(sse))
+                                .unwrap()
+                        } else {
+                            Response::builder()
+                                .header("content-type", "application/json")
+                                .body(Body::from(
+                                    json!({
+                                        "choices": [{
+                                            "finish_reason": "stop",
+                                            "message": {"content": "orphan reasoning</think>Hello world"}
+                                        }]
+                                    })
+                                    .to_string(),
+                                ))
+                                .unwrap()
+                        }
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let http = crate::http_client_builder().no_proxy().build().unwrap();
+        let profile = ApiProfile {
+            provider: providers::INDEX_TRANSLATE_PROVIDER.into(),
+            auth_mode: ApiAuthMode::None,
+            ..ApiProfile::default()
+        };
+
+        let catalog = super::super::http::list_model_catalog(
+            apply_profile_request(http.get(format!("{origin}/models")), &profile, "").unwrap(),
+            &profile.provider,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            models_ua.lock().unwrap().as_deref(),
+            Some("Index-Translate-Client/1.0")
+        );
+        assert_eq!(catalog.models, ["Index-Translate-35B-A3B"]);
+        assert_eq!(
+            catalog.model_details["Index-Translate-35B-A3B"].max_output_tokens,
+            Some(4096)
+        );
+
+        let request = LlmRequest {
+            model: "Index-Translate-35B-A3B",
+            instructions: "Translate",
+            input: "你好",
+            max_output_tokens: None,
+            thinking_enabled: false,
+            reasoning_control: None,
+        };
+        let endpoint = format!("{origin}/chat/completions");
+        let non_stream = generate_chat_completion(
+            &http,
+            endpoint.clone(),
+            "",
+            request.clone(),
+            "Index-Translate",
+            OpenAiProtocolBehavior::IndexTranslate,
+            &profile,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(non_stream, "Hello world");
+
+        let progress = |_: &str| {};
+        let streamed = generate_chat_completion(
+            &http,
+            endpoint,
+            "",
+            request,
+            "Index-Translate",
+            OpenAiProtocolBehavior::IndexTranslate,
+            &profile,
+            Some(&progress),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(streamed, "Hello world");
+        server.abort();
+
+        let requests = captured.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        for (ua, has_auth, body) in requests.iter() {
+            assert_eq!(ua.as_deref(), Some("Index-Translate-Client/1.0"));
+            assert!(!has_auth);
+            assert_eq!(body["chat_template_kwargs"]["enable_thinking"], false);
+            assert_eq!(body["temperature"], 0.0);
+        }
     }
 }

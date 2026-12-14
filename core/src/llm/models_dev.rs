@@ -34,20 +34,7 @@ fn now() -> i64 {
 }
 
 pub fn provider_id(profile: &ApiProfile) -> Option<&'static str> {
-    match profile.provider.as_str() {
-        "openai" => Some("openai"),
-        "gemini" => Some("google"),
-        "groq" => Some("groq"),
-        "deepseek" => Some("deepseek"),
-        "openrouter" => Some("openrouter"),
-        "alibaba_cloud" => match profile.region.as_deref() {
-            Some("singapore") => Some("alibaba"),
-            Some("china_beijing") => Some("alibaba-cn"),
-            _ => None,
-        },
-        "alibaba_token_plan" => Some("alibaba-token-plan-cn"),
-        _ => None,
-    }
+    crate::providers::models_dev_provider(profile)
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -186,12 +173,7 @@ impl Snapshot {
 
     fn lookup(&self, profile: &ApiProfile, model: &str) -> Option<ModelDetails> {
         let id = provider_id(profile)?;
-        let model = model.trim();
-        let model = if profile.provider == "gemini" {
-            model.trim_prefix("models/")
-        } else {
-            model
-        };
+        let model = crate::providers::normalize_model_id(&profile.provider, model);
         let mut details = self.providers.get(id)?.get(model)?.clone();
         details.stale = now().saturating_sub(self.checked_at) > 7 * 24 * 3600;
         Some(details)
@@ -262,12 +244,7 @@ pub fn initialize(config_path: &Path, profiles: &[ApiProfile], shutdown: watch::
 
 pub fn model_details(profile: &ApiProfile, model: &str) -> Option<ModelDetails> {
     provider_id(profile)?;
-    let model = model.trim();
-    let model = if profile.provider == "gemini" {
-        model.trim_prefix("models/")
-    } else {
-        model
-    };
+    let model = crate::providers::normalize_model_id(&profile.provider, model);
     let store = shared();
     let facts = store
         .snapshot

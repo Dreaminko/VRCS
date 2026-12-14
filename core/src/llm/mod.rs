@@ -417,7 +417,7 @@ impl LlmClient {
             providers::OPENAI_PROVIDER => {
                 openai::list_model_catalog(&self.http, profile, api_key).await?
             }
-            providers::GROQ_PROVIDER | providers::DEEPSEEK_PROVIDER | providers::MIMO_PROVIDER => {
+            provider if providers::llm_hooks(provider).uses_native_model_catalog => {
                 openai_compatible::list_model_catalog(&self.http, profile, api_key).await?
             }
             _ => model_catalog::ModelCatalog {

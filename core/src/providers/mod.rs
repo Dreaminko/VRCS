@@ -13,7 +13,39 @@ pub use endpoints::mimo::{MIMO_ASR_LANGUAGES, MIMO_CHAT_MODELS};
 pub use endpoints::openai::{openai_asr_wire_language, openai_translation_language};
 pub(crate) use registry::endpoint;
 pub use registry::{catalog, definition};
+pub(crate) use spec::{
+    BudgetWireStyle, EffortWireStyle, LlmHooks, ThinkingControl, check_max_serialized_body,
+};
 pub(crate) use validation::{ProfileValidationError, validate_profile, validate_profile_fields};
+
+pub(crate) fn llm_hooks(provider: &str) -> &'static LlmHooks {
+    endpoint(provider).map_or(&LlmHooks::DEFAULT, |spec| spec.llm)
+}
+
+pub(crate) fn llm_hooks_for_behavior(behavior: OpenAiProtocolBehavior) -> &'static LlmHooks {
+    match behavior {
+        OpenAiProtocolBehavior::Standard => &LlmHooks::DEFAULT,
+        OpenAiProtocolBehavior::Alibaba => llm_hooks(ALIBABA_PROVIDER),
+        OpenAiProtocolBehavior::DeepSeek => llm_hooks(DEEPSEEK_PROVIDER),
+        OpenAiProtocolBehavior::Groq => llm_hooks(GROQ_PROVIDER),
+        OpenAiProtocolBehavior::Mimo => llm_hooks(MIMO_PROVIDER),
+        OpenAiProtocolBehavior::IndexTranslate => llm_hooks(INDEX_TRANSLATE_PROVIDER),
+        OpenAiProtocolBehavior::LlamaCpp => llm_hooks(LOCAL_LLAMA_PROVIDER),
+    }
+}
+
+pub(crate) fn models_dev_provider(profile: &ApiProfile) -> Option<&'static str> {
+    endpoint(&profile.provider)
+        .and_then(|spec| spec.models_dev_provider)
+        .and_then(|resolve| resolve(profile))
+}
+
+pub(crate) fn normalize_model_id<'a>(provider: &str, model: &'a str) -> &'a str {
+    let model = model.trim();
+    endpoint(provider)
+        .and_then(|spec| spec.normalize_model_id)
+        .map_or(model, |normalize| normalize(model))
+}
 
 pub const ALIBABA_PROVIDER: &str = "alibaba_cloud";
 pub const QWEN_AI_PROVIDER: &str = "qwen_ai";
