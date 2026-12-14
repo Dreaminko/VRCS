@@ -204,28 +204,12 @@ fn refresh_glossaries(state: &SettingsContext, glossary_refresh_ids: Vec<String>
     let glossary = Arc::clone(&state.content.glossary);
     let mut features = state.config.features_tx.subscribe();
     let mut shutdown = state.integrations.shutdown.clone();
-    let task_state = state.clone();
     let handle = tokio::spawn(async move {
-        let mut refreshed = false;
-        for id in glossary_refresh_ids {
-            let result = tokio::select! {
-                biased;
-                _ = shutdown.changed() => return,
-                _ = features.wait_for(|features| !features.glossary) => return,
-                result = glossary.refresh(&id) => result,
-            };
-            match result {
-                Ok(updated) => refreshed |= updated,
-                Err(error) => {
-                    tracing::warn!(subscription_id = %id, code = error.code, detail = %error.detail, "glossary subscription refresh failed");
-                }
-            }
-        }
-        if refreshed
-            && !*shutdown.borrow()
-            && let Err((_, body)) = capture::reload_glossary_asr_context(&task_state).await
-        {
-            tracing::warn!(detail = ?body, "ASR glossary context could not be reloaded");
+        tokio::select! {
+            biased;
+            _ = shutdown.changed() => {}
+            _ = features.wait_for(|features| !features.glossary) => {}
+            _ = glossary.refresh_ids(&glossary_refresh_ids) => {}
         }
     });
     state.content.glossary.replace_refresh_task(handle);

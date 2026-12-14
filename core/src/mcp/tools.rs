@@ -250,7 +250,9 @@ fn tool_specs() -> &'static [ToolSpec] {
                 json!({
                     "type": "object",
                     "properties": {
-                        "enabled_only": { "type": "boolean", "default": true }
+                        "enabled_only": { "type": "boolean", "default": true },
+                        "target_language": { "type": "string" },
+                        "source_language": { "type": "string" }
                     },
                     "additionalProperties": false
                 })
@@ -787,25 +789,33 @@ pub(crate) async fn call_tool(
             #[serde(deny_unknown_fields)]
             struct Args {
                 enabled_only: Option<bool>,
+                target_language: Option<String>,
+                source_language: Option<String>,
             }
             let input: Args = parse_args(args)?;
             let enabled_only = input.enabled_only.unwrap_or(true);
-            let glossary_cfg = state
-                .config
-                .config
-                .read()
-                .expect("config lock")
-                .glossary
-                .clone();
-            let mut statuses = state.content.glossary.statuses(&glossary_cfg);
+            let mut statuses = state.content.glossary.statuses();
             if enabled_only {
                 statuses.retain(|s| s.enabled);
             }
             let entries = state.content.glossary.entries_for_llm();
-            Ok(json!({
+            let mut result = json!({
                 "sources": statuses,
                 "entries": entries,
-            }))
+            });
+            if let Some(target_language) = input
+                .target_language
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let resolved_rules = state
+                    .content
+                    .glossary
+                    .rules_for_translation(input.source_language.as_deref(), target_language);
+                result["resolved_rules"] = json!(resolved_rules);
+            }
+            Ok(result)
         }
         "vrcs_lookup_dictionary" => {
             #[derive(Deserialize)]

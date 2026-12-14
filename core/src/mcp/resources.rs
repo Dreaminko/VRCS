@@ -94,29 +94,44 @@ pub(crate) async fn read_resource(state: &Arc<AppState>, uri: &str) -> Result<Va
             let payload = active_conversation_subtitles(state, 50).await?;
             resource_text(uri, payload)
         }
-        "vrcs://glossaries/active" => {
+        uri if uri == "vrcs://glossaries/active"
+            || uri.starts_with("vrcs://glossaries/active?") =>
+        {
             if !features.glossary {
                 return Err(McpToolError::new(
                     "feature.disabled",
                     "Glossary feature is disabled in VRCS settings",
                 ));
             }
-            let glossary_cfg = state
-                .config
-                .config
-                .read()
-                .expect("config lock")
-                .glossary
-                .clone();
-            let statuses = state.content.glossary.statuses(&glossary_cfg);
+            let statuses = state.content.glossary.statuses();
             let entries = state.content.glossary.entries_for_llm();
-            resource_text(
-                uri,
-                json!({
-                    "sources": statuses,
-                    "entries": entries,
-                }),
-            )
+            let mut payload = json!({
+                "sources": statuses,
+                "entries": entries,
+            });
+            if let Some(query) = uri.split_once('?').map(|(_, q)| q) {
+                let mut target_lang = None;
+                let mut source_lang = None;
+                for pair in query.split('&') {
+                    if let Some((k, v)) = pair.split_once('=') {
+                        let v = v.trim();
+                        if k == "target_language" && !v.is_empty() {
+                            target_lang = Some(v);
+                        } else if k == "source_language" && !v.is_empty() {
+                            source_lang = Some(v);
+                        }
+                    }
+                }
+                if let Some(target_language) = target_lang {
+                    payload["resolved_rules"] = json!(
+                        state
+                            .content
+                            .glossary
+                            .rules_for_translation(source_lang, target_language)
+                    );
+                }
+            }
+            resource_text(uri, payload)
         }
         _ if uri.starts_with("vrcs://conversations/") && uri.ends_with("/transcript") => {
             let id = uri

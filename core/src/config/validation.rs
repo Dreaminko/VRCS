@@ -1329,8 +1329,31 @@ pub fn validate_translation_prompt(prompt: &TranslationPromptConfig) -> Result<(
     if !(200..=12_000).contains(&prompt.max_chars) {
         return Err("Translation context max_chars must be between 200 and 12000".into());
     }
-    validate_glossary_entries(&prompt.glossary, "Translation glossary")?;
     Ok(())
+}
+
+pub fn is_safe_glossary_id(id: &str) -> bool {
+    let trimmed = id.trim();
+    !trimmed.is_empty()
+        && trimmed.len() <= 100
+        && !trimmed.starts_with('.')
+        && !trimmed.contains("..")
+        && trimmed
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+}
+
+pub fn contains_glossary_control_marker(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    [
+        "--- glossary",
+        "--- end glossary",
+        "<|plamo:",
+        "<|im_start|>",
+        "<|im_end|>",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
 }
 
 pub fn validate_glossary(glossary: &GlossaryConfig) -> Result<(), String> {
@@ -1341,13 +1364,14 @@ pub fn validate_glossary(glossary: &GlossaryConfig) -> Result<(), String> {
                 id,
                 name,
                 enabled: _,
-                entries,
             } => {
                 let name_length = name.chars().count();
                 if name.trim().is_empty() || !(1..=100).contains(&name_length) {
                     return Err("Local glossary name must contain 1 to 100 characters".into());
                 }
-                validate_glossary_entries(entries, "Local glossary")?;
+                if !is_safe_glossary_id(id) {
+                    return Err(format!("Local glossary id is invalid: {id}"));
+                }
                 id
             }
             GlossarySource::Subscription {
@@ -1379,26 +1403,145 @@ pub fn validate_glossary(glossary: &GlossaryConfig) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_glossary_entries(entries: &[GlossaryEntry], label: &str) -> Result<(), String> {
-    if entries.len() > 500 {
-        return Err(format!("{label} cannot exceed 500 entries"));
+pub const MAX_STORED_GLOSSARY_ENTRIES: usize = 2_000;
+pub const MAX_EFFECTIVE_GLOSSARY_ENTRIES: usize = 500;
+const MAX_GLOSSARY_ALIASES: usize = 32;
+const MAX_GLOSSARY_NOTE_CHARS: usize = 120;
+
+pub fn canonical_glossary_language_tag(value: &str) -> Option<String> {
+    let trimmed = value.trim().replace('_', "-");
+    if !(2..=35).contains(&trimmed.len()) {
+        return None;
+    }
+    let mut parts = trimmed.split('-');
+    let first = parts.next()?;
+    if !(2..=8).contains(&first.len()) || !first.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    for part in parts {
+        if !(1..=8).contains(&part.len()) || !part.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return None;
+        }
+    }
+    let (base, variant) = crate::translation::canonical_translation_language(&trimmed);
+    if base.is_empty() {
+        return None;
+    }
+    if base == "zh" {
+        return Some(match variant.as_deref() {
+            Some("hans") => "zh-Hans".into(),
+            Some("hant") => "zh-Hant".into(),
+            _ => "zh".into(),
+        });
+    }
+    let Some(variant) = variant else {
+        return Some(base);
+    };
+    let formatted_subtags = variant
+        .split('-')
+        .map(|sub| {
+            if sub.len() == 4 && sub.bytes().all(|b| b.is_ascii_alphabetic()) {
+                let mut chars = sub.chars();
+                match chars.next() {
+                    Some(first) => {
+                        let mut out = first.to_ascii_uppercase().to_string();
+                        out.push_str(&chars.as_str().to_ascii_lowercase());
+                        out
+                    }
+                    None => String::new(),
+                }
+            } else if sub.len() == 2 && sub.bytes().all(|b| b.is_ascii_alphabetic()) {
+                sub.to_ascii_uppercase()
+            } else {
+                sub.to_ascii_lowercase()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("-");
+    Some(format!("{base}-{formatted_subtags}"))
+}
+
+fn validate_glossary_term_text(
+    value: &str,
+    max_chars: usize,
+    allow_empty: bool,
+    field: &str,
+    label: &str,
+) -> Result<(), String> {
+    let trimmed = value.trim();
+    if !allow_empty && trimmed.is_empty() {
+        return Err(format!(
+            "{label} {field} must contain 1 to {max_chars} single-line characters"
+        ));
+    }
+    if trimmed.chars().count() > max_chars || contains_control(value) {
+        return Err(format!(
+            "{label} {field} must contain at most {max_chars} single-line characters"
+        ));
+    }
+    if contains_glossary_control_marker(trimmed) {
+        return Err(format!(
+            "{label} {field} contains a reserved prompt boundary marker"
+        ));
+    }
+    Ok(())
+}
+
+pub fn validate_glossary_entries(entries: &[GlossaryEntry], label: &str) -> Result<(), String> {
+    if entries.len() > MAX_STORED_GLOSSARY_ENTRIES {
+        return Err(format!(
+            "{label} cannot exceed {MAX_STORED_GLOSSARY_ENTRIES} entries"
+        ));
     }
     let mut keys = HashSet::new();
     for entry in entries {
         let source = entry.source.trim();
-        if source.is_empty() || source.chars().count() > 200 || contains_control(source) {
+        if source.is_empty() || source.chars().count() > 200 || contains_control(&entry.source) {
             return Err(format!(
                 "{label} source must contain 1 to 200 single-line characters"
             ));
         }
-        if entry
-            .target
-            .as_deref()
-            .is_some_and(|target| target.chars().count() > 200 || contains_control(target))
-        {
+        if contains_glossary_control_marker(source) {
             return Err(format!(
-                "{label} target must contain at most 200 single-line characters"
+                "{label} source contains a reserved prompt boundary marker"
             ));
+        }
+        let canonical_source_lang = match entry
+            .source_lang
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(lang) => Some(
+                canonical_glossary_language_tag(lang)
+                    .ok_or_else(|| format!("{label} contains an invalid source_lang: {lang}"))?,
+            ),
+            None => None,
+        };
+        if entry.aliases.len() > MAX_GLOSSARY_ALIASES {
+            return Err(format!(
+                "{label} entry cannot exceed {MAX_GLOSSARY_ALIASES} aliases"
+            ));
+        }
+        for alias in &entry.aliases {
+            validate_glossary_term_text(alias, 200, false, "alias", label)?;
+        }
+        let mut target_langs = HashSet::new();
+        for (lang, value) in &entry.targets {
+            let canonical_lang = canonical_glossary_language_tag(lang)
+                .ok_or_else(|| format!("{label} contains an invalid target language: {lang}"))?;
+            if !target_langs.insert(canonical_lang) {
+                return Err(format!(
+                    "{label} contains duplicate canonical target language: {lang}"
+                ));
+            }
+            validate_glossary_term_text(value, 200, false, "target", label)?;
+        }
+        if let Some(target) = entry.target.as_deref() {
+            validate_glossary_term_text(target, 200, true, "target", label)?;
+        }
+        if let Some(note) = entry.note.as_deref() {
+            validate_glossary_term_text(note, MAX_GLOSSARY_NOTE_CHARS, true, "note", label)?;
         }
         let key = (
             if entry.case_sensitive {
@@ -1407,6 +1550,7 @@ fn validate_glossary_entries(entries: &[GlossaryEntry], label: &str) -> Result<(
                 source.to_lowercase()
             },
             entry.case_sensitive,
+            canonical_source_lang,
         );
         if !keys.insert(key) {
             return Err(format!(
@@ -1419,6 +1563,49 @@ fn validate_glossary_entries(entries: &[GlossaryEntry], label: &str) -> Result<(
 
 fn contains_control(value: &str) -> bool {
     value.chars().any(char::is_control)
+}
+
+pub fn is_safe_glossary_ip(ip: std::net::IpAddr, allow_loopback: bool) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            if v4.is_loopback() {
+                return allow_loopback;
+            }
+            let octets = v4.octets();
+            let is_cgnat = octets[0] == 100 && (octets[1] & 0b1100_0000) == 64;
+            let is_benchmark = octets[0] == 198 && (octets[1] == 18 || octets[1] == 19);
+            let is_reserved = (octets[0] & 0xF0) == 240;
+            !(v4.is_private()
+                || v4.is_link_local()
+                || v4.is_multicast()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || is_cgnat
+                || is_benchmark
+                || is_reserved
+                || octets[0] == 0)
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_safe_glossary_ip(std::net::IpAddr::V4(mapped), allow_loopback);
+            }
+            if v6.is_loopback() {
+                return allow_loopback;
+            }
+            let segments = v6.segments();
+            let is_ula = (segments[0] & 0xfe00) == 0xfc00;
+            let is_link_local = (segments[0] & 0xffc0) == 0xfe80;
+            let is_site_local = (segments[0] & 0xffc0) == 0xfec0;
+            let is_doc = segments[0] == 0x2001 && segments[1] == 0x0db8;
+            !(v6.is_multicast()
+                || v6.is_unspecified()
+                || is_ula
+                || is_link_local
+                || is_site_local
+                || is_doc)
+        }
+    }
 }
 
 pub fn validate_glossary_source_url(value: &str) -> Result<(), String> {
@@ -1434,6 +1621,14 @@ pub fn validate_glossary_source_url(value: &str) -> Result<(), String> {
         || url.fragment().is_some()
     {
         return Err("Glossary source URL cannot contain credentials or a fragment".into());
+    }
+    if let Some(ip) = url.host_str().and_then(|host| {
+        host.trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>()
+            .ok()
+    }) && !is_safe_glossary_ip(ip, ip.is_loopback())
+    {
+        return Err("Glossary source URL cannot target private or internal IP addresses".into());
     }
     if url.scheme() == "https" {
         return Ok(());

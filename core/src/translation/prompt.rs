@@ -1,8 +1,6 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::config::TranslationPromptConfig;
-use crate::glossary::format_llm_glossary;
 use crate::models::SpeakerIdentity;
 use crate::providers;
 
@@ -90,10 +88,7 @@ impl<'a> TranslationPromptBuilder<'a> {
         context: &[TranslationContextEntry],
         text: &str,
     ) -> BuiltTranslationPrompt {
-        let glossary = self.formatted_glossary.map_or_else(
-            || Cow::Owned(format_llm_glossary(&self.config.glossary)),
-            Cow::Borrowed,
-        );
+        let glossary = self.formatted_glossary.unwrap_or("");
         let (context, context_message_count) =
             format_context(context, self.config.max_chars as usize, self.room_context);
         let context_char_count = context.chars().count();
@@ -101,7 +96,7 @@ impl<'a> TranslationPromptBuilder<'a> {
             &self.config.system_prompt,
             source_language.unwrap_or("auto"),
             target_language,
-            &glossary,
+            glossary,
             &context,
         )
         .trim()
@@ -224,7 +219,8 @@ fn json_string(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{GlossaryCategory, GlossaryEntry, TranslationPromptConfig};
+    use crate::config::{GlossaryCategory, TranslationPromptConfig};
+    use crate::glossary::{ResolvedGlossaryRule, format_llm_glossary};
 
     fn entry(source: &str, text: &str) -> TranslationContextEntry {
         TranslationContextEntry {
@@ -309,39 +305,37 @@ mod tests {
     }
 
     #[test]
-    fn preformatted_glossary_matches_the_configured_glossary_output() {
-        let config = TranslationPromptConfig {
-            glossary: vec![GlossaryEntry {
-                source: "VRChat".into(),
-                target: Some("VRChat".into()),
-                category: GlossaryCategory::Game,
-                case_sensitive: true,
-            }],
-            ..TranslationPromptConfig::default()
-        };
-        let formatted = format_llm_glossary(&config.glossary);
+    fn preformatted_glossary_is_injected_into_the_template() {
+        let config = TranslationPromptConfig::default();
+        let formatted = format_llm_glossary(&[ResolvedGlossaryRule {
+            source: "VRChat".into(),
+            target: Some("VRChat".into()),
+            category: GlossaryCategory::Game,
+            case_sensitive: true,
+            note: None,
+        }]);
 
-        let configured =
-            TranslationPromptBuilder::new(&config).build(Some("en"), "ja", &[], "hello");
-        let cached = TranslationPromptBuilder::new(&config)
+        let prompt = TranslationPromptBuilder::new(&config)
             .with_formatted_glossary(&formatted)
             .build(Some("en"), "ja", &[], "hello");
 
-        assert_eq!(cached, configured);
+        assert!(prompt.instructions.contains("--- GLOSSARY"));
+        assert!(prompt.instructions.contains("\"VRChat\" => \"VRChat\""));
     }
 
     #[test]
     fn glossary_values_are_escaped_and_keep_original_is_explicit() {
-        let config = TranslationPromptConfig {
-            glossary: vec![GlossaryEntry {
-                source: "A\"lice\n{context}".into(),
-                target: None,
-                category: GlossaryCategory::Person,
-                case_sensitive: true,
-            }],
-            ..TranslationPromptConfig::default()
-        };
-        let prompt = TranslationPromptBuilder::new(&config).build(None, "ja", &[], "hello");
+        let config = TranslationPromptConfig::default();
+        let formatted = format_llm_glossary(&[ResolvedGlossaryRule {
+            source: "A\"lice\n{context}".into(),
+            target: None,
+            category: GlossaryCategory::Person,
+            case_sensitive: true,
+            note: None,
+        }]);
+        let prompt = TranslationPromptBuilder::new(&config)
+            .with_formatted_glossary(&formatted)
+            .build(None, "ja", &[], "hello");
 
         assert!(prompt.instructions.contains("A\\\"lice\\n{context}"));
         assert!(prompt.instructions.contains("keep original"));

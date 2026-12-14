@@ -265,9 +265,26 @@ impl DomainEventHub {
         });
     }
 
+    pub fn glossary_statuses_updated(&self, statuses: &[crate::glossary::GlossaryStatus]) {
+        self.publish_ui(|| {
+            DomainEvent::new(
+                "glossary.status_updated",
+                "glossary",
+                "glossary",
+                json!({ "statuses": statuses }),
+            )
+        });
+    }
+
     fn publish_external(&self, build: impl FnOnce() -> DomainEvent) {
         if self.sender.receiver_count() > 0 {
             let _ = self.sender.send(build());
+        }
+    }
+
+    fn publish_ui(&self, build: impl FnOnce() -> DomainEvent) {
+        if self.ui_sender.receiver_count() > 0 {
+            let _ = self.ui_sender.send(build());
         }
     }
 

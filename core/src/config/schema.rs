@@ -116,7 +116,7 @@ impl Default for AppConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{GlossaryCategory, GlossaryEntry, GlossarySource, TranslationPromptConfig};
+    use crate::config::GlossarySource;
 
     #[test]
     fn missing_model_download_source_defaults_to_auto() {
@@ -554,12 +554,6 @@ mod tests {
                     id: "local-one".into(),
                     name: "Names".into(),
                     enabled: true,
-                    entries: vec![GlossaryEntry {
-                        source: "VRChat".into(),
-                        target: None,
-                        category: GlossaryCategory::Game,
-                        case_sensitive: false,
-                    }],
                 },
                 GlossarySource::Subscription {
                     id: "remote-one".into(),
@@ -580,13 +574,7 @@ mod tests {
                     "id": "local-one",
                     "type": "local",
                     "name": "Names",
-                    "enabled": true,
-                    "entries": [{
-                        "source": "VRChat",
-                        "target": null,
-                        "category": "game",
-                        "case_sensitive": false
-                    }]
+                    "enabled": true
                 },
                 {
                     "id": "remote-one",
@@ -600,22 +588,6 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<GlossaryConfig>(value).unwrap(),
             glossary
-        );
-
-        let prompt = TranslationPromptConfig {
-            glossary: vec![GlossaryEntry {
-                source: "runtime-only".into(),
-                target: None,
-                category: GlossaryCategory::Custom,
-                case_sensitive: false,
-            }],
-            ..Default::default()
-        };
-        assert!(
-            serde_json::to_value(prompt)
-                .unwrap()
-                .get("glossary")
-                .is_none()
         );
     }
 

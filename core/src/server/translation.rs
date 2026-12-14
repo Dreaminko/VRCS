@@ -82,15 +82,18 @@ pub(super) async fn prompt_preview(
             )
         })?;
     let target = input.target_language.as_deref().unwrap_or("zh-Hans");
-    let mut prompt = input.prompt;
-    prompt.glossary = state.content.glossary.entries_for_llm();
+    let prompt = input.prompt;
     if input.backend == TranslationBackend::PlamoLocal {
+        let glossary = state
+            .content
+            .glossary
+            .rules_for_translation(input.source_language.as_deref(), target);
         let preview = crate::translation::build_plamo_prompt_with_room_context(
             "",
             input.source_language.as_deref(),
             target,
             &context,
-            &prompt.glossary,
+            &glossary,
             room_context.as_ref(),
         )
         .map_err(translation_error)?;
@@ -102,7 +105,12 @@ pub(super) async fn prompt_preview(
             "context_char_count": context.iter().map(|entry| entry.text.chars().count()).sum::<usize>(),
         })));
     }
-    let builder = TranslationPromptBuilder::new(&prompt);
+    let glossary = state
+        .content
+        .glossary
+        .llm_snapshot_for(input.source_language.as_deref(), target);
+    let builder =
+        TranslationPromptBuilder::new(&prompt).with_formatted_glossary(glossary.formatted());
     let builder = match room_context.as_ref() {
         Some(room) => builder.with_room_context(room),
         None => builder,

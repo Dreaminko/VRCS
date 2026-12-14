@@ -1,49 +1,93 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::config::GlossaryConfig;
+use crate::config::{GlossaryEntry, GlossarySource, is_safe_glossary_id};
 use crate::glossary::GlossaryRefreshError;
 
 use super::{ApiResult, CaptureContext, api_error};
 
 pub(super) async fn statuses(State(state): State<CaptureContext>) -> Json<Value> {
-    let config = current_config(&state);
-    Json(json!(state.content.glossary.statuses(&config)))
+    Json(json!(state.content.glossary.statuses()))
 }
 
 pub(super) async fn refresh(
     State(state): State<CaptureContext>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Value>> {
-    if state
+    state
         .content
         .glossary
         .refresh(&id)
         .await
-        .map_err(refresh_error)?
-    {
-        reload_asr_context(&state).await;
-    }
-    let config = current_config(&state);
-    Ok(Json(json!(state.content.glossary.statuses(&config))))
+        .map_err(refresh_error)?;
+    Ok(Json(json!(state.content.glossary.statuses())))
 }
 
-async fn reload_asr_context(state: &CaptureContext) {
-    if let Err((_, body)) = super::capture::reload_glossary_asr_context(state).await {
-        tracing::warn!(detail = ?body, "ASR glossary context could not be reloaded");
-    }
+pub(super) async fn get_entries(
+    State(state): State<CaptureContext>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let inspection = state.content.glossary.inspect_source(&id).ok_or_else(|| {
+        api_error(
+            StatusCode::NOT_FOUND,
+            "glossary.not_found",
+            "Glossary source was not found",
+        )
+    })?;
+    Ok(Json(json!({
+        "entries": inspection.entries,
+        "omitted": inspection.omitted,
+    })))
 }
 
-fn current_config(state: &CaptureContext) -> GlossaryConfig {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PutEntriesRequest {
+    entries: Vec<GlossaryEntry>,
+}
+
+pub(super) async fn put_entries(
+    State(state): State<CaptureContext>,
+    Path(id): Path<String>,
+    Json(payload): Json<PutEntriesRequest>,
+) -> ApiResult<Json<Value>> {
+    let trimmed_id = id.trim();
+    if !is_safe_glossary_id(trimmed_id) {
+        return Err(api_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "glossary.invalid_id",
+            "Glossary id is invalid",
+        ));
+    }
+    let is_subscription = {
+        let config = state.config.config.read().expect("config lock");
+        config.glossary.sources.iter().any(|source| {
+            matches!(source, GlossarySource::Subscription { id: sid, .. } if sid.trim() == trimmed_id)
+        })
+    };
+    if is_subscription {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "glossary.read_only_source",
+            "Remote glossary subscriptions cannot be edited locally",
+        ));
+    }
     state
-        .config
-        .config
-        .read()
-        .expect("config lock")
+        .content
         .glossary
-        .clone()
+        .save_local_entries_async(trimmed_id, payload.entries)
+        .await
+        .map_err(|detail| {
+            api_error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "glossary.invalid_entries",
+                detail,
+            )
+        })?;
+    Ok(Json(json!(state.content.glossary.statuses())))
 }
 
 fn refresh_error(error: GlossaryRefreshError) -> (StatusCode, Json<Value>) {

@@ -118,10 +118,13 @@ impl RuntimeAssembly {
             osc.clone(),
             domain_events.clone(),
         );
-        let glossary = Arc::new(glossary::GlossaryStore::new(
-            plan.glossary_cache_path.clone(),
-            effective.glossary.clone(),
-        )?);
+        let glossary = Arc::new(
+            glossary::GlossaryStore::new(
+                plan.glossary_cache_path.clone(),
+                effective.glossary.clone(),
+            )?
+            .with_domain_events(domain_events.clone()),
+        );
         let qwen_runtime_dir = plan.config_path.with_file_name("runtimes").join("qwen");
         let gpu_catalog = Arc::clone(&config_runtime.gpu_catalog);
         let local_translation_models = Arc::new(translation::LocalTranslationModels::new(

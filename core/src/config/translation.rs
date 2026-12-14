@@ -2,8 +2,6 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::GlossaryEntry;
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TranslationBackend {
@@ -100,8 +98,6 @@ pub struct TranslationPromptConfig {
     pub max_messages: u32,
     #[serde(default = "default_translation_context_chars")]
     pub max_chars: u32,
-    #[serde(skip)]
-    pub glossary: Vec<GlossaryEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,7 +182,6 @@ impl Default for TranslationPromptConfig {
             include_chatbox: default_enabled(),
             max_messages: default_translation_context_messages(),
             max_chars: default_translation_context_chars(),
-            glossary: Vec::new(),
         }
     }
 }

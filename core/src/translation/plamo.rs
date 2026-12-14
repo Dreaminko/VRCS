@@ -1,4 +1,4 @@
-use crate::config::GlossaryEntry;
+use crate::glossary::ResolvedGlossaryRule;
 use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::Value;
@@ -34,7 +34,7 @@ pub(crate) fn build_prompt(
     source: Option<&str>,
     target: &str,
     context: &[TranslationContextEntry],
-    glossary: &[GlossaryEntry],
+    glossary: &[ResolvedGlossaryRule],
 ) -> Result<String, TranslationError> {
     build_prompt_with_room_context(text, source, target, context, glossary, None)
 }
@@ -44,7 +44,7 @@ pub(crate) fn build_prompt_with_room_context(
     source: Option<&str>,
     target: &str,
     context: &[TranslationContextEntry],
-    glossary: &[GlossaryEntry],
+    glossary: &[ResolvedGlossaryRule],
     room_context: Option<&RoomTranslationContext>,
 ) -> Result<String, TranslationError> {
     let target = canonical_language(target).ok_or_else(|| {
@@ -89,12 +89,32 @@ pub(crate) fn build_prompt_with_room_context(
         prompt.push_str("<|plamo:tag|>context<|plamo:msg|>");
         prompt.push_str(&context_lines.join("\n"));
     }
+    let text_trimmed = text.trim();
+    let text_lower = (!text_trimmed.is_empty()).then(|| text_trimmed.to_lowercase());
     let glossary = glossary
         .iter()
-        .filter_map(|entry| {
-            let source = entry.source.trim();
-            let target = entry.target.as_deref()?.trim();
-            (!source.is_empty() && !target.is_empty()).then_some((source, target))
+        .filter_map(|rule| {
+            let source = rule.source.trim();
+            if source.is_empty() {
+                return None;
+            }
+            if let Some(lower_text) = text_lower.as_deref() {
+                let matched = if rule.case_sensitive {
+                    text_trimmed.contains(source)
+                } else {
+                    lower_text.contains(&source.to_lowercase())
+                };
+                if !matched {
+                    return None;
+                }
+            }
+            let target = rule
+                .target
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .unwrap_or(source);
+            Some((source, target))
         })
         .collect::<Vec<_>>();
     if !glossary.is_empty() {
@@ -128,7 +148,7 @@ pub(crate) struct CompletionRequest<'a> {
     pub(crate) source: Option<&'a str>,
     pub(crate) target: &'a str,
     pub(crate) context: &'a [TranslationContextEntry],
-    pub(crate) glossary: &'a [GlossaryEntry],
+    pub(crate) glossary: &'a [ResolvedGlossaryRule],
     pub(crate) max_chars: usize,
     pub(crate) room_context: Option<&'a RoomTranslationContext>,
 }
@@ -563,12 +583,13 @@ mod tests {
 
     use super::*;
 
-    fn glossary(source: &str, target: &str) -> GlossaryEntry {
-        GlossaryEntry {
+    fn glossary(source: &str, target: &str) -> ResolvedGlossaryRule {
+        ResolvedGlossaryRule {
             source: source.into(),
             target: Some(target.into()),
             category: crate::config::GlossaryCategory::Custom,
             case_sensitive: false,
+            note: None,
         }
     }
 
@@ -666,19 +687,24 @@ mod tests {
     }
 
     #[test]
-    fn submits_only_glossary_entries_with_targets() {
-        let mut missing = glossary("term", "ignored");
-        missing.target = None;
+    fn submits_keep_original_as_identity_and_filters_unrelated_terms() {
+        let mut keep = glossary("term", "ignored");
+        keep.target = None;
         let prompt = build_prompt(
-            "term",
+            "Keep this term in the project.",
             None,
             "en",
             &[],
-            &[missing, glossary("project", "project")],
+            &[
+                keep,
+                glossary("project", "project"),
+                glossary("unused", "未使用"),
+            ],
         )
         .unwrap();
-        assert!(!prompt.contains("<|plamo:index|>term"));
+        assert!(prompt.contains("<|plamo:index|>term<|plamo:item|>term"));
         assert!(prompt.contains("<|plamo:index|>project<|plamo:item|>project"));
+        assert!(!prompt.contains("unused"));
     }
 
     async fn completion_server(chunks: Vec<&'static [u8]>) -> String {

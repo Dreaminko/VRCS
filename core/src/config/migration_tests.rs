@@ -845,12 +845,11 @@ fn migrates_v17_glossary_fields_to_ordered_sources() {
     let config = config_from_value(&raw).unwrap();
 
     assert_eq!(config.schema_version, SCHEMA_VERSION);
-    assert!(config.translation.prompt.glossary.is_empty());
     assert_eq!(config.glossary.sources.len(), 2);
     assert!(matches!(
         &config.glossary.sources[0],
-        GlossarySource::Local { id, name, enabled: true, entries }
-            if id == "legacy-local" && name == "Local glossary" && entries.len() == 1
+        GlossarySource::Local { id, name, enabled: true }
+            if id == "legacy-local" && name == "Local glossary"
     ));
     assert!(matches!(
         &config.glossary.sources[1],
@@ -1037,7 +1036,6 @@ fn migrates_v12_with_translation_context_enabled() {
     assert!(config.translation.prompt.include_chatbox);
     assert_eq!(config.translation.prompt.max_messages, 5);
     assert_eq!(config.translation.prompt.max_chars, 4_000);
-    assert!(config.translation.prompt.glossary.is_empty());
     assert!(config.glossary.sources.is_empty());
 }
 
@@ -1210,14 +1208,8 @@ fn migrates_v24_glossary_sources_to_top_level_without_data_loss() {
     assert_eq!(config.glossary.sources.len(), 2);
     assert!(matches!(
         &config.glossary.sources[0],
-        GlossarySource::Local { id, name, enabled: false, entries }
-            if id == "local"
-                && name == "Local names"
-                && entries.len() == 1
-                && entries[0].source == "VRChat"
-                && entries[0].target.as_deref() == Some("VRChat")
-                && entries[0].category == GlossaryCategory::Game
-                && entries[0].case_sensitive
+        GlossarySource::Local { id, name, enabled: false }
+            if id == "local" && name == "Local names"
     ));
     assert!(matches!(
         &config.glossary.sources[1],

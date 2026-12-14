@@ -1060,11 +1060,12 @@ mod tests {
             created_at: String::new(),
             speaker: None,
         }];
-        let glossary = [crate::config::GlossaryEntry {
+        let glossary = [crate::glossary::ResolvedGlossaryRule {
             source: "project".into(),
             target: Some("プロジェクト".into()),
             category: crate::config::GlossaryCategory::Custom,
             case_sensitive: false,
+            note: None,
         }];
         let translated = runtime
             .translate(

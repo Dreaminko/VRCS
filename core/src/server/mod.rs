@@ -312,6 +312,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/glossaries/status", get(glossaries::statuses))
         .route("/api/glossaries/{id}/refresh", post(glossaries::refresh))
         .route(
+            "/api/glossaries/{id}/entries",
+            get(glossaries::get_entries).put(glossaries::put_entries),
+        )
+        .route(
             "/api/subtitles/{subtitle_id}/translation",
             post(translation::subtitle_translate),
         )

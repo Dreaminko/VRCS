@@ -303,9 +303,12 @@ impl VrOcrService {
         let started = std::time::Instant::now();
         let ocr = &config.ocr;
         let source_only = source_view(ocr);
-        let glossary = self
-            .translation
-            .ocr_glossary_fingerprint(&config.translation.prompt);
+        let target_langs: Vec<&str> = ocr
+            .targets
+            .iter()
+            .map(|target| target.target_language.as_str())
+            .collect();
+        let glossary = self.translation.ocr_glossary_fingerprint(&target_langs);
         let target_hashers: Vec<Option<Sha256>> = ocr
             .targets
             .iter()
@@ -599,11 +602,14 @@ impl VrOcrService {
         key: [u8; 32],
         text: &str,
     ) {
+        let target_langs: Vec<&str> = config
+            .ocr
+            .targets
+            .iter()
+            .map(|target| target.target_language.as_str())
+            .collect();
         if self.matches_config(config)
-            && glossary
-                == self
-                    .translation
-                    .ocr_glossary_fingerprint(&config.translation.prompt)
+            && glossary == self.translation.ocr_glossary_fingerprint(&target_langs)
         {
             self.cache
                 .lock()
@@ -1461,30 +1467,40 @@ mod tests {
     async fn ocr_glossary_changes_during_requests_do_not_cache_obsolete_translations() {
         use crate::config::{GlossaryConfig, GlossaryEntry, GlossarySource};
         use std::sync::atomic::{AtomicUsize, Ordering};
-        fn glossary(term: &str) -> GlossaryConfig {
+        fn glossary(id: &str) -> GlossaryConfig {
             GlossaryConfig {
                 sources: vec![GlossarySource::Local {
-                    id: "terms".into(),
-                    name: "terms".into(),
+                    id: id.into(),
+                    name: id.into(),
                     enabled: true,
-                    entries: vec![GlossaryEntry {
+                }],
+                ..Default::default()
+            }
+        }
+        fn apply_term(store: &crate::glossary::GlossaryStore, term: &str) {
+            store.set_config(glossary("terms"));
+            store
+                .set_local_entries(
+                    "terms",
+                    vec![GlossaryEntry {
                         source: term.into(),
                         target: Some("term".into()),
                         category: Default::default(),
                         case_sensitive: false,
+                        ..Default::default()
                     }],
-                }],
-                ..Default::default()
-            }
+                )
+                .unwrap();
         }
         let directory = tempfile::tempdir().unwrap();
         let store = Arc::new(
             crate::glossary::GlossaryStore::new(
                 directory.path().join("glossary.json"),
-                glossary("Alpha"),
+                glossary("terms"),
             )
             .unwrap(),
         );
+        apply_term(&store, "Alpha");
         let count = Arc::new(AtomicUsize::new(0));
         let requested = count.clone();
         let handler_store = store.clone();
@@ -1500,7 +1516,7 @@ mod tests {
                         let store = handler_store.clone();
                         async move {
                             if count.fetch_add(1, Ordering::SeqCst) == 0 {
-                                store.set_config(glossary("Beta"));
+                                apply_term(&store, "Beta");
                             }
                             Json(json!({"choices":[{"message":{"content":"translated"}}]}))
                         }
@@ -1515,10 +1531,10 @@ mod tests {
             Arc::new(crate::translation::TranslationService::with_glossary(store.clone()).unwrap());
         for (index, expected) in [1, 2, 3, 3, 4].into_iter().enumerate() {
             if index == 2 {
-                store.set_config(glossary("Alpha"));
+                apply_term(&store, "Alpha");
             }
             if index == 4 {
-                store.set_config(glossary("Gamma"));
+                apply_term(&store, "Gamma");
             }
             service
                 .translate_scan(

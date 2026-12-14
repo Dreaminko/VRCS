@@ -392,9 +392,7 @@ pub(super) fn parse_settings_update(body: &[u8]) -> Result<SettingsUpdate, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{
-        ApiProfile, GlossaryCategory, GlossaryEntry, GlossarySource, RecognitionServiceSettings,
-    };
+    use crate::config::{ApiProfile, GlossarySource, RecognitionServiceSettings};
     use crate::providers::{CAPABILITY_SPEECH_TO_TEXT, GROQ_PROVIDER, SERVICE_GROQ_TRANSCRIPTION};
 
     fn groq_profile() -> ApiProfile {
@@ -483,12 +481,6 @@ mod tests {
             id: "local".into(),
             name: "Local".into(),
             enabled: true,
-            entries: vec![GlossaryEntry {
-                source: "VRChat".into(),
-                target: None,
-                category: GlossaryCategory::Game,
-                case_sensitive: false,
-            }],
         });
 
         let update = parse_settings_update(&serde_json::to_vec(&config).unwrap()).unwrap();

@@ -55,7 +55,6 @@ impl CaptureReloadPlan {
             || (current.vrcx.enabled && current.vrcx.include_in_asr_context)
                 != (candidate.vrcx.enabled && candidate.vrcx.include_in_asr_context)
             || asr_runtime_changed(current, candidate)
-            || glossary_asr_runtime_changed(current, candidate)
             || current.storage.model_directory != candidate.storage.model_directory;
         let live = crate::providers::is_live_translation(&current.asr.backend)
             || crate::providers::is_live_translation(&candidate.asr.backend);
@@ -106,6 +105,7 @@ impl CaptureReloadPlan {
         self.speaker || self.microphone
     }
 
+    #[cfg(test)]
     fn audio() -> Self {
         Self {
             speaker: true,
@@ -132,43 +132,6 @@ fn vad_runtime_changed(current: &AppConfig, candidate: &AppConfig) -> bool {
         }
         RecognitionSegmentation::LocalVad => current.vad != candidate.vad,
     }
-}
-
-fn glossary_asr_runtime_changed(current: &AppConfig, candidate: &AppConfig) -> bool {
-    if supports_live_translation_glossary(&current.asr)
-        || supports_live_translation_glossary(&candidate.asr)
-    {
-        return current.glossary.llm_enabled != candidate.glossary.llm_enabled
-            || current.glossary.asr_enabled != candidate.glossary.asr_enabled
-            || ((candidate.glossary.llm_enabled || candidate.glossary.asr_enabled)
-                && current.glossary.sources != candidate.glossary.sources);
-    }
-    if !supports_asr_context(&current.asr) && !supports_asr_context(&candidate.asr) {
-        return false;
-    }
-    current.glossary.asr_enabled != candidate.glossary.asr_enabled
-        || (candidate.glossary.asr_enabled
-            && current.glossary.sources != candidate.glossary.sources)
-}
-
-fn supports_asr_context(config: &AsrConfig) -> bool {
-    crate::providers::recognition_service(&config.backend)
-        .and_then(|(_, service)| service.context_max_chars)
-        .is_some()
-}
-
-fn supports_live_translation_glossary(config: &AsrConfig) -> bool {
-    matches!(
-        config.backend.as_str(),
-        crate::providers::SERVICE_QWEN_LIVE_TRANSLATE
-            | crate::providers::SERVICE_GEMINI_LIVE_TRANSLATE
-    )
-}
-
-fn glossary_used_by_capture(config: &AppConfig) -> bool {
-    (config.glossary.asr_enabled && supports_asr_context(&config.asr))
-        || (supports_live_translation_glossary(&config.asr)
-            && (config.glossary.llm_enabled || config.glossary.asr_enabled))
 }
 
 fn asr_config_runtime_changed(current: &AsrConfig, candidate: &AsrConfig) -> bool {
@@ -849,24 +812,6 @@ pub(crate) async fn start_pipelines(
         .map(|_| ())
 }
 
-pub(crate) async fn reload_glossary_asr_context(state: &CaptureContext) -> ApiResult<()> {
-    let _control = state.capture.capture_control.lock().await;
-    let global = state.config.config.read().expect("config lock").clone();
-    let config = state
-        .config
-        .language_session
-        .read()
-        .expect("language session lock")
-        .apply_to(&global);
-    if !state.capture.capture_requested.load(Ordering::SeqCst) || !glossary_used_by_capture(&config)
-    {
-        return Ok(());
-    }
-    let plan = CaptureReloadPlan::audio();
-    stop_pipelines(state, plan).await;
-    start_pipelines(state, &config, plan).await
-}
-
 pub(super) async fn network_capture_start(
     State(state): State<CaptureContext>,
 ) -> ApiResult<Json<Value>> {
@@ -1197,7 +1142,7 @@ pub(crate) async fn resume_microphone(state: &CaptureContext) -> Result<(), Stri
 
 #[cfg(test)]
 mod tests {
-    use super::{CaptureReloadPlan, asr_runtime_changed};
+    use super::CaptureReloadPlan;
 
     #[test]
     fn audio_start_failures_preserve_text_and_record_each_error_without_hiding_success() {
@@ -1372,46 +1317,26 @@ mod tests {
     }
 
     #[test]
-    fn qwen_glossary_changes_reload_live_sessions_for_either_consumer() {
-        let mut current = crate::config::AppConfig::default();
-        current.asr.backend = crate::providers::SERVICE_QWEN_LIVE_TRANSLATE.into();
-        for translation_only in [false, true] {
-            current.glossary.asr_enabled = !translation_only;
-            let mut next = current.clone();
-            next.glossary.sources.push(GlossarySource::Local {
+    fn glossary_changes_do_not_trigger_hard_pipeline_restarts() {
+        for service in [
+            crate::providers::SERVICE_QWEN_LIVE_TRANSLATE,
+            crate::providers::SERVICE_QWEN_REALTIME,
+            crate::providers::SERVICE_OPENAI_REALTIME,
+        ] {
+            let mut current = AppConfig::default();
+            current.asr.backend = service.into();
+            let mut candidate = current.clone();
+            candidate.glossary.sources.push(GlossarySource::Local {
                 id: "local".into(),
-                name: "local".into(),
+                name: "Local".into(),
                 enabled: true,
-                entries: Vec::new(),
             });
-            assert_eq!(
-                CaptureReloadPlan::between(&current, &next),
-                CaptureReloadPlan::audio()
-            );
-            assert!(super::glossary_used_by_capture(&current));
-            next = current.clone();
-            next.glossary.llm_enabled = false;
-            assert_eq!(
-                CaptureReloadPlan::between(&current, &next),
-                CaptureReloadPlan::audio()
-            );
+            assert!(CaptureReloadPlan::between(&current, &candidate).is_empty());
+
+            candidate.glossary.asr_enabled = !candidate.glossary.asr_enabled;
+            candidate.glossary.llm_enabled = !candidate.glossary.llm_enabled;
+            assert!(CaptureReloadPlan::between(&current, &candidate).is_empty());
         }
-        current.glossary.asr_enabled = false;
-        current.glossary.llm_enabled = false;
-        assert!(!super::glossary_used_by_capture(&current));
-        let mut next = current.clone();
-        next.glossary.sources.push(GlossarySource::Local {
-            id: "disabled-consumers".into(),
-            name: "local".into(),
-            enabled: true,
-            entries: Vec::new(),
-        });
-        assert!(CaptureReloadPlan::between(&current, &next).is_empty());
-        next.glossary.asr_enabled = true;
-        assert_eq!(
-            CaptureReloadPlan::between(&current, &next),
-            CaptureReloadPlan::audio()
-        );
     }
 
     #[test]
@@ -1440,8 +1365,7 @@ mod tests {
 
     use crate::config::{AppConfig, GlossarySource};
     use crate::providers::{
-        CAPABILITY_SPEECH_TO_TEXT, SERVICE_GROQ_TRANSCRIPTION, SERVICE_OPENAI_REALTIME,
-        SERVICE_QWEN_REALTIME,
+        CAPABILITY_SPEECH_TO_TEXT, SERVICE_GROQ_TRANSCRIPTION, SERVICE_QWEN_REALTIME,
     };
 
     #[test]
@@ -1519,36 +1443,6 @@ mod tests {
             CaptureReloadPlan::between(&current, &candidate),
             CaptureReloadPlan::audio()
         );
-    }
-
-    #[test]
-    fn glossary_asr_changes_reload_supported_cloud_pipelines_without_updating_local_runtime() {
-        let mut current = AppConfig::default();
-        current.asr.backend = SERVICE_QWEN_REALTIME.into();
-        let mut candidate = current.clone();
-        candidate.glossary.sources.push(GlossarySource::Local {
-            id: "local".into(),
-            name: "Local".into(),
-            enabled: true,
-            entries: Vec::new(),
-        });
-
-        assert_eq!(
-            CaptureReloadPlan::between(&current, &candidate),
-            CaptureReloadPlan::audio()
-        );
-        assert!(!asr_runtime_changed(&current, &candidate));
-    }
-
-    #[test]
-    fn glossary_changes_do_not_reload_services_without_context_support() {
-        let mut current = AppConfig::default();
-        current.asr.backend = SERVICE_OPENAI_REALTIME.into();
-        let mut candidate = current.clone();
-        candidate.glossary.asr_enabled = false;
-        candidate.glossary.llm_enabled = false;
-
-        assert!(CaptureReloadPlan::between(&current, &candidate).is_empty());
     }
 
     #[test]

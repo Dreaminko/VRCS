@@ -415,6 +415,10 @@ fn recognition_payload(event: DomainEvent) -> Option<Value> {
             "code": event.payload.get("code"),
             "detail": event.payload.get("detail"),
         })),
+        "glossary.status_updated" => Some(json!({
+            "type": "glossary_status_updated",
+            "statuses": event.payload.get("statuses")?,
+        })),
         _ => None,
     }
 }

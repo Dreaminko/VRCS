@@ -33,7 +33,9 @@ pub use audio::{
 };
 pub use conversation_titles::{ConversationTitleConfig, TITLE_OUTPUT_LANGUAGES};
 pub use features::{FeatureConfig, FeatureKey, apply_feature_gates};
-pub use glossary::{GlossaryCategory, GlossaryConfig, GlossaryEntry, GlossarySource};
+pub use glossary::{
+    GlossaryCategory, GlossaryConfig, GlossaryEntry, GlossarySource, normalize_v1_glossary_entry,
+};
 pub use integrations::{AnkiConfig, DictionaryConfig, OscConfig, UniTextConfig};
 pub use io::{load_config, save_config};
 pub use language::LanguagePreset;
@@ -57,8 +59,10 @@ pub use translation::{
     TranslationPromptConfig, TranslationTargetConfig,
 };
 pub use validation::{
-    ASR_LANGUAGES, SettingsValidationError, validate_glossary_source_url,
-    validate_translation_prompt,
+    ASR_LANGUAGES, MAX_EFFECTIVE_GLOSSARY_ENTRIES, MAX_STORED_GLOSSARY_ENTRIES,
+    SettingsValidationError, canonical_glossary_language_tag, contains_glossary_control_marker,
+    is_safe_glossary_id, is_safe_glossary_ip, validate_glossary_entries,
+    validate_glossary_source_url, validate_translation_prompt,
 };
 pub use vr_overlay::{
     VrOverlayConfig, VrOverlayHeadsetConfig, VrOverlayWristConfig, VrOverlayWristMenuConfig,

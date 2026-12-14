@@ -909,17 +909,6 @@ fn validates_translation_prompt_variables_and_limits() {
         validate_translation_prompt(&prompt).unwrap_err(),
         "Translation context max_chars must be between 200 and 12000"
     );
-    prompt.max_chars = 4_000;
-    prompt.glossary.push(GlossaryEntry {
-        source: "术".repeat(201),
-        target: None,
-        category: GlossaryCategory::Custom,
-        case_sensitive: false,
-    });
-    assert_eq!(
-        validate_translation_prompt(&prompt).unwrap_err(),
-        "Translation glossary source must contain 1 to 200 single-line characters"
-    );
 }
 
 #[test]
@@ -929,6 +918,7 @@ fn validates_glossary_sources_and_subscription_urls() {
         target: None,
         category: GlossaryCategory::Custom,
         case_sensitive,
+        ..Default::default()
     };
     let mut glossary = GlossaryConfig {
         sources: vec![
@@ -936,7 +926,6 @@ fn validates_glossary_sources_and_subscription_urls() {
                 id: "local".into(),
                 name: "Local glossary".into(),
                 enabled: true,
-                entries: vec![entry("VRChat", false)],
             },
             GlossarySource::Subscription {
                 id: "remote".into(),
@@ -960,6 +949,13 @@ fn validates_glossary_sources_and_subscription_urls() {
         validate_glossary(&glossary).unwrap_err(),
         "Glossary source URL must use HTTPS, except for loopback HTTP addresses"
     );
+    if let GlossarySource::Subscription { url, .. } = &mut glossary.sources[1] {
+        *url = "https://192.168.1.50/glossary.json".into();
+    }
+    assert_eq!(
+        validate_glossary(&glossary).unwrap_err(),
+        "Glossary source URL cannot target private or internal IP addresses"
+    );
 
     if let GlossarySource::Subscription { id, url, .. } = &mut glossary.sources[1] {
         *id = " local ".into();
@@ -970,24 +966,16 @@ fn validates_glossary_sources_and_subscription_urls() {
         "Glossary source id must be unique: local"
     );
 
-    if let GlossarySource::Local { entries, .. } = &mut glossary.sources[0] {
-        entries.push(entry("vrchat", false));
-    }
-    glossary.sources.pop();
+    let mut entries = vec![entry("VRChat", false), entry("vrchat", false)];
     assert_eq!(
-        validate_glossary(&glossary).unwrap_err(),
+        validate_glossary_entries(&entries, "Local glossary").unwrap_err(),
         "Local glossary contains a duplicate source term: vrchat"
     );
-
-    if let GlossarySource::Local { entries, .. } = &mut glossary.sources[0] {
-        entries[1].case_sensitive = true;
-    }
-    assert!(validate_glossary(&glossary).is_ok());
-    if let GlossarySource::Local { entries, .. } = &mut glossary.sources[0] {
-        entries[1].source = "line\nbreak".into();
-    }
+    entries[1].case_sensitive = true;
+    assert!(validate_glossary_entries(&entries, "Local glossary").is_ok());
+    entries[1].source = "line\nbreak".into();
     assert_eq!(
-        validate_glossary(&glossary).unwrap_err(),
+        validate_glossary_entries(&entries, "Local glossary").unwrap_err(),
         "Local glossary source must contain 1 to 200 single-line characters"
     );
 }

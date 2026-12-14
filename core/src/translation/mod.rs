@@ -107,16 +107,32 @@ impl TranslationService {
         self
     }
 
-    pub(crate) fn ocr_glossary_text(&self, prompt: &TranslationPromptConfig) -> String {
-        match self.glossary.as_ref().map(|store| store.llm_snapshot()) {
-            Some(snapshot) => snapshot.formatted().to_owned(),
-            None => crate::glossary::format_llm_glossary(&prompt.glossary),
+    pub(crate) fn ocr_glossary_text(&self, target_languages: &[&str]) -> String {
+        let Some(store) = self.glossary.as_ref() else {
+            return String::new();
+        };
+        if target_languages.is_empty() {
+            return String::new();
         }
+        if target_languages.len() == 1 {
+            return store
+                .llm_snapshot_for(None, target_languages[0])
+                .formatted()
+                .to_owned();
+        }
+        let mut sections = Vec::new();
+        for lang in target_languages {
+            let formatted = store.llm_snapshot_for(None, lang).formatted().to_owned();
+            if !formatted.trim().is_empty() {
+                sections.push(format!("[target: {lang}]\n{}", formatted.trim()));
+            }
+        }
+        sections.join("\n")
     }
 
-    pub(crate) fn ocr_glossary_fingerprint(&self, prompt: &TranslationPromptConfig) -> [u8; 32] {
+    pub(crate) fn ocr_glossary_fingerprint(&self, target_languages: &[&str]) -> [u8; 32] {
         use sha2::{Digest, Sha256};
-        Sha256::digest(self.ocr_glossary_text(prompt).as_bytes()).into()
+        Sha256::digest(self.ocr_glossary_text(target_languages).as_bytes()).into()
     }
 
     #[cfg(test)]
@@ -371,7 +387,7 @@ impl TranslationService {
         let glossary = self
             .glossary
             .as_ref()
-            .map(|glossary| glossary.llm_snapshot());
+            .map(|glossary| glossary.llm_snapshot_for(None, target));
         let builder = TranslationPromptBuilder::new(prompt_config);
         let builder = match glossary.as_ref() {
             Some(glossary) => builder.with_formatted_glossary(glossary.formatted()),
@@ -502,8 +518,10 @@ Return ONLY a valid JSON array of translated strings in the exact same order and
         let glossary = self
             .glossary
             .as_ref()
-            .map(|glossary| glossary.entries_for_llm())
-            .unwrap_or_else(|| prompt.glossary.clone());
+            .map(|glossary| {
+                glossary.rules_for_translation(source_language, &target_config.target_language)
+            })
+            .unwrap_or_default();
         let translated = local
             .runtime
             .translate(
@@ -587,7 +605,7 @@ Return ONLY a valid JSON array of translated strings in the exact same order and
         let glossary = self
             .glossary
             .as_ref()
-            .map(|glossary| glossary.llm_snapshot());
+            .map(|glossary| glossary.llm_snapshot_for(source, target));
         let builder = TranslationPromptBuilder::new(prompt_config);
         let builder = match glossary.as_ref() {
             Some(glossary) => builder.with_formatted_glossary(glossary.formatted()),
@@ -686,7 +704,7 @@ pub fn same_translation_language(source: &str, target: &str) -> bool {
     }
 }
 
-fn canonical_translation_language(language: &str) -> (String, Option<String>) {
+pub(crate) fn canonical_translation_language(language: &str) -> (String, Option<String>) {
     let normalized = language.trim().replace('_', "-").to_ascii_lowercase();
     let mut parts = normalized.split('-').filter(|part| !part.is_empty());
     let Some(raw_base) = parts.next() else {

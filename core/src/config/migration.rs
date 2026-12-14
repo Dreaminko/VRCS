@@ -136,7 +136,7 @@ fn asr_from_legacy(legacy: LegacyAsrConfig) -> AsrConfig {
     }
 }
 
-fn migrate_v2_or_v3(raw: &serde_json::Value) -> Result<AppConfig, String> {
+fn migrate_v2_or_v3_value(raw: &serde_json::Value) -> Result<serde_json::Value, String> {
     let legacy: LegacyAsrConfig = serde_json::from_value(
         raw.get("asr")
             .cloned()
@@ -153,14 +153,11 @@ fn migrate_v2_or_v3(raw: &serde_json::Value) -> Result<AppConfig, String> {
         serde_json::to_value(asr_from_legacy(legacy)).map_err(|error| error.to_string())?,
     );
     backfill_glossary_sources(object)?;
-    let mut config = deserialize_v24(value)?;
-    if raw.get("schema_version").and_then(|value| value.as_u64()) == Some(2) {
-        fix_colliding_ports(&mut config);
-    }
-    Ok(config)
+    normalize_v24(&mut value)?;
+    Ok(value)
 }
 
-fn migrate_v4_or_v5(raw: &serde_json::Value) -> Result<AppConfig, String> {
+fn migrate_v4_or_v5_value(raw: &serde_json::Value) -> Result<serde_json::Value, String> {
     let mut value = raw.clone();
     let object = value
         .as_object_mut()
@@ -207,10 +204,11 @@ fn migrate_v4_or_v5(raw: &serde_json::Value) -> Result<AppConfig, String> {
         }),
     );
     backfill_glossary_sources(object)?;
-    deserialize_v24(value)
+    normalize_v24(&mut value)?;
+    Ok(value)
 }
 
-fn migrate_v6_to_v10(raw: &serde_json::Value) -> Result<AppConfig, String> {
+fn migrate_v6_to_v10_value(raw: &serde_json::Value) -> Result<serde_json::Value, String> {
     let mut value = raw.clone();
     let object = value
         .as_object_mut()
@@ -251,81 +249,8 @@ fn migrate_v6_to_v10(raw: &serde_json::Value) -> Result<AppConfig, String> {
     backfill_compatible_preset(object);
     backfill_glossary_sources(object)?;
     object.insert("schema_version".into(), serde_json::json!(SCHEMA_VERSION));
-    deserialize_v24(value)
-}
-
-fn migrate_v11_to_v17(raw: &serde_json::Value) -> Result<AppConfig, String> {
-    let mut value = raw.clone();
-    let object = value
-        .as_object_mut()
-        .ok_or_else(|| "Configuration root must be an object".to_string())?;
-    backfill_compatible_preset(object);
-    backfill_glossary_sources(object)?;
-    migrate_storage_quota(object)?;
-    object.insert("schema_version".into(), serde_json::json!(SCHEMA_VERSION));
-    deserialize_v24(value)
-}
-
-fn migrate_v18(raw: &serde_json::Value) -> Result<AppConfig, String> {
-    let mut value = raw.clone();
-    let object = value
-        .as_object_mut()
-        .ok_or_else(|| "Configuration root must be an object".to_string())?;
-    migrate_storage_quota(object)?;
-    object.insert("schema_version".into(), serde_json::json!(SCHEMA_VERSION));
-    deserialize_v24(value)
-}
-
-fn migrate_v19(raw: &serde_json::Value) -> Result<AppConfig, String> {
-    let mut value = raw.clone();
-    let object = value
-        .as_object_mut()
-        .ok_or_else(|| "Configuration root must be an object".to_string())?;
-    object.insert("schema_version".into(), serde_json::json!(SCHEMA_VERSION));
-    deserialize_v24(value)
-}
-
-fn migrate_v20(raw: &serde_json::Value) -> Result<AppConfig, String> {
-    let mut value = raw.clone();
-    let object = value
-        .as_object_mut()
-        .ok_or_else(|| "Configuration root must be an object".to_string())?;
-    if let Some(translation) = object
-        .get_mut("translation")
-        .and_then(serde_json::Value::as_object_mut)
-    {
-        translation.remove("translate_microphone");
-    }
-    object.insert("schema_version".into(), serde_json::json!(SCHEMA_VERSION));
-    deserialize_v24(value)
-}
-
-fn migrate_v21(raw: &serde_json::Value) -> Result<AppConfig, String> {
-    let mut value = raw.clone();
-    let object = value
-        .as_object_mut()
-        .ok_or_else(|| "Configuration root must be an object".to_string())?;
-    object.insert(
-        "vr_overlay".into(),
-        serde_json::to_value(super::VrOverlayConfig::default())
-            .map_err(|error| error.to_string())?,
-    );
-    object.insert("schema_version".into(), serde_json::json!(SCHEMA_VERSION));
-    deserialize_v24(value)
-}
-
-fn migrate_v22(raw: &serde_json::Value) -> Result<AppConfig, String> {
-    let mut value = raw.clone();
-    let object = value
-        .as_object_mut()
-        .ok_or_else(|| "Configuration root must be an object".to_string())?;
-    object.insert("schema_version".into(), serde_json::json!(SCHEMA_VERSION));
-    deserialize_v24(value)
-}
-
-fn deserialize_v24(mut value: serde_json::Value) -> Result<AppConfig, String> {
     normalize_v24(&mut value)?;
-    serde_json::from_value(value).map_err(|error| error.to_string())
+    Ok(value)
 }
 
 fn normalize_v24(value: &mut serde_json::Value) -> Result<(), String> {
@@ -908,7 +833,9 @@ fn normalize_asr_preferred_languages(value: &mut serde_json::Value) {
 pub(super) const LEGACY_WRIST_MENU_FIELDS: [&str; 3] =
     ["wrap_angle_deg", "axial_offset_m", "radius_m"];
 
-pub fn config_from_value(raw: &serde_json::Value) -> Result<AppConfig, String> {
+pub(super) fn migrate_config_value(
+    raw: &serde_json::Value,
+) -> Result<(u64, serde_json::Value), String> {
     let version = config_version(raw)?;
     let mut normalized = raw.clone();
     if version < SCHEMA_VERSION as u64 {
@@ -979,25 +906,110 @@ pub fn config_from_value(raw: &serde_json::Value) -> Result<AppConfig, String> {
             }
         }
     }
-    let raw = &normalized;
+    match version {
+        23..=25 => {
+            normalize_v24(&mut normalized)?;
+        }
+        22 => {
+            let object = normalized
+                .as_object_mut()
+                .ok_or_else(|| "Configuration root must be an object".to_string())?;
+            object.insert("schema_version".into(), serde_json::json!(SCHEMA_VERSION));
+            normalize_v24(&mut normalized)?;
+        }
+        21 => {
+            let object = normalized
+                .as_object_mut()
+                .ok_or_else(|| "Configuration root must be an object".to_string())?;
+            object.insert(
+                "vr_overlay".into(),
+                serde_json::to_value(super::VrOverlayConfig::default())
+                    .map_err(|error| error.to_string())?,
+            );
+            object.insert("schema_version".into(), serde_json::json!(SCHEMA_VERSION));
+            normalize_v24(&mut normalized)?;
+        }
+        20 => {
+            let object = normalized
+                .as_object_mut()
+                .ok_or_else(|| "Configuration root must be an object".to_string())?;
+            if let Some(translation) = object
+                .get_mut("translation")
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                translation.remove("translate_microphone");
+            }
+            object.insert("schema_version".into(), serde_json::json!(SCHEMA_VERSION));
+            normalize_v24(&mut normalized)?;
+        }
+        19 => {
+            let object = normalized
+                .as_object_mut()
+                .ok_or_else(|| "Configuration root must be an object".to_string())?;
+            object.insert("schema_version".into(), serde_json::json!(SCHEMA_VERSION));
+            normalize_v24(&mut normalized)?;
+        }
+        18 => {
+            let object = normalized
+                .as_object_mut()
+                .ok_or_else(|| "Configuration root must be an object".to_string())?;
+            migrate_storage_quota(object)?;
+            object.insert("schema_version".into(), serde_json::json!(SCHEMA_VERSION));
+            normalize_v24(&mut normalized)?;
+        }
+        11..=17 => {
+            let object = normalized
+                .as_object_mut()
+                .ok_or_else(|| "Configuration root must be an object".to_string())?;
+            backfill_compatible_preset(object);
+            backfill_glossary_sources(object)?;
+            migrate_storage_quota(object)?;
+            object.insert("schema_version".into(), serde_json::json!(SCHEMA_VERSION));
+            normalize_v24(&mut normalized)?;
+        }
+        6..=10 => {
+            let config_val = migrate_v6_to_v10_value(&normalized)?;
+            normalized = config_val;
+        }
+        4 | 5 => {
+            let config_val = migrate_v4_or_v5_value(&normalized)?;
+            normalized = config_val;
+        }
+        2 | 3 => {
+            let config_val = migrate_v2_or_v3_value(&normalized)?;
+            normalized = config_val;
+        }
+        1 => {
+            let mut config = migrate_v1(raw);
+            if raw.get("schema_version").and_then(|value| value.as_u64()) == Some(2) {
+                fix_colliding_ports(&mut config);
+            }
+            normalized = serde_json::to_value(config).map_err(|error| error.to_string())?;
+            normalize_v24(&mut normalized)?;
+        }
+        26..=52 => {}
+        other => return Err(format!("Unsupported configuration schema v{other}")),
+    }
+    Ok((version, normalized))
+}
+
+pub(super) fn finalize_migrated_config(
+    version: u64,
+    normalized: &serde_json::Value,
+) -> Result<AppConfig, String> {
+    let raw = normalized;
     let mut config = match version {
         version if version == SCHEMA_VERSION as u64 => {
             serde_json::from_value(raw.clone()).map_err(|error| error.to_string())?
         }
-        26..=51 => serde_json::from_value(raw.clone()).map_err(|error| error.to_string())?,
-        23..=25 => deserialize_v24(raw.clone())?,
-        22 => migrate_v22(raw)?,
-        21 => migrate_v21(raw)?,
-        20 => migrate_v20(raw)?,
-        19 => migrate_v19(raw)?,
-        18 => migrate_v18(raw)?,
-        11..=17 => migrate_v11_to_v17(raw)?,
-        6..=10 => migrate_v6_to_v10(raw)?,
-        4 | 5 => migrate_v4_or_v5(raw)?,
-        2 | 3 => migrate_v2_or_v3(raw)?,
-        1 => deserialize_v24(
-            serde_json::to_value(migrate_v1(raw)).map_err(|error| error.to_string())?,
-        )?,
+        1..=51 => {
+            let mut config: AppConfig =
+                serde_json::from_value(raw.clone()).map_err(|error| error.to_string())?;
+            if matches!(version, 2) {
+                fix_colliding_ports(&mut config);
+            }
+            config
+        }
         other => return Err(format!("Unsupported configuration schema v{other}")),
     };
     config.schema_version = SCHEMA_VERSION;
@@ -1045,6 +1057,12 @@ pub fn config_from_value(raw: &serde_json::Value) -> Result<AppConfig, String> {
     config.resolve_model_assignments();
     config.validate_settings()?;
     Ok(config)
+}
+
+#[cfg(test)]
+pub fn config_from_value(raw: &serde_json::Value) -> Result<AppConfig, String> {
+    let (version, normalized) = migrate_config_value(raw)?;
+    finalize_migrated_config(version, &normalized)
 }
 
 fn normalize_proximity_radius(config: &mut AppConfig) {

@@ -621,9 +621,13 @@ impl VrOcrService {
         let png_bytes = tokio::task::spawn_blocking(move || encode_vision_png(&image))
             .await
             .map_err(|_| "OCR image preparation worker failed".to_string())??;
-        let glossary_text = self
-            .translation
-            .ocr_glossary_text(&config.translation.prompt);
+        let target_langs: Vec<&str> = config
+            .ocr
+            .targets
+            .iter()
+            .map(|target| target.target_language.as_str())
+            .collect();
+        let glossary_text = self.translation.ocr_glossary_text(&target_langs);
         let (instructions, input) = build_pure_prompt(config, &glossary_text);
         progress(Phase::Translating);
         if let Some(r) = reporter.as_mut() {
@@ -708,9 +712,13 @@ impl VrOcrService {
         .await
         .map_err(|_| "OCR Set-of-Mark image preparation worker failed".to_string())??;
 
-        let glossary_text = self
-            .translation
-            .ocr_glossary_text(&config.translation.prompt);
+        let target_langs: Vec<&str> = config
+            .ocr
+            .targets
+            .iter()
+            .map(|target| target.target_language.as_str())
+            .collect();
+        let glossary_text = self.translation.ocr_glossary_text(&target_langs);
         let (instructions, input) = build_marked_prompt(config, groups.len(), &glossary_text);
         let raw = match self
             .call_vision_llm(config, png_bytes, &instructions, &input, deadline)

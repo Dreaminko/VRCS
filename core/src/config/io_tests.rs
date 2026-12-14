@@ -458,3 +458,34 @@ fn retired_wrist_menu_fields_are_removed_on_load_and_persisted() {
     assert_eq!(wrist_menu["width_m"], 0.25);
     assert_eq!(load_config(&path).unwrap(), config);
 }
+
+#[test]
+fn inline_local_glossary_entries_are_extracted_to_glossaries_dir_on_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    let mut raw = serde_json::to_value(AppConfig::default()).unwrap();
+    raw["glossary"]["sources"] = serde_json::json!([{
+        "id": "local-1",
+        "type": "local",
+        "name": "Local",
+        "enabled": true,
+        "entries": [{
+            "source": "VRChat",
+            "target": "VRChat",
+            "category": "game",
+            "case_sensitive": true
+        }]
+    }]);
+    fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+
+    let config = load_config(&path).unwrap();
+    assert_eq!(config.glossary.sources.len(), 1);
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert!(saved["glossary"]["sources"][0].get("entries").is_none());
+
+    let extracted: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.path().join("glossaries/local-1.json")).unwrap())
+            .unwrap();
+    assert_eq!(extracted["version"], 1);
+    assert_eq!(extracted["entries"][0]["source"], "VRChat");
+}

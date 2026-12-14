@@ -87,6 +87,32 @@ pub(crate) struct PreparedAsrContext {
     pub echo_guard: AsrEchoGuard,
 }
 
+pub(crate) struct AsrContextWatcher {
+    room: watch::Receiver<RoomContextSnapshot>,
+    glossary: watch::Receiver<u64>,
+}
+
+impl AsrContextWatcher {
+    pub(crate) async fn changed(&mut self) -> bool {
+        tokio::select! {
+            result = self.room.changed() => {
+                if result.is_ok() {
+                    let _ = self.room.borrow_and_update();
+                    return true;
+                }
+                self.glossary.changed().await.is_ok()
+            }
+            result = self.glossary.changed() => {
+                if result.is_ok() {
+                    let _ = self.glossary.borrow_and_update();
+                    return true;
+                }
+                self.room.changed().await.is_ok()
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct AsrContextSource {
     config: Arc<RwLock<AppConfig>>,
@@ -118,34 +144,53 @@ impl AsrContextSource {
         next
     }
 
-    pub(crate) fn subscribe(&self) -> watch::Receiver<RoomContextSnapshot> {
-        self.room_context.subscribe()
+    pub(crate) fn subscribe(&self) -> AsrContextWatcher {
+        AsrContextWatcher {
+            room: self.room_context.subscribe(),
+            glossary: self.glossary.subscribe_revision(),
+        }
     }
 
     pub(crate) fn prepare(&self, base_asr: &AsrConfig) -> PreparedAsrContext {
-        let (vrchat_context, glossary_cfg, vrcx_active) = {
+        let (vrchat_context, vrcx_active) = {
             let config = self.config.read().expect("config lock");
             (
                 config.vrchat_context.clone(),
-                config.glossary.clone(),
                 config.features.vrcx && config.vrcx.enabled && config.vrcx.include_in_asr_context,
             )
         };
         let snapshot = self.room_context.snapshot();
         let mut asr = base_asr.clone();
+        let mut signatures = Vec::new();
+        let mut glossary_appended = String::new();
 
         let capability = capability_for_backend(&asr.backend);
         if capability == AsrContextCapability::LivePhrases {
-            asr.live_translation_phrases =
-                self.glossary.phrases_for_live_translation(&glossary_cfg);
+            asr.live_translation_phrases = self
+                .glossary
+                .phrases_for_live_translation(asr.live_translation_target.as_deref());
+            if !asr.live_translation_phrases.is_empty() {
+                let terms = asr
+                    .live_translation_phrases
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                signatures.extend(crate::vrcx::asr_echo_signatures(&terms));
+            }
         } else if capability == AsrContextCapability::PromptText {
-            let glossary_terms = self.glossary.terms_for_asr(&glossary_cfg).join("\n");
-            crate::glossary::append_asr_context(&mut asr, &glossary_terms);
+            let glossary_terms = self
+                .glossary
+                .terms_for_asr(&asr.preferred_languages)
+                .join("\n");
+            glossary_appended = crate::glossary::append_asr_context(&mut asr, &glossary_terms);
+            if !glossary_appended.is_empty() {
+                signatures.extend(crate::vrcx::asr_echo_signatures(&glossary_appended));
+            }
         }
 
         let native_active = vrchat_context.include_in_asr_context
             && snapshot.availability != RoomContextAvailability::Unavailable;
-        let mut signatures = Vec::new();
         if native_active {
             match capability {
                 AsrContextCapability::PromptText => {
@@ -159,6 +204,11 @@ impl AsrContextSource {
                             crate::glossary::append_asr_context(&mut asr, &terms.join("\n"));
                         if !appended.is_empty() {
                             signatures.extend(crate::vrcx::asr_echo_signatures(&appended));
+                            if !glossary_appended.is_empty() {
+                                signatures.extend(crate::vrcx::asr_echo_signatures(&format!(
+                                    "{glossary_appended}\n{appended}"
+                                )));
+                            }
                         }
                     }
                 }
@@ -182,7 +232,7 @@ impl AsrContextSource {
                 AsrContextCapability::Unsupported => {}
             }
         } else if vrcx_active {
-            signatures = self.vrcx.apply_asr_context(&mut asr);
+            signatures.extend(self.vrcx.apply_asr_context(&mut asr));
         }
 
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -284,18 +334,24 @@ mod tests {
                         id: "local".into(),
                         name: "Local".into(),
                         enabled: true,
-                        entries: vec![GlossaryEntry {
-                            source: "Alice".into(),
-                            target: Some("アリス".into()),
-                            category: GlossaryCategory::Person,
-                            case_sensitive: false,
-                        }],
                     }],
                     ..Default::default()
                 },
             )
             .unwrap(),
         );
+        glossary
+            .set_local_entries(
+                "local",
+                vec![GlossaryEntry {
+                    source: "Alice".into(),
+                    target: Some("アリス".into()),
+                    category: GlossaryCategory::Person,
+                    case_sensitive: false,
+                    ..Default::default()
+                }],
+            )
+            .unwrap();
         let mut config = AppConfig::default();
         config.vrchat_context.include_in_asr_context = include_asr;
         config.vrchat_context.include_world_name = include_world;
@@ -303,12 +359,6 @@ mod tests {
             id: "local".into(),
             name: "Local".into(),
             enabled: true,
-            entries: vec![GlossaryEntry {
-                source: "Alice".into(),
-                target: Some("アリス".into()),
-                category: GlossaryCategory::Person,
-                case_sensitive: false,
-            }],
         }];
         let (_, shutdown_rx) = watch::channel(false);
         (
@@ -431,6 +481,55 @@ mod tests {
         };
         let prepared = source.prepare(&asr);
         assert_eq!(prepared.asr_config, asr);
+    }
+
+    #[test]
+    fn glossary_hotwords_are_registered_in_echo_guard_without_blocking_mentions() {
+        let store = RoomContextStore::default();
+        let (source, _dir) = test_source(false, false, &store);
+        let prompt_asr = AsrConfig {
+            backend: providers::SERVICE_FUN_ASR_REALTIME.into(),
+            ..Default::default()
+        };
+        let prepared = source.prepare(&prompt_asr);
+        assert!(prepared.echo_guard.is_echo("Names: Alice"));
+        assert!(!prepared.echo_guard.is_echo("Alice"));
+        assert!(!prepared.echo_guard.is_echo("Hi Alice"));
+
+        let live_asr = AsrConfig {
+            backend: providers::SERVICE_QWEN_LIVE_TRANSLATE.into(),
+            ..Default::default()
+        };
+        let live_prepared = source.prepare(&live_asr);
+        assert!(live_prepared.echo_guard.is_echo("Names: Alice"));
+        assert!(!live_prepared.echo_guard.is_echo("Alice"));
+
+        source
+            .glossary
+            .set_local_entries(
+                "local",
+                vec![
+                    GlossaryEntry {
+                        source: "Alice".into(),
+                        target: Some("アリス".into()),
+                        category: GlossaryCategory::Person,
+                        case_sensitive: false,
+                        ..Default::default()
+                    },
+                    GlossaryEntry {
+                        source: "Bob".into(),
+                        target: Some("ボブ".into()),
+                        category: GlossaryCategory::Person,
+                        case_sensitive: false,
+                        ..Default::default()
+                    },
+                ],
+            )
+            .unwrap();
+        let multi_prepared = source.prepare(&prompt_asr);
+        assert!(multi_prepared.echo_guard.is_echo("Names: Alice, Bob"));
+        assert!(multi_prepared.echo_guard.is_echo("Alice\nBob"));
+        assert!(!multi_prepared.echo_guard.is_echo("Bob"));
     }
 
     #[test]

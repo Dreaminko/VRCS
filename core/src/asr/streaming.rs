@@ -757,7 +757,7 @@ enum SessionEnd {
 struct SessionContextState<'a> {
     source: &'a super::runtime_context::AsrContextSource,
     base_config: &'a AsrConfig,
-    rx: &'a mut watch::Receiver<crate::room_context::RoomContextSnapshot>,
+    rx: &'a mut super::runtime_context::AsrContextWatcher,
     conn_scope: &'a Option<String>,
     conn_fingerprint: u64,
     echo_guard: &'a super::runtime_context::AsrEchoGuard,
@@ -941,7 +941,7 @@ async fn run_session_inner(
             }
             changed = async {
                 match context_state.as_mut() {
-                    Some(ctx) => ctx.rx.changed().await.is_ok(),
+                    Some(ctx) => ctx.rx.changed().await,
                     None => std::future::pending::<bool>().await,
                 }
             } => {
@@ -950,7 +950,6 @@ async fn run_session_inner(
                     pending_room_switch = false;
                     intra_change_since = None;
                 } else if let Some(ctx) = context_state.as_mut() {
-                    let _ = ctx.rx.borrow_and_update();
                     let next = ctx.source.prepare(ctx.base_config);
                     if next.fingerprint == ctx.conn_fingerprint {
                         pending_room_switch = false;

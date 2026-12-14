@@ -104,24 +104,85 @@ fn spawn_glossary_refresh(
     capture: CaptureContext,
     mut shutdown: watch::Receiver<bool>,
 ) -> JoinHandle<()> {
+    use std::collections::HashMap;
+    use std::time::Duration;
+    use tokio::time::Instant;
+
+    const FULL_CADENCE: Duration = Duration::from_secs(24 * 60 * 60);
+    const BACKOFF_STEPS: [Duration; 3] = [
+        Duration::from_secs(60),
+        Duration::from_secs(5 * 60),
+        Duration::from_secs(30 * 60),
+    ];
+
     let mut features = capture.config.features_tx.subscribe();
+    let mut revision = capture.content.glossary.subscribe_revision();
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(24 * 60 * 60));
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut next_full_at = Instant::now();
+        let mut retry_schedule: HashMap<String, (usize, Instant)> = HashMap::new();
         loop {
+            let next_retry_at = retry_schedule.values().map(|(_, at)| *at).min();
+            let wake_at = match next_retry_at {
+                Some(retry_at) => next_full_at.min(retry_at),
+                None => next_full_at,
+            };
             tokio::select! {
-                _ = interval.tick() => {
-                    if !features.borrow().glossary { continue; }
-                    let refreshed = tokio::select! {
-                        biased;
-                        _ = features.wait_for(|features| !features.glossary) => false,
-                        _ = shutdown.changed() => break,
-                        refreshed = capture.content.glossary.refresh_all() => refreshed,
+                _ = tokio::time::sleep_until(wake_at) => {
+                    if !features.borrow().glossary {
+                        next_full_at = Instant::now() + FULL_CADENCE;
+                        continue;
+                    }
+                    let now = Instant::now();
+                    let full_due = now >= next_full_at;
+                    let due_ids: Vec<String> = if full_due {
+                        Vec::new()
+                    } else {
+                        retry_schedule
+                            .iter()
+                            .filter(|(_, (_, at))| *at <= now)
+                            .map(|(id, _)| id.clone())
+                            .collect()
                     };
-                    if refreshed
-                        && let Err((_, body)) = server::capture::reload_glossary_asr_context(&capture).await {
-                            tracing::warn!(detail = ?body, "ASR glossary context could not be reloaded");
+                    if full_due || !due_ids.is_empty() {
+                        tokio::select! {
+                            biased;
+                            _ = features.wait_for(|features| !features.glossary) => {}
+                            _ = shutdown.changed() => break,
+                            _ = async {
+                                if full_due {
+                                    capture.content.glossary.refresh_all().await;
+                                } else {
+                                    capture.content.glossary.refresh_ids(&due_ids).await;
+                                }
+                            } => {}
                         }
+                    }
+                    let after = Instant::now();
+                    if full_due {
+                        next_full_at = after + FULL_CADENCE;
+                    }
+                    update_glossary_retry_schedule(
+                        &capture.content.glossary,
+                        &mut retry_schedule,
+                        after,
+                        &BACKOFF_STEPS,
+                        full_due,
+                        &due_ids,
+                    );
+                }
+                changed = revision.changed() => {
+                    if changed.is_err() {
+                        break;
+                    }
+                    let _ = revision.borrow_and_update();
+                    update_glossary_retry_schedule(
+                        &capture.content.glossary,
+                        &mut retry_schedule,
+                        Instant::now(),
+                        &BACKOFF_STEPS,
+                        false,
+                        &[],
+                    );
                 }
                 changed = shutdown.changed() => {
                     if changed.is_err() || *shutdown.borrow() {
@@ -131,6 +192,39 @@ fn spawn_glossary_refresh(
             }
         }
     })
+}
+
+fn update_glossary_retry_schedule(
+    glossary: &crate::glossary::GlossaryStore,
+    schedule: &mut std::collections::HashMap<String, (usize, tokio::time::Instant)>,
+    now: tokio::time::Instant,
+    backoff_steps: &[std::time::Duration; 3],
+    refreshed_all: bool,
+    refreshed_ids: &[String],
+) {
+    let statuses = glossary.statuses();
+    let mut active_failing = std::collections::HashSet::new();
+    for status in &statuses {
+        if status.source_type != "subscription" || !status.enabled {
+            continue;
+        }
+        if matches!(status.state.as_str(), "error" | "stale") {
+            active_failing.insert(status.id.clone());
+            let attempted = refreshed_all || refreshed_ids.iter().any(|id| id == &status.id);
+            match schedule.get_mut(&status.id) {
+                Some((attempt, next_at)) if attempted => {
+                    let next_attempt = (*attempt + 1).min(backoff_steps.len() - 1);
+                    *attempt = next_attempt;
+                    *next_at = now + backoff_steps[next_attempt];
+                }
+                Some(_) => {}
+                None => {
+                    schedule.insert(status.id.clone(), (0, now + backoff_steps[0]));
+                }
+            }
+        }
+    }
+    schedule.retain(|id, _| active_failing.contains(id));
 }
 
 fn spawn_mute_coordinator(
