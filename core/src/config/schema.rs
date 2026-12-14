@@ -322,11 +322,13 @@ mod tests {
         assert_keys(
             &value["osc"],
             [
+                "chunk_interval_seconds",
                 "custom_format",
                 "enabled",
                 "inbound",
                 "message_format",
                 "mute_sync_enabled",
+                "overflow_policy",
                 "port",
                 "preserve_original_text",
                 "translation_strategy",
