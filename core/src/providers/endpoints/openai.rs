@@ -1,0 +1,104 @@
+use crate::config::{ApiAuthMode, ApiProfile};
+
+use super::super::spec::{
+    EndpointSpec, RecognitionServiceSpec, SHARED_PURPOSES, connection, multimodal_service,
+    recognition_service_definition,
+};
+use super::super::{
+    BaseUrlPolicy, OPENAI_PROVIDER, ProviderCategory, ProviderServiceDefinition,
+    RecognitionLanguageSupport, RecognitionTransport, SERVICE_OPENAI_REALTIME,
+    SERVICE_OPENAI_REALTIME_TRANSLATE, ServiceAdapter, SupportLevel,
+};
+
+const OPENAI_ASR_MODELS: &[&str] = &[
+    "gpt-live-transcribe",
+    "gpt-4o-mini-transcribe",
+    "gpt-4o-transcribe",
+];
+const OPENAI_DIAGNOSTIC_MODELS: &[&str] = &["gpt-4.1-mini", "gpt-4o-mini", "gpt-5-mini"];
+
+const OPENAI_SERVICES: &[ProviderServiceDefinition] = &[
+    multimodal_service(
+        "openai_responses",
+        "OpenAI Responses",
+        ServiceAdapter::OpenAiResponses,
+        SupportLevel::Native,
+    ),
+    recognition_service_definition(
+        SERVICE_OPENAI_REALTIME,
+        "OpenAI Realtime",
+        ServiceAdapter::OpenAiRealtime,
+        RecognitionServiceSpec {
+            transport: RecognitionTransport::RealtimeStream,
+            language_mode: RecognitionLanguageSupport::Single,
+            partial_results: true,
+            models: OPENAI_ASR_MODELS,
+            context_max_chars: None,
+            support: SupportLevel::Native,
+            min_silence_seconds: 0.1,
+        },
+    ),
+    recognition_service_definition(
+        SERVICE_OPENAI_REALTIME_TRANSLATE,
+        "OpenAI Realtime Translation",
+        ServiceAdapter::OpenAiRealtimeTranslate,
+        RecognitionServiceSpec {
+            transport: RecognitionTransport::RealtimeStream,
+            language_mode: RecognitionLanguageSupport::AutoOnly,
+            partial_results: true,
+            models: &["gpt-realtime-translate"],
+            context_max_chars: None,
+            support: SupportLevel::Native,
+            min_silence_seconds: 0.1,
+        },
+    ),
+];
+
+pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
+    diagnostic_models: OPENAI_DIAGNOSTIC_MODELS,
+    models_dev_provider: Some(models_dev_provider),
+    ..EndpointSpec::base(
+        OPENAI_PROVIDER,
+        "OpenAI",
+        ProviderCategory::CloudProvider,
+        connection(
+            ApiAuthMode::Bearer,
+            BaseUrlPolicy::Fixed("https://api.openai.com/v1"),
+            &["VRCS_OPENAI_API_KEY", "OPENAI_API_KEY"],
+            &[],
+            false,
+        ),
+        OPENAI_SERVICES,
+        SHARED_PURPOSES,
+    )
+};
+
+fn models_dev_provider(_: &ApiProfile) -> Option<&'static str> {
+    Some("openai")
+}
+
+pub fn openai_translation_language(language: &str) -> Result<&str, String> {
+    // The translation API accepts base languages, not these application tags.
+    let wire = match language {
+        "zh-Hans" | "zh-Hant" => "zh",
+        "pt-BR" | "pt-PT" => "pt",
+        "fil" => "tl",
+        "nb" => "no",
+        other => other,
+    };
+    const LANGUAGES: &str = "af ar az be bg bs ca cs cy da de el en es et fa fi fr gl he hi hr hu hy id is it iw ja kk kn ko lt lv mi mk mr ms ne nl no pl pt ro ru sk sl sr sv sw ta th tl tr uk ur vi zh";
+    if LANGUAGES.split_whitespace().any(|code| code == wire) {
+        Ok(wire)
+    } else {
+        Err(format!(
+            "Unsupported OpenAI Realtime Translation target language: {language}"
+        ))
+    }
+}
+
+pub fn openai_asr_wire_language(language: &str) -> &str {
+    match language {
+        "yue" => "zh",
+        other => other,
+    }
+}

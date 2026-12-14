@@ -2,10 +2,7 @@ use std::collections::HashSet;
 
 use crate::config::{ApiAuthMode, ApiProfile};
 
-use super::{
-    ALIBABA_PROVIDER, BaseUrlPolicy, MICROSOFT_PROVIDER, ProviderCategory, QWEN_CLOUD_PROVIDER,
-    QWEN_LOCAL_PROVIDER, definition, provider_capability_ids, qwen_cloud_host,
-};
+use super::{BaseUrlPolicy, ProviderCategory, definition, provider_capability_ids};
 
 pub(crate) fn validate_profile(profile: &ApiProfile) -> Result<(), String> {
     validate_profile_fields(profile).map_err(|error| error.detail)
@@ -27,20 +24,21 @@ impl ProfileValidationError {
 }
 
 pub(crate) fn validate_profile_fields(profile: &ApiProfile) -> Result<(), ProfileValidationError> {
-    let provider = definition(&profile.provider).ok_or_else(|| {
+    let endpoint = super::endpoint(&profile.provider).ok_or_else(|| {
         ProfileValidationError::new(
             "provider",
             format!("Unsupported API provider: {}", profile.provider),
         )
     })?;
+    let provider = definition(&profile.provider).expect("registered endpoint has definition");
 
     validate_capabilities(profile)
         .map_err(|detail| ProfileValidationError::new("enabled_capabilities", detail))?;
-    match profile.provider.as_str() {
-        ALIBABA_PROVIDER => validate_alibaba_profile(profile)?,
-        QWEN_CLOUD_PROVIDER => validate_qwen_cloud_profile(profile)?,
-        MICROSOFT_PROVIDER => validate_microsoft_profile(profile)?,
-        _ => validate_connection_fields(profile)?,
+
+    if let Some(validate) = endpoint.validate_profile {
+        validate(profile)?;
+    } else {
+        validate_connection_fields(profile)?;
     }
 
     if profile.timeout_ms < 1_000 || profile.timeout_ms > 120_000 {
@@ -128,20 +126,6 @@ fn validate_connection_fields(profile: &ApiProfile) -> Result<(), ProfileValidat
             let base_url = profile.base_url.as_deref().unwrap_or(default);
             validate_editable_base_url(base_url, profile.requires_api_key())
                 .map_err(|detail| ProfileValidationError::new("base_url", detail))?;
-            if profile.provider == QWEN_LOCAL_PROVIDER {
-                let url = reqwest::Url::parse(base_url).map_err(|_| {
-                    ProfileValidationError::new(
-                        "base_url",
-                        "The local Qwen ASR Base URL is invalid",
-                    )
-                })?;
-                if !is_loopback_url(&url) {
-                    return Err(ProfileValidationError::new(
-                        "base_url",
-                        "Local Qwen ASR requires a loopback Base URL",
-                    ));
-                }
-            }
         }
     }
 
@@ -169,100 +153,10 @@ fn validate_connection_fields(profile: &ApiProfile) -> Result<(), ProfileValidat
     Ok(())
 }
 
-fn validate_qwen_cloud_profile(profile: &ApiProfile) -> Result<(), ProfileValidationError> {
-    qwen_cloud_host(profile).map_err(|detail| ProfileValidationError::new("region", detail))?;
-    if profile.workspace_id.is_some() || profile.base_url.is_some() {
-        return Err(ProfileValidationError::new(
-            if profile.workspace_id.is_some() {
-                "workspace_id"
-            } else {
-                "base_url"
-            },
-            "QwenCloud profiles cannot contain a Workspace ID or Base URL",
-        ));
-    }
-    if profile.auth_mode != ApiAuthMode::Bearer || profile.is_local {
-        return Err(ProfileValidationError::new(
-            if profile.auth_mode != ApiAuthMode::Bearer {
-                "auth_mode"
-            } else {
-                "is_local"
-            },
-            "QwenCloud profile connection metadata is inconsistent",
-        ));
-    }
-    Ok(())
-}
-
-fn validate_alibaba_profile(profile: &ApiProfile) -> Result<(), ProfileValidationError> {
-    if profile.base_url.is_some() {
-        return Err(ProfileValidationError::new(
-            "base_url",
-            "Alibaba Cloud profiles cannot contain a Base URL",
-        ));
-    }
-    let region = profile.region.as_deref().unwrap_or("");
-    if !["singapore", "china_beijing"].contains(&region) {
-        return Err(ProfileValidationError::new(
-            "region",
-            format!("Unsupported Alibaba Cloud region: {region}"),
-        ));
-    }
-    let workspace = profile.workspace_id.as_deref().unwrap_or("").trim();
-    let valid_workspace = workspace
-        .bytes()
-        .all(|value| value.is_ascii_alphanumeric() || value == b'-');
-    if !workspace.is_empty() && (workspace.len() > 128 || !valid_workspace) {
-        return Err(ProfileValidationError::new(
-            "workspace_id",
-            "The Alibaba Cloud Workspace ID is invalid",
-        ));
-    }
-    if profile.auth_mode != ApiAuthMode::Bearer || profile.is_local {
-        return Err(ProfileValidationError::new(
-            if profile.auth_mode != ApiAuthMode::Bearer {
-                "auth_mode"
-            } else {
-                "is_local"
-            },
-            "Alibaba Cloud profile connection metadata is inconsistent",
-        ));
-    }
-    Ok(())
-}
-
-fn validate_microsoft_profile(profile: &ApiProfile) -> Result<(), ProfileValidationError> {
-    let region = profile.region.as_deref().unwrap_or("").trim();
-    if region.is_empty() || region.len() > 64 {
-        return Err(ProfileValidationError::new(
-            "region",
-            "Microsoft Translator region must contain 1 to 64 characters",
-        ));
-    }
-    if profile.workspace_id.is_some() || profile.base_url.is_some() {
-        return Err(ProfileValidationError::new(
-            if profile.workspace_id.is_some() {
-                "workspace_id"
-            } else {
-                "base_url"
-            },
-            "Microsoft Translator profiles contain unsupported connection fields",
-        ));
-    }
-    if profile.auth_mode != ApiAuthMode::Bearer || profile.is_local {
-        return Err(ProfileValidationError::new(
-            if profile.auth_mode != ApiAuthMode::Bearer {
-                "auth_mode"
-            } else {
-                "is_local"
-            },
-            "Microsoft Translator profile connection metadata is inconsistent",
-        ));
-    }
-    Ok(())
-}
-
-fn validate_editable_base_url(base_url: &str, sends_bearer_token: bool) -> Result<(), String> {
+pub(crate) fn validate_editable_base_url(
+    base_url: &str,
+    sends_bearer_token: bool,
+) -> Result<(), String> {
     let base_url = base_url.trim();
     if base_url.is_empty() || base_url.len() > 2048 {
         return Err("The API profile Base URL must contain 1 to 2048 characters".into());
@@ -287,7 +181,7 @@ fn validate_editable_base_url(base_url: &str, sends_bearer_token: bool) -> Resul
     Ok(())
 }
 
-fn is_loopback_url(url: &reqwest::Url) -> bool {
+pub(crate) fn is_loopback_url(url: &reqwest::Url) -> bool {
     url.host_str().is_some_and(|host| {
         host.eq_ignore_ascii_case("localhost")
             || host
@@ -364,7 +258,8 @@ fn is_http_token_byte(value: u8) -> bool {
 mod tests {
     use super::*;
     use crate::providers::{
-        CAPABILITY_TEXT_GENERATION, DEEPSEEK_PROVIDER, OLLAMA_PROVIDER, OPENAI_COMPATIBLE_PROVIDER,
+        ALIBABA_PROVIDER, CAPABILITY_TEXT_GENERATION, DEEPSEEK_PROVIDER, OLLAMA_PROVIDER,
+        OPENAI_COMPATIBLE_PROVIDER, QWEN_CLOUD_PROVIDER, QWEN_LOCAL_PROVIDER,
     };
 
     fn profile(provider: &str) -> ApiProfile {
@@ -470,7 +365,7 @@ mod tests {
 
     #[test]
     fn local_qwen_asr_requires_loopback_without_credentials() {
-        let mut local = profile(super::super::QWEN_LOCAL_PROVIDER);
+        let mut local = profile(QWEN_LOCAL_PROVIDER);
         local.enabled_capabilities = vec![super::super::CAPABILITY_SPEECH_TO_TEXT.into()];
         local.auth_mode = ApiAuthMode::None;
         local.is_local = true;

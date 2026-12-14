@@ -42,38 +42,14 @@ pub(super) async fn list_models(
 }
 
 pub(super) fn base_url(profile: &ApiProfile) -> Result<String, LlmError> {
-    if matches!(
-        profile.provider.as_str(),
-        crate::providers::QWEN_AI_PROVIDER | crate::providers::QWEN_CLOUD_PROVIDER
-    ) {
-        return crate::providers::effective_base_url(profile).map_err(|detail| LlmError {
+    crate::providers::endpoints::alibaba::resolve_http_base_url(profile).map_err(|detail| {
+        LlmError {
             code: "llm.invalid_profile",
             detail,
             retryable: false,
             retry_after: None,
-        });
-    }
-    let workspace = profile.workspace_id.as_deref().unwrap_or("").trim();
-    match (profile.region.as_deref(), workspace.is_empty()) {
-        (Some("china_beijing"), false) => Ok(format!(
-            "https://{workspace}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
-        )),
-        (Some("singapore"), false) => Ok(format!(
-            "https://{workspace}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
-        )),
-        (Some("china_beijing"), true) => {
-            Ok("https://dashscope.aliyuncs.com/compatible-mode/v1".into())
         }
-        (Some("singapore"), true) => {
-            Ok("https://dashscope-intl.aliyuncs.com/compatible-mode/v1".into())
-        }
-        _ => Err(LlmError {
-            code: "llm.invalid_profile",
-            detail: "Alibaba Cloud region is invalid".into(),
-            retryable: false,
-            retry_after: None,
-        }),
-    }
+    })
 }
 
 #[cfg(test)]

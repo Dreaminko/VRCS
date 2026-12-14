@@ -7,10 +7,9 @@ use serde_json::{Value, json};
 use crate::config::{ApiAuthMode, ApiProfile, DEFAULT_PROFILE_TIMEOUT_MS, HttpHeaderConfig};
 use crate::credentials;
 use crate::providers::{
-    self, ALIBABA_PROVIDER, BaseUrlPolicy, CAPABILITY_IMAGE_UNDERSTANDING,
-    CAPABILITY_SPEECH_TO_TEXT, CAPABILITY_TEXT_GENERATION, CAPABILITY_TEXT_TRANSLATION,
-    MICROSOFT_PROVIDER, ProviderCategory, ProviderDefinition, ProviderServiceDefinition,
-    ServiceAdapter,
+    self, BaseUrlPolicy, CAPABILITY_IMAGE_UNDERSTANDING, CAPABILITY_SPEECH_TO_TEXT,
+    CAPABILITY_TEXT_GENERATION, CAPABILITY_TEXT_TRANSLATION, ProviderCategory, ProviderDefinition,
+    ProviderServiceDefinition, ServiceAdapter,
 };
 
 use super::{ApiResult, SettingsContext, api_error};
@@ -121,46 +120,34 @@ fn provider_value(provider: ProviderDefinition) -> Value {
     } else {
         vec![provider.connection.auth_mode]
     };
-    let fields = match provider.id {
-        ALIBABA_PROVIDER => vec![
-            json!({
-                "id": "region",
-                "label_key": "settings.apiManagement.connectionFields.region",
-                "type": "select",
-                "required": true,
-                "default": "singapore",
-                "options": [
-                    { "value": "singapore", "label": "Singapore" },
-                    { "value": "china_beijing", "label": "China (Beijing)" }
-                ]
-            }),
-            json!({
-                "id": "workspace_id",
-                "label_key": "settings.apiManagement.connectionFields.workspace_id",
-                "type": "text",
-                "required": false,
-                "default": null
-            }),
-        ],
-        providers::QWEN_CLOUD_PROVIDER => vec![json!({
-            "id": "region",
-            "label_key": "settings.apiManagement.connectionFields.region",
-            "type": "select",
-            "required": true,
-            "default": "ap-southeast-1",
-            "options": providers::QWEN_CLOUD_REGIONS.iter().map(|(value, label, _)| {
-                json!({ "value": value, "label": label })
-            }).collect::<Vec<_>>()
-        })],
-        MICROSOFT_PROVIDER => vec![json!({
-            "id": "region",
-            "label_key": "settings.apiManagement.connectionFields.region",
-            "type": "text",
-            "required": true,
-            "default": null
-        })],
-        _ => Vec::new(),
-    };
+    let fields = providers::endpoint(provider.id)
+        .map(|spec| {
+            spec.connection_fields
+                .iter()
+                .map(|field| {
+                    let mut entry = json!({
+                        "id": field.id,
+                        "label_key": field.label_key,
+                        "type": field.field_type,
+                        "required": field.required,
+                        "default": field.default,
+                    });
+                    if !field.options.is_empty() {
+                        entry["options"] = json!(
+                            field
+                                .options
+                                .iter()
+                                .map(
+                                    |option| json!({ "value": option.value, "label": option.label })
+                                )
+                                .collect::<Vec<_>>()
+                        );
+                    }
+                    entry
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     let services = provider
         .services
         .iter()
@@ -849,6 +836,11 @@ pub(super) async fn credential_write(
         providers::definition(&profile.provider).ok_or_else(|| {
             profile_invalid(format!("Unsupported API provider: {}", profile.provider))
         })?;
+        if !profile.requires_api_key() {
+            return Err(profile_invalid(
+                "This API profile does not use an API key".into(),
+            ));
+        }
         let previous =
             credentials::read_profile_stored_for_use_async(&profile.id, &profile.provider)
                 .await
@@ -972,8 +964,11 @@ pub(super) async fn profile_activate(
         }
         candidate.asr.active_profile_id = Some(input.profile_id);
         candidate.asr.backend = input.service_id;
-        if candidate.asr.backend == providers::SERVICE_FUN_ASR_REALTIME {
-            candidate.vad.silence_seconds = candidate.vad.silence_seconds.max(0.2);
+        if resolved.service.min_silence_seconds > 0.1 {
+            candidate.vad.silence_seconds = candidate
+                .vad
+                .silence_seconds
+                .max(resolved.service.min_silence_seconds);
         }
         commit_profile_config(&state, candidate).await?;
         profile_list_response(&state).await
@@ -1273,17 +1268,12 @@ pub(super) fn profile_not_found() -> (StatusCode, Json<Value>) {
 }
 
 pub(super) fn ensure_asr_profile_ready(profile: &ApiProfile) -> ApiResult<()> {
-    if profile.provider == ALIBABA_PROVIDER
-        && profile
-            .workspace_id
-            .as_deref()
-            .is_none_or(|workspace| workspace.trim().is_empty())
+    if let Some(check) =
+        providers::endpoint(&profile.provider).and_then(|spec| spec.ensure_asr_ready)
     {
-        return Err(api_error(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "asr.alibaba_workspace_missing",
-            "Configure an Alibaba Cloud Workspace ID before using speech recognition",
-        ));
+        check(profile).map_err(|(code, detail)| {
+            api_error(StatusCode::UNPROCESSABLE_ENTITY, code, detail.to_string())
+        })?;
     }
     Ok(())
 }
@@ -1340,18 +1330,15 @@ fn normalize_profile_fields(
         }
         BaseUrlPolicy::Regional => {
             profile.base_url = None;
-            match profile.provider.as_str() {
-                ALIBABA_PROVIDER => {
-                    if profile.region.is_none() {
-                        profile.region = Some("singapore".into());
-                    }
-                }
-                providers::QWEN_CLOUD_PROVIDER => {}
-                MICROSOFT_PROVIDER => profile.workspace_id = None,
-                _ => {
-                    profile.region = None;
-                    profile.workspace_id = None;
-                }
+            if let Some(normalize) =
+                providers::endpoint(&profile.provider).and_then(|spec| spec.normalize_profile)
+            {
+                normalize(profile);
+            } else if providers::endpoint(&profile.provider)
+                .is_some_and(|spec| spec.connection_fields.is_empty())
+            {
+                profile.region = None;
+                profile.workspace_id = None;
             }
         }
         BaseUrlPolicy::Editable(default) => {
@@ -1552,7 +1539,8 @@ mod tests {
 
     use super::*;
     use crate::providers::{
-        GROQ_PROVIDER, OPENAI_COMPATIBLE_PROVIDER, OPENAI_PROVIDER, SERVICE_GROQ_TRANSCRIPTION,
+        ALIBABA_PROVIDER, GROQ_PROVIDER, OPENAI_COMPATIBLE_PROVIDER, OPENAI_PROVIDER,
+        SERVICE_GROQ_TRANSCRIPTION,
     };
 
     #[test]
