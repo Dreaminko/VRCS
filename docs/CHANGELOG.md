@@ -8,6 +8,44 @@
 
 # Changelog
 
+## [0.5.3] - 2026-12-14
+
+#### Features & Improvements
+
+- **Built-in Index-Translate API profile**: Exposed Index-Translate (`managed_index_translate`) as a ready-to-use, read-only built-in translation profile in API Management and the settings catalog with a dedicated brand icon, removed it from the manual profile creation catalog, and protected built-in profiles against manual creation, editing, or deletion.
+- **Chatbox & OSC over-limit split dispatch**: Added a unified **Over-limit messages** policy in Connection Settings (**Split into parts** or **Smart truncate to 144 characters**) along with a **Chunk interval** numeric stepper (2–60 s) for timed sequential dispatch of long automatic messages, and added multi-part split preview (`N parts`) to the Chatbox composer.
+- **Modular provider & ASR architecture**: Split provider endpoints into per-provider modules and a centralized registry, moved LLM reasoning, catalog, and chat hooks into endpoint modules, decoupled realtime and segmented ASR drivers from transport engines, and switched the desktop frontend to consume endpoint defaults and service metadata directly from the provider catalog.
+
+#### Bug Fixes
+
+- **Linux bundle verification & Rust lint cleanup**: Ignored helper AppImages in the bundle tools directory during Linux release package verification, and resolved Rust Clippy errors in `vrcs-core` across segmented ASR uploads, streaming provider state, OSC worker inputs, and provider spec types.
+
+---
+
+#### 新功能与体验优化
+
+- **内置 Index-Translate 翻译配置**：将 Index-Translate（`managed_index_translate`）作为开箱即用的只读内置配置接入 API 管理与设置目录并补充品牌图标，同时从手动新建供应商目录中移除，并禁止手动创建、编辑或删除内置配置。
+- **Chatbox 与 OSC 超长消息分段发送**：在连接设置中统一提供 **超长消息处理** 策略（**自动分段发送** 或 **智能截断至 144 字符**）及 **分段切换间隔**（2–60 秒）数字步进器，支持自动消息按设定间隔依次分段发送，并在 Chatbox 输入区同步显示分段数量预览。
+- **供应商与 ASR 架构模块化重构**：将各供应商端点拆分至独立模块与集中注册表，把 LLM 推理、模型目录与对话钩子收敛至端点模块，解耦实时与分段 ASR 驱动与传输引擎，并让桌面端直接消费后端目录提供的端点默认值与服务元数据。
+
+#### 问题修复
+
+- **Linux 打包校验与 Rust Lint 修复**：在 Linux 发布包校验时忽略 bundle tools 目录下的辅助 AppImage，并修复 `vrcs-core` 中分段 ASR 上传、流式供应商状态、OSC 队列输入与供应商规范类型定义上的 Clippy 编译错误。
+
+---
+
+#### 新機能と改善
+
+- **Index-Translate の組み込み API プロファイル化**: Index-Translate（`managed_index_translate`）をすぐ使える読み取り専用の組み込み翻訳プロファイルとして API 管理と設定カタログに追加し専用ブランドアイコンを実装しました。あわせて手動作成カタログから除外し、組み込みプロファイルの手動作成・編集・削除を防止しました。
+- **Chatbox・OSC の文字数超過時分割送信**: 接続設定に **文字数超過時の処理**（**自動分割送信**／**144文字以内に自動短縮**）と **分割送信の間隔**（2〜60秒）ステッパーを統合し、長文の自動メッセージを一定間隔で順番に分割送信できるようにしたほか、Chatbox 入力欄でも分割数プレビューを表示するようにしました。
+- **プロバイダーおよび ASR アーキテクチャのモジュール化**: 各プロバイダーエンドポイントを個別モジュールと一元レジストリへ分割し、LLM 推論・カタログ・チャットフックをエンドポイント側へ集約するとともに、リアルタイム／分割 ASR ドライバーをトランスポート実装から分離し、デスクトップ側もカタログの既定値・サービスメタデータを直接参照するようにしました。
+
+#### 不具合修正
+
+- **Linux パッケージ検証と Rust Lint の修正**: Linux リリースビルド検証時に bundle tools ディレクトリ内の補助 AppImage を除外し、`vrcs-core` の分割 ASR・ストリーミング状態管理・OSC ワーカー入力・プロバイダー仕様型に関する Clippy エラーを解消しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.5.2...0.5.3](https://github.com/Dreaminko/VRCS/compare/0.5.2...0.5.3)
+
 ## [0.5.2] - 2026-12-13
 
 #### Dependency Upgrades & Improvements
