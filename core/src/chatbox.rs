@@ -531,7 +531,8 @@ fn split_bilingual(
 
         let orig_len = rem_orig.chars().count();
         let trans_len = rem_trans.chars().count();
-        let mut orig_budget = (available * orig_len / (orig_len + trans_len)).clamp(1, available - 1);
+        let mut orig_budget =
+            (available * orig_len / (orig_len + trans_len)).clamp(1, available - 1);
         let mut trans_budget = available - orig_budget;
         if orig_len < orig_budget {
             trans_budget += orig_budget - orig_len;
