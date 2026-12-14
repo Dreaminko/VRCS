@@ -24,8 +24,11 @@ export function managedQwenModelLabel(packageId: string): string {
     : packageId || "Qwen3-ASR";
 }
 
-export function recognitionSilenceMinimum(backend: string): number {
-  return backend === "fun_asr_realtime" ? 0.2 : 0.1;
+export function recognitionSilenceMinimum(
+  backend: string,
+  service?: ProviderServiceDefinition,
+): number {
+  return service?.min_silence_seconds ?? (backend === "fun_asr_realtime" ? 0.2 : 0.1);
 }
 
 export function recognitionSegmentation(
@@ -34,7 +37,7 @@ export function recognitionSegmentation(
 ): RecognitionSegmentation {
   if (service?.recognition_segmentation) return service.recognition_segmentation;
   if (backend === "fun_asr_realtime") return "server_vad";
-  if (liveTranslationServiceName(backend)) return "continuous";
+  if (service?.is_live_translation ?? Boolean(liveTranslationServiceName(backend))) return "continuous";
   return "local_vad";
 }
 
@@ -73,7 +76,7 @@ export function selectRecognitionProfile(
   if (!profile || services.length === 0) return asr;
   const service = services.find((item) => item.id === asr.backend)
     ?? (liveTranslationServiceName(asr.backend)
-      ? services.find((item) => liveTranslationServiceName(item.id))
+      ? services.find((item) => item.is_live_translation ?? Boolean(liveTranslationServiceName(item.id)))
       : undefined)
     ?? services[0];
   return selectRecognitionService(

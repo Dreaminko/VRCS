@@ -81,6 +81,7 @@ export interface ProviderConnectionDefinition {
   };
   auth_modes: ApiAuthMode[];
   default_auth_mode: ApiAuthMode;
+  default_timeout_ms?: number;
   fields: ProviderConnectionField[];
 }
 
@@ -93,6 +94,8 @@ export interface ProviderServiceDefinition {
   recognition_language_mode?: RecognitionLanguageMode;
   recognition_segmentation?: RecognitionSegmentation;
   recognition_languages?: string[];
+  min_silence_seconds?: number;
+  is_live_translation?: boolean;
   partial_results: boolean;
   models: string[];
   model_listing: boolean;
@@ -104,6 +107,7 @@ export interface ProviderDefinition {
   display_name: string;
   category: ProviderCategory;
   connection: ProviderConnectionDefinition;
+  default_enabled_capabilities?: ApiCapability[];
   services: ProviderServiceDefinition[];
   support_levels: ProviderSupportLevels;
   capabilities: ProviderCapabilities;

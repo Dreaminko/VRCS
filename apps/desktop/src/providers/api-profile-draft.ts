@@ -35,7 +35,8 @@ export function createApiProfileDraft(
     base_url: definition?.connection.base_url.default ?? "",
     api_key: "",
     auth_mode: definition?.connection.default_auth_mode ?? "bearer",
-    timeout_ms: definition?.id === "qwen_local" ? 30_000 : 8000,
+    timeout_ms: definition?.connection.default_timeout_ms
+      ?? (definition?.id === "qwen_local" ? 30_000 : definition?.id === "index_translate" ? 15_000 : 8000),
     headers: [],
     fields: Object.fromEntries(
       (definition?.connection.fields ?? []).map((field) => [field.id, field.default ?? defaultFieldValue(field)]),
@@ -57,7 +58,7 @@ export function apiProfileDraftFromView(
     api_key: "",
     auth_mode: profile.auth_mode ?? definition?.connection.default_auth_mode ?? "bearer",
     preset_id: profile.preset_id,
-    timeout_ms: profile.timeout_ms ?? 8000,
+    timeout_ms: profile.timeout_ms ?? definition?.connection.default_timeout_ms ?? 8000,
     headers: profile.headers ?? [],
     fields: Object.fromEntries(
       (definition?.connection.fields ?? []).map((field) => {

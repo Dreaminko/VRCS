@@ -341,6 +341,7 @@ pub(super) fn apply_explicit_control(
     Ok(true)
 }
 
+#[cfg(test)]
 pub(super) fn thinking_control(behavior: OpenAiProtocolBehavior, model: &str) -> ThinkingControl {
     providers::llm_hooks_for_behavior(behavior)
         .thinking_control

@@ -57,7 +57,6 @@ impl ReasoningProtocol {
 }
 
 #[derive(Clone, Copy)]
-#[allow(dead_code)]
 pub(crate) struct LlmHooks {
     pub max_tokens_field: &'static str,
     pub output_limit_pointer: &'static str,
@@ -161,7 +160,6 @@ pub(crate) struct RecognitionServiceSpec {
 }
 
 #[derive(Clone, Copy)]
-#[allow(dead_code)]
 pub(crate) struct EndpointSpec {
     pub id: &'static str,
     pub display_name: &'static str,

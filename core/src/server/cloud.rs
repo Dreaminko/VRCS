@@ -120,7 +120,8 @@ fn provider_value(provider: ProviderDefinition) -> Value {
     } else {
         vec![provider.connection.auth_mode]
     };
-    let fields = providers::endpoint(provider.id)
+    let spec = providers::endpoint(provider.id);
+    let fields = spec
         .map(|spec| {
             spec.connection_fields
                 .iter()
@@ -153,7 +154,10 @@ fn provider_value(provider: ProviderDefinition) -> Value {
         .iter()
         .map(service_value)
         .collect::<Vec<_>>();
-    json!({
+    let default_timeout_ms = spec.map_or(crate::config::DEFAULT_PROFILE_TIMEOUT_MS, |s| {
+        s.default_timeout_ms
+    });
+    let mut value = json!({
         "id": provider.id,
         "display_name": provider.display_name,
         "category": provider.category,
@@ -164,6 +168,7 @@ fn provider_value(provider: ProviderDefinition) -> Value {
             },
             "auth_modes": auth_modes,
             "default_auth_mode": provider.connection.auth_mode,
+            "default_timeout_ms": default_timeout_ms,
             "fields": fields,
         },
         "services": services,
@@ -171,7 +176,11 @@ fn provider_value(provider: ProviderDefinition) -> Value {
         "capabilities": provider.capabilities,
         "presets": provider.presets,
         "diagnostic_models": provider.diagnostic_models,
-    })
+    });
+    if let Some(defaults) = spec.and_then(|s| s.default_enabled_capabilities) {
+        value["default_enabled_capabilities"] = json!(defaults);
+    }
+    value
 }
 
 fn service_value(service: &ProviderServiceDefinition) -> Value {
@@ -184,6 +193,8 @@ fn service_value(service: &ProviderServiceDefinition) -> Value {
         "recognition_language_mode": service.recognition_language_mode,
         "recognition_segmentation": crate::providers::recognition_segmentation(service.id),
         "recognition_languages": service.recognition_languages,
+        "min_silence_seconds": service.min_silence_seconds,
+        "is_live_translation": crate::providers::is_live_translation(service.id),
         "partial_results": service.partial_results,
         "models": service.models,
         "model_listing": service.supports_model_listing,

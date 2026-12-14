@@ -41,7 +41,7 @@ export function VadSettings({
             <RangeField
               label={t("settings.recognition.silence")}
               value={vad.silence_seconds}
-              min={recognitionSilenceMinimum(backend)}
+              min={recognitionSilenceMinimum(backend, service)}
               max={2}
               step={0.1}
               disabled={disabled}

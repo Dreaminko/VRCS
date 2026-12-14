@@ -33,6 +33,7 @@ pub(crate) async fn transcribe(
         .map(|result| result.text)
 }
 
+#[cfg(test)]
 pub(crate) async fn transcribe_result(
     http: &reqwest::Client,
     profile: &ApiProfile,

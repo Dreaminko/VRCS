@@ -7,9 +7,12 @@ mod registry;
 mod spec;
 mod validation;
 
+#[cfg(test)]
 pub(crate) use endpoints::alibaba::qwen_cloud::QWEN_CLOUD_REGIONS;
 pub use endpoints::local::managed_llama_profile;
-pub use endpoints::mimo::{MIMO_ASR_LANGUAGES, MIMO_CHAT_MODELS};
+pub use endpoints::mimo::MIMO_ASR_LANGUAGES;
+#[cfg(test)]
+pub(crate) use endpoints::mimo::MIMO_CHAT_MODELS;
 pub use endpoints::openai::{openai_asr_wire_language, openai_translation_language};
 pub(crate) use registry::endpoint;
 pub use registry::{catalog, definition};

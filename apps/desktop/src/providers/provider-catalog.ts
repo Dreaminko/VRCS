@@ -35,6 +35,9 @@ export function providerCapabilities(definition: ProviderDefinition | undefined)
 export function defaultEnabledCapabilities(definition: ProviderDefinition | undefined): ApiCapability[] {
   const available = providerCapabilities(definition);
   if (!definition) return [];
+  if (definition.default_enabled_capabilities?.length) {
+    return definition.default_enabled_capabilities.filter((capability) => available.includes(capability));
+  }
   if (definition.id === "groq") {
     const preferred: ApiCapability[] = ["text_generation", "text_translation", "image_understanding", "speech_to_text"];
     return preferred.filter((capability) => available.includes(capability));

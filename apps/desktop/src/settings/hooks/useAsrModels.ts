@@ -136,10 +136,16 @@ export function useAsrModels({
   const applyAsrSelection = (select: (asr: Settings["asr"]) => Settings["asr"]) => {
     draftController.applySettings((current) => {
       const asr = select(current.asr);
+      const profile = apiProfiles.find((item) => item.id === asr.active_profile_id);
+      const service = recognitionServicesForProfile(profile, providerDefinitions)
+        .find((item) => item.id === asr.backend);
       return {
         ...current,
         asr,
-        vad: { ...current.vad, silence_seconds: Math.max(current.vad.silence_seconds, recognitionSilenceMinimum(asr.backend)) },
+        vad: {
+          ...current.vad,
+          silence_seconds: Math.max(current.vad.silence_seconds, recognitionSilenceMinimum(asr.backend, service)),
+        },
       };
     });
   };

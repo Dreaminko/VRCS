@@ -25,6 +25,18 @@ test("MiMo prefers Flash then Pro and excludes speech models", () => {
   assert.equal(selectTranslationModel("mimo", ["mimo-v2.5-asr", "mimo-v2.5-tts"], ""), undefined);
 });
 
+test("Index-Translate prefers 35B flagship and skips audio-only models", () => {
+  const models = ["Index-Echo-S2TT-2B", "Index-Translate-2B", "Index-Translate-9B", "Index-Translate-35B-A3B"];
+  const details = {
+    "Index-Echo-S2TT-2B": { input_modalities: ["audio"], output_modalities: ["text"] },
+    "Index-Translate-2B": { input_modalities: ["text"], output_modalities: ["text"] },
+    "Index-Translate-9B": { input_modalities: ["text"], output_modalities: ["text"] },
+    "Index-Translate-35B-A3B": { input_modalities: ["text", "image"], output_modalities: ["text"] },
+  };
+  assert.equal(selectTranslationModel("index_translate", models, "", details), "Index-Translate-35B-A3B");
+  assert.equal(selectTranslationModel("index_translate", ["Index-Echo-S2TT-2B"], "", details), undefined);
+});
+
 test("explicit text modalities override name heuristics and exclude audio-only inputs", () => {
   assert.equal(selectTranslationModel("openai", ["whisper", "image-chat"], "", {
     whisper: { input_modalities: ["audio"], output_modalities: ["text"] },

@@ -7,8 +7,11 @@ const PREFERRED_MODELS: Record<string, readonly string[]> = {
   groq: ["openai/gpt-oss-20b", "openai/gpt-oss-120b"],
   deepseek: ["deepseek-v4-flash", "deepseek-v4-pro"],
   mimo: ["mimo-v2.6-flash", "mimo-v2.6-pro"],
+  index_translate: ["Index-Translate-35B-A3B", "Index-Translate-9B", "Index-Translate-2B"],
   gemini: ["gemini-3.7-flash", "gemini-3.6-flash", "gemini-2.5-flash"],
   alibaba_cloud: ["qwen3.6-flash", "qwen3.7-plus", "qwen3.7-max"],
+  qwen_ai: ["qwen3.6-flash", "qwen3.7-plus", "qwen3.7-max"],
+  qwen_cloud: ["qwen3.6-flash", "qwen3.7-plus", "qwen3.7-max"],
   alibaba_token_plan: ["qwen3.6-flash", "qwen3.7-plus", "qwen3.7-max"],
   openrouter: ["openai/gpt-4o-mini", "google/gemini-2.5-flash", "openai/gpt-5-mini"],
 };
