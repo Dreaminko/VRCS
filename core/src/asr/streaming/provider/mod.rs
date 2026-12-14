@@ -31,10 +31,10 @@ pub(super) const MAX_TRANSCRIPT_BYTES: usize = 64 * 1024;
 enum ModeState {
     #[default]
     None,
-    OpenAiLiveTranslate(live_translation::State),
-    GeminiLiveTranslate(gemini_live_translate::State),
-    QwenLiveTranslate(qwen_live_translate::State),
-    QuestionSource(question_source::State),
+    OpenAiLiveTranslate(Box<live_translation::State>),
+    GeminiLiveTranslate(Box<gemini_live_translate::State>),
+    QwenLiveTranslate(Box<qwen_live_translate::State>),
+    QuestionSource(Box<question_source::State>),
 }
 
 #[derive(Default)]

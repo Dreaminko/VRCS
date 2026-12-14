@@ -56,6 +56,17 @@ impl ReasoningProtocol {
     };
 }
 
+pub(crate) type CatalogReasoningHook =
+    fn(&mut serde_json::Value, &ReasoningOptions, bool, Option<&str>);
+pub(crate) type RequestSizeCheckHook = fn(&str, &serde_json::Value) -> Result<(), String>;
+pub(crate) type HttpErrorClassifierHook =
+    fn(reqwest::StatusCode, &serde_json::Value, Option<std::time::Duration>, &mut LlmError);
+pub(crate) type ExplicitReasoningHook =
+    fn(&mut serde_json::Value, &ReasoningSetting, &ReasoningOptions, bool, bool);
+pub(crate) type ValidateProfileHook = fn(&ApiProfile) -> Result<(), ProfileValidationError>;
+pub(crate) type AsrReadyCheckHook = fn(&ApiProfile) -> Result<(), (&'static str, &'static str)>;
+pub(crate) type BaseUrlResolverHook = fn(&ApiProfile) -> Result<String, String>;
+
 #[derive(Clone, Copy)]
 pub(crate) struct LlmHooks {
     pub max_tokens_field: &'static str,
@@ -68,15 +79,11 @@ pub(crate) struct LlmHooks {
     pub builtin_reasoning_options: Option<fn(&str) -> Option<ReasoningOptions>>,
     pub thinking_control: Option<fn(&str) -> ThinkingControl>,
     pub apply_chat_reasoning: Option<fn(&mut serde_json::Value, &str, bool, bool)>,
-    pub apply_catalog_reasoning:
-        Option<fn(&mut serde_json::Value, &ReasoningOptions, bool, Option<&str>)>,
+    pub apply_catalog_reasoning: Option<CatalogReasoningHook>,
     pub should_filter_inline_reasoning: Option<fn(&str) -> bool>,
-    pub check_request_size: Option<fn(&str, &serde_json::Value) -> Result<(), String>>,
-    pub classify_http_error: Option<
-        fn(reqwest::StatusCode, &serde_json::Value, Option<std::time::Duration>, &mut LlmError),
-    >,
-    pub post_explicit_reasoning:
-        Option<fn(&mut serde_json::Value, &ReasoningSetting, &ReasoningOptions, bool, bool)>,
+    pub check_request_size: Option<RequestSizeCheckHook>,
+    pub classify_http_error: Option<HttpErrorClassifierHook>,
+    pub post_explicit_reasoning: Option<ExplicitReasoningHook>,
 }
 
 impl LlmHooks {
@@ -177,13 +184,13 @@ pub(crate) struct EndpointSpec {
     pub supports_custom_translation_language: bool,
     pub presets: &'static [ProviderPreset],
     pub normalize_profile: Option<fn(&mut ApiProfile)>,
-    pub validate_profile: Option<fn(&ApiProfile) -> Result<(), ProfileValidationError>>,
-    pub ensure_asr_ready: Option<fn(&ApiProfile) -> Result<(), (&'static str, &'static str)>>,
-    pub resolve_base_url: Option<fn(&ApiProfile) -> Result<String, String>>,
+    pub validate_profile: Option<ValidateProfileHook>,
+    pub ensure_asr_ready: Option<AsrReadyCheckHook>,
+    pub resolve_base_url: Option<BaseUrlResolverHook>,
     pub filter_service_model: Option<fn(&ProviderServiceDefinition, &str) -> bool>,
     pub models_dev_provider: Option<fn(&ApiProfile) -> Option<&'static str>>,
     pub normalize_model_id: Option<fn(&str) -> &str>,
-    pub resolve_chat_base_url: Option<fn(&ApiProfile) -> Result<String, String>>,
+    pub resolve_chat_base_url: Option<BaseUrlResolverHook>,
     pub llm: &'static LlmHooks,
 }
 

@@ -24,6 +24,13 @@ enum SegmentedDriver {
     Mimo,
 }
 
+struct TranscriptionTarget<'a> {
+    http: &'a reqwest::Client,
+    profile: &'a ApiProfile,
+    api_key: &'a str,
+    settings: &'a RecognitionServiceSettings,
+}
+
 impl SegmentedDriver {
     fn for_profile(profile: &ApiProfile) -> Self {
         match profile.provider.as_str() {
@@ -49,14 +56,17 @@ impl SegmentedDriver {
 
     async fn transcribe(
         self,
-        http: &reqwest::Client,
-        profile: &ApiProfile,
-        api_key: &str,
-        settings: &RecognitionServiceSettings,
+        target: &TranscriptionTarget<'_>,
         language: &str,
         samples: &[f32],
         allow_empty: bool,
     ) -> Result<super::transcription::Transcription, String> {
+        let TranscriptionTarget {
+            http,
+            profile,
+            api_key,
+            settings,
+        } = *target;
         match self {
             Self::Mimo => {
                 mimo::transcribe(
@@ -370,17 +380,15 @@ async fn run_worker(
                         continue;
                     }
                 };
+                let target = TranscriptionTarget {
+                    http,
+                    profile,
+                    api_key,
+                    settings: active_settings,
+                };
                 driver
                     .expect("profile driver exists")
-                    .transcribe(
-                        http,
-                        profile,
-                        api_key,
-                        active_settings,
-                        &language,
-                        &job.samples,
-                        job.allow_empty,
-                    )
+                    .transcribe(&target, &language, &job.samples, job.allow_empty)
                     .await
             }
             UploadTarget::ManagedQwen {

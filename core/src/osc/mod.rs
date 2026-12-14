@@ -560,13 +560,13 @@ enum OscWorkerInput {
     ConfigChanged(OscConfigState),
     SendCancelledByConfig(OscConfigState),
     Event {
-        event: OscEvent,
+        event: Box<OscEvent>,
         now: Instant,
         generated_message_id: Option<String>,
     },
     Tick(Instant),
     SendCompleted {
-        request: OscSendRequest,
+        request: Box<OscSendRequest>,
         outcome: OscSendOutcome,
         completed_at: Instant,
     },
@@ -628,13 +628,13 @@ fn reduce_osc_event(state: &mut OscWorkerState, input: OscWorkerInput) -> Vec<Os
             event,
             now,
             generated_message_id,
-        } => reduce_received_event(state, event, now, generated_message_id),
+        } => reduce_received_event(state, *event, now, generated_message_id),
         OscWorkerInput::Tick(now) => reduce_tick(state, now),
         OscWorkerInput::SendCompleted {
             request,
             outcome,
             completed_at,
-        } => reduce_send_completed(state, request, outcome, completed_at),
+        } => reduce_send_completed(state, *request, outcome, completed_at),
     }
 }
 
@@ -1281,7 +1281,7 @@ async fn run_worker(
                 let generated_message_id = matches!(event, OscEvent::Test { .. } | OscEvent::Manual { .. })
                     .then(|| format!("chatbox-{}", uuid::Uuid::new_v4()));
                 OscWorkerInput::Event {
-                    event,
+                    event: Box::new(event),
                     now: Instant::now(),
                     generated_message_id,
                 }
@@ -1308,7 +1308,7 @@ async fn run_worker(
                     effects.extend(reduce_osc_event(
                         &mut state,
                         OscWorkerInput::SendCompleted {
-                            request,
+                            request: Box::new(request),
                             outcome,
                             completed_at,
                         },
@@ -1920,9 +1920,9 @@ mod tests {
         let effects = reduce_osc_event(
             &mut state,
             OscWorkerInput::Event {
-                event: OscEvent::Test {
+                event: Box::new(OscEvent::Test {
                     automatic_revision: 1,
-                },
+                }),
                 now: Instant::now(),
                 generated_message_id: None,
             },
@@ -1963,7 +1963,7 @@ mod tests {
         reduce_osc_event(
             &mut state,
             OscWorkerInput::Event {
-                event: OscEvent::TranslationCompleted {
+                event: Box::new(OscEvent::TranslationCompleted {
                     generation: 0,
                     subtitle_id: 1,
                     translation: SubtitleTranslation {
@@ -1976,7 +1976,7 @@ mod tests {
                         created_at: now_iso8601(),
                     },
                     preferred: true,
-                },
+                }),
                 now,
                 generated_message_id: None,
             },
@@ -1990,11 +1990,11 @@ mod tests {
         reduce_osc_event(
             &mut state,
             OscWorkerInput::Event {
-                event: OscEvent::TranslationFailed {
+                event: Box::new(OscEvent::TranslationFailed {
                     generation: 0,
                     subtitle_id: 1,
                     target_language: "en".into(),
-                },
+                }),
                 now,
                 generated_message_id: None,
             },
@@ -2120,7 +2120,7 @@ mod tests {
         let effects = reduce_osc_event(
             &mut state,
             OscWorkerInput::SendCompleted {
-                request: request("success"),
+                request: Box::new(request("success")),
                 outcome: OscSendOutcome::Sent {
                     sent_at: "2025-01-01T00:00:00Z".into(),
                 },
@@ -2149,7 +2149,7 @@ mod tests {
         reduce_osc_event(
             &mut state,
             OscWorkerInput::SendCompleted {
-                request: request("failure"),
+                request: Box::new(request("failure")),
                 outcome: OscSendOutcome::Failed("network".into()),
                 completed_at: now + Duration::from_secs(1),
             },
