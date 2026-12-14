@@ -156,14 +156,8 @@
       "previewEmpty": "入力したメッセージの送信結果がここに表示されます",
       "truncatedBadge": "短縮済み",
       "splitBadge": "{{count}} 分割",
-      "overLimitHint": "{{limit}}文字の上限を超えています。短くするか、分割送信・スマート短縮に切り替えてください。",
+      "overLimitHint": "{{limit}}文字の上限を超えています。短くするか、「接続」設定で文字数超過時の処理を変更してください。",
       "smartTruncate": "適切に短縮して送信",
-      "overflowPolicy": "文字数超過時の処理",
-      "overflowPolicies": {
-        "split": "分割送信",
-        "smartTruncate": "短縮送信",
-        "block": "送信制限"
-      },
       "send": "VRChat に送信",
       "sending": "送信中…",
       "outputDisabled": "送信する前に設定で OSC または UniText を有効にしてください。",
@@ -2062,14 +2056,12 @@
         "translationStrategy": "OSC多言語出力",
         "messageFormat": "OSC 送信形式",
         "customFormat": "カスタム送信形式",
-        "overflowPolicy": "自動メッセージ超過時の処理",
+        "overflowPolicy": "文字数超過時の処理",
         "overflowPolicies": {
-          "split": "自動分割送信（短縮なし）",
+          "split": "自動分割送信",
           "smartTruncate": "144文字以内に自動短縮"
         },
-        "chunkIntervalSeconds": "分割送信の間隔（0～60秒）",
-        "invalidChunkInterval": "0 ～ 60 の整数（秒）を入力してください。",
-        "chunkIntervalWarning": "VRChat ゲーム内の Chatbox 設定「Display Duration」より短い値に設定してください。長すぎると、前の文が消えてから次の文が送信されるまで頭上に何も表示されない空白時間が生じます。また、VRChat OSC の制限により最小送信間隔は約1.5秒になります。",
+        "chunkIntervalSeconds": "分割送信の間隔",
         "translationStrategies": {
           "preferredOnly": "優先言語のみ",
           "roundRobin": "順番に送信",

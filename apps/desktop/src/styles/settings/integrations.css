@@ -291,6 +291,5 @@
 .connections-settings-group .external-api-token-section { padding: 0; }
 .connections-settings-group .osc-panel .settings-toggle-row,
 .connections-settings-group .external-api-panel > .settings-toggle-row { padding: 8px 0; }
-.connections-settings-group .osc-endpoint-row { grid-template-columns: minmax(0, 1fr) minmax(130px, 0.36fr) minmax(170px, 0.5fr); }
 .connections-settings-group .osc-strategy-setting { padding: 5px 0; }
 .connections-settings-group .anki-mapping-grid { padding: 12px 0 0; background: transparent; }

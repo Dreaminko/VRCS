@@ -57,6 +57,7 @@ export function useChatboxWorkspace(
   const enforceOscLimit = sendOsc || !sendUnitext;
   const oscMessageFormat = settings?.osc?.message_format ?? "original_newline_translation";
   const oscCustomFormat = settings?.osc?.custom_format ?? null;
+  const oscOverflowPolicy = settings?.osc?.overflow_policy ?? "split";
   const resolvedDraft = useMemo(() => {
     const { follow_translation_settings, ...input } = draft;
     return {
@@ -64,8 +65,9 @@ export function useChatboxWorkspace(
       target_language: follow_translation_settings ? preferredTarget : input.target_language,
       message_format: oscMessageFormat,
       custom_format: oscMessageFormat === "custom" ? oscCustomFormat : null,
+      overflow_policy: oscOverflowPolicy,
     };
-  }, [draft, oscCustomFormat, oscMessageFormat, preferredTarget]);
+  }, [draft, oscCustomFormat, oscMessageFormat, oscOverflowPolicy, preferredTarget]);
   const resolvedDraftRef = useRef(resolvedDraft);
   resolvedDraftRef.current = resolvedDraft;
   const targetRef = useRef(resolvedDraft.target_language);

@@ -121,7 +121,7 @@ export function ChatboxComposer({
     && Boolean(draft.original.trim())
     && (translationPending || preview.sendable);
   const inputCount = [...draft.original].length;
-  const inputOverLimit = previewLimit !== null && draft.overflow_policy === "block" && inputCount > previewLimit;
+  const inputOverLimit = previewBlocked;
   const sendLabel = busy === "translate"
     ? t("translation.translating")
     : busy === "send"
@@ -244,22 +244,6 @@ export function ChatboxComposer({
               <p className={translationPending || !preview.text ? "is-placeholder" : undefined}>{translationPending
                 ? t("chatbox.translationPreviewPending")
                 : preview.text || t("chatbox.previewEmpty")}</p>
-            )}
-            {previewLimit !== null && (
-              <div className="chatbox-overflow-control">
-                <span>{t("chatbox.overflowPolicy")}</span>
-                <SegmentedControl
-                  label={t("chatbox.overflowPolicy")}
-                  value={draft.overflow_policy}
-                  disabled={controlsDisabled}
-                  options={[
-                    { value: "split", label: t("chatbox.overflowPolicies.split") },
-                    { value: "smart_truncate", label: t("chatbox.overflowPolicies.smartTruncate") },
-                    { value: "block", label: t("chatbox.overflowPolicies.block") },
-                  ]}
-                  onChange={(overflow_policy) => update({ overflow_policy })}
-                />
-              </div>
             )}
           </div>
         </div>

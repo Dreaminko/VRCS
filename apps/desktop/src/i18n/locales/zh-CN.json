@@ -156,14 +156,8 @@
       "previewEmpty": "输入消息后将在这里显示最终效果",
       "truncatedBadge": "已截断",
       "splitBadge": "分 {{count}} 段",
-      "overLimitHint": "消息超过 {{limit}} 个字符上限，请精简内容，或在下方切换为分段发送或智能截断。",
+      "overLimitHint": "消息超过 {{limit}} 个字符上限，请精简内容或在“连接”设置中调整超长消息处理方式。",
       "smartTruncate": "智能截断后发送",
-      "overflowPolicy": "超长处理",
-      "overflowPolicies": {
-        "split": "分段发送",
-        "smartTruncate": "智能截断",
-        "block": "超限阻止"
-      },
       "send": "发送到 VRChat",
       "sending": "正在发送…",
       "outputDisabled": "请先在设置中启用 OSC 或 UniText。",
@@ -2062,14 +2056,12 @@
         "translationStrategy": "OSC 多语言发送",
         "messageFormat": "OSC 发送格式",
         "customFormat": "自定义发送格式",
-        "overflowPolicy": "自动消息超长处理",
+        "overflowPolicy": "超长消息处理",
         "overflowPolicies": {
-          "split": "自动分段发送（不截断）",
+          "split": "自动分段发送",
           "smartTruncate": "智能截断至 144 字符"
         },
-        "chunkIntervalSeconds": "分段切换间隔（0–60 秒）",
-        "invalidChunkInterval": "请输入 0 到 60 之间的整数秒。",
-        "chunkIntervalWarning": "请将此间隔设置得低于 VRChat 游戏内 Chatbox 的“显示时长（Display Duration）”，否则上一段消失后到下一段发送前，头顶会出现空白无字期。受 VRChat OSC 频率限制，实际发送间隔不低于约 1.5 秒。",
+        "chunkIntervalSeconds": "分段切换间隔",
         "translationStrategies": {
           "preferredOnly": "仅首选语言",
           "roundRobin": "轮换发送",

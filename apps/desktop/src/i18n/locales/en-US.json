@@ -156,14 +156,8 @@
       "previewEmpty": "Your final message will appear here",
       "truncatedBadge": "Truncated",
       "splitBadge": "{{count}} parts",
-      "overLimitHint": "Message exceeds the {{limit}}-character limit. Shorten it, or switch to Split or Smart truncate.",
+      "overLimitHint": "Message exceeds the {{limit}}-character limit. Shorten it or adjust Over-limit messages in Connection Settings.",
       "smartTruncate": "Send with smart truncation",
-      "overflowPolicy": "Over-limit handling",
-      "overflowPolicies": {
-        "split": "Split",
-        "smartTruncate": "Truncate",
-        "block": "Block"
-      },
       "send": "Send to VRChat",
       "sending": "Sending…",
       "outputDisabled": "Enable OSC or UniText in Settings before sending.",
@@ -2062,14 +2056,12 @@
         "translationStrategy": "OSC multilingual output",
         "messageFormat": "OSC message format",
         "customFormat": "Custom message format",
-        "overflowPolicy": "Long automatic messages",
+        "overflowPolicy": "Over-limit messages",
         "overflowPolicies": {
-          "split": "Split into parts (no truncation)",
+          "split": "Split into parts",
           "smartTruncate": "Smart truncate to 144 characters"
         },
-        "chunkIntervalSeconds": "Chunk interval (0–60 s)",
-        "invalidChunkInterval": "Enter an integer between 0 and 60 seconds.",
-        "chunkIntervalWarning": "Set this lower than VRChat's in-game Chatbox \"Display Duration\" (2–60 s), otherwise there will be a blank period above your avatar after the previous part disappears. VRChat OSC also enforces a ~1.5 s minimum send rate.",
+        "chunkIntervalSeconds": "Chunk interval",
         "translationStrategies": {
           "preferredOnly": "Preferred language only",
           "roundRobin": "Round robin",

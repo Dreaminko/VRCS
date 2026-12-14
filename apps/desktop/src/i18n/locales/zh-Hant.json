@@ -156,14 +156,8 @@
       "previewEmpty": "最終訊息會顯示在此處",
       "truncatedBadge": "已截短",
       "splitBadge": "分 {{count}} 段",
-      "overLimitHint": "訊息超過 {{limit}} 個字元上限，請精簡內容，或在下方切換為分段傳送或智慧截短。",
+      "overLimitHint": "訊息超過 {{limit}} 個字元上限，請精簡內容或在「連線」設定中調整超長訊息處理方式。",
       "smartTruncate": "智慧截短後傳送",
-      "overflowPolicy": "超長處理",
-      "overflowPolicies": {
-        "split": "分段傳送",
-        "smartTruncate": "智慧截短",
-        "block": "超限阻擋"
-      },
       "send": "傳送到 VRChat",
       "sending": "正在傳送…",
       "outputDisabled": "請先在設定中啟用 OSC 或 UniText。",
@@ -2062,14 +2056,12 @@
         "translationStrategy": "OSC 多語言傳送",
         "messageFormat": "OSC 傳送格式",
         "customFormat": "自訂傳送格式",
-        "overflowPolicy": "自動訊息超長處理",
+        "overflowPolicy": "超長訊息處理",
         "overflowPolicies": {
-          "split": "自動分段傳送（不截短）",
+          "split": "自動分段傳送",
           "smartTruncate": "智慧截短至 144 字元"
         },
-        "chunkIntervalSeconds": "分段切換間隔（0–60 秒）",
-        "invalidChunkInterval": "請輸入 0 到 60 之間的整數秒。",
-        "chunkIntervalWarning": "請將此間隔設定得低於 VRChat 遊戲內 Chatbox 的「顯示時長（Display Duration）」，否則上一段消失後到下一段傳送前，頭頂會出現空白無字期。受 VRChat OSC 頻率限制，實際傳送間隔不低於約 1.5 秒。",
+        "chunkIntervalSeconds": "分段切換間隔",
         "translationStrategies": {
           "preferredOnly": "僅偏好語言",
           "roundRobin": "輪流傳送",
