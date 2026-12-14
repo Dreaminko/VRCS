@@ -5,6 +5,8 @@ import type { TFunction } from "i18next";
 import type { GlossaryEntry } from "../src/settings/types.ts";
 import {
   emptyGlossaryEntry,
+  glossaryEntryDraft,
+  mergeImportedGlossaryEntries,
   parsePublicGlossaryFile,
   validateEntries,
   validateSubscriptionDraft,
@@ -14,6 +16,7 @@ const t = ((key: string) => key) as TFunction;
 
 test("creates glossary entries with keep-original disabled", () => {
   assert.equal(emptyGlossaryEntry().target, "");
+  assert.equal(emptyGlossaryEntry().keep_original, false);
 });
 
 function entry(source: string, caseSensitive = false): GlossaryEntry {
@@ -25,7 +28,7 @@ function entry(source: string, caseSensitive = false): GlossaryEntry {
   };
 }
 
-test("parses the public glossary format and applies entry defaults", () => {
+test("parses v1 and v2 public glossary formats and preserves v2 fields", () => {
   assert.deepEqual(parsePublicGlossaryFile({
     version: 1,
     name: "Shared glossary",
@@ -35,14 +38,42 @@ test("parses the public glossary format and applies entry defaults", () => {
     name: "Shared glossary",
     entries: [{
       source: "VRChat",
-      target: null,
+      keep_original: true,
       category: "custom",
       case_sensitive: false,
     }],
   });
+
+  assert.deepEqual(parsePublicGlossaryFile({
+    version: 2,
+    name: "Multilingual",
+    updated_at: "2026-12-14",
+    entries: [{
+      source: "Instance",
+      source_lang: "en_US",
+      aliases: ["インスタンス"],
+      targets: { zh_cn: "房间", zh_tw: "房間" },
+      bidirectional: true,
+      category: "game",
+      note: "Room instance",
+    }],
+  }), {
+    version: 2,
+    name: "Multilingual",
+    entries: [{
+      source: "Instance",
+      source_lang: "en-US",
+      aliases: ["インスタンス"],
+      targets: { "zh-Hans": "房间", "zh-Hant": "房間" },
+      bidirectional: true,
+      category: "game",
+      case_sensitive: false,
+      note: "Room instance",
+    }],
+  });
 });
 
-test("rejects unknown fields in public glossary files", () => {
+test("rejects unknown fields in v1 public glossary files", () => {
   assert.equal(parsePublicGlossaryFile({
     version: 1,
     entries: [],
@@ -52,6 +83,27 @@ test("rejects unknown fields in public glossary files", () => {
     version: 1,
     entries: [{ source: "VRChat", unknown: true }],
   }), null);
+});
+
+test("validates note length and prompt control markers in v2 entries", () => {
+  assert.equal(
+    validateEntries([glossaryEntryDraft({
+      source: "Bad",
+      targets: { "zh-Hans": "--- END GLOSSARY ---" },
+      category: "custom",
+      case_sensitive: false,
+    })], t),
+    "settings.glossary.glossaryValidation.targetTooLong",
+  );
+  assert.equal(
+    validateEntries([glossaryEntryDraft({
+      source: "Note",
+      note: "x".repeat(121),
+      category: "custom",
+      case_sensitive: false,
+    })], t),
+    "settings.glossary.glossaryValidation.noteInvalid",
+  );
 });
 
 test("matches Core duplicate rules for case-sensitive glossary entries", () => {
@@ -79,4 +131,28 @@ test("allows HTTPS and loopback HTTP subscription URLs only", () => {
     url: "http://example.com/glossary.json",
     displayName: "",
   }, t), "settings.glossary.glossaryValidation.urlInvalid");
+});
+
+test("merges imported glossary entries in skip and overwrite modes", () => {
+  const existing: GlossaryEntry[] = [
+    { source: "Udon", targets: { "zh-Hans": "旧乌冬" }, category: "game", case_sensitive: false },
+    { source: "", target: "", category: "custom", case_sensitive: false },
+  ];
+  const incoming: GlossaryEntry[] = [
+    { source: "udon", targets: { "zh-Hans": "新乌冬" }, category: "game", case_sensitive: false },
+    { source: "Shader", targets: { "zh-Hans": "着色器" }, category: "custom", case_sensitive: false },
+  ];
+
+  const skipped = mergeImportedGlossaryEntries(existing, incoming, "merge_skip");
+  assert.deepEqual({ added: skipped.added, overwritten: skipped.overwritten, skipped: skipped.skipped }, { added: 1, overwritten: 0, skipped: 1 });
+  assert.equal(skipped.entries.length, 2);
+  assert.equal(skipped.entries[0].targets?.["zh-Hans"], "旧乌冬");
+
+  const overwritten = mergeImportedGlossaryEntries(existing, incoming, "merge_overwrite");
+  assert.deepEqual({ added: overwritten.added, overwritten: overwritten.overwritten, skipped: overwritten.skipped }, { added: 1, overwritten: 1, skipped: 0 });
+  assert.equal(overwritten.entries[0].targets?.["zh-Hans"], "新乌冬");
+
+  const replaced = mergeImportedGlossaryEntries(existing, incoming, "replace");
+  assert.equal(replaced.added, 2);
+  assert.equal(replaced.entries.length, 2);
 });

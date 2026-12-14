@@ -1,12 +1,13 @@
-import { ArrowDown, ArrowUp, BookOpen, FileUp, Plus, Search, SearchX, Trash2 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, FileUp, Plus, Search, SearchX, Trash2 } from "lucide-react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "../../app/components/ConfirmDialog";
-import type { GlossaryEntry } from "../types";
+import { TRANSLATION_LANGUAGES, localizedLanguageName } from "../../translation/translation-languages";
 import { DropdownField, type DropdownOption } from "../../shared/ui/DropdownField";
 import {
   applyGlossaryEntryBulkAction,
+  isKeepOriginalEntry,
   visibleGlossaryEntries,
   type GlossaryEntryBulkAction,
   type GlossaryEntryCategoryFilter,
@@ -17,14 +18,22 @@ import {
 import {
   GLOSSARY_CATEGORIES,
   MAX_GLOSSARY_ENTRIES,
+  MAX_GLOSSARY_NOTE_LENGTH,
   MAX_GLOSSARY_TERM_LENGTH,
+  canonicalGlossaryLanguageTag,
   glossaryEntryDraft,
   glossaryEntryIssues,
   type GlossaryEntryDraft,
 } from "./glossary-utils";
 
+const VIRTUALIZE_THRESHOLD = 80;
+const ROW_HEIGHT = 46;
+const DETAIL_ROW_HEIGHT = 86;
+const OVERSCAN_ROWS = 8;
+
 interface GlossaryEntryTableProps {
   entries: GlossaryEntryDraft[];
+  targetLanguages?: string[];
   fileInputRef: RefObject<HTMLInputElement | null>;
   saving: boolean;
   showValidation: boolean;
@@ -33,12 +42,13 @@ interface GlossaryEntryTableProps {
 
 export function GlossaryEntryTable({
   entries,
+  targetLanguages = ["zh-Hans"],
   fileInputRef,
   saving,
   showValidation,
   onChange,
 }: GlossaryEntryTableProps) {
-  const { t } = useTranslation();
+  const { i18n, t } = useTranslation();
   const tableScrollRef = useRef<HTMLDivElement>(null);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
@@ -50,8 +60,49 @@ export function GlossaryEntryTable({
   const [sortKey, setSortKey] = useState<GlossaryEntrySortKey>("position");
   const [sortDirection, setSortDirection] = useState<GlossaryEntrySortDirection>("asc");
   const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(() => new Set());
+  const [expandedRowIds, setExpandedRowIds] = useState<Set<string>>(() => new Set());
+  const [addedLanguages, setAddedLanguages] = useState<string[]>([]);
   const [bulkAction, setBulkAction] = useState<GlossaryEntryBulkAction | "">("");
   const [pendingRemoval, setPendingRemoval] = useState<ReadonlySet<string> | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(420);
+
+  const visibleLanguages = useMemo(() => {
+    const langs: string[] = [];
+    const seen = new Set<string>();
+    const add = (raw: string) => {
+      const code = canonicalGlossaryLanguageTag(raw) ?? raw.trim();
+      if (code && !seen.has(code)) {
+        seen.add(code);
+        langs.push(code);
+      }
+    };
+    targetLanguages.forEach(add);
+    entries.forEach((entry) => Object.keys(entry.targets).forEach(add));
+    addedLanguages.forEach(add);
+    return langs.length ? langs : ["zh-Hans"];
+  }, [addedLanguages, entries, targetLanguages]);
+
+  const addableLanguageOptions = useMemo<DropdownOption[]>(() => {
+    const active = new Set(visibleLanguages);
+    return [
+      { value: "", label: t("settings.glossary.addLanguageColumn") },
+      ...TRANSLATION_LANGUAGES
+        .filter((lang) => !active.has(lang.code))
+        .map((lang) => ({
+          value: lang.code,
+          label: `${localizedLanguageName(lang.code, i18n.language)} (${lang.code})`,
+        })),
+    ];
+  }, [i18n.language, t, visibleLanguages]);
+
+  const sourceLangOptions = useMemo<DropdownOption[]>(() => [
+    { value: "", label: t("settings.glossary.anySourceLanguage") },
+    ...TRANSLATION_LANGUAGES.map((lang) => ({
+      value: lang.code,
+      label: `${localizedLanguageName(lang.code, i18n.language)} (${lang.code})`,
+    })),
+  ], [i18n.language, t]);
 
   const categoryOptions = useMemo<DropdownOption[]>(() => GLOSSARY_CATEGORIES.map((value) => ({
     value,
@@ -85,7 +136,8 @@ export function GlossaryEntryTable({
     mapping,
     sortKey,
     sortDirection,
-  ), [category, entries, mapping, query, sortDirection, sortKey]);
+    visibleLanguages[0],
+  ), [category, entries, mapping, query, sortDirection, sortKey, visibleLanguages]);
   const issues = useMemo(() => glossaryEntryIssues(entries, t), [entries, t]);
   const issueByCell = useMemo(() => new Map(issues.map((issue) => {
     const rowId = entries[issue.row - 1]?.rowId;
@@ -95,6 +147,67 @@ export function GlossaryEntryTable({
   const allVisibleSelected = visibleRowIds.length > 0
     && visibleRowIds.every((rowId) => selectedRowIds.has(rowId));
   const someVisibleSelected = visibleRowIds.some((rowId) => selectedRowIds.has(rowId));
+
+  useEffect(() => {
+    const element = tableScrollRef.current;
+    if (!element) return;
+    const syncHeight = () => {
+      if (element.clientHeight > 0) setViewportHeight(element.clientHeight);
+    };
+    syncHeight();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncHeight);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const virtualMetrics = useMemo(() => {
+    if (visibleRows.length < VIRTUALIZE_THRESHOLD) {
+      return {
+        virtualized: false,
+        startIndex: 0,
+        endIndex: visibleRows.length,
+        topSpacer: 0,
+        bottomSpacer: 0,
+      };
+    }
+    const tops = new Array<number>(visibleRows.length + 1);
+    tops[0] = 0;
+    for (let i = 0; i < visibleRows.length; i += 1) {
+      const h = ROW_HEIGHT + (expandedRowIds.has(visibleRows[i].entry.rowId) ? DETAIL_ROW_HEIGHT : 0);
+      tops[i + 1] = tops[i] + h;
+    }
+    const totalHeight = tops[visibleRows.length];
+    const findIndexAt = (offset: number) => {
+      let lo = 0;
+      let hi = visibleRows.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (tops[mid + 1] <= offset) lo = mid + 1;
+        else hi = mid - 1;
+      }
+      return Math.min(lo, visibleRows.length - 1);
+    };
+    const firstVisible = findIndexAt(scrollTop);
+    const lastVisible = findIndexAt(scrollTop + viewportHeight);
+    const startIndex = Math.max(0, firstVisible - OVERSCAN_ROWS);
+    const endIndex = Math.min(visibleRows.length, lastVisible + 1 + OVERSCAN_ROWS);
+    return {
+      virtualized: true,
+      startIndex,
+      endIndex,
+      topSpacer: tops[startIndex],
+      bottomSpacer: Math.max(0, totalHeight - tops[endIndex]),
+    };
+  }, [expandedRowIds, scrollTop, viewportHeight, visibleRows]);
+
+  const renderedRows = useMemo(
+    () => (virtualMetrics.virtualized
+      ? visibleRows.slice(virtualMetrics.startIndex, virtualMetrics.endIndex)
+      : visibleRows),
+    [virtualMetrics.endIndex, virtualMetrics.startIndex, virtualMetrics.virtualized, visibleRows],
+  );
+  const colSpan = 7 + visibleLanguages.length;
 
   useEffect(() => {
     const validRowIds = new Set(entries.map((entry) => entry.rowId));
@@ -113,6 +226,11 @@ export function GlossaryEntryTable({
     setCategory("all");
     setMapping("all");
     setSortKey("position");
+    const scroller = tableScrollRef.current;
+    if (scroller && visibleRows.length >= VIRTUALIZE_THRESHOLD) {
+      scroller.scrollTop = Math.max(0, (firstIssue.row - 1) * ROW_HEIGHT - 120);
+      setScrollTop(scroller.scrollTop);
+    }
     window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
       const cell = tableScrollRef.current?.querySelector<HTMLElement>(
         `[data-row-id="${rowId}"] [data-field="${firstIssue.field}"]`,
@@ -130,7 +248,15 @@ export function GlossaryEntryTable({
       return next;
     });
   }, []);
-  const updateEntry = useCallback((rowId: string, patch: Partial<GlossaryEntry>) => {
+  const toggleRowExpanded = useCallback((rowId: string) => {
+    setExpandedRowIds((current) => {
+      const next = new Set(current);
+      if (next.has(rowId)) next.delete(rowId);
+      else next.add(rowId);
+      return next;
+    });
+  }, []);
+  const updateEntry = useCallback((rowId: string, patch: Partial<GlossaryEntryDraft>) => {
     onChangeRef.current(entriesRef.current.map((entry) => (
       entry.rowId === rowId ? { ...entry, ...patch } : entry
     )));
@@ -202,6 +328,21 @@ export function GlossaryEntryTable({
           onChange={(value) => setMapping(value as GlossaryEntryMappingFilter)}
         />
         <div className="glossary-entry-toolbar-actions">
+          {addableLanguageOptions.length > 1 && (
+            <DropdownField
+              compact
+              floating
+              floatingLayer="dialog"
+              floatingWidth={210}
+              label={t("settings.glossary.addLanguageColumn")}
+              value=""
+              options={addableLanguageOptions}
+              disabled={saving}
+              onChange={(value) => {
+                if (value) setAddedLanguages((current) => (current.includes(value) ? current : [...current, value]));
+              }}
+            />
+          )}
           <button
             className="secondary-button"
             type="button"
@@ -221,6 +362,13 @@ export function GlossaryEntryTable({
               setMapping("all");
               setSortKey("position");
               onChange([...entries, glossaryEntryDraft()]);
+              window.requestAnimationFrame(() => {
+                const scroller = tableScrollRef.current;
+                if (scroller) {
+                  scroller.scrollTop = scroller.scrollHeight;
+                  setScrollTop(scroller.scrollTop);
+                }
+              });
             }}
           >
             <Plus size={14} aria-hidden="true" />
@@ -229,7 +377,16 @@ export function GlossaryEntryTable({
         </div>
       </div>
 
-      <div className="glossary-entry-table-scroll" ref={tableScrollRef} data-floating-boundary>
+      <div
+        className="glossary-entry-table-scroll"
+        ref={tableScrollRef}
+        data-floating-boundary
+        onScroll={(event) => {
+          if (visibleRows.length >= VIRTUALIZE_THRESHOLD) {
+            setScrollTop(event.currentTarget.scrollTop);
+          }
+        }}
+      >
         <table className="glossary-entry-table">
           <thead>
             <tr>
@@ -256,7 +413,11 @@ export function GlossaryEntryTable({
                 onSort={updateSort}
               />
               <SortableHeader label={t("settings.glossary.glossarySource")} sortKey="source" activeSortKey={sortKey} direction={sortDirection} onSort={updateSort} />
-              <SortableHeader label={t("settings.glossary.glossaryTarget")} sortKey="target" activeSortKey={sortKey} direction={sortDirection} onSort={updateSort} />
+              {visibleLanguages.map((lang) => (
+                <th key={lang} scope="col" className="glossary-entry-target-col">
+                  <span>{localizedLanguageName(lang, i18n.language)}</span>
+                </th>
+              ))}
               <SortableHeader className="glossary-entry-category-cell" label={t("settings.glossary.glossaryCategory")} sortKey="category" activeSortKey={sortKey} direction={sortDirection} onSort={updateSort} />
               <th className="glossary-entry-toggle-cell" scope="col">{t("settings.glossary.keepOriginal")}</th>
               <th className="glossary-entry-toggle-cell" scope="col">{t("settings.glossary.caseSensitive")}</th>
@@ -264,21 +425,35 @@ export function GlossaryEntryTable({
             </tr>
           </thead>
           <tbody>
-            {visibleRows.map(({ entry, index }) => (
+            {virtualMetrics.topSpacer > 0 && (
+              <tr className="glossary-virtual-spacer" aria-hidden="true">
+                <td colSpan={colSpan} style={{ height: virtualMetrics.topSpacer }} />
+              </tr>
+            )}
+            {renderedRows.map(({ entry, index }) => (
               <GlossaryEntryRow
                 key={entry.rowId}
                 entry={entry}
                 position={index + 1}
+                visibleLanguages={visibleLanguages}
                 selected={selectedRowIds.has(entry.rowId)}
+                expanded={expandedRowIds.has(entry.rowId)}
                 saving={saving}
                 categoryOptions={categoryOptions}
+                sourceLangOptions={sourceLangOptions}
                 sourceIssue={showValidation ? issueByCell.get(`${entry.rowId}:source`) : undefined}
                 targetIssue={showValidation ? issueByCell.get(`${entry.rowId}:target`) : undefined}
                 onSelect={toggleRowSelection}
+                onToggleExpand={toggleRowExpanded}
                 onUpdate={updateEntry}
                 onRemove={removeEntry}
               />
             ))}
+            {virtualMetrics.bottomSpacer > 0 && (
+              <tr className="glossary-virtual-spacer" aria-hidden="true">
+                <td colSpan={colSpan} style={{ height: virtualMetrics.bottomSpacer }} />
+              </tr>
+            )}
           </tbody>
         </table>
         {visibleRows.length === 0 && (
@@ -349,109 +524,208 @@ export function GlossaryEntryTable({
 const GlossaryEntryRow = memo(function GlossaryEntryRow({
   entry,
   position,
+  visibleLanguages,
   selected,
+  expanded,
   saving,
   categoryOptions,
+  sourceLangOptions,
   sourceIssue,
   targetIssue,
   onSelect,
+  onToggleExpand,
   onUpdate,
   onRemove,
 }: {
   entry: GlossaryEntryDraft;
   position: number;
+  visibleLanguages: string[];
   selected: boolean;
+  expanded: boolean;
   saving: boolean;
   categoryOptions: DropdownOption[];
+  sourceLangOptions: DropdownOption[];
   sourceIssue?: string;
   targetIssue?: string;
   onSelect: (rowId: string) => void;
-  onUpdate: (rowId: string, patch: Partial<GlossaryEntry>) => void;
+  onToggleExpand: (rowId: string) => void;
+  onUpdate: (rowId: string, patch: Partial<GlossaryEntryDraft>) => void;
   onRemove: (rowId: string) => void;
 }) {
   const { t } = useTranslation();
+  const keepOriginal = isKeepOriginalEntry(entry);
+  const hasDetails = Boolean(entry.source_lang || entry.aliases.length || entry.bidirectional || entry.note);
+  const colSpan = 7 + visibleLanguages.length;
+
   return (
-    <tr className={selected ? "selected" : ""} data-row-id={entry.rowId}>
-      <td className="glossary-entry-select-cell">
-        <SelectionCheckbox checked={selected} disabled={saving} label={t("settings.glossary.table.selectRow", { row: position })} onChange={() => onSelect(entry.rowId)} />
-      </td>
-      <th className="glossary-entry-position-cell" scope="row">{position}</th>
-      <td className={sourceIssue ? "invalid" : undefined}>
-        <input
-          data-field="source"
-          maxLength={MAX_GLOSSARY_TERM_LENGTH}
-          value={entry.source}
-          disabled={saving}
-          aria-label={t("settings.glossary.table.sourceAtRow", { row: position })}
-          aria-invalid={Boolean(sourceIssue)}
-          data-tooltip={sourceIssue}
-          onChange={(event) => onUpdate(entry.rowId, { source: event.target.value })}
-        />
-      </td>
-      <td className={targetIssue ? "invalid" : undefined}>
-        <input
-          data-field="target"
-          maxLength={MAX_GLOSSARY_TERM_LENGTH}
-          value={entry.target ?? ""}
-          disabled={saving || entry.target === null}
-          aria-label={t("settings.glossary.table.targetAtRow", { row: position })}
-          aria-invalid={Boolean(targetIssue)}
-          placeholder={entry.target === null ? t("settings.glossary.keepOriginal") : undefined}
-          data-tooltip={targetIssue}
-          onChange={(event) => onUpdate(entry.rowId, { target: event.target.value })}
-        />
-      </td>
-      <td className="glossary-entry-category-cell">
-        <DropdownField
-          compact
-          floating
-          floatingLayer="dialog"
-          label={t("settings.glossary.table.categoryAtRow", { row: position })}
-          value={entry.category}
-          options={categoryOptions}
-          disabled={saving}
-          onChange={(value) => onUpdate(entry.rowId, { category: value as GlossaryEntry["category"] })}
-        />
-      </td>
-      <td className="glossary-entry-toggle-cell">
-        <button
-          className="settings-switch-button"
-          type="button"
-          role="switch"
-          aria-checked={entry.target === null}
-          aria-label={t("settings.glossary.table.keepOriginalAtRow", { row: position })}
-          disabled={saving}
-          onClick={() => onUpdate(entry.rowId, { target: entry.target === null ? "" : null })}
-        >
-          <span className="switch-track" aria-hidden="true"><span /></span>
-        </button>
-      </td>
-      <td className="glossary-entry-toggle-cell">
-        <button
-          className="settings-switch-button"
-          type="button"
-          role="switch"
-          aria-checked={entry.case_sensitive}
-          aria-label={t("settings.glossary.table.caseSensitiveAtRow", { row: position })}
-          disabled={saving}
-          onClick={() => onUpdate(entry.rowId, { case_sensitive: !entry.case_sensitive })}
-        >
-          <span className="switch-track" aria-hidden="true"><span /></span>
-        </button>
-      </td>
-      <td className="glossary-entry-action-cell">
-        <button
-          className="api-row-icon-button api-danger-button"
-          type="button"
-          aria-label={t("settings.glossary.table.deleteRow", { row: position })}
-          data-tooltip={t("common.delete")}
-          disabled={saving}
-          onClick={() => onRemove(entry.rowId)}
-        >
-          <Trash2 size={15} aria-hidden="true" />
-        </button>
-      </td>
-    </tr>
+    <Fragment>
+      <tr className={selected ? "selected" : ""} data-row-id={entry.rowId}>
+        <td className="glossary-entry-select-cell">
+          <SelectionCheckbox checked={selected} disabled={saving} label={t("settings.glossary.table.selectRow", { row: position })} onChange={() => onSelect(entry.rowId)} />
+        </td>
+        <th className="glossary-entry-position-cell" scope="row">{position}</th>
+        <td className={sourceIssue ? "invalid" : undefined}>
+          <input
+            data-field="source"
+            maxLength={MAX_GLOSSARY_TERM_LENGTH}
+            value={entry.source}
+            disabled={saving}
+            aria-label={t("settings.glossary.table.sourceAtRow", { row: position })}
+            aria-invalid={Boolean(sourceIssue)}
+            data-tooltip={sourceIssue}
+            onChange={(event) => onUpdate(entry.rowId, { source: event.target.value })}
+          />
+        </td>
+        {visibleLanguages.map((lang, langIndex) => {
+          const val = entry.targets[lang] ?? (langIndex === 0 ? (entry.target ?? "") : "");
+          return (
+            <td key={lang} className={targetIssue ? "invalid" : undefined}>
+              <input
+                data-field={langIndex === 0 ? "target" : `target-${lang}`}
+                maxLength={MAX_GLOSSARY_TERM_LENGTH}
+                value={val}
+                disabled={saving}
+                aria-label={`${t("settings.glossary.table.targetAtRow", { row: position })} (${lang})`}
+                aria-invalid={Boolean(targetIssue)}
+                placeholder={keepOriginal && !val ? t("settings.glossary.keepOriginal") : undefined}
+                data-tooltip={targetIssue}
+                onChange={(event) => {
+                  const nextTargets = { ...entry.targets };
+                  if (event.target.value) nextTargets[lang] = event.target.value;
+                  else delete nextTargets[lang];
+                  onUpdate(entry.rowId, {
+                    targets: nextTargets,
+                    target: langIndex === 0 ? null : entry.target,
+                  });
+                }}
+              />
+            </td>
+          );
+        })}
+        <td className="glossary-entry-category-cell">
+          <DropdownField
+            compact
+            floating
+            floatingLayer="dialog"
+            label={t("settings.glossary.table.categoryAtRow", { row: position })}
+            value={entry.category}
+            options={categoryOptions}
+            disabled={saving}
+            onChange={(value) => onUpdate(entry.rowId, { category: value as GlossaryEntryDraft["category"] })}
+          />
+        </td>
+        <td className="glossary-entry-toggle-cell">
+          <button
+            className="settings-switch-button"
+            type="button"
+            role="switch"
+            aria-checked={keepOriginal}
+            aria-label={t("settings.glossary.table.keepOriginalAtRow", { row: position })}
+            disabled={saving}
+            onClick={() => onUpdate(entry.rowId, {
+              keep_original: !keepOriginal,
+              target: !keepOriginal ? null : (entry.target ?? ""),
+            })}
+          >
+            <span className="switch-track" aria-hidden="true"><span /></span>
+          </button>
+        </td>
+        <td className="glossary-entry-toggle-cell">
+          <button
+            className="settings-switch-button"
+            type="button"
+            role="switch"
+            aria-checked={entry.case_sensitive}
+            aria-label={t("settings.glossary.table.caseSensitiveAtRow", { row: position })}
+            disabled={saving}
+            onClick={() => onUpdate(entry.rowId, { case_sensitive: !entry.case_sensitive })}
+          >
+            <span className="switch-track" aria-hidden="true"><span /></span>
+          </button>
+        </td>
+        <td className="glossary-entry-action-cell">
+          <div className="glossary-entry-row-actions">
+            <button
+              className={`api-row-icon-button${hasDetails ? " has-details" : ""}`}
+              type="button"
+              aria-expanded={expanded}
+              aria-label={t("settings.glossary.table.toggleDetails", { row: position })}
+              data-tooltip={t("settings.glossary.table.details")}
+              disabled={saving}
+              onClick={() => onToggleExpand(entry.rowId)}
+            >
+              {expanded ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
+            </button>
+            <button
+              className="api-row-icon-button api-danger-button"
+              type="button"
+              aria-label={t("settings.glossary.table.deleteRow", { row: position })}
+              data-tooltip={t("common.delete")}
+              disabled={saving}
+              onClick={() => onRemove(entry.rowId)}
+            >
+              <Trash2 size={15} aria-hidden="true" />
+            </button>
+          </div>
+        </td>
+      </tr>
+      {expanded && (
+        <tr className="glossary-entry-detail-row">
+          <td colSpan={colSpan}>
+            <div className="glossary-entry-detail-grid">
+              <label className="glossary-detail-field">
+                <span>{t("settings.glossary.sourceLanguage")}</span>
+                <DropdownField
+                  compact
+                  floating
+                  floatingLayer="dialog"
+                  label={t("settings.glossary.sourceLanguage")}
+                  value={entry.source_lang ?? ""}
+                  options={sourceLangOptions}
+                  disabled={saving}
+                  onChange={(value) => onUpdate(entry.rowId, { source_lang: value || null })}
+                />
+              </label>
+              <label className="glossary-detail-field">
+                <span>{t("settings.glossary.aliasesLabel")}</span>
+                <input
+                  value={entry.aliases.join(", ")}
+                  disabled={saving}
+                  placeholder={t("settings.glossary.aliasesPlaceholder")}
+                  onChange={(event) => onUpdate(entry.rowId, {
+                    aliases: event.target.value.split(",").map((s) => s.trim()).filter(Boolean),
+                  })}
+                />
+              </label>
+              <label className="glossary-detail-field">
+                <span>{t("settings.glossary.noteLabel")}</span>
+                <input
+                  maxLength={MAX_GLOSSARY_NOTE_LENGTH}
+                  value={entry.note ?? ""}
+                  disabled={saving}
+                  placeholder={t("settings.glossary.notePlaceholder")}
+                  onChange={(event) => onUpdate(entry.rowId, { note: event.target.value || null })}
+                />
+              </label>
+              <div className="glossary-detail-switch">
+                <span>{t("settings.glossary.bidirectional")}</span>
+                <button
+                  className="settings-switch-button"
+                  type="button"
+                  role="switch"
+                  aria-checked={entry.bidirectional}
+                  aria-label={t("settings.glossary.bidirectional")}
+                  disabled={saving}
+                  onClick={() => onUpdate(entry.rowId, { bidirectional: !entry.bidirectional })}
+                >
+                  <span className="switch-track" aria-hidden="true"><span /></span>
+                </button>
+              </div>
+            </div>
+          </td>
+        </tr>
+      )}
+    </Fragment>
   );
 });
 

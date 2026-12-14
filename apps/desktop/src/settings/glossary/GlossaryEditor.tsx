@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   Download,
+  Eye,
   Link2,
   Pencil,
   Plus,
@@ -15,6 +16,10 @@ import { useTranslation } from "react-i18next";
 import { glossaryApi } from "./api";
 import { localizedError } from "../../app/app-utils";
 import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import {
+  subscribeCoreGlossaryStatusesUpdated,
+  subscribeCoreStreamResync,
+} from "../../core-client/useCoreEventStream";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import type {
   GlossaryLocalSource,
@@ -22,7 +27,12 @@ import type {
   GlossarySourceStatus,
   GlossarySubscriptionSource,
 } from "../types";
-import { LocalGlossaryDialog, SubscriptionGlossaryDialog } from "./GlossaryDialogs";
+import {
+  LocalGlossaryDialog,
+  SubscriptionGlossaryDialog,
+  SubscriptionPreviewDialog,
+  type SubscriptionPreviewState,
+} from "./GlossaryDialogs";
 import {
   glossaryEntryDraft,
   glossaryEntryValue,
@@ -52,11 +62,13 @@ function statusLabel(status: GlossarySourceStatus | undefined, enabled: boolean,
 
 export function GlossaryEditor({
   sources,
+  targetLanguages = ["zh-Hans"],
   disabled,
   onClearSettingsError,
   onChange,
 }: {
   sources: GlossarySource[];
+  targetLanguages?: string[];
   disabled: boolean;
   onClearSettingsError?: () => void;
   onChange: (
@@ -72,6 +84,7 @@ export function GlossaryEditor({
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [localDraft, setLocalDraft] = useState<LocalGlossaryDraft | null>(null);
   const [subscriptionDraft, setSubscriptionDraft] = useState<SubscriptionGlossaryDraft | null>(null);
+  const [previewState, setPreviewState] = useState<SubscriptionPreviewState | null>(null);
   const [editorSaving, setEditorSaving] = useState(false);
   const [editorError, setEditorError] = useState("");
   const returnFocusRef = useRef<HTMLButtonElement>(null);
@@ -101,10 +114,18 @@ export function GlossaryEditor({
   }, [loadStatuses]);
 
   useEffect(() => {
-    if (!statuses.some((status) => status.state === "idle" || status.state === "refreshing")) return;
-    const timeout = window.setTimeout(() => void loadStatuses(), 1000);
-    return () => window.clearTimeout(timeout);
-  }, [loadStatuses, statuses]);
+    const unsubscribeStatuses = subscribeCoreGlossaryStatusesUpdated((next) => {
+      setStatuses(next);
+      setStatusesLoaded(true);
+    });
+    const unsubscribeResync = subscribeCoreStreamResync(() => {
+      void loadStatuses();
+    });
+    return () => {
+      unsubscribeStatuses();
+      unsubscribeResync();
+    };
+  }, [loadStatuses]);
 
   const persistSources = (
     next: GlossarySource[],
@@ -121,18 +142,27 @@ export function GlossaryEditor({
     );
   };
 
-  const openLocalEditor = (trigger: HTMLButtonElement, source?: GlossaryLocalSource) => {
+  const openLocalEditor = async (trigger: HTMLButtonElement, source?: GlossaryLocalSource) => {
     returnFocusRef.current = trigger;
     setEditorError("");
-    setLocalDraft(source ? {
-      id: source.id,
-      name: source.name,
-      entries: source.entries.map(glossaryEntryDraft),
-    } : {
-      id: null,
-      name: "",
-      entries: [glossaryEntryDraft()],
-    });
+    if (!source) {
+      setLocalDraft({
+        id: null,
+        name: "",
+        entries: [glossaryEntryDraft()],
+      });
+      return;
+    }
+    try {
+      const { entries } = await glossaryApi.glossaryEntries(source.id);
+      setLocalDraft({
+        id: source.id,
+        name: source.name,
+        entries: entries.map(glossaryEntryDraft),
+      });
+    } catch (reason) {
+      setStatusError(localizedError(reason, t, "errors.translation.failed"));
+    }
   };
 
   const openSubscriptionEditor = (trigger: HTMLButtonElement, source?: GlossarySubscriptionSource) => {
@@ -149,7 +179,24 @@ export function GlossaryEditor({
     });
   };
 
-  const saveLocalDraft = () => {
+  const openSubscriptionPreview = async (trigger: HTMLButtonElement, source: GlossarySubscriptionSource) => {
+    returnFocusRef.current = trigger;
+    const status = statusById.get(source.id);
+    const name = source.display_name || status?.name || source.url;
+    try {
+      const { entries, omitted = [] } = await glossaryApi.glossaryEntries(source.id);
+      setPreviewState({
+        name,
+        url: source.url,
+        entries,
+        omitted,
+      });
+    } catch (reason) {
+      setStatusError(localizedError(reason, t, "errors.translation.failed"));
+    }
+  };
+
+  const saveLocalDraft = async () => {
     if (!localDraft) return;
     const validationError = validateLocalDraft(localDraft, t);
     if (validationError) {
@@ -158,17 +205,31 @@ export function GlossaryEditor({
     }
     setEditorSaving(true);
     setEditorError("");
+    const id = localDraft.id ?? glossarySourceId("local");
+    const name = localDraft.name.trim();
+    const entries = localDraft.entries.map((draftEntry) => {
+      const entry = glossaryEntryValue(draftEntry);
+      return { ...entry, source: entry.source.trim() };
+    });
+    try {
+      await glossaryApi.saveGlossaryEntries(id, entries);
+    } catch (reason) {
+      setEditorSaving(false);
+      setEditorError(localizedError(reason, t, "settings.glossary.glossarySaveFailed"));
+      return;
+    }
+    const existing = localDraft.id ? sources.find((source) => source.id === localDraft.id) : undefined;
+    if (existing && existing.type === "local" && existing.name === name) {
+      await loadStatuses();
+      setEditorSaving(false);
+      setLocalDraft(null);
+      return;
+    }
     const normalized: GlossaryLocalSource = {
-      id: localDraft.id ?? glossarySourceId("local"),
+      id,
       type: "local",
-      name: localDraft.name.trim(),
-      enabled: localDraft.id
-        ? (sources.find((source) => source.id === localDraft.id)?.enabled ?? true)
-        : true,
-      entries: localDraft.entries.map((draftEntry) => {
-        const entry = glossaryEntryValue(draftEntry);
-        return { ...entry, source: entry.source.trim() };
-      }),
+      name,
+      enabled: existing?.enabled ?? true,
     };
     const next = localDraft.id
       ? sources.map((source) => source.id === localDraft.id ? normalized : source)
@@ -252,12 +313,13 @@ export function GlossaryEditor({
   };
 
   const exportSource = async (source: GlossaryLocalSource) => {
-    const payload = `${JSON.stringify({
-      version: 1,
-      name: source.name,
-      entries: source.entries,
-    }, null, 2)}\n`;
     try {
+      const { entries } = await glossaryApi.glossaryEntries(source.id);
+      const payload = `${JSON.stringify({
+        version: 2,
+        name: source.name,
+        entries: entries.map((entry) => glossaryEntryValue(glossaryEntryDraft(entry))),
+      }, null, 2)}\n`;
       if (isTauri()) {
         await invoke<boolean>("write_glossary_file", {
           defaultName: exportFileName(source.name),
@@ -290,7 +352,7 @@ export function GlossaryEditor({
             className="secondary-button"
             type="button"
             disabled={disabled}
-            onClick={(event) => openLocalEditor(event.currentTarget)}
+            onClick={(event) => void openLocalEditor(event.currentTarget)}
           >
             <Plus size={14} aria-hidden="true" />
             {t("settings.glossary.addGlossary")}
@@ -324,7 +386,7 @@ export function GlossaryEditor({
           const name = source.type === "local"
             ? source.name
             : source.display_name || status?.name || source.url;
-          const entryCount = status?.entry_count ?? (source.type === "local" ? source.entries.length : 0);
+          const entryCount = status?.entry_count ?? 0;
           const state = statusLabel(status, source.enabled, statusesLoaded, t);
           const statusClass = !source.enabled
             ? "disabled"
@@ -407,7 +469,7 @@ export function GlossaryEditor({
                       className="secondary-button"
                       type="button"
                       disabled={disabled}
-                      onClick={(event) => openLocalEditor(event.currentTarget, source)}
+                      onClick={(event) => void openLocalEditor(event.currentTarget, source)}
                     >
                       <Pencil size={14} aria-hidden="true" />
                       {t("common.edit")}
@@ -424,6 +486,15 @@ export function GlossaryEditor({
                   </>
                 ) : (
                   <>
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      disabled={disabled}
+                      onClick={(event) => void openSubscriptionPreview(event.currentTarget, source)}
+                    >
+                      <Eye size={14} aria-hidden="true" />
+                      {t("settings.glossary.preview")}
+                    </button>
                     <button
                       className="secondary-button"
                       type="button"
@@ -462,6 +533,7 @@ export function GlossaryEditor({
       <LocalGlossaryDialog
         open={Boolean(localDraft)}
         draft={localDraft}
+        targetLanguages={targetLanguages}
         saving={editorSaving}
         error={editorError}
         returnFocusRef={returnFocusRef}
@@ -470,7 +542,7 @@ export function GlossaryEditor({
           setLocalDraft(draft);
         }}
         onError={setEditorError}
-        onSave={saveLocalDraft}
+        onSave={() => void saveLocalDraft()}
         onClose={() => {
           setEditorError("");
           setLocalDraft(null);
@@ -491,6 +563,12 @@ export function GlossaryEditor({
           setEditorError("");
           setSubscriptionDraft(null);
         }}
+      />
+      <SubscriptionPreviewDialog
+        open={Boolean(previewState)}
+        preview={previewState}
+        returnFocusRef={returnFocusRef}
+        onClose={() => setPreviewState(null)}
       />
       <ConfirmDialog
         open={Boolean(pendingRemoval)}

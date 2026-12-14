@@ -181,17 +181,20 @@
 }
 .lookup-context q { quotes: "“" "”"; user-select: text; }
 .dictionary-action-area { display: grid; flex: 0 0 auto; gap: 0; }
-.dictionary-action-row { display: flex; gap: 7px; }
+.dictionary-action-row { display: flex; gap: 6px; }
 .dictionary-action-row .anki-button,
 .dictionary-ai-button,
 .dictionary-learning-button {
   min-width: 0;
-  min-height: 36px;
-  flex: 1;
-  padding: 0 9px;
+  height: 34px;
+  min-height: 34px;
+  flex: 1 1 auto;
+  padding: 0 8px;
   border-radius: var(--radius-md);
   font-size: 11px;
   font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
 }
 .dictionary-action-row .anki-button,
 .dictionary-ai-button,
@@ -200,12 +203,13 @@
   width: auto;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   border: 1px solid var(--border-strong);
   color: var(--text-secondary);
   background: transparent;
   cursor: pointer;
 }
+.dictionary-action-row svg { flex: 0 0 auto; }
 .dictionary-action-row .anki-button:hover:not(:disabled),
 .dictionary-ai-button:hover,
 .dictionary-learning-button:hover:not(:disabled) {

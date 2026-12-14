@@ -163,35 +163,60 @@ export function DictionaryPopover({
       </div>
       <div className="dictionary-action-area">
         <div className="dictionary-action-row">
-          <button className="dictionary-ai-button" type="button" onClick={onAskAi}>
-            <Sparkles size={15} />
-            {t("selection.askAi")}
+          <button
+            className="dictionary-ai-button"
+            type="button"
+            data-tooltip={t("selection.askAi")}
+            aria-label={t("selection.askAi")}
+            onClick={onAskAi}
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            {t("dictionary.actions.askAi")}
           </button>
           {onAddLearning && (
               <button
                 className={`dictionary-learning-button learning-state-${savedToLearning ? "success" : learningState}`}
                 type="button"
                 disabled={loading || learningState === "adding" || (savedToLearning && !onOpenLearning)}
+                data-tooltip={t(savedToLearning ? (onOpenLearning ? "live.contextMenu.openLearning" : "dictionary.learning.savedAction") : "dictionary.learning.add")}
+                aria-label={t(savedToLearning ? (onOpenLearning ? "live.contextMenu.openLearning" : "dictionary.learning.savedAction") : "dictionary.learning.add")}
                 onClick={() => void addLearning()}
               >
-                {savedToLearning ? <Check size={15} /> : learningState === "error" ? <TriangleAlert size={15} /> : <BookOpenText size={15} />}
+                {savedToLearning
+                  ? <Check size={14} aria-hidden="true" />
+                  : learningState === "error"
+                    ? <TriangleAlert size={14} aria-hidden="true" />
+                    : <BookOpenText size={14} aria-hidden="true" />}
                 {t(savedToLearning
-                  ? onOpenLearning ? "live.contextMenu.openLearning" : "dictionary.learning.savedAction"
+                  ? onOpenLearning ? "dictionary.actions.openLearning" : "dictionary.learning.savedAction"
                   : learningState === "adding"
                     ? "dictionary.learning.saving"
                     : learningState === "error"
                       ? "dictionary.learning.retry"
-                      : "dictionary.learning.add")}
+                      : "dictionary.actions.learn")}
               </button>
           )}
           {ankiEnabled && (
-            <button className={`anki-button anki-state-${ankiState}`} type="button" disabled={!entry || ankiState === "adding" || ankiState === "success"} onClick={() => void add()}>
+            <button
+              className={`anki-button anki-state-${ankiState}`}
+              type="button"
+              disabled={!entry || ankiState === "adding" || ankiState === "success"}
+              data-tooltip={ankiButtonLabel(ankiState, (key) => t(key))}
+              aria-label={ankiButtonLabel(ankiState, (key) => t(key))}
+              onClick={() => void add()}
+            >
               {ankiState === "success"
-                ? <Check size={16} />
+                ? <Check size={14} aria-hidden="true" />
                 : ankiState === "error"
-                  ? <TriangleAlert size={16} />
-                  : <PlusCircle size={16} />}
-              {ankiButtonLabel(ankiState, (key) => t(key))}
+                  ? <TriangleAlert size={14} aria-hidden="true" />
+                  : <PlusCircle size={14} aria-hidden="true" />}
+              {t(ankiState === "adding"
+                ? "dictionary.anki.adding"
+                : ankiState === "success"
+                  ? "dictionary.actions.ankiAdded"
+                  : ankiState === "error"
+                    ? "dictionary.learning.retry"
+                    : "dictionary.actions.anki")}
             </button>
           )}
         </div>

@@ -22,6 +22,7 @@ import {
 } from "../subtitles/subtitle-stream";
 import type { ConnectionState } from "./types";
 import type { VrchatMuteStatus } from "../integrations/types";
+import type { GlossarySourceStatus } from "../settings/types";
 import type {
   Subtitle,
   SubtitleTranslation,
@@ -42,6 +43,7 @@ type EventHandlers = {
 
 const resyncListeners = new Set<() => void>();
 const settingsUpdatedListeners = new Set<(revision: string) => void>();
+const glossaryStatusesUpdatedListeners = new Set<(statuses: GlossarySourceStatus[]) => void>();
 
 export function subscribeCoreStreamResync(listener: () => void): () => void {
   resyncListeners.add(listener);
@@ -57,12 +59,25 @@ export function subscribeCoreSettingsUpdated(listener: (revision: string) => voi
   };
 }
 
+export function subscribeCoreGlossaryStatusesUpdated(
+  listener: (statuses: GlossarySourceStatus[]) => void,
+): () => void {
+  glossaryStatusesUpdatedListeners.add(listener);
+  return () => {
+    glossaryStatusesUpdatedListeners.delete(listener);
+  };
+}
+
 function notifyCoreStreamResync(): void {
   resyncListeners.forEach((listener) => listener());
 }
 
 function notifyCoreSettingsUpdated(revision: string): void {
   settingsUpdatedListeners.forEach((listener) => listener(revision));
+}
+
+function notifyGlossaryStatusesUpdated(statuses: GlossarySourceStatus[]): void {
+  glossaryStatusesUpdatedListeners.forEach((listener) => listener(statuses));
 }
 
 export function useCoreEventStream({
@@ -175,6 +190,9 @@ export function useCoreEventStream({
             break;
           case "settings_updated":
             notifyCoreSettingsUpdated(message.revision);
+            break;
+          case "glossary_status_updated":
+            notifyGlossaryStatusesUpdated(message.statuses);
             break;
           case "speaker_updated":
             publishSpeakerIdentity(message.speaker);

@@ -190,9 +190,15 @@ export type GlossaryCategory = "person" | "world" | "game" | "custom";
 
 export interface GlossaryEntry {
   source: string;
-  target: string | null;
+  target?: string | null;
+  source_lang?: string | null;
+  aliases?: string[];
+  targets?: Record<string, string>;
+  keep_original?: boolean;
+  bidirectional?: boolean;
   category: GlossaryCategory;
   case_sensitive: boolean;
+  note?: string | null;
 }
 
 export interface GlossaryLocalSource {
@@ -200,7 +206,6 @@ export interface GlossaryLocalSource {
   type: "local";
   name: string;
   enabled: boolean;
-  entries: GlossaryEntry[];
 }
 
 export interface GlossarySubscriptionSource {
@@ -243,6 +248,12 @@ export interface GlossarySourceStatus {
   last_success_at: string | null;
   error_code: string | null;
   detail: string | null;
+}
+
+export interface GlossaryEntryOmission {
+  index: number;
+  reason: "shadowed" | "limit";
+  shadowed_by?: string | null;
 }
 
 export interface TranslationPromptPreview {

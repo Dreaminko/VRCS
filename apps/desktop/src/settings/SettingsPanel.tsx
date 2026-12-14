@@ -262,6 +262,7 @@ export function SettingsPanel({
       {activeCategory === "glossary" && (
         <GlossarySettingsSection
           draft={draft}
+          apiProfiles={apiProfileCatalog.profiles}
           applySettings={applySettings}
           onClearSettingsError={onClearSettingsError}
         />

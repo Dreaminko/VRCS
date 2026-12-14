@@ -50,7 +50,7 @@ test("removes transient row ids from persisted glossary values", () => {
   const draft = entry("VRChat", null, "game");
   assert.deepEqual(glossaryEntryValue(draft), {
     source: "VRChat",
-    target: null,
+    keep_original: true,
     category: "game",
     case_sensitive: false,
   });

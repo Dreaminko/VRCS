@@ -1,25 +1,46 @@
-import { useEffect, useRef, useState, type ChangeEvent, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type RefObject } from "react";
+import { BookOpen, Search, SearchX } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "../../app/components/ConfirmDialog";
-import { SettingsDialog } from "../components/SettingsDialog";
+import { DropdownField, type DropdownOption } from "../../shared/ui/DropdownField";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { localizedLanguageName } from "../../translation/translation-languages";
+import type { GlossaryEntry, GlossaryEntryOmission } from "../types";
+import { SettingsDialog } from "../components/SettingsDialog";
 import { GlossaryEntryTable } from "./GlossaryEntryTable";
+import { isKeepOriginalEntry } from "./glossary-entry-table";
 import {
+  GLOSSARY_CATEGORIES,
   characterCount,
   MAX_GLOSSARY_NAME_LENGTH,
   MAX_GLOSSARY_URL_LENGTH,
   glossaryEntryDraft,
   glossaryEntryValue,
+  mergeImportedGlossaryEntries,
   parsePublicGlossaryFile,
   validateEntries,
+  type GlossaryImportMode,
   type LocalGlossaryDraft,
   type SubscriptionGlossaryDraft,
 } from "./glossary-utils";
 
+interface PendingGlossaryImport {
+  name?: string;
+  entries: GlossaryEntry[];
+}
+
+export interface SubscriptionPreviewState {
+  name: string;
+  url: string;
+  entries: GlossaryEntry[];
+  omitted: GlossaryEntryOmission[];
+}
+
 export function LocalGlossaryDialog({
   open = true,
   draft,
+  targetLanguages = ["zh-Hans"],
   saving,
   error,
   returnFocusRef,
@@ -30,6 +51,7 @@ export function LocalGlossaryDialog({
 }: {
   open?: boolean;
   draft: LocalGlossaryDraft | null;
+  targetLanguages?: string[];
   saving: boolean;
   error: string;
   returnFocusRef: RefObject<HTMLButtonElement | null>;
@@ -41,6 +63,8 @@ export function LocalGlossaryDialog({
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [pendingImport, setPendingImport] = useState<PendingGlossaryImport | null>(null);
+  const [importNotice, setImportNotice] = useState("");
   const isOpen = open && Boolean(draft);
   const wasOpenRef = useRef(false);
   const initialSnapshotRef = useRef("");
@@ -53,7 +77,11 @@ export function LocalGlossaryDialog({
   wasOpenRef.current = isOpen;
 
   useEffect(() => {
-    if (!isOpen) setConfirmDiscard(false);
+    if (!isOpen) {
+      setConfirmDiscard(false);
+      setPendingImport(null);
+      setImportNotice("");
+    }
   }, [isOpen]);
 
   const dirty = draft ? initialSnapshotRef.current !== JSON.stringify({
@@ -70,11 +98,36 @@ export function LocalGlossaryDialog({
     onClose();
   };
 
+  const applyImport = (incoming: PendingGlossaryImport, mode: GlossaryImportMode) => {
+    if (!draft) return;
+    const result = mergeImportedGlossaryEntries(
+      draft.entries.map(glossaryEntryValue),
+      incoming.entries,
+      mode,
+    );
+    onChange({
+      ...draft,
+      name: mode === "replace" ? (incoming.name || draft.name) : (draft.name.trim() ? draft.name : (incoming.name || draft.name)),
+      entries: result.entries.length ? result.entries.map(glossaryEntryDraft) : [glossaryEntryDraft()],
+    });
+    setPendingImport(null);
+    setImportNotice(
+      mode === "replace"
+        ? t("settings.glossary.importSummaryReplace", { count: result.added })
+        : t("settings.glossary.importSummaryMerge", {
+            added: result.added,
+            overwritten: result.overwritten,
+            skipped: result.skipped,
+          }),
+    );
+  };
+
   const importJson = async (event: ChangeEvent<HTMLInputElement>) => {
     if (!draft) return;
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    setImportNotice("");
     try {
       let value: unknown;
       try {
@@ -98,11 +151,12 @@ export function LocalGlossaryDialog({
         onError(validationError);
         return;
       }
-      onChange({
-        ...draft,
-        name: importedName || draft.name,
-        entries: parsed.entries.map(glossaryEntryDraft),
-      });
+      const hasExistingEntries = draft.entries.some((entry) => entry.source.trim().length > 0);
+      if (!hasExistingEntries) {
+        applyImport({ name: importedName, entries: parsed.entries }, "replace");
+        return;
+      }
+      setPendingImport({ name: importedName, entries: parsed.entries });
     } catch {
       onError(t("settings.glossary.glossaryValidation.importInvalid"));
     }
@@ -149,8 +203,53 @@ export function LocalGlossaryDialog({
             disabled={saving}
             onChange={(event) => void importJson(event)}
           />
+          {pendingImport && (
+            <div className="glossary-import-mode-bar" role="region" aria-label={t("settings.glossary.importModeTitle")}>
+              <span>{t("settings.glossary.importModePrompt", { count: pendingImport.entries.length })}</span>
+              <div className="glossary-import-mode-actions">
+                <button
+                  className="primary-button"
+                  type="button"
+                  disabled={saving}
+                  onClick={() => applyImport(pendingImport, "merge_skip")}
+                >
+                  {t("settings.glossary.importModeMergeSkip")}
+                </button>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  disabled={saving}
+                  onClick={() => applyImport(pendingImport, "merge_overwrite")}
+                >
+                  {t("settings.glossary.importModeMergeOverwrite")}
+                </button>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  disabled={saving}
+                  onClick={() => applyImport(pendingImport, "replace")}
+                >
+                  {t("settings.glossary.importModeReplace")}
+                </button>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setPendingImport(null)}
+                >
+                  {t("common.cancel")}
+                </button>
+              </div>
+            </div>
+          )}
+          {importNotice && (
+            <InlineAlert tone="info" compact onClose={() => setImportNotice("")}>
+              {importNotice}
+            </InlineAlert>
+          )}
           <GlossaryEntryTable
             entries={draft.entries}
+            targetLanguages={targetLanguages}
             fileInputRef={fileInputRef}
             saving={saving}
             showValidation={Boolean(error && error === entryValidationError)}
@@ -185,6 +284,207 @@ export function LocalGlossaryDialog({
       onConfirm={onClose}
     />
     </>
+  );
+}
+
+export function SubscriptionPreviewDialog({
+  open = true,
+  preview,
+  returnFocusRef,
+  onClose,
+}: {
+  open?: boolean;
+  preview: SubscriptionPreviewState | null;
+  returnFocusRef: RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
+}) {
+  const { i18n, t } = useTranslation();
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<string>("all");
+  const [omittedOnly, setOmittedOnly] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      setCategory("all");
+      setOmittedOnly(false);
+    }
+  }, [open]);
+
+  const omissionByIndex = useMemo(
+    () => new Map((preview?.omitted ?? []).map((item) => [item.index, item])),
+    [preview],
+  );
+
+  const categoryOptions = useMemo<DropdownOption[]>(() => [
+    { value: "all", label: t("settings.glossary.table.allCategories") },
+    ...GLOSSARY_CATEGORIES.map((value) => ({
+      value,
+      label: t(`settings.glossary.glossaryCategories.${value}`),
+    })),
+  ], [t]);
+
+  const rows = useMemo(() => {
+    if (!preview) return [];
+    const q = query.trim().toLowerCase();
+    return preview.entries
+      .map((entry, index) => ({
+        entry,
+        index,
+        omission: omissionByIndex.get(index),
+      }))
+      .filter(({ entry, omission }) => {
+        if (category !== "all" && entry.category !== category) return false;
+        if (omittedOnly && !omission) return false;
+        if (!q) return true;
+        return entry.source.toLowerCase().includes(q)
+          || (entry.target ?? "").toLowerCase().includes(q)
+          || Object.values(entry.targets ?? {}).some((v) => v.toLowerCase().includes(q))
+          || (entry.aliases ?? []).some((a) => a.toLowerCase().includes(q))
+          || (entry.note ?? "").toLowerCase().includes(q);
+      });
+  }, [category, omittedOnly, omissionByIndex, preview, query]);
+
+  return (
+    <SettingsDialog
+      open={open && Boolean(preview)}
+      label={preview?.name ?? t("settings.glossary.previewTitle")}
+      saving={false}
+      returnFocusRef={returnFocusRef}
+      className="glossary-dialog glossary-local-dialog"
+      autoFocus
+      onClose={onClose}
+    >
+      {preview && (
+        <div className="api-profile-editor glossary-dialog-form">
+          <div className="api-profile-editor-heading glossary-preview-heading">
+            <strong>{preview.name}</strong>
+            <small>{preview.url}</small>
+          </div>
+          <div className="api-profile-editor-content" data-floating-boundary>
+            <div className="glossary-entry-toolbar">
+              <div className="glossary-entry-search">
+                <Search size={14} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={query}
+                  aria-label={t("settings.glossary.table.search")}
+                  placeholder={t("settings.glossary.table.searchPlaceholder")}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              </div>
+              <DropdownField
+                compact
+                floating
+                floatingLayer="dialog"
+                label={t("settings.glossary.glossaryCategory")}
+                value={category}
+                options={categoryOptions}
+                onChange={setCategory}
+              />
+              {preview.omitted.length > 0 && (
+                <button
+                  className={omittedOnly ? "primary-button" : "secondary-button"}
+                  type="button"
+                  aria-pressed={omittedOnly}
+                  onClick={() => setOmittedOnly((current) => !current)}
+                >
+                  {t("settings.glossary.previewOmittedOnly", { count: preview.omitted.length })}
+                </button>
+              )}
+            </div>
+
+            <div className="glossary-entry-table-scroll glossary-preview-table-scroll">
+              <table className="glossary-entry-table glossary-preview-table">
+                <thead>
+                  <tr>
+                    <th className="glossary-entry-position-cell" scope="col">#</th>
+                    <th scope="col">{t("settings.glossary.glossarySource")}</th>
+                    <th scope="col">{t("settings.glossary.previewTargets")}</th>
+                    <th className="glossary-entry-category-cell" scope="col">{t("settings.glossary.glossaryCategory")}</th>
+                    <th scope="col">{t("settings.glossary.previewStatus")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(({ entry, index, omission }) => {
+                    const keepOriginal = isKeepOriginalEntry(entry);
+                    const targetPairs = Object.entries(entry.targets ?? {});
+                    const statusText = omission?.reason === "shadowed"
+                      ? t("settings.glossary.previewShadowedBy", {
+                          source: omission.shadowed_by ?? "",
+                        })
+                      : omission?.reason === "limit"
+                        ? t("settings.glossary.previewOverLimit")
+                        : t("settings.glossary.previewActive");
+                    return (
+                      <tr key={`${index}-${entry.source}`} className={omission ? "omitted" : undefined}>
+                        <th className="glossary-entry-position-cell" scope="row">{index + 1}</th>
+                        <td>
+                          <div className="glossary-preview-source">
+                            <span>{entry.source}</span>
+                            {entry.aliases?.length ? (
+                              <small>{entry.aliases.join(", ")}</small>
+                            ) : null}
+                            {entry.note ? <small>{entry.note}</small> : null}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="glossary-preview-targets">
+                            {targetPairs.length > 0 ? (
+                              targetPairs.map(([lang, value]) => (
+                                <span className="glossary-preview-tag" key={lang}>
+                                  <strong>{localizedLanguageName(lang, i18n.language)}</strong>: {value}
+                                </span>
+                              ))
+                            ) : entry.target ? (
+                              <span>{entry.target}</span>
+                            ) : keepOriginal ? (
+                              <span className="glossary-preview-tag">{t("settings.glossary.keepOriginal")}</span>
+                            ) : (
+                              <span>-</span>
+                            )}
+                          </div>
+                        </td>
+                        <td>{t(`settings.glossary.glossaryCategories.${entry.category}`)}</td>
+                        <td>
+                          <span className={`glossary-status ${omission ? "error" : "ready"}`}>
+                            {statusText}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {rows.length === 0 && (
+                <div className="glossary-dialog-empty">
+                  {preview.entries.length ? <SearchX size={18} aria-hidden="true" /> : <BookOpen size={18} aria-hidden="true" />}
+                  <span>
+                    {preview.entries.length
+                      ? t("settings.glossary.table.noMatchingEntries")
+                      : t("settings.glossary.noGlossaryEntries")}
+                  </span>
+                </div>
+              )}
+            </div>
+            <div className="glossary-entry-statusbar">
+              <span>{t("settings.glossary.table.visibleCount", { visible: rows.length, total: preview.entries.length })}</span>
+              {preview.omitted.length > 0 && (
+                <small>{t("settings.glossary.glossaryEntriesOmitted", { count: preview.omitted.length })}</small>
+              )}
+            </div>
+          </div>
+          <div className="api-profile-editor-actions">
+            <div />
+            <div className="settings-inline-actions">
+              <button className="primary-button" type="button" onClick={onClose}>
+                {t("common.close")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </SettingsDialog>
   );
 }
 

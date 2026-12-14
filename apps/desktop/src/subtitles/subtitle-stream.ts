@@ -4,6 +4,7 @@ import type {
   LiveTranscription,
 } from "../capture/types";
 import type { VrchatMuteStatus } from "../integrations/types";
+import type { GlossarySourceStatus } from "../settings/types";
 import type {
   Subtitle,
   SubtitleTranslation,
@@ -40,6 +41,7 @@ export interface ConversationCatalogEvent {
 export type SubtitleStreamMessage =
   | { type: "resync_required" }
   | { type: "settings_updated"; revision: string }
+  | { type: "glossary_status_updated"; statuses: GlossarySourceStatus[] }
   | { type: "speaker_updated"; speaker: SpeakerIdentity }
   | { type: "subtitle"; subtitle: Subtitle; utterance_id?: string }
   | { type: "conversation_catalog"; catalog: ConversationCatalog }
@@ -125,6 +127,19 @@ function isVrchatMuteStatus(value: unknown): value is VrchatMuteStatus {
     && ["disabled", "discovering", "connected", "unavailable"].includes(String(value.connection))
     && (value.muted === null || typeof value.muted === "boolean")
     && isNullableText(value.last_error);
+}
+
+function isGlossarySourceStatus(value: unknown): value is GlossarySourceStatus {
+  return isObject(value)
+    && isText(value.id)
+    && (value.type === "local" || value.type === "subscription")
+    && isText(value.name)
+    && typeof value.enabled === "boolean"
+    && (value.url === undefined || isNullableText(value.url))
+    && isText(value.state)
+    && Number.isSafeInteger(value.entry_count)
+    && Number.isSafeInteger(value.effective_entry_count)
+    && Number.isSafeInteger(value.omitted_entry_count);
 }
 
 function isCoreConversation(value: unknown): value is CoreConversation {
@@ -220,6 +235,10 @@ export function parseSubtitleStreamMessage(
       return { type: "resync_required" };
     case "settings_updated":
       return isText(value.revision) ? { type: "settings_updated", revision: value.revision } : null;
+    case "glossary_status_updated":
+      return Array.isArray(value.statuses) && value.statuses.every(isGlossarySourceStatus)
+        ? { type: "glossary_status_updated", statuses: value.statuses }
+        : null;
     case "speaker_updated":
       return isObject(value.speaker) && isSpeaker(value.speaker)
         ? { type: "speaker_updated", speaker: value.speaker as unknown as SpeakerIdentity } : null;
