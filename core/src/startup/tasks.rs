@@ -116,8 +116,9 @@ fn spawn_glossary_refresh(
     ];
 
     let mut features = capture.config.features_tx.subscribe();
-    let mut revision = capture.content.glossary.subscribe_revision();
+    let mut status_revision = capture.content.glossary.subscribe_status_revision();
     tokio::spawn(async move {
+        let mut was_enabled = features.borrow().glossary;
         let mut next_full_at = Instant::now();
         let mut retry_schedule: HashMap<String, (usize, Instant)> = HashMap::new();
         loop {
@@ -170,19 +171,33 @@ fn spawn_glossary_refresh(
                         &due_ids,
                     );
                 }
-                changed = revision.changed() => {
+                changed = status_revision.changed() => {
                     if changed.is_err() {
                         break;
                     }
-                    let _ = revision.borrow_and_update();
-                    update_glossary_retry_schedule(
-                        &capture.content.glossary,
-                        &mut retry_schedule,
-                        Instant::now(),
-                        &BACKOFF_STEPS,
-                        false,
-                        &[],
-                    );
+                    let _ = status_revision.borrow_and_update();
+                    if features.borrow().glossary {
+                        update_glossary_retry_schedule(
+                            &capture.content.glossary,
+                            &mut retry_schedule,
+                            Instant::now(),
+                            &BACKOFF_STEPS,
+                            false,
+                            &[],
+                        );
+                    }
+                }
+                changed = features.changed() => {
+                    if changed.is_err() {
+                        break;
+                    }
+                    let is_enabled = features.borrow_and_update().glossary;
+                    if is_enabled && !was_enabled {
+                        next_full_at = Instant::now();
+                    } else if !is_enabled {
+                        retry_schedule.clear();
+                    }
+                    was_enabled = is_enabled;
                 }
                 changed = shutdown.changed() => {
                     if changed.is_err() || *shutdown.borrow() {

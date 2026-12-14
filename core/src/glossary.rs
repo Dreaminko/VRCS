@@ -249,6 +249,7 @@ pub struct GlossaryStore {
     state: RwLock<StoreState>,
     snapshot: RwLock<Arc<GlossarySnapshot>>,
     revision_tx: watch::Sender<u64>,
+    status_revision_tx: watch::Sender<u64>,
     domain_events: Option<crate::domain_events::DomainEventHub>,
     refresh_locks: std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>,
     cache_write_lock: Mutex<()>,
@@ -320,6 +321,7 @@ impl GlossaryStore {
         };
         let snapshot = Arc::new(build_snapshot(&state, None));
         let (revision_tx, _) = watch::channel(0);
+        let (status_revision_tx, _) = watch::channel(0);
         Ok(Self {
             cache_path,
             local_dir,
@@ -327,6 +329,7 @@ impl GlossaryStore {
             state: RwLock::new(state),
             snapshot: RwLock::new(snapshot),
             revision_tx,
+            status_revision_tx,
             domain_events: None,
             refresh_locks: std::sync::Mutex::new(HashMap::new()),
             cache_write_lock: Mutex::new(()),
@@ -351,6 +354,10 @@ impl GlossaryStore {
 
     pub(crate) fn subscribe_revision(&self) -> watch::Receiver<u64> {
         self.revision_tx.subscribe()
+    }
+
+    pub(crate) fn subscribe_status_revision(&self) -> watch::Receiver<u64> {
+        self.status_revision_tx.subscribe()
     }
 
     #[cfg(test)]
@@ -461,18 +468,23 @@ impl GlossaryStore {
     }
 
     fn commit_snapshot(&self, next: Arc<GlossarySnapshot>) {
-        let (context_changed, next_statuses) = {
+        let (context_changed, statuses_changed, next_statuses) = {
             let mut guard = self.snapshot.write().expect("glossary snapshot lock");
             let changed = guard.asr_enabled != next.asr_enabled
                 || guard.llm_enabled != next.llm_enabled
                 || guard.raw_enabled_entries != next.raw_enabled_entries;
-            let statuses = (self.domain_events.is_some() && guard.statuses != next.statuses)
-                .then(|| next.statuses.clone());
+            let statuses_changed = guard.statuses != next.statuses;
+            let statuses =
+                (self.domain_events.is_some() && statuses_changed).then(|| next.statuses.clone());
             *guard = next;
-            (changed, statuses)
+            (changed, statuses_changed, statuses)
         };
         if context_changed {
             self.revision_tx
+                .send_modify(|rev| *rev = rev.wrapping_add(1));
+        }
+        if statuses_changed {
+            self.status_revision_tx
                 .send_modify(|rev| *rev = rev.wrapping_add(1));
         }
         if let (Some(domain_events), Some(statuses)) = (&self.domain_events, next_statuses) {
@@ -2605,5 +2617,33 @@ mod tests {
                 shadowed_by: Some("Primary".into()),
             }]
         );
+    }
+
+    #[tokio::test]
+    async fn failed_initial_refresh_bumps_status_revision_without_context_revision() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+
+        let directory = tempfile::tempdir().unwrap();
+        let store = GlossaryStore::new(
+            directory.path().join("cache.json"),
+            GlossaryConfig {
+                sources: vec![subscription(
+                    "failing",
+                    format!("http://{addr}/missing.json"),
+                    true,
+                )],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let ctx_rev = store.subscribe_revision();
+        let status_rev = store.subscribe_status_revision();
+
+        assert!(store.refresh("failing").await.is_err());
+        assert_eq!(*ctx_rev.borrow(), 0);
+        assert!(*status_rev.borrow() > 0);
+        assert_eq!(store.statuses()[0].state, "error");
     }
 }
