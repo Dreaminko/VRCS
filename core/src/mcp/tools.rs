@@ -967,9 +967,7 @@ pub(crate) async fn call_tool(
                 input.translate,
                 input.target_language.as_deref(),
                 input.output_target,
-                input
-                    .overflow_policy
-                    .unwrap_or(ChatboxOverflowPolicy::Split),
+                input.overflow_policy,
             )
             .await?;
             if name == "vrcs_preview_chatbox" {
@@ -1144,7 +1142,7 @@ async fn build_chatbox_compose(
     translate: bool,
     target_language: Option<&str>,
     output_target: ChatboxOutputTarget,
-    overflow_policy: ChatboxOverflowPolicy,
+    overflow_policy: Option<ChatboxOverflowPolicy>,
 ) -> Result<ChatboxComposeInput, McpToolError> {
     let text = crate::chatbox::compact_text(raw_text);
     if text.is_empty() {
@@ -1194,7 +1192,7 @@ async fn build_chatbox_compose(
         custom_format: (osc_cfg.message_format == ChatboxMessageFormat::Custom)
             .then_some(osc_cfg.custom_format)
             .flatten(),
-        overflow_policy,
+        overflow_policy: overflow_policy.unwrap_or(osc_cfg.overflow_policy),
     })
 }
 

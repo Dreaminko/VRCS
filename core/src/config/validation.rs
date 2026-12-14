@@ -748,8 +748,8 @@ fn validate_osc(osc: &OscConfig, unitext: &UniTextConfig) -> Result<(), String> 
     if osc.overflow_policy == crate::chatbox::ChatboxOverflowPolicy::Block {
         return Err("OSC overflow_policy must be smart_truncate or split".into());
     }
-    if osc.chunk_interval_seconds > 60 {
-        return Err("OSC chunk_interval_seconds must be between 0 and 60".into());
+    if !(2..=60).contains(&osc.chunk_interval_seconds) {
+        return Err("OSC chunk_interval_seconds must be between 2 and 60".into());
     }
     Ok(())
 }

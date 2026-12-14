@@ -228,7 +228,7 @@ pub(crate) async fn process_osc_inbound_chatbox(
         custom_format: (osc_config.message_format == ChatboxMessageFormat::Custom)
             .then_some(osc_config.custom_format)
             .flatten(),
-        overflow_policy: prefs.overflow_policy,
+        overflow_policy: osc_config.overflow_policy,
     };
     let output_ctx = OutputContext {
         content: Arc::clone(&state.content),

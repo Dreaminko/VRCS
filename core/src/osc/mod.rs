@@ -1155,10 +1155,13 @@ fn next_tick_deadline(state: &OscWorkerState) -> Option<Instant> {
         Some(sent) => front.ready_at.max(sent + SEND_INTERVAL),
         None => front.ready_at,
     });
-    let chunk_due = state.active_chunks.as_ref().map(|seq| match state.last_send {
-        Some(sent) => seq.next_send_at.max(sent + SEND_INTERVAL),
-        None => seq.next_send_at,
-    });
+    let chunk_due = state
+        .active_chunks
+        .as_ref()
+        .map(|seq| match state.last_send {
+            Some(sent) => seq.next_send_at.max(sent + SEND_INTERVAL),
+            None => seq.next_send_at,
+        });
     match (queue_due, chunk_due) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (Some(a), None) | (None, Some(a)) => Some(a),
@@ -2327,7 +2330,8 @@ mod tests {
             ..OscConfig::default()
         });
         dispatcher.update_mute_status(Some(true));
-        let send = tokio::spawn(async move { dispatcher.send_manual(vec!["手动消息".into()]).await });
+        let send =
+            tokio::spawn(async move { dispatcher.send_manual(vec!["手动消息".into()]).await });
 
         let mut buffer = [0u8; 512];
         let (length, _) =
@@ -2641,7 +2645,7 @@ mod tests {
         );
         assert!(state.active_chunks.is_none());
 
-        state.config.config.chunk_interval_seconds = 0;
+        state.config.config.chunk_interval_seconds = 2;
         let (responder2, _rx2) = oneshot::channel();
         let t0 = now + Duration::from_secs(10);
         reduce_received_event(
@@ -2655,8 +2659,11 @@ mod tests {
             Some("m-2".into()),
         );
         assert_eq!(send_next(&mut state, t0), "(1/2) a");
-        assert!(reduce_tick(&mut state, t0 + Duration::from_millis(1_400)).is_empty());
-        assert_eq!(send_next(&mut state, t0 + SEND_INTERVAL), "(2/2) b");
+        assert!(reduce_tick(&mut state, t0 + Duration::from_millis(1_900)).is_empty());
+        assert_eq!(
+            send_next(&mut state, t0 + Duration::from_secs(2)),
+            "(2/2) b"
+        );
     }
 
     #[test]
