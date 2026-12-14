@@ -108,6 +108,9 @@ export function ChatboxComposer({
   const previewLimit = preview.limit;
   const previewBlocked = !translationPending && preview.over_limit && !preview.sendable;
   const previewTruncated = !translationPending && preview.truncated;
+  const previewChunks = !translationPending && preview.chunks && preview.chunks.length > 1
+    ? preview.chunks
+    : null;
   const sendDisabledReason = !outputEnabled
     ? t("chatbox.outputDisabled")
     : previewBlocked && previewLimit !== null
@@ -118,7 +121,7 @@ export function ChatboxComposer({
     && Boolean(draft.original.trim())
     && (translationPending || preview.sendable);
   const inputCount = [...draft.original].length;
-  const inputOverLimit = previewLimit !== null && inputCount > previewLimit;
+  const inputOverLimit = previewLimit !== null && draft.overflow_policy === "block" && inputCount > previewLimit;
   const sendLabel = busy === "translate"
     ? t("translation.translating")
     : busy === "send"
@@ -221,26 +224,42 @@ export function ChatboxComposer({
                   ? (translationPending ? "—" : preview.char_count)
                   : translationPending
                     ? `— / ${previewLimit}`
-                    : previewTruncated
-                      ? `${t("chatbox.truncatedBadge")} · ${preview.char_count} / ${previewLimit}`
-                      : `${preview.char_count} / ${previewLimit}`}
+                    : previewChunks
+                      ? t("chatbox.splitBadge", { count: previewChunks.length })
+                      : previewTruncated
+                        ? `${t("chatbox.truncatedBadge")} · ${preview.char_count} / ${previewLimit}`
+                        : `${preview.char_count} / ${previewLimit}`}
               </output>
             </div>
-            <p className={translationPending || !preview.text ? "is-placeholder" : undefined}>{translationPending
-              ? t("chatbox.translationPreviewPending")
-              : preview.text || t("chatbox.previewEmpty")}</p>
+            {previewChunks ? (
+              <ul className="chatbox-preview-chunks">
+                {previewChunks.map((chunk, index) => (
+                  <li key={index}>
+                    <span>{chunk}</span>
+                    <small>{[...chunk].length} / {previewLimit}</small>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={translationPending || !preview.text ? "is-placeholder" : undefined}>{translationPending
+                ? t("chatbox.translationPreviewPending")
+                : preview.text || t("chatbox.previewEmpty")}</p>
+            )}
             {previewLimit !== null && (
-              <label className="chatbox-checkbox">
-                <input
-                  type="checkbox"
-                  checked={draft.overflow_policy === "smart_truncate"}
+              <div className="chatbox-overflow-control">
+                <span>{t("chatbox.overflowPolicy")}</span>
+                <SegmentedControl
+                  label={t("chatbox.overflowPolicy")}
+                  value={draft.overflow_policy}
                   disabled={controlsDisabled}
-                  onChange={(event) => update({
-                    overflow_policy: event.target.checked ? "smart_truncate" : "block",
-                  })}
+                  options={[
+                    { value: "split", label: t("chatbox.overflowPolicies.split") },
+                    { value: "smart_truncate", label: t("chatbox.overflowPolicies.smartTruncate") },
+                    { value: "block", label: t("chatbox.overflowPolicies.block") },
+                  ]}
+                  onChange={(overflow_policy) => update({ overflow_policy })}
                 />
-                <span>{t("chatbox.smartTruncate")}</span>
-              </label>
+              </div>
             )}
           </div>
         </div>

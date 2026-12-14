@@ -155,8 +155,15 @@
       "preview": "送信プレビュー",
       "previewEmpty": "入力したメッセージの送信結果がここに表示されます",
       "truncatedBadge": "短縮済み",
-      "overLimitHint": "{{limit}}文字の上限を超えています。短くするか、送信設定で「適切に短縮して送信」を有効にしてください。",
+      "splitBadge": "{{count}} 分割",
+      "overLimitHint": "{{limit}}文字の上限を超えています。短くするか、分割送信・スマート短縮に切り替えてください。",
       "smartTruncate": "適切に短縮して送信",
+      "overflowPolicy": "文字数超過時の処理",
+      "overflowPolicies": {
+        "split": "分割送信",
+        "smartTruncate": "短縮送信",
+        "block": "送信制限"
+      },
       "send": "VRChat に送信",
       "sending": "送信中…",
       "outputDisabled": "送信する前に設定で OSC または UniText を有効にしてください。",

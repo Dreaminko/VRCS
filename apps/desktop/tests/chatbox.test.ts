@@ -187,3 +187,21 @@ test("unbounded Chatbox preview lifts the 144-character limit for UniText-only o
   assert.equal(preview.sendable, true);
   assert.equal(preview.text, `${longOriginal}\n${longTranslation}`);
 });
+
+test("Chatbox drafts default to split and number over-limit chunks", () => {
+  const draft = {
+    ...createChatboxDraft("ja"),
+    original: "This is a fairly long message that should split cleanly across multiple parts without losing words. ".repeat(2),
+    send_mode: "original" as const,
+  };
+  assert.equal(draft.overflow_policy, "split");
+  const preview = previewChatboxLocally(draft);
+  assert.equal(preview.over_limit, true);
+  assert.equal(preview.truncated, false);
+  assert.equal(preview.sendable, true);
+  assert.ok((preview.chunks?.length ?? 0) >= 2);
+  for (const [index, chunk] of (preview.chunks ?? []).entries()) {
+    assert.ok(chunk.startsWith(`(${index + 1}/${preview.chunks?.length}) `));
+    assert.ok([...chunk].length <= 144);
+  }
+});

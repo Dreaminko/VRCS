@@ -5,7 +5,7 @@ export type ChatboxMessageFormat =
   | "translation_newline_original"
   | "slash_separated"
   | "custom";
-export type ChatboxOverflowPolicy = "block" | "smart_truncate";
+export type ChatboxOverflowPolicy = "block" | "smart_truncate" | "split";
 
 export interface ChatboxTranslationOrigin {
   provider: string;
@@ -32,6 +32,7 @@ export interface ChatboxPreview {
   over_limit: boolean;
   truncated: boolean;
   sendable: boolean;
+  chunks?: string[];
 }
 
 export interface ChatboxMessage {

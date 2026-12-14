@@ -155,8 +155,15 @@
       "preview": "发送预览",
       "previewEmpty": "输入消息后将在这里显示最终效果",
       "truncatedBadge": "已截断",
-      "overLimitHint": "消息超过 {{limit}} 个字符上限，请精简内容或在发送设置中开启智能截断。",
+      "splitBadge": "分 {{count}} 段",
+      "overLimitHint": "消息超过 {{limit}} 个字符上限，请精简内容，或在下方切换为分段发送或智能截断。",
       "smartTruncate": "智能截断后发送",
+      "overflowPolicy": "超长处理",
+      "overflowPolicies": {
+        "split": "分段发送",
+        "smartTruncate": "智能截断",
+        "block": "超限阻止"
+      },
       "send": "发送到 VRChat",
       "sending": "正在发送…",
       "outputDisabled": "请先在设置中启用 OSC 或 UniText。",

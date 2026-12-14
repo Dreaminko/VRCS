@@ -155,8 +155,15 @@
       "preview": "傳送預覽",
       "previewEmpty": "最終訊息會顯示在此處",
       "truncatedBadge": "已截短",
-      "overLimitHint": "訊息超過 {{limit}} 個字元上限，請精簡內容或在傳送設定中開啟智慧截短。",
+      "splitBadge": "分 {{count}} 段",
+      "overLimitHint": "訊息超過 {{limit}} 個字元上限，請精簡內容，或在下方切換為分段傳送或智慧截短。",
       "smartTruncate": "智慧截短後傳送",
+      "overflowPolicy": "超長處理",
+      "overflowPolicies": {
+        "split": "分段傳送",
+        "smartTruncate": "智慧截短",
+        "block": "超限阻擋"
+      },
       "send": "傳送到 VRChat",
       "sending": "正在傳送…",
       "outputDisabled": "請先在設定中啟用 OSC 或 UniText。",
