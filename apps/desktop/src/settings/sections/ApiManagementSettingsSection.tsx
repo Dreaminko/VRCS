@@ -24,7 +24,7 @@ import type { Settings } from "../types";
 import { ConfirmDialog } from "../../app/components/ConfirmDialog";
 import { formatLocalizedList } from "../../i18n/format-list";
 import { ApiProfileEditor } from "../api/ApiProfileEditor";
-import type { ApiCapabilityTests } from "../api/ApiCapabilitySelector";
+import { API_CAPABILITY_ICONS, type ApiCapabilityTests } from "../api/ApiCapabilitySelector";
 import { SettingsDialog } from "../components/SettingsDialog";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { isLocalLlamaProfile } from "../local-llama-api";
@@ -297,11 +297,23 @@ export function ApiManagementSettingsSection({
                       <strong>{profile.name}</strong>
                       {enabledCapabilities.length > 0 && (
                         <span className="api-profile-capability-pills" aria-label={t("settings.apiManagement.capabilities.label")}>
-                          {enabledCapabilities.map((capability) => (
-                            <span className="api-capability-pill" key={capability} data-capability={capability}>
-                              {t(`settings.apiManagement.capabilities.${capability}`)}
-                            </span>
-                          ))}
+                          {enabledCapabilities.map((capability) => {
+                            const Icon = API_CAPABILITY_ICONS[capability];
+                            if (!Icon) return null;
+                            const label = t(`settings.apiManagement.capabilities.${capability}`);
+                            return (
+                              <span
+                                className="api-capability-pill"
+                                key={capability}
+                                data-capability={capability}
+                                role="img"
+                                aria-label={label}
+                                data-tooltip={label}
+                              >
+                                <Icon size={12} aria-hidden="true" />
+                              </span>
+                            );
+                          })}
                         </span>
                       )}
                     </span>

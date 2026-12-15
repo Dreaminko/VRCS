@@ -4,14 +4,21 @@ import type { ReactNode } from "react";
 
 import type { ApiCapability } from "../../providers/types";
 
+export const API_CAPABILITY_ICONS: Record<ApiCapability, LucideIcon> = {
+  speech_to_text: AudioLines,
+  text_generation: Sparkles,
+  text_translation: Languages,
+  image_understanding: Image,
+};
+
 const CAPABILITY_OPTIONS: ReadonlyArray<{
   id: ApiCapability;
   icon: LucideIcon;
 }> = [
-  { id: "speech_to_text", icon: AudioLines },
-  { id: "text_generation", icon: Sparkles },
-  { id: "text_translation", icon: Languages },
-  { id: "image_understanding", icon: Image },
+  { id: "speech_to_text", icon: API_CAPABILITY_ICONS.speech_to_text },
+  { id: "text_generation", icon: API_CAPABILITY_ICONS.text_generation },
+  { id: "text_translation", icon: API_CAPABILITY_ICONS.text_translation },
+  { id: "image_understanding", icon: API_CAPABILITY_ICONS.image_understanding },
 ];
 
 export type ApiCapabilityTests = Partial<Record<ApiCapability, ReactNode>>;

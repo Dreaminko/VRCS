@@ -67,20 +67,33 @@
 .api-capability-pill {
   display: inline-flex;
   flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
   align-items: center;
-  padding: 2px 8px;
+  justify-content: center;
+  padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   color: var(--text-secondary);
   background: var(--surface-subtle);
-  font-size: var(--settings-text-micro);
-  font-weight: var(--settings-weight-label);
-  line-height: var(--settings-leading-label);
-  white-space: nowrap;
+  transition: color 140ms ease-out, border-color 140ms ease-out, background-color 140ms ease-out;
+}
+.api-capability-pill svg {
+  display: block;
+  flex: 0 0 auto;
+}
+.api-capability-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+  background: var(--surface-elevated);
 }
 :root[data-theme="dark"] .api-capability-pill {
   border-color: var(--border-strong);
   background: var(--surface-elevated);
+}
+:root[data-theme="dark"] .api-capability-pill:hover {
+  color: var(--text);
+  background: var(--surface-selected);
 }
 .api-model-catalog-error:not(.inline-alert),
 .api-profile-identity .api-model-catalog-error:not(.inline-alert),
