@@ -168,9 +168,11 @@ impl Database {
                   OR LOWER(working_text) LIKE LOWER(?) ESCAPE '\\'
                   OR LOWER(COALESCE(selected_text, '')) LIKE LOWER(?) ESCAPE '\\'
                   OR LOWER(COALESCE(source_translation, '')) LIKE LOWER(?) ESCAPE '\\'
-                  OR LOWER(COALESCE(analysis, '')) LIKE LOWER(?) ESCAPE '\\')",
+                  OR LOWER(COALESCE(analysis, '')) LIKE LOWER(?) ESCAPE '\\'
+                  OR LOWER(COALESCE(draft, '')) LIKE LOWER(?) ESCAPE '\\'
+                  OR LOWER(COALESCE(dictionary_entries, '')) LIKE LOWER(?) ESCAPE '\\')",
             );
-            for _ in 0..5 {
+            for _ in 0..7 {
                 owned_params.push(pattern.clone().into());
             }
         }

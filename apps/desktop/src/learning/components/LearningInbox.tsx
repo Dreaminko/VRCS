@@ -46,9 +46,10 @@ export function LearningInbox({
   const listRef = useRef<HTMLDivElement>(null);
   const scrollPositions = useRef<Record<string, number>>({});
   const revealedSelectionIdRef = useRef<number | null>(null);
+  const serverBackedSearch = workspace.searchQuery !== undefined;
   const filteredItems = useMemo(
-    () => filterLearningItems(workspace.items, query, kindFilter),
-    [kindFilter, query, workspace.items],
+    () => filterLearningItems(workspace.items, serverBackedSearch ? "" : query, kindFilter),
+    [kindFilter, query, serverBackedSearch, workspace.items],
   );
   const item = filteredItems.find((candidate) => candidate.id === workspace.selectedId)
     ?? filteredItems[0]
@@ -59,12 +60,16 @@ export function LearningInbox({
     setQuery(nextQuery);
     setKindFilter(nextKindFilter);
     if (workspace.selectedId === null) return;
-    const nextFiltered = filterLearningItems(workspace.items, nextQuery, nextKindFilter);
+    const nextFiltered = filterLearningItems(
+      workspace.items,
+      serverBackedSearch ? "" : nextQuery,
+      nextKindFilter,
+    );
     if (!nextFiltered.some((candidate) => candidate.id === workspace.selectedId) && nextFiltered[0]) {
       revealedSelectionIdRef.current = nextFiltered[0].id;
       workspace.setSelectedId(nextFiltered[0].id);
     }
-  }, [setKindFilter, setQuery, workspace.items, workspace.selectedId, workspace.setSelectedId]);
+  }, [serverBackedSearch, setKindFilter, setQuery, workspace.items, workspace.selectedId, workspace.setSelectedId]);
 
   // Reveal items opened from another page once items finish loading.
   useEffect(() => {
