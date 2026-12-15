@@ -242,6 +242,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             get(dictionary::subtitle_history).delete(storage::clear_subtitle_history),
         )
         .route("/api/subtitles/search", get(search::subtitles))
+        .route("/api/subtitles/search/facets", get(search::facets))
         .route(
             "/api/conversations",
             get(conversations::catalog).post(conversations::create),

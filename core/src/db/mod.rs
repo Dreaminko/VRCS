@@ -13,7 +13,7 @@ pub(crate) mod conversations;
 mod dictionary;
 mod learning;
 mod storage;
-mod subtitle_search;
+pub(crate) mod subtitle_search;
 mod subtitles;
 mod translation_context;
 mod translations;

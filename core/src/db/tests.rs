@@ -1505,3 +1505,167 @@ fn version_14_adds_dictionary_lookup_covering_indexes() {
             .any(|n| n == "idx_dictionary_entries_reading_lookup")
     );
 }
+
+#[test]
+fn filtered_subtitle_search_supports_tokens_metadata_and_facets() {
+    use crate::db::subtitle_search::{
+        SubtitleMatchField, SubtitleSearchRequest, SubtitleSearchSort,
+    };
+    use crate::models::SpeakerIdentity;
+
+    let (_path, mut db) = open_temp_db("subtitle-search-filtered");
+    let first = db
+        .add_subtitle(&Subtitle {
+            id: None,
+            conversation_id: None,
+            text: "Let's visit the cozy coffee shop".into(),
+            language: Some("en".into()),
+            started_at: None,
+            ended_at: None,
+            source: "speaker".into(),
+            created_at: "2026-12-10T10:00:00Z".into(),
+            speaker: Some(SpeakerIdentity {
+                id: "sp-alice".into(),
+                index: 0,
+                display_name: Some("Alice".into()),
+                user_id: Some("usr_alice".into()),
+            }),
+            translations: Vec::new(),
+        })
+        .unwrap();
+    let first_conv = first.conversation_id.clone().unwrap();
+    db.save_translation(
+        first.id.unwrap(),
+        &SubtitleTranslation {
+            source_group: None,
+            text: "居心地の良いカフェに行こう".into(),
+            source_language: Some("en".into()),
+            target_language: "ja".into(),
+            provider: "local".into(),
+            model: None,
+            created_at: "2026-12-10T10:00:01Z".into(),
+        },
+    )
+    .unwrap();
+
+    db.add_subtitle(&Subtitle {
+        id: None,
+        conversation_id: Some(first_conv.clone()),
+        text: "Unidentified room chatter".into(),
+        language: Some("en".into()),
+        started_at: None,
+        ended_at: None,
+        source: "speaker".into(),
+        created_at: "2026-12-10T10:05:00Z".into(),
+        speaker: Some(SpeakerIdentity {
+            id: "qwen-session-1".into(),
+            index: 2,
+            display_name: None,
+            user_id: None,
+        }),
+        translations: Vec::new(),
+    })
+    .unwrap();
+
+    db.create_conversation().unwrap();
+    let second = db
+        .add_subtitle(&Subtitle {
+            id: None,
+            conversation_id: None,
+            text: "Busy coffee bar noise".into(),
+            language: Some("en".into()),
+            started_at: None,
+            ended_at: None,
+            source: "microphone".into(),
+            created_at: "2026-12-12T12:00:00Z".into(),
+            speaker: Some(SpeakerIdentity {
+                id: "sp-bob".into(),
+                index: 1,
+                display_name: Some("Bob".into()),
+                user_id: Some("usr_bob".into()),
+            }),
+            translations: Vec::new(),
+        })
+        .unwrap();
+
+    // Multi-word AND + exclusion
+    let page = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            query: Some("coffee -noise".into()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].subtitle.id, first.id);
+
+    // Quoted phrase
+    let phrase = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            query: Some("\"cozy coffee\"".into()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(phrase.items.len(), 1);
+
+    // Short token + match_in translation + target_language
+    let trans_only = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            query: Some("カ".into()),
+            match_in: SubtitleMatchField::Translation,
+            target_language: Some("ja".into()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(trans_only.items.len(), 1);
+    assert_eq!(trans_only.items[0].matched_field, "translation");
+
+    // Filter-only by source + date + sort
+    let filter_only = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            sources: vec!["microphone".into()],
+            from: Some("2026-12-11T00:00:00Z".into()),
+            sort: SubtitleSearchSort::Oldest,
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(filter_only.items.len(), 1);
+    assert_eq!(filter_only.items[0].subtitle.id, second.id);
+
+    // Conversation + speaker filter
+    let by_speaker = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            conversation_id: Some(first_conv.clone()),
+            speaker_id: Some("sp-alice".into()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(by_speaker.items.len(), 1);
+
+    // Facets global vs scoped
+    let all_facets = db.subtitle_search_facets(None).unwrap();
+    assert_eq!(all_facets.speakers.len(), 2);
+    assert_eq!(all_facets.languages, vec!["en"]);
+
+    let scoped_facets = db.subtitle_search_facets(Some(&first_conv)).unwrap();
+    assert_eq!(scoped_facets.speakers.len(), 1);
+    assert_eq!(scoped_facets.speakers[0].id, "usr_alice");
+    assert_eq!(
+        scoped_facets.speakers[0].display_name.as_deref(),
+        Some("Alice")
+    );
+
+    let by_facet_id = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            speaker_id: Some(scoped_facets.speakers[0].id.clone()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(by_facet_id.items.len(), 1);
+    assert_eq!(by_facet_id.items[0].subtitle.id, first.id);
+}
