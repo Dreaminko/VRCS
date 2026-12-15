@@ -8,6 +8,47 @@
 
 # Changelog
 
+## [0.5.4] - 2026-12-15
+
+#### Features & Improvements
+
+- **Global search palette**: Added a unified search bar in the titlebar to quickly search conversations, subtitles with filters, learning cards, dictionary entries, and settings.
+- **Conversation hover previews & AI summaries**: Added hover preview cards and AI-generated summaries for conversations in the sidebar, along with scroll edge fade effects.
+- **Glossary v2 overhaul**: Upgraded the glossary schema and editor to support multi-language targets, aliases, bidirectional rules, conflict inspection, and seamless ASR hot-reloading without restarting audio capture.
+- **VR overlay & localization**: Enabled microphone subtitles by default in VR headset and wrist views, and completed localization across VR overlay labels, installers, and desktop UI copy.
+
+#### Bug Fixes
+
+- **Retranslation sync & performance**: Synced retranslated subtitles in real time across desktop and VR overlays, and improved rendering performance for global search, glossary tables, and the conversation sidebar.
+
+---
+
+#### 新功能与体验优化
+
+- **全局搜索面板**：在标题栏新增统一搜索入口，支持快速检索历史会话、带条件筛选的字幕记录、学习卡片、词典释义与系统设置。
+- **会话悬停预览与 AI 摘要**：为侧边栏会话新增悬停预览卡片与 AI 自动摘要功能，并优化列表滚动边缘渐隐效果。
+- **术语表 v2 升级**：重构术语表数据结构与编辑器，支持多语言目标词、别名、双向规则、冲突检查，以及无需重启音频采集的语音识别热更新。
+- **VR 遮罩与多语言完善**：在头显与手腕面板默认开启麦克风字幕，并补全 VR 遮罩、安装包及桌面端界面的本地化文本。
+
+#### 问题修复与性能优化
+
+- **重译同步与性能优化**：修复字幕重译后桌面端与 VR 遮罩未同步更新存储结果的问题，并优化全局搜索、术语表与会话侧边栏的渲染及滚动性能。
+
+---
+
+#### 新機能と改善
+
+- **グローバル検索パレット**: タイトルバーに統合検索バーを追加し、会話・フィルター付き字幕履歴・学習カード・辞書・設定を素早く検索できるようにしました。
+- **会話ホバープレビューと AI 要約**: サイドバーの会話一覧にホバープレビューカードと AI 要約を追加し、スクロール端のフェード表示にも対応しました。
+- **用語集 v2 刷新**: 用語集のスキーマとエディターを刷新し、多言語訳・別名・双方向ルール・競合確認のほか、音声キャプチャを再起動しない ASR コンテキストのホットリロードに対応しました。
+- **VR オーバーレイと多言語対応**: VR ヘッドセットおよび手首表示でマイク字幕を既定で有効化し、VR オーバーレイ・インストーラー・デスクトップ UI のローカライズを拡充しました。
+
+#### 不具合修正とパフォーマンス改善
+
+- **再翻訳の同期と描画最適化**: 字幕の再翻訳結果がデスクトップと VR オーバーレイ間で即時反映されるよう修正し、グローバル検索・用語集テーブル・会話サイドバーの描画とスクロール性能を改善しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.5.3...0.5.4](https://github.com/Dreaminko/VRCS/compare/0.5.3...0.5.4)
+
 ## [0.5.3] - 2026-12-14
 
 #### Features & Improvements
