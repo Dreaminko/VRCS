@@ -1813,7 +1813,7 @@ fn build_player_display_panel(
             );
             ui.add_text(
                 clr,
-                label(&view.labels, "noHiddenLanguages", "No languages hidden"),
+                label(&view.labels, "clearHiddenLanguages", "Show all languages"),
                 Style::default(),
                 single_line_style(24.0, 400, cfg, Align::Center),
             );

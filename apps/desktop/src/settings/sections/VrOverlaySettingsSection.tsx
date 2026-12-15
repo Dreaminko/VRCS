@@ -376,7 +376,18 @@ export function VrOverlaySettingsSection({
           </div>
           {(statusError || status?.last_error_detail) && (
             <InlineAlert tone="error" compact className="vr-overlay-native-error">
-              {statusError || status?.last_error_detail}
+              {statusError || (() => {
+                const detail = status?.last_error_detail ?? "";
+                if (detail === "vr.runtime_arch_unverified") {
+                  return t("platform.vr.runtime_arch_unverified");
+                }
+                if (detail.startsWith("vr.")) {
+                  return t(`settings.vrOverlay.errors.${detail.slice(3)}`, {
+                    defaultValue: detail,
+                  });
+                }
+                return detail;
+              })()}
             </InlineAlert>
           )}
         </SettingsDisclosure>

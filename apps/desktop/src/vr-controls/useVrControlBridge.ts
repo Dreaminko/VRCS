@@ -9,6 +9,7 @@ import type { PlayerAudioStart } from "../capture/usePlayerAudioStart";
 import type { ChatboxStatus, PlayerAudioStatus } from "../core-client/types";
 import { playerAudioProgress, playerAudioPrompt, type PlayerAudioDecision } from "../capture/player-audio-vr";
 import { networkCaptureFeatureEnabled, usesVrchatNetwork } from "../capture/vrchat-network";
+import { vrBridgeErrorMessage } from "./error-messages";
 
 const CONTROL_LABEL_KEYS = [
   "emptyDialogue", "dragHint", "anchorWrist", "anchorWorld", "followView",
@@ -94,6 +95,7 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
   const current = useRef(options);
   current.current = options;
   const translate = useEffectEvent((key: string) => t(key));
+  const translateError = useEffectEvent((reason: unknown) => vrBridgeErrorMessage(reason, t));
   const [epoch, setEpoch] = useState(0);
   const revision = useRef(0);
   const stateRevision = useRef(0);
@@ -136,7 +138,7 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
             if (request.base_revision < stateRevision.current) throw new Error("State changed; try again");
             await execute(request.action);
           } catch (reason) {
-            error = reason instanceof Error ? reason.message : String(reason);
+            error = translateError(reason);
           }
           if (disposed || owner !== request.owner_epoch) return;
           try {
@@ -159,7 +161,7 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
         void (async () => {
           let error: string | null = null;
           try { await execute({ set_dialogue_placement: { mode: request.mode, follow_view: request.follow_view } }); }
-          catch (reason) { error = reason instanceof Error ? reason.message : String(reason); }
+          catch (reason) { error = translateError(reason); }
           if (disposed || owner !== request.owner_epoch) return;
           await invoke("vr_overlay_placement_result", { epoch: owner, id: request.id, error });
         })().catch((error) => console.warn("VR placement result failed", error));
@@ -184,7 +186,7 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
               },
             }));
           } catch (reason) {
-            error = reason instanceof Error ? reason.message : String(reason);
+            error = translateError(reason);
           }
           if (disposed || owner !== request.owner_epoch) return;
           await invoke("vr_overlay_layout_edit_result", { epoch: owner, id: request.id, error });

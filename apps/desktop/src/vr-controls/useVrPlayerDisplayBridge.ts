@@ -14,6 +14,7 @@ import type { SpeakerIdentity, Subtitle } from "../subtitles/types";
 import { localizedLanguageName } from "../translation/translation-languages";
 import type { TranslationTargetSettings } from "../settings/types";
 import { createPlayerDisplayExecutor, createPlayerDisplayPublisher, createPlayerDisplayReceiver, type PlayerDisplayRequest, type PlayerDisplayView } from "./player-display-protocol";
+import { vrBridgeErrorMessage } from "./error-messages";
 
 const EMPTY_NAMES: Record<string, string> = {};
 const EMPTY_OVERRIDES: Record<string, PlayerSourceOverride> = {};
@@ -341,7 +342,10 @@ export function useVrPlayerDisplayBridge(epoch: number, workspace: AppWorkspace)
     const receive = createPlayerDisplayReceiver({
       epoch, active: () => !disposed,
       execute, publish,
-      finish: (request, error) => invoke("vr_overlay_player_display_result", { request, error }),
+      finish: (request, error) => invoke("vr_overlay_player_display_result", {
+        request,
+        error: error ? vrBridgeErrorMessage(error, current.current.t) : null,
+      }),
     });
     void (async () => {
       stop = await listen<PlayerDisplayRequest>("vr-overlay-player-display-request", ({ payload }) => {
