@@ -5,7 +5,13 @@
   <vendor>VRCS</vendor>
   <action id="app.vrcs.network-capture">
     <description>Capture VRChat network audio</description>
+    <description xml:lang="zh_CN">采集 VRChat 网络音频</description>
+    <description xml:lang="zh_TW">擷取 VRChat 網路音訊</description>
+    <description xml:lang="ja">VRChat ネットワーク音声をキャプチャ</description>
     <message>Authentication is required to let VRCS read VRChat network traffic and session memory. This experimental feature can affect your VRChat account.</message>
+    <message xml:lang="zh_CN">需要授权以允许 VRCS 读取 VRChat 网络流量和会话内存。此实验性功能可能影响你的 VRChat 账号。</message>
+    <message xml:lang="zh_TW">需要授權以允許 VRCS 讀取 VRChat 網路流量與工作階段記憶體。此實驗性功能可能影響你的 VRChat 帳號。</message>
+    <message xml:lang="ja">VRCS が VRChat のネットワーク通信とセッションメモリを読み取るには認証が必要です。この実験的機能は VRChat アカウントに影響を与える可能性があります。</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>

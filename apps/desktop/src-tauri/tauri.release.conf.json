@@ -14,7 +14,7 @@
         "type": "downloadBootstrapper"
       },
       "nsis": {
-        "languages": ["English", "SimpChinese"],
+        "languages": ["English", "SimpChinese", "TradChinese", "Japanese"],
         "displayLanguageSelector": false,
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico",
