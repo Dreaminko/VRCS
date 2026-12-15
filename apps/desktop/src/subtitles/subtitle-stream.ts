@@ -78,6 +78,11 @@ export type SubtitleStreamMessage =
       preferred?: boolean;
     }
   | {
+      type: "translations_replaced";
+      subtitle_id: number;
+      translations: SubtitleTranslation[];
+    }
+  | {
       type: "translation_failed";
       subtitle_id: number;
       target_language: string;
@@ -333,6 +338,16 @@ export function parseSubtitleStreamMessage(
         && (value.preferred === undefined || typeof value.preferred === "boolean")
         ? value as SubtitleStreamMessage
         : null;
+    case "translations_replaced":
+      return isSubtitleId(value.subtitle_id)
+        && Array.isArray(value.translations)
+        && value.translations.every(isTranslation)
+        ? {
+            type: "translations_replaced",
+            subtitle_id: value.subtitle_id,
+            translations: value.translations,
+          }
+        : null;
     case "translation_failed":
       return isSubtitleId(value.subtitle_id)
         && isText(value.target_language)
@@ -474,4 +489,20 @@ export function upsertSubtitleHistory(
   const next = [...current];
   next.splice(insertAt < 0 ? next.length : insertAt, 0, subtitle);
   return limitSubtitleHistory(next);
+}
+
+export function replaceSubtitleTranslations(
+  subtitles: Subtitle[],
+  subtitleId: number,
+  translations: SubtitleTranslation[],
+): Subtitle[] {
+  const index = subtitles.findIndex((subtitle) => subtitle.id === subtitleId);
+  if (index < 0) return subtitles;
+  const next = [...subtitles];
+  next[index] = {
+    ...subtitles[index],
+    translations,
+    translation_partial: undefined,
+  };
+  return next;
 }

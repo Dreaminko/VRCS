@@ -13,10 +13,10 @@ export const subtitlesApi = {
     if (beforeId !== undefined) params.set("before_id", String(beforeId));
     return request<Subtitle[]>(`/api/subtitles?${params}`);
   },
-  translateSubtitle: (subtitleId: number) => request<SubtitleTranslation>(
+  translateSubtitle: (subtitleId: number) => request<{ translations: SubtitleTranslation[] }>(
     `/api/subtitles/${subtitleId}/translation`,
     { method: "POST", body: JSON.stringify({}) },
-  ),
+  ).then((response) => response.translations),
   previewTranslation: (
     text: string,
     sourceLanguage?: string | null,

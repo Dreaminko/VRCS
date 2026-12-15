@@ -15,6 +15,7 @@ import {
   isConversationRequestCurrent,
   MAX_SUBTITLE_HISTORY_ITEMS,
   mergeSubtitleHistory,
+  replaceSubtitleTranslations,
   SUBTITLE_HISTORY_PAGE_SIZE,
   upsertSubtitleHistory,
   type ConversationRequestToken,
@@ -510,6 +511,22 @@ export function useConversationHistory({
     setTranslatingSubtitleIds((current) => current.filter((id) => id !== subtitleId));
   }, []);
 
+  const translationsReplaced = useCallback((
+    subtitleId: number,
+    translations: SubtitleTranslation[],
+  ) => {
+    setSubtitles((current) => replaceSubtitleTranslations(current, subtitleId, translations));
+    const conversationId = openedConversationIdRef.current;
+    if (conversationId !== null) {
+      updateCachedConversationPage(
+        cacheRef.current,
+        conversationId,
+        (items) => replaceSubtitleTranslations(items, subtitleId, translations),
+      );
+    }
+    setTranslatingSubtitleIds((current) => current.filter((id) => id !== subtitleId));
+  }, []);
+
   const translationFailed = useCallback((subtitleId: number) => {
     setSubtitles((current) => withoutTranslationPartial(current, subtitleId));
     setTranslatingSubtitleIds((current) => current.filter((id) => id !== subtitleId));
@@ -521,15 +538,15 @@ export function useConversationHistory({
       ? current
       : [...current, subtitleId]);
     try {
-      const translation = await subtitlesApi.translateSubtitle(subtitleId);
+      const translations = await subtitlesApi.translateSubtitle(subtitleId);
       clearTranslationPartial(subtitleId);
-      setSubtitles((current) => withTranslation(current, subtitleId, translation, true));
+      setSubtitles((current) => replaceSubtitleTranslations(current, subtitleId, translations));
       const conversationId = openedConversationIdRef.current;
-      if (conversationId !== null && focusedSubtitleIdRef.current === null) {
+      if (conversationId !== null) {
         updateCachedConversationPage(
           cacheRef.current,
           conversationId,
-          (items) => withTranslation(items, subtitleId, translation, true),
+          (items) => replaceSubtitleTranslations(items, subtitleId, translations),
         );
       }
     } catch (reason) {
@@ -582,6 +599,7 @@ export function useConversationHistory({
     receiveSubtitle,
     translationStarted,
     translationCompleted,
+    translationsReplaced,
     translationFailed,
     translateSubtitle,
     clearTranslating,

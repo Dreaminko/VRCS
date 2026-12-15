@@ -30,6 +30,7 @@ export function useSubtitleStream({
     onSubtitle: history.receiveSubtitle,
     onTranslationStarted: history.translationStarted,
     onTranslationCompleted: history.translationCompleted,
+    onTranslationsReplaced: history.translationsReplaced,
     onTranslationFailed: history.translationFailed,
   }), [
     history.clearTranslating,
@@ -37,6 +38,7 @@ export function useSubtitleStream({
     history.refreshOpenConversation,
     history.translationCompleted,
     history.translationFailed,
+    history.translationsReplaced,
     history.translationStarted,
   ]);
   const stream = useCoreEventStream({

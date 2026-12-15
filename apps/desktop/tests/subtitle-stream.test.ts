@@ -9,6 +9,7 @@ import {
   MAX_SUBTITLE_HISTORY_TEXT_CHARS,
   mergeSubtitleHistory,
   parseSubtitleStreamMessage,
+  replaceSubtitleTranslations,
   upsertSubtitleHistory,
 } from "../src/subtitles/subtitle-stream.ts";
 import type { Subtitle } from "../src/subtitles/types.ts";
@@ -514,4 +515,54 @@ test("speaker identities survive live previews and history messages", () => {
   for (const invalid of [{ index: -1, id: "x" }, { index: 1.5, id: "x" }, { index: "1", id: "x" }]) {
     assert.equal(parseSubtitleStreamMessage(JSON.stringify({ ...live, speaker: invalid })), null);
   }
+});
+
+test("translations_replaced replaces existing translations across languages and clears partial", () => {
+  const replacement = {
+    text: "你好世界",
+    source_language: "en",
+    target_language: "zh-Hans",
+    provider: "openai" as const,
+    model: "gpt",
+    created_at: "2026-08-11T00:02:00Z",
+  };
+  const validEvent = {
+    type: "translations_replaced",
+    subtitle_id: 2,
+    translations: [replacement],
+  };
+  assert.deepEqual(parseSubtitleStreamMessage(JSON.stringify(validEvent)), validEvent);
+  assert.equal(parseSubtitleStreamMessage(JSON.stringify({ ...validEvent, subtitle_id: 0 })), null);
+  assert.equal(parseSubtitleStreamMessage(JSON.stringify({ ...validEvent, translations: "bad" })), null);
+  assert.equal(parseSubtitleStreamMessage(JSON.stringify({ ...validEvent, translations: [{ text: "bad" }] })), null);
+
+  const existing = [
+    {
+      ...subtitle(2, "Hello world"),
+      translations: [{
+        text: "こんにちは世界",
+        source_language: "en",
+        target_language: "ja",
+        provider: "deepl" as const,
+        model: null,
+        created_at: "2026-08-11T00:01:00Z",
+      }],
+      translation_partial: { text: "partial", target_language: "zh-Hans" },
+    },
+    {
+      ...subtitle(1, "Other line"),
+      translations: [{
+        text: "其他行",
+        source_language: "en",
+        target_language: "zh-Hans",
+        provider: "deepl" as const,
+        model: null,
+        created_at: "2026-08-11T00:00:30Z",
+      }],
+    },
+  ];
+  const updated = replaceSubtitleTranslations(existing, 2, [replacement]);
+  assert.deepEqual(updated[0]?.translations, [replacement]);
+  assert.equal(updated[0]?.translation_partial, undefined);
+  assert.equal(updated[1], existing[1]);
 });

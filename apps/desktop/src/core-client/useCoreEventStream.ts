@@ -38,6 +38,10 @@ type EventHandlers = {
     translation: SubtitleTranslation,
     preferred: boolean,
   ) => void;
+  onTranslationsReplaced: (
+    subtitleId: number,
+    translations: SubtitleTranslation[],
+  ) => void;
   onTranslationFailed: (subtitleId: number) => void;
 };
 
@@ -102,6 +106,10 @@ export function useCoreEventStream({
   const onTranslationCompleted = useEffectEvent(
     (subtitleId: number, translation: SubtitleTranslation, preferred: boolean) =>
       handlers.onTranslationCompleted(subtitleId, translation, preferred),
+  );
+  const onTranslationsReplaced = useEffectEvent(
+    (subtitleId: number, translations: SubtitleTranslation[]) =>
+      handlers.onTranslationsReplaced(subtitleId, translations),
   );
   const onTranslationFailed = useEffectEvent((subtitleId: number) => handlers.onTranslationFailed(subtitleId));
   const onReportError = useEffectEvent(reportError);
@@ -287,6 +295,11 @@ export function useCoreEventStream({
               message.translation,
               message.preferred ?? false,
             );
+            onClearErrorFrom(`translation:${message.subtitle_id}`);
+            break;
+          case "translations_replaced":
+            clearTranslationPartial(message.subtitle_id);
+            onTranslationsReplaced(message.subtitle_id, message.translations);
             onClearErrorFrom(`translation:${message.subtitle_id}`);
             break;
           case "translation_failed":
