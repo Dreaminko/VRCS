@@ -26,6 +26,8 @@ export type GlobalSearchSubtitleFilters = {
 export type GlobalSearchOpenOptions = {
   tab?: GlobalSearchTab;
   currentConversationOnly?: boolean;
+  speakerId?: string;
+  filtersOpen?: boolean;
   query?: string;
 };
 

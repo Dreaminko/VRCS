@@ -117,7 +117,7 @@ export function ConversationActionsPopover({
               type="button"
               aria-label={t("conversations.icons.default")}
               data-tooltip={t("conversations.icons.default")}
-              onClick={() => onChooseIcon(null)}
+              onClick={() => onChooseIcon(conversation.summaryIcon && conversation.summaryIcon !== "message" ? "message" : null)}
             >
               <MessageSquareText size={18} />
             </button>

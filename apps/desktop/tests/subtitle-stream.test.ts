@@ -245,12 +245,17 @@ test("complete conversation catalogs pass protocol validation", () => {
     catalog: { conversations: [{ ...catalog.conversations[0], ...patch }] },
   }));
   for (const status of ["idle", "pending", "running", "ready", "failed"]) {
-    assert.ok(parse({ summary_title: "Interview practice", title_generation_status: status,
-      title_generation_error_code: status === "failed" ? "conversations.title_timeout" : null }));
+    assert.ok(parse({
+      summary_title: "Interview practice",
+      summary_icon: "study",
+      title_generation_status: status,
+      title_generation_error_code: status === "failed" ? "conversations.title_timeout" : null,
+    }));
   }
-  assert.ok(parse({ summary_title: null }));
+  assert.ok(parse({ summary_title: null, summary_icon: null }));
   for (const patch of [
     { summary_title: 1 }, { summary_title: {} },
+    { summary_icon: 1 }, { summary_icon: {} },
     { title_generation_status: "unknown" }, { title_generation_status: null },
     { title_generation_error_code: false },
   ]) {

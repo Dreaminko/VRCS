@@ -56,6 +56,8 @@ export function ConversationRow({
   onCancelRename,
   onSelect,
   onOpenActions,
+  onHoverStart,
+  onHoverEnd,
 }: {
   conversation: ConversationSummary;
   active?: boolean;
@@ -73,6 +75,8 @@ export function ConversationRow({
     clientX: number,
     clientY: number,
   ) => void;
+  onHoverStart?: (conversationId: string, target: HTMLElement, pointerType: string) => void;
+  onHoverEnd?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? "en-US";
@@ -125,7 +129,12 @@ export function ConversationRow({
           aria-current={selected ? "true" : undefined}
           aria-haspopup="menu"
           aria-expanded={actionsOpen}
-          onClick={() => onSelect(conversation.id)}
+          onClick={() => {
+            onHoverEnd?.();
+            onSelect(conversation.id);
+          }}
+          onPointerEnter={(event) => onHoverStart?.(conversation.id, event.currentTarget, event.pointerType)}
+          onPointerLeave={() => onHoverEnd?.()}
           onContextMenu={(event) => {
             event.preventDefault();
             const rect = event.currentTarget.getBoundingClientRect();
@@ -152,7 +161,7 @@ export function ConversationRow({
             {active && <i aria-label={t("conversations.current")} />}
           </span>
           <span className="conversation-button-meta">
-            <time>{conversationTime(conversation.startedAt, locale, t("date.today"), t("date.yesterday"), timeFormatPreference)}</time>
+            <time>{conversationTime(conversation.updatedAt || conversation.startedAt, locale, t("date.today"), t("date.yesterday"), timeFormatPreference)}</time>
             <span>{t("conversations.subtitleCount", { count: conversation.subtitleCount })}</span>
           </span>
         </button>
@@ -169,6 +178,8 @@ export function RailConversationButton({
   onSelect,
   onShowTooltip,
   onHideTooltip,
+  onHoverStart,
+  onHoverEnd,
 }: {
   conversation: ConversationSummary;
   active: boolean;
@@ -183,11 +194,13 @@ export function RailConversationButton({
     keyboard?: boolean,
   ) => void;
   onHideTooltip: () => void;
+  onHoverStart?: (conversationId: string, target: HTMLElement, pointerType: string) => void;
+  onHoverEnd?: () => void;
 }) {
   const { t } = useTranslation();
   const { timeFormatPreference } = useTimeFormat();
   const time = conversationTime(
-    conversation.startedAt,
+    conversation.updatedAt || conversation.startedAt,
     locale,
     t("date.today"),
     t("date.yesterday"),
@@ -201,8 +214,14 @@ export function RailConversationButton({
       type="button"
       aria-label={t("conversations.viewNamed", { title: conversation.title, time: detail })}
       aria-current={selected ? "true" : undefined}
-      onPointerEnter={(event) => onShowTooltip(event.currentTarget, conversation.title, detail, active)}
-      onPointerLeave={onHideTooltip}
+      onPointerEnter={(event) => {
+        if (onHoverStart) onHoverStart(conversation.id, event.currentTarget, event.pointerType);
+        else onShowTooltip(event.currentTarget, conversation.title, detail, active);
+      }}
+      onPointerLeave={() => {
+        if (onHoverEnd) onHoverEnd();
+        else onHideTooltip();
+      }}
       onFocus={(event) => onShowTooltip(event.currentTarget, conversation.title, detail, active, event.currentTarget.matches(":focus-visible"))}
       onBlur={onHideTooltip}
       onClick={() => onSelect(conversation.id)}

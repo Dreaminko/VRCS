@@ -4,6 +4,7 @@ import type { ConversationSubtitleContext } from "../subtitles/types";
 import type {
   ConversationCatalog,
   ConversationIcon,
+  ConversationPreview,
 } from "./conversations";
 
 export const conversationsApi = {
@@ -26,6 +27,14 @@ export const conversationsApi = {
   generateTitle: (conversationId: string, regenerate = false) => request<ConversationCatalog>(
     `/api/conversations/${encodeURIComponent(conversationId)}/title`,
     { method: "POST", body: JSON.stringify({ regenerate }) },
+  ),
+  generateSummary: (conversationId: string, regenerate = false) => request<ConversationCatalog>(
+    `/api/conversations/${encodeURIComponent(conversationId)}/summary`,
+    { method: "POST", body: JSON.stringify({ regenerate }) },
+  ),
+  conversationPreview: (conversationId: string, signal?: AbortSignal) => request<ConversationPreview>(
+    `/api/conversations/${encodeURIComponent(conversationId)}/preview`,
+    { signal },
   ),
   conversationSubtitles: (
     conversationId: string,

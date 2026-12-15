@@ -189,6 +189,17 @@ export function useConversationCatalog({
     }
   }, [applyCatalog, authoritativeResponse, clearErrorFrom, reportError]);
 
+  const generateSummary = useCallback(async (id: string, regenerate: boolean) => {
+    const requestStartSequence = latestCatalogEventRef.current?.sequence ?? 0;
+    try {
+      const response = await conversationsApi.generateSummary(id, regenerate);
+      await applyCatalog(authoritativeResponse(response, requestStartSequence), "preserve");
+      clearErrorFrom("conversation-summary");
+    } catch (reason) {
+      reportError(reason, "errors.operation", "conversation-summary");
+    }
+  }, [applyCatalog, authoritativeResponse, clearErrorFrom, reportError]);
+
   return {
     catalog,
     selectedConversationId,
@@ -198,5 +209,6 @@ export function useConversationCatalog({
     updateConversation,
     deleteConversation,
     generateTitle,
+    generateSummary,
   };
 }

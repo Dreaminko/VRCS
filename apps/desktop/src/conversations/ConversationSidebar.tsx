@@ -1,9 +1,14 @@
-import { memo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MessageSquare, PanelLeftClose, Plus, Trash2 } from "lucide-react";
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
+import { useScrollEdges } from "../shared/hooks/use-scroll-edges";
 import { ConfirmDialog } from "../app/components/ConfirmDialog";
-import type { ConversationIcon, ConversationSummary } from "./conversations";
+import {
+  sortConversationsByUpdatedAt,
+  type ConversationIcon,
+  type ConversationSummary,
+} from "./conversations";
 import {
   DEFAULT_CONVERSATION_SIDEBAR_WIDTH,
   MAX_CONVERSATION_SIDEBAR_WIDTH,
@@ -16,8 +21,18 @@ import {
   conversationActionsPosition,
   type ConversationActionsPosition,
 } from "./ConversationActionsPopover";
-import { ConversationRow } from "./ConversationSidebarItems";
+import {
+  ConversationHoverCard,
+  type ConversationHoverAnchor,
+} from "./ConversationHoverCard";
+import { ConversationRow, SidebarScrollFades } from "./ConversationSidebarItems";
+import { useConversationPreviewCache } from "./useConversationPreviewCache";
 import { useConversationSidebarResize } from "./useConversationSidebarResize";
+
+const HOVER_OPEN_DELAY_MS = 240;
+const HOVER_SWITCH_DELAY_MS = 75;
+const HOVER_CLOSE_DELAY_MS = 180;
+const HOVER_EXIT_MS = 130;
 
 type SidebarProps = {
   open: boolean;
@@ -36,6 +51,8 @@ type SidebarProps = {
   onResetCustomization: (id: string) => void;
   onDelete: (id: string) => Promise<void>;
   onGenerateTitle: (id: string, regenerate: boolean) => Promise<void>;
+  onGenerateSummary: (id: string, regenerate: boolean) => Promise<void>;
+  onSelectPlayer: (conversationId: string, speakerId: string) => void;
   titleConfigured: boolean;
   onOpenTitleSettings: () => void;
 };
@@ -58,12 +75,16 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   onResetCustomization,
   onDelete,
   onGenerateTitle,
+  onGenerateSummary,
+  onSelectPlayer,
   titleConfigured,
   onOpenTitleSettings,
 }: SidebarProps) {
   const { t } = useTranslation();
-  const active = conversations.find((conversation) => conversation.id === activeId);
-  const history = conversations.filter((conversation) => conversation.id !== activeId);
+  const sortedConversations = useMemo(
+    () => sortConversationsByUpdatedAt(conversations),
+    [conversations],
+  );
   const [actionsId, setActionsId] = useState<string | null>(null);
   const [actionsPopoverPosition, setActionsPopoverPosition] = useState<ConversationActionsPosition | null>(null);
   const [choosingIcon, setChoosingIcon] = useState(false);
@@ -71,7 +92,53 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   const [editDraft, setEditDraft] = useState("");
   const [pendingDelete, setPendingDelete] = useState<ConversationSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [hoverAnchor, setHoverAnchor] = useState<ConversationHoverAnchor | null>(null);
+  const hoverMountedRef = useRef(false);
+  const hoverOpenTimerRef = useRef<number | null>(null);
+  const hoverCloseTimerRef = useRef<number | null>(null);
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
+  const listViewportRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const listScrollEdges = useScrollEdges(
+    listRef,
+    `${open ? 1 : 0}:${sortedConversations.length}:${editingId ?? ""}`,
+    { targetRef: listViewportRef },
+  );
+
+  const clearHoverTimers = useCallback(() => {
+    if (hoverOpenTimerRef.current !== null) {
+      window.clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const dismissHoverImmediate = useCallback(() => {
+    clearHoverTimers();
+    setHoverAnchor(null);
+  }, [clearHoverTimers]);
+
+  const cancelHoverClose = useCallback(() => {
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleHoverClose = useCallback(() => {
+    if (hoverOpenTimerRef.current !== null) {
+      window.clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+    cancelHoverClose();
+    hoverCloseTimerRef.current = window.setTimeout(() => {
+      hoverCloseTimerRef.current = null;
+      setHoverAnchor(null);
+    }, HOVER_CLOSE_DELAY_MS);
+  }, [cancelHoverClose]);
 
   const closeActions = (restoreFocus = false) => {
     setActionsId(null);
@@ -84,17 +151,72 @@ export const ConversationSidebar = memo(function ConversationSidebar({
     onPreviewWidth,
     onWidthChange,
     onResizeStateChange,
-    onBeforeStart: () => closeActions(),
+    onBeforeStart: () => {
+      dismissHoverImmediate();
+      closeActions();
+    },
   });
+
+  const scheduleHoverOpen = useCallback((
+    conversationId: string,
+    target: HTMLElement,
+    pointerType: string,
+  ) => {
+    if (
+      pointerType === "touch"
+      || window.innerWidth <= 680
+      || actionsId !== null
+      || editingId !== null
+      || resize.resizing
+    ) {
+      return;
+    }
+    clearHoverTimers();
+    const delay = hoverMountedRef.current ? HOVER_SWITCH_DELAY_MS : HOVER_OPEN_DELAY_MS;
+    hoverOpenTimerRef.current = window.setTimeout(() => {
+      hoverOpenTimerRef.current = null;
+      if (!target.isConnected) return;
+      const rect = target.getBoundingClientRect();
+      setHoverAnchor({
+        conversationId,
+        rect: {
+          top: rect.top,
+          bottom: rect.bottom,
+          left: rect.left,
+          right: rect.right,
+          height: rect.height,
+        },
+      });
+    }, delay);
+  }, [actionsId, clearHoverTimers, editingId, resize.resizing]);
+
+  useEffect(() => () => clearHoverTimers(), [clearHoverTimers]);
+
+  useEffect(() => {
+    if (!hoverAnchor) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") dismissHoverImmediate();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("blur", dismissHoverImmediate);
+    window.addEventListener("resize", dismissHoverImmediate);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("blur", dismissHoverImmediate);
+      window.removeEventListener("resize", dismissHoverImmediate);
+    };
+  }, [dismissHoverImmediate, hoverAnchor]);
 
   const handleToggle = () => {
     if (resize.resizing) resize.finish();
+    dismissHoverImmediate();
     closeActions();
     setEditingId(null);
     onToggle();
   };
 
   const selectConversation = (id: string) => {
+    dismissHoverImmediate();
     closeActions();
     onSelect(id);
   };
@@ -105,6 +227,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
     clientX: number,
     clientY: number,
   ) => {
+    dismissHoverImmediate();
     actionsTriggerRef.current = target;
     setActionsPopoverPosition(conversationActionsPosition(clientX, clientY));
     setChoosingIcon(false);
@@ -112,10 +235,24 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   };
 
   const startRename = (conversation: ConversationSummary) => {
+    dismissHoverImmediate();
     setEditDraft(conversation.title);
     setEditingId(conversation.id);
     closeActions();
   };
+
+  const activeHoverAnchor = actionsId === null && editingId === null && !resize.resizing
+    ? hoverAnchor
+    : null;
+  const hoverPresence = useAnimatedPresence(activeHoverAnchor, HOVER_EXIT_MS);
+  hoverMountedRef.current = hoverPresence.mounted;
+  const hoveredConversation = useMemo(
+    () => (hoverPresence.value
+      ? conversations.find((item) => item.id === hoverPresence.value!.conversationId) ?? null
+      : null),
+    [conversations, hoverPresence.value],
+  );
+  const hoverPreview = useConversationPreviewCache(hoveredConversation);
 
   const menuConversation = conversations.find((conversation) => conversation.id === actionsId);
   const actionsPresence = useAnimatedPresence(
@@ -147,12 +284,15 @@ export const ConversationSidebar = memo(function ConversationSidebar({
     >
       {!open ? (
         <CollapsedConversationSidebar
-          conversations={conversations}
+          conversations={sortedConversations}
           activeId={activeId}
           selectedId={selectedId}
           onToggle={handleToggle}
           onNew={onNew}
-          onSelect={onSelect}
+          onSelect={selectConversation}
+          onHoverStart={scheduleHoverOpen}
+          onHoverEnd={scheduleHoverClose}
+          onScrollDismiss={dismissHoverImmediate}
         />
       ) : <>
       <div
@@ -180,34 +320,21 @@ export const ConversationSidebar = memo(function ConversationSidebar({
         <button className="sidebar-icon-button" type="button" aria-label={t("conversations.collapseSidebar")} aria-expanded="true" onClick={handleToggle}><PanelLeftClose size={19} /></button>
       </div>
       <button className="new-conversation-button" type="button" onClick={onNew}><Plus size={18} /><span>{t("conversations.create")}</span></button>
-      <div className="conversation-sidebar-list" onScroll={() => closeActions()}>
-        {active && (
-          <section className="conversation-group" aria-labelledby="current-conversation-heading">
-            <h2 id="current-conversation-heading">{t("conversations.current")}</h2>
-            <ConversationRow
-              conversation={active}
-              active
-              selected={selectedId === active.id}
-              editing={editingId === active.id}
-              editDraft={editDraft}
-              actionsOpen={actionsId === active.id}
-              onDraftChange={setEditDraft}
-              onCommitRename={() => {
-                onRename(active.id, editDraft);
-                setEditingId(null);
-              }}
-              onCancelRename={() => setEditingId(null)}
-              onSelect={selectConversation}
-              onOpenActions={openActions}
-            />
-          </section>
-        )}
-        <section className="conversation-group" aria-labelledby="recent-conversations-heading">
-          <h2 id="recent-conversations-heading">{t("conversations.previous")}</h2>
-          {history.length ? history.map((conversation) => (
+      <div ref={listViewportRef} className="conversation-sidebar-list-viewport">
+        <div
+          ref={listRef}
+          className="conversation-sidebar-list"
+          onScroll={() => {
+            dismissHoverImmediate();
+            closeActions();
+            listScrollEdges.update();
+          }}
+        >
+          {sortedConversations.length ? sortedConversations.map((conversation) => (
             <ConversationRow
               key={conversation.id}
               conversation={conversation}
+              active={conversation.id === activeId}
               selected={selectedId === conversation.id}
               editing={editingId === conversation.id}
               editDraft={editDraft}
@@ -220,12 +347,17 @@ export const ConversationSidebar = memo(function ConversationSidebar({
               onCancelRename={() => setEditingId(null)}
               onSelect={selectConversation}
               onOpenActions={openActions}
+              onHoverStart={scheduleHoverOpen}
+              onHoverEnd={scheduleHoverClose}
             />
-          )) : <div className="conversation-list-empty">
-            <MessageSquare size={15} aria-hidden="true" />
-            <span>{t("conversations.empty")}</span>
-          </div>}
-        </section>
+          )) : (
+            <div className="conversation-list-empty">
+              <MessageSquare size={15} aria-hidden="true" />
+              <span>{t("conversations.empty")}</span>
+            </div>
+          )}
+        </div>
+        <SidebarScrollFades top={listScrollEdges.top} bottom={listScrollEdges.bottom} />
       </div>
       {actionsPresence.mounted && actionsPresence.value && (
         <ConversationActionsPopover
@@ -272,6 +404,28 @@ export const ConversationSidebar = memo(function ConversationSidebar({
         onConfirm={confirmDelete}
       />
       </>}
+      {hoverPresence.mounted && hoverPresence.value && hoveredConversation && (
+        <ConversationHoverCard
+          conversation={hoveredConversation}
+          anchorRect={hoverPresence.value.rect}
+          preview={hoverPreview.preview}
+          loading={hoverPreview.loading}
+          error={hoverPreview.error}
+          closing={hoverPresence.closing}
+          titleConfigured={titleConfigured}
+          onPointerEnter={cancelHoverClose}
+          onPointerLeave={scheduleHoverClose}
+          onSelectPlayer={(conversationId, speakerId) => {
+            dismissHoverImmediate();
+            onSelectPlayer(conversationId, speakerId);
+          }}
+          onGenerateSummary={onGenerateSummary}
+          onOpenTitleSettings={() => {
+            dismissHoverImmediate();
+            onOpenTitleSettings();
+          }}
+        />
+      )}
     </aside>
   );
 });

@@ -150,16 +150,25 @@ export function useGlobalSearch({
           : options.tab,
       );
     }
-    if (options?.currentConversationOnly !== undefined) {
-      const nextScoped = options.currentConversationOnly && Boolean(selectedConversationId);
-      setFilters((current) => ({ ...current, currentConversationOnly: nextScoped }));
+    if (options?.speakerId !== undefined) {
+      setFilters({
+        ...DEFAULT_FILTERS,
+        currentConversationOnly: options.currentConversationOnly ?? false,
+        speakerId: options.speakerId,
+      });
+    } else if (options?.currentConversationOnly !== undefined) {
+      setFilters((current) => ({
+        ...current,
+        currentConversationOnly: options.currentConversationOnly!,
+      }));
     }
+    if (options?.filtersOpen !== undefined) setFiltersOpen(options.filtersOpen);
     if (options?.query !== undefined) setQuery(options.query);
     setOpen(true);
     window.requestAnimationFrame(() => {
       inputRef.current?.focus();
     });
-  }, [learningAvailable, selectedConversationId]);
+  }, [learningAvailable]);
 
   const closeSearch = useCallback((blurInput = true) => {
     cancelRequests();

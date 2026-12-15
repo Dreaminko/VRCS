@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   conversationsFromCatalog,
   matchingConversationTitles,
+  sortConversationsByUpdatedAt,
   type ConversationCatalog,
 } from "../src/conversations/conversations.ts";
 
@@ -89,10 +90,137 @@ test("old catalog entries default to idle and title searches preserve catalog or
   const summaries = conversationsFromCatalog(source);
   assert.equal(summaries[0].titleStatus, "idle");
   assert.equal(summaries[0].summaryTitle, null);
+  assert.equal(summaries[0].summaryIcon, null);
   assert.equal(summaries[0].titleError, null);
   assert.deepEqual(matchingConversationTitles(summaries, "  TITLE  ").map(item => item.id), ["conversation-1", "conversation-0"]);
   assert.deepEqual(matchingConversationTitles(summaries, " "), []);
   assert.deepEqual(matchingConversationTitles(summaries, "missing"), []);
   source.conversations[0].summary_title = "日语敬语练习";
   assert.equal(matchingConversationTitles(conversationsFromCatalog(source), "敬语")[0]?.id, "conversation-1");
+});
+
+test("summary_icon provides a non-customized semantic icon below manual icon", () => {
+  const source = catalog();
+  source.conversations[0].summary_title = "VRChat gaming";
+  source.conversations[0].summary_icon = "game";
+  source.conversations[0].title_generation_status = "failed";
+  source.conversations[0].icon = null;
+
+  let summaries = conversationsFromCatalog(source);
+  assert.equal(summaries[0].icon, "game");
+  assert.equal(summaries[0].summaryIcon, "game");
+  assert.equal(summaries[0].customized, false);
+
+  // Manual icon (including explicit "message") overrides summary_icon and marks customized.
+  source.conversations[0].icon = "message";
+  summaries = conversationsFromCatalog(source);
+  assert.equal(summaries[0].icon, "message");
+  assert.equal(summaries[0].summaryIcon, "game");
+  assert.equal(summaries[0].customized, true);
+
+  // Clearing manual icon falls back to summary_icon.
+  source.conversations[0].icon = null;
+  summaries = conversationsFromCatalog(source);
+  assert.equal(summaries[0].icon, "game");
+  assert.equal(summaries[0].customized, false);
+
+  // Invalid summary_icon falls back to "message" with summaryIcon = null.
+  source.conversations[0].summary_icon = "unsupported";
+  summaries = conversationsFromCatalog(source);
+  assert.equal(summaries[0].icon, "message");
+  assert.equal(summaries[0].summaryIcon, null);
+  assert.equal(summaries[0].customized, false);
+});
+
+test("sortConversationsByUpdatedAt sorts strictly by updatedAt descending without grouping active items first", () => {
+  const source: ConversationCatalog = {
+    conversations: [
+      {
+        id: "active-older",
+        started_at: "2026-08-16T00:00:00Z",
+        ended_at: null,
+        automatic_title: "Active",
+        custom_title: null,
+        icon: null,
+        subtitle_count: 1,
+        updated_at: "2026-08-16T00:10:00Z",
+        active: true,
+      },
+      {
+        id: "past-newest",
+        started_at: "2026-08-15T00:00:00Z",
+        ended_at: "2026-08-16T01:00:00Z",
+        automatic_title: "Newest update",
+        custom_title: null,
+        icon: null,
+        subtitle_count: 5,
+        updated_at: "2026-08-16T01:00:00Z",
+        active: false,
+      },
+      {
+        id: "tie-earlier-start",
+        started_at: "2026-08-14T09:00:00Z",
+        ended_at: "2026-08-14T10:00:00Z",
+        automatic_title: "Tie A",
+        custom_title: null,
+        icon: null,
+        subtitle_count: 2,
+        updated_at: "2026-08-15T12:00:00Z",
+        active: false,
+      },
+      {
+        id: "tie-later-start",
+        started_at: "2026-08-15T08:00:00Z",
+        ended_at: "2026-08-15T12:00:00Z",
+        automatic_title: "Tie B",
+        custom_title: null,
+        icon: null,
+        subtitle_count: 3,
+        updated_at: "2026-08-15T12:00:00Z",
+        active: false,
+      },
+      {
+        id: "invalid-updated-fallback",
+        started_at: "2026-08-16T00:30:00Z",
+        ended_at: "2026-08-16T00:31:00Z",
+        automatic_title: "Fallback",
+        custom_title: null,
+        icon: null,
+        subtitle_count: 1,
+        updated_at: "",
+        active: false,
+      },
+    ],
+  };
+
+  const summaries = conversationsFromCatalog(source);
+  const originalOrder = summaries.map((item) => item.id);
+  const sorted = sortConversationsByUpdatedAt(summaries);
+
+  assert.deepEqual(
+    sorted.map((item) => item.id),
+    [
+      "past-newest",
+      "invalid-updated-fallback",
+      "active-older",
+      "tie-later-start",
+      "tie-earlier-start",
+    ],
+  );
+  assert.deepEqual(summaries.map((item) => item.id), originalOrder);
+});
+
+test("conversation summary text and status fields map with idle defaults", () => {
+  const source = catalog();
+  source.conversations[0].summary_text = "Discussed VRChat weekend plans with Alice.";
+  source.conversations[0].summary_generation_status = "ready";
+  source.conversations[0].summary_generation_error_code = null;
+
+  const summaries = conversationsFromCatalog(source);
+  assert.equal(summaries[0].summaryText, "Discussed VRChat weekend plans with Alice.");
+  assert.equal(summaries[0].summaryStatus, "ready");
+  assert.equal(summaries[0].summaryError, null);
+  assert.equal(summaries[1].summaryText, null);
+  assert.equal(summaries[1].summaryStatus, "idle");
+  assert.equal(summaries[1].summaryError, null);
 });

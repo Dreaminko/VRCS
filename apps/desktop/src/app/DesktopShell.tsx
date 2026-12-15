@@ -325,6 +325,18 @@ export function DesktopShell({
     selectConversation(conversationId);
   }, [selectConversation, setPage]);
 
+  const handleSelectHoverPlayer = useCallback((conversationId: string, speakerId: string) => {
+    setPage("live");
+    selectConversation(conversationId);
+    globalSearch.openSearch({
+      tab: "subtitles",
+      currentConversationOnly: true,
+      speakerId,
+      filtersOpen: true,
+      query: "",
+    });
+  }, [globalSearch, selectConversation, setPage]);
+
   const handleGlobalOpenSubtitle = useCallback((conversationId: string, subtitleId: number) => {
     setPage("live");
     selectConversationAt(conversationId, subtitleId);
@@ -444,6 +456,8 @@ export function DesktopShell({
             onResetCustomization={conversations.resetConversationCustomization}
             onDelete={conversations.deleteConversation}
             onGenerateTitle={conversations.generateTitle}
+            onGenerateSummary={conversations.generateSummary}
+            onSelectPlayer={handleSelectHoverPlayer}
             titleConfigured={titleConfigured}
             onOpenTitleSettings={openTitleSettings}
           />

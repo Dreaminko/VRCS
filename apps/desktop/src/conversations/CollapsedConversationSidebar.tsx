@@ -3,8 +3,9 @@ import { createPortal } from "react-dom";
 import { PanelLeftOpen, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { useScrollEdges } from "../shared/hooks/use-scroll-edges";
 import type { ConversationSummary } from "./conversations";
-import { RailConversationButton } from "./ConversationSidebarItems";
+import { RailConversationButton, SidebarScrollFades } from "./ConversationSidebarItems";
 
 type SidebarTooltip = {
   top: number;
@@ -28,6 +29,9 @@ export function CollapsedConversationSidebar({
   onToggle,
   onNew,
   onSelect,
+  onHoverStart,
+  onHoverEnd,
+  onScrollDismiss,
 }: {
   conversations: ConversationSummary[];
   activeId?: string;
@@ -35,6 +39,9 @@ export function CollapsedConversationSidebar({
   onToggle: () => void;
   onNew: () => void;
   onSelect: (id: string) => void;
+  onHoverStart?: (conversationId: string, target: HTMLElement, pointerType: string) => void;
+  onHoverEnd?: () => void;
+  onScrollDismiss?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? "en-US";
@@ -42,6 +49,13 @@ export function CollapsedConversationSidebar({
   const tooltipTimerRef = useRef<number | null>(null);
   const tooltipHideTimerRef = useRef<number | null>(null);
   const tooltipFrameRef = useRef<number | null>(null);
+  const railViewportRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const railScrollEdges = useScrollEdges(
+    railRef,
+    `${conversations.length}:${activeId ?? ""}`,
+    { targetRef: railViewportRef },
+  );
 
   const clearTooltipTimer = () => {
     if (tooltipTimerRef.current === null) return;
@@ -151,22 +165,37 @@ export function CollapsedConversationSidebar({
           }}
         ><Plus size={20} /></button>
         <div className="sidebar-rail-divider" />
-        <div className="sidebar-conversation-rail" aria-label={t("conversations.recent")} onScroll={hideTooltip}>
-          {conversations.map((conversation) => (
-            <RailConversationButton
-              key={conversation.id}
-              conversation={conversation}
-              active={conversation.id === activeId}
-              selected={conversation.id === selectedId}
-              locale={locale}
-              onSelect={(id) => {
-                hideTooltip();
-                onSelect(id);
-              }}
-              onShowTooltip={showTooltip}
-              onHideTooltip={hideTooltip}
-            />
-          ))}
+        <div ref={railViewportRef} className="sidebar-rail-viewport">
+          <div
+            ref={railRef}
+            className="sidebar-conversation-rail"
+            aria-label={t("conversations.recent")}
+            onScroll={() => {
+              hideTooltip();
+              onScrollDismiss?.();
+              railScrollEdges.update();
+            }}
+          >
+            {conversations.map((conversation) => (
+              <RailConversationButton
+                key={conversation.id}
+                conversation={conversation}
+                active={conversation.id === activeId}
+                selected={conversation.id === selectedId}
+                locale={locale}
+                onSelect={(id) => {
+                  hideTooltip();
+                  onHoverEnd?.();
+                  onSelect(id);
+                }}
+                onShowTooltip={showTooltip}
+                onHideTooltip={hideTooltip}
+                onHoverStart={onHoverStart}
+                onHoverEnd={onHoverEnd}
+              />
+            ))}
+          </div>
+          <SidebarScrollFades top={railScrollEdges.top} bottom={railScrollEdges.bottom} />
         </div>
       </div>
       {tooltip && createPortal(

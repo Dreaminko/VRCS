@@ -120,6 +120,7 @@ export function useConversationWorkspace({
     resetConversationCustomization,
     deleteConversation: catalogState.deleteConversation,
     generateTitle: catalogState.generateTitle,
+    generateSummary: catalogState.generateSummary,
     selectedConversationHasOlder,
   };
 }
