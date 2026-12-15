@@ -448,14 +448,35 @@
 }
 .global-search-dict-actions {
   display: flex;
-  gap: 8px;
-  padding: 2px 12px 10px;
+  gap: 6px;
+  padding: 0 12px 10px;
 }
 .global-search-dict-actions .secondary-button {
-  height: 28px;
-  padding: 0 11px;
+  min-height: 0;
+  height: 26px;
+  gap: 5px;
+  padding: 0 10px;
   border-radius: var(--radius-pill);
   font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  transition:
+    border-color var(--motion-duration-fast) ease-out,
+    background-color var(--motion-duration-fast) ease-out,
+    color var(--motion-duration-fast) ease-out,
+    transform var(--motion-duration-fast) ease-out;
+}
+.global-search-dict-actions .secondary-button:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text);
+  background: var(--surface-subtle);
+}
+.global-search-dict-actions .secondary-button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.global-search-dict-actions .secondary-button:disabled {
+  cursor: default;
+  opacity: 0.62;
 }
 
 .global-search-item-meta {
@@ -618,6 +639,7 @@
   .global-search-chip,
   .global-search-item,
   .global-search-dict-card,
+  .global-search-dict-actions .secondary-button,
   .global-search-load-more {
     transition: none;
   }
