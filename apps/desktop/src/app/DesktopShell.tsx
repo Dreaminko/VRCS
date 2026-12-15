@@ -27,8 +27,7 @@ import {
 import { BottomDock } from "../shell/BottomDock";
 import { WindowChrome } from "../shell/WindowChrome";
 import { GlobalSearch } from "../search/GlobalSearch";
-import { useGlobalSearch } from "../search/useGlobalSearch";
-import type { QuickActionId } from "../search/types";
+import type { GlobalSearchOpenOptions, QuickActionId } from "../search/types";
 import { learningApi } from "../learning/api";
 import type { DictionaryEntry } from "../dictionary/types";
 import type { LearningItem } from "../learning/types";
@@ -310,15 +309,7 @@ export function DesktopShell({
     requestAnimationFrame(() => chatboxButtonRef.current?.focus());
   }, [chatbox.close]);
 
-  const globalSearch = useGlobalSearch({
-    enabled: !hidden,
-    coreReady: runtime.ready,
-    page,
-    learningAvailable: Boolean(features?.learning),
-    conversations: conversations.conversations,
-    selectedConversationId: conversations.selectedConversation?.id,
-    features,
-  });
+  const openGlobalSearchRef = useRef<((options?: GlobalSearchOpenOptions) => void) | null>(null);
 
   const handleGlobalOpenConversation = useCallback((conversationId: string) => {
     setPage("live");
@@ -328,14 +319,14 @@ export function DesktopShell({
   const handleSelectHoverPlayer = useCallback((conversationId: string, speakerId: string) => {
     setPage("live");
     selectConversation(conversationId);
-    globalSearch.openSearch({
+    openGlobalSearchRef.current?.({
       tab: "subtitles",
       currentConversationOnly: true,
       speakerId,
       filtersOpen: true,
       query: "",
     });
-  }, [globalSearch, selectConversation, setPage]);
+  }, [selectConversation, setPage]);
 
   const handleGlobalOpenSubtitle = useCallback((conversationId: string, subtitleId: number) => {
     setPage("live");
@@ -423,10 +414,14 @@ export function DesktopShell({
         <WindowChrome
           center={
             <GlobalSearch
-              search={globalSearch}
+              enabled={!hidden}
+              coreReady={runtime.ready}
+              page={page}
+              features={features}
               conversations={conversations.conversations}
               selectedConversationId={conversations.selectedConversation?.id}
               learningAvailable={Boolean(features?.learning)}
+              openSearchRef={openGlobalSearchRef}
               onSelectConversation={handleGlobalOpenConversation}
               onSelectSubtitle={handleGlobalOpenSubtitle}
               onSelectLearningItem={handleGlobalOpenLearning}

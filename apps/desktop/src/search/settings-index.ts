@@ -810,18 +810,49 @@ function isSubsequence(needle: string, haystack: string): boolean {
   return needleIdx === needle.length;
 }
 
+type IndexedSettingsTarget = {
+  target: SettingsSearchTarget;
+  title: string;
+  path: string;
+  desc: string;
+  keywords: string[];
+  combined: string;
+  compactTitle: string;
+  compactPathTitle: string;
+};
+
+const indexedTargetsCache = new WeakMap<(key: string) => string, IndexedSettingsTarget[]>();
+
+function getIndexedTargets(t: (key: string) => string): IndexedSettingsTarget[] {
+  let cached = indexedTargetsCache.get(t);
+  if (!cached) {
+    cached = SETTINGS_TARGETS.map((target) => {
+      const title = t(target.titleKey).toLocaleLowerCase();
+      const path = target.pathKeys.map((key) => t(key)).join(" ").toLocaleLowerCase();
+      const desc = target.descriptionKey ? t(target.descriptionKey).toLocaleLowerCase() : "";
+      const keywords = target.keywords.map((kw) => kw.toLocaleLowerCase());
+      return {
+        target,
+        title,
+        path,
+        desc,
+        keywords,
+        combined: `${path} ${title} ${desc} ${keywords.join(" ")}`,
+        compactTitle: title.replace(/\s+/g, ""),
+        compactPathTitle: `${path}${title}`.replace(/\s+/g, ""),
+      };
+    });
+    indexedTargetsCache.set(t, cached);
+  }
+  return cached;
+}
+
 function scoreTarget(
-  target: SettingsSearchTarget,
+  indexed: IndexedSettingsTarget,
   needle: string,
   tokens: string[],
-  t: (key: string) => string,
 ): number {
-  const title = t(target.titleKey).toLocaleLowerCase();
-  const path = target.pathKeys.map((key) => t(key)).join(" ").toLocaleLowerCase();
-  const desc = target.descriptionKey ? t(target.descriptionKey).toLocaleLowerCase() : "";
-  const keywords = target.keywords.map((kw) => kw.toLocaleLowerCase());
-  const keywordBlob = keywords.join(" ");
-  const combined = `${path} ${title} ${desc} ${keywordBlob}`;
+  const { target, title, path, desc, keywords, combined, compactTitle, compactPathTitle } = indexed;
 
   let score = 0;
   if (title === needle) score = 100;
@@ -836,8 +867,6 @@ function scoreTarget(
     score = 62 + titleHits * 6 + descHits * 2;
   } else {
     const compactNeedle = needle.replace(/\s+/g, "");
-    const compactTitle = title.replace(/\s+/g, "");
-    const compactPathTitle = `${path}${title}`.replace(/\s+/g, "");
     if (isSubsequence(compactNeedle, compactTitle)) score = 46;
     else if (isSubsequence(compactNeedle, compactPathTitle)) score = 38;
   }
@@ -852,17 +881,17 @@ export function matchSettingsTargets(
   t: (key: string) => string,
 ): SettingsSearchTarget[] {
   const visible = features ? new Set(visibleSettingsCategories(features)) : null;
-  const available = SETTINGS_TARGETS.filter((item) => {
-    if (visible && !visible.has(item.category)) return false;
-    if (!features || !item.feature) return true;
-    return Boolean(features[item.feature] || (item.secondaryFeature && features[item.secondaryFeature]));
+  const available = getIndexedTargets(t).filter(({ target }) => {
+    if (visible && !visible.has(target.category)) return false;
+    if (!features || !target.feature) return true;
+    return Boolean(features[target.feature] || (target.secondaryFeature && features[target.secondaryFeature]));
   });
   const needle = query.trim().toLocaleLowerCase();
-  if (!needle) return available.filter((item) => !item.detail);
+  if (!needle) return available.filter(({ target }) => !target.detail).map(({ target }) => target);
 
   const tokens = tokenizeFuzzyQuery(needle);
   return available
-    .map((item) => ({ item, score: scoreTarget(item, needle, tokens, t) }))
+    .map((indexed) => ({ item: indexed.target, score: scoreTarget(indexed, needle, tokens) }))
     .filter((entry) => entry.score > 0)
     .sort((a, b) => b.score - a.score)
     .map((entry) => entry.item);

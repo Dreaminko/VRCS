@@ -49,12 +49,14 @@ export const learningApi = {
     q,
     limit = 50,
     beforeId,
+    signal,
   }: {
     status?: LearningItemStatus;
     kind?: LearningItemKind;
     q?: string;
     limit?: number;
     beforeId?: number;
+    signal?: AbortSignal;
   } = {}) => {
     const params = new URLSearchParams({ limit: String(limit) });
     if (status) params.set("status", status);
@@ -62,7 +64,7 @@ export const learningApi = {
     const normalizedQuery = q?.trim();
     if (normalizedQuery) params.set("q", normalizedQuery);
     if (beforeId !== undefined) params.set("before_id", String(beforeId));
-    return request<LearningItem[]>(`/api/learning/items?${params}`);
+    return request<LearningItem[]>(`/api/learning/items?${params}`, { signal });
   },
   learningCaptureKeys: () => request<{ keys: string[] }>("/api/learning/capture-keys"),
   createLearningItem: (input: LearningItemCreateInput) => request<LearningItem>(

@@ -21,6 +21,8 @@ import type {
   GlobalSearchOpenOptions,
   GlobalSearchSubtitleFilters,
   GlobalSearchTab,
+  QuickActionItem,
+  SettingsSearchTarget,
 } from "./types";
 
 const SEARCH_DELAY_MS = 200;
@@ -28,6 +30,13 @@ const SUBTITLE_PAGE_SIZE = 30;
 const MAX_SUBTITLE_ITEMS = 300;
 const LEARNING_PAGE_SIZE = 30;
 const MAX_DICTIONARY_QUERY_CHARS = 40;
+
+const EMPTY_SUBTITLE_HITS: SubtitleSearchHit[] = [];
+const EMPTY_LEARNING_ITEMS: LearningItem[] = [];
+const EMPTY_DICTIONARY_ENTRIES: DictionaryEntry[] = [];
+const EMPTY_CONVERSATIONS: ConversationSummary[] = [];
+const EMPTY_SETTINGS_TARGETS: SettingsSearchTarget[] = [];
+const EMPTY_QUICK_ACTIONS: QuickActionItem[] = [];
 
 const DEFAULT_FILTERS: GlobalSearchSubtitleFilters = {
   currentConversationOnly: false,
@@ -122,6 +131,9 @@ export function useGlobalSearch({
   const requestVersionRef = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const subtitleFetchKeyRef = useRef<string | null>(null);
+  const learningFetchKeyRef = useRef<string | null>(null);
+  const dictionaryFetchKeyRef = useRef<string | null>(null);
 
   const effectiveTab: GlobalSearchTab = !learningAvailable && (tab === "learning" || tab === "dictionary")
     ? "all"
@@ -232,32 +244,59 @@ export function useGlobalSearch({
     const version = requestVersionRef.current;
 
     const trimmedQuery = query.trim();
-    const wantSubtitles = open && coreReady
+    const canSubtitles = open && coreReady
       && (Boolean(trimmedQuery) || hasSubtitleFilter);
-    const wantLearning = open && coreReady && learningAvailable
+    const canLearning = open && coreReady && learningAvailable
       && Boolean(trimmedQuery);
-    const wantDictionary = open && coreReady && learningAvailable
+    const canDictionary = open && coreReady && learningAvailable
       && Boolean(trimmedQuery)
       && trimmedQuery.length <= MAX_DICTIONARY_QUERY_CHARS
       && !hasSubtitleFilter;
 
-    if (!wantSubtitles) {
-      setSubtitleItems([]);
+    const subtitleScopeKey = canSubtitles
+      ? JSON.stringify([trimmedQuery, filters, filters.currentConversationOnly ? selectedConversationId : undefined])
+      : null;
+    const learningScopeKey = canLearning ? trimmedQuery : null;
+    const dictionaryScopeKey = canDictionary ? trimmedQuery : null;
+
+    if (!canSubtitles) {
+      subtitleFetchKeyRef.current = null;
+      setSubtitleItems((cur) => (cur.length ? EMPTY_SUBTITLE_HITS : cur));
       setSubtitleHasMore(false);
       setSubtitleLoading(false);
       setSubtitleLoadingMore(false);
       setSubtitleFailed(false);
+    } else if (subtitleFetchKeyRef.current !== subtitleScopeKey) {
+      subtitleFetchKeyRef.current = null;
     }
-    if (!wantLearning) {
-      setLearningItems([]);
+
+    if (!canLearning) {
+      learningFetchKeyRef.current = null;
+      setLearningItems((cur) => (cur.length ? EMPTY_LEARNING_ITEMS : cur));
       setLearningLoading(false);
       setLearningFailed(false);
+    } else if (learningFetchKeyRef.current !== learningScopeKey) {
+      learningFetchKeyRef.current = null;
     }
-    if (!wantDictionary) {
-      setDictionaryItems([]);
+
+    if (!canDictionary) {
+      dictionaryFetchKeyRef.current = null;
+      setDictionaryItems((cur) => (cur.length ? EMPTY_DICTIONARY_ENTRIES : cur));
       setDictionaryLoading(false);
       setDictionaryFailed(false);
+    } else if (dictionaryFetchKeyRef.current !== dictionaryScopeKey) {
+      dictionaryFetchKeyRef.current = null;
     }
+
+    const wantSubtitles = canSubtitles
+      && (effectiveTab === "all" || effectiveTab === "subtitles")
+      && subtitleFetchKeyRef.current !== subtitleScopeKey;
+    const wantLearning = canLearning
+      && (effectiveTab === "all" || effectiveTab === "learning")
+      && learningFetchKeyRef.current !== learningScopeKey;
+    const wantDictionary = canDictionary
+      && (effectiveTab === "all" || effectiveTab === "dictionary")
+      && dictionaryFetchKeyRef.current !== dictionaryScopeKey;
 
     if (!wantSubtitles && !wantLearning && !wantDictionary) return;
 
@@ -265,13 +304,14 @@ export function useGlobalSearch({
       const controller = new AbortController();
       controllerRef.current = controller;
 
-      if (wantSubtitles) {
+      if (wantSubtitles && subtitleScopeKey !== null) {
         setSubtitleLoading(true);
         setSubtitleFailed(false);
         const apiFilters = buildApiSubtitleFilters(filters, selectedConversationId);
         void subtitlesApi.search(trimmedQuery, { limit: SUBTITLE_PAGE_SIZE, filters: apiFilters, signal: controller.signal })
           .then((result) => {
             if (controller.signal.aborted || version !== requestVersionRef.current) return;
+            subtitleFetchKeyRef.current = subtitleScopeKey;
             setSubtitleItems(result.items);
             setSubtitleHasMore(result.has_more);
           })
@@ -284,12 +324,13 @@ export function useGlobalSearch({
           });
       }
 
-      if (wantLearning) {
+      if (wantLearning && learningScopeKey !== null) {
         setLearningLoading(true);
         setLearningFailed(false);
-        void learningApi.learningItems({ q: trimmedQuery, limit: LEARNING_PAGE_SIZE })
+        void learningApi.learningItems({ q: trimmedQuery, limit: LEARNING_PAGE_SIZE, signal: controller.signal })
           .then((items) => {
             if (controller.signal.aborted || version !== requestVersionRef.current) return;
+            learningFetchKeyRef.current = learningScopeKey;
             setLearningItems(items);
           })
           .catch(() => {
@@ -301,12 +342,13 @@ export function useGlobalSearch({
           });
       }
 
-      if (wantDictionary) {
+      if (wantDictionary && dictionaryScopeKey !== null) {
         setDictionaryLoading(true);
         setDictionaryFailed(false);
         void dictionaryApi.lookup(trimmedQuery, controller.signal)
           .then((entries) => {
             if (controller.signal.aborted || version !== requestVersionRef.current) return;
+            dictionaryFetchKeyRef.current = dictionaryScopeKey;
             setDictionaryItems(entries);
           })
           .catch(() => {
@@ -323,6 +365,7 @@ export function useGlobalSearch({
   }, [
     cancelRequests,
     coreReady,
+    effectiveTab,
     filters,
     hasSubtitleFilter,
     learningAvailable,
@@ -379,16 +422,16 @@ export function useGlobalSearch({
   useEffect(() => cancelRequests, [cancelRequests]);
 
   const conversationResults = useMemo(
-    () => (hasQuery ? matchingConversationTitles(conversations, query) : []),
-    [conversations, hasQuery, query],
+    () => (open && hasQuery ? matchingConversationTitles(conversations, query) : EMPTY_CONVERSATIONS),
+    [conversations, hasQuery, open, query],
   );
   const settingsResults = useMemo(
-    () => matchSettingsTargets(query, features, t),
-    [features, query, t],
+    () => (open ? matchSettingsTargets(query, features, t) : EMPTY_SETTINGS_TARGETS),
+    [features, open, query, t],
   );
   const quickActionResults = useMemo(
-    () => matchQuickActions(query, t),
-    [query, t],
+    () => (open ? matchQuickActions(query, t) : EMPTY_QUICK_ACTIONS),
+    [open, query, t],
   );
 
   return {

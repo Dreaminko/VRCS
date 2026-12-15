@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -33,6 +33,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import type { Page } from "../app/app-types";
 import { prefersReducedMotion } from "../app/app-motion";
 import { conversationTime, timestamp } from "../app/app-utils";
 import { contentLanguageTag } from "../app/ui-language";
@@ -42,12 +43,10 @@ import type { DictionaryEntry } from "../dictionary/types";
 import type { LearningItem } from "../learning/types";
 import type { SettingsCategory } from "../settings/settings-types";
 import type { ApiSettingsTab } from "../settings/sections/ApiSettingsSection";
+import type { FeatureSettings } from "../settings/types";
 import { useDropdownMenuMotion } from "../shared/hooks/use-dropdown-menu-motion";
 import { InlineAlert } from "../shared/ui/InlineAlert";
-import {
-  buildSearchSnippet,
-  subtitleSearchMatchRanges,
-} from "../subtitles/subtitle-search";
+import { subtitleSearchMatchRanges } from "../subtitles/subtitle-search";
 import type { SubtitleSearchHit } from "../subtitles/types";
 import { GlobalSearchFilters } from "./GlobalSearchFilters";
 import {
@@ -56,8 +55,13 @@ import {
   recordRecentSearchItem,
   type RecentSearchItem,
 } from "./recent-items";
-import type { GlobalSearchController } from "./useGlobalSearch";
-import type { GlobalSearchTab, QuickActionId, SettingsSearchTarget } from "./types";
+import { useGlobalSearch, type GlobalSearchController } from "./useGlobalSearch";
+import type {
+  GlobalSearchOpenOptions,
+  GlobalSearchTab,
+  QuickActionId,
+  SettingsSearchTarget,
+} from "./types";
 
 type FlatResultAction = {
   id: string;
@@ -87,10 +91,14 @@ const QUICK_ACTION_ICONS: Record<QuickActionId, LucideIcon> = {
 };
 
 export function GlobalSearch({
-  search,
+  enabled,
+  coreReady,
+  page,
+  features,
   conversations,
   selectedConversationId,
   learningAvailable,
+  openSearchRef,
   onSelectConversation,
   onSelectSubtitle,
   onSelectLearningItem,
@@ -98,10 +106,14 @@ export function GlobalSearch({
   onQuickAction,
   onCollectDictionaryEntry,
 }: {
-  search: GlobalSearchController;
+  enabled: boolean;
+  coreReady: boolean;
+  page: Page;
+  features?: FeatureSettings;
   conversations: ConversationSummary[];
   selectedConversationId?: string;
   learningAvailable: boolean;
+  openSearchRef?: RefObject<((options?: GlobalSearchOpenOptions) => void) | null>;
   onSelectConversation: (conversationId: string) => void;
   onSelectSubtitle: (conversationId: string, subtitleId: number) => void;
   onSelectLearningItem: (itemId: number, item?: LearningItem) => void;
@@ -109,6 +121,24 @@ export function GlobalSearch({
   onQuickAction: (action: QuickActionId) => void;
   onCollectDictionaryEntry?: (entry: DictionaryEntry) => Promise<void>;
 }) {
+  const search = useGlobalSearch({
+    enabled,
+    coreReady,
+    page,
+    learningAvailable,
+    conversations,
+    selectedConversationId,
+    features,
+  });
+
+  useEffect(() => {
+    if (!openSearchRef) return;
+    openSearchRef.current = search.openSearch;
+    return () => {
+      openSearchRef.current = null;
+    };
+  }, [openSearchRef, search.openSearch]);
+
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? "en-US";
   const { timeFormatPreference } = useTimeFormat();
@@ -162,7 +192,18 @@ export function GlobalSearch({
 
   const tabCountLabels = useMemo(
     () => tabs.map((tabId) => tabCountLabel(tabId, search)),
-    [search, tabs],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      search.conversationResults.length,
+      search.dictionaryItems.length,
+      search.hasQuery,
+      search.learningItems.length,
+      search.quickActionResults.length,
+      search.settingsResults.length,
+      search.subtitleHasMore,
+      search.subtitleItems.length,
+      tabs,
+    ],
   );
   const countSignature = tabCountLabels.join("|");
 
@@ -224,7 +265,7 @@ export function GlobalSearch({
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
-  }, [search]);
+  }, [search.closeSearch, search.open]);
 
   const showAll = search.tab === "all";
   const canFilterSubtitles = search.tab === "all" || search.tab === "subtitles";
@@ -275,6 +316,11 @@ export function GlobalSearch({
     }
   }, []);
 
+  const conversationMap = useMemo(
+    () => new Map(conversations.map((item) => [item.id, item])),
+    [conversations],
+  );
+
   const activateConversation = useCallback((conversation: Pick<ConversationSummary, "id" | "title">) => {
     pushRecent({
       key: `conv:${conversation.id}`,
@@ -284,13 +330,13 @@ export function GlobalSearch({
     });
     onSelectConversation(conversation.id);
     search.closeSearch(true);
-  }, [onSelectConversation, pushRecent, search, t]);
+  }, [onSelectConversation, pushRecent, search.closeSearch, t]);
 
   const activateSubtitle = useCallback((hit: SubtitleSearchHit) => {
     const sid = hit.subtitle.id;
     const cid = hit.subtitle.conversation_id;
     if (sid === null || !cid) return;
-    const conversation = conversations.find((item) => item.id === cid);
+    const conversation = conversationMap.get(cid);
     pushRecent({
       key: `sub:${cid}:${sid}`,
       kind: "subtitle",
@@ -301,7 +347,7 @@ export function GlobalSearch({
     });
     onSelectSubtitle(cid, sid);
     search.closeSearch(true);
-  }, [conversations, onSelectSubtitle, pushRecent, search, t]);
+  }, [conversationMap, onSelectSubtitle, pushRecent, search.closeSearch, t]);
 
   const activateLearning = useCallback((item: LearningItem) => {
     pushRecent({
@@ -312,7 +358,7 @@ export function GlobalSearch({
     });
     onSelectLearningItem(item.id, item);
     search.closeSearch(true);
-  }, [onSelectLearningItem, pushRecent, search]);
+  }, [onSelectLearningItem, pushRecent, search.closeSearch]);
 
   const activateSetting = useCallback((setting: SettingsSearchTarget) => {
     pushRecent({
@@ -330,7 +376,7 @@ export function GlobalSearch({
       setting.detail ? t(setting.titleKey) : undefined,
     );
     search.closeSearch(true);
-  }, [onSelectSettings, pushRecent, search, t]);
+  }, [onSelectSettings, pushRecent, search.closeSearch, t]);
 
   const activateRecent = useCallback((item: RecentSearchItem) => {
     pushRecent(item);
@@ -349,21 +395,20 @@ export function GlobalSearch({
         break;
     }
     search.closeSearch(true);
-  }, [onSelectConversation, onSelectLearningItem, onSelectSettings, onSelectSubtitle, pushRecent, search, t]);
+  }, [onSelectConversation, onSelectLearningItem, onSelectSettings, onSelectSubtitle, pushRecent, search.closeSearch, t]);
 
   const visibleRecents = useMemo(() => {
     if (!showHomeView) return [];
-    const convIds = new Set(conversations.map((item) => item.id));
     return recentItems
       .filter((item) => {
-        if ((item.kind === "conversation" || item.kind === "subtitle") && !convIds.has(item.conversationId)) {
+        if ((item.kind === "conversation" || item.kind === "subtitle") && !conversationMap.has(item.conversationId)) {
           return false;
         }
         if (item.kind === "learning" && !learningAvailable) return false;
         return true;
       })
       .slice(0, 4);
-  }, [conversations, learningAvailable, recentItems, showHomeView]);
+  }, [conversationMap, learningAvailable, recentItems, showHomeView]);
 
   const discoverEntries = useMemo(() => {
     if (!showHomeView) return [];
@@ -381,24 +426,30 @@ export function GlobalSearch({
     return entries;
   }, [learningAvailable, showHomeView]);
 
-  const visibleSubtitles = showAll
-    ? search.subtitleItems.slice(0, 8)
-    : search.subtitleItems;
-  const visibleConversations = showAll
-    ? search.conversationResults.slice(0, 5)
-    : search.conversationResults;
-  const visibleLearning = showAll
-    ? search.learningItems.slice(0, 6)
-    : search.learningItems;
-  const visibleSettings = showAll
-    ? search.settingsResults.slice(0, 6)
-    : search.settingsResults;
-  const visibleQuickActions = showAll || search.tab === "settings"
-    ? search.quickActionResults
-    : [];
-  const visibleDictionary = showAll
-    ? search.dictionaryItems.slice(0, 5)
-    : search.dictionaryItems;
+  const visibleSubtitles = useMemo(
+    () => (showAll ? search.subtitleItems.slice(0, 8) : search.subtitleItems),
+    [search.subtitleItems, showAll],
+  );
+  const visibleConversations = useMemo(
+    () => (showAll ? search.conversationResults.slice(0, 5) : search.conversationResults),
+    [search.conversationResults, showAll],
+  );
+  const visibleLearning = useMemo(
+    () => (showAll ? search.learningItems.slice(0, 6) : search.learningItems),
+    [search.learningItems, showAll],
+  );
+  const visibleSettings = useMemo(
+    () => (showAll ? search.settingsResults.slice(0, 6) : search.settingsResults),
+    [search.settingsResults, showAll],
+  );
+  const visibleQuickActions = useMemo(
+    () => (showAll || search.tab === "settings" ? search.quickActionResults : []),
+    [search.quickActionResults, search.tab, showAll],
+  );
+  const visibleDictionary = useMemo(
+    () => (showAll ? search.dictionaryItems.slice(0, 5) : search.dictionaryItems),
+    [search.dictionaryItems, showAll],
+  );
 
   const flatActions = useMemo<FlatResultAction[]>(() => {
     const actions: FlatResultAction[] = [];
@@ -681,16 +732,18 @@ export function GlobalSearch({
             })}
           </div>
 
-          <GlobalSearchFilters
-            filters={search.filters}
-            facets={search.facets}
-            visible={canFilterSubtitles}
-            expanded={canFilterSubtitles && search.filtersOpen}
-            hasSelectedConversation={Boolean(selectedConversationId)}
-            activeFilterCount={search.activeFilterCount}
-            onChange={search.setFilters}
-            onReset={search.resetFilters}
-          />
+          {(canFilterSubtitles || search.activeFilterCount > 0) && (
+            <GlobalSearchFilters
+              filters={search.filters}
+              facets={search.facets}
+              visible={canFilterSubtitles}
+              expanded={canFilterSubtitles && search.filtersOpen}
+              hasSelectedConversation={Boolean(selectedConversationId)}
+              activeFilterCount={search.activeFilterCount}
+              onChange={search.setFilters}
+              onReset={search.resetFilters}
+            />
+          )}
 
           <div className="global-search-body" ref={listRef}>
             <div key={search.tab} className="global-search-stage" data-direction={tabDirection}>
@@ -718,7 +771,7 @@ export function GlobalSearch({
                         </div>
                     {visibleRecents.map((item) => {
                       const liveConversation = item.kind === "conversation"
-                        ? conversations.find((conv) => conv.id === item.conversationId)
+                        ? conversationMap.get(item.conversationId)
                         : undefined;
                       const label = item.kind === "setting"
                         ? t(item.titleKey)
@@ -819,11 +872,11 @@ export function GlobalSearch({
                       key={`${hit.subtitle.conversation_id ?? ""}:${hit.subtitle.id ?? hit.subtitle.created_at}`}
                       hit={hit}
                       query={trimmedQuery}
-                      conversations={conversations}
+                      conversationTitle={hit.subtitle.conversation_id ? conversationMap.get(hit.subtitle.conversation_id)?.title : undefined}
                       locale={locale}
                       timeFormatPreference={timeFormatPreference}
                       active={activeActionId === `sub:${hit.subtitle.conversation_id ?? ""}:${hit.subtitle.id ?? ""}`}
-                      onSelect={() => activateSubtitle(hit)}
+                      onSelect={activateSubtitle}
                     />
                   ))
                 )}
@@ -1086,10 +1139,10 @@ export function GlobalSearch({
   );
 }
 
-function SubtitleResultRow({
+const SubtitleResultRow = memo(function SubtitleResultRow({
   hit,
   query,
-  conversations,
+  conversationTitle,
   locale,
   timeFormatPreference,
   active,
@@ -1097,14 +1150,13 @@ function SubtitleResultRow({
 }: {
   hit: SubtitleSearchHit;
   query: string;
-  conversations: ConversationSummary[];
+  conversationTitle?: string;
   locale: string;
   timeFormatPreference: ReturnType<typeof useTimeFormat>["timeFormatPreference"];
   active: boolean;
-  onSelect: () => void;
+  onSelect: (hit: SubtitleSearchHit) => void;
 }) {
   const { t } = useTranslation();
-  const conversation = conversations.find((item) => item.id === hit.subtitle.conversation_id);
   const matchedTranslation = hit.subtitle.translations.find(
     (translation) => translation.text === hit.matched_text,
   );
@@ -1117,10 +1169,10 @@ function SubtitleResultRow({
       data-result-id={`sub:${hit.subtitle.conversation_id ?? ""}:${hit.subtitle.id ?? ""}`}
       disabled={hit.subtitle.id === null || !hit.subtitle.conversation_id}
       className={`global-search-item${active ? " is-keyboard-active" : ""}`}
-      onClick={onSelect}
+      onClick={() => onSelect(hit)}
     >
       <span className="global-search-item-meta">
-        <strong>{conversation?.title ?? t("conversations.untitled")}</strong>
+        <strong>{conversationTitle ?? t("conversations.untitled")}</strong>
         <span className="global-search-item-tags">
           {speakerName && <span className="global-search-badge">{speakerName}</span>}
           <span className="global-search-badge">{t(`globalSearch.sources.${sourceKey}`)}</span>
@@ -1147,10 +1199,12 @@ function SubtitleResultRow({
       )}
     </button>
   );
-}
+});
 
-function HighlightedText({ text, query }: { text: string; query: string }) {
-  const ranges = subtitleSearchMatchRanges(text, query);
+function renderHighlightedParts(
+  text: string,
+  ranges: ReadonlyArray<{ start: number; end: number }>,
+) {
   if (!ranges.length) return text;
   const parts: Array<{ text: string; mark: boolean }> = [];
   let cursor = 0;
@@ -1169,13 +1223,41 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
   );
 }
 
+function HighlightedText({ text, query }: { text: string; query: string }) {
+  return renderHighlightedParts(text, subtitleSearchMatchRanges(text, query));
+}
+
 function HighlightedSnippet({ text, query }: { text: string; query: string }) {
-  const snippet = buildSearchSnippet(text, query, 150);
+  const maxLength = 150;
+  const ranges = subtitleSearchMatchRanges(text, query);
+  if (text.length <= maxLength) {
+    return renderHighlightedParts(text, ranges);
+  }
+  const first = ranges[0];
+  if (!first) {
+    return <>{text.slice(0, maxLength).trimEnd()}…</>;
+  }
+  const leadContext = Math.floor(maxLength * 0.35);
+  let start = Math.max(0, first.start - leadContext);
+  let end = start + maxLength;
+  if (end > text.length) {
+    end = text.length;
+    start = Math.max(0, end - maxLength);
+  }
+  const sliced = text.slice(start, end);
+  const shiftedRanges: Array<{ start: number; end: number }> = [];
+  for (const r of ranges) {
+    if (r.end <= start || r.start >= end) continue;
+    shiftedRanges.push({
+      start: Math.max(0, r.start - start),
+      end: Math.min(sliced.length, r.end - start),
+    });
+  }
   return (
     <>
-      {snippet.prefixEllipsis && "…"}
-      <HighlightedText text={snippet.text} query={query} />
-      {snippet.suffixEllipsis && "…"}
+      {start > 0 && "…"}
+      {renderHighlightedParts(sliced, shiftedRanges)}
+      {end < text.length && "…"}
     </>
   );
 }
