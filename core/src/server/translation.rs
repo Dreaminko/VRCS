@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::db::conversations::publish_latest_catalog;
+use crate::models::SubtitleTranslation;
 use crate::subtitle_output::TranslationFailure;
 use crate::translation::TranslationError;
 use crate::{
@@ -292,7 +293,7 @@ pub(super) async fn subtitle_translate(
             "No translation target is configured",
         ));
     }
-    let mut records = Vec::with_capacity(targets.len());
+    let mut completed: Vec<SubtitleTranslation> = Vec::with_capacity(targets.len());
     let mut last_error = None;
     for (index, target) in targets.iter().enumerate() {
         let preferred = index == 0;
@@ -318,8 +319,8 @@ pub(super) async fn subtitle_translate(
                 &context,
             )
             .await;
-        let record = match result {
-            Ok(result) => result.into_record(),
+        match result {
+            Ok(result) => completed.push(result.into_record()),
             Err(error) => {
                 state
                     .content
@@ -334,19 +335,41 @@ pub(super) async fn subtitle_translate(
                         source: &source,
                     });
                 last_error = Some(error);
-                continue;
             }
-        };
-        let saved = record.clone();
-        let conversation_catalog = state.content.conversation_catalog_tx.clone();
-        if let Err(error) = db_call(Arc::clone(&state.content.db), move |db| {
-            if db.save_translation(subtitle_id, &saved)? {
-                publish_latest_catalog(db, &conversation_catalog);
+        }
+    }
+    if completed.is_empty() {
+        return Err(translation_error(last_error.unwrap_or_else(|| {
+            TranslationError {
+                code: "translation.not_configured",
+                detail: "No translation target is configured".into(),
+                retryable: false,
+                retry_after: None,
             }
-            Ok(())
-        })
-        .await
+        })));
+    }
+    let mut records: Vec<SubtitleTranslation> = Vec::with_capacity(completed.len());
+    for record in completed {
+        if let Some(existing) = records
+            .iter_mut()
+            .find(|item| item.target_language == record.target_language)
         {
+            *existing = record;
+        } else {
+            records.push(record);
+        }
+    }
+    let saved = records.clone();
+    let conversation_catalog = state.content.conversation_catalog_tx.clone();
+    if let Err(error) = db_call(Arc::clone(&state.content.db), move |db| {
+        if db.replace_translations(subtitle_id, &saved)? {
+            publish_latest_catalog(db, &conversation_catalog);
+        }
+        Ok(())
+    })
+    .await
+    {
+        for (index, record) in records.iter().enumerate() {
             state
                 .content
                 .subtitle_output
@@ -354,38 +377,23 @@ pub(super) async fn subtitle_translate(
                     subtitle_id,
                     code: "translation.storage_failed".into(),
                     detail: error.to_string(),
-                    target_language: &target.target_language,
-                    preferred,
+                    target_language: &record.target_language,
+                    preferred: index == 0,
                     message_id: &message_id,
                     source: &source,
                 });
-            return Err(api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "translation.storage_failed",
-                error.to_string(),
-            ));
         }
-        state
-            .content
-            .subtitle_output
-            .translation_completed_with_message(
-                subtitle_id,
-                record.clone(),
-                preferred,
-                &message_id,
-                &source,
-            );
-        records.push(record);
+        return Err(api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "translation.storage_failed",
+            error.to_string(),
+        ));
     }
-    let record = records.into_iter().next().ok_or_else(|| {
-        translation_error(last_error.unwrap_or_else(|| TranslationError {
-            code: "translation.not_configured",
-            detail: "No translation target is configured".into(),
-            retryable: false,
-            retry_after: None,
-        }))
-    })?;
-    Ok(Json(json!(record)))
+    state
+        .content
+        .subtitle_output
+        .translations_replaced_with_message(subtitle_id, records.clone(), &message_id, &source);
+    Ok(Json(json!({ "translations": records })))
 }
 
 fn translation_error(error: TranslationError) -> (StatusCode, Json<Value>) {

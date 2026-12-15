@@ -45,6 +45,10 @@ pub enum PresentationEvent {
         translation: SubtitleTranslation,
         preferred: bool,
     },
+    TranslationsReplaced {
+        subtitle_id: i64,
+        translations: Vec<SubtitleTranslation>,
+    },
 }
 
 #[allow(clippy::enum_variant_names)]
@@ -66,6 +70,10 @@ pub enum TranslationEvent {
         subtitle_id: i64,
         translation: SubtitleTranslation,
         preferred: bool,
+    },
+    TranslationsReplaced {
+        subtitle_id: i64,
+        translations: Vec<SubtitleTranslation>,
     },
     TranslationFailed {
         subtitle_id: i64,
@@ -343,6 +351,35 @@ impl SubtitleLifecyclePublisher {
                 subtitle_id,
                 translation,
                 preferred,
+            });
+    }
+
+    pub fn translations_replaced_with_message(
+        &self,
+        subtitle_id: i64,
+        translations: Vec<SubtitleTranslation>,
+        message_id: &str,
+        source: &str,
+    ) {
+        for (index, translation) in translations.iter().enumerate() {
+            self.events
+                .translation_completed(message_id, source, subtitle_id, translation);
+            if !matches!(source, "vrchat_chatbox" | "chatbox") {
+                self.osc
+                    .translation_completed(subtitle_id, translation.clone(), index == 0);
+            }
+        }
+        let _ = self
+            .presentation
+            .send(PresentationEvent::TranslationsReplaced {
+                subtitle_id,
+                translations: translations.clone(),
+            });
+        let _ = self
+            .translations
+            .send(TranslationEvent::TranslationsReplaced {
+                subtitle_id,
+                translations,
             });
     }
 
@@ -731,6 +768,46 @@ mod tests {
         assert!(matches!(
             receiver.recv().await,
             Err(broadcast::error::RecvError::Lagged(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn translations_replaced_broadcasts_presentation_and_translation_events() {
+        let (subtitles, _) = broadcast::channel(4);
+        let (translations, _) = broadcast::channel(4);
+        let output = SubtitleLifecyclePublisher::new(
+            subtitles,
+            translations,
+            OscChatboxDispatcher::new(OscConfig::default()),
+        );
+        let mut presentation_rx = output.subscribe_presentation_events();
+        let mut translation_rx = output.subscribe_translations();
+
+        let replacement = SubtitleTranslation {
+            source_group: None,
+            text: "新的译文".into(),
+            source_language: Some("en".into()),
+            target_language: "zh-Hans".into(),
+            provider: "test".into(),
+            model: Some("model-1".into()),
+            created_at: now_iso8601(),
+        };
+        output.translations_replaced_with_message(
+            42,
+            vec![replacement.clone()],
+            "retranslate-42",
+            "speaker",
+        );
+
+        assert!(matches!(
+            presentation_rx.recv().await.unwrap(),
+            PresentationEvent::TranslationsReplaced { subtitle_id: 42, translations }
+                if translations == vec![replacement.clone()]
+        ));
+        assert!(matches!(
+            translation_rx.recv().await.unwrap(),
+            TranslationEvent::TranslationsReplaced { subtitle_id: 42, translations }
+                if translations == vec![replacement]
         ));
     }
 }

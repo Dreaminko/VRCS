@@ -946,6 +946,12 @@ fn apply_presentation_event(
             translation,
             preferred,
         } => layout.update_translation(subtitle_id, translation.text, preferred),
+        PresentationEvent::TranslationsReplaced {
+            subtitle_id,
+            translations,
+        } => translations.first().is_some_and(|translation| {
+            layout.update_translation(subtitle_id, translation.text.clone(), true)
+        }),
         PresentationEvent::LiveTranslationUpdated { source, snapshot } => {
             if !source_allowed(&source, config, muted) {
                 return false;
