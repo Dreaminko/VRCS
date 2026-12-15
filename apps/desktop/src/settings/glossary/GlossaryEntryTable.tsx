@@ -30,6 +30,8 @@ const VIRTUALIZE_THRESHOLD = 80;
 const ROW_HEIGHT = 46;
 const DETAIL_ROW_HEIGHT = 86;
 const OVERSCAN_ROWS = 8;
+const EMPTY_ISSUES: ReturnType<typeof glossaryEntryIssues> = [];
+const EMPTY_ISSUE_CELL_MAP = new Map<string, string>();
 
 interface GlossaryEntryTableProps {
   entries: GlossaryEntryDraft[];
@@ -66,6 +68,8 @@ export function GlossaryEntryTable({
   const [pendingRemoval, setPendingRemoval] = useState<ReadonlySet<string> | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(420);
+  const scrollFrameRef = useRef<number | null>(null);
+  const prevVisibleLanguagesRef = useRef<string[]>([]);
 
   const visibleLanguages = useMemo(() => {
     const langs: string[] = [];
@@ -80,7 +84,13 @@ export function GlossaryEntryTable({
     targetLanguages.forEach(add);
     entries.forEach((entry) => Object.keys(entry.targets).forEach(add));
     addedLanguages.forEach(add);
-    return langs.length ? langs : ["zh-Hans"];
+    const next = langs.length ? langs : ["zh-Hans"];
+    const prev = prevVisibleLanguagesRef.current;
+    if (prev.length === next.length && prev.every((lang, i) => lang === next[i])) {
+      return prev;
+    }
+    prevVisibleLanguagesRef.current = next;
+    return next;
   }, [addedLanguages, entries, targetLanguages]);
 
   const addableLanguageOptions = useMemo<DropdownOption[]>(() => {
@@ -138,11 +148,17 @@ export function GlossaryEntryTable({
     sortDirection,
     visibleLanguages[0],
   ), [category, entries, mapping, query, sortDirection, sortKey, visibleLanguages]);
-  const issues = useMemo(() => glossaryEntryIssues(entries, t), [entries, t]);
-  const issueByCell = useMemo(() => new Map(issues.map((issue) => {
-    const rowId = entries[issue.row - 1]?.rowId;
-    return [`${rowId}:${issue.field}`, issue.message];
-  })), [entries, issues]);
+  const issues = useMemo(
+    () => (showValidation ? glossaryEntryIssues(entries, t) : EMPTY_ISSUES),
+    [entries, showValidation, t],
+  );
+  const issueByCell = useMemo(() => {
+    if (!showValidation || issues.length === 0) return EMPTY_ISSUE_CELL_MAP;
+    return new Map(issues.map((issue) => {
+      const rowId = entries[issue.row - 1]?.rowId;
+      return [`${rowId}:${issue.field}`, issue.message];
+    }));
+  }, [entries, issues, showValidation]);
   const visibleRowIds = useMemo(() => visibleRows.map(({ entry }) => entry.rowId), [visibleRows]);
   const allVisibleSelected = visibleRowIds.length > 0
     && visibleRowIds.every((rowId) => selectedRowIds.has(rowId));
@@ -161,8 +177,26 @@ export function GlossaryEntryTable({
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => () => {
+    if (scrollFrameRef.current !== null) {
+      window.cancelAnimationFrame(scrollFrameRef.current);
+      scrollFrameRef.current = null;
+    }
+  }, []);
+
+  const rowTops = useMemo(() => {
+    if (visibleRows.length < VIRTUALIZE_THRESHOLD) return null;
+    const tops = new Array<number>(visibleRows.length + 1);
+    tops[0] = 0;
+    for (let i = 0; i < visibleRows.length; i += 1) {
+      const h = ROW_HEIGHT + (expandedRowIds.has(visibleRows[i].entry.rowId) ? DETAIL_ROW_HEIGHT : 0);
+      tops[i + 1] = tops[i] + h;
+    }
+    return tops;
+  }, [expandedRowIds, visibleRows]);
+
   const virtualMetrics = useMemo(() => {
-    if (visibleRows.length < VIRTUALIZE_THRESHOLD) {
+    if (!rowTops || visibleRows.length < VIRTUALIZE_THRESHOLD) {
       return {
         virtualized: false,
         startIndex: 0,
@@ -171,19 +205,13 @@ export function GlossaryEntryTable({
         bottomSpacer: 0,
       };
     }
-    const tops = new Array<number>(visibleRows.length + 1);
-    tops[0] = 0;
-    for (let i = 0; i < visibleRows.length; i += 1) {
-      const h = ROW_HEIGHT + (expandedRowIds.has(visibleRows[i].entry.rowId) ? DETAIL_ROW_HEIGHT : 0);
-      tops[i + 1] = tops[i] + h;
-    }
-    const totalHeight = tops[visibleRows.length];
+    const totalHeight = rowTops[visibleRows.length];
     const findIndexAt = (offset: number) => {
       let lo = 0;
       let hi = visibleRows.length - 1;
       while (lo <= hi) {
         const mid = (lo + hi) >> 1;
-        if (tops[mid + 1] <= offset) lo = mid + 1;
+        if (rowTops[mid + 1] <= offset) lo = mid + 1;
         else hi = mid - 1;
       }
       return Math.min(lo, visibleRows.length - 1);
@@ -196,10 +224,10 @@ export function GlossaryEntryTable({
       virtualized: true,
       startIndex,
       endIndex,
-      topSpacer: tops[startIndex],
-      bottomSpacer: Math.max(0, totalHeight - tops[endIndex]),
+      topSpacer: rowTops[startIndex],
+      bottomSpacer: Math.max(0, totalHeight - rowTops[endIndex]),
     };
-  }, [expandedRowIds, scrollTop, viewportHeight, visibleRows]);
+  }, [rowTops, scrollTop, viewportHeight, visibleRows.length]);
 
   const renderedRows = useMemo(
     () => (virtualMetrics.virtualized
@@ -382,9 +410,13 @@ export function GlossaryEntryTable({
         ref={tableScrollRef}
         data-floating-boundary
         onScroll={(event) => {
-          if (visibleRows.length >= VIRTUALIZE_THRESHOLD) {
-            setScrollTop(event.currentTarget.scrollTop);
-          }
+          if (visibleRows.length < VIRTUALIZE_THRESHOLD) return;
+          const scroller = event.currentTarget;
+          if (scrollFrameRef.current !== null) return;
+          scrollFrameRef.current = window.requestAnimationFrame(() => {
+            scrollFrameRef.current = null;
+            setScrollTop(scroller.scrollTop);
+          });
         }}
       >
         <table className="glossary-entry-table">

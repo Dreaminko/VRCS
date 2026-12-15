@@ -125,20 +125,17 @@ export function SettingsPanel({
         if (allowRetry) retryTimer = window.setTimeout(() => locateAndHighlight(false), 80);
         return;
       }
-      const candidates = panel.querySelectorAll<HTMLElement>(
-        "strong, label, h2, h3, h4, .preference-toggle-title, span",
-      );
-      let matched: HTMLElement | null = null;
-      for (const el of candidates) {
-        const text = el.textContent?.trim().toLocaleLowerCase();
-        if (text === targetText) {
-          matched = el;
-          break;
+      const findMatch = (selector: string): HTMLElement | null => {
+        let partial: HTMLElement | null = null;
+        for (const el of panel.querySelectorAll<HTMLElement>(selector)) {
+          const text = el.textContent?.trim().toLocaleLowerCase();
+          if (text === targetText) return el;
+          if (!partial && text && text.includes(targetText)) partial = el;
         }
-        if (!matched && text && text.includes(targetText)) {
-          matched = el;
-        }
-      }
+        return partial;
+      };
+      const matched = findMatch("strong, label, h2, h3, h4, .preference-toggle-title")
+        ?? findMatch("span");
       if (!matched) {
         if (allowRetry) retryTimer = window.setTimeout(() => locateAndHighlight(false), 80);
         return;
