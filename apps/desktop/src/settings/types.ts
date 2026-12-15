@@ -16,7 +16,7 @@ export type ModelDownloadSource = "auto" | "official" | "mirror";
 export type TranslationBackend = "api" | "plamo_local";
 
 export interface Settings {
-  schema_version: 52;
+  schema_version: 53;
   model_defaults: ModelDefaults;
   learning_ai: LearningAiSettings;
   vrchat_chatbox: VrchatChatboxConfig;
@@ -89,6 +89,8 @@ export interface VrchatContextConfig {
 export interface ConversationTitleSettings {
   use_default_model?: boolean;
   auto_generate: boolean;
+  auto_generate_summary?: boolean;
+  include_player_names?: boolean;
   profile_id: string | null;
   model: string;
   output_language: string;

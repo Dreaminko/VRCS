@@ -1336,8 +1336,10 @@
       "conversationTitles": {
         "title": "会話管理",
         "autoGenerate": "会話タイトルを自動生成",
-        "configureFirst": "「API とモデル → モデルの割り当て」で会話タイトル用のモデルを設定してください。",
-        "language": "タイトルの言語",
+        "autoGenerateSummary": "会話の要約を自動生成",
+        "includePlayerNames": "タイトルと要約の生成にプレイヤー名を含める",
+        "configureFirst": "「API とモデル → モデルの割り当て」で会話タイトル・要約用のモデルを設定してください。",
+        "language": "タイトルと要約の言語",
         "autoLanguage": "会話の主な言語に合わせる"
       },
       "system": {

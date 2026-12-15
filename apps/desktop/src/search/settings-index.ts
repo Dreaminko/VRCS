@@ -425,6 +425,22 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     keywords: ["summary title", "auto title", "自动生成对话标题", "摘要标题"],
   },
   {
+    id: "sys-auto-summary",
+    category: "system",
+    titleKey: "settings.conversationTitles.autoGenerateSummary",
+    pathKeys: ["settings.categories.system", "settings.conversationTitles.title"],
+    detail: true,
+    keywords: ["conversation summary", "auto summary", "自动生成对话总结", "会话总结"],
+  },
+  {
+    id: "sys-include-player-names",
+    category: "system",
+    titleKey: "settings.conversationTitles.includePlayerNames",
+    pathKeys: ["settings.categories.system", "settings.conversationTitles.title"],
+    detail: true,
+    keywords: ["player names", "summary privacy", "玩家名称", "对话总结"],
+  },
+  {
     id: "sys-storage-quota",
     category: "system",
     titleKey: "settings.storage.quota",

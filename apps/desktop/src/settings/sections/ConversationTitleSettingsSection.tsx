@@ -43,12 +43,22 @@ export function ConversationTitleSettingsSection({ config, profiles, onChange }:
     <PreferenceToggle title={t("settings.conversationTitles.autoGenerate")}
       checked={config.auto_generate} disabled={!configured && !config.auto_generate}
       onChange={(auto_generate) => onChange({ auto_generate })} />
+    <PreferenceToggle title={t("settings.conversationTitles.autoGenerateSummary")}
+      checked={Boolean(config.auto_generate_summary)}
+      disabled={!configured && !config.auto_generate_summary}
+      onChange={(auto_generate_summary) => onChange({ auto_generate_summary })} />
     {!configured && <p className="settings-field-note">{t("settings.conversationTitles.configureFirst")}</p>}
-    <Select label={t("settings.conversationTitles.language")} value={config.output_language} floating="page"
-      options={[
-        { value: "auto", label: t("settings.conversationTitles.autoLanguage") },
-        ...localeCatalog.filter(({ _meta }) => TITLE_OUTPUT_LANGUAGES.has(_meta.locale))
-          .map(({ _meta }) => ({ value: _meta.locale, label: _meta.name })),
-      ]} onChange={(output_language) => onChange({ output_language })} />
+    <PreferenceToggle title={t("settings.conversationTitles.includePlayerNames")}
+      checked={config.include_player_names ?? true} disabled={false}
+      onChange={(include_player_names) => onChange({ include_player_names })} />
+    <div className="system-select-setting">
+      <div><strong>{t("settings.conversationTitles.language")}</strong></div>
+      <Select label={t("settings.conversationTitles.language")} value={config.output_language} hideLabel floating="page"
+        options={[
+          { value: "auto", label: t("settings.conversationTitles.autoLanguage") },
+          ...localeCatalog.filter(({ _meta }) => TITLE_OUTPUT_LANGUAGES.has(_meta.locale))
+            .map(({ _meta }) => ({ value: _meta.locale, label: _meta.name })),
+        ]} onChange={(output_language) => onChange({ output_language })} />
+    </div>
   </section>;
 }

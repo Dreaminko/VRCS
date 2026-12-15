@@ -30,6 +30,7 @@ for (const width of [1200, 380]) {
         import { ConversationActionsPopover } from './src/conversations/ConversationActionsPopover';
         import { conversationsFromCatalog } from './src/conversations/conversations';
         import './src/styles.css';
+        import './src/styles/app-shell.css';
         await i18next.use(initReactI18next).init({ lng: 'en-US', resources: { 'en-US': { translation: en.translation } } });
         window.requestAnimationFrame = callback => window.setTimeout(() => callback(performance.now()), 16);
         window.cancelAnimationFrame = id => window.clearTimeout(id);
@@ -85,7 +86,15 @@ for (const width of [1200, 380]) {
           const toggle = () => document.querySelector('[role=switch]');
           check(toggle().disabled, 'Automatic titles require a configured model');
           check(!group.querySelector('.model-selection-field, input[role=combobox]'), 'System settings do not expose a model selector');
-          check(buttonNamed(t('settings.conversationTitles.language')), 'Title output language stays in system settings');
+          const languageButton = buttonNamed(t('settings.conversationTitles.language'));
+          check(languageButton, 'Title output language stays in system settings');
+          const languageRow = languageButton.closest('.system-select-setting');
+          const languageTitle = languageRow?.querySelector('strong');
+          check(languageRow && languageTitle?.textContent === t('settings.conversationTitles.language'), 'Title output language renders as a formal setting row');
+          check(!languageRow.querySelector('.field > span'), 'Title output language hides the stacked field label');
+          if (${width} >= 680) {
+            check(languageButton.getBoundingClientRect().left > languageTitle.getBoundingClientRect().left, 'Title output language dropdown sits to the right of its heading on desktop');
+          }
           flushSync(() => setConfig(current => ({ ...current, profile_id: 'titles', model: 'title-model' })));
           check(!toggle().disabled, 'A model configured through assignments enables automatic titles');
           toggle().click();

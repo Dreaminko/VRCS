@@ -1336,8 +1336,10 @@
       "conversationTitles": {
         "title": "對話管理",
         "autoGenerate": "自動產生對話標題",
-        "configureFirst": "請在「API 與模型 → 模型分配」中設定標題產生模型。",
-        "language": "標題語言",
+        "autoGenerateSummary": "自動產生對話總結",
+        "includePlayerNames": "在產生標題與總結時包含玩家名稱",
+        "configureFirst": "請在「API 與模型 → 模型分配」中設定對話標題與總結模型。",
+        "language": "標題與總結語言",
         "autoLanguage": "跟隨對話主要語言"
       },
       "system": {

@@ -1336,8 +1336,10 @@
       "conversationTitles": {
         "title": "Conversation management",
         "autoGenerate": "Generate conversation titles automatically",
-        "configureFirst": "Configure the title model in API and models → Model assignments.",
-        "language": "Title language",
+        "autoGenerateSummary": "Generate conversation summaries automatically",
+        "includePlayerNames": "Include player names in generated titles and summaries",
+        "configureFirst": "Configure the title and summary model in API and models → Model assignments.",
+        "language": "Title & summary language",
         "autoLanguage": "Use the main conversation language"
       },
       "system": {
