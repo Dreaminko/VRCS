@@ -2953,6 +2953,73 @@
         "invalid_shortcut": "Invalid shortcut. Use a combination such as Ctrl+Alt+O.",
         "shortcut_conflict": "This shortcut is already in use. Choose another combination."
       }
+    },
+    "globalSearch": {
+      "title": "Global search",
+      "openLabel": "Open global search ({{shortcut}})",
+      "triggerPlaceholder": "Search subtitles, conversations, learning, or settings…",
+      "inputPlaceholder": "Search subtitles, conversations, learning, dictionary, or settings…",
+      "tabsLabel": "Search categories",
+      "tabs": {
+        "all": "All",
+        "subtitles": "Subtitles",
+        "conversations": "Conversations",
+        "learning": "Learning",
+        "dictionary": "Dictionary",
+        "settings": "Settings"
+      },
+      "filters": {
+        "toggle": "Toggle subtitle filters",
+        "label": "Filters",
+        "currentConversation": "Current conversation only",
+        "source": "Source",
+        "allSources": "All sources",
+        "speaker": "Speaker",
+        "allSpeakers": "All speakers",
+        "language": "Language",
+        "allLanguages": "All languages",
+        "matchIn": "Match field",
+        "dateRange": "Time range",
+        "sort": "Sort",
+        "reset": "Reset"
+      },
+      "sources": {
+        "speaker": "Speaker",
+        "microphone": "Microphone",
+        "chatbox": "Chatbox",
+        "vrchat_chatbox": "VRChat Chatbox",
+        "world": "World"
+      },
+      "matchIn": {
+        "all": "Original & translation",
+        "original": "Original only",
+        "translation": "Translation only"
+      },
+      "date": {
+        "all": "All time",
+        "today": "Today",
+        "week": "Last 7 days",
+        "month": "Last 30 days"
+      },
+      "sort": {
+        "relevance": "Relevance",
+        "newest": "Newest first",
+        "oldest": "Oldest first"
+      },
+      "viewAll": "View all",
+      "viewAllCount": "View all ({{count}})",
+      "copy": "Copy",
+      "copied": "Copied",
+      "quickAction": "Action",
+      "emptyPrompt": {
+        "all": "Type keywords to start searching.",
+        "subtitles": "Type keywords or apply filters to search subtitles.",
+        "conversations": "Type keywords to search conversations.",
+        "learning": "Type keywords to search learning items.",
+        "dictionary": "Type a word to look up in local dictionaries.",
+        "settings": "Type keywords to search settings."
+      },
+      "footerShortcuts": "↑↓ Navigate · Enter Open · Tab Switch tab · Esc Close"
     }
   }
 }

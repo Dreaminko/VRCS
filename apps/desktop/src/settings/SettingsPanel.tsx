@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { prefersReducedMotion } from "../app/app-motion";
+
 import { audioSelectionErrors } from "./settings-validation";
 import type { AudioDevice } from "../capture/types";
 import type { Health } from "../core-client/types";
@@ -65,6 +67,7 @@ export function SettingsPanel({
   navigationTarget?: {
     category: SettingsCategory;
     apiTab?: ApiSettingsTab;
+    highlightText?: string;
     token: number;
   } | null;
   settings: Settings;
@@ -108,6 +111,62 @@ export function SettingsPanel({
     setActiveCategory(navigationTarget.category);
     if (navigationTarget.apiTab) setApiTab(navigationTarget.apiTab);
   }, [navigationTarget]);
+
+  useEffect(() => {
+    const targetText = navigationTarget?.highlightText?.trim().toLocaleLowerCase();
+    if (!targetText) return;
+    let clearTimer: number | undefined;
+    let retryTimer: number | undefined;
+    let highlighted: HTMLElement | null = null;
+
+    const locateAndHighlight = (allowRetry: boolean) => {
+      const panel = document.getElementById(`settings-panel-${activeCategory}`);
+      if (!panel) {
+        if (allowRetry) retryTimer = window.setTimeout(() => locateAndHighlight(false), 80);
+        return;
+      }
+      const candidates = panel.querySelectorAll<HTMLElement>(
+        "strong, label, h2, h3, h4, .preference-toggle-title, span",
+      );
+      let matched: HTMLElement | null = null;
+      for (const el of candidates) {
+        const text = el.textContent?.trim().toLocaleLowerCase();
+        if (text === targetText) {
+          matched = el;
+          break;
+        }
+        if (!matched && text && text.includes(targetText)) {
+          matched = el;
+        }
+      }
+      if (!matched) {
+        if (allowRetry) retryTimer = window.setTimeout(() => locateAndHighlight(false), 80);
+        return;
+      }
+      const container = matched.closest<HTMLElement>(
+        ".preference-toggle, .field, .settings-row, .settings-card, .section-heading",
+      ) ?? matched;
+      container.scrollIntoView({
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
+        block: "center",
+      });
+      container.classList.remove("settings-search-highlight");
+      void container.offsetWidth;
+      container.classList.add("settings-search-highlight");
+      highlighted = container;
+      clearTimer = window.setTimeout(() => {
+        container.classList.remove("settings-search-highlight");
+      }, 1600);
+    };
+
+    const frame = window.requestAnimationFrame(() => locateAndHighlight(true));
+    return () => {
+      window.cancelAnimationFrame(frame);
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      if (clearTimer !== undefined) window.clearTimeout(clearTimer);
+      highlighted?.classList.remove("settings-search-highlight");
+    };
+  }, [activeCategory, navigationTarget]);
   const apiProfileCatalog = useApiProfileCatalog();
   const draftController = useSettingsDraft(settings, onSave);
   const desktop = useDesktopPreferences();

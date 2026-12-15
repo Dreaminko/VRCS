@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
 import { Copy, Minus, Square, X } from "lucide-react";
 
-export function WindowChrome() {
+export function WindowChrome({ center }: { center?: ReactNode }) {
   const { t } = useTranslation();
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -63,14 +63,23 @@ export function WindowChrome() {
   };
 
   return (
-    <header className="window-chrome" data-maximized={isMaximized} data-tauri-drag-region aria-label={t("window.controls")}>
+    <header
+      className={`window-chrome${center ? " window-chrome-has-center" : ""}`}
+      data-maximized={isMaximized}
+      data-tauri-drag-region
+      aria-label={t("window.controls")}
+    >
       <div className="window-drag-region" data-tauri-drag-region />
-      <div className="window-actions">
-        <button type="button" aria-label={t("window.minimize")} data-tooltip={t("window.minimizeShort")} onClick={() => void runWindowAction("minimize")}><Minus size={15} strokeWidth={1.8} /></button>
-        <button type="button" aria-label={t("window.maximize")} data-tooltip={t("window.maximizeShort")} onClick={() => void runWindowAction("maximize")}>
-          {isMaximized ? <Copy size={12} strokeWidth={1.7} /> : <Square size={12} strokeWidth={1.7} />}
-        </button>
-        <button className="window-close" type="button" aria-label={t("window.close")} data-tooltip={t("common.close")} onClick={() => void runWindowAction("close")}><X size={15} strokeWidth={1.8} /></button>
+      {center && <div className="window-chrome-center">{center}</div>}
+      <div className="window-chrome-right" data-tauri-drag-region>
+        {center && <div className="window-drag-region" data-tauri-drag-region />}
+        <div className="window-actions">
+          <button type="button" aria-label={t("window.minimize")} data-tooltip={t("window.minimizeShort")} onClick={() => void runWindowAction("minimize")}><Minus size={15} strokeWidth={1.8} /></button>
+          <button type="button" aria-label={t("window.maximize")} data-tooltip={t("window.maximizeShort")} onClick={() => void runWindowAction("maximize")}>
+            {isMaximized ? <Copy size={12} strokeWidth={1.7} /> : <Square size={12} strokeWidth={1.7} />}
+          </button>
+          <button className="window-close" type="button" aria-label={t("window.close")} data-tooltip={t("common.close")} onClick={() => void runWindowAction("close")}><X size={15} strokeWidth={1.8} /></button>
+        </div>
       </div>
     </header>
   );

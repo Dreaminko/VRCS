@@ -21,6 +21,10 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
   border-radius: var(--radius-sm);
   background: var(--canvas);
 }
+.app-shell:has(.window-chrome-has-center) {
+  --window-chrome-height: 54px;
+  grid-template-rows: minmax(0, 1fr);
+}
 .app-shell[hidden] {
   display: none;
 }
@@ -45,8 +49,75 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
   background: var(--canvas);
   user-select: none;
 }
-.window-drag-region { flex: 1; }
-.window-actions { display: flex; padding: 4px 6px 4px 0; }
+.window-chrome.window-chrome-has-center {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 100;
+  display: grid;
+  height: var(--window-chrome-height, 54px);
+  grid-template-columns: minmax(128px, 1fr) minmax(0, 480px) minmax(128px, 1fr);
+  align-items: stretch;
+  background: transparent;
+  pointer-events: none;
+}
+.window-chrome.window-chrome-has-center::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 -22px 0;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--canvas) 78%, transparent) 0%,
+    color-mix(in srgb, var(--canvas) 44%, transparent) 58%,
+    transparent 100%
+  );
+  backdrop-filter: blur(14px) saturate(1.08);
+  -webkit-backdrop-filter: blur(14px) saturate(1.08);
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    rgba(0, 0, 0, 0.9) 50%,
+    rgba(0, 0, 0, 0.35) 78%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    rgba(0, 0, 0, 0.9) 50%,
+    rgba(0, 0, 0, 0.35) 78%,
+    transparent 100%
+  );
+  content: "";
+  pointer-events: none;
+}
+.window-chrome.window-chrome-has-center .window-drag-region,
+.window-chrome.window-chrome-has-center .window-chrome-center > *,
+.window-chrome.window-chrome-has-center .window-actions {
+  pointer-events: auto;
+}
+.window-chrome.window-chrome-has-center .window-chrome-center,
+.window-chrome.window-chrome-has-center .window-chrome-right {
+  pointer-events: none;
+}
+.window-drag-region { flex: 1; min-width: 16px; height: 100%; }
+.window-chrome-center {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 10px 6px;
+}
+.window-chrome-right {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  align-items: stretch;
+  justify-content: flex-end;
+}
+.window-actions { display: flex; flex: 0 0 auto; align-items: flex-start; padding: 4px 6px 4px 0; }
+.window-chrome-has-center .window-actions {
+  align-items: center;
+  padding: 12px 10px 6px 0;
+}
 .window-actions button {
   display: grid;
   width: 38px;
@@ -150,5 +221,24 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
 .workspace-settings {
   padding-top: 24px;
   padding-bottom: 148px;
+}
+
+.app-shell:has(.window-chrome-has-center) .conversation-sidebar {
+  margin-top: calc(var(--window-chrome-height, 54px) + 6px);
+}
+.app-shell:has(.window-chrome-has-center) .live-toolbar {
+  padding-top: calc(var(--window-chrome-height, 54px) + 6px);
+}
+.app-shell:has(.window-chrome-has-center) .workspace-live {
+  padding-top: calc(var(--window-chrome-height, 54px) + 12px);
+}
+.app-shell:has(.window-chrome-has-center) .live-toolbar + .app-scroll-region > .workspace-live {
+  padding-top: calc(var(--window-chrome-height, 54px) + 70px);
+}
+.app-shell:has(.window-chrome-has-center) .workspace-settings {
+  padding-top: calc(var(--window-chrome-height, 54px) + 18px);
+}
+.app-shell:has(.window-chrome-has-center) .workspace-learning {
+  padding-top: calc(var(--window-chrome-height, 54px) + 14px);
 }
 

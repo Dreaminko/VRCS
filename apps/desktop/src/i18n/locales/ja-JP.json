@@ -2953,6 +2953,73 @@
         "invalid_shortcut": "無効なショートカットです。Ctrl+Alt+O などを指定してください。",
         "shortcut_conflict": "このショートカットは使用中です。別の組み合わせを選択してください。"
       }
+    },
+    "globalSearch": {
+      "title": "グローバル検索",
+      "openLabel": "グローバル検索を開く（{{shortcut}}）",
+      "triggerPlaceholder": "字幕、会話、学習、設定を検索…",
+      "inputPlaceholder": "字幕、会話、学習アイテム、辞書、設定を検索…",
+      "tabsLabel": "検索カテゴリ",
+      "tabs": {
+        "all": "すべて",
+        "subtitles": "字幕",
+        "conversations": "会話",
+        "learning": "学習",
+        "dictionary": "辞書",
+        "settings": "設定"
+      },
+      "filters": {
+        "toggle": "字幕フィルターを切り替える",
+        "label": "フィルター",
+        "currentConversation": "現在の会話のみ",
+        "source": "音源",
+        "allSources": "すべての音源",
+        "speaker": "話者",
+        "allSpeakers": "すべての話者",
+        "language": "言語",
+        "allLanguages": "すべての言語",
+        "matchIn": "検索対象",
+        "dateRange": "期間",
+        "sort": "並び順",
+        "reset": "リセット"
+      },
+      "sources": {
+        "speaker": "相手の音声",
+        "microphone": "マイク",
+        "chatbox": "Chatbox 送信",
+        "vrchat_chatbox": "他のプレイヤーの Chatbox",
+        "world": "ワールド移動"
+      },
+      "matchIn": {
+        "all": "原文と翻訳",
+        "original": "原文のみ",
+        "translation": "翻訳のみ"
+      },
+      "date": {
+        "all": "全期間",
+        "today": "今日",
+        "week": "過去 7 日間",
+        "month": "過去 30 日間"
+      },
+      "sort": {
+        "relevance": "関連度順",
+        "newest": "新しい順",
+        "oldest": "古い順"
+      },
+      "viewAll": "すべて表示",
+      "viewAllCount": "すべて表示（{{count}}）",
+      "copy": "コピー",
+      "copied": "コピーしました",
+      "quickAction": "操作",
+      "emptyPrompt": {
+        "all": "キーワードを入力して検索を開始",
+        "subtitles": "キーワードを入力するかフィルターを指定して字幕を検索",
+        "conversations": "キーワードを入力して会話タイトルを検索",
+        "learning": "キーワードを入力して学習アイテムを検索",
+        "dictionary": "単語を入力してローカル辞書を検索",
+        "settings": "キーワードを入力して設定を検索"
+      },
+      "footerShortcuts": "↑↓ 移動 · Enter 開く · Tab タブ切替 · Esc 閉じる"
     }
   }
 }

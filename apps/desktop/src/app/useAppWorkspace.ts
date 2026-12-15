@@ -89,7 +89,6 @@ export function useAppWorkspace({
     conversationCatalogEvent: subtitles.conversationCatalogEvent,
     openConversation: subtitles.openConversation,
     openConversationAt: subtitles.openConversationAt,
-    page,
     hasOlderSubtitles: subtitles.hasOlder,
     reportError: runtime.reportError,
     clearErrorFrom: runtime.clearErrorFrom,

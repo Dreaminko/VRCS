@@ -13,6 +13,7 @@
 @import "./dictionary.css";
 @import "./components/selection-tools.css";
 @import "./components/confirm-dialog.css";
+@import "./components/global-search.css";
 @import "./responsive/tablet-layout.css";
 @import "./responsive/tablet-settings.css";
 @import "./responsive/compact-translation.css";

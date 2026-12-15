@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { Page } from "../app/app-types";
 import { normalizeConversationTitle } from "./conversation-state";
 import { normalizeConversationSidebarWidth } from "./conversation-sidebar-width";
 import {
@@ -11,7 +10,6 @@ import {
 import type { ConversationCatalogEvent } from "../subtitles/subtitle-stream";
 import type { Subtitle } from "../subtitles/types";
 import { useConversationCatalog } from "./useConversationCatalog";
-import { useConversationSearch } from "./useConversationSearch";
 
 const SIDEBAR_OPEN_KEY = "vrcs.conversation-sidebar-open";
 const SIDEBAR_WIDTH_KEY = "vrcs.conversation-sidebar-width";
@@ -28,7 +26,6 @@ export function useConversationWorkspace({
   conversationCatalogEvent,
   openConversation,
   openConversationAt,
-  page,
   hasOlderSubtitles,
   reportError,
   clearErrorFrom,
@@ -39,7 +36,6 @@ export function useConversationWorkspace({
   conversationCatalogEvent: ConversationCatalogEvent | null;
   openConversation: (conversationId: string | null) => Promise<void>;
   openConversationAt: (conversationId: string, subtitleId: number) => Promise<void>;
-  page: Page;
   hasOlderSubtitles: boolean;
   reportError: (reason: unknown, fallbackKey: string, source?: string) => void;
   clearErrorFrom: (source: string) => void;
@@ -49,8 +45,6 @@ export function useConversationWorkspace({
     () => localStorage.getItem(SIDEBAR_OPEN_KEY) !== "false",
   );
   const [sidebarWidth, setSidebarWidth] = useState(initialSidebarWidth);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const search = useConversationSearch(coreReady && page === "live");
   const catalogState = useConversationCatalog({
     coreReady,
     conversationCatalogEvent,
@@ -81,22 +75,6 @@ export function useConversationWorkspace({
     openedConversationId !== null && hasOlderSubtitles,
   );
 
-  const focusSearch = useCallback(() => {
-    setSidebarOpen(true);
-    window.requestAnimationFrame(() => searchInputRef.current?.focus());
-  }, []);
-
-  useEffect(() => {
-    if (page !== "live") return;
-    const handleShortcut = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLocaleLowerCase() !== "f") return;
-      event.preventDefault();
-      focusSearch();
-    };
-    window.addEventListener("keydown", handleShortcut);
-    return () => window.removeEventListener("keydown", handleShortcut);
-  }, [focusSearch, page]);
-
   useEffect(() => {
     localStorage.setItem(SIDEBAR_OPEN_KEY, String(sidebarOpen));
   }, [sidebarOpen]);
@@ -124,12 +102,6 @@ export function useConversationWorkspace({
     });
   }, [catalogState.updateConversation]);
 
-  const searchState = useMemo(() => ({
-    ...search,
-    inputRef: searchInputRef,
-    focus: focusSearch,
-  }), [focusSearch, search]);
-
   return {
     conversations,
     activeConversation,
@@ -149,6 +121,5 @@ export function useConversationWorkspace({
     deleteConversation: catalogState.deleteConversation,
     generateTitle: catalogState.generateTitle,
     selectedConversationHasOlder,
-    search: searchState,
   };
 }

@@ -2953,6 +2953,73 @@
         "invalid_shortcut": "快速鍵無效，請使用 Ctrl+Alt+O 等組合。",
         "shortcut_conflict": "快速鍵已被佔用，請選擇其他組合。"
       }
+    },
+    "globalSearch": {
+      "title": "全域搜尋",
+      "openLabel": "開啟全域搜尋（{{shortcut}}）",
+      "triggerPlaceholder": "搜尋字幕、對話、學習或設定…",
+      "inputPlaceholder": "搜尋字幕、對話、學習項目、詞典或設定…",
+      "tabsLabel": "搜尋範圍",
+      "tabs": {
+        "all": "全部",
+        "subtitles": "字幕",
+        "conversations": "對話",
+        "learning": "學習",
+        "dictionary": "詞典",
+        "settings": "設定"
+      },
+      "filters": {
+        "toggle": "展開或收合字幕篩選",
+        "label": "篩選",
+        "currentConversation": "僅目前對話",
+        "source": "音訊來源",
+        "allSources": "全部來源",
+        "speaker": "說話者",
+        "allSpeakers": "全部說話者",
+        "language": "語言",
+        "allLanguages": "全部語言",
+        "matchIn": "比對欄位",
+        "dateRange": "時間範圍",
+        "sort": "排序",
+        "reset": "重設"
+      },
+      "sources": {
+        "speaker": "對方語音",
+        "microphone": "麥克風",
+        "chatbox": "Chatbox 傳送",
+        "vrchat_chatbox": "他人 Chatbox",
+        "world": "世界切換"
+      },
+      "matchIn": {
+        "all": "原文與譯文",
+        "original": "僅原文",
+        "translation": "僅譯文"
+      },
+      "date": {
+        "all": "全部時間",
+        "today": "今天",
+        "week": "近 7 天",
+        "month": "近 30 天"
+      },
+      "sort": {
+        "relevance": "相關性優先",
+        "newest": "最新優先",
+        "oldest": "最舊優先"
+      },
+      "viewAll": "檢視全部",
+      "viewAllCount": "檢視全部（{{count}}）",
+      "copy": "複製",
+      "copied": "已複製",
+      "quickAction": "快速動作",
+      "emptyPrompt": {
+        "all": "輸入關鍵字以開始搜尋",
+        "subtitles": "輸入關鍵字或使用篩選條件搜尋字幕",
+        "conversations": "輸入關鍵字以搜尋對話標題",
+        "learning": "輸入關鍵字以搜尋學習項目",
+        "dictionary": "輸入詞語以查詢本地詞典",
+        "settings": "輸入關鍵字以搜尋設定項目"
+      },
+      "footerShortcuts": "↑↓ 選擇 · Enter 開啟 · Tab 切換分類 · Esc 關閉"
     }
   }
 }

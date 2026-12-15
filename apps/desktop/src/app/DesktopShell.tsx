@@ -26,6 +26,12 @@ import {
 } from "../settings/translation/translation-readiness";
 import { BottomDock } from "../shell/BottomDock";
 import { WindowChrome } from "../shell/WindowChrome";
+import { GlobalSearch } from "../search/GlobalSearch";
+import { useGlobalSearch } from "../search/useGlobalSearch";
+import type { QuickActionId } from "../search/types";
+import { learningApi } from "../learning/api";
+import type { DictionaryEntry } from "../dictionary/types";
+import type { LearningItem } from "../learning/types";
 import { LiveView, TopStatus } from "../subtitles/components/SubtitleViews";
 import { RuntimeUpdateNotice } from "../updates/RuntimeUpdateNotice";
 import { UpdateNotice } from "../updates/UpdateNotice";
@@ -186,6 +192,7 @@ export function DesktopShell({
   const [settingsNavigation, setSettingsNavigation] = useState<{
     category: SettingsCategory;
     apiTab?: ApiSettingsTab;
+    highlightText?: string;
     token: number;
   } | null>(null);
   const openVision = useCallback(() => {
@@ -302,6 +309,84 @@ export function DesktopShell({
     chatbox.close();
     requestAnimationFrame(() => chatboxButtonRef.current?.focus());
   }, [chatbox.close]);
+
+  const globalSearch = useGlobalSearch({
+    enabled: !hidden,
+    coreReady: runtime.ready,
+    page,
+    learningAvailable: Boolean(features?.learning),
+    conversations: conversations.conversations,
+    selectedConversationId: conversations.selectedConversation?.id,
+    features,
+  });
+
+  const handleGlobalOpenConversation = useCallback((conversationId: string) => {
+    setPage("live");
+    selectConversation(conversationId);
+  }, [selectConversation, setPage]);
+
+  const handleGlobalOpenSubtitle = useCallback((conversationId: string, subtitleId: number) => {
+    setPage("live");
+    selectConversationAt(conversationId, subtitleId);
+  }, [selectConversationAt, setPage]);
+
+  const handleGlobalOpenLearning = useCallback((item: LearningItem) => {
+    selection.clear();
+    learning.actions.openLearningItem(item.id, item);
+  }, [learning.actions, selection]);
+
+  const handleGlobalOpenSettings = useCallback((
+    category: SettingsCategory,
+    apiTab?: ApiSettingsTab,
+    highlightText?: string,
+  ) => {
+    selection.clear();
+    setSettingsInitialCategory(category);
+    setSettingsNavigation((current) => ({
+      category,
+      apiTab,
+      highlightText,
+      token: (current?.token ?? 0) + 1,
+    }));
+    setPage("settings");
+  }, [selection, setPage, setSettingsInitialCategory]);
+
+  const handleGlobalQuickAction = useCallback((action: QuickActionId) => {
+    if (action === "newConversation") {
+      setPage("live");
+      void createConversation();
+      return;
+    }
+    if (action === "toggleChatbox") {
+      if (page !== "live") {
+        setPage("live");
+        openChatbox();
+      } else if (chatbox.open) {
+        closeChatbox();
+      } else {
+        openChatbox();
+      }
+      return;
+    }
+    if (action === "enterCompact") {
+      void compact.enterCompact();
+    }
+  }, [chatbox.open, closeChatbox, compact, createConversation, openChatbox, page, setPage]);
+
+  const handleCollectDictionaryEntry = useCallback(async (entry: DictionaryEntry) => {
+    const item = await learningApi.createLearningItem({
+      kind: "word",
+      source_text: entry.term,
+      working_text: entry.term,
+      selected_text: entry.term,
+      source_translation: null,
+      source_language: entry.language || null,
+      source_subtitle_ids: [],
+      dictionary_entries: [entry],
+    });
+    learning.workspace.applyItem?.(item, false);
+  }, [learning.workspace]);
+
   const chatboxVisible = !hidden && page === "live" && chatbox.open;
   const chatboxPresence = useAnimatedPresence(chatboxVisible, hidden || page !== "live" ? 0 : 130);
   const chatboxMounted = !hidden && page === "live" && chatboxPresence.mounted;
@@ -322,7 +407,24 @@ export function DesktopShell({
         "--conversation-sidebar-width": `${conversations.sidebarWidth}px`,
       } as CSSProperties}
     >
-      {!hidden && <WindowChrome />}
+      {!hidden && (
+        <WindowChrome
+          center={
+            <GlobalSearch
+              search={globalSearch}
+              conversations={conversations.conversations}
+              selectedConversationId={conversations.selectedConversation?.id}
+              learningAvailable={Boolean(features?.learning)}
+              onSelectConversation={handleGlobalOpenConversation}
+              onSelectSubtitle={handleGlobalOpenSubtitle}
+              onSelectLearningItem={handleGlobalOpenLearning}
+              onSelectSettings={handleGlobalOpenSettings}
+              onQuickAction={handleGlobalQuickAction}
+              onCollectDictionaryEntry={features?.learning ? handleCollectDictionaryEntry : undefined}
+            />
+          }
+        />
+      )}
       <div className="app-body">
         {page === "live" && (
           <ConversationSidebar
@@ -344,9 +446,6 @@ export function DesktopShell({
             onGenerateTitle={conversations.generateTitle}
             titleConfigured={titleConfigured}
             onOpenTitleSettings={openTitleSettings}
-            onSelectAt={selectConversationAt}
-            onFocusSearch={conversations.search.focus}
-            search={conversations.search}
           />
         )}
         {page === "live" && conversations.sidebarOpen && (
