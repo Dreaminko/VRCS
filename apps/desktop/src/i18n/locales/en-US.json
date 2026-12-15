@@ -20,22 +20,22 @@
       "vr_unavailable": "Linux VR subtitles and controller input are not implemented yet. Desktop subtitles remain available.",
       "vr": {
         "runtime_arch_unverified": "This ARM64 build does not include a verified native VR backend.",
-        "scene_capture_unavailable": "VR scene capture for OCR and visual questions is not available on Linux yet. Subtitles, wrist overlays, Dashboard and controller input remain available."
+        "scene_capture_unavailable": "VR scene capture for OCR and Visual Q&A is not available on Linux yet. Subtitles, wrist overlays, Dashboard, and controller input remain available."
       },
-      "screenshot_unavailable": "Authorized desktop capture is not implemented for this platform yet. OCR and visual-assistant capture are unavailable.",
-      "window_stacking_unavailable": "This session cannot guarantee always-on-top windows. Compact subtitles use a normal window.",
+      "screenshot_unavailable": "Authorized desktop capture is not supported on this platform yet. Desktop screenshot shortcuts for OCR and Visual Q&A are unavailable.",
+      "window_stacking_unavailable": "This session cannot guarantee always-on-top windows. Floating subtitles use a normal window.",
       "shortcuts_unavailable": "System-wide shortcuts are unavailable in this session. Use application buttons instead.",
       "manual_updates": "This Linux build does not use in-app updates. Install upgrades through the package manager or a downloaded package.",
       "capture_unavailable": "The selected capture source is unavailable on this platform. Your settings are preserved."
     },
     "wristReader": {
-      "visionTitle": "Visual assistant",
+      "visionTitle": "Visual Q&A",
       "ocrTitle": "OCR",
       "ocrAdditional": "OCR · Additional text",
       "question": "Question",
       "answer": "Answer",
       "source": "Source",
-      "end": "End",
+      "end": "End of text",
       "previousBlock": "Previous text",
       "nextBlock": "Next text",
       "previousPage": "Previous",
@@ -112,7 +112,7 @@
       "live": "Live subtitles",
       "learning": "Learning workspace",
       "settings": "Settings",
-      "compact": "Subtitle mode",
+      "compact": "Floating subtitles",
       "chatbox": "Chatbox message"
     },
     "chatbox": {
@@ -162,8 +162,8 @@
       "sending": "Sending…",
       "outputDisabled": "Enable OSC or UniText in Settings before sending.",
       "errors": {
-        "translate": "We couldn't translate this message.",
-        "send": "We couldn't send the Chatbox message."
+        "translate": "Could not translate this message. Check your translation settings and connection, then try again.",
+        "send": "Could not send the Chatbox message. Make sure VRChat is running and OSC or UniText is enabled."
       }
     },
     "capture": {
@@ -208,17 +208,17 @@
       "restore": "Restore full window",
       "subtitleFontSize": "Subtitle size",
       "subtitleFontSizeCurrent": "Subtitle size: {{size}} px",
-      "compactLocked": "Subtitles locked · {{shortcut}} to unlock",
-      "compactUnlocked": "Lock subtitle window ({{shortcut}})",
+      "compactLocked": "Floating subtitles locked · Press {{shortcut}} to unlock",
+      "compactUnlocked": "Lock floating subtitles · {{shortcut}}",
       "backgroundOpacity": "Background opacity",
       "backgroundOpacityCurrent": "Background opacity: {{percent}}%",
-      "subtitleOnlyMode": "Switch to subtitle-only mode",
-      "backgroundMode": "Switch to background mode",
+      "subtitleOnlyMode": "Hide subtitle background",
+      "backgroundMode": "Show subtitle background",
       "compactModeScroll": "Switch to scrolling subtitles",
-      "compactModeFixed": "Switch to fixed-player subtitles",
+      "compactModeFixed": "Switch to per-player slots",
       "alwaysOnTopEnable": "Keep window on top",
       "alwaysOnTopDisable": "Disable always on top",
-      "resize": "Drag to resize the subtitle window",
+      "resize": "Drag to resize floating subtitles",
       "close": "Close window"
     },
     "status": {
@@ -226,7 +226,7 @@
       "label": "Status",
       "engine": "Engine",
       "transcribing": "Transcribing",
-      "microphonePaused": "Transcribing; microphone paused while VRChat is muted",
+      "microphonePaused": "Transcribing, microphone paused while VRChat is muted",
       "waiting": "Waiting",
       "stopped": "Stopped",
       "vrchat": "VRChat send",
@@ -250,7 +250,7 @@
       "vrchatSendDisabled": "Off",
       "vrchatSendChecking": "Checking",
       "vrchatSendError": "Error",
-      "muteUnknown": "Mute unknown",
+      "muteUnknown": "Mute status unknown",
       "vrchatSendDiscovering": "Discovering",
       "vrchatSendNotDetected": "Not detected",
       "connection": {
@@ -269,7 +269,7 @@
           "blocked": "System preparation needs attention",
           "failed": "System preparation failed",
           "desktop": "Complete the required steps on the desktop.",
-          "paging": "Preparing memory pages; the game may pause briefly",
+          "paging": "Preparing memory pages, the game may pause briefly",
           "scanning": "Scanning for the voice key",
           "verifying": "Verifying the voice key",
           "ready": "Voice key acquired",
@@ -288,9 +288,9 @@
         "privacyConsent": "Inform all participants, obtain their consent and follow applicable privacy requirements. Do not use this feature for nonconsensual monitoring, harassment or infringement.",
         "disclaimerTitle": "Experimental feature disclaimer",
         "disclaimer": "This experimental feature is provided as is, without guarantees of accuracy, stability or fitness. Packets, names or recognition results may be missing or incorrect. To the extent permitted by applicable law, developers are not liable for account penalties, data loss, system instability or other losses arising from its use. Follow the terms and licenses of third-party services and resources. If you disagree, cancel and stop using this feature.",
-        "countdown": "Please read; continue in {{seconds}} seconds",
+        "countdown": "Please read carefully — continue in {{seconds}} seconds",
         "ready": "Continue only after reviewing the information above.",
-        "confirm": "I understand; continue",
+        "confirm": "I understand, continue",
         "elevationCancelled": "Windows administrator authorization was cancelled. The requested operation did not continue.",
         "termsTitle": "Service terms and account risks",
         "terms": "Capturing, decrypting or processing VRChat voice and room traffic may violate VRChat terms of service and may lead to account restrictions or bans. Review the applicable rules and decide whether to accept these risks.",
@@ -311,9 +311,9 @@
           "privacyConsent": "Inform all participants, obtain their consent and follow applicable privacy requirements. Do not use this feature for nonconsensual monitoring, harassment or infringement.",
           "disclaimerTitle": "Experimental feature disclaimer",
           "disclaimer": "Linux network capture is an experimental adaptation provided as is, without guarantees of accuracy, stability, compatibility or fitness. Authorization failures, dropped packets, delays, missing names or recognition errors may occur due to system configuration, security policies or game updates. To the extent permitted by applicable law, developers are not liable for account penalties, data loss, system instability or other losses arising from its use. Follow the terms and licenses of third-party services and resources. If you disagree, cancel and stop using this feature.",
-          "countdown": "Please read; continue in {{seconds}} seconds",
+          "countdown": "Please read carefully — continue in {{seconds}} seconds",
           "ready": "Continue only after reviewing the information above.",
-          "confirm": "I understand; continue"
+          "confirm": "I understand, continue"
         }
       },
       "vrchat": {
@@ -408,15 +408,15 @@
         "proximityOff": "Off",
         "proximityRadius": "Recognition distance",
         "viewPriority": "Prioritize players in view (experimental)",
-        "viewAngle": "Horizontal view",
-        "viewWaiting": "Waiting for view data; players currently run at normal priority.",
-        "sourceMode": "Player sources",
+        "viewAngle": "Horizontal field of view",
+        "viewWaiting": "Waiting for view data. Players currently run at normal priority.",
+        "sourceMode": "Transcribe players",
         "sourceModeEveryone": "Everyone",
-        "sourceModeAllowlist": "Allowlist",
+        "sourceModeAllowlist": "Allowlist only",
         "distance": "{{distance}} m",
         "distanceUnknown": "Distance unavailable",
         "outOfRange": "Out of range",
-        "voiceLocked": "Hidden record · voice locked",
+        "voiceLocked": "Hidden · voice capture paused",
         "chatboxLabel": "Chatbox",
         "voiceLabel": "Voice",
         "languages": "Hidden original languages",
@@ -434,15 +434,16 @@
         "unhideToEnableVoice": "Unhide {{name}} before resuming voice capture",
         "show": "Show",
         "hide": "Hide",
-        "disableChatbox": "Stop chatbox capture for {{name}}",
-        "enableChatbox": "Resume chatbox capture for {{name}}",
+        "disableChatbox": "Disable {{name}}'s Chatbox capture",
+        "enableChatbox": "Enable {{name}}'s Chatbox capture",
         "disableVoice": "Stop voice capture for {{name}}",
         "enableVoice": "Resume voice capture for {{name}}",
         "current": "Current world",
         "history": "Historical track",
-        "unidentified": "Other party without a track label",
+        "unidentified": "Unidentified speaker",
         "filteredEmpty": "No records match the current filters.",
-        "namePending": "Some tracks do not have player names yet. Keep capture running, then enter another world or reload the current world. Names will update automatically when received."
+        "namePending": "Some tracks do not have player names yet. Keep capture running, then enter another world or reload the current world. Names will update automatically when received.",
+        "clearHiddenLanguages": "Show all languages"
       },
       "speakerOther": "Others · system audio",
       "returnToBottom": "Return to the latest subtitle",
@@ -475,7 +476,7 @@
         "closeAnalysis": "Close analysis result",
         "openFullAnalysis": "View full analysis in learning workspace",
         "sendWordsToAnki": "Send to Anki ({{count}})",
-        "sentWordsToAnki": "Added {{count}} card(s) to Anki"
+        "sentWordsToAnki": "Added {{count}} Anki cards"
       }
     },
     "learning": {
@@ -509,7 +510,8 @@
           "all": "All sources",
           "speaker": "System audio",
           "microphone": "Microphone",
-          "chatbox": "Chatbox"
+          "chatbox": "Chatbox",
+          "vrchat_chatbox": "VRChat Chatbox"
         },
         "conversationCount": "{{count}} subtitles",
         "selected": "{{count}} subtitles selected",
@@ -546,7 +548,7 @@
         "archive": "Archive",
         "restore": "Restore",
         "delete": "Delete",
-        "deleteConfirm": "Delete this learning item and its analysis and draft? Source subtitles are not deleted.",
+        "deleteConfirm": "Delete this learning item along with its analysis and card draft? Your original subtitles will not be affected.",
         "more": "More actions"
       },
       "detail": {
@@ -563,7 +565,7 @@
         "correctionHint": "Corrections are used for analysis and cards. The collected original is kept.",
         "moreDefinitions": "More dictionary definitions",
         "saveWorkingText": "Save changes",
-        "sourceTranslation": "Translation at collection",
+        "sourceTranslation": "Saved translation",
         "swapWithTranslation": "Study translation instead",
         "dictionarySnapshot": "Dictionary definition",
         "views": "Item views",
@@ -575,9 +577,9 @@
       },
       "settings": {
         "title": "Learning settings",
-        "description": "Configure default source/study and explanation languages and presets for AI analysis.",
+        "description": "Configure default study and explanation languages and presets for AI analysis.",
         "showOriginalSource": "Show original source after correction",
-        "showOriginalSourceDescription": "Display a collapsed read-only original capture below \"Translation at collection\" after correcting text."
+        "showOriginalSourceDescription": "Show a collapsed, read-only copy of the original subtitle below “Saved translation” after you edit the text."
       },
       "ai": {
         "title": "AI analysis",
@@ -595,9 +597,9 @@
         "setDefault": "Set {{language}} as default",
         "addLanguage": "Add language",
         "swap": "Swap",
-        "swapLanguages": "Swap source and explanation languages",
+        "swapLanguages": "Swap study and explanation languages",
         "swapLanguagesTooltip": "Swap {{speaking}} and {{explainIn}}",
-        "swapUnavailable": "Select a different source language first to swap",
+        "swapUnavailable": "Select a different study language first to swap",
         "temporaryLanguage": "Temporary",
         "followUiLanguage": "Follow app language",
         "explanationLevel": "Explanation detail",
@@ -655,12 +657,12 @@
           "fillBlank": "Fill in the blank"
         },
         "sections": {
-          "sentenceAndTranslation": "Sentence & Translation",
-          "fullTranslation": "Full Translation",
-          "correctAnswer": "Correct Answer",
-          "wordBreakdown": "Word-for-Word Breakdown",
-          "vocabularyBreakdown": "Vocabulary Breakdown",
-          "grammarSuffixNotes": "Grammar & Suffix Notes"
+          "sentenceAndTranslation": "Sentence & translation",
+          "fullTranslation": "Full translation",
+          "correctAnswer": "Correct answer",
+          "wordBreakdown": "Word-for-word breakdown",
+          "vocabularyBreakdown": "Vocabulary breakdown",
+          "grammarSuffixNotes": "Grammar & suffix notes"
         },
         "fillBlank": {
           "learningSentence": "Learning · {{language}}",
@@ -679,7 +681,7 @@
           "pendingNativeLabel": "Selected Native words (will align on generate)",
           "nativePlaceholder": "Optional: type or paste a native translation…",
           "noAiHint": "Configure an AI model in Settings for cross-lingual word clicking, matching-conjugation distractors, and grammar notes. Basic multi-blank cards still work offline.",
-          "empty": "Select word(s) above, then generate your Fill-in-the-Blank card."
+          "empty": "Select one or more words above to generate a fill-in-the-blank card."
         },
         "appendAnalysis": "Append AI analysis",
         "appendedBack": "Appended to back using your card template. Edit or trim below.",
@@ -709,7 +711,7 @@
           "newType": "New card type",
           "defaultCustomName": "Custom card {{index}}",
           "customName": "Card type name",
-          "deleteCustomConfirm": "Delete custom card \"{{name}}\"? This cannot be undone.",
+          "deleteCustomConfirm": "Delete custom card “{{name}}”? This cannot be undone.",
           "basePrompt": "Front prompt source",
           "availableBlocks": "Available blocks",
           "allPlaced": "All blocks are placed on the card.",
@@ -735,7 +737,7 @@
             "meaning": "1. to eat",
             "source_sentence": "猫が魚を食べてます。",
             "sentence_translation": "The cat is eating fish.",
-            "contextual_meaning": "Means \"is eating\" in this context.",
+            "contextual_meaning": "Means “is eating” in this context.",
             "summary": "Casual polite progressive expression.",
             "word_facts": "- Base: 食べる · verb",
             "segments": "- 猫が (ねこが) [subject]: cat\n- 食べてます [predicate]: is eating",
@@ -773,7 +775,7 @@
       "builtIn": "Built-in dictionary",
       "dialogLabel": "Dictionary definition for {{term}}",
       "close": "Close dictionary",
-      "noDefinitions": "No definition was found in imported dictionaries.",
+      "noDefinitions": "No definitions found in your imported dictionaries.",
       "showMore": "Show {{count}} more",
       "context": "Original context",
       "learning": {
@@ -784,7 +786,7 @@
         "failed": "Could not add this word to the learning workspace."
       },
       "anki": {
-        "add": "Create Anki Card",
+        "add": "Create Anki card",
         "adding": "Adding…",
         "success": "Added to Anki",
         "retry": "Retry",
@@ -807,7 +809,7 @@
         "title": "Ask AI",
         "dialogLabel": "Ask AI about {{text}}",
         "configureTitle": "Configure AI first",
-        "configureDescription": "Choose a text-generation profile and model in Settings → API and models → Model assignments before asking a question.",
+        "configureDescription": "Select an API profile and model with text generation enabled under API and models → Model assignments before asking questions.",
         "openSettings": "Open model settings",
         "selectedText": "Selected text",
         "answer": "Answer",
@@ -850,7 +852,7 @@
       },
       "automaticChecks": "Check for updates automatically",
       "receiveNightlyUpdates": "Receive Nightly updates",
-      "nightlyDescription": "Nightly builds may be unstable.",
+      "nightlyDescription": "Get daily test builds with the latest changes, which may be unstable.",
       "checkNow": "Check now",
       "availableTitle": "{{version}} is available",
       "runtimeAvailableTitle": "llama.cpp runtime update available",
@@ -944,17 +946,17 @@
         "startFailed": "Could not start shortcut recording. Try again."
       },
       "vision": {
-        "title": "Visual question answering",
+        "title": "Visual Q&A",
         "description": "Ask questions about a captured image in desktop or VR mode.",
-        "enable": "Enable visual question answering",
+        "enable": "Enable Visual Q&A",
         "commonDescription": "Shared service settings for desktop and VR. Desktop mode does not require VR Overlay or OCR.",
         "desktopTitle": "Desktop mode",
-        "desktopEnable": "Enable desktop visual question answering",
+        "desktopEnable": "Enable desktop Visual Q&A",
         "desktopDescription": "Drag to select visible content on the desktop or in another app, including across monitors. Type or dictate a question, check the text, then send it.",
         "desktopShortcut": "Screenshot shortcut",
         "desktopShortcutHint": "If the shortcut is already in use, a registration error is shown below.",
         "openDesktop": "Open question window",
-        "vrEnable": "Enable VR visual question answering",
+        "vrEnable": "Enable VR Visual Q&A",
         "profile": "API profile",
         "noProfile": "No profile selected",
         "noProfiles": "No eligible profiles. Add or edit a profile in API and models → API profiles and enable image understanding.",
@@ -969,14 +971,14 @@
         "systemPrompt": "System prompt",
         "limits": "Capture, timeout and image limits",
         "imageTest": "Image input test",
-        "testDescription": "Send a built-in test image with the saved settings. The test does not read the current selection and can incur API charges.",
+        "testDescription": "Sends a built-in test image using your saved settings instead of your screen. Standard API charges may apply.",
         "testButton": "Test image input",
         "testing": "Testing…",
         "testFailed": "Image input test failed.",
         "wristTitle": "VR mode",
         "wristDescription": "This layout is independent of the OCR wrist panel.",
         "vrUnavailable": "Enable the VR Overlay feature to use VR mode. Desktop mode remains available.",
-        "controls": "Enter frame selection and adjust a valid frame. Hold the left trigger to capture your question. Release to finish recognition and send. If the trigger was already held before the frame appeared, release it before pressing again. Close the panel or use the cancel action to discard. Capture timeout does not send automatically.",
+        "controls": "Open frame selection and frame the area you want to ask about. Hold the left trigger to speak your question, then release to send. If you were already holding the trigger when the frame appeared, release and press it again. Close the panel or select Cancel to discard. If recording times out, your question will not be sent automatically.",
         "max_capture_seconds": "Maximum capture time (s)",
         "asr_finalize_timeout_ms": "ASR finalization timeout (ms)",
         "request_timeout_seconds": "Request timeout (s)",
@@ -1001,7 +1003,7 @@
         "learning": "Dictionary and learning",
         "anki": "Anki",
         "vrcx": "VRCX-0 integration",
-        "visual_question_answering": "Visual question answering",
+        "visual_question_answering": "Visual Q&A",
         "ocr": "OCR",
         "vr_overlay": "VR Overlay",
         "external_api": "External API",
@@ -1017,7 +1019,7 @@
         "master": "VR Overlay",
         "headset": "Headset subtitles",
         "wrist": "Wrist conversation",
-        "ocr": "VR text translation",
+        "ocr": "VR OCR",
         "hand": "Controller",
         "width": "Width",
         "opacity": "Opacity",
@@ -1047,19 +1049,19 @@
         "back": "Back",
         "preferred": "Primary",
         "masterOffBanner": "VR Overlay is off — subtitles are currently hidden.",
-        "recognitionLocked": "Managed by live service",
+        "recognitionLocked": "Controlled by live translation",
         "translationOffHint": "Translation mode is off.",
         "deletePresetTitle": "Delete language preset",
         "noPresets": "No saved presets",
-        "layoutEdit": "Layout Edit Mode",
-        "layoutEditEnter": "Edit Layout",
+        "layoutEdit": "Layout edit mode",
+        "layoutEditEnter": "Edit layout",
         "layoutEditWaiting": "Close the VR Dashboard to move & scale overlays directly",
-        "layoutEditSave": "Save & Exit",
+        "layoutEditSave": "Save & exit",
         "layoutEditCancel": "Cancel",
-        "layoutEditReset": "Reset All",
-        "layoutEditResetSelected": "Reset Item",
-        "layoutEditAutoLevel": "Auto Level",
-        "layoutEditFaceHead": "Face HMD",
+        "layoutEditReset": "Reset all",
+        "layoutEditResetSelected": "Reset item",
+        "layoutEditAutoLevel": "Keep level",
+        "layoutEditFaceHead": "Face headset",
         "layoutEditSharedWrist": "OCR / Vision shared"
       },
       "ocr": {
@@ -1092,12 +1094,12 @@
           "lowConfidence": "No readable text detected",
           "translationFailed": "Translation failed",
           "partial": "Some translations unavailable",
-          "displayUnavailable": "Results ready; display unavailable",
+          "displayUnavailable": "Results ready, display unavailable",
           "sourceDisplayed": "Original text displayed",
           "complete": "Complete · Results displayed",
           "timeoutPartial": "Timed out · Partial results displayed",
           "timeout": "Processing timed out",
-          "viewChanged": "View changed; scan again",
+          "viewChanged": "View changed. Scan again.",
           "unavailable": "OCR unavailable",
           "disabled": "OCR is disabled",
           "enableOcr": "Enable OCR in Settings to scan text",
@@ -1105,7 +1107,7 @@
           "network": "Network request failed",
           "localFailed": "Local OCR failed",
           "trackingLost": "Headset tracking unavailable",
-          "configurationChanged": "Settings changed; scan again",
+          "configurationChanged": "Settings changed. Scan again.",
           "retry": "Try scanning again"
         },
         "wristTitle": "OCR wrist panel",
@@ -1127,7 +1129,7 @@
         "displayMode": "VR result display",
         "displayModes": {
           "wrist": "Wrist panel",
-          "stereo": "Overlay display"
+          "stereo": "Overlay on original text"
         },
         "device": "Local OCR device",
         "keepLoaded": "Keep local OCR loaded while idle",
@@ -1138,7 +1140,7 @@
         "targetLanguages": "Target languages",
         "targetLanguagesHint": "Leave empty to extract source text only without translation.",
         "addTargetLanguage": "Add target language",
-        "visionStereoFallbackHint": "Without local OCR models downloaded, VR vision-model results open on the wrist reader; download them to enable in-world 3D placement.",
+        "visionStereoFallbackHint": "Without local OCR models downloaded, VR vision-model results open on the wrist panel; download them to enable in-world 3D placement.",
         "activeDevice": "Last used device: {{device}}",
         "cpuFallback": "DirectML failed. OCR has switched to CPU.",
         "modelStates": {
@@ -1155,14 +1157,14 @@
           "ready": "Ready to scan",
           "unbound": "Bind the OCR controller actions in SteamVR",
           "capturing": "Capturing",
-          "selecting": "Adjust the frame; hold the right trigger to confirm",
+          "selecting": "Adjust the frame, then hold the right trigger to confirm",
           "waiting_hands": "Move your hands away to start recognition",
           "loading_model": "Loading local models",
           "recognizing": "Recognizing locally",
           "translating": "Translating",
           "recognized": "Recognition complete",
           "visible": "Translations displayed",
-          "invalid": "View changed; scan again",
+          "invalid": "View changed. Scan again.",
           "error": "OCR unavailable",
           "no_text": "No text found",
           "low_confidence": "Text confidence is below the threshold",
@@ -1278,8 +1280,8 @@
         "sourceMicrophone": "You",
         "sourceChatbox": "Chatbox",
         "liveUpdates": "Live updates",
-        "showRecognitionPartials": "Show partial recognition",
-        "showTranslationPartials": "Show partial translations",
+        "showRecognitionPartials": "Show in-progress transcripts",
+        "showTranslationPartials": "Show in-progress translations",
         "linesPerLanguage": "Subtitle lines per language",
         "displaySeconds": "Display duration",
         "fadeSeconds": "Fade duration",
@@ -1315,16 +1317,25 @@
         "recenterDialogue": "Reset panel position",
         "emptyDialogue": "No recent content",
         "dragHint": "Point at the handle and hold grip to drag; move stick up/down to adjust distance",
-        "waitingContent": "Enabled; waiting for content",
+        "waitingContent": "Enabled, waiting for content",
         "masterOff": "Subtitle master switch is off",
         "controlBusy": "Working",
-        "controlFailed": "Action failed; try again",
-        "settings": "Settings"
+        "controlFailed": "Action failed. Try again.",
+        "settings": "Settings",
+        "errors": {
+          "openxr_loader_unavailable": "OpenXR runtime loader was not found. Make sure SteamVR or an OpenXR runtime is installed.",
+          "openxr_overlay_unsupported": "The active OpenXR runtime does not support overlays. Switch to SteamVR or use the OpenVR backend.",
+          "openxr_vulkan_unavailable": "Vulkan graphics support required by OpenXR is unavailable. Check your GPU driver or switch backends.",
+          "openxr_headset_unavailable": "No active VR headset was detected. Make sure your headset is connected and SteamVR is running.",
+          "openxr_session_ended": "The OpenXR session ended. Waiting to reconnect.",
+          "openxr_instance_lost": "Connection to the OpenXR runtime was lost. Check SteamVR and try again.",
+          "openxr_session_stalled": "The OpenXR session stopped responding. Try restarting VR Overlay."
+        }
       },
       "conversationTitles": {
         "title": "Conversation management",
         "autoGenerate": "Generate conversation titles automatically",
-        "configureFirst": "Configure the title model in API and models > Model assignments.",
+        "configureFirst": "Configure the title model in API and models → Model assignments.",
         "language": "Title language",
         "autoLanguage": "Use the main conversation language"
       },
@@ -1335,8 +1346,8 @@
           "busy": "Waiting for authorization…",
           "granted": "Global shortcuts authorized: {{shortcuts}}",
           "unavailable": "This desktop portal cannot register global shortcuts. Use the screenshot buttons instead.",
-          "disabled": "Enable desktop OCR or the desktop visual assistant before authorizing shortcuts.",
-          "conflict": "The configured shortcuts conflict. Choose different OCR and visual-assistant shortcuts.",
+          "disabled": "Enable desktop OCR or desktop Visual Q&A before authorizing shortcuts.",
+          "conflict": "The configured shortcuts conflict. Choose different OCR and Visual Q&A shortcuts.",
           "notCompleted": "Shortcut authorization was cancelled, denied, or could not finish. You can retry; screenshot buttons remain available."
         },
         "title": "System",
@@ -1355,7 +1366,7 @@
         "timeFormat24h": "24-hour",
         "reduceMotion": "Reduce motion",
         "interfaceScale": "Interface size",
-        "compactLockShortcut": "Subtitle window lock shortcut",
+        "compactLockShortcut": "Floating subtitles lock shortcut",
         "transcriptionStartBehavior": "When transcription starts",
         "continueCurrentConversation": "Continue current conversation",
         "createNewConversation": "Create a new conversation",
@@ -1366,8 +1377,8 @@
         "runOnboardingAction": "Run guide again",
         "runOnboardingStopFirst": "Stop transcription first",
         "externalApi": {
-          "title": "Third-party output API",
-          "enabled": "Enable third-party output API",
+          "title": "External API",
+          "enabled": "Enable external API",
           "host": "Listen address",
           "port": "Port",
           "requireToken": "Require token authentication",
@@ -1386,12 +1397,12 @@
           "tokenLoadFailed": "Could not load the token status.",
           "tokenSaveFailed": "Could not save the token.",
           "tokenDeleteFailed": "Could not delete the token.",
-          "statusLoadFailed": "Could not read the current External API status.",
+          "statusLoadFailed": "Could not load the external API status.",
           "runtime": {
-            "checking": "Checking the current runtime status.",
-            "disabled": "Current runtime status: disabled.",
-            "running": "Current runtime status: listening on {{address}}.",
-            "failed": "Current runtime status: unavailable, {{error}}"
+            "checking": "Checking external API status",
+            "disabled": "External API is off",
+            "running": "Listening on {{address}}",
+            "failed": "External API unavailable: {{error}}"
           }
         },
         "mcp": {
@@ -1476,11 +1487,11 @@
           "disabled": "Off",
           "manual": "Manual",
           "automatic": "Automatic",
-          "microphone": "Microphone only"
+          "microphone": "Auto-translate microphone only"
         },
         "targetLanguageSettings": "Target languages",
         "liveTranslateFirstTargetHint": "The first target language in each list is translated directly. Additional target languages use their configured translation models.",
-        "targetLanguageForOtherParty": "Translate the other party's speech into",
+        "targetLanguageForOtherParty": "Translate other players' speech into",
         "targetLanguageForSelf": "Translate my speech into",
         "backend": "Translation backend",
         "backends": {
@@ -1535,12 +1546,12 @@
         "contextSources": {
           "speaker": "Other players’ voice and Chatbox",
           "microphone": "Microphone",
-          "chatbox": "Chatbox"
+          "chatbox": "Your sent Chatbox messages"
         },
         "contextLimitsTitle": "Context limits",
         "maxMessages": "Recent messages (1–50)",
-        "maxChars": "Context character limit (200–12000)",
-        "contextPrivacyCloud": "Recent source text is sent with the current text to the cloud providers configured for these routes.",
+        "maxChars": "Context character limit: 200–12,000",
+        "contextPrivacyCloud": "Recent subtitles are sent with the current line to the cloud translation providers configured for each target language.",
         "addRoute": "Add target language",
         "moveUp": "Move up",
         "moveDown": "Move down",
@@ -1570,7 +1581,7 @@
         },
         "localGlossaryDetail": "Stored in the current VRCS settings",
         "glossaryEntryCount": "{{count}} entries",
-        "glossaryEntriesOmitted": "{{count}} more entries were omitted by the total limit",
+        "glossaryEntriesOmitted": "{{count}} entries were skipped because the total entry limit was reached.",
         "glossaryStates": {
           "disabled": "Disabled",
           "loading": "Loading status",
@@ -1627,7 +1638,7 @@
         "previewOverLimit": "Over limit",
         "previewActive": "Active",
         "importModeTitle": "Import options",
-        "importModePrompt": "Import {{count}} entries into this non-empty glossary:",
+        "importModePrompt": "This glossary already has entries. Choose how to import {{count}} new entries:",
         "importModeMergeSkip": "Merge (skip duplicates)",
         "importModeMergeOverwrite": "Merge (overwrite)",
         "importModeReplace": "Replace all",
@@ -1690,16 +1701,16 @@
       "apiManagement": {
         "title": "API access",
         "goToProfiles": "Open API profiles",
-        "securityNotice": "API keys are stored in Windows Credential Manager and are never written to the settings file. Keys from environment variables take priority.",
-        "alibabaDescription": "Shared by Qwen3 ASR and Fun-ASR",
+        "securityNotice": "API keys are stored in your system credential store and are never written to the settings file. Keys from environment variables take priority.",
+        "alibabaDescription": "Used for Qwen3 ASR, Fun-ASR, and Alibaba Cloud LLM translation",
         "openaiDescription": "Official OpenAI API for Realtime transcription and LLM translation",
         "geminiDescription": "Native Google Gemini API for speech recognition and LLM translation",
         "deeplDescription": "Used for DeepL text translation",
-        "addProfile": "Add API",
-        "editProfile": "Edit API",
+        "addProfile": "Add API profile",
+        "editProfile": "Edit API profile",
         "profileFormHint": "Names and connection details are saved in settings. API keys stay in the system credential store.",
         "profileName": "Name",
-        "profileNamePlaceholder": "Optional; defaults to the provider name",
+        "profileNamePlaceholder": "Optional, defaults to the provider name",
         "provider": "Provider",
         "providerCategories": {
           "cloudProvider": "Cloud providers",
@@ -1713,7 +1724,7 @@
           "description": "Choose which features can use this API profile.",
           "required": "Required here",
           "speech_to_text": "Speech to text",
-          "speech_to_text_description": "Transcribe microphone audio into subtitle text.",
+          "speech_to_text_description": "Transcribe speech from your microphone and other players into subtitles.",
           "text_generation": "Text generation",
           "text_generation_description": "Power general AI features such as learning analysis.",
           "text_translation": "Text translation",
@@ -1752,13 +1763,13 @@
         "workspaceIdRequired": "Required for Alibaba Cloud speech recognition.",
         "workspaceIdOptional": "Used only for Alibaba Cloud speech recognition; optional for LLM-only translation.",
         "apiKeyOptional": "Can be configured later",
-        "transcriptionActive": "Current transcription",
-        "transcriptionDefault": "Provider default",
+        "transcriptionActive": "Active for transcription",
+        "transcriptionDefault": "Default for this provider",
         "translationActive": "Used for translation",
         "builtIn": "Built-in",
-        "setActive": "Set active",
-        "setDefault": "Set provider default",
-        "emptyTitle": "No API connections yet",
+        "setActive": "Use for transcription",
+        "setDefault": "Set as provider default",
+        "emptyTitle": "No API profiles yet",
         "emptyDescription": "Add a named connection, then add more accounts for the same provider when needed.",
         "workspaceMissing": "Workspace not configured",
         "storedCredentialAvailable": "A saved key is also available in the system credential store",
@@ -1769,11 +1780,11 @@
           "protocol_compatible": "Protocol compatible",
           "mixed": "Mixed support"
         },
-        "profileCreated": "API connection added.",
-        "profileSaved": "API connection saved.",
+        "profileCreated": "API profile added.",
+        "profileSaved": "API profile saved.",
         "refreshFailed": "The page data could not be refreshed. Reopen settings to load the latest state.",
-        "profileActivated": "Set as this provider's default transcription API.",
-        "profileDeleted": "API connection deleted.",
+        "profileActivated": "Set as the default transcription API profile for this provider.",
+        "profileDeleted": "API profile deleted.",
         "credentialRemoved": "API key removed.",
         "region": "Service region",
         "apiKey": "API key",
@@ -1782,16 +1793,16 @@
         "notConfigured": "Not configured",
         "sourceEnvironment": "From an environment variable",
         "sourceCredentialManager": "Stored in system credential storage",
-        "credentialConfigured": "Configured securely; enter a new key to replace it",
+        "credentialConfigured": "Configured securely. Enter a new key to replace it.",
         "credentialSaved": "API key saved securely.",
         "testConnection": "Test connection",
         "testAsr": "Test ASR",
         "testTranslation": "Test translation",
         "connectionSucceeded": "Connection succeeded.",
-        "connectionFailed": "The connection diagnostic found compatibility problems.",
+        "connectionFailed": "Connection test failed. Check the details below.",
         "refreshModels": "Refresh models",
         "loadingModels": "Loading available models…",
-        "modelsUnavailable": "No models were returned; you can still enter a model name manually.",
+        "modelsUnavailable": "No models were returned. You can still enter a model name manually.",
         "environmentManaged": "The current key comes from an environment variable. Change or remove it outside the app.",
         "usedBy": "Linked features: {{features}}",
         "affectedFeatures": "This will disable or clear settings for: {{features}}. ",
@@ -1801,13 +1812,13 @@
           "translation": "speaker / microphone translation",
           "ocr_translation": "OCR translation",
           "language_preset": "language preset translation",
-          "vision": "visual questions",
+          "vision": "Visual Q&A",
           "vision_asr": "vision speech recognition",
           "conversation_titles": "automatic conversation titles",
-          "model_default_text": "Default text model",
-          "model_default_translation": "Default translation model",
-          "model_default_vision": "Default vision model",
-          "learning_ai": "Learning AI"
+          "model_default_text": "default text model",
+          "model_default_translation": "default translation model",
+          "model_default_vision": "default vision model",
+          "learning_ai": "learning AI"
         },
         "profileStatus": {
           "unsupported": "This provider is unavailable. You can delete this profile.",
@@ -1816,7 +1827,7 @@
         "validation": {
           "provider": "Select a provider.",
           "capabilities": "Enable at least one capability.",
-          "baseUrl": "Enter a valid HTTP / HTTPS URL without credentials, a query, or a fragment.",
+          "baseUrl": "Enter a valid HTTP or HTTPS URL without credentials, query parameters, or fragments.",
           "httpsRequired": "Remote services with Bearer authentication require HTTPS.",
           "apiKey": "Enter an API key.",
           "timeout": "The timeout must be an integer from 1000 to 120000 milliseconds.",
@@ -1827,7 +1838,7 @@
           "headerValue": "Header values must contain at most 2048 bytes and no control characters."
         },
         "testCapability": "Test capability",
-        "saveBeforeTest": "Save your changes before testing this API connection.",
+        "saveBeforeTest": "Save changes before testing this API profile.",
         "testModel": "Test model",
         "automaticModel": "Use a configured or recommended model",
         "imageModelRequired": "Enter an image-capable model name",
@@ -1856,10 +1867,10 @@
           "downloading": "Downloading",
           "verifying": "Verifying",
           "installed": "Installed",
-          "corrupt": "Incomplete or damaged; delete and download again",
+          "corrupt": "Incomplete or damaged. Delete and download again.",
           "error": "Download failed"
         },
-        "selectApiProfile": "Select an API connection",
+        "selectApiProfile": "Select an API profile",
         "cloudService": "Recognition service",
         "transports": {
           "realtime_stream": "Real-time stream",
@@ -1879,7 +1890,7 @@
         "model": "Model",
         "language": "Spoken language",
         "recognitionLanguage": "Recognition language",
-        "speakerLanguage": "Other party's speech language",
+        "speakerLanguage": "Other players' speech",
         "microphoneLanguage": "Your speech language",
         "addPreferredLanguage": "Add preferred language",
         "preferredLanguagesLimit": "Up to {{max}} preferred languages",
@@ -1913,7 +1924,8 @@
         "confirmDelete": "Delete the local {{name}} model?",
         "modelStatus": {
           "notSelected": "No model selected"
-        }
+        },
+        "dualLanguageSummary": "Other players: {{speaker}} · Your speech: {{microphone}}"
       },
       "audio": {
         "title": "Capture",
@@ -1944,7 +1956,7 @@
           "title": "VRChat per-player independent tracks (Experimental)",
           "nameHint": "To match player names, start capture before entering a world, or reload the current world.",
           "drive": "Pagefile drive",
-          "limit": "Concurrent players",
+          "limit": "Max players transcribed at once",
           "opus": "Opus library path (optional)",
           "opusAuto": "Automatically use the running VRChat installation",
           "activeTracks": "Connected player tracks: {{players}}",
@@ -1961,7 +1973,7 @@
             "waiting_game": "Waiting for VRChat to start",
             "authorizing": "Waiting for system authorization…",
             "waiting_world": "Waiting for the VRChat world to finish loading",
-            "retrying_key": "Key acquisition failed; retrying shortly"
+            "retrying_key": "Key acquisition failed, retrying shortly"
           },
           "keyStage": {
             "cached": "Reused the key from this login",
@@ -1969,7 +1981,7 @@
           },
           "keyTime": "Took {{seconds}} s",
           "unlimited": "Unlimited",
-          "visibleLimit": "Players shown at once"
+          "visibleLimit": "Max players shown on screen"
         },
         "devicesFound": "{{count}} devices found",
         "waitingScan": "Waiting for device scan",
@@ -1982,7 +1994,7 @@
         "otherVoiceLevelMeterLabel": "Current input level for other voices",
         "otherVoiceTriggerThreshold": "Other voices trigger threshold",
         "systemOutput": "System output",
-        "systemOutputDescription": "Use the default Windows output device.",
+        "systemOutputDescription": "Use your system's default output device.",
         "vrchatDescription": "Capture the output device selected by VRChat.",
         "disableOtherVoices": "Disable other voices",
         "disableOtherVoicesDescription": "Only transcribe your voice.",
@@ -1999,14 +2011,15 @@
         "levelMeterLabel": "Current microphone input level",
         "triggerThreshold": "Microphone trigger threshold",
         "defaultMicrophone": "Default microphone",
-        "defaultMicrophoneDescription": "Follow the Windows default input device.",
+        "defaultMicrophoneDescription": "Follow your system's default input device.",
         "disableMicrophone": "Disable microphone",
         "disableMicrophoneDescription": "Only transcribe other voices.",
         "deviceDescription": "{{sampleRate}} Hz · {{channels}} channels{{defaultSuffix}}",
         "defaultSuffix": " · default",
         "scanning": "Scanning devices…",
         "reselectionRequired": "Device unavailable — select again",
-        "noDevices": "No other available devices were found."
+        "noDevices": "No other available devices were found.",
+        "vrchatAudio": "VRChat audio only"
       },
       "learning": {
         "title": "Learning settings"
@@ -2034,7 +2047,7 @@
         "invalidPort": "Enter a valid port from 1 to 65535.",
         "checking": "Checking AnkiConnect…",
         "ready": "Connected and ready",
-        "needsSetup": "Connected; configuration needs attention",
+        "needsSetup": "Connected, configuration needs attention",
         "offline": "AnkiConnect is offline",
         "startHint": "Start Anki and install AnkiConnect to check the connection.",
         "address": "Address",
@@ -2055,8 +2068,8 @@
         "port": "Port",
         "portHint": "Use the port configured in VRCX-0.",
         "invalidPort": "Enter a valid port from 1 to 65535.",
-        "includeInLlmContext": "Include VRCX world data in LLM context",
-        "includeInAsrContext": "Include VRCX member names in ASR context",
+        "includeInLlmContext": "Include VRCX-0 world data in LLM context",
+        "includeInAsrContext": "Include VRCX-0 member names in speech recognition context",
         "includeInAsrContextDescription": "Only applies to speech recognition services that support context.",
         "test": "Test connection",
         "testing": "Testing…",
@@ -2097,10 +2110,10 @@
           "split": "Split into parts",
           "smartTruncate": "Smart truncate to 144 characters"
         },
-        "chunkIntervalSeconds": "Chunk interval",
+        "chunkIntervalSeconds": "Delay between split parts",
         "translationStrategies": {
           "preferredOnly": "Preferred language only",
-          "roundRobin": "Round robin",
+          "roundRobin": "Cycle through languages",
           "allLanguages": "Show all languages together"
         },
         "preserveOriginal": "Keep original text in output",
@@ -2123,10 +2136,10 @@
         }
       },
       "oscInbound": {
-        "title": "OSC Inbound Relay",
+        "title": "OSC inbound relay",
         "enable": "Enable OSC inbound relay",
         "listenPort": "Listen port",
-        "interceptChatbox": "Intercept Chatbox input",
+        "interceptChatbox": "Translate and route incoming Chatbox messages",
         "forwardUnmatched": "Forward other OSC messages",
         "statusHint": "Point other OSC apps to this listen port. Unhandled messages are forwarded to 127.0.0.1:{{port}}.",
         "outputRequiredHint": "Enable OSC output or UniText output so intercepted Chatbox messages can be delivered.",
@@ -2154,7 +2167,7 @@
         },
         "includeMicrophone": "Send my microphone subtitles",
         "includeSpeaker": "Share others' subtitles",
-        "includeSpeakerDescription": "Forward recognized speech and VRChat chatbox translations from other players to the prop.",
+        "includeSpeakerDescription": "Also display other players' speech transcripts and Chatbox translations on the prop.",
         "preserveOriginal": "Keep original text in output",
         "preserveOriginalDescription": "Show original text above translations when available.",
         "showPlayerId": "Show player ID",
@@ -2174,7 +2187,7 @@
         "clear": "Clear",
         "cleared": "Clear command queued.",
         "clearFailed": "Unable to clear the UniText prop.",
-        "statusHint": "Equips UniText on your VRChat avatar and sends via OSCQuery / UDP.",
+        "statusHint": "Equip the UniText prop on your VRChat avatar to receive subtitles via OSCQuery / UDP.",
         "status": {
           "disabled": "UniText is off",
           "discovering": "Discovering VRChat OSCQuery…",
@@ -2204,7 +2217,8 @@
         "exporting": "Exporting…",
         "exported": "The error report was exported.",
         "exportFailed": "Could not export the error report.",
-        "openFailed": "Could not open the log folder."
+        "openFailed": "Could not open the log folder.",
+        "title": "Debug"
       },
       "capture": {
         "openTranslation": "Open translation settings",
@@ -2215,7 +2229,7 @@
         "chatbox": {
           "title": "Chatbox capture",
           "enable": "Receive and translate VRChat Chatbox",
-          "translationUnavailable": "Automatic translation is off or no usable text translation profile is configured under \"Translate the other party's speech into\". Original text is still saved; manual translation remains available.",
+          "translationUnavailable": "Automatic translation is off, or no translation service is configured for other players. Original messages are still saved for manual translation.",
           "phase": {
             "authorizing": "Waiting for system authorization…",
             "waiting_game": "Waiting for VRChat to start",
@@ -2223,7 +2237,7 @@
             "waiting_traffic": "Waiting for VRChat network traffic",
             "waiting_key": "Verifying the network connection",
             "acquiring_key": "Acquiring the network key",
-            "retrying_key": "Key acquisition did not succeed; retrying shortly",
+            "retrying_key": "Key acquisition did not succeed, retrying shortly",
             "streaming": "Receiving VRChat Chatbox",
             "failed": "Chatbox reception stopped with an error"
           }
@@ -2252,7 +2266,7 @@
         "tasks": "Models by task",
         "useDefaults": "Use defaults for compatible tasks",
         "confirmDefaults": "These tasks will follow their defaults: {{tasks}}. Their current translation targets will follow the task model. Language presets and feature switches keep their current settings.",
-        "reuseTextModel": "Copy the text model",
+        "reuseTextModel": "Use default text model",
         "followingDefault": "Follow default",
         "independent": "Independent selection",
         "source": "Model source",
@@ -2263,7 +2277,7 @@
         "ocrTranslation": "OCR translation",
         "conversationTitles": "Conversation titles",
         "learningAi": "Learning AI",
-        "visionQuestions": "Visual questions",
+        "visionQuestions": "Visual Q&A",
         "ocrVision": "OCR vision recognition",
         "backends": {
           "cloud": "Cloud API",
@@ -2295,7 +2309,7 @@
         "loadAction": "Load model",
         "testSuccess": "Responded in {{ms}} ms on {{device}}: {{output}}",
         "deleteTitle": "Remove custom local model",
-        "confirmDelete": "Remove \"{{name}}\" from VRCS? Your local GGUF files on disk will not be deleted.",
+        "confirmDelete": "Remove “{{name}}” from VRCS? Your local GGUF files on disk will not be deleted.",
         "importTitle": "Import GGUF model",
         "editTitle": "Edit GGUF model",
         "referenceNote": "VRCS references your .gguf files in place without copying them. Keep the files accessible at their original paths.",
@@ -2329,7 +2343,8 @@
           "timeoutSeconds": "Request timeout (s)",
           "idleUnloadSeconds": "Idle unload (s, 0 = off)",
           "jinja": "Enable Jinja chat template",
-          "jinjaDescription": "Required for tool calling and structured chat templates embedded in GGUF."
+          "jinjaDescription": "Required for tool calling and structured chat templates embedded in GGUF.",
+          "reasoningAuto": "Auto"
         },
         "validation": {
           "modelRequired": "Choose a .gguf model file first."
@@ -2386,7 +2401,7 @@
           }
         },
         "featureCustomHint": "Turning a module off hides its pages and actions without deleting saved settings or data.",
-        "featureModeFootnote": "Changes take effect immediately. You can switch modes or toggle individual features anytime under Settings › System › Features."
+        "featureModeFootnote": "Changes take effect immediately. You can switch modes or toggle individual features anytime under Settings → System → Features."
       },
       "recognition": {
         "description": "Choose cloud recognition or run Qwen locally. Local recognition does not upload speech.",
@@ -2396,9 +2411,9 @@
         "localDescription": "Run recognition on this PC after downloading the Qwen model and runtime.",
         "cloudSetup": "Configure the recognition API",
         "apiKeyRequired": "Enter an API key",
-        "addAnother": "Add another API",
-        "addApi": "Add an API connection",
-        "addApiDescription": "The API key is stored securely in Windows Credential Manager.",
+        "addAnother": "Add another API profile",
+        "addApi": "Add API profile",
+        "addApiDescription": "The API key is stored securely in your system credential store.",
         "connectionReady": "The connection test succeeded. You can continue.",
         "testRequired": "Test the connection before continuing.",
         "downloadRequired": "Install the Qwen model and runtime before continuing."
@@ -2424,7 +2439,7 @@
         "phaseDescription": {
           "idle": "Wait for the prompt to change before you start speaking.",
           "quiet": "Do not speak while background noise is measured…",
-          "speech": "When this prompt appears, speak one complete sentence at a normal volume…",
+          "speech": "Speak one complete sentence at your normal volume…",
           "ready": "Apply the suggestion or continue adjusting manually.",
           "failed": "Move closer to the microphone and retry. Stay completely quiet first, then keep speaking after the prompt changes."
         },
@@ -2436,7 +2451,7 @@
       },
       "complete": {
         "title": "Setup is complete",
-        "description": "Recognition and audio are ready. You can start transcription from the main interface when needed.",
+        "description": "Speech recognition and audio are ready. You can start transcription anytime from the main window.",
         "recognition": "Speech recognition",
         "localReady": "The local Qwen model and runtime are ready",
         "cloudReady": "The cloud API passed its connection test",
@@ -2447,10 +2462,10 @@
         "microphoneSkipped": "Your microphone will not be captured",
         "microphoneReady": "The microphone and trigger threshold are confirmed",
         "featureMode": "Feature mode",
-        "featureModeValue": "{{mode}} — you can adjust this anytime under Settings › System › Features",
+        "featureModeValue": "{{mode}} — You can change this anytime under Settings → System → Features",
         "nextHint": "Translation, dictionaries, OSC, and Anki can be configured later under Settings.",
-        "nextHintTranslationOnly": "Translation, glossaries, and OSC can be configured later under Settings. You can switch feature modes anytime under System › Features.",
-        "finish": "Open main interface"
+        "nextHintTranslationOnly": "You can finish setting up translation, glossaries, and OSC in Settings, or turn on more features anytime under Settings → System → Features.",
+        "finish": "Start using VRCS"
       },
       "errors": {
         "finish": "The first-use setup could not be completed.",
@@ -2480,9 +2495,14 @@
         "title_timeout": "Title generation timed out. Try again.",
         "title_empty": "This conversation has no original transcript to summarize.",
         "title_invalid_output": "The model did not return a valid single-line title. Try again.",
-        "title_unavailable": "End the conversation and restore its default title before generating a title."
+        "title_unavailable": "End the conversation and restore its default title before generating a title.",
+        "catalog_failed": "Could not load the conversation list. Try again shortly.",
+        "update_failed": "Could not update this conversation. Try again.",
+        "delete_failed": "Could not delete this conversation. Try again.",
+        "subtitles_failed": "Could not load subtitles for this conversation.",
+        "subtitle_context_failed": "Could not load surrounding subtitle context."
       },
-      "unknown": "An unknown error occurred.",
+      "unknown": "Something went wrong. Try again, or export an error report in Settings → System if this keeps happening.",
       "operation": "The operation failed.",
       "chatbox": {
         "missing_original": "Enter the original message.",
@@ -2492,7 +2512,7 @@
         "invalid_language": "The language code is invalid.",
         "invalid_format": "Custom formats must contain {original} and {translation} once each.",
         "over_limit": "This message has {{count}} characters. The limit is {{limit}}.",
-        "history_store_failed": "The message was handled, but its history could not be saved.",
+        "history_store_failed": "The message was sent, but it could not be saved to history.",
         "conversation_store_failed": "The message was sent, but it could not be added to the current conversation.",
         "output_disabled": "Enable OSC or UniText in Settings before sending."
       },
@@ -2501,13 +2521,13 @@
         "blocked_vrchat_muted": "VRChat is muted, so the message was not sent.",
         "blocked_mute_unknown": "VRCS is checking the VRChat mute state. Try again shortly.",
         "queue_full": "The OSC send queue is full. Try again shortly.",
-        "send_timeout": "The OSC send timed out.",
+        "send_timeout": "Sending to VRChat OSC timed out. Make sure VRChat is running and try again.",
         "send_cancelled": "The OSC settings changed, so the send was cancelled.",
-        "send_failed": "We couldn't send to the local VRChat OSC port."
+        "send_failed": "Could not send to VRChat's OSC port. Check the IP address and port in Settings → Connections → OSC."
       },
       "unitext": {
         "disabled": "UniText prop output is disabled.",
-        "not_detected": "UniText avatar parameters were not detected on the active avatar.",
+        "not_detected": "UniText was not detected on your active avatar. Make sure your avatar includes UniText and OSC is enabled in VRChat.",
         "queue_full": "The UniText send queue is full. Try again shortly."
       },
       "apiProfiles": {
@@ -2525,8 +2545,8 @@
         "failed": "Translation failed.",
         "invalid_text": "There is no translatable text, or the text is too long.",
         "invalid_target_language": "The target language is not supported.",
-        "not_configured": "Translation has not been configured.",
-        "credential_missing": "The selected API profile has no key.",
+        "not_configured": "Translation is not set up yet. Choose a model in Settings → API and models → Model assignments.",
+        "credential_missing": "The selected API profile is missing an API key. Add one in Settings → API and models → API profiles.",
         "credential_failed": "The translation API key could not be read.",
         "unsupported_provider": "The selected provider does not support translation.",
         "unsupported_markup": "The text contains reserved PLaMo control markers.",
@@ -2536,23 +2556,25 @@
         "local_stream_interrupted": "The local PLaMo response was interrupted.",
         "local_output_truncated": "The local PLaMo output reached its limit.",
         "disabled": "Translation is disabled.",
-        "authentication_failed": "The translation service rejected the API credentials.",
+        "authentication_failed": "Your translation API key was rejected. Verify it in Settings → API and models → API profiles.",
         "rate_limited": "Too many translation requests. Try again later.",
-        "quota_exceeded": "The translation service quota has been exhausted.",
+        "quota_exceeded": "Your translation provider quota is used up. Check your account billing or switch providers.",
         "timeout": "The translation request timed out.",
         "network_failed": "The translation service could not be reached.",
         "provider_unavailable": "The translation service is temporarily unavailable.",
         "invalid_response": "The translation service returned an invalid response.",
         "request_failed": "The translation request failed.",
-        "local_download_failed": "The local PLaMo model could not be downloaded.",
-        "local_verify_failed": "The local PLaMo model failed verification.",
+        "local_download_failed": "Could not download the local PLaMo model. Check your connection or try another download source in Settings → System.",
+        "local_verify_failed": "Local PLaMo model verification failed. Try downloading again or switch the download source in Settings → System.",
         "local_delete_failed": "The local PLaMo model could not be deleted.",
         "local_storage_failed": "The local PLaMo model files could not be accessed.",
         "storage_failed": "The translation was generated but could not be saved.",
         "subtitle_load_failed": "This subtitle could not be loaded.",
         "subtitle_not_found": "This subtitle could not be found.",
         "prompt_invalid": "The translation prompt configuration is invalid.",
-        "context_load_failed": "Could not load recent source-text context."
+        "context_load_failed": "Could not load recent source-text context.",
+        "local_model_not_found": "The local PLaMo model files were not found. Download the model first.",
+        "upstream_failed": "The translation provider returned an error. Check your API profile, model name, and account quota."
       },
       "learning": {
         "load": "Could not load learning items.",
@@ -2565,19 +2587,19 @@
         "export": "Could not export the card to Anki.",
         "status": "Could not update the learning item status.",
         "delete": "Could not delete the learning item.",
-        "profiles": "Could not load AI profiles for learning.",
-        "models": "Could not load models for this AI profile. You can enter a model name manually.",
+        "profiles": "Could not load API profiles for learning.",
+        "models": "Could not load models for this API profile. You can enter a model name manually.",
         "invalid_limit": "The learning item limit is invalid.",
         "invalid_before_id": "The learning page cursor is invalid.",
         "invalid_id": "The learning item ID is invalid.",
         "invalid_request": "The learning request is invalid.",
         "storage_failed": "The learning data could not be saved.",
         "not_found": "This learning item no longer exists.",
-        "not_configured": "The selected AI profile is no longer available.",
+        "not_configured": "The selected API profile is no longer available.",
         "unsupported_provider": "The selected provider does not support learning analysis.",
-        "credential_failed": "The AI profile credential could not be read.",
-        "credential_missing": "The selected AI profile has no API key.",
-        "invalid_configuration": "The selected AI profile or model is invalid.",
+        "credential_failed": "Could not read the API profile credentials.",
+        "credential_missing": "The selected API profile has no API key. Add one in Settings → API and models → API profiles.",
+        "invalid_configuration": "The selected API profile or model is invalid.",
         "authentication_failed": "The AI service rejected the API credentials.",
         "rate_limited": "Too many learning requests. Try again later.",
         "timeout": "The learning request timed out.",
@@ -2585,14 +2607,16 @@
         "invalid_response": "The AI service returned an invalid analysis response.",
         "request_failed": "The learning request failed.",
         "draft_invalid": "The generated card draft is invalid.",
-        "draft_unavailable": "This card type cannot be generated from the current material.",
-        "draft_missing": "Create and save a card draft before exporting."
+        "draft_unavailable": "This card type cannot be created from the current item. Choose another card type or add more text.",
+        "draft_missing": "Create and save a card draft before exporting.",
+        "archived": "This learning item is archived. Restore it before editing or exporting.",
+        "conflict": "This learning item changed elsewhere. Refresh the list and try again."
       },
       "llm": {
         "reasoning_unsupported": "The selected model does not support this thinking control.",
         "reasoning_budget_invalid": "The thinking budget is invalid or leaves no tokens for the answer.",
         "reasoning_capability_unavailable": "Thinking control support could not be confirmed. Refresh models or choose application default.",
-        "authentication_failed": "The LLM service rejected the API credentials.",
+        "authentication_failed": "The AI service rejected your API key. Check it in Settings → API and models → API profiles.",
         "payment_required": "The AI service requires available credit. Check your balance and spending limit.",
         "permission_denied": "The AI service denied this request. Check model access, permissions, and content policy.",
         "rate_limited": "Too many LLM requests. Try again later.",
@@ -2604,22 +2628,23 @@
         "unsupported_provider": "The selected provider does not support LLM requests.",
         "invalid_profile": "The LLM API profile is invalid.",
         "dns_failed": "The LLM service host name could not be resolved.",
-        "connection_refused": "The LLM service refused the connection.",
+        "connection_refused": "Connection refused by the AI server. If you use a local server such as Ollama or LM Studio, make sure it is running.",
         "tls_failed": "TLS validation failed for the LLM service.",
-        "path_not_found": "The LLM API path does not exist.",
+        "path_not_found": "API endpoint not found. Check the Base URL in Settings → API and models → API profiles.",
         "models_unsupported": "The service does not support model listing.",
         "test_model_unavailable": "The API model list has no available model that matches this test capability. Refresh models and try again.",
         "model_required": "Enter an LLM model name.",
         "sse_incompatible": "The service streaming response is incompatible.",
         "invalid_request": "The LLM request is invalid.",
-        "model_not_found": "The selected LLM model was not found.",
-        "output_length_exceeded": "The LLM response exceeded the maximum allowed length."
+        "model_not_found": "The selected model was not found by the provider. Refresh the model list or choose another model.",
+        "output_length_exceeded": "The AI response hit the maximum length limit. Try shorter input or increase the output limit.",
+        "upstream_failed": "The AI provider returned an error. Check your API profile, model name, and account quota."
       },
       "http": {
         "unexpected_response": "VRCS Core returned an unexpected error response ({{status}})."
       },
       "vision": {
-        "test_failed": "The visual question answering test failed."
+        "test_failed": "Visual Q&A test failed."
       },
       "feature": {
         "disabled": "This feature is disabled."
@@ -2643,7 +2668,7 @@
         "unsupported": "Secure credential storage is unsupported on this platform. Use environment-variable credentials; keys are never saved as plain text."
       },
       "audio": {
-        "devices": "Could not load audio devices.",
+        "devices": "Could not load audio devices. Check your system audio service and click Rescan.",
         "microphoneTestFailed": "Could not test the microphone.",
         "microphone_test_disabled": "Select a microphone first.",
         "microphone_test_capture_running": "Stop transcription before testing the microphone.",
@@ -2680,12 +2705,17 @@
         "import_task_failed": "Could not start dictionary import.",
         "import_invalid": "The dictionary file is invalid.",
         "delete_failed": "Could not delete the dictionary.",
-        "not_found": "The dictionary was not found."
+        "not_found": "The dictionary was not found.",
+        "import_busy": "Another dictionary import is already in progress. Wait for it to finish and try again.",
+        "import_conflict": "This dictionary already exists or conflicts with an active import. Refresh the list and try again.",
+        "import_failed": "Could not import the dictionary. Make sure it is a valid Yomitan ZIP archive.",
+        "import_storage_failed": "Could not save dictionary data to storage. Check disk space and permissions.",
+        "import_unavailable": "Dictionary import is currently unavailable. Try again shortly."
       },
       "asr": {
-        "cloud_connect_failed": "Could not connect to the cloud recognition service.",
+        "cloud_connect_failed": "Could not connect to the cloud speech recognition service. Check your internet connection and API profile.",
         "alibaba_free_tier_exhausted": "Alibaba Cloud stopped recognition because this model has no free quota left. Switch recognition sources or check the quota and its expiry in Model Studio.",
-        "cloud_disconnected": "The cloud recognition connection was closed.",
+        "cloud_disconnected": "Disconnected from the cloud speech recognition service. Check your connection and restart transcription.",
         "cloud_error": "The cloud recognition service returned an error.",
         "cloud_reconnect_failed": "Could not reconnect to the cloud recognition service.",
         "cloud_drain_failed": "Could not flush pending audio to the cloud recognition service.",
@@ -2693,7 +2723,7 @@
         "live_translation_config": "The live speech translation configuration is invalid.",
         "cloud_profile_invalid": "The selected recognition API profile is invalid.",
         "storage_failed": "Could not save the recognition result.",
-        "alibaba_workspace_missing": "Configure an Alibaba Cloud Workspace ID first.",
+        "alibaba_workspace_missing": "Enter your Alibaba Cloud Workspace ID in Settings → API and models → API profiles first.",
         "models": "Could not load local models.",
         "download": "Could not download the model.",
         "model": {
@@ -2702,9 +2732,11 @@
           "unsupported": "Model {{model}} is not supported.",
           "download_start_failed": "Could not start the model download.",
           "describe_failed": "Could not read model download status.",
-          "in_use": "Model {{model}} is currently in use.",
+          "in_use": "Model {{model}} is currently in use. Stop transcription or switch models before deleting it.",
           "delete_failed": "Could not delete model {{model}}."
-        }
+        },
+        "cloud_test_failed": "Speech recognition connection test failed. Check your API key, region, and profile settings.",
+        "cloud_transcription_failed": "Cloud speech recognition request failed. Check your internet connection and API profile."
       },
       "settings": {
         "apply": "Could not apply settings.",
@@ -2721,12 +2753,13 @@
         "stale": "Settings changed concurrently. Refresh and try again.",
         "capture_must_be_stopped": "Stop transcription before changing these settings.",
         "model_directory_migration_failed": "Could not move models to the new directory.",
-        "rollback_failed": "Settings failed and could not be restored automatically.",
+        "rollback_failed": "Could not apply the new settings, and previous settings could not be restored automatically. Review your settings and save again.",
         "asr_update_task_failed": "Could not start the recognition update.",
         "asr_update_failed": "Could not update the recognition engine.",
         "asr_preload_failed": "Could not preload the speech recognition model.",
-        "osc_inbound_reload_failed": "Could not start the OSC inbound listener.",
-        "mcp_reload_failed": "Could not start the MCP server listener."
+        "osc_inbound_reload_failed": "Could not start the OSC inbound relay. Make sure the listen port is not used by another app.",
+        "mcp_reload_failed": "Could not start the MCP server. Check the listen address and make sure the port is not already in use.",
+        "external_api_reload_failed": "Could not start the external API listener. Check the listen address and make sure the port is free."
       },
       "mcp": {
         "token_required": "Generate or save an MCP token before enabling token authentication.",
@@ -2737,11 +2770,11 @@
         "token_delete_failed": "Could not delete the MCP token."
       },
       "window": {
-        "compactToggle": "Could not change subtitle mode.",
-        "compactLock": "Could not change the subtitle window lock.",
-        "compactLockShortcut": "The subtitle lock shortcut is unavailable. Choose another shortcut in Settings → System.",
-        "compactLockSave": "Could not save the subtitle lock shortcut.",
-        "compactResize": "Could not resize the subtitle window.",
+        "compactToggle": "Could not switch to or from floating subtitles.",
+        "compactLock": "Could not change the floating subtitles lock.",
+        "compactLockShortcut": "The floating subtitles lock shortcut is unavailable. Choose another shortcut in Settings → System.",
+        "compactLockSave": "Could not save the floating subtitles lock shortcut.",
+        "compactResize": "Could not resize the floating subtitles window.",
         "interfaceScale": "Could not adjust the interface size.",
         "alwaysOnTop": "Could not update always-on-top mode."
       },
@@ -2761,12 +2794,12 @@
         "createCard": "Could not create the Anki card.",
         "card_invalid": "The card content is invalid.",
         "disabled": "AnkiConnect integration is disabled.",
-        "unavailable": "Could not connect to AnkiConnect on port {{port}}.",
+        "unavailable": "Could not connect to AnkiConnect on port {{port}}. Make sure Anki is open with AnkiConnect installed.",
         "duplicate": "This note already exists.",
         "protocol_error": "AnkiConnect returned an invalid response.",
-        "incompatible_version": "AnkiConnect is too old.",
-        "missing_deck": "Deck “{{deck}}” was not found.",
-        "missing_model": "Note type “{{model}}” was not found.",
+        "incompatible_version": "Your AnkiConnect add-on is too old. Update it in Anki and restart Anki.",
+        "missing_deck": "Deck “{{deck}}” was not found in Anki. Create it in Anki or select another deck in Settings.",
+        "missing_model": "Note type “{{model}}” was not found in Anki. Choose an existing note type in Settings.",
         "missing_field": "The selected note type is missing required fields.",
         "duplicate_field_mapping": "The Anki front and back fields must be different.",
         "invalid_configuration": "The Anki card configuration is invalid."
@@ -2782,7 +2815,7 @@
         "no_audio_sources": "Enable at least one audio source.",
         "network_disabled": "Enable VRChat network capture in Settings before starting.",
         "networkDisabled": "Enable VRChat network capture in Settings before starting.",
-        "network_start_failed": "Could not start VRChat network capture."
+        "network_start_failed": "Could not start VRChat network capture. Check the requirements in Settings → Capture and make sure permissions were approved."
       },
       "subtitles": {
         "invalid_limit": "The history limit is invalid.",
@@ -2803,10 +2836,46 @@
         "credential_missing": "This API profile has no key.",
         "credential_store_failed": "Could not read or write system credentials. Check the credential manager and try again.",
         "credential_environment_managed": "The key is managed by an environment variable. Change or remove it outside the app."
+      },
+      "vrControls": {
+        "state_changed": "State changed. Try again.",
+        "capture_failed": "Could not update transcription state.",
+        "network_unavailable": "Network capture control is unavailable.",
+        "network_failed": "Could not update network capture state.",
+        "settings_not_applied": "Settings could not be applied.",
+        "player_display_unavailable": "Player controls are unavailable right now.",
+        "distance_invalid": "Distance limit is invalid.",
+        "player_processing_unavailable": "Enable per-player audio or Chatbox capture first.",
+        "distance_unavailable": "Distance filtering is unavailable.",
+        "distance_not_applied": "Distance filter could not be applied.",
+        "fov_invalid": "Horizontal field of view is invalid.",
+        "view_priority_unavailable": "View priority is unavailable.",
+        "view_priority_not_applied": "View priority could not be applied.",
+        "source_mode_invalid": "Player filter mode is invalid.",
+        "source_mode_not_applied": "Player filter mode could not be applied.",
+        "unhide_before_voice": "Unhide the player before enabling voice capture.",
+        "player_source_not_applied": "Player source setting could not be applied.",
+        "player_track_unavailable": "Player track is unavailable.",
+        "player_identity_unavailable": "Player identity is not ready yet.",
+        "source_language_unavailable": "Source language is unavailable."
+      },
+      "local_llama": {
+        "invalid_path": "The selected model file path is invalid. Make sure the .gguf file exists.",
+        "invalid_gguf": "Could not read the selected GGUF file. Make sure the file is valid and not corrupted.",
+        "import_failed": "Could not import the custom local GGUF model. Check the file path and try again.",
+        "update_failed": "Could not update the custom local model settings. Try again.",
+        "not_found": "The custom local model was not found.",
+        "internal_error": "The local model service encountered an internal error. Check the logs or restart VRCS."
+      },
+      "glossary": {
+        "invalid_entries": "The glossary contains invalid entries. Fix the highlighted rows and save again.",
+        "invalid_id": "The glossary ID is invalid.",
+        "not_found": "The glossary was not found. It may have been deleted.",
+        "read_only_source": "Subscribed glossaries are read-only and cannot be edited directly."
       }
     },
     "visionWindow": {
-      "title": "Visual question answering",
+      "title": "Visual Q&A",
       "close": "Close",
       "preview": "Selected image to send",
       "selectionHint": "Drag to select an image area. Release to preview. Esc / right-click to cancel.",
@@ -2818,7 +2887,7 @@
       "startRecording": "Start speaking",
       "finishRecording": "Finish recognition",
       "recordingDraft": "Recognized speech: {{question}}",
-      "cancel": "Cancel current work",
+      "cancel": "Cancel",
       "capture": "Capture screen",
       "reselect": "Select another area",
       "askAgain": "Ask another question",
@@ -2828,22 +2897,22 @@
       "errorDetail": "Error details",
       "captureHint": "Click Capture screen below, or press <shortcut>{{shortcut}}</shortcut>, then drag to select visible content on the desktop or in another app.",
       "errors": {
-        "disabled": "Enable visual question answering and desktop mode in Settings → Vision.",
+        "disabled": "Enable Visual Q&A and desktop mode in Settings → Vision.",
         "unavailable": "Screen capture is unavailable on this system.",
         "capture_failed": "Could not capture the screen. Try again.",
         "capture_timeout": "Screen capture timed out. Try again.",
         "invalid_shortcut": "Invalid shortcut. Use a combination such as Ctrl+Alt+V.",
         "shortcut_conflict": "This shortcut is already in use. Choose another combination.",
         "shortcutFailed": "Could not register the screenshot shortcut. Check the shortcut in Settings → Vision.",
-        "statusFailed": "Could not read visual question answering status.",
+        "statusFailed": "Could not read Visual Q&A status.",
         "openFailed": "Could not open the question window.",
         "previewFailed": "Could not load the selected image preview.",
         "selection_busy": "Another area selection is active. Finish or cancel it before trying again.",
-        "busy": "Visual question answering is busy. Wait for it to finish or cancel the current work.",
+        "busy": "Visual Q&A is busy. Wait for it to finish or cancel the current request.",
         "recording_timeout": "The recording time limit was reached. Check the recognized text before sending.",
         "no_image": "Select an image area before asking a question.",
         "stale_image": "The selected image has changed. Check the current preview before sending again.",
-        "core_unavailable": "The visual question answering service is unavailable. Wait for Core to start, then try again.",
+        "core_unavailable": "The Visual Q&A service is unavailable. Wait for Core to start, then try again.",
         "recognition_failed": "Speech recognition failed. You can type your question and send it.",
         "request_failed": "The image request failed. Your image and draft are retained. Check the error details before trying again.",
         "failed": "The operation failed. Check the error details, then retry when ready."

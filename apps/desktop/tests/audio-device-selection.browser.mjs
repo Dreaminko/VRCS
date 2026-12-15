@@ -160,7 +160,7 @@ for (const width of [1200, 861, 860, 681, 680, 380]) {
           const previousUpdates = updates.length;
           await select(0, outputDevices[0].name);
           check(updates.length === previousUpdates, 'Selecting the current device does not resave settings');
-          await select(0, 'VRChat');
+          await select(0, i18n.t('settings.audio.vrchatAudio'));
           check(draft.audio.output.mode === 'vrchat' && draft.audio.output.device_id === null, 'VRChat clears the hardware device');
           await select(0, i18n.t('settings.audio.players.title'));
           check(draft.audio.output.mode === 'vrchat_players'

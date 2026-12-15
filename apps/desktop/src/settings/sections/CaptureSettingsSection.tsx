@@ -171,6 +171,7 @@ export function CaptureSettingsSection({
               {
                 key: "system",
                 name: t("settings.audio.systemOutput"),
+                description: t("settings.audio.systemOutputDescription"),
                 disabled: !core?.audio.system_output.supported,
                 chosen: draft.audio.output.mode === "system" && draft.audio.output.device_id === null && !draft.audio.output.device_key,
                 onSelect: () => applySettings((current) => ({
@@ -180,9 +181,9 @@ export function CaptureSettingsSection({
               },
               {
                 key: "vrchat",
-                name: "VRChat",
+                name: t("settings.audio.vrchatAudio"),
                 disabled: !core?.audio.application_output.supported,
-                description: !core?.audio.application_output.supported ? t("platform.application_audio_unavailable") : undefined,
+                description: core?.audio.application_output.supported ? t("settings.audio.vrchatDescription") : t("platform.application_audio_unavailable"),
                 chosen: draft.audio.output.mode === "vrchat",
                 onSelect: () => applySettings((current) => ({
                   ...current,
@@ -209,6 +210,7 @@ export function CaptureSettingsSection({
               {
                 key: "disabled",
                 name: t("settings.audio.disableOtherVoices"),
+                description: t("settings.audio.disableOtherVoicesDescription"),
                 chosen: draft.audio.output.mode === "disabled",
                 onSelect: () => applySettings((current) => ({
                   ...current,
@@ -307,6 +309,7 @@ export function CaptureSettingsSection({
               {
                 key: "default",
                 name: t("settings.audio.defaultMicrophone"),
+                description: t("settings.audio.defaultMicrophoneDescription"),
                 disabled: !core?.audio.microphone.supported,
                 chosen: draft.audio.microphone.mode === "default" && draft.audio.microphone.device_id === null && !draft.audio.microphone.device_key,
                 onSelect: () => {
@@ -323,6 +326,7 @@ export function CaptureSettingsSection({
               {
                 key: "disabled",
                 name: t("settings.audio.disableMicrophone"),
+                description: t("settings.audio.disableMicrophoneDescription"),
                 chosen: draft.audio.microphone.mode === "disabled",
                 onSelect: () => {
                   calibration.reset();

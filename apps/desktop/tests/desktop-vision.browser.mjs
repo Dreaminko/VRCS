@@ -231,9 +231,9 @@ test("common and desktop controls work without VR, show registration errors, and
   const { browser, page, errors } = await setup();
   try {
     await page.evaluate(() => window.mount('settings'));
-    const master = page.getByRole("switch", { name: "Enable visual question answering", exact: true });
-    const desktop = page.getByRole("switch", { name: "Enable desktop visual question answering", exact: true });
-    const vr = page.getByRole("switch", { name: "Enable VR visual question answering", exact: true });
+    const master = page.getByRole("switch", { name: "Enable Visual Q&A", exact: true });
+    const desktop = page.getByRole("switch", { name: "Enable desktop Visual Q&A", exact: true });
+    const vr = page.getByRole("switch", { name: "Enable VR Visual Q&A", exact: true });
     await master.waitFor();
     assert.equal(await master.isEnabled(), true);
     assert.equal(await vr.count(), 0);
@@ -258,7 +258,7 @@ test("common and desktop controls work without VR, show registration errors, and
     assert.equal(await desktop.count(), 0);
     assert.equal(await page.evaluate(() => window.config.desktop_enabled), true, "master changes do not overwrite mode preferences");
     await page.evaluate(() => window.mount('dock'));
-    await page.getByRole("button", { name: "Visual question answering", exact: true }).click();
+    await page.getByRole("button", { name: "Visual Q&A", exact: true }).click();
     assert.equal((await commands(page, "desktop_vision_open")).length, 2);
     assert.equal((await commands(page, "desktop_vision_capture")).length, 0);
     assert.deepEqual(errors, []);

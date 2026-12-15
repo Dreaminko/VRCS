@@ -62,7 +62,7 @@ export function DebugSettingsSection({ rows }: { rows: DebugRow[] }) {
   return (
     <details className="system-settings-group debug-section" aria-labelledby="system-debug-title">
       <summary className="section-heading">
-        <div><Wrench size={18} aria-hidden="true" /><h3 id="system-debug-title">Debug</h3></div>
+        <div><Wrench size={18} aria-hidden="true" /><h3 id="system-debug-title">{t("settings.debug.title")}</h3></div>
         <ChevronDown className="debug-chevron" size={16} aria-hidden="true" />
       </summary>
 

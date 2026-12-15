@@ -642,7 +642,7 @@ export function CustomLocalModelDialog({
                   disabled={saving}
                   floating="dialog"
                   options={[
-                    { value: "auto", label: "Auto" },
+                    { value: "auto", label: t("settings.localLlama.options.reasoningAuto") },
                     { value: "deepseek", label: "DeepSeek (<think>)" },
                     { value: "none", label: t("settings.localLlama.options.reasoningNone") },
                   ]}

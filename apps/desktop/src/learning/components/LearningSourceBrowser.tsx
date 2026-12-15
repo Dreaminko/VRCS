@@ -293,7 +293,7 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
               { value: "speaker", label: t("learning.materials.sources.speaker") },
               { value: "microphone", label: t("learning.materials.sources.microphone") },
               { value: "chatbox", label: t("learning.materials.sources.chatbox") },
-              { value: "vrchat_chatbox", label: `VRChat ${t("chatbox.title")}` },
+              { value: "vrchat_chatbox", label: t("learning.materials.sources.vrchat_chatbox") },
             ]}
             onChange={setSource}
           />
@@ -491,9 +491,7 @@ const LearningMaterialRow = memo(function LearningMaterialRow({
   const collecting = isCollecting(key);
   const captured = isCaptured(key);
   const sourceKind = subtitle.source ?? "speaker";
-  const sourceLabel = sourceKind === "vrchat_chatbox"
-    ? `VRChat ${t("chatbox.title")}`
-    : t(`learning.materials.sources.${sourceKind}`);
+  const sourceLabel = t(`learning.materials.sources.${sourceKind}`);
   const origin: LookupOrigin = {
     id: subtitle.id,
     language: subtitle.language,

@@ -221,7 +221,10 @@ export function RecognitionLanguagesGroup({
     const formatList = (codes: string[]) => (codes.length ? codes.map(labelFor).join(" / ") : t("languages.auto"));
     const preserved = same
       ? formatList(speakerLanguages)
-      : `${t("settings.recognition.speakerLanguage")}: ${formatList(speakerLanguages)} · ${t("settings.recognition.microphoneLanguage")}: ${formatList(microphoneLanguages)}`;
+      : t("settings.recognition.dualLanguageSummary", {
+          speaker: formatList(speakerLanguages),
+          microphone: formatList(microphoneLanguages),
+        });
 
     return (
       <div className="cloud-transport-hint" role="note">

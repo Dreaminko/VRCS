@@ -23,7 +23,7 @@
         "scene_capture_unavailable": "Linux 暂不支持供 OCR 与视觉问答使用的 VR 场景捕获。字幕、腕部面板、Dashboard 与控制器输入仍可用。"
       },
       "screenshot_unavailable": "当前平台尚未实现桌面授权截图，OCR 与视觉问答的截图入口不可用。",
-      "window_stacking_unavailable": "当前会话无法保证窗口全局置顶，紧凑字幕使用普通窗口。",
+      "window_stacking_unavailable": "当前会话无法保证窗口全局置顶，悬浮字幕将使用普通窗口。",
       "shortcuts_unavailable": "当前会话不支持系统全局快捷键，请使用应用内按钮。",
       "manual_updates": "此 Linux 构建不使用应用内更新，请通过包管理器或下载新安装包升级。",
       "capture_unavailable": "当前平台无法使用所选采集源，已保存的设置会保留。"
@@ -112,7 +112,7 @@
       "live": "实时字幕",
       "learning": "学习工作台",
       "settings": "设置",
-      "compact": "字幕模式",
+      "compact": "悬浮字幕",
       "chatbox": "Chatbox 消息"
     },
     "chatbox": {
@@ -156,22 +156,22 @@
       "previewEmpty": "输入消息后将在这里显示最终效果",
       "truncatedBadge": "已截断",
       "splitBadge": "分 {{count}} 段",
-      "overLimitHint": "消息超过 {{limit}} 个字符上限，请精简内容或在“连接”设置中调整超长消息处理方式。",
+      "overLimitHint": "消息超过 {{limit}} 个字符上限，请精简内容或在「连接」设置中调整超长消息处理方式。",
       "smartTruncate": "智能截断后发送",
       "send": "发送到 VRChat",
       "sending": "正在发送…",
       "outputDisabled": "请先在设置中启用 OSC 或 UniText。",
       "errors": {
-        "translate": "无法翻译这条消息。",
-        "send": "无法发送 Chatbox 消息。"
+        "translate": "无法翻译这条消息，请检查翻译设置与网络连接后重试。",
+        "send": "无法发送 Chatbox 消息，请确认 VRChat 正在运行且已启用 OSC 或 UniText。"
       }
     },
     "capture": {
       "start": "开始转写",
       "stop": "停止转写",
       "pause": "暂停转写",
-      "networkStart": "开启网络捕获",
-      "networkStop": "停止网络捕获",
+      "networkStart": "开启网络采集",
+      "networkStop": "停止网络采集",
       "networkDisabled": "请先在设置中启用网络采集"
     },
     "date": {
@@ -208,17 +208,17 @@
       "restore": "恢复完整窗口",
       "subtitleFontSize": "字幕字号",
       "subtitleFontSizeCurrent": "字幕字号：{{size}} px",
-      "compactLocked": "字幕窗口已锁定 · 按 {{shortcut}} 解锁",
-      "compactUnlocked": "锁定字幕窗口（{{shortcut}}）",
+      "compactLocked": "悬浮字幕已锁定 · 按 {{shortcut}} 解锁",
+      "compactUnlocked": "锁定悬浮字幕 · {{shortcut}}",
       "backgroundOpacity": "背景不透明度",
       "backgroundOpacityCurrent": "背景不透明度：{{percent}}%",
-      "subtitleOnlyMode": "切换到纯字幕模式",
+      "subtitleOnlyMode": "隐藏背景底色",
       "backgroundMode": "显示背景底色",
       "compactModeScroll": "切换到滚动字幕模式",
-      "compactModeFixed": "切换到固定玩家字幕模式",
+      "compactModeFixed": "切换到分玩家固定栏模式",
       "alwaysOnTopEnable": "置顶窗口",
       "alwaysOnTopDisable": "取消置顶窗口",
-      "resize": "拖动调整字幕窗口大小",
+      "resize": "拖动调整悬浮字幕窗口大小",
       "close": "关闭窗口"
     },
     "status": {
@@ -240,7 +240,7 @@
       "networkVerifyingKey": "验证语音连接",
       "networkAcquiringKey": "获取语音密钥",
       "networkRetryingKey": "重试语音密钥",
-      "networkStandbyReady": "网络捕获就绪 · 待转写",
+      "networkStandbyReady": "网络采集就绪 · 待转写",
       "networkReceivingPlayers": "接收 {{players}} 位玩家",
       "networkWaitingPlayers": "等待玩家语音",
       "networkReceivingChatbox": "接收 Chatbox",
@@ -287,7 +287,7 @@
         "privacy": "启用的语音音轨会发送至配置的识别和翻译服务；接收的 Chatbox 文字会在请求翻译时发送至文字翻译服务。云端服务会接收这些数据，并发请求可能增加费用。VRCS 不将原始音频或会话密钥保存到磁盘；文字、译文和玩家显示名会保存到历史记录。语音音轨不应用游戏内距离衰减、音量或静音过滤。",
         "privacyConsent": "请告知所有参与者并取得其同意，遵守适用的隐私与个人信息保护要求；禁止用于未经同意的监听、骚扰或侵权。",
         "disclaimerTitle": "实验功能免责声明",
-        "disclaimer": "本实验功能按“现状”提供，不保证准确性、稳定性或适用性，可能出现漏包、延迟、姓名缺失或识别错误。在适用法律允许的范围内，开发者不对由使用本功能造成的账号处罚、数据丢失、系统不稳定或其他损失承担责任。使用第三方服务或资源时还需遵守其条款与许可证。如不同意这些说明，请取消并停止使用此功能。",
+        "disclaimer": "本实验功能按「现状」提供，不保证准确性、稳定性或适用性，可能出现漏包、延迟、姓名缺失或识别错误。在适用法律允许的范围内，开发者不对由使用本功能造成的账号处罚、数据丢失、系统不稳定或其他损失承担责任。使用第三方服务或资源时还需遵守其条款与许可证。如不同意这些说明，请取消并停止使用此功能。",
         "countdown": "请阅读说明，{{seconds}} 秒后可继续",
         "ready": "请确认已了解上述说明，再继续启动。",
         "confirm": "我已了解，继续启动",
@@ -310,7 +310,7 @@
           "privacy": "启用的语音音轨会发送至配置的识别和翻译服务；接收的 Chatbox 文字会在请求翻译时发送至文字翻译服务。云端服务会接收这些数据，并发请求可能增加费用。辅助进程已禁用核心转储并会在扫描后清空内存缓冲区，主程序不接收原始进程内存，VRCS 也不将原始音频或会话密钥保存到磁盘；文字、译文和玩家显示名会保存到历史记录。语音音轨不应用游戏内距离衰减、音量或静音过滤。",
           "privacyConsent": "请告知所有参与者并取得其同意，遵守适用的隐私与个人信息保护要求；禁止用于未经同意的监听、骚扰或侵权。",
           "disclaimerTitle": "实验功能免责声明",
-          "disclaimer": "Linux 下的网络采集为实验性适配功能，按“现状”提供，不保证准确性、稳定性、兼容性或适用性，可能因系统环境、权限策略或游戏更新出现授权失败、漏包、延迟、姓名缺失或识别错误。在适用法律允许的范围内，开发者不对由使用本功能造成的账号处罚、数据丢失、系统不稳定或其他损失承担责任。使用第三方服务或资源时还需遵守其条款与许可证。如不同意这些说明，请取消并停止使用此功能。",
+          "disclaimer": "Linux 下的网络采集为实验性适配功能，按「现状」提供，不保证准确性、稳定性、兼容性或适用性，可能因系统环境、权限策略或游戏更新出现授权失败、漏包、延迟、姓名缺失或识别错误。在适用法律允许的范围内，开发者不对由使用本功能造成的账号处罚、数据丢失、系统不稳定或其他损失承担责任。使用第三方服务或资源时还需遵守其条款与许可证。如不同意这些说明，请取消并停止使用此功能。",
           "countdown": "请阅读说明，{{seconds}} 秒后可继续",
           "ready": "请确认已了解上述说明，再继续启动。",
           "confirm": "我已了解，继续启动"
@@ -355,15 +355,15 @@
       "viewingPast": "正在查看 {{time}} 的对话",
       "returnCurrent": "返回当前对话",
       "recent": "最近对话",
-      "manage": "管理“{{title}}”",
+      "manage": "管理「{{title}}」",
       "rename": "重命名",
       "changeIcon": "更换图标",
       "resetCustomization": "恢复默认",
       "delete": "删除对话",
-      "deleteConfirm": "确定永久删除对话“{{title}}”及其中的所有字幕吗？此操作无法撤销。",
+      "deleteConfirm": "确定永久删除对话「{{title}}」及其中的所有字幕吗？此操作无法撤销。",
       "chooseIcon": "选择对话图标",
       "editTitle": "编辑对话标题",
-      "viewNamed": "查看对话“{{title}}”，{{time}}",
+      "viewNamed": "查看对话「{{title}}」，{{time}}",
       "icons": {
         "default": "默认图标",
         "game": "游戏",
@@ -392,31 +392,31 @@
       "transcribing": "正在转写",
       "waiting": "等待字幕…",
       "microphoneMe": "我 · 麦克风",
-      "speakerNumber": "讲话人 {{number}}",
+      "speakerNumber": "说话人 {{number}}",
       "trackNumber": "音轨 {{number}}",
       "players": {
-        "title": "捕获管理",
+        "title": "采集管理",
         "playersTab": "人员",
         "rulesTab": "筛选规则",
         "languagesTab": "隐藏语言",
         "groups": "人员列表",
         "historySaved": "历史记录",
-        "processingUnavailable": "距离筛选需要开启「分玩家独立音轨」或「VRChat Chatbox 捕获」，视野优先需要开启「分玩家独立音轨」，且后台服务已连接。",
+        "processingUnavailable": "距离筛选需要开启「分玩家独立音轨」或「VRChat Chatbox 采集」，视野优先需要开启「分玩家独立音轨」，且后台服务已连接。",
         "unavailable": "请打开 VRCS 主窗口以使用这些设置。",
         "savedSelection": "已保存的选择",
         "userIdPending": "等待玩家用户 ID，暂不能选择",
         "proximityOff": "关闭",
         "proximityRadius": "识别距离",
         "viewPriority": "优先处理视野内玩家（实验性）",
-        "viewAngle": "水平视角",
+        "viewAngle": "水平视野角度",
         "viewWaiting": "等待视角数据，当前按普通优先级处理。",
-        "sourceMode": "玩家来源",
+        "sourceMode": "识别范围",
         "sourceModeEveryone": "所有人",
-        "sourceModeAllowlist": "白名单",
+        "sourceModeAllowlist": "仅白名单",
         "distance": "{{distance}} 米",
         "distanceUnknown": "距离未知",
         "outOfRange": "超出距离",
-        "voiceLocked": "已隐藏 · 语音已停用",
+        "voiceLocked": "已隐藏 · 已暂停语音识别",
         "chatboxLabel": "Chatbox",
         "voiceLabel": "语音",
         "languages": "隐藏的原文语言",
@@ -440,9 +440,10 @@
         "enableVoice": "恢复 {{name}} 的语音获取",
         "current": "当前世界",
         "history": "历史音轨",
-        "unidentified": "未识别身份的玩家",
+        "unidentified": "未识别身份的说话人",
         "filteredEmpty": "当前筛选下没有记录。",
-        "namePending": "部分音轨尚未匹配到玩家姓名。请保持采集开启，再进入其他世界或重新加载当前世界；收到姓名信息后会自动更新。"
+        "namePending": "部分音轨尚未匹配到玩家姓名。请保持采集开启，再进入其他世界或重新加载当前世界；收到姓名信息后会自动更新。",
+        "clearHiddenLanguages": "显示全部语言"
       },
       "speakerOther": "其他人 · 系统音频",
       "returnToBottom": "返回最新字幕",
@@ -509,7 +510,8 @@
           "all": "全部来源",
           "speaker": "系统音频",
           "microphone": "麦克风",
-          "chatbox": "Chatbox"
+          "chatbox": "Chatbox",
+          "vrchat_chatbox": "VRChat Chatbox"
         },
         "conversationCount": "{{count}} 条字幕",
         "selected": "已选择 {{count}} 条字幕",
@@ -575,7 +577,7 @@
       },
       "settings": {
         "title": "学习设置",
-        "description": "配置 AI 分析的默认原句语言和解释语言及常用预设。",
+        "description": "配置 AI 分析的默认学习语言、解释语言及常用预设。",
         "showOriginalSource": "校正后显示来源原文",
         "showOriginalSourceDescription": "校正文本后，在「收集时译文」下方显示默认折叠的只读原始采集文本。"
       },
@@ -595,9 +597,9 @@
         "setDefault": "将 {{language}} 设为默认",
         "addLanguage": "添加语言",
         "swap": "互换",
-        "swapLanguages": "互换原句语言和解释语言",
+        "swapLanguages": "互换学习语言和解释语言",
         "swapLanguagesTooltip": "互换 {{speaking}} 与 {{explainIn}}",
-        "swapUnavailable": "请先选择不同的原句语言后再互换",
+        "swapUnavailable": "请先选择不同的学习语言后再互换",
         "temporaryLanguage": "临时",
         "followUiLanguage": "跟随软件语言",
         "explanationLevel": "解释详细度",
@@ -735,7 +737,7 @@
             "meaning": "1. 吃，食用",
             "source_sentence": "猫が魚を食べてます。",
             "sentence_translation": "猫正在吃鱼。",
-            "contextual_meaning": "此处表示“正在吃”。",
+            "contextual_meaning": "此处表示「正在吃」。",
             "summary": "日常口语表达，礼貌现在进行时。",
             "word_facts": "- 原形：食べる · 动词",
             "segments": "- 猫が (ねこが) [主语]：猫\n- 食べてます [谓语]：正在吃",
@@ -805,7 +807,7 @@
       "askAi": "问 AI",
       "ai": {
         "title": "问 AI",
-        "dialogLabel": "向 AI 询问“{{text}}”",
+        "dialogLabel": "向 AI 询问「{{text}}」",
         "configureTitle": "请先配置 AI",
         "configureDescription": "请在「API 与模型 → 模型分配」中为学习 AI 选择支持文本生成的 API 配置和模型，再进行提问。",
         "openSettings": "前往模型设置",
@@ -850,7 +852,7 @@
       },
       "automaticChecks": "自动检查更新",
       "receiveNightlyUpdates": "接收 Nightly 更新",
-      "nightlyDescription": "Nightly 可能不稳定。",
+      "nightlyDescription": "接收每日构建的测试版以提前体验最新功能，但可能不够稳定。",
       "checkNow": "立即检查",
       "availableTitle": "{{version}} 已发布",
       "runtimeAvailableTitle": "llama.cpp 运行时有可用更新",
@@ -969,14 +971,14 @@
         "systemPrompt": "系统提示词",
         "limits": "采集、超时与图片限制",
         "imageTest": "图像输入测试",
-        "testDescription": "使用已保存设置发送应用内置测试图片，不会读取当前选区。测试可能产生 API 费用。",
+        "testDescription": "使用已保存设置发送应用内置的示例图片，不会截取你的屏幕，测试可能产生 API 费用。",
         "testButton": "测试图像输入",
         "testing": "正在测试…",
         "testFailed": "图像输入测试失败。",
         "wristTitle": "VR 模式",
         "wristDescription": "此布局独立于 OCR 手腕面板。",
         "vrUnavailable": "请启用 VR Overlay 功能以使用 VR 模式。桌面模式不受影响。",
-        "controls": "先框选画面区域，再按住左扳机说出问题，松开后自动识别并发送（如在选区出现前已按住扳机，需先松开再按）。关闭面板或点击取消可放弃本次提问；收音超时不会自动发送。",
+        "controls": "先框选画面区域，再按住左扳机说出问题，松开后自动识别并发送；如果选框出现前已按住扳机，请先松开再按。关闭面板或点击取消可放弃本次提问，录音超时不会自动发送。",
         "max_capture_seconds": "最长收音时间（秒）",
         "asr_finalize_timeout_ms": "语音识别收尾超时（毫秒）",
         "request_timeout_seconds": "请求超时（秒）",
@@ -1017,7 +1019,7 @@
         "master": "VR Overlay",
         "headset": "头显字幕",
         "wrist": "手腕对话",
-        "ocr": "VR 文字翻译",
+        "ocr": "VR OCR",
         "hand": "控制器",
         "width": "宽度",
         "opacity": "不透明度",
@@ -1127,7 +1129,7 @@
         "displayMode": "VR 结果显示方式",
         "displayModes": {
           "wrist": "手腕面板",
-          "stereo": "叠加显示"
+          "stereo": "覆盖在原文上方"
         },
         "device": "本地 OCR 推理设备",
         "keepLoaded": "空闲时保持本地 OCR 模型加载",
@@ -1319,7 +1321,16 @@
         "masterOff": "VR Overlay 总开关已关闭",
         "controlBusy": "正在处理",
         "controlFailed": "操作失败，请重试",
-        "settings": "设置"
+        "settings": "设置",
+        "errors": {
+          "openxr_loader_unavailable": "未找到 OpenXR 运行时加载器，请检查 SteamVR 或 OpenXR 运行环境是否已安装。",
+          "openxr_overlay_unsupported": "当前 OpenXR 运行时不支持 VR Overlay 叠加层，请切换至 SteamVR 或启用 OpenVR 后端。",
+          "openxr_vulkan_unavailable": "OpenXR 需要的 Vulkan 图形环境不可用，请检查显卡驱动或切换后端。",
+          "openxr_headset_unavailable": "未检测到可用的 VR 头戴设备，请确认头显已连接并开启 SteamVR。",
+          "openxr_session_ended": "OpenXR 会话已结束，等待重新连接。",
+          "openxr_instance_lost": "与 OpenXR 运行时的连接已断开，请检查 SteamVR 后重试。",
+          "openxr_session_stalled": "OpenXR 会话无响应，请尝试重新启动 VR Overlay。"
+        }
       },
       "conversationTitles": {
         "title": "对话管理",
@@ -1335,8 +1346,8 @@
           "busy": "正在等待授权…",
           "granted": "已授权全局快捷键：{{shortcuts}}",
           "unavailable": "当前桌面 Portal 无法注册全局快捷键，请使用截图按钮。",
-          "disabled": "请先启用桌面 OCR 或桌面视觉助手，再授权快捷键。",
-          "conflict": "已配置的快捷键冲突，请为 OCR 和视觉助手选择不同组合。",
+          "disabled": "请先启用桌面 OCR 或桌面视觉问答，再授权快捷键。",
+          "conflict": "已配置的快捷键冲突，请为 OCR 和视觉问答选择不同组合。",
           "notCompleted": "快捷键授权已取消、被拒绝或未能完成。可以重试；截图按钮仍可使用。"
         },
         "title": "系统",
@@ -1355,7 +1366,7 @@
         "timeFormat24h": "24 小时制",
         "reduceMotion": "减少动画效果",
         "interfaceScale": "界面大小",
-        "compactLockShortcut": "字幕窗口锁定快捷键",
+        "compactLockShortcut": "悬浮字幕锁定快捷键",
         "transcriptionStartBehavior": "开始转写时",
         "continueCurrentConversation": "继续当前对话",
         "createNewConversation": "新建对话",
@@ -1366,8 +1377,8 @@
         "runOnboardingAction": "重新运行指引",
         "runOnboardingStopFirst": "请先停止转写",
         "externalApi": {
-          "title": "第三方输出 API",
-          "enabled": "启用第三方输出 API",
+          "title": "外部 API",
+          "enabled": "启用外部 API",
           "host": "监听地址",
           "port": "端口",
           "requireToken": "要求 Token 鉴权",
@@ -1386,12 +1397,12 @@
           "tokenLoadFailed": "无法读取 Token 状态。",
           "tokenSaveFailed": "无法保存 Token。",
           "tokenDeleteFailed": "无法删除 Token。",
-          "statusLoadFailed": "无法读取第三方输出 API 的当前状态。",
+          "statusLoadFailed": "无法读取外部 API 的当前状态。",
           "runtime": {
-            "checking": "正在读取当前运行状态。",
-            "disabled": "当前运行状态：未启用。",
-            "running": "当前运行状态：正在监听 {{address}}。",
-            "failed": "当前运行状态：不可用，{{error}}"
+            "checking": "正在检查外部 API 状态",
+            "disabled": "外部 API 已关闭",
+            "running": "正在监听 {{address}}",
+            "failed": "外部 API 不可用：{{error}}"
           }
         },
         "mcp": {
@@ -1399,7 +1410,7 @@
           "enabled": "启用 MCP 服务",
           "host": "监听地址",
           "port": "端口",
-          "portConflict": "MCP 端口与 Core 或第三方输出 API 端口冲突。",
+          "portConflict": "MCP 端口与 Core 或外部 API 端口冲突。",
           "requireToken": "要求 Token 鉴权",
           "token": "访问 Token",
           "tokenChecking": "正在读取 Token 状态。",
@@ -1468,7 +1479,7 @@
         "clearComplete": "字幕历史已清理，数据库空间已回收。"
       },
       "translation": {
-        "liveTranslateHint": "开启自动翻译后，会直接翻译每个来源的首选目标语言（此时不适用文本提示词和思考设置）。Qwen 仅输出文字并区分讲话人；其他实时翻译服务虽会生成译文语音，但 VRCS 不会播放。",
+        "liveTranslateHint": "开启自动翻译后，会直接翻译每个来源的首选目标语言，此时不适用文本提示词和思考设置。Qwen 仅输出文字并区分说话人；其他实时翻译服务虽会生成译文语音，但 VRCS 不会播放。",
         "liveTranslatePreview": "检测到说话即开始上传，收到译文即可实时预览。历史记录、其余目标语言翻译和 OSC 发送均不受影响；无需翻译的同语言内容会立即完成。",
         "title": "字幕翻译",
         "mode": "翻译方式",
@@ -1476,7 +1487,7 @@
           "disabled": "关闭",
           "manual": "手动翻译",
           "automatic": "自动翻译",
-          "microphone": "仅自己的麦克风"
+          "microphone": "仅自动翻译麦克风"
         },
         "targetLanguageSettings": "目标语言",
         "liveTranslateFirstTargetHint": "每组目标语言的第一项直接由此服务翻译，后续目标语言使用各自配置的翻译模型。",
@@ -1535,12 +1546,12 @@
         "contextSources": {
           "speaker": "其他玩家的语音和 Chatbox",
           "microphone": "麦克风",
-          "chatbox": "Chatbox"
+          "chatbox": "自己发送的 Chatbox"
         },
         "contextLimitsTitle": "上下文范围",
         "maxMessages": "最近消息数（1–50）",
-        "maxChars": "上下文字符上限（200–12000）",
-        "contextPrivacyCloud": "最近原文会与当前文本一起发送给这些路线配置的云服务商。",
+        "maxChars": "上下文字符上限：200–12,000",
+        "contextPrivacyCloud": "最近的字幕原文会随当前文本一起发送给各目标语言所配置的云端翻译服务商。",
         "addRoute": "添加目标语言",
         "moveUp": "上移",
         "moveDown": "下移",
@@ -1586,7 +1597,7 @@
         "moveDown": "下移",
         "moveGlossaryUp": "上移术语表 {{name}}",
         "moveGlossaryDown": "下移术语表 {{name}}",
-        "confirmDeleteGlossary": "确定删除术语表“{{name}}”吗？",
+        "confirmDeleteGlossary": "确定删除术语表「{{name}}」吗？",
         "noGlossaries": "尚未添加术语表",
         "noGlossariesHint": "添加本地术语表，或订阅公共 VRCS 术语表 JSON。",
         "glossaryName": "名称",
@@ -1681,7 +1692,7 @@
           "targetTooLong": "第 {{row}} 条的固定译法最多 200 个字符。",
           "noteInvalid": "第 {{row}} 条的备注必须为单行且最多 120 个字符。",
           "aliasInvalid": "第 {{row}} 条的别名包含无效或过长内容。",
-          "duplicateSource": "第 {{row}} 条与已有原词“{{source}}”重复。",
+          "duplicateSource": "第 {{row}} 条与已有原词「{{source}}」重复。",
           "urlRequired": "请输入订阅 URL。",
           "urlInvalid": "请输入 HTTPS 链接，或本机地址（localhost / 127.0.0.1）的 HTTP 链接。",
           "importInvalid": "文件不是有效的 VRCS 术语表 JSON。"
@@ -1690,8 +1701,8 @@
       "apiManagement": {
         "title": "API 管理",
         "goToProfiles": "前往 API 配置",
-        "securityNotice": "API Key 保存在 Windows 凭据管理器中，不会写入配置文件。环境变量中的密钥会优先使用。",
-        "alibabaDescription": "Qwen3 ASR 与 Fun-ASR 共用此连接",
+        "securityNotice": "API Key 保存在系统凭据存储中，不会写入配置文件。环境变量中的密钥会优先使用。",
+        "alibabaDescription": "用于 Qwen3 ASR、Fun-ASR 与阿里云 LLM 翻译",
         "openaiDescription": "OpenAI 官方 API，可用于 Realtime 云端识别和 LLM 翻译",
         "geminiDescription": "Google Gemini 原生 API，用于语音识别和 LLM 翻译",
         "deeplDescription": "用于 DeepL 文本翻译",
@@ -1713,7 +1724,7 @@
           "description": "选择这个 API 配置可用于哪些功能。",
           "required": "当前流程必需",
           "speech_to_text": "语音转文字",
-          "speech_to_text_description": "将麦克风语音识别为字幕文本。",
+          "speech_to_text_description": "将自己和他人的语音识别为字幕文本。",
           "text_generation": "文本生成",
           "text_generation_description": "用于学习分析等通用 AI 功能。",
           "text_translation": "文本翻译",
@@ -1752,18 +1763,18 @@
         "workspaceIdRequired": "用于 Alibaba Cloud 语音识别，必须填写。",
         "workspaceIdOptional": "仅用于 Alibaba Cloud 语音识别；只做 LLM 翻译时可留空。",
         "apiKeyOptional": "可稍后配置",
-        "transcriptionActive": "当前转写",
-        "transcriptionDefault": "该供应商默认",
+        "transcriptionActive": "当前识别使用中",
+        "transcriptionDefault": "该供应商默认配置",
         "translationActive": "翻译使用中",
         "builtIn": "内置",
-        "setActive": "设为当前",
-        "setDefault": "设为默认",
+        "setActive": "用于语音识别",
+        "setDefault": "设为该供应商默认",
         "emptyTitle": "还没有 API 配置",
         "emptyDescription": "添加 API 配置后，也可以为同一供应商继续添加多个账号。",
         "workspaceMissing": "未配置 Workspace",
         "storedCredentialAvailable": "系统凭据中另有已保存密钥",
         "removeCredential": "移除密钥",
-        "confirmDelete": "删除“{{name}}”及其已保存的 API Key？{{impact}}此操作无法撤销。",
+        "confirmDelete": "删除「{{name}}」及其已保存的 API Key？{{impact}}此操作无法撤销。",
         "supportLevels": {
           "native": "原生支持",
           "protocol_compatible": "协议兼容",
@@ -1913,7 +1924,8 @@
         "confirmDelete": "删除本地 {{name}} 模型？",
         "modelStatus": {
           "notSelected": "未选择模型"
-        }
+        },
+        "dualLanguageSummary": "对方语音：{{speaker}} · 己方语音：{{microphone}}"
       },
       "audio": {
         "title": "采集",
@@ -1944,7 +1956,7 @@
           "title": "VRChat 分玩家独立音轨（实验性）",
           "nameHint": "要匹配玩家姓名，请先开启采集再进入世界，或重新加载当前世界。",
           "drive": "分页文件所在盘",
-          "limit": "同时处理的玩家数",
+          "limit": "同时识别的最大玩家数",
           "opus": "Opus 库路径（可选）",
           "opusAuto": "自动使用运行中的 VRChat 安装目录",
           "activeTracks": "已接入 {{players}} 位玩家的音轨",
@@ -1969,25 +1981,25 @@
           },
           "keyTime": "耗时 {{seconds}} 秒",
           "unlimited": "无限制",
-          "visibleLimit": "同时显示的玩家数"
+          "visibleLimit": "同时显示的最大玩家数"
         },
         "devicesFound": "发现 {{count}} 个设备",
         "waitingScan": "等待设备扫描",
         "rescan": "重新扫描",
         "otherVoice": "其他人的声音",
-        "otherVoiceDescription": "捕获系统或 VRChat 输出。",
+        "otherVoiceDescription": "采集系统或 VRChat 输出。",
         "otherVoicePreviewDisabled": "已禁用其他人的声音",
         "otherVoicePreviewReady": "启动转写后可观察输入音量",
         "otherVoicePreviewListening": "正在监听其他人的声音",
         "otherVoiceLevelMeterLabel": "其他人的声音当前输入音量",
         "otherVoiceTriggerThreshold": "其他人的声音触发阈值",
         "systemOutput": "系统输出",
-        "systemOutputDescription": "使用 Windows 默认输出设备。",
-        "vrchatDescription": "捕获 VRChat 选择的输出设备。",
+        "systemOutputDescription": "使用系统默认输出设备。",
+        "vrchatDescription": "采集 VRChat 选择的输出设备。",
         "disableOtherVoices": "禁用其他人的声音",
         "disableOtherVoicesDescription": "只转写自己的声音。",
         "ownVoice": "自己的声音",
-        "ownVoiceDescription": "选择用于捕获自己语音的麦克风。",
+        "ownVoiceDescription": "选择用于采集自己语音的麦克风。",
         "previewDisabled": "选择麦克风后可预览",
         "previewReady": "等待测试",
         "previewTesting": "正在测试",
@@ -1999,14 +2011,15 @@
         "levelMeterLabel": "麦克风当前输入音量",
         "triggerThreshold": "麦克风触发阈值",
         "defaultMicrophone": "默认麦克风",
-        "defaultMicrophoneDescription": "跟随 Windows 默认输入设备。",
+        "defaultMicrophoneDescription": "跟随系统默认输入设备。",
         "disableMicrophone": "禁用麦克风",
         "disableMicrophoneDescription": "只转写其他人的声音。",
         "deviceDescription": "{{sampleRate}} Hz · {{channels}} 声道{{defaultSuffix}}",
         "defaultSuffix": " · 默认",
         "scanning": "正在扫描设备…",
         "reselectionRequired": "设备不可用，请重新选择",
-        "noDevices": "未发现其他可用设备。"
+        "noDevices": "未发现其他可用设备。",
+        "vrchatAudio": "仅 VRChat 音频"
       },
       "learning": {
         "title": "学习设置"
@@ -2021,7 +2034,7 @@
         "importing": "正在导入 {{file}}…",
         "progressLabel": "词典导入进度",
         "imported": "已导入 {{title}}，共 {{formatted}} 个词条。",
-        "confirmRemove": "移除词典“{{title}}”？",
+        "confirmRemove": "移除词典「{{title}}」？",
         "removed": "已移除 {{title}}。",
         "entryCount": "{{formatted}} 个词条",
         "removeNamed": "移除 {{title}}",
@@ -2051,12 +2064,12 @@
       },
       "vrcx": {
         "title": "VRCX-0",
-        "enabled": "启用 VRCX-0 集成",
+        "enabled": "启用 VRCX-0 联动",
         "port": "端口",
         "portHint": "请填写 VRCX-0 中配置的端口。",
         "invalidPort": "请输入 1 到 65535 之间的有效端口。",
-        "includeInLlmContext": "将 VRCX 世界信息加入 LLM 上下文",
-        "includeInAsrContext": "将 VRCX 成员名加入语音识别上下文",
+        "includeInLlmContext": "将 VRCX-0 世界信息加入 LLM 上下文",
+        "includeInAsrContext": "将 VRCX-0 成员名加入语音识别上下文",
         "includeInAsrContextDescription": "仅对支持上下文的语音识别服务生效。",
         "test": "测试连接",
         "testing": "正在测试…",
@@ -2079,7 +2092,7 @@
         "runtime": {
           "checking": "正在读取 VRCX-0 状态。",
           "load_failed": "无法读取 VRCX-0 状态。",
-          "disabled": "VRCX-0 集成已关闭。",
+          "disabled": "VRCX-0 联动已关闭。",
           "missing_token": "需要配置 VRCX-0 Token。",
           "connecting": "正在连接 VRCX-0…",
           "connected": "已连接到 VRCX-0。",
@@ -2100,7 +2113,7 @@
         "chunkIntervalSeconds": "分段切换间隔",
         "translationStrategies": {
           "preferredOnly": "仅首选语言",
-          "roundRobin": "轮换发送",
+          "roundRobin": "轮流切换语言发送",
           "allLanguages": "同时显示多种语言"
         },
         "preserveOriginal": "输出中保留原文",
@@ -2123,10 +2136,10 @@
         }
       },
       "oscInbound": {
-        "title": "OSC 输入接管",
-        "enable": "启用 OSC 输入接管",
+        "title": "第三方 OSC 接管",
+        "enable": "启用第三方 OSC 接管",
         "listenPort": "输入监听端口",
-        "interceptChatbox": "接管 Chatbox 输入",
+        "interceptChatbox": "接管并翻译第三方 Chatbox 消息",
         "forwardUnmatched": "透传其他 OSC 消息",
         "statusHint": "将第三方 OSC 应用的输出端口改为此监听端口；未拦截消息将转发至 127.0.0.1:{{port}}。",
         "outputRequiredHint": "请至少启用 OSC 输出或 UniText 输出，否则接管的 Chatbox 消息无法发送。",
@@ -2204,7 +2217,8 @@
         "exporting": "正在导出…",
         "exported": "错误报告已导出。",
         "exportFailed": "无法导出错误报告。",
-        "openFailed": "无法打开日志目录。"
+        "openFailed": "无法打开日志目录。",
+        "title": "调试"
       },
       "capture": {
         "openTranslation": "打开翻译设置",
@@ -2230,7 +2244,7 @@
         },
         "roomContext": {
           "title": "上下文优化",
-          "description": "使用当前 VRChat 世界名与房间成员名称提升语音识别和翻译准确度。未开启网络采集时可通过本地日志获取世界名与房间历史隔离，开启网络采集后可进一步获取成员名单与发言人。",
+          "description": "使用当前 VRChat 世界名与房间成员名称提升语音识别和翻译准确度。未开启网络采集时可通过本地日志获取世界名与房间历史隔离，开启网络采集后可进一步获取成员名单与说话人。",
           "asr": "加入语音识别（ASR）上下文",
           "asrDescription": "在支持上下文或热词的识别服务中注入当前世界名与玩家名。",
           "translation": "加入翻译模型上下文",
@@ -2252,7 +2266,7 @@
         "tasks": "按用途分配",
         "useDefaults": "跟随默认",
         "confirmDefaults": "以下功能将改用默认模型：{{tasks}}（其翻译目标也会同步改用对应默认模型）。语言预设和功能开关不受影响。",
-        "reuseTextModel": "复制文本模型",
+        "reuseTextModel": "沿用默认文本模型",
         "followingDefault": "跟随默认",
         "independent": "独立设置",
         "source": "模型来源",
@@ -2261,9 +2275,9 @@
         "changeModel": "更改模型",
         "translation": "字幕翻译",
         "ocrTranslation": "截图翻译",
-        "conversationTitles": "总结标题",
+        "conversationTitles": "对话标题",
         "learningAi": "学习 AI",
-        "visionQuestions": "视觉提问",
+        "visionQuestions": "视觉问答",
         "ocrVision": "截图视觉识别",
         "backends": {
           "cloud": "云端 API",
@@ -2295,7 +2309,7 @@
         "loadAction": "加载模型",
         "testSuccess": "已在 {{device}} 响应（{{ms}} ms）：{{output}}",
         "deleteTitle": "移除自定义本地模型",
-        "confirmDelete": "从 VRCS 中移除“{{name}}”？磁盘上的本地 GGUF 文件不会被删除。",
+        "confirmDelete": "从 VRCS 中移除「{{name}}」？磁盘上的本地 GGUF 文件不会被删除。",
         "importTitle": "导入 GGUF 模型",
         "editTitle": "编辑 GGUF 模型",
         "referenceNote": "VRCS 仅原地引用你的 .gguf 文件，不会复制模型。请保持原路径文件可访问。",
@@ -2329,7 +2343,8 @@
           "timeoutSeconds": "请求超时（秒）",
           "idleUnloadSeconds": "空闲自动卸载（秒，0 = 不卸载）",
           "jinja": "启用 Jinja 对话模板",
-          "jinjaDescription": "用于支持 GGUF 内嵌的 Jinja 对话模板与工具调用格式。"
+          "jinjaDescription": "用于支持 GGUF 内嵌的 Jinja 对话模板与工具调用格式。",
+          "reasoningAuto": "自动"
         },
         "validation": {
           "modelRequired": "请先选择 .gguf 模型文件。"
@@ -2398,7 +2413,7 @@
         "apiKeyRequired": "请输入 API Key",
         "addAnother": "添加其他 API",
         "addApi": "添加 API 配置",
-        "addApiDescription": "API Key 将安全保存在 Windows 凭据管理器中。",
+        "addApiDescription": "API Key 将安全保存在系统凭据存储中。",
         "connectionReady": "连接测试成功，可以继续。",
         "testRequired": "请先测试连接。",
         "downloadRequired": "安装 Qwen 模型和运行时后才能继续。"
@@ -2424,7 +2439,7 @@
         "phaseDescription": {
           "idle": "开始后请等待提示变化，再开始说话。",
           "quiet": "请勿说话，正在测量环境噪声…",
-          "speech": "看到提示后，以正常音量连续说一整句话…",
+          "speech": "请以正常音量连续说一整句话…",
           "ready": "可以应用建议值，或继续手动调整。",
           "failed": "请靠近麦克风后重试；校准时先完全安静，提示变化后再连续说话。"
         },
@@ -2463,9 +2478,9 @@
         "connected": "AnkiConnect 已连接，制卡配置有效。",
         "disabled": "AnkiConnect 集成已关闭。",
         "incompatible_version": "AnkiConnect API v{{version}} 过旧，需要 v{{minimum_version}} 或更高版本。",
-        "missing_deck": "找不到牌组“{{deck}}”。",
-        "missing_model": "找不到笔记类型“{{model}}”。",
-        "missing_field": "笔记类型“{{model}}”缺少必要字段。",
+        "missing_deck": "找不到牌组「{{deck}}」。",
+        "missing_model": "找不到笔记类型「{{model}}」。",
+        "missing_field": "笔记类型「{{model}}」缺少必要字段。",
         "unavailable": "无法连接端口 {{port}} 上的 AnkiConnect。",
         "duplicate": "这条笔记已存在。",
         "protocol_error": "AnkiConnect 返回了无效响应。",
@@ -2480,9 +2495,14 @@
         "title_timeout": "标题生成超时，请重试。",
         "title_empty": "此对话没有可用于总结的字幕原文。",
         "title_invalid_output": "模型未返回有效的单行标题，请重试。",
-        "title_unavailable": "请先结束当前对话，并恢复默认标题后再生成。"
+        "title_unavailable": "请先结束当前对话，并恢复默认标题后再生成。",
+        "catalog_failed": "无法加载对话列表，请稍后重试。",
+        "update_failed": "无法保存对话更改，请重试。",
+        "delete_failed": "无法删除此对话，请重试。",
+        "subtitles_failed": "无法读取该对话的字幕记录。",
+        "subtitle_context_failed": "无法读取前后对话语境。"
       },
-      "unknown": "发生未知错误。",
+      "unknown": "发生未知错误，请重试；若问题持续，可在「设置 → 系统」导出错误报告。",
       "operation": "操作失败。",
       "chatbox": {
         "missing_original": "请输入原文。",
@@ -2501,13 +2521,13 @@
         "blocked_vrchat_muted": "VRChat 当前处于静音状态，消息未发送。",
         "blocked_mute_unknown": "正在确认 VRChat 静音状态，请稍后再试。",
         "queue_full": "OSC 发送队列已满，请稍后再试。",
-        "send_timeout": "OSC 发送等待超时。",
+        "send_timeout": "发送到 VRChat OSC 超时，请确认 VRChat 正在运行后重试。",
         "send_cancelled": "OSC 设置发生变化，发送已取消。",
-        "send_failed": "无法发送到本机 VRChat OSC 端口。"
+        "send_failed": "无法发送到本机 VRChat OSC 端口，请在「设置 → 连接 → OSC」检查 IP 与端口。"
       },
       "unitext": {
         "disabled": "UniText 道具输出尚未启用。",
-        "not_detected": "未在当前 Avatar 上检测到 UniText 参数。",
+        "not_detected": "当前模型上未检测到 UniText 参数，请确认已穿戴包含 UniText 的模型并在 VRChat 中开启 OSC。",
         "queue_full": "UniText 发送队列已满，请稍后再试。"
       },
       "apiProfiles": {
@@ -2525,8 +2545,8 @@
         "failed": "翻译失败。",
         "invalid_text": "没有可翻译的文本，或文本过长。",
         "invalid_target_language": "不支持该翻译目标语言。",
-        "not_configured": "尚未完成翻译配置。",
-        "credential_missing": "所选 API 配置缺少密钥。",
+        "not_configured": "尚未配置翻译模型，请前往「API 与模型 → 模型分配」完成设置。",
+        "credential_missing": "所选 API 配置缺少密钥，请前往「API 与模型 → API 配置」填写。",
         "credential_failed": "无法读取翻译 API 密钥。",
         "unsupported_provider": "所选供应商不支持翻译。",
         "unsupported_markup": "文本包含 PLaMo 保留的控制标记。",
@@ -2536,23 +2556,25 @@
         "local_stream_interrupted": "本地 PLaMo 响应中断。",
         "local_output_truncated": "本地 PLaMo 输出达到长度上限。",
         "disabled": "翻译功能已关闭。",
-        "authentication_failed": "翻译服务拒绝了 API 凭据。",
+        "authentication_failed": "翻译服务拒绝了 API 凭据，请在「API 与模型 → API 配置」检查密钥是否有效。",
         "rate_limited": "翻译请求过于频繁，请稍后重试。",
-        "quota_exceeded": "翻译服务额度不足。",
+        "quota_exceeded": "翻译服务额度已用尽，请检查账号余额或切换其他服务商。",
         "timeout": "翻译请求超时。",
         "network_failed": "无法连接翻译服务。",
         "provider_unavailable": "翻译服务暂时不可用。",
         "invalid_response": "翻译服务返回了无效响应。",
         "request_failed": "翻译请求失败。",
-        "local_download_failed": "无法下载本地 PLaMo 模型。",
-        "local_verify_failed": "本地 PLaMo 模型校验失败。",
+        "local_download_failed": "无法下载本地 PLaMo 模型，请检查网络连接或在「设置 → 系统」切换下载源后重试。",
+        "local_verify_failed": "本地 PLaMo 模型校验失败，请重新下载或在「设置 → 系统」切换下载源。",
         "local_delete_failed": "无法删除本地 PLaMo 模型。",
         "local_storage_failed": "无法访问本地 PLaMo 模型文件。",
         "storage_failed": "翻译已生成，但无法保存。",
         "subtitle_load_failed": "无法读取这条字幕。",
         "subtitle_not_found": "找不到这条字幕。",
         "prompt_invalid": "翻译提示词配置无效。",
-        "context_load_failed": "无法读取最近原文上下文。"
+        "context_load_failed": "无法读取最近原文上下文。",
+        "local_model_not_found": "找不到本地 PLaMo 模型文件，请先下载后再使用。",
+        "upstream_failed": "翻译服务返回错误，请检查 API 配置、模型名称与账号额度。"
       },
       "learning": {
         "load": "无法加载学习项目。",
@@ -2576,7 +2598,7 @@
         "not_configured": "所选 API 配置已不可用。",
         "unsupported_provider": "所选供应商不支持学习分析。",
         "credential_failed": "无法读取 API 配置凭据。",
-        "credential_missing": "所选 API 配置缺少 API Key。",
+        "credential_missing": "所选 API 配置缺少密钥，请前往「API 与模型 → API 配置」填写 API Key。",
         "invalid_configuration": "所选 API 配置或模型无效。",
         "authentication_failed": "AI 服务拒绝了 API 凭据。",
         "rate_limited": "学习请求过于频繁，请稍后重试。",
@@ -2585,14 +2607,16 @@
         "invalid_response": "AI 服务返回了无效的分析结果。",
         "request_failed": "学习请求失败。",
         "draft_invalid": "生成的卡片草稿无效。",
-        "draft_unavailable": "当前素材无法生成此类卡片。",
-        "draft_missing": "请先生成并保存卡片草稿，再导出到 Anki。"
+        "draft_unavailable": "当前素材无法生成此类卡片，请选择其他卡片类型或补充文本后再试。",
+        "draft_missing": "请先生成并保存卡片草稿，再导出到 Anki。",
+        "archived": "该学习项目已归档，请先恢复后再进行编辑或导出。",
+        "conflict": "学习项目状态已在别处更新，请刷新列表后重试。"
       },
       "llm": {
         "reasoning_unsupported": "所选模型不支持此思考设置。",
         "reasoning_budget_invalid": "思考预算无效或未为答案保留输出额度。",
         "reasoning_capability_unavailable": "无法确认此思考设置是否受支持，请刷新模型或选择应用默认。",
-        "authentication_failed": "LLM 服务拒绝了 API 凭据。",
+        "authentication_failed": "AI 服务拒绝了 API 凭据，请在「API 与模型 → API 配置」检查密钥。",
         "payment_required": "AI 服务余额不足或已达到消费上限，请检查账户余额和限额。",
         "permission_denied": "AI 服务拒绝了此请求，请检查模型访问权限、账户权限和内容策略。",
         "rate_limited": "LLM 请求过于频繁，请稍后重试。",
@@ -2604,16 +2628,17 @@
         "unsupported_provider": "所选供应商不支持 LLM。",
         "invalid_profile": "LLM API 配置无效。",
         "dns_failed": "无法解析 LLM 服务主机名。",
-        "connection_refused": "LLM 服务拒绝了连接。",
+        "connection_refused": "AI 服务拒绝了连接；若使用 Ollama 或 LM Studio 等本地服务，请先确认其已启动。",
         "tls_failed": "LLM 服务 TLS 校验失败。",
-        "path_not_found": "LLM API 路径不存在。",
+        "path_not_found": "API 接口路径不存在，请前往「API 与模型 → API 配置」检查 Base URL 是否填写正确。",
         "models_unsupported": "服务不支持模型列表。",
         "test_model_unavailable": "此 API 返回的模型列表中，没有匹配当前测试能力的可用模型。请刷新模型后重试。",
         "model_required": "请填写 LLM 模型名。",
         "sse_incompatible": "服务的流式响应不兼容。",
         "invalid_request": "LLM 请求参数无效。",
-        "model_not_found": "找不到所选 LLM 模型。",
-        "output_length_exceeded": "LLM 响应超出了允许的最大长度。"
+        "model_not_found": "服务商未找到所选模型，请刷新模型列表或改选其他可用模型。",
+        "output_length_exceeded": "AI 响应超出了最大输出长度限制，请精简输入内容或调高生成上限。",
+        "upstream_failed": "AI 服务返回错误，请检查 API 配置、模型名称与账号额度。"
       },
       "http": {
         "unexpected_response": "VRCS Core 返回了异常错误响应（{{status}}）。"
@@ -2643,7 +2668,7 @@
         "unsupported": "此平台不支持安全凭据存储。请使用环境变量提供凭据；密钥不会明文保存。"
       },
       "audio": {
-        "devices": "无法加载音频设备。",
+        "devices": "无法加载音频设备，请检查系统音频服务并点击重新扫描。",
         "microphoneTestFailed": "无法测试麦克风。",
         "microphone_test_disabled": "请先选择一个麦克风。",
         "microphone_test_capture_running": "请先停止转写，再测试麦克风。",
@@ -2659,7 +2684,7 @@
         "service_not_running": "音频服务不可用。Linux 请启动用户 PipeWire 服务；Windows 请启动或重启 Windows Audio。",
         "permission_denied": "音频访问被拒绝。请在系统权限中允许麦克风或音频访问，并批准授权提示。",
         "unsupported_format": "音频设备无法提供所需的采集格式。请改选设备或检查系统音频格式设置。",
-        "process_loopback_unavailable": "无法仅采集 VRChat 音频。请使用 Windows 11 或 Windows 10 Build 20348 及以上版本，或改选“系统输出”。",
+        "process_loopback_unavailable": "无法仅采集 VRChat 音频。请使用 Windows 11 或 Windows 10 Build 20348 及以上版本，或改选「系统输出」。",
         "com_initialization_failed": "Windows 音频初始化失败。请重启 VRCS；如果问题仍然存在，请重启 Windows。",
         "start_timeout": "音频流未及时就绪。请等待设备切换完成、重新连接设备后重试。",
         "start_thread_failed": "VRCS 无法创建音频采集工作线程。请关闭其他程序或重启 VRCS。",
@@ -2680,12 +2705,17 @@
         "import_task_failed": "无法启动词典导入。",
         "import_invalid": "词典文件无效。",
         "delete_failed": "无法删除词典。",
-        "not_found": "找不到该词典。"
+        "not_found": "找不到该词典。",
+        "import_busy": "已有词典正在导入中，请等待当前导入完成后再试。",
+        "import_conflict": "该词典已存在或导入任务冲突，请刷新词典列表后重试。",
+        "import_failed": "词典导入失败，请确认压缩包为有效的 Yomitan 词典格式。",
+        "import_storage_failed": "无法写入词典数据库，请检查磁盘空间与文件权限。",
+        "import_unavailable": "词典导入服务当前不可用，请稍后重试。"
       },
       "asr": {
-        "cloud_connect_failed": "无法连接云端识别服务。",
+        "cloud_connect_failed": "无法连接云端识别服务，请检查网络连接与所选 API 配置。",
         "alibaba_free_tier_exhausted": "当前模型已无可用免费额度，阿里云已停止本次识别。可切换识别来源，或在百炼查看额度和有效期。",
-        "cloud_disconnected": "云端识别连接已断开。",
+        "cloud_disconnected": "云端识别连接已断开，请检查网络后重新开始转写。",
         "cloud_error": "云端识别服务返回错误。",
         "cloud_reconnect_failed": "云端识别服务重连失败。",
         "cloud_drain_failed": "无法向云端识别服务发送剩余音频。",
@@ -2693,7 +2723,7 @@
         "live_translation_config": "实时语音翻译配置无效。",
         "cloud_profile_invalid": "所选语音识别 API 配置无效。",
         "storage_failed": "无法保存识别结果。",
-        "alibaba_workspace_missing": "请先为 Alibaba Cloud 配置 Workspace ID。",
+        "alibaba_workspace_missing": "请先前往「API 与模型 → API 配置」为阿里云填写 Workspace ID。",
         "models": "无法加载本地模型。",
         "download": "无法下载模型。",
         "model": {
@@ -2702,9 +2732,11 @@
           "unsupported": "不支持模型 {{model}}。",
           "download_start_failed": "无法启动模型下载。",
           "describe_failed": "无法读取模型下载状态。",
-          "in_use": "模型 {{model}} 正在使用中。",
+          "in_use": "模型 {{model}} 正在使用中，请先停止转写或切换模型后再删除。",
           "delete_failed": "无法删除模型 {{model}}。"
-        }
+        },
+        "cloud_test_failed": "语音识别连接测试未通过，请检查 API Key、服务区域及配置参数。",
+        "cloud_transcription_failed": "云端语音识别请求失败，请检查网络连接与服务配置。"
       },
       "settings": {
         "apply": "无法应用设置。",
@@ -2721,12 +2753,13 @@
         "stale": "设置已被同时修改，请刷新后重试。",
         "capture_must_be_stopped": "更改这些设置前请先停止转写。",
         "model_directory_migration_failed": "无法将模型迁移到新目录。",
-        "rollback_failed": "设置失败，且无法自动恢复。",
+        "rollback_failed": "新设置未能生效，且无法自动恢复原设置，请检查各项配置后重新保存。",
         "asr_update_task_failed": "无法启动识别更新。",
         "asr_update_failed": "无法更新识别引擎。",
         "asr_preload_failed": "无法预加载语音识别模型。",
-        "osc_inbound_reload_failed": "无法启动 OSC 入站监听。",
-        "mcp_reload_failed": "无法启动 MCP 服务监听。"
+        "osc_inbound_reload_failed": "无法启动第三方 OSC 监听，请确认输入监听端口未被其他程序占用。",
+        "mcp_reload_failed": "无法启动 MCP 服务监听，请检查端口是否被占用以及监听地址是否有效。",
+        "external_api_reload_failed": "无法启动外部 API 监听，请检查监听地址或确认端口未被占用。"
       },
       "mcp": {
         "token_required": "启用 Token 鉴权前，请先生成或保存 MCP Token。",
@@ -2737,11 +2770,11 @@
         "token_delete_failed": "无法删除 MCP Token。"
       },
       "window": {
-        "compactToggle": "无法切换字幕模式。",
-        "compactLock": "无法切换字幕窗口锁定状态。",
-        "compactLockShortcut": "字幕锁定快捷键不可用。请在设置 → 系统中选择其他快捷键。",
-        "compactLockSave": "无法保存字幕锁定快捷键。",
-        "compactResize": "无法调整字幕窗口大小。",
+        "compactToggle": "无法切换悬浮字幕。",
+        "compactLock": "无法切换悬浮字幕锁定状态。",
+        "compactLockShortcut": "悬浮字幕锁定快捷键不可用，请在「设置 → 系统」中选择其他快捷键。",
+        "compactLockSave": "无法保存悬浮字幕锁定快捷键。",
+        "compactResize": "无法调整悬浮字幕窗口大小。",
         "interfaceScale": "无法调整界面大小。",
         "alwaysOnTop": "无法更新窗口置顶状态。"
       },
@@ -2761,12 +2794,12 @@
         "createCard": "无法创建 Anki 卡片。",
         "card_invalid": "卡片内容无效。",
         "disabled": "AnkiConnect 集成已关闭。",
-        "unavailable": "无法连接端口 {{port}} 上的 AnkiConnect。",
+        "unavailable": "无法连接端口 {{port}} 上的 AnkiConnect，请确认 Anki 已启动并安装 AnkiConnect 插件。",
         "duplicate": "这条笔记已存在。",
         "protocol_error": "AnkiConnect 返回了无效响应。",
-        "incompatible_version": "AnkiConnect 版本过旧。",
-        "missing_deck": "找不到牌组“{{deck}}”。",
-        "missing_model": "找不到笔记类型“{{model}}”。",
+        "incompatible_version": "AnkiConnect 版本过旧，请在 Anki 中更新插件并重启 Anki。",
+        "missing_deck": "在 Anki 中找不到牌组「{{deck}}」，请在 Anki 中创建该牌组或在设置中选择其他牌组。",
+        "missing_model": "在 Anki 中找不到笔记类型「{{model}}」，请在设置中选择已有的笔记类型。",
         "missing_field": "所选笔记类型缺少必要字段。",
         "duplicate_field_mapping": "Anki 正面和背面必须使用不同字段。",
         "invalid_configuration": "Anki 制卡配置无效。"
@@ -2782,7 +2815,7 @@
         "no_audio_sources": "请至少启用一个声音来源。",
         "network_disabled": "开始前请先在设置中启用 VRChat 网络采集。",
         "networkDisabled": "开始前请先在设置中启用 VRChat 网络采集。",
-        "network_start_failed": "无法启动 VRChat 网络采集。"
+        "network_start_failed": "无法启动 VRChat 网络采集，请前往「设置 → 采集」检查运行条件与系统授权。"
       },
       "subtitles": {
         "invalid_limit": "历史记录上限无效。",
@@ -2803,6 +2836,42 @@
         "credential_missing": "此 API 配置尚未设置密钥。",
         "credential_store_failed": "无法读写系统凭据，请检查凭据管理器后重试。",
         "credential_environment_managed": "密钥由环境变量管理，请在应用外修改或移除。"
+      },
+      "vrControls": {
+        "state_changed": "状态已变化，请重试。",
+        "capture_failed": "无法切换转写状态，请重试。",
+        "network_unavailable": "当前无法控制 VRChat 网络采集。",
+        "network_failed": "无法切换 VRChat 网络采集状态。",
+        "settings_not_applied": "设置未能生效，请重试。",
+        "player_display_unavailable": "当前无法使用玩家管理面板。",
+        "distance_invalid": "距离筛选值无效。",
+        "player_processing_unavailable": "请先开启分玩家独立音轨或 Chatbox 采集。",
+        "distance_unavailable": "当前无法调整距离筛选。",
+        "distance_not_applied": "距离筛选未生效，请重试。",
+        "fov_invalid": "水平视野角度无效。",
+        "view_priority_unavailable": "当前无法使用视野优先。",
+        "view_priority_not_applied": "视野优先设置未生效，请重试。",
+        "source_mode_invalid": "玩家识别范围设置无效。",
+        "source_mode_not_applied": "玩家识别范围设置未生效，请重试。",
+        "unhide_before_voice": "请先取消隐藏该玩家，再恢复其语音识别。",
+        "player_source_not_applied": "玩家采集设置未生效，请重试。",
+        "player_track_unavailable": "找不到对应的玩家音轨。",
+        "player_identity_unavailable": "正在等待该玩家的身份信息，暂不可操作。",
+        "source_language_unavailable": "该原文语言当前不可用。"
+      },
+      "local_llama": {
+        "invalid_path": "所选本地模型文件路径无效，请确认文件存在且扩展名为 .gguf。",
+        "invalid_gguf": "无法读取所选 GGUF 文件，请确认文件完整且未损坏。",
+        "import_failed": "无法导入自定义本地 GGUF 模型，请检查文件路径后重试。",
+        "update_failed": "无法更新自定义本地模型设置，请重试。",
+        "not_found": "找不到该自定义本地模型。",
+        "internal_error": "本地模型服务发生内部错误，请查看日志或重启 VRCS 后重试。"
+      },
+      "glossary": {
+        "invalid_entries": "术语表包含无效条目，请检查标红行后重新保存。",
+        "invalid_id": "术语表 ID 无效。",
+        "not_found": "找不到该术语表，可能已被删除。",
+        "read_only_source": "订阅术语表为只读内容，无法直接编辑或覆盖。"
       }
     },
     "visionWindow": {
@@ -2826,7 +2895,7 @@
       "copied": "已复制",
       "copyFailed": "无法复制回答。",
       "errorDetail": "错误详情",
-      "captureHint": "点击下方“截取屏幕”，或按 <shortcut>{{shortcut}}</shortcut>，然后拖动框选桌面或其他应用的可见内容。",
+      "captureHint": "点击下方「截取屏幕」，或按 <shortcut>{{shortcut}}</shortcut>，然后拖动框选桌面或其他应用的可见内容。",
       "errors": {
         "disabled": "请在「设置 → 视觉」中启用视觉问答及桌面模式。",
         "unavailable": "当前系统不支持屏幕截图。",

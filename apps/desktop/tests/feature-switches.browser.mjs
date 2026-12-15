@@ -142,16 +142,16 @@ test("feature presets and custom switches commit visibility and roll back on sav
           check(!('microphone_speaker_filter' in persisted.features), 'microphone_speaker_filter is not present');
 
           // 1. Failed individual switch rolls back and shows alert.
-          const vqaSwitch = findSwitch('Visual question answering');
+          const vqaSwitch = findSwitch('Visual Q&A');
           check(vqaSwitch.getAttribute('aria-checked') === 'false', 'vqa starts off');
           click(vqaSwitch);
           check(vqaSwitch.getAttribute('aria-checked') === 'true', 'vqa toggles optimistically');
           await completeSave(true);
           await wait(() => Boolean(document.querySelector('[role="alert"]')), 'save failure alert');
-          await wait(() => findSwitch('Visual question answering')?.getAttribute('aria-checked') === 'false', 'vqa rollback');
+          await wait(() => findSwitch('Visual Q&A')?.getAttribute('aria-checked') === 'false', 'vqa rollback');
 
           // 2. Enabling the last remaining switch persists and keeps Custom expanded rather than collapsing mid-edit.
-          click(findSwitch('Visual question answering'));
+          click(findSwitch('Visual Q&A'));
           await completeSave(false);
           await wait(() => persisted.features.visual_question_answering === true, 'vqa persisted');
           check(!('osc_chatbox' in persisted.features), 'osc_chatbox is not present');
