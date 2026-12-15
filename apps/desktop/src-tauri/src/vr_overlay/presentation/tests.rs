@@ -2266,3 +2266,67 @@ fn corrected_translation_source_language_replaces_its_previous_detection() {
     item.visibility_original = Some("完整的中文预览".into());
     assert_eq!(caption_original(&item, true, None).text, "完整的中文预览");
 }
+
+#[test]
+fn translations_replaced_overwrites_different_target_language_in_headset_and_wrist() {
+    let now = Instant::now();
+    let headset_config = VrOverlayHeadsetConfig {
+        include_microphone: true,
+        ..Default::default()
+    };
+    let wrist_config = VrOverlayWristConfig {
+        include_microphone: true,
+        ..Default::default()
+    };
+    let mut headset = HeadsetPresentation::default();
+    let mut wrist = WristPresentation::default();
+
+    let item = subtitle(12, "Hello world");
+    let final_evt = PresentationEvent::Final {
+        utterance_id: Some("utt-12".into()),
+        subtitle: item,
+    };
+    headset.apply(final_evt.clone(), now, &headset_config);
+    wrist.apply(final_evt, now, &wrist_config);
+
+    let mut first = translation("こんにちは世界");
+    first.target_language = "ja".into();
+    let completed = PresentationEvent::TranslationCompleted {
+        subtitle_id: 12,
+        translation: first,
+        preferred: true,
+    };
+    headset.apply(completed.clone(), now, &headset_config);
+    wrist.apply(completed, now, &wrist_config);
+
+    let mut replacement = translation("你好世界");
+    replacement.target_language = "zh-Hans".into();
+    let replaced = PresentationEvent::TranslationsReplaced {
+        subtitle_id: 12,
+        translations: vec![replacement],
+    };
+    headset.apply(replaced.clone(), now, &headset_config);
+    wrist.apply(replaced, now, &wrist_config);
+
+    let PresentationContent::Headset(headset_messages) = headset
+        .frame_with_translation_display(now, &headset_config, "all_languages")
+        .unwrap()
+        .content
+        .without_original()
+    else {
+        panic!();
+    };
+    assert_eq!(headset_messages.len(), 1);
+    assert_eq!(headset_messages[0].text, "Hello world\n你好世界");
+
+    let PresentationContent::Wrist(wrist_messages) = wrist
+        .frame_with_translation_display(now, &wrist_config, "all_languages")
+        .unwrap()
+        .content
+        .without_original()
+    else {
+        panic!();
+    };
+    assert_eq!(wrist_messages.len(), 1);
+    assert_eq!(wrist_messages[0].text, "Hello world\n你好世界");
+}

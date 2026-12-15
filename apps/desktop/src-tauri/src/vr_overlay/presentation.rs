@@ -307,6 +307,21 @@ impl HeadsetPresentation {
                     self.revision = self.revision.wrapping_add(1);
                 }
             }
+            PresentationEvent::TranslationsReplaced {
+                subtitle_id,
+                translations,
+            } => {
+                if let Some(item) = self
+                    .recent
+                    .iter_mut()
+                    .find(|item| item.subtitle_id == Some(subtitle_id))
+                {
+                    if replace_completed_translations(item, translations) {
+                        item.expires_at = expiry(now, config.display_seconds);
+                    }
+                    self.revision = self.revision.wrapping_add(1);
+                }
+            }
             _ => {}
         }
     }
@@ -716,6 +731,25 @@ impl WristPresentation {
                     "VR Overlay diagnostic: wrist translation state"
                 );
             }
+            PresentationEvent::TranslationsReplaced {
+                subtitle_id,
+                translations,
+            } => {
+                if let Some(item) = self
+                    .entries
+                    .iter_mut()
+                    .find(|item| item.subtitle_id == Some(subtitle_id))
+                {
+                    let accepted = replace_completed_translations(item, translations);
+                    #[cfg(any(windows, linux_vr, test))]
+                    if accepted && source_enabled(&item.source, config) {
+                        self.last_activity = Some(now);
+                    }
+                    #[cfg(not(any(windows, linux_vr, test)))]
+                    let _ = accepted;
+                    self.revision = self.revision.wrapping_add(1);
+                }
+            }
             _ => {}
         }
     }
@@ -943,6 +977,19 @@ fn visible_translation(
         return None;
     }
     Some(translation.text.clone())
+}
+
+fn replace_completed_translations(
+    item: &mut PresentationItem,
+    translations: Vec<SubtitleTranslation>,
+) -> bool {
+    item.translations.clear();
+    item.translation_sources.clear();
+    let mut accepted = false;
+    for (index, translation) in translations.into_iter().enumerate() {
+        accepted |= update_completed_translation(item, translation, index == 0);
+    }
+    accepted
 }
 
 fn update_completed_translation(
