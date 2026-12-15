@@ -220,3 +220,26 @@ export function ConversationIconView({ icon, size }: {
   const Icon = ICONS[icon];
   return <Icon size={size} />;
 }
+
+export function SidebarScrollFades({
+  top,
+  bottom,
+}: {
+  top: boolean;
+  bottom: boolean;
+}) {
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className="sidebar-scroll-fade sidebar-scroll-fade-top"
+        data-visible={top ? "true" : "false"}
+      />
+      <span
+        aria-hidden="true"
+        className="sidebar-scroll-fade sidebar-scroll-fade-bottom"
+        data-visible={bottom ? "true" : "false"}
+      />
+    </>
+  );
+}
