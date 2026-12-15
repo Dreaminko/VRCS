@@ -3012,6 +3012,18 @@
       "copy": "コピー",
       "copied": "コピーしました",
       "quickAction": "操作",
+      "sections": {
+        "recentOpened": "最近開いた項目",
+        "discover": "何を探しますか",
+        "clearRecent": "クリア"
+      },
+      "discoverHints": {
+        "subtitles": "本文、話者、音源、言語で絞り込み",
+        "conversations": "タイトルから過去の会話へ移動",
+        "learning": "保存フレーズ、下書き、解析と辞書メモ",
+        "dictionary": "ローカル辞書の語義を検索",
+        "settings": "設定、モデル、VR オーバーレイ、ショートカット"
+      },
       "emptyPrompt": {
         "all": "キーワードを入力して検索を開始",
         "subtitles": "キーワードを入力するかフィルターを指定して字幕を検索",
@@ -3019,8 +3031,7 @@
         "learning": "キーワードを入力して学習アイテムを検索",
         "dictionary": "単語を入力してローカル辞書を検索",
         "settings": "キーワードを入力して設定を検索"
-      },
-      "footerShortcuts": "↑↓ 移動 · Enter 開く · Tab タブ切替 · Esc 閉じる"
+      }
     }
   }
 }

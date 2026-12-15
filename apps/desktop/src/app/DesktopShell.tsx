@@ -330,9 +330,9 @@ export function DesktopShell({
     selectConversationAt(conversationId, subtitleId);
   }, [selectConversationAt, setPage]);
 
-  const handleGlobalOpenLearning = useCallback((item: LearningItem) => {
+  const handleGlobalOpenLearning = useCallback((itemId: number, item?: LearningItem) => {
     selection.clear();
-    learning.actions.openLearningItem(item.id, item);
+    learning.actions.openLearningItem(itemId, item);
   }, [learning.actions, selection]);
 
   const handleGlobalOpenSettings = useCallback((

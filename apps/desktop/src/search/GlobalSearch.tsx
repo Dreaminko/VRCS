@@ -6,6 +6,8 @@ import {
   BookOpen,
   BookOpenText,
   Check,
+  Clock,
+  Compass,
   Copy,
   GraduationCap,
   Info,
@@ -25,11 +27,13 @@ import {
   Shrink,
   SlidersHorizontal,
   Subtitles,
+  Trash2,
   Volume2,
   X,
   type LucideIcon,
 } from "lucide-react";
 
+import { prefersReducedMotion } from "../app/app-motion";
 import { conversationTime, timestamp } from "../app/app-utils";
 import { contentLanguageTag } from "../app/ui-language";
 import { useTimeFormat } from "../app/useTimeFormat";
@@ -46,8 +50,14 @@ import {
 } from "../subtitles/subtitle-search";
 import type { SubtitleSearchHit } from "../subtitles/types";
 import { GlobalSearchFilters } from "./GlobalSearchFilters";
+import {
+  clearRecentSearchItems,
+  loadRecentSearchItems,
+  recordRecentSearchItem,
+  type RecentSearchItem,
+} from "./recent-items";
 import type { GlobalSearchController } from "./useGlobalSearch";
-import type { GlobalSearchTab, QuickActionId } from "./types";
+import type { GlobalSearchTab, QuickActionId, SettingsSearchTarget } from "./types";
 
 type FlatResultAction = {
   id: string;
@@ -94,7 +104,7 @@ export function GlobalSearch({
   learningAvailable: boolean;
   onSelectConversation: (conversationId: string) => void;
   onSelectSubtitle: (conversationId: string, subtitleId: number) => void;
-  onSelectLearningItem: (item: LearningItem) => void;
+  onSelectLearningItem: (itemId: number, item?: LearningItem) => void;
   onSelectSettings: (category: SettingsCategory, apiTab?: ApiSettingsTab, highlightText?: string) => void;
   onQuickAction: (action: QuickActionId) => void;
   onCollectDictionaryEntry?: (entry: DictionaryEntry) => Promise<void>;
@@ -113,8 +123,12 @@ export function GlobalSearch({
   const tabsRef = useRef<HTMLDivElement>(null);
   const tabButtonRefs = useRef<Partial<Record<GlobalSearchTab, HTMLButtonElement | null>>>({});
   const hadIndicatorMeasurementRef = useRef(false);
+  const keyboardNavRef = useRef(false);
+  const clearRecentsTimerRef = useRef<number | null>(null);
   const [indicator, setIndicator] = useState<{ left: number; width: number; animated: boolean } | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [recentItems, setRecentItems] = useState<RecentSearchItem[]>(() => loadRecentSearchItems());
+  const [clearingRecents, setClearingRecents] = useState(false);
   const [expandedDictKey, setExpandedDictKey] = useState<string | null>(null);
   const [copiedDictKey, setCopiedDictKey] = useState<string | null>(null);
   const [addedDictKeys, setAddedDictKeys] = useState<Record<string, boolean>>({});
@@ -153,7 +167,10 @@ export function GlobalSearch({
   const countSignature = tabCountLabels.join("|");
 
   useLayoutEffect(() => {
-    if (listRef.current) listRef.current.scrollTop = 0;
+    if (listRef.current) {
+      listRef.current.scrollTop = 0;
+      listRef.current.scrollLeft = 0;
+    }
   }, [search.tab]);
 
   useLayoutEffect(() => {
@@ -164,7 +181,9 @@ export function GlobalSearch({
     const measure = () => {
       const activeEl = tabButtonRefs.current[search.tab];
       if (!activeEl) return;
-      activeEl.scrollIntoView({ inline: "nearest", block: "nearest" });
+      if (tabsRef.current && tabsRef.current.scrollWidth > tabsRef.current.clientWidth) {
+        activeEl.scrollIntoView({ inline: "nearest", block: "nearest" });
+      }
       const nextLeft = activeEl.offsetLeft;
       const nextWidth = activeEl.offsetWidth;
       const animated = hadIndicatorMeasurementRef.current;
@@ -187,6 +206,7 @@ export function GlobalSearch({
   }, [countSignature, mounted, search.open, search.tab]);
 
   useEffect(() => {
+    keyboardNavRef.current = false;
     setActiveIndex(0);
     setExpandedDictKey(null);
   }, [search.query, search.tab, search.filters]);
@@ -207,11 +227,159 @@ export function GlobalSearch({
   }, [search]);
 
   const showAll = search.tab === "all";
-  const showSubtitles = showAll || search.tab === "subtitles";
-  const showConversations = showAll || search.tab === "conversations";
-  const showLearning = learningAvailable && (showAll || search.tab === "learning");
-  const showDictionary = learningAvailable && (showAll || search.tab === "dictionary");
-  const showSettings = showAll || search.tab === "settings";
+  const canFilterSubtitles = search.tab === "all" || search.tab === "subtitles";
+  const hasTabSearchInput = search.hasQuery || (canFilterSubtitles && search.hasSubtitleFilter);
+  const showHomeView = showAll && !hasTabSearchInput;
+  const showSubtitles = (showAll && !showHomeView) || search.tab === "subtitles";
+  const showConversations = (showAll && !showHomeView) || search.tab === "conversations";
+  const showLearning = learningAvailable && ((showAll && !showHomeView) || search.tab === "learning");
+  const showDictionary = learningAvailable && ((showAll && !showHomeView) || search.tab === "dictionary");
+  const showSettings = (showAll && !showHomeView) || search.tab === "settings";
+
+  const pushRecent = useCallback((item: RecentSearchItem) => {
+    if (clearRecentsTimerRef.current !== null) {
+      window.clearTimeout(clearRecentsTimerRef.current);
+      clearRecentsTimerRef.current = null;
+      setClearingRecents(false);
+    }
+    setRecentItems((current) => recordRecentSearchItem(current, item));
+  }, []);
+
+  const clearRecents = useCallback(() => {
+    if (clearingRecents) return;
+    if (prefersReducedMotion()) {
+      setRecentItems(clearRecentSearchItems());
+      return;
+    }
+    setClearingRecents(true);
+    clearRecentsTimerRef.current = window.setTimeout(() => {
+      clearRecentsTimerRef.current = null;
+      setRecentItems(clearRecentSearchItems());
+      setClearingRecents(false);
+    }, 220);
+  }, [clearingRecents]);
+
+  useEffect(() => {
+    if (!search.open && clearRecentsTimerRef.current !== null) {
+      window.clearTimeout(clearRecentsTimerRef.current);
+      clearRecentsTimerRef.current = null;
+      setRecentItems(clearRecentSearchItems());
+      setClearingRecents(false);
+    }
+  }, [search.open]);
+
+  useEffect(() => () => {
+    if (clearRecentsTimerRef.current !== null) {
+      window.clearTimeout(clearRecentsTimerRef.current);
+      clearRecentsTimerRef.current = null;
+    }
+  }, []);
+
+  const activateConversation = useCallback((conversation: Pick<ConversationSummary, "id" | "title">) => {
+    pushRecent({
+      key: `conv:${conversation.id}`,
+      kind: "conversation",
+      conversationId: conversation.id,
+      title: conversation.title || t("conversations.untitled"),
+    });
+    onSelectConversation(conversation.id);
+    search.closeSearch(true);
+  }, [onSelectConversation, pushRecent, search, t]);
+
+  const activateSubtitle = useCallback((hit: SubtitleSearchHit) => {
+    const sid = hit.subtitle.id;
+    const cid = hit.subtitle.conversation_id;
+    if (sid === null || !cid) return;
+    const conversation = conversations.find((item) => item.id === cid);
+    pushRecent({
+      key: `sub:${cid}:${sid}`,
+      kind: "subtitle",
+      conversationId: cid,
+      subtitleId: sid,
+      title: conversation?.title || t("conversations.untitled"),
+      subtitle: hit.matched_text,
+    });
+    onSelectSubtitle(cid, sid);
+    search.closeSearch(true);
+  }, [conversations, onSelectSubtitle, pushRecent, search, t]);
+
+  const activateLearning = useCallback((item: LearningItem) => {
+    pushRecent({
+      key: `learn:${item.id}`,
+      kind: "learning",
+      learningId: item.id,
+      title: item.selected_text || item.working_text,
+    });
+    onSelectLearningItem(item.id, item);
+    search.closeSearch(true);
+  }, [onSelectLearningItem, pushRecent, search]);
+
+  const activateSetting = useCallback((setting: SettingsSearchTarget) => {
+    pushRecent({
+      key: `set:${setting.id}`,
+      kind: "setting",
+      category: setting.category,
+      apiTab: setting.apiTab,
+      titleKey: setting.titleKey,
+      pathKeys: setting.pathKeys,
+      detail: setting.detail,
+    });
+    onSelectSettings(
+      setting.category,
+      setting.apiTab,
+      setting.detail ? t(setting.titleKey) : undefined,
+    );
+    search.closeSearch(true);
+  }, [onSelectSettings, pushRecent, search, t]);
+
+  const activateRecent = useCallback((item: RecentSearchItem) => {
+    pushRecent(item);
+    switch (item.kind) {
+      case "conversation":
+        onSelectConversation(item.conversationId);
+        break;
+      case "subtitle":
+        onSelectSubtitle(item.conversationId, item.subtitleId);
+        break;
+      case "learning":
+        onSelectLearningItem(item.learningId);
+        break;
+      case "setting":
+        onSelectSettings(item.category, item.apiTab, item.detail ? t(item.titleKey) : undefined);
+        break;
+    }
+    search.closeSearch(true);
+  }, [onSelectConversation, onSelectLearningItem, onSelectSettings, onSelectSubtitle, pushRecent, search, t]);
+
+  const visibleRecents = useMemo(() => {
+    if (!showHomeView) return [];
+    const convIds = new Set(conversations.map((item) => item.id));
+    return recentItems
+      .filter((item) => {
+        if ((item.kind === "conversation" || item.kind === "subtitle") && !convIds.has(item.conversationId)) {
+          return false;
+        }
+        if (item.kind === "learning" && !learningAvailable) return false;
+        return true;
+      })
+      .slice(0, 4);
+  }, [conversations, learningAvailable, recentItems, showHomeView]);
+
+  const discoverEntries = useMemo(() => {
+    if (!showHomeView) return [];
+    const entries: Array<{ tab: GlobalSearchTab; icon: LucideIcon; titleKey: string; hintKey: string }> = [
+      { tab: "subtitles", icon: Subtitles, titleKey: "globalSearch.tabs.subtitles", hintKey: "globalSearch.discoverHints.subtitles" },
+      { tab: "conversations", icon: MessageSquare, titleKey: "globalSearch.tabs.conversations", hintKey: "globalSearch.discoverHints.conversations" },
+    ];
+    if (learningAvailable) {
+      entries.push(
+        { tab: "learning", icon: GraduationCap, titleKey: "globalSearch.tabs.learning", hintKey: "globalSearch.discoverHints.learning" },
+        { tab: "dictionary", icon: BookOpen, titleKey: "globalSearch.tabs.dictionary", hintKey: "globalSearch.discoverHints.dictionary" },
+      );
+    }
+    entries.push({ tab: "settings", icon: SettingsIcon, titleKey: "globalSearch.tabs.settings", hintKey: "globalSearch.discoverHints.settings" });
+    return entries;
+  }, [learningAvailable, showHomeView]);
 
   const visibleSubtitles = showAll
     ? search.subtitleItems.slice(0, 8)
@@ -234,6 +402,26 @@ export function GlobalSearch({
 
   const flatActions = useMemo<FlatResultAction[]>(() => {
     const actions: FlatResultAction[] = [];
+    if (showHomeView) {
+      if (!clearingRecents) {
+        for (const item of visibleRecents) {
+          actions.push({
+            id: `rec:${item.key}`,
+            activate: () => activateRecent(item),
+          });
+        }
+      }
+      for (const entry of discoverEntries) {
+        actions.push({
+          id: `disc:${entry.tab}`,
+          activate: () => {
+            search.setTab(entry.tab);
+            search.inputRef.current?.focus();
+          },
+        });
+      }
+      return actions;
+    }
     if (showSubtitles) {
       for (const hit of visibleSubtitles) {
         const sid = hit.subtitle.id;
@@ -241,10 +429,7 @@ export function GlobalSearch({
         if (sid !== null && cid) {
           actions.push({
             id: `sub:${cid}:${sid}`,
-            activate: () => {
-              onSelectSubtitle(cid, sid);
-              search.closeSearch(true);
-            },
+            activate: () => activateSubtitle(hit),
           });
         }
       }
@@ -253,10 +438,7 @@ export function GlobalSearch({
       for (const conv of visibleConversations) {
         actions.push({
           id: `conv:${conv.id}`,
-          activate: () => {
-            onSelectConversation(conv.id);
-            search.closeSearch(true);
-          },
+          activate: () => activateConversation(conv),
         });
       }
     }
@@ -264,10 +446,7 @@ export function GlobalSearch({
       for (const item of visibleLearning) {
         actions.push({
           id: `learn:${item.id}`,
-          activate: () => {
-            onSelectLearningItem(item);
-            search.closeSearch(true);
-          },
+          activate: () => activateLearning(item),
         });
       }
     }
@@ -284,10 +463,7 @@ export function GlobalSearch({
       for (const setting of visibleSettings) {
         actions.push({
           id: `set:${setting.id}`,
-          activate: () => {
-            onSelectSettings(setting.category, setting.apiTab, setting.detail ? t(setting.titleKey) : undefined);
-            search.closeSearch(true);
-          },
+          activate: () => activateSetting(setting),
         });
       }
       for (const action of visibleQuickActions) {
@@ -302,15 +478,18 @@ export function GlobalSearch({
     }
     return actions;
   }, [
+    activateConversation,
+    activateLearning,
+    activateRecent,
+    activateSetting,
+    activateSubtitle,
+    clearingRecents,
+    discoverEntries,
     onQuickAction,
-    onSelectConversation,
-    onSelectLearningItem,
-    onSelectSettings,
-    onSelectSubtitle,
     search,
-    t,
     showConversations,
     showDictionary,
+    showHomeView,
     showLearning,
     showSettings,
     showSubtitles,
@@ -318,6 +497,7 @@ export function GlobalSearch({
     visibleDictionary,
     visibleLearning,
     visibleQuickActions,
+    visibleRecents,
     visibleSettings,
     visibleSubtitles,
   ]);
@@ -325,17 +505,24 @@ export function GlobalSearch({
   const activeActionId = flatActions[activeIndex]?.id ?? null;
 
   useEffect(() => {
-    if (!activeActionId || !listRef.current) return;
-    const node = listRef.current.querySelector<HTMLElement>(`[data-result-id="${CSS.escape(activeActionId)}"]`);
-    node?.scrollIntoView({ block: "nearest" });
+    if (!keyboardNavRef.current || !activeActionId || !listRef.current) return;
+    keyboardNavRef.current = false;
+    const container = listRef.current;
+    const node = container.querySelector<HTMLElement>(`[data-result-id="${CSS.escape(activeActionId)}"]`);
+    if (!node) return;
+    const nodeRect = node.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    if (nodeRect.top < containerRect.top) {
+      container.scrollTop -= containerRect.top - nodeRect.top + 6;
+    } else if (nodeRect.bottom > containerRect.bottom) {
+      container.scrollTop += nodeRect.bottom - containerRect.bottom + 6;
+    }
   }, [activeActionId]);
 
   const trimmedQuery = search.query.trim();
-  const canFilterSubtitles = search.tab === "all" || search.tab === "subtitles";
   const hasAnyAsyncLoading = (showSubtitles && search.subtitleLoading)
     || (showLearning && search.learningLoading)
     || (showDictionary && search.dictionaryLoading);
-  const hasTabSearchInput = search.hasQuery || (canFilterSubtitles && search.hasSubtitleFilter);
   const hasAnyResults = flatActions.length > 0;
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
@@ -348,11 +535,13 @@ export function GlobalSearch({
     if (!search.open) return;
     if (event.key === "ArrowDown" && flatActions.length > 0) {
       event.preventDefault();
+      keyboardNavRef.current = true;
       setActiveIndex((current) => (current + 1) % flatActions.length);
       return;
     }
     if (event.key === "ArrowUp" && flatActions.length > 0) {
       event.preventDefault();
+      keyboardNavRef.current = true;
       setActiveIndex((current) => (current - 1 + flatActions.length) % flatActions.length);
       return;
     }
@@ -505,6 +694,103 @@ export function GlobalSearch({
 
           <div className="global-search-body" ref={listRef}>
             <div key={search.tab} className="global-search-stage" data-direction={tabDirection}>
+            {showHomeView ? (
+              <>
+                {visibleRecents.length > 0 && (
+                  <div
+                    className="motion-reveal global-search-recents-reveal"
+                    data-open={!clearingRecents}
+                    inert={clearingRecents}
+                  >
+                    <div className="motion-reveal-clip">
+                      <section className="global-search-section">
+                        <div className="global-search-section-header">
+                          <span><Clock size={13} aria-hidden="true" />{t("globalSearch.sections.recentOpened")}</span>
+                          <button
+                            type="button"
+                            className="global-search-clear-recents"
+                            disabled={clearingRecents}
+                            onClick={clearRecents}
+                          >
+                            <Trash2 size={11} aria-hidden="true" />
+                            <span>{t("globalSearch.sections.clearRecent")}</span>
+                          </button>
+                        </div>
+                    {visibleRecents.map((item) => {
+                      const liveConversation = item.kind === "conversation"
+                        ? conversations.find((conv) => conv.id === item.conversationId)
+                        : undefined;
+                      const label = item.kind === "setting"
+                        ? t(item.titleKey)
+                        : liveConversation?.title || item.title;
+                      const hint = item.kind === "setting"
+                        ? item.pathKeys.map((key) => t(key)).join(" → ")
+                        : item.kind === "subtitle"
+                          ? item.subtitle || t("globalSearch.tabs.subtitles")
+                          : item.kind === "conversation"
+                            ? t("globalSearch.tabs.conversations")
+                            : t("globalSearch.tabs.learning");
+                      const ItemIcon = item.kind === "setting"
+                        ? SETTINGS_CATEGORY_ICONS[item.category]
+                        : item.kind === "subtitle"
+                          ? Subtitles
+                          : item.kind === "learning"
+                            ? GraduationCap
+                            : MessageSquare;
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          data-result-id={`rec:${item.key}`}
+                          className={`global-search-item global-search-item-compact${activeActionId === `rec:${item.key}` ? " is-keyboard-active" : ""}`}
+                          onClick={() => activateRecent(item)}
+                        >
+                          <span className="global-search-item-meta">
+                            <strong>
+                              <ItemIcon size={14} className="global-search-item-icon" aria-hidden="true" />
+                              <span>{label}</span>
+                            </strong>
+                            <span className="global-search-item-hint">{hint}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                      </section>
+                    </div>
+                  </div>
+                )}
+
+                <section className="global-search-section">
+                  <div className="global-search-section-header">
+                    <span><Compass size={13} aria-hidden="true" />{t("globalSearch.sections.discover")}</span>
+                  </div>
+                  {discoverEntries.map((entry) => {
+                    const DiscoverIcon = entry.icon;
+                    return (
+                      <button
+                        key={entry.tab}
+                        type="button"
+                        data-result-id={`disc:${entry.tab}`}
+                        className={`global-search-item global-search-item-compact${activeActionId === `disc:${entry.tab}` ? " is-keyboard-active" : ""}`}
+                        onClick={() => {
+                          search.setTab(entry.tab);
+                          search.inputRef.current?.focus();
+                        }}
+                      >
+                        <span className="global-search-item-meta">
+                          <strong>
+                            <DiscoverIcon size={14} className="global-search-item-icon" aria-hidden="true" />
+                            <span>{t(entry.titleKey)}</span>
+                          </strong>
+                          <span className="global-search-item-hint">{t(entry.hintKey)}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </section>
+              </>
+            ) : (
+              <>
             {showSubtitles && search.subtitleFailed && (
               <InlineAlert tone="error" compact className="global-search-alert">
                 {t("conversations.searchFailed")}
@@ -537,12 +823,7 @@ export function GlobalSearch({
                       locale={locale}
                       timeFormatPreference={timeFormatPreference}
                       active={activeActionId === `sub:${hit.subtitle.conversation_id ?? ""}:${hit.subtitle.id ?? ""}`}
-                      onSelect={() => {
-                        if (hit.subtitle.id !== null && hit.subtitle.conversation_id) {
-                          onSelectSubtitle(hit.subtitle.conversation_id, hit.subtitle.id);
-                          search.closeSearch(true);
-                        }
-                      }}
+                      onSelect={() => activateSubtitle(hit)}
                     />
                   ))
                 )}
@@ -576,10 +857,7 @@ export function GlobalSearch({
                     type="button"
                     data-result-id={`conv:${conversation.id}`}
                     className={`global-search-item${activeActionId === `conv:${conversation.id}` ? " is-keyboard-active" : ""}`}
-                    onClick={() => {
-                      onSelectConversation(conversation.id);
-                      search.closeSearch(true);
-                    }}
+                    onClick={() => activateConversation(conversation)}
                   >
                     <span className="global-search-item-meta">
                       <strong><HighlightedText text={conversation.title} query={trimmedQuery} /></strong>
@@ -617,10 +895,7 @@ export function GlobalSearch({
                         type="button"
                         data-result-id={`learn:${item.id}`}
                         className={`global-search-item${activeActionId === `learn:${item.id}` ? " is-keyboard-active" : ""}`}
-                        onClick={() => {
-                          onSelectLearningItem(item);
-                          search.closeSearch(true);
-                        }}
+                        onClick={() => activateLearning(item)}
                       >
                         <span className="global-search-item-meta">
                           <strong><HighlightedText text={title} query={trimmedQuery} /></strong>
@@ -764,14 +1039,7 @@ export function GlobalSearch({
                       type="button"
                       data-result-id={`set:${setting.id}`}
                       className={`global-search-item global-search-item-compact${activeActionId === `set:${setting.id}` ? " is-keyboard-active" : ""}`}
-                      onClick={() => {
-                        onSelectSettings(
-                          setting.category,
-                          setting.apiTab,
-                          setting.detail ? t(setting.titleKey) : undefined,
-                        );
-                        search.closeSearch(true);
-                      }}
+                      onClick={() => activateSetting(setting)}
                     >
                       <span className="global-search-item-meta">
                         <strong>
@@ -806,12 +1074,10 @@ export function GlobalSearch({
                 </p>
               )
             )}
+              </>
+            )}
             </div>
           </div>
-
-          <footer className="global-search-footer">
-            <span>{t("globalSearch.footerShortcuts")}</span>
-          </footer>
           </div>
         </div>,
         document.body,

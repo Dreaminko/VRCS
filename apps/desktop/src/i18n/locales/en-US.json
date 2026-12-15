@@ -3012,6 +3012,18 @@
       "copy": "Copy",
       "copied": "Copied",
       "quickAction": "Action",
+      "sections": {
+        "recentOpened": "Recently opened",
+        "discover": "What to search",
+        "clearRecent": "Clear"
+      },
+      "discoverHints": {
+        "subtitles": "Keywords, speaker, source, language filters",
+        "conversations": "Jump to a past conversation by title",
+        "learning": "Saved phrases, drafts, analysis & notes",
+        "dictionary": "Look up words in local dictionaries",
+        "settings": "Preferences, models, VR overlay & shortcuts"
+      },
       "emptyPrompt": {
         "all": "Type keywords to start searching.",
         "subtitles": "Type keywords or apply filters to search subtitles.",
@@ -3019,8 +3031,7 @@
         "learning": "Type keywords to search learning items.",
         "dictionary": "Type a word to look up in local dictionaries.",
         "settings": "Type keywords to search settings."
-      },
-      "footerShortcuts": "↑↓ Navigate · Enter Open · Tab Switch tab · Esc Close"
+      }
     }
   }
 }

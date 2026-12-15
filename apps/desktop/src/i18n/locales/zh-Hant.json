@@ -3012,6 +3012,18 @@
       "copy": "複製",
       "copied": "已複製",
       "quickAction": "快速動作",
+      "sections": {
+        "recentOpened": "最近開啟",
+        "discover": "找點什麼",
+        "clearRecent": "清除"
+      },
+      "discoverHints": {
+        "subtitles": "全文、說話者、音源與語言篩選",
+        "conversations": "依對話標題快速尋找工作階段",
+        "learning": "收藏詞句、草稿、解析與詞典項目",
+        "dictionary": "查詢本地詞典釋義",
+        "settings": "功能開關、模型、VR 浮層與快捷鍵"
+      },
       "emptyPrompt": {
         "all": "輸入關鍵字以開始搜尋",
         "subtitles": "輸入關鍵字或使用篩選條件搜尋字幕",
@@ -3019,8 +3031,7 @@
         "learning": "輸入關鍵字以搜尋學習項目",
         "dictionary": "輸入詞語以查詢本地詞典",
         "settings": "輸入關鍵字以搜尋設定項目"
-      },
-      "footerShortcuts": "↑↓ 選擇 · Enter 開啟 · Tab 切換分類 · Esc 關閉"
+      }
     }
   }
 }

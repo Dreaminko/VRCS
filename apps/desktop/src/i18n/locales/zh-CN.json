@@ -3012,6 +3012,18 @@
       "copy": "复制",
       "copied": "已复制",
       "quickAction": "快捷操作",
+      "sections": {
+        "recentOpened": "最近打开",
+        "discover": "搜点什么",
+        "clearRecent": "清除"
+      },
+      "discoverHints": {
+        "subtitles": "全文、说话人、音源、语言筛选",
+        "conversations": "按对话标题快速查找会话",
+        "learning": "收藏词句、草稿、解析与词典条目",
+        "dictionary": "查询本地词典释义",
+        "settings": "功能开关、模型、VR 浮层与快捷键"
+      },
       "emptyPrompt": {
         "all": "输入关键词以开始搜索",
         "subtitles": "输入关键词或使用筛选条件搜索字幕",
@@ -3019,8 +3031,7 @@
         "learning": "输入关键词以搜索学习条目",
         "dictionary": "输入词语以查询本地词典",
         "settings": "输入关键词以搜索设置项"
-      },
-      "footerShortcuts": "↑↓ 选择 · Enter 打开 · Tab 切换分类 · Esc 关闭"
+      }
     }
   }
 }
