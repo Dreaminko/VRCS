@@ -256,6 +256,14 @@ pub fn router(state: Arc<AppState>) -> Router {
             post(conversations::generate_title),
         )
         .route(
+            "/api/conversations/{id}/summary",
+            post(conversations::generate_summary),
+        )
+        .route(
+            "/api/conversations/{id}/preview",
+            get(conversations::preview),
+        )
+        .route(
             "/api/conversations/{id}/subtitles",
             get(conversations::subtitles),
         )

@@ -25,7 +25,7 @@ const SEED_ENTRIES: [(&str, &str, &str); 4] = [
     ("ありがとう", "ja", "谢谢"),
 ];
 
-const LATEST_SCHEMA_VERSION: u32 = 14;
+const LATEST_SCHEMA_VERSION: u32 = 16;
 
 const MIGRATION_1_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS subtitles (
@@ -430,11 +430,50 @@ impl Database {
             transaction.commit()?;
         }
 
+        if version < 15 {
+            let transaction = self.conn.transaction()?;
+            ensure_column(&transaction, "conversations", "summary_icon", "TEXT")?;
+            transaction.pragma_update(None, "user_version", 15)?;
+            transaction.commit()?;
+        }
+
+        if version < 16 {
+            let transaction = self.conn.transaction()?;
+            ensure_column(&transaction, "conversations", "summary_text", "TEXT")?;
+            ensure_column(
+                &transaction,
+                "conversations",
+                "summary_generation_status",
+                "TEXT NOT NULL DEFAULT 'idle'",
+            )?;
+            ensure_column(
+                &transaction,
+                "conversations",
+                "summary_generation_error_code",
+                "TEXT",
+            )?;
+            ensure_column(
+                &transaction,
+                "conversations",
+                "summary_generation_request_id",
+                "TEXT",
+            )?;
+            transaction.pragma_update(None, "user_version", 16)?;
+            transaction.commit()?;
+        }
+
         self.conn.execute(
             "UPDATE conversations SET title_generation_status = 'failed',
                  title_generation_error_code = 'conversations.title_interrupted',
                  title_generation_request_id = NULL
              WHERE title_generation_status IN ('pending', 'running')",
+            [],
+        )?;
+        self.conn.execute(
+            "UPDATE conversations SET summary_generation_status = 'failed',
+                 summary_generation_error_code = 'conversations.summary_interrupted',
+                 summary_generation_request_id = NULL
+             WHERE summary_generation_status IN ('pending', 'running')",
             [],
         )?;
         if initial_version < 11 {

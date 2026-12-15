@@ -117,6 +117,9 @@ fn conversation_titles_require_text_generation_only_when_automatic() {
     config.asr.api_profiles[0].enabled_capabilities = vec!["text_translation".into()];
     assert!(config.validate_settings().is_err());
     config.conversation_titles.auto_generate = false;
+    config.conversation_titles.auto_generate_summary = true;
+    assert!(config.validate_settings().is_err());
+    config.conversation_titles.auto_generate_summary = false;
     for language in ["auto", "zh-CN", "zh-Hant", "en-US", "ja-JP"] {
         config.conversation_titles.output_language = language.into();
         assert!(config.validate_settings().is_ok());

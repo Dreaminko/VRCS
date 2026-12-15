@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -8,7 +9,35 @@ use tokio::sync::broadcast;
 
 use super::Database;
 use crate::error::{AppError, AppResult};
-use crate::models::now_iso8601;
+use crate::models::{is_vrchat_user_id, now_iso8601};
+use crate::room_context::{sanitize_display_name, sanitize_world_name};
+
+pub(crate) const CONVERSATION_ICONS: [&str; 16] = [
+    "message",
+    "game",
+    "headphones",
+    "languages",
+    "study",
+    "users",
+    "bookmark",
+    "sparkles",
+    "mic",
+    "music",
+    "video",
+    "globe",
+    "heart",
+    "star",
+    "coffee",
+    "trophy",
+];
+
+pub(crate) fn canonical_conversation_icon(value: &str) -> Option<&'static str> {
+    let trimmed = value.trim();
+    CONVERSATION_ICONS
+        .iter()
+        .copied()
+        .find(|icon| icon.eq_ignore_ascii_case(trimmed))
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ConversationCatalog {
@@ -22,8 +51,12 @@ pub struct Conversation {
     pub ended_at: Option<String>,
     pub automatic_title: Option<String>,
     pub summary_title: Option<String>,
+    pub summary_icon: Option<String>,
     pub title_generation_status: String,
     pub title_generation_error_code: Option<String>,
+    pub summary_text: Option<String>,
+    pub summary_generation_status: String,
+    pub summary_generation_error_code: Option<String>,
     pub custom_title: Option<String>,
     pub icon: Option<String>,
     pub subtitle_count: u64,
@@ -31,8 +64,46 @@ pub struct Conversation {
     pub active: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ConversationPreviewPlayer {
+    pub key: String,
+    pub speaker_id: Option<String>,
+    pub display_name: Option<String>,
+    pub user_id: Option<String>,
+    pub search_key: String,
+    pub subtitle_count: u64,
+    pub sources: Vec<String>,
+    pub last_spoke_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConversationPreviewExcerpt {
+    pub source: String,
+    pub speaker_name: Option<String>,
+    pub text: String,
+    pub translation: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConversationPreview {
+    pub conversation_id: String,
+    pub players: Vec<ConversationPreviewPlayer>,
+    pub total_player_count: u64,
+    pub unidentified_speaker_count: u64,
+    pub self_subtitle_count: u64,
+    pub worlds: Vec<String>,
+    pub languages: Vec<String>,
+    pub recent_excerpt: Option<ConversationPreviewExcerpt>,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct TitleJob {
+    pub conversation_id: String,
+    pub request_id: String,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct SummaryJob {
     pub conversation_id: String,
     pub request_id: String,
 }
@@ -44,6 +115,8 @@ pub(crate) enum TitleRequestError {
 }
 
 pub(crate) type TitleRequest = Result<(ConversationCatalog, Option<TitleJob>), TitleRequestError>;
+pub(crate) type SummaryRequest =
+    Result<(ConversationCatalog, Option<SummaryJob>), TitleRequestError>;
 
 impl Database {
     pub fn conversation_catalog(&self) -> AppResult<ConversationCatalog> {
@@ -52,31 +125,36 @@ impl Database {
 
     #[cfg(test)]
     pub fn create_conversation(&mut self) -> AppResult<ConversationCatalog> {
-        self.create_conversation_with_title(false)
-            .map(|(catalog, _)| catalog)
+        self.create_conversation_with_title(false, false)
+            .map(|(catalog, _, _)| catalog)
     }
 
     pub(crate) fn create_conversation_with_title(
         &mut self,
-        auto_generate: bool,
-    ) -> AppResult<(ConversationCatalog, Option<TitleJob>)> {
+        auto_generate_title: bool,
+        auto_generate_summary: bool,
+    ) -> AppResult<(ConversationCatalog, Option<TitleJob>, Option<SummaryJob>)> {
         let transaction = self.conn.transaction()?;
         let active = active_conversation(&transaction)?;
-        let mut job = None;
+        let mut title_job = None;
+        let mut summary_job = None;
         if active.subtitle_count > 0 {
             let now = now_iso8601();
             transaction.execute(
                 "UPDATE conversations SET ended_at = ?1 WHERE id = ?2",
                 params![now, active.id],
             )?;
-            if auto_generate {
-                job = register_title(&transaction, &active.id, false)?;
+            if auto_generate_title {
+                title_job = register_title(&transaction, &active.id, false)?;
+            }
+            if auto_generate_summary && title_job.is_none() {
+                summary_job = register_summary(&transaction, &active.id, false)?;
             }
             insert_active(&transaction, &now)?;
         }
         let result = catalog(&transaction)?;
         transaction.commit()?;
-        Ok((result, job))
+        Ok((result, title_job, summary_job))
     }
 
     pub(crate) fn request_conversation_title(
@@ -141,19 +219,115 @@ impl Database {
     pub(crate) fn finish_conversation_title(
         &self,
         job: &TitleJob,
-        result: Result<&str, &str>,
+        result: Result<(&str, Option<&str>, Option<&str>), &str>,
     ) -> AppResult<bool> {
-        let (title, status, error) = match result {
-            Ok(title) => (Some(title), "ready", None),
-            Err(error) => (None, "failed", Some(error)),
+        let (title, icon, summary, status, error) = match result {
+            Ok((title, icon, summary)) => (
+                Some(title),
+                icon.and_then(canonical_conversation_icon),
+                summary,
+                "ready",
+                None,
+            ),
+            Err(error) => (None, None, None, "failed", Some(error)),
         };
         Ok(self.conn.execute(
             "UPDATE conversations SET summary_title = COALESCE(?3, summary_title),
-                 title_generation_status = ?4, title_generation_error_code = ?5,
-                 title_generation_request_id = NULL
+                 summary_icon = COALESCE(?4, summary_icon),
+                 title_generation_status = ?5, title_generation_error_code = ?6,
+                 title_generation_request_id = NULL,
+                 summary_text = CASE
+                     WHEN ?7 IS NOT NULL AND summary_generation_status NOT IN ('pending', 'running')
+                     THEN ?7 ELSE summary_text END,
+                 summary_generation_status = CASE
+                     WHEN ?7 IS NOT NULL AND summary_generation_status NOT IN ('pending', 'running')
+                     THEN 'ready' ELSE summary_generation_status END,
+                 summary_generation_error_code = CASE
+                     WHEN ?7 IS NOT NULL AND summary_generation_status NOT IN ('pending', 'running')
+                     THEN NULL ELSE summary_generation_error_code END
              WHERE id = ?1 AND title_generation_request_id = ?2
                AND title_generation_status IN ('pending', 'running') AND ended_at IS NOT NULL",
-            params![job.conversation_id, job.request_id, title, status, error],
+            params![
+                job.conversation_id,
+                job.request_id,
+                title,
+                icon,
+                status,
+                error,
+                summary
+            ],
+        )? > 0)
+    }
+
+    pub(crate) fn request_conversation_summary(
+        &mut self,
+        id: &str,
+        regenerate: bool,
+        configured: bool,
+    ) -> AppResult<Option<SummaryRequest>> {
+        let transaction = self.conn.transaction()?;
+        let state = transaction
+            .query_row(
+                "SELECT summary_text IS NOT NULL,
+                    summary_generation_status IN ('pending', 'running'),
+                    EXISTS(SELECT 1 FROM subtitles WHERE conversation_id = ?1
+                        AND source <> 'world' AND trim(text, char(9, 10, 13, 32)) <> '')
+                 FROM conversations WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok((
+                        row.get::<_, bool>(0)?,
+                        row.get::<_, bool>(1)?,
+                        row.get::<_, bool>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((ready, busy, has_text)) = state else {
+            return Ok(None);
+        };
+        let job = if busy || (ready && !regenerate) {
+            None
+        } else {
+            if !has_text {
+                return Ok(Some(Err(TitleRequestError::Empty)));
+            }
+            if !configured {
+                return Ok(Some(Err(TitleRequestError::NotConfigured)));
+            }
+            register_summary(&transaction, id, regenerate)?
+        };
+        let catalog = catalog(&transaction)?;
+        transaction.commit()?;
+        Ok(Some(Ok((catalog, job))))
+    }
+
+    pub(crate) fn start_conversation_summary(&self, job: &SummaryJob) -> AppResult<bool> {
+        Ok(self.conn.execute(
+            "UPDATE conversations SET summary_generation_status = 'running'
+             WHERE id = ?1 AND summary_generation_request_id = ?2
+               AND summary_generation_status = 'pending'",
+            params![job.conversation_id, job.request_id],
+        )? > 0)
+    }
+
+    pub(crate) fn finish_conversation_summary(
+        &self,
+        job: &SummaryJob,
+        result: Result<&str, &str>,
+    ) -> AppResult<bool> {
+        let (summary, status, error) = match result {
+            Ok(summary) => (Some(summary), "ready", None),
+            Err(error) => (None, "failed", Some(error)),
+        };
+        Ok(self.conn.execute(
+            "UPDATE conversations SET summary_text = COALESCE(?3, summary_text),
+                 summary_generation_status = ?4,
+                 summary_generation_error_code = ?5,
+                 summary_generation_request_id = NULL
+             WHERE id = ?1 AND summary_generation_request_id = ?2
+               AND summary_generation_status IN ('pending', 'running')",
+            params![job.conversation_id, job.request_id, summary, status, error],
         )? > 0)
     }
 
@@ -167,7 +341,21 @@ impl Database {
         Ok(())
     }
 
-    pub(crate) fn conversation_title_input(&self, id: &str) -> AppResult<String> {
+    pub(crate) fn cancel_conversation_summary(&self, job: &SummaryJob) -> AppResult<()> {
+        self.conn.execute(
+            "UPDATE conversations SET summary_generation_status = CASE WHEN summary_text IS NULL THEN 'idle' ELSE 'ready' END,
+                 summary_generation_request_id = NULL, summary_generation_error_code = NULL
+             WHERE id = ?1 AND summary_generation_request_id = ?2 AND summary_generation_status = 'pending'",
+            params![job.conversation_id, job.request_id],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn conversation_title_input(
+        &self,
+        id: &str,
+        include_player_names: bool,
+    ) -> AppResult<String> {
         let count: i64 = self.conn.query_row(
             "SELECT COUNT(*) FROM subtitles WHERE conversation_id = ?1
                 AND source <> 'world' AND trim(text, char(9, 10, 13, 32)) <> ''",
@@ -191,6 +379,8 @@ impl Database {
                     CASE WHEN json_valid(s.speaker) AND json_type(s.speaker, '$.index') = 'integer'
                               AND json_extract(s.speaker, '$.index') >= 0
                          THEN json_extract(s.speaker, '$.index') END,
+                    CASE WHEN json_valid(s.speaker)
+                         THEN json_extract(s.speaker, '$.display_name') END,
                     substr(s.text, 1, ?4)
              FROM subtitles AS s JOIN ranked AS r ON r.id = s.id
              WHERE r.rank IN (SELECT n * (?3 - 1) / max(?2 - 1, 1) FROM samples)
@@ -200,18 +390,22 @@ impl Database {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, Option<u64>>(1)?,
-                row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, String>(3)?,
             ))
         })?;
         let mut input = String::new();
         for row in rows {
-            let (source, speaker, text) = row?;
+            let (source, speaker, display_name, text) = row?;
             if text.trim().is_empty() {
                 continue;
             }
             let source = source.split_whitespace().collect::<Vec<_>>().join(" ");
-            let label = speaker
-                .map(|index| format!(" speaker-{}", index.saturating_add(1)))
+            let label = include_player_names
+                .then(|| display_name.as_deref().and_then(sanitize_display_name))
+                .flatten()
+                .map(|name| format!(" {name}"))
+                .or_else(|| speaker.map(|index| format!(" speaker-{}", index.saturating_add(1))))
                 .unwrap_or_default();
             let prefix = format!("[{source}{label}] ");
             let text_budget = line_budget.saturating_sub(prefix.chars().count() + 1);
@@ -220,6 +414,245 @@ impl Database {
             input.push('\n');
         }
         Ok(input)
+    }
+
+    pub fn conversation_preview(&self, id: &str) -> AppResult<Option<ConversationPreview>> {
+        let exists = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM conversations WHERE id = ?1)",
+            [id],
+            |row| row.get::<_, bool>(0),
+        )?;
+        if !exists {
+            return Ok(None);
+        }
+
+        let mut by_user_id: HashMap<String, ConversationPreviewPlayer> = HashMap::new();
+        let mut by_name: HashMap<String, ConversationPreviewPlayer> = HashMap::new();
+        let mut unidentified_ids: HashSet<String> = HashSet::new();
+        let mut self_subtitle_count: u64 = 0;
+
+        {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT source,
+                        CASE WHEN json_valid(speaker) THEN json_extract(speaker, '$.id') END,
+                        CASE WHEN json_valid(speaker) THEN json_extract(speaker, '$.display_name') END,
+                        CASE WHEN json_valid(speaker) THEN json_extract(speaker, '$.user_id') END,
+                        created_at
+                 FROM subtitles
+                 WHERE conversation_id = ?1
+                 ORDER BY id ASC",
+            )?;
+            let mut rows = stmt.query([id])?;
+            while let Some(row) = rows.next()? {
+                let source = row.get::<_, String>(0)?;
+                if matches!(source.as_str(), "microphone" | "chatbox") {
+                    self_subtitle_count += 1;
+                    continue;
+                }
+                if !matches!(source.as_str(), "speaker" | "vrchat_chatbox") {
+                    continue;
+                }
+                let speaker_id = row
+                    .get::<_, Option<String>>(1)?
+                    .map(|value| value.trim().to_owned())
+                    .filter(|value| !value.is_empty());
+                let display_name = row
+                    .get::<_, Option<String>>(2)?
+                    .as_deref()
+                    .and_then(sanitize_display_name);
+                let user_id = row
+                    .get::<_, Option<String>>(3)?
+                    .map(|value| value.trim().to_owned())
+                    .filter(|value| is_vrchat_user_id(value));
+                let created_at = row.get::<_, String>(4)?;
+
+                if display_name.is_none() && user_id.is_none() {
+                    unidentified_ids
+                        .insert(speaker_id.unwrap_or_else(|| "other:unidentified".to_owned()));
+                    continue;
+                }
+
+                if let Some(uid) = user_id {
+                    let entry = by_user_id.entry(uid.clone()).or_insert_with(|| {
+                        ConversationPreviewPlayer {
+                            key: uid.clone(),
+                            speaker_id: speaker_id.clone(),
+                            display_name: display_name.clone(),
+                            user_id: Some(uid.clone()),
+                            search_key: uid.clone(),
+                            subtitle_count: 0,
+                            sources: Vec::new(),
+                            last_spoke_at: created_at.clone(),
+                        }
+                    });
+                    entry.subtitle_count += 1;
+                    if !entry.sources.contains(&source) {
+                        entry.sources.push(source);
+                    }
+                    entry.last_spoke_at = created_at;
+                    if display_name.is_some() {
+                        entry.display_name = display_name;
+                    }
+                    if speaker_id.is_some() {
+                        entry.speaker_id = speaker_id;
+                    }
+                } else if let Some(name) = display_name {
+                    let entry = by_name.entry(name.to_lowercase()).or_insert_with(|| {
+                        ConversationPreviewPlayer {
+                            key: format!("name:{name}"),
+                            speaker_id: speaker_id.clone(),
+                            display_name: Some(name.clone()),
+                            user_id: None,
+                            search_key: format!("name:{name}"),
+                            subtitle_count: 0,
+                            sources: Vec::new(),
+                            last_spoke_at: created_at.clone(),
+                        }
+                    });
+                    entry.subtitle_count += 1;
+                    if !entry.sources.contains(&source) {
+                        entry.sources.push(source);
+                    }
+                    entry.last_spoke_at = created_at;
+                    if speaker_id.is_some() {
+                        entry.speaker_id = speaker_id;
+                    }
+                }
+            }
+        }
+
+        let name_to_uid: HashMap<String, String> = by_user_id
+            .iter()
+            .filter_map(|(uid, player)| {
+                player
+                    .display_name
+                    .as_deref()
+                    .map(|name| (name.to_lowercase(), uid.clone()))
+            })
+            .collect();
+        let mut remaining_named = Vec::new();
+        for (lower_name, named) in by_name {
+            if let Some(uid) = name_to_uid.get(&lower_name)
+                && let Some(target) = by_user_id.get_mut(uid)
+            {
+                target.subtitle_count += named.subtitle_count;
+                for source in named.sources {
+                    if !target.sources.contains(&source) {
+                        target.sources.push(source);
+                    }
+                }
+                if named.last_spoke_at > target.last_spoke_at {
+                    target.last_spoke_at = named.last_spoke_at;
+                    if named.speaker_id.is_some() {
+                        target.speaker_id = named.speaker_id;
+                    }
+                }
+            } else {
+                remaining_named.push(named);
+            }
+        }
+
+        let mut players: Vec<ConversationPreviewPlayer> =
+            by_user_id.into_values().chain(remaining_named).collect();
+        players.sort_by(|left, right| {
+            right
+                .subtitle_count
+                .cmp(&left.subtitle_count)
+                .then_with(|| right.last_spoke_at.cmp(&left.last_spoke_at))
+                .then_with(|| {
+                    left.display_name
+                        .as_deref()
+                        .unwrap_or(&left.key)
+                        .to_lowercase()
+                        .cmp(
+                            &right
+                                .display_name
+                                .as_deref()
+                                .unwrap_or(&right.key)
+                                .to_lowercase(),
+                        )
+                })
+        });
+        let total_player_count = players.len() as u64;
+        players.truncate(200);
+
+        let mut worlds = Vec::new();
+        let mut seen_worlds = HashSet::new();
+        {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT text FROM subtitles
+                 WHERE conversation_id = ?1 AND source = 'world'
+                 ORDER BY id ASC",
+            )?;
+            let mut rows = stmt.query([id])?;
+            while let Some(row) = rows.next()? {
+                let raw = row.get::<_, String>(0)?;
+                if let Some(world) = sanitize_world_name(&raw)
+                    && seen_worlds.insert(world.clone())
+                {
+                    worlds.push(world);
+                    if worlds.len() >= 100 {
+                        break;
+                    }
+                }
+            }
+        }
+
+        let languages = {
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT DISTINCT language FROM subtitles
+                 WHERE conversation_id = ?1 AND source <> 'world'
+                   AND language IS NOT NULL AND trim(language) <> ''
+                 LIMIT 10",
+            )?;
+            let mapped = stmt.query_map([id], |row| row.get::<_, String>(0))?;
+            mapped.collect::<Result<Vec<_>, _>>()?
+        };
+
+        let recent_excerpt = self
+            .conn
+            .query_row(
+                "SELECT s.source,
+                        CASE WHEN json_valid(s.speaker) THEN json_extract(s.speaker, '$.display_name') END,
+                        s.text,
+                        (SELECT t.text FROM subtitle_translations t
+                         WHERE t.subtitle_id = s.id ORDER BY t.id ASC LIMIT 1)
+                 FROM subtitles s
+                 WHERE s.conversation_id = ?1
+                   AND s.source <> 'world'
+                   AND trim(s.text, char(9, 10, 13, 32)) <> ''
+                 ORDER BY s.id DESC
+                 LIMIT 1",
+                [id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                    ))
+                },
+            )
+            .optional()?
+            .map(|(source, speaker_name, text, translation)| ConversationPreviewExcerpt {
+                source,
+                speaker_name: speaker_name.as_deref().and_then(sanitize_display_name),
+                text: truncate_excerpt(&text, 160),
+                translation: translation
+                    .map(|value| truncate_excerpt(&value, 160))
+                    .filter(|value| !value.is_empty()),
+            });
+
+        Ok(Some(ConversationPreview {
+            conversation_id: id.to_owned(),
+            players,
+            total_player_count,
+            unidentified_speaker_count: unidentified_ids.len() as u64,
+            self_subtitle_count,
+            worlds,
+            languages,
+            recent_excerpt,
+        }))
     }
 
     pub fn update_conversation(
@@ -360,7 +793,9 @@ pub(super) fn reset_after_history_clear(conn: &Connection) -> AppResult<()> {
     initialize_conversations(conn)?;
     conn.execute(
         "UPDATE conversations
-         SET automatic_title = NULL, updated_at = started_at, subtitle_count = 0
+         SET automatic_title = NULL, updated_at = started_at, subtitle_count = 0,
+             summary_text = NULL, summary_generation_status = 'idle',
+             summary_generation_error_code = NULL, summary_generation_request_id = NULL
          WHERE ended_at IS NULL",
         [],
     )?;
@@ -414,7 +849,8 @@ fn catalog(conn: &Connection) -> AppResult<ConversationCatalog> {
         "SELECT id, started_at, ended_at, automatic_title, custom_title,
                 icon, subtitle_count, updated_at,
                 ended_at IS NULL, summary_title, title_generation_status,
-                title_generation_error_code
+                title_generation_error_code, summary_icon,
+                summary_text, summary_generation_status, summary_generation_error_code
          FROM conversations
          ORDER BY started_at DESC, rowid DESC",
     )?;
@@ -431,8 +867,12 @@ fn catalog(conn: &Connection) -> AppResult<ConversationCatalog> {
                 updated_at: row.get(7)?,
                 active: row.get(8)?,
                 summary_title: row.get(9)?,
+                summary_icon: row.get(12)?,
                 title_generation_status: row.get(10)?,
                 title_generation_error_code: row.get(11)?,
+                summary_text: row.get(13)?,
+                summary_generation_status: row.get(14)?,
+                summary_generation_error_code: row.get(15)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -455,6 +895,39 @@ fn register_title(conn: &Connection, id: &str, regenerate: bool) -> AppResult<Op
         conversation_id: id.into(),
         request_id,
     }))
+}
+
+fn register_summary(
+    conn: &Connection,
+    id: &str,
+    regenerate: bool,
+) -> AppResult<Option<SummaryJob>> {
+    let request_id = new_public_id("summary");
+    let updated = conn.execute(
+        "UPDATE conversations SET summary_generation_status = 'pending',
+             summary_generation_error_code = NULL, summary_generation_request_id = ?2
+         WHERE id = ?1
+           AND (summary_text IS NULL OR ?3)
+           AND summary_generation_status NOT IN ('pending', 'running')
+           AND EXISTS(SELECT 1 FROM subtitles WHERE conversation_id = ?1
+               AND source <> 'world' AND trim(text, char(9, 10, 13, 32)) <> '')",
+        params![id, request_id, regenerate],
+    )?;
+    Ok((updated > 0).then(|| SummaryJob {
+        conversation_id: id.into(),
+        request_id,
+    }))
+}
+
+fn truncate_excerpt(raw: &str, max_chars: usize) -> String {
+    let collapsed = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = collapsed.chars();
+    let head: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
+    }
 }
 
 struct ActiveConversation {

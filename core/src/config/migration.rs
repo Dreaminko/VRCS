@@ -987,7 +987,7 @@ pub(super) fn migrate_config_value(
             normalized = serde_json::to_value(config).map_err(|error| error.to_string())?;
             normalize_v24(&mut normalized)?;
         }
-        26..=52 => {}
+        26..=53 => {}
         other => return Err(format!("Unsupported configuration schema v{other}")),
     }
     Ok((version, normalized))
@@ -1002,7 +1002,7 @@ pub(super) fn finalize_migrated_config(
         version if version == SCHEMA_VERSION as u64 => {
             serde_json::from_value(raw.clone()).map_err(|error| error.to_string())?
         }
-        1..=51 => {
+        1..=52 => {
             let mut config: AppConfig =
                 serde_json::from_value(raw.clone()).map_err(|error| error.to_string())?;
             if matches!(version, 2) {

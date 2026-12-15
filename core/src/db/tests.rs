@@ -294,7 +294,9 @@ fn world_markers_are_stored_without_seeding_titles_or_title_input() {
         .unwrap();
     assert_eq!(conversation.automatic_title, None);
     assert_eq!(
-        database.conversation_title_input(&conversation.id).unwrap(),
+        database
+            .conversation_title_input(&conversation.id, true)
+            .unwrap(),
         ""
     );
 
@@ -307,7 +309,9 @@ fn world_markers_are_stored_without_seeding_titles_or_title_input() {
         .find(|conversation| conversation.active)
         .unwrap();
     assert_eq!(conversation.automatic_title.as_deref(), Some("hello"));
-    let title_input = database.conversation_title_input(&conversation.id).unwrap();
+    let title_input = database
+        .conversation_title_input(&conversation.id, true)
+        .unwrap();
     assert!(title_input.contains("hello"));
     assert!(!title_input.contains("Cozy Cafe"));
     let history = database
@@ -362,7 +366,7 @@ fn conversation_titles_are_deduplicated_and_preserve_custom_titles_and_previous_
     let (_path, mut database) = open_temp_db("conversation-titles");
     assert!(
         database
-            .create_conversation_with_title(true)
+            .create_conversation_with_title(true, false)
             .unwrap()
             .1
             .is_none()
@@ -370,7 +374,9 @@ fn conversation_titles_are_deduplicated_and_preserve_custom_titles_and_previous_
     database
         .add_subtitle(&subtitle("Japanese interview practice"))
         .unwrap();
-    let (_, job) = database.create_conversation_with_title(true).unwrap();
+    let (_, job, _) = database
+        .create_conversation_with_title(true, false)
+        .unwrap();
     let job = job.unwrap();
     let id = &job.conversation_id;
     assert!(
@@ -389,7 +395,7 @@ fn conversation_titles_are_deduplicated_and_preserve_custom_titles_and_previous_
         .unwrap();
     assert!(
         database
-            .finish_conversation_title(&job, Ok("Interview practice"))
+            .finish_conversation_title(&job, Ok(("Interview practice", Some("study"), None)))
             .unwrap()
     );
     let catalog = database.conversation_catalog().unwrap();
@@ -400,6 +406,7 @@ fn conversation_titles_are_deduplicated_and_preserve_custom_titles_and_previous_
         .unwrap();
     assert_eq!(saved.custom_title.as_deref(), Some("My title"));
     assert_eq!(saved.summary_title.as_deref(), Some("Interview practice"));
+    assert_eq!(saved.summary_icon.as_deref(), Some("study"));
     assert_eq!(saved.icon.as_deref(), Some("star"));
     assert!(matches!(
         database.request_conversation_title(id, true, true),
@@ -425,7 +432,7 @@ fn conversation_titles_are_deduplicated_and_preserve_custom_titles_and_previous_
     assert!(database.start_conversation_title(&retry).unwrap());
     assert!(
         !database
-            .finish_conversation_title(&job, Ok("Stale result"))
+            .finish_conversation_title(&job, Ok(("Stale result", Some("game"), None)))
             .unwrap()
     );
     assert!(
@@ -440,6 +447,7 @@ fn conversation_titles_are_deduplicated_and_preserve_custom_titles_and_previous_
         .find(|item| &item.id == id)
         .unwrap();
     assert_eq!(saved.summary_title.as_deref(), Some("Interview practice"));
+    assert_eq!(saved.summary_icon.as_deref(), Some("study"));
     assert_eq!(saved.title_generation_status, "failed");
 
     // Tasks that fail before starting must not leave the conversation pending.
@@ -462,6 +470,31 @@ fn conversation_titles_are_deduplicated_and_preserve_custom_titles_and_previous_
         .find(|item| &item.id == id)
         .unwrap();
     assert_eq!(saved.title_generation_status, "failed");
+    assert_eq!(saved.summary_icon.as_deref(), Some("study"));
+
+    // Regenerating updates summary_icon (including back to "message") without overwriting manual icon.
+    let updated_job = database
+        .request_conversation_title(id, true, true)
+        .unwrap()
+        .unwrap()
+        .unwrap()
+        .1
+        .unwrap();
+    assert!(database.start_conversation_title(&updated_job).unwrap());
+    assert!(
+        database
+            .finish_conversation_title(&updated_job, Ok(("General chat", Some("message"), None)))
+            .unwrap()
+    );
+    let catalog = database.conversation_catalog().unwrap();
+    let saved = catalog
+        .conversations
+        .iter()
+        .find(|item| &item.id == id)
+        .unwrap();
+    assert_eq!(saved.summary_title.as_deref(), Some("General chat"));
+    assert_eq!(saved.summary_icon.as_deref(), Some("message"));
+    assert_eq!(saved.icon.as_deref(), Some("star"));
     assert!(
         database
             .request_conversation_title(id, true, true)
@@ -479,11 +512,13 @@ fn user_deletions_invalidate_title_jobs_but_quota_trimming_keeps_them() {
         let (_path, mut database) = open_temp_db("title-deletion");
         database.add_subtitle(&subtitle("First excerpt")).unwrap();
         database.add_subtitle(&subtitle("Last excerpt")).unwrap();
-        let (_, job) = database.create_conversation_with_title(true).unwrap();
+        let (_, job, _) = database
+            .create_conversation_with_title(true, false)
+            .unwrap();
         let job = job.unwrap();
         assert!(database.start_conversation_title(&job).unwrap());
         database
-            .finish_conversation_title(&job, Ok("Saved title"))
+            .finish_conversation_title(&job, Ok(("Saved title", None, None)))
             .unwrap();
         let job = database
             .request_conversation_title(&job.conversation_id, true, true)
@@ -516,7 +551,7 @@ fn user_deletions_invalidate_title_jobs_but_quota_trimming_keeps_them() {
         }
         assert_eq!(
             database
-                .finish_conversation_title(&job, Ok("Late title"))
+                .finish_conversation_title(&job, Ok(("Late title", None, None)))
                 .unwrap(),
             deletion == "quota"
         );
@@ -537,9 +572,11 @@ fn title_input_samples_first_and_last_originals_with_a_strict_unicode_budget() {
         source.text = format!("excerpt-{index} {}", "界".repeat(400));
         database.add_subtitle(&source).unwrap();
     }
-    let (_, job) = database.create_conversation_with_title(true).unwrap();
+    let (_, job, _) = database
+        .create_conversation_with_title(true, false)
+        .unwrap();
     let input = database
-        .conversation_title_input(&job.unwrap().conversation_id)
+        .conversation_title_input(&job.unwrap().conversation_id, true)
         .unwrap();
     assert_eq!(input.lines().count(), 200);
     assert!(input.contains("excerpt-0 ") && input.contains("excerpt-249 "));
@@ -570,9 +607,11 @@ fn title_input_ignores_malformed_speaker_indexes() {
             )
             .unwrap();
     }
-    let (_, job) = database.create_conversation_with_title(true).unwrap();
+    let (_, job, _) = database
+        .create_conversation_with_title(true, false)
+        .unwrap();
     let input = database
-        .conversation_title_input(&job.unwrap().conversation_id)
+        .conversation_title_input(&job.unwrap().conversation_id, true)
         .unwrap();
     assert_eq!(input.matches("[speaker] ").count(), 3);
     assert!(input.contains("[speaker speaker-4] "));
@@ -582,7 +621,9 @@ fn title_input_ignores_malformed_speaker_indexes() {
 fn empty_transcripts_never_register_title_requests() {
     let (_path, mut database) = open_temp_db("title-empty");
     database.add_subtitle(&subtitle(" \t\n\r ")).unwrap();
-    let (catalog, job) = database.create_conversation_with_title(true).unwrap();
+    let (catalog, job, _) = database
+        .create_conversation_with_title(true, false)
+        .unwrap();
     assert!(job.is_none());
     let ended = catalog
         .conversations
@@ -591,7 +632,7 @@ fn empty_transcripts_never_register_title_requests() {
         .unwrap();
     assert!(
         database
-            .conversation_title_input(&ended.id)
+            .conversation_title_input(&ended.id, true)
             .unwrap()
             .is_empty()
     );
@@ -662,11 +703,13 @@ fn version_8_adds_idle_title_state_without_changing_existing_conversations() {
 fn restarting_marks_title_jobs_interrupted_without_removing_successful_titles() {
     let (path, mut database) = open_temp_db("title-restart");
     database.add_subtitle(&subtitle("Original")).unwrap();
-    let (_, job) = database.create_conversation_with_title(true).unwrap();
+    let (_, job, _) = database
+        .create_conversation_with_title(true, false)
+        .unwrap();
     let job = job.unwrap();
     database.start_conversation_title(&job).unwrap();
     database
-        .finish_conversation_title(&job, Ok("Saved title"))
+        .finish_conversation_title(&job, Ok(("Saved title", Some("coffee"), None)))
         .unwrap();
     database
         .request_conversation_title(&job.conversation_id, true, true)
@@ -680,6 +723,7 @@ fn restarting_marks_title_jobs_interrupted_without_removing_successful_titles() 
         .find(|item| item.id == job.conversation_id)
         .unwrap();
     assert_eq!(item.summary_title.as_deref(), Some("Saved title"));
+    assert_eq!(item.summary_icon.as_deref(), Some("coffee"));
     assert_eq!(item.title_generation_status, "failed");
     assert_eq!(
         item.title_generation_error_code.as_deref(),
@@ -1484,7 +1528,7 @@ fn version_14_adds_dictionary_lookup_covering_indexes() {
         .conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 14);
+    assert_eq!(version, super::LATEST_SCHEMA_VERSION);
     let mut stmt = db
         .conn
         .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'dictionary_entries'")
@@ -1504,6 +1548,35 @@ fn version_14_adds_dictionary_lookup_covering_indexes() {
             .iter()
             .any(|n| n == "idx_dictionary_entries_reading_lookup")
     );
+}
+
+#[test]
+fn version_15_adds_summary_icon_column() {
+    let (path, mut db) = open_temp_db("schema-v15");
+    db.add_subtitle(&subtitle("Existing conversation")).unwrap();
+    db.create_conversation().unwrap();
+    let before = db.conversation_catalog().unwrap();
+    db.conn
+        .execute_batch(
+            "ALTER TABLE conversations DROP COLUMN summary_icon;
+             PRAGMA user_version = 14;",
+        )
+        .unwrap();
+    drop(db);
+
+    let db = Database::open(&path).unwrap();
+    let version: u32 = db
+        .conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, super::LATEST_SCHEMA_VERSION);
+    let after = db.conversation_catalog().unwrap();
+    assert_eq!(after.conversations.len(), before.conversations.len());
+    for (after, before) in after.conversations.iter().zip(&before.conversations) {
+        assert_eq!(after.id, before.id);
+        assert_eq!(after.automatic_title, before.automatic_title);
+        assert_eq!(after.summary_icon, None);
+    }
 }
 
 #[test]
@@ -1668,4 +1741,226 @@ fn filtered_subtitle_search_supports_tokens_metadata_and_facets() {
         .unwrap();
     assert_eq!(by_facet_id.items.len(), 1);
     assert_eq!(by_facet_id.items[0].subtitle.id, first.id);
+}
+
+#[test]
+fn replace_translations_overwrites_old_languages_and_updates_search_index() {
+    let (_path, database) = open_temp_db("replace-translations");
+    let saved = database
+        .add_subtitle(&subtitle("おはようございます"))
+        .unwrap();
+    let subtitle_id = saved.id.unwrap();
+    let initial_en = SubtitleTranslation {
+        source_group: None,
+        text: "Good morning alpha".into(),
+        source_language: Some("ja".into()),
+        target_language: "en".into(),
+        provider: "deepl".into(),
+        model: None,
+        created_at: now_iso8601(),
+    };
+    let initial_ko = SubtitleTranslation {
+        source_group: None,
+        text: "좋은 아침 beta".into(),
+        source_language: Some("ja".into()),
+        target_language: "ko".into(),
+        provider: "deepl".into(),
+        model: None,
+        created_at: now_iso8601(),
+    };
+    database.save_translation(subtitle_id, &initial_en).unwrap();
+    database.save_translation(subtitle_id, &initial_ko).unwrap();
+    assert_eq!(
+        database
+            .search_subtitles("alpha", 10, 0)
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
+    assert_eq!(
+        database
+            .search_subtitles("beta", 10, 0)
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
+
+    let replacement = SubtitleTranslation {
+        source_group: None,
+        text: "早上好 gamma".into(),
+        source_language: Some("ja".into()),
+        target_language: "zh-Hans".into(),
+        provider: "openai".into(),
+        model: Some("gpt".into()),
+        created_at: now_iso8601(),
+    };
+    database
+        .replace_translations(subtitle_id, std::slice::from_ref(&replacement))
+        .unwrap();
+
+    let loaded = database.subtitle(subtitle_id).unwrap().unwrap();
+    assert_eq!(loaded.translations, vec![replacement]);
+    assert!(
+        database
+            .search_subtitles("alpha", 10, 0)
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert!(
+        database
+            .search_subtitles("beta", 10, 0)
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    let matched = database.search_subtitles("gamma", 10, 0).unwrap();
+    assert_eq!(matched.items.len(), 1);
+    assert_eq!(matched.items[0].matched_field, "translation");
+}
+
+#[test]
+fn version_16_adds_summary_columns_and_conversation_preview_aggregates_players_and_worlds() {
+    use crate::models::SpeakerIdentity;
+
+    let (path, db) = open_temp_db("schema-v16-preview");
+    let first = db
+        .add_subtitle(&Subtitle {
+            id: None,
+            conversation_id: None,
+            text: "Hello everyone".into(),
+            language: Some("en".into()),
+            started_at: None,
+            ended_at: None,
+            source: "speaker".into(),
+            created_at: "2026-12-10T10:00:00Z".into(),
+            speaker: Some(SpeakerIdentity {
+                id: "track-alice-1".into(),
+                index: 0,
+                display_name: Some("Alice".into()),
+                user_id: Some("usr_11111111-1111-4111-8111-111111111111".into()),
+            }),
+            translations: Vec::new(),
+        })
+        .unwrap();
+    let conv_id = first.conversation_id.clone().unwrap();
+
+    // Same player on chatbox without user_id merges by name; different track merges by user_id.
+    db.add_subtitle(&Subtitle {
+        id: None,
+        conversation_id: Some(conv_id.clone()),
+        text: "Typed message".into(),
+        language: Some("en".into()),
+        started_at: None,
+        ended_at: None,
+        source: "vrchat_chatbox".into(),
+        created_at: "2026-12-10T10:01:00Z".into(),
+        speaker: Some(SpeakerIdentity {
+            id: "chatbox-alice".into(),
+            index: 0,
+            display_name: Some("Alice".into()),
+            user_id: None,
+        }),
+        translations: Vec::new(),
+    })
+    .unwrap();
+    db.add_subtitle(&Subtitle {
+        id: None,
+        conversation_id: Some(conv_id.clone()),
+        text: "Unidentified voice".into(),
+        language: Some("ja".into()),
+        started_at: None,
+        ended_at: None,
+        source: "speaker".into(),
+        created_at: "2026-12-10T10:02:00Z".into(),
+        speaker: Some(SpeakerIdentity {
+            id: "track-anon-1".into(),
+            index: 1,
+            display_name: None,
+            user_id: None,
+        }),
+        translations: Vec::new(),
+    })
+    .unwrap();
+    db.add_subtitle(&Subtitle {
+        id: None,
+        conversation_id: Some(conv_id.clone()),
+        text: "Cozy Cafe".into(),
+        language: None,
+        started_at: None,
+        ended_at: None,
+        source: "world".into(),
+        created_at: "2026-12-10T10:02:30Z".into(),
+        speaker: None,
+        translations: Vec::new(),
+    })
+    .unwrap();
+    db.add_subtitle(&Subtitle {
+        id: None,
+        conversation_id: Some(conv_id.clone()),
+        text: "Cozy Cafe".into(),
+        language: None,
+        started_at: None,
+        ended_at: None,
+        source: "world".into(),
+        created_at: "2026-12-10T10:02:40Z".into(),
+        speaker: None,
+        translations: Vec::new(),
+    })
+    .unwrap();
+    let mic = db
+        .add_subtitle(&Subtitle {
+            id: None,
+            conversation_id: Some(conv_id.clone()),
+            text: "My mic reply".into(),
+            language: Some("zh".into()),
+            started_at: None,
+            ended_at: None,
+            source: "microphone".into(),
+            created_at: "2026-12-10T10:03:00Z".into(),
+            speaker: None,
+            translations: Vec::new(),
+        })
+        .unwrap();
+
+    let preview = db.conversation_preview(&conv_id).unwrap().unwrap();
+    assert_eq!(preview.total_player_count, 1);
+    assert_eq!(preview.players[0].display_name.as_deref(), Some("Alice"));
+    assert_eq!(preview.players[0].subtitle_count, 2);
+    assert_eq!(
+        preview.players[0].sources,
+        vec!["speaker", "vrchat_chatbox"]
+    );
+    assert_eq!(preview.unidentified_speaker_count, 1);
+    assert_eq!(preview.self_subtitle_count, 1);
+    assert_eq!(preview.worlds, vec!["Cozy Cafe"]);
+    assert_eq!(
+        preview.recent_excerpt.as_ref().map(|e| e.text.as_str()),
+        Some("My mic reply")
+    );
+    assert_eq!(mic.conversation_id.as_deref(), Some(conv_id.as_str()));
+
+    // Verify v15 -> v16 migration defaults and active summary request.
+    db.conn
+        .execute_batch(
+            "ALTER TABLE conversations DROP COLUMN summary_text;
+             ALTER TABLE conversations DROP COLUMN summary_generation_status;
+             ALTER TABLE conversations DROP COLUMN summary_generation_error_code;
+             ALTER TABLE conversations DROP COLUMN summary_generation_request_id;
+             PRAGMA user_version = 15;",
+        )
+        .unwrap();
+    drop(db);
+
+    let reopened = Database::open(&path).unwrap();
+    let version: u32 = reopened
+        .conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, super::LATEST_SCHEMA_VERSION);
+    let catalog = reopened.conversation_catalog().unwrap();
+    assert_eq!(catalog.conversations[0].summary_text, None);
+    assert_eq!(catalog.conversations[0].summary_generation_status, "idle");
 }

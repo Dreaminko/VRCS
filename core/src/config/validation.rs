@@ -309,7 +309,7 @@ fn validate_conversation_titles(config: &AppConfig) -> Result<(), SettingsValida
     {
         return Err("Invalid conversation_titles.profile_id".into());
     }
-    if titles.auto_generate {
+    if titles.auto_generate || titles.auto_generate_summary {
         let Some(profile_id) = titles.profile_id.as_deref() else {
             let code = if titles.use_default_model {
                 "settings.conversation_titles_default_model_missing"

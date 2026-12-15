@@ -7,29 +7,10 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
-use crate::db::conversations::{TitleRequestError, publish_catalog};
+use crate::db::conversations::{CONVERSATION_ICONS, TitleRequestError, publish_catalog};
 
 use super::{ApiResult, ContentState, ServiceContext, api_domain_error, api_error, db_call};
 use crate::conversation_titles;
-
-const ICONS: [&str; 16] = [
-    "message",
-    "game",
-    "headphones",
-    "languages",
-    "study",
-    "users",
-    "bookmark",
-    "sparkles",
-    "mic",
-    "music",
-    "video",
-    "globe",
-    "heart",
-    "star",
-    "coffee",
-    "trophy",
-];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -85,20 +66,27 @@ pub(super) async fn create(
 pub(crate) async fn archive_active_conversation(
     state: ServiceContext,
 ) -> crate::error::AppResult<crate::db::conversations::ConversationCatalog> {
-    let auto_generate = {
+    let (auto_title, auto_summary) = {
         let config = state.config.config.read().expect("config lock");
-        config.conversation_titles.auto_generate
-            && conversation_titles::configuration(&config).is_some()
+        let configured = conversation_titles::configuration(&config).is_some();
+        (
+            configured && config.conversation_titles.auto_generate,
+            configured && config.conversation_titles.auto_generate_summary,
+        )
     };
     let conversation_catalog = state.content.conversation_catalog_tx.clone();
-    let (catalog, job) = db_call(Arc::clone(&state.content.db), move |db| {
-        let (catalog, job) = db.create_conversation_with_title(auto_generate)?;
+    let (catalog, title_job, summary_job) = db_call(Arc::clone(&state.content.db), move |db| {
+        let (catalog, title_job, summary_job) =
+            db.create_conversation_with_title(auto_title, auto_summary)?;
         publish_catalog(&conversation_catalog, &catalog);
-        Ok((catalog, job))
+        Ok((catalog, title_job, summary_job))
     })
     .await?;
-    if let Some(job) = job {
-        conversation_titles::spawn(state, job, true);
+    if let Some(job) = title_job {
+        conversation_titles::spawn(state.clone(), job, true);
+    }
+    if let Some(job) = summary_job {
+        conversation_titles::spawn_summary(state, job, true);
     }
     Ok(catalog)
 }
@@ -162,6 +150,77 @@ pub(super) async fn generate_title(
         },
         Json(catalog),
     ))
+}
+
+pub(super) async fn generate_summary(
+    State(state): State<ServiceContext>,
+    Path(id): Path<String>,
+    Json(input): Json<GenerateTitleRequest>,
+) -> ApiResult<(
+    StatusCode,
+    Json<crate::db::conversations::ConversationCatalog>,
+)> {
+    validate_path_id(&id)?;
+    let configured = {
+        let config = state.config.config.read().expect("config lock");
+        conversation_titles::configuration(&config).is_some()
+    };
+    let requested_id = id.clone();
+    let sender = state.content.conversation_catalog_tx.clone();
+    let (catalog, job) = db_call(state.content.db.clone(), move |db| {
+        let result = db.request_conversation_summary(&id, input.regenerate, configured)?;
+        if let Some(Ok((catalog, _))) = &result {
+            publish_catalog(&sender, catalog);
+        }
+        Ok(result)
+    })
+    .await
+    .map_err(|error| api_domain_error(error, "conversations.summary_service_failed"))?
+    .ok_or_else(conversation_not_found)?
+    .map_err(|error| match error {
+        TitleRequestError::Empty => api_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "conversations.summary_empty",
+            "The conversation has no text to summarize",
+        ),
+        TitleRequestError::NotConfigured => api_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "conversations.summary_not_configured",
+            "Select a valid text generation profile and model in conversation settings",
+        ),
+    })?;
+    let pending = job.is_some()
+        || catalog.conversations.iter().any(|item| {
+            item.id == requested_id
+                && matches!(
+                    item.summary_generation_status.as_str(),
+                    "pending" | "running"
+                )
+        });
+    if let Some(job) = job {
+        conversation_titles::spawn_summary(state, job, false);
+    }
+    Ok((
+        if pending {
+            StatusCode::ACCEPTED
+        } else {
+            StatusCode::OK
+        },
+        Json(catalog),
+    ))
+}
+
+pub(super) async fn preview(
+    State(state): State<ContentState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<crate::db::conversations::ConversationPreview>> {
+    validate_path_id(&id)?;
+    let preview = state
+        .db_read_call(move |db| db.conversation_preview(&id))
+        .await
+        .map_err(conversation_error("conversations.preview_failed"))?
+        .ok_or_else(conversation_not_found)?;
+    Ok(Json(preview))
 }
 
 pub(super) async fn update(
@@ -310,7 +369,10 @@ fn normalize_title(value: Option<String>) -> Result<Option<String>, (StatusCode,
 }
 
 fn validate_icon(value: Option<String>) -> Result<Option<String>, (StatusCode, Json<Value>)> {
-    if value.as_deref().is_some_and(|icon| !ICONS.contains(&icon)) {
+    if value
+        .as_deref()
+        .is_some_and(|icon| !CONVERSATION_ICONS.contains(&icon))
+    {
         return Err(api_error(
             StatusCode::UNPROCESSABLE_ENTITY,
             "conversations.invalid_icon",
@@ -429,7 +491,7 @@ mod tests {
             Some("hello world".into())
         );
         assert!(normalize_title(Some("界".repeat(41))).is_err());
-        for icon in ICONS {
+        for icon in CONVERSATION_ICONS {
             assert_eq!(
                 validate_icon(Some(icon.into())).unwrap().as_deref(),
                 Some(icon)
