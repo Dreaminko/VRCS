@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-    VRCS 是面向 VRChat 的字幕、翻譯、語言學習與 AI 工具。
+    VRCS 是專為 VRChat 打造的字幕、翻譯、語言學習與 AI 工具。
 </p>
 
 <p align="center">
@@ -32,27 +32,27 @@
 
 ### 即時字幕與翻譯
 
-- **雙串流即時字幕**：同時擷取系統或 VRChat 程序音訊與麥克風，支援獨立音源控制、精簡視窗（Windows 下支援點擊穿透鎖定）與本機工作階段記錄。
-- **本機與雲端語音辨識**：支援本機 Qwen3 ASR（CPU / Vulkan），以及雲端 Qwen3 ASR、Fun-ASR、OpenAI Realtime、Gemini、Groq、OpenRouter、Xiaomi MiMo 與 OpenAI 相容介面，內建人聲偵測與智慧斷句。
-- **多語與即時直譯**：每路音源最多可譯為三種語言，支援離線本機 PLaMo、自訂本機 GGUF 模型（透過 `llama.cpp`）、DeepL、Microsoft Translator、OpenAI、Gemini、阿里雲、DeepSeek、Ollama、LM Studio 及 OpenAI 相容介面；另支援 Qwen、Gemini、OpenAI Realtime 即時音訊直譯。
+- **雙串流即時字幕**：同時擷取系統或 VRChat 程序音訊與麥克風，支援獨立音源控制、懸浮字幕視窗（Windows 下支援滑鼠穿透鎖定）與本機對話記錄。
+- **本機與雲端語音辨識**：支援本機 Qwen3 ASR（CPU / Vulkan），以及雲端 Qwen3 ASR、Fun-ASR、OpenAI Realtime、Gemini、Groq、OpenRouter、Xiaomi MiMo 與 OpenAI 相容 API，內建人聲偵測與智慧斷句。
+- **多語與即時直譯**：每路音源最多可譯為三種語言，支援離線本機 PLaMo、自訂本機 GGUF 模型（透過 `llama.cpp`）、DeepL、Microsoft Translator、OpenAI、Gemini、阿里雲、DeepSeek、Ollama、LM Studio 及 OpenAI 相容 API；另支援 Qwen、Gemini、OpenAI Realtime 即時音訊直譯。
 - **上下文與術語管理**：支援自訂提示詞、本機與訂閱術語表、房間及字幕上下文（可串接 [VRCX-0](https://vrcx-0.dev/) 取得世界與成員資訊），以及一鍵切換語言預設。
 
 ### VR 沉浸與視覺 AI
 
-- **VR 字幕疊層**：透過 SteamVR（OpenXR & OpenVR）在頭顯或手腕面板查看多語言字幕，可在 VR 版面編輯模式中直接調整面板位置與大小，並在 VR 儀表板設定顯示、語言與 Chatbox 選項。
-- **VRChat OSC Chatbox 與 UniText**：將麥克風字幕與譯文傳送至 Chatbox（支援快捷輸入、翻譯預覽、靜音同步與第三方 OSC 接管），或輸出至 Avatar 上的 [UniText](https://github.com/Dreaminko/UniText) 道具。
+- **VR Overlay**：透過 SteamVR（OpenXR & OpenVR）在頭戴裝置或手腕面板查看多語言字幕，可在 VR 版面編輯模式中直接調整面板位置與大小，並在 VR 儀表板設定顯示、語言與 Chatbox 選項。
+- **VRChat OSC Chatbox 與 UniText**：將麥克風字幕與譯文傳送至 Chatbox（支援快速輸入、翻譯預覽、靜音同步與第三方 OSC 接管），或輸出至 Avatar 上的 [UniText](https://github.com/Dreaminko/UniText) 道具。
 - **OCR 翻譯**：在桌面或 VR 框選文字，使用本機 PP-OCRv6 或多模態視覺模型辨識翻譯，並顯示於視窗、手腕或 VR 原文位置。
 - **視覺問答**：針對桌面或 VR 框選畫面打字或語音提問。*（VR OCR 與 VR 視覺問答目前僅支援 Windows。）*
 
-### 語言學習工作流
+### 語言學習工作流程
 
-- **Yomitan 查詞、逐詞拆解與「問 AI」**：匯入 Yomitan 字典，在字幕中直接查詞、觸發內嵌逐詞拆解與句型分析，或「問 AI」進行多輪追問與對話回顧。
-- **Anki 製卡匯出**：自訂卡片範本與解析區塊，製作詞彙、句型、逐詞拆解或互動式填空卡片，透過 AnkiConnect 直接傳送至 Anki。
+- **Yomitan 查詞、逐詞拆解與「問 AI」**：匯入 Yomitan 辭典，在字幕中直接查詞、觸發內嵌逐詞拆解與句型分析，或「問 AI」進行多輪追問與對話回顧。
+- **Anki 製卡匯出**：自訂卡片範本與解析區塊，製作詞彙、句型、逐詞拆解或填空卡片，透過 AnkiConnect 直接傳送至 Anki。
 - **對話記錄管理**：本機搜尋過往字幕對話，並可依需求使用 AI 產生對話摘要標題。
 
 ### MCP 服務
 
-- **內建 MCP 服務**：透過 Streamable HTTP/SSE 或 `--mcp-stdio` 連接外部 AI 用戶端，讀取房間上下文、字幕與字典／翻譯工具，或依權限修改應用程式設定。
+- **內建 MCP 服務**：透過 Streamable HTTP/SSE 或 `--mcp-stdio` 連接外部 AI 用戶端，讀取房間上下文、字幕與辭典／翻譯工具，或依權限修改應用程式設定。
 
 ### 實驗性 VRChat 網路擷取
 
@@ -64,25 +64,25 @@
 
 - 上述兩項功能共用實驗性的 **VRChat 網路擷取** 後端。
 - **Windows**：須以系統管理員身分執行 VRCS、選擇實際分頁檔案所在磁碟機，並關閉系統記憶體壓縮（變更後須重新啟動電腦）。
-- **Linux（`x86_64`）**：須透過系統套件安裝（`.deb`、`.rpm` 或 AUR `vrcs-bin`，提供 `/usr/bin/vrcs-desktop` 與 polkit 策略），確保圖形工作階段中正執行 polkit 認證代理，並安裝系統 Opus 函式庫（`libopus0` / `opus`）。AppImage 不包含系統二進位檔與策略檔案，請改用系統套件或參考 [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) 手動設定。
+- **Linux（`x86_64`）**：須透過系統套件安裝（`.deb`、`.rpm` 或 AUR `vrcs-bin`，提供 `/usr/bin/vrcs-desktop` 與 polkit 原則），確保圖形工作階段中正執行 polkit 認證代理，並安裝系統 Opus 函式庫（`libopus0` / `opus`）。AppImage 不包含系統二進位檔與原則檔案，請改用系統套件或參考 [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) 手動設定。
 - 啟用前請先閱讀應用程式內的服務條款、隱私與帳號風險說明。
 
 </details>
 
 ## 隱私
 
-VRCS 不會儲存原始音訊；字幕記錄、學習項目、字典與設定預設皆儲存在本機，本機語音辨識、本機大型語言模型／翻譯與本機 OCR 均於裝置端完成。
+VRCS 不會儲存原始音訊；字幕記錄、學習項目、辭典與設定預設皆儲存在本機，本機語音辨識、本機大型語言模型／翻譯與本機 OCR 均於裝置端完成。
 
 <details>
 <summary>雲端服務與資料處理詳情</summary>
 
-VRCS 不會儲存原始音訊，字幕記錄、學習項目、字典與設定預設皆儲存在本機。本機 Qwen ASR、本機 PLaMo 與自訂本機 GGUF 模型以及本機 OCR 均於裝置端處理語音、文字與影像；雲端語音辨識則會將語音片段傳送給所選供應商。
+VRCS 不會儲存原始音訊，字幕記錄、學習項目、辭典與設定預設皆儲存在本機。本機 Qwen ASR、本機 PLaMo 與自訂本機 GGUF 模型以及本機 OCR 均於裝置端處理語音、文字與影像；雲端語音辨識則會將語音片段傳送給所選供應商。
 
 雲端翻譯、學習分析與「問 AI」會將相關文字、明確選取的上下文及提交的問題傳送至設定的服務。本機辨識後的文字是否上傳雲端，取決於你選用的翻譯與 AI 服務（若採用本機 PLaMo 或自訂本機 GGUF 模型，文字同樣保留於本機）。
 
-對話標題產生會將該對話的部分或全部字幕原文傳送至所選模型服務（可能產生費用），不會傳送譯文、原始音訊或其他對話；長對話會進行取樣，也不會自動批次為舊歷史補全標題。
+對話標題產生會將該對話的部分或全部字幕原文傳送至所選模型服務（可能產生費用），不會傳送譯文、原始音訊或其他對話；長對話會進行取樣，也不會自動批次為舊歷史產生標題。
 
-桌面 OCR 與視覺問答僅處理所框選的區域。視覺問答會將選區圖片與問題文字傳送至設定的模型服務；若以雲端語音辨識提問，語音也會傳送至語音辨識服務。圖片與問答預設不會儲存至磁碟或問答記錄，語音辨識與圖像請求可能分別計費。
+桌面與 VR 下的 OCR 及視覺問答僅處理所框選的區域。視覺問答會將選區圖片與問題文字傳送至設定的模型服務；若以雲端語音辨識提問，語音也會傳送至語音辨識服務。圖片與問答預設不會儲存至磁碟或問答記錄，語音辨識與圖片請求可能分別計費。
 
 </details>
 
@@ -97,7 +97,7 @@ npm install
 npm run dev
 ```
 
-預設建置以 CPU 執行本機 `llama.cpp` 推論；如需 Vulkan GPU 加速（支援本機 Qwen ASR、PLaMo 與自訂 GGUF 模型）可使用 `npm run dev:vulkan`，命令會自動準備載入器，不需安裝 GPU SDK 或著色器編譯器。本機執行元件、模型下載與 GPU 選擇可於「設定 › API 與模型 › 本機模型」管理。獨立後端開發請見 [Core README](core/README.md)。
+預設建置以 CPU 執行本機 `llama.cpp` 推論；如需 Vulkan GPU 加速（支援本機 Qwen ASR、PLaMo 與自訂 GGUF 模型）可使用 `npm run dev:vulkan`，命令會自動準備載入器，不需安裝 GPU SDK 或著色器編譯器。本機執行階段、模型下載與 GPU 選擇可於「設定 → API 與模型 → 本機模型」管理。獨立後端開發請見 [Core README](core/README.md)。
 
 在 Linux（`x86_64`）上開發時，可先執行 `bash scripts/install-linux-deps.sh` 安裝系統相依套件，再執行 `npm ci` 與 `npm run dev`（或 `npm run dev:vulkan`）。完整的 Linux 建置條件及網路擷取開發說明請見 [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation)。
 

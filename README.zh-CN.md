@@ -32,14 +32,14 @@
 
 ### 实时字幕与翻译
 
-- **双路实时字幕**：同时采集系统或 VRChat 进程音频与麦克风，支持独立音源控制、紧凑窗口（Windows 下支持点击穿透锁定）和本地会话历史。
+- **双路实时字幕**：同时采集系统或 VRChat 进程音频与麦克风，支持独立音源控制、悬浮字幕窗口（Windows 下支持点击穿透锁定）和本地对话历史。
 - **本地与云端语音识别**：支持本地 Qwen3 ASR（CPU / Vulkan），以及云端 Qwen3 ASR、Fun-ASR、OpenAI Realtime、Gemini、Groq、OpenRouter、Xiaomi MiMo 与 OpenAI 兼容接口，内置人声检测与智能断句。
 - **多语言与实时直译**：每路音源最多可译为三种语言，支持离线本地 PLaMo、自定义本地 GGUF 模型（基于 `llama.cpp`）、DeepL、Microsoft Translator、OpenAI、Gemini、阿里云、DeepSeek、Ollama、LM Studio 及 OpenAI 兼容接口；另支持 Qwen、Gemini、OpenAI Realtime 实时音频直译。
 - **上下文与术语管理**：支持自定义提示词、本地与订阅术语表、房间及字幕上下文（可联动 [VRCX-0](https://vrcx-0.dev/) 获取世界与成员信息），以及一键切换语言预设。
 
 ### VR 沉浸与视觉 AI
 
-- **VR 字幕叠层**：通过 SteamVR（OpenXR & OpenVR）在头显或手腕面板查看多语言字幕，可在 VR 布局编辑模式中直接调整面板位置与大小，并在 VR 仪表盘内设置显示、语言与 Chatbox 选项。
+- **VR Overlay**：通过 SteamVR（OpenXR & OpenVR）在头显或手腕面板查看多语言字幕，可在 VR 布局编辑模式中直接调整面板位置与大小，并在 VR 仪表盘内设置显示、语言与 Chatbox 选项。
 - **VRChat OSC Chatbox 与 UniText**：将麦克风字幕与译文发送至 Chatbox（支持快捷输入、翻译预览、静音同步与第三方 OSC 接管），或输出至 Avatar 上的 [UniText](https://github.com/Dreaminko/UniText) 道具。
 - **OCR 翻译**：在桌面或 VR 框选文字，使用本地 PP-OCRv6 或多模态视觉模型识别翻译，并显示在窗口、手腕或 VR 原文位置。
 - **视觉问答**：对桌面或 VR 框选画面打字或语音提问。*（VR OCR 与 VR 视觉问答目前仅支持 Windows。）*
@@ -47,8 +47,8 @@
 ### 语言学习工作流
 
 - **Yomitan 查词、逐词拆解与「问 AI」**：导入 Yomitan 词典，在字幕中直接查词、触发内联逐词拆解与句型解析，或「问 AI」进行多轮追问与会话回顾。
-- **Anki 制卡导出**：自定义卡片模板与解析块，制作词汇、句型、逐词拆解或交互式填空卡片，通过 AnkiConnect 直接发送至 Anki。
-- **会话历史管理**：本地搜索过往字幕会话，并可按需使用 AI 生成会话摘要标题。
+- **Anki 制卡导出**：自定义卡片模板与解析块，制作词汇、句型、逐词拆解或完形填空卡片，通过 AnkiConnect 直接发送至 Anki。
+- **对话历史管理**：本地搜索过往字幕对话，并可按需使用 AI 生成对话摘要标题。
 
 ### MCP 服务
 
@@ -82,7 +82,7 @@ VRCS 不保存原始音频，字幕历史、学习项目、词典和设置默认
 
 对话标题生成会将当前会话的部分或全部字幕原文发送给所选模型服务（可能产生费用），不发送译文、原始音频或其他会话；长会话会自动采样，也不会自动对旧历史批量生成标题。
 
-桌面 OCR 与视觉问答仅处理你框选的区域。视觉问答会将选区图片和问题文本发送给所选模型服务；若问题通过云端语音识别输入，对应的语音也会发送给语音识别服务。图片和问答默认不会写入磁盘或问答历史，语音识别与图像请求可能分别计费。
+桌面和 VR 下的 OCR 与视觉问答仅处理你框选的区域。视觉问答会将选区图片和问题文本发送给所选模型服务；若问题通过云端语音识别输入，对应的语音也会发送给语音识别服务。图片和问答默认不会写入磁盘或问答历史，语音识别与图像请求可能分别计费。
 
 </details>
 
@@ -97,7 +97,7 @@ npm install
 npm run dev
 ```
 
-默认构建使用 CPU 运行本地 `llama.cpp` 推理；如需 Vulkan GPU 加速（支持本地 Qwen ASR、PLaMo 与自定义 GGUF 模型），可使用 `npm run dev:vulkan`，命令会自动准备加载器，无需安装 GPU SDK 或着色器编译器。本地运行组件、模型下载与 GPU 选择可在「设置 › API 与模型 › 本地模型」中管理。独立后端开发见 [Core README](core/README.md)。
+默认构建使用 CPU 运行本地 `llama.cpp` 推理；如需 Vulkan GPU 加速（支持本地 Qwen ASR、PLaMo 与自定义 GGUF 模型），可使用 `npm run dev:vulkan`，命令会自动准备加载器，无需安装 GPU SDK 或着色器编译器。本地运行组件、模型下载与 GPU 选择可在「设置 → API 与模型 → 本地模型」中管理。独立后端开发见 [Core README](core/README.md)。
 
 在 Linux（`x86_64`）上开发时，可先运行 `bash scripts/install-linux-deps.sh` 安装系统依赖，再执行 `npm ci` 与 `npm run dev`（或 `npm run dev:vulkan`）。完整的 Linux 构建条件及网络采集开发配置说明见 [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation)。
 

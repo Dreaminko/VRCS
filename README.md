@@ -32,15 +32,15 @@
 
 ### Real-time Subtitles & Translation
 
-- **Dual-stream subtitles**: Capture system or VRChat process audio alongside your microphone with independent controls, a compact overlay (with click-through lock on Windows), and local session history.
+- **Dual-stream subtitles**: Capture system or VRChat process audio alongside your microphone with independent controls, a floating subtitle window with click-through lock on Windows, and local session history.
 - **Local & cloud speech recognition**: Run local Qwen3 ASR (CPU or Vulkan) or cloud providers (Qwen3 ASR, Fun-ASR, OpenAI Realtime, Gemini, Groq, OpenRouter, Xiaomi MiMo, and OpenAI-compatible endpoints) with built-in voice activity and turn detection.
 - **Flexible & live translation**: Translate each stream into up to three languages using offline local PLaMo, custom local GGUF models (via `llama.cpp`), DeepL, Microsoft Translator, OpenAI, Gemini, Alibaba Cloud, DeepSeek, Ollama, LM Studio, or OpenAI-compatible APIs—or use direct live audio translation via Qwen, Gemini, or OpenAI Realtime.
 - **Context & terminology**: Improve accuracy with custom prompts, local or subscribed glossaries, room and subtitle context (with optional [VRCX-0](https://vrcx-0.dev/) integration), and one-click language presets.
 
 ### VR Immersion & Visual AI
 
-- **VR overlay**: View multilingual subtitles in your headset or on your wrist via SteamVR (OpenXR & OpenVR), reposition overlays in VR layout edit mode, and adjust display, languages, and Chatbox settings directly from the VR dashboard.
-- **VRChat OSC Chatbox & UniText**: Send mic captions and translations to the Chatbox (with quick input, translation preview, mute sync, and third-party OSC relay), or display captions on an avatar-mounted [UniText](https://github.com/Dreaminko/UniText) prop.
+- **VR Overlay**: View multilingual subtitles in your headset or on your wrist via SteamVR (OpenXR & OpenVR), reposition overlays in VR layout edit mode, and adjust display, languages, and Chatbox settings directly from the VR dashboard.
+- **VRChat OSC Chatbox & UniText**: Send mic captions and translations to the Chatbox (with quick input, translation preview, mute sync, and OSC inbound relay), or display captions on an avatar-mounted [UniText](https://github.com/Dreaminko/UniText) prop.
 - **OCR translation**: Select text on desktop or in VR using local PP-OCRv6 or a multimodal vision model, and view translations in a window, on your wrist, or overlaid on the source text in VR.
 - **Visual Q&A**: Ask questions about selected desktop or VR regions by typing or voice. *(VR OCR and Visual Q&A are currently Windows-only.)*
 
@@ -82,7 +82,7 @@ Cloud translation, learning analysis, and Ask AI send relevant text, explicitly 
 
 Conversation title generation sends part or all of a conversation's original transcript to the selected model service (provider charges may apply). Translations, raw audio, and other conversations are excluded; long transcripts are sampled, and existing history is never batch-processed automatically.
 
-Desktop OCR and visual Q&A process only the selected region. Visual Q&A sends the captured image and question text to the configured model service (and sends spoken audio to cloud ASR if cloud speech recognition is used). Images and Q&A exchanges are not saved to disk or history by default, and speech recognition and image requests may incur separate charges.
+OCR and Visual Q&A on desktop or in VR process only the selected region. Visual Q&A sends the captured image and question text to the configured model service (and sends spoken audio to cloud ASR if cloud speech recognition is used). Images and Q&A exchanges are not saved to disk or history by default, and speech recognition and image requests may incur separate charges.
 
 </details>
 
@@ -97,7 +97,7 @@ npm install
 npm run dev
 ```
 
-The default build uses CPU for local `llama.cpp` inference. Use `npm run dev:vulkan` for Vulkan GPU acceleration (supporting local Qwen ASR, PLaMo, and custom GGUF models); the loader is prepared automatically with no GPU SDK or shader compiler required. Download local runtimes and models, and configure GPU selection, inside **Settings › API and models › Local models**. For standalone backend development, see [Core README](core/README.md).
+The default build uses CPU for local `llama.cpp` inference. Use `npm run dev:vulkan` for Vulkan GPU acceleration (supporting local Qwen ASR, PLaMo, and custom GGUF models); the loader is prepared automatically with no GPU SDK or shader compiler required. Download local runtimes and models, and configure GPU selection, inside **Settings → API and models → Local models**. For standalone backend development, see [Core README](core/README.md).
 
 On Linux (`x86_64`), install system build dependencies with `bash scripts/install-linux-deps.sh`, run `npm ci`, and start with `npm run dev` or `npm run dev:vulkan`. See [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) for Linux build prerequisites and network-capture development details.
 
