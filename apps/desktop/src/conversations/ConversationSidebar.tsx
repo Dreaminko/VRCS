@@ -90,6 +90,8 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   const [choosingIcon, setChoosingIcon] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
+  const editDraftRef = useRef(editDraft);
+  editDraftRef.current = editDraft;
   const [pendingDelete, setPendingDelete] = useState<ConversationSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [hoverAnchor, setHoverAnchor] = useState<ConversationHoverAnchor | null>(null);
@@ -97,12 +99,12 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   const hoverOpenTimerRef = useRef<number | null>(null);
   const hoverCloseTimerRef = useRef<number | null>(null);
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
-  const listViewportRef = useRef<HTMLDivElement>(null);
+  const listFadesRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const listScrollEdges = useScrollEdges(
     listRef,
     `${open ? 1 : 0}:${sortedConversations.length}:${editingId ?? ""}`,
-    { targetRef: listViewportRef },
+    { targetRef: listFadesRef },
   );
 
   const clearHoverTimers = useCallback(() => {
@@ -140,11 +142,11 @@ export const ConversationSidebar = memo(function ConversationSidebar({
     }, HOVER_CLOSE_DELAY_MS);
   }, [cancelHoverClose]);
 
-  const closeActions = (restoreFocus = false) => {
+  const closeActions = useCallback((restoreFocus = false) => {
     setActionsId(null);
     setChoosingIcon(false);
     if (restoreFocus) window.requestAnimationFrame(() => actionsTriggerRef.current?.focus());
-  };
+  }, []);
 
   const resize = useConversationSidebarResize({
     width,
@@ -207,21 +209,21 @@ export const ConversationSidebar = memo(function ConversationSidebar({
     };
   }, [dismissHoverImmediate, hoverAnchor]);
 
-  const handleToggle = () => {
+  const handleToggle = useCallback(() => {
     if (resize.resizing) resize.finish();
     dismissHoverImmediate();
     closeActions();
     setEditingId(null);
     onToggle();
-  };
+  }, [closeActions, dismissHoverImmediate, onToggle, resize]);
 
-  const selectConversation = (id: string) => {
+  const selectConversation = useCallback((id: string) => {
     dismissHoverImmediate();
     closeActions();
     onSelect(id);
-  };
+  }, [closeActions, dismissHoverImmediate, onSelect]);
 
-  const openActions = (
+  const openActions = useCallback((
     conversation: ConversationSummary,
     target: HTMLButtonElement,
     clientX: number,
@@ -232,7 +234,16 @@ export const ConversationSidebar = memo(function ConversationSidebar({
     setActionsPopoverPosition(conversationActionsPosition(clientX, clientY));
     setChoosingIcon(false);
     setActionsId(conversation.id);
-  };
+  }, [dismissHoverImmediate]);
+
+  const commitRename = useCallback((id: string) => {
+    onRename(id, editDraftRef.current);
+    setEditingId(null);
+  }, [onRename]);
+
+  const cancelRename = useCallback(() => {
+    setEditingId(null);
+  }, []);
 
   const startRename = (conversation: ConversationSummary) => {
     dismissHoverImmediate();
@@ -320,44 +331,44 @@ export const ConversationSidebar = memo(function ConversationSidebar({
         <button className="sidebar-icon-button" type="button" aria-label={t("conversations.collapseSidebar")} aria-expanded="true" onClick={handleToggle}><PanelLeftClose size={19} /></button>
       </div>
       <button className="new-conversation-button" type="button" onClick={onNew}><Plus size={18} /><span>{t("conversations.create")}</span></button>
-      <div ref={listViewportRef} className="conversation-sidebar-list-viewport">
+      <div className="conversation-sidebar-list-viewport">
         <div
           ref={listRef}
           className="conversation-sidebar-list"
           onScroll={() => {
-            dismissHoverImmediate();
-            closeActions();
+            if (hoverMountedRef.current || hoverOpenTimerRef.current !== null) dismissHoverImmediate();
+            if (actionsId !== null) closeActions();
             listScrollEdges.update();
           }}
         >
-          {sortedConversations.length ? sortedConversations.map((conversation) => (
-            <ConversationRow
-              key={conversation.id}
-              conversation={conversation}
-              active={conversation.id === activeId}
-              selected={selectedId === conversation.id}
-              editing={editingId === conversation.id}
-              editDraft={editDraft}
-              actionsOpen={actionsId === conversation.id}
-              onDraftChange={setEditDraft}
-              onCommitRename={() => {
-                onRename(conversation.id, editDraft);
-                setEditingId(null);
-              }}
-              onCancelRename={() => setEditingId(null)}
-              onSelect={selectConversation}
-              onOpenActions={openActions}
-              onHoverStart={scheduleHoverOpen}
-              onHoverEnd={scheduleHoverClose}
-            />
-          )) : (
+          {sortedConversations.length ? sortedConversations.map((conversation) => {
+            const isEditing = editingId === conversation.id;
+            return (
+              <ConversationRow
+                key={conversation.id}
+                conversation={conversation}
+                active={conversation.id === activeId}
+                selected={selectedId === conversation.id}
+                editing={isEditing}
+                editDraft={isEditing ? editDraft : ""}
+                actionsOpen={actionsId === conversation.id}
+                onDraftChange={setEditDraft}
+                onCommitRename={commitRename}
+                onCancelRename={cancelRename}
+                onSelect={selectConversation}
+                onOpenActions={openActions}
+                onHoverStart={scheduleHoverOpen}
+                onHoverEnd={scheduleHoverClose}
+              />
+            );
+          }) : (
             <div className="conversation-list-empty">
               <MessageSquare size={15} aria-hidden="true" />
               <span>{t("conversations.empty")}</span>
             </div>
           )}
         </div>
-        <SidebarScrollFades top={listScrollEdges.top} bottom={listScrollEdges.bottom} />
+        <SidebarScrollFades containerRef={listFadesRef} top={listScrollEdges.top} bottom={listScrollEdges.bottom} />
       </div>
       {actionsPresence.mounted && actionsPresence.value && (
         <ConversationActionsPopover

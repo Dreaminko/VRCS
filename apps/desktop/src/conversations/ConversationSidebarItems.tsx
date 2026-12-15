@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
+import type { RefObject } from "react";
 import {
   Bookmark,
   Coffee,
@@ -44,7 +45,7 @@ const ICONS: Record<ConversationIcon, LucideIcon> = {
   trophy: Trophy,
 };
 
-export function ConversationRow({
+export const ConversationRow = memo(function ConversationRow({
   conversation,
   active = false,
   selected,
@@ -66,7 +67,7 @@ export function ConversationRow({
   editDraft: string;
   actionsOpen: boolean;
   onDraftChange: (value: string) => void;
-  onCommitRename: () => void;
+  onCommitRename: (id: string) => void;
   onCancelRename: () => void;
   onSelect: (id: string) => void;
   onOpenActions: (
@@ -107,13 +108,13 @@ export function ConversationRow({
                 cancelEditRef.current = false;
                 return;
               }
-              if (editDraft.trim()) onCommitRename();
+              if (editDraft.trim()) onCommitRename(conversation.id);
               else onCancelRename();
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && editDraft.trim()) {
                 event.preventDefault();
-                onCommitRename();
+                onCommitRename(conversation.id);
               } else if (event.key === "Escape") {
                 event.preventDefault();
                 cancelEditRef.current = true;
@@ -168,9 +169,9 @@ export function ConversationRow({
       )}
     </div>
   );
-}
+});
 
-export function RailConversationButton({
+export const RailConversationButton = memo(function RailConversationButton({
   conversation,
   active,
   selected,
@@ -230,7 +231,7 @@ export function RailConversationButton({
       {active && <i aria-label={t("conversations.current")} />}
     </button>
   );
-}
+});
 
 export function ConversationIconView({ icon, size }: {
   icon: ConversationIcon;
@@ -241,24 +242,24 @@ export function ConversationIconView({ icon, size }: {
 }
 
 export function SidebarScrollFades({
+  containerRef,
   top,
   bottom,
 }: {
+  containerRef?: RefObject<HTMLDivElement | null>;
   top: boolean;
   bottom: boolean;
 }) {
   return (
-    <>
+    <div ref={containerRef} className="sidebar-scroll-fades" aria-hidden="true">
       <span
-        aria-hidden="true"
         className="sidebar-scroll-fade sidebar-scroll-fade-top"
         data-visible={top ? "true" : "false"}
       />
       <span
-        aria-hidden="true"
         className="sidebar-scroll-fade sidebar-scroll-fade-bottom"
         data-visible={bottom ? "true" : "false"}
       />
-    </>
+    </div>
   );
 }

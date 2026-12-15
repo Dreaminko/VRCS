@@ -173,22 +173,19 @@ function conversationTimestampMs(value: string): number {
   return Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY;
 }
 
-function compareConversationTimestampsDesc(a: string, b: string): number {
-  const aMs = conversationTimestampMs(a);
-  const bMs = conversationTimestampMs(b);
-  if (aMs === bMs) return 0;
-  return bMs > aMs ? 1 : -1;
-}
-
 export function sortConversationsByUpdatedAt(
   conversations: readonly ConversationSummary[],
 ): ConversationSummary[] {
-  return [...conversations].sort((a, b) => {
-    const updatedOrder = compareConversationTimestampsDesc(
-      a.updatedAt || a.startedAt,
-      b.updatedAt || b.startedAt,
-    );
-    if (updatedOrder !== 0) return updatedOrder;
-    return compareConversationTimestampsDesc(a.startedAt, b.startedAt);
-  });
+  return conversations
+    .map((item) => ({
+      item,
+      updatedMs: conversationTimestampMs(item.updatedAt || item.startedAt),
+      startedMs: conversationTimestampMs(item.startedAt),
+    }))
+    .sort((a, b) => {
+      if (a.updatedMs !== b.updatedMs) return b.updatedMs > a.updatedMs ? 1 : -1;
+      if (a.startedMs !== b.startedMs) return b.startedMs > a.startedMs ? 1 : -1;
+      return 0;
+    })
+    .map((entry) => entry.item);
 }

@@ -172,45 +172,50 @@ export function ConversationHoverCard({
     [liveSpeakers],
   );
 
+  const updatePositionRef = useRef<() => void>(() => {});
+  updatePositionRef.current = () => {
+    const body = bodyRef.current;
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const width = Math.min(CARD_WIDTH, Math.max(240, viewportWidth - anchorRect.right - CARD_GAP - VIEWPORT_MARGIN));
+    const left = Math.min(anchorRect.right + CARD_GAP, viewportWidth - width - VIEWPORT_MARGIN);
+    const maxHeight = Math.max(180, viewportHeight - VIEWPORT_MARGIN * 2);
+    const naturalHeight = body?.offsetHeight ?? 0;
+    const measuredHeight = naturalHeight > 0
+      ? Math.min(naturalHeight, maxHeight)
+      : Math.min(240, maxHeight);
+    const nextHeight = naturalHeight > 0 ? measuredHeight : null;
+    const anchorCenterY = anchorRect.top + anchorRect.height / 2;
+    const idealTop = anchorCenterY - Math.min(measuredHeight * 0.35, 96);
+    const top = Math.max(
+      VIEWPORT_MARGIN,
+      Math.min(idealTop, viewportHeight - measuredHeight - VIEWPORT_MARGIN),
+    );
+    const arrowTop = Math.max(18, Math.min(anchorCenterY - top, measuredHeight - 18));
+    setLayout((current) => (
+      current.top === top
+      && current.left === left
+      && current.width === width
+      && current.height === nextHeight
+      && current.maxHeight === maxHeight
+      && current.arrowTop === arrowTop
+        ? current
+        : { top, left, width, height: nextHeight, maxHeight, arrowTop }
+    ));
+  };
+
   useLayoutEffect(() => {
     prevAnchorRef.current = { id: conversation.id, top: anchorRect.top };
-    const updatePosition = () => {
-      const body = bodyRef.current;
-      const viewportWidth = window.innerWidth;
-      const viewportHeight = window.innerHeight;
-      const width = Math.min(CARD_WIDTH, Math.max(240, viewportWidth - anchorRect.right - CARD_GAP - VIEWPORT_MARGIN));
-      const left = Math.min(anchorRect.right + CARD_GAP, viewportWidth - width - VIEWPORT_MARGIN);
-      const maxHeight = Math.max(180, viewportHeight - VIEWPORT_MARGIN * 2);
-      const naturalHeight = body?.offsetHeight ?? 0;
-      const measuredHeight = naturalHeight > 0
-        ? Math.min(naturalHeight, maxHeight)
-        : Math.min(240, maxHeight);
-      const nextHeight = naturalHeight > 0 ? measuredHeight : null;
-      const anchorCenterY = anchorRect.top + anchorRect.height / 2;
-      const idealTop = anchorCenterY - Math.min(measuredHeight * 0.35, 96);
-      const top = Math.max(
-        VIEWPORT_MARGIN,
-        Math.min(idealTop, viewportHeight - measuredHeight - VIEWPORT_MARGIN),
-      );
-      const arrowTop = Math.max(18, Math.min(anchorCenterY - top, measuredHeight - 18));
-      setLayout((current) => (
-        current.top === top
-        && current.left === left
-        && current.width === width
-        && current.height === nextHeight
-        && current.maxHeight === maxHeight
-        && current.arrowTop === arrowTop
-          ? current
-          : { top, left, width, height: nextHeight, maxHeight, arrowTop }
-      ));
-    };
-    updatePosition();
+    updatePositionRef.current();
+  }, [anchorRect, conversation.id, conversation.summaryText, conversation.summaryStatus, loading, playersExpanded, preview, worldsExpanded]);
+
+  useLayoutEffect(() => {
     const body = bodyRef.current;
     if (!body || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(updatePosition);
+    const observer = new ResizeObserver(() => updatePositionRef.current());
     observer.observe(body);
     return () => observer.disconnect();
-  }, [anchorRect, conversation.id, conversation.summaryText, conversation.summaryStatus, loading, playersExpanded, preview, worldsExpanded]);
+  }, []);
 
   const startTimeText = conversationTime(
     conversation.startedAt,

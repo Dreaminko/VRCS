@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { PanelLeftOpen, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -46,47 +46,53 @@ export function CollapsedConversationSidebar({
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? "en-US";
   const [tooltip, setTooltip] = useState<SidebarTooltip | null>(null);
+  const tooltipOpenRef = useRef(false);
+  tooltipOpenRef.current = tooltip !== null;
   const tooltipTimerRef = useRef<number | null>(null);
   const tooltipHideTimerRef = useRef<number | null>(null);
   const tooltipFrameRef = useRef<number | null>(null);
-  const railViewportRef = useRef<HTMLDivElement>(null);
+  const railFadesRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const railScrollEdges = useScrollEdges(
     railRef,
     `${conversations.length}:${activeId ?? ""}`,
-    { targetRef: railViewportRef },
+    { targetRef: railFadesRef },
   );
 
-  const clearTooltipTimer = () => {
+  const clearTooltipTimer = useCallback(() => {
     if (tooltipTimerRef.current === null) return;
     window.clearTimeout(tooltipTimerRef.current);
     tooltipTimerRef.current = null;
-  };
+  }, []);
 
-  const clearTooltipHideTimer = () => {
+  const clearTooltipHideTimer = useCallback(() => {
     if (tooltipHideTimerRef.current === null) return;
     window.clearTimeout(tooltipHideTimerRef.current);
     tooltipHideTimerRef.current = null;
-  };
+  }, []);
 
-  const clearTooltipFrame = () => {
+  const clearTooltipFrame = useCallback(() => {
     if (tooltipFrameRef.current === null) return;
     window.cancelAnimationFrame(tooltipFrameRef.current);
     tooltipFrameRef.current = null;
-  };
+  }, []);
 
-  const hideTooltip = () => {
+  const hideTooltip = useCallback(() => {
     clearTooltipTimer();
     clearTooltipFrame();
+    if (!tooltipOpenRef.current) {
+      clearTooltipHideTimer();
+      return;
+    }
     clearTooltipHideTimer();
     setTooltip((current) => current ? { ...current, visible: false } : null);
     tooltipHideTimerRef.current = window.setTimeout(() => {
       setTooltip(null);
       tooltipHideTimerRef.current = null;
     }, TOOLTIP_EXIT_MS);
-  };
+  }, [clearTooltipFrame, clearTooltipHideTimer, clearTooltipTimer]);
 
-  const showTooltip = (
+  const showTooltip = useCallback((
     target: HTMLButtonElement,
     title: string,
     detail?: string,
@@ -126,16 +132,22 @@ export function CollapsedConversationSidebar({
     else {
       tooltipTimerRef.current = window.setTimeout(
         reveal,
-        tooltip ? TOOLTIP_SWITCH_DELAY_MS : TOOLTIP_HOVER_DELAY_MS,
+        tooltipOpenRef.current ? TOOLTIP_SWITCH_DELAY_MS : TOOLTIP_HOVER_DELAY_MS,
       );
     }
-  };
+  }, [clearTooltipFrame, clearTooltipHideTimer, clearTooltipTimer]);
+
+  const handleRowSelect = useCallback((id: string) => {
+    hideTooltip();
+    onHoverEnd?.();
+    onSelect(id);
+  }, [hideTooltip, onHoverEnd, onSelect]);
 
   useEffect(() => () => {
     clearTooltipTimer();
     clearTooltipHideTimer();
     clearTooltipFrame();
-  }, []);
+  }, [clearTooltipFrame, clearTooltipHideTimer, clearTooltipTimer]);
 
   return (
     <>
@@ -165,7 +177,7 @@ export function CollapsedConversationSidebar({
           }}
         ><Plus size={20} /></button>
         <div className="sidebar-rail-divider" />
-        <div ref={railViewportRef} className="sidebar-rail-viewport">
+        <div className="sidebar-rail-viewport">
           <div
             ref={railRef}
             className="sidebar-conversation-rail"
@@ -183,11 +195,7 @@ export function CollapsedConversationSidebar({
                 active={conversation.id === activeId}
                 selected={conversation.id === selectedId}
                 locale={locale}
-                onSelect={(id) => {
-                  hideTooltip();
-                  onHoverEnd?.();
-                  onSelect(id);
-                }}
+                onSelect={handleRowSelect}
                 onShowTooltip={showTooltip}
                 onHideTooltip={hideTooltip}
                 onHoverStart={onHoverStart}
@@ -195,7 +203,7 @@ export function CollapsedConversationSidebar({
               />
             ))}
           </div>
-          <SidebarScrollFades top={railScrollEdges.top} bottom={railScrollEdges.bottom} />
+          <SidebarScrollFades containerRef={railFadesRef} top={railScrollEdges.top} bottom={railScrollEdges.bottom} />
         </div>
       </div>
       {tooltip && createPortal(

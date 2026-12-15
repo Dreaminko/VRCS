@@ -81,8 +81,8 @@
 .sidebar-new-icon { margin-top: 8px; color: var(--primary-ink); background: var(--primary-soft); }
 .sidebar-rail-divider { width: 24px; height: 1px; flex: 0 0 1px; margin: 12px 0 0; background: var(--border); }
 .sidebar-rail-viewport {
-  --sidebar-fade-top-height: 30px;
-  --sidebar-fade-bottom-height: 38px;
+  --sidebar-fade-top-height: 24px;
+  --sidebar-fade-bottom-height: 32px;
   position: relative;
   display: flex;
   align-self: stretch;
@@ -214,8 +214,8 @@
 .new-conversation-button > svg { flex: 0 0 auto; }
 .new-conversation-button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conversation-sidebar-list-viewport {
-  --sidebar-fade-top-height: 40px;
-  --sidebar-fade-bottom-height: 52px;
+  --sidebar-fade-top-height: 32px;
+  --sidebar-fade-bottom-height: 44px;
   position: relative;
   display: flex;
   min-height: 0;
@@ -236,60 +236,45 @@
   scroll-padding-block: 36px;
 }
 .conversation-sidebar-list::-webkit-scrollbar-track { margin: 12px 0 18px; }
-.sidebar-scroll-fade {
+.sidebar-scroll-fades {
   position: absolute;
   z-index: 2;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+}
+.sidebar-scroll-fade {
+  position: absolute;
   inset-inline: 0;
   opacity: var(--sidebar-fade-strength, 0);
   pointer-events: none;
   user-select: none;
-  will-change: opacity, backdrop-filter;
+  will-change: opacity;
   background: linear-gradient(
     var(--sidebar-fade-dir),
-    color-mix(in srgb, var(--surface-elevated) 78%, transparent) 0%,
-    color-mix(in srgb, var(--surface-elevated) 44%, transparent) 58%,
+    var(--surface-elevated) 0%,
+    color-mix(in srgb, var(--surface-elevated) 84%, transparent) 18%,
+    color-mix(in srgb, var(--surface-elevated) 52%, transparent) 42%,
+    color-mix(in srgb, var(--surface-elevated) 20%, transparent) 68%,
+    color-mix(in srgb, var(--surface-elevated) 5%, transparent) 86%,
     transparent 100%
   );
-  backdrop-filter: blur(calc(14px * var(--sidebar-fade-strength, 0))) saturate(calc(1 + 0.08 * var(--sidebar-fade-strength, 0)));
-  -webkit-backdrop-filter: blur(calc(14px * var(--sidebar-fade-strength, 0))) saturate(calc(1 + 0.08 * var(--sidebar-fade-strength, 0)));
-  mask-image: linear-gradient(
-    var(--sidebar-fade-dir),
-    #000 0%,
-    rgba(0, 0, 0, 0.92) 38%,
-    rgba(0, 0, 0, 0.52) 66%,
-    rgba(0, 0, 0, 0.14) 86%,
-    transparent 100%
-  );
-  -webkit-mask-image: linear-gradient(
-    var(--sidebar-fade-dir),
-    #000 0%,
-    rgba(0, 0, 0, 0.92) 38%,
-    rgba(0, 0, 0, 0.52) 66%,
-    rgba(0, 0, 0, 0.14) 86%,
-    transparent 100%
-  );
-  transition:
-    opacity 220ms var(--motion-ease-standard, cubic-bezier(0.4, 0, 0.2, 1)),
-    backdrop-filter 220ms var(--motion-ease-standard, cubic-bezier(0.4, 0, 0.2, 1)),
-    -webkit-backdrop-filter 220ms var(--motion-ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
+  transition: opacity 180ms var(--motion-ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
 }
 .sidebar-scroll-fade[data-visible="true"] {
-  transition:
-    opacity 280ms var(--motion-ease-enter, cubic-bezier(0.16, 1, 0.3, 1)),
-    backdrop-filter 280ms var(--motion-ease-enter, cubic-bezier(0.16, 1, 0.3, 1)),
-    -webkit-backdrop-filter 280ms var(--motion-ease-enter, cubic-bezier(0.16, 1, 0.3, 1));
+  transition: opacity 220ms var(--motion-ease-enter, cubic-bezier(0.16, 1, 0.3, 1));
 }
 .sidebar-scroll-fade-top {
   --sidebar-fade-dir: to bottom;
   --sidebar-fade-strength: var(--sidebar-fade-top, 0);
   top: 0;
-  height: var(--sidebar-fade-top-height, 40px);
+  height: var(--sidebar-fade-top-height, 32px);
 }
 .sidebar-scroll-fade-bottom {
   --sidebar-fade-dir: to top;
   --sidebar-fade-strength: var(--sidebar-fade-bottom, 0);
   bottom: 0;
-  height: var(--sidebar-fade-bottom-height, 52px);
+  height: var(--sidebar-fade-bottom-height, 44px);
   border-bottom-right-radius: calc(var(--radius-lg) - 1px);
   border-bottom-left-radius: calc(var(--radius-lg) - 1px);
 }
@@ -867,4 +852,17 @@ button.conversation-hover-overflow-pill:focus-visible {
 }
 .conversation-hover-alert {
   margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-scroll-fade,
+  .sidebar-scroll-fade[data-visible="true"],
+  .conversation-hover-card,
+  .conversation-hover-card::before,
+  .conversation-hover-clip,
+  .conversation-hover-content,
+  .conversation-hover-skeleton > span {
+    transition: none;
+    animation: none;
+  }
 }

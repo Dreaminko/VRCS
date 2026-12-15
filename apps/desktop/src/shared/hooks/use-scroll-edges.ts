@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import {
@@ -33,11 +33,12 @@ export function useScrollEdges<T extends HTMLElement>(
 ): EdgeVisibility & { update: () => void } {
   const [edges, setEdges] = useState<EdgeVisibility>(INITIAL_VISIBILITY);
   const lastProgressRef = useRef({ top: "", bottom: "" });
+  const frameRef = useRef<number | null>(null);
   const targetRef = options?.targetRef;
   const threshold = options?.threshold ?? DEFAULT_SCROLL_EDGE_THRESHOLD;
   const ramp = options?.ramp ?? DEFAULT_SCROLL_EDGE_RAMP;
 
-  const update = useCallback(() => {
+  const measureNow = useCallback(() => {
     const element = ref.current;
     const measured = element
       ? measureScrollEdges(
@@ -75,18 +76,33 @@ export function useScrollEdges<T extends HTMLElement>(
     );
   }, [ramp, ref, targetRef, threshold]);
 
+  const update = useCallback(() => {
+    if (frameRef.current !== null) return;
+    frameRef.current = window.requestAnimationFrame(() => {
+      frameRef.current = null;
+      measureNow();
+    });
+  }, [measureNow]);
+
+  useEffect(() => () => {
+    if (frameRef.current !== null) {
+      window.cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    }
+  }, []);
+
   useLayoutEffect(() => {
     lastProgressRef.current = { top: "", bottom: "" };
-    update();
+    measureNow();
     const element = ref.current;
     if (element && typeof ResizeObserver !== "undefined") {
-      const observer = new ResizeObserver(() => update());
+      const observer = new ResizeObserver(update);
       observer.observe(element);
       return () => observer.disconnect();
     }
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
-  }, [ref, contentKey, update]);
+  }, [ref, contentKey, measureNow, update]);
 
   return { ...edges, update };
 }

@@ -125,13 +125,13 @@ test("conversation sidebar shows transitional progressive blur fades on scrollab
           for (const el of [topFade, bottomFade]) {
             const style = getComputedStyle(el);
             assert(style.pointerEvents === 'none', 'Fade layer must have pointer-events: none');
-            const blur = style.backdropFilter || style.webkitBackdropFilter || '';
-            assert(blur.includes('blur('), 'Expected backdrop-filter blur, got: ' + blur);
-            const mask = style.maskImage || style.webkitMaskImage || '';
-            assert(mask.includes('linear-gradient'), 'Expected linear-gradient mask-image, got: ' + mask);
             assert(
-              style.transitionProperty.includes('opacity') && style.transitionProperty.includes('backdrop-filter'),
-              'Expected opacity and backdrop-filter transitions, got: ' + style.transitionProperty,
+              style.backgroundImage.includes('linear-gradient'),
+              'Expected linear-gradient background-image, got: ' + style.backgroundImage,
+            );
+            assert(
+              style.transitionProperty.includes('opacity'),
+              'Expected opacity transition, got: ' + style.transitionProperty,
             );
           }
           const bottomStyle = getComputedStyle(bottomFade);
@@ -243,34 +243,27 @@ test("conversation sidebar shows transitional progressive blur fades on scrollab
           states = getFadeStates('.conversation-sidebar-list-viewport');
           assert(states.top === 'false' && states.bottom === 'true', 'Re-expanded list resets to top scroll edge state');
 
-          // 5. Verify continuous ramp progress & smooth opacity/blur transition animation
+          // 5. Verify continuous ramp progress & smooth opacity transition animation
           const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
           const listViewport = document.querySelector('.conversation-sidebar-list-viewport');
+          const listFades = listViewport.querySelector('.sidebar-scroll-fades');
           const topFadeEl = listViewport.querySelector('.sidebar-scroll-fade-top');
           const animatedList = document.querySelector('.conversation-sidebar-list');
-          const readBlurPx = (el) => {
-            const val = getComputedStyle(el).backdropFilter || getComputedStyle(el).webkitBackdropFilter || '';
-            const m = val.match(/blur\\(([^)]+)px\\)/);
-            return m ? Number(m[1]) : Number.NaN;
-          };
 
           // Scroll into middle of 28px ramp (threshold 2 + 14 = 16 -> progress 0.500)
           animatedList.scrollTop = 16;
           animatedList.dispatchEvent(new Event('scroll'));
           await waitMs(340);
-          assert(listViewport.style.getPropertyValue('--sidebar-fade-top') === '0.500', 'Expected mid-ramp CSS var 0.500');
+          assert(listFades.style.getPropertyValue('--sidebar-fade-top') === '0.500', 'Expected mid-ramp CSS var 0.500');
           const midStyle = getComputedStyle(topFadeEl);
           const midOpacity = Number(midStyle.opacity);
-          const midBlur = readBlurPx(topFadeEl);
           assert(midOpacity > 0.35 && midOpacity < 0.65, 'Expected mid-ramp opacity near 0.5, got: ' + midOpacity);
-          assert(midBlur > 2 && midBlur < 12, 'Expected mid-ramp blur between 2 and 12px, got: ' + midBlur + ' (raw=' + (midStyle.backdropFilter || midStyle.webkitBackdropFilter) + ')');
 
           // Return to 0 and let exit transition settle
           animatedList.scrollTop = 0;
           animatedList.dispatchEvent(new Event('scroll'));
           await waitMs(280);
           assert(getComputedStyle(topFadeEl).opacity === '0', 'Settled top=0 opacity must be 0');
-          assert(readBlurPx(topFadeEl) === 0, 'Settled top=0 blur must be 0px');
 
           // Jump to full scroll and observe mid-transition interpolation before settling
           animatedList.scrollTop = 200;
@@ -280,7 +273,6 @@ test("conversation sidebar shows transitional progressive blur fades on scrollab
           assert(animOpacity > 0 && animOpacity < 1, 'Expected active enter transition opacity between 0 and 1, got: ' + animOpacity);
           await waitMs(320);
           assert(getComputedStyle(topFadeEl).opacity === '1', 'Settled full fade opacity must be 1');
-          assert(readBlurPx(topFadeEl) === 14, 'Settled full fade blur must be 14px');
 
           // Leave list scrolled slightly so both top/bottom fades are active for optional visual capture
           animatedList.scrollTop = 96;
