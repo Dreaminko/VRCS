@@ -17,11 +17,13 @@ const FLOATING_MENU_MAX_HEIGHT = 216;
 export function useDropdownMenu(open: boolean, {
   floating,
   floatingWidth,
+  floatingAlign = "start",
   anchorRef,
   onClose,
 }: {
   floating: boolean;
   floatingWidth?: number;
+  floatingAlign?: "start" | "center";
   anchorRef: RefObject<HTMLElement | null>;
   onClose: () => void;
 }) {
@@ -54,8 +56,11 @@ export function useDropdownMenu(open: boolean, {
       Math.max(rect.width, floatingWidth ?? 0),
       viewportWidth - FLOATING_MENU_MARGIN * 2,
     );
+    const preferredLeft = floatingAlign === "center"
+      ? rect.left + (rect.width - width) / 2
+      : rect.left;
     const left = Math.min(
-      Math.max(FLOATING_MENU_MARGIN, rect.left),
+      Math.max(FLOATING_MENU_MARGIN, preferredLeft),
       viewportWidth - FLOATING_MENU_MARGIN - width,
     );
     const menuHeight = menuRef.current
@@ -65,7 +70,7 @@ export function useDropdownMenu(open: boolean, {
       anchor: {
         top: rect.top,
         bottom: rect.bottom,
-        centerX: rect.left + width / 2,
+        centerX: left + width / 2,
       },
       popoverHeight: menuHeight,
       viewportHeight,
@@ -91,7 +96,7 @@ export function useDropdownMenu(open: boolean, {
         ? current
         : nextPosition
     ));
-  }, [anchorRef, floating, floatingWidth, menuRef, open]);
+  }, [anchorRef, floating, floatingAlign, floatingWidth, menuRef, open]);
 
   useEffect(() => {
     if (!menuMounted) setFloatingPosition(null);

@@ -18,7 +18,7 @@ export interface DropdownOption {
 const EMPTY_OPTIONS: DropdownOption[] = [];
 const EMPTY_NORMALIZED_OPTIONS: NormalizedDropdownOption[] = [];
 
-export function DropdownField({ label, value, options, disabled = false, compact = false, floating = false, floatingLayer = "page", floatingWidth, searchable = false, searchPlaceholder, emptyLabel, createOption, icon, iconOnly = false, placeholder, onChange }: {
+export function DropdownField({ label, value, options, disabled = false, compact = false, floating = false, floatingLayer = "page", floatingWidth, floatingAlign = "start", menuClassName, searchable = false, searchPlaceholder, emptyLabel, createOption, icon, iconOnly = false, placeholder, onChange }: {
   label: string;
   value: string;
   options: DropdownOption[];
@@ -27,6 +27,8 @@ export function DropdownField({ label, value, options, disabled = false, compact
   floating?: boolean;
   floatingLayer?: "page" | "dialog";
   floatingWidth?: number;
+  floatingAlign?: "start" | "center";
+  menuClassName?: string;
   searchable?: boolean;
   searchPlaceholder?: string;
   emptyLabel?: string;
@@ -45,7 +47,7 @@ export function DropdownField({ label, value, options, disabled = false, compact
     menuMounted,
     floatingPosition,
     floatingSide,
-  } = useDropdownMenu(open, { floating, floatingWidth, anchorRef: triggerRef, onClose: () => setOpen(false) });
+  } = useDropdownMenu(open, { floating, floatingWidth, floatingAlign, anchorRef: triggerRef, onClose: () => setOpen(false) });
   const searchRef = useRef<HTMLInputElement | null>(null);
   const focusMenuOnOpenRef = useRef(false);
   const menuId = useId();
@@ -173,7 +175,7 @@ export function DropdownField({ label, value, options, disabled = false, compact
   const inDialogLayer = floatingLayer === "dialog" || Boolean(rootRef.current?.closest('[role="dialog"]'));
   const menu = shouldRenderMenu ? (
     <div
-      className={`dropdown-menu ${searchable ? "dropdown-menu-searchable" : ""} ${floating ? "dropdown-menu-floating" : ""} ${floating && inDialogLayer ? "dropdown-menu-floating-dialog" : ""} ${compact ? "dropdown-menu-compact" : ""}`}
+      className={`dropdown-menu ${searchable ? "dropdown-menu-searchable" : ""} ${floating ? "dropdown-menu-floating" : ""} ${floating && inDialogLayer ? "dropdown-menu-floating-dialog" : ""} ${compact ? "dropdown-menu-compact" : ""}${menuClassName ? ` ${menuClassName}` : ""}`}
       id={searchable ? undefined : menuId}
       ref={menuRef}
       role={searchable ? undefined : "listbox"}

@@ -46,6 +46,7 @@ export type ConversationSummary = {
   customized: boolean;
   hasCustomTitle: boolean;
   summaryTitle: string | null;
+  automaticTitle: string | null;
   titleStatus: NonNullable<CoreConversation["title_generation_status"]>;
   titleError: string | null;
   startedAt: string;
@@ -99,6 +100,7 @@ export function conversationsFromCatalog(
     customized: Boolean(conversation.custom_title?.trim() || conversation.icon),
     hasCustomTitle: Boolean(conversation.custom_title?.trim()),
     summaryTitle: conversation.summary_title ?? null,
+    automaticTitle: conversation.automatic_title ?? null,
     titleStatus: conversation.title_generation_status ?? "idle",
     titleError: conversation.title_generation_error_code ?? null,
     startedAt: conversation.started_at,
@@ -114,5 +116,9 @@ export function matchingConversationTitles(
   query: string,
 ): ConversationSummary[] {
   const keyword = query.trim().toLocaleLowerCase();
-  return keyword ? conversations.filter((item) => item.title.toLocaleLowerCase().includes(keyword)) : [];
+  if (!keyword) return [];
+  return conversations.filter((item) =>
+    [item.title, item.summaryTitle, item.automaticTitle]
+      .some((candidate) => candidate?.toLocaleLowerCase().includes(keyword)),
+  );
 }
