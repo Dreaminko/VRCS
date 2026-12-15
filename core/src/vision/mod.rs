@@ -516,7 +516,13 @@ impl VisionSession {
         self.audio.stop();
         self.check_configuration().await?;
         if question.trim().is_empty() {
-            return Err("No question was recognized. Hold the trigger and speak again.".into());
+            return Err(match self.mode {
+                VisionMode::Vr => "No question was recognized. Hold the trigger and speak again.",
+                VisionMode::Desktop => {
+                    "No question was recognized. Speak again or type your question."
+                }
+            }
+            .into());
         }
         Ok(validate_question(&question)?.to_owned())
     }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { Check, Copy, RefreshCw, TriangleAlert, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { closeDesktopOcr, getDesktopOcrStatus, listenDesktopOcrStatus, scanDesktopOcr } from "./api";
@@ -12,6 +13,14 @@ import "./ocr-window.css";
 export function OcrWindow() {
   const { t, i18n } = useTranslation();
   useAppTheme();
+  const title = t("ocrWindow.title");
+  useEffect(() => {
+    document.title = title;
+    if (!isTauri()) return;
+    void import("@tauri-apps/api/window")
+      .then(({ getCurrentWindow }) => getCurrentWindow().setTitle(title))
+      .catch(() => undefined);
+  }, [title]);
   const [status, setStatus] = useState<DesktopOcrStatus | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { Check, Copy, Image, LoaderCircle, Mic, RefreshCw, ScanEye, Send, Square, TriangleAlert, X } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
 import {
@@ -17,6 +18,14 @@ import "./vision-window.css";
 export function VisionWindow() {
   const { t } = useTranslation();
   useAppTheme();
+  const title = t("visionWindow.title");
+  useEffect(() => {
+    document.title = title;
+    if (!isTauri()) return;
+    void import("@tauri-apps/api/window")
+      .then(({ getCurrentWindow }) => getCurrentWindow().setTitle(title))
+      .catch(() => undefined);
+  }, [title]);
   const { status, draft, setDraft, statusError } = useDesktopVisionSession();
   const [commandError, setCommandError] = useState("");
   const [copyError, setCopyError] = useState(false);
@@ -133,7 +142,7 @@ export function VisionWindow() {
           {errorCode && <details><summary>{t("visionWindow.errorDetail")}</summary><p>{errorCode}{status?.error_detail ? `\n${status.error_detail}` : ""}</p></details>}
         </div>
       </div>}
-      {shortcutError && shortcutError !== errorCode && <p className="vision-window-notice" role="alert" data-tooltip={shortcutError}>
+      {shortcutError && shortcutError !== errorCode && <p className="vision-window-notice" role="alert">
         <TriangleAlert size={15} aria-hidden="true" />
         {t(shortcutError.startsWith("capture.") ? `errors.${shortcutError}` : `visionWindow.errors.${shortcutError.replace("desktop_vision.", "")}`, { defaultValue: t("visionWindow.errors.shortcutFailed") })}
       </p>}

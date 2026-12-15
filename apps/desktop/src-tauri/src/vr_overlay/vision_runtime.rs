@@ -245,7 +245,7 @@ impl VisionRuntime {
             mode: ViewMode::Vision,
             source: question.into(),
             translation: answer.into(),
-            translation_label: "answer".into(),
+            translation_label: String::new(),
             title: "visionTitle".into(),
             status: status.into(),
             detail: String::new(),
