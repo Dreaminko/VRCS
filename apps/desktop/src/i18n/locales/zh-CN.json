@@ -468,6 +468,7 @@
         "reanalyzeSelected": "重新分析所选内容",
         "analyzing": "正在进行 AI 分析…",
         "analysisComplete": "分析完成 · 查看",
+        "exitAnalysis": "退出分析",
         "analysisRetry": "分析失败 · 重试",
         "openLearning": "打开学习项目",
         "addSelectedLearning": "将所选内容加入学习",

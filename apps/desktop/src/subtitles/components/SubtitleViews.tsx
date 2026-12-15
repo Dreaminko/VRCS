@@ -53,7 +53,7 @@ export const LiveView = memo(function LiveView({
   onCancelQuickAnalysis,
   onOpenQuickAnalysis,
   onCloseQuickAnalysis,
-  onDismissQuickAnalysisError,
+  onDismissQuickAnalysis,
   onOpenLearningItem,
   ankiEnabled = false,
   isLearningBusy,
@@ -89,7 +89,7 @@ export const LiveView = memo(function LiveView({
   onCancelQuickAnalysis?: (key: string) => void;
   onOpenQuickAnalysis?: (key: string) => void;
   onCloseQuickAnalysis?: () => void;
-  onDismissQuickAnalysisError?: (key: string) => void;
+  onDismissQuickAnalysis?: (key: string) => void;
   onOpenLearningItem?: (itemId: number) => void;
   ankiEnabled?: boolean;
   isLearningBusy?: (subtitle: Subtitle) => boolean;
@@ -298,7 +298,7 @@ export const LiveView = memo(function LiveView({
                 onCancelQuickAnalysis={onCancelQuickAnalysis}
                 onOpenQuickAnalysis={onOpenQuickAnalysis}
                 onCloseQuickAnalysis={onCloseQuickAnalysis}
-                onDismissQuickAnalysisError={onDismissQuickAnalysisError}
+                onDismissQuickAnalysis={onDismissQuickAnalysis}
                 onOpenLearningItem={onOpenLearningItem}
                 ankiEnabled={ankiEnabled}
                 onCopyFeedback={showCopyFeedback}

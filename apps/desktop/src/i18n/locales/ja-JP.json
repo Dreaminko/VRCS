@@ -468,6 +468,7 @@
         "reanalyzeSelected": "選択内容を再解析",
         "analyzing": "AI で解析中…",
         "analysisComplete": "解析完了 · 表示",
+        "exitAnalysis": "解析を終了",
         "analysisRetry": "解析失敗 · 再試行",
         "openLearning": "学習項目を開く",
         "addSelectedLearning": "選択内容を学習に追加",

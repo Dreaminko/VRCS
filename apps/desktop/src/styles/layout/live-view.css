@@ -347,43 +347,45 @@
     transform: translateY(0) scale(1);
   }
 }
-.subtitle-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 7px 0; }
+.subtitle-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 7px 0; }
 .subtitle-actions .translation-action { margin: 0; }
-.subtitle-analysis-feedback {
-  display: inline-flex;
-  min-height: 24px;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 7px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  background: transparent;
-  cursor: pointer;
-  font-size: 11px;
-  animation: subtitle-analysis-status-in 220ms var(--motion-ease-enter) backwards;
-  transition: color 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
-}
-.subtitle-analysis-feedback.success { color: var(--primary-ink); }
-.subtitle-analysis-feedback.error { color: var(--error); }
-.subtitle-analysis-feedback.analyzing { color: var(--text-secondary); }
-.subtitle-analysis-feedback .spinning { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
+.subtitle-analysis-feedback,
 .subtitle-analysis-cancel {
   display: inline-flex;
   min-height: 24px;
   align-items: center;
-  padding: 2px 7px;
+  gap: 4px;
+  padding: 2px 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   background: var(--surface);
   cursor: pointer;
   font-size: 11px;
+  line-height: 1.2;
   animation: subtitle-analysis-status-in 220ms var(--motion-ease-enter) backwards;
   transition: color 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
 }
-.subtitle-analysis-cancel:active { transform: scale(0.96); }
+.subtitle-analysis-feedback svg,
+.subtitle-analysis-cancel svg { flex: 0 0 auto; }
+.subtitle-analysis-feedback:focus-visible,
+.subtitle-analysis-cancel:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: -1px; }
+.subtitle-analysis-feedback:active:not(:disabled),
+.subtitle-analysis-cancel:active:not(:disabled) { transform: scale(0.96); }
 .subtitle-analysis-cancel:disabled { opacity: 0.55; cursor: not-allowed; }
+.subtitle-analysis-feedback.success {
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+  color: var(--primary-ink);
+  background: var(--primary-softer);
+  font-weight: 500;
+}
+.subtitle-analysis-feedback.error {
+  border-color: var(--error-border);
+  color: var(--error);
+  background: var(--error-soft);
+}
+.subtitle-analysis-feedback.analyzing { color: var(--text-secondary); }
+.subtitle-analysis-feedback .spinning { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 .subtitle-anki-send {
   display: inline-flex;
   min-height: 24px;
@@ -404,6 +406,21 @@
 .subtitle-anki-send:active:not(:disabled) { transform: scale(0.96); }
 .subtitle-anki-send:disabled { opacity: 0.65; cursor: wait; }
 @media (hover: hover) {
+  .subtitle-analysis-feedback.analyzing:hover {
+    border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+    color: var(--primary-ink);
+    background: var(--primary-softer);
+  }
+  .subtitle-analysis-feedback.success:hover {
+    border-color: var(--primary);
+    color: var(--primary-ink);
+    background: var(--primary-soft);
+  }
+  .subtitle-analysis-feedback.error:hover {
+    border-color: var(--error);
+    color: var(--error);
+    background: color-mix(in srgb, var(--error-soft) 72%, var(--error) 12%);
+  }
   .subtitle-analysis-cancel:hover:not(:disabled) { border-color: var(--border-strong); color: var(--text); background: var(--surface-subtle); }
   .subtitle-anki-send:hover:not(:disabled) { background: var(--primary-soft); }
 }
@@ -442,12 +459,6 @@
   8% { opacity: 1; transform: translate(-50%, 0) scale(1); }
   82% { opacity: 1; transform: translate(-50%, 0) scale(1); }
   100% { opacity: 0; transform: translate(-50%, -4px) scale(0.99); }
-}
-.subtitle-analysis-feedback:focus-visible { outline: 3px solid rgba(116, 214, 255, 0.18); outline-offset: -1px; }
-button.subtitle-analysis-feedback:active { transform: scale(0.96); }
-@media (hover: hover) {
-  button.subtitle-analysis-feedback:hover { border-color: var(--primary-soft); color: var(--primary-ink); background: var(--primary-softer); }
-  button.subtitle-analysis-feedback.error:hover { border-color: var(--error); color: var(--error); background: var(--error-soft); }
 }
 .streaming-message { margin-top: 2px; }
 .streaming-message .bubble { color: var(--text-secondary); }

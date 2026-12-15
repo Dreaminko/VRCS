@@ -468,6 +468,7 @@
         "reanalyzeSelected": "Analyze selected text again",
         "analyzing": "Analyzing with AI…",
         "analysisComplete": "Analysis complete · View",
+        "exitAnalysis": "Exit analysis",
         "analysisRetry": "Analysis failed · Retry",
         "openLearning": "Open learning item",
         "addSelectedLearning": "Add selected text to learning",

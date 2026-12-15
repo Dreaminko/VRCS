@@ -383,10 +383,15 @@ export function useSubtitleLearningActions({
     setOpenAnalysisKey(null);
   }, []);
 
-  const dismissQuickAnalysisError = useCallback((key: string) => {
+  const dismissQuickAnalysis = useCallback((key: string) => {
+    requestSeqRef.current[key] = (requestSeqRef.current[key] ?? 0) + 1;
+    const entry = analysesByKeyRef.current[key];
+    if (entry?.status === "analyzing" && entry.itemId !== null) {
+      workspace.cancelAnalysis(entry.itemId);
+    }
     removeAnalysisEntry(key);
     setOpenAnalysisKey((current) => (current === key ? null : current));
-  }, [removeAnalysisEntry]);
+  }, [removeAnalysisEntry, workspace.cancelAnalysis]);
 
   const isSubtitleLearningBusy = useCallback(
     (subtitle: Subtitle) => workspace.isCollecting(subtitleLearningKey(subtitle)),
@@ -418,7 +423,7 @@ export function useSubtitleLearningActions({
     cancelQuickAnalysis,
     openQuickAnalysis,
     closeQuickAnalysis,
-    dismissQuickAnalysisError,
+    dismissQuickAnalysis,
     collectSubtitleSelection,
     isSubtitleLearningBusy,
     isSubtitleLearningCaptured,

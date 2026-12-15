@@ -179,6 +179,10 @@ test("subtitle bubble supports right-click long press for sentence analysis and 
               onAnalyzeSelection={onAnalyzeSelection}
               onOpenQuickAnalysis={() => setPopoverOpen(true)}
               onCloseQuickAnalysis={() => setPopoverOpen(false)}
+              onDismissQuickAnalysis={(key) => {
+                setAnalysis((current) => (current?.key === key ? undefined : current));
+                setPopoverOpen(false);
+              }}
               onCopyFeedback={() => {}}
             />
           </div>
@@ -413,6 +417,34 @@ test("subtitle bubble supports right-click long press for sentence analysis and 
         dispatchContextMenu(article(), pt.x, pt.y);
         await settle(60);
         check(!menu(), 'multi-selection right-click long-press suppresses trailing context menu');
+
+        // 8. Exit analysis button restores plain-text bubble and closes popover
+        await closeMenuAndResetAnalysis();
+        dispatchPointer(bubble(), 'pointerdown', 2, pt.x, pt.y, 22);
+        await wait(() => sentenceCalls.length === 6, 'sentence_analysis triggers before exit check');
+        dispatchPointer(bubble(), 'pointerup', 2, pt.x, pt.y, 22);
+        dispatchContextMenu(article(), pt.x, pt.y);
+        await settle(40);
+        flushSync(() => pendingFinishAnalysis?.());
+        await wait(() => document.querySelectorAll('.bubble-word-token').length === 2, 'tokens appear before exit');
+        const completedDoneBtn = document.querySelector('.subtitle-analysis-feedback.success');
+        const completedExitBtn = document.querySelector('.subtitle-analysis-cancel');
+        check(completedExitBtn?.textContent?.includes('退出分析'), 'exit analysis button is rendered');
+        check(completedDoneBtn, 'completed analysis button is rendered');
+        check(
+          Math.abs(completedDoneBtn.getBoundingClientRect().height - completedExitBtn.getBoundingClientRect().height) <= 1,
+          'view analysis and exit analysis buttons share matching height',
+        );
+        const doneStyle = getComputedStyle(completedDoneBtn);
+        check(doneStyle.borderStyle === 'solid', 'view analysis button uses bordered chip style');
+        check(doneStyle.backgroundColor !== 'rgba(0, 0, 0, 0)', 'view analysis button uses chip fill background');
+        flushSync(() => completedDoneBtn.click());
+        await wait(() => popover(), 'popover opens before exiting analysis');
+        flushSync(() => completedExitBtn.click());
+        await wait(() => document.querySelectorAll('.bubble-word-token').length === 0, 'tokens clear after exit');
+        check(document.querySelector('.bubble-original')?.textContent === singleSubtitle.text, 'restores plain-text subtitle');
+        await wait(() => !popover(), 'popover closes after exit');
+        await wait(() => !document.querySelector('.subtitle-analysis-feedback.success') && !document.querySelector('.subtitle-analysis-cancel'), 'analysis action bar unmounts after exit');
 
         document.getElementById('result').textContent = 'PASS';
       } catch (error) {

@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Check, LoaderCircle, PlusCircle, Sparkles } from "lucide-react";
+import { Check, LoaderCircle, PlusCircle, Sparkles, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { prefersReducedMotion } from "../../app/app-motion";
@@ -61,7 +61,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   onCancelQuickAnalysis,
   onOpenQuickAnalysis,
   onCloseQuickAnalysis,
-  onDismissQuickAnalysisError,
+  onDismissQuickAnalysis,
   onOpenLearningItem,
   onCopyFeedback,
   translating = false,
@@ -93,7 +93,7 @@ export const SubtitleBubble = memo(function SubtitleBubble({
   onCancelQuickAnalysis?: (key: string) => void;
   onOpenQuickAnalysis?: (key: string) => void;
   onCloseQuickAnalysis?: () => void;
-  onDismissQuickAnalysisError?: (key: string) => void;
+  onDismissQuickAnalysis?: (key: string) => void;
   onOpenLearningItem?: (itemId: number) => void;
   onCopyFeedback: (tone: "success" | "error", text: string) => void;
   translating?: boolean;
@@ -360,6 +360,18 @@ export const SubtitleBubble = memo(function SubtitleBubble({
     setAnkiError("");
   };
 
+  const dismissAnalysis = (key: string) => {
+    if (ankiSending || !onDismissQuickAnalysis) return;
+    if (bubbleRef.current) {
+      prevBubbleHeightRef.current = bubbleRef.current.getBoundingClientRect().height;
+    }
+    setHoveredWord(null);
+    setSelectedSegmentIds(new Set());
+    setSentSegmentIds(new Set());
+    setAnkiError("");
+    onDismissQuickAnalysis(key);
+  };
+
   const sendSelectedToAnki = async () => {
     if (!ankiEnabled || !inlineBreakdown || ankiSending || selectedSegmentIds.size === 0) return;
     const cards = buildBreakdownAnkiCards(selectedSegmentIds, inlineBreakdown, {
@@ -612,14 +624,27 @@ export const SubtitleBubble = memo(function SubtitleBubble({
                 </>
               )}
               {actionsPresence.value.analysis?.status === "completed" && (
-                <button
-                  key="completed"
-                  className="subtitle-analysis-feedback success"
-                  type="button"
-                  onClick={() => onOpenQuickAnalysis?.(actionsPresence.value!.analysis!.key)}
-                >
-                  <Check size={13} />{t("live.contextMenu.analysisComplete")}
-                </button>
+                <>
+                  <button
+                    key="completed"
+                    className="subtitle-analysis-feedback success"
+                    type="button"
+                    onClick={() => onOpenQuickAnalysis?.(actionsPresence.value!.analysis!.key)}
+                  >
+                    <Check size={13} />{t("live.contextMenu.analysisComplete")}
+                  </button>
+                  {onDismissQuickAnalysis && (
+                    <button
+                      key="completed-exit"
+                      className="subtitle-analysis-cancel"
+                      type="button"
+                      disabled={ankiSending}
+                      onClick={() => dismissAnalysis(actionsPresence.value!.analysis!.key)}
+                    >
+                      <X size={12} aria-hidden="true" />{t("live.contextMenu.exitAnalysis")}
+                    </button>
+                  )}
+                </>
               )}
               {actionsPresence.value.analysis?.status === "error" && (
                 actionsPresence.value.analysis.error ? (
@@ -633,24 +658,37 @@ export const SubtitleBubble = memo(function SubtitleBubble({
                       actionsPresence.value!.analysis!.key,
                       actionsPresence.value!.analysis!.taskType,
                     )}
-                    onClose={onDismissQuickAnalysisError
-                      ? () => onDismissQuickAnalysisError(actionsPresence.value!.analysis!.key)
+                    onClose={onDismissQuickAnalysis
+                      ? () => dismissAnalysis(actionsPresence.value!.analysis!.key)
                       : undefined}
                   >
                     {actionsPresence.value.analysis.error}
                   </InlineAlert>
                 ) : (
-                  <button
-                    key="error"
-                    className="subtitle-analysis-feedback error"
-                    type="button"
-                    onClick={() => void onReanalyzeQuickAnalysis?.(
-                      actionsPresence.value!.analysis!.key,
-                      actionsPresence.value!.analysis!.taskType,
+                  <>
+                    <button
+                      key="error"
+                      className="subtitle-analysis-feedback error"
+                      type="button"
+                      onClick={() => void onReanalyzeQuickAnalysis?.(
+                        actionsPresence.value!.analysis!.key,
+                        actionsPresence.value!.analysis!.taskType,
+                      )}
+                    >
+                      <Sparkles size={13} />{t("live.contextMenu.analysisRetry")}
+                    </button>
+                    {onDismissQuickAnalysis && (
+                      <button
+                        key="error-exit"
+                        className="subtitle-analysis-cancel"
+                        type="button"
+                        disabled={ankiSending}
+                        onClick={() => dismissAnalysis(actionsPresence.value!.analysis!.key)}
+                      >
+                        <X size={12} aria-hidden="true" />{t("live.contextMenu.exitAnalysis")}
+                      </button>
                     )}
-                  >
-                    <Sparkles size={13} />{t("live.contextMenu.analysisRetry")}
-                  </button>
+                  </>
                 )
               )}
               {actionsPresence.value.selectedCount > 0 && (

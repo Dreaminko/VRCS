@@ -596,7 +596,7 @@ export function DesktopShell({
                   onCancelQuickAnalysis={features?.learning ? learning.actions.cancelQuickAnalysis : undefined}
                   onOpenQuickAnalysis={features?.learning ? learning.actions.openQuickAnalysis : undefined}
                   onCloseQuickAnalysis={features?.learning ? learning.actions.closeQuickAnalysis : undefined}
-                  onDismissQuickAnalysisError={features?.learning ? learning.actions.dismissQuickAnalysisError : undefined}
+                  onDismissQuickAnalysis={features?.learning ? learning.actions.dismissQuickAnalysis : undefined}
                   onOpenLearningItem={features?.learning ? learning.actions.openLearningItem : undefined}
                   ankiEnabled={Boolean(features?.anki && settings.value?.anki.enabled)}
                   isLearningBusy={learning.actions.isSubtitleLearningBusy}
