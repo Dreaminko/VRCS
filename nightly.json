@@ -1,13 +1,13 @@
 {
-  "version": "0.5.1-nightly.20261210",
-  "notes": "VRCS 0.5.1-nightly.20261210 Nightly (2026-12-10, `a692e7d`)\n\n### Improvements\n- **contributing**: reorganize guide, fix outdated CI/Vulkan notes, and deduplicate Linux section (`d968ac2`)\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/98dcec0ded34a2b2744ff0efa2f020c5b6a18a9a...a692e7d643609d15e72cfd67c1186120ec46ad8f)",
-  "pub_date": "2026-12-11T08:27:36.7989716Z",
+  "version": "0.5.5-nightly.20261215",
+  "notes": "VRCS 0.5.5-nightly.20261215 Nightly (2026-12-15, `7ab904a`)\n\n### Features\n- **vr-overlay**: adjust dragged panel distance with controller thumbstick (`cdc3ce8`)\n- **ocr**: make local OCR idle unloading optional (`39d4378`)\n- **translation,ocr**: add Traditional Chinese phrasing guidance to prompts (`9cc5de5`)\n- **desktop**: add clickable compact window lock button and align shortcut setting (`9f51bdf`)\n- **core**: add chatbox split overflow policy and timed OSC chunk dispatch (`5038a0f`)\n- **desktop**: add split overflow preview and policy selector to Chatbox (`36aee31`)\n- **desktop**: add OSC overflow policy and chunk interval settings (`eb312e1`)\n- **providers,desktop**: expose Index-Translate as a built-in API profile (`1095829`)\n- **vr-overlay**: enable microphone subtitles by default for headset and wrist (`cfd3f85`)\n- **core**: overhaul glossary schema v2, storage, soft reload, and hardening (`66b0177`)\n- **desktop**: improve glossary editor for schema v2, preview, merge import, and virtualization (`8fdbed1`)\n- **desktop**: render API profile capabilities as icon-only pills (`5e7adfa`)\n- **vr-overlay**: localize control bridge errors, runtime errors, and menu labels (`fa43ceb`)\n- **core**: add filtered subtitle search, query syntax, facets, and MCP support (`b4dbceb`)\n- **desktop**: add subtitle search filters, snippet helpers, and centered dropdowns (`14c5d8e`)\n- **desktop**: add global search palette in window chrome and retire sidebar search (`dfe9a28`)\n- **desktop**: add exit analysis action and refine analysis chip styling (`4003c27`)\n- **desktop**: add recently opened items and discovery hints to global search (`ae03a7c`)\n- **core**: add conversation summaries, preview API, and schema v53 settings (`9d5fe2b`)\n- **desktop**: add scroll edge detection hook and sidebar fade primitives (`88c1819`)\n\n- ...and 34 more changes.\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/a692e7d643609d15e72cfd67c1186120ec46ad8f...7ab904a91b468bc4394764efd7dcc7ddad487b57)",
+  "pub_date": "2026-12-16T08:04:54.6476132Z",
   "platforms": {
     "windows-x86_64-standard": {
-      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261210/VRCS-0.5.1-nightly.20261210-windows-x64.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL1ZUV3dUY1VadGJpY2VmTmx2QndsM0V0RXdxYWpSZ1RSMVIxWTBuMEUxNm5vSDVXQ2dsZFNJaDBVcmtEV0ludDI0OXBLSWhucnRSU0NmZGM2blpjZWdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTc3NjUxCWZpbGU6VlJDU18wLjUuMS1uaWdodGx5LjIwMjYxMjEwX3g2NC1zZXR1cC5leGUKQmRadVpkVndRblo0R1gzaXB0Y1B6TEhHYUxlYm9iQUVzemNRajc4dVc3VERKY2ZtUzdRWHFjMDN6TEJpcWxMZzJxN0J1Q3cvaTdDM2RmcmJYN3BIQXc9PQo="
+      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261215/VRCS-0.5.5-nightly.20261215-windows-x64.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL1ZwQzZCL0ZlclJHQ1NxVTlFVUNKZk5NdVM1NndHcVVNcDZnQ3dZSjVXeFh1THljUmoreXo5alRkb3ozL1AxZnBBN2JGWFc3WkJnZjJHcE9FSGtHUkFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NDA4MjkwCWZpbGU6VlJDU18wLjUuNS1uaWdodGx5LjIwMjYxMjE1X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjUuNS1uaWdodGx5LjIwMjYxMjE1CnloYkQ5RlQrTElkVDJPRnMzTVlGQkFGVnJjVnp4bUt6bjh1dm1FMCt4ak1jRFRQeDU2UG9HcjFKNVVwbmNNTDJya0Y3RkZhb0h0N20wMnAxdGpRMkRRPT0K"
     }
   },
-  "build_date": "2026-12-10",
-  "source_sha": "a692e7d643609d15e72cfd67c1186120ec46ad8f"
+  "build_date": "2026-12-15",
+  "source_sha": "7ab904a91b468bc4394764efd7dcc7ddad487b57"
 }
