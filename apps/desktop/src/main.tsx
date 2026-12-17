@@ -9,6 +9,7 @@ import {
   reportFrontendError,
 } from "./app/diagnostics";
 import { initializeI18n } from "./i18n";
+import { initializeCustomFont } from "./app/custom-font";
 import { initializeMotionPreference } from "./app/app-motion";
 import { installTouchWindowDrag } from "./shell/touch-window-drag";
 import "./styles.css";
@@ -19,6 +20,7 @@ async function render() {
   const parameters = new URLSearchParams(window.location.search);
   const route = parameters.get("window");
   initializeMotionPreference();
+  initializeCustomFont();
   const windowLabel = isTauri() ? (await import("@tauri-apps/api/window")).getCurrentWindow().label : "";
   const vrPreview = import.meta.env.DEV && (route === "vr-preview" || windowLabel === "vr-preview");
   const ocrWindow = route === "ocr" || windowLabel === "ocr";

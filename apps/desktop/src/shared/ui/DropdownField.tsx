@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
 
@@ -9,6 +9,7 @@ import { useDropdownMenu } from "../hooks/use-dropdown-menu";
 export interface DropdownOption {
   value: string;
   label: string;
+  labelStyle?: CSSProperties;
   description?: string;
   searchText?: string;
   group?: string;
@@ -160,7 +161,7 @@ export function DropdownField({ label, value, options, disabled = false, compact
               onClick={() => choose(option.value)}
             >
               <span className="dropdown-option-copy">
-                <span>{option.label}</span>
+                <span style={option.labelStyle}>{option.label}</span>
                 {option.description && <small>{option.description}</small>}
               </span>
               {current && <Check size={15} />}
@@ -256,7 +257,7 @@ export function DropdownField({ label, value, options, disabled = false, compact
       >
         {iconOnly ? (icon && <span className="dropdown-icon">{icon}</span>) : <>
           {icon && <span className="dropdown-icon">{icon}</span>}
-          <span className="dropdown-value">{selected?.label ?? placeholder ?? value}</span>
+          <span className="dropdown-value" style={selected?.labelStyle}>{selected?.label ?? placeholder ?? value}</span>
           <ChevronDown className="dropdown-chevron" size={16} />
         </>}
       </button>

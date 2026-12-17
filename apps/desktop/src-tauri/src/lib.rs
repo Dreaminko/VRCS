@@ -1,5 +1,6 @@
 mod app_updates;
 mod compact_lock;
+mod custom_font;
 mod desktop_capture;
 mod desktop_ocr;
 mod desktop_vision;
@@ -989,7 +990,9 @@ pub fn run() {
             desktop_vision::desktop_vision_finish_recording,
             desktop_vision::desktop_vision_ask,
             desktop_vision::desktop_vision_cancel,
-            desktop_vision::desktop_vision_close
+            desktop_vision::desktop_vision_close,
+            custom_font::list_system_fonts,
+            custom_font::set_custom_font
         ])
         .setup(move |app| {
             #[cfg(windows)]
@@ -1083,6 +1086,7 @@ pub fn run() {
             app.manage(vr_overlay::Manager::new(app.handle().clone()));
             #[cfg(any(windows, linux_vr))]
             app.manage(vr_overlay::surface::SurfaceHub::default());
+            custom_font::restore_vr_overlay_font(app.handle());
             app.manage(desktop_ocr::Manager::new(app.handle().clone()));
             app.manage(desktop_vision::Manager::new(app.handle().clone()));
             app.manage(CoreRuntime {

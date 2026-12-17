@@ -25,6 +25,7 @@ import { StorageSettingsSection } from "./StorageSettingsSection";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { FeatureSettingsCard } from "../system/FeatureSettingsCard";
 import { DownloadSourceSettings } from "../system/DownloadSourceSettings";
+import { FontSettings } from "../system/FontSettings";
 import { ThemeSettings } from "../system/ThemeSettings";
 import { TimeFormatSettings } from "../system/TimeFormatSettings";
 import { SoftwareUpdateSettings } from "../../updates/SoftwareUpdateSettings";
@@ -202,6 +203,7 @@ export function SystemSettingsSection({
               ...current, storage: { ...current.storage, model_download_source: source },
             }))} />
           <ThemeSettings />
+          <FontSettings />
           <TimeFormatSettings />
           <div className="system-scale-setting">
             <div>

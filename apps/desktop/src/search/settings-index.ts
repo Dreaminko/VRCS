@@ -377,6 +377,14 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     keywords: ["theme", "dark", "light", "appearance", "主题", "深色", "浅色"],
   },
   {
+    id: "sys-font",
+    category: "system",
+    titleKey: "settings.system.font",
+    pathKeys: ["settings.categories.system", "settings.system.general"],
+    detail: true,
+    keywords: ["font", "typeface", "custom font", "字体", "自定义字体", "字體", "フォント"],
+  },
+  {
     id: "sys-time-format",
     category: "system",
     titleKey: "settings.system.timeFormat",

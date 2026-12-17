@@ -81,6 +81,8 @@
     "allow-desktop-vision-finish-recording",
     "allow-desktop-vision-ask",
     "allow-desktop-vision-cancel",
-    "allow-desktop-vision-close"
+    "allow-desktop-vision-close",
+    "allow-list-system-fonts",
+    "allow-set-custom-font"
   ]
 }

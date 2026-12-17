@@ -228,7 +228,7 @@ for (const width of [1100, 380]) {
             'Subtitle translation only configures its shared task model');
           document.documentElement.dataset.reducedMotion = 'false';
           const sourceButtons = [...translationDialog.querySelectorAll('.model-source-toggle button')];
-          sourceButtons.find(button => button.textContent === 'Independent selection').click();
+          sourceButtons.find(button => button.textContent === 'Independent').click();
           await wait(() => translationDialog.querySelector('.model-binding-editor .translation-backend-toggle'));
           const independentEditor = translationDialog.querySelector('.model-binding-editor');
           check(independentEditor.getAnimations().length > 0,
@@ -267,7 +267,7 @@ for (const width of [1100, 380]) {
             check(sourceToggle.getBoundingClientRect().left > sourceRow.querySelector('h3').getBoundingClientRect().right,
               'The model source selector sits to the right of its heading');
           }
-          [...sourceToggle.querySelectorAll('button')].find(button => button.textContent === 'Independent selection').click();
+          [...sourceToggle.querySelectorAll('button')].find(button => button.textContent === 'Independent').click();
           await wait(() => document.querySelector('[role=dialog] input'));
           await fill(document.querySelector('[role=dialog] input'), 'custom-learning');
           document.querySelector('[role=dialog] .primary-button').click(); await settle();

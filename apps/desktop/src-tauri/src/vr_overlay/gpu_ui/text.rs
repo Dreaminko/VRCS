@@ -709,16 +709,96 @@ fn snap_weight(available: &[u16], requested: u16) -> u16 {
         .expect("non-empty weights")
 }
 
-pub struct TextEngine {
-    pub font_system: FontSystem,
-    pub swash_cache: SwashCache,
-    pub atlas: GlyphAtlas,
-    locale: String,
+fn resolve_installed_family(db: &fontdb::Database, target: &str) -> Option<String> {
+    let trimmed = target.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut ci_match: Option<String> = None;
+    for face in db.faces() {
+        for (name, _) in &face.families {
+            if name == trimmed {
+                return Some(name.clone());
+            }
+            if ci_match.is_none() && name.eq_ignore_ascii_case(trimmed) {
+                ci_match = Some(name.clone());
+            }
+        }
+    }
+    ci_match
+}
+
+struct FontProfile {
     primary_sans: Family<'static>,
     primary_sans_is_cjk: bool,
     primary_weights: Vec<u16>,
     han_weights: Vec<u16>,
     can_use_native_italic: bool,
+    custom_family: Option<String>,
+}
+
+impl Default for FontProfile {
+    fn default() -> Self {
+        Self {
+            primary_sans: Family::SansSerif,
+            primary_sans_is_cjk: false,
+            primary_weights: Vec::new(),
+            han_weights: Vec::new(),
+            can_use_native_italic: false,
+            custom_family: None,
+        }
+    }
+}
+
+impl FontProfile {
+    fn attrs_for(&self, style: &TextStyle) -> Attrs<'_> {
+        let family = if style.mono {
+            #[cfg(windows)]
+            {
+                Family::Name("Cascadia Mono")
+            }
+            #[cfg(not(windows))]
+            {
+                Family::Monospace
+            }
+        } else if let Some(custom) = &self.custom_family {
+            Family::Name(custom.as_str())
+        } else {
+            self.primary_sans
+        };
+        let weight = if !style.mono && (self.custom_family.is_some() || self.primary_sans_is_cjk) {
+            snap_weight(&self.primary_weights, style.weight)
+        } else {
+            snap_weight(&self.han_weights, style.weight)
+        };
+        let mut attrs =
+            Attrs::new()
+                .family(family)
+                .weight(Weight(weight))
+                .color(cosmic_text::Color::rgba(
+                    (style.color.r * 255.0).round() as u8,
+                    (style.color.g * 255.0).round() as u8,
+                    (style.color.b * 255.0).round() as u8,
+                    (style.color.a * 255.0).round() as u8,
+                ));
+        if style.italic {
+            if self.can_use_native_italic {
+                attrs = attrs.style(FontStyle::Italic);
+            } else {
+                attrs = attrs.cache_key_flags(CacheKeyFlags::FAKE_ITALIC);
+            }
+        }
+        attrs
+    }
+}
+
+pub struct TextEngine {
+    pub font_system: FontSystem,
+    pub swash_cache: SwashCache,
+    pub atlas: GlyphAtlas,
+    locale: String,
+    custom_font: Option<String>,
+    profile: FontProfile,
     scratch: Buffer,
     shape_cache: HashMap<u64, (ShapeKey, Arc<ShapedText>)>,
     #[cfg(any(windows, test))]
@@ -750,11 +830,8 @@ impl TextEngine {
             swash_cache: SwashCache::new(),
             atlas,
             locale: sys_locale,
-            primary_sans: Family::SansSerif,
-            primary_sans_is_cjk: false,
-            primary_weights: Vec::new(),
-            han_weights: Vec::new(),
-            can_use_native_italic: false,
+            custom_font: None,
+            profile: FontProfile::default(),
             scratch,
             shape_cache: HashMap::new(),
             #[cfg(any(windows, test))]
@@ -771,24 +848,54 @@ impl TextEngine {
         let db = self.font_system.db();
         let (primary_sans, primary_sans_is_cjk, han_family) =
             font_families_for_locale(db, &self.locale);
-        let primary_weights = match primary_sans {
-            Family::Name(name) => collect_family_normal_weights(db, name),
-            _ => Vec::new(),
+        let custom_family = self
+            .custom_font
+            .as_deref()
+            .and_then(|name| resolve_installed_family(db, name));
+        let (primary_weights, primary_has_italic) = if let Some(ref custom) = custom_family {
+            (
+                collect_family_normal_weights(db, custom),
+                family_has_italic(db, custom),
+            )
+        } else {
+            let weights = match primary_sans {
+                Family::Name(name) => collect_family_normal_weights(db, name),
+                _ => Vec::new(),
+            };
+            let has_italic = match primary_sans {
+                Family::Name(name) => family_has_italic(db, name),
+                _ => true,
+            };
+            (weights, has_italic)
         };
         let han_weights = han_family
             .map(|name| collect_family_normal_weights(db, name))
             .unwrap_or_default();
-        let primary_has_italic = match primary_sans {
-            Family::Name(name) => family_has_italic(db, name),
-            _ => true,
-        };
         let han_has_italic = han_family.is_some_and(|name| family_has_italic(db, name));
 
-        self.primary_sans = primary_sans;
-        self.primary_sans_is_cjk = primary_sans_is_cjk;
-        self.primary_weights = primary_weights;
-        self.han_weights = han_weights;
-        self.can_use_native_italic = primary_has_italic && han_has_italic;
+        self.profile = FontProfile {
+            primary_sans,
+            primary_sans_is_cjk,
+            primary_weights,
+            han_weights,
+            can_use_native_italic: primary_has_italic && han_has_italic,
+            custom_family,
+        };
+    }
+
+    pub fn set_custom_font(&mut self, custom: Option<&str>) -> bool {
+        let next = custom.map(str::trim).filter(|name| !name.is_empty());
+        if self.custom_font.as_deref() == next {
+            return false;
+        }
+        self.custom_font = next.map(str::to_owned);
+        self.refresh_font_profile();
+        self.shape_cache.clear();
+        #[cfg(any(windows, test))]
+        self.rich_shape_cache.clear();
+        self.measure_cache.clear();
+        self.wrapped_measure_cache.clear();
+        true
     }
 
     fn sync_cache_generation(&mut self) {
@@ -825,44 +932,6 @@ impl TextEngine {
         true
     }
 
-    fn attrs_for(&self, style: &TextStyle) -> Attrs<'static> {
-        let family = if style.mono {
-            #[cfg(windows)]
-            {
-                Family::Name("Cascadia Mono")
-            }
-            #[cfg(not(windows))]
-            {
-                Family::Monospace
-            }
-        } else {
-            self.primary_sans
-        };
-        let weight = if !style.mono && self.primary_sans_is_cjk {
-            snap_weight(&self.primary_weights, style.weight)
-        } else {
-            snap_weight(&self.han_weights, style.weight)
-        };
-        let mut attrs =
-            Attrs::new()
-                .family(family)
-                .weight(Weight(weight))
-                .color(cosmic_text::Color::rgba(
-                    (style.color.r * 255.0).round() as u8,
-                    (style.color.g * 255.0).round() as u8,
-                    (style.color.b * 255.0).round() as u8,
-                    (style.color.a * 255.0).round() as u8,
-                ));
-        if style.italic {
-            if self.can_use_native_italic {
-                attrs = attrs.style(FontStyle::Italic);
-            } else {
-                attrs = attrs.cache_key_flags(CacheKeyFlags::FAKE_ITALIC);
-            }
-        }
-        attrs
-    }
-
     pub fn measure_line_width(&mut self, text: &str, font_size: f32, weight: u16) -> f32 {
         if text.is_empty() {
             return 0.0;
@@ -883,7 +952,7 @@ impl TextEngine {
             wrap: Wrap::None,
             ..Default::default()
         };
-        let attrs = self.attrs_for(&style);
+        let attrs = self.profile.attrs_for(&style);
         self.scratch.set_metrics(Metrics::new(
             style.font_size.max(1.0),
             style.line_height.max(1.0),
@@ -962,7 +1031,7 @@ impl TextEngine {
         self.scratch.set_wrap(style.wrap);
         self.scratch.set_ellipsize(cosmic_text::Ellipsize::None);
         self.scratch.set_size(max_width.map(|w| w.max(1.0)), None);
-        let attrs = self.attrs_for(&style);
+        let attrs = self.profile.attrs_for(&style);
         self.scratch
             .set_text(text, &attrs, Shaping::Advanced, Some(style.align));
         self.scratch
@@ -1185,12 +1254,12 @@ impl TextEngine {
         };
         self.scratch.set_ellipsize(ellipsize);
 
-        let default_attrs = self.attrs_for(&base);
+        let default_attrs = self.profile.attrs_for(&base);
         let rich: Vec<(&str, Attrs<'_>)> = spans
             .iter()
             .filter(|s| !s.text.is_empty())
             .map(|s| {
-                let attrs = self.attrs_for(&s.style);
+                let attrs = self.profile.attrs_for(&s.style);
                 (s.text, attrs)
             })
             .collect();
@@ -1355,7 +1424,7 @@ mod tests {
                     mono,
                     ..Default::default()
                 };
-                let attrs = engine.attrs_for(&style);
+                let attrs = engine.profile.attrs_for(&style);
                 engine.scratch.set_metrics(Metrics::new(24.0, 32.0));
                 engine.scratch.set_wrap(Wrap::WordOrGlyph);
                 engine.scratch.set_ellipsize(cosmic_text::Ellipsize::None);
@@ -1444,5 +1513,41 @@ mod tests {
         assert!(engine.set_locale("ja-JP"));
         assert!(engine.wrapped_measure_cache.is_empty());
         assert!(engine.rich_shape_cache.is_empty());
+    }
+
+    #[test]
+    fn set_custom_font_switches_profile_and_clears_caches() {
+        let mut engine = TextEngine::new();
+        let _ = engine.set_locale("en-US");
+        let style = TextStyle {
+            font_size: 20.0,
+            line_height: 28.0,
+            ..Default::default()
+        };
+        let _ = engine.measure_line_width("Sample text", 20.0, 400);
+        let _ = engine.measure_wrapped_text("Sample wrapping text", Some(120.0), style);
+        assert_eq!(engine.measure_cache.len(), 1);
+        assert_eq!(engine.wrapped_measure_cache.len(), 1);
+
+        let fallback_family = engine
+            .font_system
+            .db()
+            .faces()
+            .find_map(|face| face.families.first().map(|(name, _)| name.clone()))
+            .expect("at least one system font");
+        assert!(engine.set_custom_font(Some(fallback_family.as_str())));
+        assert_eq!(
+            engine.profile.custom_family.as_deref(),
+            Some(fallback_family.as_str())
+        );
+        assert!(engine.measure_cache.is_empty());
+        assert!(engine.wrapped_measure_cache.is_empty());
+
+        // Setting the same custom font again is a no-op.
+        assert!(!engine.set_custom_font(Some(fallback_family.as_str())));
+
+        // Resetting back to default clears the custom family.
+        assert!(engine.set_custom_font(None));
+        assert!(engine.profile.custom_family.is_none());
     }
 }

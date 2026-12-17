@@ -228,6 +228,7 @@ struct HubInner {
     entries: [Entry; 11],
     engine: Option<GpuUiEngine>,
     locale: String,
+    custom_font: Option<String>,
 }
 
 impl Default for HubInner {
@@ -236,21 +237,30 @@ impl Default for HubInner {
             entries: std::array::from_fn(|_| Entry::default()),
             engine: None,
             locale: String::new(),
+            custom_font: None,
         }
     }
+}
+
+#[cfg(any(windows, linux_vr))]
+fn init_engine(locale: &str, custom_font: Option<&str>) -> GpuUiEngine {
+    let mut engine = GpuUiEngine::new();
+    if !locale.is_empty() {
+        let _ = engine.text.set_locale(locale);
+    }
+    if let Some(font) = custom_font {
+        let _ = engine.text.set_custom_font(Some(font));
+    }
+    engine
 }
 
 #[cfg(windows)]
 impl HubInner {
     fn engine_mut(&mut self) -> &mut GpuUiEngine {
         let locale = &self.locale;
-        self.engine.get_or_insert_with(|| {
-            let mut engine = GpuUiEngine::new();
-            if !locale.is_empty() {
-                let _ = engine.text.set_locale(locale);
-            }
-            engine
-        })
+        let custom_font = self.custom_font.as_deref();
+        self.engine
+            .get_or_insert_with(|| init_engine(locale, custom_font))
     }
 }
 
@@ -331,6 +341,24 @@ impl SurfaceHub {
         inner.locale = trimmed.to_owned();
         if let Some(engine) = inner.engine.as_mut()
             && engine.text.set_locale(trimmed)
+        {
+            for entry in &mut inner.entries {
+                if entry.active {
+                    entry.dirty = true;
+                }
+            }
+        }
+    }
+
+    pub(crate) fn set_custom_font(&self, custom_font: Option<String>) {
+        let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&self.0);
+        if inner.custom_font == custom_font {
+            return;
+        }
+        inner.custom_font = custom_font;
+        let next_font = inner.custom_font.clone();
+        if let Some(engine) = inner.engine.as_mut()
+            && engine.text.set_custom_font(next_font.as_deref())
         {
             for entry in &mut inner.entries {
                 if entry.active {
@@ -551,13 +579,10 @@ impl SurfaceRenderer {
             let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&hub.0);
             let inner = &mut *inner;
             let locale = &inner.locale;
-            let engine = inner.engine.get_or_insert_with(|| {
-                let mut engine = GpuUiEngine::new();
-                if !locale.is_empty() {
-                    let _ = engine.text.set_locale(locale);
-                }
-                engine
-            });
+            let custom_font = inner.custom_font.as_deref();
+            let engine = inner
+                .engine
+                .get_or_insert_with(|| init_engine(locale, custom_font));
             let entry = &mut inner.entries[self.surface.index()];
             let Some(state) = entry.state.as_ref() else {
                 return Ok(false);
@@ -610,13 +635,10 @@ impl SurfaceRenderer {
             let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&hub.0);
             let inner = &mut *inner;
             let locale = &inner.locale;
-            let engine = inner.engine.get_or_insert_with(|| {
-                let mut engine = GpuUiEngine::new();
-                if !locale.is_empty() {
-                    let _ = engine.text.set_locale(locale);
-                }
-                engine
-            });
+            let custom_font = inner.custom_font.as_deref();
+            let engine = inner
+                .engine
+                .get_or_insert_with(|| init_engine(locale, custom_font));
             let entry = &mut inner.entries[self.surface.index()];
             let Some(state) = entry.state.as_ref() else {
                 return Ok(false);

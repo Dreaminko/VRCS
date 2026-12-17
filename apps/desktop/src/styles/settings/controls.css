@@ -36,6 +36,7 @@
 .settings-toggle-list { display: grid; gap: 0; }
 .settings-feature-toggle { margin: 0 0 14px; }
 .system-select-setting,
+.system-font-setting,
 .system-text-setting,
 .system-scale-setting,
 .system-theme-setting,
@@ -50,15 +51,40 @@
 }
 .system-time-format-setting { grid-template-columns: minmax(140px, 1fr) auto; }
 .system-select-setting > div:first-child,
+.system-font-setting > div:first-child,
 .system-text-setting > div:first-child,
 .system-scale-setting > div:first-child,
 .system-theme-setting > div:first-child,
 .system-time-format-setting > div:first-child { display: grid; gap: 4px; }
 .system-select-setting strong,
+.system-font-setting strong,
 .system-text-setting strong,
 .system-scale-setting strong,
 .system-theme-setting strong,
 .system-time-format-setting strong { color: var(--text); font-size: var(--settings-text-label); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-label); }
+.system-font-controls {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+.system-font-controls .dropdown-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.system-font-action-button {
+  display: inline-grid;
+  width: var(--settings-control-height);
+  min-width: var(--settings-control-height);
+  min-height: var(--settings-control-height);
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+}
+.system-font-error {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+}
 .system-text-setting input {
   width: 100%;
   min-width: 0;
