@@ -8,11 +8,18 @@ import {
   DEFAULT_OCR_SETTINGS,
   DEFAULT_OCR_WRIST_SETTINGS,
   DEFAULT_VR_OVERLAY_WRIST_SETTINGS,
+  DEFAULT_WRIST_MENU_ITEMS,
+  MAX_WRIST_MENU_ITEMS,
   VR_OVERLAY_POSITION_SLIDER_RANGES,
+  insertWristMenuItem,
+  moveWristMenuItem,
+  normalizeWristMenuItems,
   patchVrOverlay,
   patchOcr,
   patchVrOverlayHeadset,
   patchVrOverlayWrist,
+  patchVrOverlayWristMenu,
+  removeWristMenuItem,
   resetVrOverlayHeadset,
   resetVrOverlayWrist,
   setVrOverlayHeadsetDisplaySeconds,
@@ -200,4 +207,31 @@ test("native VR Overlay wrapper is safe outside Tauri", async () => {
   await hideVrOverlaySample("wrist");
   const unlisten = await listenVrOverlayStatus(() => assert.fail("browser fallback must not emit"));
   unlisten();
+});
+
+test("wrist menu items support normalizing, inserting, moving, and min-1 removal", () => {
+  assert.deepEqual(normalizeWristMenuItems(undefined), [...DEFAULT_WRIST_MENU_ITEMS]);
+  assert.deepEqual(normalizeWristMenuItems([]), [...DEFAULT_WRIST_MENU_ITEMS]);
+  assert.deepEqual(
+    normalizeWristMenuItems(["capture", "wrist", "capture"] as const),
+    ["capture", "wrist"],
+  );
+
+  const reduced = removeWristMenuItem(["capture", "wrist"], "wrist");
+  assert.deepEqual(reduced, ["capture"]);
+  assert.deepEqual(removeWristMenuItem(reduced, "capture"), ["capture"]);
+
+  const inserted = insertWristMenuItem(reduced, "unitext", 0);
+  assert.deepEqual(inserted, ["unitext", "capture"]);
+  assert.deepEqual(moveWristMenuItem(inserted, "capture", 0), ["capture", "unitext"]);
+
+  const capped = normalizeWristMenuItems([
+    "wrist", "headset", "osc", "ocr_gesture", "players",
+    "network_capture", "capture", "settings", "unitext", "osc_mute_sync", "layout_edit",
+  ]);
+  assert.equal(capped.length, MAX_WRIST_MENU_ITEMS);
+  assert.equal(insertWristMenuItem(capped, "layout_edit").length, MAX_WRIST_MENU_ITEMS);
+
+  const patched = patchVrOverlayWristMenu(settings, { items: ["capture", "layout_edit"] });
+  assert.deepEqual(patched.vr_overlay.wrist_menu.items, ["capture", "layout_edit"]);
 });

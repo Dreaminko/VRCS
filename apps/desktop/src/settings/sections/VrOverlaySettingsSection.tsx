@@ -41,12 +41,14 @@ import {
   patchVrOverlay,
   patchVrOverlayHeadset,
   patchVrOverlayWrist,
+  patchVrOverlayWristMenu,
   resetVrOverlayHeadset,
   resetVrOverlayPosition,
   resetVrOverlayWrist,
   setVrOverlayHeadsetDisplaySeconds,
   VR_OVERLAY_POSITION_SLIDER_RANGES,
 } from "../vr-overlay-settings";
+import { WristMenuCustomizer } from "./WristMenuCustomizer";
 
 function statusTone(state: VrOverlayRuntimeState | VrOverlayResourceState): string {
   if (state === "ready" || state === "visible") return "ready";
@@ -412,7 +414,7 @@ export function VrOverlaySettingsSection({
           />
         </header>
         <SettingsDisclosure open={draft.vr_overlay.wrist_menu.enabled}>
-          <div className="vr-overlay-inline-select has-divider">
+          <div className="vr-overlay-inline-select">
             <Select label={t("settings.vrOverlay.menuHand")}
               value={draft.vr_overlay.wrist_menu.hand}
               options={["left", "right"].map((value) => ({ value, label: t(`settings.vrDashboard.hands.${value}`) }))}
@@ -422,6 +424,23 @@ export function VrOverlaySettingsSection({
               }))}
             />
           </div>
+          <div className="vr-overlay-inline-range">
+            <RangeField
+              label={t("settings.vrOverlay.opacity")}
+              value={draft.vr_overlay.wrist_menu.opacity ?? 1}
+              min={0.1}
+              max={1}
+              step={0.05}
+              disabled={false}
+              hideBounds
+              formatValue={(value) => `${Math.round(value * 100)}%`}
+              onCommit={(opacity) => applySettings((current) => patchVrOverlayWristMenu(current, { opacity }))}
+            />
+          </div>
+          <WristMenuCustomizer
+            draft={draft}
+            onChange={(items) => applySettings((current) => patchVrOverlayWristMenu(current, { items }))}
+          />
         </SettingsDisclosure>
       </section>
 

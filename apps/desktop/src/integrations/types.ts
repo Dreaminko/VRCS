@@ -57,6 +57,21 @@ export type VrOverlayBackend = "auto" | "openvr" | "openxr";
 export type VrOverlayActiveBackend = Exclude<VrOverlayBackend, "auto">;
 export type VrOverlayHand = "left" | "right" | "dominant";
 export type VrOverlayControllerHand = "left" | "right";
+export type VrOverlayWristMenuItemId =
+  | "wrist"
+  | "headset"
+  | "osc"
+  | "ocr_gesture"
+  | "players"
+  | "network_capture"
+  | "capture"
+  | "settings"
+  | "unitext"
+  | "osc_mute_sync"
+  | "translation"
+  | "ocr"
+  | "vision"
+  | "layout_edit";
 
 export interface VrOverlayHeadsetSettings {
   enabled: boolean;
@@ -116,6 +131,8 @@ export interface VrOverlayWristMenuSettings {
   yaw_deg: number;
   roll_deg: number;
   width_m: number;
+  opacity?: number;
+  items?: VrOverlayWristMenuItemId[];
 }
 
 export interface VrOverlaySettings {

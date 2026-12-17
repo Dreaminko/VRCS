@@ -5,6 +5,7 @@ import type {
   VrOcrWristSettings,
   VrOverlayHeadsetSettings,
   VrOverlaySettings,
+  VrOverlayWristMenuItemId,
   VrOverlayWristMenuSettings,
   VrOverlayWristSettings,
 } from "../integrations/types";
@@ -195,6 +196,31 @@ export const DEFAULT_OCR_SETTINGS: VrOcrSettings = {
   wrist: { ...DEFAULT_OCR_WRIST_SETTINGS },
 };
 
+export const DEFAULT_WRIST_MENU_ITEMS: readonly VrOverlayWristMenuItemId[] = [
+  "wrist",
+  "headset",
+  "osc",
+  "ocr_gesture",
+  "players",
+  "network_capture",
+  "capture",
+  "settings",
+];
+
+export const ALL_WRIST_MENU_ITEMS: readonly VrOverlayWristMenuItemId[] = [
+  ...DEFAULT_WRIST_MENU_ITEMS,
+  "unitext",
+  "osc_mute_sync",
+  "translation",
+  "ocr",
+  "vision",
+  "layout_edit",
+];
+
+export const MAX_WRIST_MENU_ITEMS = 10;
+
+const WRIST_MENU_ITEM_SET = new Set<string>(ALL_WRIST_MENU_ITEMS);
+
 export const DEFAULT_VR_OVERLAY_WRIST_MENU_SETTINGS: VrOverlayWristMenuSettings = {
   enabled: false,
   hand: "left",
@@ -205,6 +231,8 @@ export const DEFAULT_VR_OVERLAY_WRIST_MENU_SETTINGS: VrOverlayWristMenuSettings 
   yaw_deg: 0,
   roll_deg: 0,
   width_m: 0.225,
+  opacity: 1,
+  items: [...DEFAULT_WRIST_MENU_ITEMS],
 };
 
 export const DEFAULT_VR_OVERLAY_SETTINGS: VrOverlaySettings = {
@@ -265,6 +293,68 @@ export function patchVrOverlayWrist(
   return patchVrOverlay(settings, {
     wrist: { ...settings.vr_overlay.wrist, ...patch },
   });
+}
+
+export function normalizeWristMenuItems(
+  items?: readonly VrOverlayWristMenuItemId[] | null,
+): VrOverlayWristMenuItemId[] {
+  if (!Array.isArray(items)) return [...DEFAULT_WRIST_MENU_ITEMS];
+  const seen = new Set<VrOverlayWristMenuItemId>();
+  const result: VrOverlayWristMenuItemId[] = [];
+  for (const id of items) {
+    if (WRIST_MENU_ITEM_SET.has(id) && !seen.has(id)) {
+      seen.add(id);
+      result.push(id);
+      if (result.length >= MAX_WRIST_MENU_ITEMS) break;
+    }
+  }
+  return result.length > 0 ? result : [...DEFAULT_WRIST_MENU_ITEMS];
+}
+
+export function patchVrOverlayWristMenu(
+  settings: Settings,
+  patch: Partial<VrOverlayWristMenuSettings>,
+): Settings {
+  return patchVrOverlay(settings, {
+    wrist_menu: { ...settings.vr_overlay.wrist_menu, ...patch },
+  });
+}
+
+export function insertWristMenuItem(
+  items: readonly VrOverlayWristMenuItemId[],
+  id: VrOverlayWristMenuItemId,
+  index = items.length,
+): VrOverlayWristMenuItemId[] {
+  if (!WRIST_MENU_ITEM_SET.has(id) || items.includes(id) || items.length >= MAX_WRIST_MENU_ITEMS) {
+    return [...items];
+  }
+  const next = [...items];
+  const clamped = Math.max(0, Math.min(index, next.length));
+  next.splice(clamped, 0, id);
+  return next;
+}
+
+export function removeWristMenuItem(
+  items: readonly VrOverlayWristMenuItemId[],
+  id: VrOverlayWristMenuItemId,
+): VrOverlayWristMenuItemId[] {
+  if (items.length <= 1 || !items.includes(id)) return [...items];
+  return items.filter((item) => item !== id);
+}
+
+export function moveWristMenuItem(
+  items: readonly VrOverlayWristMenuItemId[],
+  id: VrOverlayWristMenuItemId,
+  toIndex: number,
+): VrOverlayWristMenuItemId[] {
+  const from = items.indexOf(id);
+  if (from === -1) return [...items];
+  const clamped = Math.max(0, Math.min(toIndex, items.length - 1));
+  if (from === clamped) return [...items];
+  const next = [...items];
+  const [moved] = next.splice(from, 1);
+  next.splice(clamped, 0, moved);
+  return next;
 }
 
 export function setVrOverlayHeadsetDisplaySeconds(
