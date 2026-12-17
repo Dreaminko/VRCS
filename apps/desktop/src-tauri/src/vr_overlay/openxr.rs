@@ -9,7 +9,10 @@ use std::time::{Duration, Instant};
 use openxr as xr;
 use vrcs_core::{VrOverlayHeadsetConfig, VrOverlayWristConfig};
 
-use super::backend::{ControllerBinding, CursorTarget, OverlayKind, RayHit, menu_wrist_config};
+use super::backend::{
+    ControllerBinding, CursorTarget, OverlayKind, RayHit, menu_panel_wrist_config,
+    menu_wrist_config,
+};
 use super::dashboard::{DASHBOARD_HEIGHT, DASHBOARD_WIDTH, DashboardPointerEvent};
 use super::pose::{
     DeviceId, PointerId, PointerInput, Pose, SpaceId, TrackedPose, pose_from_quaternion,
@@ -115,6 +118,7 @@ fn panel(kind: OverlayKind) -> PanelId {
         OverlayKind::Headset => PanelId::Headset,
         OverlayKind::Wrist => PanelId::Wrist,
         OverlayKind::WristMenu => PanelId::WristMenu,
+        OverlayKind::WristMenuPanel => PanelId::WristMenuPanel,
         OverlayKind::EditToolbar => PanelId::EditToolbar,
         OverlayKind::OcrWrist => PanelId::OcrWrist,
         OverlayKind::OcrProgress => PanelId::OcrProgress,
@@ -124,11 +128,12 @@ fn panel(kind: OverlayKind) -> PanelId {
     }
 }
 
-const ALL_KINDS: [OverlayKind; 10] = [
+const ALL_KINDS: [OverlayKind; 11] = [
     OverlayKind::PlayerAudio,
     OverlayKind::Headset,
     OverlayKind::Wrist,
     OverlayKind::WristMenu,
+    OverlayKind::WristMenuPanel,
     OverlayKind::EditToolbar,
     OverlayKind::OcrWrist,
     OverlayKind::OcrProgress,
@@ -345,6 +350,21 @@ impl OpenXrBackend {
         Ok(())
     }
 
+    pub fn ensure_wrist_menu_panel(
+        &mut self,
+        config: &vrcs_core::VrOverlayWristMenuConfig,
+    ) -> Result<(), String> {
+        let wrist = menu_panel_wrist_config(config);
+        let index = usize::from(config.hand == "right");
+        self.runtime.set_panel_width(
+            PanelId::WristMenuPanel,
+            PanelSpace::Grip(index),
+            xr_pose(transform::wrist_menu_panel(config)),
+            wrist.width_m,
+        );
+        Ok(())
+    }
+
     pub fn ensure_world_wrist(
         &mut self,
         config: &VrOverlayWristConfig,
@@ -485,7 +505,10 @@ impl OpenXrBackend {
             self.runtime.set_visible(PanelId::Cursor, false);
             return Ok(());
         }
-        let diameter_px = if target.kind == OverlayKind::WristMenu {
+        let diameter_px = if matches!(
+            target.kind,
+            OverlayKind::WristMenu | OverlayKind::WristMenuPanel
+        ) {
             30
         } else {
             24

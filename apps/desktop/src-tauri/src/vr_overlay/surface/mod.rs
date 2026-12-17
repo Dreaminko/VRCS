@@ -225,7 +225,7 @@ fn menu_progress_changed(a: &SurfaceView, b: &SurfaceView) -> bool {
 }
 
 struct HubInner {
-    entries: [Entry; 11],
+    entries: [Entry; 12],
     engine: Option<GpuUiEngine>,
     locale: String,
     custom_font: Option<String>,

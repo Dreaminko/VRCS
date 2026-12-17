@@ -8,6 +8,7 @@ const LONG_PRESS: Duration = Duration::from_millis(650);
 pub enum Surface {
     Headset,
     Menu,
+    MenuPanel,
     Dialogue,
     Reader,
     EditToolbar,

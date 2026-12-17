@@ -118,6 +118,7 @@ mod platform {
         headset: Option<OverlayHandle>,
         wrist: Option<OverlayHandle>,
         wrist_menu: Option<OverlayHandle>,
+        wrist_menu_panel: Option<OverlayHandle>,
         edit_toolbar: Option<OverlayHandle>,
         tracking_reset: bool,
         ocr_wrist: Option<OverlayHandle>,
@@ -130,12 +131,12 @@ mod platform {
         #[cfg(windows)]
         ocr_results: [Option<OcrResultSlot>; crate::vr_overlay::ocr_plane::MAX_OCR_PLANES],
         dashboard: DashboardOverlay,
-        states: [SubmittedState; 10],
+        states: [SubmittedState; 11],
         ocr_input: Option<ocr_input::OcrInput>,
         cursor: cursor::CursorOverlay,
         cursor_interval: Duration,
         // The backend also owns submitted textures, even if a caller resets its renderer.
-        surface_captures: [Option<Rc<RefCell<SurfaceCapture>>>; 10],
+        surface_captures: [Option<Rc<RefCell<SurfaceCapture>>>; 11],
     }
 
     #[cfg(windows)]
@@ -848,6 +849,7 @@ mod platform {
                 headset: None,
                 wrist: None,
                 wrist_menu: None,
+                wrist_menu_panel: None,
                 edit_toolbar: None,
                 tracking_reset: false,
                 ocr_wrist: None,
@@ -1446,6 +1448,12 @@ mod platform {
                     "org.vrcs.overlay.wrist.menu\0",
                     "VRCS Wrist Menu\0",
                 )
+            } else if kind == OverlayKind::WristMenuPanel {
+                (
+                    &mut self.wrist_menu_panel,
+                    "org.vrcs.overlay.wrist.menu.panel\0",
+                    "VRCS Wrist Menu Panel\0",
+                )
             } else {
                 (&mut self.wrist, WRIST_KEY, WRIST_NAME)
             };
@@ -1610,6 +1618,24 @@ mod platform {
             }
         }
 
+        pub fn ensure_wrist_menu_panel(
+            &mut self,
+            config: &vrcs_core::VrOverlayWristMenuConfig,
+        ) -> Result<(), String> {
+            if self
+                .ensure_controller_overlay(
+                    OverlayKind::WristMenuPanel,
+                    &super::menu_panel_wrist_config(config),
+                    transform::wrist_menu_panel(config),
+                )?
+                .available
+            {
+                Ok(())
+            } else {
+                Err("Controller tracking unavailable".into())
+            }
+        }
+
         pub fn ensure_world_wrist(
             &mut self,
             config: &VrOverlayWristConfig,
@@ -1690,6 +1716,7 @@ mod platform {
             let size = match kind {
                 OverlayKind::Headset => SurfaceId::Headset.size(),
                 OverlayKind::WristMenu => SurfaceId::Menu.size(),
+                OverlayKind::WristMenuPanel => SurfaceId::MenuPanel.size(),
                 OverlayKind::Wrist => SurfaceId::Dialogue.size(),
                 OverlayKind::OcrWrist => SurfaceId::Reader.size(),
                 OverlayKind::PlayerAudio => SurfaceId::PlayerAudio.size(),
@@ -1709,7 +1736,10 @@ mod platform {
                 && self.visible(target.kind)
                 && let Some(handle) = self.handle(target.kind)
             {
-                let diameter_px = if target.kind == OverlayKind::WristMenu {
+                let diameter_px = if matches!(
+                    target.kind,
+                    OverlayKind::WristMenu | OverlayKind::WristMenuPanel
+                ) {
                     30
                 } else {
                     24
@@ -1882,6 +1912,7 @@ mod platform {
                 OverlayKind::Headset,
                 OverlayKind::Wrist,
                 OverlayKind::WristMenu,
+                OverlayKind::WristMenuPanel,
                 OverlayKind::EditToolbar,
                 OverlayKind::OcrWrist,
                 OverlayKind::OcrProgress,
@@ -1917,6 +1948,7 @@ mod platform {
                 OverlayKind::Headset => self.headset,
                 OverlayKind::Wrist => self.wrist,
                 OverlayKind::WristMenu => self.wrist_menu,
+                OverlayKind::WristMenuPanel => self.wrist_menu_panel,
                 OverlayKind::EditToolbar => self.edit_toolbar,
                 OverlayKind::OcrWrist => self.ocr_wrist,
                 OverlayKind::PlayerAudio => self.player_audio,
@@ -1949,6 +1981,7 @@ mod platform {
                 OverlayKind::Headset => self.headset.take(),
                 OverlayKind::Wrist => self.wrist.take(),
                 OverlayKind::WristMenu => self.wrist_menu.take(),
+                OverlayKind::WristMenuPanel => self.wrist_menu_panel.take(),
                 OverlayKind::EditToolbar => self.edit_toolbar.take(),
                 OverlayKind::OcrWrist => {
                     self.ocr_wrist_device = None;
@@ -1991,6 +2024,7 @@ mod platform {
             self.destroy(OverlayKind::Headset);
             self.destroy(OverlayKind::Wrist);
             self.destroy(OverlayKind::WristMenu);
+            self.destroy(OverlayKind::WristMenuPanel);
             self.destroy(OverlayKind::EditToolbar);
             self.destroy(OverlayKind::OcrWrist);
             self.destroy(OverlayKind::OcrProgress);
@@ -2600,8 +2634,8 @@ mod platform {
                 0
             }
             unsafe extern "C" fn width(_: u64, width: *mut f32) -> i32 {
-                let (mw, mh) = crate::vr_overlay::surface_protocol::SurfaceId::Menu.size();
-                unsafe { *width = 0.225 * mw as f32 / mh as f32 };
+                let (mw, _) = crate::vr_overlay::surface_protocol::SurfaceId::Menu.size();
+                unsafe { *width = 0.225 * mw as f32 / 1280.0 };
                 0
             }
             unsafe extern "C" fn intersection(
@@ -2619,8 +2653,8 @@ mod platform {
                     std::array::from_fn(|i| ray.vSource.v[i] + distance * ray.vDirection.v[i]);
                 let local = std::array::from_fn(|i| point[i] - panel[i][3]);
                 // Reproduce SteamVR's square input geometry with default mouse scale.
-                let (mw, mh) = crate::vr_overlay::surface_protocol::SurfaceId::Menu.size();
-                let quad_w = 0.225 * mw as f32 / mh as f32;
+                let (mw, _) = crate::vr_overlay::surface_protocol::SurfaceId::Menu.size();
+                let quad_w = 0.225 * mw as f32 / 1280.0;
                 let uv = [0.5 + dot(local, 0) / quad_w, 0.5 + dot(local, 1) / quad_w];
                 unsafe {
                     (*hit).vPoint.v = point;
@@ -2637,12 +2671,13 @@ mod platform {
             let (mw_f, mh_f) = (mw as f32, mh as f32);
             let layout: SurfaceLayout = serde_json::from_value(serde_json::json!({
                 "key": { "generation": 1, "revision": 1 },
-                "regions": [{ "id": 1, "bounds": [314./mw_f, 1072./mh_f, 474./mw_f, 1232./mh_f], "circle": true, "menu": {"control": {"set_headset_enabled": true}} }],
-                "menu_bounds": [16./mw_f, 1032./mh_f, (mw_f - 16.)/mw_f, 1272./mh_f],
+                "regions": [{ "id": 1, "bounds": [314./mw_f, 176./mh_f, 474./mw_f, 336./mh_f], "circle": true, "menu": {"control": {"set_headset_enabled": true}} }],
+                "menu_bounds": [16./mw_f, 136./mh_f, (mw_f - 16.)/mw_f, 376./mh_f],
                 "page_count": 1
             })).unwrap();
             layout.validate(SurfaceId::Menu).unwrap();
-            let quad_w = 0.225 * mw_f / mh_f;
+            let quad_w = 0.225 * mw_f / 1280.0;
+            let quad_h = 0.225 * mh_f / 1280.0;
             for panel in [
                 super::transform::matrix(0., 0., 0., [1., 2., 3.]),
                 super::transform::matrix(-90., 0., 0., [1., 2., 3.]),
@@ -2660,11 +2695,11 @@ mod platform {
                     (20., 16., false, None),
                     (32., 128., true, None),
                 ] {
-                    let expected = [x / mw_f, (y + 1024.) / mh_f];
+                    let expected = [x / mw_f, (y + 128.) / mh_f];
                     let position: [f32; 3] = std::array::from_fn(|i| {
                         panel[i][3]
                             + panel[i][0] * (expected[0] - 0.5) * quad_w
-                            + panel[i][1] * (0.5 - expected[1]) * 0.225
+                            + panel[i][1] * (0.5 - expected[1]) * quad_h
                     });
                     let mut ray = panel;
                     for i in 0..3 {
@@ -3143,6 +3178,13 @@ impl Backend {
         backend_mut!(self, ensure_wrist_menu(config))
     }
 
+    pub fn ensure_wrist_menu_panel(
+        &mut self,
+        config: &vrcs_core::VrOverlayWristMenuConfig,
+    ) -> Result<(), String> {
+        backend_mut!(self, ensure_wrist_menu_panel(config))
+    }
+
     pub fn ensure_edit_toolbar(&mut self, pose: Pose, space: SpaceId) -> Result<(), String> {
         match &mut self.inner {
             Inner::Vr(vr) => vr.ensure_edit_toolbar(pose, space.0 as i32),
@@ -3511,12 +3553,32 @@ impl Backend {
 pub fn menu_wrist_config(
     config: &vrcs_core::VrOverlayWristMenuConfig,
 ) -> vrcs_core::VrOverlayWristConfig {
-    let (menu_w, menu_h) = super::surface_protocol::SurfaceId::Menu.size();
+    let (menu_w, _) = super::surface_protocol::SurfaceId::Menu.size();
     let (pitch_deg, yaw_deg, roll_deg, translation) =
         super::transform::decompose(super::transform::wrist_menu(config));
     vrcs_core::VrOverlayWristConfig {
         hand: config.hand.clone(),
-        width_m: config.width_m * (menu_w as f32 / menu_h as f32),
+        width_m: config.width_m * (menu_w as f32 / 1280.0),
+        offset_x_m: translation[0],
+        offset_y_m: translation[1],
+        offset_z_m: translation[2],
+        pitch_deg,
+        yaw_deg,
+        roll_deg,
+        ..Default::default()
+    }
+}
+
+#[cfg(any(windows, linux_vr))]
+pub fn menu_panel_wrist_config(
+    config: &vrcs_core::VrOverlayWristMenuConfig,
+) -> vrcs_core::VrOverlayWristConfig {
+    let (panel_w, _) = super::surface_protocol::SurfaceId::MenuPanel.size();
+    let (pitch_deg, yaw_deg, roll_deg, translation) =
+        super::transform::decompose(super::transform::wrist_menu_panel(config));
+    vrcs_core::VrOverlayWristConfig {
+        hand: config.hand.clone(),
+        width_m: config.width_m * (panel_w as f32 / 1280.0),
         offset_x_m: translation[0],
         offset_y_m: translation[1],
         offset_z_m: translation[2],
@@ -3531,19 +3593,28 @@ pub fn menu_wrist_config(
 #[test]
 fn expanded_menu_keeps_quick_buttons_at_the_original_wrist_anchor() {
     let (menu_w, menu_h) = super::surface_protocol::SurfaceId::Menu.size();
+    let (panel_w, panel_h) = super::surface_protocol::SurfaceId::MenuPanel.size();
     for hand in ["left", "right"] {
-        let config = menu_wrist_config(&vrcs_core::VrOverlayWristMenuConfig {
+        let cfg = vrcs_core::VrOverlayWristMenuConfig {
             hand: hand.into(),
             ..Default::default()
-        });
+        };
+        let config = menu_wrist_config(&cfg);
         assert_eq!(config.hand, hand);
         assert_eq!(config.pitch_deg, -90.0);
         assert!((config.width_m / menu_w as f32 - 0.18 / 1024.0).abs() < 0.000001);
-        // Overlay -Y maps to controller +Z at pitch -90 degrees.
+        // Overlay -Y maps to controller +Z at pitch -90 degrees; capsule center is at y=256 in 384px.
         let height_m = config.width_m * menu_h as f32 / menu_w as f32;
-        let capsule_z = config.offset_z_m + (1152.0 - 640.0) * height_m / menu_h as f32;
+        let capsule_z = config.offset_z_m + (256.0 - 192.0) * height_m / menu_h as f32;
         assert!((capsule_z - 0.18).abs() < 0.000001);
         assert!((config.offset_y_m - 0.06).abs() < 0.000001);
+
+        let panel_cfg = menu_panel_wrist_config(&cfg);
+        let panel_height_m = panel_cfg.width_m * panel_h as f32 / panel_w as f32;
+        let panel_bottom_z =
+            panel_cfg.offset_z_m + (1008.0 - 512.0) * panel_height_m / panel_h as f32;
+        let capsule_top_z = config.offset_z_m + (136.0 - 192.0) * height_m / menu_h as f32;
+        assert!(((capsule_top_z - panel_bottom_z) - 24.0 * 0.18 / 1024.0).abs() < 0.000001);
     }
 }
 
@@ -3554,6 +3625,7 @@ pub enum OverlayKind {
     Headset,
     Wrist,
     WristMenu,
+    WristMenuPanel,
     EditToolbar,
     OcrWrist,
     OcrProgress,

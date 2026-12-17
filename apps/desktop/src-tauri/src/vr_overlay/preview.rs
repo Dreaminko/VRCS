@@ -868,6 +868,11 @@ impl Preview {
     fn key(&self) -> Key {
         Key {
             surface: match self.panel {
+                0 if !self.layout_edit.is_active()
+                    && self.menu_ui.page != wrist_menu::Page::Home =>
+                {
+                    Surface::MenuPanel
+                }
                 0 => Surface::Menu,
                 2 => Surface::Dialogue,
                 3 => Surface::Headset,
@@ -885,6 +890,9 @@ impl Preview {
 
     fn surface_id(&self) -> Option<SurfaceId> {
         match self.panel {
+            0 if !self.layout_edit.is_active() && self.menu_ui.page != wrist_menu::Page::Home => {
+                Some(SurfaceId::MenuPanel)
+            }
             0 => Some(SurfaceId::Menu),
             1 => Some(SurfaceId::Dashboard),
             2 => Some(SurfaceId::Dialogue),
@@ -1397,13 +1405,12 @@ impl Preview {
             ),
             EditTarget::WristMenu => {
                 let (mw, mh) = SurfaceId::Menu.size();
-                let aspect = mw as f32 / mh as f32;
                 (
                     self.layout_edit.wrist_menu_world_pose(wrist_pose()),
                     draft.map_or(self.edit_config.wrist_menu.width_m, |d| {
                         d.wrist_menu.width_m
-                    }) * aspect,
-                    aspect,
+                    }) * (mw as f32 / 1280.0),
+                    mw as f32 / mh as f32,
                 )
             }
         }
@@ -1846,6 +1853,13 @@ impl Preview {
 
     fn surface_view(&self) -> Option<SurfaceView> {
         Some(match self.panel {
+            0 if !self.layout_edit.is_active() && self.menu_ui.page != wrist_menu::Page::Home => {
+                SurfaceView::MenuPanel {
+                    dark: self.controls.dark,
+                    players: self.players.clone(),
+                    ui: self.menu_ui.clone(),
+                }
+            }
             0 => {
                 let mut controls = self.controls.clone();
                 if !self.live && self.menu_openxr_settings {
@@ -1855,8 +1869,13 @@ impl Preview {
                 }
                 SurfaceView::Menu {
                     controls,
-                    players: self.players.clone(),
-                    ui: self.menu_ui.clone(),
+                    players_open: self.menu_ui.page != wrist_menu::Page::Home,
+                    players_title: self
+                        .players
+                        .labels
+                        .get("title")
+                        .cloned()
+                        .unwrap_or_default(),
                     items: self.menu_items.clone(),
                     hold_progress: self.hold_progress,
                     edit_mode: self
@@ -2959,7 +2978,7 @@ pub fn setup(app: &tauri::AppHandle, live: bool) -> Result<(), Box<dyn std::erro
             &wrist_menu::Command::Page(wrist_menu::Page::Players),
             &preview.players,
         );
-        views.push((SurfaceId::Menu, preview.surface_view().unwrap()));
+        views.push((SurfaceId::MenuPanel, preview.surface_view().unwrap()));
         let dark = preview.controls.dark;
         views.extend([
             (SurfaceId::PlayerAudio, SurfaceView::PlayerAudio {
@@ -3329,7 +3348,7 @@ mod tests {
         );
         p.menu_ui.player_page = 2;
         p.render().unwrap();
-        let point = region_center(&p, 4);
+        let point = region_center(&p, 5);
         p.input(input(&p, point, 0)).unwrap();
         p.input(input(&p, point, 1)).unwrap();
         let release = input(&p, point, 0);
@@ -3555,12 +3574,12 @@ mod tests {
         for (point, visible, hit) in [
             (btn0, true, true),
             (gap_01, true, false),
-            ([640. / 1280., 1260. / 1280.], true, false),
-            ([640. / 1280., 1044. / 1280.], true, false),
+            ([0.5, 364. / 384.], true, false),
+            ([0.5, 148. / 384.], true, false),
             (cap_left_bg, true, false),
             (outer_corner, false, false),
             (left_margin, false, false),
-            ([640. / 1280., 640. / 1280.], false, false),
+            ([0.5, 64. / 384.], false, false),
         ] {
             let idle = input(&p, point, 0);
             apply(&mut p, Operation::Pointer { input: idle });

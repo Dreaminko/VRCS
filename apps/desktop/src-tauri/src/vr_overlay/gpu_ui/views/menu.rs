@@ -1,4 +1,4 @@
-//! Wrist menu capsule & PlayerDisplayMenu (`1920x1280`).
+//! Wrist menu capsule (`1920x384`) & PlayerDisplayMenu (`1280x1024`).
 
 use std::time::Instant;
 
@@ -41,8 +41,8 @@ pub fn render_menu(
 ) -> (SurfaceLayout, DrawList) {
     let SurfaceView::Menu {
         controls,
-        players,
-        ui: menu_ui,
+        players_open,
+        players_title,
         items,
         hold_progress,
         edit_mode,
@@ -55,10 +55,6 @@ pub fn render_menu(
     let theme = Theme::of(controls.dark);
     let mut ui = UiBuilder::new(text, theme, w, h);
     let root = ui.root();
-
-    if edit_mode.is_none() && menu_ui.page != Page::Home {
-        build_player_display_panel(&mut ui, root, state, players, menu_ui);
-    }
 
     let source_items = if items.is_empty() {
         &DEFAULT_WRIST_MENU_ITEMS[..]
@@ -172,7 +168,7 @@ pub fn render_menu(
 
     for item_id in visible {
         if item_id == WristMenuItemId::Players {
-            let active = menu_ui.page != Page::Home;
+            let active = *players_open;
             let hovered = state.hovered == Some(4);
             let pressed = state.pressed == Some(4);
             let bg = if active {
@@ -207,21 +203,20 @@ pub fn render_menu(
                     RegionPayload::Menu(
                         4,
                         true,
-                        Command::Page(if menu_ui.page == Page::Home {
-                            Page::Players
-                        } else {
+                        Command::Page(if *players_open {
                             Page::Home
+                        } else {
+                            Page::Players
                         }),
                     ),
                 );
             }
             if hovered {
-                let tip = players
-                    .labels
-                    .get("title")
-                    .filter(|s| !s.is_empty())
-                    .map(String::as_str)
-                    .unwrap_or("Capture management");
+                let tip = if players_title.is_empty() {
+                    "Capture management"
+                } else {
+                    players_title.as_str()
+                };
                 ui.set_tooltip(btn, tip, false);
             }
             let ic = ui.add_icon(btn, IconId::UsersRound, icon_size, 1.8, fg);
@@ -492,6 +487,32 @@ pub fn render_menu(
     ui.emit(SurfaceId::Menu, state.key, 1)
 }
 
+pub fn render_menu_panel(
+    text: &mut TextEngine,
+    state: &SurfaceState,
+    _runtime: &mut SurfaceRuntimeState,
+    _now: Instant,
+) -> (SurfaceLayout, DrawList) {
+    let SurfaceView::MenuPanel {
+        dark,
+        players,
+        ui: menu_ui,
+    } = &state.view
+    else {
+        unreachable!();
+    };
+
+    let (w, h) = surface_size(SurfaceId::MenuPanel);
+    let theme = Theme::of(*dark);
+    let mut ui = UiBuilder::new(text, theme, w, h);
+    let root = ui.root();
+
+    build_player_display_panel(&mut ui, root, state, players, menu_ui);
+
+    ui.compute_layout();
+    ui.emit(SurfaceId::MenuPanel, state.key, 1)
+}
+
 fn build_player_display_panel(
     ui: &mut UiBuilder<'_>,
     root: NodeId,
@@ -513,16 +534,15 @@ fn build_player_display_panel(
     }
     let locked = !view.available;
 
-    let side_inset = ((surface_size(SurfaceId::Menu).0 as f32 - 1248.0) * 0.5).max(16.0);
     let panel = ui.add_box(
         root,
         Style {
             position: Position::Absolute,
             inset: Rect {
-                left: length(side_inset),
+                left: length(16.0),
                 top: length(16.0),
-                right: length(side_inset),
-                bottom: length(272.0),
+                right: length(16.0),
+                bottom: length(16.0),
             },
             flex_direction: FlexDirection::Column,
             gap: Size {
@@ -1951,7 +1971,7 @@ fn build_rule_slider_card(
         && let Some([px, _]) = state.pointer
     {
         // Card inner width = 1248 - 40(panel pad) - 48(card pad) = 1160; track width = 1120 (`calc(100% - 40px)`).
-        let surface_w = surface_size(SurfaceId::Menu).0 as f32;
+        let surface_w = surface_size(SurfaceId::MenuPanel).0 as f32;
         let track_left = (surface_w - 1120.0) * 0.5;
         let fraction = ((px * surface_w - track_left) / 1120.0).clamp(0.0, 1.0) as f64;
         let raw = slider_command.min + fraction * (slider_command.max - slider_command.min);

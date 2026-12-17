@@ -94,6 +94,7 @@ pub fn render_surface(
             reader::render_player_audio_standalone(text, state, *dark, notice, runtime)
         }
         SurfaceView::Menu { .. } => menu::render_menu(text, state, runtime, now),
+        SurfaceView::MenuPanel { .. } => menu::render_menu_panel(text, state, runtime, now),
         SurfaceView::Dashboard {
             dark,
             dashboard,

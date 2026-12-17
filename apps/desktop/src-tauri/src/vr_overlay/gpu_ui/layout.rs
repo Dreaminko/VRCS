@@ -603,11 +603,11 @@ impl<'a> UiBuilder<'a> {
         // Emit deferred tooltips in top layer so they never get clipped by capsules.
         for (anchor, label, below) in tooltips {
             let max_w: f32 = match surface {
-                SurfaceId::Menu => 230.0,
+                SurfaceId::Menu | SurfaceId::MenuPanel => 230.0,
                 SurfaceId::Reader => 220.0,
                 _ => 350.0,
             };
-            let font_size = if surface == SurfaceId::Menu {
+            let font_size = if matches!(surface, SurfaceId::Menu | SurfaceId::MenuPanel) {
                 20.0
             } else {
                 22.0
@@ -637,7 +637,7 @@ impl<'a> UiBuilder<'a> {
             let box_h = shaped.height + pad_y * 2.0;
             let cx = anchor[0] + anchor[2] * 0.5;
             let bx = (cx - box_w * 0.5).clamp(4.0, (self.width as f32 - box_w - 4.0).max(4.0));
-            let gap = if surface == SurfaceId::Menu {
+            let gap = if matches!(surface, SurfaceId::Menu | SurfaceId::MenuPanel) {
                 6.0
             } else {
                 12.0

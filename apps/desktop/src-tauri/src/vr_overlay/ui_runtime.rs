@@ -51,6 +51,7 @@ fn pointer_overlay(surface: Surface) -> (OverlayKind, SurfaceId) {
     match surface {
         Surface::Headset => (OverlayKind::Headset, SurfaceId::Headset),
         Surface::Menu => (OverlayKind::WristMenu, SurfaceId::Menu),
+        Surface::MenuPanel => (OverlayKind::WristMenuPanel, SurfaceId::MenuPanel),
         Surface::Dialogue => (OverlayKind::Wrist, SurfaceId::Dialogue),
         Surface::Reader => (OverlayKind::OcrWrist, SurfaceId::Reader),
         Surface::EditToolbar => (OverlayKind::EditToolbar, SurfaceId::EditToolbar),
@@ -64,12 +65,13 @@ fn surface_index(surface: Surface) -> usize {
         Surface::Reader => 2,
         Surface::Headset => 3,
         Surface::EditToolbar => 4,
+        Surface::MenuPanel => 5,
     }
 }
 
 fn nearest_pointer(
     pointers: impl Iterator<Item = Pointer>,
-    layouts: &[Option<Arc<SurfaceLayout>>; 5],
+    layouts: &[Option<Arc<SurfaceLayout>>; 6],
 ) -> Option<Pointer> {
     pointers
         .filter(|pointer| {
@@ -197,6 +199,7 @@ pub struct UiRuntime {
     pub dialogue_retention: Option<DialogueRetentionKey>,
     pub dialogue_pending: Option<DialogueRetentionKey>,
     menu_frame: Option<SurfaceView>,
+    menu_panel_frame: Option<SurfaceView>,
     menu_ui: wrist_menu::Ui,
     pub menu_visible: bool,
     pub dialogue_hover: Option<u8>,
@@ -213,6 +216,7 @@ pub struct UiRuntime {
     origin: Option<SpaceId>,
     current_origin: Option<SpaceId>,
     pressed: Option<u8>,
+    menu_panel_pressed: Option<u8>,
     menu_error: Option<String>,
     last_input: Instant,
     pointer_targets: Vec<(OverlayKind, Key, Option<u32>)>,
@@ -220,6 +224,7 @@ pub struct UiRuntime {
     pointer: Option<Pointer>,
     cursor_error: Option<String>,
     menu_surface: SurfaceRenderer,
+    menu_panel_surface: SurfaceRenderer,
     pub dialogue_surface: SurfaceRenderer,
     snapshot_version: Option<u64>,
     snapshot: Arc<(
@@ -249,6 +254,7 @@ impl UiRuntime {
             dialogue_retention: None,
             dialogue_pending: None,
             menu_frame: None,
+            menu_panel_frame: None,
             menu_ui: Default::default(),
             menu_visible: false,
             dialogue_hover: None,
@@ -265,6 +271,7 @@ impl UiRuntime {
             origin: None,
             current_origin: None,
             pressed: None,
+            menu_panel_pressed: None,
             menu_error: None,
             last_input: Instant::now(),
             pointer_targets: Vec::new(),
@@ -272,6 +279,7 @@ impl UiRuntime {
             pointer: None,
             cursor_error: None,
             menu_surface: SurfaceRenderer::new(SurfaceId::Menu),
+            menu_panel_surface: SurfaceRenderer::new(SurfaceId::MenuPanel),
             dialogue_surface: SurfaceRenderer::new(SurfaceId::Dialogue),
             snapshot_version: None,
             snapshot: Default::default(),
@@ -285,6 +293,11 @@ impl UiRuntime {
     pub fn finish_surfaces(&mut self, app: &AppHandle, mut backend: Option<&mut Backend>) {
         self.menu_surface
             .finish_tick(app, backend.as_deref_mut(), OverlayKind::WristMenu);
+        self.menu_panel_surface.finish_tick(
+            app,
+            backend.as_deref_mut(),
+            OverlayKind::WristMenuPanel,
+        );
         self.dialogue_surface
             .finish_tick(app, backend, OverlayKind::Wrist);
     }
@@ -292,11 +305,14 @@ impl UiRuntime {
     pub fn stop_surfaces(&mut self, app: &AppHandle, mut backend: Option<&mut Backend>) {
         self.menu_surface
             .stop(app, backend.as_deref_mut(), OverlayKind::WristMenu);
+        self.menu_panel_surface
+            .stop(app, backend.as_deref_mut(), OverlayKind::WristMenuPanel);
         self.dialogue_surface.stop(app, backend, OverlayKind::Wrist);
     }
 
     pub fn confirm_frames(&mut self, app: &AppHandle, accepted: bool) {
         self.menu_surface.confirm_frame(app, accepted);
+        self.menu_panel_surface.confirm_frame(app, accepted);
         self.dialogue_surface.confirm_frame(app, accepted);
     }
 
@@ -337,6 +353,7 @@ impl UiRuntime {
         self.pointer = None;
         self.last_input = Instant::now();
         self.pressed = None;
+        self.menu_panel_pressed = None;
         self.headset_hover = None;
         self.headset_pressed = None;
         self.toolbar_hover = None;
@@ -361,7 +378,10 @@ impl UiRuntime {
         }
         if changes.menu {
             let _ = self.router.cancel_surface(Surface::Menu);
+            let _ = self.router.cancel_surface(Surface::MenuPanel);
             self.pressed = None;
+            self.menu_panel_pressed = None;
+            self.menu_panel_frame = None;
             self.menu_fade.reset();
             self.lift = Default::default();
             self.menu_ui = Default::default();
@@ -396,8 +416,10 @@ impl UiRuntime {
         self.toolbar_hover = None;
         self.toolbar_pressed = None;
         self.menu_frame = None;
+        self.menu_panel_frame = None;
         self.menu_ui = Default::default();
         self.menu_surface.reset();
+        self.menu_panel_surface.reset();
         self.dialogue_surface.reset();
         self.menu_visible = false;
         self.dialogue_visible = false;
@@ -408,6 +430,7 @@ impl UiRuntime {
         self.menu_fade.reset();
         self.reset_dialogue_visibility();
         self.pressed = None;
+        self.menu_panel_pressed = None;
         super::runtime::lock_unpoisoned(&self.placement).reset_tracking();
     }
 
@@ -453,7 +476,7 @@ impl UiRuntime {
     fn probe_device_pointer(
         &self,
         backend: &Backend,
-        layouts: &[Option<Arc<SurfaceLayout>>; 5],
+        layouts: &[Option<Arc<SurfaceLayout>>; 6],
         device: DeviceId,
         pointer: PointerId,
         scroll_y: f32,
@@ -493,7 +516,7 @@ impl UiRuntime {
     fn sample_pointer(
         &mut self,
         backend: &Backend,
-        layouts: &[Option<Arc<SurfaceLayout>>; 5],
+        layouts: &[Option<Arc<SurfaceLayout>>; 6],
     ) -> Vec<PointerInput> {
         let mut inputs = backend.pointer_inputs();
         let mut pointers = Vec::with_capacity(inputs.len());
@@ -542,10 +565,10 @@ impl UiRuntime {
                 self.cursor_error = Some(error);
             }
         }
-        let slider_point = if self.menu_visible {
-            self.pressed.and_then(|region| {
+        let slider_point = if self.menu_visible && self.menu_ui.page != wrist_menu::Page::Home {
+            self.menu_panel_pressed.and_then(|region| {
                 let surfaces = app.state::<SurfaceHub>();
-                let layout = surfaces.pointer_layout(SurfaceId::Menu)?;
+                let layout = surfaces.pointer_layout(SurfaceId::MenuPanel)?;
                 if !matches!(
                     layout.menu_command(region),
                     Some(wrist_menu::Command::Slider(_))
@@ -553,7 +576,7 @@ impl UiRuntime {
                     return None;
                 }
                 self.pointer
-                    .filter(|pointer| pointer.key.surface == Surface::Menu)
+                    .filter(|pointer| pointer.key.surface == Surface::MenuPanel)
                     .map(|pointer| pointer.point)
             })
         } else {
@@ -561,9 +584,9 @@ impl UiRuntime {
         };
         if let Err(error) = app
             .state::<SurfaceHub>()
-            .point(app, SurfaceId::Menu, slider_point)
+            .point(app, SurfaceId::MenuPanel, slider_point)
         {
-            tracing::debug!(%error, "VR menu pointer unavailable");
+            tracing::debug!(%error, "VR menu panel pointer unavailable");
         }
     }
 
@@ -583,6 +606,7 @@ impl UiRuntime {
                 surfaces.pointer_layout(SurfaceId::Reader),
                 surfaces.pointer_layout(SurfaceId::Headset),
                 surfaces.pointer_layout(SurfaceId::EditToolbar),
+                surfaces.pointer_layout(SurfaceId::MenuPanel),
             ];
             let mut pointers = Vec::with_capacity(self.pointer_devices.len());
             for &(device, pointer) in &self.pointer_devices {
@@ -707,7 +731,12 @@ impl UiRuntime {
         self.menu_visible = if edit_active {
             edit_visible[2] && menu_device.is_some()
         } else {
-            config.wrist_menu.enabled && self.lift.update(menu_angle, self.pressed.is_some(), now)
+            config.wrist_menu.enabled
+                && self.lift.update(
+                    menu_angle,
+                    self.pressed.is_some() || self.menu_panel_pressed.is_some(),
+                    now,
+                )
         };
         let (dialogue_device, dialogue_angle) =
             backend.wrist_device_and_angle(active_wrist_cfg, head);
@@ -756,6 +785,8 @@ impl UiRuntime {
             (local << 32) | u64::from(surfaces.generation(surface))
         };
         let menu_layout = surfaces.layout(SurfaceId::Menu);
+        let menu_panel_layout = surfaces.layout(SurfaceId::MenuPanel);
+        let players_open = !edit_active && self.menu_ui.page != wrist_menu::Page::Home;
         let mut menu_view = if self.menu_visible && (business || edit_active) {
             let mut menu_controls = view.clone();
             // SteamVR owns its dashboard; only the OpenXR backend exposes the
@@ -767,8 +798,8 @@ impl UiRuntime {
             }
             Some(SurfaceView::Menu {
                 controls: menu_controls,
-                players: players.clone(),
-                ui: self.menu_ui.clone(),
+                players_open,
+                players_title: players.labels.get("title").cloned().unwrap_or_default(),
                 items: active_menu_cfg.items.clone(),
                 hold_progress: None,
                 edit_mode: if edit_active {
@@ -780,6 +811,12 @@ impl UiRuntime {
         } else {
             None
         };
+        let mut menu_panel_view =
+            (self.menu_visible && business && players_open).then(|| SurfaceView::MenuPanel {
+                dark: view.dark,
+                players: players.clone(),
+                ui: self.menu_ui.clone(),
+            });
         let menu_key = Key {
             surface: Surface::Menu,
             generation: generation(SurfaceId::Menu),
@@ -790,6 +827,13 @@ impl UiRuntime {
                     .as_ref()
                     .map_or(0, |layout| u64::from(layout.key.revision))
             },
+        };
+        let menu_panel_key = Key {
+            surface: Surface::MenuPanel,
+            generation: generation(SurfaceId::MenuPanel),
+            revision: menu_panel_layout
+                .as_ref()
+                .map_or(0, |layout| u64::from(layout.key.revision)),
         };
         let dialogue_key = Key {
             surface: Surface::Dialogue,
@@ -822,6 +866,7 @@ impl UiRuntime {
             surfaces.pointer_layout(SurfaceId::Reader),
             surfaces.pointer_layout(SurfaceId::Headset),
             surfaces.pointer_layout(SurfaceId::EditToolbar),
+            surfaces.pointer_layout(SurfaceId::MenuPanel),
         ];
         let menu_input_ready = if edit_active {
             self.menu_visible
@@ -865,6 +910,17 @@ impl UiRuntime {
             {
                 keys.push(menu_key);
             }
+            if menu_input_ready
+                && players_open
+                && menu_panel_layout.is_some()
+                && self.menu_panel_frame.as_ref().is_some_and(|frame| {
+                    menu_panel_view
+                        .as_ref()
+                        .is_none_or(|view| frame.same_layout(view))
+                })
+            {
+                keys.push(menu_panel_key);
+            }
             if dialogue_input_ready
                 && backend.visible(OverlayKind::Wrist)
                 && self.dialogue_revision == Some(placement.revision)
@@ -904,6 +960,7 @@ impl UiRuntime {
                     && backend.visible(OverlayKind::Wrist)
                     && self.dialogue_revision == Some(placement.revision),
                 backend.visible(OverlayKind::OcrWrist),
+                menu_input_ready && players_open && backend.visible(OverlayKind::WristMenuPanel),
             ];
             [
                 (
@@ -920,11 +977,17 @@ impl UiRuntime {
                         .map(|device| device.0),
                 ),
                 (OverlayKind::OcrWrist, reader_key, None),
+                (
+                    OverlayKind::WristMenuPanel,
+                    menu_panel_key,
+                    menu_device.map(|device| device.0),
+                ),
             ]
             .into_iter()
             .enumerate()
-            .filter(|(index, _)| {
-                input_allowed && pointer_visible[*index] && pointer_layouts[*index].is_some()
+            .filter(|(index, (_, key, _))| {
+                let layout_idx = surface_index(key.surface);
+                input_allowed && pointer_visible[*index] && pointer_layouts[layout_idx].is_some()
             })
             .map(|(_, target)| target)
             .collect()
@@ -943,8 +1006,8 @@ impl UiRuntime {
         let active_slider = if edit_active {
             None
         } else {
-            self.pressed.filter(|&region| {
-                menu_layout.as_ref().is_some_and(|layout| {
+            self.menu_panel_pressed.filter(|&region| {
+                menu_panel_layout.as_ref().is_some_and(|layout| {
                     matches!(
                         layout.menu_command(region),
                         Some(wrist_menu::Command::Slider(_))
@@ -981,13 +1044,13 @@ impl UiRuntime {
                                 Surface::EditToolbar => {
                                     toolbar_layout.as_ref()?.hit(p.point).unwrap_or(0)
                                 }
-                                Surface::Reader => return None,
+                                Surface::Reader | Surface::MenuPanel => return None,
                             }
                         } else {
                             match p.key.surface {
-                                Surface::Menu => {
-                                    active_slider.or_else(|| menu_layout.as_ref()?.hit(p.point))?
-                                }
+                                Surface::Menu => menu_layout.as_ref()?.hit(p.point)?,
+                                Surface::MenuPanel => active_slider
+                                    .or_else(|| menu_panel_layout.as_ref()?.hit(p.point))?,
                                 Surface::Dialogue => dialogue_layout.as_ref()?.hit(p.point)?,
                                 Surface::Reader => reader_layout.as_ref()?.hit(p.point)?,
                                 Surface::Headset | Surface::EditToolbar => return None,
@@ -1022,6 +1085,10 @@ impl UiRuntime {
         let hovered = output
             .hover
             .filter(|(_, h)| h.key.surface == Surface::Menu)
+            .map(|(_, h)| h.region);
+        let menu_panel_hovered = output
+            .hover
+            .filter(|(_, h)| h.key.surface == Surface::MenuPanel)
             .map(|(_, h)| h.region);
         self.dialogue_hover = output
             .hover
@@ -1285,6 +1352,16 @@ impl UiRuntime {
                         }
                         _ => self.pressed = None,
                     },
+                    Surface::MenuPanel => match event.kind {
+                        Kind::Down => self.menu_panel_pressed = Some(event.hit.region),
+                        Kind::Up => {
+                            self.menu_panel_pressed = None;
+                            action = menu_panel_layout.as_ref().and_then(|layout| {
+                                layout.menu_action(event.hit.region, event.hit.point)
+                            });
+                        }
+                        _ => self.menu_panel_pressed = None,
+                    },
                     Surface::Dialogue => match event.kind {
                         Kind::Grab if !placement.busy() => {
                             if let (Some(controller), Some(panel)) = (
@@ -1380,6 +1457,7 @@ impl UiRuntime {
                 }
             }
         }
+        let panel_open = menu_panel_view.is_some();
         let result = (|| -> Result<(), String> {
             let ready = if self.menu_visible && (business || edit_active) {
                 let mut frame = menu_view.take().expect("menu_view built above");
@@ -1415,6 +1493,27 @@ impl UiRuntime {
                 false
             };
             let ready = ready && (self.menu_fade.active() || self.menu_surface.current_frame(app));
+            let panel_ready = if let Some(frame) = menu_panel_view.take() {
+                backend.ensure_wrist_menu_panel(active_menu_cfg)?;
+                let ready = self.menu_panel_surface.present(
+                    app,
+                    backend,
+                    OverlayKind::WristMenuPanel,
+                    frame.clone(),
+                    menu_panel_hovered,
+                    self.menu_panel_pressed,
+                )?;
+                self.menu_panel_frame = Some(frame);
+                ready && self.menu_panel_surface.current_frame(app)
+            } else if !self.menu_visible
+                && self.menu_fade.active()
+                && self.menu_ui.page != wrist_menu::Page::Home
+            {
+                self.menu_panel_surface
+                    .hold_for_fade(app, backend, OverlayKind::WristMenuPanel)
+            } else {
+                false
+            };
             let fade = self.menu_fade.advance(self.menu_visible, ready, now);
             if ready && (edit_active || fade.factor > 0.0 || fade.animating) {
                 let menu_opacity = active_menu_cfg.opacity.clamp(0.1, 1.0);
@@ -1430,16 +1529,29 @@ impl UiRuntime {
             } else {
                 backend.hide(OverlayKind::WristMenu);
             }
+            if panel_ready && (fade.factor > 0.0 || fade.animating) {
+                backend.set_opacity(OverlayKind::WristMenuPanel, fade.factor)?;
+                backend.show(OverlayKind::WristMenuPanel)?;
+            } else {
+                backend.hide(OverlayKind::WristMenuPanel);
+            }
             if !self.menu_visible && !fade.animating {
                 self.menu_surface
                     .stop(app, Some(backend), OverlayKind::WristMenu);
+            }
+            if !panel_open && (self.menu_visible || !fade.animating) {
+                self.menu_panel_surface
+                    .stop(app, Some(backend), OverlayKind::WristMenuPanel);
+                self.menu_panel_frame = None;
             }
             Ok(())
         })();
         if let Err(error) = result {
             backend.reset(OverlayKind::WristMenu);
+            backend.reset(OverlayKind::WristMenuPanel);
             self.menu_fade.reset();
             self.menu_frame = None;
+            self.menu_panel_frame = None;
             self.menu_ui = Default::default();
             if self.menu_error.as_ref() != Some(&error) {
                 tracing::warn!(%error,"Wrist menu unavailable");
@@ -1496,14 +1608,19 @@ mod tests {
             },
             regions: vec![surface_protocol::Region {
                 id: 0,
-                bounds: [0.5 - 80. / 1920., 0.8375, 0.5 + 80. / 1920., 0.9625],
+                bounds: [
+                    0.5 - 80. / 1920.,
+                    176. / 384.,
+                    0.5 + 80. / 1920.,
+                    336. / 384.,
+                ],
                 circle: true,
                 dashboard: None,
                 menu: Some(wrist_menu::Command::Control(
                     super::super::control_protocol::ControlAction::SetWristEnabled(true),
                 )),
             }],
-            menu_bounds: Some([0.0125, 0.80625, 0.9875, 0.99375]),
+            menu_bounds: Some([16. / 1920., 136. / 384., 1904. / 1920., 376. / 384.]),
             panels: Vec::new(),
             page_count: 1,
             unplaced: Vec::new(),
@@ -1514,7 +1631,7 @@ mod tests {
         let menu = Pointer {
             device: 2,
             key,
-            point: [0.5, 0.9],
+            point: [0.5, 256. / 384.],
             position: [0., 0., -1.],
             distance: 1.,
             scroll_y: 0.,
@@ -1544,24 +1661,39 @@ mod tests {
             Some(Arc::new(reader_layout)),
             None,
             None,
+            None,
         ];
         let selected = nearest_pointer([menu, reader].into_iter(), &layouts).unwrap();
         assert_eq!(selected.key.surface, Surface::Menu);
 
-        for point in [[0.5, 0.98], [0.5, 0.82], [0.25, 0.9], [0.04, 0.9]] {
+        for point in [
+            [0.5, 360. / 384.],
+            [0.5, 148. / 384.],
+            [0.25, 256. / 384.],
+            [0.04, 256. / 384.],
+        ] {
             assert!(layout.hit(point).is_none());
             let background = Pointer { point, ..menu };
             let selected = nearest_pointer([background, reader].into_iter(), &layouts).unwrap();
             assert_eq!(selected.key.surface, Surface::Menu, "{point:?}");
         }
-        for point in [[0.01, 0.9], [0.5, 0.999], [0.02, 0.81], [0.98, 0.98]] {
+        for point in [
+            [0.005, 256. / 384.],
+            [0.5, 382. / 384.],
+            [0.02, 140. / 384.],
+            [0.98, 370. / 384.],
+        ] {
             let outside = Pointer { point, ..menu };
             assert!(nearest_pointer([outside].into_iter(), &layouts).is_none());
             let selected = nearest_pointer([outside, reader].into_iter(), &layouts).unwrap();
             assert_eq!(selected.key.surface, Surface::Reader);
         }
-        assert!(nearest_pointer([menu].into_iter(), &[None, None, None, None, None]).is_none());
-        assert!(nearest_pointer([reader].into_iter(), &[None, None, None, None, None]).is_none());
+        assert!(
+            nearest_pointer([menu].into_iter(), &[None, None, None, None, None, None]).is_none()
+        );
+        assert!(
+            nearest_pointer([reader].into_iter(), &[None, None, None, None, None, None]).is_none()
+        );
         layout.regions.clear();
         layouts[0] = Some(Arc::new(layout));
         assert!(nearest_pointer([menu].into_iter(), &layouts).is_some());
@@ -1613,6 +1745,7 @@ mod tests {
             None,
             Some(Arc::new(layout)),
             Some(Arc::new(reader_layout)),
+            None,
             None,
             None,
         ];

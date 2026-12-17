@@ -32,6 +32,7 @@ pub enum SurfaceId {
     OcrResult,
     PlayerAudio,
     EditToolbar,
+    MenuPanel,
 }
 
 impl SurfaceId {
@@ -56,11 +57,13 @@ impl SurfaceId {
             Self::OcrResult => "ocr_result",
             Self::PlayerAudio => "player_audio",
             Self::EditToolbar => "edit_toolbar",
+            Self::MenuPanel => "menu_panel",
         }
     }
     pub fn size(self) -> (u32, u32) {
         match self {
-            Self::Menu => (1920, 1280),
+            Self::Menu => (1920, 384),
+            Self::MenuPanel => (1280, 1024),
             Self::Dialogue => (768, 768),
             Self::Reader => (1024, 1024),
             Self::PlayerAudio => (1024, 1024),
@@ -75,7 +78,7 @@ impl SurfaceId {
     }
     pub(crate) fn region_count(self) -> usize {
         match self {
-            Self::Menu => 64,
+            Self::Menu | Self::MenuPanel => 64,
             Self::Dialogue => 4,
             Self::Reader => 12,
             Self::PlayerAudio => 4,
@@ -142,11 +145,16 @@ pub enum SurfaceView {
     },
     Menu {
         controls: ControlSnapshot,
-        players: super::player_display::View,
-        ui: super::wrist_menu::Ui,
+        players_open: bool,
+        players_title: String,
         items: Vec<vrcs_core::WristMenuItemId>,
         hold_progress: Option<f32>,
         edit_mode: Option<EditSurfaceOverlay>,
+    },
+    MenuPanel {
+        dark: bool,
+        players: super::player_display::View,
+        ui: super::wrist_menu::Ui,
     },
     Dialogue {
         visibility: super::dashboard::CaptionVisibility,
@@ -288,31 +296,21 @@ impl SurfaceView {
             (
                 Self::Menu {
                     controls: a,
-                    players: ap,
-                    ui: au,
+                    players_open: ao,
+                    players_title: at,
                     items: ai,
                     edit_mode: ae,
                     ..
                 },
                 Self::Menu {
                     controls: b,
-                    players: bp,
-                    ui: bu,
+                    players_open: bo,
+                    players_title: bt,
                     items: bi,
                     edit_mode: be,
                     ..
                 },
-            ) => {
-                a == b
-                    && au == bu
-                    && ai == bi
-                    && ae == be
-                    && if au.page == super::wrist_menu::Page::Home {
-                        ap.labels.get("title") == bp.labels.get("title")
-                    } else {
-                        ap == bp
-                    }
-            }
+            ) => a == b && ao == bo && at == bt && ai == bi && ae == be,
             _ => self == other,
         }
     }
@@ -449,7 +447,7 @@ impl SurfaceLayout {
         }
         let panel_limit = match surface {
             SurfaceId::Dialogue => 2,
-            SurfaceId::Menu
+            SurfaceId::MenuPanel
             | SurfaceId::Reader
             | SurfaceId::PlayerAudio
             | SurfaceId::Headset
@@ -496,7 +494,8 @@ impl SurfaceLayout {
                 || l >= r
                 || t >= b
                 || (surface == SurfaceId::Dashboard) != region.dashboard.is_some()
-                || (surface == SurfaceId::Menu) != region.menu.is_some()
+                || matches!(surface, SurfaceId::Menu | SurfaceId::MenuPanel)
+                    != region.menu.is_some()
             {
                 return Err("Invalid surface hit region".into());
             }
@@ -636,7 +635,7 @@ mod tests {
             key,
             regions: vec![Region {
                 id: 0,
-                bounds: [0., 0., 256. / 1920., 256. / 1280.],
+                bounds: [0., 0., 256. / 1920., 256. / 384.],
                 circle: true,
                 dashboard: None,
                 menu: Some(crate::vr_overlay::wrist_menu::Command::Control(
@@ -653,23 +652,33 @@ mod tests {
 
     #[test]
     fn expanded_menu_keeps_capsule_and_panel_hits_separate() {
-        assert_eq!(SurfaceId::Menu.size(), (1920, 1280));
-        let value: SurfaceLayout = serde_json::from_value(serde_json::json!({
+        assert_eq!(SurfaceId::Menu.size(), (1920, 384));
+        assert_eq!(SurfaceId::MenuPanel.size(), (1280, 1024));
+        let capsule: SurfaceLayout = serde_json::from_value(serde_json::json!({
             "key": {"generation": 1, "revision": 1},
             "regions": [
-                {"id": 4, "bounds": [0.6, 0.84, 0.6 + 160. / 1920., 0.84 + 160. / 1280.], "circle": true, "menu": {"page": "players"}},
-                {"id": 17, "bounds": [0.1, 0.3, 0.4, 0.4], "menu": {"display": {"show_all_tracks": null}}}
+                {"id": 4, "bounds": [0.6, 176. / 384., 0.6 + 160. / 1920., 336. / 384.], "circle": true, "menu": {"page": "players"}}
             ],
-            "menu_bounds": [0.0125, 0.80625, 0.9875, 0.99375],
-            "panels": [{"bounds": [0.0125, 0.0125, 0.9875, 0.7875], "radius": [0.025, 0.025]}],
+            "menu_bounds": [16. / 1920., 136. / 384., 1904. / 1920., 376. / 384.],
             "page_count": 1
         })).unwrap();
-        value.validate(SurfaceId::Menu).unwrap();
-        assert!(value.pointer_contains([0.5, 0.5]));
-        assert!(value.pointer_contains([0.5, 0.9]));
-        assert!(!value.pointer_contains([0.5, 0.8]));
-        assert_eq!(value.hit([0.2, 0.35]), Some(17));
-        assert!(value.validate(SurfaceId::Dialogue).is_err());
+        capsule.validate(SurfaceId::Menu).unwrap();
+        assert!(capsule.pointer_contains([0.5, 256. / 384.]));
+        assert!(!capsule.pointer_contains([0.5, 100. / 384.]));
+        assert!(capsule.validate(SurfaceId::Dialogue).is_err());
+
+        let panel: SurfaceLayout = serde_json::from_value(serde_json::json!({
+            "key": {"generation": 1, "revision": 1},
+            "regions": [
+                {"id": 17, "bounds": [0.1, 0.3, 0.4, 0.4], "menu": {"display": {"show_all_tracks": null}}}
+            ],
+            "panels": [{"bounds": [16. / 1280., 16. / 1024., 1264. / 1280., 1008. / 1024.], "radius": [32. / 1280., 32. / 1024.]}],
+            "page_count": 1
+        })).unwrap();
+        panel.validate(SurfaceId::MenuPanel).unwrap();
+        assert!(panel.pointer_contains([0.5, 0.5]));
+        assert_eq!(panel.hit([0.2, 0.35]), Some(17));
+        assert!(panel.validate(SurfaceId::Menu).is_err());
     }
 
     #[test]
@@ -684,13 +693,13 @@ mod tests {
         layout.regions[0].menu = Some(wrist_menu::Command::Page(wrist_menu::Page::Players));
         layout.regions.push(Region {
             id: 30,
-            bounds: [0.3, 0., 0.3 + 256. / 1920., 256. / 1280.],
+            bounds: [0.3, 0., 0.3 + 256. / 1920., 256. / 384.],
             circle: true,
             dashboard: None,
             menu: Some(gesture.clone()),
         });
         assert!(layout.validate(SurfaceId::Menu).is_ok());
-        assert_eq!(layout.hit([0.3 + 128. / 1920., 128. / 1280.]), Some(30));
+        assert_eq!(layout.hit([0.3 + 128. / 1920., 128. / 384.]), Some(30));
         assert_eq!(layout.menu_command(30), Some(gesture.clone()));
         assert_eq!(
             layout.menu_command(4),
@@ -743,19 +752,25 @@ mod tests {
             control_protocol::ControlAction,
             wrist_menu::{Command, Slider, SliderAction},
         };
-        let mut layout = layout(SurfaceKey {
+        let mut menu_layout = layout(SurfaceKey {
             generation: 1,
             revision: 1,
         });
         let network = ControlAction::SetNetworkCaptureRunning(true);
-        layout.regions[0] = Region {
+        menu_layout.regions[0] = Region {
             id: network.region_id(),
-            bounds: [0.6, 0.84, 0.6 + 160. / 1920., 0.84 + 160. / 1280.],
+            bounds: [0.6, 176. / 384., 0.6 + 160. / 1920., 336. / 384.],
             circle: true,
             dashboard: None,
             menu: Some(Command::Control(network)),
         };
-        layout.regions.push(Region {
+        menu_layout.validate(SurfaceId::Menu).unwrap();
+
+        let mut panel_layout = layout(SurfaceKey {
+            generation: 1,
+            revision: 1,
+        });
+        panel_layout.regions[0] = Region {
             id: 32,
             bounds: [0.1, 0.4, 0.9, 0.5],
             circle: false,
@@ -766,8 +781,8 @@ mod tests {
                 max: 10.0,
                 step: 0.1,
             })),
-        });
-        layout.validate(SurfaceId::Menu).unwrap();
+        };
+        panel_layout.validate(SurfaceId::MenuPanel).unwrap();
         assert_ne!(network.region_id(), 32);
     }
 
@@ -826,7 +841,7 @@ mod tests {
             [f32::NAN, 0., 1., 1.],
             [0.9, 0., 0.1, 1.],
             [0., 0.5, 1., 0.5],
-            [0.4, 0., 0.6, 1.],
+            [0.45, 0., 0.55, 1.],
         ] {
             value.menu_bounds = Some(bounds);
             assert!(value.validate(SurfaceId::Menu).is_err());
@@ -891,8 +906,8 @@ mod tests {
         let mut hidden = shown.clone();
         hidden.items[4].hidden = true;
         let view = |controls, items| SurfaceView::Menu {
-            players: Default::default(),
-            ui: Default::default(),
+            players_open: false,
+            players_title: String::new(),
             controls,
             items,
             hold_progress: None,

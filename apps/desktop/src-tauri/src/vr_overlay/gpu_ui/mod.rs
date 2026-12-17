@@ -205,8 +205,8 @@ mod tests {
             (
                 SurfaceId::Menu,
                 SurfaceView::Menu {
-                    players: Default::default(),
-                    ui: Default::default(),
+                    players_open: false,
+                    players_title: String::new(),
                     items: vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec(),
                     controls: ControlSnapshot {
                         dark,
@@ -582,8 +582,8 @@ mod tests {
             controls.items[3].available = true;
             controls.items[3].label = tip_label.into();
             let mut state = sample_state(SurfaceView::Menu {
-                players: Default::default(),
-                ui: Default::default(),
+                players_open: false,
+                players_title: String::new(),
                 items: vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec(),
                 controls,
                 hold_progress: None,
@@ -1277,8 +1277,8 @@ mod tests {
         assert!(dialogue_layout.pointer_contains([(dl + dr) * 0.5, (dt + db) * 0.5]));
 
         let menu_state = sample_state(SurfaceView::Menu {
-            players: Default::default(),
-            ui: Default::default(),
+            players_open: false,
+            players_title: String::new(),
             items: vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec(),
             controls: ControlSnapshot::default(),
             hold_progress: None,
@@ -1307,8 +1307,8 @@ mod tests {
             .insert("settings_available".into(), "1".into());
 
         let single_state = sample_state(SurfaceView::Menu {
-            players: Default::default(),
-            ui: Default::default(),
+            players_open: false,
+            players_title: String::new(),
             items: vec![vrcs_core::WristMenuItemId::Capture],
             controls: controls.clone(),
             hold_progress: None,
@@ -1327,8 +1327,8 @@ mod tests {
         assert!((single_btn_w - 160.0).abs() < 0.5);
 
         let eight_state = sample_state(SurfaceView::Menu {
-            players: Default::default(),
-            ui: Default::default(),
+            players_open: false,
+            players_title: String::new(),
             items: vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec(),
             controls: controls.clone(),
             hold_progress: None,
@@ -1345,8 +1345,8 @@ mod tests {
         assert!((eight_btn_w - 160.0).abs() < 0.5);
 
         let ten_state = sample_state(SurfaceView::Menu {
-            players: Default::default(),
-            ui: Default::default(),
+            players_open: false,
+            players_title: String::new(),
             items: vec![
                 vrcs_core::WristMenuItemId::Wrist,
                 vrcs_core::WristMenuItemId::Headset,

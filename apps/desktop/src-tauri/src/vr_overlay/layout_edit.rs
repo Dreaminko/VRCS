@@ -964,12 +964,22 @@ mod tests {
         let old_w = menu.width_m;
         let ray_start = compose(
             panel_before,
-            matrix(0.0, 0.0, 0.0, [old_w * 0.4, old_w * 0.4, 0.5]),
+            matrix(
+                0.0,
+                0.0,
+                0.0,
+                [old_w * 0.4, old_w * (0.8 - WRIST_MENU_CAPSULE_OFFSET), 0.5],
+            ),
         );
         assert!(session.begin_resize(EditTarget::WristMenu, 2, ray_start, panel_before));
         let ray_scaled = compose(
             panel_before,
-            matrix(0.0, 0.0, 0.0, [old_w * 0.6, old_w * 0.8, 0.5]),
+            matrix(
+                0.0,
+                0.0,
+                0.0,
+                [old_w * 0.6, old_w * (1.2 - WRIST_MENU_CAPSULE_OFFSET), 0.5],
+            ),
         );
         assert!(session.update_drag(
             2,

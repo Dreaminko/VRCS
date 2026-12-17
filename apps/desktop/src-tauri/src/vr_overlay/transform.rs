@@ -22,7 +22,9 @@ pub fn wrist(config: &VrOverlayWristConfig) -> [[f32; 4]; 3] {
 }
 
 #[cfg(any(windows, linux_vr, test))]
-pub const WRIST_MENU_CAPSULE_OFFSET: f32 = 0.40;
+pub const WRIST_MENU_CAPSULE_OFFSET: f32 = 64.0 / 1280.0;
+#[cfg(any(windows, linux_vr, test))]
+pub const WRIST_MENU_PANEL_OFFSET: f32 = 640.0 / 1280.0;
 
 #[cfg(any(windows, linux_vr, test))]
 pub fn wrist_menu(config: &VrOverlayWristMenuConfig) -> [[f32; 4]; 3] {
@@ -38,6 +40,24 @@ pub fn wrist_menu(config: &VrOverlayWristMenuConfig) -> [[f32; 4]; 3] {
             0.0,
             0.0,
             [0.0, WRIST_MENU_CAPSULE_OFFSET * config.width_m, 0.0],
+        ),
+    )
+}
+
+#[cfg(any(windows, linux_vr, test))]
+pub fn wrist_menu_panel(config: &VrOverlayWristMenuConfig) -> [[f32; 4]; 3] {
+    compose(
+        matrix(
+            config.pitch_deg,
+            config.yaw_deg,
+            config.roll_deg,
+            [config.offset_x_m, config.offset_y_m, config.offset_z_m],
+        ),
+        matrix(
+            0.0,
+            0.0,
+            0.0,
+            [0.0, WRIST_MENU_PANEL_OFFSET * config.width_m, 0.0],
         ),
     )
 }
@@ -302,8 +322,19 @@ mod tests {
         let m = wrist_menu(&cfg);
         assert_close(m[0][3], 0.0);
         assert_close(m[1][3], 0.06);
-        assert_close(m[2][3], 0.09);
+        assert_close(
+            m[2][3],
+            cfg.offset_z_m - WRIST_MENU_CAPSULE_OFFSET * cfg.width_m,
+        );
         assert_close(m[1][2], 1.0);
+
+        let pm = wrist_menu_panel(&cfg);
+        assert_close(pm[0][3], 0.0);
+        assert_close(pm[1][3], 0.06);
+        assert_close(
+            pm[2][3],
+            cfg.offset_z_m - WRIST_MENU_PANEL_OFFSET * cfg.width_m,
+        );
 
         let rotated = VrOverlayWristMenuConfig {
             pitch_deg: -45.0,
