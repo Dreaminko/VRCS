@@ -1,4 +1,5 @@
 import type { Settings } from "../settings/types";
+import { hasUniTextPortConflict } from "../vr-dashboard/settings-actions.ts";
 import type { ControlAction } from "./protocol";
 
 type SettingsAction = ControlAction | { set_anchor_mode: "wrist" | "world" }
@@ -33,6 +34,35 @@ export function applyControlAction(settings: Settings, action: SettingsAction): 
   if ("set_osc_enabled" in action) {
     return settings.osc.enabled === action.set_osc_enabled ? settings : {
       ...settings, osc: { ...settings.osc, enabled: action.set_osc_enabled },
+    };
+  }
+  if ("set_osc_mute_sync_enabled" in action) {
+    return settings.osc.mute_sync_enabled === action.set_osc_mute_sync_enabled ? settings : {
+      ...settings, osc: { ...settings.osc, mute_sync_enabled: action.set_osc_mute_sync_enabled },
+    };
+  }
+  if ("set_unitext_enabled" in action) {
+    if (action.set_unitext_enabled && hasUniTextPortConflict(settings)) return settings;
+    return settings.unitext.enabled === action.set_unitext_enabled ? settings : {
+      ...settings, unitext: { ...settings.unitext, enabled: action.set_unitext_enabled },
+    };
+  }
+  if ("set_auto_translation_enabled" in action) {
+    const nextMode = action.set_auto_translation_enabled ? "automatic" : "disabled";
+    return settings.translation.mode === nextMode ? settings : {
+      ...settings, translation: { ...settings.translation, mode: nextMode },
+    };
+  }
+  if ("set_ocr_enabled" in action) {
+    if (!settings.features.ocr || !settings.ocr.master_enabled) return settings;
+    return settings.ocr.enabled === action.set_ocr_enabled ? settings : {
+      ...settings, ocr: { ...settings.ocr, enabled: action.set_ocr_enabled },
+    };
+  }
+  if ("set_vision_enabled" in action) {
+    if (!settings.features.visual_question_answering || !settings.vision.enabled) return settings;
+    return settings.vision.vr_enabled === action.set_vision_enabled ? settings : {
+      ...settings, vision: { ...settings.vision, vr_enabled: action.set_vision_enabled },
     };
   }
   const kind = "set_wrist_enabled" in action ? "wrist" : "headset";

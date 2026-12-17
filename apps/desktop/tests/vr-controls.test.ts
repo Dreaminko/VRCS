@@ -271,3 +271,26 @@ test("capture consent completes before creating a conversation or starting any i
   assert.equal(await next,true);
   assert.deepEqual(calls,["notice","notice","conversation","capture"]);
 });
+
+test("expanded wrist quick-action controls toggle UniText, mute sync, translation, OCR, and Vision", () => {
+  const base = {
+    ...settings(),
+    features: { vr_overlay: true, ocr: true, visual_question_answering: true },
+    osc: { enabled: false, port: 9001, mute_sync_enabled: false, inbound: { enabled: false, port: 9002 } },
+    unitext: { enabled: false, port: 9001 },
+    translation: { mode: "disabled" },
+    vision: { enabled: true, vr_enabled: false },
+  } as unknown as Settings;
+
+  assert.equal(applyControlAction(base, { set_unitext_enabled: true }).unitext.enabled, true);
+  assert.equal(applyControlAction(base, { set_osc_mute_sync_enabled: true }).osc.mute_sync_enabled, true);
+  assert.equal(applyControlAction(base, { set_auto_translation_enabled: true }).translation.mode, "automatic");
+  assert.equal(applyControlAction(base, { set_ocr_enabled: true }).ocr.enabled, true);
+  assert.equal(applyControlAction(base, { set_vision_enabled: true }).vision.vr_enabled, true);
+
+  const conflict = {
+    ...base,
+    osc: { ...base.osc, inbound: { enabled: true, port: 9001 } },
+  } as unknown as Settings;
+  assert.equal(applyControlAction(conflict, { set_unitext_enabled: true }), conflict);
+});

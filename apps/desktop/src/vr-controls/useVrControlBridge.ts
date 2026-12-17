@@ -9,6 +9,7 @@ import type { PlayerAudioStart } from "../capture/usePlayerAudioStart";
 import type { ChatboxStatus, PlayerAudioStatus } from "../core-client/types";
 import { playerAudioProgress, playerAudioPrompt, type PlayerAudioDecision } from "../capture/player-audio-vr";
 import { networkCaptureFeatureEnabled, usesVrchatNetwork } from "../capture/vrchat-network";
+import { hasUniTextPortConflict } from "../vr-dashboard/settings-actions";
 import { vrBridgeErrorMessage } from "./error-messages";
 
 const CONTROL_LABEL_KEYS = [
@@ -65,11 +66,17 @@ function buildControlView(
   const networkVisible = options.networkVisible ?? networkCaptureFeatureEnabled(settings);
   const networkRequested = options.getNetworkRequested?.() ?? Boolean(options.networkRequested);
   const gesture = photoGestureControlState(settings);
+  const unitextConflict = Boolean(settings && hasUniTextPortConflict(settings));
+  const ocrAvailable = Boolean(options.available && settings?.features.ocr && settings.ocr.master_enabled);
+  const visionAvailable = Boolean(options.available && settings?.features.visual_question_answering && settings.vision.enabled);
   return {
     owner_epoch: ownerEpoch,
     revision,
     dark: document.documentElement.dataset.theme === "dark",
-    labels: Object.fromEntries(CONTROL_LABEL_KEYS.map((key) => [key, t(`settings.vrOverlay.${key}`)])),
+    labels: {
+      ...Object.fromEntries(CONTROL_LABEL_KEYS.map((key) => [key, t(`settings.vrOverlay.${key}`)])),
+      layoutEdit: t("settings.vrDashboard.layoutEdit"),
+    },
     items: [
       item(overlay?.wrist.enabled ?? false, false, options.available && Boolean(settings?.features.vr_overlay), t("settings.vrDashboard.wrist"), false, overlay?.enabled ? null : t("settings.vrOverlay.masterOff")),
       item(overlay?.headset.enabled ?? false, false, options.available && Boolean(settings?.features.vr_overlay), t("settings.vrDashboard.headset"), false, overlay?.enabled ? null : t("settings.vrOverlay.masterOff")),
@@ -78,6 +85,11 @@ function buildControlView(
       item(settings?.ocr.hand_gesture_enabled ?? false, settings?.ocr.hand_gesture_enabled ?? false,
         options.available && options.sceneCapture && gesture.available, t("settings.vrDashboard.gesture"), false, null, gesture.hidden),
       item(networkRequested, options.networkRunning ?? false, options.available && networkVisible, t(networkRequested ? "capture.networkStop" : "capture.networkStart"), options.networkBusy ?? false, null, !networkVisible),
+      item(settings?.unitext.enabled ?? false, settings?.unitext.enabled ?? false, options.available && Boolean(settings) && (!unitextConflict || Boolean(settings?.unitext.enabled)), t("settings.unitext.title"), false, unitextConflict ? t("settings.vrOverlay.wristMenuPortConflict") : null),
+      item(settings?.osc.mute_sync_enabled ?? false, settings?.osc.mute_sync_enabled ?? false, options.available && Boolean(settings), t("settings.vrOverlay.wristMenuItemOscMuteSync")),
+      item(settings?.translation.mode === "automatic", settings?.translation.mode === "automatic", options.available && Boolean(settings), t("settings.vrOverlay.wristMenuItemTranslation")),
+      item(settings?.ocr.enabled ?? false, settings?.ocr.enabled ?? false, ocrAvailable, t("settings.vrDashboard.ocr"), false, ocrAvailable ? null : t("settings.vrOverlay.wristMenuFeatureDisabled"), !settings?.features.ocr),
+      item(settings?.vision.vr_enabled ?? false, settings?.vision.vr_enabled ?? false, visionAvailable, t("settings.vrDashboard.vision"), false, visionAvailable ? null : t("settings.vrOverlay.wristMenuFeatureDisabled"), !settings?.features.visual_question_answering),
     ],
   };
 }
@@ -284,6 +296,18 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
   const { hidden: ocrGestureHidden, available: ocrGestureAvailable } = photoGestureControlState(settings);
   const captureRequested = options.getRequested();
   const networkVisible = options.networkVisible ?? networkCaptureFeatureEnabled(settings);
+  const unitextEnabled = Boolean(settings?.unitext.enabled);
+  const unitextPort = settings?.unitext.port ?? 0;
+  const oscInboundEnabled = Boolean(settings?.osc.inbound?.enabled);
+  const oscInboundPort = settings?.osc.inbound?.port ?? 0;
+  const oscMuteSyncEnabled = Boolean(settings?.osc.mute_sync_enabled);
+  const translationMode = settings?.translation.mode ?? "disabled";
+  const ocrFeature = Boolean(settings?.features.ocr);
+  const ocrMasterEnabled = Boolean(settings?.ocr.master_enabled);
+  const ocrEnabled = Boolean(settings?.ocr.enabled);
+  const visionFeature = Boolean(settings?.features.visual_question_answering);
+  const visionEnabled = Boolean(settings?.vision.enabled);
+  const visionVrEnabled = Boolean(settings?.vision.vr_enabled);
 
   useEffect(() => {
     if (!epoch) return;
@@ -320,6 +344,18 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
     captureRequested,
     networkVisible,
     networkRequested,
+    unitextEnabled,
+    unitextPort,
+    oscInboundEnabled,
+    oscInboundPort,
+    oscMuteSyncEnabled,
+    translationMode,
+    ocrFeature,
+    ocrMasterEnabled,
+    ocrEnabled,
+    visionFeature,
+    visionEnabled,
+    visionVrEnabled,
     options.available,
     options.running,
     options.busy,
