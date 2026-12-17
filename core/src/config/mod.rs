@@ -65,7 +65,8 @@ pub use validation::{
     validate_glossary_source_url, validate_translation_prompt,
 };
 pub use vr_overlay::{
-    VrOverlayConfig, VrOverlayHeadsetConfig, VrOverlayWristConfig, VrOverlayWristMenuConfig,
+    DEFAULT_WRIST_MENU_ITEMS, MAX_WRIST_MENU_ITEMS, VrOverlayConfig, VrOverlayHeadsetConfig,
+    VrOverlayWristConfig, VrOverlayWristMenuConfig, WristMenuItemId,
 };
 pub use vrchat_chatbox::VrchatChatboxConfig;
 pub use vrchat_context::VrchatContextConfig;

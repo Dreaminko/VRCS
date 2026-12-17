@@ -835,6 +835,29 @@ fn validate_vr_overlay(config: &VrOverlayConfig) -> Result<(), String> {
         0.12,
         0.50,
     )?;
+    validate_range(
+        "VR Overlay wrist_menu opacity",
+        config.wrist_menu.opacity,
+        0.10,
+        1.0,
+    )?;
+    if config.wrist_menu.items.is_empty()
+        || config.wrist_menu.items.len() > super::MAX_WRIST_MENU_ITEMS
+    {
+        return Err(format!(
+            "VR Overlay wrist_menu items must contain 1 to {} items",
+            super::MAX_WRIST_MENU_ITEMS
+        ));
+    }
+    let mut seen_items = std::collections::HashSet::with_capacity(config.wrist_menu.items.len());
+    if config
+        .wrist_menu
+        .items
+        .iter()
+        .any(|item| !seen_items.insert(*item))
+    {
+        return Err("VR Overlay wrist_menu items must not contain duplicates".into());
+    }
     if !["wrist", "world"].contains(&config.wrist.anchor_mode.as_str()) {
         return Err("VR Overlay wrist anchor_mode must be wrist or world".into());
     }

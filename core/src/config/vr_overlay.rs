@@ -18,6 +18,38 @@ pub struct VrOverlayConfig {
     pub wrist_menu: VrOverlayWristMenuConfig,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WristMenuItemId {
+    Wrist,
+    Headset,
+    Osc,
+    OcrGesture,
+    Players,
+    NetworkCapture,
+    Capture,
+    Settings,
+    Unitext,
+    OscMuteSync,
+    Translation,
+    Ocr,
+    Vision,
+    LayoutEdit,
+}
+
+pub const DEFAULT_WRIST_MENU_ITEMS: [WristMenuItemId; 8] = [
+    WristMenuItemId::Wrist,
+    WristMenuItemId::Headset,
+    WristMenuItemId::Osc,
+    WristMenuItemId::OcrGesture,
+    WristMenuItemId::Players,
+    WristMenuItemId::NetworkCapture,
+    WristMenuItemId::Capture,
+    WristMenuItemId::Settings,
+];
+
+pub const MAX_WRIST_MENU_ITEMS: usize = 10;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VrOverlayWristMenuConfig {
@@ -39,6 +71,10 @@ pub struct VrOverlayWristMenuConfig {
     pub roll_deg: f32,
     #[serde(default = "default_wrist_menu_width_m")]
     pub width_m: f32,
+    #[serde(default = "default_wrist_menu_opacity")]
+    pub opacity: f32,
+    #[serde(default = "default_wrist_menu_items")]
+    pub items: Vec<WristMenuItemId>,
 }
 
 fn default_wrist_menu_offset_y_m() -> f32 {
@@ -57,6 +93,14 @@ fn default_wrist_menu_width_m() -> f32 {
     0.225
 }
 
+fn default_wrist_menu_opacity() -> f32 {
+    1.0
+}
+
+fn default_wrist_menu_items() -> Vec<WristMenuItemId> {
+    DEFAULT_WRIST_MENU_ITEMS.to_vec()
+}
+
 impl Default for VrOverlayWristMenuConfig {
     fn default() -> Self {
         Self {
@@ -69,6 +113,8 @@ impl Default for VrOverlayWristMenuConfig {
             yaw_deg: 0.0,
             roll_deg: 0.0,
             width_m: default_wrist_menu_width_m(),
+            opacity: default_wrist_menu_opacity(),
+            items: default_wrist_menu_items(),
         }
     }
 }
@@ -511,5 +557,58 @@ mod tests {
         assert!(!round_tripped.headset.include_microphone);
         assert!(!round_tripped.wrist.include_speaker);
         assert!(!round_tripped.wrist.include_microphone);
+    }
+
+    #[test]
+    fn wrist_menu_items_default_and_validate_constraints() {
+        let legacy: VrOverlayConfig = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(legacy.wrist_menu.items, DEFAULT_WRIST_MENU_ITEMS);
+        assert_eq!(legacy.wrist_menu.opacity, 1.0);
+
+        let custom: VrOverlayConfig = serde_json::from_value(serde_json::json!({
+            "wrist_menu": { "items": ["capture", "wrist", "unitext", "layout_edit"] }
+        }))
+        .unwrap();
+        assert_eq!(
+            custom.wrist_menu.items,
+            vec![
+                WristMenuItemId::Capture,
+                WristMenuItemId::Wrist,
+                WristMenuItemId::Unitext,
+                WristMenuItemId::LayoutEdit,
+            ]
+        );
+        let mut full = super::super::AppConfig::default();
+        full.vr_overlay.wrist_menu.items = custom.wrist_menu.items;
+        assert!(full.validate_settings().is_ok());
+
+        full.vr_overlay.wrist_menu.items.clear();
+        assert!(full.validate_settings().is_err());
+
+        full.vr_overlay.wrist_menu.items = vec![WristMenuItemId::Wrist, WristMenuItemId::Wrist];
+        assert!(full.validate_settings().is_err());
+
+        full.vr_overlay.wrist_menu.items = DEFAULT_WRIST_MENU_ITEMS.to_vec();
+        for invalid_opacity in [0.05, 1.2] {
+            full.vr_overlay.wrist_menu.opacity = invalid_opacity;
+            assert!(full.validate_settings().is_err());
+        }
+        full.vr_overlay.wrist_menu.opacity = 0.65;
+        assert!(full.validate_settings().is_ok());
+
+        full.vr_overlay.wrist_menu.items = vec![
+            WristMenuItemId::Wrist,
+            WristMenuItemId::Headset,
+            WristMenuItemId::Osc,
+            WristMenuItemId::OcrGesture,
+            WristMenuItemId::Players,
+            WristMenuItemId::NetworkCapture,
+            WristMenuItemId::Capture,
+            WristMenuItemId::Settings,
+            WristMenuItemId::Unitext,
+            WristMenuItemId::OscMuteSync,
+            WristMenuItemId::LayoutEdit,
+        ];
+        assert!(full.validate_settings().is_err());
     }
 }
