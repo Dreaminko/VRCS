@@ -98,10 +98,12 @@ function pointInside(rect: DOMRect, x: number, y: number, pad = 14): boolean {
 export function WristMenuCustomizer({
   draft,
   os,
+  previewOpacity,
   onChange,
 }: {
   draft: Settings;
   os?: string;
+  previewOpacity?: number | null;
   onChange: (items: VrOverlayWristMenuItemId[]) => void;
 }) {
   const { t } = useTranslation();
@@ -455,7 +457,7 @@ export function WristMenuCustomizer({
   const ghostActive = Boolean(dragVisual && ghostMeta && !ghostMeta.primary && !ghostHint && itemActive(dragVisual.id));
   const capsuleBtnSize = 42;
   const capsuleIconSize = 21;
-  const menuOpacity = draft.vr_overlay.wrist_menu.opacity ?? 1;
+  const menuOpacity = previewOpacity ?? draft.vr_overlay.wrist_menu.opacity ?? 1;
 
   return (
     <div className="wrist-menu-customizer">

@@ -186,6 +186,11 @@ export function VrOverlaySettingsSection({
   const [status, setStatus] = useState<VrOverlayStatus | null>(null);
   const [statusError, setStatusError] = useState("");
   const [nativeBusy, setNativeBusy] = useState<"retry" | VrOverlayKind | null>(null);
+  const [wristMenuOpacityPreview, setWristMenuOpacityPreview] = useState<number | null>(null);
+
+  useEffect(() => {
+    setWristMenuOpacityPreview(null);
+  }, [draft.vr_overlay.wrist_menu.opacity]);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -434,12 +439,17 @@ export function VrOverlaySettingsSection({
               disabled={false}
               hideBounds
               formatValue={(value) => `${Math.round(value * 100)}%`}
-              onCommit={(opacity) => applySettings((current) => patchVrOverlayWristMenu(current, { opacity }))}
+              onPreview={(opacity) => setWristMenuOpacityPreview(opacity)}
+              onCommit={(opacity) => {
+                setWristMenuOpacityPreview(null);
+                applySettings((current) => patchVrOverlayWristMenu(current, { opacity }));
+              }}
             />
           </div>
           <WristMenuCustomizer
             draft={draft}
             os={os}
+            previewOpacity={wristMenuOpacityPreview}
             onChange={(items) => applySettings((current) => patchVrOverlayWristMenu(current, { items }))}
           />
         </SettingsDisclosure>

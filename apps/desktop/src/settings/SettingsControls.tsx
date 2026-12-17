@@ -77,7 +77,7 @@ export function Select({ label, helper, value, values = [], options, disabled = 
   );
 }
 
-export function RangeField({ label, value, min, max, step, disabled, formatValue, onCommit, hideLabel = false, hideValue, hideBounds, trackSlot }: {
+export function RangeField({ label, value, min, max, step, disabled, formatValue, onCommit, onPreview, hideLabel = false, hideValue, hideBounds, trackSlot }: {
   label: string;
   value: number;
   min: number;
@@ -86,6 +86,7 @@ export function RangeField({ label, value, min, max, step, disabled, formatValue
   disabled: boolean;
   formatValue: (value: number) => string;
   onCommit: (value: number) => void;
+  onPreview?: (value: number) => void;
   hideLabel?: boolean;
   hideValue?: boolean;
   hideBounds?: boolean;
@@ -133,6 +134,7 @@ export function RangeField({ label, value, min, max, step, disabled, formatValue
             const next = Number(event.target.value);
             draftValueRef.current = next;
             setDraftValue(next);
+            onPreview?.(next);
           }}
           onPointerUp={commit}
           onPointerCancel={commit}

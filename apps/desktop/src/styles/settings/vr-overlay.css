@@ -310,7 +310,7 @@
   border-radius: 999px;
   background: var(--surface);
   box-shadow: 0 6px 20px rgb(15 23 42 / 0.08), 0 1px 3px rgb(15 23 42 / 0.05);
-  transition: border-color 140ms ease, box-shadow 140ms ease, opacity 160ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease, opacity 50ms linear;
 }
 :root[data-theme="dark"] .wrist-menu-capsule-zone {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.34), 0 1px 3px rgb(0 0 0 / 0.24);
