@@ -1,10 +1,14 @@
 :root {
   --font-ui-default: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "Yu Gothic UI", "Meiryo UI", sans-serif;
+  --font-ui-zh-hans-default: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "Segoe UI", sans-serif;
+  --font-ui-zh-hant-default: "Microsoft JhengHei UI", "Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC", "Noto Sans TC", "Source Han Sans TC", "Segoe UI", sans-serif;
+  --font-ui-ja-default: "Yu Gothic UI", "Meiryo UI", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", "Segoe UI", sans-serif;
+  --font-ui-ko-default: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Noto Sans KR", "Segoe UI", sans-serif;
   --font-ui: var(--font-ui-default);
-  --font-ui-zh-hans: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "Segoe UI", sans-serif;
-  --font-ui-zh-hant: "Microsoft JhengHei UI", "Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC", "Noto Sans TC", "Source Han Sans TC", "Segoe UI", sans-serif;
-  --font-ui-ja: "Yu Gothic UI", "Meiryo UI", "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", "Segoe UI", sans-serif;
-  --font-ui-ko: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Noto Sans KR", "Segoe UI", sans-serif;
+  --font-ui-zh-hans: var(--font-ui-zh-hans-default);
+  --font-ui-zh-hant: var(--font-ui-zh-hant-default);
+  --font-ui-ja: var(--font-ui-ja-default);
+  --font-ui-ko: var(--font-ui-ko-default);
   --font-mono: "Cascadia Mono", "Consolas", monospace;
   font-family: var(--font-ui);
   color-scheme: light;
@@ -122,38 +126,10 @@
 
 :root[data-custom-font="true"] {
   --font-ui: var(--font-ui-custom), var(--font-ui-default);
-}
-
-:root[data-custom-font="true"]:lang(zh-CN),
-:root[data-custom-font="true"]:lang(zh-SG),
-:root[data-custom-font="true"]:lang(zh-Hans),
-:root[data-custom-font="true"] :lang(zh-CN),
-:root[data-custom-font="true"] :lang(zh-SG),
-:root[data-custom-font="true"] :lang(zh-Hans) {
-  font-family: var(--font-ui-custom), var(--font-ui-zh-hans);
-}
-
-:root[data-custom-font="true"]:lang(zh-Hant),
-:root[data-custom-font="true"]:lang(zh-TW),
-:root[data-custom-font="true"]:lang(zh-HK),
-:root[data-custom-font="true"]:lang(zh-MO),
-:root[data-custom-font="true"]:lang(yue-Hant),
-:root[data-custom-font="true"] :lang(zh-Hant),
-:root[data-custom-font="true"] :lang(zh-TW),
-:root[data-custom-font="true"] :lang(zh-HK),
-:root[data-custom-font="true"] :lang(zh-MO),
-:root[data-custom-font="true"] :lang(yue-Hant) {
-  font-family: var(--font-ui-custom), var(--font-ui-zh-hant);
-}
-
-:root[data-custom-font="true"]:lang(ja),
-:root[data-custom-font="true"] :lang(ja) {
-  font-family: var(--font-ui-custom), var(--font-ui-ja);
-}
-
-:root[data-custom-font="true"]:lang(ko),
-:root[data-custom-font="true"] :lang(ko) {
-  font-family: var(--font-ui-custom), var(--font-ui-ko);
+  --font-ui-zh-hans: var(--font-ui-custom), var(--font-ui-zh-hans-default);
+  --font-ui-zh-hant: var(--font-ui-custom), var(--font-ui-zh-hant-default);
+  --font-ui-ja: var(--font-ui-custom), var(--font-ui-ja-default);
+  --font-ui-ko: var(--font-ui-custom), var(--font-ui-ko-default);
 }
 
 * {

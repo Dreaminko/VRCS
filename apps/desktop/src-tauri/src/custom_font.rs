@@ -1,6 +1,7 @@
 //! System font enumeration and VR overlay font synchronization.
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use cosmic_text::fontdb::{self, Language};
 use serde::{Deserialize, Serialize};
@@ -97,40 +98,64 @@ fn pick_localized_display_name(
     canonical.to_owned()
 }
 
-pub fn enumerate_system_fonts(locale: Option<&str>) -> Vec<SystemFontInfo> {
-    let mut db = fontdb::Database::new();
-    db.load_system_fonts();
-    let preferred_langs = preferred_localized_languages(locale);
-    let mut by_key: HashMap<String, SystemFontInfo> = HashMap::new();
+struct CachedFontEntry {
+    canonical: String,
+    localized: Vec<(String, Language)>,
+}
 
-    for face in db.faces() {
-        let Some(canonical) = pick_canonical_family(&face.families) else {
-            continue;
-        };
-        let display_name = pick_localized_display_name(&face.families, preferred_langs, &canonical);
-        let key = canonical.to_ascii_lowercase();
-        if let Some(existing) = by_key.get_mut(&key) {
-            if existing.display_name == existing.family && display_name != canonical {
-                existing.display_name = display_name;
+static SYSTEM_FONTS_CACHE: OnceLock<Vec<CachedFontEntry>> = OnceLock::new();
+
+fn cached_system_fonts() -> &'static [CachedFontEntry] {
+    SYSTEM_FONTS_CACHE.get_or_init(|| {
+        let mut db = fontdb::Database::new();
+        db.load_system_fonts();
+        let mut by_key: HashMap<String, CachedFontEntry> = HashMap::new();
+
+        for face in db.faces() {
+            let Some(canonical) = pick_canonical_family(&face.families) else {
+                continue;
+            };
+            let key = canonical.to_ascii_lowercase();
+            let entry = by_key.entry(key).or_insert_with(|| CachedFontEntry {
+                canonical,
+                localized: Vec::new(),
+            });
+            for (name, lang) in &face.families {
+                if !usable_family_name(name) {
+                    continue;
+                }
+                let trimmed = name.trim();
+                if !entry
+                    .localized
+                    .iter()
+                    .any(|(existing_name, existing_lang)| {
+                        existing_lang == lang && existing_name == trimmed
+                    })
+                {
+                    entry.localized.push((trimmed.to_owned(), *lang));
+                }
             }
-        } else {
-            by_key.insert(
-                key,
-                SystemFontInfo {
-                    family: canonical,
-                    display_name,
-                },
-            );
         }
-    }
 
-    let mut list: Vec<SystemFontInfo> = by_key.into_values().collect();
-    list.sort_by(|a, b| {
-        a.display_name
-            .to_lowercase()
-            .cmp(&b.display_name.to_lowercase())
-            .then_with(|| a.family.to_lowercase().cmp(&b.family.to_lowercase()))
-    });
+        by_key.into_values().collect()
+    })
+}
+
+pub fn enumerate_system_fonts(locale: Option<&str>) -> Vec<SystemFontInfo> {
+    let preferred_langs = preferred_localized_languages(locale);
+    let mut list: Vec<SystemFontInfo> = cached_system_fonts()
+        .iter()
+        .map(|entry| SystemFontInfo {
+            family: entry.canonical.clone(),
+            display_name: pick_localized_display_name(
+                &entry.localized,
+                preferred_langs,
+                &entry.canonical,
+            ),
+        })
+        .collect();
+
+    list.sort_by_cached_key(|item| (item.display_name.to_lowercase(), item.family.to_lowercase()));
     list
 }
 
@@ -148,6 +173,13 @@ fn write_stored_config(app: &tauri::AppHandle, config: &CustomFontConfig) -> Res
     let store = app
         .store(STORE_FILENAME)
         .map_err(|error| error.to_string())?;
+    let existing = store
+        .get(CUSTOM_FONT_PREF_KEY)
+        .and_then(|raw| serde_json::from_value::<CustomFontConfig>(raw).ok())
+        .unwrap_or_default();
+    if &existing == config {
+        return Ok(());
+    }
     let value = serde_json::to_value(config).map_err(|error| error.to_string())?;
     store.set(CUSTOM_FONT_PREF_KEY, value);
     store.save().map_err(|error| error.to_string())
@@ -184,33 +216,35 @@ pub async fn list_system_fonts(locale: Option<String>) -> Result<Vec<SystemFontI
 }
 
 #[tauri::command]
-pub fn set_custom_font(
+pub async fn set_custom_font(
     app: tauri::AppHandle,
     mode: String,
     family: Option<String>,
 ) -> Result<(), String> {
-    match mode.as_str() {
-        "default" => {
-            write_stored_config(&app, &CustomFontConfig::Default)?;
-            sync_vr_overlay_font(&app, None);
-            Ok(())
-        }
+    let (config, font) = match mode.as_str() {
+        "default" => (CustomFontConfig::Default, None),
         "system" => {
             let cleaned = sanitize_family_name(family.as_deref().unwrap_or(""));
             if cleaned.is_empty() {
                 return Err("custom_font.invalid_family".into());
             }
-            write_stored_config(
-                &app,
-                &CustomFontConfig::System {
+            (
+                CustomFontConfig::System {
                     family: cleaned.clone(),
                 },
-            )?;
-            sync_vr_overlay_font(&app, Some(cleaned));
-            Ok(())
+                Some(cleaned),
+            )
         }
-        _ => Err("custom_font.invalid_mode".into()),
-    }
+        _ => return Err("custom_font.invalid_mode".into()),
+    };
+
+    tauri::async_runtime::spawn_blocking(move || {
+        write_stored_config(&app, &config)?;
+        sync_vr_overlay_font(&app, font);
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[cfg(test)]

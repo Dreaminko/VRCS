@@ -7,7 +7,7 @@ import { contentLanguageTag } from "../src/app/ui-language.ts";
 const baseCss = readFileSync(new URL("../src/styles/base.css", import.meta.url), "utf8");
 
 test("Simplified Chinese uses an SC font before Japanese CJK fonts", () => {
-  const stack = baseCss.match(/--font-ui-zh-hans:\s*([^;]+);/)?.[1];
+  const stack = baseCss.match(/--font-ui-zh-hans-default:\s*([^;]+);/)?.[1];
   assert.ok(stack, "the Simplified Chinese font stack should be defined");
   assert.ok(stack.indexOf('"Microsoft YaHei UI"') >= 0);
   assert.ok(stack.indexOf('"Yu Gothic UI"') === -1);
@@ -15,7 +15,7 @@ test("Simplified Chinese uses an SC font before Japanese CJK fonts", () => {
 });
 
 test("Traditional Chinese uses a TC font stack for zh-Hant variants", () => {
-  const stack = baseCss.match(/--font-ui-zh-hant:\s*([^;]+);/)?.[1];
+  const stack = baseCss.match(/--font-ui-zh-hant-default:\s*([^;]+);/)?.[1];
   assert.ok(stack, "the Traditional Chinese font stack should be defined");
   assert.ok(stack.indexOf('"Microsoft JhengHei UI"') >= 0);
   assert.ok(stack.indexOf('"Yu Gothic UI"') === -1);

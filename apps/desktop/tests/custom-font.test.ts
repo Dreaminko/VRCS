@@ -233,12 +233,12 @@ test("keeps snapshot referentially stable and preserves initialized storage list
   }
 });
 
-test("base.css overrides --font-ui and locale rules when data-custom-font is active", () => {
+test("base.css overrides --font-ui and locale variables when data-custom-font is active", () => {
   assert.match(baseCss, /--font-ui-default:/);
   assert.match(baseCss, /--font-ui:\s*var\(--font-ui-default\);/);
   assert.match(baseCss, /:root\[data-custom-font="true"\]\s*\{[\s\S]*?--font-ui:\s*var\(--font-ui-custom\),\s*var\(--font-ui-default\)/);
-  assert.match(baseCss, /:root\[data-custom-font="true"\]:lang\(zh-CN\)[\s\S]*?font-family:\s*var\(--font-ui-custom\),\s*var\(--font-ui-zh-hans\)/);
-  assert.match(baseCss, /:root\[data-custom-font="true"\]:lang\(ja\)[\s\S]*?font-family:\s*var\(--font-ui-custom\),\s*var\(--font-ui-ja\)/);
+  assert.match(baseCss, /:root\[data-custom-font="true"\]\s*\{[\s\S]*?--font-ui-zh-hans:\s*var\(--font-ui-custom\),\s*var\(--font-ui-zh-hans-default\)/);
+  assert.match(baseCss, /:root\[data-custom-font="true"\]\s*\{[\s\S]*?--font-ui-ja:\s*var\(--font-ui-custom\),\s*var\(--font-ui-ja-default\)/);
 });
 
 test("theme-boot.js applies stored system font before first paint", () => {

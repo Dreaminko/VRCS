@@ -187,17 +187,34 @@ export function initializeCustomFont(): () => void {
 }
 
 const systemFontCache = new Map<string, SystemFontInfo[]>();
+const systemFontInFlight = new Map<string, Promise<SystemFontInfo[]>>();
+
+export function getCachedSystemFonts(locale?: string): SystemFontInfo[] | null {
+  const key = locale?.trim() || "";
+  return systemFontCache.get(key) ?? null;
+}
 
 export async function listSystemFonts(locale?: string): Promise<SystemFontInfo[]> {
   if (!isTauri()) return [];
   const key = locale?.trim() || "";
   const cached = systemFontCache.get(key);
   if (cached) return cached;
-  const fonts = await invoke<SystemFontInfo[]>("list_system_fonts", {
+  const pending = systemFontInFlight.get(key);
+  if (pending) return pending;
+
+  const request = invoke<SystemFontInfo[]>("list_system_fonts", {
     locale: key || null,
-  });
-  systemFontCache.set(key, fonts);
-  return fonts;
+  })
+    .then((fonts) => {
+      systemFontCache.set(key, fonts);
+      return fonts;
+    })
+    .finally(() => {
+      systemFontInFlight.delete(key);
+    });
+
+  systemFontInFlight.set(key, request);
+  return request;
 }
 
 export async function selectDefaultFont(): Promise<void> {

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import {
   formatCssFontFamily,
+  getCachedSystemFonts,
   listSystemFonts,
   sanitizeFontFamilyName,
   type SystemFontInfo,
@@ -29,15 +30,29 @@ export function FontSettings({
     selectDefaultFont,
     selectSystemFont,
   } = useCustomFont();
-  const [systemFonts, setSystemFonts] = useState<SystemFontInfo[]>([]);
+  const nativeAvailable = isTauri();
+  const locale = i18n.resolvedLanguage ?? i18n.language ?? "en-US";
+  const [systemFonts, setSystemFonts] = useState<SystemFontInfo[]>(
+    () => (nativeAvailable ? getCachedSystemFonts(locale) ?? [] : []),
+  );
+  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [loadingFonts, setLoadingFonts] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorKey, setErrorKey] = useState("");
-  const nativeAvailable = isTauri();
-  const locale = i18n.resolvedLanguage ?? i18n.language ?? "en-US";
 
   useEffect(() => {
     if (!nativeAvailable) return;
+    const cached = getCachedSystemFonts(locale);
+    if (cached) {
+      setSystemFonts(cached);
+      setLoadingFonts(false);
+      return;
+    }
+    if (!dropdownOpen) {
+      setSystemFonts([]);
+      setLoadingFonts(false);
+      return;
+    }
     let cancelled = false;
     setLoadingFonts(true);
     void listSystemFonts(locale).then(
@@ -55,7 +70,16 @@ export function FontSettings({
     return () => {
       cancelled = true;
     };
-  }, [locale, nativeAvailable]);
+  }, [dropdownOpen, locale, nativeAvailable]);
+
+  const knownFontLookup = useMemo(() => {
+    const set = new Set<string>();
+    for (const font of systemFonts) {
+      set.add(font.family.toLowerCase());
+      set.add(font.displayName.toLowerCase());
+    }
+    return set;
+  }, [systemFonts]);
 
   const options = useMemo<DropdownOption[]>(() => {
     const items: DropdownOption[] = [
@@ -163,16 +187,13 @@ export function FontSettings({
           createOption={(query) => {
             const trimmed = sanitizeFontFamilyName(query);
             if (!trimmed) return null;
-            const exact = systemFonts.some(
-              (font) => font.family.toLowerCase() === trimmed.toLowerCase()
-                || font.displayName.toLowerCase() === trimmed.toLowerCase(),
-            );
-            if (exact) return null;
+            if (knownFontLookup.has(trimmed.toLowerCase())) return null;
             return {
               value: `${CUSTOM_CREATE_PREFIX}${trimmed}`,
               label: t("settings.system.fontUseCustomName", { name: trimmed }),
             };
           }}
+          onOpenChange={setDropdownOpen}
           onChange={(value) => void handleSelect(value)}
         />
         {customFontPreference.mode !== "default" && (

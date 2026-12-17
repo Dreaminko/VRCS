@@ -18,8 +18,11 @@ export interface DropdownOption {
 
 const EMPTY_OPTIONS: DropdownOption[] = [];
 const EMPTY_NORMALIZED_OPTIONS: NormalizedDropdownOption[] = [];
+const DROPDOWN_VIRTUALIZE_THRESHOLD = 40;
+const DROPDOWN_VIRTUAL_OVERSCAN = 6;
+const DROPDOWN_DEFAULT_VIEWPORT_HEIGHT = 280;
 
-export function DropdownField({ label, value, options, disabled = false, compact = false, floating = false, floatingLayer = "page", floatingWidth, floatingAlign = "start", menuClassName, searchable = false, searchPlaceholder, emptyLabel, createOption, icon, iconOnly = false, placeholder, onChange }: {
+export function DropdownField({ label, value, options, disabled = false, compact = false, floating = false, floatingLayer = "page", floatingWidth, floatingAlign = "start", menuClassName, searchable = false, searchPlaceholder, emptyLabel, createOption, icon, iconOnly = false, placeholder, onOpenChange, onChange }: {
   label: string;
   value: string;
   options: DropdownOption[];
@@ -37,10 +40,12 @@ export function DropdownField({ label, value, options, disabled = false, compact
   icon?: ReactNode;
   iconOnly?: boolean;
   placeholder?: string;
+  onOpenChange?: (open: boolean) => void;
   onChange: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [scrollTop, setScrollTop] = useState(0);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const {
@@ -50,7 +55,11 @@ export function DropdownField({ label, value, options, disabled = false, compact
     floatingSide,
   } = useDropdownMenu(open, { floating, floatingWidth, floatingAlign, anchorRef: triggerRef, onClose: () => setOpen(false) });
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const optionsRef = useRef<HTMLDivElement | null>(null);
+  const scrollFrameRef = useRef<number | null>(null);
+  const pendingFocusIndexRef = useRef<number | null>(null);
   const focusMenuOnOpenRef = useRef(false);
+  const onOpenChangeRef = useRef(onOpenChange);
   const menuId = useId();
   const matched = options.find((option) => option.value === value);
   // With a placeholder, an unmatched value shows placeholder text instead of the first option.
@@ -70,8 +79,72 @@ export function DropdownField({ label, value, options, disabled = false, compact
         ? [...filteredOptions, createdOption]
         : filteredOptions)
     : EMPTY_OPTIONS;
+  const virtualized = searchable && menuMounted && visibleOptions.length >= DROPDOWN_VIRTUALIZE_THRESHOLD;
+
+  const itemTops = useMemo(() => {
+    if (!virtualized) return null;
+    const tops = new Array<number>(visibleOptions.length + 1);
+    tops[0] = 0;
+    for (let i = 0; i < visibleOptions.length; i += 1) {
+      const option = visibleOptions[i];
+      const showGroup = Boolean(option.group && option.group !== visibleOptions[i - 1]?.group);
+      const height = (option.description ? 48 : 36) + (showGroup ? 26 : 0) + 2;
+      tops[i + 1] = tops[i] + height;
+    }
+    return tops;
+  }, [virtualized, visibleOptions]);
+
+  const virtualMetrics = useMemo(() => {
+    if (!itemTops || !virtualized) {
+      return {
+        virtualized: false,
+        startIndex: 0,
+        endIndex: visibleOptions.length,
+        topSpacer: 0,
+        bottomSpacer: 0,
+      };
+    }
+    const totalHeight = itemTops[visibleOptions.length];
+    const viewportHeight = optionsRef.current?.clientHeight || DROPDOWN_DEFAULT_VIEWPORT_HEIGHT;
+    const findIndexAt = (offset: number) => {
+      let lo = 0;
+      let hi = visibleOptions.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (itemTops[mid + 1] <= offset) lo = mid + 1;
+        else hi = mid - 1;
+      }
+      return Math.min(lo, visibleOptions.length - 1);
+    };
+    const firstVisible = findIndexAt(scrollTop);
+    const lastVisible = findIndexAt(scrollTop + viewportHeight);
+    const startIndex = Math.max(0, firstVisible - DROPDOWN_VIRTUAL_OVERSCAN);
+    const endIndex = Math.min(visibleOptions.length, lastVisible + 1 + DROPDOWN_VIRTUAL_OVERSCAN);
+    return {
+      virtualized: true,
+      startIndex,
+      endIndex,
+      topSpacer: itemTops[startIndex],
+      bottomSpacer: Math.max(0, totalHeight - itemTops[endIndex]),
+    };
+  }, [itemTops, scrollTop, virtualized, visibleOptions.length]);
+
+  const renderedOptions = useMemo(
+    () => (virtualMetrics.virtualized
+      ? visibleOptions.slice(virtualMetrics.startIndex, virtualMetrics.endIndex)
+      : visibleOptions),
+    [virtualMetrics.endIndex, virtualMetrics.startIndex, virtualMetrics.virtualized, visibleOptions],
+  );
 
   useDismissibleLayer(open, rootRef, () => setOpen(false), menuRef);
+
+  useEffect(() => {
+    onOpenChangeRef.current = onOpenChange;
+  }, [onOpenChange]);
+
+  useEffect(() => {
+    onOpenChangeRef.current?.(open);
+  }, [open]);
 
   useEffect(() => {
     if (disabled) setOpen(false);
@@ -80,6 +153,29 @@ export function DropdownField({ label, value, options, disabled = false, compact
   useEffect(() => {
     if (!menuMounted) setQuery("");
   }, [menuMounted]);
+
+  useEffect(() => {
+    pendingFocusIndexRef.current = null;
+    setScrollTop(0);
+    if (optionsRef.current) optionsRef.current.scrollTop = 0;
+  }, [query, menuMounted]);
+
+  useEffect(() => () => {
+    if (scrollFrameRef.current !== null) {
+      window.cancelAnimationFrame(scrollFrameRef.current);
+      scrollFrameRef.current = null;
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    const targetIndex = pendingFocusIndexRef.current;
+    if (targetIndex === null || !optionsRef.current) return;
+    const node = optionsRef.current.querySelector<HTMLButtonElement>(`[data-option-index="${targetIndex}"]`);
+    if (node) {
+      pendingFocusIndexRef.current = null;
+      node.focus({ preventScroll: true });
+    }
+  }, [virtualMetrics.endIndex, virtualMetrics.startIndex]);
 
   const choose = (next: string) => {
     if (visibleOptions.find((option) => option.value === next)?.disabled) return;
@@ -130,6 +226,48 @@ export function DropdownField({ label, value, options, disabled = false, compact
     }
 
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    if (virtualMetrics.virtualized && itemTops) {
+      if (visibleOptions.length === 0) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const activeIdxAttr = activeEl?.dataset?.optionIndex;
+      const currentIndex = activeIdxAttr !== undefined ? Number(activeIdxAttr) : -1;
+      const step = event.key === "ArrowUp" || event.key === "End" ? -1 : 1;
+      let candidate = event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? visibleOptions.length - 1
+          : currentIndex < 0
+            ? (event.key === "ArrowUp" ? visibleOptions.length - 1 : 0)
+            : (currentIndex + step + visibleOptions.length) % visibleOptions.length;
+      let checked = 0;
+      while (checked < visibleOptions.length && visibleOptions[candidate]?.disabled) {
+        candidate = (candidate + step + visibleOptions.length) % visibleOptions.length;
+        checked += 1;
+      }
+      if (checked >= visibleOptions.length) return;
+      event.preventDefault();
+      const container = optionsRef.current;
+      if (container) {
+        const itemTop = itemTops[candidate];
+        const itemBottom = itemTops[candidate + 1];
+        const viewTop = container.scrollTop;
+        const viewHeight = container.clientHeight || DROPDOWN_DEFAULT_VIEWPORT_HEIGHT;
+        let nextScrollTop = viewTop;
+        if (itemTop < viewTop) nextScrollTop = itemTop;
+        else if (itemBottom > viewTop + viewHeight) nextScrollTop = itemBottom - viewHeight;
+        if (nextScrollTop !== viewTop) {
+          container.scrollTop = nextScrollTop;
+          setScrollTop(nextScrollTop);
+        }
+      }
+      pendingFocusIndexRef.current = candidate;
+      const existing = optionsRef.current?.querySelector<HTMLButtonElement>(`[data-option-index="${candidate}"]`);
+      if (existing) {
+        pendingFocusIndexRef.current = null;
+        existing.focus({ preventScroll: true });
+      }
+      return;
+    }
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".dropdown-option:not(:disabled)"));
     if (items.length === 0) return;
     event.preventDefault();
@@ -146,7 +284,11 @@ export function DropdownField({ label, value, options, disabled = false, compact
 
   const optionList = shouldRenderMenu ? (
     <>
-      {visibleOptions.map((option, index) => {
+      {virtualMetrics.topSpacer > 0 && (
+        <div className="dropdown-virtual-spacer" aria-hidden="true" style={{ height: virtualMetrics.topSpacer }} />
+      )}
+      {renderedOptions.map((option, localIndex) => {
+        const index = virtualMetrics.startIndex + localIndex;
         const current = option.value === value;
         const showGroup = Boolean(option.group && option.group !== visibleOptions[index - 1]?.group);
         return (
@@ -157,6 +299,7 @@ export function DropdownField({ label, value, options, disabled = false, compact
               type="button"
               role="option"
               aria-selected={current}
+              data-option-index={index}
               disabled={option.disabled}
               onClick={() => choose(option.value)}
             >
@@ -169,6 +312,9 @@ export function DropdownField({ label, value, options, disabled = false, compact
           </div>
         );
       })}
+      {virtualMetrics.bottomSpacer > 0 && (
+        <div className="dropdown-virtual-spacer" aria-hidden="true" style={{ height: virtualMetrics.bottomSpacer }} />
+      )}
       {!visibleOptions.length && <p className="dropdown-empty">{emptyLabel}</p>}
     </>
   ) : null;
@@ -211,7 +357,25 @@ export function DropdownField({ label, value, options, disabled = false, compact
         </div>
       )}
       {searchable
-        ? <div className="dropdown-options" id={menuId} role="listbox" aria-label={label}>{optionList}</div>
+        ? (
+          <div
+            ref={optionsRef}
+            className="dropdown-options"
+            id={menuId}
+            role="listbox"
+            aria-label={label}
+            onScroll={virtualized ? (event) => {
+              const target = event.currentTarget;
+              if (scrollFrameRef.current !== null) return;
+              scrollFrameRef.current = window.requestAnimationFrame(() => {
+                scrollFrameRef.current = null;
+                setScrollTop(target.scrollTop);
+              });
+            } : undefined}
+          >
+            {optionList}
+          </div>
+        )
         : optionList}
     </div>
   ) : null;
