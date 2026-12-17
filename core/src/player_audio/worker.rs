@@ -51,6 +51,7 @@ pub(super) fn start(
             super::clear_view_priority();
             let mut state = status.lock().expect("player status");
             state.active_players = 0;
+            state.players.clear();
             if let Err(error) = result {
                 state.phase = "failed";
                 state.detail = Some(error);
@@ -282,7 +283,14 @@ fn run(
     let mut refresh = started;
     let mut world_poll = started - Duration::from_secs(1);
     let initial = log.snapshot();
-    let mut world_ready = initial.process == Some(owner) && initial.ready;
+    let initial_matches = initial.process == Some(owner);
+    let mut world_ready = initial_matches && initial.ready;
+    let mut last_world_session_token = if world_ready {
+        initial.world_session_token
+    } else {
+        None
+    };
+    engine.set_world_ready(world_ready, false);
     let mut stream_ready_reported = false;
     let mut last_decrypted = started;
     let scan_stop = Arc::new(AtomicBool::new(false));
@@ -376,14 +384,19 @@ fn run(
                 } else {
                     None
                 };
+                let next_world_session_token = if ready {
+                    snapshot.world_session_token
+                } else {
+                    None
+                };
+                let session_changed = world_ready
+                    && ready
+                    && last_world_session_token.is_some()
+                    && next_world_session_token != last_world_session_token;
                 let was_ready = world_ready;
                 world_ready = ready;
-                if was_ready && !world_ready {
-                    engine.close_tracks_excluded();
-                    engine.clear_text();
-                    engine.clear_proximity();
-                    engine.invalidate_room_context();
-                }
+                last_world_session_token = next_world_session_token;
+                engine.set_world_ready(world_ready, session_changed);
                 world_poll = Instant::now();
                 if key.is_some()
                     && !room_restored
@@ -784,6 +797,9 @@ struct Engine {
     self_player_id: Option<String>,
     roster_dirty: bool,
     active_world: Option<String>,
+    world_ready: bool,
+    joined_since_ready: bool,
+    departed_connections: HashSet<Connection>,
     tx: EventSender,
     status: SharedStatus,
     blocked_players: Arc<std::sync::Mutex<HashSet<String>>>,
@@ -1110,6 +1126,9 @@ impl Engine {
             self_player_id: None,
             roster_dirty: false,
             active_world: None,
+            world_ready: true,
+            joined_since_ready: false,
+            departed_connections: HashSet::new(),
             tx: tx.into(),
             status,
             blocked_players,
@@ -1308,6 +1327,7 @@ impl Engine {
             .map(|(id, _)| id.clone())
             .collect();
         self.self_player_id = next_id;
+        self.roster_dirty = true;
         for id in previous_self_ids {
             self.apply_source_rule(&id);
         }
@@ -1433,6 +1453,10 @@ impl Engine {
         } else {
             self.status.lock().expect("player status").decrypted_packets += 1;
         }
+        let is_departed = self.departed_connections.contains(&connection);
+        if incoming && is_departed {
+            return;
+        }
         if !self.flows.contains_key(&connection) {
             if self.flows.len() >= 32 {
                 self.flows
@@ -1525,7 +1549,7 @@ impl Engine {
                         }
                     }
                 }
-                Some((2, 0xfd)) if spatial_enabled => {
+                Some((2, 0xfd)) if spatial_enabled && !is_departed => {
                     if let Some(decoded) = super::proximity::decode_message(message)
                         && let super::proximity::PositionDecode::Sample(position) = decoded.position
                     {
@@ -1591,6 +1615,22 @@ impl Engine {
                                 {
                                     departures.push(previous.speaker_id);
                                 }
+                                if let Some(ref uid) = user_id {
+                                    let stale_actors: Vec<_> = participants
+                                        .iter()
+                                        .filter(|(other_actor, participant)| {
+                                            **other_actor != actor
+                                                && participant.user_id.as_deref()
+                                                    == Some(uid.as_str())
+                                        })
+                                        .map(|(other_actor, _)| *other_actor)
+                                        .collect();
+                                    for stale_actor in stale_actors {
+                                        if let Some(previous) = participants.remove(&stale_actor) {
+                                            departures.push(previous.speaker_id);
+                                        }
+                                    }
+                                }
                                 if let Some(participant) = get_or_insert_participant(
                                     participants,
                                     next_participant,
@@ -1653,19 +1693,34 @@ impl Engine {
             });
         }
         let epoch = flow.epoch;
-        if let Some(world) = joined_room
-            && self.active_world.as_ref() != Some(&world)
-        {
-            self.close_tracks_excluded();
-            self.clear_text();
-            self.clear_proximity();
-            self.identities.clear();
-            self.flows.retain(|_, flow| flow.number == flow_number);
-            self.active_world = Some(world);
-            self.roster_dirty = true;
-            self.invalidate_room_context();
-        }
-        if changed {
+        if let Some(world) = joined_room {
+            self.departed_connections.remove(&connection);
+            if changed || self.active_world.as_ref() != Some(&world) {
+                let had_previous_room = self.active_world.is_some()
+                    || !self.identities.is_empty()
+                    || self.flows.values().any(|flow| flow.number != flow_number);
+                let other_connections: Vec<_> = self
+                    .flows
+                    .iter()
+                    .filter(|(_, flow)| flow.number != flow_number)
+                    .map(|(conn, _)| conn.clone())
+                    .collect();
+                for conn in other_connections {
+                    self.record_departed_connection(conn);
+                }
+                self.close_tracks_excluded();
+                self.clear_text();
+                self.clear_proximity();
+                self.identities.clear();
+                self.flows.retain(|_, flow| flow.number == flow_number);
+                self.active_world = Some(world);
+                if self.world_ready && had_previous_room {
+                    self.joined_since_ready = true;
+                }
+                self.roster_dirty = true;
+                self.invalidate_room_context();
+            }
+        } else if changed {
             self.clear_text();
             self.clear_proximity();
             let prefix = format!("{}:{flow_number}:", self.session);
@@ -1995,16 +2050,20 @@ impl Engine {
         if !std::mem::take(&mut self.roster_dirty) {
             return;
         }
-        let mut players: Vec<_> = self
-            .identities
-            .values()
-            .map(|speaker| super::PlayerInfo {
-                speaker: speaker.clone(),
-                selected: self.selected(&speaker.id),
-                active: self.tracks.contains_key(&speaker.id),
-                distance_m: self.proximity.distance(&speaker.id, now),
-            })
-            .collect();
+        let mut players: Vec<_> = if self.world_ready {
+            self.identities
+                .values()
+                .filter(|speaker| !self.is_self_speaker(speaker))
+                .map(|speaker| super::PlayerInfo {
+                    speaker: speaker.clone(),
+                    selected: self.selected(&speaker.id),
+                    active: self.tracks.contains_key(&speaker.id),
+                    distance_m: self.proximity.distance(&speaker.id, now),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         players.sort_by_key(|player| player.speaker.index);
         if let Some(publisher) = &self.room_context {
             publisher.replace_members(&players);
@@ -2208,6 +2267,43 @@ impl Engine {
         self.roster_dirty = true;
         let _ = self.tx.try_send(AudioEvent::Excluded(id.into()));
     }
+    fn record_departed_connection(&mut self, connection: Connection) {
+        if self.departed_connections.len() >= 64 && !self.departed_connections.contains(&connection)
+        {
+            self.departed_connections.clear();
+        }
+        self.departed_connections.insert(connection);
+    }
+    fn leave_world(&mut self) {
+        let departed: Vec<_> = self.flows.keys().cloned().collect();
+        self.clear();
+        for connection in departed {
+            self.record_departed_connection(connection);
+        }
+    }
+    fn set_world_ready(&mut self, ready: bool, session_changed: bool) {
+        let was_ready = self.world_ready;
+        self.world_ready = ready;
+        let transitioned_by_packet = std::mem::take(&mut self.joined_since_ready);
+        if was_ready && !ready {
+            if transitioned_by_packet {
+                self.close_tracks_excluded();
+                self.clear_text();
+                self.clear_proximity();
+                self.invalidate_room_context();
+            } else {
+                self.leave_world();
+            }
+            self.roster_dirty = true;
+        } else if was_ready && ready && session_changed {
+            if !transitioned_by_packet {
+                self.leave_world();
+            }
+            self.roster_dirty = true;
+        } else if !was_ready && ready {
+            self.roster_dirty = true;
+        }
+    }
     fn clear(&mut self) {
         self.close_tracks_excluded();
         self.clear_text();
@@ -2215,6 +2311,8 @@ impl Engine {
         self.flows.clear();
         self.identities.clear();
         self.active_world = None;
+        self.joined_since_ready = false;
+        self.departed_connections.clear();
         self.roster_dirty = true;
         self.invalidate_room_context();
     }
@@ -3432,5 +3530,352 @@ mod tests {
             text_rx.try_recv(),
             Ok(ChatboxEvent::Message(msg)) if msg.text == "non-self when cleared" && !msg.is_self
         ));
+    }
+
+    fn photon_datagram(message: &[u8]) -> Vec<u8> {
+        let mut bytes = vec![1, 0, 0, 0, 0, 7, 0, 0, 0];
+        bytes.extend((message.len() as u32 + 12).to_be_bytes());
+        bytes.extend([0; 4]);
+        bytes.extend(message);
+        bytes
+    }
+
+    fn joined_world_message(world: &str) -> Vec<u8> {
+        let mut message = vec![0xf3, 2, 226];
+        message.extend_from_slice(world.as_bytes());
+        message
+    }
+
+    #[test]
+    fn leaving_world_clears_roster_blocks_departed_packets_and_rejoin_same_instance_publishes_only_new_players()
+     {
+        let (voice_tx, _voice_rx) = tokio::sync::mpsc::channel(16);
+        let status = Arc::new(std::sync::Mutex::new(super::super::Status::default()));
+        let mut engine = Engine::new(None, 0, voice_tx, Arc::clone(&status));
+        let now = Instant::now();
+        let mut nonce = 0u64;
+        let mut send =
+            |engine: &mut Engine, conn: &Connection, incoming: bool, message: Vec<u8>| {
+                nonce += 1;
+                let bytes = photon_datagram(&message);
+                let packet = super::super::crypto::seal(&[3; 32], nonce, &bytes);
+                engine.receive_packet(conn.clone(), incoming, &packet, &bytes, now, true, true);
+            };
+        let conn_a = Connection {
+            local: "127.0.0.1:42000".parse().unwrap(),
+            remote: "127.0.0.2:27002".parse().unwrap(),
+            challenge: [1; 4],
+        };
+        let instance_a = "wrld_00000000-0000-4000-8000-000000000001:instA";
+        let alice_uid = "usr_00000000-0000-4000-8000-000000000001";
+        let bob_uid = "usr_00000000-0000-4000-8000-000000000002";
+
+        send(
+            &mut engine,
+            &conn_a,
+            false,
+            joined_world_message(instance_a),
+        );
+        send(
+            &mut engine,
+            &conn_a,
+            true,
+            super::super::names::tests::user_fixture(7, Some("Alice"), Some(alice_uid)),
+        );
+        send(
+            &mut engine,
+            &conn_a,
+            true,
+            super::super::names::tests::user_fixture(8, Some("Bob"), Some(bob_uid)),
+        );
+        engine.tick(now);
+        let names: Vec<_> = status
+            .lock()
+            .unwrap()
+            .players
+            .iter()
+            .filter_map(|p| p.speaker.display_name.clone())
+            .collect();
+        assert_eq!(names, vec!["Alice", "Bob"]);
+
+        // Leaving world clears published roster and identities.
+        engine.set_world_ready(false, false);
+        engine.tick(now);
+        assert!(status.lock().unwrap().players.is_empty());
+        assert!(engine.identities.is_empty());
+
+        // Delayed inbound packets from the departed room must be ignored.
+        send(
+            &mut engine,
+            &conn_a,
+            true,
+            super::super::names::tests::user_fixture(8, Some("Bob"), Some(bob_uid)),
+        );
+        engine.tick(now);
+        assert!(engine.identities.is_empty());
+        assert!(status.lock().unwrap().players.is_empty());
+
+        // Rejoining the exact same instance while world_ready == false keeps roster hidden during load.
+        let conn_b = Connection {
+            local: "127.0.0.1:42001".parse().unwrap(),
+            remote: "127.0.0.2:27002".parse().unwrap(),
+            challenge: [2; 4],
+        };
+        send(
+            &mut engine,
+            &conn_b,
+            false,
+            joined_world_message(instance_a),
+        );
+        send(
+            &mut engine,
+            &conn_b,
+            true,
+            super::super::names::tests::user_fixture(3, Some("Alice"), Some(alice_uid)),
+        );
+        engine.tick(now);
+        assert!(status.lock().unwrap().players.is_empty());
+
+        // Once world_ready becomes true, only Alice from the new session appears.
+        engine.set_world_ready(true, false);
+        engine.tick(now);
+        let names: Vec<_> = status
+            .lock()
+            .unwrap()
+            .players
+            .iter()
+            .filter_map(|p| p.speaker.display_name.clone())
+            .collect();
+        assert_eq!(names, vec!["Alice"]);
+    }
+
+    #[test]
+    fn fast_join_before_log_poll_preserves_new_instance_and_rejoin_same_world_clears_old_flow() {
+        let (voice_tx, _voice_rx) = tokio::sync::mpsc::channel(16);
+        let status = Arc::new(std::sync::Mutex::new(super::super::Status::default()));
+        let mut engine = Engine::new(None, 0, voice_tx, Arc::clone(&status));
+        let now = Instant::now();
+        let mut nonce = 0u64;
+        let mut send =
+            |engine: &mut Engine, conn: &Connection, incoming: bool, message: Vec<u8>| {
+                nonce += 1;
+                let bytes = photon_datagram(&message);
+                let packet = super::super::crypto::seal(&[3; 32], nonce, &bytes);
+                engine.receive_packet(conn.clone(), incoming, &packet, &bytes, now, true, true);
+            };
+        let conn_a = Connection {
+            local: "127.0.0.1:42000".parse().unwrap(),
+            remote: "127.0.0.2:27002".parse().unwrap(),
+            challenge: [1; 4],
+        };
+        let instance_a = "wrld_00000000-0000-4000-8000-000000000001:instA";
+        send(
+            &mut engine,
+            &conn_a,
+            false,
+            joined_world_message(instance_a),
+        );
+        send(
+            &mut engine,
+            &conn_a,
+            true,
+            super::super::names::tests::user_fixture(
+                7,
+                Some("Alice"),
+                Some("usr_00000000-0000-4000-8000-000000000001"),
+            ),
+        );
+        send(
+            &mut engine,
+            &conn_a,
+            true,
+            super::super::names::tests::user_fixture(
+                8,
+                Some("Bob"),
+                Some("usr_00000000-0000-4000-8000-000000000002"),
+            ),
+        );
+        engine.tick(now);
+        assert_eq!(status.lock().unwrap().players.len(), 2);
+
+        // Outbound JoinGame for a new connection (even targeting the same instance) arrives before the log poll sees InstanceLeaving/Joining.
+        let conn_b = Connection {
+            local: "127.0.0.1:42001".parse().unwrap(),
+            remote: "127.0.0.2:27002".parse().unwrap(),
+            challenge: [2; 4],
+        };
+        send(
+            &mut engine,
+            &conn_b,
+            false,
+            joined_world_message(instance_a),
+        );
+        send(
+            &mut engine,
+            &conn_b,
+            true,
+            super::super::names::tests::user_fixture(
+                5,
+                Some("Charlie"),
+                Some("usr_00000000-0000-4000-8000-000000000003"),
+            ),
+        );
+        // Delayed packet on old connection A must be rejected now.
+        send(
+            &mut engine,
+            &conn_a,
+            true,
+            super::super::names::tests::user_fixture(
+                9,
+                Some("Ghost"),
+                Some("usr_00000000-0000-4000-8000-000000000004"),
+            ),
+        );
+        engine.tick(now);
+        let names: Vec<_> = status
+            .lock()
+            .unwrap()
+            .players
+            .iter()
+            .filter_map(|p| p.speaker.display_name.clone())
+            .collect();
+        assert_eq!(names, vec!["Charlie"]);
+
+        // Log poll then catches up with world_ready=false while loading; Charlie's identity is retained until world_ready=true, while published roster is hidden during load.
+        engine.set_world_ready(false, false);
+        engine.tick(now);
+        assert!(status.lock().unwrap().players.is_empty());
+        assert_eq!(engine.identities.len(), 1);
+
+        engine.set_world_ready(true, false);
+        engine.tick(now);
+        let names: Vec<_> = status
+            .lock()
+            .unwrap()
+            .players
+            .iter()
+            .filter_map(|p| p.speaker.display_name.clone())
+            .collect();
+        assert_eq!(names, vec!["Charlie"]);
+    }
+
+    #[test]
+    fn session_token_change_without_join_packet_clears_stale_roster() {
+        let (voice_tx, _voice_rx) = tokio::sync::mpsc::channel(16);
+        let status = Arc::new(std::sync::Mutex::new(super::super::Status::default()));
+        let mut engine = Engine::new(None, 0, voice_tx, Arc::clone(&status));
+        let now = Instant::now();
+        let conn = Connection {
+            local: "127.0.0.1:42000".parse().unwrap(),
+            remote: "127.0.0.2:27002".parse().unwrap(),
+            challenge: [1; 4],
+        };
+        let bytes = photon_datagram(&super::super::names::tests::user_fixture(
+            7,
+            Some("Alice"),
+            Some("usr_00000000-0000-4000-8000-000000000001"),
+        ));
+        let packet = super::super::crypto::seal(&[3; 32], 1, &bytes);
+        engine.receive_packet(conn, true, &packet, &bytes, now, true, true);
+        engine.tick(now);
+        assert_eq!(status.lock().unwrap().players.len(), 1);
+
+        engine.set_world_ready(true, true);
+        engine.tick(now);
+        assert!(status.lock().unwrap().players.is_empty());
+        assert!(engine.identities.is_empty());
+    }
+
+    #[test]
+    fn rejoining_user_id_on_new_actor_retires_stale_actor_from_roster() {
+        let (voice_tx, _voice_rx) = tokio::sync::mpsc::channel(16);
+        let status = Arc::new(std::sync::Mutex::new(super::super::Status::default()));
+        let mut engine = Engine::new(None, 0, voice_tx, Arc::clone(&status));
+        let now = Instant::now();
+        let conn = Connection {
+            local: "127.0.0.1:42000".parse().unwrap(),
+            remote: "127.0.0.2:27002".parse().unwrap(),
+            challenge: [1; 4],
+        };
+        let uid = "usr_00000000-0000-4000-8000-000000000001";
+        for (nonce, actor, name) in [(1u64, 7u8, "Alice"), (2u64, 9u8, "Alice")] {
+            let bytes = photon_datagram(&super::super::names::tests::user_fixture(
+                actor,
+                Some(name),
+                Some(uid),
+            ));
+            let packet = super::super::crypto::seal(&[3; 32], nonce, &bytes);
+            engine.receive_packet(conn.clone(), true, &packet, &bytes, now, true, true);
+        }
+        engine.tick(now);
+        let players = status.lock().unwrap().players.clone();
+        assert_eq!(players.len(), 1);
+        assert_eq!(engine.identities.len(), 1);
+        assert!(players[0].speaker.id.contains(":9:"));
+    }
+
+    #[test]
+    fn self_player_is_excluded_from_published_roster_while_chatbox_self_detection_works() {
+        use crate::vrchat_chatbox::ChatboxEvent;
+        let (text_tx, mut text_rx) = tokio::sync::mpsc::channel(16);
+        let (voice_tx, _voice_rx) = tokio::sync::mpsc::channel(16);
+        let mut output = super::super::session::Outputs::with_voice(voice_tx);
+        output.chatbox = Some(text_tx);
+        let outputs = Arc::new(std::sync::Mutex::new(output));
+        let status = Arc::new(std::sync::Mutex::new(super::super::Status::default()));
+        let mut engine = Engine::new(None, 0, EventSender(outputs), Arc::clone(&status));
+        engine.reconcile_text();
+        engine.set_self_player_id("Dreaminko".into());
+
+        let now = Instant::now();
+        let conn = Connection {
+            local: "127.0.0.1:42000".parse().unwrap(),
+            remote: "127.0.0.2:27002".parse().unwrap(),
+            challenge: [1; 4],
+        };
+        let mut nonce = 0u64;
+        for (actor, name, uid) in [
+            (7u8, "Dreaminko", "usr_00000000-0000-4000-8000-000000000001"),
+            (8u8, "Alice", "usr_00000000-0000-4000-8000-000000000002"),
+        ] {
+            nonce += 1;
+            let bytes = photon_datagram(&super::super::names::tests::user_fixture(
+                actor,
+                Some(name),
+                Some(uid),
+            ));
+            let packet = super::super::crypto::seal(&[3; 32], nonce, &bytes);
+            engine.receive_packet(conn.clone(), true, &packet, &bytes, now, true, true);
+        }
+        engine.tick(now);
+
+        let names: Vec<_> = status
+            .lock()
+            .unwrap()
+            .players
+            .iter()
+            .filter_map(|p| p.speaker.display_name.clone())
+            .collect();
+        assert_eq!(names, vec!["Alice"]);
+
+        let self_identity = engine
+            .identities
+            .values()
+            .find(|s| s.display_name.as_deref() == Some("Dreaminko"))
+            .unwrap()
+            .clone();
+        engine.text(self_identity, "hello".into(), now);
+        let mut got_self_message = false;
+        while let Ok(event) = text_rx.try_recv() {
+            if let ChatboxEvent::Message(msg) = event {
+                assert!(msg.is_self);
+                got_self_message = true;
+            }
+        }
+        assert!(got_self_message);
+
+        engine.set_self_player_id("".into());
+        engine.tick(now);
+        assert_eq!(status.lock().unwrap().players.len(), 2);
     }
 }
