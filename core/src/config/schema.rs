@@ -455,9 +455,11 @@ mod tests {
             [
                 "enabled",
                 "hand",
+                "items",
                 "offset_x_m",
                 "offset_y_m",
                 "offset_z_m",
+                "opacity",
                 "pitch_deg",
                 "roll_deg",
                 "width_m",
