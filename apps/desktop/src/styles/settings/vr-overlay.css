@@ -256,7 +256,7 @@
 .vr-overlay-inline-range > .range-field > .range-input-wrap { order: 2; }
 .vr-overlay-inline-range > .range-field > .range-field-header > output {
   order: 3;
-  text-align: right;
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
