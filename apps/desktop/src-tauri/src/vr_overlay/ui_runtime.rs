@@ -696,6 +696,13 @@ impl UiRuntime {
             self.menu_fade.reset();
             self.lift = Default::default();
         }
+        if !active_menu_cfg
+            .items
+            .contains(&vrcs_core::WristMenuItemId::Players)
+            && self.menu_ui.page != wrist_menu::Page::Home
+        {
+            self.menu_ui.page = wrist_menu::Page::Home;
+        }
         self.menu_ui.clamp(players);
         self.menu_visible = if edit_active {
             edit_visible[2] && menu_device.is_some()
@@ -762,6 +769,7 @@ impl UiRuntime {
                 controls: menu_controls,
                 players: players.clone(),
                 ui: self.menu_ui.clone(),
+                items: active_menu_cfg.items.clone(),
                 hold_progress: None,
                 edit_mode: if edit_active {
                     menu_edit_overlay.clone()
@@ -924,7 +932,10 @@ impl UiRuntime {
         let can_recenter = !edit_active
             && placement.display_mode() == Mode::World
             && !placement.busy()
-            && view.items[0].requested;
+            && view.items[0].requested
+            && active_menu_cfg
+                .items
+                .contains(&vrcs_core::WristMenuItemId::Wrist);
         // The placement guard is needed again for action dispatch, after pointer sampling.
         drop(placement);
         let inputs = self.sample_pointer(backend, &pointer_layouts);
@@ -1358,6 +1369,11 @@ impl UiRuntime {
                         tracing::debug!(%error, "VR settings toggle unavailable");
                     }
                 }
+                wrist_menu::Command::LayoutEdit => {
+                    self.menu_ui.page = wrist_menu::Page::Home;
+                    super::runtime::lock_unpoisoned(&self.layout_edit)
+                        .enter(config, dashboard, head);
+                }
                 wrist_menu::Command::EditResize => {}
                 navigation => {
                     self.menu_ui.apply(&navigation, players);
@@ -1401,9 +1417,14 @@ impl UiRuntime {
             let ready = ready && (self.menu_fade.active() || self.menu_surface.current_frame(app));
             let fade = self.menu_fade.advance(self.menu_visible, ready, now);
             if ready && (edit_active || fade.factor > 0.0 || fade.animating) {
+                let menu_opacity = active_menu_cfg.opacity.clamp(0.1, 1.0);
                 backend.set_opacity(
                     OverlayKind::WristMenu,
-                    if edit_active { 1.0 } else { fade.factor },
+                    if edit_active {
+                        1.0
+                    } else {
+                        menu_opacity * fade.factor
+                    },
                 )?;
                 backend.show(OverlayKind::WristMenu)?;
             } else {

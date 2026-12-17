@@ -82,6 +82,7 @@ pub enum Command {
     Display(Action),
     Slider(Slider),
     Dashboard,
+    LayoutEdit,
     EditResize,
 }
 
@@ -120,6 +121,7 @@ impl Ui {
             | Command::Display(_)
             | Command::Slider(_)
             | Command::Dashboard
+            | Command::LayoutEdit
             | Command::EditResize => {
                 return false;
             }

@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 #[cfg(any(windows, linux_vr))]
 pub const REQUEST_EVENT: &str = "vr-overlay-control-request";
 
+pub const CONTROL_COUNT: usize = 11;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[expect(
@@ -18,6 +20,11 @@ pub enum ControlAction {
     SetCaptureRunning(bool),
     SetOcrGestureEnabled(bool),
     SetNetworkCaptureRunning(bool),
+    SetUniTextEnabled(bool),
+    SetOscMuteSyncEnabled(bool),
+    SetAutoTranslationEnabled(bool),
+    SetOcrEnabled(bool),
+    SetVisionEnabled(bool),
 }
 
 impl ControlAction {
@@ -29,6 +36,11 @@ impl ControlAction {
             Self::SetCaptureRunning(_) => 3,
             Self::SetOcrGestureEnabled(_) => 4,
             Self::SetNetworkCaptureRunning(_) => 5,
+            Self::SetUniTextEnabled(_) => 6,
+            Self::SetOscMuteSyncEnabled(_) => 7,
+            Self::SetAutoTranslationEnabled(_) => 8,
+            Self::SetOcrEnabled(_) => 9,
+            Self::SetVisionEnabled(_) => 10,
         }
     }
 
@@ -38,6 +50,11 @@ impl ControlAction {
             // Keep personnel navigation and pages at 4 and above; reserve 30+ for auxiliary buttons.
             Self::SetOcrGestureEnabled(_) => 30,
             Self::SetNetworkCaptureRunning(_) => 55,
+            Self::SetUniTextEnabled(_) => 56,
+            Self::SetOscMuteSyncEnabled(_) => 57,
+            Self::SetAutoTranslationEnabled(_) => 58,
+            Self::SetOcrEnabled(_) => 59,
+            Self::SetVisionEnabled(_) => 61,
             _ => self.index() as u8,
         }
     }
@@ -50,7 +67,12 @@ impl ControlAction {
             | Self::SetOscEnabled(v)
             | Self::SetCaptureRunning(v)
             | Self::SetOcrGestureEnabled(v)
-            | Self::SetNetworkCaptureRunning(v) => v,
+            | Self::SetNetworkCaptureRunning(v)
+            | Self::SetUniTextEnabled(v)
+            | Self::SetOscMuteSyncEnabled(v)
+            | Self::SetAutoTranslationEnabled(v)
+            | Self::SetOcrEnabled(v)
+            | Self::SetVisionEnabled(v) => v,
         }
     }
 }
@@ -88,7 +110,7 @@ pub struct ControlItem {
 pub struct ControlSnapshot {
     pub owner_epoch: u32,
     pub revision: u32,
-    pub items: [ControlItem; 6],
+    pub items: [ControlItem; CONTROL_COUNT],
     pub dark: bool,
     #[serde(default)]
     pub labels: std::collections::BTreeMap<String, String>,
@@ -101,8 +123,8 @@ pub struct ControlHub {
     version: u64,
     #[cfg(any(windows, linux_vr, test))]
     sequence: u32,
-    pending: [Option<ControlRequest>; 6],
-    failures: [Option<String>; 6],
+    pending: [Option<ControlRequest>; CONTROL_COUNT],
+    failures: [Option<String>; CONTROL_COUNT],
     overlay_effective: Option<[bool; 2]>,
     player_audio: super::player_audio_ui::View,
     player_audio_revision: u32,

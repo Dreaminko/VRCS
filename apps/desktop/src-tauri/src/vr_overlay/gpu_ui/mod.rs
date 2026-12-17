@@ -207,6 +207,7 @@ mod tests {
                 SurfaceView::Menu {
                     players: Default::default(),
                     ui: Default::default(),
+                    items: vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec(),
                     controls: ControlSnapshot {
                         dark,
                         ..Default::default()
@@ -583,6 +584,7 @@ mod tests {
             let mut state = sample_state(SurfaceView::Menu {
                 players: Default::default(),
                 ui: Default::default(),
+                items: vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec(),
                 controls,
                 hold_progress: None,
                 edit_mode: None,
@@ -1233,6 +1235,7 @@ mod tests {
         let menu_state = sample_state(SurfaceView::Menu {
             players: Default::default(),
             ui: Default::default(),
+            items: vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec(),
             controls: ControlSnapshot::default(),
             hold_progress: None,
             edit_mode: Some(overlay),
@@ -1243,6 +1246,69 @@ mod tests {
         assert_eq!(menu_layout.regions[0].id, 60);
         let [ml, mt, mr, mb] = menu_layout.regions[0].bounds;
         assert!(menu_layout.pointer_contains([(ml + mr) * 0.5, (mt + mb) * 0.5]));
+    }
+
+    #[test]
+    fn custom_wrist_menu_items_validate_for_single_and_full_eight_items() {
+        let mut engine = GpuUiEngine::new();
+        let mut rt = SurfaceRuntimeState::default();
+        let now = Instant::now();
+
+        let mut controls = ControlSnapshot::default();
+        for item in &mut controls.items {
+            item.available = true;
+        }
+        controls
+            .labels
+            .insert("settings_available".into(), "1".into());
+
+        let single_state = sample_state(SurfaceView::Menu {
+            players: Default::default(),
+            ui: Default::default(),
+            items: vec![vrcs_core::WristMenuItemId::Capture],
+            controls: controls.clone(),
+            hold_progress: None,
+            edit_mode: None,
+        });
+        let (single_layout, _) = engine.render_surface(&single_state, &mut rt, now);
+        single_layout.validate(SurfaceId::Menu).unwrap();
+        assert_eq!(single_layout.regions.len(), 1);
+        assert_eq!(single_layout.regions[0].id, 3);
+
+        let eight_state = sample_state(SurfaceView::Menu {
+            players: Default::default(),
+            ui: Default::default(),
+            items: vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec(),
+            controls: controls.clone(),
+            hold_progress: None,
+            edit_mode: None,
+        });
+        let (eight_layout, _) = engine.render_surface(&eight_state, &mut rt, now);
+        eight_layout.validate(SurfaceId::Menu).unwrap();
+        assert_eq!(eight_layout.regions.len(), 8);
+
+        let ten_state = sample_state(SurfaceView::Menu {
+            players: Default::default(),
+            ui: Default::default(),
+            items: vec![
+                vrcs_core::WristMenuItemId::Wrist,
+                vrcs_core::WristMenuItemId::Headset,
+                vrcs_core::WristMenuItemId::Osc,
+                vrcs_core::WristMenuItemId::Capture,
+                vrcs_core::WristMenuItemId::Unitext,
+                vrcs_core::WristMenuItemId::OscMuteSync,
+                vrcs_core::WristMenuItemId::Translation,
+                vrcs_core::WristMenuItemId::Ocr,
+                vrcs_core::WristMenuItemId::Vision,
+                vrcs_core::WristMenuItemId::LayoutEdit,
+            ],
+            controls,
+            hold_progress: None,
+            edit_mode: None,
+        });
+        let (ten_layout, _) = engine.render_surface(&ten_state, &mut rt, now);
+        ten_layout.validate(SurfaceId::Menu).unwrap();
+        assert_eq!(ten_layout.regions.len(), 10);
     }
 
     #[cfg(windows)]

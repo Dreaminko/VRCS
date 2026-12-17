@@ -40,7 +40,6 @@ pub enum IconId {
     Radio,
     RotateCcw,
     ScanEye,
-    #[cfg(windows)]
     ScanText,
     Settings2,
     #[cfg(windows)]
@@ -49,6 +48,7 @@ pub enum IconId {
     Square,
     Trash2,
     TriangleAlert,
+    UniText,
     UsersRound,
     Volume2,
     VolumeX,
@@ -146,7 +146,6 @@ impl IconId {
             Self::ScanEye => {
                 r#"<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="1"/><path d="M18.944 12.33a1 1 0 0 0 0-.66 7.5 7.5 0 0 0-13.888 0 1 1 0 0 0 0 .66 7.5 7.5 0 0 0 13.888 0"/>"#
             }
-            #[cfg(windows)]
             Self::ScanText => {
                 r#"<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8h8"/><path d="M7 12h10"/><path d="M7 16h6"/>"#
             }
@@ -166,6 +165,9 @@ impl IconId {
             }
             Self::TriangleAlert => {
                 r#"<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>"#
+            }
+            Self::UniText => {
+                r#"<path d="M4 17V7a3.5 3.5 0 0 1 3.5-3.5H17.5"/><rect x="7.25" y="6.75" width="13.5" height="13.5" rx="3"/><path d="M10.5 10.5h.01M13.4 10.5h4"/><path d="M10.5 13.5h4M17.4 13.5h.01"/><path d="M10.5 16.5h.01M13.4 16.5h4"/>"#
             }
             Self::UsersRound => {
                 r#"<path d="M18 21a8 8 0 0 0-16 0"/><circle cx="10" cy="8" r="5"/><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/>"#

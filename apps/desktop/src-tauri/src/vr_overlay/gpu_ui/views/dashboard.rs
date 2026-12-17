@@ -4397,7 +4397,7 @@ pub fn render_dashboard(
                     },
                     BoxPaint::new(),
                 );
-                ui.add_icon(uhead, IconId::Monitor, 24.0, 1.9, theme.primary_ink);
+                ui.add_icon(uhead, IconId::UniText, 24.0, 1.9, theme.primary_ink);
                 ui.add_text(
                     uhead,
                     if labels.unitext_title.is_empty() {

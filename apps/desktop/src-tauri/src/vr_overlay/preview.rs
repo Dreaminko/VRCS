@@ -186,7 +186,7 @@ struct Preview {
     source: String,
     translation: String,
     advance: usize,
-    pending: [Option<(bool, Instant)>; 6],
+    pending: [Option<(bool, Instant)>; super::control_protocol::CONTROL_COUNT],
     player_pending: Option<(player_display::Action, Instant)>,
     fail_save: bool,
     tracking: bool,
@@ -209,6 +209,11 @@ impl Preview {
             "Transcribe",
             "Frame gesture",
             "Network capture",
+            "UniText",
+            "Mute sync",
+            "Translation",
+            "OCR",
+            "Vision",
         ]) {
             item.available = !live;
             item.label = label.into();
@@ -1543,6 +1548,7 @@ impl Preview {
                 controls: self.controls.clone(),
                 players: self.players.clone(),
                 ui: self.menu_ui.clone(),
+                items: vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec(),
                 hold_progress: self.hold_progress,
                 edit_mode: self
                     .layout_edit

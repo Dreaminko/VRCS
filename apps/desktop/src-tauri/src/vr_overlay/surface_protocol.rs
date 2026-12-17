@@ -144,6 +144,7 @@ pub enum SurfaceView {
         controls: ControlSnapshot,
         players: super::player_display::View,
         ui: super::wrist_menu::Ui,
+        items: Vec<vrcs_core::WristMenuItemId>,
         hold_progress: Option<f32>,
         edit_mode: Option<EditSurfaceOverlay>,
     },
@@ -289,6 +290,7 @@ impl SurfaceView {
                     controls: a,
                     players: ap,
                     ui: au,
+                    items: ai,
                     edit_mode: ae,
                     ..
                 },
@@ -296,12 +298,14 @@ impl SurfaceView {
                     controls: b,
                     players: bp,
                     ui: bu,
+                    items: bi,
                     edit_mode: be,
                     ..
                 },
             ) => {
                 a == b
                     && au == bu
+                    && ai == bi
                     && ae == be
                     && if au.page == super::wrist_menu::Page::Home {
                         ap.labels.get("title") == bp.labels.get("title")
@@ -886,14 +890,25 @@ mod tests {
         shown.items[4].hidden = false;
         let mut hidden = shown.clone();
         hidden.items[4].hidden = true;
-        let view = |controls| SurfaceView::Menu {
+        let view = |controls, items| SurfaceView::Menu {
             players: Default::default(),
             ui: Default::default(),
             controls,
+            items,
             hold_progress: None,
             edit_mode: None,
         };
-        assert!(view(shown.clone()).same_layout(&view(shown.clone())));
-        assert!(!view(shown).same_layout(&view(hidden)));
+        let defaults = vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec();
+        assert!(
+            view(shown.clone(), defaults.clone())
+                .same_layout(&view(shown.clone(), defaults.clone()))
+        );
+        assert!(
+            !view(shown.clone(), defaults.clone()).same_layout(&view(hidden, defaults.clone()))
+        );
+        assert!(
+            !view(shown.clone(), defaults)
+                .same_layout(&view(shown, vec![vrcs_core::WristMenuItemId::Wrist]))
+        );
     }
 }
