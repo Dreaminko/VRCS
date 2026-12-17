@@ -69,6 +69,33 @@ export const VR_OVERLAY_APPEARANCE_RANGES = {
   },
 } as const;
 
+export const VR_OVERLAY_WRIST_MENU_OPACITY_RANGE = {
+  min: 0.1,
+  max: 1,
+  step: 0.05,
+  coarseStep: 0.1,
+} as const;
+
+export function adjustVrOverlayWristMenuOpacity(
+  settings: Settings,
+  direction: number,
+  coarse = false,
+): Settings {
+  if (![-1, 1].includes(direction)) return settings;
+  const current = settings.vr_overlay.wrist_menu.opacity ?? DEFAULT_VR_OVERLAY_WRIST_MENU_SETTINGS.opacity;
+  if (typeof current !== "number" || !Number.isFinite(current)) return settings;
+  const step = coarse
+    ? VR_OVERLAY_WRIST_MENU_OPACITY_RANGE.coarseStep
+    : VR_OVERLAY_WRIST_MENU_OPACITY_RANGE.step;
+  const clamped = Math.min(
+    VR_OVERLAY_WRIST_MENU_OPACITY_RANGE.max,
+    Math.max(VR_OVERLAY_WRIST_MENU_OPACITY_RANGE.min, current + direction * step),
+  );
+  const value = Math.round(clamped * 100) / 100;
+  if (value === current) return settings;
+  return patchVrOverlayWristMenu(settings, { opacity: value });
+}
+
 function adjustVrOverlayField(
   settings: Settings,
   kind: VrOverlayDisplayKind,

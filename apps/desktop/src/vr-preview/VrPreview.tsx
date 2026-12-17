@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Hand, Layers3, RotateCcw, StepForward } from "lucide-react";
+import type { VrOverlayWristMenuItemId } from "../integrations/types";
+import {
+  ALL_WRIST_MENU_ITEMS,
+  DEFAULT_WRIST_MENU_ITEMS,
+  MAX_WRIST_MENU_ITEMS,
+  insertWristMenuItem,
+  removeWristMenuItem,
+} from "../settings/vr-overlay-settings";
 import { DropdownField } from "../shared/ui/DropdownField";
 import { texturePoint } from "./coordinates";
 import { previewQueue, type PreviewOperation } from "./queue";
+import "../styles/components/dropdown.css";
 import "./preview.css";
 
 interface Info {
@@ -32,6 +41,9 @@ interface Info {
   menu_pointer: boolean;
   can_scroll: boolean;
   closed: boolean;
+  menu_items: VrOverlayWristMenuItemId[];
+  menu_opacity: number;
+  menu_openxr_settings: boolean;
 }
 
 const panels = [
@@ -62,6 +74,32 @@ const scenes = [
   ["unavailable", "不可用"],
   ["error", "错误"],
   ["timeout", "超时"],
+];
+
+const wristMenuLabels: Record<VrOverlayWristMenuItemId, string> = {
+  wrist: "手腕对话",
+  headset: "面前字幕",
+  osc: "OSC",
+  ocr_gesture: "框选手势",
+  players: "采集管理",
+  network_capture: "网络捕获",
+  capture: "转录",
+  settings: "VR 设置",
+  unitext: "UniText",
+  osc_mute_sync: "静音同步",
+  translation: "自动翻译",
+  ocr: "VR OCR",
+  vision: "视觉问答",
+  layout_edit: "编辑布局",
+};
+
+const wristMenuPresets: ReadonlyArray<{ label: string; items: VrOverlayWristMenuItemId[] }> = [
+  { label: "默认 (8)", items: [...DEFAULT_WRIST_MENU_ITEMS] },
+  {
+    label: "新增项 (10)",
+    items: ["wrist", "headset", "osc", "unitext", "osc_mute_sync", "translation", "ocr", "vision", "layout_edit", "capture"],
+  },
+  { label: "精简 (4)", items: ["wrist", "headset", "players", "capture"] },
 ];
 
 export function VrPreview() {
@@ -263,6 +301,7 @@ export function VrPreview() {
             value={String(info?.panel ?? 0)}
             options={(info?.panels ?? panels).map((label, i) => ({ label: panels[i] ?? label, value: String(i) }))}
             disabled={!ready}
+            floating
             onChange={(value) => {
               cancel();
               send({ type: "select", panel: Number(value) });
@@ -273,6 +312,7 @@ export function VrPreview() {
             value={info?.scene ?? "normal"}
             options={scenes.map(([value, label]) => ({ value, label }))}
             disabled={!ready}
+            floating
             onChange={(scene) => {
               cancel();
               send({ type: "scene", scene });
@@ -314,7 +354,11 @@ export function VrPreview() {
               }
             }}
           >
-            <canvas ref={canvasRef} className="vr-preview-canvas" />
+            <canvas
+              ref={canvasRef}
+              className="vr-preview-canvas"
+              style={{ opacity: info.panel === 0 && !info.edit_mode ? info.menu_opacity : 1 }}
+            />
             {info.has_pointer && info.pointer && <span
               className={info.menu_pointer ? "vr-preview-pointer is-menu" : "vr-preview-pointer"}
               aria-hidden="true"
@@ -334,6 +378,7 @@ export function VrPreview() {
             label="背景"
             value={background}
             options={[{ value: "checker", label: "透明棋盘格" }, { value: "plain", label: "纯色背景" }]}
+            floating
             onChange={setBackground}
           />
           <label className="vr-preview-check">
@@ -345,8 +390,78 @@ export function VrPreview() {
             布局编辑模式
           </label>
         </section>
+        {info?.panel === 0 && <section>
+          <h2>手腕菜单</h2>
+          <label className="vr-preview-range">
+            不透明度 {Math.round(info.menu_opacity * 100)}%
+            <input
+              type="range"
+              min="0.1"
+              max="1"
+              step="0.05"
+              value={info.menu_opacity}
+              disabled={!ready || info.live}
+              onChange={(e) => send({ type: "menu_opacity", opacity: Number(e.target.value) })}
+            />
+          </label>
+          {info.edit_mode && <small>布局编辑模式下临时以 100% 不透明度显示。</small>}
+          {!info.live ? <>
+            <label className="vr-preview-check">
+              <input
+                type="checkbox"
+                checked={info.menu_openxr_settings}
+                disabled={!ready}
+                onChange={(e) => send({ type: "menu_openxr_settings", enabled: e.target.checked })}
+              />
+              显示 OpenXR 设置按钮
+            </label>
+            <div className="vr-preview-presets">
+              {wristMenuPresets.map((preset) => (
+                <button
+                  key={preset.label}
+                  className="secondary-button"
+                  disabled={!ready}
+                  onClick={() => {
+                    cancel();
+                    send({ type: "menu_items", items: preset.items });
+                  }}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <small>菜单按钮 ({info.menu_items.length} / {MAX_WRIST_MENU_ITEMS})</small>
+            <div className="vr-preview-chips">
+              {ALL_WRIST_MENU_ITEMS.map((id) => {
+                const active = info.menu_items.includes(id);
+                const disabled = !ready || (active ? info.menu_items.length <= 1 : info.menu_items.length >= MAX_WRIST_MENU_ITEMS);
+                return <button
+                  key={id}
+                  type="button"
+                  className={active ? "vr-preview-chip is-active" : "vr-preview-chip"}
+                  aria-pressed={active}
+                  disabled={disabled}
+                  onClick={() => {
+                    cancel();
+                    const next = active ? removeWristMenuItem(info.menu_items, id) : insertWristMenuItem(info.menu_items, id);
+                    send({ type: "menu_items", items: next });
+                  }}
+                >
+                  {wristMenuLabels[id]}
+                </button>;
+              })}
+            </div>
+          </> : <>
+            <small>菜单项与不透明度由当前应用设置实时同步。</small>
+            <div className="vr-preview-chips">
+              {info.menu_items.map((id) => (
+                <span key={id} className="vr-preview-chip is-active">{wristMenuLabels[id] ?? id}</span>
+              ))}
+            </div>
+          </>}
+        </section>}
         <section>
-          <h2>{info?.panel === 5 || info?.panel === 9 ? "卡片位置" : "字幕位置"}</h2>
+          <h2>{info?.panel === 4 || info?.panel === 5 || info?.panel === 9 ? "卡片位置" : "字幕位置"}</h2>
           <div className="vr-preview-actions">
             <button className="secondary-button" disabled={!ready || info?.busy} onClick={() => send({ type: "place", mode: "wrist" })}>
               <Hand size={15} />回到手腕

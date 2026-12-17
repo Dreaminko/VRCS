@@ -971,6 +971,24 @@ mod tests {
                 )),
                 "missing ToggleWristMenu region when master_enabled={master_enabled}"
             );
+            assert!(
+                layout.regions.iter().any(|r| matches!(
+                    r.dashboard,
+                    Some(DashboardCommand::Action(
+                        DashboardAction::AdjustWristMenuOpacity { direction: -1, .. }
+                    ))
+                )),
+                "missing AdjustWristMenuOpacity(-1) region when master_enabled={master_enabled}"
+            );
+            assert!(
+                !layout.regions.iter().any(|r| matches!(
+                    r.dashboard,
+                    Some(DashboardCommand::Action(
+                        DashboardAction::AdjustWristMenuOpacity { direction: 1, .. }
+                    ))
+                )),
+                "unexpected enabled AdjustWristMenuOpacity(+1) region at 100% when master_enabled={master_enabled}"
+            );
             let bindings = layout
                 .regions
                 .iter()
@@ -994,6 +1012,32 @@ mod tests {
                     region.bounds
                 );
             }
+        }
+
+        let mut mid = base;
+        mid.wrist_menu.opacity = "50%".into();
+        mid.wrist_menu.can_decrease_opacity = true;
+        mid.wrist_menu.can_increase_opacity = true;
+        let mid_state = sample_state(SurfaceView::Dashboard {
+            dark: false,
+            dashboard: Arc::new(mid),
+            ui: DashboardUi {
+                page: DashboardPage::Display,
+                ..Default::default()
+            },
+        });
+        let (mid_layout, _) = engine.render_surface(&mid_state, &mut rt, Instant::now());
+        mid_layout.validate(SurfaceId::Dashboard).unwrap();
+        for dir in [-1, 1] {
+            assert!(
+                mid_layout.regions.iter().any(|r| matches!(
+                    r.dashboard,
+                    Some(DashboardCommand::Action(
+                        DashboardAction::AdjustWristMenuOpacity { direction, .. }
+                    )) if direction == dir
+                )),
+                "missing AdjustWristMenuOpacity({dir}) region at 50%"
+            );
         }
     }
 
@@ -1270,10 +1314,17 @@ mod tests {
             hold_progress: None,
             edit_mode: None,
         });
+        let (menu_w, _) = SurfaceId::Menu.size();
+        let menu_w = menu_w as f32;
         let (single_layout, _) = engine.render_surface(&single_state, &mut rt, now);
         single_layout.validate(SurfaceId::Menu).unwrap();
         assert_eq!(single_layout.regions.len(), 1);
         assert_eq!(single_layout.regions[0].id, 3);
+        let [s_l, _, s_r, _] = single_layout.menu_bounds.unwrap();
+        let single_w = (s_r - s_l) * menu_w;
+        let single_btn_w =
+            (single_layout.regions[0].bounds[2] - single_layout.regions[0].bounds[0]) * menu_w;
+        assert!((single_btn_w - 160.0).abs() < 0.5);
 
         let eight_state = sample_state(SurfaceView::Menu {
             players: Default::default(),
@@ -1286,6 +1337,12 @@ mod tests {
         let (eight_layout, _) = engine.render_surface(&eight_state, &mut rt, now);
         eight_layout.validate(SurfaceId::Menu).unwrap();
         assert_eq!(eight_layout.regions.len(), 8);
+        let [e_l, _, e_r, _] = eight_layout.menu_bounds.unwrap();
+        let eight_w = (e_r - e_l) * menu_w;
+        let eight_btn_w =
+            (eight_layout.regions[0].bounds[2] - eight_layout.regions[0].bounds[0]) * menu_w;
+        assert!(eight_w > single_w);
+        assert!((eight_btn_w - 160.0).abs() < 0.5);
 
         let ten_state = sample_state(SurfaceView::Menu {
             players: Default::default(),
@@ -1309,6 +1366,12 @@ mod tests {
         let (ten_layout, _) = engine.render_surface(&ten_state, &mut rt, now);
         ten_layout.validate(SurfaceId::Menu).unwrap();
         assert_eq!(ten_layout.regions.len(), 10);
+        let [t_l, _, t_r, _] = ten_layout.menu_bounds.unwrap();
+        let ten_w = (t_r - t_l) * menu_w;
+        let ten_btn_w =
+            (ten_layout.regions[0].bounds[2] - ten_layout.regions[0].bounds[0]) * menu_w;
+        assert!(ten_w > eight_w);
+        assert!((ten_btn_w - 160.0).abs() < 0.5);
     }
 
     #[cfg(windows)]

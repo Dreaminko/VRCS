@@ -97,13 +97,23 @@ function pointInside(rect: DOMRect, x: number, y: number, pad = 14): boolean {
 
 export function WristMenuCustomizer({
   draft,
+  os,
   onChange,
 }: {
   draft: Settings;
+  os?: string;
   onChange: (items: VrOverlayWristMenuItemId[]) => void;
 }) {
   const { t } = useTranslation();
-  const committedItems = normalizeWristMenuItems(draft.vr_overlay.wrist_menu.items);
+  const supportsSettingsItem = os === "linux";
+  const defaultItems: VrOverlayWristMenuItemId[] = supportsSettingsItem
+    ? [...DEFAULT_WRIST_MENU_ITEMS]
+    : DEFAULT_WRIST_MENU_ITEMS.filter((id) => id !== "settings");
+  const rawCommitted = normalizeWristMenuItems(draft.vr_overlay.wrist_menu.items);
+  const filteredCommitted = supportsSettingsItem
+    ? rawCommitted
+    : rawCommitted.filter((id) => id !== "settings");
+  const committedItems = filteredCommitted.length > 0 ? filteredCommitted : defaultItems;
   const [previewItems, setPreviewItems] = useState<VrOverlayWristMenuItemId[] | null>(null);
   const [dragVisual, setDragVisual] = useState<{
     id: VrOverlayWristMenuItemId;
@@ -129,8 +139,10 @@ export function WristMenuCustomizer({
     previewRef.current = committedItems;
   }
 
-  const availableItems = ALL_WRIST_MENU_ITEMS.filter((id) => !activeItems.includes(id));
-  const isDefault = arraysEqual(activeItems, DEFAULT_WRIST_MENU_ITEMS);
+  const availableItems = ALL_WRIST_MENU_ITEMS.filter(
+    (id) => (supportsSettingsItem || id !== "settings") && !activeItems.includes(id),
+  );
+  const isDefault = arraysEqual(activeItems, defaultItems);
   const cannotRemove = activeItems.length <= 1;
   const atMax = activeItems.length >= MAX_WRIST_MENU_ITEMS;
 
@@ -441,14 +453,8 @@ export function WristMenuCustomizer({
   const ghostMeta = dragVisual ? ITEM_META_MAP.get(dragVisual.id) : null;
   const ghostHint = dragVisual ? itemHint(dragVisual.id) : null;
   const ghostActive = Boolean(dragVisual && ghostMeta && !ghostMeta.primary && !ghostHint && itemActive(dragVisual.id));
-  const [capsuleBtnSize, capsuleIconSize] =
-    activeItems.length <= 7
-      ? [44, 22]
-      : activeItems.length === 8
-        ? [42, 21]
-        : activeItems.length === 9
-          ? [40, 20]
-          : [38, 19];
+  const capsuleBtnSize = 42;
+  const capsuleIconSize = 21;
   const menuOpacity = draft.vr_overlay.wrist_menu.opacity ?? 1;
 
   return (
@@ -465,7 +471,7 @@ export function WristMenuCustomizer({
             className="secondary-button wrist-menu-compact-btn"
             type="button"
             disabled={isDefault}
-            onClick={() => commitItems([...DEFAULT_WRIST_MENU_ITEMS])}
+            onClick={() => commitItems([...defaultItems])}
           >
             <RotateCcw size={14} aria-hidden="true" />
             {t("settings.vrOverlay.restoreDefaults")}

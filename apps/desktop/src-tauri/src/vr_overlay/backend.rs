@@ -2600,7 +2600,8 @@ mod platform {
                 0
             }
             unsafe extern "C" fn width(_: u64, width: *mut f32) -> i32 {
-                unsafe { *width = 0.225 };
+                let (mw, mh) = crate::vr_overlay::surface_protocol::SurfaceId::Menu.size();
+                unsafe { *width = 0.225 * mw as f32 / mh as f32 };
                 0
             }
             unsafe extern "C" fn intersection(
@@ -2618,7 +2619,9 @@ mod platform {
                     std::array::from_fn(|i| ray.vSource.v[i] + distance * ray.vDirection.v[i]);
                 let local = std::array::from_fn(|i| point[i] - panel[i][3]);
                 // Reproduce SteamVR's square input geometry with default mouse scale.
-                let uv = [0.5 + dot(local, 0) / 0.225, 0.5 + dot(local, 1) / 0.225];
+                let (mw, mh) = crate::vr_overlay::surface_protocol::SurfaceId::Menu.size();
+                let quad_w = 0.225 * mw as f32 / mh as f32;
+                let uv = [0.5 + dot(local, 0) / quad_w, 0.5 + dot(local, 1) / quad_w];
                 unsafe {
                     (*hit).vPoint.v = point;
                     (*hit).vUVs.v = uv;
@@ -2630,13 +2633,16 @@ mod platform {
             api.GetTransformForOverlayCoordinates = Some(coordinates);
             api.GetOverlayWidthInMeters = Some(width);
             api.ComputeOverlayIntersection = Some(intersection);
+            let (mw, mh) = SurfaceId::Menu.size();
+            let (mw_f, mh_f) = (mw as f32, mh as f32);
             let layout: SurfaceLayout = serde_json::from_value(serde_json::json!({
                 "key": { "generation": 1, "revision": 1 },
-                "regions": [{ "id": 1, "bounds": [314./1280., 1072./1280., 474./1280., 1232./1280.], "circle": true, "menu": {"control": {"set_headset_enabled": true}} }],
-                "menu_bounds": [16./1280., 1032./1280., 1264./1280., 1272./1280.],
+                "regions": [{ "id": 1, "bounds": [314./mw_f, 1072./mh_f, 474./mw_f, 1232./mh_f], "circle": true, "menu": {"control": {"set_headset_enabled": true}} }],
+                "menu_bounds": [16./mw_f, 1032./mh_f, (mw_f - 16.)/mw_f, 1272./mh_f],
                 "page_count": 1
             })).unwrap();
             layout.validate(SurfaceId::Menu).unwrap();
+            let quad_w = 0.225 * mw_f / mh_f;
             for panel in [
                 super::transform::matrix(0., 0., 0., [1., 2., 3.]),
                 super::transform::matrix(-90., 0., 0., [1., 2., 3.]),
@@ -2654,10 +2660,10 @@ mod platform {
                     (20., 16., false, None),
                     (32., 128., true, None),
                 ] {
-                    let expected = [x / 1280., (y + 1024.) / 1280.];
+                    let expected = [x / mw_f, (y + 1024.) / mh_f];
                     let position: [f32; 3] = std::array::from_fn(|i| {
                         panel[i][3]
-                            + panel[i][0] * (expected[0] - 0.5) * 0.225
+                            + panel[i][0] * (expected[0] - 0.5) * quad_w
                             + panel[i][1] * (0.5 - expected[1]) * 0.225
                     });
                     let mut ray = panel;
@@ -3505,11 +3511,12 @@ impl Backend {
 pub fn menu_wrist_config(
     config: &vrcs_core::VrOverlayWristMenuConfig,
 ) -> vrcs_core::VrOverlayWristConfig {
+    let (menu_w, menu_h) = super::surface_protocol::SurfaceId::Menu.size();
     let (pitch_deg, yaw_deg, roll_deg, translation) =
         super::transform::decompose(super::transform::wrist_menu(config));
     vrcs_core::VrOverlayWristConfig {
         hand: config.hand.clone(),
-        width_m: config.width_m,
+        width_m: config.width_m * (menu_w as f32 / menu_h as f32),
         offset_x_m: translation[0],
         offset_y_m: translation[1],
         offset_z_m: translation[2],
@@ -3523,6 +3530,7 @@ pub fn menu_wrist_config(
 #[cfg(all(test, windows))]
 #[test]
 fn expanded_menu_keeps_quick_buttons_at_the_original_wrist_anchor() {
+    let (menu_w, menu_h) = super::surface_protocol::SurfaceId::Menu.size();
     for hand in ["left", "right"] {
         let config = menu_wrist_config(&vrcs_core::VrOverlayWristMenuConfig {
             hand: hand.into(),
@@ -3530,9 +3538,10 @@ fn expanded_menu_keeps_quick_buttons_at_the_original_wrist_anchor() {
         });
         assert_eq!(config.hand, hand);
         assert_eq!(config.pitch_deg, -90.0);
-        assert!((config.width_m / 1280.0 - 0.18 / 1024.0).abs() < 0.000001);
+        assert!((config.width_m / menu_w as f32 - 0.18 / 1024.0).abs() < 0.000001);
         // Overlay -Y maps to controller +Z at pitch -90 degrees.
-        let capsule_z = config.offset_z_m + (1152.0 - 640.0) * config.width_m / 1280.0;
+        let height_m = config.width_m * menu_h as f32 / menu_w as f32;
+        let capsule_z = config.offset_z_m + (1152.0 - 640.0) * height_m / menu_h as f32;
         assert!((capsule_z - 0.18).abs() < 0.000001);
         assert!((config.offset_y_m - 0.06).abs() < 0.000001);
     }

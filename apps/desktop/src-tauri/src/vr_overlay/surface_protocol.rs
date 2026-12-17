@@ -60,7 +60,7 @@ impl SurfaceId {
     }
     pub fn size(self) -> (u32, u32) {
         match self {
-            Self::Menu => (1280, 1280),
+            Self::Menu => (1920, 1280),
             Self::Dialogue => (768, 768),
             Self::Reader => (1024, 1024),
             Self::PlayerAudio => (1024, 1024),
@@ -636,7 +636,7 @@ mod tests {
             key,
             regions: vec![Region {
                 id: 0,
-                bounds: [0., 0., 0.2, 0.2],
+                bounds: [0., 0., 256. / 1920., 256. / 1280.],
                 circle: true,
                 dashboard: None,
                 menu: Some(crate::vr_overlay::wrist_menu::Command::Control(
@@ -653,11 +653,11 @@ mod tests {
 
     #[test]
     fn expanded_menu_keeps_capsule_and_panel_hits_separate() {
-        assert_eq!(SurfaceId::Menu.size(), (1280, 1280));
+        assert_eq!(SurfaceId::Menu.size(), (1920, 1280));
         let value: SurfaceLayout = serde_json::from_value(serde_json::json!({
             "key": {"generation": 1, "revision": 1},
             "regions": [
-                {"id": 4, "bounds": [0.6, 0.84, 0.725, 0.965], "circle": true, "menu": {"page": "players"}},
+                {"id": 4, "bounds": [0.6, 0.84, 0.6 + 160. / 1920., 0.84 + 160. / 1280.], "circle": true, "menu": {"page": "players"}},
                 {"id": 17, "bounds": [0.1, 0.3, 0.4, 0.4], "menu": {"display": {"show_all_tracks": null}}}
             ],
             "menu_bounds": [0.0125, 0.80625, 0.9875, 0.99375],
@@ -684,13 +684,13 @@ mod tests {
         layout.regions[0].menu = Some(wrist_menu::Command::Page(wrist_menu::Page::Players));
         layout.regions.push(Region {
             id: 30,
-            bounds: [0.3, 0., 0.5, 0.2],
+            bounds: [0.3, 0., 0.3 + 256. / 1920., 256. / 1280.],
             circle: true,
             dashboard: None,
             menu: Some(gesture.clone()),
         });
         assert!(layout.validate(SurfaceId::Menu).is_ok());
-        assert_eq!(layout.hit([0.4, 0.1]), Some(30));
+        assert_eq!(layout.hit([0.3 + 128. / 1920., 128. / 1280.]), Some(30));
         assert_eq!(layout.menu_command(30), Some(gesture.clone()));
         assert_eq!(
             layout.menu_command(4),
@@ -750,7 +750,7 @@ mod tests {
         let network = ControlAction::SetNetworkCaptureRunning(true);
         layout.regions[0] = Region {
             id: network.region_id(),
-            bounds: [0.6, 0.84, 0.725, 0.965],
+            bounds: [0.6, 0.84, 0.6 + 160. / 1920., 0.84 + 160. / 1280.],
             circle: true,
             dashboard: None,
             menu: Some(Command::Control(network)),

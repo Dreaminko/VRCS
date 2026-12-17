@@ -65,20 +65,50 @@ pub enum Scene {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Operation {
     Refresh,
-    Select { panel: u32 },
-    Scene { scene: Scene },
-    Pointer { input: Input },
+    Select {
+        panel: u32,
+    },
+    Scene {
+        scene: Scene,
+    },
+    Pointer {
+        input: Input,
+    },
     Cancel,
     Advance,
     Reset,
-    Dark { enabled: bool },
-    SaveFailure { enabled: bool },
-    Tracking { available: bool },
+    Dark {
+        enabled: bool,
+    },
+    SaveFailure {
+        enabled: bool,
+    },
+    Tracking {
+        available: bool,
+    },
     OriginChanged,
-    Place { mode: Mode },
-    Text { source: String, translation: String },
-    Scroll { delta: f32 },
-    EditMode { enabled: bool },
+    Place {
+        mode: Mode,
+    },
+    Text {
+        source: String,
+        translation: String,
+    },
+    Scroll {
+        delta: f32,
+    },
+    EditMode {
+        enabled: bool,
+    },
+    MenuItems {
+        items: Vec<vrcs_core::WristMenuItemId>,
+    },
+    MenuOpacity {
+        opacity: f32,
+    },
+    MenuOpenxrSettings {
+        enabled: bool,
+    },
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -119,6 +149,9 @@ pub struct Info {
     menu_pointer: bool,
     can_scroll: bool,
     closed: bool,
+    menu_items: Vec<vrcs_core::WristMenuItemId>,
+    menu_opacity: f32,
+    menu_openxr_settings: bool,
 }
 
 #[cfg(windows)]
@@ -139,7 +172,7 @@ enum Effect {
     Placement(Request),
 }
 
-struct VisionPreviewDrag {
+struct ReaderPreviewDrag {
     relative: Pose,
     pose: Pose,
 }
@@ -178,9 +211,16 @@ struct Preview {
     edit_config: VrOverlayConfig,
     edit_pending_commit: Option<(u64, Instant)>,
     reader: ocr_wrist::Reader,
+    reader_world_anchored: bool,
+    reader_follow_view: bool,
+    reader_pose: Option<Pose>,
+    reader_drag: Option<ReaderPreviewDrag>,
     vision: View,
     vision_pose: Option<Pose>,
-    vision_drag: Option<VisionPreviewDrag>,
+    vision_drag: Option<ReaderPreviewDrag>,
+    menu_items: Vec<vrcs_core::WristMenuItemId>,
+    menu_opacity: f32,
+    menu_openxr_settings: bool,
     page_count: usize,
     closed: bool,
     source: String,
@@ -229,6 +269,8 @@ impl Preview {
             ("followView", "Follow view"),
             ("controlBusy", "Working"),
             ("waitingContent", "Enabled, waiting for content"),
+            ("settings", "Settings"),
+            ("layoutEdit", "Layout edit"),
         ]
         .into_iter()
         .map(|(k, v)| (k.into(), v.into()))
@@ -237,6 +279,19 @@ impl Preview {
         controls.items[4].effective = view.ocr.gesture;
         controls.items[4].hidden = !view.ocr_available && !view.vision_available;
         controls.items[5].hidden = !view.network_capture.visible;
+        controls.items[6].requested = view.unitext.enabled;
+        controls.items[6].effective = view.unitext.enabled;
+        controls.items[7].requested = view.osc.mute_sync;
+        controls.items[7].effective = view.osc.mute_sync;
+        let auto_tl = view.language.mode.value != "source_only";
+        controls.items[8].requested = auto_tl;
+        controls.items[8].effective = auto_tl;
+        controls.items[9].requested = view.ocr.enabled;
+        controls.items[9].effective = view.ocr.enabled;
+        controls.items[9].hidden = !view.ocr_available;
+        controls.items[10].requested = view.vision.enabled;
+        controls.items[10].effective = view.vision.enabled;
+        controls.items[10].hidden = !view.vision_available;
         let mut dashboard = DashboardState::new();
         dashboard.update_view(&view);
         dashboard.set_interactive(true);
@@ -250,6 +305,8 @@ impl Preview {
         edit_config.wrist.width_m = 0.32;
         edit_config.wrist_menu.enabled = true;
         edit_config.wrist_menu.width_m = 0.28;
+        edit_config.wrist_menu.items = vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec();
+        edit_config.wrist_menu.opacity = 1.0;
         let mut preview = Self {
             session: 0,
             live,
@@ -282,6 +339,10 @@ impl Preview {
             edit_config,
             edit_pending_commit: None,
             reader: Default::default(),
+            reader_world_anchored: true,
+            reader_follow_view: false,
+            reader_pose: Some(dialogue::in_front(head_pose())),
+            reader_drag: None,
             vision: View {
                 mode: ViewMode::Vision,
                 source: "What does this panel show?".into(),
@@ -302,6 +363,9 @@ impl Preview {
             },
             vision_pose: Some(dialogue::in_front(head_pose())),
             vision_drag: None,
+            menu_items: vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec(),
+            menu_opacity: 1.0,
+            menu_openxr_settings: false,
             page_count: 1,
             closed: false,
             source: "Welcome to VRCS.\n欢迎使用 VRCS。".into(),
@@ -335,7 +399,29 @@ impl Preview {
         let (width, height) = self.surface_dimensions();
         let edit_mode = self.layout_edit.is_active()
             || self.layout_edit.phase == EditPhase::WaitingForDashboardClose;
-        let (mode, follow_view, dragging, pose) = if matches!(self.panel, 5 | 9) {
+        let (mode, follow_view, dragging, pose) = if self.panel == 4 {
+            let mode = if self.reader_world_anchored {
+                Mode::World
+            } else {
+                Mode::Wrist
+            };
+            let pose = self
+                .reader_drag
+                .as_ref()
+                .map(|d| d.pose)
+                .or_else(|| {
+                    self.reader_world_anchored
+                        .then_some(self.reader_pose)
+                        .flatten()
+                })
+                .or_else(|| self.tracking.then(wrist_pose));
+            (
+                mode,
+                self.reader_world_anchored && self.reader_follow_view,
+                self.reader_drag.is_some(),
+                pose,
+            )
+        } else if matches!(self.panel, 5 | 9) {
             let mode = if self.vision.world_anchored {
                 Mode::World
             } else {
@@ -405,6 +491,9 @@ impl Preview {
             can_scroll: matches!(self.panel, 2 | 4 | 5 | 9 | 14)
                 || (self.panel == 1 && self.view.player_audio_notice.is_some()),
             closed: self.closed,
+            menu_items: self.menu_items.clone(),
+            menu_opacity: self.menu_opacity,
+            menu_openxr_settings: self.menu_openxr_settings,
         }
     }
 
@@ -417,6 +506,7 @@ impl Preview {
             .expect("vr placement lock")
             .cancel_drag();
         self.layout_edit.cancel_grab();
+        self.reader_drag = None;
         self.vision_drag = None;
         self.hover = None;
         self.pressed = None;
@@ -462,6 +552,10 @@ impl Preview {
             sample_blocks(scene == Scene::Long)
         };
         self.reader.sync(1, &blocks);
+        self.reader_world_anchored = true;
+        self.reader_follow_view = false;
+        self.reader_pose = Some(dialogue::in_front(head_pose()));
+        self.reader_drag = None;
         self.vision.page = 0;
         self.vision.pinned = false;
         self.vision.world_anchored = true;
@@ -620,6 +714,10 @@ impl Preview {
                     .expect("vr placement lock")
                     .reset_tracking();
                 self.layout_edit.cancel_grab();
+                self.reader_world_anchored = false;
+                self.reader_follow_view = false;
+                self.reader_pose = None;
+                self.reader_drag = None;
                 self.vision.world_anchored = false;
                 self.vision.follow_view = false;
                 self.vision_pose = None;
@@ -631,9 +729,25 @@ impl Preview {
                     "Synthetic tracking origin reset; previous world pose discarded".into();
             }
             Operation::Place { mode } => {
-                if matches!(self.panel, 5 | 9) {
+                if matches!(self.panel, 4 | 5 | 9) {
                     if !self.tracking {
                         self.last_action = "Synthetic tracking is unavailable".into();
+                    } else if self.panel == 4 {
+                        self.reader_drag = None;
+                        match mode {
+                            Mode::Wrist => {
+                                self.reader_world_anchored = false;
+                                self.reader_follow_view = false;
+                                self.reader_pose = None;
+                                self.last_action = "OCR card attached to wrist".into();
+                            }
+                            Mode::World => {
+                                self.reader_world_anchored = true;
+                                self.reader_pose = Some(dialogue::in_front(head_pose()));
+                                self.last_action = "OCR card anchored in world space".into();
+                            }
+                        }
+                        self.layout_changed();
                     } else {
                         self.vision_drag = None;
                         match mode {
@@ -682,6 +796,69 @@ impl Preview {
                     self.edit_pending_commit = None;
                     self.last_action = "Layout edit mode disabled".into();
                 }
+                self.layout_changed();
+            }
+            Operation::MenuItems { items } => {
+                if self.live {
+                    return Err(
+                        "Wrist menu customization is synced from real settings in live mode".into(),
+                    );
+                }
+                let mut next = Vec::with_capacity(vrcs_core::MAX_WRIST_MENU_ITEMS);
+                for id in items {
+                    if !next.contains(&id) {
+                        next.push(id);
+                        if next.len() >= vrcs_core::MAX_WRIST_MENU_ITEMS {
+                            break;
+                        }
+                    }
+                }
+                if next.is_empty() {
+                    return Err("Wrist menu requires at least one item".into());
+                }
+                self.menu_items = next.clone();
+                self.edit_config.wrist_menu.items = next;
+                if !self
+                    .menu_items
+                    .contains(&vrcs_core::WristMenuItemId::Players)
+                    && self.menu_ui.page != wrist_menu::Page::Home
+                {
+                    self.menu_ui.page = wrist_menu::Page::Home;
+                }
+                self.last_action =
+                    format!("Wrist menu items updated ({} items)", self.menu_items.len());
+                self.layout_changed();
+            }
+            Operation::MenuOpacity { opacity } => {
+                if self.live {
+                    return Err(
+                        "Wrist menu opacity is synced from real settings in live mode".into(),
+                    );
+                }
+                if !opacity.is_finite() {
+                    return Err("Invalid wrist menu opacity".into());
+                }
+                let clamped = opacity.clamp(0.1, 1.0);
+                self.menu_opacity = clamped;
+                self.edit_config.wrist_menu.opacity = clamped;
+                set_view_wrist_menu_opacity(&mut self.view, (clamped * 100.0).round() as i32);
+                self.last_action = format!(
+                    "Wrist menu opacity set to {}%",
+                    (clamped * 100.0).round() as u32
+                );
+                self.dirty = true;
+            }
+            Operation::MenuOpenxrSettings { enabled } => {
+                if self.live {
+                    return Err("OpenXR settings toggle is only available in mock mode".into());
+                }
+                self.menu_openxr_settings = enabled;
+                self.last_action = if enabled {
+                    "Wrist menu OpenXR settings button shown"
+                } else {
+                    "Wrist menu OpenXR settings button hidden"
+                }
+                .into();
                 self.layout_changed();
             }
         }
@@ -738,6 +915,7 @@ impl Preview {
                 .expect("vr placement lock")
                 .dragging()
                 .is_some())
+            || (self.panel == 4 && self.reader_drag.is_some())
             || (matches!(self.panel, 5 | 9) && self.vision_drag.is_some())
             || ((self.panel == 13 || self.layout_edit.is_active())
                 && self.layout_edit.grabbing_target().is_some());
@@ -869,6 +1047,12 @@ impl Preview {
             if self.panel == 2 && !edit_routing && p.dragging().is_some() {
                 p.drag(1, controller, None, 0.0, 0.0);
             }
+        }
+        if self.panel == 4
+            && let Some(drag) = &mut self.reader_drag
+        {
+            drag.pose = transform::compose(controller, drag.relative);
+            self.dirty = true;
         }
         if matches!(self.panel, 5 | 9)
             && let Some(drag) = &mut self.vision_drag
@@ -1018,6 +1202,20 @@ impl Preview {
                             Some(wrist_menu::Command::Display(action)) => {
                                 effects.push(Effect::PlayerDisplay(action))
                             }
+                            Some(wrist_menu::Command::LayoutEdit) => {
+                                self.menu_ui.page = wrist_menu::Page::Home;
+                                self.layout_edit
+                                    .enter(&self.edit_config, false, Some(head_pose()));
+                                self.layout_edit.selected = Some(EditTarget::WristMenu);
+                                self.last_action =
+                                    "Layout edit mode enabled from wrist menu".into();
+                                self.layout_changed();
+                            }
+                            Some(wrist_menu::Command::Dashboard) => {
+                                self.last_action =
+                                    "OpenXR settings toggle requested from wrist menu".into();
+                                self.dirty = true;
+                            }
                             Some(command) if self.menu_ui.apply(&command, &self.players) => {
                                 self.layout_changed()
                             }
@@ -1079,22 +1277,37 @@ impl Preview {
                     }
                 }
                 4 | 5 | 9 => match event.kind {
-                    Kind::Grab
-                        if matches!(self.panel, 5 | 9)
-                            && event.hit.region == READER_DRAG_REGION =>
-                    {
-                        let panel = self.vision_pose.unwrap_or_else(wrist_pose);
-                        self.vision_drag = Some(VisionPreviewDrag {
-                            relative: transform::compose(transform::inverse(controller), panel),
-                            pose: panel,
-                        });
-                        self.pressed = Some(READER_DRAG_REGION);
-                        self.last_action = "Synthetic vision card: dragging".into();
+                    Kind::Grab if event.hit.region == READER_DRAG_REGION => {
+                        if self.panel == 4 {
+                            let panel = self.reader_pose.unwrap_or_else(wrist_pose);
+                            self.reader_drag = Some(ReaderPreviewDrag {
+                                relative: transform::compose(transform::inverse(controller), panel),
+                                pose: panel,
+                            });
+                            self.pressed = Some(READER_DRAG_REGION);
+                            self.last_action = "Synthetic OCR card: dragging".into();
+                        } else {
+                            let panel = self.vision_pose.unwrap_or_else(wrist_pose);
+                            self.vision_drag = Some(ReaderPreviewDrag {
+                                relative: transform::compose(transform::inverse(controller), panel),
+                                pose: panel,
+                            });
+                            self.pressed = Some(READER_DRAG_REGION);
+                            self.last_action = "Synthetic vision card: dragging".into();
+                        }
                         self.dirty = true;
                     }
-                    Kind::Release if matches!(self.panel, 5 | 9) => {
+                    Kind::Release => {
                         self.pressed = None;
-                        if let Some(drag) = self.vision_drag.take() {
+                        if self.panel == 4 {
+                            if let Some(drag) = self.reader_drag.take() {
+                                self.reader_pose = Some(drag.pose);
+                                self.reader_world_anchored = true;
+                                self.last_action =
+                                    "Synthetic OCR card: anchored in world space".into();
+                                self.layout_changed();
+                            }
+                        } else if let Some(drag) = self.vision_drag.take() {
                             self.vision_pose = Some(drag.pose);
                             self.vision.world_anchored = true;
                             self.last_action =
@@ -1104,6 +1317,7 @@ impl Preview {
                     }
                     Kind::Cancel => {
                         self.pressed = None;
+                        self.reader_drag = None;
                         self.vision_drag = None;
                         self.pointer.event(LaserEvent::Leave, None);
                         self.dirty = true;
@@ -1181,13 +1395,17 @@ impl Preview {
                 draft.map_or(self.edit_config.wrist.width_m, |d| d.wrist.width_m),
                 1.0,
             ),
-            EditTarget::WristMenu => (
-                self.layout_edit.wrist_menu_world_pose(wrist_pose()),
-                draft.map_or(self.edit_config.wrist_menu.width_m, |d| {
-                    d.wrist_menu.width_m
-                }),
-                1.0,
-            ),
+            EditTarget::WristMenu => {
+                let (mw, mh) = SurfaceId::Menu.size();
+                let aspect = mw as f32 / mh as f32;
+                (
+                    self.layout_edit.wrist_menu_world_pose(wrist_pose()),
+                    draft.map_or(self.edit_config.wrist_menu.width_m, |d| {
+                        d.wrist_menu.width_m
+                    }) * aspect,
+                    aspect,
+                )
+            }
         }
     }
 
@@ -1248,6 +1466,18 @@ impl Preview {
 
     fn reader_action(&mut self, action: Action) {
         if self.panel == 4 {
+            match action {
+                Action::AnchorWrist => {
+                    self.reader_drag = None;
+                    self.reader_world_anchored = false;
+                    self.reader_follow_view = false;
+                    self.reader_pose = None;
+                }
+                Action::ToggleFollowView if self.reader_world_anchored => {
+                    self.reader_follow_view = !self.reader_follow_view;
+                }
+                _ => {}
+            }
             self.reader.act(action, self.page_count);
         } else {
             match action {
@@ -1404,9 +1634,34 @@ impl Preview {
                     self.view.error = Some("Synthetic save failed".into());
                     self.view.save_state = DashboardSaveState::Error;
                 } else {
+                    let is_wrist_menu_opacity =
+                        matches!(action, DashboardAction::AdjustWristMenuOpacity { .. });
                     apply_dashboard(&mut self.view, action);
+                    if is_wrist_menu_opacity {
+                        let pct = self
+                            .view
+                            .wrist_menu
+                            .opacity
+                            .trim_end_matches('%')
+                            .parse::<f32>()
+                            .unwrap_or(100.0);
+                        let clamped = (pct / 100.0).clamp(0.1, 1.0);
+                        self.menu_opacity = clamped;
+                        self.edit_config.wrist_menu.opacity = clamped;
+                    }
                     self.view.error = None;
                     self.view.save_state = DashboardSaveState::Saved;
+                    let synced = [
+                        (6usize, self.view.unitext.enabled),
+                        (7, self.view.osc.mute_sync),
+                        (8, self.view.language.mode.value != "source_only"),
+                        (9, self.view.ocr.enabled),
+                        (10, self.view.vision.enabled),
+                    ];
+                    for (idx, val) in synced {
+                        self.controls.items[idx].requested = val;
+                        self.controls.items[idx].effective = val;
+                    }
                 }
                 self.dashboard.update_view(&self.view);
             }
@@ -1451,6 +1706,43 @@ impl Preview {
         placement.sync_mode(Mode::from_config(&self.view.wrist.anchor_mode));
         placement.sync_follow_view(self.view.wrist.follow_view);
         Ok(())
+    }
+
+    fn sync_overlay_config(&mut self, config: &VrOverlayConfig) {
+        let mut items = Vec::with_capacity(vrcs_core::MAX_WRIST_MENU_ITEMS);
+        for &id in &config.wrist_menu.items {
+            if !items.contains(&id) {
+                items.push(id);
+                if items.len() >= vrcs_core::MAX_WRIST_MENU_ITEMS {
+                    break;
+                }
+            }
+        }
+        if items.is_empty() {
+            items = vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec();
+        }
+        let opacity = config.wrist_menu.opacity.clamp(0.1, 1.0);
+        if items != self.menu_items {
+            self.menu_items = items.clone();
+            self.edit_config.wrist_menu.items = items;
+            if !self
+                .menu_items
+                .contains(&vrcs_core::WristMenuItemId::Players)
+                && self.menu_ui.page != wrist_menu::Page::Home
+            {
+                self.menu_ui.page = wrist_menu::Page::Home;
+            }
+            if self.panel == 0 {
+                self.layout_changed();
+            } else {
+                self.dirty = true;
+            }
+        }
+        if (opacity - self.menu_opacity).abs() > f32::EPSILON {
+            self.menu_opacity = opacity;
+            self.edit_config.wrist_menu.opacity = opacity;
+            self.dirty = true;
+        }
     }
 
     fn refresh(&mut self) {
@@ -1519,6 +1811,16 @@ impl Preview {
             self.view.capture.running = self.controls.items[3].requested;
             self.view.ocr.gesture = self.controls.items[4].requested;
             self.view.network_capture.running = self.controls.items[5].requested;
+            self.view.unitext.enabled = self.controls.items[6].requested;
+            self.view.osc.mute_sync = self.controls.items[7].requested;
+            let auto_tl = self.controls.items[8].requested;
+            if auto_tl && self.view.language.mode.value == "source_only" {
+                self.view.language.mode.value = "bilingual".into();
+            } else if !auto_tl && self.view.language.mode.value != "source_only" {
+                self.view.language.mode.value = "source_only".into();
+            }
+            self.view.ocr.enabled = self.controls.items[9].requested;
+            self.view.vision.enabled = self.controls.items[10].requested;
             let placement = self.placement.lock().expect("vr placement lock");
             self.view.wrist.anchor_mode = match placement.mode() {
                 Mode::Wrist => "wrist",
@@ -1544,16 +1846,24 @@ impl Preview {
 
     fn surface_view(&self) -> Option<SurfaceView> {
         Some(match self.panel {
-            0 => SurfaceView::Menu {
-                controls: self.controls.clone(),
-                players: self.players.clone(),
-                ui: self.menu_ui.clone(),
-                items: vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec(),
-                hold_progress: self.hold_progress,
-                edit_mode: self
-                    .layout_edit
-                    .surface_overlay(EditTarget::WristMenu, &self.view.labels),
-            },
+            0 => {
+                let mut controls = self.controls.clone();
+                if !self.live && self.menu_openxr_settings {
+                    controls
+                        .labels
+                        .insert("settings_available".into(), "1".into());
+                }
+                SurfaceView::Menu {
+                    controls,
+                    players: self.players.clone(),
+                    ui: self.menu_ui.clone(),
+                    items: self.menu_items.clone(),
+                    hold_progress: self.hold_progress,
+                    edit_mode: self
+                        .layout_edit
+                        .surface_overlay(EditTarget::WristMenu, &self.view.labels),
+                }
+            }
             1 => SurfaceView::Dashboard {
                 dark: self.controls.dark,
                 dashboard: Arc::new(self.view.clone()),
@@ -1639,12 +1949,15 @@ impl Preview {
             },
             4 | 5 | 9 => {
                 let mut reader = if self.panel == 4 {
-                    self.reader.view_with_labels(
+                    let mut view = self.reader.view_with_labels(
                         super::ocr_status::OcrState::Visible,
                         false,
                         false,
                         &self.view.labels.wrist_reader,
-                    )
+                    );
+                    view.world_anchored = self.reader_world_anchored;
+                    view.follow_view = self.reader_world_anchored && self.reader_follow_view;
+                    view
                 } else {
                     self.vision.clone()
                 };
@@ -2572,8 +2885,25 @@ fn apply_dashboard(view: &mut DashboardViewModel, action: DashboardAction) {
                 view.headset.position = defaults.headset.position;
             }
         }
+        AdjustWristMenuOpacity { direction, coarse } => {
+            let current = view
+                .wrist_menu
+                .opacity
+                .trim_end_matches('%')
+                .parse::<i32>()
+                .unwrap_or(100);
+            let step = if coarse { 10 } else { 5 };
+            set_view_wrist_menu_opacity(view, current + direction * step);
+        }
         _ => {}
     }
+}
+
+fn set_view_wrist_menu_opacity(view: &mut DashboardViewModel, pct: i32) {
+    let clamped = pct.clamp(10, 100);
+    view.wrist_menu.opacity = format!("{clamped}%");
+    view.wrist_menu.can_decrease_opacity = clamped > 10;
+    view.wrist_menu.can_increase_opacity = clamped < 100;
 }
 fn step_number(value: &mut String, delta: f32, unit: &str) {
     let number = value
@@ -2609,6 +2939,22 @@ pub fn setup(app: &tauri::AppHandle, live: bool) -> Result<(), Box<dyn std::erro
         }
         preview.layout_edit.cancel();
         preview.panel = 0;
+        preview.menu_items = vec![
+            vrcs_core::WristMenuItemId::Wrist,
+            vrcs_core::WristMenuItemId::Headset,
+            vrcs_core::WristMenuItemId::Osc,
+            vrcs_core::WristMenuItemId::Unitext,
+            vrcs_core::WristMenuItemId::OscMuteSync,
+            vrcs_core::WristMenuItemId::Translation,
+            vrcs_core::WristMenuItemId::Ocr,
+            vrcs_core::WristMenuItemId::Vision,
+            vrcs_core::WristMenuItemId::LayoutEdit,
+            vrcs_core::WristMenuItemId::Settings,
+        ];
+        preview.menu_openxr_settings = true;
+        views.push((SurfaceId::Menu, preview.surface_view().unwrap()));
+        preview.menu_items = vrcs_core::DEFAULT_WRIST_MENU_ITEMS.to_vec();
+        preview.menu_openxr_settings = false;
         preview.menu_ui.apply(
             &wrist_menu::Command::Page(wrist_menu::Page::Players),
             &preview.players,
@@ -2735,6 +3081,9 @@ pub fn vr_preview_update(
         p.sync_control_views(controls, players);
         if let Some(view) = manager.preview_view() {
             p.sync_dashboard_view(view)?;
+        }
+        if let Some(config) = manager.preview_config() {
+            p.sync_overlay_config(&config);
         }
         expected
     } else {
@@ -3194,14 +3543,23 @@ mod tests {
         let mut p = mock();
         p.render().unwrap();
         let btn0 = region_center(&p, 0);
+        let layout = p.layout.as_ref().unwrap();
+        let [ml, mt, _, mb] = layout.menu_bounds.unwrap();
+        let b0 = layout.regions.iter().find(|r| r.id == 0).unwrap().bounds;
+        let b1 = layout.regions.iter().find(|r| r.id == 1).unwrap().bounds;
+        let b0_left = b0[0];
+        let gap_01 = [(b0[2] + b1[0]) * 0.5, (mt + mb) * 0.5];
+        let cap_left_bg = [(ml + b0_left) * 0.5, (mt + mb) * 0.5];
+        let outer_corner = [ml + 0.005, mt + 0.005];
+        let left_margin = [ml * 0.5, (mt + mb) * 0.5];
         for (point, visible, hit) in [
             (btn0, true, true),
-            ([640. / 1280., 1152. / 1280.], true, false),
+            (gap_01, true, false),
             ([640. / 1280., 1260. / 1280.], true, false),
             ([640. / 1280., 1044. / 1280.], true, false),
-            ([52. / 1280., 1120. / 1280.], true, false),
-            ([26. / 1280., 1048. / 1280.], false, false),
-            ([12. / 1280., 1152. / 1280.], false, false),
+            (cap_left_bg, true, false),
+            (outer_corner, false, false),
+            (left_margin, false, false),
             ([640. / 1280., 640. / 1280.], false, false),
         ] {
             let idle = input(&p, point, 0);
@@ -3748,5 +4106,164 @@ mod tests {
             apply(&mut p, Operation::Pointer { input: sample });
         }
         assert!(p.info().closed);
+    }
+
+    #[test]
+    fn wrist_menu_customization_renders_new_actions_and_triggers_layout_edit() {
+        use vrcs_core::WristMenuItemId;
+
+        let mut p = mock();
+        let custom_items = vec![
+            WristMenuItemId::Wrist,
+            WristMenuItemId::Headset,
+            WristMenuItemId::Osc,
+            WristMenuItemId::Unitext,
+            WristMenuItemId::OscMuteSync,
+            WristMenuItemId::Translation,
+            WristMenuItemId::Ocr,
+            WristMenuItemId::Vision,
+            WristMenuItemId::LayoutEdit,
+            WristMenuItemId::Settings,
+        ];
+        apply(
+            &mut p,
+            Operation::MenuItems {
+                items: custom_items.clone(),
+            },
+        );
+        apply(&mut p, Operation::MenuOpenxrSettings { enabled: true });
+        assert_eq!(p.info().menu_items, custom_items);
+        assert!(p.info().menu_openxr_settings);
+
+        let regions = &p.layout.as_ref().unwrap().regions;
+        for id in [0u8, 1, 2, 56, 57, 58, 59, 61, 62, 31] {
+            assert!(
+                regions.iter().any(|r| r.id == id),
+                "missing custom wrist menu region {id}"
+            );
+        }
+
+        let layout_edit_pt = region_center(&p, 62);
+        for buttons in [0, 1, 0] {
+            let sample = input(&p, layout_edit_pt, buttons);
+            apply(&mut p, Operation::Pointer { input: sample });
+        }
+        assert!(p.info().edit_mode);
+        assert_eq!(p.layout_edit.selected, Some(EditTarget::WristMenu));
+
+        apply(&mut p, Operation::EditMode { enabled: false });
+        apply(
+            &mut p,
+            Operation::MenuItems {
+                items: vec![WristMenuItemId::Players, WristMenuItemId::Capture],
+            },
+        );
+        let players_pt = region_center(&p, 4);
+        for buttons in [0, 1, 0] {
+            let sample = input(&p, players_pt, buttons);
+            apply(&mut p, Operation::Pointer { input: sample });
+        }
+        assert_eq!(p.menu_ui.page, wrist_menu::Page::Players);
+
+        apply(
+            &mut p,
+            Operation::MenuItems {
+                items: vec![WristMenuItemId::Capture],
+            },
+        );
+        assert_eq!(p.menu_ui.page, wrist_menu::Page::Home);
+    }
+
+    #[test]
+    fn wrist_menu_opacity_and_live_config_sync() {
+        use vrcs_core::WristMenuItemId;
+
+        let mut p = mock();
+        apply(&mut p, Operation::MenuOpacity { opacity: 0.45 });
+        assert!((p.info().menu_opacity - 0.45).abs() < 1e-4);
+        assert_eq!(p.view.wrist_menu.opacity, "45%");
+        assert!(p.view.wrist_menu.can_decrease_opacity);
+        assert!(p.view.wrist_menu.can_increase_opacity);
+
+        p.apply_mock(Effect::Dashboard(DashboardAction::AdjustWristMenuOpacity {
+            direction: 1,
+            coarse: true,
+        }));
+        assert!((p.info().menu_opacity - 0.55).abs() < 1e-4);
+        assert_eq!(p.view.wrist_menu.opacity, "55%");
+
+        apply(&mut p, Operation::MenuOpacity { opacity: 0.01 });
+        assert!((p.info().menu_opacity - 0.1).abs() < 1e-4);
+        assert_eq!(p.view.wrist_menu.opacity, "10%");
+        assert!(!p.view.wrist_menu.can_decrease_opacity);
+        assert!(p.view.wrist_menu.can_increase_opacity);
+        assert!(
+            p.update(Operation::MenuOpacity { opacity: f32::NAN })
+                .is_err()
+        );
+
+        let mut live = Preview::new(true, Arc::new(Mutex::new(Placement::default())));
+        assert!(
+            live.update(Operation::MenuItems {
+                items: vec![WristMenuItemId::Capture],
+            })
+            .is_err()
+        );
+        assert!(
+            live.update(Operation::MenuOpacity { opacity: 0.5 })
+                .is_err()
+        );
+        assert!(
+            live.update(Operation::MenuOpenxrSettings { enabled: true })
+                .is_err()
+        );
+
+        let mut cfg = VrOverlayConfig::default();
+        cfg.wrist_menu.items = vec![WristMenuItemId::Unitext, WristMenuItemId::Capture];
+        cfg.wrist_menu.opacity = 0.65;
+        live.sync_overlay_config(&cfg);
+        assert_eq!(
+            live.info().menu_items,
+            vec![WristMenuItemId::Unitext, WristMenuItemId::Capture]
+        );
+        assert!((live.info().menu_opacity - 0.65).abs() < 1e-4);
+    }
+
+    #[test]
+    fn ocr_reader_supports_world_drag_wrist_anchor_and_follow_view() {
+        let mut p = mock();
+        apply(&mut p, Operation::Select { panel: 4 });
+        assert_eq!(p.info().mode, Mode::World);
+        assert!(!p.info().follow_view);
+
+        let follow_pt = region_center(&p, 10);
+        for buttons in [0, 1, 0] {
+            let sample = input(&p, follow_pt, buttons);
+            apply(&mut p, Operation::Pointer { input: sample });
+        }
+        assert!(p.info().follow_view);
+
+        let wrist_pt = region_center(&p, 9);
+        for buttons in [0, 1, 0] {
+            let sample = input(&p, wrist_pt, buttons);
+            apply(&mut p, Operation::Pointer { input: sample });
+        }
+        assert_eq!(p.info().mode, Mode::Wrist);
+        assert!(!p.info().follow_view);
+
+        let drag_pt = region_center(&p, READER_DRAG_REGION);
+        let drag_idle = input(&p, drag_pt, 0);
+        apply(&mut p, Operation::Pointer { input: drag_idle });
+        let drag_down = input(&p, drag_pt, 2);
+        apply(&mut p, Operation::Pointer { input: drag_down });
+        assert!(p.info().dragging);
+        let mut moved = input(&p, [0.75, 0.3], 2);
+        moved.depth = 1.6;
+        apply(&mut p, Operation::Pointer { input: moved });
+        moved.buttons = 0;
+        apply(&mut p, Operation::Pointer { input: moved });
+        assert!(!p.info().dragging);
+        assert_eq!(p.info().mode, Mode::World);
+        assert_ne!(p.info().pose, Some(wrist_pose()));
     }
 }

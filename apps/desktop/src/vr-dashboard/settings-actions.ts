@@ -32,6 +32,7 @@ import {
   patchVrOverlayWrist,
   adjustVrOverlayPosition,
   adjustVrOverlayAppearance,
+  adjustVrOverlayWristMenuOpacity,
   resetVrOverlayPosition,
   type VrOverlayAppearanceField,
   type VrOverlayDisplayKind,
@@ -86,6 +87,7 @@ export type VrDashboardAction =
   | { delete_language_preset: string }
   | { adjust_display_position: { kind: VrOverlayDisplayKind; field: VrOverlayPositionField; direction: number; coarse?: boolean } }
   | { adjust_display_appearance: { kind: VrOverlayDisplayKind; field: VrOverlayAppearanceField; direction: number; coarse?: boolean } }
+  | { adjust_wrist_menu_opacity: { direction: number; coarse?: boolean } }
   | { reset_display_position: VrOverlayDisplayKind };
 
 const TRANSLATION_MODES: Settings["translation"]["mode"][] = ["disabled", "manual", "automatic"];
@@ -199,6 +201,10 @@ export function applyVrDashboardAction(
     if ("adjust_display_appearance" in action) {
       const { kind, field, direction, coarse } = action.adjust_display_appearance;
       return adjustVrOverlayAppearance(settings, kind, field, direction, Boolean(coarse));
+    }
+    if ("adjust_wrist_menu_opacity" in action) {
+      const { direction, coarse } = action.adjust_wrist_menu_opacity;
+      return adjustVrOverlayWristMenuOpacity(settings, direction, Boolean(coarse));
     }
     if ("reset_display_position" in action) return resetVrOverlayPosition(settings, action.reset_display_position);
     if ("save_language_preset" in action) return saveLanguagePreset(settings, action.save_language_preset);

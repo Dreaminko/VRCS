@@ -3309,8 +3309,8 @@ pub fn render_dashboard(
                         padding: Rect {
                             left: length(20.0),
                             right: length(20.0),
-                            top: length(10.0),
-                            bottom: length(10.0),
+                            top: length(8.0),
+                            bottom: length(8.0),
                         },
                         ..Default::default()
                     },
@@ -3343,6 +3343,104 @@ pub fn render_dashboard(
                     },
                     single_line_style(22.0, 600, theme.text, Align::Left),
                 );
+                let wm_opacity = ui.add_box(
+                    wm_card,
+                    Style {
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::CENTER,
+                        flex_shrink: 0.0,
+                        gap: Size {
+                            width: length(8.0),
+                            height: length(0.0),
+                        },
+                        padding: Rect {
+                            left: length(14.0),
+                            right: length(6.0),
+                            top: length(4.0),
+                            bottom: length(4.0),
+                        },
+                        ..Default::default()
+                    },
+                    BoxPaint::new()
+                        .bg(theme.surface_subtle)
+                        .border(1.0, theme.border)
+                        .radius(14.0)
+                        .tap_opacity(if view.wrist_menu.enabled { 1.0 } else { 0.68 }),
+                );
+                ui.add_text(
+                    wm_opacity,
+                    if labels.opacity.is_empty() {
+                        "Opacity"
+                    } else {
+                        &labels.opacity
+                    },
+                    Style::default(),
+                    single_line_style(18.0, 400, theme.text_secondary, Align::Left),
+                );
+                let (wmdb, wmdfg) = add_btn(
+                    ui,
+                    wm_opacity,
+                    DashboardCommand::Action(DashboardAction::AdjustWristMenuOpacity {
+                        direction: -1,
+                        coarse: false,
+                    }),
+                    Style {
+                        size: Size {
+                            width: length(38.0),
+                            height: length(38.0),
+                        },
+                        align_items: AlignItems::CENTER,
+                        justify_content: JustifyContent::CENTER,
+                        ..Default::default()
+                    },
+                    BtnOpts {
+                        icon: true,
+                        disabled: !view.wrist_menu.can_decrease_opacity,
+                        ..Default::default()
+                    },
+                    &mut region_seq,
+                );
+                ui.add_icon(wmdb, IconId::Minus, 20.0, 1.9, wmdfg);
+                ui.add_text(
+                    wm_opacity,
+                    if view.wrist_menu.opacity.is_empty() {
+                        "100%"
+                    } else {
+                        &view.wrist_menu.opacity
+                    },
+                    Style {
+                        min_size: Size {
+                            width: length(58.0),
+                            height: auto(),
+                        },
+                        ..Default::default()
+                    },
+                    single_line_style(18.0, 600, theme.text, Align::Center),
+                );
+                let (wmub, wmufg) = add_btn(
+                    ui,
+                    wm_opacity,
+                    DashboardCommand::Action(DashboardAction::AdjustWristMenuOpacity {
+                        direction: 1,
+                        coarse: false,
+                    }),
+                    Style {
+                        size: Size {
+                            width: length(38.0),
+                            height: length(38.0),
+                        },
+                        align_items: AlignItems::CENTER,
+                        justify_content: JustifyContent::CENTER,
+                        ..Default::default()
+                    },
+                    BtnOpts {
+                        icon: true,
+                        disabled: !view.wrist_menu.can_increase_opacity,
+                        ..Default::default()
+                    },
+                    &mut region_seq,
+                );
+                ui.add_icon(wmub, IconId::Plus, 20.0, 1.9, wmufg);
                 add_toggle_row(
                     ui,
                     wm_card,

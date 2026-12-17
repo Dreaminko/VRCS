@@ -1,4 +1,4 @@
-//! Wrist menu capsule & PlayerDisplayMenu (`1280x1280`).
+//! Wrist menu capsule & PlayerDisplayMenu (`1920x1280`).
 
 use std::time::Instant;
 
@@ -85,15 +85,16 @@ pub fn render_menu(
         })
         .collect();
 
-    let (btn_size, icon_size) = match visible.len() {
-        0..=7 => (160.0, 80.0),
-        8 => (140.0, 70.0),
-        9 => (124.0, 62.0),
-        _ => (112.0, 56.0),
+    let (btn_size, icon_size) = (160.0_f32, 80.0_f32);
+    let gap = 12.0_f32;
+    let side_pad = 40.0_f32;
+    let max_w = if edit_mode.is_some() {
+        w as f32 - 52.0
+    } else {
+        w as f32 - 32.0
     };
-    let max_w = if edit_mode.is_some() { 1228.0 } else { 1248.0 };
     let count = visible.len().max(1) as f32;
-    let capsule_w = (count * btn_size + (count - 1.0) * 12.0 + 80.0).clamp(240.0, max_w);
+    let capsule_w = (count * btn_size + (count - 1.0) * gap + side_pad * 2.0).clamp(240.0, max_w);
     let capsule_left = ((w as f32 - capsule_w) * 0.5).round();
 
     // Bottom forearm capsule (`bottom: 8, height: 240`, centered horizontally).
@@ -118,10 +119,14 @@ pub fn render_menu(
             },
             flex_direction: FlexDirection::Row,
             align_items: AlignItems::CENTER,
-            justify_content: JustifyContent::SPACE_AROUND,
+            justify_content: JustifyContent::CENTER,
+            gap: Size {
+                width: length(gap),
+                height: length(0.0),
+            },
             padding: Rect {
-                left: length(16.0),
-                right: length(16.0),
+                left: length(side_pad),
+                right: length(side_pad),
                 top: length(16.0),
                 bottom: length(16.0),
             },
@@ -508,14 +513,15 @@ fn build_player_display_panel(
     }
     let locked = !view.available;
 
+    let side_inset = ((surface_size(SurfaceId::Menu).0 as f32 - 1248.0) * 0.5).max(16.0);
     let panel = ui.add_box(
         root,
         Style {
             position: Position::Absolute,
             inset: Rect {
-                left: length(16.0),
+                left: length(side_inset),
                 top: length(16.0),
-                right: length(16.0),
+                right: length(side_inset),
                 bottom: length(272.0),
             },
             flex_direction: FlexDirection::Column,
@@ -1944,9 +1950,10 @@ fn build_rule_slider_card(
         && state.pressed == Some(slider_id)
         && let Some([px, _]) = state.pointer
     {
-        // Card inner width = 1280 - 32(panel) - 40(panel pad) - 48(card pad) = 1160; track width = 1120 (`calc(100% - 40px)`).
-        let track_left = (1280.0 - 1120.0) * 0.5;
-        let fraction = ((px * 1280.0 - track_left) / 1120.0).clamp(0.0, 1.0) as f64;
+        // Card inner width = 1248 - 40(panel pad) - 48(card pad) = 1160; track width = 1120 (`calc(100% - 40px)`).
+        let surface_w = surface_size(SurfaceId::Menu).0 as f32;
+        let track_left = (surface_w - 1120.0) * 0.5;
+        let fraction = ((px * surface_w - track_left) / 1120.0).clamp(0.0, 1.0) as f64;
         let raw = slider_command.min + fraction * (slider_command.max - slider_command.min);
         let q = slider_command.min
             + ((raw - slider_command.min) / slider_command.step).round() * slider_command.step;

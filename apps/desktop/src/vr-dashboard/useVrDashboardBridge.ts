@@ -12,8 +12,10 @@ import { supportsTranslation } from "../providers/api-profile-purpose";
 import { applyModelDefaults, resolveModelSelection, translationModelSelection } from "../settings/model-selection";
 import { supportsVision } from "../settings/vision-settings";
 import {
+  DEFAULT_VR_OVERLAY_WRIST_MENU_SETTINGS,
   VR_OVERLAY_APPEARANCE_RANGES,
   VR_OVERLAY_POSITION_RANGES,
+  VR_OVERLAY_WRIST_MENU_OPACITY_RANGE,
   type VrOverlayAppearanceField,
   type VrOverlayDisplayKind,
   type VrOverlayPositionField,
@@ -424,7 +426,15 @@ export function useVrDashboardBridge(
         position: positionFields("wrist"),
         appearance: appearanceFields("wrist"),
       },
-      wrist_menu: { enabled: overlay.wrist_menu.enabled },
+      wrist_menu: (() => {
+        const wristMenuOpacity = overlay.wrist_menu.opacity ?? DEFAULT_VR_OVERLAY_WRIST_MENU_SETTINGS.opacity ?? 1;
+        return {
+          enabled: overlay.wrist_menu.enabled,
+          opacity: `${Math.round(wristMenuOpacity * 100)}%`,
+          can_decrease_opacity: wristMenuOpacity > VR_OVERLAY_WRIST_MENU_OPACITY_RANGE.min,
+          can_increase_opacity: wristMenuOpacity < VR_OVERLAY_WRIST_MENU_OPACITY_RANGE.max,
+        };
+      })(),
       ocr: {
         enabled: settings.ocr.master_enabled && settings.ocr.enabled,
         backend: t("settings.vrOcr.localModel"),

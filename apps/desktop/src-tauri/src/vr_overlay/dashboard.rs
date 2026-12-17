@@ -388,9 +388,30 @@ pub struct DashboardAppearanceField {
     pub can_increase: bool,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+fn default_wrist_menu_opacity_label() -> String {
+    "100%".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DashboardWristMenu {
     pub enabled: bool,
+    #[serde(default = "default_wrist_menu_opacity_label")]
+    pub opacity: String,
+    #[serde(default = "available_by_default")]
+    pub can_decrease_opacity: bool,
+    #[serde(default)]
+    pub can_increase_opacity: bool,
+}
+
+impl Default for DashboardWristMenu {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            opacity: default_wrist_menu_opacity_label(),
+            can_decrease_opacity: true,
+            can_increase_opacity: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -495,6 +516,11 @@ pub enum DashboardAction {
         #[serde(default)]
         coarse: bool,
     },
+    AdjustWristMenuOpacity {
+        direction: i32,
+        #[serde(default)]
+        coarse: bool,
+    },
     ResetDisplayPosition(DisplayKind),
     RecenterDialogue,
     AttachDialogue,
@@ -556,6 +582,7 @@ impl DashboardCommand {
             Self::Action(
                 DashboardAction::AdjustDisplayPosition { .. }
                     | DashboardAction::AdjustDisplayAppearance { .. }
+                    | DashboardAction::AdjustWristMenuOpacity { .. }
                     | DashboardAction::HeadsetWidthDown
                     | DashboardAction::HeadsetWidthUp
                     | DashboardAction::HeadsetOpacityDown
@@ -815,7 +842,8 @@ impl DashboardState {
         }
         match &mut action {
             DashboardAction::AdjustDisplayPosition { coarse, .. }
-            | DashboardAction::AdjustDisplayAppearance { coarse, .. } => *coarse = true,
+            | DashboardAction::AdjustDisplayAppearance { coarse, .. }
+            | DashboardAction::AdjustWristMenuOpacity { coarse, .. } => *coarse = true,
             _ => {}
         }
         Some(action)
@@ -994,6 +1022,14 @@ impl DashboardState {
                                 _ => false,
                             }
                     })
+            }
+            AdjustWristMenuOpacity { direction, .. } => {
+                self.ui.display_editor.is_none()
+                    && match direction {
+                        -1 => view.wrist_menu.can_decrease_opacity,
+                        1 => view.wrist_menu.can_increase_opacity,
+                        _ => false,
+                    }
             }
             ResetDisplayPosition(kind) => self.ui.display_editor == Some(*kind),
             RecenterDialogue | AttachDialogue => self.ui.display_editor == Some(DisplayKind::Wrist),
@@ -1546,5 +1582,70 @@ mod tests {
             pointer_from_openvr(100., 200., DASHBOARD_HEIGHT),
             (100., 700.)
         );
+    }
+
+    #[test]
+    fn wrist_menu_opacity_action_encodes_gates_and_repeats() {
+        let mut state = DashboardState::new();
+        let mut view = view();
+
+        let dec = DashboardAction::AdjustWristMenuOpacity {
+            direction: -1,
+            coarse: false,
+        };
+        assert_eq!(
+            serde_json::to_value(&dec).unwrap(),
+            serde_json::json!({
+                "adjust_wrist_menu_opacity": { "direction": -1, "coarse": false }
+            })
+        );
+
+        // Default view has opacity = 100%, can_decrease = true, can_increase = false.
+        assert_eq!(action(&mut state, &view, dec.clone()), Some(dec.clone()));
+        assert_eq!(
+            action(
+                &mut state,
+                &view,
+                DashboardAction::AdjustWristMenuOpacity {
+                    direction: 1,
+                    coarse: false,
+                }
+            ),
+            None
+        );
+
+        // Invalid direction is rejected.
+        assert_eq!(
+            action(
+                &mut state,
+                &view,
+                DashboardAction::AdjustWristMenuOpacity {
+                    direction: 2,
+                    coarse: false,
+                }
+            ),
+            None
+        );
+
+        // At mid-range both directions are allowed and repeat upgrades coarse=true.
+        view.wrist_menu.opacity = "55%".into();
+        view.wrist_menu.can_decrease_opacity = true;
+        view.wrist_menu.can_increase_opacity = true;
+        let cmd = DashboardCommand::Action(DashboardAction::AdjustWristMenuOpacity {
+            direction: 1,
+            coarse: false,
+        });
+        assert!(cmd.is_repeatable());
+        assert_eq!(
+            state.activate_repeat(cmd, &view),
+            Some(DashboardAction::AdjustWristMenuOpacity {
+                direction: 1,
+                coarse: true,
+            })
+        );
+
+        // Rejected when display position editor is open.
+        state.activate(DashboardCommand::Position(DisplayKind::Headset), &view);
+        assert_eq!(action(&mut state, &view, dec), None);
     }
 }

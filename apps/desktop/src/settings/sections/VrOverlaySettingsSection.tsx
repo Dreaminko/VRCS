@@ -439,6 +439,7 @@ export function VrOverlaySettingsSection({
           </div>
           <WristMenuCustomizer
             draft={draft}
+            os={os}
             onChange={(items) => applySettings((current) => patchVrOverlayWristMenu(current, { items }))}
           />
         </SettingsDisclosure>

@@ -1496,7 +1496,7 @@ mod tests {
             },
             regions: vec![surface_protocol::Region {
                 id: 0,
-                bounds: [0.4375, 0.8375, 0.5625, 0.9625],
+                bounds: [0.5 - 80. / 1920., 0.8375, 0.5 + 80. / 1920., 0.9625],
                 circle: true,
                 dashboard: None,
                 menu: Some(wrist_menu::Command::Control(

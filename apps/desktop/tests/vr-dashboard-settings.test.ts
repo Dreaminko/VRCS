@@ -471,3 +471,45 @@ test("dashboard actions cannot reactivate unavailable modules", () => {
   }
   assert.notEqual(applyVrDashboardAction(disabledModules, "toggle_headset"), disabledModules);
 });
+
+test("dashboard wrist menu opacity action steps, clamps, and preserves unrelated settings", () => {
+  const fineDown = applyVrDashboardAction(settings, { adjust_wrist_menu_opacity: { direction: -1 } });
+  assert.equal(fineDown.vr_overlay.wrist_menu.opacity, 0.95);
+  assert.equal(fineDown.vr_overlay.wrist_menu.hand, settings.vr_overlay.wrist_menu.hand);
+  assert.equal(fineDown.vr_overlay.wrist_menu.items, settings.vr_overlay.wrist_menu.items);
+  assert.equal(fineDown.vr_overlay.headset, settings.vr_overlay.headset);
+  assert.equal(fineDown.vr_overlay.wrist, settings.vr_overlay.wrist);
+
+  const coarseDown = applyVrDashboardAction(fineDown, { adjust_wrist_menu_opacity: { direction: -1, coarse: true } });
+  assert.equal(coarseDown.vr_overlay.wrist_menu.opacity, 0.85);
+
+  const fineUp = applyVrDashboardAction(coarseDown, { adjust_wrist_menu_opacity: { direction: 1 } });
+  assert.equal(fineUp.vr_overlay.wrist_menu.opacity, 0.9);
+
+  const coarseUp = applyVrDashboardAction(fineUp, { adjust_wrist_menu_opacity: { direction: 1, coarse: true } });
+  assert.equal(coarseUp.vr_overlay.wrist_menu.opacity, 1);
+
+  // Boundary clamping and no-op reference equality at min/max and invalid directions.
+  assert.equal(applyVrDashboardAction(settings, { adjust_wrist_menu_opacity: { direction: 1 } }), settings);
+  const atMin = {
+    ...settings,
+    vr_overlay: {
+      ...settings.vr_overlay,
+      wrist_menu: { ...settings.vr_overlay.wrist_menu, opacity: 0.1 },
+    },
+  };
+  assert.equal(applyVrDashboardAction(atMin, { adjust_wrist_menu_opacity: { direction: -1 } }), atMin);
+  const nearMin = {
+    ...settings,
+    vr_overlay: {
+      ...settings.vr_overlay,
+      wrist_menu: { ...settings.vr_overlay.wrist_menu, opacity: 0.15 },
+    },
+  };
+  assert.equal(
+    applyVrDashboardAction(nearMin, { adjust_wrist_menu_opacity: { direction: -1, coarse: true } }).vr_overlay.wrist_menu.opacity,
+    0.1,
+  );
+  assert.equal(applyVrDashboardAction(fineDown, { adjust_wrist_menu_opacity: { direction: 0 } }), fineDown);
+  assert.equal(applyVrDashboardAction(fineDown, { adjust_wrist_menu_opacity: { direction: 2 } }), fineDown);
+});

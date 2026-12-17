@@ -234,6 +234,12 @@ impl Manager {
     pub(super) fn preview_view(&self) -> Option<DashboardViewModel> {
         lock_unpoisoned(&self.latest_dashboard).as_deref().cloned()
     }
+    #[cfg(all(windows, debug_assertions, feature = "vr-preview"))]
+    pub(super) fn preview_config(&self) -> Option<VrOverlayConfig> {
+        lock_unpoisoned(&self.latest_config)
+            .as_ref()
+            .map(|(overlay, _)| overlay.clone())
+    }
     pub fn revoke_controls(&self) {
         lock_unpoisoned(&self.controls).revoke();
         lock_unpoisoned(&self.placement).cancel();
@@ -288,7 +294,18 @@ impl Manager {
         vision_service: vrcs_core::vision::VisionService,
     ) -> Result<(), String> {
         #[cfg(all(windows, debug_assertions, feature = "vr-preview"))]
-        if super::preview::mode().is_some() {
+        if let Some(live) = super::preview::mode() {
+            if live {
+                self.stop();
+                *lock_unpoisoned(&self.latest_config) = Some(config.borrow().clone());
+                let latest_config = self.latest_config.clone();
+                let config_bridge = tauri::async_runtime::spawn(async move {
+                    while config.changed().await.is_ok() {
+                        *lock_unpoisoned(&latest_config) = Some(config.borrow().clone());
+                    }
+                });
+                *lock_unpoisoned(&self.bridges) = vec![config_bridge];
+            }
             return Ok(());
         }
         tracing::info!("Starting VR Overlay manager");

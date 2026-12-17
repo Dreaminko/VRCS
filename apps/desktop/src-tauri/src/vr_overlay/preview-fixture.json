@@ -187,9 +187,17 @@
   },
   "enabled": true,
   "wrist_menu": {
-    "enabled": true
+    "enabled": true,
+    "opacity": "100%",
+    "can_decrease_opacity": true,
+    "can_increase_opacity": false
   },
   "capture": {
+    "running": false,
+    "available": true
+  },
+  "network_capture": {
+    "visible": true,
     "running": false,
     "available": true
   },
