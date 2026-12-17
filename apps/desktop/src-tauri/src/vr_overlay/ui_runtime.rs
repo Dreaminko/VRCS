@@ -1426,6 +1426,7 @@ impl UiRuntime {
         if let Some(request) = save {
             dispatch_placement(app, view.owner_epoch, &self.placement, request);
         }
+        let mut menu_ui_changed = false;
         if let Some(action) = action {
             match action {
                 wrist_menu::Command::Control(action) => super::runtime::dispatch_control(
@@ -1448,16 +1449,18 @@ impl UiRuntime {
                 }
                 wrist_menu::Command::LayoutEdit => {
                     self.menu_ui.page = wrist_menu::Page::Home;
+                    menu_ui_changed = true;
                     super::runtime::lock_unpoisoned(&self.layout_edit)
                         .enter(config, dashboard, head);
                 }
                 wrist_menu::Command::EditResize => {}
                 navigation => {
-                    self.menu_ui.apply(&navigation, players);
+                    menu_ui_changed = self.menu_ui.apply(&navigation, players);
                 }
             }
         }
-        let panel_open = menu_panel_view.is_some();
+        let panel_visible =
+            !edit_active && self.menu_visible && self.menu_ui.page != wrist_menu::Page::Home;
         let result = (|| -> Result<(), String> {
             let ready = if self.menu_visible && (business || edit_active) {
                 let mut frame = menu_view.take().expect("menu_view built above");
@@ -1493,7 +1496,19 @@ impl UiRuntime {
                 false
             };
             let ready = ready && (self.menu_fade.active() || self.menu_surface.current_frame(app));
-            let panel_ready = if let Some(frame) = menu_panel_view.take() {
+            let panel_ready = if panel_visible
+                && (business || menu_ui_changed || self.menu_panel_frame.is_none())
+            {
+                let frame = if !menu_ui_changed {
+                    menu_panel_view.take()
+                } else {
+                    None
+                }
+                .unwrap_or_else(|| SurfaceView::MenuPanel {
+                    dark: view.dark,
+                    players: players.clone(),
+                    ui: self.menu_ui.clone(),
+                });
                 backend.ensure_wrist_menu_panel(active_menu_cfg)?;
                 let ready = self.menu_panel_surface.present(
                     app,
@@ -1504,7 +1519,14 @@ impl UiRuntime {
                     self.menu_panel_pressed,
                 )?;
                 self.menu_panel_frame = Some(frame);
-                ready && self.menu_panel_surface.current_frame(app)
+                ready
+            } else if panel_visible {
+                self.menu_panel_surface.refresh(
+                    app,
+                    backend,
+                    OverlayKind::WristMenuPanel,
+                    Some((menu_panel_hovered, self.menu_panel_pressed, None)),
+                )?
             } else if !self.menu_visible
                 && self.menu_fade.active()
                 && self.menu_ui.page != wrist_menu::Page::Home
@@ -1514,6 +1536,8 @@ impl UiRuntime {
             } else {
                 false
             };
+            let panel_ready = panel_ready
+                && (self.menu_fade.active() || self.menu_panel_surface.current_frame(app));
             let fade = self.menu_fade.advance(self.menu_visible, ready, now);
             if ready && (edit_active || fade.factor > 0.0 || fade.animating) {
                 let menu_opacity = active_menu_cfg.opacity.clamp(0.1, 1.0);
@@ -1539,7 +1563,7 @@ impl UiRuntime {
                 self.menu_surface
                     .stop(app, Some(backend), OverlayKind::WristMenu);
             }
-            if !panel_open && (self.menu_visible || !fade.animating) {
+            if !panel_visible && (self.menu_visible || !fade.animating) {
                 self.menu_panel_surface
                     .stop(app, Some(backend), OverlayKind::WristMenuPanel);
                 self.menu_panel_frame = None;
