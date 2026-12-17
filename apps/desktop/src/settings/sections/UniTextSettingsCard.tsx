@@ -1,10 +1,11 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { ExternalLink, Monitor, Send, Trash2 } from "lucide-react";
+import { ExternalLink, Send, Trash2 } from "lucide-react";
 import { useEffect, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { integrationsApi } from "../../integrations/api";
 import type { UniTextRuntimeStatus, UniTextSettings, UniTextTier } from "../../integrations/types";
+import { UniTextIcon } from "../../shared/ui/UniTextIcon";
 import type { SaveState } from "../settings-types";
 import { PreferenceToggle, Select } from "../SettingsControls";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
@@ -133,7 +134,7 @@ export function UniTextSettingsCard({
     <section className="connections-settings-group osc-section" aria-labelledby="connections-unitext-title">
       <div className="section-heading connections-feature-heading">
         <div>
-          <Monitor size={18} />
+          <UniTextIcon size={18} aria-hidden="true" />
           <div className="connections-heading-title">
             <h3 id="connections-unitext-title">{t("settings.unitext.title")}</h3>
             <a
