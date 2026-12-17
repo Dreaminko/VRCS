@@ -8,6 +8,47 @@
 
 # Changelog
 
+## [0.5.5] - 2026-12-17
+
+#### Features & Improvements
+
+- **Customizable VR wrist menu & opacity**: Added customizable wrist menu quick-action items (1–10 actions with drag-and-drop ordering, default reset, and new toggles for **UniText**, **Mute sync**, **Auto translate**, **OCR**, **Vision**, and **Layout edit**) along with adjustable menu opacity (10%–100%) featuring live preview in desktop VR Overlay settings and direct controls in the VR Dashboard.
+- **Dedicated wrist menu panel surface**: Widened the wrist menu capsule surface, separated the expanded panel into its own overlay surface for independent layout and immediate navigation updates, and enhanced the VR Preview window with wrist menu item and opacity controls.
+- **Custom system font**: Added a **Custom font** option in System settings to search and apply installed system fonts (or a custom font family) with pre-paint persistence, instant synchronization to VR Overlay GPU text rendering, cached font enumeration, and virtualized dropdown scrolling.
+- **Player rules & scope UI**: Moved the player transcription scope switch (**Everyone** / **Allowlist only**) into the collapsible **Filter rules** menu with animated segmented controls and concise summary chips, and tightened English UI copy.
+
+#### Bug Fixes
+
+- **World transition roster cleanup**: Fixed stale player roster entries and delayed packets from departed rooms persisting across world transitions or same-instance rejoins in player audio capture.
+
+---
+
+#### 新功能与体验优化
+
+- **自定义 VR 手腕菜单与透明度**：支持自定义手腕菜单快捷操作（1–10 项，支持拖拽排序、恢复默认，以及新增 **UniText**、**静音同步**、**自动翻译**、**OCR**、**视觉问答**、**布局编辑** 等快捷开关），并在桌面端 VR 遮罩设置（支持拖动滑块实时预览）与 VR 仪表盘中新增菜单透明度调节（10%–100%）。
+- **独立手腕展开面板图层**：加宽手腕菜单胶囊表面并将展开面板拆分为独立的遮罩图层，支持界面导航即时刷新，同时在 VR 预览工具中同步增强菜单项与透明度调节。
+- **自定义系统字体**：在系统设置中新增 **自定义字体**，支持搜索并应用已安装系统字体或自定义字体名称，启动首帧即生效并实时同步至 VR 遮罩 GPU 文本渲染；同时为系统字体枚举加入缓存、按需加载与下拉列表虚拟滚动优化。
+- **说话人识别范围与规则面板优化**：将 **识别范围**（所有人 / 仅白名单）切换移入可折叠的 **筛选规则** 菜单，加入平滑分段指示器动画并精简摘要标签文案。
+
+#### 问题修复
+
+- **世界切换成员列表清理**：修复玩家音频采集在切换世界或重进同一房间实例时，已离开房间的延迟数据包与旧成员列表残留的问题。
+
+---
+
+#### 新機能と改善
+
+- **VR 手首メニューのカスタマイズと不透明度調整**: 手首メニューのクイック操作（1〜10 項目、ドラッグ並び替え、既定値リセット、および **UniText**・**ミュート同期**・**自動翻訳**・**OCR**・**ビジョン**・**レイアウト編集** のトグル追加）と不透明度設定（10%〜100%）に対応し、デスクトップ設定でのドラッグ中リアルタイムプレビューと VR ダッシュボードからの直接調整を追加しました。
+- **手首メニューパネルの専用オーバーレイ分離**: 手首メニューのカプセル面を拡張し、展開パネルを独立したオーバーレイサーフェスへ分離してナビゲーション時の即時再描画に対応するとともに、VR プレビューでのメニュー項目・不透明度操作を強化しました。
+- **カスタムシステムフォント**: システム設定に **カスタムフォント** を追加し、インストール済みフォントの検索・選択や任意のフォント名指定に対応しました。起動時の初回描画から反映され、VR オーバーレイの GPU テキスト描画にも即時同期されるほか、フォント列挙のキャッシュ・オンデマンド読み込み・仮想スクロールにも対応しています。
+- **認識範囲スイッチとルール UI の整理**: 文字起こし対象の切り替え（全員 / 許可リストのみ）を折りたたみ可能な **フィルタールール** 内へ移動し、セグメント切替アニメーションと要約チップ表示を洗練しました。
+
+#### 不具合修正
+
+- **ワールド移動時のプレイヤー一覧クリーンアップ**: プレイヤー音声キャプチャにおいて、ワールド移動や同一インスタンスへの再参加時に退出済みルームの遅延パケットや古いメンバー情報が残る不具合を修正しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.5.4...0.5.5](https://github.com/Dreaminko/VRCS/compare/0.5.4...0.5.5)
+
 ## [0.5.4] - 2026-12-15
 
 #### Features & Improvements
