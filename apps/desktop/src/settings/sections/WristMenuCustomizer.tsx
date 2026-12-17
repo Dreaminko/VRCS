@@ -14,8 +14,6 @@ import {
   Maximize2,
   MessageSquare,
   Mic,
-  Minus,
-  Plus,
   Radar,
   Radio,
   RotateCcw,
@@ -45,7 +43,7 @@ import {
 
 interface WristMenuItemMeta {
   id: VrOverlayWristMenuItemId;
-  icon: ComponentType<{ size?: number; "aria-hidden"?: boolean | "true" | "false" }>;
+  icon: ComponentType<{ size?: number; strokeWidth?: number; "aria-hidden"?: boolean | "true" | "false" }>;
   labelKey: string;
   primary?: boolean;
 }
@@ -64,7 +62,7 @@ const ITEM_CATALOG: readonly WristMenuItemMeta[] = [
   { id: "translation", icon: Languages, labelKey: "settings.vrOverlay.wristMenuItemTranslation" },
   { id: "ocr", icon: ScanText, labelKey: "settings.vrDashboard.ocr" },
   { id: "vision", icon: ScanEye, labelKey: "settings.vrDashboard.vision" },
-  { id: "layout_edit", icon: Maximize2, labelKey: "settings.vrDashboard.layoutEdit" },
+  { id: "layout_edit", icon: Maximize2, labelKey: "settings.vrDashboard.layoutEditEnter" },
 ];
 
 const ITEM_META_MAP = new Map<VrOverlayWristMenuItemId, WristMenuItemMeta>(
@@ -135,6 +133,31 @@ export function WristMenuCustomizer({
   const isDefault = arraysEqual(activeItems, DEFAULT_WRIST_MENU_ITEMS);
   const cannotRemove = activeItems.length <= 1;
   const atMax = activeItems.length >= MAX_WRIST_MENU_ITEMS;
+
+  function itemActive(id: VrOverlayWristMenuItemId): boolean {
+    switch (id) {
+      case "wrist":
+        return draft.vr_overlay.wrist.enabled;
+      case "headset":
+        return draft.vr_overlay.headset.enabled;
+      case "osc":
+        return draft.osc.enabled;
+      case "ocr_gesture":
+        return draft.ocr.hand_gesture_enabled;
+      case "unitext":
+        return draft.unitext.enabled;
+      case "osc_mute_sync":
+        return draft.osc.mute_sync_enabled;
+      case "translation":
+        return draft.translation.mode === "automatic";
+      case "ocr":
+        return draft.ocr.enabled;
+      case "vision":
+        return draft.vision.vr_enabled;
+      default:
+        return false;
+    }
+  }
 
   function itemHint(id: VrOverlayWristMenuItemId): string | null {
     if (id === "ocr_gesture" && !draft.features.ocr && !draft.features.visual_question_answering) {
@@ -389,7 +412,6 @@ export function WristMenuCustomizer({
   ) {
     if (!event.isPrimary || event.button !== 0 || dragRef.current) return;
     if (source === "pool" && committedItems.length >= MAX_WRIST_MENU_ITEMS) return;
-    if ((event.target as HTMLElement).closest("button")) return;
     dragRef.current = {
       id,
       source,
@@ -417,6 +439,17 @@ export function WristMenuCustomizer({
   }
 
   const ghostMeta = dragVisual ? ITEM_META_MAP.get(dragVisual.id) : null;
+  const ghostHint = dragVisual ? itemHint(dragVisual.id) : null;
+  const ghostActive = Boolean(dragVisual && ghostMeta && !ghostMeta.primary && !ghostHint && itemActive(dragVisual.id));
+  const [capsuleBtnSize, capsuleIconSize] =
+    activeItems.length <= 7
+      ? [44, 22]
+      : activeItems.length === 8
+        ? [42, 21]
+        : activeItems.length === 9
+          ? [40, 20]
+          : [38, 19];
+  const menuOpacity = draft.vr_overlay.wrist_menu.opacity ?? 1;
 
   return (
     <div className="wrist-menu-customizer">
@@ -445,6 +478,10 @@ export function WristMenuCustomizer({
             ref={capsuleRef}
             role="list"
             className={`wrist-menu-capsule-zone ${dragVisual ? "is-drop-ready" : ""}`}
+            style={{
+              opacity: dragVisual ? Math.max(menuOpacity, 0.85) : menuOpacity,
+              ["--wrist-capsule-btn" as string]: `${capsuleBtnSize}px`,
+            }}
             aria-label={t("settings.vrOverlay.wristMenuItems")}
           >
             {activeItems.map((id, index) => {
@@ -454,6 +491,7 @@ export function WristMenuCustomizer({
               const label = t(meta.labelKey);
               const isGhostSource = dragVisual?.id === id;
               const hint = itemHint(id);
+              const isActive = !meta.primary && !hint && itemActive(id);
               return (
                 <div
                   key={id}
@@ -461,32 +499,20 @@ export function WristMenuCustomizer({
                   tabIndex={0}
                   role="listitem"
                   aria-label={label}
-                  title={hint ? `${label} · ${hint}` : label}
+                  data-tooltip={dragVisual ? undefined : (hint ? `${label} · ${hint}` : label)}
                   className={[
                     "wrist-menu-token",
                     meta.primary ? "is-primary" : "",
+                    isActive ? "is-active" : "",
                     isGhostSource ? "is-dragging-placeholder" : "",
                     hint ? "is-muted" : "",
                   ].filter(Boolean).join(" ")}
                   onPointerDown={(e) => startPointerTracking(id, "active", e)}
                   onKeyDown={(e) => onTileKeyDown(id, index, e)}
                 >
-                  <div className="wrist-menu-circle-wrap">
-                    <span className="wrist-menu-circle">
-                      <Icon size={20} aria-hidden="true" />
-                    </span>
-                    <button
-                      type="button"
-                      className="wrist-menu-circle-badge is-remove"
-                      disabled={cannotRemove}
-                      aria-label={t("settings.vrOverlay.wristMenuRemoveItem", { label })}
-                      title={cannotRemove ? t("settings.vrOverlay.wristMenuMinOneHint") : undefined}
-                      onClick={() => commitItems(removeWristMenuItem(committedItems, id))}
-                    >
-                      <Minus size={11} aria-hidden="true" />
-                    </button>
-                  </div>
-                  <span className="wrist-menu-token-label">{label}</span>
+                  <span className="wrist-menu-circle">
+                    <Icon size={capsuleIconSize} strokeWidth={1.8} aria-hidden="true" />
+                  </span>
                 </div>
               );
             })}
@@ -510,35 +536,33 @@ export function WristMenuCustomizer({
                   const Icon = meta.icon;
                   const label = t(meta.labelKey);
                   const hint = itemHint(id);
+                  const isActive = !meta.primary && !hint && itemActive(id);
                   const isGhostSource = dragVisual?.id === id;
                   return (
                     <div
                       key={id}
-                      title={atMax ? t("settings.vrOverlay.wristMenuMaxHint") : hint ? `${label} · ${hint}` : label}
+                      role="button"
+                      tabIndex={atMax ? -1 : 0}
+                      aria-disabled={atMax || undefined}
                       className={[
                         "wrist-menu-token",
                         meta.primary ? "is-primary" : "",
+                        isActive ? "is-active" : "",
                         isGhostSource ? "is-dragging-placeholder" : "",
                         hint ? "is-muted" : "",
                         atMax ? "is-pool-disabled" : "",
                       ].filter(Boolean).join(" ")}
                       onPointerDown={(e) => startPointerTracking(id, "pool", e)}
+                      onKeyDown={(e) => {
+                        if ((e.key === "Enter" || e.key === " ") && !atMax) {
+                          e.preventDefault();
+                          commitItems(insertWristMenuItem(committedItems, id));
+                        }
+                      }}
                     >
-                      <div className="wrist-menu-circle-wrap">
-                        <span className="wrist-menu-circle">
-                          <Icon size={20} aria-hidden="true" />
-                        </span>
-                        <button
-                          type="button"
-                          className="wrist-menu-circle-badge is-add"
-                          disabled={atMax}
-                          aria-label={t("settings.vrOverlay.wristMenuAddItem", { label })}
-                          title={atMax ? t("settings.vrOverlay.wristMenuMaxHint") : undefined}
-                          onClick={() => commitItems(insertWristMenuItem(committedItems, id))}
-                        >
-                          <Plus size={11} aria-hidden="true" />
-                        </button>
-                      </div>
+                      <span className="wrist-menu-circle">
+                        <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
+                      </span>
                       <span className="wrist-menu-token-label">{label}</span>
                       {hint && <span className="wrist-menu-token-hint">{hint}</span>}
                     </div>
@@ -551,14 +575,18 @@ export function WristMenuCustomizer({
 
       {dragVisual && ghostMeta && (
         <div
-          className={`wrist-menu-drag-ghost ${ghostMeta.primary ? "is-primary" : ""}`}
+          className={[
+            "wrist-menu-drag-ghost",
+            ghostMeta.primary ? "is-primary" : "",
+            ghostActive ? "is-active" : "",
+          ].filter(Boolean).join(" ")}
           style={{
             left: `${dragVisual.x}px`,
             top: `${dragVisual.y}px`,
           }}
           aria-hidden="true"
         >
-          <ghostMeta.icon size={22} />
+          <ghostMeta.icon size={22} strokeWidth={1.8} />
         </div>
       )}
     </div>

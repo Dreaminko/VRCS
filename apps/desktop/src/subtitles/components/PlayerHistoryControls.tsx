@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Info, MessageSquare, MessageSquareOff, Volume2, VolumeX, Plus, SlidersHorizontal, UsersRound, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PlayerProximitySettings, PlayerViewPrioritySettings } from "../../capture/types";
@@ -95,15 +95,21 @@ export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth
   const distanceEnabled = proximityEnabled ?? enabled;
   const displayedRadius = proximity?.enabled ? proximity.radius_m : 0;
   const ruleChips = [
+    {
+      key: "sourceMode",
+      label: t("live.players.sourceModeShort"),
+      value: t(sourceMode === "everyone" ? "live.players.sourceModeEveryone" : "live.players.sourceModeAllowlist"),
+      active: sourceMode === "allowlist",
+    },
     proximity && {
       key: "proximity",
-      label: t("live.players.proximityRadius"),
+      label: t("live.players.proximityRadiusShort"),
       value: displayedRadius > 0 ? `${displayedRadius.toFixed(1)} m` : t("live.players.proximityOff"),
       active: displayedRadius > 0,
     },
     viewPriority && {
       key: "view",
-      label: t("live.players.viewAngle"),
+      label: t("live.players.viewAngleShort"),
       value: viewPriority.enabled ? `${Math.round(viewPriority.horizontal_fov_deg)}°` : t("live.players.proximityOff"),
       active: viewPriority.enabled,
     },
@@ -164,6 +170,21 @@ export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth
           <ChevronDown className="player-history-rules-chevron" size={15} aria-hidden="true" />
         </summary>
         <div className="player-history-rules-content">
+          <div className="player-history-rule-row">
+            <span className="player-history-rule-label">{t("live.players.sourceMode")}</span>
+            <SegmentedControl
+              className="player-history-source-mode"
+              label={t("live.players.sourceMode")}
+              value={sourceMode}
+              disabled={!onSourceMode}
+              dataAttr="data-source-mode"
+              options={[
+                { value: "everyone", label: t("live.players.sourceModeEveryone") },
+                { value: "allowlist", label: t("live.players.sourceModeAllowlist") },
+              ]}
+              onChange={(mode) => void Promise.resolve(onSourceMode?.(mode)).catch(() => undefined)}
+            />
+          </div>
           {proximity && <div className="player-history-proximity" role="group" aria-label={t("live.players.proximityRadius")}>
             <RangeField label={t("live.players.proximityRadius")} value={displayedRadius}
               min={0} max={10} step={0.5} disabled={!distanceEnabled || !onProximityChange}
@@ -208,22 +229,19 @@ export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth
         <button type="button" className="secondary-button player-history-show-all" disabled={!preferences.hiddenTracks.length}
           data-tooltip={t("live.players.showAll")} aria-label={t("live.players.showAll")}
           onClick={() => display({ show_all_tracks: null })}><X size={15} aria-hidden="true" /></button>
-        <div className="player-history-groups" role="group" aria-label={t("live.players.groups")}>
-          {(["current", "history"] as const).map((kind) => <button key={kind} type="button" data-player-group={kind}
-            className={group === kind ? "is-active" : ""} aria-pressed={group === kind} onClick={() => setGroup(kind)}>
-            {t(kind === "current" ? "live.players.current" : "live.players.historySaved")}
-            <small aria-hidden="true">{kind === "current" ? currentSpeakers.length : historySpeakers.length}</small>
-          </button>)}
-        </div>
+        <SegmentedControl
+          className="player-history-groups"
+          label={t("live.players.groups")}
+          value={group}
+          dataAttr="data-player-group"
+          options={[
+            { value: "current", label: t("live.players.current"), badge: currentSpeakers.length },
+            { value: "history", label: t("live.players.historySaved"), badge: historySpeakers.length },
+          ]}
+          onChange={setGroup}
+        />
       </div>
-      <div className="player-history-source-mode" role="group" aria-label={t("live.players.sourceMode")}>
-        {(["everyone", "allowlist"] as const).map((mode) => <button key={mode} type="button" data-source-mode={mode}
-          className={sourceMode === mode ? "is-active" : ""} aria-pressed={sourceMode === mode}
-          disabled={!onSourceMode} onClick={() => void Promise.resolve(onSourceMode?.(mode)).catch(() => undefined)}>
-          {t(mode === "everyone" ? "live.players.sourceModeEveryone" : "live.players.sourceModeAllowlist")}
-        </button>)}
-      </div>
-      <div className="player-history-list">{visibleSpeakers.map((speaker) => <PlayerRow key={speaker.id} speaker={speaker} query={query}
+      <div className="player-history-list" key={group}>{visibleSpeakers.map((speaker) => <PlayerRow key={speaker.id} speaker={speaker} query={query}
         current={currentIds.includes(speaker.id)}
         distance={playerDistances.get(speaker.id)}
         busy={busy}
@@ -248,6 +266,75 @@ export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth
       </div>}
     </div>
     </section>}
+  </div>;
+}
+
+function SegmentedControl<T extends string>({ className, label, value, disabled = false, dataAttr, options, onChange }: {
+  className: string;
+  label: string;
+  value: T;
+  disabled?: boolean;
+  dataAttr: "data-source-mode" | "data-player-group";
+  options: ReadonlyArray<{ value: T; label: string; badge?: number }>;
+  onChange: (value: T) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const buttonRefs = useRef<Partial<Record<T, HTMLButtonElement | null>>>({});
+  const hadMeasurementRef = useRef(false);
+  const [indicator, setIndicator] = useState<{ left: number; width: number; animated: boolean } | null>(null);
+  const optionKey = options.map((option) => `${option.value}:${option.label}:${option.badge ?? ""}`).join("|");
+
+  const measure = useCallback((allowAnimation: boolean) => {
+    const activeButton = buttonRefs.current[value];
+    if (!activeButton || activeButton.offsetWidth <= 0) {
+      hadMeasurementRef.current = false;
+      setIndicator((current) => (current === null ? current : null));
+      return;
+    }
+    const left = activeButton.offsetLeft;
+    const width = activeButton.offsetWidth;
+    const animated = allowAnimation && hadMeasurementRef.current;
+    hadMeasurementRef.current = true;
+    setIndicator((current) => (
+      current && current.left === left && current.width === width
+        ? current
+        : { left, width, animated }
+    ));
+  }, [value]);
+
+  useLayoutEffect(() => {
+    measure(true);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => measure(false));
+    if (containerRef.current) observer.observe(containerRef.current);
+    for (const option of options) {
+      const button = buttonRefs.current[option.value];
+      if (button) observer.observe(button);
+    }
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [measure, optionKey]);
+
+  return <div ref={containerRef} className={`${className}${indicator ? " has-indicator" : ""}`} role="group" aria-label={label}>
+    {indicator && <span
+      className={`player-history-segmented-indicator${indicator.animated ? " is-animated" : ""}`}
+      aria-hidden="true"
+      style={{ width: `${indicator.width}px`, transform: `translateX(${indicator.left}px)` }}
+    />}
+    {options.map((option) => {
+      const active = value === option.value;
+      const dataProps = dataAttr === "data-source-mode"
+        ? { "data-source-mode": option.value }
+        : { "data-player-group": option.value };
+      return <button key={option.value} type="button"
+        ref={(node) => { buttonRefs.current[option.value] = node; }}
+        {...dataProps}
+        className={active ? "is-active" : ""} aria-pressed={active} disabled={disabled}
+        onClick={() => onChange(option.value)}>
+        {option.label}
+        {option.badge !== undefined && <small aria-hidden="true">{option.badge}</small>}
+      </button>;
+    })}
   </div>;
 }
 

@@ -160,7 +160,7 @@ for (const [width,reduced] of [[1100,false],[860,false],[380,false],[1100,true]]
           const ruleChip=(index)=>rulesSummary?.querySelectorAll('.player-history-rule-chip')[index];
           const chipMatches=(chip,label,value,active)=>chip?.querySelector('span')?.textContent===label&&chip?.querySelector('strong')?.textContent===value&&chip?.classList.contains('is-active')===active;
           check(rulesDetails&&!rulesDetails.open,'spatial rules are collapsed into a unified menu by default');
-          check(rulesSummary&&rulesSummary.textContent.includes('筛选规则')&&chipMatches(ruleChip(0),'识别距离','关闭',false)&&chipMatches(ruleChip(1),'水平视角','关闭',false),'collapsed rules summary shows title and initial rule chips');
+          check(rulesSummary&&rulesSummary.textContent.includes('筛选规则')&&chipMatches(ruleChip(0),'范围','仅白名单',true)&&chipMatches(ruleChip(1),'距离','关闭',false)&&chipMatches(ruleChip(2),'角度','关闭',false),'collapsed rules summary shows title and initial rule chips');
           rulesSummary.click();
           for(const animation of rulesDetails.getAnimations({subtree:true}))animation.finish();
           await settled();
@@ -182,10 +182,10 @@ for (const [width,reduced] of [[1100,false],[860,false],[380,false],[1100,true]]
           };
           await setRadius(3);
           check(state.proximity.enabled&&radiusInput.getAttribute('aria-valuetext')==='3.0 m','a positive distance enables filtering');
-          check(chipMatches(ruleChip(0),'识别距离','3.0 m',true),'rules summary updates when recognition distance changes');
+          check(chipMatches(ruleChip(1),'距离','3.0 m',true),'rules summary updates when recognition distance changes');
           await setRadius(0);
           check(!state.proximity.enabled&&radiusInput.getAttribute('aria-valuetext')==='关闭','dragging back to zero turns filtering off');
-          check(chipMatches(ruleChip(0),'识别距离','关闭',false),'rules summary restores distance off state');
+          check(chipMatches(ruleChip(1),'距离','关闭',false),'rules summary restores distance off state');
           const viewCard=document.querySelector('.player-history-proximity[aria-label="优先处理视野内玩家（实验性）"]');
           check(viewCard&&viewCard.querySelector('.settings-toggle-row')&&viewCard.querySelector('.settings-switch-button')&&viewCard.querySelector('.range-field'),'view priority card renders its toggle and range field');
           const proximityCardRect=proximityRow.getBoundingClientRect();
@@ -205,10 +205,10 @@ for (const [width,reduced] of [[1100,false],[860,false],[380,false],[1100,true]]
           check(viewRangeInput.disabled,'view angle slider starts disabled when view priority is off');
           click(viewSwitch);
           await wait(()=>state.viewPriority.enabled&&!viewRangeInput.disabled);
-          check(chipMatches(ruleChip(1),'水平视角','120°',true),'rules summary updates when view priority is enabled');
+          check(chipMatches(ruleChip(2),'角度','120°',true),'rules summary updates when view priority is enabled');
           click(viewSwitch);
           await wait(()=>!state.viewPriority.enabled&&viewRangeInput.disabled);
-          check(chipMatches(ruleChip(1),'水平视角','关闭',false),'rules summary restores view priority off state');
+          check(chipMatches(ruleChip(2),'角度','关闭',false),'rules summary restores view priority off state');
           changeCaptureMode(false,true);
           await wait(()=>viewSwitch.disabled);
           check(!radiusInput.disabled&&viewSwitch.disabled,'chatbox-only capture keeps recognition distance enabled while disabling view priority');
@@ -393,15 +393,33 @@ for (const [width,reduced] of [[1100,false],[860,false],[380,false],[1100,true]]
           const bobSources=()=>bobRow().querySelectorAll('.player-history-source');
           check(bobRow().querySelectorAll('button').length===2,'player rows offer only Chatbox and voice controls');
           check([...bobSources()].every(button=>button.getAttribute('aria-pressed')==='true'),'players start with both sources off');
-          const modeButton=mode=>document.querySelector('.player-history-source-mode [data-source-mode="'+mode+'"]');
+          const currentRules=document.querySelector('.player-history-rules');
+          const currentRulesSummary=currentRules?.querySelector('summary');
+          const currentRuleChip=(index)=>currentRulesSummary?.querySelectorAll('.player-history-rule-chip')[index];
+          const currentChipMatches=(chip,label,value,active)=>chip?.querySelector('span')?.textContent===label&&chip?.querySelector('strong')?.textContent===value&&chip?.classList.contains('is-active')===active;
+          if(currentRules&&!currentRules.open){
+            currentRulesSummary.click();
+            for(const animation of currentRules.getAnimations({subtree:true}))animation.finish();
+            await settled();
+          }
+          const sourceModeEl=currentRules?.querySelector('.player-history-source-mode');
+          const modeButton=mode=>sourceModeEl?.querySelector('[data-source-mode="'+mode+'"]');
+          check(Boolean(sourceModeEl),'the mode switch lives inside the collapsible rules menu');
           check(modeButton('allowlist').getAttribute('aria-pressed')==='true','the panel defaults to allowlist mode');
-          check(document.querySelector('.player-history-source-mode').getAttribute('aria-label')==='玩家来源','the mode switch is labelled');
+          check(sourceModeEl.getAttribute('aria-label')==='识别范围','the mode switch is labelled');
           click(modeButton('everyone'));
           await wait(()=>modeButton('everyone').getAttribute('aria-pressed')==='true');
+          check(currentChipMatches(currentRuleChip(0),'范围','所有人',false),'rules summary updates when source mode changes to everyone');
           check([...bobSources()].every(button=>button.getAttribute('aria-pressed')==='false'),'everyone mode admits both sources');
           click(modeButton('allowlist'));
           await wait(()=>modeButton('allowlist').getAttribute('aria-pressed')==='true'&&[...bobSources()].every(button=>button.getAttribute('aria-pressed')==='true'));
+          check(currentChipMatches(currentRuleChip(0),'范围','仅白名单',true),'rules summary restores allowlist mode');
           check(state.subtitles.length===3,'switching modes keeps existing records');
+          if(currentRules?.open){
+            currentRulesSummary.click();
+            for(const animation of currentRules.getAnimations({subtree:true}))animation.finish();
+            await settled();
+          }
           await wait(()=>!bobSources()[0].disabled);
           click(bobSources()[0]);
           await wait(()=>state.overrides[bob.user_id]?.chatbox_disabled===false);
