@@ -193,7 +193,7 @@ impl SettingsChangePlan {
             return Err(self.rollback_or(state, error).await);
         }
 
-        if let Err(detail) = self.persisted_config.apply(state, &self.candidate) {
+        if let Err(detail) = self.persisted_config.apply(state, &self.candidate).await {
             let error = api_error(StatusCode::UNPROCESSABLE_ENTITY, "settings.invalid", detail);
             return Err(self.rollback_or(state, error).await);
         }
@@ -279,7 +279,7 @@ impl SettingsChangePlan {
         if let Err(error) = self.model_directory.rollback(state).await {
             errors.push(error);
         }
-        if let Err(error) = self.persisted_config.rollback(state, &self.current) {
+        if let Err(error) = self.persisted_config.rollback(state, &self.current).await {
             errors.push(error);
         }
         if self.in_memory_config_applied {
