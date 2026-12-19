@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::time::Duration;
 
-use axum::extract::ws::{Message, WebSocket};
+use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use axum::extract::{Query, State, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -27,12 +27,6 @@ struct AudioLevelFrame<'a> {
     rms_dbfs: f32,
     peak_dbfs: f32,
     speech: bool,
-}
-
-#[derive(Serialize)]
-struct ConversationCatalogFrame<'a> {
-    r#type: &'static str,
-    catalog: &'a crate::db::conversations::ConversationCatalog,
 }
 
 #[derive(Serialize)]
@@ -102,10 +96,10 @@ pub(super) async fn ws_handler(
 
 fn enqueue_text(
     outbound_tx: &mpsc::Sender<Message>,
-    payload: impl Into<String>,
+    payload: impl Into<Utf8Bytes>,
     drop_if_full: bool,
 ) -> bool {
-    match outbound_tx.try_send(Message::Text(payload.into().into())) {
+    match outbound_tx.try_send(Message::Text(payload.into())) {
         Ok(()) => true,
         Err(mpsc::error::TrySendError::Full(_)) => drop_if_full,
         Err(mpsc::error::TrySendError::Closed(_)) => false,
@@ -159,12 +153,8 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
         .await
     {
         Ok(catalog) => {
-            let payload = serde_json::to_string(&ConversationCatalogFrame {
-                r#type: "conversation_catalog",
-                catalog: &catalog,
-            })
-            .expect("conversation catalog serialization");
-            if !enqueue_text(&outbound_tx, payload, false) {
+            let frame = crate::db::conversations::CatalogBroadcast::snapshot(&catalog);
+            if !enqueue_text(&outbound_tx, frame.payload, false) {
                 writer_task.abort();
                 return;
             }
@@ -254,13 +244,8 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
             }
             catalog = catalog_receiver.recv() => {
                 match catalog {
-                    Ok(catalog) => {
-                        let payload = serde_json::to_string(&ConversationCatalogFrame {
-                            r#type: "conversation_catalog",
-                            catalog: &catalog,
-                        })
-                        .expect("conversation catalog serialization");
-                        if !enqueue_text(&outbound_tx, payload, false) {
+                    Ok(frame) => {
+                        if !enqueue_text(&outbound_tx, frame.payload, false) {
                             kicked_slow_client = true;
                             break;
                         }

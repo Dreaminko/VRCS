@@ -103,6 +103,7 @@ impl Database {
             transaction.commit()?;
             self.cached_subtitle_bytes.set(None);
             self.pending_subtitle_bytes.set(0);
+            self.history_trimmed.set(true);
             catalog_changed = true;
         }
         Ok(catalog_changed)

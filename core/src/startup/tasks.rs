@@ -392,7 +392,13 @@ async fn record_room_marker(state: &AppState, name: &str) -> crate::error::AppRe
     let catalog = state.content.conversation_catalog_tx.clone();
     let saved = server::db_call(Arc::clone(&state.content.db), move |db| {
         let saved = db.add_subtitle(&subtitle)?;
-        crate::db::conversations::publish_latest_catalog(db, &catalog);
+        if db.take_history_trimmed() {
+            crate::db::conversations::publish_latest_catalog(db, &catalog);
+        } else if let Some(conversation_id) = saved.conversation_id.as_deref() {
+            crate::db::conversations::publish_conversation_delta(db, &catalog, conversation_id);
+        } else {
+            crate::db::conversations::publish_latest_catalog(db, &catalog);
+        }
         Ok(saved)
     })
     .await?;
