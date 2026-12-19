@@ -3082,3 +3082,389 @@ async fn websocket_sends_initial_snapshot_targeted_deltas_and_resync_when_lagged
 
     handle.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn subtitle_translate_runs_targets_concurrently_and_preserves_order() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    let barrier = Arc::new(tokio::sync::Barrier::new(3));
+    let in_flight = Arc::new(AtomicUsize::new(0));
+    let max_in_flight = Arc::new(AtomicUsize::new(0));
+    let barrier_handler = Arc::clone(&barrier);
+    let in_flight_handler = Arc::clone(&in_flight);
+    let max_in_flight_handler = Arc::clone(&max_in_flight);
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream_address = listener.local_addr().unwrap();
+    let upstream = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move |axum::Json(body): axum::Json<serde_json::Value>| {
+            let barrier = Arc::clone(&barrier_handler);
+            let in_flight = Arc::clone(&in_flight_handler);
+            let max_in_flight = Arc::clone(&max_in_flight_handler);
+            async move {
+                let model = body["model"].as_str().unwrap_or_default().to_owned();
+                let active = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                max_in_flight.fetch_max(active, Ordering::SeqCst);
+                tokio::time::timeout(Duration::from_secs(2), barrier.wait())
+                    .await
+                    .expect("all three translation targets must execute concurrently");
+                let delay_ms = match model.as_str() {
+                    "target-ja" => 180,
+                    "target-ko" => 60,
+                    _ => 120,
+                };
+                tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+                in_flight.fetch_sub(1, Ordering::SeqCst);
+                axum::Json(serde_json::json!({
+                    "choices": [{ "message": { "content": format!("translated-{model}") } }]
+                }))
+            }
+        }),
+    );
+    let worker = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+
+    let directory = tempfile::tempdir().unwrap();
+    let config_path = directory.path().join("config.json");
+    let mut config = config::AppConfig::default();
+    config.audio.output.mode = "disabled".into();
+    config.audio.microphone.mode = "disabled".into();
+    config.translation.mode = "manual".into();
+    config.asr.api_profiles.push(config::ApiProfile {
+        id: "mock-translate".into(),
+        name: "Mock translate".into(),
+        provider: providers::OPENAI_COMPATIBLE_PROVIDER.into(),
+        base_url: Some(format!("http://{upstream_address}/v1")),
+        auth_mode: config::ApiAuthMode::None,
+        enabled_capabilities: vec![providers::CAPABILITY_TEXT_TRANSLATION.into()],
+        timeout_ms: 5_000,
+        ..Default::default()
+    });
+    config.translation.speaker_targets = ["ja", "ko", "fr"]
+        .into_iter()
+        .map(|lang| config::TranslationTargetConfig {
+            target_language: lang.into(),
+            use_default_model: false,
+            backend: config::TranslationBackend::Api,
+            profile_id: Some("mock-translate".into()),
+            model: format!("target-{lang}"),
+            model_by_profile: Default::default(),
+            thinking_enabled: false,
+            reasoning_control: None,
+        })
+        .collect();
+    config.translation.microphone_targets = vec![config::TranslationTargetConfig {
+        target_language: "en".into(),
+        use_default_model: false,
+        backend: config::TranslationBackend::Api,
+        profile_id: Some("mock-translate".into()),
+        model: "target-en".into(),
+        model_by_profile: Default::default(),
+        thinking_enabled: false,
+        reasoning_control: None,
+    }];
+    config::save_config(&config_path, &config).unwrap();
+
+    let handle = start_inner_with_vad_preparation(
+        CoreOptions {
+            config_path,
+            host: Some("127.0.0.1".into()),
+            port: Some(0),
+            session_token: Some("test-token".into()),
+            vad_model_path: None,
+            asr_model_dir: None,
+        },
+        false,
+        |_, _| async { Ok(()) },
+    )
+    .await
+    .unwrap();
+
+    let subtitle_id = {
+        let db = handle.state.content.db.lock().unwrap();
+        db.add_subtitle(&Subtitle {
+            id: None,
+            conversation_id: None,
+            text: "Hello world".into(),
+            speaker: None,
+            language: Some("en".into()),
+            started_at: None,
+            ended_at: None,
+            source: "speaker".into(),
+            created_at: models::now_iso8601(),
+            translations: Vec::new(),
+        })
+        .unwrap()
+        .id
+        .unwrap()
+    };
+
+    let started = Instant::now();
+    let response = crate::http_client_builder()
+        .no_proxy()
+        .build()
+        .unwrap()
+        .post(format!(
+            "http://{}/api/subtitles/{subtitle_id}/translation",
+            handle.address()
+        ))
+        .bearer_auth("test-token")
+        .send()
+        .await
+        .unwrap();
+    let elapsed = started.elapsed();
+
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let body: serde_json::Value = response.json().await.unwrap();
+    let translations = body["translations"].as_array().unwrap();
+    assert_eq!(translations.len(), 3);
+    assert_eq!(translations[0]["target_language"], "ja");
+    assert_eq!(translations[0]["text"], "translated-target-ja");
+    assert_eq!(translations[1]["target_language"], "ko");
+    assert_eq!(translations[1]["text"], "translated-target-ko");
+    assert_eq!(translations[2]["target_language"], "fr");
+    assert_eq!(translations[2]["text"], "translated-target-fr");
+    assert_eq!(max_in_flight.load(Ordering::SeqCst), 3);
+    assert!(
+        elapsed < Duration::from_millis(340),
+        "expected concurrent execution faster than sequential sum (360ms), took {elapsed:?}"
+    );
+
+    let persisted = handle
+        .state
+        .content
+        .db
+        .lock()
+        .unwrap()
+        .subtitle(subtitle_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(persisted.translations.len(), 3);
+    assert_eq!(persisted.translations[0].target_language, "ja");
+    assert_eq!(persisted.translations[1].target_language, "ko");
+    assert_eq!(persisted.translations[2].target_language, "fr");
+
+    handle.shutdown().await.unwrap();
+    worker.abort();
+}
+
+#[tokio::test]
+async fn subtitle_translate_handles_partial_failure_duplicates_and_all_failure() {
+    use std::time::Duration;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream_address = listener.local_addr().unwrap();
+    let upstream = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(|axum::Json(body): axum::Json<serde_json::Value>| async move {
+            let model = body["model"].as_str().unwrap_or_default().to_owned();
+            match model.as_str() {
+                "dup-first-slow" => {
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    (
+                        axum::http::StatusCode::OK,
+                        axum::Json(serde_json::json!({
+                            "choices": [{ "message": { "content": "first-slow-winner-should-lose" } }]
+                        })),
+                    )
+                }
+                "dup-second-fast" => {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                    (
+                        axum::http::StatusCode::OK,
+                        axum::Json(serde_json::json!({
+                            "choices": [{ "message": { "content": "second-fast-winner" } }]
+                        })),
+                    )
+                }
+                "ok-ko" => (
+                    axum::http::StatusCode::OK,
+                    axum::Json(serde_json::json!({
+                        "choices": [{ "message": { "content": "ko-translation" } }]
+                    })),
+                ),
+                "fail-auth-slow" => {
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    (
+                        axum::http::StatusCode::UNAUTHORIZED,
+                        axum::Json(serde_json::json!({
+                            "error": { "message": "first auth error" }
+                        })),
+                    )
+                }
+                "fail-rate-limit-fast" => {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                    (
+                        axum::http::StatusCode::TOO_MANY_REQUESTS,
+                        axum::Json(serde_json::json!({
+                            "error": { "message": "last rate limit error" }
+                        })),
+                    )
+                }
+                other => (
+                    axum::http::StatusCode::BAD_GATEWAY,
+                    axum::Json(serde_json::json!({
+                        "error": { "message": format!("unexpected model {other}") }
+                    })),
+                ),
+            }
+        }),
+    );
+    let worker = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+
+    let directory = tempfile::tempdir().unwrap();
+    let config_path = directory.path().join("config.json");
+    let mut config = config::AppConfig::default();
+    config.audio.output.mode = "disabled".into();
+    config.audio.microphone.mode = "disabled".into();
+    config.translation.mode = "manual".into();
+    config.asr.api_profiles.push(config::ApiProfile {
+        id: "mock-translate".into(),
+        name: "Mock translate".into(),
+        provider: providers::OPENAI_COMPATIBLE_PROVIDER.into(),
+        base_url: Some(format!("http://{upstream_address}/v1")),
+        auth_mode: config::ApiAuthMode::None,
+        enabled_capabilities: vec![providers::CAPABILITY_TEXT_TRANSLATION.into()],
+        timeout_ms: 5_000,
+        ..Default::default()
+    });
+    let make_target = |lang: &str, model: &str| config::TranslationTargetConfig {
+        target_language: lang.into(),
+        use_default_model: false,
+        backend: config::TranslationBackend::Api,
+        profile_id: Some("mock-translate".into()),
+        model: model.into(),
+        model_by_profile: Default::default(),
+        thinking_enabled: false,
+        reasoning_control: None,
+    };
+    // Start with valid unique targets on disk, then inject duplicate target_language in memory
+    // to exercise subtitle_translate's last-wins deduplication under concurrent execution.
+    config.translation.speaker_targets = vec![
+        make_target("ja", "dup-first-slow"),
+        make_target("fr", "fail-auth-slow"),
+        make_target("ko", "ok-ko"),
+    ];
+    // All-target failure where the first target fails after the last target.
+    config.translation.microphone_targets = vec![
+        make_target("ja", "fail-auth-slow"),
+        make_target("ko", "fail-rate-limit-fast"),
+    ];
+    config::save_config(&config_path, &config).unwrap();
+
+    let handle = start_inner_with_vad_preparation(
+        CoreOptions {
+            config_path,
+            host: Some("127.0.0.1".into()),
+            port: Some(0),
+            session_token: Some("test-token".into()),
+            vad_model_path: None,
+            asr_model_dir: None,
+        },
+        false,
+        |_, _| async { Ok(()) },
+    )
+    .await
+    .unwrap();
+
+    {
+        let mut runtime_config = handle.state.config.config.write().unwrap();
+        runtime_config.translation.speaker_targets = vec![
+            make_target("ja", "dup-first-slow"),
+            make_target("fr", "fail-auth-slow"),
+            make_target("ja", "dup-second-fast"),
+            make_target("ko", "ok-ko"),
+        ];
+    }
+
+    let (speaker_subtitle_id, mic_subtitle_id) = {
+        let db = handle.state.content.db.lock().unwrap();
+        let speaker_id = db
+            .add_subtitle(&Subtitle {
+                id: None,
+                conversation_id: None,
+                text: "Speaker line".into(),
+                speaker: None,
+                language: Some("en".into()),
+                started_at: None,
+                ended_at: None,
+                source: "speaker".into(),
+                created_at: models::now_iso8601(),
+                translations: Vec::new(),
+            })
+            .unwrap()
+            .id
+            .unwrap();
+        let mic_id = db
+            .add_subtitle(&Subtitle {
+                id: None,
+                conversation_id: None,
+                text: "Microphone line".into(),
+                speaker: None,
+                language: Some("en".into()),
+                started_at: None,
+                ended_at: None,
+                source: "microphone".into(),
+                created_at: models::now_iso8601(),
+                translations: Vec::new(),
+            })
+            .unwrap()
+            .id
+            .unwrap();
+        (speaker_id, mic_id)
+    };
+
+    let client = crate::http_client_builder().no_proxy().build().unwrap();
+
+    // 1. Partial failure saves successful targets and duplicate target_language keeps the last target.
+    let partial_resp = client
+        .post(format!(
+            "http://{}/api/subtitles/{speaker_subtitle_id}/translation",
+            handle.address()
+        ))
+        .bearer_auth("test-token")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(partial_resp.status(), reqwest::StatusCode::OK);
+    let partial_body: serde_json::Value = partial_resp.json().await.unwrap();
+    let translations = partial_body["translations"].as_array().unwrap();
+    assert_eq!(translations.len(), 2);
+    assert_eq!(translations[0]["target_language"], "ja");
+    assert_eq!(translations[0]["text"], "second-fast-winner");
+    assert_eq!(translations[1]["target_language"], "ko");
+    assert_eq!(translations[1]["text"], "ko-translation");
+
+    let persisted = handle
+        .state
+        .content
+        .db
+        .lock()
+        .unwrap()
+        .subtitle(speaker_subtitle_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(persisted.translations.len(), 2);
+    assert_eq!(persisted.translations[0].target_language, "ja");
+    assert_eq!(persisted.translations[0].text, "second-fast-winner");
+    assert_eq!(persisted.translations[1].target_language, "ko");
+    assert_eq!(persisted.translations[1].text, "ko-translation");
+
+    // 2. All-target failure returns the last target error in configuration order.
+    let failed_resp = client
+        .post(format!(
+            "http://{}/api/subtitles/{mic_subtitle_id}/translation",
+            handle.address()
+        ))
+        .bearer_auth("test-token")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(failed_resp.status(), reqwest::StatusCode::TOO_MANY_REQUESTS);
+    let failed_body: serde_json::Value = failed_resp.json().await.unwrap();
+    assert_eq!(failed_body["code"], "llm.rate_limited");
+
+    handle.shutdown().await.unwrap();
+    worker.abort();
+}
