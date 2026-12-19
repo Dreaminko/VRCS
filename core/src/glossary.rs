@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -13,8 +13,9 @@ use tokio::sync::{Mutex, watch};
 use crate::config::{
     AsrConfig, GlossaryCategory, GlossaryConfig, GlossaryEntry, GlossarySource,
     MAX_EFFECTIVE_GLOSSARY_ENTRIES, MAX_STORED_GLOSSARY_ENTRIES, canonical_glossary_language_tag,
-    contains_glossary_control_marker, is_safe_glossary_id, is_safe_glossary_ip,
-    normalize_v1_glossary_entry, validate_glossary_entries, validate_glossary_source_url,
+    contains_glossary_control_marker, is_glossary_loopback_url, is_safe_glossary_id,
+    is_safe_glossary_ip, normalize_v1_glossary_entry, validate_glossary_entries,
+    validate_glossary_source_url, validate_glossary_target_url,
 };
 
 const MAX_SOURCE_BYTES: usize = 1024 * 1024;
@@ -214,14 +215,15 @@ struct LocalGlossaryFile {
     entries: Vec<GlossaryEntry>,
 }
 
-struct SafeDnsResolver;
+struct SafeDnsResolver {
+    allow_loopback: bool,
+}
 
 impl reqwest::dns::Resolve for SafeDnsResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let allow_loopback = self.allow_loopback;
         Box::pin(async move {
             let host = name.as_str().to_owned();
-            let allow_loopback = host.eq_ignore_ascii_case("localhost")
-                || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
             let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
                 .await
                 .map_err(|error| Box::new(error) as Box<dyn std::error::Error + Send + Sync>)?
@@ -242,10 +244,37 @@ impl reqwest::dns::Resolve for SafeDnsResolver {
     }
 }
 
+fn glossary_redirect_policy(allow_loopback: bool) -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 3 {
+            return attempt.error(std::io::Error::other(
+                "Glossary source exceeded maximum redirects",
+            ));
+        }
+        if let Err(detail) = validate_glossary_target_url(attempt.url(), allow_loopback) {
+            return attempt.error(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                detail,
+            ));
+        }
+        attempt.follow()
+    })
+}
+
+fn build_glossary_http_client(allow_loopback: bool) -> Result<reqwest::Client, String> {
+    crate::http_client_builder()
+        .timeout(Duration::from_secs(10))
+        .dns_resolver(Arc::new(SafeDnsResolver { allow_loopback }))
+        .redirect(glossary_redirect_policy(allow_loopback))
+        .build()
+        .map_err(|error| format!("Failed to create glossary HTTP client: {error}"))
+}
+
 pub struct GlossaryStore {
     cache_path: PathBuf,
     local_dir: PathBuf,
-    client: reqwest::Client,
+    remote_client: reqwest::Client,
+    loopback_client: reqwest::Client,
     state: RwLock<StoreState>,
     snapshot: RwLock<Arc<GlossarySnapshot>>,
     revision_tx: watch::Sender<u64>,
@@ -274,20 +303,8 @@ impl GlossaryStore {
             .unwrap_or_else(|| Path::new("."))
             .join("glossaries");
         let glossary_sources = &config.sources;
-        let client = crate::http_client_builder()
-            .timeout(Duration::from_secs(10))
-            .dns_resolver(Arc::new(SafeDnsResolver))
-            .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                if attempt.previous().len() >= 3
-                    || validate_glossary_source_url(attempt.url().as_str()).is_err()
-                {
-                    attempt.stop()
-                } else {
-                    attempt.follow()
-                }
-            }))
-            .build()
-            .map_err(|error| format!("Failed to create glossary HTTP client: {error}"))?;
+        let remote_client = build_glossary_http_client(false)?;
+        let loopback_client = build_glossary_http_client(true)?;
         let cached = load_cache(&cache_path, glossary_sources);
         let local_entries = load_all_local_entries(&local_dir, glossary_sources);
         let subscriptions: Vec<SubscriptionState> = subscription_configs(glossary_sources)
@@ -325,7 +342,8 @@ impl GlossaryStore {
         Ok(Self {
             cache_path,
             local_dir,
-            client,
+            remote_client,
+            loopback_client,
             state: RwLock::new(state),
             snapshot: RwLock::new(snapshot),
             revision_tx,
@@ -987,9 +1005,22 @@ impl GlossaryStore {
         etag: Option<&str>,
         last_modified: Option<&str>,
     ) -> Result<FetchResult, GlossaryRefreshError> {
+        let url = url.trim();
         validate_glossary_source_url(url)
             .map_err(|detail| subscription_error("glossary_subscription.invalid_url", detail))?;
-        let mut request = self.client.get(url);
+        let parsed_url = reqwest::Url::parse(url).map_err(|_| {
+            subscription_error(
+                "glossary_subscription.invalid_url",
+                "Glossary source URL is invalid",
+            )
+        })?;
+        let allow_loopback = is_glossary_loopback_url(&parsed_url);
+        let client = if allow_loopback {
+            &self.loopback_client
+        } else {
+            &self.remote_client
+        };
+        let mut request = client.get(parsed_url);
         if let Some(etag) = etag {
             request = request.header(IF_NONE_MATCH, etag);
         }
@@ -997,9 +1028,14 @@ impl GlossaryStore {
             request = request.header(IF_MODIFIED_SINCE, last_modified);
         }
         let response = request.send().await.map_err(|error| {
-            subscription_error("glossary_subscription.fetch_failed", error.to_string())
+            let code = if error.is_redirect() {
+                "glossary_subscription.invalid_redirect"
+            } else {
+                "glossary_subscription.fetch_failed"
+            };
+            subscription_error(code, error.to_string())
         })?;
-        validate_glossary_source_url(response.url().as_str()).map_err(|detail| {
+        validate_glossary_target_url(response.url(), allow_loopback).map_err(|detail| {
             subscription_error("glossary_subscription.invalid_redirect", detail)
         })?;
         if response.status() == reqwest::StatusCode::NOT_MODIFIED {
@@ -2645,5 +2681,306 @@ mod tests {
         assert_eq!(*ctx_rev.borrow(), 0);
         assert!(*status_rev.borrow() > 0);
         assert_eq!(store.statuses()[0].state, "error");
+    }
+
+    #[tokio::test]
+    async fn safe_dns_resolver_enforces_configured_allow_loopback() {
+        use reqwest::dns::Resolve;
+
+        let remote_resolver = SafeDnsResolver {
+            allow_loopback: false,
+        };
+        let loopback_resolver = SafeDnsResolver {
+            allow_loopback: true,
+        };
+
+        let localhost: reqwest::dns::Name = "localhost".parse().unwrap();
+
+        assert!(remote_resolver.resolve(localhost).await.is_err());
+        assert!(
+            remote_resolver
+                .resolve("127.0.0.1".parse().unwrap())
+                .await
+                .is_err()
+        );
+        assert!(
+            loopback_resolver
+                .resolve("127.0.0.1".parse().unwrap())
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn remote_https_subscription_blocks_loopback_redirects_and_preserves_explicit_loopback() {
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
+
+        // Self-signed ECDSA P-256 test certificate (valid 2020-2120) with SANs:
+        // DNS:remote-glossary.test, DNS:remote-hop2.test
+        const TEST_CERT_PEM: &[u8] = b"\
+-----BEGIN CERTIFICATE-----\n\
+MIIBujCCAWGgAwIBAgIBATAKBggqhkjOPQQDAjAfMR0wGwYDVQQDDBRyZW1vdGUt\n\
+Z2xvc3NhcnkudGVzdDAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAwMFow\n\
+HzEdMBsGA1UEAwwUcmVtb3RlLWdsb3NzYXJ5LnRlc3QwWTATBgcqhkjOPQIBBggq\n\
+hkjOPQMBBwNCAAQFukF3TKx9z055gwfE0RnOdxO02UuLIda3ng8jyc/daQltRmYW\n\
+EnDHo0HS+2g5rfiajw2N7fksATF9cTmANABpo4GLMIGIMA8GA1UdEwEB/wQFMAMB\n\
+Af8wDgYDVR0PAQH/BAQDAgKEMBMGA1UdJQQMMAoGCCsGAQUFBwMBMDEGA1UdEQQq\n\
+MCiCFHJlbW90ZS1nbG9zc2FyeS50ZXN0ghByZW1vdGUtaG9wMi50ZXN0MB0GA1Ud\n\
+DgQWBBQQATV8pgNHvfnh2E01P9018iLoSDAKBggqhkjOPQQDAgNHADBEAiBTcxcX\n\
+S8fKAnTrPI3J3As3AvIX59uWd4myrt8R+7IwNwIgDsyDg3pkXgMlOQf6BeisIZmt\n\
+Yed07rDB4+ft8Jodxag=\n\
+-----END CERTIFICATE-----\n";
+
+        const TEST_KEY_PEM: &[u8] = b"\
+-----BEGIN PRIVATE KEY-----\n\
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg6h4ni4EdU2fSOlvh\n\
+SE/8r1//keHYw0y0653fb3AOLxqhRANCAAQFukF3TKx9z055gwfE0RnOdxO02UuL\n\
+Ida3ng8jyc/daQltRmYWEnDHo0HS+2g5rfiajw2N7fksATF9cTmANABp\n\
+-----END PRIVATE KEY-----\n";
+
+        struct TestRemoteDnsResolver {
+            tls_addr: SocketAddr,
+            fallback: SafeDnsResolver,
+        }
+
+        impl reqwest::dns::Resolve for TestRemoteDnsResolver {
+            fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+                let host = name.as_str();
+                if host.eq_ignore_ascii_case("remote-glossary.test")
+                    || host.eq_ignore_ascii_case("remote-hop2.test")
+                {
+                    let addr = self.tls_addr;
+                    Box::pin(
+                        async move { Ok(Box::new(std::iter::once(addr)) as reqwest::dns::Addrs) },
+                    )
+                } else {
+                    self.fallback.resolve(name)
+                }
+            }
+        }
+
+        // 1. Start a local canary HTTP server that counts every request to /ssrf-canary
+        //    and also serves a valid glossary at /glossary.json for explicit loopback tests.
+        let canary_hits = Arc::new(AtomicUsize::new(0));
+        let canary_hits_handler = Arc::clone(&canary_hits);
+        let canary_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let canary_addr = canary_listener.local_addr().unwrap();
+        let canary_server = tokio::spawn(async move {
+            axum::serve(
+                canary_listener,
+                Router::new()
+                    .route(
+                        "/ssrf-canary",
+                        get(move || {
+                            let hits = Arc::clone(&canary_hits_handler);
+                            async move {
+                                hits.fetch_add(1, Ordering::SeqCst);
+                                (axum::http::StatusCode::IM_A_TEAPOT, "canary hit")
+                            }
+                        }),
+                    )
+                    .route(
+                        "/glossary.json",
+                        get(|| async {
+                            Json(json!({
+                                "version": 1,
+                                "name": "Local Loopback Glossary",
+                                "entries": [{ "source": "Udon", "target": "乌冬" }]
+                            }))
+                        }),
+                    ),
+            )
+            .await
+            .unwrap();
+        });
+
+        // 2. Start a simulated remote HTTPS server returning 302 redirects to loopback targets.
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(TEST_CERT_PEM)
+            .map(|c| c.unwrap())
+            .collect();
+        let key = PrivateKeyDer::from_pem_slice(TEST_KEY_PEM).unwrap();
+        let tls_config = Arc::new(
+            rustls::ServerConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(certs, key)
+                .unwrap(),
+        );
+        let tls_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let tls_addr = tls_listener.local_addr().unwrap();
+        let canary_port = canary_addr.port();
+        let tls_port = tls_addr.port();
+        let _tls_thread = std::thread::spawn(move || {
+            for stream in tls_listener.incoming().flatten() {
+                let tls_config = Arc::clone(&tls_config);
+                std::thread::spawn(move || {
+                    let Ok(conn) = rustls::ServerConnection::new(tls_config) else {
+                        return;
+                    };
+                    let mut tls = rustls::StreamOwned::new(conn, stream);
+                    let mut buf = [0u8; 2048];
+                    let Ok(n) = tls.read(&mut buf) else {
+                        return;
+                    };
+                    let request = String::from_utf8_lossy(&buf[..n]);
+                    let path = request
+                        .lines()
+                        .next()
+                        .and_then(|line| line.split_whitespace().nth(1))
+                        .unwrap_or("/");
+                    let response = match path {
+                        "/to-loopback-http" => format!(
+                            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{canary_port}/ssrf-canary\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        ),
+                        "/to-localhost-http" => format!(
+                            "HTTP/1.1 302 Found\r\nLocation: http://localhost:{canary_port}/ssrf-canary\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        ),
+                        "/to-loopback-https" => format!(
+                            "HTTP/1.1 302 Found\r\nLocation: https://127.0.0.1:{canary_port}/ssrf-canary\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        ),
+                        "/to-ipv6-loopback-https" => format!(
+                            "HTTP/1.1 302 Found\r\nLocation: https://[::1]:{canary_port}/ssrf-canary\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        ),
+                        "/to-ipv4-mapped-https" => format!(
+                            "HTTP/1.1 302 Found\r\nLocation: https://[::ffff:127.0.0.1]:{canary_port}/ssrf-canary\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        ),
+                        "/to-http-downgrade" => format!(
+                            "HTTP/1.1 302 Found\r\nLocation: http://remote-glossary.test:{tls_port}/ok\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        ),
+                        "/hop1" => format!(
+                            "HTTP/1.1 302 Found\r\nLocation: https://remote-hop2.test:{tls_port}/hop2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        ),
+                        "/hop2" => format!(
+                            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{canary_port}/ssrf-canary\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        ),
+                        "/ok" => {
+                            let body = r#"{"version":1,"name":"Remote HTTPS","entries":[{"source":"Shader","target":"着色器"}]}"#;
+                            format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                                body.len()
+                            )
+                        }
+                        _ => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_owned(),
+                    };
+                    let _ = tls.write_all(response.as_bytes());
+                    let _ = tls.flush();
+                });
+            }
+        });
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = GlossaryStore::new(
+            directory.path().join("cache.json"),
+            GlossaryConfig {
+                sources: vec![
+                    subscription(
+                        "ok-remote",
+                        format!("https://remote-glossary.test:{tls_port}/ok"),
+                        true,
+                    ),
+                    subscription(
+                        "to-loopback-http",
+                        format!("https://remote-glossary.test:{tls_port}/to-loopback-http"),
+                        true,
+                    ),
+                    subscription(
+                        "to-localhost-http",
+                        format!("https://remote-glossary.test:{tls_port}/to-localhost-http"),
+                        true,
+                    ),
+                    subscription(
+                        "to-loopback-https",
+                        format!("https://remote-glossary.test:{tls_port}/to-loopback-https"),
+                        true,
+                    ),
+                    subscription(
+                        "to-ipv6-loopback-https",
+                        format!("https://remote-glossary.test:{tls_port}/to-ipv6-loopback-https"),
+                        true,
+                    ),
+                    subscription(
+                        "to-ipv4-mapped-https",
+                        format!("https://remote-glossary.test:{tls_port}/to-ipv4-mapped-https"),
+                        true,
+                    ),
+                    subscription(
+                        "to-http-downgrade",
+                        format!("https://remote-glossary.test:{tls_port}/to-http-downgrade"),
+                        true,
+                    ),
+                    subscription(
+                        "multi-hop-loopback",
+                        format!("https://remote-glossary.test:{tls_port}/hop1"),
+                        true,
+                    ),
+                    subscription(
+                        "explicit-loopback",
+                        format!("http://127.0.0.1:{canary_port}/glossary.json"),
+                        true,
+                    ),
+                ],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        // Replace only the remote client's TLS trust for the local test cert and DNS override for
+        // remote-*.test, while keeping the exact production glossary_redirect_policy(false) and
+        // SafeDnsResolver.
+        store.remote_client = crate::http_client_builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(10))
+            .danger_accept_invalid_certs(true)
+            .dns_resolver(Arc::new(TestRemoteDnsResolver {
+                tls_addr,
+                fallback: SafeDnsResolver {
+                    allow_loopback: false,
+                },
+            }))
+            .redirect(glossary_redirect_policy(false))
+            .build()
+            .unwrap();
+
+        // Legitimate remote HTTPS fetch succeeds.
+        assert!(store.refresh("ok-remote").await.unwrap());
+
+        // Every remote redirect to loopback or HTTP downgrade is blocked before connecting.
+        for id in [
+            "to-loopback-http",
+            "to-localhost-http",
+            "to-loopback-https",
+            "to-ipv6-loopback-https",
+            "to-ipv4-mapped-https",
+            "to-http-downgrade",
+            "multi-hop-loopback",
+        ] {
+            let err = store
+                .refresh(id)
+                .await
+                .expect_err(&format!("expected redirect to be blocked for {id}"));
+            assert_eq!(
+                err.code, "glossary_subscription.invalid_redirect",
+                "unexpected error for {id}: {}",
+                err.detail
+            );
+        }
+        assert_eq!(canary_hits.load(Ordering::SeqCst), 0);
+
+        // Explicit loopback HTTP subscription still succeeds via the production loopback_client.
+        assert!(store.refresh("explicit-loopback").await.unwrap());
+        assert_eq!(
+            store.phrases_for_live_translation(Some("zh-Hans"))["Udon"],
+            "乌冬"
+        );
+        assert_eq!(canary_hits.load(Ordering::SeqCst), 0);
+
+        canary_server.abort();
     }
 }

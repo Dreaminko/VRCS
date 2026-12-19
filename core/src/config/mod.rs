@@ -61,8 +61,8 @@ pub use translation::{
 pub use validation::{
     ASR_LANGUAGES, MAX_EFFECTIVE_GLOSSARY_ENTRIES, MAX_STORED_GLOSSARY_ENTRIES,
     SettingsValidationError, canonical_glossary_language_tag, contains_glossary_control_marker,
-    is_safe_glossary_id, is_safe_glossary_ip, validate_glossary_entries,
-    validate_glossary_source_url, validate_translation_prompt,
+    is_glossary_loopback_url, is_safe_glossary_id, is_safe_glossary_ip, validate_glossary_entries,
+    validate_glossary_source_url, validate_glossary_target_url, validate_translation_prompt,
 };
 pub use vr_overlay::{
     DEFAULT_WRIST_MENU_ITEMS, MAX_WRIST_MENU_ITEMS, VrOverlayConfig, VrOverlayHeadsetConfig,

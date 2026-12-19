@@ -1631,6 +1631,27 @@ pub fn is_safe_glossary_ip(ip: std::net::IpAddr, allow_loopback: bool) -> bool {
     }
 }
 
+fn is_loopback_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => v4.is_loopback(),
+        std::net::IpAddr::V6(v6) => {
+            v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
+    }
+}
+
+pub fn is_glossary_loopback_url(url: &reqwest::Url) -> bool {
+    url.host_str().is_some_and(|host| {
+        let trimmed = host.trim_matches(['[', ']']);
+        let normalized = trimmed.trim_end_matches('.');
+        normalized.eq_ignore_ascii_case("localhost")
+            || normalized.to_ascii_lowercase().ends_with(".localhost")
+            || trimmed
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(is_loopback_ip)
+    })
+}
+
 pub fn validate_glossary_source_url(value: &str) -> Result<(), String> {
     let value = value.trim();
     if value.is_empty() || value.len() > 2_048 {
@@ -1649,23 +1670,38 @@ pub fn validate_glossary_source_url(value: &str) -> Result<(), String> {
         host.trim_matches(['[', ']'])
             .parse::<std::net::IpAddr>()
             .ok()
-    }) && !is_safe_glossary_ip(ip, ip.is_loopback())
+    }) && !is_safe_glossary_ip(ip, is_loopback_ip(ip))
     {
         return Err("Glossary source URL cannot target private or internal IP addresses".into());
     }
     if url.scheme() == "https" {
         return Ok(());
     }
-    let loopback = url.host_str().is_some_and(|host| {
-        host.eq_ignore_ascii_case("localhost")
-            || host
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|address| address.is_loopback())
-    });
-    if url.scheme() == "http" && loopback {
+    if url.scheme() == "http" && is_glossary_loopback_url(&url) {
         return Ok(());
     }
     Err("Glossary source URL must use HTTPS, except for loopback HTTP addresses".into())
+}
+
+pub fn validate_glossary_target_url(
+    url: &reqwest::Url,
+    allow_loopback: bool,
+) -> Result<(), String> {
+    validate_glossary_source_url(url.as_str())?;
+    let is_loopback = is_glossary_loopback_url(url);
+    if !allow_loopback {
+        if is_loopback {
+            return Err(
+                "Remote glossary subscription cannot redirect to loopback addresses".into(),
+            );
+        }
+        if url.scheme() != "https" {
+            return Err("Remote glossary subscription must remain on HTTPS".into());
+        }
+    } else if !is_loopback {
+        return Err("Loopback glossary subscription cannot redirect to non-loopback hosts".into());
+    }
+    Ok(())
 }
 
 fn validate_prompt_variables(template: &str) -> Result<(), String> {
