@@ -14,11 +14,11 @@ use super::{ApiResult, CONFIG_REVISION_HEADER, SettingsContext, api_error};
 mod change_plan;
 
 pub(super) async fn get_settings(State(state): State<SettingsContext>) -> (HeaderMap, Json<Value>) {
-    let _config_control = state.config.config_control.lock().await;
-    let mut config = state.config.config.read().expect("config lock").clone();
-    config.resolve_model_assignments();
-    let revision = state.config.config_revision.load(Ordering::SeqCst);
-    (revision_headers(&state, revision), Json(json!(config)))
+    let snapshot = state.config.committed_snapshot();
+    (
+        revision_headers(&state, snapshot.revision),
+        Json(json!(snapshot.config.as_ref())),
+    )
 }
 
 pub(super) async fn update_settings(

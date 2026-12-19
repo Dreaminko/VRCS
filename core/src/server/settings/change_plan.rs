@@ -1,5 +1,3 @@
-use std::sync::atomic::Ordering;
-
 use axum::Json;
 use axum::http::StatusCode;
 use serde_json::Value;
@@ -232,7 +230,9 @@ impl SettingsChangePlan {
 
         // The durable and fallible runtime changes are complete. Updates below are
         // best-effort projections of the committed configuration and are not rolled back.
-        let revision = state.config.config_revision.fetch_add(1, Ordering::SeqCst) + 1;
+        let revision = state
+            .config
+            .publish_committed_config(self.candidate.clone());
         self.post_commit
             .apply(state, &self.candidate, &self.effective_candidate)
             .await;
