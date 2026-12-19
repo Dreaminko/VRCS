@@ -571,3 +571,80 @@ test("translations_replaced replaces existing translations across languages and 
   assert.equal(updated[0]?.translation_partial, undefined);
   assert.equal(updated[1], existing[1]);
 });
+
+test("conversation_updated and conversation_deleted frames validate strictly", () => {
+  const validConversation = {
+    id: "conversation-42",
+    started_at: "2026-08-16T00:00:00Z",
+    ended_at: null,
+    automatic_title: "Hello world",
+    summary_title: "Greeting",
+    summary_icon: "message",
+    title_generation_status: "ready",
+    title_generation_error_code: null,
+    summary_text: "A brief greeting.",
+    summary_generation_status: "ready",
+    summary_generation_error_code: null,
+    custom_title: null,
+    icon: null,
+    subtitle_count: 5,
+    updated_at: "2026-08-16T00:01:00Z",
+    active: true,
+  };
+  assert.deepEqual(
+    parseSubtitleStreamMessage(JSON.stringify({
+      type: "conversation_updated",
+      conversation: validConversation,
+    })),
+    {
+      type: "conversation_updated",
+      conversation: validConversation,
+    },
+  );
+  assert.equal(
+    parseSubtitleStreamMessage(JSON.stringify({
+      type: "conversation_updated",
+      conversation: { ...validConversation, subtitle_count: -1 },
+    })),
+    null,
+  );
+  assert.equal(
+    parseSubtitleStreamMessage(JSON.stringify({
+      type: "conversation_updated",
+      conversation: { ...validConversation, summary_generation_status: "unknown" },
+    })),
+    null,
+  );
+  assert.equal(
+    parseSubtitleStreamMessage(JSON.stringify({
+      type: "conversation_updated",
+      conversation: null,
+    })),
+    null,
+  );
+
+  assert.deepEqual(
+    parseSubtitleStreamMessage(JSON.stringify({
+      type: "conversation_deleted",
+      id: "conversation-42",
+    })),
+    {
+      type: "conversation_deleted",
+      id: "conversation-42",
+    },
+  );
+  assert.equal(
+    parseSubtitleStreamMessage(JSON.stringify({
+      type: "conversation_deleted",
+      id: "",
+    })),
+    null,
+  );
+  assert.equal(
+    parseSubtitleStreamMessage(JSON.stringify({
+      type: "conversation_deleted",
+      id: 123,
+    })),
+    null,
+  );
+});

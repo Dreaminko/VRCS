@@ -10,7 +10,7 @@ use crate::chatbox::{
     ChatboxPreferences, ChatboxSendMode, ChatboxTranslationOrigin, NewChatboxMessage, compact_text,
     preview_chatbox_with_limit,
 };
-use crate::db::conversations::publish_latest_catalog;
+use crate::db::conversations::{publish_conversation_delta, publish_latest_catalog};
 use crate::models::{Subtitle, SubtitleTranslation, now_iso8601};
 use crate::osc::ManualSendError;
 
@@ -441,7 +441,13 @@ async fn record_conversation_message(
                 saved.translations.push(translation);
             }
         }
-        publish_latest_catalog(db, &conversation_catalog);
+        if db.take_history_trimmed() {
+            publish_latest_catalog(db, &conversation_catalog);
+        } else if let Some(conversation_id) = saved.conversation_id.as_deref() {
+            publish_conversation_delta(db, &conversation_catalog, conversation_id);
+        } else {
+            publish_latest_catalog(db, &conversation_catalog);
+        }
         Ok(saved)
     })
     .await

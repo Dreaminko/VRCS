@@ -97,7 +97,6 @@ export function useCoreSession(resourcesActive: boolean) {
       loadingConversation: subtitles.loadingConversationSubtitles,
       loadingOlder: subtitles.loadingOlderSubtitles,
       focusedSubtitleId: subtitles.focusedSubtitleId,
-      conversationCatalogEvent: subtitles.conversationCatalogEvent,
       openConversation: subtitles.openConversation,
       openConversationAt: subtitles.openConversationAt,
       loadOlder: subtitles.loadOlderSubtitles,

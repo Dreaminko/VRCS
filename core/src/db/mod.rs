@@ -135,6 +135,7 @@ pub struct Database {
     subtitle_history_max_bytes: u64,
     cached_subtitle_bytes: Cell<Option<u64>>,
     pending_subtitle_bytes: Cell<u64>,
+    history_trimmed: Cell<bool>,
 }
 
 impl Database {
@@ -180,6 +181,7 @@ impl Database {
             subtitle_history_max_bytes: u64::MAX,
             cached_subtitle_bytes: Cell::new(None),
             pending_subtitle_bytes: Cell::new(0),
+            history_trimmed: Cell::new(false),
         };
         database.initialize()?;
         database.remove_staged_dictionary_sources()?;
@@ -203,7 +205,12 @@ impl Database {
             subtitle_history_max_bytes: u64::MAX,
             cached_subtitle_bytes: Cell::new(None),
             pending_subtitle_bytes: Cell::new(0),
+            history_trimmed: Cell::new(false),
         })
+    }
+
+    pub(crate) fn take_history_trimmed(&self) -> bool {
+        self.history_trimmed.replace(false)
     }
 
     pub fn set_read_only_quota(&mut self, max_bytes: u64) {

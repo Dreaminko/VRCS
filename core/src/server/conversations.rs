@@ -7,7 +7,10 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
-use crate::db::conversations::{CONVERSATION_ICONS, TitleRequestError, publish_catalog};
+use crate::db::conversations::{
+    CONVERSATION_ICONS, TitleRequestError, publish_catalog, publish_conversation_deleted,
+    publish_conversation_updated,
+};
 
 use super::{ApiResult, ContentState, ServiceContext, api_domain_error, api_error, db_call};
 use crate::conversation_titles;
@@ -109,7 +112,11 @@ pub(super) async fn generate_title(
     let (catalog, job) = db_call(state.content.db.clone(), move |db| {
         let result = db.request_conversation_title(&id, input.regenerate, configured)?;
         if let Some(Ok((catalog, _))) = &result {
-            publish_catalog(&sender, catalog);
+            if let Some(updated) = catalog.conversations.iter().find(|item| item.id == id) {
+                publish_conversation_updated(&sender, updated);
+            } else {
+                publish_catalog(&sender, catalog);
+            }
         }
         Ok(result)
     })
@@ -170,7 +177,11 @@ pub(super) async fn generate_summary(
     let (catalog, job) = db_call(state.content.db.clone(), move |db| {
         let result = db.request_conversation_summary(&id, input.regenerate, configured)?;
         if let Some(Ok((catalog, _))) = &result {
-            publish_catalog(&sender, catalog);
+            if let Some(updated) = catalog.conversations.iter().find(|item| item.id == id) {
+                publish_conversation_updated(&sender, updated);
+            } else {
+                publish_catalog(&sender, catalog);
+            }
         }
         Ok(result)
     })
@@ -239,7 +250,11 @@ pub(super) async fn update(
             patch_value_as_deref(&icon),
         )?;
         if let Some(catalog) = &catalog {
-            publish_catalog(&conversation_catalog, catalog);
+            if let Some(updated) = catalog.conversations.iter().find(|item| item.id == id) {
+                publish_conversation_updated(&conversation_catalog, updated);
+            } else {
+                publish_catalog(&conversation_catalog, catalog);
+            }
         }
         Ok(catalog)
     })
@@ -256,9 +271,14 @@ pub(super) async fn delete_conversation(
     validate_path_id(&id)?;
     let conversation_catalog = state.conversation_catalog_tx.clone();
     let catalog = db_call(Arc::clone(&state.db), move |db| {
+        let was_active = db.conversation_by_id(&id)?.is_some_and(|item| item.active);
         let catalog = db.delete_conversation(&id)?;
         if let Some(catalog) = &catalog {
-            publish_catalog(&conversation_catalog, catalog);
+            if was_active {
+                publish_catalog(&conversation_catalog, catalog);
+            } else {
+                publish_conversation_deleted(&conversation_catalog, &id);
+            }
         }
         Ok(catalog)
     })

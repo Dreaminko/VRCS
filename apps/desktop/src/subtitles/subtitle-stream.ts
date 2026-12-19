@@ -33,10 +33,10 @@ export interface ConversationRequestToken {
   version: number;
 }
 
-export interface ConversationCatalogEvent {
-  sequence: number;
-  catalog: ConversationCatalog;
-}
+export type ConversationCatalogEvent =
+  | { type: "conversation_catalog"; sequence: number; catalog: ConversationCatalog }
+  | { type: "conversation_updated"; sequence: number; conversation: CoreConversation }
+  | { type: "conversation_deleted"; sequence: number; id: string };
 
 export type SubtitleStreamMessage =
   | { type: "resync_required" }
@@ -45,6 +45,8 @@ export type SubtitleStreamMessage =
   | { type: "speaker_updated"; speaker: SpeakerIdentity }
   | { type: "subtitle"; subtitle: Subtitle; utterance_id?: string }
   | { type: "conversation_catalog"; catalog: ConversationCatalog }
+  | { type: "conversation_updated"; conversation: CoreConversation }
+  | { type: "conversation_deleted"; id: string }
   | (Omit<LiveTranscription, "type"> & { type: "live_translation_updated"; translation: string; target_language: string })
   | LiveTranscription
   | AudioLevel
@@ -159,6 +161,11 @@ function isCoreConversation(value: unknown): value is CoreConversation {
       || (typeof value.title_generation_status === "string"
         && ["idle", "pending", "running", "ready", "failed"].includes(value.title_generation_status)))
     && (value.title_generation_error_code === undefined || isNullableText(value.title_generation_error_code))
+    && (value.summary_text === undefined || isNullableText(value.summary_text))
+    && (value.summary_generation_status === undefined
+      || (typeof value.summary_generation_status === "string"
+        && ["idle", "pending", "running", "ready", "failed"].includes(value.summary_generation_status)))
+    && (value.summary_generation_error_code === undefined || isNullableText(value.summary_generation_error_code))
     && isNullableText(value.custom_title)
     && isNullableText(value.icon)
     && Number.isSafeInteger(value.subtitle_count)
@@ -262,6 +269,14 @@ export function parseSubtitleStreamMessage(
     case "conversation_catalog":
       return isConversationCatalog(value.catalog)
         ? { type: "conversation_catalog", catalog: value.catalog }
+        : null;
+    case "conversation_updated":
+      return isCoreConversation(value.conversation)
+        ? { type: "conversation_updated", conversation: value.conversation }
+        : null;
+    case "conversation_deleted":
+      return isText(value.id) && value.id.length > 0
+        ? { type: "conversation_deleted", id: value.id }
         : null;
     case "live_translation_updated":
       return isSource(value.source) && isText(value.utterance_id) && isText(value.text)

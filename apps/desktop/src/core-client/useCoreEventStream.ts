@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 
 import { coreWebSocketUrl, initializeCoreTransport } from "./transport";
 import { ApiError } from "./api-error";
@@ -48,6 +48,21 @@ type EventHandlers = {
 const resyncListeners = new Set<() => void>();
 const settingsUpdatedListeners = new Set<(revision: string) => void>();
 const glossaryStatusesUpdatedListeners = new Set<(statuses: GlossarySourceStatus[]) => void>();
+const catalogEventListeners = new Set<(event: ConversationCatalogEvent) => void>();
+let latestCatalogEventSequence = 0;
+
+export function getLatestCatalogEventSequence(): number {
+  return latestCatalogEventSequence;
+}
+
+export function subscribeCoreCatalogEvents(
+  listener: (event: ConversationCatalogEvent) => void,
+): () => void {
+  catalogEventListeners.add(listener);
+  return () => {
+    catalogEventListeners.delete(listener);
+  };
+}
 
 export function subscribeCoreStreamResync(listener: () => void): () => void {
   resyncListeners.add(listener);
@@ -84,6 +99,10 @@ function notifyGlossaryStatusesUpdated(statuses: GlossarySourceStatus[]): void {
   glossaryStatusesUpdatedListeners.forEach((listener) => listener(statuses));
 }
 
+function notifyCoreCatalogEvent(event: ConversationCatalogEvent): void {
+  catalogEventListeners.forEach((listener) => listener(event));
+}
+
 export function useCoreEventStream({
   coreConfigured,
   handlers,
@@ -96,9 +115,7 @@ export function useCoreEventStream({
   clearErrorFrom: (source: string) => void;
 }) {
   const [connection, setConnection] = useState<ConnectionState>("connecting");
-  const [conversationCatalogEvent, setConversationCatalogEvent] = useState<ConversationCatalogEvent | null>(null);
   const [vrchatMuteStatus, setVrchatMuteStatus] = useState<VrchatMuteStatus | null>(null);
-  const catalogSequenceRef = useRef(0);
   const onConnected = useEffectEvent(() => handlers.onConnected());
   const onDisconnected = useEffectEvent(() => handlers.onDisconnected?.());
   const onSubtitle = useEffectEvent((subtitle: Subtitle) => handlers.onSubtitle(subtitle));
@@ -126,7 +143,6 @@ export function useCoreEventStream({
       setConnection("connecting");
       clearPartials();
       setVrchatMuteStatus(null);
-      setConversationCatalogEvent(null);
       return;
     }
 
@@ -229,10 +245,27 @@ export function useCoreEventStream({
             break;
           }
           case "conversation_catalog":
-            catalogSequenceRef.current += 1;
-            setConversationCatalogEvent({
-              sequence: catalogSequenceRef.current,
+            latestCatalogEventSequence += 1;
+            notifyCoreCatalogEvent({
+              type: "conversation_catalog",
+              sequence: latestCatalogEventSequence,
               catalog: message.catalog,
+            });
+            break;
+          case "conversation_updated":
+            latestCatalogEventSequence += 1;
+            notifyCoreCatalogEvent({
+              type: "conversation_updated",
+              sequence: latestCatalogEventSequence,
+              conversation: message.conversation,
+            });
+            break;
+          case "conversation_deleted":
+            latestCatalogEventSequence += 1;
+            notifyCoreCatalogEvent({
+              type: "conversation_deleted",
+              sequence: latestCatalogEventSequence,
+              id: message.id,
             });
             break;
           case "live_translation_updated":
@@ -337,7 +370,6 @@ export function useCoreEventStream({
 
   return {
     connection,
-    conversationCatalogEvent,
     vrchatMuteStatus,
     clearPartials,
   };

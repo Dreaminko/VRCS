@@ -10,7 +10,7 @@ use crate::config::{
     VrchatContextConfig,
 };
 use crate::db::Database;
-use crate::db::conversations::{CatalogRefresh, ConversationCatalog};
+use crate::db::conversations::{CatalogBroadcast, CatalogRefresh};
 use crate::models::Subtitle;
 use crate::room_context::{RoomContextReader, RoomContextSnapshot};
 use crate::subtitle_output::{SubtitleLifecyclePublisher, TranslationFailure};
@@ -389,7 +389,7 @@ impl TranslationDispatcher {
     pub fn new(
         service: Arc<TranslationService>,
         database: Arc<Mutex<Database>>,
-        conversation_catalog: broadcast::Sender<ConversationCatalog>,
+        conversation_catalog: broadcast::Sender<CatalogBroadcast>,
         output: SubtitleLifecyclePublisher,
         vrcx: crate::vrcx::VrcxIntegration,
     ) -> Self {
@@ -408,7 +408,7 @@ impl TranslationDispatcher {
     pub(crate) fn new_with_room_context(
         service: Arc<TranslationService>,
         database: Arc<Mutex<Database>>,
-        conversation_catalog: broadcast::Sender<ConversationCatalog>,
+        conversation_catalog: broadcast::Sender<CatalogBroadcast>,
         output: SubtitleLifecyclePublisher,
         vrcx: crate::vrcx::VrcxIntegration,
         room_context: RoomContextReader,
@@ -431,7 +431,7 @@ impl TranslationDispatcher {
         service: Arc<TranslationService>,
         database: Arc<Mutex<Database>>,
         db_read: Arc<Mutex<Database>>,
-        conversation_catalog: broadcast::Sender<ConversationCatalog>,
+        conversation_catalog: broadcast::Sender<CatalogBroadcast>,
         output: SubtitleLifecyclePublisher,
         vrcx: crate::vrcx::VrcxIntegration,
         room_context: RoomContextReader,
@@ -794,7 +794,15 @@ async fn process_job(
                                 .save_translation(subtitle_id, &record)
                                 .map_err(|error| error.to_string())?;
                             if catalog_changed {
-                                catalog.request();
+                                if database.take_history_trimmed() {
+                                    catalog.request_full();
+                                } else if let Ok(Some(conversation_id)) =
+                                    database.subtitle_conversation_id(subtitle_id)
+                                {
+                                    catalog.request_conversation(conversation_id);
+                                } else {
+                                    catalog.request_full();
+                                }
                             }
                             Ok::<_, String>(())
                         })

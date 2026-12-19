@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { normalizeConversationTitle } from "./conversation-state";
@@ -6,8 +6,8 @@ import { normalizeConversationSidebarWidth } from "./conversation-sidebar-width"
 import {
   conversationsFromCatalog,
   type ConversationIcon,
+  type ConversationSummary,
 } from "./conversations";
-import type { ConversationCatalogEvent } from "../subtitles/subtitle-stream";
 import type { Subtitle } from "../subtitles/types";
 import { useConversationCatalog } from "./useConversationCatalog";
 
@@ -23,7 +23,6 @@ export function useConversationWorkspace({
   coreReady,
   openedConversationId,
   subtitles,
-  conversationCatalogEvent,
   openConversation,
   openConversationAt,
   hasOlderSubtitles,
@@ -33,7 +32,6 @@ export function useConversationWorkspace({
   coreReady: boolean;
   openedConversationId: string | null;
   subtitles: Subtitle[];
-  conversationCatalogEvent: ConversationCatalogEvent | null;
   openConversation: (conversationId: string | null) => Promise<void>;
   openConversationAt: (conversationId: string, subtitleId: number) => Promise<void>;
   hasOlderSubtitles: boolean;
@@ -45,21 +43,26 @@ export function useConversationWorkspace({
     () => localStorage.getItem(SIDEBAR_OPEN_KEY) !== "false",
   );
   const [sidebarWidth, setSidebarWidth] = useState(initialSidebarWidth);
+  const previousConversationsRef = useRef<ConversationSummary[]>([]);
   const catalogState = useConversationCatalog({
     coreReady,
-    conversationCatalogEvent,
     openConversation,
     openConversationAt,
     reportError,
     clearErrorFrom,
   });
-  const conversations = useMemo(
-    () => conversationsFromCatalog(catalogState.catalog, {
-      untitled: t("conversations.untitled"),
-      newConversation: t("conversations.new"),
-    }),
-    [catalogState.catalog, i18n.resolvedLanguage, t],
-  );
+  const conversations = useMemo(() => {
+    const next = conversationsFromCatalog(
+      catalogState.catalog,
+      {
+        untitled: t("conversations.untitled"),
+        newConversation: t("conversations.new"),
+      },
+      previousConversationsRef.current,
+    );
+    previousConversationsRef.current = next;
+    return next;
+  }, [catalogState.catalog, i18n.resolvedLanguage, t]);
   const activeConversation = conversations.find((conversation) => conversation.active)
     ?? conversations[0];
   const selectedConversation = conversations.find(

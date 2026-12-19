@@ -86,7 +86,6 @@ export function useAppWorkspace({
     coreReady: runtime.ready,
     openedConversationId: subtitles.openedConversationId,
     subtitles: subtitles.items,
-    conversationCatalogEvent: subtitles.conversationCatalogEvent,
     openConversation: subtitles.openConversation,
     openConversationAt: subtitles.openConversationAt,
     hasOlderSubtitles: subtitles.hasOlder,
