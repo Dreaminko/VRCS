@@ -238,47 +238,26 @@ impl Database {
         let mut by_user_id: HashMap<String, SubtitleSearchSpeakerFacet> = HashMap::new();
         let mut by_name: HashMap<String, SubtitleSearchSpeakerFacet> = HashMap::new();
         let speaker_sql = if conv.is_some() {
-            "SELECT
-                 json_extract(speaker, '$.display_name') AS sp_name,
-                 json_extract(speaker, '$.user_id') AS sp_uid
-             FROM subtitles
+            "SELECT display_name, user_id
+             FROM subtitle_speaker_facets
              WHERE conversation_id = ?1
-               AND speaker IS NOT NULL
-               AND json_valid(speaker)
-               AND (
-                   TRIM(COALESCE(json_extract(speaker, '$.display_name'), '')) <> ''
-                   OR TRIM(COALESCE(json_extract(speaker, '$.user_id'), '')) <> ''
-               )
-             ORDER BY id DESC"
+             ORDER BY last_subtitle_id DESC"
         } else {
-            "SELECT
-                 json_extract(speaker, '$.display_name') AS sp_name,
-                 json_extract(speaker, '$.user_id') AS sp_uid
-             FROM subtitles
-             WHERE speaker IS NOT NULL
-               AND json_valid(speaker)
-               AND (
-                   TRIM(COALESCE(json_extract(speaker, '$.display_name'), '')) <> ''
-                   OR TRIM(COALESCE(json_extract(speaker, '$.user_id'), '')) <> ''
-               )
-             ORDER BY id DESC"
+            "SELECT display_name, user_id
+             FROM subtitle_speaker_facets
+             ORDER BY last_subtitle_id DESC"
         };
-        let mut statement = self.conn.prepare(speaker_sql)?;
-        let rows = if let Some(cid) = conv {
+        let mut statement = self.conn.prepare_cached(speaker_sql)?;
+        let mut rows = if let Some(cid) = conv {
             statement.query([cid])?
         } else {
             statement.query([])?
         };
-        let mut rows = rows;
         while let Some(row) = rows.next()? {
-            let display_name = row
-                .get::<_, Option<String>>(0)?
-                .map(|v| v.trim().to_owned())
-                .filter(|v| !v.is_empty());
-            let user_id = row
-                .get::<_, Option<String>>(1)?
-                .map(|v| v.trim().to_owned())
-                .filter(|v| !v.is_empty());
+            let display_name = row.get::<_, String>(0)?.trim().to_owned();
+            let display_name = (!display_name.is_empty()).then_some(display_name);
+            let user_id = row.get::<_, String>(1)?.trim().to_owned();
+            let user_id = (!user_id.is_empty()).then_some(user_id);
             if display_name.is_none()
                 && !user_id
                     .as_deref()
@@ -341,13 +320,12 @@ impl Database {
         speakers.truncate(MAX_SPEAKER_FACETS);
 
         let lang_sql = if conv.is_some() {
-            "SELECT DISTINCT language FROM subtitles
-             WHERE conversation_id = ?1 AND language IS NOT NULL AND TRIM(language) <> ''"
+            "SELECT language FROM subtitle_language_facets
+             WHERE conversation_id = ?1"
         } else {
-            "SELECT DISTINCT language FROM subtitles
-             WHERE language IS NOT NULL AND TRIM(language) <> ''"
+            "SELECT DISTINCT language FROM subtitle_language_facets"
         };
-        let mut lang_stmt = self.conn.prepare(lang_sql)?;
+        let mut lang_stmt = self.conn.prepare_cached(lang_sql)?;
         let mut lang_rows = if let Some(cid) = conv {
             lang_stmt.query([cid])?
         } else {

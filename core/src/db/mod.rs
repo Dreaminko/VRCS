@@ -25,7 +25,7 @@ const SEED_ENTRIES: [(&str, &str, &str); 4] = [
     ("ありがとう", "ja", "谢谢"),
 ];
 
-const LATEST_SCHEMA_VERSION: u32 = 16;
+const LATEST_SCHEMA_VERSION: u32 = 17;
 
 const MIGRATION_1_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS subtitles (
@@ -466,6 +466,247 @@ impl Database {
                 "TEXT",
             )?;
             transaction.pragma_update(None, "user_version", 16)?;
+            transaction.commit()?;
+        }
+
+        if version < 17 {
+            let transaction = self.conn.transaction()?;
+            transaction.execute_batch(
+                "CREATE TABLE IF NOT EXISTS subtitle_language_facets (
+                     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                     language TEXT NOT NULL,
+                     subtitle_count INTEGER NOT NULL,
+                     PRIMARY KEY (conversation_id, language)
+                 ) WITHOUT ROWID;
+                 CREATE INDEX IF NOT EXISTS idx_subtitle_language_facets_language
+                     ON subtitle_language_facets(language);
+
+                 CREATE TABLE IF NOT EXISTS subtitle_speaker_facets (
+                     conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                     user_id TEXT NOT NULL,
+                     display_name TEXT NOT NULL,
+                     subtitle_count INTEGER NOT NULL,
+                     last_subtitle_id INTEGER NOT NULL,
+                     PRIMARY KEY (conversation_id, user_id, display_name)
+                 ) WITHOUT ROWID;
+                 CREATE INDEX IF NOT EXISTS idx_subtitle_speaker_facets_latest
+                     ON subtitle_speaker_facets(last_subtitle_id DESC);
+
+                 DELETE FROM subtitle_language_facets;
+                 INSERT INTO subtitle_language_facets(conversation_id, language, subtitle_count)
+                 SELECT conversation_id, TRIM(language), COUNT(*)
+                 FROM subtitles
+                 WHERE language IS NOT NULL AND TRIM(language) <> ''
+                 GROUP BY conversation_id, TRIM(language);
+
+                 DELETE FROM subtitle_speaker_facets;
+                 INSERT INTO subtitle_speaker_facets(
+                     conversation_id, user_id, display_name, subtitle_count, last_subtitle_id
+                 )
+                 SELECT
+                     conversation_id,
+                     CASE WHEN json_valid(speaker)
+                         THEN TRIM(COALESCE(json_extract(speaker, '$.user_id'), ''))
+                         ELSE ''
+                     END AS user_id,
+                     CASE WHEN json_valid(speaker)
+                         THEN TRIM(COALESCE(json_extract(speaker, '$.display_name'), ''))
+                         ELSE ''
+                     END AS display_name,
+                     COUNT(*),
+                     MAX(id)
+                 FROM subtitles
+                 WHERE speaker IS NOT NULL
+                   AND json_valid(speaker)
+                   AND (
+                       CASE WHEN json_valid(speaker) THEN
+                           TRIM(COALESCE(json_extract(speaker, '$.display_name'), '')) <> ''
+                           OR TRIM(COALESCE(json_extract(speaker, '$.user_id'), '')) <> ''
+                       ELSE 0 END
+                   )
+                 GROUP BY conversation_id, user_id, display_name;
+
+                 CREATE TRIGGER IF NOT EXISTS subtitle_language_facets_ai
+                 AFTER INSERT ON subtitles
+                 WHEN NEW.language IS NOT NULL AND TRIM(NEW.language) <> ''
+                 BEGIN
+                     INSERT INTO subtitle_language_facets(conversation_id, language, subtitle_count)
+                     VALUES (NEW.conversation_id, TRIM(NEW.language), 1)
+                     ON CONFLICT(conversation_id, language) DO UPDATE SET
+                         subtitle_count = subtitle_count + 1;
+                 END;
+
+                 CREATE TRIGGER IF NOT EXISTS subtitle_language_facets_ad
+                 AFTER DELETE ON subtitles
+                 WHEN OLD.language IS NOT NULL AND TRIM(OLD.language) <> ''
+                 BEGIN
+                     UPDATE subtitle_language_facets
+                     SET subtitle_count = subtitle_count - 1
+                     WHERE conversation_id = OLD.conversation_id
+                       AND language = TRIM(OLD.language);
+                     DELETE FROM subtitle_language_facets
+                     WHERE conversation_id = OLD.conversation_id
+                       AND language = TRIM(OLD.language)
+                       AND subtitle_count <= 0;
+                 END;
+
+                 CREATE TRIGGER IF NOT EXISTS subtitle_language_facets_au
+                 AFTER UPDATE OF conversation_id, language ON subtitles
+                 WHEN OLD.conversation_id IS NOT NEW.conversation_id
+                   OR COALESCE(TRIM(OLD.language), '') <> COALESCE(TRIM(NEW.language), '')
+                 BEGIN
+                     UPDATE subtitle_language_facets
+                     SET subtitle_count = subtitle_count - 1
+                     WHERE OLD.language IS NOT NULL
+                       AND TRIM(OLD.language) <> ''
+                       AND conversation_id = OLD.conversation_id
+                       AND language = TRIM(OLD.language);
+                     DELETE FROM subtitle_language_facets
+                     WHERE OLD.language IS NOT NULL
+                       AND TRIM(OLD.language) <> ''
+                       AND conversation_id = OLD.conversation_id
+                       AND language = TRIM(OLD.language)
+                       AND subtitle_count <= 0;
+                     INSERT INTO subtitle_language_facets(conversation_id, language, subtitle_count)
+                     SELECT NEW.conversation_id, TRIM(NEW.language), 1
+                     WHERE NEW.language IS NOT NULL AND TRIM(NEW.language) <> ''
+                     ON CONFLICT(conversation_id, language) DO UPDATE SET
+                         subtitle_count = subtitle_count + 1;
+                 END;
+
+                 CREATE TRIGGER IF NOT EXISTS subtitle_speaker_facets_ai
+                 AFTER INSERT ON subtitles
+                 WHEN NEW.speaker IS NOT NULL
+                   AND json_valid(NEW.speaker)
+                   AND (
+                       CASE WHEN json_valid(NEW.speaker) THEN
+                           TRIM(COALESCE(json_extract(NEW.speaker, '$.display_name'), '')) <> ''
+                           OR TRIM(COALESCE(json_extract(NEW.speaker, '$.user_id'), '')) <> ''
+                       ELSE 0 END
+                   )
+                 BEGIN
+                     INSERT INTO subtitle_speaker_facets(
+                         conversation_id, user_id, display_name, subtitle_count, last_subtitle_id
+                     )
+                     VALUES (
+                         NEW.conversation_id,
+                         CASE WHEN json_valid(NEW.speaker)
+                             THEN TRIM(COALESCE(json_extract(NEW.speaker, '$.user_id'), ''))
+                             ELSE ''
+                         END,
+                         CASE WHEN json_valid(NEW.speaker)
+                             THEN TRIM(COALESCE(json_extract(NEW.speaker, '$.display_name'), ''))
+                             ELSE ''
+                         END,
+                         1,
+                         NEW.id
+                     )
+                     ON CONFLICT(conversation_id, user_id, display_name) DO UPDATE SET
+                         subtitle_count = subtitle_count + 1,
+                         last_subtitle_id = MAX(last_subtitle_id, excluded.last_subtitle_id);
+                 END;
+
+                 CREATE TRIGGER IF NOT EXISTS subtitle_speaker_facets_ad
+                 AFTER DELETE ON subtitles
+                 WHEN OLD.speaker IS NOT NULL
+                   AND json_valid(OLD.speaker)
+                   AND (
+                       CASE WHEN json_valid(OLD.speaker) THEN
+                           TRIM(COALESCE(json_extract(OLD.speaker, '$.display_name'), '')) <> ''
+                           OR TRIM(COALESCE(json_extract(OLD.speaker, '$.user_id'), '')) <> ''
+                       ELSE 0 END
+                   )
+                 BEGIN
+                     UPDATE subtitle_speaker_facets
+                     SET subtitle_count = subtitle_count - 1
+                     WHERE conversation_id = OLD.conversation_id
+                       AND user_id = CASE WHEN json_valid(OLD.speaker)
+                           THEN TRIM(COALESCE(json_extract(OLD.speaker, '$.user_id'), ''))
+                           ELSE ''
+                       END
+                       AND display_name = CASE WHEN json_valid(OLD.speaker)
+                           THEN TRIM(COALESCE(json_extract(OLD.speaker, '$.display_name'), ''))
+                           ELSE ''
+                       END;
+                     DELETE FROM subtitle_speaker_facets
+                     WHERE conversation_id = OLD.conversation_id
+                       AND user_id = CASE WHEN json_valid(OLD.speaker)
+                           THEN TRIM(COALESCE(json_extract(OLD.speaker, '$.user_id'), ''))
+                           ELSE ''
+                       END
+                       AND display_name = CASE WHEN json_valid(OLD.speaker)
+                           THEN TRIM(COALESCE(json_extract(OLD.speaker, '$.display_name'), ''))
+                           ELSE ''
+                       END
+                       AND subtitle_count <= 0;
+                 END;
+
+                 CREATE TRIGGER IF NOT EXISTS subtitle_speaker_facets_au
+                 AFTER UPDATE OF conversation_id, speaker ON subtitles
+                 WHEN OLD.conversation_id IS NOT NEW.conversation_id
+                   OR OLD.speaker IS NOT NEW.speaker
+                 BEGIN
+                     UPDATE subtitle_speaker_facets
+                     SET subtitle_count = subtitle_count - 1
+                     WHERE OLD.speaker IS NOT NULL
+                       AND json_valid(OLD.speaker)
+                       AND conversation_id = OLD.conversation_id
+                       AND user_id = CASE WHEN json_valid(OLD.speaker)
+                           THEN TRIM(COALESCE(json_extract(OLD.speaker, '$.user_id'), ''))
+                           ELSE ''
+                       END
+                       AND display_name = CASE WHEN json_valid(OLD.speaker)
+                           THEN TRIM(COALESCE(json_extract(OLD.speaker, '$.display_name'), ''))
+                           ELSE ''
+                       END
+                       AND (
+                           CASE WHEN json_valid(OLD.speaker) THEN
+                               TRIM(COALESCE(json_extract(OLD.speaker, '$.display_name'), '')) <> ''
+                               OR TRIM(COALESCE(json_extract(OLD.speaker, '$.user_id'), '')) <> ''
+                           ELSE 0 END
+                       );
+                     DELETE FROM subtitle_speaker_facets
+                     WHERE OLD.speaker IS NOT NULL
+                       AND json_valid(OLD.speaker)
+                       AND conversation_id = OLD.conversation_id
+                       AND user_id = CASE WHEN json_valid(OLD.speaker)
+                           THEN TRIM(COALESCE(json_extract(OLD.speaker, '$.user_id'), ''))
+                           ELSE ''
+                       END
+                       AND display_name = CASE WHEN json_valid(OLD.speaker)
+                           THEN TRIM(COALESCE(json_extract(OLD.speaker, '$.display_name'), ''))
+                           ELSE ''
+                       END
+                       AND subtitle_count <= 0;
+                     INSERT INTO subtitle_speaker_facets(
+                         conversation_id, user_id, display_name, subtitle_count, last_subtitle_id
+                     )
+                     SELECT
+                         NEW.conversation_id,
+                         CASE WHEN json_valid(NEW.speaker)
+                             THEN TRIM(COALESCE(json_extract(NEW.speaker, '$.user_id'), ''))
+                             ELSE ''
+                         END,
+                         CASE WHEN json_valid(NEW.speaker)
+                             THEN TRIM(COALESCE(json_extract(NEW.speaker, '$.display_name'), ''))
+                             ELSE ''
+                         END,
+                         1,
+                         NEW.id
+                     WHERE NEW.speaker IS NOT NULL
+                       AND json_valid(NEW.speaker)
+                       AND (
+                           CASE WHEN json_valid(NEW.speaker) THEN
+                               TRIM(COALESCE(json_extract(NEW.speaker, '$.display_name'), '')) <> ''
+                               OR TRIM(COALESCE(json_extract(NEW.speaker, '$.user_id'), '')) <> ''
+                           ELSE 0 END
+                       )
+                     ON CONFLICT(conversation_id, user_id, display_name) DO UPDATE SET
+                         subtitle_count = subtitle_count + 1,
+                         last_subtitle_id = MAX(last_subtitle_id, excluded.last_subtitle_id);
+                 END;",
+            )?;
+            transaction.pragma_update(None, "user_version", 17)?;
             transaction.commit()?;
         }
 
