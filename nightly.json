@@ -1,13 +1,13 @@
 {
-  "version": "0.5.6-nightly.20261217",
-  "notes": "VRCS 0.5.6-nightly.20261217 Nightly (2026-12-17, `8f791df`)\n\n### Features\n- **core**: add wrist menu opacity and customizable quick-action item config (`fa4216c`)\n- **vr-overlay**: support customizable wrist menu items, opacity, and quick actions (`da8b35f`)\n- **desktop**: add custom UniText icon for settings and wrist menu (`e74709e`)\n- **desktop**: expand VR control bridge for new wrist quick-action toggles (`959c6ad`)\n- **desktop**: add wrist menu quick-action customizer and opacity settings (`897784d`)\n- **desktop**: refine wrist menu customizer and player history controls (`1356b29`)\n- **desktop,vr-overlay**: add custom system font setting and sync VR overlay text rendering (`b1ef1e7`)\n- **vr-overlay,desktop**: widen wrist menu surface, add dashboard opacity controls, and enhance VR preview (`beaae4c`)\n- **vr-overlay**: separate wrist menu panel into dedicated overlay surface (`bb4b9f6`)\n- **desktop**: preview wrist menu opacity live while dragging slider (`bb49cf4`)\n\n### Fixes\n- **player-audio**: clear stale roster on world transitions and block departed packets (`eeb315f`)\n- **vr-overlay**: refresh wrist menu panel immediately on UI navigation (`484695d`)\n\n### Improvements\n- **desktop**: cache system font list, virtualize dropdown options, and simplify custom font CSS (`f9239e6`)\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/7ab904a91b468bc4394764efd7dcc7ddad487b57...8f791dfcbf6ac0f1a0128c1eac661bccf74d5e54)",
-  "pub_date": "2026-12-17T20:48:46.0992236Z",
+  "version": "0.5.6-nightly.20261219",
+  "notes": "VRCS 0.5.6-nightly.20261219 Nightly (2026-12-19, `2d1c860`)\n\n### Improvements\n- **core**: precompute alignment span weights and numeric tokens (`0f2fc75`)\n- **vr-overlay**: add indexed lookup maps and time-based caption eviction (`64b5d0c`)\n- **catalog**: emit incremental catalog delta events with structural sharing (`d46cfcf`)\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/8f791dfcbf6ac0f1a0128c1eac661bccf74d5e54...2d1c860a4f484d7f1736e78373327708eea0c787)",
+  "pub_date": "2026-12-19T20:05:33.6605165Z",
   "platforms": {
     "windows-x86_64-standard": {
-      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261217/VRCS-0.5.6-nightly.20261217-windows-x64.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL2RBWUY3ektoR0J1TkxSZ3BxTWxUMDNPNUt6NWFsRE1IU0IvODVCRFZpVjNERUgvc2JwTFFqQ1Fhd3RqZWhqZzNNckpqVHcvMDVHTWtKcVhBNjBSRlF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTQwNTIyCWZpbGU6VlJDU18wLjUuNi1uaWdodGx5LjIwMjYxMjE3X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjUuNi1uaWdodGx5LjIwMjYxMjE3CjBTL0ZPV05aNTJZQnBFaVdOVi90amdiU0tOOVVyOGIwaGFERWNPWm5Zc0hzb0tSSHdoVndIckI2RkltU1RlRW9uSjhUc1RKdXFUMmFlQXNIT3Fya0FRPT0K"
+      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261219/VRCS-0.5.6-nightly.20261219-windows-x64.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL1JiUXNWeEFjT0Vnb1JFY1NoM0pvTWpleFovNmNRUHNjaGhlZnQ1OG1JbExMTjNBRlkzdi9UekkvbkVmdjh4bzFQeUNzSTNEbWdqd1FKM2NUSVJLQlFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzEwNzMwCWZpbGU6VlJDU18wLjUuNi1uaWdodGx5LjIwMjYxMjE5X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjUuNi1uaWdodGx5LjIwMjYxMjE5CkgvMkRTQmN3RDN5Q2VlbFFXS1ZPYnByRjhFUkc3bnk5RSt5d3NnN3MzR09CeitsdDNxQkVscXBNOHpvNDNpYWhZNjA0am9yMnJmZG1KSHBad1hvakFBPT0K"
     }
   },
-  "build_date": "2026-12-17",
-  "source_sha": "8f791dfcbf6ac0f1a0128c1eac661bccf74d5e54"
+  "build_date": "2026-12-19",
+  "source_sha": "2d1c860a4f484d7f1736e78373327708eea0c787"
 }
