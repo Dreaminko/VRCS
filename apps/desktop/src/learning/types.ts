@@ -243,6 +243,27 @@ export interface LearningItem {
   updated_at: string;
 }
 
+export interface LearningItemSummary {
+  id: number;
+  kind: LearningItemKind;
+  status: LearningItemStatus;
+  source_text: string;
+  working_text: string;
+  selected_text: string | null;
+  source_translation: string | null;
+  source_language: string | null;
+  source_translation_language?: string | null;
+  analysis_summary: string | null;
+  has_analysis: boolean;
+  has_draft: boolean;
+  analysis_stale: boolean;
+  draft_stale: boolean;
+  anki_note_id: number | null;
+  anki_sync_pending: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface LearningItemCreateInput {
   kind: LearningItemKind;
   source_text: string;

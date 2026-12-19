@@ -448,7 +448,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route(
             "/api/learning/items/{id}",
-            patch(learning::learning_item_patch).delete(learning::learning_item_delete),
+            get(learning::learning_item_get)
+                .patch(learning::learning_item_patch)
+                .delete(learning::learning_item_delete),
         )
         .route(
             "/api/learning/items/{id}/archive",

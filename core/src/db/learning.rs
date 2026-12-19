@@ -5,8 +5,8 @@ use rusqlite::{OptionalExtension, Row, params, types::Type};
 use super::Database;
 use crate::error::{AppError, AppResult};
 use crate::learning::{
-    CreateLearningItem, LearningAnalysis, LearningCardDraft, LearningItem, LearningKind,
-    LearningStatus, PatchLearningItem,
+    CreateLearningItem, LearningAnalysis, LearningCardDraft, LearningItem, LearningItemSummary,
+    LearningKind, LearningStatus, PatchLearningItem,
 };
 use crate::models::now_iso8601;
 
@@ -144,43 +144,8 @@ impl Database {
         kind: Option<LearningKind>,
         query: Option<&str>,
     ) -> AppResult<Vec<LearningItem>> {
-        let mut conditions = Vec::new();
-        let mut owned_params: Vec<rusqlite::types::Value> = Vec::new();
-        if let Some(before_id) = before_id {
-            conditions.push("id < ?");
-            owned_params.push(before_id.into());
-        }
-        if let Some(status) = status {
-            conditions.push("status = ?");
-            owned_params.push(status.as_str().to_owned().into());
-        }
-        if let Some(kind) = kind {
-            conditions.push("kind = ?");
-            owned_params.push(kind.as_str().to_owned().into());
-        }
-        if let Some(pattern) = query
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(like_contains)
-        {
-            conditions.push(
-                "(LOWER(source_text) LIKE LOWER(?) ESCAPE '\\'
-                  OR LOWER(working_text) LIKE LOWER(?) ESCAPE '\\'
-                  OR LOWER(COALESCE(selected_text, '')) LIKE LOWER(?) ESCAPE '\\'
-                  OR LOWER(COALESCE(source_translation, '')) LIKE LOWER(?) ESCAPE '\\'
-                  OR LOWER(COALESCE(analysis, '')) LIKE LOWER(?) ESCAPE '\\'
-                  OR LOWER(COALESCE(draft, '')) LIKE LOWER(?) ESCAPE '\\'
-                  OR LOWER(COALESCE(dictionary_entries, '')) LIKE LOWER(?) ESCAPE '\\')",
-            );
-            for _ in 0..7 {
-                owned_params.push(pattern.clone().into());
-            }
-        }
-        let where_clause = if conditions.is_empty() {
-            String::new()
-        } else {
-            format!(" WHERE {}", conditions.join(" AND "))
-        };
+        let (where_clause, mut owned_params) =
+            learning_items_filter_sql(before_id, status, kind, query);
         let sql = format!(
             "{}{} ORDER BY id DESC LIMIT ?",
             learning_item_select(),
@@ -191,6 +156,30 @@ impl Database {
         let rows = statement.query_map(
             rusqlite::params_from_iter(owned_params),
             learning_item_from_row,
+        )?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn learning_item_summaries_filtered(
+        &self,
+        limit: u32,
+        before_id: Option<i64>,
+        status: Option<LearningStatus>,
+        kind: Option<LearningKind>,
+        query: Option<&str>,
+    ) -> AppResult<Vec<LearningItemSummary>> {
+        let (where_clause, mut owned_params) =
+            learning_items_filter_sql(before_id, status, kind, query);
+        let sql = format!(
+            "{}{} ORDER BY id DESC LIMIT ?",
+            learning_item_summary_select(),
+            where_clause
+        );
+        owned_params.push(i64::from(limit).into());
+        let mut statement = self.conn.prepare(&sql)?;
+        let rows = statement.query_map(
+            rusqlite::params_from_iter(owned_params),
+            learning_item_summary_from_row,
         )?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
@@ -443,12 +432,94 @@ fn ensure_learning_item_editable(item: &LearningItem) -> AppResult<()> {
     Ok(())
 }
 
+fn learning_items_filter_sql(
+    before_id: Option<i64>,
+    status: Option<LearningStatus>,
+    kind: Option<LearningKind>,
+    query: Option<&str>,
+) -> (String, Vec<rusqlite::types::Value>) {
+    let mut conditions = Vec::new();
+    let mut owned_params: Vec<rusqlite::types::Value> = Vec::new();
+    if let Some(before_id) = before_id {
+        conditions.push("id < ?");
+        owned_params.push(before_id.into());
+    }
+    if let Some(status) = status {
+        conditions.push("status = ?");
+        owned_params.push(status.as_str().to_owned().into());
+    }
+    if let Some(kind) = kind {
+        conditions.push("kind = ?");
+        owned_params.push(kind.as_str().to_owned().into());
+    }
+    if let Some(pattern) = query
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(like_contains)
+    {
+        conditions.push(
+            "(LOWER(source_text) LIKE LOWER(?) ESCAPE '\\'
+              OR LOWER(working_text) LIKE LOWER(?) ESCAPE '\\'
+              OR LOWER(COALESCE(selected_text, '')) LIKE LOWER(?) ESCAPE '\\'
+              OR LOWER(COALESCE(source_translation, '')) LIKE LOWER(?) ESCAPE '\\'
+              OR LOWER(COALESCE(analysis, '')) LIKE LOWER(?) ESCAPE '\\'
+              OR LOWER(COALESCE(draft, '')) LIKE LOWER(?) ESCAPE '\\'
+              OR LOWER(COALESCE(dictionary_entries, '')) LIKE LOWER(?) ESCAPE '\\')",
+        );
+        for _ in 0..7 {
+            owned_params.push(pattern.clone().into());
+        }
+    }
+    let where_clause = if conditions.is_empty() {
+        String::new()
+    } else {
+        format!(" WHERE {}", conditions.join(" AND "))
+    };
+    (where_clause, owned_params)
+}
+
 fn learning_item_select() -> &'static str {
     "SELECT id, kind, status, source_text, working_text, selected_text,
             source_translation, source_language, source_subtitle_ids,
             dictionary_entries, analysis, draft, anki_note_id, created_at, updated_at,
             anki_sync_pending, analysis_stale, draft_stale, source_translation_language
      FROM learning_items"
+}
+
+fn learning_item_summary_select() -> &'static str {
+    "SELECT id, kind, status, source_text, working_text, selected_text,
+            source_translation, source_language, source_translation_language,
+            json_extract(analysis, '$.summary') AS analysis_summary,
+            analysis IS NOT NULL AS has_analysis,
+            draft IS NOT NULL AS has_draft,
+            analysis_stale, draft_stale, anki_note_id, anki_sync_pending,
+            created_at, updated_at
+     FROM learning_items"
+}
+
+fn learning_item_summary_from_row(row: &Row<'_>) -> rusqlite::Result<LearningItemSummary> {
+    let kind: String = row.get(1)?;
+    let status: String = row.get(2)?;
+    Ok(LearningItemSummary {
+        id: row.get(0)?,
+        kind: LearningKind::parse(&kind).map_err(|error| data_error(1, error))?,
+        status: LearningStatus::parse(&status).map_err(|error| data_error(2, error))?,
+        source_text: row.get(3)?,
+        working_text: row.get(4)?,
+        selected_text: row.get(5)?,
+        source_translation: row.get(6)?,
+        source_language: row.get(7)?,
+        source_translation_language: row.get(8)?,
+        analysis_summary: row.get(9)?,
+        has_analysis: row.get(10)?,
+        has_draft: row.get(11)?,
+        analysis_stale: row.get(12)?,
+        draft_stale: row.get(13)?,
+        anki_note_id: row.get(14)?,
+        anki_sync_pending: row.get(15)?,
+        created_at: row.get(16)?,
+        updated_at: row.get(17)?,
+    })
 }
 
 fn learning_item_from_row(row: &Row<'_>) -> rusqlite::Result<LearningItem> {
@@ -1103,5 +1174,110 @@ mod tests {
         assert_eq!(swapped.source_language.as_deref(), Some("ko"));
         assert_eq!(swapped.source_translation_language.as_deref(), Some("en"));
         assert!(swapped.analysis_stale);
+    }
+
+    #[test]
+    fn learning_item_summaries_filtered_projects_summary_fields_and_preserves_search() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut database = Database::open(&directory.path().join("summary.db")).unwrap();
+
+        let plain = database
+            .create_learning_item(CreateLearningItem {
+                kind: LearningKind::Sentence,
+                source_text: "Plain collected item".into(),
+                working_text: None,
+                selected_text: None,
+                source_translation: None,
+                source_language: Some("en".into()),
+                source_translation_language: None,
+                source_subtitle_ids: vec![1],
+                dictionary_entries: Vec::new(),
+            })
+            .unwrap();
+
+        let rich = database
+            .create_learning_item(CreateLearningItem {
+                kind: LearningKind::Word,
+                source_text: "猫が魚を食べる".into(),
+                working_text: None,
+                selected_text: Some("食べる".into()),
+                source_translation: Some("The cat eats fish".into()),
+                source_language: Some("ja".into()),
+                source_translation_language: Some("en".into()),
+                source_subtitle_ids: vec![2],
+                dictionary_entries: vec![DictionaryEntry {
+                    term: "食べる".into(),
+                    language: "ja".into(),
+                    definition: "unique-dict-token".into(),
+                    reading: Some("たべる".into()),
+                    dictionary: Some("JMdict".into()),
+                }],
+            })
+            .unwrap();
+        let mut custom_analysis = analysis();
+        custom_analysis.summary = "Unique summary token".into();
+        custom_analysis.memory_tip = Some("unique-analysis-blob-token".into());
+        let analyzed = database
+            .save_learning_analysis(&rich, custom_analysis)
+            .unwrap()
+            .unwrap();
+        let drafted = database
+            .save_learning_draft(
+                &analyzed,
+                LearningCardDraft {
+                    card_type: LearningCardType::Vocabulary,
+                    template_id: None,
+                    term: "食べる".into(),
+                    reading: Some("たべる".into()),
+                    definition: "unique-draft-blob-token".into(),
+                    context: "猫が魚を食べる".into(),
+                    dictionary: Some("JMdict".into()),
+                    language: Some("ja".into()),
+                    fill_blank: None,
+                },
+            )
+            .unwrap()
+            .unwrap();
+
+        let summaries = database
+            .learning_item_summaries_filtered(10, None, None, None, None)
+            .unwrap();
+        assert_eq!(summaries.len(), 2);
+        assert_eq!(summaries[0].id, drafted.id);
+        assert_eq!(
+            summaries[0].analysis_summary.as_deref(),
+            Some("Unique summary token")
+        );
+        assert!(summaries[0].has_analysis);
+        assert!(summaries[0].has_draft);
+        assert_eq!(
+            summaries[0].source_translation_language.as_deref(),
+            Some("en")
+        );
+
+        assert_eq!(summaries[1].id, plain.id);
+        assert_eq!(summaries[1].analysis_summary, None);
+        assert!(!summaries[1].has_analysis);
+        assert!(!summaries[1].has_draft);
+
+        // Search must still match inside dictionary_entries, analysis, and draft JSON columns.
+        for token in [
+            "unique-dict-token",
+            "unique-analysis-blob-token",
+            "unique-draft-blob-token",
+        ] {
+            let hits = database
+                .learning_item_summaries_filtered(10, None, None, None, Some(token))
+                .unwrap();
+            assert_eq!(hits.len(), 1, "expected query {token} to match");
+            assert_eq!(hits[0].id, drafted.id);
+        }
+
+        // Status, kind, and before_id filters work identically.
+        let before = database
+            .learning_item_summaries_filtered(10, Some(drafted.id), None, None, None)
+            .unwrap();
+        assert_eq!(before.len(), 1);
+        assert_eq!(before[0].id, plain.id);
     }
 }

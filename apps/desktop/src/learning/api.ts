@@ -13,6 +13,7 @@ import type {
   LearningItemKind,
   LearningItemPatchInput,
   LearningItemStatus,
+  LearningItemSummary,
   PartialLearningAnalysis,
   SelectionQueryInput,
   SelectionQueryResponse,
@@ -64,8 +65,12 @@ export const learningApi = {
     const normalizedQuery = q?.trim();
     if (normalizedQuery) params.set("q", normalizedQuery);
     if (beforeId !== undefined) params.set("before_id", String(beforeId));
-    return request<LearningItem[]>(`/api/learning/items?${params}`, { signal });
+    return request<LearningItemSummary[]>(`/api/learning/items?${params}`, { signal });
   },
+  learningItem: (itemId: number, signal?: AbortSignal) => request<LearningItem>(
+    `/api/learning/items/${itemId}`,
+    { signal },
+  ),
   learningCaptureKeys: () => request<{ keys: string[] }>("/api/learning/capture-keys"),
   createLearningItem: (input: LearningItemCreateInput) => request<LearningItem>(
     "/api/learning/items",

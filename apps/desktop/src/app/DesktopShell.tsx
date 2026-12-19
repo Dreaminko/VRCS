@@ -30,7 +30,6 @@ import { GlobalSearch } from "../search/GlobalSearch";
 import type { GlobalSearchOpenOptions, QuickActionId } from "../search/types";
 import { learningApi } from "../learning/api";
 import type { DictionaryEntry } from "../dictionary/types";
-import type { LearningItem } from "../learning/types";
 import { LiveView, TopStatus } from "../subtitles/components/SubtitleViews";
 import { RuntimeUpdateNotice } from "../updates/RuntimeUpdateNotice";
 import { UpdateNotice } from "../updates/UpdateNotice";
@@ -333,9 +332,9 @@ export function DesktopShell({
     selectConversationAt(conversationId, subtitleId);
   }, [selectConversationAt, setPage]);
 
-  const handleGlobalOpenLearning = useCallback((itemId: number, item?: LearningItem) => {
+  const handleGlobalOpenLearning = useCallback((itemId: number) => {
     selection.clear();
-    learning.actions.openLearningItem(itemId, item);
+    learning.actions.openLearningItem(itemId);
   }, [learning.actions, selection]);
 
   const handleGlobalOpenSettings = useCallback((

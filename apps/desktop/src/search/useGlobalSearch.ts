@@ -6,7 +6,7 @@ import { matchingConversationTitles, type ConversationSummary } from "../convers
 import { dictionaryApi } from "../dictionary/api";
 import type { DictionaryEntry } from "../dictionary/types";
 import { learningApi } from "../learning/api";
-import type { LearningItem } from "../learning/types";
+import type { LearningItemSummary } from "../learning/types";
 import type { FeatureSettings } from "../settings/types";
 import { subtitlesApi } from "../subtitles/api";
 import { mergeSubtitleSearchHits } from "../subtitles/subtitle-search";
@@ -32,7 +32,7 @@ const LEARNING_PAGE_SIZE = 30;
 const MAX_DICTIONARY_QUERY_CHARS = 40;
 
 const EMPTY_SUBTITLE_HITS: SubtitleSearchHit[] = [];
-const EMPTY_LEARNING_ITEMS: LearningItem[] = [];
+const EMPTY_LEARNING_ITEMS: LearningItemSummary[] = [];
 const EMPTY_DICTIONARY_ENTRIES: DictionaryEntry[] = [];
 const EMPTY_CONVERSATIONS: ConversationSummary[] = [];
 const EMPTY_SETTINGS_TARGETS: SettingsSearchTarget[] = [];
@@ -120,7 +120,7 @@ export function useGlobalSearch({
   const [subtitleLoadingMore, setSubtitleLoadingMore] = useState(false);
   const [subtitleFailed, setSubtitleFailed] = useState(false);
 
-  const [learningItems, setLearningItems] = useState<LearningItem[]>([]);
+  const [learningItems, setLearningItems] = useState<LearningItemSummary[]>([]);
   const [learningLoading, setLearningLoading] = useState(false);
   const [learningFailed, setLearningFailed] = useState(false);
 
