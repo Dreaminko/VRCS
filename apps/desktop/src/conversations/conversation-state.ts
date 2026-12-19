@@ -1,4 +1,5 @@
 import type { Subtitle } from "../subtitles/types";
+import type { ConversationCatalogEvent } from "../subtitles/subtitle-stream";
 import type { ConversationCatalog, CoreConversation } from "./conversations";
 
 export type ConversationSwitchDirection = "up" | "down" | "neutral";
@@ -105,4 +106,97 @@ export function catalogAfterRequest(
   return latestEvent && latestEvent.sequence > requestStartSequence
     ? latestEvent.catalog
     : response;
+}
+
+export function sameCoreConversation(
+  a: CoreConversation,
+  b: CoreConversation,
+): boolean {
+  return a.id === b.id
+    && a.started_at === b.started_at
+    && a.ended_at === b.ended_at
+    && a.automatic_title === b.automatic_title
+    && (a.summary_title ?? null) === (b.summary_title ?? null)
+    && (a.summary_icon ?? null) === (b.summary_icon ?? null)
+    && (a.title_generation_status ?? "idle") === (b.title_generation_status ?? "idle")
+    && (a.title_generation_error_code ?? null) === (b.title_generation_error_code ?? null)
+    && (a.summary_text ?? null) === (b.summary_text ?? null)
+    && (a.summary_generation_status ?? "idle") === (b.summary_generation_status ?? "idle")
+    && (a.summary_generation_error_code ?? null) === (b.summary_generation_error_code ?? null)
+    && a.custom_title === b.custom_title
+    && a.icon === b.icon
+    && a.subtitle_count === b.subtitle_count
+    && a.updated_at === b.updated_at
+    && a.active === b.active;
+}
+
+export function reconcileConversationCatalog(
+  previous: ConversationCatalog | null,
+  next: ConversationCatalog,
+): ConversationCatalog {
+  if (previous === null) return next;
+  const previousById = new Map(
+    previous.conversations.map((conversation) => [conversation.id, conversation]),
+  );
+  let allReused = previous.conversations.length === next.conversations.length;
+  const conversations = next.conversations.map((conversation, index) => {
+    const prev = previousById.get(conversation.id);
+    if (prev && sameCoreConversation(prev, conversation)) {
+      if (allReused && previous.conversations[index] !== prev) {
+        allReused = false;
+      }
+      return prev;
+    }
+    allReused = false;
+    return conversation;
+  });
+  return allReused ? previous : { conversations };
+}
+
+export function applyConversationUpdated(
+  previous: ConversationCatalog | null,
+  conversation: CoreConversation,
+): ConversationCatalog | null {
+  if (previous === null) return null;
+  const index = previous.conversations.findIndex((item) => item.id === conversation.id);
+  if (index >= 0) {
+    if (sameCoreConversation(previous.conversations[index], conversation)) {
+      return previous;
+    }
+    const nextConversations = previous.conversations.slice();
+    nextConversations[index] = conversation;
+    return { conversations: nextConversations };
+  }
+  return { conversations: [conversation, ...previous.conversations] };
+}
+
+export function applyConversationDeleted(
+  previous: ConversationCatalog | null,
+  id: string,
+): ConversationCatalog | null {
+  if (previous === null) return null;
+  const index = previous.conversations.findIndex((item) => item.id === id);
+  if (index < 0) return previous;
+  const nextConversations = previous.conversations.slice();
+  nextConversations.splice(index, 1);
+  return { conversations: nextConversations };
+}
+
+export function reconcileCatalogAfterRequest(
+  response: ConversationCatalog,
+  requestStartSequence: number,
+  events: readonly ConversationCatalogEvent[],
+): ConversationCatalog {
+  let resolved = response;
+  for (const event of events) {
+    if (event.sequence <= requestStartSequence) continue;
+    if (event.type === "conversation_catalog") {
+      resolved = event.catalog;
+    } else if (event.type === "conversation_updated") {
+      resolved = applyConversationUpdated(resolved, event.conversation) ?? resolved;
+    } else if (event.type === "conversation_deleted") {
+      resolved = applyConversationDeleted(resolved, event.id) ?? resolved;
+    }
+  }
+  return resolved;
 }

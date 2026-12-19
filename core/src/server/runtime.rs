@@ -8,7 +8,7 @@ use tokio::sync::{Mutex as AsyncMutex, broadcast, watch};
 
 use crate::config::{AppConfig, VrOcrConfig, VrOverlayConfig};
 use crate::db::Database;
-use crate::db::conversations::ConversationCatalog;
+use crate::db::conversations::CatalogBroadcast;
 use crate::microphone_monitor::MicrophoneMonitor;
 use crate::models::LiveTranscription;
 use crate::osc::OscChatboxDispatcher;
@@ -189,7 +189,7 @@ pub(crate) struct ContentServices {
     pub(crate) db_read_cursor: std::sync::atomic::AtomicUsize,
     pub(crate) dictionary_lookup_cache:
         Mutex<std::collections::HashMap<(String, u32), Vec<crate::models::DictionaryEntry>>>,
-    pub(crate) conversation_catalog_tx: broadcast::Sender<ConversationCatalog>,
+    pub(crate) conversation_catalog_tx: broadcast::Sender<CatalogBroadcast>,
     pub(crate) subtitle_output: SubtitleLifecyclePublisher,
     pub(crate) translation_service: Arc<TranslationService>,
     pub(crate) learning_service: Arc<crate::learning::LearningService>,
@@ -207,7 +207,7 @@ pub(crate) struct ContentServicesInput {
     pub(crate) db: Arc<Mutex<Database>>,
     pub(crate) db_read: Arc<Mutex<Database>>,
     pub(crate) db_read_pool: Vec<Arc<Mutex<Database>>>,
-    pub(crate) conversation_catalog_tx: broadcast::Sender<ConversationCatalog>,
+    pub(crate) conversation_catalog_tx: broadcast::Sender<CatalogBroadcast>,
     pub(crate) subtitle_output: SubtitleLifecyclePublisher,
     pub(crate) translation_service: Arc<TranslationService>,
     pub(crate) learning_service: Arc<crate::learning::LearningService>,

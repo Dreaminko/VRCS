@@ -58,7 +58,6 @@ export function useSubtitleStream({
     loadingConversationSubtitles: history.loadingConversationSubtitles,
     loadingOlderSubtitles: history.loadingOlderSubtitles,
     focusedSubtitleId: history.focusedSubtitleId,
-    conversationCatalogEvent: stream.conversationCatalogEvent,
     openConversation: history.openConversation,
     openConversationAt: history.openConversationAt,
     loadOlderSubtitles: history.loadOlderSubtitles,

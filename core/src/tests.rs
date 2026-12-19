@@ -124,10 +124,15 @@ async fn vrchat_quit_event_archives_non_empty_active_conversation() {
             ..vrchat_log::Snapshot::default()
         });
 
-    let archived = tokio::time::timeout(std::time::Duration::from_secs(5), catalog_rx.recv())
+    let archived = match tokio::time::timeout(std::time::Duration::from_secs(5), catalog_rx.recv())
         .await
         .expect("archive catalog update")
-        .unwrap();
+        .unwrap()
+        .event
+    {
+        db::conversations::CatalogBroadcastEvent::Snapshot(catalog) => catalog,
+        other => panic!("expected full catalog snapshot after archive, got {other:?}"),
+    };
     assert_eq!(archived.conversations.len(), 2);
     assert!(archived.conversations.iter().any(|c| c.ended_at.is_some()));
     assert!(
@@ -2923,5 +2928,157 @@ async fn stale_settings_cannot_restore_a_deleted_api_profile() {
     assert!(saved["asr"]["api_profiles"].as_array().unwrap().is_empty());
     assert_eq!(saved["asr"]["backend"], crate::config::QWEN_MANAGED_BACKEND);
     assert!(saved["asr"]["active_profile_id"].is_null());
+    handle.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn websocket_sends_initial_snapshot_targeted_deltas_and_resync_when_lagged() {
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::Message as WsMessage;
+
+    let directory = tempfile::tempdir().unwrap();
+    let config_path = directory.path().join("config.json");
+    let handle = start(CoreOptions {
+        config_path,
+        host: Some("127.0.0.1".into()),
+        port: Some(0),
+        session_token: Some("delta-token".into()),
+        vad_model_path: Some(directory.path().join("missing.onnx")),
+        asr_model_dir: None,
+    })
+    .await
+    .unwrap();
+
+    // Seed one historical conversation and one active conversation.
+    let (historical_id, active_id) = {
+        let mut db = handle.state.content.db.lock().unwrap();
+        db.add_subtitle(&Subtitle {
+            id: None,
+            conversation_id: None,
+            text: "Historical subtitle".into(),
+            speaker: None,
+            language: Some("en".into()),
+            started_at: None,
+            ended_at: None,
+            source: "microphone".into(),
+            created_at: models::now_iso8601(),
+            translations: Vec::new(),
+        })
+        .unwrap();
+        let catalog = db.create_conversation().unwrap();
+        let hist = catalog
+            .conversations
+            .iter()
+            .find(|c| !c.active)
+            .unwrap()
+            .id
+            .clone();
+        let act = catalog
+            .conversations
+            .iter()
+            .find(|c| c.active)
+            .unwrap()
+            .id
+            .clone();
+        (hist, act)
+    };
+
+    let ws_url = format!("ws://{}/ws?token=delta-token", handle.address());
+    let (mut socket, _) = tokio_tungstenite::connect_async(&ws_url).await.unwrap();
+
+    async fn next_json(
+        socket: &mut tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+    ) -> serde_json::Value {
+        loop {
+            let msg = tokio::time::timeout(std::time::Duration::from_secs(5), socket.next())
+                .await
+                .expect("ws frame timeout")
+                .expect("ws stream open")
+                .expect("ws message ok");
+            if let WsMessage::Text(text) = msg {
+                return serde_json::from_str(text.as_str()).unwrap();
+            }
+        }
+    }
+
+    // 1. Initial connect delivers connected + full conversation_catalog snapshot.
+    assert_eq!(next_json(&mut socket).await["type"], "connected");
+    let initial = next_json(&mut socket).await;
+    assert_eq!(initial["type"], "conversation_catalog");
+    assert_eq!(
+        initial["catalog"]["conversations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    // 2. PATCH /api/conversations/:id returns full HTTP catalog and broadcasts conversation_updated delta.
+    let client = crate::http_client();
+    let base_url = format!("http://{}", handle.address());
+    let patched: serde_json::Value = client
+        .patch(format!("{base_url}/api/conversations/{active_id}"))
+        .bearer_auth("delta-token")
+        .json(&serde_json::json!({ "custom_title": "Renamed Active" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(patched["conversations"].as_array().unwrap().len(), 2);
+
+    let updated = next_json(&mut socket).await;
+    assert_eq!(updated["type"], "conversation_updated");
+    assert_eq!(updated["conversation"]["id"], active_id);
+    assert_eq!(updated["conversation"]["custom_title"], "Renamed Active");
+
+    // 3. DELETE /api/conversations/:id (non-active) returns full HTTP catalog and broadcasts conversation_deleted delta.
+    let deleted_resp: serde_json::Value = client
+        .delete(format!("{base_url}/api/conversations/{historical_id}"))
+        .bearer_auth("delta-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(deleted_resp["conversations"].as_array().unwrap().len(), 1);
+
+    let deleted = next_json(&mut socket).await;
+    assert_eq!(deleted["type"], "conversation_deleted");
+    assert_eq!(deleted["id"], historical_id);
+
+    // 4. Lagging the broadcast channel (capacity 50) triggers resync_required.
+    let active_row = handle
+        .state
+        .content
+        .db
+        .lock()
+        .unwrap()
+        .conversation_by_id(&active_id)
+        .unwrap()
+        .unwrap();
+    for _ in 0..80 {
+        db::conversations::publish_conversation_updated(
+            &handle.state.content.conversation_catalog_tx,
+            &active_row,
+        );
+    }
+    let mut saw_resync = false;
+    for _ in 0..100 {
+        let frame = next_json(&mut socket).await;
+        if frame["type"] == "resync_required" {
+            saw_resync = true;
+            break;
+        }
+    }
+    assert!(
+        saw_resync,
+        "lagged WebSocket client must receive resync_required"
+    );
+
     handle.shutdown().await.unwrap();
 }

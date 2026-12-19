@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use crate::config::{ApiProfile, AppConfig, TITLE_OUTPUT_LANGUAGES};
 use crate::db::conversations::{
-    SummaryJob, TitleJob, canonical_conversation_icon, publish_latest_catalog,
+    SummaryJob, TitleJob, canonical_conversation_icon, publish_conversation_delta,
 };
 use crate::error::AppResult;
 use crate::llm::{LlmClient, LlmRequest};
@@ -83,7 +83,7 @@ pub(crate) fn spawn(state: ServiceContext, job: TitleJob, automatic: bool) {
         let conversation_id = job.conversation_id.clone();
         if let Err(cleanup_error) = db_call(state.content.db.clone(), move |db| {
             if db.finish_conversation_title(&job, Err("conversations.title_service_failed"))? {
-                publish_latest_catalog(db, &sender);
+                publish_conversation_delta(db, &sender, &job.conversation_id);
             }
             Ok(())
         })
@@ -120,12 +120,12 @@ async fn run(state: &ServiceContext, job: TitleJob, automatic: bool) -> AppResul
     let input = db_call(state.content.db.clone(), move |db| {
         if !enabled {
             db.cancel_conversation_title(&task)?;
-            publish_latest_catalog(db, &sender);
+            publish_conversation_delta(db, &sender, &task.conversation_id);
             return Ok(None);
         }
         if !configured {
             if db.finish_conversation_title(&task, Err("conversations.title_not_configured"))? {
-                publish_latest_catalog(db, &sender);
+                publish_conversation_delta(db, &sender, &task.conversation_id);
             }
             return Ok(None);
         }
@@ -133,7 +133,7 @@ async fn run(state: &ServiceContext, job: TitleJob, automatic: bool) -> AppResul
             return Ok(None);
         }
         let input = db.conversation_title_input(&task.conversation_id, include_player_names)?;
-        publish_latest_catalog(db, &sender);
+        publish_conversation_delta(db, &sender, &task.conversation_id);
         Ok(Some(input))
     })
     .await?;
@@ -194,7 +194,7 @@ async fn run(state: &ServiceContext, job: TitleJob, automatic: bool) -> AppResul
                 })
                 .map_err(|code| *code),
         )? {
-            publish_latest_catalog(db, &sender);
+            publish_conversation_delta(db, &sender, &job.conversation_id);
         }
         Ok(())
     })
@@ -217,7 +217,7 @@ pub(crate) fn spawn_summary(state: ServiceContext, job: SummaryJob, automatic: b
         let conversation_id = job.conversation_id.clone();
         if let Err(cleanup_error) = db_call(state.content.db.clone(), move |db| {
             if db.finish_conversation_summary(&job, Err("conversations.summary_service_failed"))? {
-                publish_latest_catalog(db, &sender);
+                publish_conversation_delta(db, &sender, &job.conversation_id);
             }
             Ok(())
         })
@@ -253,12 +253,12 @@ async fn run_summary(state: &ServiceContext, job: SummaryJob, automatic: bool) -
     let input = db_call(state.content.db.clone(), move |db| {
         if !enabled {
             db.cancel_conversation_summary(&task)?;
-            publish_latest_catalog(db, &sender);
+            publish_conversation_delta(db, &sender, &task.conversation_id);
             return Ok(None);
         }
         if !configured {
             if db.finish_conversation_summary(&task, Err("conversations.summary_not_configured"))? {
-                publish_latest_catalog(db, &sender);
+                publish_conversation_delta(db, &sender, &task.conversation_id);
             }
             return Ok(None);
         }
@@ -266,7 +266,7 @@ async fn run_summary(state: &ServiceContext, job: SummaryJob, automatic: bool) -
             return Ok(None);
         }
         let input = db.conversation_title_input(&task.conversation_id, include_player_names)?;
-        publish_latest_catalog(db, &sender);
+        publish_conversation_delta(db, &sender, &task.conversation_id);
         Ok(Some(input))
     })
     .await?;
@@ -310,7 +310,7 @@ async fn run_summary(state: &ServiceContext, job: SummaryJob, automatic: bool) -
     let sender = state.content.conversation_catalog_tx.clone();
     db_call(state.content.db.clone(), move |db| {
         if db.finish_conversation_summary(&job, result.as_deref().map_err(|code| *code))? {
-            publish_latest_catalog(db, &sender);
+            publish_conversation_delta(db, &sender, &job.conversation_id);
         }
         Ok(())
     })
@@ -625,7 +625,7 @@ fn normalize_title(response: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::conversations::{Conversation, ConversationCatalog};
+    use crate::db::conversations::{CatalogBroadcastEvent, Conversation};
     use axum::{Json, Router, http::StatusCode, routing::post};
     use serde_json::{Value, json};
     use tokio::sync::{broadcast, mpsc, oneshot};
@@ -634,19 +634,28 @@ mod tests {
     const PROVIDER_TIMEOUT_MS: u64 = 30_000;
 
     async fn title_state(
-        events: &mut broadcast::Receiver<ConversationCatalog>,
+        events: &mut broadcast::Receiver<crate::db::conversations::CatalogBroadcast>,
         id: &str,
         status: &str,
     ) -> Conversation {
         tokio::time::timeout(TEST_WAIT, async {
             loop {
-                let catalog = events.recv().await.unwrap();
-                if let Some(item) = catalog
-                    .conversations
-                    .into_iter()
-                    .find(|item| item.id == id && item.title_generation_status == status)
-                {
-                    return item;
+                match events.recv().await.unwrap().event {
+                    crate::db::conversations::CatalogBroadcastEvent::Snapshot(catalog) => {
+                        if let Some(item) = catalog
+                            .conversations
+                            .into_iter()
+                            .find(|item| item.id == id && item.title_generation_status == status)
+                        {
+                            return item;
+                        }
+                    }
+                    crate::db::conversations::CatalogBroadcastEvent::Updated(item) => {
+                        if item.id == id && item.title_generation_status == status {
+                            return item;
+                        }
+                    }
+                    crate::db::conversations::CatalogBroadcastEvent::Deleted { .. } => {}
                 }
             }
         })
@@ -974,20 +983,28 @@ mod tests {
         reply
             .send(json!({"choices":[{"message":{"content":"大家讨论了游戏组队安排。"},"finish_reason":"stop"}]}))
             .unwrap();
-        let summary_ready = tokio::time::timeout(TEST_WAIT, async {
-            loop {
-                let catalog = events.recv().await.unwrap();
-                if let Some(item) = catalog
-                    .conversations
-                    .into_iter()
-                    .find(|item| item.id == id && item.summary_generation_status == "ready")
-                {
-                    return item;
+        let summary_ready =
+            tokio::time::timeout(TEST_WAIT, async {
+                loop {
+                    match events.recv().await.unwrap().event {
+                        CatalogBroadcastEvent::Snapshot(catalog) => {
+                            if let Some(item) = catalog.conversations.into_iter().find(|item| {
+                                item.id == id && item.summary_generation_status == "ready"
+                            }) {
+                                return item;
+                            }
+                        }
+                        CatalogBroadcastEvent::Updated(item) => {
+                            if item.id == id && item.summary_generation_status == "ready" {
+                                return item;
+                            }
+                        }
+                        CatalogBroadcastEvent::Deleted { .. } => {}
+                    }
                 }
-            }
-        })
-        .await
-        .unwrap();
+            })
+            .await
+            .unwrap();
         assert_eq!(
             summary_ready.summary_text.as_deref(),
             Some("大家讨论了游戏组队安排。")

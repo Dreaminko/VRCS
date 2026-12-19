@@ -224,3 +224,106 @@ test("conversation summary text and status fields map with idle defaults", () =>
   assert.equal(summaries[1].summaryStatus, "idle");
   assert.equal(summaries[1].summaryError, null);
 });
+
+test("conversationsFromCatalog structurally shares unchanged ConversationSummary references", () => {
+  const initialCatalog = catalog();
+  const initialSummaries = conversationsFromCatalog(initialCatalog);
+
+  // Re-mapping an identical catalog reuses the exact array and item references.
+  const unchanged = conversationsFromCatalog(catalog(), undefined, initialSummaries);
+  assert.equal(unchanged, initialSummaries);
+
+  // Updating only conversation-1 allocates a new summary for conversation-1 while reusing conversation-0.
+  const nextCatalog = catalog();
+  nextCatalog.conversations[0].subtitle_count = 43;
+  nextCatalog.conversations[0].updated_at = "2026-08-16T00:02:00Z";
+  const updatedSummaries = conversationsFromCatalog(nextCatalog, undefined, initialSummaries);
+  assert.notEqual(updatedSummaries, initialSummaries);
+  assert.notEqual(updatedSummaries[0], initialSummaries[0]);
+  assert.equal(updatedSummaries[0]?.subtitleCount, 43);
+  assert.equal(updatedSummaries[1], initialSummaries[1]);
+});
+
+test("sortConversationsByUpdatedAt reuses order incrementally when sort keys are unchanged or one item updates", () => {
+  const source: ConversationCatalog = {
+    conversations: [
+      {
+        id: "conv-a",
+        started_at: "2026-08-16T00:00:00Z",
+        ended_at: null,
+        automatic_title: "Active",
+        custom_title: null,
+        icon: null,
+        subtitle_count: 1,
+        updated_at: "2026-08-16T00:10:00Z",
+        active: true,
+      },
+      {
+        id: "conv-b",
+        started_at: "2026-08-15T00:00:00Z",
+        ended_at: "2026-08-15T01:00:00Z",
+        automatic_title: "Older",
+        custom_title: null,
+        icon: null,
+        subtitle_count: 2,
+        updated_at: "2026-08-15T01:00:00Z",
+        active: false,
+      },
+      {
+        id: "conv-c",
+        started_at: "2026-08-14T00:00:00Z",
+        ended_at: "2026-08-14T01:00:00Z",
+        automatic_title: "Oldest",
+        custom_title: null,
+        icon: null,
+        subtitle_count: 3,
+        updated_at: "2026-08-14T01:00:00Z",
+        active: false,
+      },
+    ],
+  };
+
+  const first = conversationsFromCatalog(source);
+  const sorted1 = sortConversationsByUpdatedAt(first);
+  assert.deepEqual(sorted1.map((c) => c.id), ["conv-a", "conv-b", "conv-c"]);
+
+  // Identical array returns same sorted reference.
+  assert.equal(sortConversationsByUpdatedAt(first, sorted1), sorted1);
+
+  // Title update with unchanged timestamps preserves order and unchanged item references.
+  const titleUpdated = conversationsFromCatalog(
+    {
+      conversations: [
+        source.conversations[0],
+        { ...source.conversations[1], summary_title: "Generated" },
+        source.conversations[2],
+      ],
+    },
+    undefined,
+    first,
+  );
+  const sorted2 = sortConversationsByUpdatedAt(titleUpdated, sorted1);
+  assert.deepEqual(sorted2.map((c) => c.id), ["conv-a", "conv-b", "conv-c"]);
+  assert.equal(sorted2[0], sorted1[0]);
+  assert.equal(sorted2[2], sorted1[2]);
+
+  // Single item's updatedAt moves it to the top accurately.
+  const bumped = conversationsFromCatalog(
+    {
+      conversations: [
+        source.conversations[0],
+        { ...source.conversations[1], summary_title: "Generated" },
+        { ...source.conversations[2], updated_at: "2026-08-16T00:20:00Z" },
+      ],
+    },
+    undefined,
+    titleUpdated,
+  );
+  const sorted3 = sortConversationsByUpdatedAt(bumped, sorted2);
+  assert.deepEqual(sorted3.map((c) => c.id), ["conv-c", "conv-a", "conv-b"]);
+
+  // Single item deletion removes only that item while preserving remaining order.
+  const afterDelete = bumped.filter((c) => c.id !== "conv-a");
+  const sorted4 = sortConversationsByUpdatedAt(afterDelete, sorted3);
+  assert.deepEqual(sorted4.map((c) => c.id), ["conv-c", "conv-b"]);
+});

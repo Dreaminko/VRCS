@@ -13,7 +13,7 @@ use crate::config::AppConfig;
 #[cfg(any(windows, target_os = "linux", test))]
 use crate::db::Database;
 #[cfg(any(windows, target_os = "linux", test))]
-use crate::db::conversations::{CatalogRefresh, ConversationCatalog};
+use crate::db::conversations::{CatalogBroadcast, CatalogRefresh};
 #[cfg(any(windows, target_os = "linux", test))]
 use crate::language_session::ActiveLanguageSession;
 #[cfg(any(windows, target_os = "linux", test))]
@@ -98,7 +98,7 @@ pub(crate) struct ChatboxConsumer {
 impl ChatboxConsumer {
     pub(crate) fn new(
         database: Arc<Mutex<Database>>,
-        conversation_catalog: broadcast::Sender<ConversationCatalog>,
+        conversation_catalog: broadcast::Sender<CatalogBroadcast>,
         output: SubtitleLifecyclePublisher,
         dispatcher: TranslationDispatcher,
         config: Arc<RwLock<AppConfig>>,
@@ -190,19 +190,29 @@ impl ChatboxConsumer {
                     .map_err(|_| "Database lock is unavailable".to_string())?;
                 validity
                     .with_current(|| {
-                        database
+                        let saved = database
                             .add_subtitle_in_scope(&subtitle, context_scope_id.as_deref(), None)
-                            .map_err(|error| error.to_string())
+                            .map_err(|error| error.to_string())?;
+                        let trimmed = database.take_history_trimmed();
+                        Ok::<_, String>((saved, trimmed))
                     })
                     .transpose()
             }
         })
         .await
         .map_err(|error| error.to_string())??;
-        let Some(saved) = saved else { return Ok(()) };
+        let Some((saved, trimmed)) = saved else {
+            return Ok(());
+        };
         if validity
             .with_current(|| {
-                self.catalog.request();
+                if trimmed {
+                    self.catalog.request_full();
+                } else if let Some(conversation_id) = saved.conversation_id.as_deref() {
+                    self.catalog.request_conversation(conversation_id);
+                } else {
+                    self.catalog.request_full();
+                }
                 self.output
                     .remote_subtitle_recorded(saved.clone(), &message_id);
             })

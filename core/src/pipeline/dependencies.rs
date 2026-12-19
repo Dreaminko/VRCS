@@ -9,7 +9,7 @@ use tokio::sync::broadcast;
 use crate::asr::{ModelManager, QwenRuntime};
 use crate::config::{AppConfig, TranslationConfig};
 use crate::db::Database;
-use crate::db::conversations::{CatalogRefresh, ConversationCatalog};
+use crate::db::conversations::{CatalogBroadcast, CatalogRefresh};
 use crate::models::{
     LiveTranscription, Subtitle, SubtitleTranslation, TranslationSourceGroup, now_iso8601,
 };
@@ -88,7 +88,7 @@ impl PipelineDependencies {
     pub(crate) fn new(
         database: Arc<Mutex<Database>>,
         live: broadcast::Sender<LiveTranscription>,
-        conversation_catalog: broadcast::Sender<ConversationCatalog>,
+        conversation_catalog: broadcast::Sender<CatalogBroadcast>,
         translation: TranslationDispatcher,
         config: Arc<std::sync::RwLock<AppConfig>>,
         language_session: Arc<std::sync::RwLock<crate::language_session::ActiveLanguageSession>>,
@@ -645,7 +645,15 @@ impl PipelineDependencies {
                         .save_translation(item.subtitle_id, &record)
                         .map_err(|error| error.to_string())?;
                     if changed {
-                        catalog.request();
+                        if database.take_history_trimmed() {
+                            catalog.request_full();
+                        } else if let Ok(Some(conversation_id)) =
+                            database.subtitle_conversation_id(item.subtitle_id)
+                        {
+                            catalog.request_conversation(conversation_id);
+                        } else {
+                            catalog.request_full();
+                        }
                     }
                     Ok::<_, String>(())
                 };
@@ -853,7 +861,16 @@ impl PipelineDependencies {
                         .save_translation_group(&subtitle_ids, &record)
                         .map_err(|error| error.to_string())?;
                     if changed {
-                        catalog.request();
+                        if database.take_history_trimmed() {
+                            catalog.request_full();
+                        } else if let Some(first_id) = subtitle_ids.first().copied()
+                            && let Ok(Some(conversation_id)) =
+                                database.subtitle_conversation_id(first_id)
+                        {
+                            catalog.request_conversation(conversation_id);
+                        } else {
+                            catalog.request_full();
+                        }
                     }
                     Ok::<_, String>(())
                 };
@@ -972,7 +989,13 @@ impl PipelineDependencies {
                         Err(error) => native_error = Some(error.to_string()),
                     }
                 }
-                catalog.request();
+                if database.take_history_trimmed() {
+                    catalog.request_full();
+                } else if let Some(conversation_id) = saved.conversation_id.as_deref() {
+                    catalog.request_conversation(conversation_id);
+                } else {
+                    catalog.request_full();
+                }
                 Ok::<_, String>((saved, native_error))
             };
             match task_validity.as_ref() {

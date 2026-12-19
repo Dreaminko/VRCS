@@ -3,12 +3,16 @@ import test from "node:test";
 
 import {
   activeConversationId,
+  applyConversationDeleted,
+  applyConversationUpdated,
   catalogAfterRequest,
   conversationSwitchDirection,
   conversationViewKey,
   getCachedConversationPage,
   MAX_CACHED_CONVERSATIONS,
   normalizeConversationTitle,
+  reconcileCatalogAfterRequest,
+  reconcileConversationCatalog,
   selectedConversationIdForCatalog,
   setCachedConversationPage,
   updateCachedConversationPage,
@@ -116,4 +120,77 @@ test("LRU conversation page cache evicts oldest untouched entry and updates in p
     getCachedConversationPage(cache, "conv-extra")?.items.map((item) => item.id),
     [100, 99],
   );
+});
+
+test("reconcileConversationCatalog and delta helpers preserve unchanged CoreConversation references", () => {
+  const initial = catalog("conv-1", ["conv-1", "conv-2", "conv-3"]);
+
+  // Full snapshot with identical contents returns exact same catalog reference.
+  const cloned = catalog("conv-1", ["conv-1", "conv-2", "conv-3"]);
+  assert.equal(reconcileConversationCatalog(initial, cloned), initial);
+
+  // Delta update modifies only the changed row and keeps all other row references identical.
+  const updatedRow = { ...initial.conversations[0], subtitle_count: 9, updated_at: "2026-08-16T00:05:00Z" };
+  const afterUpdate = applyConversationUpdated(initial, updatedRow);
+  assert.ok(afterUpdate !== null);
+  assert.notEqual(afterUpdate, initial);
+  assert.equal(afterUpdate.conversations[0], updatedRow);
+  assert.equal(afterUpdate.conversations[1], initial.conversations[1]);
+  assert.equal(afterUpdate.conversations[2], initial.conversations[2]);
+
+  // Identical delta update is a no-op returning the same catalog reference.
+  assert.equal(applyConversationUpdated(afterUpdate, { ...updatedRow }), afterUpdate);
+
+  // Delta before initial snapshot returns null instead of creating a partial catalog.
+  assert.equal(applyConversationUpdated(null, updatedRow), null);
+
+  // Deletion removes only the deleted row and preserves remaining references.
+  const afterDelete = applyConversationDeleted(afterUpdate, "conv-2");
+  assert.ok(afterDelete !== null);
+  assert.deepEqual(afterDelete.conversations.map((c) => c.id), ["conv-1", "conv-3"]);
+  assert.equal(afterDelete.conversations[0], afterUpdate.conversations[0]);
+  assert.equal(afterDelete.conversations[1], afterUpdate.conversations[2]);
+  assert.equal(applyConversationDeleted(afterDelete, "missing"), afterDelete);
+});
+
+test("reconcileCatalogAfterRequest replays newer deltas so stale HTTP responses never overwrite them", () => {
+  const httpResponse = catalog("conv-1", ["conv-1", "conv-2", "conv-3"]);
+  const newerDelta = {
+    ...httpResponse.conversations[0],
+    subtitle_count: 12,
+    updated_at: "2026-08-16T00:10:00Z",
+  };
+  const resolved = reconcileCatalogAfterRequest(httpResponse, 4, [
+    {
+      type: "conversation_updated",
+      sequence: 4,
+      conversation: { ...httpResponse.conversations[0], subtitle_count: 1 },
+    },
+    {
+      type: "conversation_updated",
+      sequence: 5,
+      conversation: newerDelta,
+    },
+    {
+      type: "conversation_deleted",
+      sequence: 6,
+      id: "conv-3",
+    },
+  ]);
+
+  assert.deepEqual(resolved.conversations.map((c) => c.id), ["conv-1", "conv-2"]);
+  assert.equal(resolved.conversations[0]?.subtitle_count, 12);
+
+  // A newer full snapshot supersedes the HTTP response, and subsequent deltas apply on top of it.
+  const newerSnapshot = catalog("conv-9", ["conv-9", "conv-1"]);
+  const afterSnapshotAndDelta = reconcileCatalogAfterRequest(httpResponse, 4, [
+    { type: "conversation_catalog", sequence: 5, catalog: newerSnapshot },
+    {
+      type: "conversation_updated",
+      sequence: 6,
+      conversation: { ...newerSnapshot.conversations[0], subtitle_count: 3 },
+    },
+  ]);
+  assert.deepEqual(afterSnapshotAndDelta.conversations.map((c) => c.id), ["conv-9", "conv-1"]);
+  assert.equal(afterSnapshotAndDelta.conversations[0]?.subtitle_count, 3);
 });

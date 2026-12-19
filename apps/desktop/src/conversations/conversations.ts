@@ -125,15 +125,41 @@ function catalogTitle(
     : labels.untitled;
 }
 
+function sameConversationSummary(a: ConversationSummary, b: ConversationSummary): boolean {
+  return a.id === b.id
+    && a.title === b.title
+    && a.icon === b.icon
+    && a.customized === b.customized
+    && a.hasCustomTitle === b.hasCustomTitle
+    && a.summaryTitle === b.summaryTitle
+    && a.summaryIcon === b.summaryIcon
+    && a.automaticTitle === b.automaticTitle
+    && a.titleStatus === b.titleStatus
+    && a.titleError === b.titleError
+    && a.summaryText === b.summaryText
+    && a.summaryStatus === b.summaryStatus
+    && a.summaryError === b.summaryError
+    && a.startedAt === b.startedAt
+    && a.endedAt === b.endedAt
+    && a.updatedAt === b.updatedAt
+    && a.subtitleCount === b.subtitleCount
+    && a.active === b.active;
+}
+
 export function conversationsFromCatalog(
   catalog: ConversationCatalog | null,
   labels: ConversationLabels = DEFAULT_LABELS,
+  previous?: readonly ConversationSummary[],
 ): ConversationSummary[] {
   if (catalog === null) return [];
-  return catalog.conversations.map((conversation) => {
+  const previousById = previous && previous.length > 0
+    ? new Map(previous.map((item) => [item.id, item]))
+    : null;
+  let allReused = previous !== undefined && previous.length === catalog.conversations.length;
+  const result = catalog.conversations.map((conversation, index) => {
     const customIcon = isConversationIcon(conversation.icon) ? conversation.icon : null;
     const summaryIcon = isConversationIcon(conversation.summary_icon) ? conversation.summary_icon : null;
-    return {
+    const candidate: ConversationSummary = {
       id: conversation.id,
       title: catalogTitle(conversation, labels),
       icon: customIcon ?? summaryIcon ?? "message",
@@ -153,7 +179,17 @@ export function conversationsFromCatalog(
       subtitleCount: conversation.subtitle_count,
       active: conversation.active,
     };
+    const prev = previousById?.get(conversation.id);
+    if (prev && sameConversationSummary(prev, candidate)) {
+      if (allReused && previous![index] !== prev) {
+        allReused = false;
+      }
+      return prev;
+    }
+    allReused = false;
+    return candidate;
   });
+  return allReused ? (previous as ConversationSummary[]) : result;
 }
 
 export function matchingConversationTitles(
@@ -173,9 +209,110 @@ function conversationTimestampMs(value: string): number {
   return Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY;
 }
 
+function compareConversationTimestamps(
+  a: ConversationSummary,
+  b: ConversationSummary,
+): number {
+  const aUpdated = conversationTimestampMs(a.updatedAt || a.startedAt);
+  const bUpdated = conversationTimestampMs(b.updatedAt || b.startedAt);
+  if (aUpdated !== bUpdated) return bUpdated > aUpdated ? 1 : -1;
+  const aStarted = conversationTimestampMs(a.startedAt);
+  const bStarted = conversationTimestampMs(b.startedAt);
+  if (aStarted !== bStarted) return bStarted > aStarted ? 1 : -1;
+  return 0;
+}
+
 export function sortConversationsByUpdatedAt(
   conversations: readonly ConversationSummary[],
+  previousSorted?: readonly ConversationSummary[],
 ): ConversationSummary[] {
+  if (previousSorted && previousSorted.length > 0) {
+    const nextById = new Map<string, ConversationSummary>();
+    for (const item of conversations) {
+      nextById.set(item.id, item);
+    }
+    if (nextById.size === conversations.length) {
+      if (conversations.length === previousSorted.length) {
+        let allMatched = true;
+        let allSameRef = true;
+        let sortKeyChangedIndex = -1;
+        let multipleSortKeysChanged = false;
+        const nextSorted = new Array<ConversationSummary>(previousSorted.length);
+
+        for (let i = 0; i < previousSorted.length; i += 1) {
+          const prev = previousSorted[i];
+          const next = nextById.get(prev.id);
+          if (!next) {
+            allMatched = false;
+            break;
+          }
+          nextSorted[i] = next;
+          if (next !== prev) {
+            allSameRef = false;
+            if (next.updatedAt !== prev.updatedAt || next.startedAt !== prev.startedAt) {
+              if (sortKeyChangedIndex === -1) {
+                sortKeyChangedIndex = i;
+              } else {
+                multipleSortKeysChanged = true;
+              }
+            }
+          }
+        }
+
+        if (allMatched) {
+          if (allSameRef) return previousSorted as ConversationSummary[];
+          if (sortKeyChangedIndex === -1) return nextSorted;
+          if (!multipleSortKeysChanged) {
+            const moved = nextSorted[sortKeyChangedIndex];
+            const afterPrev = sortKeyChangedIndex === 0
+              || compareConversationTimestamps(nextSorted[sortKeyChangedIndex - 1], moved) <= 0;
+            const beforeNext = sortKeyChangedIndex === nextSorted.length - 1
+              || compareConversationTimestamps(moved, nextSorted[sortKeyChangedIndex + 1]) <= 0;
+            if (afterPrev && beforeNext) {
+              return nextSorted;
+            }
+            nextSorted.splice(sortKeyChangedIndex, 1);
+            let low = 0;
+            let high = nextSorted.length;
+            while (low < high) {
+              const mid = (low + high) >>> 1;
+              if (compareConversationTimestamps(nextSorted[mid], moved) <= 0) {
+                low = mid + 1;
+              } else {
+                high = mid;
+              }
+            }
+            nextSorted.splice(low, 0, moved);
+            return nextSorted;
+          }
+        }
+      } else if (conversations.length === previousSorted.length - 1) {
+        const nextSorted: ConversationSummary[] = [];
+        let missingCount = 0;
+        let sortKeyChanged = false;
+        for (const prev of previousSorted) {
+          const next = nextById.get(prev.id);
+          if (!next) {
+            missingCount += 1;
+            if (missingCount > 1) break;
+            continue;
+          }
+          if (
+            next !== prev
+            && (next.updatedAt !== prev.updatedAt || next.startedAt !== prev.startedAt)
+          ) {
+            sortKeyChanged = true;
+            break;
+          }
+          nextSorted.push(next);
+        }
+        if (missingCount === 1 && !sortKeyChanged && nextSorted.length === conversations.length) {
+          return nextSorted;
+        }
+      }
+    }
+  }
+
   return conversations
     .map((item) => ({
       item,

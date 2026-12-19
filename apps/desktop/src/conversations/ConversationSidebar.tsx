@@ -81,10 +81,12 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   onOpenTitleSettings,
 }: SidebarProps) {
   const { t } = useTranslation();
-  const sortedConversations = useMemo(
-    () => sortConversationsByUpdatedAt(conversations),
-    [conversations],
-  );
+  const previousSortedRef = useRef<ConversationSummary[]>([]);
+  const sortedConversations = useMemo(() => {
+    const next = sortConversationsByUpdatedAt(conversations, previousSortedRef.current);
+    previousSortedRef.current = next;
+    return next;
+  }, [conversations]);
   const [actionsId, setActionsId] = useState<string | null>(null);
   const [actionsPopoverPosition, setActionsPopoverPosition] = useState<ConversationActionsPosition | null>(null);
   const [choosingIcon, setChoosingIcon] = useState(false);

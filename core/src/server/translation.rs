@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::db::conversations::publish_latest_catalog;
+use crate::db::conversations::{publish_conversation_delta, publish_latest_catalog};
 use crate::models::SubtitleTranslation;
 use crate::subtitle_output::TranslationFailure;
 use crate::translation::TranslationError;
@@ -363,7 +363,13 @@ pub(super) async fn subtitle_translate(
     let conversation_catalog = state.content.conversation_catalog_tx.clone();
     if let Err(error) = db_call(Arc::clone(&state.content.db), move |db| {
         if db.replace_translations(subtitle_id, &saved)? {
-            publish_latest_catalog(db, &conversation_catalog);
+            if db.take_history_trimmed() {
+                publish_latest_catalog(db, &conversation_catalog);
+            } else if let Ok(Some(conversation_id)) = db.subtitle_conversation_id(subtitle_id) {
+                publish_conversation_delta(db, &conversation_catalog, &conversation_id);
+            } else {
+                publish_latest_catalog(db, &conversation_catalog);
+            }
         }
         Ok(())
     })

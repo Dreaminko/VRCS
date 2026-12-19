@@ -1777,13 +1777,12 @@ mod tests {
         let published = rx.recv().await.unwrap();
         assert_eq!(published.text, "こんにちは");
         assert_eq!(published.source, "microphone");
-        let catalog = catalog_rx.recv().await.unwrap();
-        assert_eq!(catalog.conversations.len(), 1);
-        assert_eq!(catalog.conversations[0].subtitle_count, 1);
-        assert_eq!(
-            catalog.conversations[0].automatic_title.as_deref(),
-            Some("こんにちは")
-        );
+        let updated = match catalog_rx.recv().await.unwrap().event {
+            crate::db::conversations::CatalogBroadcastEvent::Updated(conversation) => conversation,
+            other => panic!("expected conversation_updated delta, got {other:?}"),
+        };
+        assert_eq!(updated.subtitle_count, 1);
+        assert_eq!(updated.automatic_title.as_deref(), Some("こんにちは"));
         let history = db.lock().unwrap().subtitle_history(10).unwrap();
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].language.as_deref(), Some("ja"));
