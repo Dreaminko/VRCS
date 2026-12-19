@@ -585,3 +585,405 @@ async fn stdio_bridge_forwards_requests_to_running_mcp_server() {
 
     handle.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn allow_read_false_blocks_resources_subscriptions_and_read_prompts() {
+    let dir = tempfile::tempdir().unwrap();
+    let perms = McpPermissionsConfig {
+        allow_read: false,
+        ..McpPermissionsConfig::default()
+    };
+    let (handle, url) = test_handle_with_mcp(&dir, None, perms).await;
+
+    let (status, sid, _) = mcp_post(
+        &url,
+        None,
+        None,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let sid = sid.expect("session id returned");
+
+    // tools/call vrcs_get_settings -> mcp.permission_denied
+    let (status, _, tool_res) = mcp_post(
+        &url,
+        None,
+        Some(&sid),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": { "name": "vrcs_get_settings", "arguments": {} }
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(tool_res["result"]["isError"], true);
+    assert!(
+        tool_res["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("mcp.permission_denied")
+    );
+
+    // resources/list and resources/templates/list return empty arrays
+    let (_, _, res_list) = mcp_post(
+        &url,
+        None,
+        Some(&sid),
+        json!({ "jsonrpc": "2.0", "id": 3, "method": "resources/list" }),
+    )
+    .await;
+    assert_eq!(res_list["result"]["resources"], json!([]));
+
+    let (_, _, tmpl_list) = mcp_post(
+        &url,
+        None,
+        Some(&sid),
+        json!({ "jsonrpc": "2.0", "id": 4, "method": "resources/templates/list" }),
+    )
+    .await;
+    assert_eq!(tmpl_list["result"]["resourceTemplates"], json!([]));
+
+    // resources/read rejects all resource URIs with mcp.permission_denied
+    for (idx, uri) in [
+        "vrcs://settings/current",
+        "vrcs://settings/catalog",
+        "vrcs://status/runtime",
+        "vrcs://context/room",
+        "vrcs://conversations/active/subtitles",
+        "vrcs://conversations/test-conv/transcript",
+        "vrcs://glossaries/active",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (status, _, resp) = mcp_post(
+            &url,
+            None,
+            Some(&sid),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 10 + idx,
+                "method": "resources/read",
+                "params": { "uri": uri }
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "uri={uri}");
+        assert!(
+            resp["error"]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("mcp.permission_denied")),
+            "expected mcp.permission_denied for {uri}, got {resp}"
+        );
+    }
+
+    // resources/subscribe rejects with mcp.permission_denied
+    let (status, _, sub_res) = mcp_post(
+        &url,
+        None,
+        Some(&sid),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 20,
+            "method": "resources/subscribe",
+            "params": { "uri": "vrcs://settings/current" }
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        sub_res["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("mcp.permission_denied")),
+        "expected mcp.permission_denied for subscribe, got {sub_res}"
+    );
+
+    // prompts/list hides read-dependent prompts and keeps vrcs_configure_assistant
+    let (_, _, prompts_res) = mcp_post(
+        &url,
+        None,
+        Some(&sid),
+        json!({ "jsonrpc": "2.0", "id": 21, "method": "prompts/list" }),
+    )
+    .await;
+    let prompt_names: Vec<&str> = prompts_res["result"]["prompts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(prompt_names, vec!["vrcs_configure_assistant"]);
+
+    // prompts/get rejects read-dependent prompts with mcp.permission_denied
+    for (idx, (name, args)) in [
+        ("vrcs_session_review", json!({})),
+        ("vrcs_study_extraction", json!({})),
+        ("vrcs_chatbox_reply_draft", json!({ "intent": "hello" })),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (status, _, resp) = mcp_post(
+            &url,
+            None,
+            Some(&sid),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 30 + idx,
+                "method": "prompts/get",
+                "params": { "name": name, "arguments": args }
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "prompt={name}");
+        assert!(
+            resp["error"]["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("mcp.permission_denied")),
+            "expected mcp.permission_denied for {name}, got {resp}"
+        );
+    }
+
+    // vrcs_configure_assistant embeds no VRCS state and remains usable
+    let (status, _, cfg_prompt) = mcp_post(
+        &url,
+        None,
+        Some(&sid),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 40,
+            "method": "prompts/get",
+            "params": { "name": "vrcs_configure_assistant", "arguments": { "goal": "check" } }
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        cfg_prompt["result"]["messages"][0]["content"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("dry_run")
+    );
+
+    // Defensive direct calls into resources::read_resource and resources::get_prompt also deny
+    let direct_read = super::resources::read_resource(&handle.state, "vrcs://settings/current")
+        .await
+        .unwrap_err();
+    assert_eq!(direct_read.code, "mcp.permission_denied");
+
+    let direct_prompt = super::resources::get_prompt(
+        &handle.state,
+        "vrcs_chatbox_reply_draft",
+        Some(&json!({ "intent": "hello" })),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(direct_prompt.code, "mcp.permission_denied");
+
+    handle.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn dynamic_allow_read_toggle_updates_discovery_and_stops_sse_resource_updates() {
+    use futures_util::StreamExt;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, url) = test_handle_with_mcp(&dir, None, McpPermissionsConfig::default()).await;
+
+    let (status, sid, _) = mcp_post(
+        &url,
+        None,
+        None,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let sid = sid.expect("session id returned");
+
+    // With allow_read = true, resources, templates, and all prompts are listed
+    let (_, _, res_list) = mcp_post(
+        &url,
+        None,
+        Some(&sid),
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "resources/list" }),
+    )
+    .await;
+    assert!(
+        !res_list["result"]["resources"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let (_, _, tmpl_list) = mcp_post(
+        &url,
+        None,
+        Some(&sid),
+        json!({ "jsonrpc": "2.0", "id": 3, "method": "resources/templates/list" }),
+    )
+    .await;
+    assert!(
+        !tmpl_list["result"]["resourceTemplates"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let (_, _, prompt_list) = mcp_post(
+        &url,
+        None,
+        Some(&sid),
+        json!({ "jsonrpc": "2.0", "id": 4, "method": "prompts/list" }),
+    )
+    .await;
+    assert_eq!(
+        prompt_list["result"]["prompts"].as_array().unwrap().len(),
+        4
+    );
+
+    // Subscribe to settings and room resources while allow_read = true
+    for (id, uri) in [(5, "vrcs://settings/current"), (6, "vrcs://context/room")] {
+        let (status, _, resp) = mcp_post(
+            &url,
+            None,
+            Some(&sid),
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "resources/subscribe",
+                "params": { "uri": uri }
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(resp.get("error").is_none(), "resp={resp}");
+    }
+
+    // Open SSE stream for the session
+    let sse_resp = crate::http_client()
+        .get(&url)
+        .header(reqwest::header::ACCEPT, "text/event-stream")
+        .header("mcp-session-id", &sid)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(sse_resp.status(), StatusCode::OK);
+    let mut stream = sse_resp.bytes_stream();
+    let mut sse_buf = String::new();
+
+    async fn read_sse_messages<B: AsRef<[u8]>>(
+        stream: &mut (impl futures_util::Stream<Item = Result<B, reqwest::Error>> + Unpin),
+        buf: &mut String,
+        timeout: Duration,
+    ) -> Vec<Value> {
+        let mut out = Vec::new();
+        let deadline = tokio::time::Instant::now() + timeout;
+        while let Ok(Some(Ok(chunk))) = tokio::time::timeout_at(deadline, stream.next()).await {
+            buf.push_str(&String::from_utf8_lossy(chunk.as_ref()));
+            while let Some(pos) = buf.find('\n') {
+                let line = buf[..pos].trim_end_matches('\r').to_owned();
+                buf.drain(..=pos);
+                if let Some(data) = line.strip_prefix("data:") {
+                    let payload = data.trim();
+                    if !payload.is_empty()
+                        && let Ok(val) = serde_json::from_str::<Value>(payload)
+                    {
+                        out.push(val);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    // 1. Disable allow_read dynamically and notify config_changed
+    {
+        let mut cfg = handle.state.config.config.write().unwrap();
+        cfg.mcp.permissions.allow_read = false;
+    }
+    let _ = handle.state.config.config_changed.send(1);
+
+    let msgs = read_sse_messages(&mut stream, &mut sse_buf, Duration::from_millis(300)).await;
+    let methods: Vec<&str> = msgs
+        .iter()
+        .filter_map(|m| m.get("method").and_then(Value::as_str))
+        .collect();
+    assert!(
+        methods.contains(&"notifications/resources/list_changed"),
+        "expected resources/list_changed on config change, got {msgs:?}"
+    );
+    assert!(
+        !methods.contains(&"notifications/resources/updated"),
+        "expected no resources/updated when allow_read=false, got {msgs:?}"
+    );
+
+    // Subsequent discovery and read/subscribe/prompt calls reflect allow_read = false
+    let (_, _, res_list_off) = mcp_post(
+        &url,
+        None,
+        Some(&sid),
+        json!({ "jsonrpc": "2.0", "id": 7, "method": "resources/list" }),
+    )
+    .await;
+    assert_eq!(res_list_off["result"]["resources"], json!([]));
+
+    let (_, _, read_off) = mcp_post(
+        &url,
+        None,
+        Some(&sid),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 8,
+            "method": "resources/read",
+            "params": { "uri": "vrcs://settings/current" }
+        }),
+    )
+    .await;
+    assert!(
+        read_off["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("mcp.permission_denied"))
+    );
+
+    // 2. Re-enable allow_read dynamically and notify config_changed
+    {
+        let mut cfg = handle.state.config.config.write().unwrap();
+        cfg.mcp.permissions.allow_read = true;
+    }
+    let _ = handle.state.config.config_changed.send(2);
+
+    let msgs_on = read_sse_messages(&mut stream, &mut sse_buf, Duration::from_millis(300)).await;
+    let methods_on: Vec<&str> = msgs_on
+        .iter()
+        .filter_map(|m| m.get("method").and_then(Value::as_str))
+        .collect();
+    assert!(
+        methods_on.contains(&"notifications/resources/list_changed"),
+        "expected resources/list_changed on re-enable, got {msgs_on:?}"
+    );
+    assert!(
+        methods_on.contains(&"notifications/resources/updated"),
+        "expected resources/updated once allow_read=true, got {msgs_on:?}"
+    );
+
+    let (_, _, read_on) = mcp_post(
+        &url,
+        None,
+        Some(&sid),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "resources/read",
+            "params": { "uri": "vrcs://settings/current" }
+        }),
+    )
+    .await;
+    assert!(read_on["result"]["contents"][0]["text"].as_str().is_some());
+
+    drop(stream);
+    handle.shutdown().await.unwrap();
+}

@@ -5,13 +5,13 @@ use serde_json::{Value, json};
 
 use crate::server::AppState;
 
-use super::SessionStore;
 use super::resources::{
-    get_prompt, prompt_definitions, read_resource, resource_definitions,
+    get_prompt, prompt_definitions, prompt_requires_read, read_resource, resource_definitions,
     resource_template_definitions,
 };
 use super::settings_patch::McpToolError;
 use super::tools::{call_tool, list_tools};
+use super::{SessionStore, is_read_allowed, require_read_permission};
 
 const TOOL_TIMEOUT: Duration = Duration::from_secs(30);
 const SUPPORTED_VERSIONS: [&str; 2] = ["2025-06-18", "2025-03-26"];
@@ -158,52 +158,67 @@ async fn handle_single(
             }
         }
         "resources/list" => {
-            let features = state
-                .config
-                .config
-                .read()
-                .expect("config lock")
-                .features
-                .clone();
-            Ok(json!({ "resources": resource_definitions(&features) }))
+            let (allow_read, features) = {
+                let config = state.config.config.read().expect("config lock");
+                (config.mcp.permissions.allow_read, config.features.clone())
+            };
+            let resources = if allow_read {
+                resource_definitions(&features)
+            } else {
+                Vec::new()
+            };
+            Ok(json!({ "resources": resources }))
         }
         "resources/templates/list" => {
-            Ok(json!({ "resourceTemplates": resource_template_definitions() }))
+            let templates = if is_read_allowed(state) {
+                resource_template_definitions()
+            } else {
+                Vec::new()
+            };
+            Ok(json!({ "resourceTemplates": templates }))
         }
         "resources/read" => {
-            let Some(uri) = params
-                .as_ref()
-                .and_then(|p| p.get("uri"))
-                .and_then(Value::as_str)
-            else {
-                return Ok(DispatchOutcome {
-                    response: Some(jsonrpc_error(req_id, -32602, "Missing resource uri")),
-                    created_session_id,
-                });
-            };
-            read_resource(state, uri)
-                .await
-                .map_err(|err| (-32002, format!("{}: {}", err.code, err.detail)))
+            if let Err(err) = require_read_permission(state) {
+                Err((-32002, format!("{}: {}", err.code, err.detail)))
+            } else {
+                let Some(uri) = params
+                    .as_ref()
+                    .and_then(|p| p.get("uri"))
+                    .and_then(Value::as_str)
+                else {
+                    return Ok(DispatchOutcome {
+                        response: Some(jsonrpc_error(req_id, -32602, "Missing resource uri")),
+                        created_session_id,
+                    });
+                };
+                read_resource(state, uri)
+                    .await
+                    .map_err(|err| (-32002, format!("{}: {}", err.code, err.detail)))
+            }
         }
         "resources/subscribe" => {
-            let Some(sid) = session_id else {
-                return Ok(DispatchOutcome {
-                    response: Some(jsonrpc_error(req_id, -32600, "Missing Mcp-Session-Id")),
-                    created_session_id,
-                });
-            };
-            let Some(uri) = params
-                .as_ref()
-                .and_then(|p| p.get("uri"))
-                .and_then(Value::as_str)
-            else {
-                return Ok(DispatchOutcome {
-                    response: Some(jsonrpc_error(req_id, -32602, "Missing resource uri")),
-                    created_session_id,
-                });
-            };
-            sessions.subscribe(sid, uri).await;
-            Ok(json!({}))
+            if let Err(err) = require_read_permission(state) {
+                Err((-32002, format!("{}: {}", err.code, err.detail)))
+            } else {
+                let Some(sid) = session_id else {
+                    return Ok(DispatchOutcome {
+                        response: Some(jsonrpc_error(req_id, -32600, "Missing Mcp-Session-Id")),
+                        created_session_id,
+                    });
+                };
+                let Some(uri) = params
+                    .as_ref()
+                    .and_then(|p| p.get("uri"))
+                    .and_then(Value::as_str)
+                else {
+                    return Ok(DispatchOutcome {
+                        response: Some(jsonrpc_error(req_id, -32602, "Missing resource uri")),
+                        created_session_id,
+                    });
+                };
+                sessions.subscribe(sid, uri).await;
+                Ok(json!({}))
+            }
         }
         "resources/unsubscribe" => {
             if let (Some(sid), Some(uri)) = (
@@ -217,7 +232,7 @@ async fn handle_single(
             }
             Ok(json!({}))
         }
-        "prompts/list" => Ok(json!({ "prompts": prompt_definitions() })),
+        "prompts/list" => Ok(json!({ "prompts": prompt_definitions(is_read_allowed(state)) })),
         "prompts/get" => {
             let Some(prompt_name) = params
                 .as_ref()
@@ -229,10 +244,16 @@ async fn handle_single(
                     created_session_id,
                 });
             };
-            let prompt_args = params.as_ref().and_then(|p| p.get("arguments"));
-            get_prompt(state, prompt_name, prompt_args)
-                .await
-                .map_err(|err| (-32602, format!("{}: {}", err.code, err.detail)))
+            if prompt_requires_read(prompt_name)
+                && let Err(err) = require_read_permission(state)
+            {
+                Err((-32602, format!("{}: {}", err.code, err.detail)))
+            } else {
+                let prompt_args = params.as_ref().and_then(|p| p.get("arguments"));
+                get_prompt(state, prompt_name, prompt_args)
+                    .await
+                    .map_err(|err| (-32602, format!("{}: {}", err.code, err.detail)))
+            }
         }
         _ => Err((-32601, format!("Method not found: {method}"))),
     };
