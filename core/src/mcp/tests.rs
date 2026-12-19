@@ -324,19 +324,95 @@ async fn update_settings_supports_dry_run_live_commit_and_protects_redlines() {
     .unwrap();
     let revision = current_payload["revision"].as_str().unwrap().to_owned();
 
-    // 2. Protected fields must be rejected with mcp.settings_field_protected
+    // 1b. Resetting protected subtrees to null is rejected even when values are already defaults,
+    // while non-protected sibling fields under player_audio remain patchable.
+    for dry_run in [true, false] {
+        let (_, _, null_default_res) = mcp_post(
+            &url,
+            None,
+            None,
+            json!({
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": {
+                    "name": "vrcs_update_settings",
+                    "arguments": {
+                        "patch": { "audio": { "output": { "player_audio": null } } },
+                        "dry_run": dry_run
+                    }
+                }
+            }),
+        )
+        .await;
+        assert_eq!(null_default_res["result"]["isError"], true);
+        assert!(
+            null_default_res["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("mcp.settings_field_protected"),
+            "unexpected error for default player_audio null reset (dry_run={dry_run}): {}",
+            null_default_res["result"]["content"][0]["text"]
+        );
+    }
+
+    let (_, _, sibling_dry_res) = mcp_post(
+        &url,
+        None,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 12,
+            "method": "tools/call",
+            "params": {
+                "name": "vrcs_update_settings",
+                "arguments": {
+                    "patch": { "audio": { "output": { "player_audio": { "max_players": 8 } } } },
+                    "expected_revision": revision,
+                    "dry_run": true
+                }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(
+        sibling_dry_res["result"]["isError"], false,
+        "sibling_dry_res={sibling_dry_res}"
+    );
+    assert_eq!(
+        sibling_dry_res["result"]["structuredContent"]["changes"][0]["path"],
+        "audio.output.player_audio.max_players"
+    );
+
+    // Configure non-default protected player_audio values to verify ancestor resets cannot clear them
+    {
+        let mut cfg = handle.state.config.config.write().unwrap();
+        cfg.audio.output.player_audio.enabled = true;
+        cfg.audio.output.player_audio.opus_library_path = "/opt/vrcs/custom/libopus.so".into();
+        cfg.audio.output.player_audio.pagefile_drive = "D:".into();
+    }
+
+    // 2. Protected fields and ancestor resets must be rejected with mcp.settings_field_protected
     for patch in [
         json!({ "mcp": { "require_token": false } }),
         json!({ "features": { "mcp": false } }),
+        json!({ "features": null }),
         json!({ "external_api": { "enabled": true } }),
         json!({ "features": { "external_api": false } }),
         json!({ "server": { "port": 9999 } }),
         json!({ "storage": { "database_path": "evil.db" } }),
         json!({ "storage": { "model_directory": "evil_models" } }),
+        json!({ "storage": null }),
         json!({ "storage": { "subtitle_history_max_bytes": 10 * 1024 * 1024 } }),
         json!({ "audio": { "output": { "player_audio": { "opus_library_path": "evil.dll" } } } }),
-        json!({ "audio": { "output": { "player_audio": { "enabled": true } } } }),
+        json!({ "audio": { "output": { "player_audio": { "pagefile_drive": "E:" } } } }),
+        json!({ "audio": { "output": { "player_audio": { "enabled": false } } } }),
+        json!({ "audio": { "output": { "player_audio": null } } }),
+        json!({ "audio": { "output": { "player_audio": "invalid" } } }),
+        json!({ "audio": { "output": null } }),
+        json!({ "audio": null }),
         json!({ "asr": { "api_profiles": [] } }),
+        json!({ "asr": null }),
         json!({
             "glossary": {
                 "sources": [{
@@ -376,6 +452,16 @@ async fn update_settings_supports_dry_run_live_commit_and_protects_redlines() {
             "unexpected error for {patch}: {}",
             res["result"]["content"][0]["text"]
         );
+    }
+
+    {
+        let cfg = handle.state.config.config.read().unwrap();
+        assert!(cfg.audio.output.player_audio.enabled);
+        assert_eq!(
+            cfg.audio.output.player_audio.opus_library_path,
+            "/opt/vrcs/custom/libopus.so"
+        );
+        assert_eq!(cfg.audio.output.player_audio.pagefile_drive, "D:");
     }
 
     // 3. Dry run returns diff without changing revision or in-memory state
