@@ -82,6 +82,30 @@ pub(crate) fn active_tool_count(config: &AppConfig) -> usize {
     tools::active_tool_count(config)
 }
 
+pub(super) fn is_read_allowed(state: &AppState) -> bool {
+    state
+        .config
+        .config
+        .read()
+        .expect("config lock")
+        .mcp
+        .permissions
+        .allow_read
+}
+
+pub(super) fn require_read_permission(
+    state: &AppState,
+) -> Result<(), settings_patch::McpToolError> {
+    if is_read_allowed(state) {
+        Ok(())
+    } else {
+        Err(settings_patch::McpToolError::new(
+            "mcp.permission_denied",
+            "MCP allow_read permission is disabled",
+        ))
+    }
+}
+
 struct McpSession {
     last_active: Instant,
     subscriptions: HashSet<String>,
@@ -367,20 +391,29 @@ async fn run_notifier(
             _ = server_stop.changed() => break,
             res = room_rx.changed() => {
                 if res.is_err() { break; }
-                let note = resource_updated_json("vrcs://context/room");
-                sessions.broadcast_notification(&note, Some("vrcs://context/room")).await;
+                if is_read_allowed(&app) {
+                    let note = resource_updated_json("vrcs://context/room");
+                    sessions.broadcast_notification(&note, Some("vrcs://context/room")).await;
+                }
             }
             res = config_rx.changed() => {
                 if res.is_err() { break; }
-                let settings_note = resource_updated_json("vrcs://settings/current");
-                sessions.broadcast_notification(&settings_note, Some("vrcs://settings/current")).await;
-                let glossary_note = resource_updated_json("vrcs://glossaries/active");
-                sessions.broadcast_notification(&glossary_note, Some("vrcs://glossaries/active")).await;
+                if is_read_allowed(&app) {
+                    let settings_note = resource_updated_json("vrcs://settings/current");
+                    sessions.broadcast_notification(&settings_note, Some("vrcs://settings/current")).await;
+                    let glossary_note = resource_updated_json("vrcs://glossaries/active");
+                    sessions.broadcast_notification(&glossary_note, Some("vrcs://glossaries/active")).await;
+                }
                 let tools_note = json!({
                     "jsonrpc": "2.0",
                     "method": "notifications/tools/list_changed"
                 }).to_string();
                 sessions.broadcast_notification(&tools_note, None).await;
+                let resources_note = json!({
+                    "jsonrpc": "2.0",
+                    "method": "notifications/resources/list_changed"
+                }).to_string();
+                sessions.broadcast_notification(&resources_note, None).await;
             }
             res = features_rx.changed() => {
                 if res.is_err() { break; }
@@ -397,8 +430,10 @@ async fn run_notifier(
             }
             res = capture_rx.changed() => {
                 if res.is_err() { break; }
-                let note = resource_updated_json("vrcs://status/runtime");
-                sessions.broadcast_notification(&note, Some("vrcs://status/runtime")).await;
+                if is_read_allowed(&app) {
+                    let note = resource_updated_json("vrcs://status/runtime");
+                    sessions.broadcast_notification(&note, Some("vrcs://status/runtime")).await;
+                }
             }
             event = events_rx.recv() => {
                 match event {
@@ -420,8 +455,10 @@ async fn run_notifier(
             }
             _ = &mut subtitle_timer, if subtitle_pending => {
                 subtitle_pending = false;
-                let note = resource_updated_json("vrcs://conversations/active/subtitles");
-                sessions.broadcast_notification(&note, Some("vrcs://conversations/active/subtitles")).await;
+                if is_read_allowed(&app) {
+                    let note = resource_updated_json("vrcs://conversations/active/subtitles");
+                    sessions.broadcast_notification(&note, Some("vrcs://conversations/active/subtitles")).await;
+                }
             }
         }
     }

@@ -61,6 +61,7 @@ pub(crate) fn resource_template_definitions() -> Vec<Value> {
 }
 
 pub(crate) async fn read_resource(state: &Arc<AppState>, uri: &str) -> Result<Value, McpToolError> {
+    super::require_read_permission(state)?;
     let features = state
         .config
         .config
@@ -216,8 +217,15 @@ async fn active_conversation_subtitles(
     }))
 }
 
-pub(crate) fn prompt_definitions() -> Vec<Value> {
-    vec![
+pub(crate) fn prompt_requires_read(name: &str) -> bool {
+    matches!(
+        name,
+        "vrcs_session_review" | "vrcs_study_extraction" | "vrcs_chatbox_reply_draft"
+    )
+}
+
+pub(crate) fn prompt_definitions(allow_read: bool) -> Vec<Value> {
+    let all = vec![
         json!({
             "name": "vrcs_configure_assistant",
             "description": "Safely inspect, preview (dry_run), and apply VRCS settings using natural language.",
@@ -249,7 +257,19 @@ pub(crate) fn prompt_definitions() -> Vec<Value> {
                 { "name": "target_language", "description": "Target language for the reply.", "required": false }
             ]
         }),
-    ]
+    ];
+    if allow_read {
+        all
+    } else {
+        all.into_iter()
+            .filter(|prompt| {
+                prompt
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| !prompt_requires_read(name))
+            })
+            .collect()
+    }
 }
 
 pub(crate) async fn get_prompt(
@@ -257,6 +277,9 @@ pub(crate) async fn get_prompt(
     name: &str,
     args: Option<&Value>,
 ) -> Result<Value, McpToolError> {
+    if prompt_requires_read(name) {
+        super::require_read_permission(state)?;
+    }
     let str_arg = |key: &str| -> Option<String> {
         args.and_then(|v| v.get(key))
             .and_then(Value::as_str)
