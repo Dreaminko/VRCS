@@ -2330,3 +2330,366 @@ fn translations_replaced_overwrites_different_target_language_in_headset_and_wri
     assert_eq!(wrist_messages.len(), 1);
     assert_eq!(wrist_messages[0].text, "Hello world\n你好世界");
 }
+
+#[test]
+fn terminated_utterances_hash_set_preserves_fifo_cap_and_source_reset() {
+    let mut terminated = TerminatedUtterances::default();
+    for index in 0..MAX_TERMINATED_UTTERANCES {
+        let source = if index % 2 == 0 {
+            "speaker"
+        } else {
+            "microphone"
+        };
+        terminated.remember(source, &format!("utt-{index}"));
+    }
+    assert_eq!(terminated.order.len(), MAX_TERMINATED_UTTERANCES);
+    assert_eq!(terminated.lookup.len(), MAX_TERMINATED_UTTERANCES);
+    assert!(terminated.contains("speaker", "utt-0"));
+    assert!(terminated.contains("microphone", "utt-1"));
+
+    // Duplicate remember must not evict older entries or duplicate in the deque.
+    terminated.remember("speaker", "utt-0");
+    assert_eq!(terminated.order.len(), MAX_TERMINATED_UTTERANCES);
+    assert_eq!(terminated.lookup.len(), MAX_TERMINATED_UTTERANCES);
+    assert!(terminated.contains("speaker", "utt-0"));
+
+    // Inserting one beyond the cap evicts the oldest entry from both order and lookup.
+    terminated.remember("speaker", "utt-overflow");
+    assert_eq!(terminated.order.len(), MAX_TERMINATED_UTTERANCES);
+    assert_eq!(terminated.lookup.len(), MAX_TERMINATED_UTTERANCES);
+    assert!(!terminated.contains("speaker", "utt-0"));
+    assert!(terminated.contains("microphone", "utt-1"));
+    assert!(terminated.contains("speaker", "utt-overflow"));
+
+    // Resetting one source removes only that source from both structures.
+    terminated.reset_source("speaker");
+    assert!(!terminated.contains("speaker", "utt-2"));
+    assert!(!terminated.contains("speaker", "utt-overflow"));
+    assert!(terminated.contains("microphone", "utt-1"));
+    assert_eq!(terminated.order.len(), terminated.lookup.len());
+    assert_eq!(terminated.lookup.len(), MAX_TERMINATED_UTTERANCES / 2);
+}
+
+#[test]
+fn headset_evicts_expired_captions_after_grace_window_and_revives_within_grace() {
+    let now = Instant::now();
+    let config = VrOverlayHeadsetConfig {
+        display_seconds: 2.0,
+        fade_seconds: 1.0,
+        ..Default::default()
+    };
+    let mut headset = HeadsetPresentation::default();
+    headset.set_player_limit(Some(0));
+
+    headset.apply(
+        PresentationEvent::Final {
+            utterance_id: Some("utt-1".into()),
+            subtitle: subtitle(1, "First line"),
+        },
+        now,
+        &config,
+    );
+    headset.apply(
+        PresentationEvent::Final {
+            utterance_id: Some("utt-2".into()),
+            subtitle: subtitle(2, "Second line"),
+        },
+        now,
+        &config,
+    );
+
+    // After display + fade (3s), captions are faded out but still inside the 30s grace window.
+    let within_grace = now + Duration::from_secs(15);
+    assert!(headset.frame(within_grace, &config).is_none());
+    assert!(headset.next_change(within_grace, &config).is_none());
+
+    // Late TranslationCompleted within the grace window revives subtitle 1.
+    headset.apply(
+        PresentationEvent::TranslationCompleted {
+            subtitle_id: 1,
+            translation: translation("第一句"),
+            preferred: true,
+        },
+        within_grace,
+        &config,
+    );
+    assert_eq!(
+        headset.next_change(within_grace, &config),
+        Some(within_grace + Duration::from_secs(2))
+    );
+    let PresentationContent::Headset(messages) = headset
+        .frame(within_grace, &config)
+        .unwrap()
+        .content
+        .without_original()
+    else {
+        panic!();
+    };
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].text, "First line\n第一句");
+
+    // Late TranslationsReplaced within the grace window revives subtitle 2.
+    headset.apply(
+        PresentationEvent::TranslationsReplaced {
+            subtitle_id: 2,
+            translations: vec![translation("第二句")],
+        },
+        within_grace,
+        &config,
+    );
+    let PresentationContent::Headset(messages) = headset
+        .frame(within_grace, &config)
+        .unwrap()
+        .content
+        .without_original()
+    else {
+        panic!();
+    };
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].text, "First line\n第一句");
+    assert_eq!(messages[1].text, "Second line\n第二句");
+
+    // Past display + fade + grace window, subsequent events evict expired items and indices.
+    let past_grace = within_grace + Duration::from_secs(40);
+    headset.apply(
+        PresentationEvent::Final {
+            utterance_id: Some("utt-3".into()),
+            subtitle: subtitle(3, "Fresh line"),
+        },
+        past_grace,
+        &config,
+    );
+    assert_eq!(headset.recent.len(), 1);
+    assert_eq!(headset.by_subtitle_id.len(), 1);
+    assert_eq!(headset.by_utterance.len(), 1);
+    assert_eq!(headset.by_expires_at.len(), 1);
+    assert_eq!(
+        headset
+            .frame(past_grace, &config)
+            .unwrap()
+            .content
+            .without_original(),
+        headset_content("Fresh line".into())
+    );
+}
+
+#[test]
+fn wrist_indexed_translations_and_partials_stay_consistent_across_trim() {
+    let now = Instant::now();
+    let config = VrOverlayWristConfig {
+        show_partials: true,
+        show_translation_partials: true,
+        ..Default::default()
+    };
+    let mut wrist = WristPresentation::default();
+    wrist.set_player_limit(Some(0));
+
+    let total = (MAX_WRIST_CANDIDATES + 22) as i64;
+    for id in 1..=total {
+        wrist.apply(
+            PresentationEvent::Final {
+                utterance_id: Some(format!("utt-{id}")),
+                subtitle: subtitle(id, &format!("Line {id}")),
+            },
+            now,
+            &config,
+        );
+    }
+    assert_eq!(wrist.entries.len(), MAX_WRIST_CANDIDATES);
+    assert_eq!(wrist.entries_by_subtitle_id.len(), MAX_WRIST_CANDIDATES);
+    assert_eq!(wrist.entries_by_utterance.len(), MAX_WRIST_CANDIDATES);
+
+    // Evicted subtitle_id should not match or bump revision.
+    let revision_before = wrist.revision();
+    wrist.apply(
+        PresentationEvent::TranslationCompleted {
+            subtitle_id: 1,
+            translation: translation("已淘汰"),
+            preferred: true,
+        },
+        now,
+        &config,
+    );
+    assert_eq!(wrist.revision(), revision_before);
+
+    // Oldest retained and newest retained subtitle_ids should update via O(1) index.
+    let oldest_retained = total - MAX_WRIST_CANDIDATES as i64 + 1;
+    wrist.apply(
+        PresentationEvent::TranslationPartial {
+            subtitle_id: oldest_retained,
+            text: "部分译文".into(),
+            target_language: "zh".into(),
+            preferred: true,
+        },
+        now,
+        &config,
+    );
+    wrist.apply(
+        PresentationEvent::TranslationsReplaced {
+            subtitle_id: total,
+            translations: vec![translation("最新译文")],
+        },
+        now,
+        &config,
+    );
+
+    // A live translation preview referencing the newest utterance hides the duplicate entry.
+    wrist.apply(
+        PresentationEvent::LiveTranslationUpdated {
+            source: "speaker".into(),
+            snapshot: vrcs_core::LiveTranslation {
+                utterance_id: "live-newest".into(),
+                source_utterance_id: Some(format!("utt-{total}")),
+                completed_original: None,
+                conversation_preview: None,
+                speaker: None,
+                text: String::new(),
+                language: Some("en".into()),
+                translation: "实时译文".into(),
+                target_language: "zh".into(),
+            },
+        },
+        now,
+        &config,
+    );
+
+    let PresentationContent::Wrist(messages) = wrist
+        .frame(now, &config)
+        .unwrap()
+        .content
+        .without_original()
+    else {
+        panic!();
+    };
+    assert_eq!(messages.len(), MAX_WRIST_CANDIDATES);
+    assert_eq!(
+        messages[0].text,
+        format!("Line {oldest_retained}\n部分译文")
+    );
+    assert_eq!(
+        messages.last().unwrap().text,
+        format!("Line {total}\n实时译文")
+    );
+}
+
+#[test]
+fn historical_utterances_keep_headset_and_wrist_bounded_and_constant_scale() {
+    let start = Instant::now();
+    let headset_config = VrOverlayHeadsetConfig {
+        display_seconds: 4.0,
+        fade_seconds: 1.0,
+        show_partials: true,
+        show_translation_partials: true,
+        ..Default::default()
+    };
+    let wrist_config = VrOverlayWristConfig {
+        show_partials: true,
+        show_translation_partials: true,
+        ..Default::default()
+    };
+
+    // 1. Long session: 1,024 historical utterances spaced 1s apart are pruned by time.
+    let mut long_headset = HeadsetPresentation::default();
+    let mut long_wrist = WristPresentation::default();
+    long_wrist.set_player_limit(Some(0));
+    for index in 0..MAX_TERMINATED_UTTERANCES {
+        let at = start + Duration::from_secs(index as u64);
+        let event = PresentationEvent::Final {
+            utterance_id: Some(format!("hist-{index}")),
+            subtitle: subtitle(index as i64 + 1, &format!("Historical {index}")),
+        };
+        long_headset.apply(event.clone(), at, &headset_config);
+        long_wrist.apply(event, at, &wrist_config);
+    }
+    let active_time = start + Duration::from_secs(MAX_TERMINATED_UTTERANCES as u64 + 60);
+    let active_id = (MAX_TERMINATED_UTTERANCES + 1) as i64;
+    long_headset.apply(
+        PresentationEvent::Final {
+            utterance_id: Some("active-1".into()),
+            subtitle: subtitle(active_id, "Active speaker"),
+        },
+        active_time,
+        &headset_config,
+    );
+    assert_eq!(long_headset.recent.len(), 1);
+    assert_eq!(long_headset.by_subtitle_id.len(), 1);
+    assert_eq!(long_headset.by_utterance.len(), 1);
+    assert_eq!(long_headset.by_expires_at.len(), 1);
+    assert_eq!(
+        long_headset.next_change(active_time, &headset_config),
+        Some(active_time + Duration::from_secs(4))
+    );
+
+    // 2. Scaling check: 1,024 faded captions still in the grace window + 1 active caption
+    //    vs 1 active caption alone must show flat per-event and per-frame runtime.
+    let mut grace_headset = HeadsetPresentation::default();
+    for index in 0..MAX_TERMINATED_UTTERANCES - 1 {
+        grace_headset.apply(
+            PresentationEvent::Final {
+                utterance_id: Some(format!("grace-{index}")),
+                subtitle: subtitle(index as i64 + 1, &format!("Grace {index}")),
+            },
+            start,
+            &headset_config,
+        );
+    }
+    let fade_tick = start + Duration::from_secs(10);
+    grace_headset.apply(
+        PresentationEvent::Final {
+            utterance_id: Some("active-grace".into()),
+            subtitle: subtitle(active_id, "Active during grace"),
+        },
+        fade_tick,
+        &headset_config,
+    );
+    assert_eq!(grace_headset.recent.len(), MAX_TERMINATED_UTTERANCES);
+
+    let mut small_headset = HeadsetPresentation::default();
+    small_headset.apply(
+        PresentationEvent::Final {
+            utterance_id: Some("active-small".into()),
+            subtitle: subtitle(active_id, "Active small"),
+        },
+        fade_tick,
+        &headset_config,
+    );
+
+    let measure = |state: &mut HeadsetPresentation| -> Duration {
+        let timer = Instant::now();
+        let probe_at = fade_tick + Duration::from_millis(4_500);
+        for step in 0..500_u32 {
+            state.apply(
+                PresentationEvent::TranslationPartial {
+                    subtitle_id: active_id,
+                    text: format!("译文 {step}"),
+                    target_language: "zh".into(),
+                    preferred: true,
+                },
+                fade_tick,
+                &headset_config,
+            );
+            // Terminated utterance check should be O(1) even with 1,024 terminated entries.
+            state.apply(
+                partial_event("grace-0", "speaker", "stale partial"),
+                fade_tick,
+                &headset_config,
+            );
+            let next = state.next_change(probe_at, &headset_config);
+            assert_eq!(next, Some(probe_at));
+            let frame = state
+                .frame_with_translation_display(probe_at, &headset_config, "all_languages")
+                .unwrap();
+            assert!(frame.opacity > 0.0 && frame.opacity < 1.0);
+        }
+        timer.elapsed()
+    };
+
+    let small_elapsed = measure(&mut small_headset);
+    let grace_elapsed = measure(&mut grace_headset);
+    // Allow generous headroom for noisy CI VMs while still catching O(1,024) linear scans.
+    let max_allowed = small_elapsed.mul_f64(8.0) + Duration::from_millis(50);
+    assert!(
+        grace_elapsed <= max_allowed,
+        "1,024 historical captions slowed hot path unexpectedly: grace={grace_elapsed:?}, small={small_elapsed:?}"
+    );
+}

@@ -1,5 +1,7 @@
-use std::borrow::Cow;
-use std::collections::{BTreeMap, VecDeque};
+use std::borrow::{Borrow, Cow};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::hash::{Hash, Hasher};
+use std::ops::Bound;
 use std::time::{Duration, Instant};
 
 use vrcs_core::{
@@ -99,35 +101,121 @@ const MAX_TERMINATED_UTTERANCES: usize = 1_024;
 // Keep enough candidates to fill the wrist after filtering, without sending
 // an entire conversation into rendering on every streaming update.
 const MAX_WRIST_CANDIDATES: usize = 128;
+// Retain recently faded headset captions briefly so late translation completions
+// or replacements can still attach and revive them.
+const HEADSET_TRANSLATION_GRACE_WINDOW: Duration = Duration::from_secs(30);
+
+type LaneKey<'a> = (&'a str, Option<&'a str>);
+
+fn lane_key(item: &PresentationItem) -> LaneKey<'_> {
+    (
+        item.source.as_str(),
+        item.speaker.as_ref().map(|speaker| speaker.id.as_str()),
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct UtteranceKey {
+    source: String,
+    utterance_id: String,
+}
+
+impl UtteranceKey {
+    fn new(source: impl Into<String>, utterance_id: impl Into<String>) -> Self {
+        Self {
+            source: source.into(),
+            utterance_id: utterance_id.into(),
+        }
+    }
+}
+
+trait UtteranceKeyRef {
+    fn key_parts(&self) -> (&str, &str);
+}
+
+impl UtteranceKeyRef for UtteranceKey {
+    fn key_parts(&self) -> (&str, &str) {
+        (self.source.as_str(), self.utterance_id.as_str())
+    }
+}
+
+impl UtteranceKeyRef for (&str, &str) {
+    fn key_parts(&self) -> (&str, &str) {
+        *self
+    }
+}
+
+impl Hash for UtteranceKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.key_parts().hash(state);
+    }
+}
+
+impl<'a> Borrow<dyn UtteranceKeyRef + 'a> for UtteranceKey {
+    fn borrow(&self) -> &(dyn UtteranceKeyRef + 'a) {
+        self
+    }
+}
+
+impl PartialEq for dyn UtteranceKeyRef + '_ {
+    fn eq(&self, other: &Self) -> bool {
+        self.key_parts() == other.key_parts()
+    }
+}
+
+impl Eq for dyn UtteranceKeyRef + '_ {}
+
+impl Hash for dyn UtteranceKeyRef + '_ {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.key_parts().hash(state);
+    }
+}
 
 #[derive(Default)]
-struct TerminatedUtterances(VecDeque<(String, String)>);
+struct TerminatedUtterances {
+    order: VecDeque<UtteranceKey>,
+    lookup: HashSet<UtteranceKey>,
+}
 
 impl TerminatedUtterances {
     fn contains(&self, source: &str, utterance_id: &str) -> bool {
-        self.0
-            .iter()
-            .any(|key| key.0 == source && key.1 == utterance_id)
+        let key: &dyn UtteranceKeyRef = &(source, utterance_id);
+        self.lookup.contains(key)
     }
 
     fn remember(&mut self, source: &str, utterance_id: &str) {
         if self.contains(source, utterance_id) {
             return;
         }
-        self.0.push_back((source.into(), utterance_id.into()));
-        if self.0.len() > MAX_TERMINATED_UTTERANCES {
-            self.0.pop_front();
+        let key = UtteranceKey::new(source, utterance_id);
+        self.lookup.insert(key.clone());
+        self.order.push_back(key);
+        if self.order.len() > MAX_TERMINATED_UTTERANCES
+            && let Some(evicted) = self.order.pop_front()
+        {
+            self.lookup.remove(&evicted);
         }
     }
 
     fn reset_source(&mut self, source: &str) {
-        self.0.retain(|key| key.0 != source);
+        self.order.retain(|key| key.source != source);
+        self.lookup.retain(|key| key.source != source);
     }
+}
+
+struct HeadsetLane<'a> {
+    item: &'a PresentationItem,
+    completed: Option<&'a PresentationItem>,
+    preview_text: Option<String>,
 }
 
 #[derive(Default)]
 pub struct HeadsetPresentation {
-    recent: VecDeque<PresentationItem>,
+    recent: BTreeMap<u64, PresentationItem>,
+    next_seq: u64,
+    by_subtitle_id: HashMap<i64, u64>,
+    by_utterance: HashMap<UtteranceKey, u64>,
+    by_expires_at: BTreeSet<(Instant, u64)>,
     partials: VecDeque<PresentationItem>,
     player_limit: Option<usize>,
     terminated: TerminatedUtterances,
@@ -140,11 +228,106 @@ impl HeadsetPresentation {
         self.revision
     }
 
+    fn push_recent(&mut self, item: PresentationItem) {
+        let seq = self.next_seq;
+        self.next_seq = self.next_seq.wrapping_add(1);
+        if let Some(subtitle_id) = item.subtitle_id {
+            self.by_subtitle_id.insert(subtitle_id, seq);
+        }
+        if let Some(utterance_id) = item.utterance_id.as_deref() {
+            self.by_utterance
+                .insert(UtteranceKey::new(item.source.clone(), utterance_id), seq);
+        }
+        self.by_expires_at.insert((item.expires_at, seq));
+        self.recent.insert(seq, item);
+        while self.recent.len() > MAX_TERMINATED_UTTERANCES {
+            if let Some((&oldest_seq, _)) = self.recent.first_key_value() {
+                self.remove_recent(oldest_seq);
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn remove_recent(&mut self, seq: u64) {
+        let Some(removed) = self.recent.remove(&seq) else {
+            return;
+        };
+        self.by_expires_at.remove(&(removed.expires_at, seq));
+        if let Some(subtitle_id) = removed.subtitle_id
+            && self.by_subtitle_id.get(&subtitle_id) == Some(&seq)
+        {
+            self.by_subtitle_id.remove(&subtitle_id);
+        }
+        if let Some(utterance_id) = removed.utterance_id.as_deref() {
+            let key: &dyn UtteranceKeyRef = &(removed.source.as_str(), utterance_id);
+            if self.by_utterance.get(key) == Some(&seq) {
+                self.by_utterance.remove(key);
+            }
+        }
+    }
+
+    fn prune_expired(&mut self, now: Instant, config: &VrOverlayHeadsetConfig) {
+        let Some(cutoff) =
+            now.checked_sub(fade_duration(config.fade_seconds) + HEADSET_TRANSLATION_GRACE_WINDOW)
+        else {
+            return;
+        };
+        while let Some(&(expires_at, seq)) = self.by_expires_at.first() {
+            if expires_at < cutoff {
+                self.remove_recent(seq);
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn recent_by_utterance(&self, source: &str, utterance_id: &str) -> Option<&PresentationItem> {
+        let key: &dyn UtteranceKeyRef = &(source, utterance_id);
+        let seq = self.by_utterance.get(key)?;
+        self.recent.get(seq)
+    }
+
+    fn active_expiry_start(now: Instant, fade_seconds: f32) -> Bound<(Instant, u64)> {
+        if fade_seconds <= 0.0 {
+            Bound::Included((now, 0))
+        } else if !fade_seconds.is_finite() {
+            Bound::Unbounded
+        } else {
+            // Pad by 1 ms so floating-point rounding in fade_opacity is authoritative.
+            match now.checked_sub(Duration::from_secs_f32(fade_seconds) + Duration::from_millis(1))
+            {
+                Some(lower) => Bound::Included((lower, 0)),
+                None => Bound::Unbounded,
+            }
+        }
+    }
+
     #[cfg(any(windows, linux_vr, test))]
     pub fn next_change(&self, now: Instant, config: &VrOverlayHeadsetConfig) -> Option<Instant> {
-        self.recent
+        // `by_expires_at` is ordered by ascending `expires_at`, and `min_at(e)` is
+        // monotonically non-decreasing in `e`, so the first active recent item is minimal.
+        let recent_next = self
+            .by_expires_at
+            .range((
+                Self::active_expiry_start(now, config.fade_seconds),
+                Bound::Unbounded,
+            ))
+            .filter_map(|&(_, seq)| self.recent.get(&seq))
+            .find(|item| {
+                source_enabled(&item.source, config)
+                    && fade_opacity(now, item.expires_at, config.fade_seconds).is_some()
+            })
+            .map(|item| {
+                if now <= item.expires_at {
+                    item.expires_at
+                } else {
+                    now
+                }
+            });
+        let partial_next = self
+            .partials
             .iter()
-            .chain(self.partials.iter())
             .filter(|item| {
                 source_enabled(&item.source, config)
                     && fade_opacity(now, item.expires_at, config.fade_seconds).is_some()
@@ -156,7 +339,11 @@ impl HeadsetPresentation {
                     now
                 }
             })
-            .min()
+            .min();
+        match (recent_next, partial_next) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
 
     pub fn set_player_limit(&mut self, limit: Option<usize>) {
@@ -171,10 +358,11 @@ impl HeadsetPresentation {
         now: Instant,
         config: &VrOverlayHeadsetConfig,
     ) {
+        self.prune_expired(now, config);
         match event {
             PresentationEvent::SpeakerUpdated { speaker } => {
                 if update_speaker(
-                    self.recent.iter_mut().chain(self.partials.iter_mut()),
+                    self.recent.values_mut().chain(self.partials.iter_mut()),
                     &speaker,
                 ) {
                     self.revision = self.revision.wrapping_add(1);
@@ -263,14 +451,11 @@ impl HeadsetPresentation {
                     });
                 }
                 if source_enabled(&subtitle.source, config) {
-                    self.recent.push_back(item_from_subtitle(
+                    self.push_recent(item_from_subtitle(
                         subtitle,
                         utterance_id,
                         expiry(now, config.display_seconds),
                     ));
-                    while self.recent.len() > MAX_TERMINATED_UTTERANCES {
-                        self.recent.pop_front();
-                    }
                     self.revision = self.revision.wrapping_add(1);
                 } else if self.partials.len() != previous_partials {
                     self.revision = self.revision.wrapping_add(1);
@@ -282,10 +467,8 @@ impl HeadsetPresentation {
                 target_language,
                 preferred,
             } if config.show_translation_partials => {
-                if let Some(item) = self
-                    .recent
-                    .iter_mut()
-                    .find(|item| item.subtitle_id == Some(subtitle_id))
+                if let Some(&seq) = self.by_subtitle_id.get(&subtitle_id)
+                    && let Some(item) = self.recent.get_mut(&seq)
                     && update_translation(item, target_language, text, preferred)
                 {
                     self.revision = self.revision.wrapping_add(1);
@@ -296,13 +479,17 @@ impl HeadsetPresentation {
                 translation,
                 preferred,
             } => {
-                if let Some(item) = self
-                    .recent
-                    .iter_mut()
-                    .find(|item| item.subtitle_id == Some(subtitle_id))
+                if let Some(&seq) = self.by_subtitle_id.get(&subtitle_id)
+                    && let Some(item) = self.recent.get_mut(&seq)
                 {
                     if update_completed_translation(item, translation, preferred) {
-                        item.expires_at = expiry(now, config.display_seconds);
+                        let old_expires_at = item.expires_at;
+                        let new_expires_at = expiry(now, config.display_seconds);
+                        if new_expires_at != old_expires_at {
+                            self.by_expires_at.remove(&(old_expires_at, seq));
+                            item.expires_at = new_expires_at;
+                            self.by_expires_at.insert((new_expires_at, seq));
+                        }
                     }
                     self.revision = self.revision.wrapping_add(1);
                 }
@@ -311,13 +498,17 @@ impl HeadsetPresentation {
                 subtitle_id,
                 translations,
             } => {
-                if let Some(item) = self
-                    .recent
-                    .iter_mut()
-                    .find(|item| item.subtitle_id == Some(subtitle_id))
+                if let Some(&seq) = self.by_subtitle_id.get(&subtitle_id)
+                    && let Some(item) = self.recent.get_mut(&seq)
                 {
                     if replace_completed_translations(item, translations) {
-                        item.expires_at = expiry(now, config.display_seconds);
+                        let old_expires_at = item.expires_at;
+                        let new_expires_at = expiry(now, config.display_seconds);
+                        if new_expires_at != old_expires_at {
+                            self.by_expires_at.remove(&(old_expires_at, seq));
+                            item.expires_at = new_expires_at;
+                            self.by_expires_at.insert((new_expires_at, seq));
+                        }
                     }
                     self.revision = self.revision.wrapping_add(1);
                 }
@@ -350,115 +541,133 @@ impl HeadsetPresentation {
     ) -> Option<PresentationFrame> {
         // One latest caption per source/track. A preview replaces only its own
         // lane, so another player's update, completion or cancellation is isolated.
-        let mut lanes: Vec<(&PresentationItem, Option<&PresentationItem>, bool)> = Vec::new();
-        for item in self.recent.iter().filter(|item| {
-            source_enabled(&item.source, config)
-                && fade_opacity(now, item.expires_at, config.fade_seconds).is_some()
-        }) {
+        let mut active_recent_seqs: Vec<u64> = self
+            .by_expires_at
+            .range((
+                Self::active_expiry_start(now, config.fade_seconds),
+                Bound::Unbounded,
+            ))
+            .filter_map(|&(_, seq)| {
+                let item = self.recent.get(&seq)?;
+                (source_enabled(&item.source, config)
+                    && fade_opacity(now, item.expires_at, config.fade_seconds).is_some())
+                .then_some(seq)
+            })
+            .collect();
+        active_recent_seqs.sort_unstable();
+
+        let mut lanes: Vec<HeadsetLane<'_>> = Vec::new();
+        let mut lane_indices: HashMap<LaneKey<'_>, usize> = HashMap::new();
+        let mut latest_recent_audio: Option<&PresentationItem> = None;
+
+        for seq in active_recent_seqs {
+            let item = &self.recent[&seq];
+            if item.source != "vrchat_chatbox" {
+                latest_recent_audio = Some(item);
+            }
+            let lane = HeadsetLane {
+                item,
+                completed: None,
+                preview_text: None,
+            };
             // Unlimited candidates are filtered and capped by the shared
             // caption visibility policy. Keep older visible languages available as well.
             if self.player_limit == Some(0) {
-                lanes.push((item, None, false));
+                lanes.push(lane);
                 continue;
             }
-            if let Some(lane) = lanes
-                .iter_mut()
-                .find(|(previous, _, _)| same_lane(previous, item))
-            {
-                *lane = (item, None, false);
+            let key = lane_key(item);
+            if let Some(&index) = lane_indices.get(&key) {
+                lanes[index] = lane;
             } else {
-                lanes.push((item, None, false));
+                lane_indices.insert(key, lanes.len());
+                lanes.push(lane);
             }
         }
         for item in self.partials.iter().filter(|item| {
             source_enabled(&item.source, config)
                 && fade_opacity(now, item.expires_at, config.fade_seconds).is_some()
         }) {
-            let completed = self
-                .recent
-                .iter()
-                .find(|completed| matches_original(item, completed));
-            if preview_text(
+            let completed = item
+                .source_utterance_id
+                .as_deref()
+                .and_then(|utterance_id| self.recent_by_utterance(&item.source, utterance_id));
+            let text = preview_text(
                 item,
                 translation_display,
                 config.show_partials,
                 config.show_translation_partials,
                 completed,
-            )
-            .trim()
-            .is_empty()
-            {
+            );
+            if text.trim().is_empty() {
                 continue;
             }
+            let lane = HeadsetLane {
+                item,
+                completed,
+                preview_text: Some(text),
+            };
             if self.player_limit == Some(0) {
-                lanes.push((item, completed, true));
+                lanes.push(lane);
                 continue;
             }
-            if let Some(lane) = lanes
-                .iter_mut()
-                .find(|(previous, _, _)| same_lane(previous, item))
-            {
-                *lane = (item, completed, true);
+            let key = lane_key(item);
+            if let Some(&index) = lane_indices.get(&key) {
+                lanes[index] = lane;
             } else {
-                lanes.push((item, completed, true));
+                lane_indices.insert(key, lanes.len());
+                lanes.push(lane);
             }
         }
         if self.player_limit.is_none() {
             // Mixed audio keeps its single caption; remote text has its own lanes.
             let latest_audio = lanes
                 .iter()
-                .copied()
-                .filter(|(item, _, _)| item.source != "vrchat_chatbox")
-                .rev()
-                .find(|(_, _, preview)| *preview)
+                .rposition(|lane| {
+                    lane.item.source != "vrchat_chatbox" && lane.preview_text.is_some()
+                })
+                .map(|index| lanes.remove(index))
                 .or_else(|| {
-                    self.recent
-                        .iter()
-                        .rev()
-                        .find(|item| {
-                            item.source != "vrchat_chatbox"
-                                && source_enabled(&item.source, config)
-                                && fade_opacity(now, item.expires_at, config.fade_seconds).is_some()
-                        })
-                        .map(|item| (item, None, false))
+                    latest_recent_audio.map(|item| HeadsetLane {
+                        item,
+                        completed: None,
+                        preview_text: None,
+                    })
                 });
-            lanes.retain(|(item, _, _)| item.source == "vrchat_chatbox");
+            lanes.retain(|lane| lane.item.source == "vrchat_chatbox");
             if let Some(audio) = latest_audio {
                 lanes.insert(0, audio);
             }
         } else {
-            lanes.sort_by_key(|(_, _, preview)| !*preview);
-            let mut players = Vec::new();
-            lanes.retain(|(item, _, _)| {
-                if !other_player_source(&item.source) || self.player_limit == Some(0) {
+            lanes.sort_by_key(|lane| lane.preview_text.is_none());
+            let mut players: HashSet<Option<&str>> = HashSet::new();
+            lanes.retain(|lane| {
+                if !other_player_source(&lane.item.source) || self.player_limit == Some(0) {
                     return true;
                 }
-                let player = item.speaker.as_ref().map(|speaker| speaker.id.clone());
+                let player = lane
+                    .item
+                    .speaker
+                    .as_ref()
+                    .map(|speaker| speaker.id.as_str());
                 if players.contains(&player) {
                     return true;
                 }
                 if players.len() >= self.player_limit.unwrap_or(0) {
                     return false;
                 }
-                players.push(player);
+                players.insert(player);
                 true
             });
         }
         let mut opacity = 0.0_f32;
         let messages: Vec<_> = lanes
             .into_iter()
-            .filter_map(|(item, completed, preview)| {
-                let text = if preview {
-                    preview_text(
-                        item,
-                        translation_display,
-                        config.show_partials,
-                        config.show_translation_partials,
-                        completed,
-                    )
-                } else {
+            .filter_map(|lane| {
+                let preview = lane.preview_text.is_some();
+                let text = lane.preview_text.unwrap_or_else(|| {
                     display_text(
-                        item,
+                        lane.item,
                         selected_caption_mode(
                             config.show_partials,
                             config.show_translation_partials,
@@ -466,17 +675,18 @@ impl HeadsetPresentation {
                         translation_display,
                         "\n",
                     )
-                };
+                });
                 if text.trim().is_empty() {
                     return None;
                 }
-                opacity = opacity
-                    .max(fade_opacity(now, item.expires_at, config.fade_seconds).unwrap_or(0.0));
+                opacity = opacity.max(
+                    fade_opacity(now, lane.item.expires_at, config.fade_seconds).unwrap_or(0.0),
+                );
                 Some(WristMessage {
                     text,
-                    side: message_side(&item.source),
-                    speaker: speaker_label(item),
-                    original: Some(caption_original(item, preview, completed)),
+                    side: message_side(&lane.item.source),
+                    speaker: speaker_label(lane.item),
+                    original: Some(caption_original(lane.item, preview, lane.completed)),
                 })
             })
             .collect();
@@ -490,6 +700,9 @@ impl HeadsetPresentation {
 #[derive(Default)]
 pub struct WristPresentation {
     entries: VecDeque<PresentationItem>,
+    entries_head_seq: u64,
+    entries_by_subtitle_id: HashMap<i64, u64>,
+    entries_by_utterance: HashMap<UtteranceKey, u64>,
     partials: VecDeque<PresentationItem>,
     player_limit: Option<usize>,
     terminated: TerminatedUtterances,
@@ -503,6 +716,37 @@ impl WristPresentation {
     #[cfg(any(windows, linux_vr, test))]
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    fn entry_index(&self, seq: u64) -> Option<usize> {
+        let index = usize::try_from(seq.checked_sub(self.entries_head_seq)?).ok()?;
+        (index < self.entries.len()).then_some(index)
+    }
+
+    fn push_entry(&mut self, item: PresentationItem) {
+        let seq = self.entries_head_seq + self.entries.len() as u64;
+        if let Some(subtitle_id) = item.subtitle_id {
+            self.entries_by_subtitle_id.insert(subtitle_id, seq);
+        }
+        if let Some(utterance_id) = item.utterance_id.as_deref() {
+            self.entries_by_utterance
+                .insert(UtteranceKey::new(item.source.clone(), utterance_id), seq);
+        }
+        self.entries.push_back(item);
+    }
+
+    fn entry_mut_by_subtitle_id(&mut self, subtitle_id: i64) -> Option<&mut PresentationItem> {
+        let seq = *self.entries_by_subtitle_id.get(&subtitle_id)?;
+        let index = self.entry_index(seq)?;
+        self.entries.get_mut(index)
+    }
+
+    #[cfg(any(windows, linux_vr, test))]
+    fn entry_by_utterance(&self, source: &str, utterance_id: &str) -> Option<&PresentationItem> {
+        let key: &dyn UtteranceKeyRef = &(source, utterance_id);
+        let seq = *self.entries_by_utterance.get(key)?;
+        let index = self.entry_index(seq)?;
+        self.entries.get(index)
     }
 
     #[cfg(any(windows, linux_vr, test))]
@@ -665,7 +909,7 @@ impl WristPresentation {
                     .text
                     .trim()
                     .is_empty();
-                    self.entries.push_back(item);
+                    self.push_entry(item);
                     self.trim(config.max_entries);
                     #[cfg(any(windows, linux_vr, test))]
                     if has_content {
@@ -680,17 +924,17 @@ impl WristPresentation {
                 target_language,
                 preferred,
             } if config.show_translation_partials => {
-                if let Some(item) = self
-                    .entries
-                    .iter_mut()
-                    .find(|item| item.subtitle_id == Some(subtitle_id))
+                if let Some(item) = self.entry_mut_by_subtitle_id(subtitle_id)
                     && update_translation(item, target_language, text, preferred)
                 {
+                    let source_active = source_enabled(&item.source, config);
                     self.revision = self.revision.wrapping_add(1);
                     #[cfg(any(windows, linux_vr, test))]
-                    if source_enabled(&item.source, config) {
+                    if source_active {
                         self.last_activity = Some(now);
                     }
+                    #[cfg(not(any(windows, linux_vr, test)))]
+                    let _ = source_active;
                 }
             }
             PresentationEvent::TranslationCompleted {
@@ -702,11 +946,7 @@ impl WristPresentation {
                 let mut matched = false;
                 let mut accepted = false;
                 let mut visible_languages = String::new();
-                if let Some(item) = self
-                    .entries
-                    .iter_mut()
-                    .find(|item| item.subtitle_id == Some(subtitle_id))
-                {
+                if let Some(item) = self.entry_mut_by_subtitle_id(subtitle_id) {
                     matched = true;
                     accepted = update_completed_translation(item, translation, preferred);
                     visible_languages = item
@@ -715,10 +955,13 @@ impl WristPresentation {
                         .map(|translation| translation.target_language.as_str())
                         .collect::<Vec<_>>()
                         .join(",");
+                    let source_active = source_enabled(&item.source, config);
                     #[cfg(any(windows, linux_vr, test))]
-                    if accepted && source_enabled(&item.source, config) {
+                    if accepted && source_active {
                         self.last_activity = Some(now);
                     }
+                    #[cfg(not(any(windows, linux_vr, test)))]
+                    let _ = source_active;
                     self.revision = self.revision.wrapping_add(1);
                 }
                 tracing::info!(
@@ -735,18 +978,15 @@ impl WristPresentation {
                 subtitle_id,
                 translations,
             } => {
-                if let Some(item) = self
-                    .entries
-                    .iter_mut()
-                    .find(|item| item.subtitle_id == Some(subtitle_id))
-                {
+                if let Some(item) = self.entry_mut_by_subtitle_id(subtitle_id) {
                     let accepted = replace_completed_translations(item, translations);
+                    let source_active = source_enabled(&item.source, config);
                     #[cfg(any(windows, linux_vr, test))]
-                    if accepted && source_enabled(&item.source, config) {
+                    if accepted && source_active {
                         self.last_activity = Some(now);
                     }
                     #[cfg(not(any(windows, linux_vr, test)))]
-                    let _ = accepted;
+                    let _ = (accepted, source_active);
                     self.revision = self.revision.wrapping_add(1);
                 }
             }
@@ -783,8 +1023,8 @@ impl WristPresentation {
         }
 
         let limit = config.max_entries.clamp(3, 10) as usize;
-        let mut visible: Vec<&PresentationItem> = Vec::new();
-        let mut players: Vec<Option<&str>> = Vec::new();
+        let mut visible_lanes: HashSet<LaneKey<'_>> = HashSet::new();
+        let mut players: HashSet<Option<&str>> = HashSet::new();
         for item in self
             .partials
             .iter()
@@ -793,42 +1033,57 @@ impl WristPresentation {
                 source_enabled(&item.source, config) && other_player_source(&item.source)
             })
         {
+            let lane = lane_key(item);
             let player = item.speaker.as_ref().map(|speaker| speaker.id.as_str());
-            if !visible.iter().any(|other| same_lane(other, item))
+            if !visible_lanes.contains(&lane)
                 && (players.contains(&player)
                     || self
                         .player_limit
                         .is_none_or(|limit| limit == 0 || players.len() < limit))
             {
-                if !players.contains(&player) {
-                    players.push(player);
-                }
-                visible.push(item);
+                players.insert(player);
+                visible_lanes.insert(lane);
             }
         }
         let selected = |item: &&PresentationItem| {
-            !other_player_source(&item.source) || visible.iter().any(|other| same_lane(other, item))
+            !other_player_source(&item.source) || visible_lanes.contains(&lane_key(item))
         };
         let active_count = self.partials.iter().filter(selected).count();
+
+        let mut hidden_entry_utterances: HashSet<(&str, &str)> = HashSet::new();
+        let mut precomputed_partials: Vec<(&PresentationItem, Option<&PresentationItem>, String)> =
+            Vec::with_capacity(self.partials.len());
+        for partial in &self.partials {
+            let completed = partial
+                .source_utterance_id
+                .as_deref()
+                .and_then(|utterance_id| self.entry_by_utterance(&partial.source, utterance_id));
+            let text = preview_text(
+                partial,
+                translation_display,
+                config.show_partials,
+                config.show_translation_partials,
+                completed,
+            );
+            if text.trim().is_empty() {
+                continue;
+            }
+            if let Some(source_utterance_id) = partial.source_utterance_id.as_deref() {
+                hidden_entry_utterances.insert((partial.source.as_str(), source_utterance_id));
+            }
+            if selected(&partial) && source_enabled(&partial.source, config) {
+                precomputed_partials.push((partial, completed, text));
+            }
+        }
+
         let mut messages: Vec<WristMessage> = self
             .entries
             .iter()
             .filter(selected)
             .filter(|item| source_enabled(&item.source, config))
             .filter(|item| {
-                !self.partials.iter().any(|partial| {
-                    partial.source == item.source
-                        && partial.source_utterance_id.is_some()
-                        && partial.source_utterance_id == item.utterance_id
-                        && !preview_text(
-                            partial,
-                            translation_display,
-                            config.show_partials,
-                            config.show_translation_partials,
-                            Some(item),
-                        )
-                        .trim()
-                        .is_empty()
+                !item.utterance_id.as_deref().is_some_and(|utterance_id| {
+                    hidden_entry_utterances.contains(&(item.source.as_str(), utterance_id))
                 })
             })
             .map(|item| {
@@ -838,35 +1093,17 @@ impl WristPresentation {
                     translation_display,
                 )
             })
+            .filter(|message| !message.text.trim().is_empty())
             .chain(
-                self.partials
-                    .iter()
-                    .filter(selected)
-                    .filter(|item| source_enabled(&item.source, config))
-                    .map(|item| WristMessage {
+                precomputed_partials
+                    .into_iter()
+                    .map(|(item, completed, text)| WristMessage {
                         speaker: speaker_label(item),
-                        original: Some(caption_original(
-                            item,
-                            true,
-                            self.entries
-                                .iter()
-                                .find(|completed| matches_original(item, completed)),
-                        )),
-                        text: preview_text(
-                            item,
-                            translation_display,
-                            config.show_partials,
-                            config.show_translation_partials,
-                            self.entries.iter().find(|entry| {
-                                entry.source == item.source
-                                    && item.source_utterance_id.is_some()
-                                    && item.source_utterance_id == entry.utterance_id
-                            }),
-                        ),
+                        original: Some(caption_original(item, true, completed)),
+                        text,
                         side: message_side(&item.source),
                     }),
             )
-            .filter(|message| !message.text.trim().is_empty())
             .collect();
         let limit = limit.max(active_count);
         if self.player_limit != Some(0) && messages.len() > limit {
@@ -884,7 +1121,21 @@ impl WristPresentation {
         while self.entries.len() > limit {
             self.retention_revision += 1;
             self.revision = self.revision.wrapping_add(1);
-            self.entries.pop_front();
+            let evicted_seq = self.entries_head_seq;
+            self.entries_head_seq = self.entries_head_seq.wrapping_add(1);
+            if let Some(evicted) = self.entries.pop_front() {
+                if let Some(subtitle_id) = evicted.subtitle_id
+                    && self.entries_by_subtitle_id.get(&subtitle_id) == Some(&evicted_seq)
+                {
+                    self.entries_by_subtitle_id.remove(&subtitle_id);
+                }
+                if let Some(utterance_id) = evicted.utterance_id.as_deref() {
+                    let key: &dyn UtteranceKeyRef = &(evicted.source.as_str(), utterance_id);
+                    if self.entries_by_utterance.get(key) == Some(&evicted_seq) {
+                        self.entries_by_utterance.remove(key);
+                    }
+                }
+            }
         }
     }
 }
@@ -1129,8 +1380,16 @@ fn message_side(source: &str) -> MessageSide {
     }
 }
 
+fn fade_duration(seconds: f32) -> Duration {
+    if seconds.is_finite() && seconds > 0.0 {
+        Duration::from_secs_f32(seconds)
+    } else {
+        Duration::ZERO
+    }
+}
+
 fn expiry(now: Instant, seconds: f32) -> Instant {
-    now + Duration::from_secs_f32(seconds.max(0.0))
+    now + fade_duration(seconds)
 }
 
 fn fade_opacity(now: Instant, expires_at: Instant, fade_seconds: f32) -> Option<f32> {
@@ -1224,12 +1483,6 @@ fn speaker_label(item: &PresentationItem) -> Option<String> {
 fn same_lane(left: &PresentationItem, right: &PresentationItem) -> bool {
     left.source == right.source
         && left.speaker.as_ref().map(|s| &s.id) == right.speaker.as_ref().map(|s| &s.id)
-}
-
-fn matches_original(preview: &PresentationItem, completed: &PresentationItem) -> bool {
-    preview.source == completed.source
-        && preview.source_utterance_id.is_some()
-        && preview.source_utterance_id == completed.utterance_id
 }
 
 fn upsert_partial(partials: &mut VecDeque<PresentationItem>, item: PresentationItem) -> bool {
