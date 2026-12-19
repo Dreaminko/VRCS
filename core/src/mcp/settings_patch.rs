@@ -240,12 +240,7 @@ fn build_candidate_config(
         vision: update.vision,
     });
 
-    if candidate.storage.subtitle_history_max_bytes < current.storage.subtitle_history_max_bytes {
-        return Err(McpToolError::new(
-            "mcp.settings_field_protected",
-            "Settings path 'storage.subtitle_history_max_bytes (cannot decrease quota)' is protected and cannot be modified via MCP",
-        ));
-    }
+    check_protected_app_config(current, &candidate)?;
 
     Ok(candidate)
 }
@@ -350,69 +345,114 @@ fn json_merge_patch(target: &mut Value, patch: &Value) {
     }
 }
 
+fn protected_field_error(path: &str) -> McpToolError {
+    McpToolError::new(
+        "mcp.settings_field_protected",
+        format!("Settings path '{path}' is protected and cannot be modified via MCP"),
+    )
+}
+
+fn check_protected_path(patch: &Value, segments: &[&str]) -> Result<(), McpToolError> {
+    let mut cursor = patch;
+    for (idx, segment) in segments.iter().enumerate() {
+        let Some(next) = cursor.get(*segment) else {
+            return Ok(());
+        };
+        let is_leaf = idx + 1 == segments.len();
+        if is_leaf || !next.is_object() {
+            let path = segments[..=idx].join(".");
+            return Err(protected_field_error(&path));
+        }
+        cursor = next;
+    }
+    Ok(())
+}
+
 fn check_protected_patch(
     current: &AppConfig,
     _current_json: &Value,
     patch: &Value,
 ) -> Result<(), McpToolError> {
-    let protected = |path: &str| {
-        Err(McpToolError::new(
-            "mcp.settings_field_protected",
-            format!("Settings path '{path}' is protected and cannot be modified via MCP"),
-        ))
-    };
+    const PROTECTED_PATHS: &[&[&str]] = &[
+        &["schema_version"],
+        &["mcp"],
+        &["features", "mcp"],
+        &["external_api"],
+        &["features", "external_api"],
+        &["server"],
+        &["storage", "database_path"],
+        &["storage", "model_directory"],
+        &["audio", "output", "player_audio", "opus_library_path"],
+        &["audio", "output", "player_audio", "pagefile_drive"],
+        &["audio", "output", "player_audio", "enabled"],
+        &["asr", "api_profiles"],
+    ];
 
-    if patch.get("schema_version").is_some() {
-        return protected("schema_version");
+    for path in PROTECTED_PATHS {
+        check_protected_path(patch, path)?;
     }
-    if patch.get("mcp").is_some() {
-        return protected("mcp");
-    }
-    if patch.pointer("/features/mcp").is_some() {
-        return protected("features.mcp");
-    }
-    if patch.get("external_api").is_some() {
-        return protected("external_api");
-    }
-    if patch.pointer("/features/external_api").is_some() {
-        return protected("features.external_api");
-    }
-    if patch.get("server").is_some() {
-        return protected("server");
-    }
-    if patch.pointer("/storage/database_path").is_some() {
-        return protected("storage.database_path");
-    }
-    if patch.pointer("/storage/model_directory").is_some() {
-        return protected("storage.model_directory");
-    }
+
     if let Some(new_bytes) = patch
         .pointer("/storage/subtitle_history_max_bytes")
         .and_then(Value::as_u64)
         && new_bytes < current.storage.subtitle_history_max_bytes
     {
-        return protected("storage.subtitle_history_max_bytes (cannot decrease quota)");
+        return Err(protected_field_error(
+            "storage.subtitle_history_max_bytes (cannot decrease quota)",
+        ));
     }
-    if patch
-        .pointer("/audio/output/player_audio/opus_library_path")
-        .is_some()
+    Ok(())
+}
+
+fn check_protected_app_config(
+    current: &AppConfig,
+    candidate: &AppConfig,
+) -> Result<(), McpToolError> {
+    if candidate.mcp != current.mcp {
+        return Err(protected_field_error("mcp"));
+    }
+    if candidate.features.mcp != current.features.mcp {
+        return Err(protected_field_error("features.mcp"));
+    }
+    if candidate.external_api != current.external_api {
+        return Err(protected_field_error("external_api"));
+    }
+    if candidate.features.external_api != current.features.external_api {
+        return Err(protected_field_error("features.external_api"));
+    }
+    if candidate.server != current.server {
+        return Err(protected_field_error("server"));
+    }
+    if candidate.storage.database_path != current.storage.database_path {
+        return Err(protected_field_error("storage.database_path"));
+    }
+    if candidate.storage.model_directory != current.storage.model_directory {
+        return Err(protected_field_error("storage.model_directory"));
+    }
+    if candidate.storage.subtitle_history_max_bytes < current.storage.subtitle_history_max_bytes {
+        return Err(protected_field_error(
+            "storage.subtitle_history_max_bytes (cannot decrease quota)",
+        ));
+    }
+    if candidate.audio.output.player_audio.opus_library_path
+        != current.audio.output.player_audio.opus_library_path
     {
-        return protected("audio.output.player_audio.opus_library_path");
+        return Err(protected_field_error(
+            "audio.output.player_audio.opus_library_path",
+        ));
     }
-    if patch
-        .pointer("/audio/output/player_audio/pagefile_drive")
-        .is_some()
+    if candidate.audio.output.player_audio.pagefile_drive
+        != current.audio.output.player_audio.pagefile_drive
     {
-        return protected("audio.output.player_audio.pagefile_drive");
+        return Err(protected_field_error(
+            "audio.output.player_audio.pagefile_drive",
+        ));
     }
-    if patch
-        .pointer("/audio/output/player_audio/enabled")
-        .is_some()
-    {
-        return protected("audio.output.player_audio.enabled");
+    if candidate.audio.output.player_audio.enabled != current.audio.output.player_audio.enabled {
+        return Err(protected_field_error("audio.output.player_audio.enabled"));
     }
-    if patch.pointer("/asr/api_profiles").is_some() {
-        return protected("asr.api_profiles");
+    if candidate.asr.api_profiles != current.asr.api_profiles {
+        return Err(protected_field_error("asr.api_profiles"));
     }
     Ok(())
 }
@@ -492,4 +532,90 @@ fn collect_diff(prefix: &str, before: &Value, after: &Value, out: &mut Vec<Value
         "before": before,
         "after": after,
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_candidate_config_allows_non_protected_audio_siblings_and_preserves_protected_fields() {
+        let mut current = AppConfig::default();
+        current.audio.output.player_audio.enabled = true;
+        current.audio.output.player_audio.opus_library_path = "/opt/vrcs/custom/libopus.so".into();
+        current.audio.output.player_audio.pagefile_drive = "D:".into();
+
+        let candidate = build_candidate_config(
+            &current,
+            &json!({
+                "audio": {
+                    "output": {
+                        "trigger_threshold_dbfs": -40.0,
+                        "player_audio": {
+                            "max_players": 8,
+                            "proximity": { "enabled": true, "radius_m": 15.0 }
+                        }
+                    }
+                }
+            }),
+        )
+        .expect("non-protected sibling patch should succeed");
+
+        assert_eq!(candidate.audio.output.trigger_threshold_dbfs, -40.0);
+        assert_eq!(candidate.audio.output.player_audio.max_players, 8);
+        assert!(candidate.audio.output.player_audio.proximity.enabled);
+        assert_eq!(candidate.audio.output.player_audio.proximity.radius_m, 15.0);
+        assert!(candidate.audio.output.player_audio.enabled);
+        assert_eq!(
+            candidate.audio.output.player_audio.opus_library_path,
+            "/opt/vrcs/custom/libopus.so"
+        );
+        assert_eq!(candidate.audio.output.player_audio.pagefile_drive, "D:");
+    }
+
+    #[test]
+    fn check_protected_app_config_rejects_every_protected_field_mutation() {
+        let mut base = AppConfig::default();
+        base.audio.output.player_audio.enabled = true;
+        base.audio.output.player_audio.opus_library_path = "/opt/vrcs/custom/libopus.so".into();
+        base.audio.output.player_audio.pagefile_drive = "D:".into();
+
+        type Mutation = (&'static str, fn(&mut AppConfig));
+        let mutations: &[Mutation] = &[
+            ("mcp", |c| c.mcp.require_token = false),
+            ("features.mcp", |c| c.features.mcp = false),
+            ("external_api", |c| c.external_api.enabled = true),
+            ("features.external_api", |c| c.features.external_api = false),
+            ("server", |c| c.server.port = 9999),
+            ("storage.database_path", |c| {
+                c.storage.database_path = "evil.db".into()
+            }),
+            ("storage.model_directory", |c| {
+                c.storage.model_directory = "evil_models".into()
+            }),
+            ("storage.subtitle_history_max_bytes", |c| {
+                c.storage.subtitle_history_max_bytes -= 1
+            }),
+            ("audio.output.player_audio.opus_library_path", |c| {
+                c.audio.output.player_audio.opus_library_path.clear()
+            }),
+            ("audio.output.player_audio.pagefile_drive", |c| {
+                c.audio.output.player_audio.pagefile_drive = "C:".into()
+            }),
+            ("audio.output.player_audio.enabled", |c| {
+                c.audio.output.player_audio.enabled = false
+            }),
+            ("asr.api_profiles", |c| {
+                c.asr.api_profiles.push(Default::default())
+            }),
+        ];
+
+        for (label, mutate) in mutations {
+            let mut candidate = base.clone();
+            mutate(&mut candidate);
+            let err = check_protected_app_config(&base, &candidate)
+                .expect_err(&format!("expected rejection for {label}"));
+            assert_eq!(err.code, "mcp.settings_field_protected", "field={label}");
+        }
+    }
 }
