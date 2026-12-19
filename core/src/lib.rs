@@ -249,32 +249,14 @@ impl CoreHandle {
             server.stop().await;
         }
         let _control = self.state.capture.capture_control.lock().await;
-        self.state.capture.network_session.lock().await.stop().await;
+        self.state.capture.network_session.stop().await;
         if let Some(task) = self.state.capture.chatbox_task.lock().await.take() {
             task.abort();
             let _ = task.await;
         }
-        self.state
-            .capture
-            .speaker_pipeline
-            .lock()
-            .await
-            .stop()
-            .await;
-        self.state
-            .capture
-            .microphone_pipeline
-            .lock()
-            .await
-            .stop()
-            .await;
-        self.state
-            .capture
-            .microphone_monitor
-            .lock()
-            .await
-            .stop()
-            .await;
+        self.state.capture.speaker_pipeline.stop().await;
+        self.state.capture.microphone_pipeline.stop().await;
+        self.state.capture.microphone_monitor.stop().await;
         self.state.content.local_translation_models.cancel().await;
         let plamo_stop = self.state.content.plamo_runtime.stop().await;
         let local_llama_stop = self.state.content.local_llama_runtime.stop().await;

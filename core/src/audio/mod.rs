@@ -149,6 +149,23 @@ impl AudioCapture {
             microphone_tap: None,
         }
     }
+    #[cfg(test)]
+    pub(crate) fn for_test_shutdown(stop: Arc<AtomicBool>, join: JoinHandle<()>) -> Self {
+        let (_tx, rx) = mpsc::channel(1);
+        Self {
+            output_rate: 16_000,
+            source: CaptureSource::Speaker,
+            session: Some(CaptureSession {
+                stop,
+                join: Some(join),
+                rx,
+                priming: std::collections::VecDeque::new(),
+                status: None,
+            }),
+            microphone_tap: None,
+        }
+    }
+
     pub fn new(output_rate: u32, source: CaptureSource) -> Self {
         Self {
             output_rate,

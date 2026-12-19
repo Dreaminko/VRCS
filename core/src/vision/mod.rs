@@ -818,15 +818,7 @@ mod tests {
                 .capture_requested
                 .load(Ordering::SeqCst)
         );
-        assert!(
-            !handle
-                .state
-                .capture
-                .microphone_pipeline
-                .lock()
-                .await
-                .running()
-        );
+        assert!(!handle.state.capture.microphone_pipeline.running());
         handle
             .state
             .integrations

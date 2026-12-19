@@ -76,12 +76,12 @@ impl CaptureChange {
         if self.reload {
             capture::stop_pipelines(state, self.plan).await;
         } else if self.stop_network || self.standby_network_restart {
-            state.capture.network_session.lock().await.stop().await;
+            state.capture.network_session.stop().await;
         }
         if self.stop_network {
             state.capture.set_network_capture_requested(false);
             if self.reload {
-                state.capture.network_session.lock().await.stop().await;
+                state.capture.network_session.stop().await;
             }
         }
     }
@@ -90,7 +90,7 @@ impl CaptureChange {
         if self.reload {
             capture::stop_pipelines(state, self.plan).await;
         } else if self.stop_network || self.standby_network_restart {
-            state.capture.network_session.lock().await.stop().await;
+            state.capture.network_session.stop().await;
         }
     }
 

@@ -97,11 +97,11 @@ pub(crate) struct CaptureRuntime {
     /// Standalone VRChat log watcher; consumers read `snapshot()` here.
     pub(crate) vrchat_log: crate::vrchat_log::VrchatLog,
     pub(crate) room_context: crate::room_context::RoomContextStore,
-    pub(crate) network_session: AsyncMutex<crate::player_audio::session::VrchatNetworkSession>,
+    pub(crate) network_session: crate::player_audio::session::VrchatNetworkSession,
     pub(crate) chatbox_task: AsyncMutex<Option<tokio::task::JoinHandle<()>>>,
-    pub(crate) speaker_pipeline: AsyncMutex<TranscriptionPipeline>,
-    pub(crate) microphone_pipeline: AsyncMutex<TranscriptionPipeline>,
-    pub(crate) microphone_monitor: AsyncMutex<MicrophoneMonitor>,
+    pub(crate) speaker_pipeline: TranscriptionPipeline,
+    pub(crate) microphone_pipeline: TranscriptionPipeline,
+    pub(crate) microphone_monitor: MicrophoneMonitor,
 }
 
 pub(crate) struct CaptureRuntimeInput {
@@ -142,9 +142,9 @@ impl CaptureRuntime {
             network_capture_requested: AtomicBool::new(false),
             vrchat_log: input.vrchat_log,
             room_context: input.room_context,
-            network_session: AsyncMutex::new(Default::default()),
+            network_session: Default::default(),
             chatbox_task: AsyncMutex::new(None),
-            speaker_pipeline: AsyncMutex::new(TranscriptionPipeline::new(
+            speaker_pipeline: TranscriptionPipeline::new(
                 crate::audio::CaptureSource::Speaker,
                 "speaker",
                 input.vad_model_path.clone(),
@@ -152,8 +152,8 @@ impl CaptureRuntime {
                 input.vad_preparer.clone(),
                 smart_turn_runtime.clone(),
                 input.shutdown.clone(),
-            )),
-            microphone_pipeline: AsyncMutex::new(TranscriptionPipeline::new(
+            ),
+            microphone_pipeline: TranscriptionPipeline::new(
                 crate::audio::CaptureSource::Microphone,
                 "microphone",
                 input.vad_model_path,
@@ -161,8 +161,8 @@ impl CaptureRuntime {
                 input.vad_preparer,
                 smart_turn_runtime,
                 input.shutdown,
-            )),
-            microphone_monitor: AsyncMutex::new(MicrophoneMonitor::new()),
+            ),
+            microphone_monitor: MicrophoneMonitor::new(),
         }
     }
 

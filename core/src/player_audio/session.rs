@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 
 use serde::Serialize;
-use tokio::sync::mpsc;
+use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
 use super::{AudioEvent, Capture, SharedStatus, Status};
 use crate::config::AppConfig;
@@ -177,20 +177,28 @@ impl Outputs {
 }
 
 #[derive(Default)]
-pub(crate) struct VrchatNetworkSession {
+struct SessionState {
     capture: Option<Capture>,
-    status: SharedStatus,
-    outputs: SharedOutputs,
     consumers: NetworkConsumers,
     session_active: bool,
     room_context: Option<crate::room_context::NetworkCapturePublisher>,
+}
+
+#[derive(Default)]
+pub(crate) struct VrchatNetworkSession {
+    lifecycle: AsyncMutex<()>,
+    state: Mutex<SessionState>,
+    status: SharedStatus,
+    outputs: SharedOutputs,
     #[cfg(any(windows, target_os = "linux"))]
     cache: Arc<super::SessionCache>,
 }
 
 impl VrchatNetworkSession {
     pub(crate) fn running(&self) -> bool {
-        self.capture
+        let state = self.state.lock().expect("network session state");
+        state
+            .capture
             .as_ref()
             .is_some_and(|capture| !capture.finished())
     }
@@ -202,9 +210,13 @@ impl VrchatNetworkSession {
 
     #[cfg(test)]
     pub(crate) fn network_status(&self) -> Option<Status> {
-        (self.session_active || self.consumers.any()).then(|| {
+        let (session_active, consumers) = {
+            let state = self.state.lock().expect("network session state");
+            (state.session_active, state.consumers)
+        };
+        (session_active || consumers.any()).then(|| {
             let mut status = self.status.lock().expect("network status").clone();
-            if self.consumers.voice
+            if consumers.voice
                 && let Some(error) = &self.outputs.lock().expect("network outputs").voice_error
             {
                 status.phase = "failed";
@@ -215,7 +227,13 @@ impl VrchatNetworkSession {
     }
 
     pub(crate) fn voice_status(&self) -> Option<Status> {
-        self.consumers.voice.then(|| {
+        let voice = self
+            .state
+            .lock()
+            .expect("network session state")
+            .consumers
+            .voice;
+        voice.then(|| {
             let mut status = self.status.lock().expect("network status").clone();
             if let Some(error) = &self.outputs.lock().expect("network outputs").voice_error {
                 status.phase = "failed";
@@ -228,14 +246,24 @@ impl VrchatNetworkSession {
     /// Player identities are published independently of the voice subscription.
     #[cfg(test)]
     pub(crate) fn roster(&self) -> Vec<super::PlayerInfo> {
-        if !self.session_active && !self.consumers.any() {
+        let (session_active, consumers) = {
+            let state = self.state.lock().expect("network session state");
+            (state.session_active, state.consumers)
+        };
+        if !session_active && !consumers.any() {
             return Vec::new();
         }
         self.status.lock().expect("network status").players.clone()
     }
 
     pub(crate) fn chatbox_status(&self) -> Option<ChatboxStatus> {
-        self.consumers.chatbox.then(|| {
+        let chatbox = self
+            .state
+            .lock()
+            .expect("network session state")
+            .consumers
+            .chatbox;
+        chatbox.then(|| {
             let (phase, detail) = {
                 let status = self.status.lock().expect("network status");
                 (status.phase, status.detail.clone())
@@ -260,14 +288,18 @@ impl VrchatNetworkSession {
         Option<ChatboxStatus>,
         Vec<super::PlayerInfo>,
     ) {
-        let include_roster = self.session_active || self.consumers.any();
-        if !include_roster && !self.consumers.voice && !self.consumers.chatbox {
+        let (session_active, consumers) = {
+            let state = self.state.lock().expect("network session state");
+            (state.session_active, state.consumers)
+        };
+        let include_roster = session_active || consumers.any();
+        if !include_roster && !consumers.voice && !consumers.chatbox {
             return (None, None, None, Vec::new());
         }
         let status = self.status.lock().expect("network status").clone();
         let (voice_error, chatbox) = {
             let outputs = self.outputs.lock().expect("network outputs");
-            let chatbox = self.consumers.chatbox.then(|| {
+            let chatbox = consumers.chatbox.then(|| {
                 let mut text = outputs.chatbox_status.clone();
                 text.phase = status.phase;
                 text.detail = status.detail.clone();
@@ -278,7 +310,7 @@ impl VrchatNetworkSession {
         let players = status.players.clone();
         let mut net_status = status;
         net_status.players.clear();
-        let voice = self.consumers.voice.then(|| {
+        let voice = consumers.voice.then(|| {
             if let Some(error) = &voice_error {
                 let mut voice_status = net_status.clone();
                 voice_status.phase = "failed";
@@ -288,7 +320,7 @@ impl VrchatNetworkSession {
                 net_status.clone()
             }
         });
-        if self.consumers.voice
+        if consumers.voice
             && let Some(error) = voice_error
         {
             net_status.phase = "failed";
@@ -298,7 +330,7 @@ impl VrchatNetworkSession {
     }
 
     pub(crate) async fn reconcile(
-        &mut self,
+        &self,
         config: &AppConfig,
         keep_alive: bool,
         consumers: NetworkConsumers,
@@ -306,7 +338,11 @@ impl VrchatNetworkSession {
         log: VrchatLog,
         room_context: crate::room_context::NetworkCapturePublisher,
     ) -> Result<Subscriptions, String> {
-        self.room_context = Some(room_context.clone());
+        let _lifecycle = self.lifecycle.lock().await;
+        {
+            let mut state = self.state.lock().expect("network session state");
+            state.room_context = Some(room_context.clone());
+        }
         let options = config.audio.output.player_audio.clone();
         {
             let mut outputs = self.outputs.lock().expect("network outputs");
@@ -317,7 +353,7 @@ impl VrchatNetworkSession {
         }
         #[cfg(any(windows, target_os = "linux"))]
         let cache = Arc::clone(&self.cache);
-        self.reconcile_with(keep_alive, consumers, move |status, outputs| {
+        self.reconcile_with_inner(keep_alive, consumers, move |status, outputs| {
             Capture::start(
                 options,
                 status,
@@ -332,17 +368,42 @@ impl VrchatNetworkSession {
         .await
     }
 
+    #[cfg(test)]
     async fn reconcile_with(
-        &mut self,
+        &self,
         keep_alive: bool,
         consumers: NetworkConsumers,
         start: impl FnOnce(SharedStatus, SharedOutputs) -> Result<Capture, String>,
     ) -> Result<Subscriptions, String> {
-        if self.capture.as_ref().is_some_and(Capture::finished) {
-            self.stop().await;
+        let _lifecycle = self.lifecycle.lock().await;
+        self.reconcile_with_inner(keep_alive, consumers, start)
+            .await
+    }
+
+    async fn reconcile_with_inner(
+        &self,
+        keep_alive: bool,
+        consumers: NetworkConsumers,
+        start: impl FnOnce(SharedStatus, SharedOutputs) -> Result<Capture, String>,
+    ) -> Result<Subscriptions, String> {
+        let capture_finished = self
+            .state
+            .lock()
+            .expect("network session state")
+            .capture
+            .as_ref()
+            .is_some_and(Capture::finished);
+        if capture_finished {
+            self.stop_inner().await;
         }
         let subscriptions = self.attach_with_keepalive(consumers, keep_alive);
-        if (keep_alive || consumers.any()) && self.capture.is_none() {
+        let has_capture = self
+            .state
+            .lock()
+            .expect("network session state")
+            .capture
+            .is_some();
+        if (keep_alive || consumers.any()) && !has_capture {
             {
                 let mut status = self.status.lock().expect("network status");
                 let blocked_players = Arc::clone(&status.proximity.blocked_players);
@@ -352,98 +413,124 @@ impl VrchatNetworkSession {
             }
             let result = start(Arc::clone(&self.status), Arc::clone(&self.outputs));
             match result {
-                Ok(capture) => self.capture = Some(capture),
+                Ok(capture) => {
+                    self.state.lock().expect("network session state").capture = Some(capture);
+                }
                 Err(error) => {
-                    self.stop().await;
+                    self.stop_inner().await;
                     return Err(error);
                 }
             }
         } else if !keep_alive && !consumers.any() {
-            self.stop().await;
+            self.stop_inner().await;
         }
         Ok(subscriptions)
     }
 
     #[cfg(test)]
-    fn attach(&mut self, consumers: NetworkConsumers) -> Subscriptions {
+    fn attach(&self, consumers: NetworkConsumers) -> Subscriptions {
         self.attach_with_keepalive(consumers, consumers.any())
     }
 
     fn attach_with_keepalive(
-        &mut self,
+        &self,
         consumers: NetworkConsumers,
         keep_alive: bool,
     ) -> Subscriptions {
-        let mut outputs = self.outputs.lock().expect("network outputs");
-        let mut subscriptions = Subscriptions::default();
-        if consumers.voice && !self.consumers.voice {
-            let (tx, rx) = mpsc::channel(2048);
-            outputs.voice = Some(tx);
-            outputs.voice_error = None;
-            outputs.voice_generation += 1;
-            subscriptions.voice = Some(rx);
-        } else if !consumers.voice {
-            outputs.voice.take();
-            super::clear_view_priority();
-        }
-        if consumers.chatbox && !self.consumers.chatbox {
-            let (tx, rx) = mpsc::channel(64);
-            outputs.chatbox = Some(tx);
-            outputs.text_generation += 1;
-            outputs.chatbox_status = ChatboxStatus::default();
-            subscriptions.chatbox = Some(rx);
-        } else if !consumers.chatbox {
-            outputs.invalidate_text();
-            outputs.chatbox.take();
-        }
-        outputs.standby_active = keep_alive;
-        outputs.keepalive_until = None;
-        self.consumers = consumers;
-        self.session_active = keep_alive;
-        if let Some(publisher) = &self.room_context {
+        let (publisher, subscriptions) = {
+            let mut state = self.state.lock().expect("network session state");
+            let mut outputs = self.outputs.lock().expect("network outputs");
+            let mut subscriptions = Subscriptions::default();
+            if consumers.voice && !state.consumers.voice {
+                let (tx, rx) = mpsc::channel(2048);
+                outputs.voice = Some(tx);
+                outputs.voice_error = None;
+                outputs.voice_generation += 1;
+                subscriptions.voice = Some(rx);
+            } else if !consumers.voice {
+                outputs.voice.take();
+                super::clear_view_priority();
+            }
+            if consumers.chatbox && !state.consumers.chatbox {
+                let (tx, rx) = mpsc::channel(64);
+                outputs.chatbox = Some(tx);
+                outputs.text_generation += 1;
+                outputs.chatbox_status = ChatboxStatus::default();
+                subscriptions.chatbox = Some(rx);
+            } else if !consumers.chatbox {
+                outputs.invalidate_text();
+                outputs.chatbox.take();
+            }
+            outputs.standby_active = keep_alive;
+            outputs.keepalive_until = None;
+            state.consumers = consumers;
+            state.session_active = keep_alive;
+            (state.room_context.clone(), subscriptions)
+        };
+        if let Some(publisher) = publisher {
             publisher.set_session_state(consumers, keep_alive);
         }
         subscriptions
     }
 
-    pub(crate) async fn stop(&mut self) {
+    pub(crate) async fn stop(&self) {
+        let _lifecycle = self.lifecycle.lock().await;
+        self.stop_inner().await;
+    }
+
+    async fn stop_inner(&self) {
         self.attach_with_keepalive(NetworkConsumers::default(), false);
-        if let Some(publisher) = &self.room_context {
+        let (publisher, capture) = {
+            let mut state = self.state.lock().expect("network session state");
+            (state.room_context.clone(), state.capture.take())
+        };
+        if let Some(publisher) = publisher {
             publisher.end_capture();
         }
-        if let Some(capture) = self.capture.take() {
+        if let Some(capture) = capture {
             capture.shutdown().await;
         }
     }
 
     #[cfg(test)]
-    pub(crate) async fn detach(&mut self, consumers: NetworkConsumers) {
+    pub(crate) async fn detach(&self, consumers: NetworkConsumers) {
+        let _lifecycle = self.lifecycle.lock().await;
         self.detach_outputs(consumers);
-        if !self.session_active && !self.consumers.any() {
-            self.stop().await;
+        let should_stop = {
+            let state = self.state.lock().expect("network session state");
+            !state.session_active && !state.consumers.any()
+        };
+        if should_stop {
+            self.stop_inner().await;
         }
     }
 
     /// Remove consumer channels without tearing down an authorized capture.
     /// Pipeline reloads call this before their replacement consumers attach.
-    pub(crate) fn detach_outputs(&mut self, consumers: NetworkConsumers) {
-        {
+    pub(crate) fn detach_outputs(&self, consumers: NetworkConsumers) {
+        let (publisher, next_consumers, session_active) = {
+            let mut state = self.state.lock().expect("network session state");
             let mut outputs = self.outputs.lock().expect("network outputs");
-            outputs.keepalive_until =
-                (!self.session_active).then(|| Instant::now() + std::time::Duration::from_secs(30));
+            outputs.keepalive_until = (!state.session_active)
+                .then(|| Instant::now() + std::time::Duration::from_secs(30));
             if !consumers.voice {
                 outputs.voice.take();
                 super::clear_view_priority();
-                self.consumers.voice = false;
+                state.consumers.voice = false;
             }
             if !consumers.chatbox {
                 outputs.invalidate_text();
                 outputs.chatbox.take();
-                self.consumers.chatbox = false;
+                state.consumers.chatbox = false;
             }
-        }
-        if let Some(publisher) = &self.room_context {
-            publisher.set_session_state(self.consumers, self.session_active);
+            (
+                state.room_context.clone(),
+                state.consumers,
+                state.session_active,
+            )
+        };
+        if let Some(publisher) = publisher {
+            publisher.set_session_state(next_consumers, session_active);
         }
     }
 }
@@ -502,7 +589,7 @@ mod tests {
 
     #[tokio::test]
     async fn subscriptions_are_independent_and_old_text_is_invalidated() {
-        let mut session = VrchatNetworkSession::default();
+        let session = VrchatNetworkSession::default();
         let mut first = session.attach(NetworkConsumers {
             voice: true,
             chatbox: true,
@@ -554,7 +641,7 @@ mod tests {
                 thread: Some(thread),
             })
         };
-        let mut session = VrchatNetworkSession::default();
+        let session = VrchatNetworkSession::default();
         let text = session
             .reconcile_with(
                 false,
@@ -602,7 +689,7 @@ mod tests {
     #[tokio::test]
     async fn standby_keeps_worker_alive_and_exposes_roster_without_consumers() {
         use std::sync::atomic::{AtomicBool, Ordering};
-        let mut session = VrchatNetworkSession::default();
+        let session = VrchatNetworkSession::default();
         let starter = |status: SharedStatus, _: SharedOutputs| {
             status
                 .lock()
@@ -683,7 +770,7 @@ mod tests {
                 thread: Some(thread),
             })
         };
-        let mut session = VrchatNetworkSession::default();
+        let session = VrchatNetworkSession::default();
         session
             .reconcile_with(
                 false,
@@ -716,7 +803,7 @@ mod tests {
 
     #[tokio::test]
     async fn detaching_after_worker_failure_does_not_consume_replacement_subscriptions() {
-        let mut session = VrchatNetworkSession::default();
+        let session = VrchatNetworkSession::default();
         let subscriptions = session.attach(NetworkConsumers {
             voice: true,
             chatbox: true,
@@ -725,7 +812,7 @@ mod tests {
         while !thread.is_finished() {
             std::thread::yield_now();
         }
-        session.capture = Some(Capture {
+        session.state.lock().unwrap().capture = Some(Capture {
             stop: Arc::default(),
             thread: Some(thread),
         });
@@ -792,5 +879,57 @@ mod tests {
         #[cfg(not(any(windows, target_os = "linux")))]
         let AudioEvent::Speaker(first) = event;
         assert_eq!(first.display_name.as_deref(), Some("Before"));
+    }
+
+    impl VrchatNetworkSession {
+        pub(crate) fn install_test_capture(&self, consumers: NetworkConsumers, capture: Capture) {
+            self.attach_with_keepalive(consumers, true);
+            self.state.lock().expect("network session state").capture = Some(capture);
+        }
+    }
+
+    #[tokio::test]
+    async fn health_snapshot_does_not_block_during_slow_capture_shutdown() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+
+        let session = Arc::new(VrchatNetworkSession::default());
+        let (stop_seen_tx, stop_seen_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker_stop = Arc::clone(&stop);
+        let thread = std::thread::spawn(move || {
+            while !worker_stop.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let _ = stop_seen_tx.send(());
+            let _ = release_rx.recv();
+        });
+        session.install_test_capture(
+            NetworkConsumers {
+                voice: true,
+                chatbox: false,
+            },
+            Capture {
+                stop,
+                thread: Some(thread),
+            },
+        );
+        assert!(session.running());
+
+        let stopping = {
+            let session = Arc::clone(&session);
+            tokio::spawn(async move { session.stop().await })
+        };
+        stop_seen_rx.await.unwrap();
+
+        let started = Instant::now();
+        assert!(!session.running());
+        let (net_status, voice, chatbox, players) = session.health_snapshot();
+        assert!(started.elapsed() < Duration::from_millis(50));
+        assert!(net_status.is_none() && voice.is_none() && chatbox.is_none() && players.is_empty());
+
+        release_tx.send(()).unwrap();
+        stopping.await.unwrap();
     }
 }

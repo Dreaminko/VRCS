@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::asr::{
@@ -195,6 +195,13 @@ async fn prepare_detector_and_segmenter(
     }
 }
 
+#[derive(Default)]
+struct PipelineRuntimeState {
+    task: Option<JoinHandle<()>>,
+    stop: Option<watch::Sender<bool>>,
+    device: Option<AudioDevice>,
+}
+
 pub struct TranscriptionPipeline {
     source: CaptureSource,
     source_name: &'static str,
@@ -203,9 +210,8 @@ pub struct TranscriptionPipeline {
     vad_preparer: VadPreparer,
     smart_turn_runtime: SmartTurnRuntime,
     shutdown: watch::Receiver<bool>,
-    task: Option<JoinHandle<()>>,
-    stop: Option<watch::Sender<bool>>,
-    device: Option<AudioDevice>,
+    lifecycle: AsyncMutex<()>,
+    state: Mutex<PipelineRuntimeState>,
     last_error: Arc<Mutex<Option<String>>>,
     discard_on_stop: Arc<AtomicBool>,
 }
@@ -228,21 +234,22 @@ impl TranscriptionPipeline {
             vad_preparer,
             smart_turn_runtime,
             shutdown,
-            task: None,
-            stop: None,
-            device: None,
+            lifecycle: AsyncMutex::new(()),
+            state: Mutex::new(PipelineRuntimeState::default()),
             last_error: Arc::new(Mutex::new(None)),
             discard_on_stop: Arc::new(AtomicBool::new(false)),
         }
     }
 
     pub fn running(&self) -> bool {
-        self.task.as_ref().is_some_and(|task| !task.is_finished())
+        let state = self.state.lock().expect("pipeline state lock");
+        state.task.as_ref().is_some_and(|task| !task.is_finished())
     }
 
-    pub fn device(&self) -> Option<&AudioDevice> {
-        if self.running() {
-            self.device.as_ref()
+    pub fn device(&self) -> Option<AudioDevice> {
+        let state = self.state.lock().expect("pipeline state lock");
+        if state.task.as_ref().is_some_and(|task| !task.is_finished()) {
+            state.device.clone()
         } else {
             None
         }
@@ -258,7 +265,7 @@ impl TranscriptionPipeline {
 
     #[allow(clippy::too_many_arguments)]
     pub async fn start(
-        &mut self,
+        &self,
         sample_rate: u32,
         device_id: Option<i64>,
         device_key: Option<&str>,
@@ -268,6 +275,36 @@ impl TranscriptionPipeline {
         asr_config: AsrConfig,
         dependencies: PipelineDependencies,
     ) -> Result<AudioDevice, AudioError> {
+        let source_kind = self.source;
+        let process_name = process_name.map(str::to_owned);
+        let device_key = device_key.map(str::to_owned);
+        self.start_with_audio(
+            sample_rate,
+            trigger_threshold_dbfs,
+            vad_config,
+            asr_config,
+            dependencies,
+            move || {
+                let mut capture = AudioCapture::new(sample_rate, source_kind);
+                let device =
+                    capture.start(device_id, device_key.as_deref(), process_name.as_deref())?;
+                Ok((capture, device))
+            },
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn start_with_audio(
+        &self,
+        sample_rate: u32,
+        trigger_threshold_dbfs: Option<f32>,
+        vad_config: &VadConfig,
+        asr_config: AsrConfig,
+        dependencies: PipelineDependencies,
+        start_audio: impl FnOnce() -> Result<(AudioCapture, AudioDevice), AudioError> + Send + 'static,
+    ) -> Result<AudioDevice, AudioError> {
+        let _lifecycle = self.lifecycle.lock().await;
         if self.running() {
             return Err(AudioError::with_code(
                 "capture.already_running",
@@ -288,29 +325,25 @@ impl TranscriptionPipeline {
         } else {
             None
         };
-        self.task.take();
-        self.stop.take();
-        self.device = None;
+        {
+            let mut state = self.state.lock().expect("pipeline state lock");
+            state.task.take();
+            state.stop.take();
+            state.device = None;
+        }
         *self.last_error.lock().expect("pipeline error lock") = None;
         self.discard_on_stop.store(false, Ordering::SeqCst);
 
         let startup_started = Instant::now();
-        let source_kind = self.source;
-        let process_name = process_name.map(str::to_owned);
-        let device_key = device_key.map(str::to_owned);
-        let (mut capture, device) = tokio::task::spawn_blocking(move || {
-            let mut capture = AudioCapture::new(sample_rate, source_kind);
-            let device =
-                capture.start(device_id, device_key.as_deref(), process_name.as_deref())?;
-            Ok::<_, AudioError>((capture, device))
-        })
-        .await
-        .map_err(|error| {
-            AudioError::with_code(
-                "audio.start_task_failed",
-                format!("Audio startup task exited unexpectedly: {error}"),
-            )
-        })??;
+        let (mut capture, device) =
+            tokio::task::spawn_blocking(start_audio)
+                .await
+                .map_err(|error| {
+                    AudioError::with_code(
+                        "audio.start_task_failed",
+                        format!("Audio startup task exited unexpectedly: {error}"),
+                    )
+                })??;
         let audio_ms = startup_started.elapsed().as_millis();
         let cloud_started = Instant::now();
         let session = if asr_config.backend == crate::config::QWEN_MANAGED_BACKEND {
@@ -341,7 +374,7 @@ impl TranscriptionPipeline {
             }
         };
         let cloud_ms = cloud_started.elapsed().as_millis();
-        let (detector, segmenter, vad_ms) = prepare_detector_and_segmenter(
+        let (detector, segmenter, vad_ms) = match prepare_detector_and_segmenter(
             cloud.segmentation_mode(),
             sample_rate,
             vad_config,
@@ -351,15 +384,20 @@ impl TranscriptionPipeline {
             self.vad_runtime.clone(),
         )
         .await
-        .map_err(|error| AudioError::with_code("vad.init_failed", error))?;
+        {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                capture.shutdown().await;
+                return Err(AudioError::with_code("vad.init_failed", error));
+            }
+        };
         let source = self.source_name;
 
         let last_error = Arc::clone(&self.last_error);
         let discard_on_stop = Arc::clone(&self.discard_on_stop);
         let mut shutdown = self.shutdown.clone();
         let (stop_tx, stop_rx) = watch::channel(false);
-        self.stop = Some(stop_tx);
-        self.task = Some(tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             if let Err(error) = run(
                 &mut capture,
                 detector,
@@ -382,8 +420,13 @@ impl TranscriptionPipeline {
                 *last_error.lock().expect("pipeline error lock") = Some(error.clone());
                 tracing::warn!(source, %error, "transcription pipeline stopped");
             }
-        }));
-        self.device = Some(device.clone());
+        });
+        {
+            let mut state = self.state.lock().expect("pipeline state lock");
+            state.stop = Some(stop_tx);
+            state.task = Some(task);
+            state.device = Some(device.clone());
+        }
         tracing::info!(
             source = self.source_name,
             audio_ms,
@@ -395,22 +438,32 @@ impl TranscriptionPipeline {
         Ok(device)
     }
 
-    pub async fn stop(&mut self) {
-        if let Some(stop) = self.stop.take() {
+    pub async fn stop(&self) {
+        let _lifecycle = self.lifecycle.lock().await;
+        self.stop_inner().await;
+    }
+
+    async fn stop_inner(&self) {
+        let (stop, task) = {
+            let mut state = self.state.lock().expect("pipeline state lock");
+            state.device = None;
+            (state.stop.take(), state.task.take())
+        };
+        if let Some(stop) = stop {
             let _ = stop.send(true);
         }
-        if let Some(task) = self.task.take()
+        if let Some(task) = task
             && let Err(error) = task.await
             && error.is_panic()
         {
             tracing::warn!(source = self.source_name, %error, "Transcription pipeline task panicked");
         }
-        self.device = None;
     }
 
-    pub async fn stop_discarding_results(&mut self) {
+    pub async fn stop_discarding_results(&self) {
+        let _lifecycle = self.lifecycle.lock().await;
         self.discard_on_stop.store(true, Ordering::SeqCst);
-        self.stop().await;
+        self.stop_inner().await;
     }
 
     pub(crate) fn unload_smart_turn(&self) {
@@ -420,7 +473,9 @@ impl TranscriptionPipeline {
 
 impl Drop for TranscriptionPipeline {
     fn drop(&mut self) {
-        if let Some(stop) = self.stop.take() {
+        if let Ok(mut state) = self.state.lock()
+            && let Some(stop) = state.stop.take()
+        {
             let _ = stop.send(true);
         }
     }
@@ -1791,7 +1846,7 @@ mod tests {
     #[tokio::test]
     async fn stop_waits_for_running_blocking_work() {
         let (_shutdown_tx, shutdown_rx) = watch::channel(false);
-        let mut pipeline = TranscriptionPipeline::new(
+        let pipeline = TranscriptionPipeline::new(
             CaptureSource::Speaker,
             "speaker",
             PathBuf::new(),
@@ -1803,19 +1858,112 @@ mod tests {
         let (stop_tx, mut stop_rx) = watch::channel(false);
         let (stop_seen_tx, stop_seen_rx) = tokio::sync::oneshot::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel();
-        pipeline.stop = Some(stop_tx);
-        pipeline.task = Some(tokio::spawn(async move {
-            stop_rx.changed().await.unwrap();
-            stop_seen_tx.send(()).unwrap();
-            tokio::task::spawn_blocking(move || release_rx.recv().unwrap())
-                .await
-                .unwrap();
-        }));
+        {
+            let mut state = pipeline.state.lock().unwrap();
+            state.stop = Some(stop_tx);
+            state.task = Some(tokio::spawn(async move {
+                stop_rx.changed().await.unwrap();
+                stop_seen_tx.send(()).unwrap();
+                tokio::task::spawn_blocking(move || release_rx.recv().unwrap())
+                    .await
+                    .unwrap();
+            }));
+        }
 
         let stopping = tokio::spawn(async move { pipeline.stop().await });
         stop_seen_rx.await.unwrap();
         assert!(!stopping.is_finished());
         release_tx.send(()).unwrap();
         stopping.await.unwrap();
+    }
+
+    #[cfg(test)]
+    impl TranscriptionPipeline {
+        pub(crate) fn install_test_task(
+            &self,
+            device: AudioDevice,
+            stop: watch::Sender<bool>,
+            task: JoinHandle<()>,
+        ) {
+            let mut state = self.state.lock().expect("pipeline state lock");
+            state.device = Some(device);
+            state.stop = Some(stop);
+            state.task = Some(task);
+        }
+    }
+
+    #[tokio::test]
+    async fn startup_failure_after_audio_init_shuts_down_capture_and_preserves_error_reporting() {
+        let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+        let pipeline = TranscriptionPipeline::new(
+            CaptureSource::Speaker,
+            "speaker",
+            PathBuf::new(),
+            VadRuntimeState::default(),
+            VadPreparer::new(PathBuf::new(), false, Default::default()),
+            SmartTurnRuntime::new(PathBuf::new()),
+            shutdown_rx,
+        );
+        let dependencies = test_dependencies(DomainEventHub::new());
+
+        let capture_stopped = Arc::new(AtomicBool::new(false));
+        let capture_exited = Arc::new(AtomicBool::new(false));
+        let stop_flag = Arc::clone(&capture_stopped);
+        let exited_flag = Arc::clone(&capture_exited);
+
+        let asr_config = AsrConfig {
+            backend: crate::config::QWEN_MANAGED_BACKEND.into(),
+            ..Default::default()
+        };
+        let error = pipeline
+            .start_with_audio(
+                16_000,
+                None,
+                &VadConfig::default(),
+                asr_config,
+                dependencies,
+                move || {
+                    let worker_stop = Arc::clone(&stop_flag);
+                    let worker_exited = Arc::clone(&exited_flag);
+                    let join = std::thread::spawn(move || {
+                        while !worker_stop.load(Ordering::Relaxed) {
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        worker_exited.store(true, Ordering::SeqCst);
+                    });
+                    Ok((
+                        AudioCapture::for_test_shutdown(stop_flag, join),
+                        AudioDevice {
+                            id: 1,
+                            device_key: Some("spk-test".into()),
+                            name: "Test Speaker".into(),
+                            is_default: true,
+                            is_loopback: true,
+                            sample_rate: 16_000,
+                            channels: 1,
+                        },
+                    ))
+                },
+            )
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.code(), "asr.cloud_connect_failed");
+        assert!(
+            capture_stopped.load(Ordering::SeqCst),
+            "AudioCapture::shutdown must signal capture stop on later startup failure"
+        );
+        assert!(
+            capture_exited.load(Ordering::SeqCst),
+            "AudioCapture::shutdown must join capture worker on later startup failure"
+        );
+        assert!(!pipeline.running());
+        assert!(pipeline.device().is_none());
+
+        pipeline.set_start_error(error.to_string());
+        assert_eq!(
+            pipeline.last_error().as_deref(),
+            Some("Managed Qwen ASR runtime is unavailable")
+        );
     }
 }

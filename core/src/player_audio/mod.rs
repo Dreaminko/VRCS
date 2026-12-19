@@ -149,6 +149,17 @@ pub(crate) struct Capture {
 }
 
 impl Capture {
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        stop: Arc<std::sync::atomic::AtomicBool>,
+        thread: std::thread::JoinHandle<()>,
+    ) -> Self {
+        Self {
+            stop,
+            thread: Some(thread),
+        }
+    }
+
     pub(crate) fn finished(&self) -> bool {
         self.thread
             .as_ref()
