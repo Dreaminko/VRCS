@@ -40,6 +40,7 @@ export function usePrependScrollAnchor(
   loading: boolean,
   scrollContainerRef: RefObject<HTMLDivElement | null>,
   listRef: RefObject<HTMLElement | null>,
+  onScrollAdjusted?: (scrollTop: number) => void,
 ) {
   const pendingRef = useRef<PendingPrepend | null>(null);
   const clearTimerRef = useRef<number | null>(null);
@@ -62,17 +63,19 @@ export function usePrependScrollAnchor(
       const currentOffset = row
         ? row.getBoundingClientRect().top - scrollRegion.getBoundingClientRect().top
         : null;
-      scrollRegion.scrollTop += prependScrollAdjustment(
+      const adjustment = prependScrollAdjustment(
         pending.anchor?.offset ?? null,
         currentOffset,
         pending.previousScrollHeight,
         scrollRegion.scrollHeight,
       );
+      scrollRegion.scrollTop += adjustment;
+      onScrollAdjusted?.(scrollRegion.scrollTop);
     }
 
     pendingRef.current = null;
     clearTimer();
-  }, [clearTimer, listRef, loading, scrollContainerRef]);
+  }, [clearTimer, listRef, loading, onScrollAdjusted, scrollContainerRef]);
 
   return useCallback(async (prepend: () => Promise<void>) => {
     const scrollRegion = scrollContainerRef.current;

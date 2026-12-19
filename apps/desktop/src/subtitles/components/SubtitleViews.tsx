@@ -16,6 +16,7 @@ import {
   useSubtitleBoxSelection,
   type SubtitleSelectionRect,
 } from "../hooks/useSubtitleBoxSelection";
+import { useSubtitleVirtualWindow } from "../hooks/useSubtitleVirtualWindow";
 import { ConversationSkeleton } from "./ConversationSkeleton";
 import { EmptyLiveView, LivePartials } from "./LivePartials";
 import { SubtitleBubble } from "./SubtitleBubble";
@@ -26,6 +27,7 @@ const EMPTY_SUBTITLE_SELECTION: Subtitle[] = [];
 const EMPTY_NUMBER_SET = new Set<number>();
 const EMPTY_TRANSLATING_IDS: number[] = [];
 const EMPTY_HIDDEN_TRACKS: readonly string[] = [];
+const EMPTY_NUMBER_ARRAY: readonly number[] = [];
 
 export const LiveView = memo(function LiveView({
   subtitles,
@@ -123,10 +125,35 @@ export const LiveView = memo(function LiveView({
     clearSelection,
     pointerHandlers,
   } = useSubtitleBoxSelection(selectableIds);
+  const pinnedIndices = useMemo(() => {
+    if (!openQuickAnalysisKey) return EMPTY_NUMBER_ARRAY;
+    const openEntry = quickAnalyses?.[openQuickAnalysisKey];
+    const anchorId = openEntry?.anchorSubtitleId ?? null;
+    const pinned: number[] = [];
+    for (let index = 0; index < chronological.length; index += 1) {
+      const subtitle = chronological[index];
+      if (subtitle.source === "world") continue;
+      if (
+        (anchorId !== null && subtitle.id === anchorId)
+        || subtitleLearningKey(subtitle) === openQuickAnalysisKey
+      ) {
+        pinned.push(index);
+      }
+    }
+    return pinned.length ? pinned : EMPTY_NUMBER_ARRAY;
+  }, [chronological, openQuickAnalysisKey, quickAnalyses]);
+  const virtualWindow = useSubtitleVirtualWindow({
+    items: chronological,
+    scrollContainerRef,
+    listRef: containerRef,
+    pinnedIndices,
+    disabled: transitionPhase === "waiting" || transitionPhase === "skeleton",
+  });
   const prependWithScrollAnchor = usePrependScrollAnchor(
     loadingOlder,
     scrollContainerRef,
     containerRef,
+    virtualWindow.syncScroll,
   );
   const translatingIds = useMemo(
     () => (translatingSubtitleIds.length ? new Set(translatingSubtitleIds) : EMPTY_NUMBER_SET),
@@ -174,6 +201,12 @@ export const LiveView = memo(function LiveView({
     if (multiSelectionActive) window.getSelection()?.removeAllRanges();
   }, [multiSelectionActive]);
 
+  const scrolledFocusedIdRef = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    scrolledFocusedIdRef.current = null;
+  }, [focusedSubtitleId, loading, transitionPhase]);
+
   useLayoutEffect(() => {
     if (
       focusedSubtitleId === null
@@ -181,11 +214,29 @@ export const LiveView = memo(function LiveView({
       || transitionPhase === "exiting"
       || transitionPhase === "waiting"
       || transitionPhase === "skeleton"
+      || scrolledFocusedIdRef.current === focusedSubtitleId
     ) return;
-    containerRef.current
-      ?.querySelector<HTMLElement>(`[data-subtitle-id="${focusedSubtitleId}"]`)
-      ?.scrollIntoView({ block: "center" });
-  }, [containerRef, focusedSubtitleId, loading, transitionPhase]);
+    const target = containerRef.current
+      ?.querySelector<HTMLElement>(`[data-subtitle-id="${focusedSubtitleId}"]`);
+    if (target) {
+      scrolledFocusedIdRef.current = focusedSubtitleId;
+      target.scrollIntoView({ block: "center" });
+      return;
+    }
+    const focusIndex = chronological.findIndex((subtitle) => subtitle.id === focusedSubtitleId);
+    if (focusIndex !== -1) {
+      virtualWindow.scrollToIndex(focusIndex);
+    }
+  }, [
+    chronological,
+    containerRef,
+    focusedSubtitleId,
+    loading,
+    transitionPhase,
+    virtualWindow.endIndex,
+    virtualWindow.scrollToIndex,
+    virtualWindow.startIndex,
+  ]);
 
   const showCopyFeedback = useCallback((tone: "success" | "error", text: string) => {
     if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
@@ -242,7 +293,20 @@ export const LiveView = memo(function LiveView({
         <ConversationSkeleton />
       ) : chronological.length ? (
         <>
-          {chronological.map((subtitle, index) => {
+          {virtualWindow.segments.map((segment) => {
+            if (segment.type === "spacer") {
+              return (
+                <div
+                  key={segment.key}
+                  data-virtual-spacer="true"
+                  aria-hidden="true"
+                  style={{ height: segment.height, flexShrink: 0, pointerEvents: "none" }}
+                />
+              );
+            }
+            const index = segment.index;
+            const subtitle = chronological[index];
+            if (!subtitle) return null;
             if (subtitle.source === "world") {
               return (
                 <div
