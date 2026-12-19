@@ -1,0 +1,370 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import test from "node:test";
+import { build } from "esbuild";
+
+const testDirectory = dirname(fileURLToPath(import.meta.url));
+const browser = [
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  ...[process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA]
+    .filter(Boolean)
+    .flatMap((root) => [
+      join(root, "Google/Chrome/Application/chrome.exe"),
+      join(root, "Microsoft/Edge/Application/msedge.exe"),
+    ]),
+].find(existsSync);
+
+test("virtualized LiveView bounds mounted rows for 400 subtitles and preserves prepend, focus, pinning, and selection", {
+  timeout: 30000,
+  skip: !browser && "Chrome or Edge is required",
+}, async () => {
+  const bundle = await build({
+    stdin: {
+      resolveDir: join(testDirectory, ".."),
+      loader: "tsx",
+      contents: String.raw`
+        import React, { Profiler, StrictMode, useCallback, useRef, useState } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { flushSync } from 'react-dom';
+        import i18next from 'i18next';
+        import { initReactI18next } from 'react-i18next';
+        import en from './src/i18n/locales/en-US.json';
+        import { LiveView } from './src/subtitles/components/SubtitleViews';
+        import { subtitleLearningKey } from './src/learning/learning';
+        import './src/styles.css';
+        import './src/styles/app-shell.css';
+
+        await i18next.use(initReactI18next).init({
+          lng: 'en-US',
+          resources: { 'en-US': { translation: en.translation } },
+        });
+
+        const noop = async () => {};
+        const makeSub = (id) => ({
+          id,
+          conversation_id: 'virtual-test',
+          text: id % 15 === 0
+            ? 'VRChat World ' + id
+            : 'Subtitle message number ' + id + ' with some realistic conversational text.',
+          source: id % 15 === 0 ? 'world' : id % 2 === 0 ? 'microphone' : 'speaker',
+          language: 'en',
+          created_at: '2026-10-31T00:00:00Z',
+          started_at: null,
+          ended_at: null,
+          translations: id % 15 === 0 ? [] : [{
+            text: 'Translated message ' + id,
+            source_language: 'en',
+            target_language: 'ja',
+            provider: 'local',
+            model: null,
+            created_at: '2026-10-31T00:00:00Z',
+          }],
+        });
+
+        const renderDurations = [];
+        let appendLiveSubtitle, setFocused, setOpenKey, triggerLoadOlder;
+
+        function Harness() {
+          const scrollRef = useRef(null);
+          const [subs, setSubs] = useState(() => Array.from({ length: 400 }, (_, i) => makeSub(500 - i)));
+          const [loadingOlder, setLoadingOlder] = useState(false);
+          const [focusedSubtitleId, setFocusedSubtitleId] = useState(null);
+          const [openQuickAnalysisKey, setOpenQuickAnalysisKey] = useState(null);
+
+          const quickAnalyses = openQuickAnalysisKey ? {
+            [openQuickAnalysisKey]: {
+              key: openQuickAnalysisKey,
+              itemId: 999,
+              anchorSubtitleId: 121,
+              status: 'completed',
+              taskType: 'sentence_analysis',
+              summary: 'Pinned analysis summary',
+            },
+          } : undefined;
+
+          appendLiveSubtitle = () => flushSync(() => setSubs((cur) => [makeSub(cur[0].id + 1), ...cur.slice(0, 399)]));
+          setFocused = (id) => flushSync(() => setFocusedSubtitleId(id));
+          setOpenKey = (key) => flushSync(() => setOpenQuickAnalysisKey(key));
+
+          const onLoadOlder = useCallback(async () => {
+            flushSync(() => setLoadingOlder(true));
+            await new Promise((r) => setTimeout(r, 20));
+            flushSync(() => {
+              setSubs((cur) => {
+                const oldestId = cur[cur.length - 1].id;
+                const older = Array.from({ length: 50 }, (_, i) => makeSub(oldestId - 1 - i));
+                return [...cur, ...older];
+              });
+              setLoadingOlder(false);
+            });
+          }, []);
+
+          triggerLoadOlder = () => document.querySelector('.conversation-load-older button').click();
+
+          return (
+            <div ref={scrollRef} className="app-scroll-region" style={{ height: 760, overflowY: 'auto', padding: 24 }}>
+              <Profiler id="LiveView" onRender={(_id, phase, actualDuration) => {
+                if (phase === 'update') renderDurations.push(actualDuration);
+              }}>
+                <LiveView
+                  subtitles={subs}
+                  scrollContainerRef={scrollRef}
+                  running={true}
+                  hasOlder={true}
+                  loading={false}
+                  loadingOlder={loadingOlder}
+                  onLoadOlder={onLoadOlder}
+                  onSelect={noop}
+                  quickAnalyses={quickAnalyses}
+                  openQuickAnalysisKey={openQuickAnalysisKey}
+                  focusedSubtitleId={focusedSubtitleId}
+                />
+              </Profiler>
+            </div>
+          );
+        }
+
+        const check = (cond, msg) => { if (!cond) throw new Error(msg); };
+        const wait = async (pred, label) => {
+          for (let i = 0; i < 100; i++) {
+            if (pred()) return;
+            await new Promise((r) => setTimeout(r, 20));
+          }
+          throw new Error('Timed out: ' + label);
+        };
+
+        try {
+          flushSync(() => createRoot(document.getElementById('root')).render(<StrictMode><Harness /></StrictMode>));
+          const region = document.querySelector('.app-scroll-region');
+          await wait(() => document.querySelectorAll('[data-subtitle-id]').length > 0, 'initial render');
+
+          // 1. Scroll to bottom and verify bounded mounted count
+          region.scrollTop = region.scrollHeight;
+          await wait(() => Boolean(document.querySelector('[data-subtitle-id="500"]')), 'bottom item 500 mounted');
+          const mountedAtBottom = document.querySelectorAll('[data-subtitle-id]').length;
+          check(mountedAtBottom > 0 && mountedAtBottom <= 45, 'Expected bounded mounted rows at bottom, got ' + mountedAtBottom);
+
+          // 2. Measure render duration on 10 incoming live subtitle updates
+          renderDurations.length = 0;
+          for (let i = 0; i < 10; i++) {
+            appendLiveSubtitle();
+            await new Promise((r) => requestAnimationFrame(r));
+          }
+          const mountedAfterUpdates = document.querySelectorAll('[data-subtitle-id]').length;
+          check(mountedAfterUpdates <= 45, 'Expected bounded mounted rows after live updates, got ' + mountedAfterUpdates);
+          const avgRenderMs = Number((renderDurations.reduce((a, b) => a + b, 0) / Math.max(1, renderDurations.length)).toFixed(2));
+          const maxRenderMs = Number(Math.max(0, ...renderDurations).toFixed(2));
+
+          // 3. Pin a far-away row via openQuickAnalysisKey and verify it stays mounted when scrolled to bottom
+          const pinnedSub = makeSub(121);
+          setOpenKey(subtitleLearningKey(pinnedSub));
+          await wait(() => Boolean(document.querySelector('[data-subtitle-id="121"]')), 'pinned row 121 mounted');
+          region.scrollTop = region.scrollHeight;
+          await new Promise((r) => setTimeout(r, 60));
+          check(Boolean(document.querySelector('[data-subtitle-id="121"]')), 'Pinned row 121 stayed mounted while scrolled to bottom');
+          setOpenKey(null);
+
+          // 4. Focus an unmounted subtitle far above and verify two-step scroll mounts and centers it
+          check(!document.querySelector('[data-subtitle-id="151"]'), 'Subtitle 151 should be unmounted before focus');
+          setFocused(151);
+          await wait(() => Boolean(document.querySelector('[data-subtitle-id="151"]')), 'Focused subtitle 151 mounted');
+          const focusedRect = document.querySelector('[data-subtitle-id="151"]').getBoundingClientRect();
+          const regionRect = region.getBoundingClientRect();
+          check(focusedRect.top >= regionRect.top - 50 && focusedRect.bottom <= regionRect.bottom + 50,
+            'Focused subtitle 151 should be scrolled into viewport');
+          setFocused(null);
+
+          // 5. Scroll near top, prepend 50 older items, and verify anchor row stays at same viewport offset
+          region.scrollTop = 260;
+          await wait(() => Boolean(document.querySelector('[data-subtitle-id="112"]')), 'top rows mounted');
+          const visibleBefore = Array.from(document.querySelectorAll('[data-subtitle-id]')).find((el) => {
+            const rect = el.getBoundingClientRect();
+            return rect.bottom > regionRect.top;
+          });
+          check(Boolean(visibleBefore), 'Found visible anchor before prepend');
+          const anchorId = visibleBefore.dataset.subtitleId;
+          const anchorOffsetBefore = visibleBefore.getBoundingClientRect().top - regionRect.top;
+          const scrollTopBefore = region.scrollTop;
+
+          triggerLoadOlder();
+          await wait(() => region.scrollTop > scrollTopBefore + 1000, 'scrollTop adjusted after prepend');
+          const anchorAfter = document.querySelector('[data-subtitle-id="' + anchorId + '"]');
+          check(Boolean(anchorAfter), 'Anchor subtitle ' + anchorId + ' remained mounted after prepend');
+          const anchorOffsetAfter = anchorAfter.getBoundingClientRect().top - regionRect.top;
+          check(Math.abs(anchorOffsetAfter - anchorOffsetBefore) <= 4,
+            'Expected anchor offset to stay stable: before=' + anchorOffsetBefore + ', after=' + anchorOffsetAfter);
+
+          // 6. Drag-box select visible bubbles, scroll far away and back, verify selection persists
+          const conversation = document.querySelector('.conversation');
+          const visibleBubbles = Array.from(conversation.querySelectorAll('article[data-subtitle-id] .bubble'))
+            .filter((b) => {
+              const r = b.getBoundingClientRect();
+              return r.top >= regionRect.top && r.bottom <= regionRect.bottom;
+            });
+          check(visibleBubbles.length >= 2, 'Expected at least 2 visible bubbles for box selection');
+          const firstBubbleRect = visibleBubbles[0].getBoundingClientRect();
+          const secondBubbleRect = visibleBubbles[1].getBoundingClientRect();
+          const startX = regionRect.left + 8;
+          const startY = firstBubbleRect.top - 4;
+          const endX = Math.max(firstBubbleRect.right, secondBubbleRect.right) + 8;
+          const endY = secondBubbleRect.bottom + 4;
+          conversation.setPointerCapture = () => {};
+          conversation.releasePointerCapture = () => {};
+          conversation.hasPointerCapture = () => false;
+          conversation.dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerId: 1, clientX: startX, clientY: startY, bubbles: true }));
+          conversation.dispatchEvent(new PointerEvent('pointermove', { button: 0, pointerId: 1, clientX: endX, clientY: endY, bubbles: true }));
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          conversation.dispatchEvent(new PointerEvent('pointerup', { button: 0, pointerId: 1, clientX: endX, clientY: endY, bubbles: true }));
+          await wait(() => conversation.querySelectorAll('article.subtitle-selected').length >= 2, 'box selection selected >=2 rows');
+          const selectedIdsBeforeScroll = Array.from(conversation.querySelectorAll('article.subtitle-selected'))
+            .map((el) => el.dataset.subtitleId);
+          const savedScrollTop = region.scrollTop;
+          region.scrollTop = region.scrollHeight;
+          await wait(() => !document.querySelector('[data-subtitle-id="' + selectedIdsBeforeScroll[0] + '"]'), 'selected row scrolled off-screen');
+          region.scrollTop = savedScrollTop;
+          await wait(() => Boolean(document.querySelector('[data-subtitle-id="' + selectedIdsBeforeScroll[0] + '"]')), 'selected row scrolled back');
+          for (const sid of selectedIdsBeforeScroll) {
+            const el = document.querySelector('[data-subtitle-id="' + sid + '"]');
+            check(el && el.classList.contains('subtitle-selected'), 'Selection persisted across scroll for subtitle ' + sid);
+          }
+
+          document.getElementById('result').textContent = JSON.stringify({
+            status: 'PASS',
+            mountedAtBottom,
+            mountedAfterUpdates,
+            avgRenderMs,
+            maxRenderMs,
+            anchorDriftPx: Number(Math.abs(anchorOffsetAfter - anchorOffsetBefore).toFixed(2)),
+            selectedCount: selectedIdsBeforeScroll.length,
+          });
+        } catch (error) {
+          document.getElementById('result').textContent = error.stack || String(error);
+        }
+      `,
+    },
+    plugins: [{
+      name: "locale-catalog-fixture",
+      setup(pluginBuild) {
+        pluginBuild.onResolve({ filter: /(?:i18n\/catalog|^\.\/catalog)$/ }, () => ({
+          path: "locale-catalog",
+          namespace: "fixture",
+        }));
+        pluginBuild.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
+          resolveDir: join(testDirectory, ".."),
+          contents: 'import en from "./src/i18n/locales/en-US.json"; export const localeCatalog = [en]; export const supportedUiLocales = ["en-US"]; export const localeResources = { "en-US": { translation: en.translation } };',
+        }));
+      },
+    }],
+    bundle: true,
+    write: false,
+    outfile: "test.js",
+    format: "esm",
+    platform: "browser",
+    jsx: "automatic",
+    loader: { ".md": "text" },
+    define: { "import.meta.env.VITE_VRCS_SESSION_TOKEN": '""' },
+  });
+
+  const directory = mkdtempSync(join(testDirectory, ".subtitle-virtual-window-browser-"));
+  let browserProcess;
+  let socket;
+  try {
+    const javascript = bundle.outputFiles.find((file) => file.path.endsWith(".js")).text;
+    const stylesheet = bundle.outputFiles.find((file) => file.path.endsWith(".css")).text;
+    const html = join(directory, "test.html");
+    writeFileSync(
+      html,
+      '<!doctype html><style>' + stylesheet + '</style><div id="root"></div><pre id="result">PENDING</pre>'
+      + '<script>window.addEventListener("error", e => document.getElementById("result").textContent = e.error?.stack ?? e.message)</script><script type="module">'
+      + javascript.replace(/<\/script/gi, "<\\/script") + '</script>',
+    );
+    browserProcess = spawn(browser, [
+      "--headless=new",
+      "--no-sandbox",
+      "--disable-gpu",
+      "--no-first-run",
+      "--disable-background-networking",
+      "--disable-extensions",
+      "--window-size=1180,760",
+      "--remote-debugging-port=0",
+      "--user-data-dir=" + join(directory, "profile"),
+      "about:blank",
+    ], { timeout: 20000, windowsHide: true });
+
+    const endpoint = await new Promise((resolve, reject) => {
+      let stderr = "";
+      browserProcess.once("error", reject);
+      browserProcess.once("exit", (code) => reject(new Error("Browser exited: " + code + " " + stderr)));
+      browserProcess.stderr.on("data", (chunk) => {
+        stderr += chunk;
+        const match = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+        if (match) resolve(match[1]);
+      });
+    });
+
+    socket = new WebSocket(endpoint);
+    await new Promise((resolve, reject) => {
+      socket.addEventListener("open", resolve, { once: true });
+      socket.addEventListener("error", reject, { once: true });
+    });
+
+    let id = 0;
+    const pending = new Map();
+    socket.addEventListener("message", (event) => {
+      const response = JSON.parse(event.data);
+      const request = pending.get(response.id);
+      if (request) {
+        pending.delete(response.id);
+        response.error ? request.reject(new Error(response.error.message)) : request.resolve(response.result);
+      }
+    });
+    const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+      const requestId = ++id;
+      pending.set(requestId, { resolve, reject });
+      socket.send(JSON.stringify({ id: requestId, method, params, sessionId }));
+    });
+
+    const { targetInfos } = await send("Target.getTargets");
+    const page = targetInfos.find((target) => target.type === "page");
+    const { sessionId } = await send("Target.attachToTarget", { targetId: page.targetId, flatten: true });
+    await send("Emulation.setDeviceMetricsOverride", { width: 1180, height: 760, deviceScaleFactor: 1, mobile: false }, sessionId);
+    await send("Page.navigate", { url: pathToFileURL(html).href }, sessionId);
+
+    let outcome;
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      const response = await send("Runtime.evaluate", {
+        expression: "document.getElementById('result')?.textContent",
+        returnByValue: true,
+      }, sessionId);
+      outcome = response.result?.value;
+      if (outcome && outcome !== "PENDING") break;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(outcome);
+    } catch {
+      assert.fail("Browser test failed:\n" + outcome);
+    }
+    assert.equal(parsed.status, "PASS");
+    await send("Browser.close");
+  } finally {
+    socket?.close();
+    if (browserProcess?.pid && browserProcess.exitCode === null) {
+      browserProcess.kill("SIGKILL");
+      await new Promise((resolve) => browserProcess.exitCode !== null ? resolve() : browserProcess.once("exit", resolve));
+    }
+    try {
+      rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch {
+      // Ignore transient Chrome profile lock cleanup errors on exit.
+    }
+  }
+});
