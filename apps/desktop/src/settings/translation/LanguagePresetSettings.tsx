@@ -3,6 +3,8 @@ import { BookmarkPlus, Play, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
+import { useUndoToast } from "../../shared/ui/UndoToast";
+import { restoreListItemAtIndex } from "../../shared/ui/undo-list";
 import type {
   LanguagePreset,
   Settings,
@@ -47,6 +49,7 @@ export function LanguagePresetSettings({
   onChange: (settings: Settings) => void;
 }) {
   const { t } = useTranslation();
+  const { showUndoToast } = useUndoToast();
   const settingsRef = useRef(settings);
   const onChangeRef = useRef(onChange);
   settingsRef.current = settings;
@@ -68,9 +71,28 @@ export function LanguagePresetSettings({
   const deletePreset = (id: string) => {
     animatedList.scheduleRemove(id, () => {
       const latest = settingsRef.current;
+      const removedIndex = latest.language_presets.findIndex((item) => item.id === id);
+      if (removedIndex === -1) return;
+      const removedPreset = structuredClone(latest.language_presets[removedIndex]);
       onChangeRef.current({
         ...latest,
         language_presets: latest.language_presets.filter((item) => item.id !== id),
+      });
+      showUndoToast({
+        message: t("settings.translation.presetDeletedToast", { name: removedPreset.name }),
+        onUndo: () => {
+          const current = settingsRef.current;
+          const nextPresets = restoreListItemAtIndex(
+            current.language_presets,
+            removedPreset,
+            removedIndex,
+            (item) => item.id === removedPreset.id,
+            5,
+          );
+          if (nextPresets !== current.language_presets) {
+            onChangeRef.current({ ...current, language_presets: nextPresets });
+          }
+        },
       });
     });
   };

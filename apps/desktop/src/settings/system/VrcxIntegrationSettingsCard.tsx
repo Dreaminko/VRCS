@@ -11,6 +11,7 @@ import type { SaveState } from "../settings-types";
 import { PreferenceToggle } from "../SettingsControls";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 
 export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
   config: Settings["vrcx"];
@@ -18,6 +19,7 @@ export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
   onChange: (patch: Partial<Settings["vrcx"]>) => void;
 }) {
   const { t } = useTranslation();
+  const confirmAction = useConfirmAction();
   const [tokenStatus, setTokenStatus] = useState<CredentialStatus | null>(null);
   const [runtimeStatus, setRuntimeStatus] = useState<VrcxRuntimeStatus | null>(null);
   const [tokenStatusError, setTokenStatusError] = useState(false);
@@ -386,7 +388,13 @@ export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
                     aria-label={t("settings.vrcx.deleteToken")}
                     data-tooltip={t("settings.vrcx.deleteToken")}
                     disabled={tokenBusy || tokenStatus.environment_override}
-                    onClick={() => void deleteToken()}
+                    onClick={() => confirmAction.confirm({
+                      title: t("settings.vrcx.deleteToken"),
+                      message: t("settings.vrcx.deleteTokenConfirm"),
+                      confirmLabel: t("settings.vrcx.deleteToken"),
+                      icon: <Trash2 size={15} aria-hidden="true" />,
+                      onConfirm: deleteToken,
+                    })}
                   >
                     <Trash2 size={14} aria-hidden="true" />
                   </button>
@@ -405,6 +413,7 @@ export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
           </div>
         </div>
       </SettingsDisclosure>
+      {confirmAction.dialog}
     </section>
   );
 }

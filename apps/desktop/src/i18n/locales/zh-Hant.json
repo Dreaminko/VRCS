@@ -90,7 +90,8 @@
       "save": "儲存",
       "unavailable": "不可用",
       "understood": "知道了",
-      "update": "更新"
+      "update": "更新",
+      "undo": "復原"
     },
     "diagnostics": {
       "fatalTitle": "VRCS 遇到意外錯誤",
@@ -476,7 +477,8 @@
         "star": "收藏",
         "coffee": "閒聊",
         "trophy": "活動"
-      }
+      },
+      "resetCustomizationConfirm": "將「{{title}}」的標題與圖示還原為預設值？"
     },
     "live": {
       "sharedTranslation": "合併譯文 · {{count}} 句",
@@ -843,7 +845,9 @@
             "grammar_points": "- 〜てます：〜ています 的口語縮寫 — 禮貌體",
             "memory_tip": "〜ています 口語常省略 い。",
             "examples": "- 朝ごはんを食べます。— 吃早餐。"
-          }
+          },
+          "resetDefaultConfirm": "將「{{name}}」卡片版面重設為預設的區塊與順序？",
+          "deleteBlockConfirm": "刪除自訂區塊「{{name}}」及其提示詞？它也會從使用它的所有範本中移除。"
         },
         "create": "製作卡片",
         "saveAndCreate": "儲存並製作卡片",
@@ -1287,7 +1291,8 @@
         "gestureUnavailable": "目前未取得雙手或控制器選框追蹤，無法啟動 VR OCR。請檢查追蹤與 SteamVR 選框綁定。",
         "bindings": "開啟 SteamVR 控制器綁定設定",
         "bindingFailed": "無法開啟 SteamVR 綁定設定，請檢查 VR 連線。",
-        "layoutLimited": "部分譯文未能完整顯示，請縮小辨識範圍後重試。"
+        "layoutLimited": "部分譯文未能完整顯示，請縮小辨識範圍後重試。",
+        "targetDeletedToast": "已移除 OCR 目標語言 {{language}}。"
       },
       "categories": {
         "label": "設定分類",
@@ -1358,10 +1363,14 @@
           "error": "錯誤"
         },
         "headset": {
-          "title": "頭戴裝置字幕"
+          "title": "頭戴裝置字幕",
+          "resetPositionConfirm": "將頭顯字幕的位置與旋轉重設為預設值？",
+          "restoreDefaultsConfirm": "將所有頭顯字幕設定（包含版面、外觀與位置）還原為預設值？"
         },
         "wrist": {
-          "title": "手腕對話"
+          "title": "手腕對話",
+          "resetPositionConfirm": "將手腕對話的位置與旋轉重設為預設值？",
+          "restoreDefaultsConfirm": "將所有手腕對話設定（包含錨點、外觀與位置）還原為預設值？"
         },
         "translationDisplay": "多語言翻譯",
         "translationDisplays": {
@@ -1527,7 +1536,11 @@
             "disabled": "外部 API 已關閉",
             "running": "正在監聽 {{address}}",
             "failed": "外部 API 無法使用：{{error}}"
-          }
+          },
+          "deleteTokenConfirm": "刪除已儲存的 External API 權杖？使用此權杖的已連線用戶端將立即失去存取權限。",
+          "regenerateTokenTitle": "重新產生權杖",
+          "regenerateTokenConfirm": "以新權杖取代目前的 External API 權杖？使用舊權杖的已連線用戶端在更新前將無法繼續連線。",
+          "regenerateTokenConfirmButton": "重新產生"
         },
         "mcp": {
           "title": "MCP 服務",
@@ -1584,7 +1597,11 @@
           "writeRiskWarning": "已向 MCP 用戶端開放 Chatbox 傳送或設定修改權限，請僅連線受信任的本機用戶端。",
           "copyHttpSnippet": "複製 HTTP 設定",
           "copyStdioSnippet": "複製 Stdio 設定",
-          "snippetCopied": "用戶端設定已複製到剪貼簿。"
+          "snippetCopied": "用戶端設定已複製到剪貼簿。",
+          "deleteTokenConfirm": "刪除已儲存的 MCP 權杖？使用此權杖的已連線 MCP 用戶端將立即失去存取權限。",
+          "regenerateTokenTitle": "重新產生權杖",
+          "regenerateTokenConfirm": "以新權杖取代目前的 MCP 權杖？使用舊權杖的已連線 MCP 用戶端在更新前將無法繼續連線。",
+          "regenerateTokenConfirmButton": "重新產生"
         }
       },
       "storage": {
@@ -1684,7 +1701,9 @@
         "presetDefaultName": "預設 {{count}}",
         "presetName": "預設名稱",
         "savePreset": "將目前設定儲存為預設",
-        "applyPreset": "套用預設"
+        "applyPreset": "套用預設",
+        "presetDeletedToast": "已刪除預設「{{name}}」。",
+        "routeDeletedToast": "已移除 {{language}} 翻譯路由。"
       },
       "glossary": {
         "title": "術語表",
@@ -1970,7 +1989,8 @@
         "testImage": "測試圖片理解",
         "cancelTest": "取消測試",
         "testCancelled": "測試已取消。",
-        "appliedEffects": "已停用或清除以下功能的設定：{{features}}。"
+        "appliedEffects": "已停用或清除以下功能的設定：{{features}}。",
+        "removeCredentialConfirm": "移除「{{name}}」已儲存的 API 金鑰？在儲存新金鑰之前，使用此設定檔的請求將無法運作。"
       },
       "recognition": {
         "title": "語音辨識",
@@ -2221,7 +2241,8 @@
           "connecting": "正在連線 VRCX-0…",
           "connected": "已連線到 VRCX-0。",
           "error": "VRCX-0 連線錯誤。"
-        }
+        },
+        "deleteTokenConfirm": "刪除已儲存的 VRCX-0 權杖？在儲存新權杖之前，VRCX-0 整合將無法通過驗證。"
       },
       "osc": {
         "title": "OSC",

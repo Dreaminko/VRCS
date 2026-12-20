@@ -6,6 +6,7 @@ import { integrationsApi } from "../../integrations/api";
 import type { McpPermissionsSettings, McpRuntimeStatus, McpSettings } from "../../integrations/types";
 import type { CredentialStatus } from "../../shared/protocol/credentials";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { PreferenceToggle } from "../SettingsControls";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import type { SaveState } from "../settings-types";
@@ -92,6 +93,7 @@ export function McpSettingsCard({
   onChange: (patch: Partial<McpSettings>) => void;
 }) {
   const { t } = useTranslation();
+  const confirmAction = useConfirmAction();
   const effective = config ?? DEFAULT_MCP_SETTINGS;
   const [tokenStatus, setTokenStatus] = useState<CredentialStatus | null>(null);
   const [runtimeStatus, setRuntimeStatus] = useState<McpRuntimeStatus | null>(null);
@@ -170,8 +172,21 @@ export function McpSettingsCard({
     }
   };
 
-  const generateToken = () => {
-    void storeToken(createRandomToken(), true);
+  const generateToken = async () => {
+    await storeToken(createRandomToken(), true);
+  };
+  const requestGenerateToken = () => {
+    if (tokenStatus?.stored_configured) {
+      confirmAction.confirm({
+        title: t("settings.system.mcp.regenerateTokenTitle"),
+        message: t("settings.system.mcp.regenerateTokenConfirm"),
+        confirmLabel: t("settings.system.mcp.regenerateTokenConfirmButton"),
+        icon: <RefreshCw size={15} aria-hidden="true" />,
+        onConfirm: generateToken,
+      });
+      return;
+    }
+    void generateToken();
   };
 
   const ensureTokenConfigured = async (): Promise<boolean> => {
@@ -363,12 +378,23 @@ export function McpSettingsCard({
               </span>
               <div className="external-api-token-actions">
                 {tokenStatus?.stored_configured && (
-                  <button className="secondary-button external-api-delete-button" type="button" disabled={tokenBusy || tokenStatus.environment_override} onClick={() => void deleteToken()}>
+                  <button
+                    className="secondary-button external-api-delete-button"
+                    type="button"
+                    disabled={tokenBusy || tokenStatus.environment_override}
+                    onClick={() => confirmAction.confirm({
+                      title: t("settings.system.mcp.deleteToken"),
+                      message: t("settings.system.mcp.deleteTokenConfirm"),
+                      confirmLabel: t("settings.system.mcp.deleteToken"),
+                      icon: <Trash2 size={15} aria-hidden="true" />,
+                      onConfirm: deleteToken,
+                    })}
+                  >
                     <Trash2 size={14} aria-hidden="true" />
                     {t("settings.system.mcp.deleteToken")}
                   </button>
                 )}
-                <button className="secondary-button" type="button" disabled={tokenBusy || tokenStatus?.environment_override} onClick={generateToken}>
+                <button className="secondary-button" type="button" disabled={tokenBusy || tokenStatus?.environment_override} onClick={requestGenerateToken}>
                   <RefreshCw size={14} aria-hidden="true" />
                   {t("settings.system.mcp.generateToken")}
                 </button>
@@ -441,6 +467,7 @@ export function McpSettingsCard({
           )}
         </div>
       </SettingsDisclosure>
+      {confirmAction.dialog}
     </section>
   );
 }

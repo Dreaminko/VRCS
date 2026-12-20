@@ -90,7 +90,8 @@
       "save": "保存",
       "unavailable": "不可用",
       "understood": "知道了",
-      "update": "更新"
+      "update": "更新",
+      "undo": "撤销"
     },
     "diagnostics": {
       "fatalTitle": "VRCS 遇到意外错误",
@@ -476,7 +477,8 @@
         "star": "收藏",
         "coffee": "闲聊",
         "trophy": "活动"
-      }
+      },
+      "resetCustomizationConfirm": "将“{{title}}”的标题和图标恢复为默认值？"
     },
     "live": {
       "sharedTranslation": "合并译文 · {{count}} 句",
@@ -843,7 +845,9 @@
             "grammar_points": "- 〜てます：〜ています 的口语缩略 — 礼貌体",
             "memory_tip": "〜ています 口语常省略 い。",
             "examples": "- 朝ごはんを食べます。— 吃早饭。"
-          }
+          },
+          "resetDefaultConfirm": "将“{{name}}”卡片布局重置为默认的块和顺序？",
+          "deleteBlockConfirm": "删除自定义块“{{name}}”及其提示词？它也会从使用它的所有模板中移除。"
         },
         "create": "制作卡片",
         "saveAndCreate": "保存并制作卡片",
@@ -1287,7 +1291,8 @@
         "gestureUnavailable": "当前未取得双手或手柄选框追踪，无法启动 VR OCR。请检查追踪与 SteamVR 选框绑定。",
         "bindings": "打开 SteamVR 控制器绑定设置",
         "bindingFailed": "无法打开 SteamVR 绑定设置，请检查 VR 连接。",
-        "layoutLimited": "部分译文未能完整显示，请缩小识别范围后重试。"
+        "layoutLimited": "部分译文未能完整显示，请缩小识别范围后重试。",
+        "targetDeletedToast": "已移除 OCR 目标语言 {{language}}。"
       },
       "categories": {
         "label": "设置分类",
@@ -1358,10 +1363,14 @@
           "error": "错误"
         },
         "headset": {
-          "title": "头显字幕"
+          "title": "头显字幕",
+          "resetPositionConfirm": "将头显字幕的位置和旋转重置为默认值？",
+          "restoreDefaultsConfirm": "将所有头显字幕设置（包括布局、外观和位置）恢复为默认值？"
         },
         "wrist": {
-          "title": "手腕对话"
+          "title": "手腕对话",
+          "resetPositionConfirm": "将手腕对话的位置和旋转重置为默认值？",
+          "restoreDefaultsConfirm": "将所有手腕对话设置（包括锚点、外观和位置）恢复为默认值？"
         },
         "translationDisplay": "多语言翻译",
         "translationDisplays": {
@@ -1527,7 +1536,11 @@
             "disabled": "外部 API 已关闭",
             "running": "正在监听 {{address}}",
             "failed": "外部 API 不可用：{{error}}"
-          }
+          },
+          "deleteTokenConfirm": "删除已保存的 External API 令牌？使用此令牌的已连接客户端将立即失去访问权限。",
+          "regenerateTokenTitle": "重新生成令牌",
+          "regenerateTokenConfirm": "使用新令牌替换当前的 External API 令牌？使用旧令牌的已连接客户端在更新前将无法继续连接。",
+          "regenerateTokenConfirmButton": "重新生成"
         },
         "mcp": {
           "title": "MCP 服务",
@@ -1584,7 +1597,11 @@
           "writeRiskWarning": "已向 MCP 客户端开放 Chatbox 发送或设置修改权限，请仅连接受信任的本地客户端。",
           "copyHttpSnippet": "复制 HTTP 配置",
           "copyStdioSnippet": "复制 Stdio 配置",
-          "snippetCopied": "客户端配置已复制到剪贴板。"
+          "snippetCopied": "客户端配置已复制到剪贴板。",
+          "deleteTokenConfirm": "删除已保存的 MCP 令牌？使用此令牌的已连接 MCP 客户端将立即失去访问权限。",
+          "regenerateTokenTitle": "重新生成令牌",
+          "regenerateTokenConfirm": "使用新令牌替换当前的 MCP 令牌？使用旧令牌的已连接 MCP 客户端在更新前将无法继续连接。",
+          "regenerateTokenConfirmButton": "重新生成"
         }
       },
       "storage": {
@@ -1684,7 +1701,9 @@
         "presetDefaultName": "预设 {{count}}",
         "presetName": "预设名称",
         "savePreset": "保存当前配置为预设",
-        "applyPreset": "应用预设"
+        "applyPreset": "应用预设",
+        "presetDeletedToast": "已删除预设“{{name}}”。",
+        "routeDeletedToast": "已移除 {{language}} 翻译路由。"
       },
       "glossary": {
         "title": "术语表",
@@ -1970,7 +1989,8 @@
         "testImage": "测试图片理解",
         "cancelTest": "取消测试",
         "testCancelled": "测试已取消。",
-        "appliedEffects": "已停用或清除以下功能的配置：{{features}}。"
+        "appliedEffects": "已停用或清除以下功能的配置：{{features}}。",
+        "removeCredentialConfirm": "移除“{{name}}”已保存的 API 密钥？在保存新密钥之前，使用此配置的请求将无法工作。"
       },
       "recognition": {
         "title": "语音识别",
@@ -2221,7 +2241,8 @@
           "connecting": "正在连接 VRCX-0…",
           "connected": "已连接到 VRCX-0。",
           "error": "VRCX-0 连接异常。"
-        }
+        },
+        "deleteTokenConfirm": "删除已保存的 VRCX-0 令牌？在保存新令牌之前，VRCX-0 集成将无法通过认证。"
       },
       "osc": {
         "title": "OSC",

@@ -10,6 +10,7 @@ import type { SaveState } from "../settings-types";
 import { PreferenceToggle } from "../SettingsControls";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 
 function isLoopbackAddress(host: string): boolean {
   if (host.includes(":")) {
@@ -31,6 +32,7 @@ export function ExternalApiSettingsCard({ config, saveState, onChange }: {
   onChange: (patch: Partial<Settings["external_api"]>) => void;
 }) {
   const { t } = useTranslation();
+  const confirmAction = useConfirmAction();
   const [tokenStatus, setTokenStatus] = useState<CredentialStatus | null>(null);
   const [runtimeStatus, setRuntimeStatus] = useState<ExternalApiRuntimeStatus | null>(null);
   const [tokenStatusError, setTokenStatusError] = useState(false);
@@ -111,7 +113,20 @@ export function ExternalApiSettingsCard({ config, saveState, onChange }: {
   };
   const generateToken = () => {
     const token = Array.from({ length: 2 }, () => crypto.randomUUID().replaceAll("-", "")).join("");
-    void storeToken(token, true);
+    return storeToken(token, true);
+  };
+  const requestGenerateToken = () => {
+    if (tokenStatus?.stored_configured) {
+      confirmAction.confirm({
+        title: t("settings.system.externalApi.regenerateTokenTitle"),
+        message: t("settings.system.externalApi.regenerateTokenConfirm"),
+        confirmLabel: t("settings.system.externalApi.regenerateTokenConfirmButton"),
+        icon: <RefreshCw size={15} aria-hidden="true" />,
+        onConfirm: generateToken,
+      });
+      return;
+    }
+    void generateToken();
   };
   const deleteToken = async () => {
     setTokenBusy(true);
@@ -218,12 +233,23 @@ export function ExternalApiSettingsCard({ config, saveState, onChange }: {
               </span>
               <div className="external-api-token-actions">
                 {tokenStatus?.stored_configured && (
-                  <button className="secondary-button external-api-delete-button" type="button" disabled={tokenBusy || tokenStatus.environment_override} onClick={() => void deleteToken()}>
+                  <button
+                    className="secondary-button external-api-delete-button"
+                    type="button"
+                    disabled={tokenBusy || tokenStatus.environment_override}
+                    onClick={() => confirmAction.confirm({
+                      title: t("settings.system.externalApi.deleteToken"),
+                      message: t("settings.system.externalApi.deleteTokenConfirm"),
+                      confirmLabel: t("settings.system.externalApi.deleteToken"),
+                      icon: <Trash2 size={15} aria-hidden="true" />,
+                      onConfirm: deleteToken,
+                    })}
+                  >
                     <Trash2 size={14} aria-hidden="true" />
                     {t("settings.system.externalApi.deleteToken")}
                   </button>
                 )}
-                <button className="secondary-button" type="button" disabled={tokenBusy || tokenStatus?.environment_override} onClick={generateToken}>
+                <button className="secondary-button" type="button" disabled={tokenBusy || tokenStatus?.environment_override} onClick={requestGenerateToken}>
                   <RefreshCw size={14} aria-hidden="true" />
                   {t("settings.system.externalApi.generateToken")}
                 </button>
@@ -264,6 +290,7 @@ export function ExternalApiSettingsCard({ config, saveState, onChange }: {
           </div>
         </div>
       </SettingsDisclosure>
+      {confirmAction.dialog}
     </section>
   );
 }

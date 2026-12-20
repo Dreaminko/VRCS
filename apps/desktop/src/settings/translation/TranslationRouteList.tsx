@@ -6,7 +6,10 @@ import { liveTranslationServiceName } from "../../providers/recognition-services
 import type { ApiProfileView } from "../../providers/types";
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
 import { LanguagePicker } from "../../shared/ui/LanguagePicker";
+import { useUndoToast } from "../../shared/ui/UndoToast";
+import { restoreListItemAtIndex } from "../../shared/ui/undo-list";
 import {
+  localizedLanguageName,
   PLAMO_TRANSLATION_LANGUAGE_CODES,
   TRANSLATION_LANGUAGE_CODES,
 } from "../../translation/translation-languages";
@@ -23,7 +26,8 @@ export function TranslationRouteList({ title, liveService, targets, profiles, mo
   disabled: boolean;
   onChange: (targets: TranslationTargetSettings[]) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { showUndoToast } = useUndoToast();
   const targetsRef = useRef(targets);
   const onChangeRef = useRef(onChange);
   targetsRef.current = targets;
@@ -50,7 +54,28 @@ export function TranslationRouteList({ title, liveService, targets, profiles, mo
     animatedList.scheduleRemove(language, () => {
       const latest = targetsRef.current;
       if (latest.length <= 1) return;
+      const removedIndex = latest.findIndex((item) => item.target_language === language);
+      if (removedIndex === -1) return;
+      const removedTarget = structuredClone(latest[removedIndex]);
       onChangeRef.current(latest.filter((item) => item.target_language !== language));
+      showUndoToast({
+        message: t("settings.translation.routeDeletedToast", {
+          language: localizedLanguageName(removedTarget.target_language, i18n.language),
+        }),
+        onUndo: () => {
+          const current = targetsRef.current;
+          const nextTargets = restoreListItemAtIndex(
+            current,
+            removedTarget,
+            removedIndex,
+            (item) => item.target_language === removedTarget.target_language,
+            3,
+          );
+          if (nextTargets !== current) {
+            onChangeRef.current(nextTargets);
+          }
+        },
+      });
     });
   };
   return <section className="translation-route-group" ref={animatedList.bindContainerRef}>

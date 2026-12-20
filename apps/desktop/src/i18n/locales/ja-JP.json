@@ -90,7 +90,8 @@
       "save": "保存",
       "unavailable": "利用不可",
       "understood": "了解",
-      "update": "更新"
+      "update": "更新",
+      "undo": "元に戻す"
     },
     "diagnostics": {
       "fatalTitle": "VRCS で予期しないエラーが発生しました",
@@ -476,7 +477,8 @@
         "star": "お気に入り",
         "coffee": "雑談",
         "trophy": "イベント"
-      }
+      },
+      "resetCustomizationConfirm": "「{{title}}」のタイトルとアイコンを既定に戻しますか？"
     },
     "live": {
       "sharedTranslation": "まとめた訳文 · {{count}} 文",
@@ -843,7 +845,9 @@
             "grammar_points": "- 〜てます：〜ています の口語縮約 — 丁寧体",
             "memory_tip": "話し言葉では 〜ています の「い」がよく省略されます。",
             "examples": "- I eat breakfast. — 朝ごはんを食べます。"
-          }
+          },
+          "resetDefaultConfirm": "「{{name}}」カードのレイアウトを既定のブロック構成と順序にリセットしますか？",
+          "deleteBlockConfirm": "カスタムブロック「{{name}}」とそのプロンプトを削除しますか？使用しているテンプレートからも削除されます。"
         },
         "create": "カードを作成",
         "saveAndCreate": "保存してカードを作成",
@@ -1287,7 +1291,8 @@
         "gestureUnavailable": "両手またはコントローラーのトラッキングを取得できないため、VR OCR を開始できません。トラッキング状態と SteamVR のバインド設定を確認してください。",
         "bindings": "SteamVR のコントローラー操作設定を開く",
         "bindingFailed": "SteamVR の操作設定を開けません。VR 接続を確認してください。",
-        "layoutLimited": "一部の訳文を全文表示できませんでした。認識範囲を狭めて再実行してください。"
+        "layoutLimited": "一部の訳文を全文表示できませんでした。認識範囲を狭めて再実行してください。",
+        "targetDeletedToast": "OCR 翻訳先言語「{{language}}」を削除しました。"
       },
       "categories": {
         "label": "設定カテゴリ",
@@ -1358,10 +1363,14 @@
           "error": "エラー"
         },
         "headset": {
-          "title": "ヘッドセット字幕"
+          "title": "ヘッドセット字幕",
+          "resetPositionConfirm": "ヘッドセット字幕の位置と回転を既定値にリセットしますか？",
+          "restoreDefaultsConfirm": "レイアウト・外観・位置を含むすべてのヘッドセット字幕設定を既定値に戻しますか？"
         },
         "wrist": {
-          "title": "手首の会話表示"
+          "title": "手首の会話表示",
+          "resetPositionConfirm": "手首会話の位置と回転を既定値にリセットしますか？",
+          "restoreDefaultsConfirm": "アンカー・外観・位置を含むすべての手首会話設定を既定値に戻しますか？"
         },
         "translationDisplay": "多言語翻訳",
         "translationDisplays": {
@@ -1527,7 +1536,11 @@
             "disabled": "外部 API はオフ",
             "running": "{{address}} で待機中",
             "failed": "外部 API を利用できません：{{error}}"
-          }
+          },
+          "deleteTokenConfirm": "保存されている External API トークンを削除しますか？このトークンを使用している接続中のクライアントはすぐにアクセスできなくなります。",
+          "regenerateTokenTitle": "トークンを再生成",
+          "regenerateTokenConfirm": "現在の External API トークンを新しいトークンに置き換えますか？古いトークンを使用している接続中のクライアントは更新するまで動作しなくなります。",
+          "regenerateTokenConfirmButton": "再生成"
         },
         "mcp": {
           "title": "MCP サーバー",
@@ -1584,7 +1597,11 @@
           "writeRiskWarning": "MCP クライアントに対して Chatbox 送信または設定変更が許可されています。信頼できるローカルクライアントのみを接続してください。",
           "copyHttpSnippet": "HTTP 設定をコピー",
           "copyStdioSnippet": "Stdio 設定をコピー",
-          "snippetCopied": "クライアント設定をクリップボードにコピーしました。"
+          "snippetCopied": "クライアント設定をクリップボードにコピーしました。",
+          "deleteTokenConfirm": "保存されている MCP トークンを削除しますか？このトークンを使用している接続中の MCP クライアントはすぐにアクセスできなくなります。",
+          "regenerateTokenTitle": "トークンを再生成",
+          "regenerateTokenConfirm": "現在の MCP トークンを新しいトークンに置き換えますか？古いトークンを使用している接続中の MCP クライアントは更新するまで動作しなくなります。",
+          "regenerateTokenConfirmButton": "再生成"
         }
       },
       "storage": {
@@ -1684,7 +1701,9 @@
         "presetDefaultName": "プリセット {{count}}",
         "presetName": "プリセット名",
         "savePreset": "現在の設定を保存",
-        "applyPreset": "プリセットを適用"
+        "applyPreset": "プリセットを適用",
+        "presetDeletedToast": "プリセット「{{name}}」を削除しました。",
+        "routeDeletedToast": "{{language}}の翻訳ルートを削除しました。"
       },
       "glossary": {
         "title": "用語集",
@@ -1970,7 +1989,8 @@
         "testImage": "画像理解をテスト",
         "cancelTest": "テストをキャンセル",
         "testCancelled": "テストをキャンセルしました。",
-        "appliedEffects": "次の機能を無効にするか、設定を解除しました：{{features}}。"
+        "appliedEffects": "次の機能を無効にするか、設定を解除しました：{{features}}。",
+        "removeCredentialConfirm": "「{{name}}」の保存済み API キーを削除しますか？新しいキーを保存するまで、このプロファイルを使用するリクエストは動作しなくなります。"
       },
       "recognition": {
         "title": "音声認識",
@@ -2221,7 +2241,8 @@
           "connecting": "VRCX-0 に接続中…",
           "connected": "VRCX-0 に接続しました。",
           "error": "VRCX-0 接続エラー。"
-        }
+        },
+        "deleteTokenConfirm": "保存されている VRCX-0 トークンを削除しますか？新しいトークンを保存するまで、VRCX-0 連携の認証は行えなくなります。"
       },
       "osc": {
         "title": "OSC",

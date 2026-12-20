@@ -14,6 +14,7 @@ import { PlayerAudioStartDialog } from "../capture/PlayerAudioStartDialog";
 import { MemoryCompressionDialog } from "../capture/MemoryCompressionControls";
 import { PlatformCapabilitiesContext } from "../core-client/capabilities";
 import { createLazyModuleLoader } from "../shared/lazy-module";
+import { UndoToastProvider } from "../shared/ui/UndoToast";
 import { shouldMountVrBridges, shouldMountVrPlayerDisplayBridge } from "./vr-bridge-gating";
 
 const loadCompactEntry = createLazyModuleLoader(() => import("./CompactEntry"));
@@ -85,6 +86,7 @@ function App() {
 
   return (
     <PlatformCapabilitiesContext.Provider value={workspace.runtime.capabilities}>
+      <UndoToastProvider>
       {vrBridgesEnabled && (
         <Suspense fallback={null}>
           <VrControlBridgeHost
@@ -174,6 +176,7 @@ function App() {
         vrchatWarningOpen={workspace.capture.vrchatWarningOpen}
         onCloseVrchatWarning={workspace.capture.closeVrchatWarning}
       />
+      </UndoToastProvider>
     </PlatformCapabilitiesContext.Provider>
   );
 }

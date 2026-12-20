@@ -22,6 +22,7 @@ import type {
 } from "../../providers/types";
 import type { Settings } from "../types";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { formatLocalizedList } from "../../i18n/format-list";
 import { ApiProfileEditor } from "../api/ApiProfileEditor";
 import { API_CAPABILITY_ICONS, type ApiCapabilityTests } from "../api/ApiCapabilitySelector";
@@ -107,6 +108,7 @@ export function ApiManagementSettingsSection({
 }) {
   const { t, i18n } = useTranslation();
   const profiles = useApiProfiles(onRefreshSettings);
+  const confirmAction = useConfirmAction();
   const [editor, setEditor] = useState<ApiProfileEditorDraft | null>(null);
   const [testingCapability, setTestingCapability] = useState<ApiCapability | null>(null);
   const [pendingRemoval, setPendingRemoval] = useState<{
@@ -433,9 +435,16 @@ export function ApiManagementSettingsSection({
         onSave={() => void saveEditor()}
         onClose={() => setEditor(null)}
         onRemoveCredential={editingProfile
-          ? () => void profiles.removeCredential(editingProfile.id)
+          ? () => confirmAction.confirm({
+            title: t("settings.apiManagement.removeCredential"),
+            message: t("settings.apiManagement.removeCredentialConfirm", { name: editingProfile.name }),
+            confirmLabel: t("settings.apiManagement.removeCredential"),
+            icon: <Trash2 size={15} aria-hidden="true" />,
+            onConfirm: () => profiles.removeCredential(editingProfile.id),
+          })
           : undefined}
       />
+      {confirmAction.dialog}
       <ConfirmDialog
         open={Boolean(pendingRemoval)}
         title={t("common.delete")}

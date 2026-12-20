@@ -1,0 +1,121 @@
+.undo-toast-viewport {
+  position: fixed;
+  z-index: 1550;
+  right: 16px;
+  bottom: 24px;
+  left: 16px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.undo-toast {
+  display: flex;
+  max-width: min(460px, 100%);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--overlay-shadow), 0 4px 14px rgba(20, 31, 43, 0.12);
+  font-size: 13px;
+  line-height: 1.45;
+  pointer-events: auto;
+  animation: undo-toast-in 180ms var(--motion-ease-enter) both;
+}
+
+.undo-toast.closing {
+  pointer-events: none;
+  animation: undo-toast-out 160ms var(--motion-ease-exit) forwards;
+}
+
+.undo-toast-message {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.undo-toast-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.undo-toast-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--border));
+  border-radius: var(--radius-sm);
+  color: var(--primary-ink);
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out, transform 120ms ease-out;
+}
+
+.undo-toast-action:hover {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 18%, var(--surface));
+}
+
+.undo-toast-action:active {
+  transform: scale(0.97);
+}
+
+.undo-toast-dismiss {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  background: transparent;
+  cursor: pointer;
+  transition: color 120ms ease-out, background-color 120ms ease-out;
+}
+
+.undo-toast-dismiss:hover {
+  color: var(--text);
+  background: var(--surface-subtle);
+}
+
+@keyframes undo-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes undo-toast-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .undo-toast,
+  .undo-toast.closing {
+    animation: none;
+  }
+}
