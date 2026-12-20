@@ -245,7 +245,7 @@ export function ApiProfileEditor({
                   <input
                     value={header.name}
                     disabled={saving}
-                    placeholder="HTTP-Referer"
+                    placeholder={t("settings.apiManagement.headerNamePlaceholder")}
                     onChange={(event) => onChange({
                       ...draft,
                       headers: draft.headers.map((item, itemIndex) => itemIndex === index

@@ -50,7 +50,7 @@ interface AnkiDictionaryContent {
 
 export function ankiDictionaryContent(
   entries: DictionaryEntry[],
-  builtInLabel = "内置词典",
+  builtInLabel: string,
 ): AnkiDictionaryContent {
   const sources = new Set<string>();
   const primaryTerm = entries[0]?.term;

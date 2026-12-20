@@ -39,6 +39,7 @@ export type SettingsSearchTarget = {
   pathKeys: string[];
   descriptionKey?: string;
   detail?: boolean;
+  keywordsKey?: string;
   keywords: string[];
   feature?: keyof FeatureSettings;
   secondaryFeature?: keyof FeatureSettings;
@@ -49,5 +50,6 @@ export type QuickActionId = "newConversation" | "toggleChatbox" | "enterCompact"
 export type QuickActionItem = {
   id: QuickActionId;
   titleKey: string;
+  keywordsKey?: string;
   keywords: string[];
 };
