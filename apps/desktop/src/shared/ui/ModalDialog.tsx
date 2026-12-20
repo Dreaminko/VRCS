@@ -33,7 +33,7 @@ export function ModalDialog({
   open?: boolean;
   label: string;
   saving: boolean;
-  returnFocusRef: RefObject<HTMLButtonElement | null>;
+  returnFocusRef: RefObject<HTMLElement | null>;
   className?: string;
   autoFocus?: boolean;
   onClose: () => void;
