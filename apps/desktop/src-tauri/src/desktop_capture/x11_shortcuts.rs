@@ -327,7 +327,14 @@ impl X11Worker {
             (self.api.flush)(self.conn);
         };
         for (action, shortcut, raw) in &self.desired {
-            let (modifiers, keysym) = shortcut.x11_binding();
+            let Some((modifiers, keysym)) = shortcut.x11_binding() else {
+                ungrab(&applied);
+                return Err(match action {
+                    Action::Ocr => "desktop_ocr.invalid_shortcut",
+                    Action::Vision => "desktop_vision.invalid_shortcut",
+                }
+                .into());
+            };
             let Some(keycode) = self.keymap.keycode_for(keysym) else {
                 ungrab(&applied);
                 return Err("capture.shortcuts_unavailable".into());
@@ -441,19 +448,23 @@ impl X11Worker {
     ) -> Result<Vec<String>, String> {
         let mut desired = Vec::new();
         let ocr_parsed = match ocr.as_deref() {
-            Some(raw) => Some((
-                super::shortcut::Shortcut::parse(raw)
-                    .map_err(|_| "desktop_ocr.invalid_shortcut")?,
-                raw.to_owned(),
-            )),
+            Some(raw) => {
+                let shortcut = super::shortcut::Shortcut::parse(raw)
+                    .ok()
+                    .filter(|shortcut| shortcut.x11_binding().is_some())
+                    .ok_or("desktop_ocr.invalid_shortcut")?;
+                Some((shortcut, raw.to_owned()))
+            }
             None => None,
         };
         let vision_parsed = match vision.as_deref() {
-            Some(raw) => Some((
-                super::shortcut::Shortcut::parse(raw)
-                    .map_err(|_| "desktop_vision.invalid_shortcut")?,
-                raw.to_owned(),
-            )),
+            Some(raw) => {
+                let shortcut = super::shortcut::Shortcut::parse(raw)
+                    .ok()
+                    .filter(|shortcut| shortcut.x11_binding().is_some())
+                    .ok_or("desktop_vision.invalid_shortcut")?;
+                Some((shortcut, raw.to_owned()))
+            }
             None => None,
         };
         if let (Some((ocr_sc, _)), Some((vision_sc, _))) = (&ocr_parsed, &vision_parsed)

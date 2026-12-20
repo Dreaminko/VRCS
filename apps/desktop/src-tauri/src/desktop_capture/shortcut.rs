@@ -75,7 +75,10 @@ impl Shortcut {
 
     /// XDG GlobalShortcuts preferred trigger.
     #[cfg(any(target_os = "linux", test))]
-    pub fn portal_trigger(self) -> String {
+    pub fn portal_trigger(self) -> Option<String> {
+        if self.meta {
+            return None;
+        }
         let mut trigger = String::new();
         for (pressed, name) in [
             (self.ctrl, "CTRL"),
@@ -91,19 +94,22 @@ impl Shortcut {
             Key::Char(key) => trigger.push(key.to_ascii_lowercase()),
             Key::Function(number) => trigger.push_str(&format!("F{number}")),
         }
-        trigger
+        Some(trigger)
     }
 
     /// X11 modifier mask (Shift=1, Control=4, Mod1=8) and X11 KeySym.
     #[cfg(any(target_os = "linux", test))]
-    pub fn x11_binding(self) -> (u16, u32) {
+    pub fn x11_binding(self) -> Option<(u16, u32)> {
+        if self.meta {
+            return None;
+        }
         let modifiers =
             u16::from(self.shift) | (u16::from(self.ctrl) << 2) | (u16::from(self.alt) << 3);
         let keysym = match self.key {
             Key::Char(key) => u32::from(key.to_ascii_lowercase()),
             Key::Function(number) => 0xffbe + u32::from(number - 1),
         };
-        (modifiers, keysym)
+        Some((modifiers, keysym))
     }
 
     /// Carbon `RegisterEventHotKey` modifier flags and virtual keycode (HIToolbox/Events.h).
@@ -181,8 +187,8 @@ mod tests {
         let shortcut = Shortcut::parse("Ctrl+Alt+O").unwrap();
         assert_eq!(shortcut.key, Key::Char('O'));
         assert_eq!(shortcut.windows_registration(), (3, 79));
-        assert_eq!(shortcut.portal_trigger(), "CTRL+ALT+o");
-        assert_eq!(shortcut.x11_binding(), (0x0c, b'o' as u32));
+        assert_eq!(shortcut.portal_trigger(), Some("CTRL+ALT+o".into()));
+        assert_eq!(shortcut.x11_binding(), Some((0x0c, b'o' as u32)));
         assert_eq!(
             Shortcut::parse(" shift + ctrl + f8 ")
                 .unwrap()
@@ -195,11 +201,11 @@ mod tests {
         );
         assert_eq!(
             Shortcut::parse("Shift+F11").unwrap().portal_trigger(),
-            "SHIFT+F11"
+            Some("SHIFT+F11".into())
         );
         assert_eq!(
             Shortcut::parse("Shift+F11").unwrap().x11_binding(),
-            (0x01, 0xffc8)
+            Some((0x01, 0xffc8))
         );
     }
 
@@ -213,6 +219,8 @@ mod tests {
             cmd.macos_carbon_binding(),
             Some(((1 << 8) | (1 << 9), 0x09))
         );
+        assert!(cmd.portal_trigger().is_none());
+        assert!(cmd.x11_binding().is_none());
         assert_eq!(
             Shortcut::parse("Ctrl+Alt+O")
                 .unwrap()
@@ -227,10 +235,10 @@ mod tests {
             Shortcut::parse("Shift+F11").unwrap().macos_carbon_binding(),
             Some((1 << 9, 0x67))
         );
-        assert_eq!(
-            Shortcut::parse("Cmd+F1").unwrap().macos_carbon_binding(),
-            Some((1 << 8, 0x7A))
-        );
+        let cmd_f1 = Shortcut::parse("Cmd+F1").unwrap();
+        assert_eq!(cmd_f1.macos_carbon_binding(), Some((1 << 8, 0x7A)));
+        assert!(cmd_f1.portal_trigger().is_none());
+        assert!(cmd_f1.x11_binding().is_none());
         assert_eq!(
             Shortcut::parse("Ctrl+Alt+L")
                 .unwrap()

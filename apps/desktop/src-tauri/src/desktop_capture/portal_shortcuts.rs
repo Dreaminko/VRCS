@@ -163,7 +163,9 @@ fn sync_x11(
 }
 
 fn trigger(shortcut: &str) -> Result<String, String> {
-    Ok(super::shortcut::Shortcut::parse(shortcut)?.portal_trigger())
+    super::shortcut::Shortcut::parse(shortcut)?
+        .portal_trigger()
+        .ok_or_else(|| "Invalid desktop shortcut".to_string())
 }
 
 fn configured_bindings(app: &AppHandle) -> (Option<String>, Option<String>) {
