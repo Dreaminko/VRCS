@@ -111,6 +111,44 @@ impl Drop for PickerPermit {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn collect_concurrent_results<T>(
+    rx: &std::sync::mpsc::Receiver<(usize, Result<T, String>)>,
+    expected: usize,
+    deadline: std::time::Instant,
+) -> Result<Vec<T>, String> {
+    if expected == 0 {
+        return Ok(Vec::new());
+    }
+    let mut slots: Vec<Option<T>> = (0..expected).map(|_| None).collect();
+    let mut received = 0usize;
+    while received < expected {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        let (index, outcome) = match rx.recv_timeout(remaining) {
+            Ok(item) => item,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                return Err("desktop_ocr.capture_timeout".into());
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("desktop_ocr.capture_failed".into());
+            }
+        };
+        let value = outcome?;
+        let Some(slot) = slots.get_mut(index) else {
+            return Err("desktop_ocr.capture_failed".into());
+        };
+        if slot.is_some() {
+            return Err("desktop_ocr.capture_failed".into());
+        }
+        *slot = Some(value);
+        received += 1;
+    }
+    slots
+        .into_iter()
+        .map(|slot| slot.ok_or_else(|| "desktop_ocr.capture_failed".to_string()))
+        .collect()
+}
+
 #[cfg(all(any(windows, target_os = "macos"), test))]
 mod tests {
     #[test]
@@ -119,6 +157,104 @@ mod tests {
         assert!(super::reserve_picker().is_err());
         drop(permit);
         assert!(super::reserve_picker().is_ok());
+    }
+}
+
+#[cfg(test)]
+mod concurrent_tests {
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use super::collect_concurrent_results;
+
+    #[test]
+    fn preserves_display_order_when_completions_arrive_out_of_order() {
+        let (tx, rx) = mpsc::sync_channel::<(usize, Result<&'static str, String>)>(3);
+        let t2 = tx.clone();
+        let t0 = tx.clone();
+        let t1 = tx;
+
+        thread::spawn(move || {
+            let _ = t2.send((2, Ok("display-2")));
+        });
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(15));
+            let _ = t0.send((0, Ok("display-0")));
+        });
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(30));
+            let _ = t1.send((1, Ok("display-1")));
+        });
+
+        let result =
+            collect_concurrent_results(&rx, 3, Instant::now() + Duration::from_secs(2)).unwrap();
+        assert_eq!(result, vec!["display-0", "display-1", "display-2"]);
+    }
+
+    #[test]
+    fn enforces_single_shared_deadline_across_all_displays() {
+        let (tx, rx) = mpsc::sync_channel::<(usize, Result<u32, String>)>(2);
+        let t0 = tx.clone();
+        let t1 = tx;
+
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(40));
+            let _ = t0.send((0, Ok(10)));
+        });
+        // Second display stalls past the shared 90ms deadline even though it would
+        // finish within a fresh per-display 90ms window after display 0 completes.
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            let _ = t1.send((1, Ok(20)));
+        });
+
+        let start = Instant::now();
+        let err = collect_concurrent_results(&rx, 2, start + Duration::from_millis(90))
+            .expect_err("shared deadline should time out");
+        let elapsed = start.elapsed();
+
+        assert_eq!(err, "desktop_ocr.capture_timeout");
+        assert!(
+            elapsed < Duration::from_millis(170),
+            "expected shared deadline timeout well before 200ms, got {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn fails_fast_on_permission_denied_without_waiting_for_other_displays() {
+        let (tx, rx) = mpsc::sync_channel::<(usize, Result<u32, String>)>(2);
+        let t0 = tx.clone();
+        let _stalled_t1 = tx;
+
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(10));
+            let _ = t0.send((
+                0,
+                Err("platform.screen_recording_permission_required".into()),
+            ));
+        });
+
+        let start = Instant::now();
+        let err = collect_concurrent_results(&rx, 2, start + Duration::from_secs(5))
+            .expect_err("permission error should fail fast");
+
+        assert_eq!(err, "platform.screen_recording_permission_required");
+        assert!(
+            start.elapsed() < Duration::from_millis(500),
+            "expected immediate fail-fast without waiting for deadline"
+        );
+    }
+
+    #[test]
+    fn returns_capture_failed_when_channel_disconnects_early() {
+        let (tx, rx) = mpsc::sync_channel::<(usize, Result<u32, String>)>(2);
+        let _ = tx.send((0, Ok(1)));
+        drop(tx);
+
+        let err = collect_concurrent_results(&rx, 2, Instant::now() + Duration::from_secs(1))
+            .expect_err("disconnected channel should fail");
+        assert_eq!(err, "desktop_ocr.capture_failed");
     }
 }
 
