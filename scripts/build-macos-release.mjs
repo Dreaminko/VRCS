@@ -27,6 +27,14 @@ const preview = process.argv.includes("--preview");
 const skipFrontendBuild = process.argv.includes("--skip-frontend-build");
 const skipSelfTest = process.argv.includes("--skip-self-test");
 const requireSigned = process.argv.includes("--require-signed");
+const requireUpdaterSigned = process.argv.includes("--require-updater-signed");
+const updaterSigned = Boolean(process.env.TAURI_SIGNING_PRIVATE_KEY?.trim());
+if ((requireUpdaterSigned || updaterSigned) && !process.env.TAURI_UPDATER_PUBLIC_KEY?.trim()) {
+  throw new Error("TAURI_UPDATER_PUBLIC_KEY is required for signed updater builds");
+}
+if (requireUpdaterSigned && !updaterSigned) {
+  throw new Error("TAURI_SIGNING_PRIVATE_KEY is required for --require-updater-signed");
+}
 
 const signingIdentity = process.env.APPLE_SIGNING_IDENTITY?.trim() || null;
 const isDeveloperSigned = Boolean(signingIdentity && signingIdentity !== "-");
@@ -226,6 +234,14 @@ try {
     targets: ["app"],
     createUpdaterArtifacts: false,
   };
+  if (updaterSigned) {
+    config.plugins = {
+      updater: {
+        pubkey: process.env.TAURI_UPDATER_PUBLIC_KEY,
+        endpoints: ["https://github.com/Dreaminko/VRCS/releases/latest/download/latest.json"],
+      },
+    };
+  }
   if (skipFrontendBuild) {
     config.build = { ...config.build, beforeBuildCommand: "" };
   }
@@ -317,6 +333,16 @@ try {
     validatePackage(outputDmg, { os: "macos", arch, channel: "dmg" });
   } else {
     writeTargetManifest({ root: artifactRoot, version, os: "macos", arch, channel: "dmg" });
+    const outputUpdaterArchive = join(artifactRoot, `VRCS-${version}-macos-arm64.app.tar.gz`);
+    rmSync(outputUpdaterArchive, { force: true });
+    rmSync(`${outputUpdaterArchive}.sig`, { force: true });
+    run("tar", ["-czf", outputUpdaterArchive, "-C", dirname(builtApp), "VRCS.app"], {
+      env: { ...env, COPYFILE_DISABLE: "1" },
+    });
+    if (updaterSigned) {
+      tauri(["signer", "sign", "--app-version", version, outputUpdaterArchive]);
+    }
+    writeTargetManifest({ root: artifactRoot, version, os: "macos", arch, channel: "app" });
   }
 } finally {
   for (const configPath of generatedConfigs) rmSync(configPath, { force: true });

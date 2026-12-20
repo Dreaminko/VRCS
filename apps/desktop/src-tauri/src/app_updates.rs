@@ -1,19 +1,13 @@
-#[cfg(not(target_os = "macos"))]
-use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use semver::Version;
-#[cfg(any(target_os = "macos", test))]
-use serde::Deserialize;
 use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 use tauri_plugin_store::StoreExt;
-use tauri_plugin_updater::Update;
-#[cfg(not(target_os = "macos"))]
-use tauri_plugin_updater::UpdaterExt;
+use tauri_plugin_updater::{Update, UpdaterExt};
 
 const STABLE_ENDPOINT: &str =
     "https://github.com/Dreaminko/VRCS/releases/latest/download/latest.json";
@@ -22,11 +16,8 @@ const NIGHTLY_ENDPOINT: &str =
     "https://raw.githubusercontent.com/Dreaminko/VRCS/nightly-updates/nightly.json";
 const NIGHTLY_PREFERENCE: &str = "receiveNightlyUpdates";
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(12);
-#[cfg(not(target_os = "macos"))]
 const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
-#[cfg(not(target_os = "macos"))]
 const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(30);
-#[cfg(not(target_os = "macos"))]
 const UPDATER_PUBLIC_KEY: Option<&str> = option_env!("TAURI_UPDATER_PUBLIC_KEY");
 
 pub(crate) struct UpdateState {
@@ -79,7 +70,6 @@ pub(crate) struct UpdateMetadata {
 #[serde(rename_all = "camelCase")]
 pub(crate) enum UpdateChannel {
     Stable,
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Nightly,
 }
 
@@ -124,7 +114,6 @@ pub(crate) enum UpdateError {
     Busy,
     NoPendingUpdate,
     CheckFailed(UpdateChannel),
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     BothChecksFailed,
     PreferenceSaveFailed,
     Timeout,
@@ -214,7 +203,6 @@ fn variant() -> &'static str {
     "standard"
 }
 
-#[cfg(any(not(target_os = "macos"), test))]
 fn target() -> String {
     format!(
         "{}-{}-{}",
@@ -224,38 +212,54 @@ fn target() -> String {
     )
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn unix_path_writable(path: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::CString::new(path.as_os_str().as_bytes())
+        .is_ok_and(|cstr| unsafe { libc::access(cstr.as_ptr(), libc::W_OK) == 0 })
+}
+
 #[cfg(target_os = "linux")]
 fn appimage_writable() -> bool {
-    use std::os::unix::ffi::OsStrExt;
     let Some(appimage) = std::env::var_os("APPIMAGE").filter(|path| !path.is_empty()) else {
         return false;
     };
-    let writable = |path: &std::path::Path| {
-        std::ffi::CString::new(path.as_os_str().as_bytes())
-            .is_ok_and(|cstr| unsafe { libc::access(cstr.as_ptr(), libc::W_OK) == 0 })
-    };
     let path = std::path::Path::new(&appimage);
-    path.parent().is_some_and(writable) && writable(path)
+    path.parent().is_some_and(unix_path_writable) && unix_path_writable(path)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(any(target_os = "macos", test))]
+fn macos_app_bundle_root(exe_path: &std::path::Path) -> Option<&std::path::Path> {
+    exe_path
+        .ancestors()
+        .find(|path| path.extension().is_some_and(|ext| ext == "app"))
+}
+
+#[cfg(target_os = "macos")]
+fn macos_app_writable() -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let Some(bundle) = macos_app_bundle_root(&exe) else {
+        return false;
+    };
+    bundle.parent().is_some_and(unix_path_writable) && unix_path_writable(bundle)
+}
+
 fn has_public_key() -> bool {
     UPDATER_PUBLIC_KEY.is_some_and(|key| !key.trim().is_empty())
 }
 
 pub(crate) fn can_install_updates() -> bool {
     #[cfg(windows)]
-    {
-        has_public_key()
-    }
+    let supported = true;
     #[cfg(target_os = "linux")]
-    {
-        package_channel() == "appimage" && appimage_writable() && has_public_key()
-    }
-    #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        false
-    }
+    let supported = package_channel() == "appimage" && appimage_writable();
+    #[cfg(target_os = "macos")]
+    let supported = package_channel() == "app" && macos_app_writable();
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    let supported = false;
+    supported && has_public_key()
 }
 
 fn updater_supported() -> bool {
@@ -274,17 +278,9 @@ fn updater_supported() -> bool {
 }
 
 pub(crate) fn updater_available() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        updater_supported()
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        updater_supported() && has_public_key()
-    }
+    updater_supported() && has_public_key()
 }
 
-#[cfg(not(target_os = "macos"))]
 fn nightly_supported() -> bool {
     cfg!(windows)
 }
@@ -368,27 +364,19 @@ fn acquire_busy(state: &UpdateState) -> Result<BusyGuard<'_>, UpdateError> {
 }
 
 pub(crate) fn register_plugin(app: &tauri::App) -> tauri::Result<()> {
-    #[cfg(target_os = "macos")]
-    {
-        let _ = app;
-        Ok(())
+    if !updater_supported() {
+        return Ok(());
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        if !updater_supported() {
-            return Ok(());
-        }
-        let Some(public_key) = UPDATER_PUBLIC_KEY.filter(|key| !key.trim().is_empty()) else {
-            tracing::info!("application updater is disabled because no public key was configured");
-            return Ok(());
-        };
-        app.handle().plugin(
-            tauri_plugin_updater::Builder::new()
-                .pubkey(public_key)
-                .target(target())
-                .build(),
-        )
-    }
+    let Some(public_key) = UPDATER_PUBLIC_KEY.filter(|key| !key.trim().is_empty()) else {
+        tracing::info!("application updater is disabled because no public key was configured");
+        return Ok(());
+    };
+    app.handle().plugin(
+        tauri_plugin_updater::Builder::new()
+            .pubkey(public_key)
+            .target(target())
+            .build(),
+    )
 }
 
 #[tauri::command]
@@ -404,69 +392,6 @@ pub(crate) fn app_build_info(app: AppHandle) -> BuildInfo {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
-#[derive(Debug, Deserialize)]
-struct ReleaseManifest {
-    version: String,
-    notes: Option<String>,
-    pub_date: Option<String>,
-}
-
-#[cfg(any(target_os = "macos", test))]
-fn evaluate_manifest_update(
-    current_version: &Version,
-    channel: UpdateChannel,
-    manifest: ReleaseManifest,
-) -> Result<Option<UpdateMetadata>, UpdateError> {
-    let raw_version = manifest.version.trim();
-    let normalized = raw_version.strip_prefix('v').unwrap_or(raw_version);
-    let release_version = Version::parse(normalized).map_err(|error| {
-        tracing::warn!(?channel, version = raw_version, %error, "invalid release manifest version");
-        UpdateError::CheckFailed(channel)
-    })?;
-    if !channel.matches(&release_version)
-        || !release_version.cmp_precedence(current_version).is_gt()
-    {
-        return Ok(None);
-    }
-    let version = release_version.to_string();
-    let published_at = manifest
-        .pub_date
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned);
-    let notes = manifest.notes.filter(|value| !value.trim().is_empty());
-    let release_tag = release_tag_for(channel, &version);
-    let release_url = release_url_for(channel, &version);
-    Ok(Some(UpdateMetadata {
-        version,
-        current_version: current_version.to_string(),
-        notes,
-        published_at,
-        channel,
-        release_tag,
-        release_url: Some(release_url),
-    }))
-}
-
-#[cfg(target_os = "macos")]
-async fn check_manifest_channel(
-    current_version: &Version,
-    channel: UpdateChannel,
-    sources: &vrcs_core::downloads::DownloadSources,
-) -> Result<Option<UpdateMetadata>, UpdateError> {
-    let manifest: ReleaseManifest = sources
-        .fetch_json(channel.endpoint(), UPDATE_TIMEOUT)
-        .await
-        .map_err(|error| {
-            tracing::warn!(?channel, %error, "application update manifest check failed");
-            UpdateError::CheckFailed(channel)
-        })?;
-    evaluate_manifest_update(current_version, channel, manifest)
-}
-
-#[cfg(not(target_os = "macos"))]
 async fn check_channel(
     app: &AppHandle,
     channel: UpdateChannel,
@@ -524,83 +449,71 @@ pub(crate) async fn check_for_update(
     if !is_background {
         *state.pending.lock().map_err(|_| UpdateError::Failed)? = None;
     }
-    #[cfg(target_os = "macos")]
-    {
-        let sources = core.download_sources();
-        let metadata =
-            check_manifest_channel(&app.package_info().version, UpdateChannel::Stable, &sources)
-                .await?;
-        *state.pending.lock().map_err(|_| UpdateError::Failed)? = None;
-        Ok(metadata)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let receive_nightly = nightly_supported()
-            && app
-                .store("preferences.json")
-                .map_err(|error| {
-                    tracing::warn!(%error, "could not read update preferences");
-                    UpdateError::Failed
-                })?
-                .get(NIGHTLY_PREFERENCE)
-                .and_then(|value| value.as_bool())
-                .unwrap_or(false);
-        let sources: Arc<vrcs_core::downloads::DownloadSources> = core.download_sources();
+    let receive_nightly = nightly_supported()
+        && app
+            .store("preferences.json")
+            .map_err(|error| {
+                tracing::warn!(%error, "could not read update preferences");
+                UpdateError::Failed
+            })?
+            .get(NIGHTLY_PREFERENCE)
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
+    let sources: Arc<vrcs_core::downloads::DownloadSources> = core.download_sources();
 
-        let (stable, nightly) = if receive_nightly {
-            tokio::join!(
-                check_channel(&app, UpdateChannel::Stable, &sources),
-                check_channel(&app, UpdateChannel::Nightly, &sources)
-            )
-        } else {
-            (
-                check_channel(&app, UpdateChannel::Stable, &sources).await,
-                Ok(None),
-            )
-        };
-        let (update, channel) = match (stable, nightly) {
-            (Ok(Some(stable)), Ok(Some(nightly))) => {
-                let stable_version =
-                    Version::parse(&stable.version).map_err(|_| UpdateError::Failed)?;
-                let nightly_version =
-                    Version::parse(&nightly.version).map_err(|_| UpdateError::Failed)?;
-                if nightly_version.cmp_precedence(&stable_version).is_gt() {
-                    (nightly, UpdateChannel::Nightly)
-                } else {
-                    (stable, UpdateChannel::Stable)
-                }
+    let (stable, nightly) = if receive_nightly {
+        tokio::join!(
+            check_channel(&app, UpdateChannel::Stable, &sources),
+            check_channel(&app, UpdateChannel::Nightly, &sources)
+        )
+    } else {
+        (
+            check_channel(&app, UpdateChannel::Stable, &sources).await,
+            Ok(None),
+        )
+    };
+    let (update, channel) = match (stable, nightly) {
+        (Ok(Some(stable)), Ok(Some(nightly))) => {
+            let stable_version =
+                Version::parse(&stable.version).map_err(|_| UpdateError::Failed)?;
+            let nightly_version =
+                Version::parse(&nightly.version).map_err(|_| UpdateError::Failed)?;
+            if nightly_version.cmp_precedence(&stable_version).is_gt() {
+                (nightly, UpdateChannel::Nightly)
+            } else {
+                (stable, UpdateChannel::Stable)
             }
-            (Ok(Some(stable)), _) => (stable, UpdateChannel::Stable),
-            (_, Ok(Some(nightly))) => (nightly, UpdateChannel::Nightly),
-            (Ok(None), Ok(None)) => {
-                *state.pending.lock().map_err(|_| UpdateError::Failed)? = None;
-                return Ok(None);
-            }
-            (Err(_), Err(_)) => return Err(UpdateError::BothChecksFailed),
-            (Err(error), _) | (_, Err(error)) => return Err(error),
-        };
-        let published_at = update
-            .raw_json
-            .get("pub_date")
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned);
-        let release_tag = release_tag_for(channel, &update.version);
-        let release_url = release_url_for(channel, &update.version);
-        let metadata = UpdateMetadata {
-            version: update.version.clone(),
-            current_version: update.current_version.clone(),
-            notes: update.body.clone(),
-            published_at,
-            channel,
-            release_tag,
-            release_url: Some(release_url),
-        };
-        *state.pending.lock().map_err(|_| UpdateError::Failed)? =
-            can_install_updates().then_some(update);
-        Ok(Some(metadata))
-    }
+        }
+        (Ok(Some(stable)), _) => (stable, UpdateChannel::Stable),
+        (_, Ok(Some(nightly))) => (nightly, UpdateChannel::Nightly),
+        (Ok(None), Ok(None)) => {
+            *state.pending.lock().map_err(|_| UpdateError::Failed)? = None;
+            return Ok(None);
+        }
+        (Err(_), Err(_)) => return Err(UpdateError::BothChecksFailed),
+        (Err(error), _) | (_, Err(error)) => return Err(error),
+    };
+    let published_at = update
+        .raw_json
+        .get("pub_date")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let release_tag = release_tag_for(channel, &update.version);
+    let release_url = release_url_for(channel, &update.version);
+    let metadata = UpdateMetadata {
+        version: update.version.clone(),
+        current_version: update.current_version.clone(),
+        notes: update.body.clone(),
+        published_at,
+        channel,
+        release_tag,
+        release_url: Some(release_url),
+    };
+    *state.pending.lock().map_err(|_| UpdateError::Failed)? =
+        can_install_updates().then_some(update);
+    Ok(Some(metadata))
 }
 
 #[tauri::command]
@@ -699,7 +612,7 @@ pub(crate) async fn download_and_install_update(
         }
         return Err(classify_install_error(&error));
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         let restart_app = app.clone();
         let _ = tauri::async_runtime::spawn_blocking(move || {
@@ -708,7 +621,7 @@ pub(crate) async fn download_and_install_update(
         })
         .await;
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let _ = app;
     Ok(())
 }
@@ -716,8 +629,8 @@ pub(crate) async fn download_and_install_update(
 #[cfg(test)]
 mod tests {
     use super::{
-        DownloadEvent, ReleaseManifest, UpdateChannel, UpdateError, classify_install_error,
-        classify_macos_bundle_channel, evaluate_manifest_update, release_tag_for, release_url_for,
+        DownloadEvent, UpdateChannel, UpdateError, classify_install_error,
+        classify_macos_bundle_channel, macos_app_bundle_root, release_tag_for, release_url_for,
         target, variant,
     };
     use semver::Version;
@@ -771,80 +684,13 @@ mod tests {
             classify_macos_bundle_channel(Path::new("/usr/local/bin/vrcs-desktop"), false),
             "manual"
         );
-    }
-
-    #[test]
-    fn evaluate_manifest_update_handles_newer_equal_older_prerelease_and_invalid_versions() {
-        let current = Version::parse("0.5.6").unwrap();
-
-        let newer = evaluate_manifest_update(
-            &current,
-            UpdateChannel::Stable,
-            ReleaseManifest {
-                version: " v0.5.7 ".into(),
-                notes: Some("### Fixes\n- macOS update check.".into()),
-                pub_date: Some(" 2026-12-20T10:00:00Z ".into()),
-            },
-        )
-        .unwrap()
-        .expect("newer stable release should be reported");
-        assert_eq!(newer.version, "0.5.7");
-        assert_eq!(newer.current_version, "0.5.6");
         assert_eq!(
-            newer.notes.as_deref(),
-            Some("### Fixes\n- macOS update check.")
+            macos_app_bundle_root(Path::new("/Applications/VRCS.app/Contents/MacOS/VRCS")),
+            Some(Path::new("/Applications/VRCS.app"))
         );
-        assert_eq!(newer.published_at.as_deref(), Some("2026-12-20T10:00:00Z"));
-        assert_eq!(newer.channel, UpdateChannel::Stable);
-        assert_eq!(newer.release_tag.as_deref(), Some("0.5.7"));
         assert_eq!(
-            newer.release_url.as_deref(),
-            Some("https://github.com/Dreaminko/VRCS/releases/tag/0.5.7")
-        );
-
-        let empty_notes = evaluate_manifest_update(
-            &current,
-            UpdateChannel::Stable,
-            ReleaseManifest {
-                version: "0.5.8".into(),
-                notes: Some("   ".into()),
-                pub_date: Some(" ".into()),
-            },
-        )
-        .unwrap()
-        .expect("newer release with blank metadata should still be reported");
-        assert_eq!(empty_notes.notes, None);
-        assert_eq!(empty_notes.published_at, None);
-
-        for skip_version in ["0.5.6", "0.5.5", "0.5.7-nightly.20261220", "0.5.7-beta.1"] {
-            assert!(
-                evaluate_manifest_update(
-                    &current,
-                    UpdateChannel::Stable,
-                    ReleaseManifest {
-                        version: skip_version.into(),
-                        notes: None,
-                        pub_date: None,
-                    },
-                )
-                .unwrap()
-                .is_none(),
-                "expected {skip_version} to be ignored on stable channel"
-            );
-        }
-
-        assert_eq!(
-            evaluate_manifest_update(
-                &current,
-                UpdateChannel::Stable,
-                ReleaseManifest {
-                    version: "not-a-semver".into(),
-                    notes: None,
-                    pub_date: None,
-                },
-            )
-            .err(),
-            Some(UpdateError::CheckFailed(UpdateChannel::Stable))
+            macos_app_bundle_root(Path::new("/usr/local/bin/vrcs-desktop")),
+            None
         );
     }
 

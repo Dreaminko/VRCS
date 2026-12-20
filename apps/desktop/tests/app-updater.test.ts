@@ -30,16 +30,19 @@ test("classifies macOS, development, and unconfigured build update states accura
     arch: "aarch64",
     packageChannel: "app" as const,
     updaterAvailable: true,
-    canInstall: false,
+    canInstall: true,
   };
   assert.equal(isDevelopmentBuild(macosApp), false);
   assert.equal(resolveUpdateStatusKey("idle", macosApp, null), "updates.status.ready");
   assert.equal(resolveUpdateStatusKey("upToDate", macosApp, null), "updates.status.upToDate");
   assert.equal(resolveUpdateStatusKey("available", macosApp, null), "updates.status.available");
-  assert.equal(resolveManualUpdatesKey(macosApp), "platform.manual_updates_macos");
+  assert.equal(resolveManualUpdatesKey(macosApp), null);
+
+  const macosReadOnlyApp = { ...macosApp, canInstall: false };
+  assert.equal(resolveManualUpdatesKey(macosReadOnlyApp), "platform.manual_updates_macos");
 
   for (const channel of ["dmg", "translocated"] as const) {
-    const info = { ...macosApp, packageChannel: channel };
+    const info = { ...macosApp, packageChannel: channel, canInstall: false };
     assert.equal(isDevelopmentBuild(info), false);
     assert.equal(resolveUpdateStatusKey("idle", info, null), "updates.status.ready");
     assert.equal(resolveManualUpdatesKey(info), "platform.manual_updates_macos");

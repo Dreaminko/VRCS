@@ -27,7 +27,7 @@
       "window_stacking_unavailable": "目前工作階段無法保證視窗全域置頂，懸浮字幕將使用一般視窗。",
       "shortcuts_unavailable": "目前工作階段不支援系統全域快速鍵，請使用應用程式內的按鈕。",
       "manual_updates": "此組建不使用應用程式內更新，請透過套件管理器或下載新安裝套件升級。",
-      "manual_updates_macos": "此 macOS 版本支援檢查更新，但不支援應用程式內自動安裝。請前往 GitHub 發布頁面下載新版 .dmg 覆蓋安裝。",
+      "manual_updates_macos": "目前 macOS 安裝位置不支援應用程式內自動安裝（例如直接從 DMG 或唯讀目錄執行）。請將 VRCS.app 移至「應用程式」目錄，或前往 GitHub 下載新版 .dmg。",
       "capture_unavailable": "目前平台無法使用所選擷取來源，已儲存的設定會保留。"
     },
     "wristReader": {

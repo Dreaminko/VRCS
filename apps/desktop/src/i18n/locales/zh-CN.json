@@ -27,7 +27,7 @@
       "window_stacking_unavailable": "当前会话无法保证窗口全局置顶，悬浮字幕将使用普通窗口。",
       "shortcuts_unavailable": "当前会话不支持系统全局快捷键，请使用应用内按钮。",
       "manual_updates": "此构建不使用应用内更新，请通过包管理器或下载新安装包升级。",
-      "manual_updates_macos": "此 macOS 构建支持检查更新，但不支持应用内自动安装。请前往 GitHub 发布页面下载新版 .dmg 覆盖安装。",
+      "manual_updates_macos": "当前 macOS 安装位置不支持应用内自动安装（例如直接从 DMG 或只读目录运行）。请将 VRCS.app 移至「应用程序」目录，或前往 GitHub 下载新版 .dmg。",
       "capture_unavailable": "当前平台无法使用所选采集源，已保存的设置会保留。"
     },
     "wristReader": {

@@ -15,6 +15,7 @@ export const releaseTargets = [
     { os: "linux", arch, channel: "appimage", suffix: `linux-${arch}.AppImage`, targets: [`linux-${arch}-standard`] },
   ]),
   { os: "macos", arch: "aarch64", channel: "dmg", suffix: "macos-arm64.dmg", targets: [] },
+  { os: "macos", arch: "aarch64", channel: "app", suffix: "macos-arm64.app.tar.gz", targets: ["macos-aarch64-standard"] },
 ];
 const digest = (data) => createHash("sha256").update(data).digest("hex");
 function requireVersion(version) {
@@ -164,6 +165,17 @@ export function validatePackage(path, target, options = {}) {
       });
       validateExtractedLinuxTree(directory, target.arch, "Rpm");
     } finally { if (!options.extractTo) rmSync(directory, { recursive: true, force: true }); }
+  } else if (target.channel === "app") {
+    const header = readHead(packagePath, 2);
+    if (header.length < 2 || header[0] !== 0x1f || header[1] !== 0x8b) {
+      throw new Error("Expected a gzip-compressed macOS app updater archive");
+    }
+    const directory = mkdtempSync(join(tmpdir(), "vrcs-macos-app-"));
+    try {
+      const binaryRel = "VRCS.app/Contents/MacOS/VRCS";
+      execFileSync("tar", ["-xzf", packagePath, "-C", directory, binaryRel], { stdio: "pipe" });
+      validateMachOArchitectureFile(join(directory, binaryRel), target.arch);
+    } finally { rmSync(directory, { recursive: true, force: true }); }
   } else if (target.channel === "dmg") {
     if (size < 512) throw new Error("Expected a valid Apple UDIF DMG package");
     const trailer = readHead(packagePath, 512, size - 512);

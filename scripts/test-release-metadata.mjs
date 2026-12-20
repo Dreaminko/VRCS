@@ -114,6 +114,13 @@ function packageFixture(root, target) {
     buildRpmFixture(root, target.arch, artifact);
   } else if (target.channel === "appimage") writeFileSync(artifact, appimage(root, target.arch));
   else if (target.channel === "dmg") writeFileSync(artifact, dmgFixture());
+  else if (target.channel === "app") {
+    const appDir = join(root, `macos-app-${target.arch}`);
+    const binDir = join(appDir, "VRCS.app/Contents/MacOS");
+    mkdirSync(binDir, { recursive: true });
+    writeFileSync(join(binDir, "VRCS"), machO64(target.arch), { mode: 0o755 });
+    execFileSync("tar", ["-czf", artifact, "-C", appDir, "VRCS.app"], { stdio: "pipe" });
+  }
   else {
     const data = Buffer.alloc(128);
     data.write("MZ");
@@ -149,7 +156,7 @@ const linux = process.platform === "linux";
 test("all published architectures aggregate cleanly with Windows and Linux standard targets", { skip: !linux }, (t) => {
   const root = complete(t);
   const latest = JSON.parse(readFileSync(aggregateRelease({ root, version, publicKey: encodedKey }), "utf8"));
-  assert.deepEqual(Object.keys(latest.platforms).sort(), ["windows-x86_64-standard", "linux-x86_64-standard"].sort());
+  assert.deepEqual(Object.keys(latest.platforms).sort(), ["windows-x86_64-standard", "linux-x86_64-standard", "macos-aarch64-standard"].sort());
   for (const arch of ["x86_64"]) assert.ok(latest.platforms[`linux-${arch}-standard`].url.endsWith(`linux-${arch}.AppImage`));
 });
 test("missing architecture never produces partial latest.json", { skip: !linux }, (t) => {
@@ -270,6 +277,7 @@ test("publishAssetNames lists only the installers, SHA256SUMS.txt, and latest.js
     `VRCS-${version}-linux-x86_64.rpm`,
     `VRCS-${version}-linux-x86_64.AppImage`,
     `VRCS-${version}-macos-arm64.dmg`,
+    `VRCS-${version}-macos-arm64.app.tar.gz`,
     "SHA256SUMS.txt",
     "latest.json",
   ]);
@@ -304,6 +312,21 @@ test("validatePackage checks Apple UDIF DMG trailers and writes unsigned macOS m
   const badMagic = join(root, "bad-magic.dmg");
   writeFileSync(badMagic, Buffer.alloc(512));
   assert.throws(() => validatePackage(badMagic, target), /UDIF DMG/);
+
+  const appTarget = releaseTargets.find((item) => item.os === "macos" && item.channel === "app");
+  const appArtifact = packageFixture(root, appTarget);
+  assert.doesNotThrow(() => validatePackage(appArtifact, appTarget));
+
+  const wrongAppDir = join(root, "macos-app-wrong");
+  mkdirSync(join(wrongAppDir, "VRCS.app/Contents/MacOS"), { recursive: true });
+  writeFileSync(join(wrongAppDir, "VRCS.app/Contents/MacOS/VRCS"), machO64("x86_64"), { mode: 0o755 });
+  const wrongAppArchive = join(root, "wrong-arch.app.tar.gz");
+  execFileSync("tar", ["-czf", wrongAppArchive, "-C", wrongAppDir, "VRCS.app"], { stdio: "pipe" });
+  assert.throws(() => validatePackage(wrongAppArchive, appTarget), /Mach-O/);
+
+  const notGzip = join(root, "not-gzip.app.tar.gz");
+  writeFileSync(notGzip, Buffer.from("not a gzip archive"));
+  assert.throws(() => validatePackage(notGzip, appTarget), /gzip/);
 });
 
 test("stagePublishAssets isolates publishable files and rejects overlapping or incomplete directories", (t) => {
