@@ -390,7 +390,9 @@ pub(super) async fn profile_delete(
             } else {
                 let mut recovery_errors = Vec::new();
                 #[cfg(not(target_os = "linux"))]
-                if let Err(recovery) = restore_credential(&profile, previous_credential).await {
+                if let Err(recovery) =
+                    lifecycle::restore_credential(&profile, previous_credential).await
+                {
                     recovery_errors.push(format!("credential rollback failed: {recovery}"));
                 }
                 if let Err(recovery) = Box::pin(commit_profile_config(&state, current)).await {
