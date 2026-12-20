@@ -66,6 +66,7 @@
 - 上述兩項功能共用實驗性的 **VRChat 網路擷取** 後端。
 - **Windows**：須以系統管理員身分執行 VRCS、選擇實際分頁檔案所在磁碟機，並關閉系統記憶體壓縮（變更後須重新啟動電腦）。
 - **Linux（`x86_64`）**：須透過系統套件安裝（`.deb`、`.rpm` 或 AUR `vrcs-bin`，提供 `/usr/bin/vrcs-desktop` 與 polkit 原則），確保圖形工作階段中正執行 polkit 認證代理，並安裝系統 Opus 函式庫（`libopus0` / `opus`）。AppImage 不包含系統二進位檔與原則檔案，請改用系統套件或參考 [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) 手動設定。
+- **macOS（`aarch64`）**：啟動網路擷取時會透過 `/usr/bin/osascript` 顯示系統管理員授權提示，以啟動工作階段層級的特權助手。
 - 啟用前請先閱讀應用程式內的服務條款、隱私與帳號風險說明。
 
 </details>

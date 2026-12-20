@@ -66,6 +66,7 @@
 - 上記 2 機能は実験的な **VRChat ネットワークキャプチャ** バックエンドを共有しています。
 - **Windows**：管理者権限での実行、ページファイルのあるドライブの選択、Windows メモリ圧縮の無効化（設定後に再起動が必要）が求められます。
 - **Linux（`x86_64`）**：システムパッケージ（`.deb`、`.rpm`、AUR `vrcs-bin` など、`/usr/bin/vrcs-desktop` と polkit ポリシーを含むもの）の導入、グラフィカルセッション内の polkit 認証エージェント、システム Opus（`libopus0` / `opus`）が必要です。AppImage には含まれないため、システムパッケージを使うか [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) を参照してください。
+- **macOS（`aarch64`）**：ネットワークキャプチャの開始時に `/usr/bin/osascript` 経由で管理者認証プロンプトが表示され、セッションスコープの特権ヘルパーが起動されます。
 - 有効化する前に、アプリ内の利用規約・プライバシー・アカウントリスクに関する案内をご確認ください。
 
 </details>
