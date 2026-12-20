@@ -2,42 +2,47 @@ import { visibleSettingsCategories } from "../settings/feature-availability.ts";
 import type { FeatureSettings } from "../settings/types";
 import type { QuickActionItem, SettingsSearchTarget } from "./types";
 
-const SETTINGS_TARGETS: SettingsSearchTarget[] = [
+export const SETTINGS_TARGETS: SettingsSearchTarget[] = [
   // Top-level categories (shown when query is empty, also searchable by name)
   {
     id: "cat-system",
     category: "system",
     titleKey: "settings.categories.system",
     pathKeys: ["settings.categories.system"],
-    keywords: ["system", "general", "系统", "常规"],
+    keywordsKey: "globalSearch.settingsKeywords.cat-system",
+    keywords: [],
   },
   {
     id: "cat-audio",
     category: "audio",
     titleKey: "settings.categories.audio",
     pathKeys: ["settings.categories.audio"],
-    keywords: ["audio", "capture", "音频", "采集"],
+    keywordsKey: "globalSearch.settingsKeywords.cat-audio",
+    keywords: [],
   },
   {
     id: "cat-recognition",
     category: "recognition",
     titleKey: "settings.categories.recognition",
     pathKeys: ["settings.categories.recognition"],
-    keywords: ["asr", "recognition", "speech", "语音识别", "识别"],
+    keywordsKey: "globalSearch.settingsKeywords.cat-recognition",
+    keywords: ["asr"],
   },
   {
     id: "cat-translation",
     category: "translation",
     titleKey: "settings.categories.translation",
     pathKeys: ["settings.categories.translation"],
-    keywords: ["translation", "translate", "翻译"],
+    keywordsKey: "globalSearch.settingsKeywords.cat-translation",
+    keywords: [],
   },
   {
     id: "cat-vr-overlay",
     category: "vr_overlay",
     titleKey: "settings.vrOverlay.title",
     pathKeys: ["settings.categories.vrOverlay"],
-    keywords: ["vr", "overlay", "steamvr", "openxr", "openvr", "头显"],
+    keywordsKey: "globalSearch.settingsKeywords.cat-vr-overlay",
+    keywords: ["vr", "overlay", "steamvr", "openxr", "openvr"],
     feature: "vr_overlay",
   },
   {
@@ -45,7 +50,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     category: "vision",
     titleKey: "settings.categories.vision",
     pathKeys: ["settings.categories.vision"],
-    keywords: ["vision", "ocr", "visual", "视觉"],
+    keywordsKey: "globalSearch.settingsKeywords.cat-vision",
+    keywords: ["ocr"],
     feature: "ocr",
     secondaryFeature: "visual_question_answering",
   },
@@ -54,7 +60,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     category: "glossary",
     titleKey: "settings.categories.glossary",
     pathKeys: ["settings.categories.glossary"],
-    keywords: ["glossary", "terminology", "术语表"],
+    keywordsKey: "globalSearch.settingsKeywords.cat-glossary",
+    keywords: [],
     feature: "glossary",
   },
   {
@@ -63,14 +70,16 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     apiTab: "models",
     titleKey: "settings.categories.api",
     pathKeys: ["settings.categories.api"],
-    keywords: ["api", "model", "模型", "接口"],
+    keywordsKey: "globalSearch.settingsKeywords.cat-api",
+    keywords: ["api"],
   },
   {
     id: "cat-learning",
     category: "learning",
     titleKey: "settings.learning.title",
     pathKeys: ["settings.categories.learning"],
-    keywords: ["learning", "study", "学习"],
+    keywordsKey: "globalSearch.settingsKeywords.cat-learning",
+    keywords: [],
     feature: "learning",
   },
   {
@@ -78,14 +87,16 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     category: "connections",
     titleKey: "settings.connections.title",
     pathKeys: ["settings.categories.connections"],
-    keywords: ["connection", "vrchat", "integration", "连接", "集成"],
+    keywordsKey: "globalSearch.settingsKeywords.cat-connections",
+    keywords: ["vrchat"],
   },
   {
     id: "cat-about",
     category: "about",
     titleKey: "settings.categories.about",
     pathKeys: ["settings.categories.about"],
-    keywords: ["about", "version", "license", "github", "关于", "版本"],
+    keywordsKey: "globalSearch.settingsKeywords.cat-about",
+    keywords: ["github"],
   },
 
   // Vision & OCR
@@ -95,7 +106,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.ocr.enable",
     pathKeys: ["settings.categories.vision", "settings.vrOcr.title"],
     detail: true,
-    keywords: ["ocr", "text recognition", "pp-ocr", "文字识别"],
+    keywordsKey: "globalSearch.settingsKeywords.ocr-enable",
+    keywords: ["ocr", "pp-ocr"],
     feature: "ocr",
   },
   {
@@ -105,7 +117,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     pathKeys: ["settings.categories.vision", "settings.vrOcr.title"],
     descriptionKey: "settings.vrOcr.useVisionModelDescription",
     detail: true,
-    keywords: ["ocr", "vision model", "llm", "multimodal", "视觉模型", "多模态"],
+    keywordsKey: "globalSearch.settingsKeywords.ocr-use-vision-model",
+    keywords: ["ocr", "llm"],
     feature: "ocr",
   },
   {
@@ -114,7 +127,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.vrOcr.visionModel",
     pathKeys: ["settings.categories.vision", "settings.vrOcr.title"],
     detail: true,
-    keywords: ["ocr", "vision model", "视觉识别模型", "视觉模型"],
+    keywordsKey: "globalSearch.settingsKeywords.ocr-vision-model",
+    keywords: ["ocr"],
     feature: "ocr",
   },
   {
@@ -123,7 +137,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.vrOcr.device",
     pathKeys: ["settings.categories.vision", "settings.vrOcr.title"],
     detail: true,
-    keywords: ["ocr", "directml", "cpu", "gpu", "设备", "加速"],
+    keywordsKey: "globalSearch.settingsKeywords.ocr-device",
+    keywords: ["ocr", "directml", "cpu", "gpu"],
     feature: "ocr",
   },
   {
@@ -132,7 +147,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.vrOcr.keepLoaded",
     pathKeys: ["settings.categories.vision", "settings.vrOcr.title"],
     detail: true,
-    keywords: ["ocr", "memory", "keep loaded", "内存", "常驻"],
+    keywordsKey: "globalSearch.settingsKeywords.ocr-keep-loaded",
+    keywords: ["ocr"],
     feature: "ocr",
   },
   {
@@ -141,7 +157,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.ocr.shortcut",
     pathKeys: ["settings.categories.vision", "settings.vrOcr.title", "settings.ocr.desktop"],
     detail: true,
-    keywords: ["ocr", "shortcut", "hotkey", "screenshot", "快捷键", "截图"],
+    keywordsKey: "globalSearch.settingsKeywords.ocr-shortcut",
+    keywords: ["ocr"],
     feature: "ocr",
   },
   {
@@ -150,7 +167,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.vrOcr.targetLanguages",
     pathKeys: ["settings.categories.vision", "settings.vrOcr.title"],
     detail: true,
-    keywords: ["ocr", "translation", "language", "目标语言", "翻译语言"],
+    keywordsKey: "globalSearch.settingsKeywords.ocr-target-languages",
+    keywords: ["ocr"],
     feature: "ocr",
   },
   {
@@ -159,7 +177,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.vrOcr.enable",
     pathKeys: ["settings.categories.vision", "settings.vrOcr.title", "settings.ocr.vr"],
     detail: true,
-    keywords: ["vr ocr", "headset", "头显"],
+    keywordsKey: "globalSearch.settingsKeywords.ocr-vr-enable",
+    keywords: ["vr", "ocr"],
     feature: "ocr",
   },
   {
@@ -168,7 +187,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.vrOcr.gesture",
     pathKeys: ["settings.categories.vision", "settings.vrOcr.title", "settings.ocr.vr"],
     detail: true,
-    keywords: ["vr ocr", "gesture", "grip", "手势", "握持"],
+    keywordsKey: "globalSearch.settingsKeywords.ocr-vr-gesture",
+    keywords: ["vr", "ocr"],
     feature: "ocr",
   },
   {
@@ -178,7 +198,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     pathKeys: ["settings.categories.vision", "settings.vision.title"],
     descriptionKey: "settings.vision.description",
     detail: true,
-    keywords: ["vision", "vqa", "visual qa", "视觉问答"],
+    keywordsKey: "globalSearch.settingsKeywords.vision-enable",
+    keywords: ["vqa"],
     feature: "visual_question_answering",
   },
   {
@@ -187,7 +208,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.vision.desktopShortcut",
     pathKeys: ["settings.categories.vision", "settings.vision.title", "settings.vision.desktopTitle"],
     detail: true,
-    keywords: ["vision", "vqa", "shortcut", "screenshot", "视觉问答", "快捷键"],
+    keywordsKey: "globalSearch.settingsKeywords.vision-shortcut",
+    keywords: ["vqa"],
     feature: "visual_question_answering",
   },
   {
@@ -196,7 +218,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.vision.model",
     pathKeys: ["settings.categories.vision", "settings.vision.title"],
     detail: true,
-    keywords: ["vision", "vqa", "vision model", "视觉问答", "视觉模型"],
+    keywordsKey: "globalSearch.settingsKeywords.vision-model",
+    keywords: ["vqa"],
     feature: "visual_question_answering",
   },
   {
@@ -205,7 +228,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.vision.answerLanguage",
     pathKeys: ["settings.categories.vision", "settings.vision.title"],
     detail: true,
-    keywords: ["vision", "vqa", "answer language", "回答语言"],
+    keywordsKey: "globalSearch.settingsKeywords.vision-answer-language",
+    keywords: ["vqa"],
     feature: "visual_question_answering",
   },
   {
@@ -214,7 +238,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.vision.systemPrompt",
     pathKeys: ["settings.categories.vision", "settings.vision.title"],
     detail: true,
-    keywords: ["vision", "prompt", "提示词"],
+    keywordsKey: "globalSearch.settingsKeywords.vision-system-prompt",
+    keywords: [],
     feature: "visual_question_answering",
   },
 
@@ -226,7 +251,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.modelAssignments.textDefault",
     pathKeys: ["settings.categories.api", "settings.modelAssignments.models"],
     detail: true,
-    keywords: ["default", "text model", "llm", "默认文本模型"],
+    keywordsKey: "globalSearch.settingsKeywords.api-text-default",
+    keywords: ["llm"],
   },
   {
     id: "api-translation-default",
@@ -235,7 +261,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.modelAssignments.translationDefault",
     pathKeys: ["settings.categories.api", "settings.modelAssignments.models"],
     detail: true,
-    keywords: ["default", "translation model", "默认翻译模型"],
+    keywordsKey: "globalSearch.settingsKeywords.api-translation-default",
+    keywords: [],
   },
   {
     id: "api-vision-default",
@@ -244,7 +271,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.modelAssignments.visionDefault",
     pathKeys: ["settings.categories.api", "settings.modelAssignments.models"],
     detail: true,
-    keywords: ["default", "vision model", "multimodal", "默认视觉模型", "视觉模型"],
+    keywordsKey: "globalSearch.settingsKeywords.api-vision-default",
+    keywords: [],
   },
   {
     id: "api-task-translation",
@@ -253,7 +281,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.modelAssignments.translation",
     pathKeys: ["settings.categories.api", "settings.modelAssignments.models", "settings.modelAssignments.tasks"],
     detail: true,
-    keywords: ["subtitle translation", "model", "字幕翻译模型"],
+    keywordsKey: "globalSearch.settingsKeywords.api-task-translation",
+    keywords: [],
   },
   {
     id: "api-task-ocr-vision",
@@ -262,7 +291,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.modelAssignments.ocrVision",
     pathKeys: ["settings.categories.api", "settings.modelAssignments.models", "settings.modelAssignments.tasks"],
     detail: true,
-    keywords: ["ocr", "vision", "model", "ocr 视觉识别", "视觉模型"],
+    keywordsKey: "globalSearch.settingsKeywords.api-task-ocr-vision",
+    keywords: ["ocr"],
     feature: "ocr",
   },
   {
@@ -272,7 +302,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.modelAssignments.ocrTranslation",
     pathKeys: ["settings.categories.api", "settings.modelAssignments.models", "settings.modelAssignments.tasks"],
     detail: true,
-    keywords: ["ocr", "translation", "ocr 翻译"],
+    keywordsKey: "globalSearch.settingsKeywords.api-task-ocr-translation",
+    keywords: ["ocr"],
     feature: "ocr",
   },
   {
@@ -282,7 +313,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.modelAssignments.visionQuestions",
     pathKeys: ["settings.categories.api", "settings.modelAssignments.models", "settings.modelAssignments.tasks"],
     detail: true,
-    keywords: ["vision", "vqa", "model", "视觉问答", "视觉模型"],
+    keywordsKey: "globalSearch.settingsKeywords.api-task-vision-qa",
+    keywords: ["vqa"],
     feature: "visual_question_answering",
   },
   {
@@ -292,7 +324,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.modelAssignments.learningAi",
     pathKeys: ["settings.categories.api", "settings.modelAssignments.models", "settings.modelAssignments.tasks"],
     detail: true,
-    keywords: ["learning", "ai", "analysis", "学习 ai"],
+    keywordsKey: "globalSearch.settingsKeywords.api-task-learning-ai",
+    keywords: ["ai"],
     feature: "learning",
   },
   {
@@ -302,7 +335,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.modelAssignments.conversationTitles",
     pathKeys: ["settings.categories.api", "settings.modelAssignments.models", "settings.modelAssignments.tasks"],
     detail: true,
-    keywords: ["title", "summary", "对话标题"],
+    keywordsKey: "globalSearch.settingsKeywords.api-task-titles",
+    keywords: [],
   },
   {
     id: "api-local-gpu",
@@ -311,7 +345,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.localGpu.defaultDevice",
     pathKeys: ["settings.categories.api", "settings.recognition.localModels", "settings.localGpu.title"],
     detail: true,
-    keywords: ["gpu", "vulkan", "cuda", "device", "显卡", "本地推理"],
+    keywordsKey: "globalSearch.settingsKeywords.api-local-gpu",
+    keywords: ["gpu", "vulkan", "cuda"],
   },
   {
     id: "api-local-dir",
@@ -320,7 +355,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.modelAssignments.globalModelDirectory",
     pathKeys: ["settings.categories.api", "settings.recognition.localModels"],
     detail: true,
-    keywords: ["model directory", "path", "folder", "模型目录"],
+    keywordsKey: "globalSearch.settingsKeywords.api-local-dir",
+    keywords: [],
   },
   {
     id: "api-local-qwen",
@@ -329,7 +365,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.recognition.qwenModels",
     pathKeys: ["settings.categories.api", "settings.recognition.localModels"],
     detail: true,
-    keywords: ["qwen", "asr", "local", "runtime", "下载", "本地识别"],
+    keywordsKey: "globalSearch.settingsKeywords.api-local-qwen",
+    keywords: ["qwen", "asr"],
   },
   {
     id: "api-local-plamo",
@@ -338,7 +375,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.translation.localTranslation",
     pathKeys: ["settings.categories.api", "settings.recognition.localModels"],
     detail: true,
-    keywords: ["plamo", "local translation", "本地翻译"],
+    keywordsKey: "globalSearch.settingsKeywords.api-local-plamo",
+    keywords: ["plamo"],
   },
   {
     id: "api-local-gguf",
@@ -347,7 +385,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.localLlama.title",
     pathKeys: ["settings.categories.api", "settings.recognition.localModels"],
     detail: true,
-    keywords: ["gguf", "llama", "mmproj", "custom", "本地模型", "自定义模型"],
+    keywordsKey: "globalSearch.settingsKeywords.api-local-gguf",
+    keywords: ["gguf", "llama", "mmproj"],
   },
   {
     id: "api-profiles",
@@ -356,7 +395,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.modelAssignments.profiles",
     pathKeys: ["settings.categories.api"],
     detail: true,
-    keywords: ["api", "profile", "key", "provider", "openai", "gemini", "deepseek", "接口", "密钥"],
+    keywordsKey: "globalSearch.settingsKeywords.api-profiles",
+    keywords: ["api", "openai", "gemini", "deepseek"],
   },
 
   // System
@@ -366,7 +406,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.system.language",
     pathKeys: ["settings.categories.system", "settings.system.general"],
     detail: true,
-    keywords: ["ui language", "locale", "界面语言", "中文", "english", "日本語"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-language",
+    keywords: ["english", "日本語"],
   },
   {
     id: "sys-theme",
@@ -374,7 +415,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.system.theme",
     pathKeys: ["settings.categories.system", "settings.system.general"],
     detail: true,
-    keywords: ["theme", "dark", "light", "appearance", "主题", "深色", "浅色"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-theme",
+    keywords: [],
   },
   {
     id: "sys-font",
@@ -382,7 +424,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.system.font",
     pathKeys: ["settings.categories.system", "settings.system.general"],
     detail: true,
-    keywords: ["font", "typeface", "custom font", "字体", "自定义字体", "字體", "フォント"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-font",
+    keywords: [],
   },
   {
     id: "sys-time-format",
@@ -390,7 +433,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.system.timeFormat",
     pathKeys: ["settings.categories.system", "settings.system.general"],
     detail: true,
-    keywords: ["time", "12h", "24h", "时间格式"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-time-format",
+    keywords: ["12h", "24h"],
   },
   {
     id: "sys-scale",
@@ -398,7 +442,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.system.interfaceScale",
     pathKeys: ["settings.categories.system", "settings.system.general"],
     detail: true,
-    keywords: ["scale", "zoom", "size", "font", "界面大小", "缩放"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-scale",
+    keywords: [],
   },
   {
     id: "sys-reduce-motion",
@@ -406,7 +451,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.system.reduceMotion",
     pathKeys: ["settings.categories.system", "settings.system.general"],
     detail: true,
-    keywords: ["motion", "animation", "减少动态效果", "动画"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-reduce-motion",
+    keywords: [],
   },
   {
     id: "sys-compact-lock",
@@ -414,7 +460,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.system.compactLockShortcut",
     pathKeys: ["settings.categories.system", "settings.system.general"],
     detail: true,
-    keywords: ["compact", "lock", "shortcut", "floating", "悬浮字幕", "锁定快捷键"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-compact-lock",
+    keywords: [],
   },
   {
     id: "sys-start-behavior",
@@ -422,7 +469,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.system.transcriptionStartBehavior",
     pathKeys: ["settings.categories.system", "settings.conversationTitles.title"],
     detail: true,
-    keywords: ["conversation", "start", "new conversation", "开始转录", "新对话"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-start-behavior",
+    keywords: [],
   },
   {
     id: "sys-auto-title",
@@ -430,7 +478,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.conversationTitles.autoGenerate",
     pathKeys: ["settings.categories.system", "settings.conversationTitles.title"],
     detail: true,
-    keywords: ["summary title", "auto title", "自动生成对话标题", "摘要标题"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-auto-title",
+    keywords: [],
   },
   {
     id: "sys-auto-summary",
@@ -438,7 +487,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.conversationTitles.autoGenerateSummary",
     pathKeys: ["settings.categories.system", "settings.conversationTitles.title"],
     detail: true,
-    keywords: ["conversation summary", "auto summary", "自动生成对话总结", "会话总结"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-auto-summary",
+    keywords: [],
   },
   {
     id: "sys-include-player-names",
@@ -446,7 +496,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.conversationTitles.includePlayerNames",
     pathKeys: ["settings.categories.system", "settings.conversationTitles.title"],
     detail: true,
-    keywords: ["player names", "summary privacy", "玩家名称", "对话总结"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-include-player-names",
+    keywords: [],
   },
   {
     id: "sys-storage-quota",
@@ -454,7 +505,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.storage.quota",
     pathKeys: ["settings.categories.system", "settings.storage.title"],
     detail: true,
-    keywords: ["storage", "quota", "database", "history limit", "空间上限", "数据库"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-storage-quota",
+    keywords: [],
   },
   {
     id: "sys-clear-history",
@@ -462,7 +514,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.storage.clearHistory",
     pathKeys: ["settings.categories.system", "settings.storage.title"],
     detail: true,
-    keywords: ["clear", "delete", "history", "清空历史", "字幕记录"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-clear-history",
+    keywords: [],
   },
   {
     id: "sys-autostart",
@@ -470,7 +523,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.system.launchAtStartup",
     pathKeys: ["settings.categories.system"],
     detail: true,
-    keywords: ["autostart", "boot", "startup", "开机自启"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-autostart",
+    keywords: [],
   },
   {
     id: "sys-tray",
@@ -478,7 +532,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.system.minimizeToTray",
     pathKeys: ["settings.categories.system"],
     detail: true,
-    keywords: ["tray", "minimize", "系统托盘"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-tray",
+    keywords: [],
   },
   {
     id: "sys-admin",
@@ -486,7 +541,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.system.runAsAdministrator",
     pathKeys: ["settings.categories.system"],
     detail: true,
-    keywords: ["admin", "administrator", "管理员"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-admin",
+    keywords: [],
   },
   {
     id: "sys-downloads",
@@ -494,7 +550,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.downloads.source",
     pathKeys: ["settings.categories.system"],
     detail: true,
-    keywords: ["download", "mirror", "official", "下载源", "镜像"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-downloads",
+    keywords: [],
   },
   {
     id: "sys-features",
@@ -502,7 +559,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.features.title",
     pathKeys: ["settings.categories.system"],
     detail: true,
-    keywords: ["features", "preset", "module", "功能预设", "开关"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-features",
+    keywords: [],
   },
   {
     id: "sys-onboarding",
@@ -510,7 +568,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.system.runOnboarding",
     pathKeys: ["settings.categories.system"],
     detail: true,
-    keywords: ["onboarding", "guide", "wizard", "首次使用指南", "引导"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-onboarding",
+    keywords: [],
   },
   {
     id: "sys-debug-export",
@@ -518,7 +577,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.debug.export",
     pathKeys: ["settings.categories.system", "settings.debug.title"],
     detail: true,
-    keywords: ["debug", "log", "error report", "导出错误报告", "日志"],
+    keywordsKey: "globalSearch.settingsKeywords.sys-debug-export",
+    keywords: [],
   },
 
   // Capture / Audio
@@ -528,7 +588,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.audio.otherVoice",
     pathKeys: ["settings.categories.audio"],
     detail: true,
-    keywords: ["speaker", "loopback", "output device", "system audio", "对方语音", "系统输出"],
+    keywordsKey: "globalSearch.settingsKeywords.audio-other-voice",
+    keywords: [],
   },
   {
     id: "audio-own-voice",
@@ -536,7 +597,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.audio.ownVoice",
     pathKeys: ["settings.categories.audio"],
     detail: true,
-    keywords: ["microphone", "mic", "input device", "test", "麦克风"],
+    keywordsKey: "globalSearch.settingsKeywords.audio-own-voice",
+    keywords: [],
   },
   {
     id: "audio-mic-threshold",
@@ -544,7 +606,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.audio.triggerThreshold",
     pathKeys: ["settings.categories.audio", "settings.audio.ownVoice"],
     detail: true,
-    keywords: ["threshold", "gain", "sensitivity", "触发阈值", "音量"],
+    keywordsKey: "globalSearch.settingsKeywords.audio-mic-threshold",
+    keywords: [],
   },
   {
     id: "audio-network-capture",
@@ -552,7 +615,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.capture.networkTitle",
     pathKeys: ["settings.categories.audio"],
     detail: true,
-    keywords: ["vrchat", "network", "player audio", "per-player", "网络采集", "分玩家音轨"],
+    keywordsKey: "globalSearch.settingsKeywords.audio-network-capture",
+    keywords: ["vrchat"],
   },
 
   // Recognition
@@ -562,7 +626,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.recognition.source",
     pathKeys: ["settings.categories.recognition"],
     detail: true,
-    keywords: ["asr", "qwen", "cloud", "whisper", "fun-asr", "识别来源", "语音识别"],
+    keywordsKey: "globalSearch.settingsKeywords.rec-source",
+    keywords: ["asr", "qwen", "whisper", "fun-asr"],
   },
   {
     id: "rec-language",
@@ -570,7 +635,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.recognition.recognitionLanguage",
     pathKeys: ["settings.categories.recognition"],
     detail: true,
-    keywords: ["spoken language", "preferred", "识别语言", "说话语言"],
+    keywordsKey: "globalSearch.settingsKeywords.rec-language",
+    keywords: [],
   },
   {
     id: "rec-keep-loaded",
@@ -578,7 +644,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.recognition.qwenKeepLoaded",
     pathKeys: ["settings.categories.recognition"],
     detail: true,
-    keywords: ["qwen", "memory", "keep loaded", "保持加载"],
+    keywordsKey: "globalSearch.settingsKeywords.rec-keep-loaded",
+    keywords: ["qwen"],
   },
   {
     id: "rec-context",
@@ -586,7 +653,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.recognition.context",
     pathKeys: ["settings.categories.recognition"],
     detail: true,
-    keywords: ["context", "prompt", "识别上下文"],
+    keywordsKey: "globalSearch.settingsKeywords.rec-context",
+    keywords: [],
   },
 
   // Translation
@@ -596,7 +664,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.translation.mode",
     pathKeys: ["settings.categories.translation"],
     detail: true,
-    keywords: ["translation mode", "plamo", "llm", "deepl", "翻译模式"],
+    keywordsKey: "globalSearch.settingsKeywords.trans-mode",
+    keywords: ["plamo", "llm", "deepl"],
   },
   {
     id: "trans-target-other",
@@ -604,7 +673,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.translation.targetLanguageForOtherParty",
     pathKeys: ["settings.categories.translation", "settings.translation.targetLanguageSettings"],
     detail: true,
-    keywords: ["target language", "speaker", "翻译对方说话", "目标语言"],
+    keywordsKey: "globalSearch.settingsKeywords.trans-target-other",
+    keywords: [],
   },
   {
     id: "trans-target-self",
@@ -612,7 +682,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.translation.targetLanguageForSelf",
     pathKeys: ["settings.categories.translation", "settings.translation.targetLanguageSettings"],
     detail: true,
-    keywords: ["target language", "microphone", "chatbox", "翻译我的说话", "目标语言"],
+    keywordsKey: "globalSearch.settingsKeywords.trans-target-self",
+    keywords: ["chatbox"],
   },
 
   // VR Overlay
@@ -622,7 +693,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.vrOverlay.enable",
     pathKeys: ["settings.categories.vrOverlay"],
     detail: true,
-    keywords: ["vr", "overlay", "steamvr", "启用 vr overlay"],
+    keywordsKey: "globalSearch.settingsKeywords.vr-enable",
+    keywords: ["vr", "overlay", "steamvr"],
     feature: "vr_overlay",
   },
   {
@@ -631,7 +703,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.vrOverlay.enableHeadset",
     pathKeys: ["settings.categories.vrOverlay"],
     detail: true,
-    keywords: ["headset", "hmd", "subtitles", "头显字幕"],
+    keywordsKey: "globalSearch.settingsKeywords.vr-headset",
+    keywords: ["hmd"],
     feature: "vr_overlay",
   },
   {
@@ -640,7 +713,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.vrOverlay.enableWrist",
     pathKeys: ["settings.categories.vrOverlay"],
     detail: true,
-    keywords: ["wrist", "hand", "手腕对话"],
+    keywordsKey: "globalSearch.settingsKeywords.vr-wrist",
+    keywords: [],
     feature: "vr_overlay",
   },
   {
@@ -649,7 +723,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.vrOverlay.displaySeconds",
     pathKeys: ["settings.categories.vrOverlay"],
     detail: true,
-    keywords: ["duration", "fade", "显示时长"],
+    keywordsKey: "globalSearch.settingsKeywords.vr-display-seconds",
+    keywords: [],
     feature: "vr_overlay",
   },
 
@@ -660,7 +735,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.glossary.llmEnabled",
     pathKeys: ["settings.categories.glossary"],
     detail: true,
-    keywords: ["glossary", "llm", "translation", "术语表", "用于翻译"],
+    keywordsKey: "globalSearch.settingsKeywords.glossary-llm",
+    keywords: ["llm"],
     feature: "glossary",
   },
   {
@@ -669,7 +745,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.glossary.asrEnabled",
     pathKeys: ["settings.categories.glossary"],
     detail: true,
-    keywords: ["glossary", "asr", "recognition", "术语表", "用于语音识别"],
+    keywordsKey: "globalSearch.settingsKeywords.glossary-asr",
+    keywords: ["asr"],
     feature: "glossary",
   },
   {
@@ -678,7 +755,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.glossary.addSubscription",
     pathKeys: ["settings.categories.glossary", "settings.glossary.sourcesTitle"],
     detail: true,
-    keywords: ["subscription", "url", "import", "添加订阅", "术语表"],
+    keywordsKey: "globalSearch.settingsKeywords.glossary-sub",
+    keywords: ["url"],
     feature: "glossary",
   },
 
@@ -689,7 +767,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.dictionary.selectionLookup",
     pathKeys: ["settings.categories.learning", "settings.dictionary.title"],
     detail: true,
-    keywords: ["yomitan", "dictionary", "lookup", "划词查词", "词典"],
+    keywordsKey: "globalSearch.settingsKeywords.learning-selection-lookup",
+    keywords: ["yomitan"],
     feature: "learning",
   },
   {
@@ -698,7 +777,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.dictionary.importYomitan",
     pathKeys: ["settings.categories.learning", "settings.dictionary.title"],
     detail: true,
-    keywords: ["yomitan", "zip", "import", "导入词典"],
+    keywordsKey: "globalSearch.settingsKeywords.learning-import-dict",
+    keywords: ["yomitan", "zip"],
     feature: "learning",
   },
 
@@ -709,7 +789,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.osc.enable",
     pathKeys: ["settings.categories.connections", "settings.osc.title"],
     detail: true,
-    keywords: ["osc", "chatbox", "vrchat", "启用 osc"],
+    keywordsKey: "globalSearch.settingsKeywords.conn-osc",
+    keywords: ["osc", "chatbox", "vrchat"],
   },
   {
     id: "conn-osc-mute",
@@ -717,7 +798,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.osc.muteSync",
     pathKeys: ["settings.categories.connections", "settings.osc.title"],
     detail: true,
-    keywords: ["osc", "mute", "sync", "静音同步"],
+    keywordsKey: "globalSearch.settingsKeywords.conn-osc-mute",
+    keywords: ["osc"],
   },
   {
     id: "conn-osc-inbound",
@@ -725,7 +807,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.oscInbound.title",
     pathKeys: ["settings.categories.connections"],
     detail: true,
-    keywords: ["osc", "inbound", "relay", "third party", "中继", "第三方"],
+    keywordsKey: "globalSearch.settingsKeywords.conn-osc-inbound",
+    keywords: ["osc"],
   },
   {
     id: "conn-unitext",
@@ -733,7 +816,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.unitext.enable",
     pathKeys: ["settings.categories.connections", "settings.unitext.title"],
     detail: true,
-    keywords: ["unitext", "avatar", "prop"],
+    keywordsKey: "globalSearch.settingsKeywords.conn-unitext",
+    keywords: ["unitext"],
   },
   {
     id: "conn-anki",
@@ -741,7 +825,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.anki.enable",
     pathKeys: ["settings.categories.connections", "settings.anki.title"],
     detail: true,
-    keywords: ["anki", "ankiconnect", "flashcard", "启用 ankiconnect"],
+    keywordsKey: "globalSearch.settingsKeywords.conn-anki",
+    keywords: ["anki", "ankiconnect"],
     feature: "anki",
   },
   {
@@ -750,7 +835,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.anki.deck",
     pathKeys: ["settings.categories.connections", "settings.anki.title"],
     detail: true,
-    keywords: ["anki", "deck", "note type", "牌组"],
+    keywordsKey: "globalSearch.settingsKeywords.conn-anki-deck",
+    keywords: ["anki"],
     feature: "anki",
   },
   {
@@ -759,7 +845,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.vrcx.enabled",
     pathKeys: ["settings.categories.connections", "settings.vrcx.title"],
     detail: true,
-    keywords: ["vrcx", "world", "room", "成员", "世界"],
+    keywordsKey: "globalSearch.settingsKeywords.conn-vrcx",
+    keywords: ["vrcx"],
     feature: "vrcx",
   },
   {
@@ -768,7 +855,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.system.mcp.enabled",
     pathKeys: ["settings.categories.connections", "settings.system.mcp.title"],
     detail: true,
-    keywords: ["mcp", "stdio", "sse", "server", "token"],
+    keywordsKey: "globalSearch.settingsKeywords.conn-mcp",
+    keywords: ["mcp", "stdio", "sse"],
     feature: "mcp",
   },
   {
@@ -777,7 +865,8 @@ const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     titleKey: "settings.system.externalApi.title",
     pathKeys: ["settings.categories.connections"],
     detail: true,
-    keywords: ["external", "http", "api", "token", "外部接口"],
+    keywordsKey: "globalSearch.settingsKeywords.conn-external-api",
+    keywords: ["http", "api"],
     feature: "external_api",
   },
 ];
@@ -786,17 +875,20 @@ export const QUICK_ACTIONS: QuickActionItem[] = [
   {
     id: "newConversation",
     titleKey: "conversations.create",
-    keywords: ["new", "conversation", "session", "新建", "对话"],
+    keywordsKey: "globalSearch.quickActionKeywords.newConversation",
+    keywords: [],
   },
   {
     id: "toggleChatbox",
     titleKey: "navigation.chatbox",
-    keywords: ["chatbox", "osc", "send", "消息", "发送"],
+    keywordsKey: "globalSearch.quickActionKeywords.toggleChatbox",
+    keywords: ["chatbox", "osc"],
   },
   {
     id: "enterCompact",
     titleKey: "navigation.compact",
-    keywords: ["compact", "floating", "overlay", "悬浮", "紧凑"],
+    keywordsKey: "globalSearch.quickActionKeywords.enterCompact",
+    keywords: [],
   },
 ];
 
@@ -831,6 +923,32 @@ type IndexedSettingsTarget = {
 
 const indexedTargetsCache = new WeakMap<(key: string) => string, IndexedSettingsTarget[]>();
 
+function resolveLocalizedKeywords(keywordsKey: string | undefined, t: (key: string) => string): string[] {
+  if (!keywordsKey) return [];
+  const raw = t(keywordsKey);
+  if (!raw || raw === keywordsKey) return [];
+  const lowerKey = keywordsKey.toLocaleLowerCase();
+  return raw
+    .split(/[,，、]/)
+    .map((token) => token.trim().toLocaleLowerCase())
+    .filter((token) => token.length > 0 && token !== lowerKey);
+}
+
+function mergeKeywords(
+  item: { keywords: string[]; keywordsKey?: string },
+  t: (key: string) => string,
+): string[] {
+  const merged = new Set<string>();
+  for (const kw of item.keywords) {
+    const normalized = kw.trim().toLocaleLowerCase();
+    if (normalized) merged.add(normalized);
+  }
+  for (const kw of resolveLocalizedKeywords(item.keywordsKey, t)) {
+    merged.add(kw);
+  }
+  return [...merged];
+}
+
 function getIndexedTargets(t: (key: string) => string): IndexedSettingsTarget[] {
   let cached = indexedTargetsCache.get(t);
   if (!cached) {
@@ -838,7 +956,7 @@ function getIndexedTargets(t: (key: string) => string): IndexedSettingsTarget[] 
       const title = t(target.titleKey).toLocaleLowerCase();
       const path = target.pathKeys.map((key) => t(key)).join(" ").toLocaleLowerCase();
       const desc = target.descriptionKey ? t(target.descriptionKey).toLocaleLowerCase() : "";
-      const keywords = target.keywords.map((kw) => kw.toLocaleLowerCase());
+      const keywords = mergeKeywords(target, t);
       return {
         target,
         title,
@@ -913,7 +1031,8 @@ export function matchQuickActions(
   if (!needle) return QUICK_ACTIONS;
   return QUICK_ACTIONS.filter((item) => {
     const title = t(item.titleKey).toLocaleLowerCase();
+    const keywords = mergeKeywords(item, t);
     return title.includes(needle)
-      || item.keywords.some((kw) => kw.toLocaleLowerCase().includes(needle));
+      || keywords.some((kw) => kw.includes(needle));
   });
 }

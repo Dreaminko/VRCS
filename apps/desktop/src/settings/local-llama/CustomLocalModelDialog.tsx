@@ -34,11 +34,13 @@ export function CustomLocalModelDialog({
       open={open}
       label={t(form.editing ? "settings.localLlama.editTitle" : "settings.localLlama.importTitle")}
       saving={form.saving}
+      dirty={form.dirty}
       className="custom-llama-dialog"
       returnFocusRef={returnFocusRef}
       autoFocus
       onClose={onClose}
     >
+      {({ requestClose }) => (
       <form className="api-profile-editor custom-llama-dialog-form" onSubmit={(event) => void form.submit(event)}>
         <div className="api-profile-editor-heading">
           <strong>{t(form.editing ? "settings.localLlama.editTitle" : "settings.localLlama.importTitle")}</strong>
@@ -166,7 +168,7 @@ export function CustomLocalModelDialog({
         <div className="api-profile-editor-actions">
           <div />
           <div className="settings-inline-actions">
-            <button className="secondary-button" type="button" disabled={form.saving} onClick={onClose}>
+            <button className="secondary-button" type="button" disabled={form.saving} onClick={requestClose}>
               {t("common.cancel")}
             </button>
             <button className="primary-button" type="submit" disabled={form.saving || form.inspecting}>
@@ -176,6 +178,7 @@ export function CustomLocalModelDialog({
           </div>
         </div>
       </form>
+      )}
     </SettingsDialog>
   );
 }

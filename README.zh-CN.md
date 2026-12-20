@@ -27,7 +27,7 @@
 - **Windows（`x64`）**：从 [GitHub Releases](https://github.com/Dreaminko/VRCS/releases) 下载 `VRCS-<version>-windows-x64.exe`。需要 Windows 10 / 11 与 [Microsoft Visual C++ v14 Redistributable（x64）](https://aka.ms/vs/17/release/vc_redist.x64.exe)。
 - **Linux（`x86_64`）**：从 [GitHub Releases](https://github.com/Dreaminko/VRCS/releases) 下载 `.deb`、`.rpm` 或 `AppImage`，或通过 AUR 安装 [`vrcs-bin`](https://aur.archlinux.org/packages/vrcs-bin)（`yay -S vrcs-bin` / `paru -S vrcs-bin`）。依赖 PipeWire 与 Secret Service；启用 GPU 加速需系统具备 Vulkan 加载器与显卡驱动。
 - **macOS（`Apple Silicon / arm64`，macOS 14.2+）**：从 [GitHub Releases](https://github.com/Dreaminko/VRCS/releases) 下载 `VRCS-<version>-macos-arm64.dmg`。支持与 [Obelisk FX](https://github.com/SpecialOperations/Obelisk) 联动的 VRChat 进程音频、日志追踪、OSC 与原生全屏悬浮字幕。当前版本采用 **ad-hoc 签名**（无 Apple Developer ID 公证）：请先将 `VRCS.app` 拖入 `/Applications`（勿直接在 DMG 内运行），首次运行前在终端执行 `xattr -cr /Applications/VRCS.app`，或在首次被拦截后前往「系统设置 → 隐私与安全性」点击「仍要打开」。覆盖升级后，macOS 可能会要求重新确认一次钥匙串（Keychain）与隐私权限（麦克风、录屏与系统录音、本地网络）。
-- **软件更新**：Windows 与 AppImage 支持应用内更新，并可在设置中开启 Nightly 测试版。`.deb`、`.rpm` 与 AUR（`vrcs-bin`）请通过包管理器更新；macOS ad-hoc `.dmg` 请手动下载新版覆盖安装。
+- **软件更新**：Windows、Linux AppImage 与 macOS `/Applications/VRCS.app` 安装均支持签名应用内更新；设置中可选的 Nightly 测试版仅支持 Windows。`.deb`、`.rpm` 与 AUR（`vrcs-bin`）请通过包管理器更新，macOS DMG 或只读安装请手动更新。
 
 ## 主要功能
 

@@ -53,6 +53,15 @@ pub(crate) async fn credential_status_async(
     blocking(move || credential_status(&profile_id, &provider)).await
 }
 
+pub(crate) async fn credential_statuses_async(
+    profiles: Vec<(String, String)>,
+) -> Result<Vec<Result<CredentialStatus, String>>, String> {
+    if profiles.is_empty() {
+        return Ok(Vec::new());
+    }
+    blocking(move || Ok(credential_statuses(&profiles))).await
+}
+
 pub(crate) async fn read_credential_async(
     profile_id: &str,
     provider: &str,
@@ -103,6 +112,19 @@ pub struct CredentialStatus {
     pub source: Option<&'static str>,
     pub storage_available: bool,
     pub reason_code: Option<&'static str>,
+}
+
+impl CredentialStatus {
+    pub(crate) fn not_required() -> Self {
+        Self {
+            configured: false,
+            stored_configured: false,
+            environment_override: false,
+            source: None,
+            storage_available: true,
+            reason_code: None,
+        }
+    }
 }
 
 const EXTERNAL_API_TARGET: &str = "VRCS/ExternalAPI/token";
@@ -241,6 +263,62 @@ pub fn credential_status(profile_id: &str, provider: &str) -> Result<CredentialS
     ))
 }
 
+pub fn credential_statuses(profiles: &[(String, String)]) -> Vec<Result<CredentialStatus, String>> {
+    credential_statuses_with(profiles, |name| std::env::var(name).ok(), stored_statuses)
+}
+
+fn credential_statuses_with(
+    profiles: &[(String, String)],
+    env_lookup: impl Fn(&str) -> Option<String>,
+    lookup_stored: impl FnOnce(&[Vec<String>]) -> Vec<StoredStatus>,
+) -> Vec<Result<CredentialStatus, String>> {
+    if profiles.is_empty() {
+        return Vec::new();
+    }
+    enum Entry {
+        Valid { environment_override: bool },
+        Invalid(String),
+    }
+
+    let mut entries = Vec::with_capacity(profiles.len());
+    let mut target_batches = Vec::with_capacity(profiles.len());
+    for (profile_id, provider) in profiles {
+        match environment_variables(provider) {
+            Ok((primary, legacy)) => {
+                let environment_override = primary
+                    .iter()
+                    .chain(legacy)
+                    .any(|name| env_lookup(name).is_some_and(|value| !value.trim().is_empty()));
+                target_batches.push(profile_targets(profile_id, provider));
+                entries.push(Entry::Valid {
+                    environment_override,
+                });
+            }
+            Err(error) => entries.push(Entry::Invalid(error)),
+        }
+    }
+
+    let mut stored = if target_batches.is_empty() {
+        Vec::new()
+    } else {
+        lookup_stored(&target_batches)
+    }
+    .into_iter();
+
+    entries
+        .into_iter()
+        .map(|entry| match entry {
+            Entry::Valid {
+                environment_override,
+            } => Ok(status_from_storage(
+                environment_override,
+                stored.next().expect("stored status for valid profile"),
+            )),
+            Entry::Invalid(error) => Err(error),
+        })
+        .collect()
+}
+
 pub fn read_credential(profile_id: &str, provider: &str) -> Result<Option<String>, String> {
     let (primary, legacy) = environment_variables(provider)?;
     for name in primary.iter().chain(legacy) {
@@ -358,6 +436,7 @@ fn profile_targets(profile_id: &str, provider: &str) -> Vec<String> {
     targets
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct StoredStatus {
     configured: bool,
     available: bool,
@@ -419,6 +498,38 @@ pub fn storage_capability() -> (bool, Option<&'static str>) {
     return (false, Some("credentials.unsupported"));
 }
 
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn stored_status_with_capability(
+    targets: &[String],
+    available: bool,
+    reason_code: Option<&'static str>,
+) -> StoredStatus {
+    for target in targets {
+        match read_stored(target) {
+            Ok(Some(_)) => {
+                return StoredStatus {
+                    configured: true,
+                    available,
+                    reason_code,
+                };
+            }
+            Ok(None) => (),
+            Err(_) => {
+                return StoredStatus {
+                    configured: false,
+                    available: false,
+                    reason_code: Some("credentials.read_failed"),
+                };
+            }
+        }
+    }
+    StoredStatus {
+        configured: false,
+        available,
+        reason_code: reason_code.or(Some("credentials.not_set")),
+    }
+}
+
 fn stored_status(targets: &[String]) -> StoredStatus {
     #[cfg(target_os = "linux")]
     return linux::status(targets);
@@ -427,30 +538,25 @@ fn stored_status(targets: &[String]) -> StoredStatus {
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let (available, reason_code) = storage_capability();
-        for target in targets {
-            match read_stored(target) {
-                Ok(Some(_)) => {
-                    return StoredStatus {
-                        configured: true,
-                        available,
-                        reason_code,
-                    };
-                }
-                Ok(None) => (),
-                Err(_) => {
-                    return StoredStatus {
-                        configured: false,
-                        available: false,
-                        reason_code: Some("credentials.read_failed"),
-                    };
-                }
-            }
-        }
-        StoredStatus {
-            configured: false,
-            available,
-            reason_code: reason_code.or(Some("credentials.not_set")),
-        }
+        stored_status_with_capability(targets, available, reason_code)
+    }
+}
+
+fn stored_statuses(target_batches: &[Vec<String>]) -> Vec<StoredStatus> {
+    if target_batches.is_empty() {
+        return Vec::new();
+    }
+    #[cfg(target_os = "linux")]
+    return linux::statuses(target_batches);
+    #[cfg(target_os = "macos")]
+    return macos::statuses(target_batches);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let (available, reason_code) = storage_capability();
+        target_batches
+            .iter()
+            .map(|targets| stored_status_with_capability(targets, available, reason_code))
+            .collect()
     }
 }
 
@@ -711,5 +817,121 @@ mod tests {
         assert!(write_external_api_token(" ").is_err());
         assert!(write_mcp_token(" ").is_err());
         assert!(write_vrcx_token(" ").is_err());
+    }
+
+    #[test]
+    fn not_required_status_is_ready_without_credentials() {
+        assert_eq!(
+            CredentialStatus::not_required(),
+            CredentialStatus {
+                configured: false,
+                stored_configured: false,
+                environment_override: false,
+                source: None,
+                storage_available: true,
+                reason_code: None,
+            }
+        );
+    }
+
+    #[test]
+    fn batched_credential_statuses_preserve_invalid_entries_env_override_and_locked_state() {
+        let profiles = vec![
+            ("openai-env".to_owned(), OPENAI_PROVIDER.to_owned()),
+            ("bad-provider".to_owned(), "unknown-provider".to_owned()),
+            (
+                "groq-locked".to_owned(),
+                providers::GROQ_PROVIDER.to_owned(),
+            ),
+            ("legacy-openai".to_owned(), OPENAI_PROVIDER.to_owned()),
+        ];
+        let mut batch_calls = 0usize;
+        let mut requested_batches = Vec::new();
+
+        let results = credential_statuses_with(
+            &profiles,
+            |name| (name == "OPENAI_API_KEY").then(|| "env-secret".to_owned()),
+            |batches| {
+                batch_calls += 1;
+                requested_batches = batches.to_vec();
+                vec![
+                    StoredStatus {
+                        configured: false,
+                        available: true,
+                        reason_code: Some("credentials.not_set"),
+                    },
+                    StoredStatus {
+                        configured: false,
+                        available: false,
+                        reason_code: Some("credentials.locked"),
+                    },
+                    StoredStatus {
+                        configured: true,
+                        available: true,
+                        reason_code: None,
+                    },
+                ]
+            },
+        );
+
+        assert_eq!(batch_calls, 1);
+        assert_eq!(requested_batches.len(), 3);
+        assert_eq!(
+            requested_batches[2],
+            vec![
+                "VRCS/API/profile/legacy-openai",
+                "VRCS/ASR/profile/legacy-openai",
+                "VRCS/ASR/openai",
+            ]
+        );
+
+        let env_status = results[0].as_ref().unwrap();
+        assert!(env_status.configured);
+        assert!(!env_status.stored_configured);
+        assert!(env_status.environment_override);
+        assert_eq!(env_status.source, Some("environment"));
+        assert!(env_status.storage_available);
+        assert_eq!(env_status.reason_code, Some("credentials.not_set"));
+
+        assert!(results[1].is_err());
+
+        let locked_status = results[2].as_ref().unwrap();
+        assert!(!locked_status.configured);
+        assert!(!locked_status.stored_configured);
+        assert!(!locked_status.environment_override);
+        assert_eq!(locked_status.source, None);
+        assert!(!locked_status.storage_available);
+        assert_eq!(locked_status.reason_code, Some("credentials.locked"));
+
+        let stored_override_status = results[3].as_ref().unwrap();
+        assert!(stored_override_status.configured);
+        assert!(stored_override_status.stored_configured);
+        assert!(stored_override_status.environment_override);
+        assert_eq!(stored_override_status.source, Some("environment"));
+        assert!(stored_override_status.storage_available);
+        assert_eq!(stored_override_status.reason_code, None);
+    }
+
+    #[test]
+    fn batched_credential_statuses_skips_storage_when_all_providers_are_invalid() {
+        let profiles = vec![("bad".to_owned(), "unknown-provider".to_owned())];
+        let mut batch_calls = 0usize;
+        let results = credential_statuses_with(
+            &profiles,
+            |_| None,
+            |_| {
+                batch_calls += 1;
+                Vec::new()
+            },
+        );
+        assert_eq!(batch_calls, 0);
+        assert_eq!(results.len(), 1);
+        assert!(results[0].is_err());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn credential_statuses_async_short_circuits_empty_input() {
+        let results = credential_statuses_async(Vec::new()).await.unwrap();
+        assert!(results.is_empty());
     }
 }

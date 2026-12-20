@@ -21,6 +21,8 @@ for (const [file, rust, frontend] of [
   ["packaging/macos/Info.plist", true, false],
   ["packaging/macos/Entitlements.plist", true, false],
   ["scripts/check-frontend-boundaries.mjs", false, true],
+  ["scripts/check-styles.mjs", false, true],
+  ["scripts/test-check-styles.mjs", false, true],
   ["scripts/dev-vr.mjs", false, true],
   ["scripts/dev-vr.test.mjs", false, true],
   ["apps/desktop/src/App.tsx", false, true],

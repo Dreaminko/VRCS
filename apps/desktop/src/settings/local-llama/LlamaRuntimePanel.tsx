@@ -1,19 +1,26 @@
-import { Box, Download, RefreshCw, Square } from "lucide-react";
+import { Box, Download, Square } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { QwenRuntimeStatus } from "../../providers/types";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { formatBytes } from "../settings-derived";
+import { LocalPanelStatusGate } from "../shared/LocalPanelStatusGate";
 
 export function LlamaRuntimePanel({
   runtime,
+  loading,
+  error = "",
+  onRetry,
   locale,
   disabled,
   onDownload,
   onCancelDownload,
 }: {
   runtime: QwenRuntimeStatus | null;
+  loading?: boolean;
+  error?: string;
+  onRetry?: () => Promise<unknown> | void;
   locale: string;
   disabled: boolean;
   onDownload: () => Promise<void>;
@@ -33,6 +40,8 @@ export function LlamaRuntimePanel({
   };
 
   const installation = runtime?.installation;
+  const ready = Boolean(runtime && installation);
+  const resolvedLoading = loading ?? (!ready && !error);
   const installing = installation?.status === "downloading" || installation?.status === "verifying";
   const updateAvailable = Boolean(installation?.update_available);
 
@@ -45,24 +54,27 @@ export function LlamaRuntimePanel({
         </div>
       </div>
 
-      {!runtime || !installation ? (
-        <div className="model-list-pending" role="status">
-          <RefreshCw size={17} />
-          <span>{t("settings.localLlama.runtimeChecking")}</span>
-        </div>
-      ) : installation.status === "unsupported" ? (
-        <div className="model-list">
-          <article className="model-row model-status-error">
-            <div className="model-row-body">
-              <div className="model-row-title">
-                <strong>llama.cpp</strong>
+      <LocalPanelStatusGate
+        ready={ready}
+        loading={resolvedLoading}
+        error={error}
+        checkingLabel={t("settings.localLlama.runtimeChecking")}
+        disabled={disabled}
+        onRetry={onRetry}
+      >
+        {installation?.status === "unsupported" ? (
+          <div className="model-list">
+            <article className="model-row model-status-error">
+              <div className="model-row-body">
+                <div className="model-row-title">
+                  <strong>llama.cpp</strong>
+                </div>
+                <p role="status">{t("platform.local_llama_unavailable")}</p>
               </div>
-              <p role="status">{t("platform.local_llama_unavailable")}</p>
-            </div>
-          </article>
-        </div>
-      ) : (
-        <div className="model-list">
+            </article>
+          </div>
+        ) : runtime && installation ? (
+          <div className="model-list">
           <article className={`model-row model-status-${runtime.available ? "installed" : installation.status}`}>
             <div className="model-row-body">
               <div className="model-row-title">
@@ -149,6 +161,12 @@ export function LlamaRuntimePanel({
             )}
           </article>
         </div>
+        ) : null}
+      </LocalPanelStatusGate>
+      {ready && error && (
+        <InlineAlert tone="error" compact className="model-manager-feedback is-error">
+          {error}
+        </InlineAlert>
       )}
     </section>
   );

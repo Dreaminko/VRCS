@@ -28,6 +28,7 @@ export type RecognitionModels = {
   directoryText: string;
   qwen: QwenModelRecord[];
   qwenReady: boolean;
+  qwenLoading: boolean;
   qwenRuntime: QwenRuntimeStatus | null;
   qwenMessage: string;
 };
@@ -44,6 +45,7 @@ export type RecognitionActions = {
   setModelDirectoryText: (value: string) => void;
   updateModelDirectory: (value: string) => void;
   chooseModelDirectory: () => Promise<void>;
+  retryQwenModels: () => Promise<void>;
   downloadQwenModel: (model: QwenModelRecord) => Promise<void>;
   downloadQwenRuntime: () => Promise<void>;
   cancelQwenRuntimeDownload: () => Promise<void>;

@@ -225,30 +225,38 @@ impl LocalLlamaRuntime {
                 false,
             ));
         }
-        if !gguf::verify_model_files_exist(
-            &record.model_path,
-            &record.shard_files,
-            record.mmproj_path.as_deref(),
-        ) {
-            return Err(llm_error(
-                "llm.request_failed",
-                format!("Local model '{}' files are missing on disk", record.name),
-                false,
-            ));
-        }
+        let runtime_directory = self.runtime_directory.clone();
+        let record_for_check = record.clone();
+        let (executable, model_path, mmproj_path) = tokio::task::spawn_blocking(move || {
+            if !gguf::verify_model_files_exist(
+                &record_for_check.model_path,
+                &record_for_check.shard_files,
+                record_for_check.mmproj_path.as_deref(),
+            ) {
+                return Err(format!(
+                    "Local model '{}' files are missing on disk",
+                    record_for_check.name
+                ));
+            }
 
-        let executable = crate::asr::llama_server_executable_path(&self.runtime_directory)
-            .and_then(|path| checked_file(&path, "llama-server executable"))
-            .map_err(|detail| llm_error("llm.request_failed", detail, false))?;
-        let model_path = checked_file(&record.model_path, "Local model")
-            .map_err(|detail| llm_error("llm.request_failed", detail, false))?;
-        let mmproj_path = match &record.mmproj_path {
-            Some(path) => Some(
-                checked_file(path, "Multimodal projector")
-                    .map_err(|detail| llm_error("llm.request_failed", detail, false))?,
-            ),
-            None => None,
-        };
+            let executable = crate::asr::llama_server_executable_path(&runtime_directory)
+                .and_then(|path| checked_file(&path, "llama-server executable"))?;
+            let model_path = checked_file(&record_for_check.model_path, "Local model")?;
+            let mmproj_path = match &record_for_check.mmproj_path {
+                Some(path) => Some(checked_file(path, "Multimodal projector")?),
+                None => None,
+            };
+            Ok::<_, String>((executable, model_path, mmproj_path))
+        })
+        .await
+        .map_err(|error| {
+            llm_error(
+                "llm.request_failed",
+                format!("Failed to verify local model files: {error}"),
+                false,
+            )
+        })?
+        .map_err(|detail| llm_error("llm.request_failed", detail, false))?;
         let effective_gpu = self
             .gpu_catalog
             .effective_preference(record.options.gpu_device.as_deref());
@@ -365,9 +373,17 @@ impl LocalLlamaRuntime {
     }
 
     pub async fn snapshot(&self) -> LocalLlamaRuntimeSnapshot {
-        let runtime_available = crate::platform_capabilities::managed_inference_supported()
-            && crate::asr::llama_server_executable_path(&self.runtime_directory)
-                .is_ok_and(|path| path.is_file());
+        let runtime_available = if crate::platform_capabilities::managed_inference_supported() {
+            let runtime_directory = self.runtime_directory.clone();
+            tokio::task::spawn_blocking(move || {
+                crate::asr::llama_server_executable_path(&runtime_directory)
+                    .is_ok_and(|path| path.is_file())
+            })
+            .await
+            .unwrap_or(false)
+        } else {
+            false
+        };
         let gpu_devices = if runtime_available {
             self.devices().await
         } else {
@@ -910,5 +926,63 @@ mod tests {
         assert_eq!(state.status, "not_loaded");
         assert!(state.selection.is_none());
         assert_eq!(state.generation, 6);
+    }
+
+    #[tokio::test]
+    async fn ensure_ready_detects_missing_files_and_snapshot_checks_runtime() {
+        use crate::llm::local_models::ImportLocalModelInput;
+        use crate::providers::CAPABILITY_TEXT_GENERATION;
+
+        let dir = tempfile::tempdir().unwrap();
+        let model = dir.path().join("missing-check.gguf");
+        let mut gguf = Vec::new();
+        gguf.extend_from_slice(b"GGUF");
+        gguf.extend_from_slice(&3u32.to_le_bytes());
+        gguf.extend_from_slice(&0u64.to_le_bytes());
+        gguf.extend_from_slice(&2u64.to_le_bytes());
+        for (k, v) in [
+            ("general.architecture", "llama"),
+            ("general.name", "Missing Check"),
+        ] {
+            gguf.extend_from_slice(&(k.len() as u64).to_le_bytes());
+            gguf.extend_from_slice(k.as_bytes());
+            gguf.extend_from_slice(&8u32.to_le_bytes());
+            gguf.extend_from_slice(&(v.len() as u64).to_le_bytes());
+            gguf.extend_from_slice(v.as_bytes());
+        }
+        std::fs::write(&model, gguf).unwrap();
+
+        let models = Arc::new(CustomLocalModels::load(dir.path().join("reg.json")).unwrap());
+        let imported = models
+            .import(ImportLocalModelInput {
+                model_path: model.to_string_lossy().into_owned(),
+                mmproj_path: None,
+                name: None,
+                capabilities: None,
+                options: None,
+            })
+            .unwrap();
+        let runtime = LocalLlamaRuntime::new(dir.path().to_path_buf(), models);
+
+        let snap = runtime.snapshot().await;
+        assert!(!snap.runtime_available);
+        assert_eq!(snap.status, "not_loaded");
+
+        std::fs::remove_file(&model).unwrap();
+        let err = runtime
+            .ensure_ready(&imported.record.id, CAPABILITY_TEXT_GENERATION, false)
+            .await
+            .unwrap_err();
+        if crate::platform_capabilities::managed_inference_supported() {
+            assert_eq!(err.code, "llm.request_failed");
+            assert!(
+                err.detail.contains("files are missing on disk"),
+                "unexpected detail: {}",
+                err.detail
+            );
+            assert!(!err.retryable);
+        } else {
+            assert_eq!(err.code, "llm.unsupported_provider");
+        }
     }
 }

@@ -65,7 +65,7 @@ for (const width of [1200, 380]) {
           id: 'past', started_at: '2026-10-19T10:00:00Z', ended_at: '2026-10-19T11:00:00Z',
           automatic_title: 'Hello', summary_title: 'Japanese interview practice', custom_title: null,
           icon: null, subtitle_count: 10, updated_at: '2026-10-19T11:00:00Z', active: false,
-        }] })[0];
+        }] }, { untitled: t('conversations.untitled'), newConversation: t('conversations.new') })[0];
         let titleSelections = 0;
         let subtitleSelections = 0;
         let generations = 0;

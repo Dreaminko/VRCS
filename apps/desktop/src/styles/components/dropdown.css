@@ -115,7 +115,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
-  box-shadow: var(--overlay-shadow), 0 1px 3px rgba(0, 0, 0, 0.055);
+  box-shadow: var(--overlay-shadow), var(--shadow-subtle);
 }
 .deck-tree-list {
   display: grid;
@@ -211,7 +211,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.055);
+  box-shadow: var(--overlay-shadow), var(--shadow-subtle);
 }
 .dropdown-menu-floating {
   position: fixed;

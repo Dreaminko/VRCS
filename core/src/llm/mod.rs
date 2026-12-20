@@ -398,11 +398,18 @@ impl LlmClient {
         api_key: &str,
     ) -> Result<model_catalog::ModelCatalog, LlmError> {
         if profile.provider == providers::LOCAL_LLAMA_PROVIDER {
-            return Ok(self
-                .local_llama
-                .as_ref()
-                .map(|runtime| runtime.models().model_catalog())
-                .unwrap_or_default());
+            let Some(runtime) = &self.local_llama else {
+                return Ok(model_catalog::ModelCatalog::default());
+            };
+            let models = Arc::clone(runtime.models());
+            return tokio::task::spawn_blocking(move || models.model_catalog())
+                .await
+                .map_err(|error| LlmError {
+                    code: "llm.request_failed",
+                    detail: format!("Failed to inspect local llama model catalog: {error}"),
+                    retryable: false,
+                    retry_after: None,
+                });
         }
         if profile.provider == providers::OPENROUTER_PROVIDER {
             return self
@@ -442,7 +449,7 @@ impl LlmClient {
             return Ok(self
                 .local_llama
                 .as_ref()
-                .map(|runtime| runtime.models().model_catalog().models)
+                .map(|runtime| runtime.models().model_ids())
                 .unwrap_or_default());
         }
         if profile.provider == providers::OPENROUTER_PROVIDER {
@@ -858,5 +865,64 @@ mod tests {
             .models;
         server.abort();
         assert_eq!(models, ["vision-model"]);
+    }
+
+    #[tokio::test]
+    async fn local_llama_catalog_and_model_ids_handle_ready_and_missing_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let model = dir.path().join("local-test.gguf");
+        let mut gguf = Vec::new();
+        gguf.extend_from_slice(b"GGUF");
+        gguf.extend_from_slice(&3u32.to_le_bytes());
+        gguf.extend_from_slice(&0u64.to_le_bytes());
+        gguf.extend_from_slice(&2u64.to_le_bytes());
+        for (k, v) in [("general.architecture", "llama"), ("general.name", "Local")] {
+            gguf.extend_from_slice(&(k.len() as u64).to_le_bytes());
+            gguf.extend_from_slice(k.as_bytes());
+            gguf.extend_from_slice(&8u32.to_le_bytes());
+            gguf.extend_from_slice(&(v.len() as u64).to_le_bytes());
+            gguf.extend_from_slice(v.as_bytes());
+        }
+        std::fs::write(&model, gguf).unwrap();
+
+        let models = Arc::new(
+            local_models::CustomLocalModels::load(dir.path().join("custom-local-models.json"))
+                .unwrap(),
+        );
+        let imported = models
+            .import(local_models::ImportLocalModelInput {
+                model_path: model.to_string_lossy().into_owned(),
+                mmproj_path: None,
+                name: None,
+                capabilities: None,
+                options: None,
+            })
+            .unwrap();
+        let runtime = Arc::new(local_runtime::LocalLlamaRuntime::new(
+            dir.path().to_path_buf(),
+            Arc::clone(&models),
+        ));
+        let client = LlmClient::with_local_llama(crate::http_client(), runtime);
+        let profile = providers::managed_llama_profile();
+
+        let catalog = client.list_model_catalog(&profile, "").await.unwrap();
+        assert_eq!(catalog.models, vec![imported.record.id.clone()]);
+        assert_eq!(
+            catalog.model_details[&imported.record.id].status.as_deref(),
+            Some("ready")
+        );
+
+        std::fs::remove_file(&model).unwrap();
+
+        let ids = client.list_provider_models(&profile, "").await.unwrap();
+        assert_eq!(ids, vec![imported.record.id.clone()]);
+
+        let missing_catalog = client.list_model_catalog(&profile, "").await.unwrap();
+        assert_eq!(
+            missing_catalog.model_details[&imported.record.id]
+                .status
+                .as_deref(),
+            Some("missing")
+        );
     }
 }

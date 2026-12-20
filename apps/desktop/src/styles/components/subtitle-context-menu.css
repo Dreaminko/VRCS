@@ -8,7 +8,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
-  box-shadow: var(--overlay-shadow), 0 1px 3px rgba(0, 0, 0, 0.055);
+  box-shadow: var(--overlay-shadow), var(--shadow-subtle);
   animation: vrcs-menu-pop-in 140ms var(--motion-ease-enter);
   transform-origin: top left;
 }
@@ -42,7 +42,7 @@
 .subtitle-context-menu > button svg { flex: 0 0 auto; }
 .subtitle-context-menu > button:disabled { color: var(--text-quiet); opacity: 0.65; cursor: wait; }
 .subtitle-context-menu > button:focus-visible {
-  outline: 3px solid rgba(116, 214, 255, 0.18);
+  outline: 3px solid var(--focus-ring);
   outline-offset: -1px;
 }
 .subtitle-context-menu > button:active:not(:disabled) { transform: scale(0.98); }

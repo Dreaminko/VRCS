@@ -54,7 +54,7 @@ export function TopStatus({ connection, health, settings, apiProfiles = [], prov
         </span>
         <span className="status-motion-content" ref={motion.contentRef}>
         {expanded ? <>
-          <span className={`status-summary-item core-summary connection-${connection}`}><span className="status-summary-label">Core</span><strong><i aria-hidden="true" />{connectionLabel}</strong></span>
+          <span className={`status-summary-item core-summary connection-${connection}`}><span className="status-summary-label">{t("status.core")}</span><strong><i aria-hidden="true" />{connectionLabel}</strong></span>
           <i aria-hidden="true" />
           <span className={`status-summary-item status-main${networkStatus ? ` network-status ${networkStatus.tone}` : ""}`}>
             <span className="status-summary-label">{t("status.label")}</span>

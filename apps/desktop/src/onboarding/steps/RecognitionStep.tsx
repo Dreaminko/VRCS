@@ -186,8 +186,10 @@ export function RecognitionStep({
             qwen={{
               models: asr.qwenModels,
               ready: asr.qwenModelsReady,
+              loading: asr.qwenModelsLoading,
               message: asr.qwenMessage,
               selectedId: draftController.draft.asr.managed_qwen.package_id,
+              onRetry: asr.retryQwenModels,
               onDownload: asr.downloadQwenModel,
               onCancel: asr.cancelQwenDownload,
               onRemove: asr.removeQwenModel,

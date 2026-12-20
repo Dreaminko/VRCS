@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type RefObject 
 import { BookOpen, Search, SearchX } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { DropdownField, type DropdownOption } from "../../shared/ui/DropdownField";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { localizedLanguageName } from "../../translation/translation-languages";
@@ -62,7 +61,6 @@ export function LocalGlossaryDialog({
 }) {
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [pendingImport, setPendingImport] = useState<PendingGlossaryImport | null>(null);
   const [importNotice, setImportNotice] = useState("");
   const isOpen = open && Boolean(draft);
@@ -78,7 +76,6 @@ export function LocalGlossaryDialog({
 
   useEffect(() => {
     if (!isOpen) {
-      setConfirmDiscard(false);
       setPendingImport(null);
       setImportNotice("");
     }
@@ -89,14 +86,6 @@ export function LocalGlossaryDialog({
     entries: draft.entries.map(glossaryEntryValue),
   }) : false;
   const entryValidationError = draft ? validateEntries(draft.entries, t) : "";
-
-  const requestClose = () => {
-    if (dirty) {
-      setConfirmDiscard(true);
-      return;
-    }
-    onClose();
-  };
 
   const applyImport = (incoming: PendingGlossaryImport, mode: GlossaryImportMode) => {
     if (!draft) return;
@@ -163,17 +152,22 @@ export function LocalGlossaryDialog({
   };
 
   return (
-    <>
     <SettingsDialog
       open={isOpen}
       label={t(draft?.id ? "settings.glossary.editGlossary" : "settings.glossary.addGlossary")}
       saving={saving}
+      dirty={dirty}
+      discardConfirm={{
+        title: t("settings.glossary.table.discardChanges"),
+        message: t("settings.glossary.table.confirmDiscardChanges"),
+        confirmLabel: t("settings.glossary.table.discardChanges"),
+      }}
       returnFocusRef={returnFocusRef}
       className="glossary-dialog glossary-local-dialog"
       autoFocus
-      onClose={requestClose}
+      onClose={onClose}
     >
-      {draft && (
+      {({ requestClose }) => draft && (
       <form
         className="api-profile-editor glossary-dialog-form"
         onSubmit={(event) => {
@@ -275,15 +269,6 @@ export function LocalGlossaryDialog({
       </form>
       )}
     </SettingsDialog>
-    <ConfirmDialog
-      open={confirmDiscard}
-      title={t("settings.glossary.table.discardChanges")}
-      message={t("settings.glossary.table.confirmDiscardChanges")}
-      confirmLabel={t("settings.glossary.table.discardChanges")}
-      onClose={() => setConfirmDiscard(false)}
-      onConfirm={onClose}
-    />
-    </>
   );
 }
 
@@ -508,17 +493,36 @@ export function SubscriptionGlossaryDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const isOpen = open && Boolean(draft);
+  const wasOpenRef = useRef(false);
+  const initialSnapshotRef = useRef("");
+  if (isOpen && !wasOpenRef.current && draft) {
+    initialSnapshotRef.current = JSON.stringify({
+      url: draft.url,
+      displayName: draft.displayName,
+    });
+  }
+  wasOpenRef.current = isOpen;
+
+  const dirty = draft
+    ? initialSnapshotRef.current !== JSON.stringify({
+        url: draft.url,
+        displayName: draft.displayName,
+      })
+    : false;
+
   return (
     <SettingsDialog
-      open={open && Boolean(draft)}
+      open={isOpen}
       label={t(draft?.id ? "settings.glossary.editSubscription" : "settings.glossary.addSubscription")}
       saving={saving}
+      dirty={dirty}
       returnFocusRef={returnFocusRef}
       className="glossary-dialog"
       autoFocus
       onClose={onClose}
     >
-      {draft && (
+      {({ requestClose }) => draft && (
       <form
         className="api-profile-editor glossary-dialog-form glossary-subscription-dialog-form"
         onSubmit={(event) => {
@@ -561,7 +565,7 @@ export function SubscriptionGlossaryDialog({
         <div className="api-profile-editor-actions">
           <div />
           <div className="settings-inline-actions">
-            <button className="secondary-button" type="button" disabled={saving} onClick={onClose}>
+            <button className="secondary-button" type="button" disabled={saving} onClick={requestClose}>
               {t("common.cancel")}
             </button>
             <button className="primary-button" type="submit" disabled={saving}>

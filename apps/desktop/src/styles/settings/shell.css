@@ -62,7 +62,7 @@
   padding-inline: 13px 15px;
   color: var(--primary-ink);
   background: var(--surface-selected);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.065);
+  box-shadow: var(--shadow-subtle);
 }
 .settings-tab-icon {
   display: grid;
@@ -99,7 +99,7 @@
   z-index: 1;
   color: var(--primary-ink);
   background: var(--surface-selected);
-  box-shadow: 0 0 0 2px var(--focus-ring), 0 2px 8px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 0 0 2px var(--focus-ring), var(--shadow-floating);
   cursor: grabbing;
   transform: translateX(var(--settings-tab-drag-x, 0px));
 }

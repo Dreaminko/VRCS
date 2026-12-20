@@ -171,7 +171,7 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
       }
     }
   }, [layout.scrollable, layout.frozen, visibleKeys]);
-  const statusLabel = vrchatMuted ? t("status.pausedVrchatMuted") : latest?.language?.toUpperCase() ?? "AUTO";
+  const statusLabel = vrchatMuted ? t("status.pausedVrchatMuted") : latest?.language?.toUpperCase() ?? t("common.auto");
   const captureLabel = t(running ? "capture.pause" : "capture.start");
   const networkLabel = t(networkCaptureRunning ? "capture.networkStop" : "capture.networkStart");
   const displayModeLabel = t(fixedPlayerMode ? "window.compactModeScroll" : "window.compactModeFixed");
