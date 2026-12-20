@@ -318,12 +318,14 @@ impl Engine {
             if let Some(path) = path {
                 match Opus::load(&path) {
                     Ok(opus) => self.media.opus = Some(opus),
-                    Err(error) => self
-                        .tx
-                        .0
-                        .lock()
-                        .expect("network outputs")
-                        .voice_failed(error),
+                    Err(error) => {
+                        tracing::warn!(%error, path = %path.display(), "VRChat player audio Opus load failed");
+                        self.tx
+                            .0
+                            .lock()
+                            .expect("network outputs")
+                            .voice_failed(error);
+                    }
                 }
             }
         }

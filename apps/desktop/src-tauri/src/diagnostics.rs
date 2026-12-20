@@ -321,6 +321,7 @@ fn open_directory(path: &Path) -> Result<(), String> {
         .map_err(|error| format!("Failed to open log directory: {error}"))
 }
 
+#[cfg(target_os = "macos")]
 pub(crate) fn open_log_directory_for_app(app: &AppHandle) -> Result<(), String> {
     use tauri::Manager as _;
     open_directory(&app.state::<DiagnosticState>().log_dir)

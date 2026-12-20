@@ -55,6 +55,7 @@ pub(super) fn start(
             state.active_players = 0;
             state.players.clear();
             if let Err(error) = result {
+                tracing::warn!(%error, "VRChat network capture failed");
                 state.phase = "failed";
                 state.detail = Some(error);
             } else {

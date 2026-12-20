@@ -392,12 +392,21 @@ pub(super) fn capture_loop(
         if iface_checked.elapsed() >= Duration::from_secs(2) {
             let current = active_ipv4_interfaces();
             handles.retain(|name, _| current.contains_key(name));
+            let mut last_open_error = None;
             for name in current.keys() {
-                if !handles.contains_key(name)
-                    && let Ok(handle) = BpfHandle::open(name)
-                {
-                    handles.insert(name.clone(), handle);
+                if !handles.contains_key(name) {
+                    match BpfHandle::open(name) {
+                        Ok(handle) => {
+                            handles.insert(name.clone(), handle);
+                        }
+                        Err(err) => last_open_error = Some(err),
+                    }
                 }
+            }
+            if handles.is_empty()
+                && let Some(err) = last_open_error
+            {
+                return Err(format!("Cannot open macOS BPF capture: {err}"));
             }
             iface_checked = Instant::now();
         }

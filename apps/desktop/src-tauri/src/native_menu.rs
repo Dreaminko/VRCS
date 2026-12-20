@@ -98,6 +98,7 @@ impl Default for TrayLabels {
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) struct MacosMenuLabels {
     file: String,
     edit: String,
@@ -210,6 +211,7 @@ pub(crate) struct NativeLabels {
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) struct NativeMenuState {
     onboarding_complete: bool,
     core_ready: bool,
