@@ -1313,7 +1313,7 @@ fn version_4_preserves_existing_version_3_subtitles() {
     let original = db.add_subtitle(&subtitle("Keep existing history")).unwrap();
     db.conn
         .execute_batch(
-            "DROP INDEX IF EXISTS idx_subtitles_speaker_id; ALTER TABLE subtitle_translations DROP COLUMN source_group; ALTER TABLE subtitles DROP COLUMN speaker; ALTER TABLE learning_items DROP COLUMN anki_sync_pending; ALTER TABLE learning_items DROP COLUMN analysis_stale; ALTER TABLE learning_items DROP COLUMN draft_stale; ALTER TABLE conversations DROP COLUMN summary_title; ALTER TABLE conversations DROP COLUMN title_generation_status; ALTER TABLE conversations DROP COLUMN title_generation_error_code; ALTER TABLE conversations DROP COLUMN title_generation_request_id; PRAGMA user_version = 3;",
+            "DROP TRIGGER IF EXISTS subtitle_speaker_facets_ai; DROP TRIGGER IF EXISTS subtitle_speaker_facets_ad; DROP TRIGGER IF EXISTS subtitle_speaker_facets_au; DROP INDEX IF EXISTS idx_subtitles_speaker_id; ALTER TABLE subtitle_translations DROP COLUMN source_group; ALTER TABLE subtitles DROP COLUMN speaker; ALTER TABLE learning_items DROP COLUMN anki_sync_pending; ALTER TABLE learning_items DROP COLUMN analysis_stale; ALTER TABLE learning_items DROP COLUMN draft_stale; ALTER TABLE conversations DROP COLUMN summary_title; ALTER TABLE conversations DROP COLUMN title_generation_status; ALTER TABLE conversations DROP COLUMN title_generation_error_code; ALTER TABLE conversations DROP COLUMN title_generation_request_id; PRAGMA user_version = 3;",
         )
         .unwrap();
     drop(db);
@@ -1370,7 +1370,7 @@ fn version_5_preserves_history_and_round_trips_session_scoped_speakers() {
     let legacy = db.add_subtitle(&subtitle("Legacy history")).unwrap();
     db.conn
         .execute_batch(
-            "DROP INDEX IF EXISTS idx_subtitles_speaker_id; ALTER TABLE subtitles DROP COLUMN speaker; ALTER TABLE learning_items DROP COLUMN anki_sync_pending; ALTER TABLE learning_items DROP COLUMN analysis_stale; ALTER TABLE learning_items DROP COLUMN draft_stale; ALTER TABLE conversations DROP COLUMN summary_title; ALTER TABLE conversations DROP COLUMN title_generation_status; ALTER TABLE conversations DROP COLUMN title_generation_error_code; ALTER TABLE conversations DROP COLUMN title_generation_request_id; PRAGMA user_version = 4;",
+            "DROP TRIGGER IF EXISTS subtitle_speaker_facets_ai; DROP TRIGGER IF EXISTS subtitle_speaker_facets_ad; DROP TRIGGER IF EXISTS subtitle_speaker_facets_au; DROP INDEX IF EXISTS idx_subtitles_speaker_id; ALTER TABLE subtitles DROP COLUMN speaker; ALTER TABLE learning_items DROP COLUMN anki_sync_pending; ALTER TABLE learning_items DROP COLUMN analysis_stale; ALTER TABLE learning_items DROP COLUMN draft_stale; ALTER TABLE conversations DROP COLUMN summary_title; ALTER TABLE conversations DROP COLUMN title_generation_status; ALTER TABLE conversations DROP COLUMN title_generation_error_code; ALTER TABLE conversations DROP COLUMN title_generation_request_id; PRAGMA user_version = 4;",
         )
         .unwrap();
     drop(db);
@@ -1963,6 +1963,775 @@ fn version_16_adds_summary_columns_and_conversation_preview_aggregates_players_a
     let catalog = reopened.conversation_catalog().unwrap();
     assert_eq!(catalog.conversations[0].summary_text, None);
     assert_eq!(catalog.conversations[0].summary_generation_status, "idle");
+}
+
+fn active_conversation_id(catalog: &super::conversations::ConversationCatalog) -> String {
+    catalog
+        .conversations
+        .iter()
+        .find(|conversation| conversation.active)
+        .unwrap()
+        .id
+        .clone()
+}
+
+/// Reference baseline implementation that scans `subtitles` directly,
+/// used to assert exact output equivalence and measure benchmark speedup.
+fn baseline_subtitle_search_facets(
+    conn: &Connection,
+    conversation_id: Option<&str>,
+) -> super::subtitle_search::SubtitleSearchFacets {
+    use super::subtitle_search::{SubtitleSearchFacets, SubtitleSearchSpeakerFacet};
+    use std::collections::{BTreeSet, HashMap, HashSet};
+
+    let conv = conversation_id.map(str::trim).filter(|v| !v.is_empty());
+    let mut by_user_id: HashMap<String, SubtitleSearchSpeakerFacet> = HashMap::new();
+    let mut by_name: HashMap<String, SubtitleSearchSpeakerFacet> = HashMap::new();
+    let speaker_sql = if conv.is_some() {
+        "SELECT
+             json_extract(speaker, '$.display_name') AS sp_name,
+             json_extract(speaker, '$.user_id') AS sp_uid
+         FROM subtitles
+         WHERE conversation_id = ?1
+           AND speaker IS NOT NULL
+           AND json_valid(speaker)
+           AND (
+               TRIM(COALESCE(json_extract(speaker, '$.display_name'), '')) <> ''
+               OR TRIM(COALESCE(json_extract(speaker, '$.user_id'), '')) <> ''
+           )
+         ORDER BY id DESC"
+    } else {
+        "SELECT
+             json_extract(speaker, '$.display_name') AS sp_name,
+             json_extract(speaker, '$.user_id') AS sp_uid
+         FROM subtitles
+         WHERE speaker IS NOT NULL
+           AND json_valid(speaker)
+           AND (
+               TRIM(COALESCE(json_extract(speaker, '$.display_name'), '')) <> ''
+               OR TRIM(COALESCE(json_extract(speaker, '$.user_id'), '')) <> ''
+           )
+         ORDER BY id DESC"
+    };
+    let mut statement = conn.prepare(speaker_sql).unwrap();
+    let mut rows = if let Some(cid) = conv {
+        statement.query([cid]).unwrap()
+    } else {
+        statement.query([]).unwrap()
+    };
+    while let Some(row) = rows.next().unwrap() {
+        let display_name = row
+            .get::<_, Option<String>>(0)
+            .unwrap()
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty());
+        let user_id = row
+            .get::<_, Option<String>>(1)
+            .unwrap()
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty());
+        if display_name.is_none()
+            && !user_id
+                .as_deref()
+                .is_some_and(crate::models::is_vrchat_user_id)
+        {
+            continue;
+        }
+        if let Some(uid) = user_id {
+            by_user_id
+                .entry(uid.clone())
+                .and_modify(|existing| {
+                    if existing.display_name.is_none() {
+                        existing.display_name = display_name.clone();
+                    }
+                })
+                .or_insert(SubtitleSearchSpeakerFacet {
+                    id: uid.clone(),
+                    display_name,
+                    user_id: Some(uid),
+                });
+        } else if let Some(name) = display_name {
+            by_name
+                .entry(name.to_lowercase())
+                .or_insert_with(|| SubtitleSearchSpeakerFacet {
+                    id: format!("name:{name}"),
+                    display_name: Some(name),
+                    user_id: None,
+                });
+        }
+    }
+    let known_names: HashSet<String> = by_user_id
+        .values()
+        .filter_map(|speaker| speaker.display_name.as_deref().map(str::to_lowercase))
+        .collect();
+    let mut speakers: Vec<SubtitleSearchSpeakerFacet> = by_user_id
+        .into_values()
+        .chain(
+            by_name
+                .into_iter()
+                .filter(|(key, _)| !known_names.contains(key))
+                .map(|(_, facet)| facet),
+        )
+        .collect();
+    speakers.sort_by(|a, b| {
+        let a_label = a
+            .display_name
+            .as_deref()
+            .or(a.user_id.as_deref())
+            .unwrap_or(&a.id);
+        let b_label = b
+            .display_name
+            .as_deref()
+            .or(b.user_id.as_deref())
+            .unwrap_or(&b.id);
+        a_label
+            .to_lowercase()
+            .cmp(&b_label.to_lowercase())
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    speakers.truncate(200);
+
+    let lang_sql = if conv.is_some() {
+        "SELECT DISTINCT language FROM subtitles
+         WHERE conversation_id = ?1 AND language IS NOT NULL AND TRIM(language) <> ''"
+    } else {
+        "SELECT DISTINCT language FROM subtitles
+         WHERE language IS NOT NULL AND TRIM(language) <> ''"
+    };
+    let mut lang_stmt = conn.prepare(lang_sql).unwrap();
+    let mut lang_rows = if let Some(cid) = conv {
+        lang_stmt.query([cid]).unwrap()
+    } else {
+        lang_stmt.query([]).unwrap()
+    };
+    let mut lang_set = BTreeSet::new();
+    while let Some(row) = lang_rows.next().unwrap() {
+        let lang: String = row.get(0).unwrap();
+        let trimmed = lang.trim();
+        if !trimmed.is_empty() {
+            lang_set.insert(trimmed.to_owned());
+        }
+    }
+    SubtitleSearchFacets {
+        speakers,
+        languages: lang_set.into_iter().collect(),
+    }
+}
+
+#[test]
+fn version_17_migrates_and_backfills_facet_summary_tables_with_exact_equivalence() {
+    use crate::models::SpeakerIdentity;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("schema-v16-to-v17.db");
+    let mut db = Database::open(&path).unwrap();
+
+    // Simulate an existing v16 database without facet tables or triggers.
+    db.conn
+        .execute_batch(
+            "DROP TRIGGER IF EXISTS subtitle_language_facets_ai;
+             DROP TRIGGER IF EXISTS subtitle_language_facets_ad;
+             DROP TRIGGER IF EXISTS subtitle_language_facets_au;
+             DROP TRIGGER IF EXISTS subtitle_speaker_facets_ai;
+             DROP TRIGGER IF EXISTS subtitle_speaker_facets_ad;
+             DROP TRIGGER IF EXISTS subtitle_speaker_facets_au;
+             DROP TABLE IF EXISTS subtitle_language_facets;
+             DROP TABLE IF EXISTS subtitle_speaker_facets;
+             PRAGMA user_version = 16;",
+        )
+        .unwrap();
+
+    let vrc_uid_alice = "usr_11111111-1111-4111-8111-111111111111";
+    let vrc_uid_only = "usr_22222222-2222-4222-8222-222222222222";
+
+    // Conversation 1: valid user_id with display_name, name-only collision ("alice"),
+    // valid user_id without display_name, invalid user_id without display_name,
+    // invalid user_id WITH display_name, blank language, and malformed speaker JSON.
+    let first = db
+        .add_subtitle(&Subtitle {
+            id: None,
+            conversation_id: None,
+            text: "Hello from Alice".into(),
+            language: Some(" en ".into()),
+            started_at: None,
+            ended_at: None,
+            source: "speaker".into(),
+            created_at: "2026-12-10T10:00:00Z".into(),
+            speaker: Some(SpeakerIdentity {
+                id: "track-1".into(),
+                index: 0,
+                display_name: Some("Alice".into()),
+                user_id: Some(vrc_uid_alice.into()),
+            }),
+            translations: Vec::new(),
+        })
+        .unwrap();
+    let conv1 = first.conversation_id.clone().unwrap();
+
+    db.add_subtitle(&Subtitle {
+        id: None,
+        conversation_id: Some(conv1.clone()),
+        text: "Chatbox collision with Alice".into(),
+        language: Some("   ".into()),
+        started_at: None,
+        ended_at: None,
+        source: "vrchat_chatbox".into(),
+        created_at: "2026-12-10T10:01:00Z".into(),
+        speaker: Some(SpeakerIdentity {
+            id: "chatbox-1".into(),
+            index: 0,
+            display_name: Some("alice".into()),
+            user_id: None,
+        }),
+        translations: Vec::new(),
+    })
+    .unwrap();
+    db.add_subtitle(&Subtitle {
+        id: None,
+        conversation_id: Some(conv1.clone()),
+        text: "Valid VRChat UID without name".into(),
+        language: Some("ja".into()),
+        started_at: None,
+        ended_at: None,
+        source: "speaker".into(),
+        created_at: "2026-12-10T10:02:00Z".into(),
+        speaker: Some(SpeakerIdentity {
+            id: "track-2".into(),
+            index: 1,
+            display_name: None,
+            user_id: Some(vrc_uid_only.into()),
+        }),
+        translations: Vec::new(),
+    })
+    .unwrap();
+    db.add_subtitle(&Subtitle {
+        id: None,
+        conversation_id: Some(conv1.clone()),
+        text: "Invalid user_id without display_name must be excluded".into(),
+        language: None,
+        started_at: None,
+        ended_at: None,
+        source: "speaker".into(),
+        created_at: "2026-12-10T10:03:00Z".into(),
+        speaker: Some(SpeakerIdentity {
+            id: "track-3".into(),
+            index: 2,
+            display_name: None,
+            user_id: Some("not_a_vrc_uid".into()),
+        }),
+        translations: Vec::new(),
+    })
+    .unwrap();
+    db.add_subtitle(&Subtitle {
+        id: None,
+        conversation_id: Some(conv1.clone()),
+        text: "Invalid user_id with display_name stays".into(),
+        language: Some("ko".into()),
+        started_at: None,
+        ended_at: None,
+        source: "speaker".into(),
+        created_at: "2026-12-10T10:04:00Z".into(),
+        speaker: Some(SpeakerIdentity {
+            id: "track-4".into(),
+            index: 3,
+            display_name: Some("Bob".into()),
+            user_id: Some("legacy-bob".into()),
+        }),
+        translations: Vec::new(),
+    })
+    .unwrap();
+    // Legacy non-object JSON speaker row (allowed by idx_subtitles_speaker_id).
+    db.conn
+        .execute(
+            "INSERT INTO subtitles(conversation_id, text, language, source, created_at, speaker)
+             VALUES (?1, 'legacy non-object json', 'fr', 'speaker', '2026-12-10T10:05:00Z', '\"not-an-object\"')",
+            [&conv1],
+        )
+        .unwrap();
+    // Legacy malformed non-JSON speaker row (inserted without idx_subtitles_speaker_id to verify
+    // migration 17 backfill safely skips invalid JSON via json_valid(speaker)).
+    db.conn
+        .execute("DROP INDEX IF EXISTS idx_subtitles_speaker_id", [])
+        .unwrap();
+    db.conn
+        .execute(
+            "INSERT INTO subtitles(conversation_id, text, language, source, created_at, speaker)
+             VALUES (?1, 'legacy broken json', 'es', 'speaker', '2026-12-10T10:05:30Z', '{not-json')",
+            [&conv1],
+        )
+        .unwrap();
+
+    // Conversation 2: name-only speaker with two casings + later Alice rename.
+    let conv2 = active_conversation_id(&db.create_conversation().unwrap());
+    db.add_subtitle(&Subtitle {
+        id: None,
+        conversation_id: Some(conv2.clone()),
+        text: "Older casing".into(),
+        language: Some("de".into()),
+        started_at: None,
+        ended_at: None,
+        source: "speaker".into(),
+        created_at: "2026-12-11T10:00:00Z".into(),
+        speaker: Some(SpeakerIdentity {
+            id: "track-5".into(),
+            index: 0,
+            display_name: Some("charlie".into()),
+            user_id: None,
+        }),
+        translations: Vec::new(),
+    })
+    .unwrap();
+    db.add_subtitle(&Subtitle {
+        id: None,
+        conversation_id: Some(conv2.clone()),
+        text: "Newer casing".into(),
+        language: Some("de".into()),
+        started_at: None,
+        ended_at: None,
+        source: "speaker".into(),
+        created_at: "2026-12-11T10:01:00Z".into(),
+        speaker: Some(SpeakerIdentity {
+            id: "track-5".into(),
+            index: 0,
+            display_name: Some("Charlie".into()),
+            user_id: None,
+        }),
+        translations: Vec::new(),
+    })
+    .unwrap();
+    db.add_subtitle(&Subtitle {
+        id: None,
+        conversation_id: Some(conv2.clone()),
+        text: "Alice without name in newer row".into(),
+        language: Some("en".into()),
+        started_at: None,
+        ended_at: None,
+        source: "speaker".into(),
+        created_at: "2026-12-11T10:02:00Z".into(),
+        speaker: Some(SpeakerIdentity {
+            id: "track-6".into(),
+            index: 1,
+            display_name: None,
+            user_id: Some(vrc_uid_alice.into()),
+        }),
+        translations: Vec::new(),
+    })
+    .unwrap();
+
+    drop(db);
+
+    // Reopen to trigger v16 -> v17 migration and backfill.
+    let migrated = Database::open(&path).unwrap();
+    let version: u32 = migrated
+        .conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST_SCHEMA_VERSION);
+
+    for scope in [None, Some(conv1.as_str()), Some(conv2.as_str())] {
+        let actual = migrated.subtitle_search_facets(scope).unwrap();
+        let expected = baseline_subtitle_search_facets(&migrated.conn, scope);
+        assert_eq!(actual.speakers, expected.speakers, "scope={scope:?}");
+        assert_eq!(actual.languages, expected.languages, "scope={scope:?}");
+    }
+
+    // Verify read-only connection compatibility.
+    let read_only = Database::open_read_only(&path).unwrap();
+    let ro_global = read_only.subtitle_search_facets(None).unwrap();
+    let ro_scoped = read_only.subtitle_search_facets(Some(&conv1)).unwrap();
+    assert_eq!(
+        ro_global.speakers,
+        migrated.subtitle_search_facets(None).unwrap().speakers
+    );
+    assert_eq!(
+        ro_global.languages,
+        migrated.subtitle_search_facets(None).unwrap().languages
+    );
+    assert_eq!(
+        ro_scoped.speakers,
+        migrated
+            .subtitle_search_facets(Some(&conv1))
+            .unwrap()
+            .speakers
+    );
+    assert_eq!(
+        ro_scoped.languages,
+        migrated
+            .subtitle_search_facets(Some(&conv1))
+            .unwrap()
+            .languages
+    );
+}
+
+#[test]
+fn subtitle_facet_summary_tables_stay_synchronized_across_writes_updates_and_deletions() {
+    use crate::models::SpeakerIdentity;
+
+    let (_path, mut db) = open_temp_db("facet-sync");
+    let uid_alice = "usr_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    let uid_bob = "usr_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+    // 1. Insert unidentified speaker and resolve via update_speaker_identity.
+    let mut sp_alice = SpeakerIdentity {
+        id: "session-alice".into(),
+        index: 0,
+        display_name: None,
+        user_id: None,
+    };
+    let s1 = db
+        .add_subtitle(&Subtitle {
+            id: None,
+            conversation_id: None,
+            text: "First line".into(),
+            language: Some("en".into()),
+            started_at: None,
+            ended_at: None,
+            source: "speaker".into(),
+            created_at: "2026-12-10T10:00:00Z".into(),
+            speaker: Some(sp_alice.clone()),
+            translations: Vec::new(),
+        })
+        .unwrap();
+    let conv1 = s1.conversation_id.clone().unwrap();
+    assert!(db.subtitle_search_facets(None).unwrap().speakers.is_empty());
+    assert_eq!(
+        db.subtitle_search_facets(None).unwrap().languages,
+        vec!["en"]
+    );
+
+    // Resolve display_name + user_id.
+    sp_alice.display_name = Some("AliceOld".into());
+    sp_alice.user_id = Some(uid_alice.into());
+    db.update_speaker_identity(&sp_alice).unwrap();
+    let facets = db.subtitle_search_facets(None).unwrap();
+    assert_eq!(facets.speakers.len(), 1);
+    assert_eq!(facets.speakers[0].display_name.as_deref(), Some("AliceOld"));
+
+    // Rename Alice via update_speaker_identity: old name must disappear.
+    sp_alice.display_name = Some("AliceNew".into());
+    db.update_speaker_identity(&sp_alice).unwrap();
+    let facets = db.subtitle_search_facets(None).unwrap();
+    assert_eq!(facets.speakers.len(), 1);
+    assert_eq!(facets.speakers[0].display_name.as_deref(), Some("AliceNew"));
+
+    // Non-object JSON speaker insert must not fail.
+    db.conn
+        .execute(
+            "INSERT INTO subtitles(conversation_id, text, language, source, created_at, speaker)
+             VALUES (?1, 'non-object-json', 'fr', 'speaker', '2026-12-10T10:01:00Z', '[1, 2, 3]')",
+            [&conv1],
+        )
+        .unwrap();
+    let malformed_id = db.conn.last_insert_rowid();
+    assert_eq!(
+        db.subtitle_search_facets(Some(&conv1)).unwrap().languages,
+        vec!["en", "fr"]
+    );
+
+    // 2. Delete single subtitle (non-object JSON row) -> 'fr' must disappear.
+    db.conn
+        .execute("DELETE FROM subtitles WHERE id = ?1", [malformed_id])
+        .unwrap();
+    assert_eq!(
+        db.subtitle_search_facets(Some(&conv1)).unwrap().languages,
+        vec!["en"]
+    );
+
+    // Verify triggers themselves never fail on invalid non-JSON speaker values
+    // (dropping the pre-existing idx_subtitles_speaker_id expression index temporarily).
+    db.conn
+        .execute("DROP INDEX IF EXISTS idx_subtitles_speaker_id", [])
+        .unwrap();
+    db.conn
+        .execute(
+            "INSERT INTO subtitles(conversation_id, text, language, source, created_at, speaker)
+             VALUES (?1, 'raw-invalid-json', 'pt', 'speaker', '2026-12-10T10:01:30Z', '{not-json')",
+            [&conv1],
+        )
+        .unwrap();
+    let raw_invalid_id = db.conn.last_insert_rowid();
+    assert_eq!(
+        db.subtitle_search_facets(Some(&conv1)).unwrap().languages,
+        vec!["en", "pt"]
+    );
+    db.conn
+        .execute(
+            "UPDATE subtitles SET speaker = 'still-not-json', language = 'it' WHERE id = ?1",
+            [raw_invalid_id],
+        )
+        .unwrap();
+    assert_eq!(
+        db.subtitle_search_facets(Some(&conv1)).unwrap().languages,
+        vec!["en", "it"]
+    );
+    db.conn
+        .execute("DELETE FROM subtitles WHERE id = ?1", [raw_invalid_id])
+        .unwrap();
+    assert_eq!(
+        db.subtitle_search_facets(Some(&conv1)).unwrap().languages,
+        vec!["en"]
+    );
+    db.conn
+        .execute(
+            "CREATE INDEX IF NOT EXISTS idx_subtitles_speaker_id
+             ON subtitles(json_extract(speaker, '$.id')) WHERE speaker IS NOT NULL",
+            [],
+        )
+        .unwrap();
+
+    // 3. Second conversation with Bob and 'ja', then delete_conversation cascade.
+    let conv2 = active_conversation_id(&db.create_conversation().unwrap());
+    db.add_subtitle(&Subtitle {
+        id: None,
+        conversation_id: Some(conv2.clone()),
+        text: "Bob in conv2".into(),
+        language: Some("ja".into()),
+        started_at: None,
+        ended_at: None,
+        source: "speaker".into(),
+        created_at: "2026-12-11T10:00:00Z".into(),
+        speaker: Some(SpeakerIdentity {
+            id: "session-bob".into(),
+            index: 1,
+            display_name: Some("Bob".into()),
+            user_id: Some(uid_bob.into()),
+        }),
+        translations: Vec::new(),
+    })
+    .unwrap();
+    assert_eq!(db.subtitle_search_facets(None).unwrap().speakers.len(), 2);
+    assert_eq!(
+        db.subtitle_search_facets(None).unwrap().languages,
+        vec!["en", "ja"]
+    );
+
+    db.delete_conversation(&conv2).unwrap();
+    let after_conv_delete = db.subtitle_search_facets(None).unwrap();
+    assert_eq!(after_conv_delete.speakers.len(), 1);
+    assert_eq!(
+        after_conv_delete.speakers[0].display_name.as_deref(),
+        Some("AliceNew")
+    );
+    assert_eq!(after_conv_delete.languages, vec!["en"]);
+
+    // 4. Quota trimming removes oldest subtitles and their exclusive facets.
+    let baseline_bytes = db.storage_stats().unwrap().used_bytes;
+    db.set_subtitle_history_max_bytes(baseline_bytes + 8 * 1024)
+        .unwrap();
+    for idx in 0..5 {
+        let text = format!("large trim line {idx} {}", "z".repeat(20_000));
+        db.add_subtitle(&Subtitle {
+            id: None,
+            conversation_id: None,
+            text,
+            language: Some(if idx == 4 { "zh".into() } else { "ko".into() }),
+            started_at: None,
+            ended_at: None,
+            source: "speaker".into(),
+            created_at: format!("2026-12-12T10:0{idx}:00Z"),
+            speaker: Some(SpeakerIdentity {
+                id: format!("trim-sp-{idx}"),
+                index: idx as u64,
+                display_name: Some(format!("TrimSpeaker{idx}")),
+                user_id: None,
+            }),
+            translations: Vec::new(),
+        })
+        .unwrap();
+    }
+    let after_trim = db.subtitle_search_facets(None).unwrap();
+    let expected_after_trim = baseline_subtitle_search_facets(&db.conn, None);
+    assert_eq!(after_trim.speakers, expected_after_trim.speakers);
+    assert_eq!(after_trim.languages, expected_after_trim.languages);
+    assert_eq!(after_trim.languages, vec!["zh"]);
+    assert_eq!(after_trim.speakers.len(), 1);
+    assert_eq!(
+        after_trim.speakers[0].display_name.as_deref(),
+        Some("TrimSpeaker4")
+    );
+
+    // 5. Clearing history empties both facet summary tables.
+    db.clear_subtitle_history().unwrap();
+    let after_clear = db.subtitle_search_facets(None).unwrap();
+    assert!(after_clear.speakers.is_empty());
+    assert!(after_clear.languages.is_empty());
+    let remaining_speaker_rows: i64 = db
+        .conn
+        .query_row("SELECT COUNT(*) FROM subtitle_speaker_facets", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let remaining_lang_rows: i64 = db
+        .conn
+        .query_row("SELECT COUNT(*) FROM subtitle_language_facets", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(remaining_speaker_rows, 0);
+    assert_eq!(remaining_lang_rows, 0);
+}
+
+#[test]
+fn subtitle_search_facets_truncates_speakers_at_max_limit() {
+    use crate::models::SpeakerIdentity;
+
+    let (_path, db) = open_temp_db("facet-truncation");
+    let conv_id = active_conversation_id(&db.conversation_catalog().unwrap());
+    let tx = db.conn.unchecked_transaction().unwrap();
+    {
+        let mut stmt = tx
+            .prepare(
+                "INSERT INTO subtitles(conversation_id, text, language, source, created_at, speaker)
+                 VALUES (?1, 'hi', 'en', 'speaker', '2026-12-10T10:00:00Z', ?2)",
+            )
+            .unwrap();
+        for idx in 0..225 {
+            let speaker = serde_json::to_string(&SpeakerIdentity {
+                id: format!("sp-{idx:03}"),
+                index: idx as u64,
+                display_name: Some(format!("Speaker {idx:03}")),
+                user_id: None,
+            })
+            .unwrap();
+            stmt.execute(params![&conv_id, &speaker]).unwrap();
+        }
+    }
+    tx.commit().unwrap();
+
+    let actual = db.subtitle_search_facets(None).unwrap();
+    let expected = baseline_subtitle_search_facets(&db.conn, None);
+    assert_eq!(actual.speakers.len(), 200);
+    assert_eq!(actual.speakers, expected.speakers);
+    assert_eq!(actual.languages, expected.languages);
+}
+
+#[test]
+fn subtitle_search_facets_explain_query_plan_avoids_subtitles_scan() {
+    let (_path, db) = open_temp_db("facet-explain");
+    let saved = db.add_subtitle(&subtitle("explain test")).unwrap();
+    let conv_id = saved.conversation_id.unwrap();
+
+    let queries: Vec<(&str, Vec<&str>)> = vec![
+        (
+            "EXPLAIN QUERY PLAN SELECT display_name, user_id FROM subtitle_speaker_facets ORDER BY last_subtitle_id DESC",
+            vec![],
+        ),
+        (
+            "EXPLAIN QUERY PLAN SELECT display_name, user_id FROM subtitle_speaker_facets WHERE conversation_id = ?1 ORDER BY last_subtitle_id DESC",
+            vec![conv_id.as_str()],
+        ),
+        (
+            "EXPLAIN QUERY PLAN SELECT DISTINCT language FROM subtitle_language_facets",
+            vec![],
+        ),
+        (
+            "EXPLAIN QUERY PLAN SELECT language FROM subtitle_language_facets WHERE conversation_id = ?1",
+            vec![conv_id.as_str()],
+        ),
+    ];
+
+    for (sql, args) in queries {
+        let mut stmt = db.conn.prepare(sql).unwrap();
+        let details: Vec<String> = stmt
+            .query_map(rusqlite::params_from_iter(args), |row| {
+                row.get::<_, String>(3)
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(!details.is_empty(), "expected plan rows for {sql}");
+        for detail in &details {
+            let lower = detail.to_lowercase();
+            assert!(
+                !lower.contains("scan subtitles") && !lower.contains("search subtitles"),
+                "facet query unexpectedly accessed subtitles table: {sql} -> {detail}"
+            );
+        }
+        assert!(
+            details
+                .iter()
+                .any(|d| d.contains("subtitle_speaker_facets")
+                    || d.contains("subtitle_language_facets")),
+            "expected plan to reference facet summary table: {sql} -> {details:?}"
+        );
+    }
+}
+
+#[test]
+fn subtitle_search_facets_benchmark_on_large_history() {
+    use crate::models::SpeakerIdentity;
+    use std::time::Instant;
+
+    let (_path, db) = open_temp_db("facet-benchmark");
+    let mut conv_ids = Vec::new();
+    let first_cid = active_conversation_id(&db.conversation_catalog().unwrap());
+    conv_ids.push(first_cid);
+    for idx in 1..10 {
+        let cid = format!("bench-conv-{idx}");
+        db.conn
+            .execute(
+                "INSERT INTO conversations(id, started_at, ended_at, updated_at, provisional)
+                 VALUES (?1, '2026-12-01T00:00:00Z', '2026-12-01T01:00:00Z', '2026-12-01T01:00:00Z', 0)",
+                [&cid],
+            )
+            .unwrap();
+        conv_ids.push(cid);
+    }
+
+    let languages = ["en", "ja", "ko", "zh", "fr"];
+    let speakers: Vec<String> = (0..40)
+        .map(|idx| {
+            serde_json::to_string(&SpeakerIdentity {
+                id: format!("bench-sp-{idx}"),
+                index: idx as u64,
+                display_name: Some(format!("BenchSpeaker{idx:02}")),
+                user_id: Some(format!("usr_{idx:08x}-0000-4000-8000-000000000000")),
+            })
+            .unwrap()
+        })
+        .collect();
+
+    let total_rows = 50_000usize;
+    let tx = db.conn.unchecked_transaction().unwrap();
+    {
+        let mut stmt = tx
+            .prepare(
+                "INSERT INTO subtitles(conversation_id, text, language, source, created_at, speaker)
+                 VALUES (?1, ?2, ?3, 'speaker', '2026-12-10T10:00:00Z', ?4)",
+            )
+            .unwrap();
+        for idx in 0..total_rows {
+            let cid = &conv_ids[idx % conv_ids.len()];
+            let lang = languages[idx % languages.len()];
+            let sp = &speakers[idx % speakers.len()];
+            stmt.execute(params![cid, "benchmark subtitle line", lang, sp])
+                .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+
+    // Warm up caches and verify exact equivalence.
+    let expected = baseline_subtitle_search_facets(&db.conn, None);
+    let actual = db.subtitle_search_facets(None).unwrap();
+    assert_eq!(actual.speakers, expected.speakers);
+    assert_eq!(actual.languages, expected.languages);
+
+    let baseline_start = Instant::now();
+    let _ = baseline_subtitle_search_facets(&db.conn, None);
+    let baseline_elapsed = baseline_start.elapsed();
+
+    let summary_start = Instant::now();
+    let _ = db.subtitle_search_facets(None).unwrap();
+    let summary_elapsed = summary_start.elapsed();
+
+    eprintln!(
+        "subtitle_search_facets(None) on {total_rows} rows: baseline={baseline_elapsed:?}, summary={summary_elapsed:?}, speedup={:.1}x",
+        baseline_elapsed.as_secs_f64() / summary_elapsed.as_secs_f64().max(1e-9)
+    );
+    assert!(
+        summary_elapsed < baseline_elapsed,
+        "expected summary table query ({summary_elapsed:?}) to be faster than baseline full-table scan ({baseline_elapsed:?})"
+    );
 }
 
 #[test]
