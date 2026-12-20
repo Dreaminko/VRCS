@@ -91,8 +91,24 @@ export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
   useEffect(() => {
     if (!config.enabled) return;
     let cancelled = false;
+    let inFlight = false;
     let timer: number | null = null;
+    const isHidden = () => typeof document !== "undefined" && document.hidden;
+    const clearTimer = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const scheduleNext = () => {
+      if (!cancelled && !isHidden()) {
+        timer = window.setTimeout(() => void poll(), 3_000);
+      }
+    };
     const poll = async () => {
+      if (cancelled || inFlight || isHidden()) return;
+      inFlight = true;
+      clearTimer();
       try {
         const status = await loadRuntimeStatus();
         if (cancelled) return;
@@ -101,13 +117,29 @@ export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
       } catch {
         if (cancelled) return;
         setRuntimeStatusError(true);
+      } finally {
+        inFlight = false;
       }
-      timer = window.setTimeout(() => void poll(), 3_000);
+      scheduleNext();
     };
-    timer = window.setTimeout(() => void poll(), 3_000);
+    const onVisibilityChange = () => {
+      if (cancelled) return;
+      if (isHidden()) {
+        clearTimer();
+      } else {
+        void poll();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
+    scheduleNext();
     return () => {
       cancelled = true;
-      if (timer !== null) window.clearTimeout(timer);
+      clearTimer();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
     };
   }, [config.enabled, loadRuntimeStatus]);
 

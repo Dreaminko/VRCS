@@ -66,15 +66,49 @@ export function StorageSettingsSection({
 
   useEffect(() => {
     let cancelled = false;
+    let inFlight = false;
     let timer: number | null = null;
-    const poll = async () => {
-      await loadStats(false, () => cancelled);
-      if (!cancelled) timer = window.setTimeout(() => void poll(), 5_000);
+    const isHidden = () => typeof document !== "undefined" && document.hidden;
+    const clearTimer = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
     };
+    const scheduleNext = () => {
+      if (!cancelled && !isHidden()) {
+        timer = window.setTimeout(() => void poll(), 5_000);
+      }
+    };
+    const poll = async () => {
+      if (cancelled || inFlight || isHidden()) return;
+      inFlight = true;
+      clearTimer();
+      try {
+        await loadStats(false, () => cancelled);
+      } finally {
+        inFlight = false;
+      }
+      scheduleNext();
+    };
+    const onVisibilityChange = () => {
+      if (cancelled) return;
+      if (isHidden()) {
+        clearTimer();
+      } else {
+        void poll();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
     void poll();
     return () => {
       cancelled = true;
-      if (timer !== null) window.clearTimeout(timer);
+      clearTimer();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
     };
   }, [loadStats]);
 
