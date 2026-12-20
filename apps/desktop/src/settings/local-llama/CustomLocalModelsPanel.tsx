@@ -133,7 +133,7 @@ export function CustomLocalModelsPanel({
                 device: result.device === "gpu" && result.device_name
                   ? `GPU (${result.device_name})`
                   : (result.device ?? "cpu").toUpperCase(),
-                output: result.output_preview || "OK",
+                output: result.output_preview || t("common.ok"),
               }),
             },
           }));

@@ -83,11 +83,6 @@ interface ConversationLabels {
   newConversation: string;
 }
 
-const DEFAULT_LABELS: ConversationLabels = {
-  untitled: "未命名对话",
-  newConversation: "新对话",
-};
-
 const VALID_ICONS = new Set<string>(CONVERSATION_ICON_KEYS);
 
 export function isConversationIcon(value: unknown): value is ConversationIcon {
@@ -132,7 +127,7 @@ function sameConversationSummary(a: ConversationSummary, b: ConversationSummary)
 
 export function conversationsFromCatalog(
   catalog: ConversationCatalog | null,
-  labels: ConversationLabels = DEFAULT_LABELS,
+  labels: ConversationLabels,
   previous?: readonly ConversationSummary[],
 ): ConversationSummary[] {
   if (catalog === null) return [];

@@ -8,6 +8,11 @@ import {
   type ConversationCatalog,
 } from "../src/conversations/conversations.ts";
 
+const TEST_LABELS = {
+  untitled: "Untitled",
+  newConversation: "New conversation",
+};
+
 function catalog(): ConversationCatalog {
   return {
     conversations: [
@@ -38,7 +43,7 @@ function catalog(): ConversationCatalog {
 }
 
 test("catalog summaries use only Core-owned metadata", () => {
-  const conversations = conversationsFromCatalog(catalog());
+  const conversations = conversationsFromCatalog(catalog(), TEST_LABELS);
 
   assert.equal(conversations[0]?.title, "Core automatic title");
   assert.equal(conversations[1]?.title, "Custom title");
@@ -60,7 +65,7 @@ test("empty catalog titles use localized active and historical labels", () => {
 });
 
 test("sidebar counts come from catalog subtitle_count", () => {
-  const conversations = conversationsFromCatalog(catalog());
+  const conversations = conversationsFromCatalog(catalog(), TEST_LABELS);
 
   assert.equal(conversations[0]?.subtitleCount, 42);
   assert.equal(conversations[1]?.subtitleCount, 7);
@@ -74,7 +79,7 @@ test("summary titles survive failures and remain below custom titles", () => {
   source.conversations[0].icon = "star";
   source.conversations[1].summary_title = "Earlier summary";
 
-  const summaries = conversationsFromCatalog(source);
+  const summaries = conversationsFromCatalog(source, TEST_LABELS);
   assert.equal(summaries[0].title, "Interview practice");
   assert.equal(summaries[0].titleStatus, "failed");
   assert.equal(summaries[0].titleError, "conversations.title_timeout");
@@ -82,12 +87,12 @@ test("summary titles survive failures and remain below custom titles", () => {
   assert.equal(summaries[0].customized, true);
   assert.equal(summaries[1].title, "Custom title");
   source.conversations[1].custom_title = null;
-  assert.equal(conversationsFromCatalog(source)[1].title, "Earlier summary");
+  assert.equal(conversationsFromCatalog(source, TEST_LABELS)[1].title, "Earlier summary");
 });
 
 test("old catalog entries default to idle and title searches preserve catalog order", () => {
   const source = catalog();
-  const summaries = conversationsFromCatalog(source);
+  const summaries = conversationsFromCatalog(source, TEST_LABELS);
   assert.equal(summaries[0].titleStatus, "idle");
   assert.equal(summaries[0].summaryTitle, null);
   assert.equal(summaries[0].summaryIcon, null);
@@ -96,7 +101,7 @@ test("old catalog entries default to idle and title searches preserve catalog or
   assert.deepEqual(matchingConversationTitles(summaries, " "), []);
   assert.deepEqual(matchingConversationTitles(summaries, "missing"), []);
   source.conversations[0].summary_title = "日语敬语练习";
-  assert.equal(matchingConversationTitles(conversationsFromCatalog(source), "敬语")[0]?.id, "conversation-1");
+  assert.equal(matchingConversationTitles(conversationsFromCatalog(source, TEST_LABELS), "敬语")[0]?.id, "conversation-1");
 });
 
 test("summary_icon provides a non-customized semantic icon below manual icon", () => {
@@ -106,27 +111,27 @@ test("summary_icon provides a non-customized semantic icon below manual icon", (
   source.conversations[0].title_generation_status = "failed";
   source.conversations[0].icon = null;
 
-  let summaries = conversationsFromCatalog(source);
+  let summaries = conversationsFromCatalog(source, TEST_LABELS);
   assert.equal(summaries[0].icon, "game");
   assert.equal(summaries[0].summaryIcon, "game");
   assert.equal(summaries[0].customized, false);
 
   // Manual icon (including explicit "message") overrides summary_icon and marks customized.
   source.conversations[0].icon = "message";
-  summaries = conversationsFromCatalog(source);
+  summaries = conversationsFromCatalog(source, TEST_LABELS);
   assert.equal(summaries[0].icon, "message");
   assert.equal(summaries[0].summaryIcon, "game");
   assert.equal(summaries[0].customized, true);
 
   // Clearing manual icon falls back to summary_icon.
   source.conversations[0].icon = null;
-  summaries = conversationsFromCatalog(source);
+  summaries = conversationsFromCatalog(source, TEST_LABELS);
   assert.equal(summaries[0].icon, "game");
   assert.equal(summaries[0].customized, false);
 
   // Invalid summary_icon falls back to "message" with summaryIcon = null.
   source.conversations[0].summary_icon = "unsupported";
-  summaries = conversationsFromCatalog(source);
+  summaries = conversationsFromCatalog(source, TEST_LABELS);
   assert.equal(summaries[0].icon, "message");
   assert.equal(summaries[0].summaryIcon, null);
   assert.equal(summaries[0].customized, false);
@@ -193,7 +198,7 @@ test("sortConversationsByUpdatedAt sorts strictly by updatedAt descending withou
     ],
   };
 
-  const summaries = conversationsFromCatalog(source);
+  const summaries = conversationsFromCatalog(source, TEST_LABELS);
   const originalOrder = summaries.map((item) => item.id);
   const sorted = sortConversationsByUpdatedAt(summaries);
 
@@ -216,7 +221,7 @@ test("conversation summary text and status fields map with idle defaults", () =>
   source.conversations[0].summary_generation_status = "ready";
   source.conversations[0].summary_generation_error_code = null;
 
-  const summaries = conversationsFromCatalog(source);
+  const summaries = conversationsFromCatalog(source, TEST_LABELS);
   assert.equal(summaries[0].summaryText, "Discussed VRChat weekend plans with Alice.");
   assert.equal(summaries[0].summaryStatus, "ready");
   assert.equal(summaries[0].summaryError, null);
@@ -227,17 +232,17 @@ test("conversation summary text and status fields map with idle defaults", () =>
 
 test("conversationsFromCatalog structurally shares unchanged ConversationSummary references", () => {
   const initialCatalog = catalog();
-  const initialSummaries = conversationsFromCatalog(initialCatalog);
+  const initialSummaries = conversationsFromCatalog(initialCatalog, TEST_LABELS);
 
   // Re-mapping an identical catalog reuses the exact array and item references.
-  const unchanged = conversationsFromCatalog(catalog(), undefined, initialSummaries);
+  const unchanged = conversationsFromCatalog(catalog(), TEST_LABELS, initialSummaries);
   assert.equal(unchanged, initialSummaries);
 
   // Updating only conversation-1 allocates a new summary for conversation-1 while reusing conversation-0.
   const nextCatalog = catalog();
   nextCatalog.conversations[0].subtitle_count = 43;
   nextCatalog.conversations[0].updated_at = "2026-08-16T00:02:00Z";
-  const updatedSummaries = conversationsFromCatalog(nextCatalog, undefined, initialSummaries);
+  const updatedSummaries = conversationsFromCatalog(nextCatalog, TEST_LABELS, initialSummaries);
   assert.notEqual(updatedSummaries, initialSummaries);
   assert.notEqual(updatedSummaries[0], initialSummaries[0]);
   assert.equal(updatedSummaries[0]?.subtitleCount, 43);
@@ -283,7 +288,7 @@ test("sortConversationsByUpdatedAt reuses order incrementally when sort keys are
     ],
   };
 
-  const first = conversationsFromCatalog(source);
+  const first = conversationsFromCatalog(source, TEST_LABELS);
   const sorted1 = sortConversationsByUpdatedAt(first);
   assert.deepEqual(sorted1.map((c) => c.id), ["conv-a", "conv-b", "conv-c"]);
 
@@ -299,7 +304,7 @@ test("sortConversationsByUpdatedAt reuses order incrementally when sort keys are
         source.conversations[2],
       ],
     },
-    undefined,
+    TEST_LABELS,
     first,
   );
   const sorted2 = sortConversationsByUpdatedAt(titleUpdated, sorted1);
@@ -316,7 +321,7 @@ test("sortConversationsByUpdatedAt reuses order incrementally when sort keys are
         { ...source.conversations[2], updated_at: "2026-08-16T00:20:00Z" },
       ],
     },
-    undefined,
+    TEST_LABELS,
     titleUpdated,
   );
   const sorted3 = sortConversationsByUpdatedAt(bumped, sorted2);
