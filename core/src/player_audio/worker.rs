@@ -2361,7 +2361,7 @@ mod tests {
             "invalid helper protocol",
         ] {
             assert_eq!(
-                finish_linux_session(owner, Err(error.into()), &cache),
+                finish_helper_session(owner, Err(error.into()), &cache),
                 Err(error.into())
             );
         }
@@ -2369,7 +2369,7 @@ mod tests {
             created: created.wrapping_add(1),
             ..owner
         };
-        assert!(finish_linux_session(replaced, Err("helper disconnected".into()), &cache).is_ok());
+        assert!(finish_helper_session(replaced, Err("helper disconnected".into()), &cache).is_ok());
     }
 
     #[test]
