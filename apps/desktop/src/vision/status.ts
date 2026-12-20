@@ -40,6 +40,13 @@ export function applyDesktopVisionSession(current: DesktopVisionSession, next: D
   return { status: next, draft };
 }
 
+export type DesktopVisionEmptyState = "loading" | "ready" | "disabled";
+
+export function desktopVisionEmptyState(status: DesktopVisionStatus | null): DesktopVisionEmptyState {
+  if (!status) return "loading";
+  return status.available && status.state !== "disabled" ? "ready" : "disabled";
+}
+
 export function desktopVisionBusy(status: DesktopVisionStatus | null): boolean {
   return Boolean(status && ["capturing", "selecting", "recording", "finalizing_asr", "requesting", "streaming"].includes(status.state));
 }

@@ -1,0 +1,347 @@
+# VRCS Configuration, Environment Variables, and CLI Reference
+
+This document is the primary reference for configuring VRCS Core (`vrcs-core`) and the VRCS desktop application (`vrcs-desktop`), including `config.json` settings, environment variable overrides, credential precedence, and command-line modes.
+
+- **Current `config.json` schema version**: `53`
+- **Automatic migration**: VRCS Core automatically migrates older `config.json` files (v1 → v53) on load.
+- **Credential security**: API keys and integration tokens are never stored in `config.json`. They are resolved from environment variables first, then from the operating system keyring (Windows Credential Manager, Linux Secret Service, or macOS Keychain).
+
+---
+
+## Table of Contents
+
+1. [`config.json` Reference (Schema v53)](#configjson-reference-schema-v53)
+   - [Top-Level Sections Summary](#top-level-sections-summary)
+   - [Detailed Section Reference](#detailed-section-reference)
+2. [Core Startup Environment Variables](#core-startup-environment-variables)
+3. [Credential & API Key Environment Overrides](#credential--api-key-environment-overrides)
+   - [Precedence Rules](#precedence-rules)
+   - [Integration Tokens](#integration-tokens)
+   - [Provider API Key Overrides](#provider-api-key-overrides)
+4. [Runtime & Developer Environment Variables](#runtime--developer-environment-variables)
+5. [CLI Flags & Submodes](#cli-flags--submodes)
+
+---
+
+## `config.json` Reference (Schema v53)
+
+By default, standalone `vrcs-core` reads and writes `config.json` in the current working directory (override with `VRCS_CONFIG`). The desktop application stores `config.json` in its platform application data directory.
+
+Relative paths inside `config.json` (such as `storage.database_path` and `storage.model_directory`) are resolved relative to the directory containing `config.json`.
+
+### Top-Level Sections Summary
+
+Schema version: `53` defines 28 top-level keys in `AppConfig`:
+
+| Key | Type | Default / Summary |
+|---|---|---|
+| `schema_version` | integer | `53` — configuration schema version used for automatic migrations. |
+| `features` | object | Top-level module enable/disable gates (`glossary`, `learning`, `anki`, `vrcx`, `ocr`, `vr_overlay`, `external_api`, `mcp` default `true`; `visual_question_answering` defaults `false`). |
+| `model_defaults` | object | Shared default model bindings for `text`, `translation`, and `vision` tasks. |
+| `learning_ai` | object | Model and reasoning settings for Ask AI, word breakdown, and sentence analysis. |
+| `server` | object | Core HTTP/WebSocket bind address (`127.0.0.1:8766`). |
+| `storage` | object | SQLite database path, local ASR model directory, history retention size, and download mirror preference. |
+| `conversation_titles` | object | Automatic conversation title/summary generation settings. |
+| `audio` | object | Sample rate, output/loopback capture, microphone capture, and experimental VRChat network player audio. |
+| `vrchat_chatbox` | object | Incoming VRChat Chatbox network capture toggle (gated by `audio.output.player_audio.enabled`). |
+| `vrchat_context` | object | Controls whether VRChat world/room context is injected into ASR and translation prompts. |
+| `vrchat_player_id` | string | `""` — optional local VRChat player identifier used for display/attribution. |
+| `vad` | object | Voice activity detection endpointing mode, silence timeout, and max utterance length. |
+| `asr` | object | Speech recognition backend, per-source language lists, managed local Qwen ASR, API profiles, and per-service settings. |
+| `dictionary` | object | Dictionary lookup behavior (`selection_lookup_enabled`: `true`). |
+| `glossary` | object | Custom terminology switches for LLM/ASR and local or subscribed glossary sources. |
+| `translation` | object | Translation mode, model selection, speaker/microphone target lists, and prompt/context settings. |
+| `local_inference` | object | Shared local inference GPU preference (`gpu_preference`: `"auto"`). |
+| `local_translation` | object | Local PLaMo translation device (`"cpu"` or Vulkan GPU) and optional GPU device selector. |
+| `mcp` | object | Built-in MCP server bind address (`127.0.0.1:8768`), token requirement, and granular tool permissions. |
+| `language_presets` | array | `[]` — saved one-click language/translation/OSC presets. |
+| `osc` | object | VRChat OSC Chatbox output, formatting, overflow chunking, mute sync, and inbound OSC relay. |
+| `unitext` | object | UniText avatar prop OSC output settings. |
+| `anki` | object | AnkiConnect integration (`port`: `8765`, deck, note model, front/back fields). |
+| `external_api` | object | Optional External HTTP/WebSocket API listener (`127.0.0.1:8767`, disabled by default). |
+| `vrcx` | object | Optional VRCX-0 integration (`port`: `8799`, disabled by default) for room context. |
+| `vr_overlay` | object | SteamVR (OpenXR / OpenVR) headset subtitle overlay, wrist overlay, and wrist quick menu. |
+| `ocr` | object | Local PP-OCRv6 and vision-model OCR settings for desktop and VR. |
+| `vision` | object | Visual Q&A settings for desktop and VR image queries. |
+
+---
+
+### Detailed Section Reference
+
+#### `schema_version`
+- **Default**: `53`
+- Integer version marker for `config.json`. When loading an older file, Core applies sequential migrations up to `53`.
+
+#### `features`
+- **Defaults**: `glossary: true`, `learning: true`, `anki: true`, `vrcx: true`, `ocr: true`, `visual_question_answering: false`, `vr_overlay: true`, `external_api: true`, `mcp: true`.
+- Acts as master module availability switches. Disabling a feature gates its effective runtime behavior without deleting or overwriting your saved nested preferences (for example, disabling `features.vr_overlay` also gates VR OCR and VR Vision at runtime while preserving their stored settings).
+
+#### `model_defaults`
+- **Defaults**: `text`, `translation`, and `vision` each default to `{ "backend": "api", "profile_id": null, "model": "" }`.
+- Central default model bindings inherited by tasks whose `use_default_model` flag is `true` (`translation`, `learning_ai`, `conversation_titles`, `ocr`, and `vision`).
+
+#### `learning_ai`
+- **Defaults**: `use_default_model: true`, `profile_id: null`, `model: ""`, `thinking_enabled: false`, `reasoning_control: null`.
+- Controls the model and optional reasoning effort/budget (`reasoning_control`) used for language learning features (Ask AI, word breakdown, and sentence analysis). When `use_default_model` is `true`, inherits from `model_defaults.text`.
+
+#### `server`
+- **Defaults**: `host: "127.0.0.1"`, `port: 8766`.
+- Bind host and port for the Core HTTP/WebSocket API. Can be overridden at startup with `VRCS_HOST` and `VRCS_PORT`. When binding to a non-loopback address, a non-empty `VRCS_SESSION_TOKEN` is required.
+
+#### `storage`
+- **Defaults**:
+  - `database_path`: `"data/vrcs.db"` (SQLite subtitle, dictionary, and learning database)
+  - `model_directory`: `"models/asr"` (managed local ASR model storage; overridden by `VRCS_ASR_MODEL_DIR`)
+  - `subtitle_history_max_bytes`: `536870912` (512 MiB)
+  - `model_download_source`: `"auto"` (`"auto"`, `"official"`, or `"mirror"`; legacy alias `"modelscope"` maps to `"mirror"`)
+
+#### `conversation_titles`
+- **Defaults**: `auto_generate: false`, `auto_generate_summary: false`, `include_player_names: true`, `use_default_model: true`, `profile_id: null`, `model: ""`, `output_language: "auto"`.
+- Controls automatic AI title and summary generation for saved conversations. Supported explicit `output_language` values include `"en-US"`, `"ja-JP"`, `"zh-CN"`, `"zh-Hant"`, or `"auto"`.
+
+#### `audio`
+- **Defaults**: `sample_rate: 16000`, `output` (`mode: "system"`, `device_id: null`, `trigger_threshold_dbfs: -45.0`), `microphone` (`mode: "disabled"`, `device_id: null`, `trigger_threshold_dbfs: -45.0`).
+- Platform audio devices may also persist a stable `device_key` (used on Linux PipeWire).
+- `audio.output.player_audio` configures experimental VRChat network per-player capture:
+  - `enabled`: `false` (master gate for both `vrchat_players` audio mode and `vrchat_chatbox`)
+  - `pagefile_drive`: `"C:"` (Windows), `opus_library_path`: `""`, `max_players`: `0` (unlimited), `max_visible_players`: `4`
+  - `source_mode`: `"allowlist"` (`"allowlist"` or `"everyone"`) and `source_overrides`: map keyed by VRChat `usr_...` IDs (`chatbox_disabled`, `voice_disabled`)
+  - `proximity`: `{ "enabled": false, "radius_m": 10.0 }`
+  - `view_priority`: `{ "enabled": false, "horizontal_fov_deg": 120.0 }` (valid range 30°–180°)
+
+#### `vrchat_chatbox`
+- **Defaults**: `enabled: false`.
+- Enables receiving and translating incoming VRChat Chatbox messages via experimental network capture. Effectively disabled whenever `audio.output.player_audio.enabled` is `false`.
+
+#### `vrchat_context`
+- **Defaults**: `include_in_asr_context: false`, `include_in_translation_context: false`, `include_world_name: true`.
+- Controls whether VRChat world and room metadata observed from logs is injected into ASR or translation context.
+
+#### `vrchat_player_id`
+- **Default**: `""`
+- Optional local VRChat player display name or ID used for speaker attribution and UniText display.
+
+#### `vad`
+- **Defaults**: `endpointing: "silence"`, `silence_seconds: 0.4`, `max_speech_seconds: 6.0`.
+- Configures Voice Activity Detection segmentation (Silero ONNX v6.2.1 with automatic energy-based fallback).
+
+#### `asr`
+- **Defaults**:
+  - `backend`: `"qwen_realtime"` (other options include `"qwen_local_managed"` and cloud/local provider service IDs)
+  - `speaker_languages`: `[]`, `microphone_languages`: `[]`
+  - `managed_qwen`: `{ "package_id": "qwen3-asr-0.6b-q8_0", "device": "auto" }` (optional `gpu_device`, `keep_loaded: false`)
+  - `api_profiles`: `[]` — configured provider profiles (URL, provider ID, region, workspace, custom headers; secrets stay in keyring/env)
+  - `active_profile_id`: `null`
+  - `service_settings`: per-service map of `{ "model", "context" }` defaults for streaming and segmented ASR/live-translate services.
+
+#### `dictionary`
+- **Defaults**: `selection_lookup_enabled: true`.
+- Enables instant Yomitan dictionary lookup when selecting words in subtitles (gated by `features.learning`).
+
+#### `glossary`
+- **Defaults**: `llm_enabled: true`, `asr_enabled: true`, `sources: []`.
+- Configures custom terminology applied to ASR and LLM translation. Each item in `sources` is a tagged object with `"type": "local"` (`id`, `name`, `enabled`) or `"type": "subscription"` (`id`, `url`, `display_name`, `enabled`).
+
+#### `translation`
+- **Defaults**:
+  - `mode`: `"disabled"`
+  - `model_selection`: `{ "use_default_model": true, "backend": "api", "profile_id": null, "model": "" }`
+  - `speaker_targets`: `[ { "target_language": "zh-Hans", "use_default_model": true, "backend": "api", "profile_id": null, "model": "", "thinking_enabled": false } ]`
+  - `microphone_targets`: `[ { "target_language": "en", ... } ]`
+  - `prompt`: `system_prompt` (default translation prompt with `{glossary}{context}` placeholders), `context_enabled: true`, `include_speaker: true`, `include_microphone: true`, `include_chatbox: true`, `max_messages: 5`, `max_chars: 4000`.
+- Supports `backend: "api"` or `backend: "plamo_local"` and optional `reasoning_control`.
+
+#### `local_inference`
+- **Defaults**: `gpu_preference: "auto"`.
+- Global GPU selection preference shared by local inference runtimes (Vulkan `llama.cpp`, DirectML OCR).
+
+#### `local_translation`
+- **Defaults**: `device: "cpu"`, `gpu_device: null` (omitted when `null`).
+- Device configuration for offline local PLaMo translation (`plamo-3-translate-0.8b-Q4_K_M.gguf`).
+
+#### `mcp`
+- **Defaults**:
+  - `enabled`: `false`
+  - `host`: `"127.0.0.1"`, `port`: `8768`
+  - `require_token`: `true` (token resolved from `VRCS_MCP_TOKEN` or OS keyring)
+  - `permissions`: `allow_read: true`, `allow_learning_write: true`, `allow_chatbox_send: false`, `allow_runtime_control: false`, `allow_settings_write: false`.
+- Exposes the built-in Streamable HTTP/SSE MCP server used by external AI clients and the `--mcp-stdio` bridge.
+
+#### `language_presets`
+- **Default**: `[]`
+- Array of saved language presets (`id`, `name`, `speaker_recognition_languages`, `microphone_recognition_languages`, `translation_mode`, `speaker_targets`, `microphone_targets`, `osc_translation_strategy`).
+
+#### `osc`
+- **Defaults**:
+  - `enabled`: `false`, `port`: `9000`
+  - `mute_sync_enabled`: `true`, `preserve_original_text`: `true`
+  - `translation_strategy`: `"preferred_only"`, `message_format` (default Chatbox format), `custom_format`: `null`
+  - `overflow_policy`: `"split"`, `chunk_interval_seconds`: `8`
+  - `inbound`: `{ "enabled": false, "port": 9002, "intercept_chatbox_input": true, "forward_unmatched": true }` (OSC inbound relay).
+
+#### `unitext`
+- **Defaults**: `enabled: false`, `port: 9000`, `tier: "auto"`, `interval_ms: 150`, `include_microphone: true`, `include_speaker: true`, `preserve_original_text: true`, `show_player_id: true`, `mute_sync_enabled: true`, `clear_after_seconds: 30`.
+- Sends captions to an avatar-mounted UniText prop over local OSC.
+
+#### `anki`
+- **Defaults**: `enabled: true`, `port: 8765`, `deck: "VRCS"`, `model: "Basic"`, `front_field: "Front"`, `back_field: "Back"`.
+- Configures AnkiConnect export (gated by `features.anki`).
+
+#### `external_api`
+- **Defaults**: `enabled: false`, `host: "127.0.0.1"`, `port: 8767`, `require_token: false`.
+- Exposes a separate HTTP/WebSocket API for third-party integrations (gated by `features.external_api`; token resolved via `VRCS_EXTERNAL_API_TOKEN` or OS keyring).
+
+#### `vrcx`
+- **Defaults**: `enabled: false`, `port: 8799`, `include_in_asr_context: false`, `include_in_llm_context: false`.
+- Connects to VRCX-0 for room/player context (gated by `features.vrcx`; token resolved via `VRCS_VRCX_INTEGRATION_TOKEN` or OS keyring).
+
+#### `vr_overlay`
+- **Defaults**: `enabled: false`, `backend: "auto"` (`"auto"`, `"openvr"`, or `"openxr"`), `translation_display: "all_languages"`.
+- Contains three nested layout/behavior blocks:
+  - `headset`: enabled by default when `vr_overlay.enabled` is true; configures distance (`distance_m: 1.2`), offsets, angles, opacity, `display_seconds`, `fade_seconds`, `font_size_px`, `lines_per_language`, partials, and `vr_drag_edit_enabled`.
+  - `wrist`: wrist-attached subtitle panel (`anchor_mode`, `hand`, `dominant_hand`, `follow_view`, `max_entries: 5`, `idle_hide_seconds`, offsets/angles, opacity).
+  - `wrist_menu`: quick-toggle wrist menu (`enabled: false`, `hand`, pose/size/opacity, and up to 10 `items` from `WristMenuItemId`).
+
+#### `ocr`
+- **Defaults**: `master_enabled: true`, `enabled: false`, `desktop_enabled: false`, `shortcut: "Ctrl+Alt+O"`, `device: "cpu"` (`"cpu"` or `"directml"` on Windows), `display_mode: "stereo"` (`"stereo"` or `"wrist"`), `timeout_seconds: 30`, `minimum_confidence: 0.6`, `region_fraction: 0.6`, `targets: [zh-Hans]`, `model_selection` (inherits default translation model), `use_vision_model: false`, `vision_model` (inherits default vision model), `hand_gesture_enabled: true`, `display_seconds: 15.0`, `background_opacity: 1.0`, `wrist` (defaults to `VrOcrWristConfig` in `AppConfig::default()`).
+
+#### `vision`
+- **Defaults**: `enabled: false`, `vr_enabled: true`, `display_mode: "world"` (`"world"` or `"wrist"`), `desktop_enabled: false`, `desktop_shortcut: "Ctrl+Alt+V"`, `use_default_model: true`, `profile_id: null`, `model: ""`, `thinking_enabled: false`, `answer_language: "zh-Hans"`, `system_prompt` (default concise visual Q&A prompt), `max_capture_seconds: 30`, `asr_finalize_timeout_ms: 10000`, `request_timeout_seconds: 60`, `max_output_tokens: 0`, `image_max_edge: 2048`, `image_max_bytes: 4194304`, `display_seconds: 30.0`, `wrist` (`VrOcrWristConfig`).
+
+---
+
+## Core Startup Environment Variables
+
+Standalone `vrcs-core` reads these 6 startup variables in `CoreOptions::from_env()` (`core/src/lib.rs`):
+
+| Variable | Default | Description |
+|---|---|---|
+| `VRCS_CONFIG` | `config.json` | Path to the JSON configuration file. Also consulted by `--mcp-stdio` when `--url` and `VRCS_MCP_URL` are not set. |
+| `VRCS_HOST` | `server.host` (`127.0.0.1`) | Overrides the Core HTTP/WebSocket listen host. |
+| `VRCS_PORT` | `server.port` (`8766`) | Overrides the Core HTTP/WebSocket listen port (parsed as `u16`). |
+| `VRCS_SESSION_TOKEN` | Ephemeral random token (loopback only) | Bearer token required by Core HTTP/WebSocket clients. **Required and must be non-empty** when listening on a non-loopback address. |
+| `VRCS_SILERO_MODEL` | `<config_dir>/models/silero_vad.onnx` (auto-downloaded) | Path to a user-managed Silero VAD v6.2.1 ONNX model. Disables automatic download; SHA-256 and size are still verified, falling back to energy VAD on failure. |
+| `VRCS_ASR_MODEL_DIR` | `storage.model_directory` (`models/asr`) | Overrides the directory used for managed local ASR model packages at startup. |
+
+### Headless Core Example
+
+```bash
+export VRCS_CONFIG=/etc/vrcs/config.json
+export VRCS_HOST=0.0.0.0
+export VRCS_PORT=8766
+export VRCS_SESSION_TOKEN="replace-with-a-strong-session-token"
+export VRCS_OPENAI_API_KEY="replace-with-your-openai-key"
+./vrcs-core
+```
+
+---
+
+## Credential & API Key Environment Overrides
+
+### Precedence Rules
+
+Credential resolution in `core/src/credentials.rs` follows a strict priority order:
+
+1. **Primary environment variables** (checked in listed order; whitespace-only values are ignored).
+2. **Legacy environment variables** (checked in listed order; whitespace-only values are ignored).
+3. **Operating system keyring** (Windows Credential Manager, Linux Secret Service, or macOS Keychain).
+
+When a matching environment variable is set to a non-empty value, it takes precedence over any key stored in the OS keyring and applies to all API profiles using that provider.
+
+### Integration Tokens
+
+| Variable | Keyring Target | Description |
+|---|---|---|
+| `VRCS_EXTERNAL_API_TOKEN` | `VRCS/ExternalAPI/token` | Bearer token for the External API (`external_api.require_token`). |
+| `VRCS_MCP_TOKEN` | `VRCS/MCP/token` | Bearer token for the built-in MCP server (`mcp.require_token`) and the `--mcp-stdio` bridge. |
+| `VRCS_VRCX_INTEGRATION_TOKEN` | `VRCS/VRCXIntegration/token` | Shared authentication token for the VRCX-0 integration. |
+
+### Provider API Key Overrides
+
+All endpoints registered in `core/src/providers/registry.rs` (`ALL_ENDPOINTS`) resolve credentials as follows:
+
+| Provider ID | Display Name | Primary Env Vars (in priority order) | Legacy Env Vars |
+|---|---|---|---|
+| `alibaba_cloud` | Alibaba Cloud Model Studio | `VRCS_QWEN_API_KEY`, `DASHSCOPE_API_KEY` | — |
+| `qwen_ai` | Qwen AI | `VRCS_QWEN_AI_API_KEY` | — |
+| `qwen_cloud` | Qwen Cloud | `VRCS_QWEN_CLOUD_API_KEY` | — |
+| `alibaba_token_plan` | Alibaba Cloud Token Plan | `VRCS_ALIBABA_TOKEN_PLAN_API_KEY` | — |
+| `openai` | OpenAI | `VRCS_OPENAI_API_KEY`, `OPENAI_API_KEY` | — |
+| `groq` | Groq | `VRCS_GROQ_API_KEY`, `GROQ_API_KEY` | `VRCS_OPENAI_COMPATIBLE_API_KEY` |
+| `openrouter` | OpenRouter | `VRCS_OPENROUTER_API_KEY`, `OPENROUTER_API_KEY` | `VRCS_OPENAI_COMPATIBLE_API_KEY` |
+| `deepseek` | DeepSeek | `VRCS_DEEPSEEK_API_KEY`, `DEEPSEEK_API_KEY` | `VRCS_OPENAI_COMPATIBLE_API_KEY` |
+| `mimo` | Xiaomi MiMo | `VRCS_MIMO_API_KEY`, `MIMO_API_KEY` | — |
+| `gemini` | Google Gemini | `VRCS_GEMINI_API_KEY`, `GEMINI_API_KEY` | — |
+| `deepl` | DeepL | `VRCS_DEEPL_API_KEY`, `DEEPL_API_KEY` | — |
+| `microsoft_translator` | Microsoft Translator | `VRCS_MICROSOFT_TRANSLATOR_KEY` | — |
+| `openai_compatible` | OpenAI-Compatible | `VRCS_OPENAI_COMPATIBLE_API_KEY` | — |
+| `lm_studio` | LM Studio (local) | — | `VRCS_OPENAI_COMPATIBLE_API_KEY` |
+| `ollama` | Ollama (local) | — | `VRCS_OPENAI_COMPATIBLE_API_KEY` |
+| `index_translate` | Index Translate | — *(no API key required)* | — |
+| `qwen_local` | Qwen Local HTTP | — *(no API key required)* | — |
+| `llama_local` | Local GGUF (`llama.cpp`) | — *(no API key required)* | — |
+
+---
+
+## Runtime & Developer Environment Variables
+
+These 17 variables control logging, local runtimes, MCP bridging, Linux privilege guards, VR/OpenVR/OpenXR paths, and developer/debug diagnostics across Core and Desktop:
+
+| Variable | Scope | Platform | Description |
+|---|---|---|---|
+| `VRCS_LOG_DIR` | Core | All | Overrides the directory for daily rotating `errorlog.*.log` files (defaults to `~/.local/state/vrcs/logs` on Linux, `~/Library/Logs/VRCS` on macOS, or `<config_dir>/logs` on Windows). |
+| `RUST_LOG` | Core & Desktop | All | `tracing_subscriber::EnvFilter` directive controlling log verbosity (default: `vrcs_core=info,vrcs_desktop_lib=info,tower_http=info`). |
+| `VRCS_MCP_URL` | Core & Desktop (`--mcp-stdio`) | All | Overrides the target MCP HTTP endpoint URL for the `--mcp-stdio` bridge (lower precedence than `--url`, higher than `config.json`). |
+| `VRCS_LLAMA_SERVER` | Core | All | Overrides the `llama-server` executable path used for managed local Qwen ASR / local GGUF inference instead of the downloaded or bundled runtime. |
+| `ORT_DYLIB_PATH` | Core | All | Overrides the ONNX Runtime shared library path (`onnxruntime.dll` / `libonnxruntime.so` / `libonnxruntime.dylib`) used for Silero VAD and local OCR. |
+| `PKEXEC_UID` | Core & Desktop | Linux | Set by `pkexec` during polkit elevation. Both `vrcs-core` and `vrcs-desktop` refuse normal startup when `PKEXEC_UID` is present and only permit `--network-helper`. |
+| `VRCS_VR_PREVIEW` | Desktop (`vr-preview` feature) | Windows / Linux | Enables the developer VR overlay preview harness. Accepts `mock` (offline mock state) or `live` (connected to live state). |
+| `VRCS_VR_SURFACE_SMOKE` | Desktop (`vr-preview` feature) | Windows (debug) | When set, runs the GPU UI surface smoke test across VR preview panels during preview setup. |
+| `VRCS_OCR_DEBUG_DIR` | Desktop | All | Directory where stereo VR OCR debug captures and eye metadata JSON files are dumped when set to a non-empty path. |
+| `VRCS_GPU_UI_DUMP_DIR` | Desktop (tests) | Windows | Output directory for rendered GPU UI surface RGBA dumps during D3D11 surface rendering tests. |
+| `VRCS_SURFACE_SMOKE_DIR` | Desktop (`vr-preview` feature) | Windows (debug) | Output directory for rendered panel images produced by `VRCS_VR_SURFACE_SMOKE`. |
+| `VRCS_DEV_REEXEC` | Desktop (debug) | macOS | Internal guard set to `1` after macOS dev builds hard-link and re-exec as `VRCS` for proper Dock naming; set manually to skip re-exec. |
+| `VR_OVERRIDE` | Desktop | Linux | OpenVR runtime root override. When set and no OpenVR path registry file exists, VRCS automatically populates `VR_CONFIG_PATH` and `VR_LOG_PATH` if unset. |
+| `VR_PATHREG_OVERRIDE` | Desktop | Linux | Overrides the path to `openvrpaths.vrpath` checked alongside `VR_OVERRIDE` (default: `$XDG_CONFIG_HOME/openvr/openvrpaths.vrpath` or `~/.config/openvr/openvrpaths.vrpath`). |
+| `VR_CONFIG_PATH` | Desktop | Linux | OpenVR configuration directory. Automatically defaulted to `$XDG_CONFIG_HOME/openvr` (or `~/.config/openvr`) when `VR_OVERRIDE` is set without a path registry. |
+| `VR_LOG_PATH` | Desktop | Linux | OpenVR log directory. Automatically defaulted to `$XDG_CACHE_HOME/openvr` (or `~/.cache/openvr` / `/tmp/openvr`) when `VR_OVERRIDE` is set without a path registry. |
+| `XR_RUNTIME_JSON` | Desktop | All (OpenXR) | Explicit path to the active OpenXR runtime manifest JSON file; inspected when probing OpenXR availability. |
+
+---
+
+## CLI Flags & Submodes
+
+Both `vrcs-core` (`core/src/main.rs`) and `vrcs-desktop` (`apps/desktop/src-tauri/src/main.rs`) support dedicated submodes invoked via command-line flags. Note that `--network-helper` and `--mcp-stdio` must be passed as the **first argument** (`argv[1]`); neither binary exposes a `--help` flag, and invoking `vrcs-core` without a submode starts the server directly.
+
+| Flag | Binary | Platform | Description |
+|---|---|---|---|
+| `--network-helper` | `vrcs-core`, `vrcs-desktop` | Linux (`vrcs-core`), Linux & macOS (`vrcs-desktop`) | Runs the privileged VRChat network capture helper submode (invoked via polkit/pkexec on Linux) to attribute packets and extract session keys in an isolated process. |
+| `--mcp-stdio [--url <URL>]` | `vrcs-core`, `vrcs-desktop` | All | Runs a stdio-to-Streamable-HTTP MCP bridge for external AI clients (Claude Desktop, Cursor, etc.). |
+| `--release-self-test` | `vrcs-desktop` | All | Starts Core in a temporary directory on an ephemeral loopback port, verifies first-start Silero VAD v6.2.1 download/load, shuts down cleanly, and exits with status `0` on success or `1` on failure. |
+
+### Connecting an External AI Client with `--mcp-stdio`
+
+1. Enable the built-in MCP server in VRCS (`mcp.enabled = true`, default endpoint `http://127.0.0.1:8768/mcp`) and configure an MCP token in VRCS Settings (or set `VRCS_MCP_TOKEN`).
+2. Endpoint URL resolution order for `--mcp-stdio`:
+   1. `--url <ENDPOINT_URL>` CLI argument (highest priority)
+   2. `VRCS_MCP_URL` environment variable
+   3. `mcp.host` and `mcp.port` from `VRCS_CONFIG` (or `config.json`), defaulting to `http://127.0.0.1:8768/mcp`
+3. Authentication token resolution order:
+   1. `VRCS_MCP_TOKEN` environment variable
+   2. Stored token in OS keyring (`VRCS/MCP/token`)
+
+Example MCP client configuration:
+
+```json
+{
+  "mcpServers": {
+    "vrcs": {
+      "command": "/path/to/vrcs-core",
+      "args": ["--mcp-stdio", "--url", "http://127.0.0.1:8768/mcp"],
+      "env": {
+        "VRCS_MCP_TOKEN": "replace-with-your-mcp-token"
+      }
+    }
+  }
+}
+```

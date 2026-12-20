@@ -385,8 +385,11 @@
   line-height: 1.5;
 }
 .player-history-controls :focus-visible { outline: 2px solid var(--primary-ink); outline-offset: 2px; }
-@media (max-width: 480px) { .player-history-row { gap: 7px; } }
-@media (max-width: 450px) { .player-history-list-toolbar > .secondary-button { order: 3; margin-left: auto; } .player-history-groups { order: 2; margin-left: 0; } }
+@media (max-width: 480px) {
+  .player-history-row { gap: 7px; }
+  .player-history-list-toolbar > .secondary-button { order: 3; margin-left: auto; }
+  .player-history-groups { order: 2; margin-left: 0; }
+}
 @media (prefers-reduced-motion: reduce) {
   .player-history-rules-chevron,
   .player-history-rules::details-content,

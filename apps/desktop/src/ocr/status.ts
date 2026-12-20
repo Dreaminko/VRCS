@@ -19,6 +19,14 @@ export function applyDesktopOcrStatus(current: DesktopOcrStatus | null, next: De
   return next;
 }
 
+export function desktopOcrProcessing(status: DesktopOcrStatus | null): boolean {
+  return Boolean(status && ["capturing", "selecting", "recognizing", "translating"].includes(status.state));
+}
+
+export function canRescanDesktopOcr(status: DesktopOcrStatus | null, scanning = false): boolean {
+  return Boolean(status && status.state !== "disabled" && !desktopOcrProcessing(status) && !scanning);
+}
+
 export function desktopOcrCopyText(blocks: DesktopOcrBlock[]): string {
   return blocks.map((block) => [block.source.text, ...block.translations.map((translation) => translation.text)]
     .filter((text): text is string => Boolean(text)).join("\n")).join("\n\n");

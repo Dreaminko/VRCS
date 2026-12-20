@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyDesktopOcrStatus, desktopOcrCopyText, type DesktopOcrStatus } from "../src/ocr/status.ts";
+import {
+  applyDesktopOcrStatus, canRescanDesktopOcr, desktopOcrCopyText, desktopOcrProcessing, type DesktopOcrStatus,
+} from "../src/ocr/status.ts";
 
 const status: DesktopOcrStatus = {
   scan_id: 3, revision: 4, state: "translating", error: null, shortcut_error: null, timed_out: false,
@@ -25,4 +27,19 @@ test("copy includes source and completed translations without pending placeholde
   assert.equal(desktopOcrCopyText(status.blocks), "Hello\ntranslated");
   assert.equal(desktopOcrCopyText([]), "");
   assert.equal(desktopOcrCopyText([...status.blocks, { source: { id: 2, text: "Goodbye", confidence: 1, polygon: [] }, translations: [] }]), "Hello\ntranslated\n\nGoodbye");
+});
+
+test("OCR rescan is gated while loading, disabled, processing, or actively scanning", () => {
+  assert.equal(desktopOcrProcessing(null), false);
+  assert.equal(canRescanDesktopOcr(null), false);
+  assert.equal(canRescanDesktopOcr({ ...status, state: "disabled" }), false);
+  for (const state of ["capturing", "selecting", "recognizing", "translating"] as const) {
+    assert.equal(desktopOcrProcessing({ ...status, state }), true, state);
+    assert.equal(canRescanDesktopOcr({ ...status, state }), false, state);
+  }
+  for (const state of ["idle", "complete", "no_text", "partial_failure", "error"] as const) {
+    assert.equal(desktopOcrProcessing({ ...status, state }), false, state);
+    assert.equal(canRescanDesktopOcr({ ...status, state }), true, state);
+    assert.equal(canRescanDesktopOcr({ ...status, state }, true), false, `${state} while scanning`);
+  }
 });

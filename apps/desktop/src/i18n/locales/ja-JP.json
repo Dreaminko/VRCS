@@ -95,6 +95,8 @@
       "unavailable": "利用不可",
       "understood": "了解",
       "update": "更新",
+      "clearFilters": "フィルターをクリア",
+      "backToLive": "リアルタイム字幕に戻る",
       "undo": "元に戻す"
     },
     "diagnostics": {
@@ -120,7 +122,8 @@
       "learning": "学習ワークスペース",
       "settings": "設定",
       "compact": "フローティング字幕",
-      "chatbox": "Chatbox メッセージ"
+      "chatbox": "Chatbox メッセージ",
+      "more": "その他の操作"
     },
     "chatbox": {
       "title": "Chatbox に送信",
@@ -605,7 +608,9 @@
         "loadMore": "さらに読み込む",
         "loadingMore": "読み込み中…",
         "back": "インボックスに戻る",
-        "search": "学習項目を検索"
+        "search": "学習項目を検索",
+        "filteredEmpty": "現在のフィルターに一致する学習項目はありません。",
+        "emptyNoItems": "学習項目はまだありません。"
       },
       "materials": {
         "title": "会話素材",
@@ -624,7 +629,8 @@
         "selectAll": "表示中を選択",
         "clearSelection": "クリア",
         "selectSubtitle": "字幕を選択",
-        "openCollected": "項目を開く"
+        "openCollected": "項目を開く",
+        "emptyConversation": "この会話にはまだ字幕がありません。"
       },
       "filters": {
         "all": "すべて",
@@ -884,6 +890,7 @@
       "dialogLabel": "{{term}} の辞書定義",
       "close": "辞書を閉じる",
       "noDefinitions": "インポート済みの辞書に定義がありません。",
+      "retry": "再試行",
       "showMore": "さらに {{count}} 件表示",
       "context": "元の文脈",
       "learning": {
@@ -3030,7 +3037,8 @@
         "invalid_id": "用語集 ID が無効です。",
         "not_found": "用語集が見つかりません。削除された可能性があります。",
         "read_only_source": "購読した用語集は読み取り専用のため直接編集できません。"
-      }
+      },
+      "settingsUnavailable": "現在設定を読み込めません。"
     },
     "visionWindow": {
       "title": "画像質問応答",
@@ -3169,6 +3177,11 @@
       "copy": "コピー",
       "copied": "コピーしました",
       "quickAction": "操作",
+      "retry": "再試行",
+      "errors": {
+        "learningFailed": "学習項目の検索結果を読み込めませんでした。もう一度お試しください。",
+        "dictionaryFailed": "辞書の検索結果を読み込めませんでした。もう一度お試しください。"
+      },
       "sections": {
         "recentOpened": "最近開いた項目",
         "discover": "何を探しますか",

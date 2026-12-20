@@ -95,6 +95,8 @@
       "unavailable": "Unavailable",
       "understood": "Got it",
       "update": "Update",
+      "clearFilters": "Clear filters",
+      "backToLive": "Back to live subtitles",
       "undo": "Undo"
     },
     "diagnostics": {
@@ -120,7 +122,8 @@
       "learning": "Learning workspace",
       "settings": "Settings",
       "compact": "Floating subtitles",
-      "chatbox": "Chatbox message"
+      "chatbox": "Chatbox message",
+      "more": "More actions"
     },
     "chatbox": {
       "title": "Send to Chatbox",
@@ -605,7 +608,9 @@
         "loadMore": "Load more items",
         "loadingMore": "Loading…",
         "back": "Back to inbox",
-        "search": "Search learning items"
+        "search": "Search learning items",
+        "filteredEmpty": "No learning items match the current filters.",
+        "emptyNoItems": "No learning items yet."
       },
       "materials": {
         "title": "Materials",
@@ -624,7 +629,8 @@
         "selectAll": "Select visible",
         "clearSelection": "Clear",
         "selectSubtitle": "Select subtitle",
-        "openCollected": "Open item"
+        "openCollected": "Open item",
+        "emptyConversation": "No subtitles in this conversation yet."
       },
       "filters": {
         "all": "All",
@@ -884,6 +890,7 @@
       "dialogLabel": "Dictionary definition for {{term}}",
       "close": "Close dictionary",
       "noDefinitions": "No definitions found in your imported dictionaries.",
+      "retry": "Retry",
       "showMore": "Show {{count}} more",
       "context": "Original context",
       "learning": {
@@ -3030,7 +3037,8 @@
         "invalid_id": "The glossary ID is invalid.",
         "not_found": "The glossary was not found. It may have been deleted.",
         "read_only_source": "Subscribed glossaries are read-only and cannot be edited directly."
-      }
+      },
+      "settingsUnavailable": "Unable to load settings right now."
     },
     "visionWindow": {
       "title": "Visual Q&A",
@@ -3169,6 +3177,11 @@
       "copy": "Copy",
       "copied": "Copied",
       "quickAction": "Action",
+      "retry": "Retry",
+      "errors": {
+        "learningFailed": "We couldn't load learning results. Try again.",
+        "dictionaryFailed": "We couldn't load dictionary results. Try again."
+      },
       "sections": {
         "recentOpened": "Recently opened",
         "discover": "What to search",

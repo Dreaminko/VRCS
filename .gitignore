@@ -90,6 +90,7 @@ Desktop.ini
 
 # Local documentation; keep repository-tracked guides and notices
 /docs/*
+!/docs/CONFIGURATION.md
 !/docs/CONTRIBUTING.md
 !/docs/LOCALIZATION.md
 !/docs/THIRD_PARTY_NOTICES.md

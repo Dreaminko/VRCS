@@ -15,6 +15,8 @@ pub use endpoints::mimo::MIMO_ASR_LANGUAGES;
 #[cfg(test)]
 pub(crate) use endpoints::mimo::MIMO_CHAT_MODELS;
 pub use endpoints::openai::{openai_asr_wire_language, openai_translation_language};
+#[cfg(test)]
+pub(crate) use registry::ALL_ENDPOINTS;
 pub(crate) use registry::endpoint;
 pub use registry::{catalog, definition};
 pub(crate) use spec::{

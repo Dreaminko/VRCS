@@ -95,6 +95,8 @@
       "unavailable": "不可用",
       "understood": "知道了",
       "update": "更新",
+      "clearFilters": "清除筛选",
+      "backToLive": "返回实时字幕",
       "undo": "撤销"
     },
     "diagnostics": {
@@ -120,7 +122,8 @@
       "learning": "学习工作台",
       "settings": "设置",
       "compact": "悬浮字幕",
-      "chatbox": "Chatbox 消息"
+      "chatbox": "Chatbox 消息",
+      "more": "更多操作"
     },
     "chatbox": {
       "title": "Chatbox 发送",
@@ -605,7 +608,9 @@
         "loadMore": "加载更多项目",
         "loadingMore": "正在加载…",
         "back": "返回收集箱",
-        "search": "搜索学习项目"
+        "search": "搜索学习项目",
+        "filteredEmpty": "没有符合当前筛选条件的学习项目。",
+        "emptyNoItems": "还没有学习项目。"
       },
       "materials": {
         "title": "对话素材",
@@ -624,7 +629,8 @@
         "selectAll": "全选",
         "clearSelection": "清除",
         "selectSubtitle": "选择字幕",
-        "openCollected": "打开条目"
+        "openCollected": "打开条目",
+        "emptyConversation": "此对话中还没有字幕。"
       },
       "filters": {
         "all": "全部",
@@ -884,6 +890,7 @@
       "dialogLabel": "{{term}} 的词典解释",
       "close": "关闭词典",
       "noDefinitions": "已导入的词典中暂无释义。",
+      "retry": "重试",
       "showMore": "展开其余 {{count}} 条",
       "context": "原始语境",
       "learning": {
@@ -3030,7 +3037,8 @@
         "invalid_id": "术语表 ID 无效。",
         "not_found": "找不到该术语表，可能已被删除。",
         "read_only_source": "订阅术语表为只读内容，无法直接编辑或覆盖。"
-      }
+      },
+      "settingsUnavailable": "暂时无法加载设置。"
     },
     "visionWindow": {
       "title": "视觉问答",
@@ -3169,6 +3177,11 @@
       "copy": "复制",
       "copied": "已复制",
       "quickAction": "快捷操作",
+      "retry": "重试",
+      "errors": {
+        "learningFailed": "无法加载学习搜索结果，请重试。",
+        "dictionaryFailed": "无法加载词典搜索结果，请重试。"
+      },
       "sections": {
         "recentOpened": "最近打开",
         "discover": "搜点什么",

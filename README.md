@@ -123,7 +123,7 @@ Build the Windows installer with CPU and Vulkan support:
 npm run build
 ```
 
-See [CONTRIBUTING.md](docs/CONTRIBUTING.md) for contribution guidelines and [LOCALIZATION.md](docs/LOCALIZATION.md) for interface translations.
+See [CONFIGURATION.md](docs/CONFIGURATION.md) for `config.json`, environment variables, and CLI modes, [CONTRIBUTING.md](docs/CONTRIBUTING.md) for contribution guidelines, and [LOCALIZATION.md](docs/LOCALIZATION.md) for interface translations.
 
 ## License
 

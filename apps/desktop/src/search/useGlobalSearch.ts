@@ -17,6 +17,7 @@ import type {
 } from "../subtitles/types";
 import { matchQuickActions, matchSettingsTargets } from "./settings-index";
 import type {
+  GlobalSearchAsyncDomain,
   GlobalSearchDatePreset,
   GlobalSearchOpenOptions,
   GlobalSearchSubtitleFilters,
@@ -155,7 +156,16 @@ export function useGlobalSearch({
   const [dictionaryFailed, setDictionaryFailed] = useState(false);
 
   const requestVersionRef = useRef(0);
-  const controllerRef = useRef<AbortController | null>(null);
+  const domainVersionRef = useRef<Record<GlobalSearchAsyncDomain, number>>({
+    subtitles: 0,
+    learning: 0,
+    dictionary: 0,
+  });
+  const domainControllersRef = useRef<Record<GlobalSearchAsyncDomain, AbortController | null>>({
+    subtitles: null,
+    learning: null,
+    dictionary: null,
+  });
   const inputRef = useRef<HTMLInputElement>(null);
   const subtitleFetchKeyRef = useRef<string | null>(null);
   const learningFetchKeyRef = useRef<string | null>(null);
@@ -203,10 +213,167 @@ export function useGlobalSearch({
     && (effectiveTab === "all" || effectiveTab === "dictionary")
     && dictionarySettledKey !== dictionaryScopeKey;
 
-  const cancelRequests = useCallback(() => {
-    controllerRef.current?.abort();
-    controllerRef.current = null;
+  const cancelDomainRequest = useCallback((domain: GlobalSearchAsyncDomain) => {
+    domainControllersRef.current[domain]?.abort();
+    domainControllersRef.current[domain] = null;
   }, []);
+
+  const cancelRequests = useCallback(() => {
+    cancelDomainRequest("subtitles");
+    cancelDomainRequest("learning");
+    cancelDomainRequest("dictionary");
+  }, [cancelDomainRequest]);
+
+  const runSubtitlesSearch = useCallback((version: number, scopeKey: string) => {
+    cancelDomainRequest("subtitles");
+    const controller = new AbortController();
+    domainControllersRef.current.subtitles = controller;
+    const domainVersion = ++domainVersionRef.current.subtitles;
+    setSubtitleLoading(true);
+    setSubtitleFailed(false);
+    const apiFilters = buildApiSubtitleFilters(filters, selectedConversationId);
+    void subtitlesApi.search(trimmedQuery, { limit: SUBTITLE_PAGE_SIZE, filters: apiFilters, signal: controller.signal })
+      .then((result) => {
+        if (
+          controller.signal.aborted
+          || version !== requestVersionRef.current
+          || domainVersion !== domainVersionRef.current.subtitles
+        ) return;
+        subtitleFetchKeyRef.current = scopeKey;
+        setSubtitleItems(result.items);
+        setSubtitleHasMore(result.has_more);
+      })
+      .catch(() => {
+        if (
+          controller.signal.aborted
+          || version !== requestVersionRef.current
+          || domainVersion !== domainVersionRef.current.subtitles
+        ) return;
+        setSubtitleFailed(true);
+      })
+      .finally(() => {
+        if (
+          version === requestVersionRef.current
+          && domainVersion === domainVersionRef.current.subtitles
+        ) {
+          if (domainControllersRef.current.subtitles === controller) {
+            domainControllersRef.current.subtitles = null;
+          }
+          setSubtitleSettledKey(scopeKey);
+          setSubtitleLoading(false);
+        }
+      });
+  }, [cancelDomainRequest, filters, selectedConversationId, trimmedQuery]);
+
+  const runLearningSearch = useCallback((version: number, scopeKey: string) => {
+    cancelDomainRequest("learning");
+    const controller = new AbortController();
+    domainControllersRef.current.learning = controller;
+    const domainVersion = ++domainVersionRef.current.learning;
+    setLearningLoading(true);
+    setLearningFailed(false);
+    void learningApi.learningItems({ q: trimmedQuery, limit: LEARNING_PAGE_SIZE, signal: controller.signal })
+      .then((items) => {
+        if (
+          controller.signal.aborted
+          || version !== requestVersionRef.current
+          || domainVersion !== domainVersionRef.current.learning
+        ) return;
+        learningFetchKeyRef.current = scopeKey;
+        setLearningItems(items);
+      })
+      .catch(() => {
+        if (
+          controller.signal.aborted
+          || version !== requestVersionRef.current
+          || domainVersion !== domainVersionRef.current.learning
+        ) return;
+        setLearningFailed(true);
+      })
+      .finally(() => {
+        if (
+          version === requestVersionRef.current
+          && domainVersion === domainVersionRef.current.learning
+        ) {
+          if (domainControllersRef.current.learning === controller) {
+            domainControllersRef.current.learning = null;
+          }
+          setLearningSettledKey(scopeKey);
+          setLearningLoading(false);
+        }
+      });
+  }, [cancelDomainRequest, trimmedQuery]);
+
+  const runDictionarySearch = useCallback((version: number, scopeKey: string) => {
+    cancelDomainRequest("dictionary");
+    const controller = new AbortController();
+    domainControllersRef.current.dictionary = controller;
+    const domainVersion = ++domainVersionRef.current.dictionary;
+    setDictionaryLoading(true);
+    setDictionaryFailed(false);
+    void dictionaryApi.lookup(trimmedQuery, controller.signal)
+      .then((entries) => {
+        if (
+          controller.signal.aborted
+          || version !== requestVersionRef.current
+          || domainVersion !== domainVersionRef.current.dictionary
+        ) return;
+        dictionaryFetchKeyRef.current = scopeKey;
+        setDictionaryItems(entries);
+      })
+      .catch(() => {
+        if (
+          controller.signal.aborted
+          || version !== requestVersionRef.current
+          || domainVersion !== domainVersionRef.current.dictionary
+        ) return;
+        setDictionaryFailed(true);
+      })
+      .finally(() => {
+        if (
+          version === requestVersionRef.current
+          && domainVersion === domainVersionRef.current.dictionary
+        ) {
+          if (domainControllersRef.current.dictionary === controller) {
+            domainControllersRef.current.dictionary = null;
+          }
+          setDictionarySettledKey(scopeKey);
+          setDictionaryLoading(false);
+        }
+      });
+  }, [cancelDomainRequest, trimmedQuery]);
+
+  const retryDomain = useCallback((domain: GlobalSearchAsyncDomain) => {
+    const version = requestVersionRef.current;
+    if (domain === "subtitles") {
+      if (!canSubtitles || subtitleScopeKey === null) return;
+      subtitleFetchKeyRef.current = null;
+      setSubtitleSettledKey(null);
+      runSubtitlesSearch(version, subtitleScopeKey);
+      return;
+    }
+    if (domain === "learning") {
+      if (!canLearning || learningScopeKey === null) return;
+      learningFetchKeyRef.current = null;
+      setLearningSettledKey(null);
+      runLearningSearch(version, learningScopeKey);
+      return;
+    }
+    if (!canDictionary || dictionaryScopeKey === null) return;
+    dictionaryFetchKeyRef.current = null;
+    setDictionarySettledKey(null);
+    runDictionarySearch(version, dictionaryScopeKey);
+  }, [
+    canDictionary,
+    canLearning,
+    canSubtitles,
+    dictionaryScopeKey,
+    learningScopeKey,
+    runDictionarySearch,
+    runLearningSearch,
+    runSubtitlesSearch,
+    subtitleScopeKey,
+  ]);
 
   const openSearch = useCallback((options?: GlobalSearchOpenOptions) => {
     if (options?.tab) {
@@ -346,72 +513,14 @@ export function useGlobalSearch({
     if (!wantSubtitles && !wantLearning && !wantDictionary) return;
 
     const timer = window.setTimeout(() => {
-      const controller = new AbortController();
-      controllerRef.current = controller;
-
       if (wantSubtitles && subtitleScopeKey !== null) {
-        setSubtitleLoading(true);
-        setSubtitleFailed(false);
-        const apiFilters = buildApiSubtitleFilters(filters, selectedConversationId);
-        void subtitlesApi.search(trimmedQuery, { limit: SUBTITLE_PAGE_SIZE, filters: apiFilters, signal: controller.signal })
-          .then((result) => {
-            if (controller.signal.aborted || version !== requestVersionRef.current) return;
-            subtitleFetchKeyRef.current = subtitleScopeKey;
-            setSubtitleItems(result.items);
-            setSubtitleHasMore(result.has_more);
-          })
-          .catch(() => {
-            if (controller.signal.aborted || version !== requestVersionRef.current) return;
-            setSubtitleFailed(true);
-          })
-          .finally(() => {
-            if (version === requestVersionRef.current) {
-              setSubtitleSettledKey(subtitleScopeKey);
-              setSubtitleLoading(false);
-            }
-          });
+        runSubtitlesSearch(version, subtitleScopeKey);
       }
-
       if (wantLearning && learningScopeKey !== null) {
-        setLearningLoading(true);
-        setLearningFailed(false);
-        void learningApi.learningItems({ q: trimmedQuery, limit: LEARNING_PAGE_SIZE, signal: controller.signal })
-          .then((items) => {
-            if (controller.signal.aborted || version !== requestVersionRef.current) return;
-            learningFetchKeyRef.current = learningScopeKey;
-            setLearningItems(items);
-          })
-          .catch(() => {
-            if (controller.signal.aborted || version !== requestVersionRef.current) return;
-            setLearningFailed(true);
-          })
-          .finally(() => {
-            if (version === requestVersionRef.current) {
-              setLearningSettledKey(learningScopeKey);
-              setLearningLoading(false);
-            }
-          });
+        runLearningSearch(version, learningScopeKey);
       }
-
       if (wantDictionary && dictionaryScopeKey !== null) {
-        setDictionaryLoading(true);
-        setDictionaryFailed(false);
-        void dictionaryApi.lookup(trimmedQuery, controller.signal)
-          .then((entries) => {
-            if (controller.signal.aborted || version !== requestVersionRef.current) return;
-            dictionaryFetchKeyRef.current = dictionaryScopeKey;
-            setDictionaryItems(entries);
-          })
-          .catch(() => {
-            if (controller.signal.aborted || version !== requestVersionRef.current) return;
-            setDictionaryFailed(true);
-          })
-          .finally(() => {
-            if (version === requestVersionRef.current) {
-              setDictionarySettledKey(dictionaryScopeKey);
-              setDictionaryLoading(false);
-            }
-          });
+        runDictionarySearch(version, dictionaryScopeKey);
       }
     }, SEARCH_DELAY_MS);
 
@@ -423,11 +532,11 @@ export function useGlobalSearch({
     cancelRequests,
     dictionaryScopeKey,
     effectiveTab,
-    filters,
     learningScopeKey,
-    selectedConversationId,
+    runDictionarySearch,
+    runLearningSearch,
+    runSubtitlesSearch,
     subtitleScopeKey,
-    trimmedQuery,
   ]);
 
   const loadMoreSubtitles = useCallback(async () => {
@@ -435,8 +544,10 @@ export function useGlobalSearch({
     if (!open || !coreReady || subtitleLoading || subtitleLoadingMore || !subtitleHasMore) return;
     if (!trimmedQuery && !hasSubtitleFilter) return;
     const version = requestVersionRef.current;
+    cancelDomainRequest("subtitles");
     const controller = new AbortController();
-    controllerRef.current = controller;
+    domainControllersRef.current.subtitles = controller;
+    const domainVersion = ++domainVersionRef.current.subtitles;
     setSubtitleLoadingMore(true);
     try {
       const apiFilters = buildApiSubtitleFilters(filters, selectedConversationId);
@@ -446,7 +557,11 @@ export function useGlobalSearch({
         filters: apiFilters,
         signal: controller.signal,
       });
-      if (controller.signal.aborted || version !== requestVersionRef.current) return;
+      if (
+        controller.signal.aborted
+        || version !== requestVersionRef.current
+        || domainVersion !== domainVersionRef.current.subtitles
+      ) return;
       setSubtitleItems((current) => {
         const merged = mergeSubtitleSearchHits(current, result.items);
         return merged.length > MAX_SUBTITLE_ITEMS ? merged.slice(0, MAX_SUBTITLE_ITEMS) : merged;
@@ -456,13 +571,26 @@ export function useGlobalSearch({
       );
       setSubtitleFailed(false);
     } catch {
-      if (!controller.signal.aborted && version === requestVersionRef.current) {
+      if (
+        !controller.signal.aborted
+        && version === requestVersionRef.current
+        && domainVersion === domainVersionRef.current.subtitles
+      ) {
         setSubtitleFailed(true);
       }
     } finally {
-      if (version === requestVersionRef.current) setSubtitleLoadingMore(false);
+      if (
+        version === requestVersionRef.current
+        && domainVersion === domainVersionRef.current.subtitles
+      ) {
+        if (domainControllersRef.current.subtitles === controller) {
+          domainControllersRef.current.subtitles = null;
+        }
+        setSubtitleLoadingMore(false);
+      }
     }
   }, [
+    cancelDomainRequest,
     coreReady,
     filters,
     hasSubtitleFilter,
@@ -515,6 +643,7 @@ export function useGlobalSearch({
     subtitleLoadingMore,
     subtitleFailed,
     loadMoreSubtitles,
+    retryDomain,
     conversationResults,
     learningItems,
     learningPending,

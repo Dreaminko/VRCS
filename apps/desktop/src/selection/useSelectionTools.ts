@@ -63,6 +63,8 @@ export function useSelectionTools({
     target: enabled ? textSelection.target : null,
     lookup: dictionary.lookup,
     lookupLoading: dictionary.loading,
+    lookupError: dictionary.error,
+    retryLookup: dictionary.retryLookup,
     clear,
     close: clear,
     selectText,
