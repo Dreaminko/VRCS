@@ -21,13 +21,25 @@ struct State {
 
 struct Window {
     id: u64,
+    #[cfg_attr(
+        not(any(windows, target_os = "linux", target_os = "macos", test)),
+        expect(dead_code)
+    )]
     start: Instant,
     end: Option<Instant>,
+    #[cfg_attr(
+        not(any(windows, target_os = "linux", target_os = "macos", test)),
+        expect(dead_code)
+    )]
     limit: usize,
     deadline: Instant,
     samples: Vec<f32>,
     spans: Vec<(Instant, Instant, usize, usize, usize)>,
     covered_start: bool,
+    #[cfg_attr(
+        not(any(windows, target_os = "linux", target_os = "macos", test)),
+        expect(dead_code)
+    )]
     allow_startup_gap: bool,
     owns_capture: bool,
     complete: bool,
@@ -103,12 +115,14 @@ impl MicrophoneTap {
         })
     }
 
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(crate) fn started(&self) {
         let mut state = self.inner.lock().expect("microphone tap lock");
         state.running = true;
         state.watermark = None;
     }
 
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(crate) fn stopped(&self, reason: &str) {
         self.stop_with_error(reason, false);
     }
@@ -138,6 +152,7 @@ impl MicrophoneTap {
         self.changed.notify_one();
     }
 
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(crate) fn discontinuity(&self, reason: &str) {
         let mut state = self.inner.lock().expect("microphone tap lock");
         state.watermark = None;
@@ -152,6 +167,7 @@ impl MicrophoneTap {
     }
 
     // The producer supplies a continuous, monotonic interval, not queue arrival time.
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(crate) fn push(&self, samples: &[f32], start: Instant, end: Instant) {
         let mut state = self.inner.lock().expect("microphone tap lock");
         if !state.running || end <= start || samples.is_empty() {

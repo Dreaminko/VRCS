@@ -344,7 +344,9 @@ pub(crate) fn validate_platform_capture(config: &AppConfig) -> ApiResult<()> {
     if consumers.voice || consumers.chatbox {
         crate::platform_capabilities::require_network_capture().map_err(platform_error)?;
     }
-    if config.audio.output.mode == "vrchat" && !cfg!(any(windows, target_os = "linux")) {
+    if config.audio.output.mode == "vrchat"
+        && !cfg!(any(windows, target_os = "linux", target_os = "macos"))
+    {
         return Err(platform_error("platform.application_audio_unavailable"));
     }
     if has_audio_sources(config) {
@@ -1562,7 +1564,7 @@ mod tests {
         let mut config = crate::config::AppConfig::default();
         config.audio.output.mode = "vrchat".into();
         if let Err((_status, axum::Json(error))) = super::validate_platform_capture(&config) {
-            if cfg!(any(windows, target_os = "linux")) {
+            if cfg!(any(windows, target_os = "linux", target_os = "macos")) {
                 assert_ne!(error["code"], "platform.application_audio_unavailable");
             } else {
                 assert_eq!(error["code"], "platform.application_audio_unavailable");

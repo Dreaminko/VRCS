@@ -14,20 +14,21 @@ pub(super) async fn get(State(state): State<Arc<AppState>>) -> Json<PlatformCapa
 }
 
 pub(crate) async fn snapshot(state: &AppState) -> PlatformCapabilities {
-    let (microphone, system_output, audio_reason) = if cfg!(any(windows, target_os = "linux")) {
-        let devices = tokio::task::spawn_blocking(crate::audio::list_devices).await;
-        match devices {
-            Ok(Ok(devices)) => (
-                devices.iter().any(|device| !device.is_loopback),
-                devices.iter().any(|device| device.is_loopback),
-                "audio.device_unavailable",
-            ),
-            Ok(Err(error)) => (false, false, error.code()),
-            Err(_) => (false, false, "audio.device_task_failed"),
-        }
-    } else {
-        (false, false, platform::AUDIO_UNAVAILABLE)
-    };
+    let (microphone, system_output, audio_reason) =
+        if cfg!(any(windows, target_os = "linux", target_os = "macos")) {
+            let devices = tokio::task::spawn_blocking(crate::audio::list_devices).await;
+            match devices {
+                Ok(Ok(devices)) => (
+                    devices.iter().any(|device| !device.is_loopback),
+                    devices.iter().any(|device| device.is_loopback),
+                    "audio.device_unavailable",
+                ),
+                Ok(Err(error)) => (false, false, error.code()),
+                Err(_) => (false, false, "audio.device_task_failed"),
+            }
+        } else {
+            (false, false, platform::AUDIO_UNAVAILABLE)
+        };
     let qwen = state.capture.qwen_runtime.snapshot().await;
     let plamo = state.content.plamo_runtime.snapshot().await;
     let ocr = state.config.local_ocr.execution_status();
@@ -117,19 +118,19 @@ pub(crate) async fn snapshot(state: &AppState) -> PlatformCapabilities {
         arch: std::env::consts::ARCH,
         audio: AudioCapabilities {
             microphone: Capability::runtime(
-                cfg!(any(windows, target_os = "linux")),
+                cfg!(any(windows, target_os = "linux", target_os = "macos")),
                 microphone,
                 audio_reason,
             ),
             system_output: Capability::runtime(
-                cfg!(any(windows, target_os = "linux")),
+                cfg!(any(windows, target_os = "linux", target_os = "macos")),
                 system_output,
                 audio_reason,
             ),
             application_output: Capability::runtime(
-                cfg!(any(windows, target_os = "linux")),
+                cfg!(any(windows, target_os = "linux", target_os = "macos")),
                 system_output,
-                if cfg!(target_os = "linux") && !system_output {
+                if cfg!(any(target_os = "linux", target_os = "macos")) && !system_output {
                     audio_reason
                 } else {
                     "platform.application_audio_unavailable"
@@ -146,7 +147,7 @@ pub(crate) async fn snapshot(state: &AppState) -> PlatformCapabilities {
             ),
         },
         credentials: Capability::runtime(
-            cfg!(any(windows, target_os = "linux")),
+            cfg!(any(windows, target_os = "linux", target_os = "macos")),
             credentials_available,
             credentials_reason.unwrap_or(platform::CREDENTIALS_UNAVAILABLE),
         ),

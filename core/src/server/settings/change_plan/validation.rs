@@ -122,7 +122,7 @@ async fn validate_audio_devices(
     }
     if config.output.mode == "vrchat"
         && config.output.mode != current.output.mode
-        && !cfg!(any(windows, target_os = "linux"))
+        && !cfg!(any(windows, target_os = "linux", target_os = "macos"))
     {
         return Err(super::super::super::capture::platform_error(
             "platform.application_audio_unavailable",
@@ -184,11 +184,12 @@ async fn validate_audio_devices(
         )
     })?
     .map_err(|error| {
-        api_error(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            error.code(),
-            error.to_string(),
-        )
+        let status = if error.code() == crate::platform_capabilities::AUDIO_UNAVAILABLE {
+            StatusCode::SERVICE_UNAVAILABLE
+        } else {
+            StatusCode::UNPROCESSABLE_ENTITY
+        };
+        api_error(status, error.code(), error.to_string())
     })
 }
 
@@ -224,7 +225,7 @@ mod tests {
         candidate.output.mode = "vrchat".into();
 
         let result = validate_audio_devices(current, candidate).await;
-        if cfg!(any(windows, target_os = "linux")) {
+        if cfg!(any(windows, target_os = "linux", target_os = "macos")) {
             assert!(result.is_ok(), "{result:?}");
         } else {
             let (status, axum::Json(error)) = result.unwrap_err();
@@ -254,7 +255,7 @@ mod tests {
                     error["code"].as_str().unwrap().starts_with("audio."),
                     "{error}"
                 );
-            } else if cfg!(target_os = "linux") {
+            } else if cfg!(any(target_os = "linux", target_os = "macos")) {
                 assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
                 assert_eq!(
                     error["code"],

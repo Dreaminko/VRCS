@@ -9,7 +9,7 @@ use tokio::sync::mpsc;
 
 use crate::models::AudioDevice;
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 mod platform;
 #[cfg(windows)]
 mod wasapi;
@@ -19,12 +19,18 @@ use wasapi as platform;
 mod pipewire;
 #[cfg(target_os = "linux")]
 use pipewire as platform;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as platform;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod tap;
 
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub const CHUNK_FRAMES: usize = 512;
 
 /// Stable 53-bit identifier for a backend device key.
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub(crate) fn device_id(key: &str) -> i64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in key.bytes() {
@@ -70,7 +76,7 @@ impl AudioError {
         }
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(crate) fn retryable_with_code(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -182,7 +188,7 @@ impl AudioCapture {
         self
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn close_pcm(&mut self) {
         if let Some(session) = &mut self.session {
             session.rx.close();
@@ -442,6 +448,32 @@ pub(crate) fn validate_device_key(
         }
         return Ok(());
     }
+    #[cfg(target_os = "macos")]
+    if let Some(key) = key {
+        if !platform::source_matches_key(key, source) {
+            return Err(AudioError::with_code(
+                crate::platform_capabilities::DEVICE_KEY_UNSUPPORTED,
+                "Selected device key does not match a macOS Core Audio identity for this route; select it again",
+            ));
+        }
+        let loopback = source == CaptureSource::Speaker;
+        let mut matches = list_devices()?.into_iter().filter(|device| {
+            device.is_loopback == loopback && device.device_key.as_deref() == Some(key)
+        });
+        if matches.next().is_none() {
+            return Err(AudioError::with_code(
+                "audio.device_unavailable",
+                "The selected Core Audio device is no longer available",
+            ));
+        }
+        if matches.next().is_some() {
+            return Err(AudioError::with_code(
+                "audio.device_ambiguous",
+                "Multiple Core Audio devices have the selected identity; select a uniquely named device",
+            ));
+        }
+        return Ok(());
+    }
     let _ = source;
     if key.is_some() {
         Err(AudioError::with_code(
@@ -457,15 +489,20 @@ pub fn validate_device_id(
     device_id: i64,
     source: CaptureSource,
 ) -> Result<AudioDevice, AudioError> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         let _ = (device_id, source);
+        let msg = if cfg!(target_os = "macos") {
+            "macOS audio devices require a Core Audio device key; select the device again"
+        } else {
+            "Linux audio devices require a PipeWire device key; select the device again"
+        };
         Err(AudioError::with_code(
             crate::platform_capabilities::DEVICE_KEY_UNSUPPORTED,
-            "Linux audio devices require a PipeWire device key; select the device again",
+            msg,
         ))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let expected_loopback = source == CaptureSource::Speaker;
         platform::list_devices()?
@@ -842,5 +879,54 @@ mod tests {
         }
         capture.shutdown().await;
         assert!(sender.send(vec![0.4; 512]).await.is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn lists_core_audio_devices_with_unique_keys() {
+        let devices = list_devices().unwrap();
+        let mut keys = std::collections::HashSet::new();
+        let mut ids = std::collections::HashSet::new();
+        for device in &devices {
+            assert!(!device.name.is_empty());
+            assert!(device.sample_rate > 0);
+            assert!(device.channels > 0);
+            let key = device
+                .device_key
+                .as_deref()
+                .expect("Core Audio device must include device_key");
+            if device.is_loopback {
+                assert!(key.starts_with("coreaudio:output:"));
+            } else {
+                assert!(key.starts_with("coreaudio:input:"));
+            }
+            assert!(keys.insert(key.to_owned()), "duplicate device_key: {key}");
+            assert!(
+                ids.insert(device.id),
+                "duplicate hashed device id: {}",
+                device.id
+            );
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    #[ignore = "requires live macOS audio permissions"]
+    async fn captures_default_core_audio_devices_smoke() {
+        let mut mic = AudioCapture::new(16_000, CaptureSource::Microphone);
+        let mic_dev = mic.start(None, None, None).unwrap();
+        assert!(!mic_dev.is_loopback);
+        let chunk = tokio::time::timeout(std::time::Duration::from_secs(3), mic.read())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(chunk.len(), CHUNK_FRAMES);
+        assert!(chunk.iter().all(|s| s.is_finite()));
+        mic.shutdown().await;
+
+        let mut output = AudioCapture::new(16_000, CaptureSource::Speaker);
+        let out_dev = output.start(None, None, None).unwrap();
+        assert!(out_dev.is_loopback);
+        output.shutdown().await;
     }
 }

@@ -136,7 +136,7 @@ pub(crate) fn require_network_capture() -> Result<(), &'static str> {
 }
 
 pub(crate) fn require_audio() -> Result<(), &'static str> {
-    if cfg!(any(windows, target_os = "linux")) {
+    if cfg!(any(windows, target_os = "linux", target_os = "macos")) {
         Ok(())
     } else {
         Err(AUDIO_UNAVAILABLE)
