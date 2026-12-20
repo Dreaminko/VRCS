@@ -304,6 +304,28 @@ fn proc_bsdinfo(pid: u32) -> Result<libc::proc_bsdinfo, String> {
 }
 
 #[cfg(target_os = "macos")]
+fn proc_resident_bytes(pid: u32) -> u64 {
+    let Ok(pid_i32) = i32::try_from(pid) else {
+        return 0;
+    };
+    let mut info = std::mem::MaybeUninit::<libc::proc_taskinfo>::zeroed();
+    let expected = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+    let written = unsafe {
+        libc::proc_pidinfo(
+            pid_i32,
+            libc::PROC_PIDTASKINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            expected,
+        )
+    };
+    if written < expected {
+        return 0;
+    }
+    unsafe { info.assume_init() }.pti_resident_size
+}
+
+#[cfg(target_os = "macos")]
 pub(crate) fn identity(pid: u32) -> Result<ProcessIdentity, String> {
     let info = proc_bsdinfo(pid)?;
     let created = info
@@ -311,6 +333,11 @@ pub(crate) fn identity(pid: u32) -> Result<ProcessIdentity, String> {
         .saturating_mul(1_000_000)
         .saturating_add(info.pbi_start_tvusec);
     Ok(ProcessIdentity { pid, created })
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn uid(pid: u32) -> Result<u32, String> {
+    Ok(proc_bsdinfo(pid)?.pbi_uid)
 }
 
 #[cfg(target_os = "macos")]
@@ -583,9 +610,57 @@ fn is_vrchat_candidate(name: &str, exe: &Path, args: &[String]) -> bool {
 }
 
 #[cfg(target_os = "macos")]
+fn is_fexdarwin_process(name: &str, exe: &Path) -> bool {
+    let matches_base = |s: &str| {
+        s.rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(s)
+            .to_ascii_lowercase()
+            .starts_with("fexdarwin")
+    };
+    matches_base(name) || matches_base(&exe.to_string_lossy())
+}
+
+#[cfg(target_os = "macos")]
+fn vrchat_file_marker(paths: &[PathBuf]) -> Option<String> {
+    let mut game_assembly = None;
+    for path in paths {
+        let lower = path.to_string_lossy().to_ascii_lowercase();
+        if lower.contains("output_log_") && lower.ends_with(".txt") {
+            return Some(lower);
+        }
+        if game_assembly.is_none() && lower.contains("gameassembly.dll") {
+            game_assembly = Some(lower);
+        }
+    }
+    game_assembly
+}
+
+#[cfg(target_os = "macos")]
+fn select_best_fexdarwin(
+    entries: Vec<(ProcessIdentity, PathBuf, String, u64)>,
+) -> Vec<(ProcessIdentity, PathBuf)> {
+    let mut by_marker: std::collections::BTreeMap<String, (ProcessIdentity, PathBuf, u64)> =
+        std::collections::BTreeMap::new();
+    for (owner, exe, marker, rss) in entries {
+        match by_marker.get(&marker) {
+            Some((_, _, best_rss)) if *best_rss >= rss => {}
+            _ => {
+                by_marker.insert(marker, (owner, exe, rss));
+            }
+        }
+    }
+    by_marker
+        .into_values()
+        .map(|(owner, exe, _)| (owner, exe))
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
 pub(crate) fn game() -> Result<Option<(ProcessIdentity, PathBuf)>, String> {
     let self_pid = std::process::id();
     let mut candidates = Vec::new();
+    let mut fex_candidates = Vec::new();
     for pid in list_same_uid_pids()? {
         if pid == self_pid {
             continue;
@@ -598,8 +673,13 @@ pub(crate) fn game() -> Result<Option<(ProcessIdentity, PathBuf)>, String> {
         let args = process_args(pid).unwrap_or_default();
         if is_vrchat_candidate(&name, &exe, &args) {
             candidates.push((owner, exe));
+        } else if is_fexdarwin_process(&name, &exe)
+            && let Some(marker) = vrchat_file_marker(&open_vnode_paths(pid))
+        {
+            fex_candidates.push((owner, exe, marker, proc_resident_bytes(pid)));
         }
     }
+    candidates.extend(select_best_fexdarwin(fex_candidates));
     if candidates.is_empty() {
         return Ok(None);
     }
@@ -662,6 +742,25 @@ mod macos_tests {
                 String::from("VRChat.exe"),
             ]
         ));
+    }
+
+    #[test]
+    fn selects_highest_rss_fexdarwin_per_vrchat_marker() {
+        let wineserver = ProcessIdentity {
+            pid: 100,
+            created: 1,
+        };
+        let game = ProcessIdentity {
+            pid: 200,
+            created: 2,
+        };
+        let exe = PathBuf::from("/Voile/linux/engine/fexdarwin-run");
+        let selected = select_best_fexdarwin(vec![
+            (wineserver, exe.clone(), "output_log_1.txt".into(), 20_000),
+            (game, exe, "output_log_1.txt".into(), 800_000),
+        ]);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].0, game);
     }
 
     #[test]
