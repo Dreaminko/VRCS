@@ -280,4 +280,18 @@ test("settings sections are statically imported while global search popover and 
       `App.tsx must not statically import ${bridge}`,
     );
   }
+
+  const selectionToolOverlays = readFileSync(join(desktopSrc, "app/SelectionToolOverlays.tsx"), "utf8");
+  assert.doesNotMatch(
+    selectionToolOverlays,
+    /^import\s+(?!type\b).*\bSelectionAiPopover\b/m,
+    "SelectionToolOverlays.tsx must not statically import SelectionAiPopover",
+  );
+
+  const softwareUpdateSettings = readFileSync(join(desktopSrc, "updates/SoftwareUpdateSettings.tsx"), "utf8");
+  assert.doesNotMatch(
+    softwareUpdateSettings,
+    /^import\s+(?!type\b).*\bChangelogDialog\b/m,
+    "SoftwareUpdateSettings.tsx must not statically import ChangelogDialog",
+  );
 });
