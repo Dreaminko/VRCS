@@ -550,33 +550,7 @@ impl Database {
         request: &SubtitleSearchRequest,
         excluded: &[String],
     ) -> AppResult<Vec<(i64, i64)>> {
-        let mut conditions = Vec::new();
-        let mut params: Vec<SqlValue> = Vec::new();
-        push_subtitle_filters(request, "s", None, &mut conditions, &mut params);
-        for term in excluded {
-            conditions.push("LOWER(s.text) NOT LIKE LOWER(?) ESCAPE '\\'".to_owned());
-            params.push(like_contains(term).into());
-        }
-        let where_clause = if conditions.is_empty() {
-            String::new()
-        } else {
-            format!("WHERE {}", conditions.join(" AND "))
-        };
-        let order_dir = match request.sort {
-            SubtitleSearchSort::Oldest => "ASC",
-            SubtitleSearchSort::Relevance | SubtitleSearchSort::Newest => "DESC",
-        };
-        let fetch_limit = i64::from(request.limit.saturating_add(1));
-        let offset = i64::from(request.offset);
-        params.push(fetch_limit.into());
-        params.push(offset.into());
-        let sql = format!(
-            "SELECT s.id, s.id * 2
-             FROM subtitles AS s
-             {where_clause}
-             ORDER BY s.id {order_dir}
-             LIMIT ? OFFSET ?"
-        );
+        let (sql, params) = build_filter_only_subtitle_query(request, excluded);
         let mut statement = self.conn.prepare(&sql)?;
         let candidates = statement
             .query_map(params_from_iter(params), |row| {
@@ -715,7 +689,9 @@ impl Database {
             }
         }
         let short_terms = normalize_short_terms(short_terms);
-        let (sql, params) = if long_terms.is_empty() && !short_terms.is_empty() {
+        let (sql, params) = if long_terms.is_empty() && short_terms.is_empty() {
+            build_filter_only_subtitle_query(request, &parsed.excluded)
+        } else if long_terms.is_empty() && !short_terms.is_empty() {
             build_short_subtitle_query(request, &short_terms, &parsed.excluded)
         } else if !long_terms.is_empty() && !short_terms.is_empty() {
             build_mixed_subtitle_query(request, &long_terms, &short_terms, &parsed.excluded)
@@ -729,6 +705,40 @@ impl Database {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(details)
     }
+}
+
+fn build_filter_only_subtitle_query(
+    request: &SubtitleSearchRequest,
+    excluded: &[String],
+) -> (String, Vec<SqlValue>) {
+    let mut conditions = Vec::new();
+    let mut params: Vec<SqlValue> = Vec::new();
+    push_subtitle_filters(request, "s", None, &mut conditions, &mut params);
+    for term in excluded {
+        conditions.push("LOWER(s.text) NOT LIKE LOWER(?) ESCAPE '\\'".to_owned());
+        params.push(like_contains(term).into());
+    }
+    let where_clause = if conditions.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", conditions.join(" AND "))
+    };
+    let order_dir = match request.sort {
+        SubtitleSearchSort::Oldest => "ASC",
+        SubtitleSearchSort::Relevance | SubtitleSearchSort::Newest => "DESC",
+    };
+    let fetch_limit = i64::from(request.limit.saturating_add(1));
+    let offset = i64::from(request.offset);
+    params.push(fetch_limit.into());
+    params.push(offset.into());
+    let sql = format!(
+        "SELECT s.id, s.id * 2
+         FROM subtitles AS s
+         {where_clause}
+         ORDER BY s.id {order_dir}
+         LIMIT ? OFFSET ?"
+    );
+    (sql, params)
 }
 
 fn build_short_subtitle_query(
@@ -922,7 +932,9 @@ fn push_subtitle_filters(
         .map(str::trim)
         .filter(|v| !v.is_empty())
     {
-        conditions.push(format!("LOWER({subtitle_alias}.language) = LOWER(?)"));
+        conditions.push(format!(
+            "{subtitle_alias}.language IS NOT NULL AND {subtitle_alias}.language COLLATE NOCASE = ?"
+        ));
         params.push(language.to_owned().into());
     }
     if let Some(target_language) = request
@@ -934,26 +946,26 @@ fn push_subtitle_filters(
         match translation_alias {
             Some("t") => {
                 conditions.push(format!(
-                    "((t.id IS NOT NULL AND LOWER(t.target_language) = LOWER(?))
+                    "((t.id IS NOT NULL AND t.target_language COLLATE NOCASE = ?)
                       OR (t.id IS NULL AND EXISTS (
                           SELECT 1 FROM subtitle_translations AS st
                           WHERE st.subtitle_id = {subtitle_alias}.id
-                            AND LOWER(st.target_language) = LOWER(?)
+                            AND st.target_language COLLATE NOCASE = ?
                       )))"
                 ));
                 params.push(target_language.to_owned().into());
                 params.push(target_language.to_owned().into());
             }
             Some(alias) => {
-                conditions.push(format!("LOWER({alias}.target_language) = LOWER(?)"));
+                conditions.push(format!("{alias}.target_language COLLATE NOCASE = ?"));
                 params.push(target_language.to_owned().into());
             }
             None => {
                 conditions.push(format!(
-                    "EXISTS (
-                        SELECT 1 FROM subtitle_translations AS st
-                        WHERE st.subtitle_id = {subtitle_alias}.id
-                          AND LOWER(st.target_language) = LOWER(?)
+                    "{subtitle_alias}.id IN (
+                        SELECT st.subtitle_id
+                        FROM subtitle_translations AS st
+                        WHERE st.target_language COLLATE NOCASE = ?
                     )"
                 ));
                 params.push(target_language.to_owned().into());
@@ -973,14 +985,24 @@ fn push_subtitle_filters(
         {
             conditions.push(format!(
                 "{subtitle_alias}.speaker IS NOT NULL AND json_valid({subtitle_alias}.speaker)
-                 AND LOWER(TRIM(COALESCE(json_extract({subtitle_alias}.speaker, '$.display_name'), ''))) = LOWER(?)"
+                 AND TRIM(COALESCE(json_extract({subtitle_alias}.speaker, '$.display_name'), '')) COLLATE NOCASE = ?"
             ));
             params.push(name.to_owned().into());
         } else {
             conditions.push(format!(
-                "{subtitle_alias}.speaker IS NOT NULL AND json_valid({subtitle_alias}.speaker)
-                 AND (json_extract({subtitle_alias}.speaker, '$.id') = ?
-                      OR json_extract({subtitle_alias}.speaker, '$.user_id') = ?)"
+                "{subtitle_alias}.id IN (
+                    SELECT sp_id.id
+                    FROM subtitles AS sp_id
+                    WHERE sp_id.speaker IS NOT NULL
+                      AND json_valid(sp_id.speaker)
+                      AND json_extract(sp_id.speaker, '$.id') = ?
+                    UNION
+                    SELECT sp_uid.id
+                    FROM subtitles AS sp_uid
+                    WHERE sp_uid.speaker IS NOT NULL
+                      AND json_valid(sp_uid.speaker)
+                      AND json_extract(sp_uid.speaker, '$.user_id') = ?
+                )"
             ));
             params.push(speaker_id.to_owned().into());
             params.push(speaker_id.to_owned().into());
