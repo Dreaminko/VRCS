@@ -72,6 +72,16 @@ export function updateCachedConversationPage(
   }
 }
 
+export function replaceCachedConversationItems(
+  cache: Map<string, CachedConversationPage>,
+  conversationId: string,
+  items: Subtitle[],
+): void {
+  const entry = cache.get(conversationId);
+  if (!entry || entry.items === items) return;
+  cache.set(conversationId, { ...entry, items });
+}
+
 export function normalizeConversationTitle(value: string) {
   return Array.from(value.replace(/\s+/g, " ").trim()).slice(0, 40).join("");
 }

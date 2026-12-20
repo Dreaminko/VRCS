@@ -151,8 +151,7 @@ test("compact chatbox shares sending state, respects IME, and restores native ge
         const props={draft:chat.draft,preferredTarget:chat.preferredTarget,preview:chat.preview,busy:chat.busy,feedback:chat.feedback,translationStale:chat.translationStale,
           oscEnabled:state.osc,unitextEnabled:state.unitext,languageCodes:['en','ja'],allowCustomLanguage:true,onDraftChange:chat.setDraft,onTranslate:chat.translate,onSend:chat.send};
         return controller.compact?<CompactEntry
-          compact={{...controller,transparentBackground:state.transparent,overlayOpen:state.overlay,selectionPanelOpen:false,
-            subtitles:subtitlesForCompactView(stream.subtitles),subtitleHistory:stream.subtitles}}
+          compact={{...controller,transparentBackground:state.transparent,overlayOpen:state.overlay,selectionPanelOpen:false}}
           chatbox={chat} providers={{translationLanguageCodes:['en','ja'],allowCustomTranslationLanguage:true}}
           runtime={{ready:state.ready,reportError:noop}} capture={{pending:false,toggleCapture:noop}}
           settings={{value:settings}} selection={{target:null,clear:()=>{selectionClears++;},selectText:async()=>{}}}

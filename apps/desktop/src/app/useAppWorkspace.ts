@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Page } from "./app-types";
-import { subtitlesForCompactView } from "../shell/compact-mode";
 import { useChatboxWorkspace } from "../chatbox/useChatboxWorkspace";
 import { useConversationWorkspace } from "../conversations/useConversationWorkspace";
 import { useCaptureControl } from "../core-client/useCaptureControl";
@@ -23,9 +22,6 @@ import { useInterfaceScale } from "./useInterfaceScale";
 import { usePlayerHistoryPreferences } from "../subtitles/usePlayerHistoryPreferences";
 import { networkCaptureFeatureEnabled, usesVrchatNetwork } from "../capture/vrchat-network";
 import { captureUnavailableReason, networkCaptureUnavailableReason } from "../settings/feature-availability";
-import type { Subtitle } from "../subtitles/types";
-
-const EMPTY_COMPACT_SUBTITLES: Subtitle[] = [];
 
 export function useAppWorkspace({
   page,
@@ -85,7 +81,6 @@ export function useAppWorkspace({
   const conversation = useConversationWorkspace({
     coreReady: runtime.ready,
     openedConversationId: subtitles.openedConversationId,
-    subtitles: subtitles.items,
     openConversation: subtitles.openConversation,
     openConversationAt: subtitles.openConversationAt,
     hasOlderSubtitles: subtitles.hasOlder,
@@ -151,11 +146,6 @@ export function useAppWorkspace({
       && conversation.selectedConversation.id !== subtitles.openedConversationId
     ),
   );
-  const compactSubtitles = useMemo(() => (
-    compactWindow.compact
-      ? subtitlesForCompactView(subtitles.items, selection.target?.context)
-      : EMPTY_COMPACT_SUBTITLES
-  ), [compactWindow.compact, subtitles.items, selection.target?.context]);
 
   const openSelectionAiSettings = useCallback(async () => {
     if (compactWindow.compact && !(await compactWindow.exitCompact())) return;
@@ -191,9 +181,7 @@ export function useAppWorkspace({
     ...compactWindow,
     selectionPanelOpen,
     overlayOpen,
-    subtitles: compactSubtitles,
-    subtitleHistory: subtitles.items,
-  }), [compactSubtitles, compactWindow, overlayOpen, selectionPanelOpen, subtitles.items]);
+  }), [compactWindow, overlayOpen, selectionPanelOpen]);
   const conversationsGroup = useMemo(() => ({
     ...conversation,
     selectedLoading: selectedConversationLoading,
