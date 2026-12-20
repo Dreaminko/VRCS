@@ -66,6 +66,7 @@
 - Both features share the experimental **VRChat network capture** backend.
 - **Windows**: Requires administrator privileges, selecting the active pagefile drive, and disabling Windows Memory Compression (requires a PC restart).
 - **Linux (`x86_64`)**: Requires a system package installation (`.deb`, `.rpm`, or AUR `vrcs-bin`, which provides `/usr/bin/vrcs-desktop` and its polkit policy), a running polkit authentication agent in your graphical session, and system Opus (`libopus0` / `opus`) for per-player audio. AppImage does not include the system binary or polkit policy; use a system package or follow [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation).
+- **macOS (`aarch64`)**: Launches a session-scoped privileged helper via `/usr/bin/osascript` and prompts for administrator authentication when starting network capture.
 - Please review the in-app terms, privacy, and account-risk notice before enabling.
 
 </details>
@@ -89,7 +90,7 @@ OCR and Visual Q&A on desktop or in VR process only the selected region. Visual 
 
 ## Development
 
-Requirements: Windows 10 or 11 (or Linux `x86_64`), Node.js 24+, Rustup with the toolchain and components in `rust-toolchain.toml`, and CMake on `PATH` (plus Visual Studio Build Tools with **Desktop development with C++** on Windows).
+Requirements: Windows 10 or 11, Linux `x86_64`, or macOS (`Apple Silicon / arm64`, macOS 14.2+), Node.js 24+, Rustup with the toolchain and components in `rust-toolchain.toml`, and CMake on `PATH` (plus Visual Studio Build Tools with **Desktop development with C++** on Windows, or Xcode Command Line Tools on macOS).
 
 Run from the repository root in PowerShell (Windows):
 
@@ -98,7 +99,7 @@ npm install
 npm run dev
 ```
 
-The default build uses CPU for local `llama.cpp` inference. Use `npm run dev:vulkan` for Vulkan GPU acceleration (supporting local Qwen ASR, PLaMo, and custom GGUF models); the loader is prepared automatically with no GPU SDK or shader compiler required. Download local runtimes and models, and configure GPU selection, inside **Settings → API and models → Local models**. For standalone backend development, see [Core README](core/README.md).
+The default build uses CPU for local `llama.cpp` inference. Use `npm run dev:vulkan` for Vulkan GPU acceleration (supporting local Qwen ASR, PLaMo, and custom GGUF models); it passes `--features vulkan` and uses the system Vulkan loader with no GPU SDK or shader compiler required. Download local runtimes and models, and configure GPU selection, inside **Settings → API and models → Local models**. For standalone backend development, see [Core README](core/README.md).
 
 On Linux (`x86_64`), install system build dependencies with `bash scripts/install-linux-deps.sh`, run `npm ci`, and start with `npm run dev` or `npm run dev:vulkan`. See [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) for Linux build prerequisites and network-capture development details.
 
@@ -108,12 +109,13 @@ Run the checks relevant to your changes:
 
 ```powershell
 npm run check:i18n
+npm run check:boundaries
 npm --workspace apps/desktop test
 npm run build:frontend
 .\scripts\check-rust.ps1
 ```
 
-The Rust script runs formatting, Clippy, and tests across all workspace crates; add `-Vulkan` for Vulkan-related changes.
+The Rust script runs formatting, Clippy, and tests across all workspace crates on Windows; add `-Vulkan` for Vulkan-related changes. On macOS, run `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` (see [CONTRIBUTING.md](docs/CONTRIBUTING.md#running-checks-and-tests) for Linux and macOS commands).
 
 Build the Windows installer with CPU and Vulkan support:
 

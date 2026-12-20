@@ -66,6 +66,7 @@
 - 上述兩項功能共用實驗性的 **VRChat 網路擷取** 後端。
 - **Windows**：須以系統管理員身分執行 VRCS、選擇實際分頁檔案所在磁碟機，並關閉系統記憶體壓縮（變更後須重新啟動電腦）。
 - **Linux（`x86_64`）**：須透過系統套件安裝（`.deb`、`.rpm` 或 AUR `vrcs-bin`，提供 `/usr/bin/vrcs-desktop` 與 polkit 原則），確保圖形工作階段中正執行 polkit 認證代理，並安裝系統 Opus 函式庫（`libopus0` / `opus`）。AppImage 不包含系統二進位檔與原則檔案，請改用系統套件或參考 [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) 手動設定。
+- **macOS（`aarch64`）**：啟動網路擷取時會透過 `/usr/bin/osascript` 顯示系統管理員授權提示，以啟動工作階段層級的特權助手。
 - 啟用前請先閱讀應用程式內的服務條款、隱私與帳號風險說明。
 
 </details>
@@ -89,7 +90,7 @@ VRCS 不會儲存原始音訊，字幕記錄、學習項目、辭典與設定預
 
 ## 開發
 
-開發環境需要 Windows 10 / 11（或 Linux `x86_64`）、Node.js 24+、Rustup（版本與元件見 `rust-toolchain.toml`）、已加入 `PATH` 的 CMake，以及 Windows 下的 Visual Studio Build Tools（「使用 C++ 的桌面開發」工作負載）。
+開發環境需要 Windows 10 / 11、Linux `x86_64` 或 macOS（`Apple Silicon / arm64`，macOS 14.2+）、Node.js 24+、Rustup（版本與元件見 `rust-toolchain.toml`）、已加入 `PATH` 的 CMake，以及 Windows 下的 Visual Studio Build Tools（「使用 C++ 的桌面開發」工作負載）或 macOS 下的 Xcode Command Line Tools。
 
 在儲存庫根目錄的 PowerShell（Windows）中執行：
 
@@ -98,7 +99,7 @@ npm install
 npm run dev
 ```
 
-預設建置以 CPU 執行本機 `llama.cpp` 推論；如需 Vulkan GPU 加速（支援本機 Qwen ASR、PLaMo 與自訂 GGUF 模型）可使用 `npm run dev:vulkan`，命令會自動準備載入器，不需安裝 GPU SDK 或著色器編譯器。本機執行階段、模型下載與 GPU 選擇可於「設定 → API 與模型 → 本機模型」管理。獨立後端開發請見 [Core README](core/README.md)。
+預設建置以 CPU 執行本機 `llama.cpp` 推論；如需 Vulkan GPU 加速（支援本機 Qwen ASR、PLaMo 與自訂 GGUF 模型）可使用 `npm run dev:vulkan`，它會傳入 `--features vulkan` 並使用系統 Vulkan 載入器，不需安裝 GPU SDK 或著色器編譯器。本機執行階段、模型下載與 GPU 選擇可於「設定 → API 與模型 → 本機模型」管理。獨立後端開發請見 [Core README](core/README.md)。
 
 在 Linux（`x86_64`）上開發時，可先執行 `bash scripts/install-linux-deps.sh` 安裝系統相依套件，再執行 `npm ci` 與 `npm run dev`（或 `npm run dev:vulkan`）。完整的 Linux 建置條件及網路擷取開發說明請見 [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation)。
 
@@ -108,12 +109,13 @@ npm run dev
 
 ```powershell
 npm run check:i18n
+npm run check:boundaries
 npm --workspace apps/desktop test
 npm run build:frontend
 .\scripts\check-rust.ps1
 ```
 
-Rust 指令碼會對工作區所有 crate 執行格式檢查、Clippy 與測試；涉及 Vulkan 變更時請加上 `-Vulkan`。
+Rust 指令碼會在 Windows 上對工作區所有 crate 執行格式檢查、Clippy 與測試；涉及 Vulkan 變更時請加上 `-Vulkan`。在 macOS 上請執行 `cargo clippy --workspace --all-targets --locked -- -D warnings` 與 `cargo test --workspace --locked`（Linux 與 macOS 完整命令請見 [CONTRIBUTING.md](docs/CONTRIBUTING.md#running-checks-and-tests)）。
 
 建置同時支援 CPU 與 Vulkan 的 Windows 安裝程式：
 

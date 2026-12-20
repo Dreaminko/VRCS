@@ -66,6 +66,7 @@
 - 上記 2 機能は実験的な **VRChat ネットワークキャプチャ** バックエンドを共有しています。
 - **Windows**：管理者権限での実行、ページファイルのあるドライブの選択、Windows メモリ圧縮の無効化（設定後に再起動が必要）が求められます。
 - **Linux（`x86_64`）**：システムパッケージ（`.deb`、`.rpm`、AUR `vrcs-bin` など、`/usr/bin/vrcs-desktop` と polkit ポリシーを含むもの）の導入、グラフィカルセッション内の polkit 認証エージェント、システム Opus（`libopus0` / `opus`）が必要です。AppImage には含まれないため、システムパッケージを使うか [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) を参照してください。
+- **macOS（`aarch64`）**：ネットワークキャプチャの開始時に `/usr/bin/osascript` 経由で管理者認証プロンプトが表示され、セッションスコープの特権ヘルパーが起動されます。
 - 有効化する前に、アプリ内の利用規約・プライバシー・アカウントリスクに関する案内をご確認ください。
 
 </details>
@@ -89,7 +90,7 @@ VRCS は元の音声を保存しません。字幕履歴、学習項目、辞書
 
 ## 開発
 
-Windows 10 / 11（または Linux `x86_64`）、Node.js 24+、Rustup（バージョンとコンポーネントは `rust-toolchain.toml` を参照）、`PATH` に追加した CMake、および Windows 環境では Visual Studio Build Tools の「C++ によるデスクトップ開発」ワークロードが必要です。
+Windows 10 / 11、Linux `x86_64`、または macOS（`Apple Silicon / arm64`、macOS 14.2+）、Node.js 24+、Rustup（バージョンとコンポーネントは `rust-toolchain.toml` を参照）、`PATH` に追加した CMake、および Windows 環境では Visual Studio Build Tools の「C++ によるデスクトップ開発」ワークロード（macOS では Xcode Command Line Tools）が必要です。
 
 リポジトリのルートで PowerShell（Windows）を開き、実行します。
 
@@ -98,7 +99,7 @@ npm install
 npm run dev
 ```
 
-デフォルトのビルドはローカル `llama.cpp` 推論に CPU を使用します。Vulkan GPU アクセラレーション（ローカル Qwen ASR・PLaMo・カスタム GGUF モデル対応）を使う場合は `npm run dev:vulkan` を実行してください。ローダーは自動で準備されるため、GPU SDK やシェーダーコンパイラーは不要です。ローカルのランタイム・モデル管理と GPU 選択は「設定 → API とモデル → ローカルモデル」から行います。独立したバックエンドの開発は [Core README](core/README.md) を参照してください。
+デフォルトのビルドはローカル `llama.cpp` 推論に CPU を使用します。Vulkan GPU アクセラレーション（ローカル Qwen ASR・PLaMo・カスタム GGUF モデル対応）を使う場合は `npm run dev:vulkan` を実行してください。`--features vulkan` を渡してシステムの Vulkan ローダーを使用するため、GPU SDK やシェーダーコンパイラーは不要です。ローカルのランタイム・モデル管理と GPU 選択は「設定 → API とモデル → ローカルモデル」から行います。独立したバックエンドの開発は [Core README](core/README.md) を参照してください。
 
 Linux（`x86_64`）で開発する場合は、`bash scripts/install-linux-deps.sh` でシステム依存パッケージを導入した上で `npm ci` を実行し、`npm run dev` または `npm run dev:vulkan` で起動してください。Linux ビルドの詳細とネットワークキャプチャ開発手順は [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) を参照してください。
 
@@ -108,12 +109,13 @@ macOS（`Apple Silicon / arm64`、macOS 14.2+）で開発する場合は、Xcode
 
 ```powershell
 npm run check:i18n
+npm run check:boundaries
 npm --workspace apps/desktop test
 npm run build:frontend
 .\scripts\check-rust.ps1
 ```
 
-Rust スクリプトはワークスペース内の全 crate に対してフォーマット確認、Clippy、テストを実行します。Vulkan 関連の変更には `-Vulkan` を付けてください。
+Rust スクリプトは Windows 上でワークスペース内の全 crate に対してフォーマット確認、Clippy、テストを実行します。Vulkan 関連の変更には `-Vulkan` を付けてください。macOS では `cargo clippy --workspace --all-targets --locked -- -D warnings` と `cargo test --workspace --locked` を実行します（Linux・macOS の詳細は [CONTRIBUTING.md](docs/CONTRIBUTING.md#running-checks-and-tests) を参照してください）。
 
 CPU と Vulkan の両方に対応した Windows インストーラーをビルドします。
 

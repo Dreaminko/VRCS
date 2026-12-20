@@ -66,6 +66,7 @@
 - 以上两项功能共用实验性的 **VRChat 网络采集** 后端。
 - **Windows**：需以管理员权限运行 VRCS、选择实际分页文件所在磁盘，并关闭系统内存压缩（修改后需重启电脑）。
 - **Linux（`x86_64`）**：需通过系统包安装（`.deb`、`.rpm` 或 AUR `vrcs-bin`，提供 `/usr/bin/vrcs-desktop` 与 polkit 策略），确保图形会话中运行着 polkit 认证代理，并安装系统 Opus 库（`libopus0` / `opus`）。AppImage 不包含系统二进制与策略文件，请改用系统包或参考 [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) 手动配置。
+- **macOS（`aarch64`）**：启动网络采集时会通过 `/usr/bin/osascript` 弹出管理员授权提示，以拉起会话级特权助手。
 - 开启前请仔细阅读应用内的服务条款、隐私与账号风险提示。
 
 </details>
@@ -89,7 +90,7 @@ VRCS 不保存原始音频，字幕历史、学习项目、词典和设置默认
 
 ## 开发
 
-开发环境需要 Windows 10 / 11（或 Linux `x86_64`）、Node.js 24+、Rustup（版本与组件见 `rust-toolchain.toml`）、已加入 `PATH` 的 CMake，以及 Windows 下的 Visual Studio Build Tools（「使用 C++ 的桌面开发」工作负载）。
+开发环境需要 Windows 10 / 11、Linux `x86_64` 或 macOS（`Apple Silicon / arm64`，macOS 14.2+）、Node.js 24+、Rustup（版本与组件见 `rust-toolchain.toml`）、已加入 `PATH` 的 CMake，以及 Windows 下的 Visual Studio Build Tools（「使用 C++ 的桌面开发」工作负载）或 macOS 下的 Xcode Command Line Tools。
 
 在仓库根目录的 PowerShell（Windows）中运行：
 
@@ -98,7 +99,7 @@ npm install
 npm run dev
 ```
 
-默认构建使用 CPU 运行本地 `llama.cpp` 推理；如需 Vulkan GPU 加速（支持本地 Qwen ASR、PLaMo 与自定义 GGUF 模型），可使用 `npm run dev:vulkan`，命令会自动准备加载器，无需安装 GPU SDK 或着色器编译器。本地运行组件、模型下载与 GPU 选择可在「设置 → API 与模型 → 本地模型」中管理。独立后端开发见 [Core README](core/README.md)。
+默认构建使用 CPU 运行本地 `llama.cpp` 推理；如需 Vulkan GPU 加速（支持本地 Qwen ASR、PLaMo 与自定义 GGUF 模型），可使用 `npm run dev:vulkan`，它会传入 `--features vulkan` 并使用系统 Vulkan 加载器，无需安装 GPU SDK 或着色器编译器。本地运行组件、模型下载与 GPU 选择可在「设置 → API 与模型 → 本地模型」中管理。独立后端开发见 [Core README](core/README.md)。
 
 在 Linux（`x86_64`）上开发时，可先运行 `bash scripts/install-linux-deps.sh` 安装系统依赖，再执行 `npm ci` 与 `npm run dev`（或 `npm run dev:vulkan`）。完整的 Linux 构建条件及网络采集开发配置说明见 [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation)。
 
@@ -108,12 +109,13 @@ npm run dev
 
 ```powershell
 npm run check:i18n
+npm run check:boundaries
 npm --workspace apps/desktop test
 npm run build:frontend
 .\scripts\check-rust.ps1
 ```
 
-Rust 脚本会对工作区所有 crate 执行格式检查、Clippy 和测试；涉及 Vulkan 改动时请附加 `-Vulkan`。
+Rust 脚本会在 Windows 上对工作区所有 crate 执行格式检查、Clippy 和测试；涉及 Vulkan 改动时请附加 `-Vulkan`。在 macOS 上请运行 `cargo clippy --workspace --all-targets --locked -- -D warnings` 与 `cargo test --workspace --locked`（Linux 与 macOS 完整命令见 [CONTRIBUTING.md](docs/CONTRIBUTING.md#running-checks-and-tests)）。
 
 构建同时支持 CPU 与 Vulkan 的 Windows 安装包：
 
