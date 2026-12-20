@@ -11,6 +11,8 @@ use crate::providers::{self, ALIBABA_PROVIDER, OPENAI_PROVIDER};
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 
 static REVISION: AtomicU64 = AtomicU64::new(0);
 
@@ -314,7 +316,13 @@ pub fn delete_credential(profile_id: &str, provider: &str) -> Result<(), String>
         bump_revision();
         Ok(())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::delete(&profile_targets(profile_id, provider))?;
+        bump_revision();
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         delete_stored(&target(profile_id))?;
         delete_stored(&old_profile_target(profile_id))?;
@@ -366,6 +374,8 @@ fn status_from_storage(environment_override: bool, stored: StoredStatus) -> Cred
         } else {
             stored.configured.then_some(if cfg!(target_os = "linux") {
                 "secret_service"
+            } else if cfg!(target_os = "macos") {
+                "keychain"
             } else {
                 "credential_manager"
             })
@@ -401,16 +411,20 @@ pub fn error_reason_code(error: &str) -> Option<&'static str> {
 pub fn storage_capability() -> (bool, Option<&'static str>) {
     #[cfg(target_os = "linux")]
     return linux::capability();
+    #[cfg(target_os = "macos")]
+    return macos::capability();
     #[cfg(windows)]
     return (true, None);
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     return (false, Some("credentials.unsupported"));
 }
 
 fn stored_status(targets: &[String]) -> StoredStatus {
     #[cfg(target_os = "linux")]
     return linux::status(targets);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    return macos::status(targets);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let (available, reason_code) = storage_capability();
         for target in targets {
@@ -443,7 +457,9 @@ fn stored_status(targets: &[String]) -> StoredStatus {
 fn read_stored_for_use(target: &str) -> Result<Option<String>, String> {
     #[cfg(target_os = "linux")]
     return linux::read(target, true);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    return macos::read(target, true);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     return read_stored(target);
 }
 
@@ -597,17 +613,32 @@ fn delete_stored(target_name: &str) -> Result<(), String> {
     linux::delete(&[target_name.to_owned()])
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+fn read_stored(target_name: &str) -> Result<Option<String>, String> {
+    macos::read(target_name, false)
+}
+
+#[cfg(target_os = "macos")]
+fn write_stored(target_name: &str, value: &str) -> Result<(), String> {
+    macos::write(target_name, value)
+}
+
+#[cfg(target_os = "macos")]
+fn delete_stored(target_name: &str) -> Result<(), String> {
+    macos::delete(&[target_name.to_owned()])
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn read_stored(_target_name: &str) -> Result<Option<String>, String> {
     Ok(None)
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn write_stored(_target_name: &str, _value: &str) -> Result<(), String> {
     Err("credentials.unsupported: This platform only supports API keys through environment variables".into())
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn delete_stored(_target_name: &str) -> Result<(), String> {
     Ok(())
 }
