@@ -1964,3 +1964,713 @@ fn version_16_adds_summary_columns_and_conversation_preview_aggregates_players_a
     assert_eq!(catalog.conversations[0].summary_text, None);
     assert_eq!(catalog.conversations[0].summary_generation_status, "idle");
 }
+
+#[test]
+fn short_and_mixed_subtitle_search_uses_indexed_query_plans() {
+    use crate::db::subtitle_search::{
+        SubtitleMatchField, SubtitleSearchRequest, SubtitleSearchSort,
+    };
+
+    let (path, db) = open_temp_db("short-search-query-plan");
+    let first = db
+        .add_subtitle(&subtitle("今日はVRChatで遊びます"))
+        .unwrap();
+    db.save_translation(
+        first.id.unwrap(),
+        &SubtitleTranslation {
+            source_group: None,
+            text: "Playing VRChat today with friends".into(),
+            source_language: Some("ja".into()),
+            target_language: "en".into(),
+            provider: "local".into(),
+            model: None,
+            created_at: now_iso8601(),
+        },
+    )
+    .unwrap();
+
+    let reader = Database::open_read_only(&path).unwrap();
+    let cases = [
+        (
+            "1-char CJK",
+            SubtitleSearchRequest {
+                query: Some("今".into()),
+                limit: 30,
+                ..Default::default()
+            },
+            false,
+        ),
+        (
+            "2-char CJK",
+            SubtitleSearchRequest {
+                query: Some("今日".into()),
+                limit: 30,
+                ..Default::default()
+            },
+            false,
+        ),
+        (
+            "multi-short",
+            SubtitleSearchRequest {
+                query: Some("今 遊".into()),
+                sort: SubtitleSearchSort::Oldest,
+                limit: 30,
+                ..Default::default()
+            },
+            false,
+        ),
+        (
+            "translation-only short",
+            SubtitleSearchRequest {
+                query: Some("to".into()),
+                match_in: SubtitleMatchField::Translation,
+                limit: 30,
+                ..Default::default()
+            },
+            false,
+        ),
+        (
+            "mixed-length",
+            SubtitleSearchRequest {
+                query: Some("VRChat 今".into()),
+                limit: 30,
+                ..Default::default()
+            },
+            true,
+        ),
+    ];
+
+    for (label, request, expect_fts) in cases {
+        let plan = reader.explain_subtitle_search_query_plan(&request).unwrap();
+        let joined = plan.join("\n");
+        if expect_fts {
+            assert!(
+                joined.contains("fts VIRTUAL TABLE INDEX"),
+                "{label}: expected plan to use subtitle_search_fts, got:\n{joined}"
+            );
+            assert!(
+                joined.contains("SEARCH g EXISTS USING PRIMARY KEY"),
+                "{label}: expected plan to probe subtitle_search_grams PK, got:\n{joined}"
+            );
+        } else {
+            assert!(
+                joined.contains("SEARCH g0 USING PRIMARY KEY"),
+                "{label}: expected plan to search subtitle_search_grams PK, got:\n{joined}"
+            );
+            assert!(
+                !joined.contains("TEMP B-TREE"),
+                "{label}: expected streaming GROUP BY/ORDER BY without temp B-tree, got:\n{joined}"
+            );
+        }
+        assert!(
+            !joined.contains("SCAN s ") && !joined.contains("SCAN subtitles"),
+            "{label}: unexpected full-table scan on subtitles:\n{joined}"
+        );
+        assert!(
+            !joined.contains("SCAN t ") && !joined.contains("SCAN subtitle_translations"),
+            "{label}: unexpected full-table scan on subtitle_translations:\n{joined}"
+        );
+    }
+}
+
+#[test]
+fn short_and_mixed_subtitle_search_preserves_full_query_semantics() {
+    use crate::db::subtitle_search::{
+        SubtitleMatchField, SubtitleSearchRequest, SubtitleSearchSort,
+    };
+    use crate::models::SpeakerIdentity;
+
+    let (path, mut db) = open_temp_db("short-search-semantics");
+    let first_conv = db.conversation_catalog().unwrap().conversations[0]
+        .id
+        .clone();
+
+    let s1 = db
+        .add_subtitle(&Subtitle {
+            id: None,
+            conversation_id: None,
+            text: "今日はVRChatで50%オフのカフェへ".into(),
+            language: Some("ja".into()),
+            started_at: None,
+            ended_at: None,
+            source: "speaker".into(),
+            created_at: "2026-12-10T10:00:00Z".into(),
+            speaker: Some(SpeakerIdentity {
+                id: "sp-alice".into(),
+                index: 0,
+                display_name: Some("Alice".into()),
+                user_id: Some("usr_alice".into()),
+            }),
+            translations: Vec::new(),
+        })
+        .unwrap();
+    db.save_translation(
+        s1.id.unwrap(),
+        &SubtitleTranslation {
+            source_group: None,
+            text: "Going to a VRChat cafe today (今 50% off)".into(),
+            source_language: Some("ja".into()),
+            target_language: "en".into(),
+            provider: "local".into(),
+            model: None,
+            created_at: "2026-12-10T10:00:01Z".into(),
+        },
+    )
+    .unwrap();
+
+    let s2 = db
+        .add_subtitle(&Subtitle {
+            id: None,
+            conversation_id: None,
+            text: "今夜はnoiseが入るテスト_1".into(),
+            language: Some("ja".into()),
+            started_at: None,
+            ended_at: None,
+            source: "speaker".into(),
+            created_at: "2026-12-11T10:00:00Z".into(),
+            speaker: Some(SpeakerIdentity {
+                id: "sp-alice".into(),
+                index: 0,
+                display_name: Some("Alice".into()),
+                user_id: Some("usr_alice".into()),
+            }),
+            translations: Vec::new(),
+        })
+        .unwrap();
+    db.save_translation(
+        s2.id.unwrap(),
+        &SubtitleTranslation {
+            source_group: None,
+            text: "Tonight has noise in VRChat".into(),
+            source_language: Some("ja".into()),
+            target_language: "en".into(),
+            provider: "local".into(),
+            model: None,
+            created_at: "2026-12-11T10:00:01Z".into(),
+        },
+    )
+    .unwrap();
+
+    db.create_conversation().unwrap();
+    let s3 = db
+        .add_subtitle(&Subtitle {
+            id: None,
+            conversation_id: None,
+            text: "Hello VRChat friends".into(),
+            language: Some("en".into()),
+            started_at: None,
+            ended_at: None,
+            source: "microphone".into(),
+            created_at: "2026-12-12T10:00:00Z".into(),
+            speaker: Some(SpeakerIdentity {
+                id: "sp-bob".into(),
+                index: 1,
+                display_name: Some("Bob".into()),
+                user_id: Some("usr_bob".into()),
+            }),
+            translations: Vec::new(),
+        })
+        .unwrap();
+    db.save_translation(
+        s3.id.unwrap(),
+        &SubtitleTranslation {
+            source_group: None,
+            text: "こんにちは、今日はVRChatのフレンドと話そう".into(),
+            source_language: Some("en".into()),
+            target_language: "ja".into(),
+            provider: "local".into(),
+            model: None,
+            created_at: "2026-12-12T10:00:01Z".into(),
+        },
+    )
+    .unwrap();
+
+    // Verify all queries work on a read-only connection.
+    let reader = Database::open_read_only(&path).unwrap();
+
+    // Single-character CJK with original-over-translation deduplication and newest-first order.
+    let single = reader
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            query: Some("今".into()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(
+        single
+            .items
+            .iter()
+            .map(|h| (h.subtitle.id, h.matched_field))
+            .collect::<Vec<_>>(),
+        vec![
+            (s3.id, "translation"),
+            (s2.id, "original"),
+            (s1.id, "original"),
+        ]
+    );
+    assert!(!single.has_more);
+
+    // Pagination + oldest sort on single-character query.
+    let page1 = reader
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            query: Some("今".into()),
+            sort: SubtitleSearchSort::Oldest,
+            limit: 2,
+            offset: 0,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(page1.items.len(), 2);
+    assert!(page1.has_more);
+    assert_eq!(page1.items[0].subtitle.id, s1.id);
+    assert_eq!(page1.items[1].subtitle.id, s2.id);
+
+    let page2 = reader
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            query: Some("今".into()),
+            sort: SubtitleSearchSort::Oldest,
+            limit: 2,
+            offset: 2,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(page2.items.len(), 1);
+    assert!(!page2.has_more);
+    assert_eq!(page2.items[0].subtitle.id, s3.id);
+
+    // 2-character CJK + quoted short phrase + duplicate token deduplication.
+    let two_char = reader
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            query: Some("\"今日\" 今日".into()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(
+        two_char
+            .items
+            .iter()
+            .map(|h| (h.subtitle.id, h.matched_field))
+            .collect::<Vec<_>>(),
+        vec![(s3.id, "translation"), (s1.id, "original")]
+    );
+
+    // Case-insensitive 2-char ASCII match and LIKE wildcard literals ('%' and '_').
+    let ascii_ci = reader
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            query: Some("vr".into()),
+            match_in: SubtitleMatchField::Original,
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(ascii_ci.items.len(), 2);
+    assert_eq!(ascii_ci.items[0].subtitle.id, s3.id);
+    assert_eq!(ascii_ci.items[1].subtitle.id, s1.id);
+
+    let percent = reader.search_subtitles("%", 10, 0).unwrap();
+    assert_eq!(percent.items.len(), 1);
+    assert_eq!(percent.items[0].subtitle.id, s1.id);
+    assert_eq!(percent.items[0].matched_field, "original");
+
+    let underscore = reader.search_subtitles("_1", 10, 0).unwrap();
+    assert_eq!(underscore.items.len(), 1);
+    assert_eq!(underscore.items[0].subtitle.id, s2.id);
+
+    // Exclusion on short query.
+    let excluded = reader
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            query: Some("今 -noise".into()),
+            conversation_id: Some(first_conv.clone()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(excluded.items.len(), 1);
+    assert_eq!(excluded.items[0].subtitle.id, s1.id);
+
+    // Mixed-length query (3+ char + 1 char) with original-over-translation deduplication.
+    let mixed = reader
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            query: Some("VRChat 今".into()),
+            sort: SubtitleSearchSort::Newest,
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(
+        mixed
+            .items
+            .iter()
+            .map(|h| (h.subtitle.id, h.matched_field))
+            .collect::<Vec<_>>(),
+        vec![(s3.id, "translation"), (s1.id, "original")]
+    );
+
+    // Mixed-length query with filters (match_in, target_language, speaker_query, date range, exclusion).
+    let mixed_filtered = reader
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            query: Some("VRChat 今日 -off".into()),
+            match_in: SubtitleMatchField::Translation,
+            target_language: Some("ja".into()),
+            speaker_query: Some("bob".into()),
+            from: Some("2026-12-12T00:00:00Z".into()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(mixed_filtered.items.len(), 1);
+    assert_eq!(mixed_filtered.items[0].subtitle.id, s3.id);
+    assert_eq!(mixed_filtered.items[0].matched_field, "translation");
+}
+
+#[test]
+fn short_token_index_stays_in_sync_across_writes_and_deletes() {
+    let (_path, db) = open_temp_db("short-search-sync");
+    let saved = db.add_subtitle(&subtitle("今日は晴れ")).unwrap();
+    let sub_id = saved.id.unwrap();
+    db.save_translation(
+        sub_id,
+        &SubtitleTranslation {
+            source_group: None,
+            text: "Sunny sky".into(),
+            source_language: Some("ja".into()),
+            target_language: "en".into(),
+            provider: "local".into(),
+            model: None,
+            created_at: now_iso8601(),
+        },
+    )
+    .unwrap();
+
+    assert_eq!(db.search_subtitles("今日", 10, 0).unwrap().items.len(), 1);
+    assert_eq!(db.search_subtitles("su", 10, 0).unwrap().items.len(), 1);
+
+    // Update subtitle text directly via SQL.
+    db.conn
+        .execute(
+            "UPDATE subtitles SET text = '明日は雨' WHERE id = ?1",
+            [sub_id],
+        )
+        .unwrap();
+    assert!(db.search_subtitles("今日", 10, 0).unwrap().items.is_empty());
+    assert_eq!(db.search_subtitles("明日", 10, 0).unwrap().items.len(), 1);
+
+    // Replace translations.
+    db.replace_translations(
+        sub_id,
+        &[SubtitleTranslation {
+            source_group: None,
+            text: "Rainy day".into(),
+            source_language: Some("ja".into()),
+            target_language: "en".into(),
+            provider: "local".into(),
+            model: None,
+            created_at: now_iso8601(),
+        }],
+    )
+    .unwrap();
+    assert!(db.search_subtitles("su", 10, 0).unwrap().items.is_empty());
+    assert_eq!(db.search_subtitles("ra", 10, 0).unwrap().items.len(), 1);
+
+    // Delete subtitle (and cascade delete translations).
+    db.conn
+        .execute("DELETE FROM subtitles WHERE id = ?1", [sub_id])
+        .unwrap();
+    let remaining_grams: i64 = db
+        .conn
+        .query_row("SELECT COUNT(*) FROM subtitle_search_grams", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(remaining_grams, 0);
+
+    // Full clear_subtitle_history also empties subtitle_search_grams.
+    db.add_subtitle(&subtitle("桜が咲いた")).unwrap();
+    db.clear_subtitle_history().unwrap();
+    let after_clear: i64 = db
+        .conn
+        .query_row("SELECT COUNT(*) FROM subtitle_search_grams", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(after_clear, 0);
+}
+
+#[test]
+fn short_token_index_backfills_existing_database_once_on_open() {
+    let (path, db) = open_temp_db("short-search-backfill");
+    let first = db.add_subtitle(&subtitle("今日はVRChat")).unwrap();
+    db.save_translation(
+        first.id.unwrap(),
+        &SubtitleTranslation {
+            source_group: None,
+            text: "VRChat today (zx)".into(),
+            source_language: Some("ja".into()),
+            target_language: "en".into(),
+            provider: "local".into(),
+            model: None,
+            created_at: now_iso8601(),
+        },
+    )
+    .unwrap();
+
+    // Simulate a pre-upgrade database that already has subtitle_search_fts but no subtitle_search_grams.
+    db.conn
+        .execute_batch(
+            "DROP TRIGGER subtitle_search_grams_subtitles_ai;
+             DROP TRIGGER subtitle_search_grams_subtitles_ad;
+             DROP TRIGGER subtitle_search_grams_subtitles_au;
+             DROP TRIGGER subtitle_search_grams_translations_ai;
+             DROP TRIGGER subtitle_search_grams_translations_ad;
+             DROP TRIGGER subtitle_search_grams_translations_au;
+             DROP TABLE subtitle_search_grams;",
+        )
+        .unwrap();
+    drop(db);
+
+    // Reopening performs one-time creation and backfill.
+    let reopened = Database::open(&path).unwrap();
+    let gram_count: i64 = reopened
+        .conn
+        .query_row("SELECT COUNT(*) FROM subtitle_search_grams", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert!(gram_count > 0);
+    drop(reopened);
+
+    // Read-only connection queries backfilled data without write access.
+    let reader = Database::open_read_only(&path).unwrap();
+    assert_eq!(reader.search_subtitles("今", 10, 0).unwrap().items.len(), 1);
+    assert_eq!(
+        reader.search_subtitles("今日", 10, 0).unwrap().items.len(),
+        1
+    );
+    assert_eq!(reader.search_subtitles("zx", 10, 0).unwrap().items.len(), 1);
+    assert_eq!(
+        reader
+            .search_subtitles("VRChat 今", 10, 0)
+            .unwrap()
+            .items
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn short_token_index_counts_toward_quota_and_reclaims_on_trim() {
+    let (_path, mut db) = open_temp_db("short-search-quota");
+    for i in 0..400 {
+        let saved = db
+            .add_subtitle(&subtitle(&format!(
+                "会話ログ #{i:04} 今日はVRChatでテスト中 abcdefghij"
+            )))
+            .unwrap();
+        db.save_translation(
+            saved.id.unwrap(),
+            &SubtitleTranslation {
+                source_group: None,
+                text: format!("Conversation log #{i:04} testing VRChat today"),
+                source_language: Some("ja".into()),
+                target_language: "en".into(),
+                provider: "local".into(),
+                model: None,
+                created_at: now_iso8601(),
+            },
+        )
+        .unwrap();
+    }
+
+    let grams_bytes: i64 = db
+        .conn
+        .query_row(
+            "SELECT COALESCE(SUM(pgsize), 0)
+             FROM dbstat
+             WHERE name = 'subtitle_search_grams' AND aggregate = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(
+        grams_bytes > 0,
+        "expected subtitle_search_grams to occupy pages in dbstat"
+    );
+    let stats_before = db.storage_stats().unwrap();
+    assert!(
+        stats_before.used_bytes >= grams_bytes as u64,
+        "expected storage_stats().used_bytes ({}) to include subtitle_search_grams ({grams_bytes})",
+        stats_before.used_bytes
+    );
+
+    let grams_before: i64 = db
+        .conn
+        .query_row("SELECT COUNT(*) FROM subtitle_search_grams", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+
+    // Trim history to half of its current size and verify gram entries are reclaimed with zero orphans.
+    let target_quota = stats_before.used_bytes / 2;
+    let trimmed = db.set_subtitle_history_max_bytes(target_quota).unwrap();
+    assert!(
+        trimmed,
+        "expected quota enforcement to trim older subtitles"
+    );
+
+    let grams_after: i64 = db
+        .conn
+        .query_row("SELECT COUNT(*) FROM subtitle_search_grams", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert!(
+        grams_after < grams_before,
+        "expected gram count to shrink after trimming ({grams_after} < {grams_before})"
+    );
+
+    let orphaned_grams: i64 = db
+        .conn
+        .query_row(
+            "SELECT COUNT(*)
+             FROM subtitle_search_grams AS g
+             LEFT JOIN subtitles AS s ON s.id = g.subtitle_id
+             WHERE s.id IS NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        orphaned_grams, 0,
+        "expected zero orphaned subtitle_search_grams rows after trimming"
+    );
+}
+
+#[test]
+#[ignore = "repeatable 50k subtitle search latency benchmark"]
+fn benchmark_short_token_subtitle_search() {
+    use std::time::Instant;
+
+    let (path, db) = open_temp_db("subtitle-search-bench-50k");
+    let conv_id = db.conversation_catalog().unwrap().conversations[0]
+        .id
+        .clone();
+
+    let total_rows: usize = 50_000;
+    let insert_start = Instant::now();
+    let tx = db.conn.unchecked_transaction().unwrap();
+    {
+        let mut insert_sub = tx
+            .prepare(
+                "INSERT INTO subtitles(conversation_id, text, language, source, created_at)
+                 VALUES (?1, ?2, ?3, 'speaker', ?4)",
+            )
+            .unwrap();
+        let mut insert_tr = tx
+            .prepare(
+                "INSERT INTO subtitle_translations(
+                    subtitle_id, text, source_language, target_language, provider, created_at
+                 ) VALUES (?1, ?2, ?3, ?4, 'local', ?5)",
+            )
+            .unwrap();
+
+        let ja_phrases = [
+            "おはようございます、みんな元気ですか",
+            "バーチャルマーケットに行きましょう",
+            "このワールドはとても綺麗ですね",
+            "音楽が流れていて心地いい空間です",
+            "フレンドと一緒に写真を撮りました",
+            "明日のイベントが楽しみですね",
+            "日本語と英語の翻訳テストをしています",
+            "マイクの音量はちょうどいいですか",
+            "アバターの改変が終わりました",
+            "カフェでゆっくり話しましょう",
+        ];
+        let en_phrases = [
+            "Good morning everyone, how are you doing",
+            "Let us visit the virtual market together",
+            "This world looks super nice and cozy",
+            "The ambient music feels very relaxing here",
+            "We took some photos with friends",
+            "Looking forward to tomorrow event",
+            "Testing Japanese and English translation quality",
+            "Is my microphone volume clear enough",
+            "Finished customizing my avatar today",
+            "Let us relax and chat at the cafe",
+        ];
+
+        for i in 0..total_rows {
+            let mut text = format!("{} #{}", ja_phrases[i % ja_phrases.len()], i);
+            let mut tr_text = format!("{} #{}", en_phrases[i % en_phrases.len()], i);
+            // Make "今" common (~10% of rows)
+            if i % 10 == 0 {
+                text.push_str(" 今から始めます");
+            }
+            // Make "今日" moderately common (~2% of rows)
+            if i % 50 == 0 {
+                text.push_str(" 今日はいい天気");
+            }
+            // Make "VRChat 今" mixed-length (~0.2% of rows)
+            if i % 500 == 0 {
+                text.push_str(" VRChat 今");
+            }
+            // Make "龍" rare (5 hits total)
+            if i % 10_000 == 123 {
+                text.push_str(" 龍のワールド");
+            }
+            // Make "zx" rare 2-char in translation (5 hits total)
+            if i % 10_000 == 456 {
+                tr_text.push_str(" rare zx acronym");
+            }
+            let ts = format!("2026-12-10T10:{:02}:{:02}Z", (i / 60) % 60, i % 60);
+            insert_sub
+                .execute(rusqlite::params![&conv_id, &text, "ja", &ts])
+                .unwrap();
+            let sub_id = tx.last_insert_rowid();
+            insert_tr
+                .execute(rusqlite::params![sub_id, &tr_text, "ja", "en", &ts])
+                .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+    let insert_elapsed = insert_start.elapsed();
+    let stats = db.storage_stats().unwrap();
+    println!(
+        "populated {total_rows} subtitles + translations in {:?} (used_bytes={})",
+        insert_elapsed, stats.used_bytes
+    );
+
+    let reader = Database::open_read_only(&path).unwrap();
+    let cases = [
+        ("common 1-char CJK (今)", "今"),
+        ("moderate 2-char CJK (今日)", "今日"),
+        ("rare 1-char CJK (龍)", "龍"),
+        ("zero-hit 1-char CJK (鬱)", "鬱"),
+        ("rare 2-char translation (zx)", "zx"),
+        ("zero-hit 2-char (qz)", "qz"),
+        ("mixed-length (VRChat 今)", "VRChat 今"),
+        ("multi-short (今 天気)", "今 天気"),
+        ("long-only FTS (VRChat)", "VRChat"),
+    ];
+
+    for (label, query) in cases {
+        // Warm up once
+        let warmup = reader.search_subtitles(query, 30, 0).unwrap();
+        let runs = 5;
+        let mut times_ms = Vec::with_capacity(runs);
+        for _ in 0..runs {
+            let start = Instant::now();
+            let page = reader.search_subtitles(query, 30, 0).unwrap();
+            times_ms.push(start.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(page.items.len(), warmup.items.len());
+        }
+        times_ms.sort_by(|a, b| a.total_cmp(b));
+        let median_ms = times_ms[runs / 2];
+        println!(
+            "{label:<32} | hits={:<2} has_more={:<5} | median={median_ms:>8.3} ms | min={:>8.3} ms",
+            warmup.items.len(),
+            warmup.has_more,
+            times_ms[0]
+        );
+    }
+}

@@ -48,6 +48,164 @@ INSERT INTO subtitle_search_fts(rowid, text)
 SELECT id * 2 + 1, text FROM subtitle_translations;
 ";
 
+const SHORT_SEARCH_SCHEMA: &str = "
+CREATE TABLE subtitle_search_grams (
+    gram TEXT NOT NULL,
+    subtitle_id INTEGER NOT NULL,
+    search_rowid INTEGER NOT NULL,
+    PRIMARY KEY (gram, subtitle_id, search_rowid)
+) WITHOUT ROWID;
+CREATE TRIGGER subtitle_search_grams_subtitles_ai AFTER INSERT ON subtitles BEGIN
+    INSERT OR IGNORE INTO subtitle_search_grams(gram, subtitle_id, search_rowid)
+    SELECT gram, new.id, new.id * 2
+    FROM (
+        WITH RECURSIVE
+            base(txt, n) AS (SELECT LOWER(new.text), LENGTH(new.text)),
+            pos(i) AS (
+                SELECT 1 FROM base WHERE n >= 1
+                UNION ALL
+                SELECT i + 1 FROM pos, base WHERE i < n
+            )
+        SELECT SUBSTR(base.txt, pos.i, 1) AS gram FROM pos, base
+        UNION
+        SELECT SUBSTR(base.txt, pos.i, 2) AS gram FROM pos, base WHERE pos.i < base.n
+    );
+END;
+CREATE TRIGGER subtitle_search_grams_subtitles_ad AFTER DELETE ON subtitles BEGIN
+    DELETE FROM subtitle_search_grams
+    WHERE subtitle_id = old.id
+      AND search_rowid = old.id * 2
+      AND gram IN (
+          WITH RECURSIVE
+              base(txt, n) AS (SELECT LOWER(old.text), LENGTH(old.text)),
+              pos(i) AS (
+                  SELECT 1 FROM base WHERE n >= 1
+                  UNION ALL
+                  SELECT i + 1 FROM pos, base WHERE i < n
+              )
+          SELECT SUBSTR(base.txt, pos.i, 1) FROM pos, base
+          UNION
+          SELECT SUBSTR(base.txt, pos.i, 2) FROM pos, base WHERE pos.i < base.n
+      );
+END;
+CREATE TRIGGER subtitle_search_grams_subtitles_au AFTER UPDATE OF text ON subtitles BEGIN
+    DELETE FROM subtitle_search_grams
+    WHERE subtitle_id = old.id
+      AND search_rowid = old.id * 2
+      AND gram IN (
+          WITH RECURSIVE
+              base(txt, n) AS (SELECT LOWER(old.text), LENGTH(old.text)),
+              pos(i) AS (
+                  SELECT 1 FROM base WHERE n >= 1
+                  UNION ALL
+                  SELECT i + 1 FROM pos, base WHERE i < n
+              )
+          SELECT SUBSTR(base.txt, pos.i, 1) FROM pos, base
+          UNION
+          SELECT SUBSTR(base.txt, pos.i, 2) FROM pos, base WHERE pos.i < base.n
+      );
+    INSERT OR IGNORE INTO subtitle_search_grams(gram, subtitle_id, search_rowid)
+    SELECT gram, new.id, new.id * 2
+    FROM (
+        WITH RECURSIVE
+            base(txt, n) AS (SELECT LOWER(new.text), LENGTH(new.text)),
+            pos(i) AS (
+                SELECT 1 FROM base WHERE n >= 1
+                UNION ALL
+                SELECT i + 1 FROM pos, base WHERE i < n
+            )
+        SELECT SUBSTR(base.txt, pos.i, 1) AS gram FROM pos, base
+        UNION
+        SELECT SUBSTR(base.txt, pos.i, 2) AS gram FROM pos, base WHERE pos.i < base.n
+    );
+END;
+CREATE TRIGGER subtitle_search_grams_translations_ai AFTER INSERT ON subtitle_translations BEGIN
+    INSERT OR IGNORE INTO subtitle_search_grams(gram, subtitle_id, search_rowid)
+    SELECT gram, new.subtitle_id, new.id * 2 + 1
+    FROM (
+        WITH RECURSIVE
+            base(txt, n) AS (SELECT LOWER(new.text), LENGTH(new.text)),
+            pos(i) AS (
+                SELECT 1 FROM base WHERE n >= 1
+                UNION ALL
+                SELECT i + 1 FROM pos, base WHERE i < n
+            )
+        SELECT SUBSTR(base.txt, pos.i, 1) AS gram FROM pos, base
+        UNION
+        SELECT SUBSTR(base.txt, pos.i, 2) AS gram FROM pos, base WHERE pos.i < base.n
+    );
+END;
+CREATE TRIGGER subtitle_search_grams_translations_ad AFTER DELETE ON subtitle_translations BEGIN
+    DELETE FROM subtitle_search_grams
+    WHERE subtitle_id = old.subtitle_id
+      AND search_rowid = old.id * 2 + 1
+      AND gram IN (
+          WITH RECURSIVE
+              base(txt, n) AS (SELECT LOWER(old.text), LENGTH(old.text)),
+              pos(i) AS (
+                  SELECT 1 FROM base WHERE n >= 1
+                  UNION ALL
+                  SELECT i + 1 FROM pos, base WHERE i < n
+              )
+          SELECT SUBSTR(base.txt, pos.i, 1) FROM pos, base
+          UNION
+          SELECT SUBSTR(base.txt, pos.i, 2) FROM pos, base WHERE pos.i < base.n
+      );
+END;
+CREATE TRIGGER subtitle_search_grams_translations_au AFTER UPDATE OF text ON subtitle_translations BEGIN
+    DELETE FROM subtitle_search_grams
+    WHERE subtitle_id = old.subtitle_id
+      AND search_rowid = old.id * 2 + 1
+      AND gram IN (
+          WITH RECURSIVE
+              base(txt, n) AS (SELECT LOWER(old.text), LENGTH(old.text)),
+              pos(i) AS (
+                  SELECT 1 FROM base WHERE n >= 1
+                  UNION ALL
+                  SELECT i + 1 FROM pos, base WHERE i < n
+              )
+          SELECT SUBSTR(base.txt, pos.i, 1) FROM pos, base
+          UNION
+          SELECT SUBSTR(base.txt, pos.i, 2) FROM pos, base WHERE pos.i < base.n
+      );
+    INSERT OR IGNORE INTO subtitle_search_grams(gram, subtitle_id, search_rowid)
+    SELECT gram, new.subtitle_id, new.id * 2 + 1
+    FROM (
+        WITH RECURSIVE
+            base(txt, n) AS (SELECT LOWER(new.text), LENGTH(new.text)),
+            pos(i) AS (
+                SELECT 1 FROM base WHERE n >= 1
+                UNION ALL
+                SELECT i + 1 FROM pos, base WHERE i < n
+            )
+        SELECT SUBSTR(base.txt, pos.i, 1) AS gram FROM pos, base
+        UNION
+        SELECT SUBSTR(base.txt, pos.i, 2) AS gram FROM pos, base WHERE pos.i < base.n
+    );
+END;
+INSERT OR IGNORE INTO subtitle_search_grams(gram, subtitle_id, search_rowid)
+SELECT gram, subtitle_id, search_rowid
+FROM (
+    WITH RECURSIVE docs(subtitle_id, search_rowid, txt, n) AS (
+        SELECT id, id * 2, LOWER(text), LENGTH(text)
+        FROM subtitles
+        WHERE LENGTH(text) >= 1
+        UNION ALL
+        SELECT subtitle_id, id * 2 + 1, LOWER(text), LENGTH(text)
+        FROM subtitle_translations
+        WHERE LENGTH(text) >= 1
+    ),
+    pos(subtitle_id, search_rowid, i, txt, n) AS (
+        SELECT subtitle_id, search_rowid, 1, txt, n FROM docs
+        UNION ALL
+        SELECT subtitle_id, search_rowid, i + 1, txt, n FROM pos WHERE i < n
+    )
+    SELECT SUBSTR(txt, i, 1) AS gram, subtitle_id, search_rowid FROM pos
+    UNION ALL
+    SELECT SUBSTR(txt, i, 2) AS gram, subtitle_id, search_rowid FROM pos WHERE i < n
+);
+";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SubtitleMatchField {
     #[default]
@@ -142,7 +300,7 @@ struct ParsedQuery {
 
 impl Database {
     pub(super) fn initialize_subtitle_search(&mut self) -> AppResult<()> {
-        let exists = self.conn.query_row(
+        let fts_exists = self.conn.query_row(
             "SELECT EXISTS(
                 SELECT 1 FROM sqlite_schema
                 WHERE type = 'table' AND name = 'subtitle_search_fts'
@@ -150,13 +308,26 @@ impl Database {
             [],
             |row| row.get::<_, bool>(0),
         )?;
-        if exists {
-            return Ok(());
+        if !fts_exists {
+            let transaction = self.conn.transaction()?;
+            transaction.execute_batch(SEARCH_SCHEMA)?;
+            transaction.commit()?;
         }
 
-        let transaction = self.conn.transaction()?;
-        transaction.execute_batch(SEARCH_SCHEMA)?;
-        transaction.commit()?;
+        let grams_exists = self.conn.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM sqlite_schema
+                WHERE type = 'table' AND name = 'subtitle_search_grams'
+             )",
+            [],
+            |row| row.get::<_, bool>(0),
+        )?;
+        if !grams_exists {
+            let transaction = self.conn.transaction()?;
+            transaction.execute_batch(SHORT_SEARCH_SCHEMA)?;
+            transaction.commit()?;
+        }
+
         Ok(())
     }
 
@@ -184,16 +355,30 @@ impl Database {
             .as_deref()
             .map(parse_search_tokens)
             .unwrap_or_default();
-        let candidates = if parsed.positive.is_empty() {
+        let mut long_terms = Vec::new();
+        let mut short_terms = Vec::new();
+        for term in parsed.positive {
+            if term.chars().count() >= FTS_MIN_QUERY_CHARS {
+                long_terms.push(term);
+            } else {
+                short_terms.push(term);
+            }
+        }
+        let short_terms = normalize_short_terms(short_terms);
+
+        let candidates = if long_terms.is_empty() && short_terms.is_empty() {
             self.search_filter_only_candidates(request, &parsed.excluded)?
-        } else if parsed
-            .positive
-            .iter()
-            .all(|term| term.chars().count() >= FTS_MIN_QUERY_CHARS)
-        {
-            self.search_fts_subtitle_candidates(request, &parsed.positive, &parsed.excluded)?
+        } else if short_terms.is_empty() {
+            self.search_fts_subtitle_candidates(request, &long_terms, &parsed.excluded)?
+        } else if long_terms.is_empty() {
+            self.search_short_subtitle_candidates(request, &short_terms, &parsed.excluded)?
         } else {
-            self.search_like_subtitle_candidates(request, &parsed.positive, &parsed.excluded)?
+            self.search_mixed_subtitle_candidates(
+                request,
+                &long_terms,
+                &short_terms,
+                &parsed.excluded,
+            )?
         };
         let has_more = candidates.len() > request.limit as usize;
         let page: Vec<(i64, i64)> = candidates
@@ -499,84 +684,13 @@ impl Database {
         Ok(candidates)
     }
 
-    fn search_like_subtitle_candidates(
+    fn search_short_subtitle_candidates(
         &self,
         request: &SubtitleSearchRequest,
-        positive: &[String],
+        short_terms: &[String],
         excluded: &[String],
     ) -> AppResult<Vec<(i64, i64)>> {
-        let mut union_parts = Vec::new();
-        let mut params: Vec<SqlValue> = Vec::new();
-
-        if matches!(
-            request.match_in,
-            SubtitleMatchField::All | SubtitleMatchField::Original
-        ) {
-            let mut conds = Vec::new();
-            for term in positive {
-                conds.push("LOWER(s.text) LIKE LOWER(?) ESCAPE '\\'".to_owned());
-                params.push(like_contains(term).into());
-            }
-            for term in excluded {
-                conds.push("LOWER(s.text) NOT LIKE LOWER(?) ESCAPE '\\'".to_owned());
-                params.push(like_contains(term).into());
-            }
-            push_subtitle_filters(request, "s", None, &mut conds, &mut params);
-            union_parts.push(format!(
-                "SELECT s.id AS subtitle_id, s.id * 2 AS search_rowid, 0 AS match_priority
-                 FROM subtitles AS s
-                 WHERE {}",
-                conds.join(" AND ")
-            ));
-        }
-
-        if matches!(
-            request.match_in,
-            SubtitleMatchField::All | SubtitleMatchField::Translation
-        ) {
-            let mut conds = Vec::new();
-            for term in positive {
-                conds.push("LOWER(t.text) LIKE LOWER(?) ESCAPE '\\'".to_owned());
-                params.push(like_contains(term).into());
-            }
-            for term in excluded {
-                conds.push("LOWER(t.text) NOT LIKE LOWER(?) ESCAPE '\\'".to_owned());
-                params.push(like_contains(term).into());
-            }
-            push_subtitle_filters(request, "s", Some("t"), &mut conds, &mut params);
-            union_parts.push(format!(
-                "SELECT t.subtitle_id AS subtitle_id, t.id * 2 + 1 AS search_rowid, 1 AS match_priority
-                 FROM subtitle_translations AS t
-                 JOIN subtitles AS s ON s.id = t.subtitle_id
-                 WHERE {}",
-                conds.join(" AND ")
-            ));
-        }
-
-        let union_sql = union_parts.join(" UNION ALL ");
-        let order_dir = match request.sort {
-            SubtitleSearchSort::Oldest => "ASC",
-            SubtitleSearchSort::Relevance | SubtitleSearchSort::Newest => "DESC",
-        };
-        let fetch_limit = i64::from(request.limit.saturating_add(1));
-        let offset = i64::from(request.offset);
-        params.push(fetch_limit.into());
-        params.push(offset.into());
-        let sql = format!(
-            "WITH matches AS ({union_sql}),
-             ranked AS (
-                 SELECT subtitle_id, search_rowid,
-                     ROW_NUMBER() OVER (
-                         PARTITION BY subtitle_id ORDER BY match_priority, search_rowid
-                     ) AS match_order
-                 FROM matches
-             )
-             SELECT subtitle_id, search_rowid
-             FROM ranked
-             WHERE match_order = 1
-             ORDER BY subtitle_id {order_dir}
-             LIMIT ? OFFSET ?"
-        );
+        let (sql, params) = build_short_subtitle_query(request, short_terms, excluded);
         let mut statement = self.conn.prepare(&sql)?;
         let candidates = statement
             .query_map(params_from_iter(params), |row| {
@@ -585,6 +699,220 @@ impl Database {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(candidates)
     }
+
+    fn search_mixed_subtitle_candidates(
+        &self,
+        request: &SubtitleSearchRequest,
+        long_terms: &[String],
+        short_terms: &[String],
+        excluded: &[String],
+    ) -> AppResult<Vec<(i64, i64)>> {
+        let (sql, params) = build_mixed_subtitle_query(request, long_terms, short_terms, excluded);
+        let mut statement = self.conn.prepare(&sql)?;
+        let candidates = statement
+            .query_map(params_from_iter(params), |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(candidates)
+    }
+
+    #[cfg(test)]
+    pub(super) fn explain_subtitle_search_query_plan(
+        &self,
+        request: &SubtitleSearchRequest,
+    ) -> AppResult<Vec<String>> {
+        let parsed = request
+            .query
+            .as_deref()
+            .map(parse_search_tokens)
+            .unwrap_or_default();
+        let mut long_terms = Vec::new();
+        let mut short_terms = Vec::new();
+        for term in parsed.positive {
+            if term.chars().count() >= FTS_MIN_QUERY_CHARS {
+                long_terms.push(term);
+            } else {
+                short_terms.push(term);
+            }
+        }
+        let short_terms = normalize_short_terms(short_terms);
+        let (sql, params) = if long_terms.is_empty() && !short_terms.is_empty() {
+            build_short_subtitle_query(request, &short_terms, &parsed.excluded)
+        } else if !long_terms.is_empty() && !short_terms.is_empty() {
+            build_mixed_subtitle_query(request, &long_terms, &short_terms, &parsed.excluded)
+        } else {
+            return Ok(Vec::new());
+        };
+        let explain_sql = format!("EXPLAIN QUERY PLAN {sql}");
+        let mut statement = self.conn.prepare(&explain_sql)?;
+        let details = statement
+            .query_map(params_from_iter(params), |row| row.get::<_, String>(3))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(details)
+    }
+}
+
+fn build_short_subtitle_query(
+    request: &SubtitleSearchRequest,
+    short_terms: &[String],
+    excluded: &[String],
+) -> (String, Vec<SqlValue>) {
+    let mut params: Vec<SqlValue> = Vec::new();
+    let mut conditions = Vec::new();
+
+    conditions.push("g0.gram = LOWER(?)".to_owned());
+    params.push(short_terms[0].clone().into());
+
+    for term in &short_terms[1..] {
+        conditions.push(
+            "EXISTS (
+                SELECT 1
+                FROM subtitle_search_grams AS g_extra
+                WHERE g_extra.gram = LOWER(?)
+                  AND g_extra.subtitle_id = g0.subtitle_id
+                  AND g_extra.search_rowid = g0.search_rowid
+            )"
+            .to_owned(),
+        );
+        params.push(term.clone().into());
+    }
+
+    match request.match_in {
+        SubtitleMatchField::All => {}
+        SubtitleMatchField::Original => conditions.push("g0.search_rowid % 2 = 0".to_owned()),
+        SubtitleMatchField::Translation => conditions.push("g0.search_rowid % 2 = 1".to_owned()),
+    }
+    push_subtitle_filters(request, "s", Some("t"), &mut conditions, &mut params);
+    for term in excluded {
+        conditions.push(
+            "LOWER(CASE WHEN g0.search_rowid % 2 = 0 THEN s.text ELSE t.text END) NOT LIKE LOWER(?) ESCAPE '\\'"
+                .to_owned(),
+        );
+        params.push(like_contains(term).into());
+    }
+
+    let where_clause = format!("WHERE {}", conditions.join(" AND "));
+    let order_dir = match request.sort {
+        SubtitleSearchSort::Oldest => "ASC",
+        SubtitleSearchSort::Relevance | SubtitleSearchSort::Newest => "DESC",
+    };
+    let fetch_limit = i64::from(request.limit.saturating_add(1));
+    let offset = i64::from(request.offset);
+    params.push(fetch_limit.into());
+    params.push(offset.into());
+
+    let sql = format!(
+        "SELECT
+            g0.subtitle_id AS subtitle_id,
+            COALESCE(
+                MIN(CASE WHEN g0.search_rowid % 2 = 0 THEN g0.search_rowid END),
+                MIN(g0.search_rowid)
+            ) AS search_rowid
+         FROM subtitle_search_grams AS g0
+         JOIN subtitles AS s
+           ON s.id = g0.subtitle_id
+         LEFT JOIN subtitle_translations AS t
+           ON g0.search_rowid % 2 = 1
+          AND t.id = (g0.search_rowid - 1) / 2
+         {where_clause}
+         GROUP BY g0.subtitle_id
+         ORDER BY g0.subtitle_id {order_dir}
+         LIMIT ? OFFSET ?"
+    );
+    (sql, params)
+}
+
+fn build_mixed_subtitle_query(
+    request: &SubtitleSearchRequest,
+    long_terms: &[String],
+    short_terms: &[String],
+    excluded: &[String],
+) -> (String, Vec<SqlValue>) {
+    let expression = long_terms
+        .iter()
+        .map(|term| format!("\"{}\"", term.replace('"', "\"\"")))
+        .collect::<Vec<_>>()
+        .join(" AND ");
+    let mut conditions = Vec::new();
+    let mut params: Vec<SqlValue> = vec![expression.into()];
+    for term in short_terms {
+        conditions.push(
+            "EXISTS (
+                SELECT 1
+                FROM subtitle_search_grams AS g
+                WHERE g.gram = LOWER(?)
+                  AND g.subtitle_id = s.id
+                  AND g.search_rowid = fts.rowid
+            )"
+            .to_owned(),
+        );
+        params.push(term.clone().into());
+    }
+    match request.match_in {
+        SubtitleMatchField::All => {}
+        SubtitleMatchField::Original => conditions.push("fts.rowid % 2 = 0".to_owned()),
+        SubtitleMatchField::Translation => conditions.push("fts.rowid % 2 = 1".to_owned()),
+    }
+    push_subtitle_filters(request, "s", Some("t"), &mut conditions, &mut params);
+    for term in excluded {
+        conditions.push(
+            "LOWER(CASE WHEN fts.rowid % 2 = 0 THEN s.text ELSE t.text END) NOT LIKE LOWER(?) ESCAPE '\\'"
+                .to_owned(),
+        );
+        params.push(like_contains(term).into());
+    }
+    let extra_where = format!("WHERE {}", conditions.join(" AND "));
+    let outer_order = match request.sort {
+        SubtitleSearchSort::Relevance => "ORDER BY search_rank, subtitle_id DESC",
+        SubtitleSearchSort::Newest => "ORDER BY subtitle_id DESC",
+        SubtitleSearchSort::Oldest => "ORDER BY subtitle_id ASC",
+    };
+    let fetch_limit = i64::from(request.limit.saturating_add(1));
+    let offset = i64::from(request.offset);
+    params.push(fetch_limit.into());
+    params.push(offset.into());
+    let sql = format!(
+        "WITH matches AS (
+            SELECT
+                s.id AS subtitle_id,
+                fts.rowid AS search_rowid,
+                fts.rank AS search_rank,
+                ROW_NUMBER() OVER (
+                    PARTITION BY s.id
+                    ORDER BY fts.rowid % 2, fts.rank, fts.rowid
+                ) AS match_order
+            FROM subtitle_search_fts(?) AS fts
+            LEFT JOIN subtitle_translations AS t
+              ON fts.rowid % 2 = 1
+             AND t.id = (fts.rowid - 1) / 2
+            JOIN subtitles AS s
+              ON s.id = CASE
+                  WHEN fts.rowid % 2 = 0 THEN fts.rowid / 2
+                  ELSE t.subtitle_id
+              END
+            {extra_where}
+        )
+        SELECT subtitle_id, search_rowid
+        FROM matches
+        WHERE match_order = 1
+        {outer_order}
+        LIMIT ? OFFSET ?"
+    );
+    (sql, params)
+}
+
+fn normalize_short_terms(terms: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::with_capacity(terms.len());
+    let mut unique = Vec::with_capacity(terms.len());
+    for term in terms {
+        if seen.insert(term.to_ascii_lowercase()) {
+            unique.push(term);
+        }
+    }
+    // Prefer 2-character grams first so the driving range scan is more selective.
+    unique.sort_by_key(|term| std::cmp::Reverse(term.chars().count()));
+    unique
 }
 
 fn push_subtitle_filters(
