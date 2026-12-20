@@ -1,0 +1,259 @@
+import { isTauri } from "@tauri-apps/api/core";
+import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
+import { useEffect, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+
+import { localizedError } from "../../app/app-utils";
+import type { ApiCapability } from "../../providers/types";
+import {
+  formatLocalPath,
+  localLlamaApi,
+  type CustomLocalModelView,
+  type GgufInspection,
+  type LocalLlamaOptions,
+} from "../local-llama-api";
+
+export const DEFAULT_OPTIONS: LocalLlamaOptions = {
+  device: "auto",
+  gpu_device: null,
+  gpu_layers: -1,
+  ctx_size: 4096,
+  parallel: 1,
+  threads: null,
+  jinja: true,
+  reasoning_format: "auto",
+  request_timeout_ms: 60_000,
+  idle_unload_seconds: 300,
+};
+
+export const TEXT_CAPABILITIES: ApiCapability[] = [
+  "text_generation",
+  "text_translation",
+  "image_understanding",
+];
+
+function extractPath(selected: string | string[] | null): string | null {
+  if (!selected) return null;
+  return Array.isArray(selected) ? (selected[0] ?? null) : selected;
+}
+
+export function useCustomLocalModelForm({
+  open,
+  initial,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  initial: CustomLocalModelView | null;
+  onClose: () => void;
+  onSaved: () => Promise<void> | void;
+}) {
+  const { t } = useTranslation();
+  const editing = Boolean(initial);
+  const [modelPath, setModelPath] = useState("");
+  const [mmprojPath, setMmprojPath] = useState("");
+  const [name, setName] = useState("");
+  const [capabilities, setCapabilities] = useState<ApiCapability[]>([
+    "text_generation",
+    "text_translation",
+  ]);
+  const [options, setOptions] = useState<LocalLlamaOptions>(DEFAULT_OPTIONS);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [inspection, setInspection] = useState<GgufInspection | null>(null);
+  const [inspecting, setInspecting] = useState(false);
+  const [inspectError, setInspectError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    if (initial) {
+      const nextOptions = { ...DEFAULT_OPTIONS, ...initial.options };
+      const cleanModelPath = formatLocalPath(initial.model_path);
+      const cleanMmprojPath = initial.mmproj_path ? formatLocalPath(initial.mmproj_path) : "";
+      setModelPath(cleanModelPath);
+      setMmprojPath(cleanMmprojPath);
+      setName(initial.name);
+      setCapabilities(initial.capabilities);
+      setOptions(nextOptions);
+      setInspection({
+        model_path: cleanModelPath,
+        mmproj_path: cleanMmprojPath || null,
+        display_name: initial.name,
+        total_bytes: initial.total_bytes,
+        shard_files: initial.shard_files,
+        metadata: initial.metadata,
+        mmproj_metadata: null,
+        recommended_ctx_size: initial.options.ctx_size,
+        estimated_memory_bytes: initial.total_bytes,
+      });
+    } else {
+      setModelPath("");
+      setMmprojPath("");
+      setName("");
+      setCapabilities(["text_generation", "text_translation"]);
+      setOptions(DEFAULT_OPTIONS);
+      setInspection(null);
+    }
+    setAdvancedOpen(false);
+    setInspectError("");
+    setSaveError("");
+  }, [initial, open]);
+
+  const runInspect = async (
+    nextModelPath: string,
+    nextMmprojPath: string,
+    applyDefaults: boolean,
+  ) => {
+    const trimmedModel = nextModelPath.trim();
+    if (!trimmedModel) {
+      setInspection(null);
+      setInspectError("");
+      return;
+    }
+    setInspecting(true);
+    setInspectError("");
+    try {
+      const result = await localLlamaApi.inspect(trimmedModel, nextMmprojPath);
+      setInspection(result);
+      setModelPath(result.model_path);
+      setMmprojPath(result.mmproj_path ?? "");
+      if (applyDefaults) {
+        setName((current) => (current.trim() ? current : result.display_name));
+        setOptions((current) => ({ ...current, ctx_size: result.recommended_ctx_size }));
+      }
+      if (result.mmproj_path) {
+        setCapabilities((current) => (
+          current.includes("image_understanding")
+            ? current
+            : [...current, "image_understanding"]
+        ));
+      } else {
+        setCapabilities((current) => current.filter((cap) => cap !== "image_understanding"));
+      }
+    } catch (reason) {
+      setInspection(null);
+      setInspectError(localizedError(reason, t, "errors.localLlama.inspectFailed"));
+    } finally {
+      setInspecting(false);
+    }
+  };
+
+  const pickFile = async (kind: "model" | "mmproj") => {
+    if (!isTauri()) return;
+    try {
+      const selected = extractPath(await openFileDialog({
+        multiple: false,
+        filters: [{ name: "GGUF", extensions: ["gguf"] }],
+      }));
+      if (!selected) return;
+      if (kind === "model") {
+        setModelPath(selected);
+        await runInspect(selected, mmprojPath, !editing);
+      } else {
+        setMmprojPath(selected);
+        await runInspect(modelPath, selected, false);
+      }
+    } catch (reason) {
+      setSaveError(localizedError(reason, t, "errors.localLlama.inspectFailed"));
+    }
+  };
+
+  const handleMmprojChange = (next: string) => {
+    setMmprojPath(next);
+    if (!next.trim()) {
+      setCapabilities((current) => current.filter((cap) => cap !== "image_understanding"));
+    }
+  };
+
+  const clearMmproj = () => {
+    setMmprojPath("");
+    setCapabilities((current) => current.filter((cap) => cap !== "image_understanding"));
+  };
+
+  const toggleCapability = (cap: ApiCapability) => {
+    setCapabilities((current) => {
+      if (current.includes(cap)) {
+        return current.length > 1 ? current.filter((item) => item !== cap) : current;
+      }
+      return [...current, cap];
+    });
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (saving || inspecting) return;
+    const trimmedModel = modelPath.trim();
+    if (!trimmedModel) {
+      setSaveError(t("settings.localLlama.validation.modelRequired"));
+      return;
+    }
+    setSaving(true);
+    setSaveError("");
+    try {
+      const normalizedMmproj = mmprojPath.trim() ? mmprojPath.trim() : null;
+      const filteredCaps = normalizedMmproj
+        ? capabilities
+        : capabilities.filter((cap) => cap !== "image_understanding");
+      const finalCaps: ApiCapability[] = filteredCaps.length ? filteredCaps : ["text_generation"];
+      if (initial) {
+        await localLlamaApi.updateModel(initial.id, {
+          name: name.trim() || initial.name,
+          model_path: trimmedModel,
+          mmproj_path: normalizedMmproj,
+          capabilities: finalCaps,
+          options,
+        });
+      } else {
+        await localLlamaApi.importModel({
+          model_path: trimmedModel,
+          mmproj_path: normalizedMmproj,
+          name: name.trim() || undefined,
+          capabilities: finalCaps,
+          options,
+        });
+      }
+      await onSaved();
+      onClose();
+    } catch (reason) {
+      setSaveError(localizedError(reason, t, "errors.localLlama.saveFailed"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const hasMmproj = Boolean(mmprojPath.trim());
+  const canInspect = Boolean(modelPath.trim()) && !inspecting && !saving;
+  const disabledCapabilities: ApiCapability[] = [
+    ...(!hasMmproj ? (["image_understanding"] as ApiCapability[]) : []),
+    ...(capabilities.length === 1 ? capabilities : []),
+  ];
+
+  return {
+    editing,
+    modelPath,
+    setModelPath,
+    mmprojPath,
+    handleMmprojChange,
+    clearMmproj,
+    name,
+    setName,
+    capabilities,
+    toggleCapability,
+    options,
+    setOptions,
+    advancedOpen,
+    setAdvancedOpen,
+    inspection,
+    inspecting,
+    inspectError,
+    saving,
+    saveError,
+    hasMmproj,
+    canInspect,
+    disabledCapabilities,
+    runInspect,
+    pickFile,
+    submit,
+  };
+}
