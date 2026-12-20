@@ -8,8 +8,8 @@ use tokio::sync::broadcast;
 
 use crate::asr::{ModelManager, QwenRuntime};
 use crate::config::{AppConfig, TranslationConfig};
+use crate::conversation_catalog::{CatalogBroadcast, CatalogRefresh};
 use crate::db::Database;
-use crate::db::conversations::{CatalogBroadcast, CatalogRefresh};
 use crate::models::{
     LiveTranscription, Subtitle, SubtitleTranslation, TranslationSourceGroup, now_iso8601,
 };

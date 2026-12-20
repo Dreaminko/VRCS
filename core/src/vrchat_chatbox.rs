@@ -11,9 +11,9 @@ use tokio::sync::watch;
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 use crate::config::AppConfig;
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
-use crate::db::Database;
+use crate::conversation_catalog::{CatalogBroadcast, CatalogRefresh};
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
-use crate::db::conversations::{CatalogBroadcast, CatalogRefresh};
+use crate::db::Database;
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 use crate::language_session::ActiveLanguageSession;
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]

@@ -153,7 +153,7 @@ pub(super) async fn handle_socket(state: RealtimeContext, socket: WebSocket) {
         .await
     {
         Ok(catalog) => {
-            let frame = crate::db::conversations::CatalogBroadcast::snapshot(&catalog);
+            let frame = crate::conversation_catalog::CatalogBroadcast::snapshot(&catalog);
             if !enqueue_text(&outbound_tx, frame.payload, false) {
                 writer_task.abort();
                 return;

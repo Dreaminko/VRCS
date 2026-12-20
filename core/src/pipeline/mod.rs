@@ -1914,7 +1914,9 @@ mod tests {
         assert_eq!(published.text, "こんにちは");
         assert_eq!(published.source, "microphone");
         let updated = match catalog_rx.recv().await.unwrap().event {
-            crate::db::conversations::CatalogBroadcastEvent::Updated(conversation) => conversation,
+            crate::conversation_catalog::CatalogBroadcastEvent::Updated(conversation) => {
+                conversation
+            }
             other => panic!("expected conversation_updated delta, got {other:?}"),
         };
         assert_eq!(updated.subtitle_count, 1);
