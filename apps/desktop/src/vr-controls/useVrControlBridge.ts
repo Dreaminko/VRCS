@@ -29,7 +29,7 @@ export function subscribeDashboardControlResults(
   };
 }
 
-interface VrControlBridgeOptions {
+export interface VrControlBridgeOptions {
   os?: string;
   settings: Settings | null;
   getSettings: () => Settings | null;
