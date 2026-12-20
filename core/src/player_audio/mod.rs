@@ -8,7 +8,7 @@ mod cache;
 mod chatbox;
 #[cfg(any(windows, target_os = "linux"))]
 pub(crate) use cache::SessionCache;
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, target_os = "linux"))]
 mod connection;
 #[cfg(any(windows, target_os = "linux", test))]
 mod crypto;
@@ -34,7 +34,7 @@ mod proximity;
 #[cfg(test)]
 mod replay_tests;
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub(crate) use priority::replace as publish_view_priority;
 pub(crate) use priority::{clear as clear_view_priority, is_visible as is_view_priority};
 pub(crate) mod session;

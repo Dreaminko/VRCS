@@ -1,5 +1,6 @@
 use super::{AudioDevice, AudioError};
 
+#[expect(dead_code)]
 #[derive(Clone)]
 pub(crate) enum CaptureTarget {
     Process(u32),

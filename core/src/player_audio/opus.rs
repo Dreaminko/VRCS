@@ -4,21 +4,24 @@ use std::sync::Arc;
 
 type Create = unsafe extern "C" fn(c_int, c_int, *mut c_int) -> *mut c_void;
 type Decode = unsafe extern "C" fn(*mut c_void, *const u8, c_int, *mut f32, c_int, c_int) -> c_int;
+#[cfg(any(windows, target_os = "linux"))]
 type Ctl = unsafe extern "C" fn(*mut c_void, c_int, ...) -> c_int;
 type Destroy = unsafe extern "C" fn(*mut c_void);
 
+#[cfg(any(windows, target_os = "linux"))]
 const OPUS_RESET_STATE: c_int = 4028;
 
 pub(super) struct Opus {
     _library: libloading::Library,
     create: Create,
     decode: Decode,
+    #[cfg(any(windows, target_os = "linux"))]
     ctl: Option<Ctl>,
     destroy: Destroy,
 }
 
 impl Opus {
-    #[cfg(test)]
+    #[cfg(all(test, any(windows, target_os = "linux")))]
     pub(super) fn test_tone(&self, frequency: f32, frames: usize) -> Vec<Vec<u8>> {
         type EncoderCreate = unsafe extern "C" fn(c_int, c_int, c_int, *mut c_int) -> *mut c_void;
         type Encode = unsafe extern "C" fn(*mut c_void, *const f32, c_int, *mut u8, c_int) -> c_int;
@@ -98,6 +101,7 @@ impl Opus {
             let decode = *library
                 .get::<Decode>(c"opus_decode_float")
                 .map_err(|e| e.to_string())?;
+            #[cfg(any(windows, target_os = "linux"))]
             let ctl = library
                 .get::<Ctl>(c"opus_decoder_ctl")
                 .ok()
@@ -109,6 +113,7 @@ impl Opus {
                 _library: library,
                 create,
                 decode,
+                #[cfg(any(windows, target_os = "linux"))]
                 ctl,
                 destroy,
             }))
@@ -139,6 +144,7 @@ pub(super) struct Decoder {
 unsafe impl Send for Decoder {}
 
 impl Decoder {
+    #[cfg(any(windows, target_os = "linux"))]
     pub(super) fn reset(&mut self) -> bool {
         self.opus
             .ctl

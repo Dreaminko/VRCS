@@ -80,7 +80,7 @@ pub(super) struct Outputs {
 pub(super) type SharedOutputs = Arc<Mutex<Outputs>>;
 
 impl Outputs {
-    #[cfg(test)]
+    #[cfg(all(test, any(windows, target_os = "linux")))]
     pub(super) fn with_voice(sender: mpsc::Sender<AudioEvent>) -> Self {
         Self {
             voice: Some(sender),
@@ -97,7 +97,7 @@ impl Outputs {
         self.chatbox.is_some()
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", test))]
     pub(super) fn network_closed(&self) -> bool {
         !self.standby_active
             && self.voice.is_none()
@@ -406,10 +406,17 @@ impl VrchatNetworkSession {
         if (keep_alive || consumers.any()) && !has_capture {
             {
                 let mut status = self.status.lock().expect("network status");
-                let blocked_players = Arc::clone(&status.proximity.blocked_players);
-                blocked_players.lock().expect("blocked players").clear();
+                #[cfg(any(windows, target_os = "linux"))]
+                let blocked_players = {
+                    let blocked = Arc::clone(&status.proximity.blocked_players);
+                    blocked.lock().expect("blocked players").clear();
+                    blocked
+                };
                 *status = Status::default();
-                status.proximity.blocked_players = blocked_players;
+                #[cfg(any(windows, target_os = "linux"))]
+                {
+                    status.proximity.blocked_players = blocked_players;
+                }
             }
             let result = start(Arc::clone(&self.status), Arc::clone(&self.outputs));
             match result {

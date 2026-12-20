@@ -23,6 +23,7 @@ fn state() -> &'static Mutex<State> {
     &STATE
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
 pub(crate) fn replace(enabled: bool, visible: HashSet<String>, valid_until: Option<Instant>) {
     *state().lock().expect("view priority") = State {
         enabled,

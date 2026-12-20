@@ -27,10 +27,11 @@ mod migration_tests;
 #[cfg(test)]
 mod validation_tests;
 
-pub use audio::{
-    AudioConfig, MicrophoneConfig, OutputConfig, PlayerAudioConfig, PlayerProximityConfig,
-    PlayerSourceOverride, PlayerViewPriorityConfig, VadConfig,
-};
+#[cfg(any(windows, target_os = "linux", test))]
+pub use audio::PlayerSourceOverride;
+pub use audio::{AudioConfig, MicrophoneConfig, OutputConfig, PlayerAudioConfig, VadConfig};
+#[cfg(any(windows, target_os = "linux"))]
+pub use audio::{PlayerProximityConfig, PlayerViewPriorityConfig};
 pub use conversation_titles::{ConversationTitleConfig, TITLE_OUTPUT_LANGUAGES};
 pub use features::{FeatureConfig, FeatureKey, apply_feature_gates};
 pub use glossary::{

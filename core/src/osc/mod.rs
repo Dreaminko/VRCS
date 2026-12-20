@@ -47,6 +47,7 @@ struct RecentSentState {
 
 struct RecentSentEntry {
     id: u64,
+    #[cfg_attr(not(any(windows, target_os = "linux", test)), expect(dead_code))]
     text: String,
     at: Instant,
 }
@@ -139,6 +140,7 @@ pub struct OscChatboxDispatcher {
     sender: mpsc::Sender<OscEvent>,
     config: watch::Sender<OscConfigState>,
     status: Arc<Mutex<OscRuntimeStatus>>,
+    #[cfg_attr(not(any(windows, target_os = "linux", test)), expect(dead_code))]
     recent_sent: RecentSentTracker,
 }
 

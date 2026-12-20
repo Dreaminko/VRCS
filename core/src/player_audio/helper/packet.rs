@@ -7,6 +7,7 @@ const MAX_PACKET: usize = 65_507;
 
 pub(crate) struct Datagram<'a> {
     pub source: SocketAddrV4,
+    #[cfg_attr(not(any(windows, target_os = "linux")), expect(dead_code))]
     pub destination: SocketAddrV4,
     pub payload: &'a [u8],
 }
