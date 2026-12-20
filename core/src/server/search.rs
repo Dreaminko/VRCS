@@ -8,10 +8,10 @@ use crate::db::subtitle_search::{SubtitleMatchField, SubtitleSearchRequest, Subt
 
 use super::{ApiResult, ContentState, api_error};
 
-const MAX_QUERY_CHARS: usize = 200;
-const DEFAULT_LIMIT: u32 = 50;
-const MAX_LIMIT: u32 = 100;
-const MAX_OFFSET: u32 = 10_000;
+pub(crate) const MAX_QUERY_CHARS: usize = 200;
+pub(crate) const DEFAULT_LIMIT: u32 = 50;
+pub(crate) const MAX_LIMIT: u32 = 100;
+pub(crate) const MAX_OFFSET: u32 = 10_000;
 const VALID_SOURCES: [&str; 5] = [
     "speaker",
     "microphone",
@@ -19,6 +19,42 @@ const VALID_SOURCES: [&str; 5] = [
     "vrchat_chatbox",
     "world",
 ];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SubtitleSearchError {
+    pub(crate) code: &'static str,
+    pub(crate) detail: String,
+}
+
+impl SubtitleSearchError {
+    fn new(code: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            code,
+            detail: detail.into(),
+        }
+    }
+
+    fn into_api_error(self) -> (StatusCode, Json<Value>) {
+        api_error(StatusCode::UNPROCESSABLE_ENTITY, self.code, self.detail)
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct SubtitleSearchInput {
+    pub(crate) query: Option<String>,
+    pub(crate) conversation_id: Option<String>,
+    pub(crate) sources: Vec<String>,
+    pub(crate) language: Option<String>,
+    pub(crate) target_language: Option<String>,
+    pub(crate) match_in: Option<String>,
+    pub(crate) speaker_id: Option<String>,
+    pub(crate) speaker: Option<String>,
+    pub(crate) from: Option<String>,
+    pub(crate) to: Option<String>,
+    pub(crate) sort: Option<String>,
+    pub(crate) limit: u32,
+    pub(crate) offset: u32,
+}
 
 #[derive(Debug, Deserialize)]
 pub(super) struct SubtitleSearchQuery {
@@ -46,9 +82,12 @@ pub(super) async fn subtitles(
     State(state): State<ContentState>,
     Query(input): Query<SubtitleSearchQuery>,
 ) -> ApiResult<Json<Value>> {
-    let limit = parse_bounded(input.limit.as_deref(), DEFAULT_LIMIT, MAX_LIMIT, "limit")?;
-    let offset = parse_bounded(input.offset.as_deref(), 0, MAX_OFFSET, "offset")?;
-    let request = build_search_request(input, limit, offset)?;
+    let limit = parse_bounded(input.limit.as_deref(), DEFAULT_LIMIT, MAX_LIMIT, "limit")
+        .map_err(SubtitleSearchError::into_api_error)?;
+    let offset = parse_bounded(input.offset.as_deref(), 0, MAX_OFFSET, "offset")
+        .map_err(SubtitleSearchError::into_api_error)?;
+    let request =
+        build_search_request(input, limit, offset).map_err(SubtitleSearchError::into_api_error)?;
     let page = state
         .db_read_call(move |db| db.search_subtitles_filtered(&request))
         .await
@@ -84,18 +123,38 @@ fn build_search_request(
     input: SubtitleSearchQuery,
     limit: u32,
     offset: u32,
-) -> Result<SubtitleSearchRequest, (StatusCode, Json<Value>)> {
-    let query = clean_opt(input.q);
+) -> Result<SubtitleSearchRequest, SubtitleSearchError> {
+    let sources = split_sources(input.source.as_deref());
+    validate_subtitle_search_request(SubtitleSearchInput {
+        query: input.q,
+        conversation_id: input.conversation_id,
+        sources,
+        language: input.language,
+        target_language: input.target_language,
+        match_in: input.match_in,
+        speaker_id: input.speaker_id,
+        speaker: input.speaker,
+        from: input.from,
+        to: input.to,
+        sort: input.sort,
+        limit,
+        offset,
+    })
+}
+
+pub(crate) fn validate_subtitle_search_request(
+    input: SubtitleSearchInput,
+) -> Result<SubtitleSearchRequest, SubtitleSearchError> {
+    let query = clean_opt(input.query);
     if let Some(ref q) = query
         && q.chars().count() > MAX_QUERY_CHARS
     {
-        return Err(api_error(
-            StatusCode::UNPROCESSABLE_ENTITY,
+        return Err(SubtitleSearchError::new(
             "subtitles.search.invalid_query",
             format!("Search query must contain 1 to {MAX_QUERY_CHARS} characters"),
         ));
     }
-    let sources = parse_sources(input.source.as_deref())?;
+    let sources = validate_sources(input.sources)?;
     let match_in = parse_match_field(input.match_in.as_deref())?;
     let sort = parse_sort(input.sort.as_deref())?;
     let request = SubtitleSearchRequest {
@@ -110,12 +169,11 @@ fn build_search_request(
         from: clean_opt(input.from),
         to: clean_opt(input.to),
         sort,
-        limit,
-        offset,
+        limit: input.limit,
+        offset: input.offset,
     };
     if request.query.is_none() && !request.has_filters() {
-        return Err(api_error(
-            StatusCode::UNPROCESSABLE_ENTITY,
+        return Err(SubtitleSearchError::new(
             "subtitles.search.invalid_query",
             format!("Search query must contain 1 to {MAX_QUERY_CHARS} characters"),
         ));
@@ -123,19 +181,28 @@ fn build_search_request(
     Ok(request)
 }
 
-pub(crate) fn parse_sources(raw: Option<&str>) -> Result<Vec<String>, (StatusCode, Json<Value>)> {
+fn split_sources(raw: Option<&str>) -> Vec<String> {
     let Some(raw) = raw.map(str::trim).filter(|v| !v.is_empty()) else {
-        return Ok(Vec::new());
+        return Vec::new();
     };
+    raw.split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+pub(crate) fn validate_sources(
+    raw: impl IntoIterator<Item = String>,
+) -> Result<Vec<String>, SubtitleSearchError> {
     let mut sources = Vec::new();
-    for part in raw.split(',') {
+    for part in raw {
         let value = part.trim();
         if value.is_empty() {
             continue;
         }
         if !VALID_SOURCES.contains(&value) {
-            return Err(api_error(
-                StatusCode::UNPROCESSABLE_ENTITY,
+            return Err(SubtitleSearchError::new(
                 "subtitles.search.invalid_filter",
                 format!("Unsupported subtitle source filter: {value}"),
             ));
@@ -149,28 +216,24 @@ pub(crate) fn parse_sources(raw: Option<&str>) -> Result<Vec<String>, (StatusCod
 
 pub(crate) fn parse_match_field(
     raw: Option<&str>,
-) -> Result<SubtitleMatchField, (StatusCode, Json<Value>)> {
+) -> Result<SubtitleMatchField, SubtitleSearchError> {
     match raw.map(str::trim).filter(|v| !v.is_empty()) {
         None | Some("all") => Ok(SubtitleMatchField::All),
         Some("original") => Ok(SubtitleMatchField::Original),
         Some("translation") => Ok(SubtitleMatchField::Translation),
-        Some(other) => Err(api_error(
-            StatusCode::UNPROCESSABLE_ENTITY,
+        Some(other) => Err(SubtitleSearchError::new(
             "subtitles.search.invalid_filter",
             format!("Unsupported match_in filter: {other}"),
         )),
     }
 }
 
-pub(crate) fn parse_sort(
-    raw: Option<&str>,
-) -> Result<SubtitleSearchSort, (StatusCode, Json<Value>)> {
+pub(crate) fn parse_sort(raw: Option<&str>) -> Result<SubtitleSearchSort, SubtitleSearchError> {
     match raw.map(str::trim).filter(|v| !v.is_empty()) {
         None | Some("relevance") => Ok(SubtitleSearchSort::Relevance),
         Some("newest") => Ok(SubtitleSearchSort::Newest),
         Some("oldest") => Ok(SubtitleSearchSort::Oldest),
-        Some(other) => Err(api_error(
-            StatusCode::UNPROCESSABLE_ENTITY,
+        Some(other) => Err(SubtitleSearchError::new(
             "subtitles.search.invalid_filter",
             format!("Unsupported sort filter: {other}"),
         )),
@@ -186,7 +249,7 @@ fn parse_bounded(
     default: u32,
     max: u32,
     name: &str,
-) -> Result<u32, (StatusCode, Json<Value>)> {
+) -> Result<u32, SubtitleSearchError> {
     match value {
         None => Ok(default),
         Some(value) => value
@@ -194,8 +257,7 @@ fn parse_bounded(
             .ok()
             .filter(|parsed| *parsed <= max && (name != "limit" || *parsed > 0))
             .ok_or_else(|| {
-                api_error(
-                    StatusCode::UNPROCESSABLE_ENTITY,
+                SubtitleSearchError::new(
                     "subtitles.search.invalid_pagination",
                     format!("{name} is outside the supported range"),
                 )

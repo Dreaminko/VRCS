@@ -24,27 +24,47 @@ pub(super) async fn test_message(State(state): State<IntegrationState>) -> ApiRe
     Ok(Json(json!({ "queued": true })))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct UnitextError {
+    pub(crate) code: &'static str,
+    pub(crate) detail: &'static str,
+}
+
+impl UnitextError {
+    fn from_code(code: &'static str) -> Self {
+        let detail = match code {
+            "unitext.disabled" => "UniText prop output is disabled",
+            "unitext.not_detected" => "UniText avatar parameters have not been detected yet",
+            _ => "UniText command queue is full",
+        };
+        Self { code, detail }
+    }
+}
+
+pub(crate) fn clear_unitext(state: &IntegrationState) -> Result<(), UnitextError> {
+    state.unitext.clear().map_err(UnitextError::from_code)
+}
+
 pub(super) async fn test_unitext(State(state): State<IntegrationState>) -> ApiResult<Json<Value>> {
-    state.unitext.queue_test().map_err(map_unitext_error)?;
+    state
+        .unitext
+        .queue_test()
+        .map_err(UnitextError::from_code)
+        .map_err(map_unitext_http_error)?;
     Ok(Json(json!({ "queued": true })))
 }
 
-pub(crate) async fn clear_unitext(State(state): State<IntegrationState>) -> ApiResult<Json<Value>> {
-    state.unitext.clear().map_err(map_unitext_error)?;
+pub(super) async fn clear_unitext_handler(
+    State(state): State<IntegrationState>,
+) -> ApiResult<Json<Value>> {
+    clear_unitext(&state).map_err(map_unitext_http_error)?;
     Ok(Json(json!({ "cleared": true })))
 }
 
-fn map_unitext_error(code: &'static str) -> (StatusCode, Json<Value>) {
-    let (status, detail) = match code {
-        "unitext.disabled" => (StatusCode::CONFLICT, "UniText prop output is disabled"),
-        "unitext.not_detected" => (
-            StatusCode::CONFLICT,
-            "UniText avatar parameters have not been detected yet",
-        ),
-        _ => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            "UniText command queue is full",
-        ),
+fn map_unitext_http_error(error: UnitextError) -> (StatusCode, Json<Value>) {
+    let status = match error.code {
+        "unitext.disabled" | "unitext.not_detected" => StatusCode::CONFLICT,
+        _ => StatusCode::SERVICE_UNAVAILABLE,
     };
-    api_error(status, code, detail)
+    api_error(status, error.code, error.detail)
 }
