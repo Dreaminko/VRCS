@@ -445,7 +445,7 @@ html:has(.compact-root) #root {
 .compact-error-banner {
   position: absolute;
   inset: 38px 12px auto;
-  z-index: 30;
+  z-index: var(--z-banner);
 }
 .compact-error-banner .error-banner {
   margin: 0;

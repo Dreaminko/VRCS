@@ -1,6 +1,6 @@
 .bottom-dock {
   position: fixed;
-  z-index: 40;
+  z-index: var(--z-dock);
   bottom: 24px;
   left: 50%;
   display: flex;
@@ -17,14 +17,14 @@
   transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.bottom-dock.chatbox-open { z-index: 320; }
+.bottom-dock.chatbox-open { z-index: var(--z-panel-raised); }
 .app-shell.sidebar-resizing .bottom-dock { will-change: transform; }
 .app-shell.sidebar-resizing .bottom-dock,
 .app-shell.sidebar-resizing .live-scroll-to-bottom { transition: none; }
 
 .live-scroll-to-bottom {
   position: fixed;
-  z-index: 39;
+  z-index: calc(var(--z-dock) - 1);
   bottom: 96px;
   left: 50%;
   display: grid;

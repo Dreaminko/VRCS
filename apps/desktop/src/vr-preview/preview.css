@@ -21,7 +21,7 @@
 .vr-preview-stage.checker { background-image: conic-gradient(var(--border) 25%, transparent 0 50%, var(--border) 0 75%, transparent 0); background-size: 24px 24px; }
 .vr-preview-surface { position: relative; flex: none; touch-action: none; }
 .vr-preview-canvas { display: block; width: 100%; height: 100%; pointer-events: none; user-select: none; }
-.vr-preview-pointer { position: absolute; z-index: 50; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid #ffffff; border-radius: 50%; background: var(--primary-border-subtle); box-shadow: 0 0 0 1.5px rgba(15, 23, 42, 0.6); transform: translate(-50%, -50%); pointer-events: none; }
+.vr-preview-pointer { position: absolute; z-index: 1; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid #ffffff; border-radius: 50%; background: var(--primary-border-subtle); box-shadow: 0 0 0 1.5px rgba(15, 23, 42, 0.6); transform: translate(-50%, -50%); pointer-events: none; }
 .vr-preview-pointer.is-menu { transform: translate(-50%, -50%) scale(1.25); }
 .vr-preview-hint { margin: 12px 0; }
 .vr-preview-output { display: block; min-height: 50px; padding: 12px; border-radius: var(--radius-md); background: var(--surface-subtle); font-size: 12px; overflow-wrap: anywhere; user-select: text; }

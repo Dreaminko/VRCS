@@ -1,6 +1,6 @@
 .conversation-sidebar {
   position: relative;
-  z-index: 60;
+  z-index: var(--z-sidebar);
   display: flex;
   width: var(--conversation-sidebar-width, 268px);
   min-width: var(--conversation-sidebar-width, 268px);
@@ -128,7 +128,7 @@
 }
 .sidebar-rail-tooltip {
   position: fixed;
-  z-index: 260;
+  z-index: var(--z-tooltip);
   display: grid;
   width: max-content;
   gap: 3px;
@@ -353,7 +353,7 @@
 
 .conversation-actions-popover {
   position: fixed;
-  z-index: 240;
+  z-index: var(--z-floating-menu);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
@@ -422,7 +422,7 @@
 
 .conversation-hover-card {
   position: fixed;
-  z-index: 230;
+  z-index: var(--z-popover);
   overflow: visible;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);

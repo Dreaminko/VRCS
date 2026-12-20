@@ -272,7 +272,7 @@
 
 .warning-dialog-backdrop {
   position: fixed;
-  z-index: 1500;
+  z-index: var(--z-modal);
   inset: 0;
   display: grid;
   place-items: center;
