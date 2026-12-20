@@ -534,9 +534,9 @@ impl Manager {
                     let Some(image) = selected else {
                         return Ok(None);
                     };
-                    crate::vision_image::prepare_image(image, &config)
+                    prepare_image_blocking(image, config, cancelled)
+                        .await
                         .map_err(|_| "desktop_vision.capture_failed".to_string())
-                        .map(Some)
                 }
                 #[cfg(target_os = "linux")]
                 {
@@ -552,7 +552,7 @@ impl Manager {
                     let Some(image) = selected else {
                         return Ok(None);
                     };
-                    crate::vision_image::prepare_image(image, &config).map(Some)
+                    prepare_image_blocking(image, config, cancelled).await
                 }
                 #[cfg(windows)]
                 {
@@ -819,6 +819,22 @@ fn capture_error(error: String) -> String {
     error.replace("desktop_ocr.", "desktop_vision.")
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+async fn prepare_image_blocking(
+    image: crate::desktop_capture::image::Image,
+    config: VisionConfig,
+    cancelled: Arc<AtomicBool>,
+) -> Result<Option<Vec<u8>>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if cancelled.load(Ordering::Acquire) {
+            return Ok(None);
+        }
+        crate::vision_image::prepare_image(image, &config).map(Some)
+    })
+    .await
+    .map_err(|_| "desktop_vision.capture_failed".to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -969,5 +985,57 @@ mod tests {
         assert!(shortcuts_match("Control + Alt + v", "Alt+Ctrl+V"));
         assert!(!shortcuts_match("Ctrl+Alt+V", "Ctrl+Alt+O"));
         assert!(!shortcuts_match("invalid", "invalid"));
+    }
+
+    #[test]
+    fn prepare_image_blocking_returns_none_when_cancelled() {
+        let image = crate::desktop_capture::image::Image {
+            width: 0,
+            height: 0,
+            pixels: Vec::new(),
+        };
+        let cancelled = Arc::new(AtomicBool::new(true));
+        let result = tauri::async_runtime::block_on(prepare_image_blocking(
+            image,
+            VisionConfig::default(),
+            cancelled,
+        ));
+        assert_eq!(result, Ok(None));
+    }
+
+    #[test]
+    fn prepare_image_blocking_encodes_valid_image_to_png() {
+        let image = crate::desktop_capture::image::Image {
+            width: 8,
+            height: 4,
+            pixels: vec![255; 8 * 4 * 4],
+        };
+        let config = VisionConfig {
+            image_max_edge: 8,
+            ..Default::default()
+        };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let png = tauri::async_runtime::block_on(prepare_image_blocking(image, config, cancelled))
+            .unwrap()
+            .expect("expected encoded PNG bytes");
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 8);
+        assert_eq!(u32::from_be_bytes(png[20..24].try_into().unwrap()), 4);
+    }
+
+    #[test]
+    fn prepare_image_blocking_propagates_encoding_errors() {
+        let image = crate::desktop_capture::image::Image {
+            width: 8,
+            height: 4,
+            pixels: vec![0; 4],
+        };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let result = tauri::async_runtime::block_on(prepare_image_blocking(
+            image,
+            VisionConfig::default(),
+            cancelled,
+        ));
+        assert!(result.is_err());
     }
 }
