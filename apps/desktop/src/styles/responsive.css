@@ -1,3 +1,11 @@
+/*
+ * Canonical desktop width breakpoints (use only these tiers across apps/desktop/src/styles/):
+ * - 860px (tablet):  medium windows; stacks two-column settings headers/rows and tightens workspace gutters.
+ * - 680px (narrow):  narrow windows; switches conversation sidebar to overlay, resets --dock-sidebar-offset,
+ *                    and collapses settings grids/forms to single-column layouts.
+ * - 480px (compact): compact windows down to 320px; moves secondary BottomDock actions into the overflow menu
+ *                    and applies compact-only spacing/stacking overrides.
+ */
 @import "./responsive/tablet-layout.css";
 @import "./responsive/tablet-settings.css";
 @import "./responsive/compact-translation.css";

@@ -5,6 +5,7 @@
   left: 50%;
   display: flex;
   width: max-content;
+  max-width: calc(100vw - 24px);
   height: 60px;
   align-items: center;
   gap: 4px;
@@ -18,6 +19,7 @@
 }
 
 .bottom-dock.chatbox-open { z-index: var(--z-panel-raised); }
+.bottom-dock.overflow-open { z-index: var(--z-popover); }
 .app-shell.sidebar-resizing .bottom-dock { will-change: transform; }
 .app-shell.sidebar-resizing .bottom-dock,
 .app-shell.sidebar-resizing .live-scroll-to-bottom { transition: none; }
@@ -191,8 +193,58 @@
 .bottom-dock .dock-button:focus-visible::before { transform: translateX(-50%) translateY(0) rotate(45deg) scale(1); }
 .bottom-dock .dock-button:focus-visible::after { transform: translateX(-50%) translateY(0) scale(1); }
 
+.bottom-dock .dock-button.dock-overflow-trigger[aria-expanded="true"]::before,
+.bottom-dock .dock-button.dock-overflow-trigger[aria-expanded="true"]::after {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.dock-overflow-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: var(--z-floating-menu);
+  display: grid;
+  min-width: 192px;
+  max-width: min(248px, calc(100vw - 24px));
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--overlay-shadow), var(--shadow-subtle);
+  transform-origin: bottom right;
+  animation: vrcs-menu-pop-in 140ms var(--motion-ease-enter);
+}
+
+.dock-overflow-item {
+  display: flex;
+  width: 100%;
+  min-height: 40px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  background: transparent;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 550;
+  text-align: left;
+  transition: color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
+}
+.dock-overflow-item svg { width: 18px; height: 18px; flex: 0 0 auto; stroke-width: 1.8; }
+.dock-overflow-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-overflow-item:hover:not(:disabled) { color: var(--primary-ink); background: var(--primary-softer); }
+.dock-overflow-item:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: -1px; }
+.dock-overflow-item:active:not(:disabled) { transform: scale(0.97); }
+.dock-overflow-item.active { color: var(--primary-ink); background: var(--primary-soft); }
+.dock-overflow-item:disabled { opacity: 0.5; cursor: not-allowed; }
+
 @media (prefers-reduced-motion: reduce) {
   .bottom-dock .dock-button::before,
   .bottom-dock .dock-button::after { transition: none; }
+  .dock-overflow-popover { animation: none; }
 }
 

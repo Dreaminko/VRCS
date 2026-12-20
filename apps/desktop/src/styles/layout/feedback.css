@@ -210,7 +210,7 @@
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 
-@media (max-width: 520px) {
+@media (max-width: 480px) {
   .error-banner {
     flex-wrap: wrap;
     padding: 10px 12px;
@@ -319,7 +319,7 @@
   border-radius: var(--radius-pill);
 }
 
-@media (max-width: 420px) {
+@media (max-width: 480px) {
   .fatal-error-card { grid-template-columns: 1fr; }
   .fatal-error-actions { grid-column: 1; justify-content: stretch; }
   .fatal-error-actions > button { flex: 1; }

@@ -119,7 +119,8 @@
       "learning": "学習ワークスペース",
       "settings": "設定",
       "compact": "フローティング字幕",
-      "chatbox": "Chatbox メッセージ"
+      "chatbox": "Chatbox メッセージ",
+      "more": "その他の操作"
     },
     "chatbox": {
       "title": "Chatbox に送信",

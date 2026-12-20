@@ -231,7 +231,7 @@
   .selection-ai-input-row > button:hover:not(:disabled) { background: var(--primary-hover); }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 480px) {
   .selection-ai-quick-actions { flex-wrap: nowrap; overflow-x: auto; }
   .selection-ai-quick-actions button { flex: 0 0 auto; }
 }

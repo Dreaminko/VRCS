@@ -132,7 +132,7 @@
   color: var(--primary-ink);
   background: var(--primary-softer);
 }
-@media (max-width: 720px) {
+@media (max-width: 680px) {
   .learning-settings-language-groups { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -272,7 +272,7 @@
   box-shadow: var(--shadow-floating); opacity: 0.94;
   animation: card-template-switch-in 90ms ease-out;
 }
-@media (max-width: 720px) {
+@media (max-width: 680px) {
   .card-template-preview-grid, .card-template-custom-fields { grid-template-columns: minmax(0, 1fr); }
 }
 
