@@ -6207,9 +6207,13 @@ version = "0.5.5"
 dependencies = [
  "ash",
  "ashpd",
+ "block2",
  "cosmic-text",
  "futures-util",
  "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "openvr",
  "openvr_sys",
  "openxr",

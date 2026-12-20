@@ -65,6 +65,34 @@ openvr_sys = "=2.1.4"
 openxr = { version = "=0.23.0", default-features = false, features = ["loaded"] }
 ash = "=0.38.0"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "NSApplication",
+    "NSAttributedString",
+    "NSBezierPath",
+    "NSColor",
+    "NSCursor",
+    "NSEvent",
+    "NSFont",
+    "NSGraphicsContext",
+    "NSResponder",
+    "NSScreen",
+    "NSStringDrawing",
+    "NSView",
+    "NSWindow",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "NSArray",
+    "NSDictionary",
+    "NSError",
+    "NSGeometry",
+    "NSLocale",
+    "NSString",
+    "NSValue",
+] }
+
 [target.'cfg(windows)'.dependencies]
 webview2-com = "=0.39.1"
 windows = { workspace = true, features = [
