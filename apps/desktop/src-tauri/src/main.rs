@@ -51,6 +51,43 @@ fn configure_openvr_env() {
     }
 }
 
+#[cfg(all(target_os = "macos", debug_assertions))]
+fn ensure_macos_dev_dock_name() {
+    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::process::CommandExt;
+
+    if std::env::var_os("VRCS_DEV_REEXEC").is_some() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    if exe.file_name().and_then(|name| name.to_str()) == Some("VRCS")
+        || exe.to_string_lossy().contains(".app/Contents/MacOS/")
+    {
+        return;
+    }
+    let Some(dir) = exe.parent() else {
+        return;
+    };
+    let target = dir.join("VRCS");
+    let needs_link = match (std::fs::metadata(&exe), std::fs::metadata(&target)) {
+        (Ok(src), Ok(dst)) => src.dev() != dst.dev() || src.ino() != dst.ino(),
+        (Ok(_), Err(_)) => true,
+        _ => return,
+    };
+    if needs_link {
+        let _ = std::fs::remove_file(&target);
+        if std::fs::hard_link(&exe, &target).is_err() {
+            return;
+        }
+    }
+    let _ = std::process::Command::new(&target)
+        .args(std::env::args_os().skip(1))
+        .env("VRCS_DEV_REEXEC", "1")
+        .exec();
+}
+
 fn main() {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if std::env::args().nth(1).as_deref() == Some("--network-helper") {
@@ -83,5 +120,7 @@ fn main() {
         }
         return;
     }
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    ensure_macos_dev_dock_name();
     vrcs_desktop_lib::run();
 }

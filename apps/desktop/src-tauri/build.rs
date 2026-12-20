@@ -23,6 +23,7 @@ const COMMANDS: &[&str] = &[
     "set_receive_nightly_updates",
     "download_and_install_update",
     "update_native_labels",
+    "update_native_menu_state",
     "set_compact_window_topmost",
     "configure_compact_lock",
     "set_compact_lock",

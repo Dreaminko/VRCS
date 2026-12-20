@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
-import type { ComponentProps, CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ComponentProps, CSSProperties, Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, LoaderCircle } from "lucide-react";
 
@@ -19,6 +19,7 @@ import { useConversationTransition } from "../conversations/useConversationTrans
 import { useLiveConversationScroll } from "../conversations/useLiveConversationScroll";
 
 import type { SettingsCategory } from "../settings/settings-types";
+import type { SettingsNavigationTarget } from "./useNativeMenuBridge";
 import type { ApiSettingsTab } from "../settings/sections/ApiSettingsSection";
 import {
   errorRequiresApiProfileSettings,
@@ -109,6 +110,10 @@ export function DesktopShell({
   hidden = false,
   page,
   settingsInitialCategory,
+  settingsNavigation,
+  setSettingsNavigation,
+  openGlobalSearchRef,
+  pendingSearchRef,
   setPage,
   setSettingsInitialCategory,
   workspace,
@@ -116,6 +121,10 @@ export function DesktopShell({
   hidden?: boolean;
   page: Page;
   settingsInitialCategory: SettingsCategory;
+  settingsNavigation: SettingsNavigationTarget | null;
+  setSettingsNavigation: Dispatch<SetStateAction<SettingsNavigationTarget | null>>;
+  openGlobalSearchRef: MutableRefObject<((options?: GlobalSearchOpenOptions) => void) | null>;
+  pendingSearchRef: MutableRefObject<GlobalSearchOpenOptions | null>;
   setPage: (page: Page) => void;
   setSettingsInitialCategory: (category: SettingsCategory) => void;
   workspace: AppWorkspace;
@@ -187,12 +196,12 @@ export function DesktopShell({
       && profile.capabilities.supports_text_generation));
   const [sidebarResizing, setSidebarResizing] = useState(false);
   const [visionOpenError, setVisionOpenError] = useState(false);
-  const [settingsNavigation, setSettingsNavigation] = useState<{
-    category: SettingsCategory;
-    apiTab?: ApiSettingsTab;
-    highlightText?: string;
-    token: number;
-  } | null>(null);
+  useEffect(() => {
+    if (hidden || !pendingSearchRef.current || !openGlobalSearchRef.current) return;
+    const options = pendingSearchRef.current;
+    pendingSearchRef.current = null;
+    openGlobalSearchRef.current(options);
+  }, [hidden, openGlobalSearchRef, pendingSearchRef]);
   const openVision = useCallback(() => {
     setVisionOpenError(false);
     void openDesktopVision().catch(() => setVisionOpenError(true));
@@ -307,8 +316,6 @@ export function DesktopShell({
     chatbox.close();
     requestAnimationFrame(() => chatboxButtonRef.current?.focus());
   }, [chatbox.close]);
-
-  const openGlobalSearchRef = useRef<((options?: GlobalSearchOpenOptions) => void) | null>(null);
 
   const handleGlobalOpenConversation = useCallback((conversationId: string) => {
     setPage("live");

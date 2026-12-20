@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import type { Page } from "./app-types";
 import { DesktopShell } from "./DesktopShell";
@@ -7,6 +7,8 @@ import { RuntimeWarningDialogs } from "./components/RuntimeNotices";
 import "../styles/app-shell.css";
 import { useAppTheme } from "./useAppTheme";
 import { useAppWorkspace } from "./useAppWorkspace";
+import { useNativeMenuBridge, type SettingsNavigationTarget } from "./useNativeMenuBridge";
+import type { GlobalSearchOpenOptions } from "../search/types";
 import type { SettingsCategory } from "../settings/settings-types";
 import { useVrDashboardBridge } from "../vr-dashboard/useVrDashboardBridge";
 import { useVrControlBridge } from "../vr-controls/useVrControlBridge";
@@ -48,8 +50,20 @@ function VrDashboardBridge(props: {
 function App() {
   const [page, setPage] = useState<Page>("live");
   const [settingsInitialCategory, setSettingsInitialCategory] = useState<SettingsCategory>("system");
+  const [settingsNavigation, setSettingsNavigation] = useState<SettingsNavigationTarget | null>(null);
+  const openGlobalSearchRef = useRef<((options?: GlobalSearchOpenOptions) => void) | null>(null);
+  const pendingSearchRef = useRef<GlobalSearchOpenOptions | null>(null);
   useAppTheme();
   const workspace = useAppWorkspace({ page, setPage, setSettingsInitialCategory });
+  useNativeMenuBridge({
+    page,
+    setPage,
+    setSettingsInitialCategory,
+    setSettingsNavigation,
+    openGlobalSearchRef,
+    pendingSearchRef,
+    workspace,
+  });
   const platformOs = workspace.runtime.capabilities.desktop?.os ?? workspace.runtime.capabilities.core?.os;
   const vrSceneCapture = workspace.runtime.capabilities.desktop?.vr.scene_capture.supported === true;
   const networkAvailable = workspace.runtime.ready && workspace.onboarding.status === "complete"
@@ -124,6 +138,10 @@ function App() {
         <DesktopShell
           page={page}
           settingsInitialCategory={settingsInitialCategory}
+          settingsNavigation={settingsNavigation}
+          setSettingsNavigation={setSettingsNavigation}
+          openGlobalSearchRef={openGlobalSearchRef}
+          pendingSearchRef={pendingSearchRef}
           setPage={setPage}
           setSettingsInitialCategory={setSettingsInitialCategory}
           workspace={workspace}
