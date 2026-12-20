@@ -220,6 +220,16 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
   scrollbar-gutter: stable;
 }
 
+.app-scroll-region-settings,
+.app-scroll-region:has(> .workspace-settings) {
+  scrollbar-gutter: auto;
+  scrollbar-width: none;
+}
+.app-scroll-region-settings::-webkit-scrollbar,
+.app-scroll-region:has(> .workspace-settings)::-webkit-scrollbar {
+  display: none;
+}
+
 .workspace {
   width: min(980px, 100%);
   min-height: 100%;

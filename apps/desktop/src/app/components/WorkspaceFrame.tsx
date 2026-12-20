@@ -29,7 +29,7 @@ export function WorkspaceFrame({ page, toolbar, chatbox, scrollRef, onScroll, ch
 
   return <div className="workspace-frame" ref={frameRef}>
     {page === "live" && toolbar && <div className="live-toolbar">{toolbar}</div>}
-    <div key={page} className="app-scroll-region" ref={scrollRef} onScroll={onScroll}>
+    <div key={page} className={`app-scroll-region app-scroll-region-${page}`} ref={scrollRef} onScroll={onScroll}>
       <main className={`workspace workspace-${page}`}>{children}</main>
     </div>
     {page === "live" && <div className="live-chatbox-slot" ref={chatboxSlotRef}>{chatbox}</div>}
