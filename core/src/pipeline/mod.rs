@@ -136,29 +136,41 @@ fn server_hangover_samples(sample_rate: u32, silence_seconds: f64) -> usize {
     ((silence_seconds + 1.5).max(2.5) * f64::from(sample_rate)) as usize
 }
 
-async fn prepare_detector_and_segmenter(
+async fn prepare_detector(
+    requires_local_vad: bool,
+    vad_preparer: &VadPreparer,
+    vad_model_path: PathBuf,
+    vad_runtime: VadRuntimeState,
+) -> Result<(PipelineDetector, u128), String> {
+    if !requires_local_vad {
+        return Ok((
+            PipelineDetector::ThresholdGate(EnergyActivityGate::new()),
+            0,
+        ));
+    }
+    let started = Instant::now();
+    if !vad_preparer.is_ready()
+        && let Err(error) = vad_preparer.ensure_prepared().await
+    {
+        tracing::warn!(%error, "Silero VAD model unavailable; using energy fallback");
+    }
+    let detector = tokio::task::spawn_blocking(move || {
+        VoiceDetector::load_with_runtime(&vad_model_path, vad_runtime)
+    })
+    .await
+    .map_err(|error| format!("VAD initialization failed: {error}"))?;
+    let vad_ms = started.elapsed().as_millis();
+    Ok((PipelineDetector::from_voice_detector(detector), vad_ms))
+}
+
+fn build_segment_controller(
     segmentation_mode: SegmentationMode,
     sample_rate: u32,
     vad_config: &VadConfig,
     smart_turn: bool,
-    vad_preparer: &VadPreparer,
-    vad_model_path: PathBuf,
-    vad_runtime: VadRuntimeState,
-) -> Result<(PipelineDetector, SegmentController, u128), String> {
+) -> SegmentController {
     match segmentation_mode {
         SegmentationMode::LocalCommit => {
-            let started = Instant::now();
-            if !vad_preparer.is_ready()
-                && let Err(error) = vad_preparer.ensure_prepared().await
-            {
-                tracing::warn!(%error, "Silero VAD model unavailable; using energy fallback");
-            }
-            let detector = tokio::task::spawn_blocking(move || {
-                VoiceDetector::load_with_runtime(&vad_model_path, vad_runtime)
-            })
-            .await
-            .map_err(|error| format!("VAD initialization failed: {error}"))?;
-            let vad_ms = started.elapsed().as_millis();
             let segmenter = if smart_turn {
                 SpeechSegmenter::smart(
                     sample_rate,
@@ -172,27 +184,86 @@ async fn prepare_detector_and_segmenter(
                     vad_config.max_speech_seconds,
                 )
             };
-            Ok((
-                PipelineDetector::from_voice_detector(detector),
-                SegmentController::Local(segmenter),
-                vad_ms,
-            ))
+            SegmentController::Local(segmenter)
         }
-        SegmentationMode::ServerVad => Ok((
-            PipelineDetector::ThresholdGate(EnergyActivityGate::new()),
-            SegmentController::ServerHangover {
-                hangover_samples: server_hangover_samples(sample_rate, vad_config.silence_seconds),
-                silence_samples_seen: 0,
-                active: false,
-            },
-            0,
-        )),
-        SegmentationMode::Continuous => Ok((
-            PipelineDetector::ThresholdGate(EnergyActivityGate::new()),
-            SegmentController::Continuous,
-            0,
-        )),
+        SegmentationMode::ServerVad => SegmentController::ServerHangover {
+            hangover_samples: server_hangover_samples(sample_rate, vad_config.silence_seconds),
+            silence_samples_seen: 0,
+            active: false,
+        },
+        SegmentationMode::Continuous => SegmentController::Continuous,
     }
+}
+
+trait StoppableSession {
+    async fn stop_session(self);
+}
+
+impl StoppableSession for CloudRecognitionSession {
+    async fn stop_session(self) {
+        self.stop().await;
+    }
+}
+
+struct PipelineStartupOutput<C> {
+    smart_turn: Option<SmartTurnRuntime>,
+    capture: AudioCapture,
+    device: AudioDevice,
+    cloud: C,
+    detector: PipelineDetector,
+    audio_ms: u128,
+    cloud_ms: u128,
+    vad_ms: u128,
+}
+
+async fn join_pipeline_startup<C, S, A, F, V>(
+    smart_turn_future: S,
+    audio_future: A,
+    cloud_future: F,
+    vad_future: V,
+) -> Result<PipelineStartupOutput<C>, AudioError>
+where
+    C: StoppableSession,
+    S: std::future::Future<Output = Option<SmartTurnRuntime>>,
+    A: std::future::Future<Output = (Result<(AudioCapture, AudioDevice), AudioError>, u128)>,
+    F: std::future::Future<Output = (Result<C, AudioError>, u128)>,
+    V: std::future::Future<Output = Result<(PipelineDetector, u128), String>>,
+{
+    let (smart_turn, (audio_result, audio_ms), (cloud_result, cloud_ms), vad_result) =
+        tokio::join!(smart_turn_future, audio_future, cloud_future, vad_future);
+    let (mut capture, device) = match audio_result {
+        Ok(audio) => audio,
+        Err(error) => {
+            if let Ok(cloud) = cloud_result {
+                cloud.stop_session().await;
+            }
+            return Err(error);
+        }
+    };
+    let cloud = match cloud_result {
+        Ok(cloud) => cloud,
+        Err(error) => {
+            capture.shutdown().await;
+            return Err(error);
+        }
+    };
+    let (detector, vad_ms) = match vad_result {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            tokio::join!(capture.shutdown(), cloud.stop_session());
+            return Err(AudioError::with_code("vad.init_failed", error));
+        }
+    };
+    Ok(PipelineStartupOutput {
+        smart_turn,
+        capture,
+        device,
+        cloud,
+        detector,
+        audio_ms,
+        cloud_ms,
+        vad_ms,
+    })
 }
 
 #[derive(Default)]
@@ -311,20 +382,6 @@ impl TranscriptionPipeline {
                 "Transcription is already running",
             ));
         }
-        let smart_turn = if vad_config.endpointing == "smart_turn"
-            && asr_config.backend != crate::providers::SERVICE_FUN_ASR_REALTIME
-            && !crate::providers::is_live_translation(&asr_config.backend)
-        {
-            match self.smart_turn_runtime.prepare().await {
-                Ok(()) => Some(self.smart_turn_runtime.clone()),
-                Err(error) => {
-                    tracing::warn!(%error, "Smart Turn is unavailable; using silence endpointing");
-                    None
-                }
-            }
-        } else {
-            None
-        };
         {
             let mut state = self.state.lock().expect("pipeline state lock");
             state.task.take();
@@ -335,62 +392,86 @@ impl TranscriptionPipeline {
         self.discard_on_stop.store(false, Ordering::SeqCst);
 
         let startup_started = Instant::now();
-        let (mut capture, device) =
-            tokio::task::spawn_blocking(start_audio)
+        let requires_local_vad = crate::providers::requires_local_vad(&asr_config.backend);
+        let use_smart_turn = vad_config.endpointing == "smart_turn"
+            && asr_config.backend != crate::providers::SERVICE_FUN_ASR_REALTIME
+            && !crate::providers::is_live_translation(&asr_config.backend);
+        let smart_turn_future = async {
+            if use_smart_turn {
+                match self.smart_turn_runtime.prepare().await {
+                    Ok(()) => Some(self.smart_turn_runtime.clone()),
+                    Err(error) => {
+                        tracing::warn!(%error, "Smart Turn is unavailable; using silence endpointing");
+                        None
+                    }
+                }
+            } else {
+                None
+            }
+        };
+        let audio_future = async {
+            let started = Instant::now();
+            let result = tokio::task::spawn_blocking(start_audio)
                 .await
                 .map_err(|error| {
                     AudioError::with_code(
                         "audio.start_task_failed",
                         format!("Audio startup task exited unexpectedly: {error}"),
                     )
-                })??;
-        let audio_ms = startup_started.elapsed().as_millis();
-        let cloud_started = Instant::now();
-        let session = if asr_config.backend == crate::config::QWEN_MANAGED_BACKEND {
-            match dependencies.managed_qwen() {
-                Some((runtime, manager)) => {
-                    spawn_managed_qwen_session(asr_config.clone(), runtime, manager).await
-                }
-                None => Err("Managed Qwen ASR runtime is unavailable".into()),
-            }
-        } else {
-            spawn_cloud_recognition_session_with_context(
-                asr_config.clone(),
-                vad_config.silence_seconds,
-                dependencies.asr_context_source(None),
-            )
-            .await
+                })
+                .and_then(|res| res);
+            (result, started.elapsed().as_millis())
         };
-        let cloud = match session {
-            Ok(session) => session,
-            Err(error) => {
-                capture.shutdown().await;
+        let cloud_future = async {
+            let started = Instant::now();
+            let session = if asr_config.backend == crate::config::QWEN_MANAGED_BACKEND {
+                match dependencies.managed_qwen() {
+                    Some((runtime, manager)) => {
+                        spawn_managed_qwen_session(asr_config.clone(), runtime, manager).await
+                    }
+                    None => Err("Managed Qwen ASR runtime is unavailable".into()),
+                }
+            } else {
+                spawn_cloud_recognition_session_with_context(
+                    asr_config.clone(),
+                    vad_config.silence_seconds,
+                    dependencies.asr_context_source(None),
+                )
+                .await
+            };
+            let result = session.map_err(|error| {
                 let code = if crate::asr::alibaba_quota::exhausted(&error) {
                     crate::asr::alibaba_quota::ERROR_CODE
                 } else {
                     "asr.cloud_connect_failed"
                 };
-                return Err(AudioError::with_code(code, error));
-            }
+                AudioError::with_code(code, error)
+            });
+            (result, started.elapsed().as_millis())
         };
-        let cloud_ms = cloud_started.elapsed().as_millis();
-        let (detector, segmenter, vad_ms) = match prepare_detector_and_segmenter(
+        let vad_future = prepare_detector(
+            requires_local_vad,
+            &self.vad_preparer,
+            self.vad_model_path.clone(),
+            self.vad_runtime.clone(),
+        );
+        let PipelineStartupOutput {
+            smart_turn,
+            mut capture,
+            device,
+            cloud,
+            detector,
+            audio_ms,
+            cloud_ms,
+            vad_ms,
+        } = join_pipeline_startup(smart_turn_future, audio_future, cloud_future, vad_future)
+            .await?;
+        let segmenter = build_segment_controller(
             cloud.segmentation_mode(),
             sample_rate,
             vad_config,
             smart_turn.is_some(),
-            &self.vad_preparer,
-            self.vad_model_path.clone(),
-            self.vad_runtime.clone(),
-        )
-        .await
-        {
-            Ok(prepared) => prepared,
-            Err(error) => {
-                capture.shutdown().await;
-                return Err(AudioError::with_code("vad.init_failed", error));
-            }
-        };
+        );
         let source = self.source_name;
 
         let last_error = Arc::clone(&self.last_error);
@@ -1965,5 +2046,247 @@ mod tests {
             pipeline.last_error().as_deref(),
             Some("Managed Qwen ASR runtime is unavailable")
         );
+    }
+
+    struct StubSession {
+        stopped: Arc<AtomicBool>,
+    }
+
+    impl StoppableSession for StubSession {
+        async fn stop_session(self) {
+            self.stopped.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn test_audio_capture_with_flags()
+    -> (AudioCapture, AudioDevice, Arc<AtomicBool>, Arc<AtomicBool>) {
+        let capture_stopped = Arc::new(AtomicBool::new(false));
+        let capture_exited = Arc::new(AtomicBool::new(false));
+        let worker_stop = Arc::clone(&capture_stopped);
+        let worker_exited = Arc::clone(&capture_exited);
+        let join = std::thread::spawn(move || {
+            while !worker_stop.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            worker_exited.store(true, Ordering::SeqCst);
+        });
+        let capture = AudioCapture::for_test_shutdown(Arc::clone(&capture_stopped), join);
+        let device = AudioDevice {
+            id: 1,
+            device_key: Some("spk-test".into()),
+            name: "Test Speaker".into(),
+            is_default: true,
+            is_loopback: true,
+            sample_rate: 16_000,
+            channels: 1,
+        };
+        (capture, device, capture_stopped, capture_exited)
+    }
+
+    #[tokio::test]
+    async fn join_pipeline_startup_overlaps_all_four_stages_concurrently() {
+        let barrier = Arc::new(tokio::sync::Barrier::new(4));
+        let delay = Duration::from_millis(80);
+        let started = Instant::now();
+
+        let b1 = Arc::clone(&barrier);
+        let smart_turn_future = async move {
+            b1.wait().await;
+            tokio::time::sleep(delay).await;
+            None
+        };
+        let b2 = Arc::clone(&barrier);
+        let audio_future = async move {
+            let stage = Instant::now();
+            b2.wait().await;
+            tokio::time::sleep(delay).await;
+            let (capture, device, _, _) = test_audio_capture_with_flags();
+            (Ok((capture, device)), stage.elapsed().as_millis())
+        };
+        let b3 = Arc::clone(&barrier);
+        let cloud_stopped = Arc::new(AtomicBool::new(false));
+        let cloud_stopped_handle = Arc::clone(&cloud_stopped);
+        let cloud_future = async move {
+            let stage = Instant::now();
+            b3.wait().await;
+            tokio::time::sleep(delay).await;
+            (
+                Ok(StubSession {
+                    stopped: cloud_stopped_handle,
+                }),
+                stage.elapsed().as_millis(),
+            )
+        };
+        let b4 = Arc::clone(&barrier);
+        let vad_future = async move {
+            let stage = Instant::now();
+            b4.wait().await;
+            tokio::time::sleep(delay).await;
+            Ok((
+                PipelineDetector::ThresholdGate(EnergyActivityGate::new()),
+                stage.elapsed().as_millis(),
+            ))
+        };
+
+        let mut output = tokio::time::timeout(
+            Duration::from_secs(2),
+            join_pipeline_startup(smart_turn_future, audio_future, cloud_future, vad_future),
+        )
+        .await
+        .expect("all four startup stages must run concurrently without deadlocking")
+        .expect("startup should succeed");
+
+        let total_ms = started.elapsed().as_millis();
+        let serial_sum_ms = delay.as_millis() * 4;
+        assert!(
+            total_ms < serial_sum_ms,
+            "concurrent startup took {total_ms}ms, expected less than serial sum {serial_sum_ms}ms"
+        );
+        assert!(output.audio_ms >= delay.as_millis() / 2);
+        assert!(output.cloud_ms >= delay.as_millis() / 2);
+        assert!(output.vad_ms >= delay.as_millis() / 2);
+        assert!(!cloud_stopped.load(Ordering::SeqCst));
+        output.capture.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn join_pipeline_startup_stops_cloud_session_when_audio_fails() {
+        let cloud_stopped = Arc::new(AtomicBool::new(false));
+        let cloud_stopped_handle = Arc::clone(&cloud_stopped);
+
+        let error = match join_pipeline_startup(
+            async { None },
+            async {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                (
+                    Err(AudioError::with_code(
+                        "audio.start_task_failed",
+                        "Audio startup failed",
+                    )),
+                    20,
+                )
+            },
+            async move {
+                (
+                    Ok(StubSession {
+                        stopped: cloud_stopped_handle,
+                    }),
+                    5,
+                )
+            },
+            async {
+                Ok((
+                    PipelineDetector::ThresholdGate(EnergyActivityGate::new()),
+                    0,
+                ))
+            },
+        )
+        .await
+        {
+            Ok(_) => panic!("expected audio startup failure"),
+            Err(error) => error,
+        };
+
+        assert_eq!(error.code(), "audio.start_task_failed");
+        assert!(
+            cloud_stopped.load(Ordering::SeqCst),
+            "connected cloud session must be stopped when audio startup fails"
+        );
+    }
+
+    #[tokio::test]
+    async fn join_pipeline_startup_shuts_down_capture_and_stops_cloud_when_vad_fails() {
+        let (capture, device, capture_stopped, capture_exited) = test_audio_capture_with_flags();
+        let cloud_stopped = Arc::new(AtomicBool::new(false));
+        let cloud_stopped_handle = Arc::clone(&cloud_stopped);
+
+        let error = match join_pipeline_startup(
+            async { None },
+            async move { (Ok((capture, device)), 5) },
+            async move {
+                (
+                    Ok(StubSession {
+                        stopped: cloud_stopped_handle,
+                    }),
+                    5,
+                )
+            },
+            async { Err("detector load panicked".to_string()) },
+        )
+        .await
+        {
+            Ok(_) => panic!("expected VAD initialization failure"),
+            Err(error) => error,
+        };
+
+        assert_eq!(error.code(), "vad.init_failed");
+        assert!(capture_stopped.load(Ordering::SeqCst));
+        assert!(capture_exited.load(Ordering::SeqCst));
+        assert!(cloud_stopped.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn join_pipeline_startup_preserves_audio_error_priority_over_cloud_error() {
+        let error = match join_pipeline_startup::<StubSession, _, _, _, _>(
+            async { None },
+            async {
+                (
+                    Err(AudioError::with_code(
+                        "audio.simulated_error",
+                        "Audio error",
+                    )),
+                    10,
+                )
+            },
+            async {
+                (
+                    Err(AudioError::with_code(
+                        "asr.cloud_connect_failed",
+                        "Cloud error",
+                    )),
+                    5,
+                )
+            },
+            async { Err("vad error".into()) },
+        )
+        .await
+        {
+            Ok(_) => panic!("expected audio error"),
+            Err(error) => error,
+        };
+
+        assert_eq!(error.code(), "audio.simulated_error");
+    }
+
+    #[tokio::test]
+    async fn prepare_detector_skips_local_vad_when_not_required() {
+        let preparer = VadPreparer::new(PathBuf::new(), true, Default::default());
+        let (detector, vad_ms) =
+            prepare_detector(false, &preparer, PathBuf::new(), VadRuntimeState::default())
+                .await
+                .unwrap();
+        assert_eq!(vad_ms, 0);
+        assert!(matches!(detector, PipelineDetector::ThresholdGate(_)));
+    }
+
+    #[test]
+    fn build_segment_controller_matches_segmentation_mode() {
+        let vad = VadConfig::default();
+        assert!(matches!(
+            build_segment_controller(SegmentationMode::LocalCommit, 16_000, &vad, false),
+            SegmentController::Local(_)
+        ));
+        assert!(matches!(
+            build_segment_controller(SegmentationMode::LocalCommit, 16_000, &vad, true),
+            SegmentController::Local(_)
+        ));
+        assert!(matches!(
+            build_segment_controller(SegmentationMode::ServerVad, 16_000, &vad, false),
+            SegmentController::ServerHangover { .. }
+        ));
+        assert!(matches!(
+            build_segment_controller(SegmentationMode::Continuous, 16_000, &vad, false),
+            SegmentController::Continuous
+        ));
     }
 }
