@@ -87,6 +87,7 @@ pub(crate) async fn platform_capabilities(
     vr: State<'_, crate::vr_overlay::Manager>,
 ) -> Result<PlatformCapabilities, String> {
     let windows = cfg!(windows);
+    let macos = cfg!(target_os = "macos");
     let session_type = session_type();
     let vr_status = vr.status()?;
     let vr_supported = windows || cfg!(linux_vr);
@@ -102,15 +103,15 @@ pub(crate) async fn platform_capabilities(
         crate::desktop_capture::portal_shortcuts::available()
     );
     #[cfg(not(target_os = "linux"))]
-    let (screenshot, shortcuts) = (windows, windows);
+    let (screenshot, shortcuts) = (windows || macos, windows || macos);
     // Without a native Wayland toplevel protocol we cannot promise global stacking.
-    let topmost = windows || (cfg!(target_os = "linux") && session_type == "x11");
+    let topmost = windows || macos || (cfg!(target_os = "linux") && session_type == "x11");
     Ok(PlatformCapabilities {
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
         session_type,
         screenshot: Capability::runtime(
-            cfg!(any(windows, target_os = "linux")),
+            cfg!(any(windows, target_os = "linux", target_os = "macos")),
             screenshot,
             "platform.screenshot_unavailable",
         ),
@@ -120,7 +121,7 @@ pub(crate) async fn platform_capabilities(
             "platform.window_stacking_unavailable",
         ),
         global_shortcuts: Capability::runtime(
-            cfg!(any(windows, target_os = "linux")),
+            cfg!(any(windows, target_os = "linux", target_os = "macos")),
             shortcuts,
             "platform.shortcuts_unavailable",
         ),

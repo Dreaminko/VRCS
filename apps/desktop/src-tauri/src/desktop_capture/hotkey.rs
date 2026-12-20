@@ -101,6 +101,7 @@ impl Binding {
         let error = match binding {
             Ok(None) => None,
             Err(_) => Some(action.error("invalid_shortcut")),
+            Ok(Some(shortcut)) if shortcut.meta => Some(action.error("invalid_shortcut")),
             Ok(Some(shortcut)) => {
                 let (modifiers, key) = shortcut.windows_registration();
                 *registered = unsafe {

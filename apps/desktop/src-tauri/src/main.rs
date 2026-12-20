@@ -52,7 +52,7 @@ fn configure_openvr_env() {
 }
 
 fn main() {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if std::env::args().nth(1).as_deref() == Some("--network-helper") {
         if let Err(error) = vrcs_core::run_network_helper(std::env::args().skip(2)) {
             eprintln!("vrcs-network-helper: {error}");

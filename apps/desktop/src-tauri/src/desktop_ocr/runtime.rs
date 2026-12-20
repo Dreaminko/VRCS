@@ -1,15 +1,15 @@
 use super::status::DesktopOcrStatus;
 use std::sync::Mutex;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
 use tauri::{AppHandle, Emitter, Manager as _};
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::watch;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use vrcs_core::ocr::{BlockUpdate, Phase, ScanOutcome, TranslatedBlock};
 use vrcs_core::{VrOcrConfig, VrOverlayConfig, ocr::VrOcrService};
 
@@ -27,7 +27,7 @@ struct State {
     block_flush: Option<tauri::async_runtime::JoinHandle<()>>,
     last_main_summary: Option<MainSummaryKey>,
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     selection_cancelled: Arc<AtomicBool>,
     #[cfg(target_os = "linux")]
     selection_cancel_notify: Arc<tokio::sync::Notify>,
@@ -35,10 +35,12 @@ struct State {
 
 impl State {
     fn cancel(&mut self) {
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         self.selection_cancelled.store(true, Ordering::Release);
         #[cfg(windows)]
         crate::desktop_capture::selection_window::cancel_active(&self.selection_cancelled);
+        #[cfg(target_os = "macos")]
+        crate::desktop_capture::macos::cancel_active(&self.selection_cancelled);
         #[cfg(target_os = "linux")]
         self.selection_cancel_notify.notify_waiters();
         if let Some(flush) = self.block_flush.take() {
@@ -66,7 +68,8 @@ impl State {
             .is_some_and(|active| desktop_scan_config_matches(active, config))
         {
             self.cancel();
-            self.status.state = if config.desktop_enabled && cfg!(any(windows, target_os = "linux"))
+            self.status.state = if config.desktop_enabled
+                && cfg!(any(windows, target_os = "linux", target_os = "macos"))
             {
                 "idle"
             } else {
@@ -96,10 +99,10 @@ fn desktop_scan_config_matches(a: &VrOcrConfig, b: &VrOcrConfig) -> bool {
 pub struct Manager {
     app: AppHandle,
     state: Mutex<State>,
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     window_creation: Mutex<()>,
     bridge: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     hotkey: Mutex<Option<super::hotkey::Hotkey>>,
 }
 
@@ -108,10 +111,10 @@ impl Manager {
         Self {
             app,
             state: Mutex::new(State::default()),
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             window_creation: Mutex::new(()),
             bridge: Mutex::new(None),
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             hotkey: Mutex::new(None),
         }
     }
@@ -143,7 +146,7 @@ impl Manager {
             // A replacement worker needs a binding even when the config is unchanged.
             state.config = None;
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             // Serialize installation with recording transitions, including worker startup.
             let mut worker = self.hotkey.lock().unwrap();
@@ -176,7 +179,7 @@ impl Manager {
         if !config.desktop_enabled {
             self.close();
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if let Some(hotkey) = self.hotkey.lock().unwrap().as_ref()
             && let Err(error) =
                 hotkey.update(config.desktop_enabled.then(|| config.shortcut.clone()))
@@ -188,7 +191,7 @@ impl Manager {
         crate::desktop_capture::portal_shortcuts::sync(self.app.clone());
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn set_hotkey_paused(&self, paused: bool) -> Result<(), String> {
         if let Some(hotkey) = self.hotkey.lock().unwrap().as_ref()
             && let Err(error) = hotkey.set_paused(paused)
@@ -201,7 +204,7 @@ impl Manager {
         Ok(())
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn shortcut_error(&self, error: Option<String>) {
         let mut state = self.state.lock().unwrap();
         if state.status.shortcut_error != error {
@@ -254,7 +257,7 @@ impl Manager {
         }
         self.close();
         self.state.lock().unwrap().service = None;
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         self.hotkey.lock().unwrap().take();
     }
 
@@ -282,7 +285,7 @@ impl Manager {
         }
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn update(&self, scan_id: u64, update: impl FnOnce(&mut DesktopOcrStatus)) -> bool {
         let mut state = self.state.lock().unwrap();
         if !state.status.update(scan_id, update) {
@@ -295,7 +298,7 @@ impl Manager {
         true
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn update_block(&self, scan_id: u64, update: BlockUpdate) {
         let mut state = self.state.lock().unwrap();
         if !state
@@ -318,7 +321,7 @@ impl Manager {
         }
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn show_result(&self, scan_id: u64) {
         let app = self.app.clone();
         tauri::async_runtime::spawn_blocking(move || {
@@ -361,7 +364,18 @@ impl Manager {
                                 );
                             }
                         }
-                        #[cfg(not(windows))]
+                        #[cfg(target_os = "macos")]
+                        {
+                            let _ = crate::apply_macos_overlay_window_behavior(&window, true);
+                            if let Ok(ptr) = window.ns_window()
+                                && !ptr.is_null()
+                            {
+                                // SAFETY: Running on the AppKit main thread for a live NSWindow.
+                                let ns_window = unsafe { &*ptr.cast::<objc2_app_kit::NSWindow>() };
+                                ns_window.orderFrontRegardless();
+                            }
+                        }
+                        #[cfg(not(any(windows, target_os = "macos")))]
                         let _ = window.show();
                     }
                     Err(error) => {
@@ -376,12 +390,12 @@ impl Manager {
         });
     }
 
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     pub fn scan(&self) -> Result<(), String> {
         Err("desktop_ocr.unavailable".into())
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub fn scan(&self) -> Result<(), String> {
         #[cfg(windows)]
         use vrcs_core::ocr::desktop_capture::capture_desktop;
@@ -397,7 +411,10 @@ impl Manager {
             .filter_map(|window| window.hwnd().ok())
             .map(|hwnd| hwnd.0 as isize)
             .collect();
-        #[cfg(windows)]
+        #[cfg(target_os = "macos")]
+        let result_window_ids =
+            crate::desktop_capture::macos::window_ids(&self.app, &["ocr", "vision"]);
+        #[cfg(any(windows, target_os = "macos"))]
         let hint = crate::desktop_capture::selection_hint(&self.app, "ocrWindow");
         let mut state = self.state.lock().unwrap();
         let service = state
@@ -408,7 +425,7 @@ impl Manager {
         if !config.ocr().desktop_enabled {
             return Err("desktop_ocr.disabled".into());
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         let picker =
             crate::desktop_capture::reserve_picker().map_err(|_| "desktop_ocr.selection_busy")?;
         state.cancel();
@@ -431,6 +448,25 @@ impl Manager {
         let app = self.app.clone();
         state.task = Some(tauri::async_runtime::spawn(async move {
             let result = async {
+                #[cfg(target_os = "macos")]
+                let capture = {
+                    let selected = crate::desktop_capture::macos::capture_and_select(
+                        &app,
+                        result_window_ids,
+                        hint,
+                        selection_cancelled.clone(),
+                        picker,
+                        || {
+                            app.state::<Self>()
+                                .update(scan_id, |status| status.state = "selecting")
+                        },
+                    )
+                    .await?;
+                    let Some(image) = selected else {
+                        return Ok(None);
+                    };
+                    image
+                };
                 #[cfg(target_os = "linux")]
                 let capture = {
                     let selected = crate::desktop_capture::portal::capture_region(
@@ -545,7 +581,10 @@ impl Manager {
                     if manager.update(scan_id, |status| {
                         status.state = "error";
                         status.error = Some(
-                            if error.starts_with("desktop_ocr.") || error.starts_with("capture.") {
+                            if error.starts_with("desktop_ocr.")
+                                || error.starts_with("capture.")
+                                || error.starts_with("platform.")
+                            {
                                 error
                             } else {
                                 "desktop_ocr.failed".into()
@@ -561,7 +600,7 @@ impl Manager {
     }
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn upsert_block(blocks: &mut Vec<TranslatedBlock>, update: BlockUpdate) {
     if let Some(block) = blocks
         .iter_mut()
@@ -574,12 +613,12 @@ fn upsert_block(blocks: &mut Vec<TranslatedBlock>, update: BlockUpdate) {
     sort_blocks(blocks);
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn sort_blocks(blocks: &mut [TranslatedBlock]) {
     blocks.sort_by_key(|block| block.source.id);
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn prepare_image(capture: crate::desktop_capture::image::Image) -> vrcs_core::ocr::OcrImage {
     vrcs_core::ocr::OcrImage {
         data: vrcs_core::ocr::OcrImageData::Rgba(capture.pixels),
@@ -603,7 +642,7 @@ fn prepare_image(
 mod tests {
     use super::*;
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     #[test]
     fn cancelling_a_scan_signals_its_native_picker() {
         let mut state = State::default();

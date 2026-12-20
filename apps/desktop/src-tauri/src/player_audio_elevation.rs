@@ -27,7 +27,10 @@ impl ElevationState {
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Outcome {
-    #[cfg_attr(not(any(windows, target_os = "linux")), expect(dead_code))]
+    #[cfg_attr(
+        not(any(windows, target_os = "linux", target_os = "macos")),
+        expect(dead_code)
+    )]
     Ready,
     #[cfg(windows)]
     Relaunching,
@@ -112,13 +115,13 @@ pub(crate) async fn player_audio_ensure_privileges(
     app: tauri::AppHandle,
     action: Action,
 ) -> Result<Outcome, String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         let _ = (app, action);
-        // Core starts the polkit helper only when capture actually needs it.
+        // Core starts the privileged helper only when capture actually needs it.
         Ok(Outcome::Ready)
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = (app, action);
         Err("platform.network_capture_unsupported".into())

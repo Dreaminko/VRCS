@@ -1,11 +1,17 @@
 #[cfg(windows)]
 pub mod hotkey;
 pub mod image;
+#[cfg(target_os = "macos")]
+pub mod macos;
+#[cfg(target_os = "macos")]
+pub mod macos_shortcuts;
+#[cfg(target_os = "macos")]
+pub use macos_shortcuts as hotkey;
 #[cfg(target_os = "linux")]
 pub mod portal;
 #[cfg(target_os = "linux")]
 pub mod portal_shortcuts;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 mod selection;
 #[cfg(windows)]
 pub mod selection_window;
@@ -31,7 +37,7 @@ impl ShortcutRecording {
         }
         self.active
             .store(recording, std::sync::atomic::Ordering::Release);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             use tauri::Manager as _;
             // Attempt both workers even if one cannot acknowledge the transition.
@@ -49,7 +55,7 @@ impl ShortcutRecording {
         }
         #[cfg(target_os = "linux")]
         portal_shortcuts::set_paused(app, recording);
-        #[cfg(not(any(windows, target_os = "linux")))]
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
         let _ = app;
         Ok(())
     }
@@ -81,15 +87,15 @@ pub fn finish_shortcut_recording(app: &tauri::AppHandle) {
     }
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 static PICKER_RESERVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub struct PickerPermit {
     _private: (),
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub fn reserve_picker() -> Result<PickerPermit, &'static str> {
     use std::sync::atomic::Ordering;
     PICKER_RESERVED
@@ -98,14 +104,14 @@ pub fn reserve_picker() -> Result<PickerPermit, &'static str> {
         .map_err(|_| "selection_busy")
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 impl Drop for PickerPermit {
     fn drop(&mut self) {
         PICKER_RESERVED.store(false, std::sync::atomic::Ordering::Release);
     }
 }
 
-#[cfg(all(windows, test))]
+#[cfg(all(any(windows, target_os = "macos"), test))]
 mod tests {
     #[test]
     fn another_picker_or_focusing_window_cannot_take_the_reservation() {
@@ -116,7 +122,7 @@ mod tests {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn selection_hint(app: &tauri::AppHandle, window: &str) -> String {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
@@ -131,13 +137,20 @@ pub fn selection_hint(app: &tauri::AppHandle, window: &str) -> String {
         .and_then(|value| value.as_str().map(str::to_owned))
         .filter(|value| value != "system")
         .unwrap_or_else(|| {
-            match unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } {
-                0x0404 | 0x0c04 | 0x1404 => "zh-Hant",
-                0x0804 | 0x1004 => "zh-CN",
-                0x0411 => "ja-JP",
-                _ => "en-US",
+            #[cfg(windows)]
+            {
+                match unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } {
+                    0x0404 | 0x0c04 | 0x1404 => "zh-Hant",
+                    0x0804 | 0x1004 => "zh-CN",
+                    0x0411 => "ja-JP",
+                    _ => "en-US",
+                }
+                .into()
             }
-            .into()
+            #[cfg(target_os = "macos")]
+            {
+                macos::preferred_locale()
+            }
         });
     let locale_key = match locale.as_str() {
         "zh-CN" => "zh-CN",

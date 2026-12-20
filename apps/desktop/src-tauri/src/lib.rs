@@ -8,7 +8,7 @@ mod diagnostics;
 mod memory_compression;
 pub mod platform_capabilities;
 mod player_audio_elevation;
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 mod vision_image;
 mod vr_overlay;
 mod webview_memory;
@@ -21,6 +21,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::menu::{Menu, MenuItem};
+#[cfg(target_os = "macos")]
+use tauri::tray::TrayIconBuilder;
+#[cfg(not(target_os = "macos"))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_store::StoreExt;
@@ -539,6 +542,71 @@ fn apply_native_topmost(window: &tauri::WebviewWindow, enabled: bool) -> Result<
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn run_on_main_thread_sync<T, F>(app: &tauri::AppHandle, task: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(objc2::MainThreadMarker) -> Result<T, String> + Send + 'static,
+{
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        return task(mtm);
+    }
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        let result = match objc2::MainThreadMarker::new() {
+            Some(mtm) => task(mtm),
+            None => Err("macOS main thread marker unavailable".into()),
+        };
+        let _ = tx.send(result);
+    })
+    .map_err(|error| error.to_string())?;
+    rx.recv().map_err(|error| error.to_string())?
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn apply_macos_overlay_window_behavior(
+    window: &tauri::WebviewWindow,
+    topmost: bool,
+) -> Result<(), String> {
+    let window_for_task = window.clone();
+    run_on_main_thread_sync(window.app_handle(), move |_mtm| {
+        use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+
+        let ptr = window_for_task
+            .ns_window()
+            .map_err(|error| error.to_string())?;
+        if ptr.is_null() {
+            return Err("macOS NSWindow handle is null".into());
+        }
+        // SAFETY: `ns_window()` returns a valid AppKit NSWindow pointer owned by Tauri
+        // and we are executing on the AppKit main thread.
+        let ns_window = unsafe { &*ptr.cast::<NSWindow>() };
+        let current = ns_window.collectionBehavior();
+        if topmost {
+            // AppKit throws NSInternalInconsistencyException if mutually exclusive
+            // behaviors (MoveToActiveSpace vs CanJoinAllSpaces, FullScreenPrimary vs
+            // FullScreenAuxiliary) are enabled at the same time.
+            let behavior = (current
+                & !(NSWindowCollectionBehavior::MoveToActiveSpace
+                    | NSWindowCollectionBehavior::FullScreenPrimary))
+                | NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary;
+            ns_window.setCollectionBehavior(behavior);
+            // NSStatusWindowLevel (25) floats above Obelisk FX native fullscreen Spaces
+            // while remaining below NSScreenSaverWindowLevel (1000).
+            ns_window.setLevel(25);
+            ns_window.setHidesOnDeactivate(false);
+        } else {
+            let behavior = current
+                & !(NSWindowCollectionBehavior::CanJoinAllSpaces
+                    | NSWindowCollectionBehavior::FullScreenAuxiliary);
+            ns_window.setCollectionBehavior(behavior);
+            ns_window.setLevel(0);
+        }
+        Ok(())
+    })
+}
+
 fn apply_compact_topmost(
     window: &tauri::WebviewWindow,
     enabled: bool,
@@ -550,6 +618,9 @@ fn apply_compact_topmost(
 
     #[cfg(windows)]
     apply_native_topmost(window, enabled)?;
+
+    #[cfg(target_os = "macos")]
+    apply_macos_overlay_window_behavior(window, enabled)?;
 
     tracing::debug!(enabled, reason, "compact window topmost state applied");
     Ok(())
@@ -1033,7 +1104,7 @@ pub fn run() {
             custom_font::set_custom_font
         ])
         .setup(move |app| {
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             app.manage(compact_lock::State::default());
             tracing::info!(
                 session_id = %app.state::<diagnostics::DiagnosticState>().session_id(),
@@ -1063,24 +1134,35 @@ pub fn run() {
             let mut tray = TrayIconBuilder::new()
                 .tooltip("VRCS")
                 .menu(&tray_menu)
-                .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "show" => show_main_window(app),
                     "quit" => app.exit(0),
                     _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        show_main_window(tray.app_handle());
-                    }
                 });
-            if let Some(icon) = app.default_window_icon() {
-                tray = tray.icon(icon.clone());
+            #[cfg(target_os = "macos")]
+            {
+                tray = tray
+                    .show_menu_on_left_click(true)
+                    .autosave_name("app.vrcs.desktop.tray")
+                    .icon_templated(tauri::include_image!("icons/tray-macos-template.png"));
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                tray = tray
+                    .show_menu_on_left_click(false)
+                    .on_tray_icon_event(|tray, event| {
+                        if let TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } = event
+                        {
+                            show_main_window(tray.app_handle());
+                        }
+                    });
+                if let Some(icon) = app.default_window_icon() {
+                    tray = tray.icon(icon.clone());
+                }
             }
             match tray.build(app) {
                 Ok(_) => {
@@ -1430,5 +1512,74 @@ mod tests {
             "fallback.json"
         );
         assert_eq!(sanitize_default_filename("COM1", "fallback.txt"), "_COM1");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_tray_template_icon_meets_hig_constraints() {
+        let icon = tauri::include_image!("icons/tray-macos-template.png");
+        let width = icon.width();
+        let height = icon.height();
+        assert_eq!((width, height), (44, 44));
+
+        let rgba = icon.rgba();
+        assert_eq!(rgba.len(), (width * height * 4) as usize);
+
+        let mut opaque_count = 0usize;
+        let mut min_x = width;
+        let mut max_x = 0u32;
+        let mut min_y = height;
+        let mut max_y = 0u32;
+
+        for y in 0..height {
+            for x in 0..width {
+                let idx = ((y * width + x) * 4) as usize;
+                let (r, g, b, a) = (rgba[idx], rgba[idx + 1], rgba[idx + 2], rgba[idx + 3]);
+                assert_eq!(
+                    (r, g, b),
+                    (0, 0, 0),
+                    "template icon pixel ({x}, {y}) must be pure black RGB"
+                );
+                if x < 2 || x >= width - 2 || y < 2 || y >= height - 2 {
+                    assert_eq!(
+                        a, 0,
+                        "outer 2px margin pixel ({x}, {y}) must be transparent"
+                    );
+                }
+                if a > 128 {
+                    opaque_count += 1;
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+
+        let total = (width * height) as usize;
+        assert!(
+            (total * 15 / 100..=total * 75 / 100).contains(&opaque_count),
+            "unexpected opaque pixel coverage: {opaque_count}/{total}"
+        );
+
+        let bw = max_x - min_x;
+        let bh = max_y - min_y;
+        let inner_x0 = min_x + bw / 4;
+        let inner_x1 = max_x - bw / 4;
+        let inner_y0 = min_y + bh / 5;
+        let inner_y1 = max_y - (bh * 2) / 5;
+        let mut cutout_count = 0usize;
+        for y in inner_y0..=inner_y1 {
+            for x in inner_x0..=inner_x1 {
+                let idx = ((y * width + x) * 4) as usize;
+                if rgba[idx + 3] == 0 {
+                    cutout_count += 1;
+                }
+            }
+        }
+        assert!(
+            cutout_count > 0,
+            "template icon must retain transparent interior cutouts for 文A"
+        );
     }
 }

@@ -32,6 +32,8 @@ impl State {
         self.selection_cancelled.store(true, Ordering::Release);
         #[cfg(windows)]
         crate::desktop_capture::selection_window::cancel_active(&self.selection_cancelled);
+        #[cfg(target_os = "macos")]
+        crate::desktop_capture::macos::cancel_active(&self.selection_cancelled);
         #[cfg(target_os = "linux")]
         self.selection_cancel_notify.notify_waiters();
         if let Some(task) = self.task.take() {
@@ -69,7 +71,7 @@ impl State {
             .service
             .clone()
             .ok_or("desktop_vision.core_unavailable")?;
-        if !cfg!(any(windows, target_os = "linux")) {
+        if !cfg!(any(windows, target_os = "linux", target_os = "macos")) {
             return Err("desktop_vision.unavailable".into());
         }
         if !service.configuration_for(VisionMode::Desktop).enabled {
@@ -105,7 +107,7 @@ pub struct Manager {
     state: Mutex<State>,
     window_creation: Mutex<()>,
     bridge: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     hotkey: Mutex<Option<crate::desktop_capture::hotkey::Hotkey>>,
 }
 
@@ -116,7 +118,7 @@ impl Manager {
             state: Mutex::new(State::default()),
             window_creation: Mutex::new(()),
             bridge: Mutex::new(None),
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             hotkey: Mutex::new(None),
         }
     }
@@ -146,7 +148,7 @@ impl Manager {
             state.service = Some(service);
             state.lifecycle
         };
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             // Serialize installation with recording transitions, including worker startup.
             let mut worker = self.hotkey.lock().unwrap();
@@ -182,8 +184,9 @@ impl Manager {
     }
 
     fn configure(&self, lifecycle: u64, config: &VisionConfig, ocr: &VrOcrConfig) {
-        let available =
-            cfg!(any(windows, target_os = "linux")) && config.enabled && config.desktop_enabled;
+        let available = cfg!(any(windows, target_os = "linux", target_os = "macos"))
+            && config.enabled
+            && config.desktop_enabled;
         let conflict = available
             && ocr.desktop_enabled
             && shortcuts_match(&config.desktop_shortcut, &ocr.shortcut);
@@ -221,7 +224,7 @@ impl Manager {
         if hide {
             self.hide_window(id);
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if changed_binding && let Some(hotkey) = self.hotkey.lock().unwrap().as_ref() {
             if self.state.lock().unwrap().lifecycle != lifecycle {
                 return;
@@ -231,7 +234,7 @@ impl Manager {
                 self.shortcut_error_for(lifecycle, Some("desktop_vision.unavailable".into()));
             }
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = changed_binding;
             #[cfg(target_os = "linux")]
@@ -241,7 +244,7 @@ impl Manager {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn set_hotkey_paused(&self, paused: bool) -> Result<(), String> {
         if let Some(hotkey) = self.hotkey.lock().unwrap().as_ref()
             && let Err(error) = hotkey.set_paused(paused)
@@ -255,7 +258,7 @@ impl Manager {
         Ok(())
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn shortcut_error_for(&self, lifecycle: u64, error: Option<String>) {
         let mut state = self.state.lock().unwrap();
         if state.lifecycle == lifecycle && state.status.shortcut_error != error {
@@ -283,7 +286,7 @@ impl Manager {
         true
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     async fn show_window(&self, id: u64) -> Result<(), String> {
         self.show_window_inner(id, true).await
     }
@@ -332,9 +335,11 @@ impl Manager {
                             return Ok(());
                         }
                         // Only showing and focusing the window competes with selection.
-                        #[cfg(windows)]
+                        #[cfg(any(windows, target_os = "macos"))]
                         let _picker = crate::desktop_capture::reserve_picker()
                             .map_err(|_| "desktop_vision.selection_busy".to_string())?;
+                        #[cfg(target_os = "macos")]
+                        let _ = crate::apply_macos_overlay_window_behavior(&window, true);
                         crate::webview_memory::resume_window(&window);
                         window
                             .show()
@@ -406,7 +411,7 @@ impl Manager {
         if let Some(bridge) = self.bridge.lock().unwrap().take() {
             bridge.abort();
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             self.hotkey.lock().unwrap().take();
         }
@@ -423,17 +428,17 @@ impl Manager {
             .clone())
     }
 
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     pub fn capture(&self) -> Result<(), String> {
         Err("desktop_vision.unavailable".into())
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub fn capture(&self) -> Result<(), String> {
         self.capture_inner(None)
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn capture_for(&self, lifecycle: u64) -> Result<(), String> {
         tracing::info!("Desktop vision screenshot shortcut triggered");
         let result = self.capture_inner(Some(lifecycle));
@@ -464,7 +469,7 @@ impl Manager {
         result
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn capture_inner(&self, lifecycle: Option<u64>) -> Result<(), String> {
         if self.status().state == "selecting" {
             if lifecycle.is_some_and(|value| self.state.lock().unwrap().lifecycle != value) {
@@ -481,7 +486,10 @@ impl Manager {
             .filter_map(|window| window.hwnd().ok())
             .map(|hwnd| hwnd.0 as isize)
             .collect();
-        #[cfg(windows)]
+        #[cfg(target_os = "macos")]
+        let result_window_ids =
+            crate::desktop_capture::macos::window_ids(&self.app, &["ocr", "vision"]);
+        #[cfg(any(windows, target_os = "macos"))]
         let hint = crate::desktop_capture::selection_hint(&self.app, "visionWindow");
         let mut state = self.state.lock().unwrap();
         if lifecycle.is_some_and(|value| state.lifecycle != value) {
@@ -489,7 +497,7 @@ impl Manager {
         }
         let service = state.ready()?;
         let config = service.configuration_for(VisionMode::Desktop);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         let picker = crate::desktop_capture::reserve_picker()
             .map_err(|_| "desktop_vision.selection_busy".to_string())?;
         state.cancel();
@@ -508,6 +516,28 @@ impl Manager {
         let app = self.app.clone();
         state.task = Some(tauri::async_runtime::spawn(async move {
             let result = async {
+                #[cfg(target_os = "macos")]
+                {
+                    let selected = crate::desktop_capture::macos::capture_and_select(
+                        &app,
+                        result_window_ids,
+                        hint,
+                        cancelled.clone(),
+                        picker,
+                        || {
+                            app.state::<Self>()
+                                .update(id, |state| state.status.state = "selecting")
+                        },
+                    )
+                    .await
+                    .map_err(capture_error)?;
+                    let Some(image) = selected else {
+                        return Ok(None);
+                    };
+                    crate::vision_image::prepare_image(image, &config)
+                        .map_err(|_| "desktop_vision.capture_failed".to_string())
+                        .map(Some)
+                }
                 #[cfg(target_os = "linux")]
                 {
                     let selected = crate::desktop_capture::portal::capture_region(
@@ -784,7 +814,7 @@ fn shortcuts_match(left: &str, right: &str) -> bool {
     Shortcut::parse(left).is_ok_and(|left| Shortcut::parse(right) == Ok(left))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn capture_error(error: String) -> String {
     error.replace("desktop_ocr.", "desktop_vision.")
 }

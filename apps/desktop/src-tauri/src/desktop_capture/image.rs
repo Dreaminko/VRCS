@@ -1,6 +1,6 @@
 //! Packed RGBA images shared by desktop capture and image encoding, independent of VR.
 
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 #[derive(Debug, Clone)]
 pub struct Image {
     pub width: u32,
@@ -112,7 +112,7 @@ pub fn encode_png(image: &Image) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 pub fn encode_rgb_png(image: &Image) -> Result<Vec<u8>, String> {
     let expected = (image.width as usize)
         .checked_mul(image.height as usize)

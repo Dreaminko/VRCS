@@ -6,6 +6,7 @@ pub struct Shortcut {
     pub ctrl: bool,
     pub alt: bool,
     pub shift: bool,
+    pub meta: bool,
     pub key: Key,
 }
 
@@ -20,12 +21,13 @@ impl Shortcut {
         let invalid = || "Invalid desktop shortcut".to_string();
         let parts: Vec<_> = value.split('+').map(str::trim).collect();
         let (key, modifiers) = parts.split_last().ok_or_else(invalid)?;
-        let (mut ctrl, mut alt, mut shift) = (false, false, false);
+        let (mut ctrl, mut alt, mut shift, mut meta) = (false, false, false, false);
         for modifier in modifiers {
             let slot = match modifier.to_ascii_lowercase().as_str() {
                 "ctrl" | "control" => &mut ctrl,
                 "alt" => &mut alt,
                 "shift" => &mut shift,
+                "cmd" | "command" | "meta" => &mut meta,
                 _ => return Err(invalid()),
             };
             if *slot {
@@ -33,7 +35,7 @@ impl Shortcut {
             }
             *slot = true;
         }
-        if !(ctrl || alt || shift) {
+        if !(ctrl || alt || shift || meta) {
             return Err(invalid());
         }
         let key = key.to_ascii_uppercase();
@@ -54,6 +56,7 @@ impl Shortcut {
             ctrl,
             alt,
             shift,
+            meta,
             key,
         })
     }
@@ -102,6 +105,71 @@ impl Shortcut {
         };
         (modifiers, keysym)
     }
+
+    /// Carbon `RegisterEventHotKey` modifier flags and virtual keycode (HIToolbox/Events.h).
+    #[cfg(any(target_os = "macos", test))]
+    pub fn macos_carbon_binding(self) -> Option<(u32, u32)> {
+        let modifiers = (u32::from(self.meta) << 8)
+            | (u32::from(self.shift) << 9)
+            | (u32::from(self.alt) << 11)
+            | (u32::from(self.ctrl) << 12);
+        let keycode = match self.key {
+            Key::Char(key) => match key {
+                'A' => 0x00,
+                'S' => 0x01,
+                'D' => 0x02,
+                'F' => 0x03,
+                'H' => 0x04,
+                'G' => 0x05,
+                'Z' => 0x06,
+                'X' => 0x07,
+                'C' => 0x08,
+                'V' => 0x09,
+                'B' => 0x0B,
+                'Q' => 0x0C,
+                'W' => 0x0D,
+                'E' => 0x0E,
+                'R' => 0x0F,
+                'Y' => 0x10,
+                'T' => 0x11,
+                '1' => 0x12,
+                '2' => 0x13,
+                '3' => 0x14,
+                '4' => 0x15,
+                '6' => 0x16,
+                '5' => 0x17,
+                '9' => 0x19,
+                '7' => 0x1A,
+                '8' => 0x1C,
+                '0' => 0x1D,
+                'O' => 0x1F,
+                'U' => 0x20,
+                'I' => 0x22,
+                'P' => 0x23,
+                'L' => 0x25,
+                'J' => 0x26,
+                'K' => 0x28,
+                'N' => 0x2D,
+                'M' => 0x2E,
+                _ => return None,
+            },
+            Key::Function(number) => match number {
+                1 => 0x7A,
+                2 => 0x78,
+                3 => 0x63,
+                4 => 0x76,
+                5 => 0x60,
+                6 => 0x61,
+                7 => 0x62,
+                8 => 0x64,
+                9 => 0x65,
+                10 => 0x6D,
+                11 => 0x67,
+                _ => return None,
+            },
+        };
+        Some((modifiers, keycode))
+    }
 }
 
 #[cfg(test)]
@@ -136,6 +204,42 @@ mod tests {
     }
 
     #[test]
+    fn parses_macos_cmd_command_meta_and_maps_carbon_bindings() {
+        let cmd = Shortcut::parse("Cmd+Shift+V").unwrap();
+        assert!(cmd.meta && cmd.shift && !cmd.ctrl && !cmd.alt);
+        assert_eq!(cmd, Shortcut::parse("Command+Shift+V").unwrap());
+        assert_eq!(cmd, Shortcut::parse("Meta+Shift+V").unwrap());
+        assert_eq!(
+            cmd.macos_carbon_binding(),
+            Some(((1 << 8) | (1 << 9), 0x09))
+        );
+        assert_eq!(
+            Shortcut::parse("Ctrl+Alt+O")
+                .unwrap()
+                .macos_carbon_binding(),
+            Some(((1 << 12) | (1 << 11), 0x1F))
+        );
+        assert_eq!(
+            Shortcut::parse("Alt+5").unwrap().macos_carbon_binding(),
+            Some((1 << 11, 0x17))
+        );
+        assert_eq!(
+            Shortcut::parse("Shift+F11").unwrap().macos_carbon_binding(),
+            Some((1 << 9, 0x67))
+        );
+        assert_eq!(
+            Shortcut::parse("Cmd+F1").unwrap().macos_carbon_binding(),
+            Some((1 << 8, 0x7A))
+        );
+        assert_eq!(
+            Shortcut::parse("Ctrl+Alt+L")
+                .unwrap()
+                .macos_carbon_binding(),
+            Some(((1 << 12) | (1 << 11), 0x25))
+        );
+    }
+
+    #[test]
     fn rejects_incomplete_reserved_or_ambiguous_shortcuts() {
         for value in [
             "",
@@ -144,6 +248,7 @@ mod tests {
             "Ctrl+Alt",
             "Ctrl+O+P",
             "Ctrl+Ctrl+O",
+            "Cmd+Meta+O",
             "Ctrl+F12",
             "Win+O",
             "Ctrl+Space",

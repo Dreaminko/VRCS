@@ -1,7 +1,9 @@
 mod runtime;
 mod status;
+#[cfg(any(windows, target_os = "macos"))]
+use crate::desktop_capture::hotkey;
 #[cfg(windows)]
-use crate::desktop_capture::{hotkey, selection_window};
+use crate::desktop_capture::selection_window;
 
 pub use runtime::Manager;
 use status::DesktopOcrStatus;

@@ -1,15 +1,15 @@
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::sync::{
     Mutex,
     atomic::{AtomicBool, Ordering},
 };
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use tauri::{Emitter, Manager};
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use crate::desktop_capture::hotkey::{Action, Hotkey};
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Default)]
 pub struct State {
     hotkey: Mutex<Option<Hotkey>>,
@@ -21,7 +21,7 @@ pub fn configure_compact_lock(
     window: tauri::WebviewWindow,
     shortcut: Option<String>,
 ) -> Result<(), String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         if window.label() != "main" {
             return Err("Unsupported compact subtitle window".into());
@@ -47,16 +47,16 @@ pub fn configure_compact_lock(
         }
         Ok(())
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (window, shortcut);
-        Err("Compact subtitle locking requires Windows".into())
+        Err("Compact subtitle locking is unavailable on this platform".into())
     }
 }
 
 #[tauri::command]
 pub fn set_compact_lock(window: tauri::WebviewWindow, locked: bool) -> Result<(), String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         if window.label() != "main" {
             return Err("Unsupported compact subtitle window".into());
@@ -89,26 +89,26 @@ pub fn set_compact_lock(window: tauri::WebviewWindow, locked: bool) -> Result<()
             }
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = (window, locked);
-        Err("Compact subtitle locking requires Windows".into())
+        Err("Compact subtitle locking is unavailable on this platform".into())
     }
 }
 
 pub fn is_locked(window: &tauri::WebviewWindow) -> bool {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         window.label() == "main" && window.state::<State>().locked.load(Ordering::Acquire)
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = window;
         false
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn toggle(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
@@ -137,7 +137,7 @@ pub fn toggle(app: &tauri::AppHandle) {
 }
 
 pub fn reset(app: &tauri::AppHandle) {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         let Some(state) = app.try_state::<State>() else {
             return;
@@ -154,10 +154,42 @@ pub fn reset(app: &tauri::AppHandle) {
         }
         hotkey.take();
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = app;
     }
+}
+
+#[cfg(target_os = "macos")]
+fn apply(window: &tauri::WebviewWindow, locked: bool) -> Result<(), String> {
+    window
+        .set_focusable(!locked)
+        .map_err(|error| error.to_string())?;
+    if let Err(error) = window.set_ignore_cursor_events(locked) {
+        let _ = window.set_focusable(locked);
+        return Err(error.to_string());
+    }
+    if locked {
+        let window_for_task = window.clone();
+        crate::run_on_main_thread_sync(window.app_handle(), move |_mtm| {
+            use objc2_app_kit::NSWindow;
+
+            let ptr = window_for_task
+                .ns_window()
+                .map_err(|error| error.to_string())?;
+            if ptr.is_null() {
+                return Err("macOS NSWindow handle is null".into());
+            }
+            // SAFETY: Executed on the AppKit main thread for a live Tauri NSWindow.
+            let ns_window = unsafe { &*ptr.cast::<NSWindow>() };
+            if ns_window.isKeyWindow() {
+                ns_window.resignKeyWindow();
+            }
+            ns_window.orderFrontRegardless();
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
