@@ -27,7 +27,7 @@
 - **Windows（`x64`）**：[GitHub Releases](https://github.com/Dreaminko/VRCS/releases) から `VRCS-<version>-windows-x64.exe` をダウンロードします。Windows 10 / 11 と [Microsoft Visual C++ v14 Redistributable（x64）](https://aka.ms/vs/17/release/vc_redist.x64.exe) が必要です。
 - **Linux（`x86_64`）**：[GitHub Releases](https://github.com/Dreaminko/VRCS/releases) から `.deb`、`.rpm`、または `AppImage` を入手するか、AUR から [`vrcs-bin`](https://aur.archlinux.org/packages/vrcs-bin)（`yay -S vrcs-bin` / `paru -S vrcs-bin`）をインストールします。PipeWire と Secret Service、GPU アクセラレーションにはシステムの Vulkan ローダーとドライバーが必要です。
 - **macOS（`Apple Silicon / arm64`、macOS 14.2+）**：[GitHub Releases](https://github.com/Dreaminko/VRCS/releases) から `VRCS-<version>-macos-arm64.dmg` をダウンロードします。[Obelisk FX](https://github.com/SpecialOperations/Obelisk) との連携（VRChat プロセス音声・ログ追跡・OSC・フルスクリーン重畳字幕）に対応しています。このビルドは **ad-hoc 署名**（Apple Developer ID による公証なし）のため、まず `VRCS.app` を `/Applications` にドラッグして移動し（DMG から直接起動しないでください）、初回起動前にターミナルで `xattr -cr /Applications/VRCS.app` を実行するか、初回ブロック後に「システム設定 → プライバシーとセキュリティ → このまま開く」を選択してください。上書き更新後は、キーチェーンやプライバシー権限（マイク・画面収録とシステムオーディオ録音・ローカルネットワーク）の再承認を求められる場合があります。
-- **アップデート**：Windows と AppImage はアプリ内アップデートに対応し、設定から Nightly 版を受け取ることもできます。`.deb`、`.rpm`、AUR（`vrcs-bin`）はパッケージマネージャーから更新し、macOS ad-hoc `.dmg` 版は新しい `.dmg` を手動でダウンロードして置き換えてください。
+- **アップデート**：Windows、Linux AppImage、および macOS の `/Applications/VRCS.app` インストールは署名済みアプリ内アップデートに対応しています（設定から有効にできる Nightly 版は Windows のみ対応）。`.deb`、`.rpm`、AUR（`vrcs-bin`）はパッケージマネージャーから更新し、macOS の DMG や読み取り専用インストールは手動で更新してください。
 
 ## 主な機能
 

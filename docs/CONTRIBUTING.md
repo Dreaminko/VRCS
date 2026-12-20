@@ -218,7 +218,7 @@ npm ci
 npm run dev
 ```
 
-### macOS packaging (ad-hoc signed DMG)
+### macOS packaging (ad-hoc signed DMG and updater archive)
 
 Release and preview builds do not require an Apple Developer ID certificate or notarization Secrets:
 
@@ -228,8 +228,9 @@ node scripts/build-macos-release.mjs
 ```
 
 - `build-macos-release.mjs` builds `VRCS.app`, verifies Mach-O `arm64` architecture, `Info.plist` usage descriptions / Bonjour `_oscjson._tcp`, and bundled notices, applies ad-hoc signing (`codesign --force --deep --sign - --entitlements packaging/macos/Entitlements.plist`), creates a compressed `.dmg` via `hdiutil`, mounts it read-only, and runs `--release-self-test`.
-- Pass `--require-signed` with `APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`, and `APPLE_API_ISSUER` to enable Developer ID Hardened Runtime signing and notarization in the future.
-- **First-launch self-authorization**: Drag `VRCS.app` to `/Applications` (never run directly from the DMG), then run `xattr -cr /Applications/VRCS.app` or use **System Settings → Privacy & Security → Open Anyway**. Replacing an ad-hoc build during manual upgrades may require re-approving Keychain and TCC privacy permissions once.
+- Non-preview release builds also package `VRCS-<version>-macos-arm64.app.tar.gz` (and its `.sig` signature when updater signing keys are configured) alongside the `.dmg`, enabling signed in-app updates for `/Applications/VRCS.app` installs (preview, DMG, and read-only installs update manually).
+- Supported CLI flags: `--preview` (debug preview DMG), `--require-updater-signed` (requires `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_UPDATER_PUBLIC_KEY` to sign `.app.tar.gz`), `--skip-frontend-build` (reuses an existing `apps/desktop/dist/index.html`), `--skip-self-test` (skips running `--release-self-test` against the mounted DMG), and `--require-signed` (with `APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`, and `APPLE_API_ISSUER` to enable Developer ID Hardened Runtime signing and notarization in the future).
+- **First-launch self-authorization**: Drag `VRCS.app` to `/Applications` (never run directly from the DMG), then run `xattr -cr /Applications/VRCS.app` or use **System Settings → Privacy & Security → Open Anyway**. Upgrading an ad-hoc build may require re-approving Keychain and TCC privacy permissions once.
 
 ## Running checks and tests
 
@@ -385,8 +386,8 @@ Trigger the **Preview** workflow manually from GitHub Actions on any branch and 
 ### Release workflow (`.github/workflows/release.yml`)
 
 - **Same-commit CI reuse**: Release tags (`X.Y.Z`) reuse the latest `main` CI run for the exact commit only if it completed successfully with every required job passing. Partial, failed, cancelled, or missing CI records trigger a full `ci.yml` validation run before packaging starts.
-- **Packaging and verification**: Builds signed Windows `x64`, Linux `x86_64` (`.deb`, `.rpm`, signed `AppImage`), and ad-hoc signed macOS `arm64` (`.dmg`, no Apple Secrets required) artifacts. Linux packages undergo container install checks (`scripts/verify-linux-package.sh`) on Ubuntu 24.04, Fedora, and openSUSE Tumbleweed.
-- **Draft publication**: The `publish` job verifies every package, architecture, checksum, and updater signature (Windows/AppImage only) before generating `latest.json` and uploading assets to a **draft** GitHub release (refusing to modify an already-published release).
+- **Packaging and verification**: Builds signed Windows `x64`, Linux `x86_64` (`.deb`, `.rpm`, signed `AppImage`), and ad-hoc signed macOS `arm64` (`.dmg` plus signed `.app.tar.gz` updater archive, no Apple Secrets required) artifacts. Linux packages undergo container install checks (`scripts/verify-linux-package.sh`) on Ubuntu 24.04, Fedora, and openSUSE Tumbleweed.
+- **Draft publication**: The `publish` job verifies every package, architecture, checksum, and updater signature before generating `latest.json` (covering Windows, AppImage, and `macos-aarch64-standard`) and uploading assets to a **draft** GitHub release (refusing to modify an already-published release).
 - **Cache warming**: Relevant dependency/packaging pushes to `main` warm the Windows, Linux, and macOS release Rust caches when no exact cache hit exists, without signing or publishing.
 
 ### Nightly releases (`.github/workflows/nightly.yml`)
