@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::{Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -164,6 +164,7 @@ fn default_registry_version() -> u32 {
 
 pub struct CustomLocalModels {
     registry_path: PathBuf,
+    write_lock: Mutex<()>,
     records: RwLock<Vec<CustomLocalModelRecord>>,
 }
 
@@ -194,8 +195,16 @@ impl CustomLocalModels {
         };
         Ok(Self {
             registry_path,
+            write_lock: Mutex::new(()),
             records: RwLock::new(records),
         })
+    }
+
+    fn snapshot_records(&self) -> Vec<CustomLocalModelRecord> {
+        self.records
+            .read()
+            .expect("custom local models lock")
+            .clone()
     }
 
     pub fn inspect(
@@ -206,12 +215,18 @@ impl CustomLocalModels {
     }
 
     pub fn list(&self) -> Vec<CustomLocalModelView> {
+        self.snapshot_records()
+            .into_iter()
+            .map(record_to_view)
+            .collect()
+    }
+
+    pub fn model_ids(&self) -> Vec<String> {
         self.records
             .read()
             .expect("custom local models lock")
             .iter()
-            .cloned()
-            .map(record_to_view)
+            .map(|record| record.id.clone())
             .collect()
     }
 
@@ -224,11 +239,7 @@ impl CustomLocalModels {
     }
 
     pub fn has_ready(&self) -> bool {
-        self.records
-            .read()
-            .expect("custom local models lock")
-            .iter()
-            .any(record_files_ready)
+        self.snapshot_records().iter().any(record_files_ready)
     }
 
     pub fn get(&self, id: &str) -> Option<CustomLocalModelRecord> {
@@ -263,24 +274,30 @@ impl CustomLocalModels {
         let capabilities =
             normalize_capabilities(input.capabilities, inspected.mmproj_path.is_some())?;
 
-        let mut records = self.records.write().expect("custom local models lock");
-        let id = unique_model_id(&name, &records);
-        let record = CustomLocalModelRecord {
-            id,
-            name,
-            model_path: inspected.model_path,
-            shard_files: inspected.shard_files,
-            mmproj_path: inspected.mmproj_path,
-            total_bytes: inspected.total_bytes,
-            metadata: inspected.metadata,
-            capabilities,
-            options,
-            imported_at: crate::models::now_iso8601(),
+        let record = {
+            let _write_guard = self
+                .write_lock
+                .lock()
+                .expect("custom local models write lock");
+            let mut updated = self.snapshot_records();
+            let id = unique_model_id(&name, &updated);
+            let record = CustomLocalModelRecord {
+                id,
+                name,
+                model_path: inspected.model_path,
+                shard_files: inspected.shard_files,
+                mmproj_path: inspected.mmproj_path,
+                total_bytes: inspected.total_bytes,
+                metadata: inspected.metadata,
+                capabilities,
+                options,
+                imported_at: crate::models::now_iso8601(),
+            };
+            updated.push(record.clone());
+            save_registry(&self.registry_path, &updated)?;
+            *self.records.write().expect("custom local models lock") = updated;
+            record
         };
-        let mut updated = records.clone();
-        updated.push(record.clone());
-        save_registry(&self.registry_path, &updated)?;
-        *records = updated;
         Ok(record_to_view(record))
     }
 
@@ -289,89 +306,112 @@ impl CustomLocalModels {
         id: &str,
         patch: UpdateLocalModelInput,
     ) -> Result<CustomLocalModelView, String> {
-        let mut records = self.records.write().expect("custom local models lock");
-        let index = records
-            .iter()
-            .position(|record| record.id == id)
-            .ok_or_else(|| format!("Unknown custom local model: {id}"))?;
-        let mut next = records[index].clone();
+        self.update_with(id, patch, Self::inspect, save_registry)
+    }
 
-        let next_model_path = match patch.model_path.as_deref() {
-            Some(raw) => trimmed_path(raw, "Model path must not be empty")?,
-            None => next.model_path.clone(),
-        };
-        let next_mmproj_path = match &patch.mmproj_path {
-            Some(Some(raw)) => {
-                let trimmed = raw.trim();
-                if trimmed.is_empty() {
-                    None
-                } else {
-                    Some(PathBuf::from(trimmed))
-                }
-            }
-            Some(None) => None,
-            None => next.mmproj_path.clone(),
-        };
-        let paths_changed = patch.model_path.is_some() || patch.mmproj_path.is_some();
-        if paths_changed {
-            let inspected = Self::inspect(&next_model_path, next_mmproj_path.as_deref())?;
-            next.model_path = inspected.model_path;
-            next.shard_files = inspected.shard_files;
-            next.mmproj_path = inspected.mmproj_path;
-            next.total_bytes = inspected.total_bytes;
-            next.metadata = inspected.metadata;
-        }
-        if let Some(raw_name) = patch.name.as_deref() {
-            next.name = normalize_name(Some(raw_name), &next.name)?;
-        }
-        if let Some(options) = patch.options {
-            options.validate()?;
-            next.options = options;
-        }
-        if let Some(capabilities) = patch.capabilities {
-            next.capabilities =
-                normalize_capabilities(Some(capabilities), next.mmproj_path.is_some())?;
-        } else if next.mmproj_path.is_none() {
-            next.capabilities
-                .retain(|cap| cap != CAPABILITY_IMAGE_UNDERSTANDING);
-            if next.capabilities.is_empty() {
-                next.capabilities.push(CAPABILITY_TEXT_GENERATION.into());
-            }
-        } else if patch.mmproj_path.is_some()
-            && next.mmproj_path.is_some()
-            && !next
-                .capabilities
+    fn update_with<FInspect, FSave>(
+        &self,
+        id: &str,
+        patch: UpdateLocalModelInput,
+        inspect_fn: FInspect,
+        save_fn: FSave,
+    ) -> Result<CustomLocalModelView, String>
+    where
+        FInspect: FnOnce(&Path, Option<&Path>) -> Result<GgufInspection, String>,
+        FSave: FnOnce(&Path, &[CustomLocalModelRecord]) -> Result<(), String>,
+    {
+        let next = {
+            let _write_guard = self
+                .write_lock
+                .lock()
+                .expect("custom local models write lock");
+            let mut updated = self.snapshot_records();
+            let index = updated
                 .iter()
-                .any(|cap| cap == CAPABILITY_IMAGE_UNDERSTANDING)
-        {
-            next.capabilities
-                .push(CAPABILITY_IMAGE_UNDERSTANDING.into());
-        }
+                .position(|record| record.id == id)
+                .ok_or_else(|| format!("Unknown custom local model: {id}"))?;
+            let mut next = updated[index].clone();
 
-        let mut updated = records.clone();
-        updated[index] = next.clone();
-        save_registry(&self.registry_path, &updated)?;
-        *records = updated;
+            let next_model_path = match patch.model_path.as_deref() {
+                Some(raw) => trimmed_path(raw, "Model path must not be empty")?,
+                None => next.model_path.clone(),
+            };
+            let next_mmproj_path = match &patch.mmproj_path {
+                Some(Some(raw)) => {
+                    let trimmed = raw.trim();
+                    if trimmed.is_empty() {
+                        None
+                    } else {
+                        Some(PathBuf::from(trimmed))
+                    }
+                }
+                Some(None) => None,
+                None => next.mmproj_path.clone(),
+            };
+            let paths_changed = patch.model_path.is_some() || patch.mmproj_path.is_some();
+            if paths_changed {
+                let inspected = inspect_fn(&next_model_path, next_mmproj_path.as_deref())?;
+                next.model_path = inspected.model_path;
+                next.shard_files = inspected.shard_files;
+                next.mmproj_path = inspected.mmproj_path;
+                next.total_bytes = inspected.total_bytes;
+                next.metadata = inspected.metadata;
+            }
+            if let Some(raw_name) = patch.name.as_deref() {
+                next.name = normalize_name(Some(raw_name), &next.name)?;
+            }
+            if let Some(options) = patch.options {
+                options.validate()?;
+                next.options = options;
+            }
+            if let Some(capabilities) = patch.capabilities {
+                next.capabilities =
+                    normalize_capabilities(Some(capabilities), next.mmproj_path.is_some())?;
+            } else if next.mmproj_path.is_none() {
+                next.capabilities
+                    .retain(|cap| cap != CAPABILITY_IMAGE_UNDERSTANDING);
+                if next.capabilities.is_empty() {
+                    next.capabilities.push(CAPABILITY_TEXT_GENERATION.into());
+                }
+            } else if patch.mmproj_path.is_some()
+                && next.mmproj_path.is_some()
+                && !next
+                    .capabilities
+                    .iter()
+                    .any(|cap| cap == CAPABILITY_IMAGE_UNDERSTANDING)
+            {
+                next.capabilities
+                    .push(CAPABILITY_IMAGE_UNDERSTANDING.into());
+            }
+
+            updated[index] = next.clone();
+            save_fn(&self.registry_path, &updated)?;
+            *self.records.write().expect("custom local models lock") = updated;
+            next
+        };
         Ok(record_to_view(next))
     }
 
     /// Removes the registry entry only. Never deletes files referenced on disk.
     pub fn delete(&self, id: &str) -> Result<bool, String> {
-        let mut records = self.records.write().expect("custom local models lock");
-        let Some(index) = records.iter().position(|record| record.id == id) else {
+        let _write_guard = self
+            .write_lock
+            .lock()
+            .expect("custom local models write lock");
+        let mut updated = self.snapshot_records();
+        let Some(index) = updated.iter().position(|record| record.id == id) else {
             return Ok(false);
         };
-        let mut updated = records.clone();
         updated.remove(index);
         save_registry(&self.registry_path, &updated)?;
-        *records = updated;
+        *self.records.write().expect("custom local models lock") = updated;
         Ok(true)
     }
 
     pub fn model_catalog(&self) -> ModelCatalog {
-        let records = self.records.read().expect("custom local models lock");
+        let records = self.snapshot_records();
         let mut catalog = ModelCatalog::default();
-        for record in records.iter() {
+        for record in &records {
             catalog.models.push(record.id.clone());
             let mut details = ModelDetails::default();
             let supports_vision = record.mmproj_path.is_some()
@@ -643,5 +683,215 @@ mod tests {
         assert_eq!(listed[0].status, "missing");
         assert!(!store.has_ready());
         assert!(store.get(&view.record.id).is_some());
+        assert_eq!(store.model_ids(), vec![view.record.id.clone()]);
+        let catalog = store.model_catalog();
+        assert_eq!(catalog.models, vec![view.record.id.clone()]);
+        assert_eq!(
+            catalog.model_details[&view.record.id].status.as_deref(),
+            Some("missing")
+        );
+    }
+
+    #[test]
+    fn concurrent_reads_do_not_block_during_update_inspect_and_save() {
+        use std::sync::{Arc, Barrier};
+
+        let dir = tempfile::tempdir().unwrap();
+        let model_a = dir.path().join("a.gguf");
+        let model_b = dir.path().join("b.gguf");
+        write_test_gguf(&model_a, "qwen3", "Model A");
+        write_test_gguf(&model_b, "qwen3", "Model B");
+        let registry_path = dir.path().join("custom-local-models.json");
+
+        let store = Arc::new(CustomLocalModels::load(registry_path).unwrap());
+        let imported = store
+            .import(ImportLocalModelInput {
+                model_path: model_a.to_string_lossy().into_owned(),
+                mmproj_path: None,
+                name: None,
+                capabilities: None,
+                options: None,
+            })
+            .unwrap();
+        let id = imported.record.id.clone();
+
+        let inspect_entered = Arc::new(Barrier::new(2));
+        let inspect_release = Arc::new(Barrier::new(2));
+        let save_entered = Arc::new(Barrier::new(2));
+        let save_release = Arc::new(Barrier::new(2));
+
+        let writer_store = Arc::clone(&store);
+        let writer_id = id.clone();
+        let model_b_str = model_b.to_string_lossy().into_owned();
+        let w_inspect_entered = Arc::clone(&inspect_entered);
+        let w_inspect_release = Arc::clone(&inspect_release);
+        let w_save_entered = Arc::clone(&save_entered);
+        let w_save_release = Arc::clone(&save_release);
+
+        let writer = std::thread::spawn(move || {
+            writer_store
+                .update_with(
+                    &writer_id,
+                    UpdateLocalModelInput {
+                        name: Some("Model B Updated".into()),
+                        model_path: Some(model_b_str),
+                        ..Default::default()
+                    },
+                    move |model_path, mmproj_path| {
+                        w_inspect_entered.wait();
+                        let inspected = CustomLocalModels::inspect(model_path, mmproj_path);
+                        w_inspect_release.wait();
+                        inspected
+                    },
+                    move |path, records| {
+                        w_save_entered.wait();
+                        let result = save_registry(path, records);
+                        w_save_release.wait();
+                        result
+                    },
+                )
+                .unwrap()
+        });
+
+        // While update is paused inside inspect, concurrent reads must not block.
+        inspect_entered.wait();
+        assert_eq!(store.get(&id).unwrap().name, "Model A");
+        assert_eq!(store.model_ids(), vec![id.clone()]);
+        assert_eq!(store.model_catalog().models, vec![id.clone()]);
+        inspect_release.wait();
+
+        // While update is paused inside save_registry, concurrent reads must not block.
+        save_entered.wait();
+        assert_eq!(store.get(&id).unwrap().name, "Model A");
+        assert_eq!(store.model_ids(), vec![id.clone()]);
+        save_release.wait();
+
+        let updated = writer.join().unwrap();
+        assert_eq!(updated.record.name, "Model B Updated");
+        assert_eq!(store.get(&id).unwrap().name, "Model B Updated");
+    }
+
+    #[test]
+    fn concurrent_updates_are_serialized_without_lost_writes() {
+        use std::sync::{Arc, Barrier};
+
+        let dir = tempfile::tempdir().unwrap();
+        let model_a = dir.path().join("a.gguf");
+        let model_b = dir.path().join("b.gguf");
+        write_test_gguf(&model_a, "qwen3", "Model A");
+        write_test_gguf(&model_b, "qwen3", "Model B");
+        let registry_path = dir.path().join("custom-local-models.json");
+
+        let store = Arc::new(CustomLocalModels::load(registry_path.clone()).unwrap());
+        let first = store
+            .import(ImportLocalModelInput {
+                model_path: model_a.to_string_lossy().into_owned(),
+                mmproj_path: None,
+                name: None,
+                capabilities: None,
+                options: None,
+            })
+            .unwrap();
+        let second = store
+            .import(ImportLocalModelInput {
+                model_path: model_b.to_string_lossy().into_owned(),
+                mmproj_path: None,
+                name: None,
+                capabilities: None,
+                options: None,
+            })
+            .unwrap();
+
+        let save_entered = Arc::new(Barrier::new(2));
+        let save_release = Arc::new(Barrier::new(2));
+
+        let s1 = Arc::clone(&store);
+        let id1 = first.record.id.clone();
+        let entered1 = Arc::clone(&save_entered);
+        let release1 = Arc::clone(&save_release);
+        let t1 = std::thread::spawn(move || {
+            s1.update_with(
+                &id1,
+                UpdateLocalModelInput {
+                    name: Some("Model A Renamed".into()),
+                    ..Default::default()
+                },
+                CustomLocalModels::inspect,
+                move |path, records| {
+                    entered1.wait();
+                    let result = save_registry(path, records);
+                    release1.wait();
+                    result
+                },
+            )
+            .unwrap()
+        });
+
+        save_entered.wait();
+        let s2 = Arc::clone(&store);
+        let id2 = second.record.id.clone();
+        let t2 = std::thread::spawn(move || {
+            s2.update(
+                &id2,
+                UpdateLocalModelInput {
+                    name: Some("Model B Renamed".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+        });
+        save_release.wait();
+
+        t1.join().unwrap();
+        t2.join().unwrap();
+
+        assert_eq!(store.get(&first.record.id).unwrap().name, "Model A Renamed");
+        assert_eq!(
+            store.get(&second.record.id).unwrap().name,
+            "Model B Renamed"
+        );
+        let reloaded = CustomLocalModels::load(registry_path).unwrap();
+        assert_eq!(
+            reloaded.get(&first.record.id).unwrap().name,
+            "Model A Renamed"
+        );
+        assert_eq!(
+            reloaded.get(&second.record.id).unwrap().name,
+            "Model B Renamed"
+        );
+    }
+
+    #[test]
+    fn failed_save_registry_leaves_in_memory_records_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let model = dir.path().join("qwen3.gguf");
+        write_test_gguf(&model, "qwen3", "Original Name");
+        let store = CustomLocalModels::load(dir.path().join("custom-local-models.json")).unwrap();
+        let imported = store
+            .import(ImportLocalModelInput {
+                model_path: model.to_string_lossy().into_owned(),
+                mmproj_path: None,
+                name: None,
+                capabilities: None,
+                options: None,
+            })
+            .unwrap();
+
+        let err = store
+            .update_with(
+                &imported.record.id,
+                UpdateLocalModelInput {
+                    name: Some("Should Not Commit".into()),
+                    ..Default::default()
+                },
+                CustomLocalModels::inspect,
+                |_, _| Err("simulated disk error".into()),
+            )
+            .unwrap_err();
+        assert_eq!(err, "simulated disk error");
+        assert_eq!(
+            store.get(&imported.record.id).unwrap().name,
+            "Original Name"
+        );
     }
 }

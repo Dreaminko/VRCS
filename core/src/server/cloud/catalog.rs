@@ -261,7 +261,17 @@ pub(super) async fn service_models(
     query: ModelCatalogQuery,
 ) -> ApiResult<Json<Value>> {
     if profile.provider == providers::LOCAL_LLAMA_PROVIDER {
-        let mut catalog = json!(state.content.local_llama_models.model_catalog());
+        let models = std::sync::Arc::clone(&state.content.local_llama_models);
+        let catalog_data = tokio::task::spawn_blocking(move || models.model_catalog())
+            .await
+            .map_err(|error| {
+                api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "local_llama.internal_error",
+                    error.to_string(),
+                )
+            })?;
+        let mut catalog = json!(catalog_data);
         catalog["updated_at"] = json!(chrono::Utc::now().timestamp());
         return Ok(Json(catalog));
     }
