@@ -40,7 +40,7 @@ import { contentLanguageTag } from "../app/ui-language";
 import { useTimeFormat } from "../app/useTimeFormat";
 import type { ConversationSummary } from "../conversations/conversations";
 import type { DictionaryEntry } from "../dictionary/types";
-import type { LearningItem } from "../learning/types";
+import type { LearningItemSummary } from "../learning/types";
 import type { SettingsCategory } from "../settings/settings-types";
 import type { ApiSettingsTab } from "../settings/sections/ApiSettingsSection";
 import type { FeatureSettings } from "../settings/types";
@@ -116,7 +116,7 @@ export function GlobalSearch({
   openSearchRef?: RefObject<((options?: GlobalSearchOpenOptions) => void) | null>;
   onSelectConversation: (conversationId: string) => void;
   onSelectSubtitle: (conversationId: string, subtitleId: number) => void;
-  onSelectLearningItem: (itemId: number, item?: LearningItem) => void;
+  onSelectLearningItem: (itemId: number) => void;
   onSelectSettings: (category: SettingsCategory, apiTab?: ApiSettingsTab, highlightText?: string) => void;
   onQuickAction: (action: QuickActionId) => void;
   onCollectDictionaryEntry?: (entry: DictionaryEntry) => Promise<void>;
@@ -349,14 +349,14 @@ export function GlobalSearch({
     search.closeSearch(true);
   }, [conversationMap, onSelectSubtitle, pushRecent, search.closeSearch, t]);
 
-  const activateLearning = useCallback((item: LearningItem) => {
+  const activateLearning = useCallback((item: LearningItemSummary) => {
     pushRecent({
       key: `learn:${item.id}`,
       kind: "learning",
       learningId: item.id,
       title: item.selected_text || item.working_text,
     });
-    onSelectLearningItem(item.id, item);
+    onSelectLearningItem(item.id);
     search.closeSearch(true);
   }, [onSelectLearningItem, pushRecent, search.closeSearch]);
 
@@ -941,7 +941,7 @@ export function GlobalSearch({
                 ) : (
                   visibleLearning.map((item) => {
                     const title = item.selected_text || item.working_text;
-                    const preview = item.source_translation || item.analysis?.summary || "";
+                    const preview = item.source_translation || item.analysis_summary || "";
                     return (
                       <button
                         key={item.id}

@@ -229,3 +229,36 @@ test("orients bilingual subtitle capture toward the learning language while keep
   assert.equal(unflipped?.source_translation, "Figure out how to do it.");
   assert.equal(unflipped?.source_translation_language, "en");
 });
+
+test("projects a full LearningItem into a LearningItemSummary without heavy blobs", async () => {
+  const { learningItemToSummary } = await import("../src/learning/learning.ts");
+  const full = item(12, "card_draft", "2026-01-05T00:00:00Z", "猫が魚を食べる");
+  full.analysis = {
+    task_type: "sentence_analysis",
+    summary: "Simple transitive sentence",
+    segments: [],
+    grammar_points: [],
+    uncertainties: [],
+    examples: [],
+    confidence: "high",
+    provider: "openai",
+    model: "gpt-4o-mini",
+    prompt_version: "v1",
+  };
+  full.draft = {
+    card_type: "sentence",
+    term: "猫が魚を食べる",
+    definition: "The cat eats fish.",
+    context: "猫が魚を食べる",
+  };
+
+  const summary = learningItemToSummary(full);
+  assert.equal(summary.id, 12);
+  assert.equal(summary.analysis_summary, "Simple transitive sentence");
+  assert.equal(summary.has_analysis, true);
+  assert.equal(summary.has_draft, true);
+  assert.equal("analysis" in summary, false);
+  assert.equal("draft" in summary, false);
+  assert.equal("dictionary_entries" in summary, false);
+  assert.equal("source_subtitle_ids" in summary, false);
+});

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { build } from "esbuild";
-import type { LearningItem } from "../src/learning/types.ts";
+import type { LearningItem, LearningItemSummary } from "../src/learning/types.ts";
 import type { learningApi } from "../src/learning/api.ts";
 
 // Exercise hook state and deferred requests without a browser or extra dependencies.
@@ -80,6 +80,16 @@ async function inboxHarness(api: Partial<typeof learningApi>) {
   return { flush, get current() { return current; } };
 }
 
+function summary(id: number, status: LearningItem["status"] = "collected"): LearningItemSummary {
+  return {
+    id, kind: "sentence", status, source_text: "Text", working_text: "Text", selected_text: null,
+    source_translation: null, source_language: "en",
+    analysis_summary: null, has_analysis: false, has_draft: false,
+    analysis_stale: false, draft_stale: false,
+    anki_note_id: null, anki_sync_pending: false, created_at: "", updated_at: "",
+  };
+}
+
 function item(id: number, status: LearningItem["status"] = "collected"): LearningItem {
   return {
     id, kind: "sentence", status, source_text: "Text", working_text: "Text", selected_text: null,
@@ -98,7 +108,7 @@ function deferred<T>() {
 test("a delayed item action preserves the user's current selection", async () => {
   const analysis = deferred<LearningItem>();
   const inbox = await inboxHarness({
-    async learningItems() { return [item(2), item(1)]; },
+    async learningItems() { return [summary(2), summary(1)]; },
     analyzeLearningItemStream() { return analysis.promise; },
   });
   inbox.flush();
@@ -125,7 +135,7 @@ test("a delayed item action preserves the user's current selection", async () =>
 test("a delayed action uses the current status filter", async () => {
   const analysis = deferred<LearningItem>();
   const inbox = await inboxHarness({
-    async learningItems(options) { return options?.status === "archived" ? [item(2, "archived")] : [item(1)]; },
+    async learningItems(options) { return options?.status === "archived" ? [summary(2, "archived")] : [summary(1)]; },
     analyzeLearningItemStream() { return analysis.promise; },
   });
   inbox.flush();
@@ -147,13 +157,13 @@ test("a delayed action uses the current status filter", async () => {
 });
 
 test("changing the filter invalidates a pending page immediately", async () => {
-  const page = deferred<LearningItem[]>();
+  const page = deferred<LearningItemSummary[]>();
   const inbox = await inboxHarness({ learningItems() { return page.promise; } });
   inbox.flush();
   const pending = inbox.current.reload();
   inbox.current.setStatusFilter("archived");
   inbox.flush();
-  page.resolve([item(1)]);
+  page.resolve([summary(1)]);
   await pending;
   inbox.flush();
   assert.deepEqual(inbox.current.items, []);
@@ -165,8 +175,8 @@ test("opening an old item does not move the server page cursor", async () => {
     async learningItems(options) {
       cursors.push(options?.beforeId);
       return cursors.length === 1
-        ? Array.from({ length: 50 }, (_, index) => item(100 - index))
-        : Array.from({ length: 49 }, (_, index) => item(50 - index));
+        ? Array.from({ length: 50 }, (_, index) => summary(100 - index))
+        : Array.from({ length: 49 }, (_, index) => summary(50 - index));
     },
   });
   inbox.flush();
@@ -184,12 +194,13 @@ test("opening an old item does not move the server page cursor", async () => {
 });
 
 test("opening a specific item after resetting the filter keeps it selected while loading", async () => {
-  const page = deferred<LearningItem[]>();
+  const page = deferred<LearningItemSummary[]>();
   const inbox = await inboxHarness({
     async learningItems() { return page.promise; },
+    async learningItem(id) { return item(id); },
   });
   inbox.flush(true);
-  page.resolve([item(10, "exported")]);
+  page.resolve([summary(10, "exported")]);
   await Promise.resolve();
   inbox.flush(true);
   inbox.current.setStatusFilter("exported");
@@ -198,7 +209,7 @@ test("opening a specific item after resetting the filter keeps it selected while
   inbox.current.setSelectedId(42);
   inbox.flush(true);
   assert.equal(inbox.current.selectedId, 42);
-  page.resolve([item(50), item(42)]);
+  page.resolve([summary(50), summary(42)]);
   await Promise.resolve();
   inbox.flush(true);
   assert.equal(inbox.current.selectedId, 42);
@@ -209,7 +220,10 @@ test("leaving the page preserves cached items while canceling analysis clears bu
   const inbox = await inboxHarness({
     async learningItems() {
       loads += 1;
-      return [item(7)];
+      return [summary(7)];
+    },
+    async learningItem(id) {
+      return item(id);
     },
     analyzeLearningItemStream(_id, _input, _callbacks, signal) {
       return new Promise((_, reject) => {
@@ -239,4 +253,121 @@ test("leaving the page preserves cached items while canceling analysis clears bu
   inbox.flush(true, true);
   assert.equal(inbox.current.busyByItem[7], undefined);
   assert.equal(inbox.current.getItemError(7), "");
+});
+
+test("fetches full detail on demand, caches revisits, and refreshes cache on mutation", async () => {
+  const fetchedIds: number[] = [];
+  const inbox = await inboxHarness({
+    async learningItems() {
+      return [
+        { ...item(2), analysis_summary: null, has_analysis: false, has_draft: false },
+        { ...item(1), analysis_summary: "Summary 1", has_analysis: true, has_draft: false },
+      ];
+    },
+    async learningItem(id) {
+      fetchedIds.push(id);
+      return item(id, id === 1 ? "analyzed" : "collected");
+    },
+    async updateLearningItem(id, patch) {
+      return { ...item(id, "collected"), working_text: patch.working_text ?? "Updated" };
+    },
+  });
+  inbox.flush(true, true);
+  await Promise.resolve();
+  inbox.flush(true, true);
+  await Promise.resolve();
+  inbox.flush(true, true);
+  assert.equal(inbox.current.selectedId, 2);
+  assert.equal(inbox.current.selectedItem?.id, 2);
+  assert.deepEqual(fetchedIds, [2]);
+
+  inbox.current.setSelectedId(1);
+  inbox.flush(true, true);
+  await Promise.resolve();
+  inbox.flush(true, true);
+  assert.equal(inbox.current.selectedItem?.id, 1);
+  assert.deepEqual(fetchedIds, [2, 1]);
+
+  // Revisiting item 2 hits the detail cache without another network request.
+  inbox.current.setSelectedId(2);
+  inbox.flush(true, true);
+  assert.equal(inbox.current.selectedItem?.id, 2);
+  assert.deepEqual(fetchedIds, [2, 1]);
+
+  // Mutating item 2 updates both the summary list and the cached detail.
+  await inbox.current.updateWorkingText(2, "Edited text");
+  inbox.flush(true, true);
+  assert.equal(inbox.current.selectedItem?.working_text, "Edited text");
+  assert.equal(inbox.current.items.find((entry) => entry.id === 2)?.working_text, "Edited text");
+});
+
+test("rapid selection switching aborts stale detail fetches and ignores late responses", async () => {
+  const first = deferred<LearningItem>();
+  const second = deferred<LearningItem>();
+  const aborted: number[] = [];
+  const inbox = await inboxHarness({
+    async learningItems() {
+      return [
+        { ...item(2), analysis_summary: null, has_analysis: false, has_draft: false },
+        { ...item(1), analysis_summary: null, has_analysis: false, has_draft: false },
+      ];
+    },
+    learningItem(id, signal) {
+      signal?.addEventListener("abort", () => aborted.push(id));
+      return id === 2 ? first.promise : second.promise;
+    },
+  });
+  inbox.flush(true, true);
+  await Promise.resolve();
+  inbox.flush(true, true);
+  assert.equal(inbox.current.selectedId, 2);
+  assert.equal(inbox.current.detailLoading, true);
+
+  // Switch rapidly to item 1 before item 2 resolves.
+  inbox.current.setSelectedId(1);
+  inbox.flush(true, true);
+  assert.deepEqual(aborted, [2]);
+
+  // Late response for item 2 must be ignored.
+  first.resolve(item(2, "analyzed"));
+  await Promise.resolve();
+  inbox.flush(true, true);
+  assert.equal(inbox.current.selectedId, 1);
+  assert.equal(inbox.current.selectedItem, null);
+
+  // Resolving item 1 populates the active detail pane.
+  second.resolve(item(1, "card_draft"));
+  await Promise.resolve();
+  inbox.flush(true, true);
+  assert.equal((inbox.current.selectedItem as LearningItem | null)?.id, 1);
+  assert.equal(inbox.current.detailLoading, false);
+});
+
+test("detail fetch failure exposes error and retrySelectedItem recovers", async () => {
+  let attempts = 0;
+  const inbox = await inboxHarness({
+    async learningItems() {
+      return [summary(5)];
+    },
+    async learningItem(id) {
+      attempts += 1;
+      if (attempts === 1) throw new Error("network down");
+      return item(id, "analyzed");
+    },
+  });
+  inbox.flush(true, true);
+  await Promise.resolve();
+  inbox.flush(true, true);
+  await Promise.resolve();
+  inbox.flush(true, true);
+  assert.match(inbox.current.detailError, /network down/);
+  assert.equal(inbox.current.selectedItem, null);
+
+  inbox.current.retrySelectedItem();
+  inbox.flush(true, true);
+  await Promise.resolve();
+  inbox.flush(true, true);
+  assert.equal(inbox.current.detailError, "");
+  assert.equal((inbox.current.selectedItem as LearningItem | null)?.id, 5);
+  assert.equal(attempts, 2);
 });

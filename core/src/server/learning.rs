@@ -19,8 +19,8 @@ use crate::error::AppError;
 use crate::learning::{
     AnalysisStreamEvent, AnalyzeLearningItemRequest, CreateLearningDraftRequest,
     CreateLearningItem, ExportLearningItemRequest, FillBlankGenerateRequest,
-    FillBlankPrepareRequest, LearningError, LearningItem, LearningKind, LearningStatus,
-    PatchLearningItem, SelectionQueryRequest, generate_draft_for_request,
+    FillBlankPrepareRequest, LearningError, LearningItem, LearningItemSummary, LearningKind,
+    LearningStatus, PatchLearningItem, SelectionQueryRequest, generate_draft_for_request,
 };
 
 use super::{ApiResult, ServiceContext, api_error, api_error_with_params, db_call};
@@ -43,7 +43,7 @@ pub(super) struct LearningListQuery {
 pub(super) async fn learning_items(
     State(state): State<ServiceContext>,
     Query(query): Query<LearningListQuery>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Json<Vec<LearningItemSummary>>> {
     let limit = query.limit.unwrap_or(100);
     if !(1..=500).contains(&limit) {
         return Err(api_error(
@@ -74,7 +74,7 @@ pub(super) async fn learning_items(
         ));
     }
     let items = learning_db_read_call(&state, move |db| {
-        db.learning_items_filtered(
+        db.learning_item_summaries_filtered(
             limit,
             query.before_id,
             query.status,
@@ -84,7 +84,16 @@ pub(super) async fn learning_items(
     })
     .await
     .map_err(learning_db_error)?;
-    Ok(Json(json!(items)))
+    Ok(Json(items))
+}
+
+pub(super) async fn learning_item_get(
+    State(state): State<ServiceContext>,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<LearningItem>> {
+    validate_id(id)?;
+    let item = load_item(&state, id).await?;
+    Ok(Json(item))
 }
 
 pub(super) async fn learning_capture_keys(
@@ -936,6 +945,305 @@ mod tests {
         assert!(analysis_text.contains("\"Analysis\""));
 
         provider.abort();
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn learning_items_returns_summaries_and_get_endpoint_returns_full_detail() {
+        let directory = tempfile::tempdir().unwrap();
+        let handle = crate::start(crate::CoreOptions {
+            config_path: directory.path().join("config.json"),
+            host: Some("127.0.0.1".into()),
+            port: Some(0),
+            session_token: Some("summary-detail-test".into()),
+            vad_model_path: Some(directory.path().join("missing.onnx")),
+            asr_model_dir: None,
+        })
+        .await
+        .unwrap();
+        let state = ServiceContext::from_app(&handle.state);
+        let created = learning_db_call(&state, |db| {
+            let item = db.create_learning_item(CreateLearningItem {
+                kind: LearningKind::Word,
+                source_text: "猫が魚を食べる".into(),
+                working_text: Some("猫が魚を食べる".into()),
+                selected_text: Some("食べる".into()),
+                source_translation: Some("The cat eats fish".into()),
+                source_language: Some("ja".into()),
+                source_translation_language: Some("en".into()),
+                source_subtitle_ids: vec![11],
+                dictionary_entries: vec![crate::models::DictionaryEntry {
+                    term: "食べる".into(),
+                    language: "ja".into(),
+                    definition: "to eat".into(),
+                    reading: Some("たべる".into()),
+                    dictionary: Some("JMdict".into()),
+                }],
+            })?;
+            let analyzed = db
+                .save_learning_analysis(
+                    &item,
+                    crate::learning::LearningAnalysis {
+                        task_type: crate::learning::AnalysisTaskType::ContextualWordExplanation,
+                        summary: "Verb meaning to eat".into(),
+                        sentence_translation: Some("The cat eats fish.".into()),
+                        current_meaning: Some("to eat".into()),
+                        reading: Some("たべる".into()),
+                        base_form: Some("食べる".into()),
+                        part_of_speech: Some("verb".into()),
+                        register: Some("plain".into()),
+                        segments: Vec::new(),
+                        grammar_points: Vec::new(),
+                        uncertainties: Vec::new(),
+                        memory_tip: Some("Ichidan verb".into()),
+                        examples: Vec::new(),
+                        custom_blocks: Vec::new(),
+                        confidence: crate::learning::AnalysisConfidence::High,
+                        provider: "openai".into(),
+                        model: "gpt-4o-mini".into(),
+                        prompt_version: "v1".into(),
+                    },
+                )?
+                .unwrap();
+            let draft = crate::learning::LearningCardDraft {
+                card_type: crate::learning::LearningCardType::Vocabulary,
+                template_id: None,
+                term: "食べる".into(),
+                reading: Some("たべる".into()),
+                definition: "to eat".into(),
+                context: "猫が魚を食べる".into(),
+                dictionary: Some("JMdict".into()),
+                language: Some("ja".into()),
+                fill_blank: None,
+            };
+            Ok(db.save_learning_draft(&analyzed, draft)?.unwrap())
+        })
+        .await
+        .unwrap();
+
+        let client = crate::http_client();
+        let base = format!("http://{}", handle.address());
+
+        // List endpoint returns summaries without heavy blobs.
+        let list_resp = client
+            .get(format!("{base}/api/learning/items"))
+            .bearer_auth("summary-detail-test")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(list_resp.status(), reqwest::StatusCode::OK);
+        let list_body: Vec<Value> = list_resp.json().await.unwrap();
+        assert_eq!(list_body.len(), 1);
+        let summary_obj = list_body[0].as_object().unwrap();
+        assert_eq!(summary_obj["id"], json!(created.id));
+        assert_eq!(
+            summary_obj["analysis_summary"],
+            json!("Verb meaning to eat")
+        );
+        assert_eq!(summary_obj["has_analysis"], json!(true));
+        assert_eq!(summary_obj["has_draft"], json!(true));
+        assert!(!summary_obj.contains_key("dictionary_entries"));
+        assert!(!summary_obj.contains_key("analysis"));
+        assert!(!summary_obj.contains_key("draft"));
+        assert!(!summary_obj.contains_key("source_subtitle_ids"));
+
+        // Detail endpoint returns full LearningItem for existing ID.
+        let detail_resp = client
+            .get(format!("{base}/api/learning/items/{}", created.id))
+            .bearer_auth("summary-detail-test")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(detail_resp.status(), reqwest::StatusCode::OK);
+        let detail: LearningItem = detail_resp.json().await.unwrap();
+        assert_eq!(detail.id, created.id);
+        assert_eq!(detail.source_subtitle_ids, vec![11]);
+        assert_eq!(detail.dictionary_entries.len(), 1);
+        assert_eq!(
+            detail.analysis.as_ref().map(|a| a.summary.as_str()),
+            Some("Verb meaning to eat")
+        );
+        assert_eq!(
+            detail.draft.as_ref().map(|d| d.term.as_str()),
+            Some("食べる")
+        );
+
+        // Missing ID returns 404 learning.not_found.
+        let missing_resp = client
+            .get(format!("{base}/api/learning/items/999999"))
+            .bearer_auth("summary-detail-test")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(missing_resp.status(), reqwest::StatusCode::NOT_FOUND);
+        let missing_body: Value = missing_resp.json().await.unwrap();
+        assert_eq!(missing_body["code"], "learning.not_found");
+
+        // Non-positive IDs return 422 learning.invalid_id.
+        for bad_id in [0, -1] {
+            let invalid_resp = client
+                .get(format!("{base}/api/learning/items/{bad_id}"))
+                .bearer_auth("summary-detail-test")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(
+                invalid_resp.status(),
+                reqwest::StatusCode::UNPROCESSABLE_ENTITY
+            );
+            let invalid_body: Value = invalid_resp.json().await.unwrap();
+            assert_eq!(invalid_body["code"], "learning.invalid_id");
+        }
+
+        handle.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn learning_items_summary_benchmark_500_analyzed_items() {
+        let directory = tempfile::tempdir().unwrap();
+        let handle = crate::start(crate::CoreOptions {
+            config_path: directory.path().join("config.json"),
+            host: Some("127.0.0.1".into()),
+            port: Some(0),
+            session_token: Some("bench-test".into()),
+            vad_model_path: Some(directory.path().join("missing.onnx")),
+            asr_model_dir: None,
+        })
+        .await
+        .unwrap();
+        let state = ServiceContext::from_app(&handle.state);
+
+        learning_db_call(&state, |db| {
+            for i in 0..500_i64 {
+                let item = db.create_learning_item(CreateLearningItem {
+                    kind: LearningKind::Sentence,
+                    source_text: format!("例文番号 {i}: 昨日は友達と一緒に新しいカフェへ行きました。"),
+                    working_text: Some(format!("例文番号 {i}: 昨日は友達と一緒に新しいカフェへ行きました。")),
+                    selected_text: Some(format!("語彙{i}")),
+                    source_translation: Some(format!("Example {i}: Yesterday I went to a new cafe with a friend.")),
+                    source_language: Some("ja".into()),
+                    source_translation_language: Some("en".into()),
+                    source_subtitle_ids: vec![i + 1, i + 2],
+                    dictionary_entries: vec![crate::models::DictionaryEntry {
+                        term: format!("語彙{i}"),
+                        language: "ja".into(),
+                        definition: "vocabulary; lexicon; set of words used in a language or context; gloss entry with extended usage notes and domain examples".into(),
+                        reading: Some("ごい".into()),
+                        dictionary: Some("JMdict".into()),
+                    }],
+                })?;
+                let analyzed = db
+                    .save_learning_analysis(
+                        &item,
+                        crate::learning::LearningAnalysis {
+                            task_type: crate::learning::AnalysisTaskType::SentenceAnalysis,
+                            summary: format!("Polite past-tense narration #{i}."),
+                            sentence_translation: Some(format!(
+                                "Example {i}: Yesterday I went to a new cafe with a friend."
+                            )),
+                            current_meaning: Some("to go to a place together with someone".into()),
+                            reading: Some("きのうはともだちといっしょにあたらしいかふぇへいきました".into()),
+                            base_form: Some("行く".into()),
+                            part_of_speech: Some("verb".into()),
+                            register: Some("polite".into()),
+                            segments: vec![
+                                crate::learning::LearningSegment {
+                                    text: "昨日は".into(),
+                                    reading: Some("きのうは".into()),
+                                    role: "time topic".into(),
+                                    explanation: "Marks yesterday as the temporal topic of the sentence.".into(),
+                                },
+                                crate::learning::LearningSegment {
+                                    text: "友達と一緒に".into(),
+                                    reading: Some("ともだちといっしょに".into()),
+                                    role: "companion phrase".into(),
+                                    explanation: "Indicates doing the action together with a friend.".into(),
+                                },
+                                crate::learning::LearningSegment {
+                                    text: "新しいカフェへ".into(),
+                                    reading: Some("あたらしいかふぇへ".into()),
+                                    role: "destination".into(),
+                                    explanation: "Marks the new cafe as the direction of movement.".into(),
+                                },
+                                crate::learning::LearningSegment {
+                                    text: "行きました".into(),
+                                    reading: Some("いきました".into()),
+                                    role: "predicate verb".into(),
+                                    explanation: "Polite past tense form of the verb 行く (to go).".into(),
+                                },
+                            ],
+                            grammar_points: vec![crate::learning::LearningGrammarPoint {
+                                form: "〜と一緒に".into(),
+                                meaning: "together with ~".into(),
+                                note: "Follows a noun to express doing an activity with someone.".into(),
+                            }],
+                            uncertainties: Vec::new(),
+                            memory_tip: Some("Pair へ with movement verbs like 行く and 来る.".into()),
+                            examples: vec![crate::learning::LearningExample {
+                                source: "明日も友達と図書館へ行きます。".into(),
+                                translation: "Tomorrow I will also go to the library with a friend.".into(),
+                            }],
+                            custom_blocks: Vec::new(),
+                            confidence: crate::learning::AnalysisConfidence::High,
+                            provider: "openai".into(),
+                            model: "gpt-4o-mini".into(),
+                            prompt_version: "v1".into(),
+                        },
+                    )?
+                    .unwrap();
+                let draft = crate::learning::LearningCardDraft {
+                    card_type: crate::learning::LearningCardType::Sentence,
+                    template_id: None,
+                    term: format!("例文番号 {i}: 昨日は友達と一緒に新しいカフェへ行きました。"),
+                    reading: Some("きのうはともだちといっしょにあたらしいかふぇへいきました".into()),
+                    definition: "Detailed card back definition with grammar notes and examples.".into(),
+                    context: "昨日は友達と一緒に新しいカフェへ行きました。".into(),
+                    dictionary: Some("JMdict".into()),
+                    language: Some("ja".into()),
+                    fill_blank: None,
+                };
+                let _ = db.save_learning_draft(&analyzed, draft)?.unwrap();
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+        // Baseline: full rows + intermediate serde_json::Value serialization.
+        let full_start = std::time::Instant::now();
+        let full_items = learning_db_read_call(&state, |db| {
+            db.learning_items_filtered(500, None, None, None, None)
+        })
+        .await
+        .unwrap();
+        let full_bytes = serde_json::to_vec(&json!(full_items)).unwrap().len();
+        let full_elapsed = full_start.elapsed();
+
+        // Optimized: summary rows + direct typed serialization.
+        let summary_start = std::time::Instant::now();
+        let summary_items = learning_db_read_call(&state, |db| {
+            db.learning_item_summaries_filtered(500, None, None, None, None)
+        })
+        .await
+        .unwrap();
+        let summary_bytes = serde_json::to_vec(&summary_items).unwrap().len();
+        let summary_elapsed = summary_start.elapsed();
+
+        assert_eq!(full_items.len(), 500);
+        assert_eq!(summary_items.len(), 500);
+        eprintln!(
+            "500-item benchmark: full={} bytes ({:?}), summary={} bytes ({:?}), reduction={:.1}%",
+            full_bytes,
+            full_elapsed,
+            summary_bytes,
+            summary_elapsed,
+            (1.0 - (summary_bytes as f64 / full_bytes as f64)) * 100.0
+        );
+        assert!(
+            summary_bytes * 4 < full_bytes,
+            "expected >75% payload reduction: full={full_bytes} bytes, summary={summary_bytes} bytes"
+        );
+
         handle.shutdown().await.unwrap();
     }
 }

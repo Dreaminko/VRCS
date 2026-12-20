@@ -7,7 +7,7 @@ import { useTimeFormat } from "../../app/useTimeFormat";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
-import type { LearningItem, LearningItemKind } from "../types";
+import type { LearningItemKind, LearningItemSummary } from "../types";
 import { LearningItemDetail } from "./LearningItemDetail";
 import { LearningSettingsDialog } from "./LearningSettingsDialog";
 
@@ -51,10 +51,14 @@ export function LearningInbox({
     () => filterLearningItems(workspace.items, serverBackedSearch ? "" : query, kindFilter),
     [kindFilter, query, serverBackedSearch, workspace.items],
   );
-  const item = filteredItems.find((candidate) => candidate.id === workspace.selectedId)
-    ?? filteredItems[0]
-    ?? null;
-  const scrollKey = `${item?.id}:${view}`;
+  const selectedSummary = workspace.selectedId !== null
+    ? filteredItems.find((candidate) => candidate.id === workspace.selectedId) ?? null
+    : filteredItems[0] ?? null;
+  const activeId = selectedSummary?.id ?? workspace.selectedId;
+  const item = activeId !== null && workspace.selectedItem?.id === activeId
+    ? workspace.selectedItem
+    : null;
+  const scrollKey = `${activeId}:${view}`;
 
   const updateFilters = useCallback((nextQuery: string, nextKindFilter: LearningItemKind | "all") => {
     setQuery(nextQuery);
@@ -95,7 +99,7 @@ export function LearningInbox({
 
   const handleSelectItem = useCallback((id: number) => {
     const nextItem = workspace.items.find((candidate) => candidate.id === id);
-    if (!nextItem?.draft && !workspace.itemEdits[id]?.draft) {
+    if (!nextItem?.has_draft && !workspace.itemEdits[id]?.draft) {
       setView("study");
     }
     workspace.setSelectedId(id);
@@ -113,7 +117,7 @@ export function LearningInbox({
   };
 
   return (
-    <div className="learning-inbox" data-detail-open={detailOpen && Boolean(item)}>
+    <div className="learning-inbox" data-detail-open={detailOpen && activeId !== null}>
       <aside className="learning-item-pane" aria-label={t("learning.inbox.title")}>
         <div className="learning-pane-toolbar">
           <div className="learning-pane-toolbar-top learning-pane-header">
@@ -213,7 +217,7 @@ export function LearningInbox({
           onKeyDown={(event) => {
             if ((event.key !== "ArrowDown" && event.key !== "ArrowUp") || !filteredItems.length) return;
             event.preventDefault();
-            const currentIndex = filteredItems.findIndex((candidate) => candidate.id === item?.id);
+            const currentIndex = filteredItems.findIndex((candidate) => candidate.id === activeId);
             const delta = event.key === "ArrowDown" ? 1 : -1;
             const nextIndex = currentIndex < 0
               ? 0
@@ -233,7 +237,7 @@ export function LearningInbox({
               <LearningItemRow
                 key={candidate.id}
                 item={candidate}
-                active={candidate.id === item?.id}
+                active={candidate.id === activeId}
                 locale={workspace.locale}
                 onSelect={handleSelectItem}
               />
@@ -276,6 +280,24 @@ export function LearningInbox({
               if (event.currentTarget.offsetParent) scrollPositions.current[scrollKey] = event.currentTarget.scrollTop;
             }}
           />
+        ) : activeId !== null ? (
+          workspace.detailError ? (
+            <div className="learning-empty" role="alert">
+              <p>{workspace.detailError}</p>
+              <button
+                className="secondary-button"
+                type="button"
+                onClick={() => workspace.retrySelectedItem()}
+              >
+                {t("common.retry")}
+              </button>
+            </div>
+          ) : (
+            <div className="learning-empty" role="status">
+              <RefreshCw className="learning-spin" size={20} />
+              <p>{t("common.loading")}</p>
+            </div>
+          )
         ) : (
           <div className="learning-empty"><BookOpenText size={22} /><p>{t("learning.inbox.selectHint")}</p></div>
         )}
@@ -297,7 +319,7 @@ const LearningItemRow = memo(function LearningItemRow({
   locale,
   onSelect,
 }: {
-  item: LearningItem;
+  item: LearningItemSummary;
   active: boolean;
   locale: string;
   onSelect: (id: number) => void;
@@ -321,10 +343,10 @@ const LearningItemRow = memo(function LearningItemRow({
 });
 
 function filterLearningItems(
-  items: readonly LearningItem[],
+  items: readonly LearningItemSummary[],
   query: string,
   kindFilter: LearningItemKind | "all",
-): LearningItem[] {
+): LearningItemSummary[] {
   const normalizedQuery = query.trim().toLocaleLowerCase();
   return items.filter((candidate) => {
     if (kindFilter !== "all" && candidate.kind !== kindFilter) return false;
@@ -334,8 +356,7 @@ function filterLearningItems(
         candidate.working_text,
         candidate.source_text,
         candidate.source_translation,
-        candidate.analysis?.summary,
-        candidate.analysis?.current_meaning,
+        candidate.analysis_summary,
       ].filter(Boolean).join("\n").toLocaleLowerCase();
       if (!searchable.includes(normalizedQuery)) return false;
     }

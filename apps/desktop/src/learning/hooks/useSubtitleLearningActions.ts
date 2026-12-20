@@ -6,6 +6,7 @@ import {
   type SubtitleQuickAnalysis,
 } from "../../subtitles/subtitle-actions";
 import type { Subtitle } from "../../subtitles/types";
+import { learningApi } from "../api";
 import { subtitleLearningKey, subtitleSelectionLearningKey } from "../learning";
 import type { LearningItem, LearningTaskType } from "../types";
 import type { LearningWorkspaceController } from "./useLearningWorkspace";
@@ -193,7 +194,10 @@ export function useSubtitleLearningActions({
       if (!collectedItem) return restoreOrClear();
       itemId = collectedItem.id;
     } else if (itemId !== null) {
-      collectedItem = workspace.items.find((candidate) => candidate.id === itemId) ?? null;
+      collectedItem = workspace.selectedItem?.id === itemId
+        ? workspace.selectedItem
+        : await learningApi.learningItem(itemId).catch(() => null);
+      if (requestSeqRef.current[target.key] !== seq) return null;
     }
 
     if (itemId === null) return restoreOrClear();

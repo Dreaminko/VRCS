@@ -66,11 +66,8 @@ export function SelectionToolOverlays({
 
   const openLearningForLookup = useCallback(async (lookup: Lookup) => {
     const key = lookupLearningKey(lookup);
-    const existing = collectedItem && learningItemCaptureKeys(collectedItem).includes(key)
-      ? collectedItem
-      : learning.workspace.items.find((candidate) => learningItemCaptureKeys(candidate).includes(key));
-    if (existing) {
-      learning.actions.openLearningItem(existing.id, existing);
+    if (collectedItem && learningItemCaptureKeys(collectedItem).includes(key)) {
+      learning.actions.openLearningItem(collectedItem.id, collectedItem);
       return;
     }
     const item = await learning.workspace.collectLookup(lookup);

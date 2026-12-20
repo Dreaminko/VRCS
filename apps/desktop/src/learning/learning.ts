@@ -5,6 +5,7 @@ import type {
   LearningItemCreateInput,
   LearningItemKind,
   LearningItemStatus,
+  LearningItemSummary,
   LearningTaskType,
 } from "./types";
 import type { Subtitle } from "../subtitles/types";
@@ -142,18 +143,41 @@ export function normalizeLearningCardDraft(draft: LearningCardDraft): LearningCa
   return normalized;
 }
 
-export function mergeLearningItemPages(
-  current: LearningItem[],
-  incoming: LearningItem[],
-): LearningItem[] {
-  const items = new Map<number, LearningItem>();
+export function learningItemToSummary(item: LearningItem): LearningItemSummary {
+  return {
+    id: item.id,
+    kind: item.kind,
+    status: item.status,
+    source_text: item.source_text,
+    working_text: item.working_text,
+    selected_text: item.selected_text,
+    source_translation: item.source_translation,
+    source_language: item.source_language,
+    source_translation_language: item.source_translation_language,
+    analysis_summary: item.analysis?.summary ?? null,
+    has_analysis: item.analysis !== null,
+    has_draft: item.draft !== null,
+    analysis_stale: item.analysis_stale,
+    draft_stale: item.draft_stale,
+    anki_note_id: item.anki_note_id,
+    anki_sync_pending: item.anki_sync_pending,
+    created_at: item.created_at,
+    updated_at: item.updated_at,
+  };
+}
+
+export function mergeLearningItemPages<T extends Pick<LearningItemSummary, "id" | "created_at">>(
+  current: T[],
+  incoming: T[],
+): T[] {
+  const items = new Map<number, T>();
   for (const item of current) items.set(item.id, item);
   for (const item of incoming) items.set(item.id, item);
   return [...items.values()].sort(compareLearningItemsNewestFirst);
 }
 
 export function learningItemMatchesStatus(
-  item: LearningItem,
+  item: Pick<LearningItemSummary, "status">,
   status: LearningItemStatus | "all",
 ): boolean {
   return status === "all" || item.status === status;
@@ -219,7 +243,10 @@ function compareSubtitlesChronologically(left: Subtitle, right: Subtitle): numbe
   return (left.id ?? 0) - (right.id ?? 0);
 }
 
-function compareLearningItemsNewestFirst(left: LearningItem, right: LearningItem): number {
+function compareLearningItemsNewestFirst(
+  left: Pick<LearningItemSummary, "id" | "created_at">,
+  right: Pick<LearningItemSummary, "id" | "created_at">,
+): number {
   if (left.created_at !== right.created_at) {
     return left.created_at < right.created_at ? 1 : -1;
   }

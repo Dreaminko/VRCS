@@ -1031,6 +1031,32 @@ pub struct LearningItem {
     pub updated_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LearningItemSummary {
+    pub id: i64,
+    pub kind: LearningKind,
+    pub status: LearningStatus,
+    pub source_text: String,
+    pub working_text: String,
+    pub selected_text: Option<String>,
+    pub source_translation: Option<String>,
+    pub source_language: Option<String>,
+    #[serde(default)]
+    pub source_translation_language: Option<String>,
+    pub analysis_summary: Option<String>,
+    pub has_analysis: bool,
+    pub has_draft: bool,
+    #[serde(default)]
+    pub analysis_stale: bool,
+    #[serde(default)]
+    pub draft_stale: bool,
+    pub anki_note_id: Option<i64>,
+    #[serde(default)]
+    pub anki_sync_pending: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 impl LearningItem {
     fn current_analysis(&self) -> Option<&LearningAnalysis> {
         self.analysis.as_ref().filter(|_| !self.analysis_stale)
