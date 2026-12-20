@@ -431,6 +431,91 @@ async fn run_players(
     }
 }
 
+enum PlayerStartupOutcome<C> {
+    Ready {
+        session: C,
+        smart_turn: Option<SmartTurnRuntime>,
+        detector: PipelineDetector,
+        priming: VecDeque<Vec<f32>>,
+    },
+    Stopped,
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn prime_player_startup<C, S, F, V>(
+    receiver: &mut mpsc::Receiver<Vec<f32>>,
+    stop: &mut watch::Receiver<bool>,
+    shutdown: &mut watch::Receiver<bool>,
+    controlled: bool,
+    connect_timeout: Duration,
+    smart_turn_future: S,
+    session_future: F,
+    vad_future: V,
+) -> Result<PlayerStartupOutcome<C>, String>
+where
+    C: StoppableSession,
+    S: std::future::Future<Output = Option<SmartTurnRuntime>>,
+    F: std::future::Future<Output = Result<C, String>>,
+    V: std::future::Future<Output = Result<(PipelineDetector, u128), String>>,
+{
+    let connect = async move {
+        let (smart_turn, session_result, vad_result) =
+            tokio::join!(smart_turn_future, session_future, vad_future);
+        let session = session_result?;
+        let (detector, _) = match vad_result {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                session.stop_session().await;
+                return Err(error);
+            }
+        };
+        Ok::<_, String>((session, smart_turn, detector))
+    };
+    let connect = async {
+        if controlled {
+            // Queue admission is not a network timeout. The actual handshake
+            // has its own deadlines; stop/selection changes cancel this wait.
+            connect.await
+        } else {
+            tokio::time::timeout(connect_timeout, connect)
+                .await
+                .map_err(|_| "Player recognition connection timed out")?
+        }
+    };
+    tokio::pin!(connect);
+    // Preserve up to three seconds of recent speech during quota admission.
+    // A slow connection
+    // cannot build up minutes of latency or repeatedly overflow and restart.
+    let mut priming = VecDeque::new();
+    let mut last_priming = Instant::now();
+    let (session, smart_turn, detector) = loop {
+        tokio::select! {
+            result = &mut connect => break result?,
+            _ = stop.changed() => return Ok(PlayerStartupOutcome::Stopped),
+            _ = shutdown.changed() => return Ok(PlayerStartupOutcome::Stopped),
+            frame = receiver.recv() => match frame {
+                None => return Ok(PlayerStartupOutcome::Stopped),
+                Some(frame) => {
+                    last_priming = Instant::now();
+                    priming.push_back(frame);
+                    if priming.len() > if controlled { 94 } else { 32 } {
+                        priming.pop_front();
+                    }
+                }
+            },
+        }
+    };
+    if controlled && last_priming.elapsed() >= Duration::from_secs(3) {
+        priming.clear();
+    }
+    Ok(PlayerStartupOutcome::Ready {
+        session,
+        smart_turn,
+        detector,
+        priming,
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_player(
     mut receiver: mpsc::Receiver<Vec<f32>>,
@@ -460,10 +545,11 @@ async fn run_player(
         Duration::from_secs(15)
     };
     let silence_seconds = vad.silence_seconds;
-    let connect = async move {
-        // Defer model preparation until there is actual player audio. While it
-        // connects, the priming loop below bounds retained speech to a short tail.
-        let smart_turn = if let Some(runtime) = smart_turn {
+    let requires_local_vad = crate::providers::requires_local_vad(&asr.backend);
+    // Defer model preparation until there is actual player audio. While it
+    // connects, the priming loop below bounds retained speech to a short tail.
+    let smart_turn_future = async {
+        if let Some(runtime) = smart_turn {
             match runtime.prepare().await {
                 Ok(()) => Some(runtime),
                 Err(error) => {
@@ -473,58 +559,45 @@ async fn run_player(
             }
         } else {
             None
-        };
-        let session = if asr.backend == crate::config::QWEN_MANAGED_BACKEND {
-            let (runtime, manager) = managed_qwen.ok_or("Managed Qwen runtime is unavailable")?;
+        }
+    };
+    let session_future = async {
+        if asr.backend == crate::config::QWEN_MANAGED_BACKEND {
+            let (runtime, manager) =
+                managed_qwen.ok_or_else(|| "Managed Qwen runtime is unavailable".to_string())?;
             spawn_managed_qwen_session(asr, runtime, manager).await
         } else {
             spawn_cloud_recognition_session_with_context(asr, silence_seconds, asr_context_source)
                 .await
-        }?;
-        Ok::<_, String>((session, smart_turn))
-    };
-    let connect = async {
-        if controlled {
-            // Queue admission is not a network timeout. The actual handshake
-            // has its own deadlines; stop/selection changes cancel this wait.
-            connect.await
-        } else {
-            tokio::time::timeout(connect_timeout, connect)
-                .await
-                .map_err(|_| "Player recognition connection timed out")?
         }
     };
-    tokio::pin!(connect);
-    // Preserve up to three seconds of recent speech during quota admission.
-    // A slow connection
-    // cannot build up minutes of latency or repeatedly overflow and restart.
-    let mut priming = VecDeque::new();
-    let mut last_priming = Instant::now();
-    let (session, smart_turn) = loop {
-        tokio::select! {
-            result = &mut connect => break result?,
-            _ = stop.changed() => return Ok(()),
-            _ = shutdown.changed() => return Ok(()),
-            frame = receiver.recv() => match frame {
-                None => return Ok(()),
-                Some(frame) => { last_priming = Instant::now(); priming.push_back(frame); if priming.len() > if controlled { 94 } else { 32 } { priming.pop_front(); } }
-            },
-        }
+    let vad_future = prepare_detector(requires_local_vad, &vad_preparer, vad_path, vad_runtime);
+    let PlayerStartupOutcome::Ready {
+        session,
+        smart_turn,
+        detector,
+        priming,
+    } = prime_player_startup(
+        &mut receiver,
+        &mut stop,
+        &mut shutdown,
+        controlled,
+        connect_timeout,
+        smart_turn_future,
+        session_future,
+        vad_future,
+    )
+    .await?
+    else {
+        return Ok(());
     };
-    if controlled && last_priming.elapsed() >= Duration::from_secs(3) {
-        priming.clear();
-    }
     ready.store(true, Ordering::SeqCst);
-    let (detector, segmenter, _) = prepare_detector_and_segmenter(
+    let segmenter = build_segment_controller(
         session.segmentation_mode(),
         16_000,
         &vad,
         smart_turn.is_some(),
-        &vad_preparer,
-        vad_path,
-        vad_runtime,
-    )
-    .await?;
+    );
     let mut capture = AudioCapture::from_stream(receiver, priming);
     run(
         &mut capture,
@@ -544,4 +617,165 @@ async fn run_player(
         stop,
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct StubPlayerSession {
+        stopped: Arc<AtomicBool>,
+    }
+
+    impl StoppableSession for StubPlayerSession {
+        async fn stop_session(self) {
+            self.stopped.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[tokio::test]
+    async fn prime_player_startup_overlaps_stages_while_draining_priming_frames() {
+        let (frame_tx, mut frame_rx) = mpsc::channel::<Vec<f32>>(64);
+        let (_stop_tx, mut stop_rx) = watch::channel(false);
+        let (_shutdown_tx, mut shutdown_rx) = watch::channel(false);
+
+        let barrier = Arc::new(tokio::sync::Barrier::new(3));
+        let delay = Duration::from_millis(80);
+        let started = Instant::now();
+
+        let feeder = tokio::spawn(async move {
+            for index in 0..40u32 {
+                if frame_tx.send(vec![index as f32; 4]).await.is_err() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        });
+
+        let b1 = Arc::clone(&barrier);
+        let smart_turn_future = async move {
+            b1.wait().await;
+            tokio::time::sleep(delay).await;
+            None
+        };
+        let b2 = Arc::clone(&barrier);
+        let session_stopped = Arc::new(AtomicBool::new(false));
+        let session_stopped_handle = Arc::clone(&session_stopped);
+        let session_future = async move {
+            b2.wait().await;
+            tokio::time::sleep(delay).await;
+            Ok(StubPlayerSession {
+                stopped: session_stopped_handle,
+            })
+        };
+        let b3 = Arc::clone(&barrier);
+        let vad_future = async move {
+            b3.wait().await;
+            tokio::time::sleep(delay).await;
+            Ok((
+                PipelineDetector::ThresholdGate(EnergyActivityGate::new()),
+                delay.as_millis(),
+            ))
+        };
+
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(2),
+            prime_player_startup(
+                &mut frame_rx,
+                &mut stop_rx,
+                &mut shutdown_rx,
+                false,
+                Duration::from_secs(5),
+                smart_turn_future,
+                session_future,
+                vad_future,
+            ),
+        )
+        .await
+        .expect("player startup stages must run concurrently without deadlocking")
+        .expect("player startup should succeed");
+
+        let total_ms = started.elapsed().as_millis();
+        let serial_sum_ms = delay.as_millis() * 3;
+        assert!(
+            total_ms < serial_sum_ms,
+            "concurrent player startup took {total_ms}ms, expected less than serial sum {serial_sum_ms}ms"
+        );
+        let _ = feeder.await;
+        match outcome {
+            PlayerStartupOutcome::Ready { priming, .. } => {
+                assert!(
+                    !priming.is_empty(),
+                    "priming loop must drain incoming frames during concurrent startup"
+                );
+                assert!(
+                    priming.len() <= 32,
+                    "priming ring must stay capped at 32 frames, got {}",
+                    priming.len()
+                );
+            }
+            PlayerStartupOutcome::Stopped => panic!("expected Ready outcome"),
+        }
+        assert!(!session_stopped.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn prime_player_startup_stops_session_when_vad_fails() {
+        let (_frame_tx, mut frame_rx) = mpsc::channel::<Vec<f32>>(8);
+        let (_stop_tx, mut stop_rx) = watch::channel(false);
+        let (_shutdown_tx, mut shutdown_rx) = watch::channel(false);
+        let session_stopped = Arc::new(AtomicBool::new(false));
+        let session_stopped_handle = Arc::clone(&session_stopped);
+
+        let error = match prime_player_startup(
+            &mut frame_rx,
+            &mut stop_rx,
+            &mut shutdown_rx,
+            false,
+            Duration::from_secs(5),
+            async { None },
+            async move {
+                Ok(StubPlayerSession {
+                    stopped: session_stopped_handle,
+                })
+            },
+            async { Err("VAD initialization failed".to_string()) },
+        )
+        .await
+        {
+            Ok(_) => panic!("expected VAD failure"),
+            Err(error) => error,
+        };
+
+        assert_eq!(error, "VAD initialization failed");
+        assert!(
+            session_stopped.load(Ordering::SeqCst),
+            "connected player ASR session must be stopped when VAD loading fails"
+        );
+    }
+
+    #[tokio::test]
+    async fn prime_player_startup_preserves_session_error_priority_over_vad_error() {
+        let (_frame_tx, mut frame_rx) = mpsc::channel::<Vec<f32>>(8);
+        let (_stop_tx, mut stop_rx) = watch::channel(false);
+        let (_shutdown_tx, mut shutdown_rx) = watch::channel(false);
+
+        let error = match prime_player_startup::<StubPlayerSession, _, _, _>(
+            &mut frame_rx,
+            &mut stop_rx,
+            &mut shutdown_rx,
+            false,
+            Duration::from_secs(5),
+            async { None },
+            async { Err("ASR connect failed".to_string()) },
+            async { Err("VAD initialization failed".to_string()) },
+        )
+        .await
+        {
+            Ok(_) => panic!("expected ASR error"),
+            Err(error) => error,
+        };
+
+        assert_eq!(error, "ASR connect failed");
+    }
 }
