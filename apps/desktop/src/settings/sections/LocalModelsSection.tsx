@@ -95,6 +95,9 @@ export function LocalModelsSection({
       <CapabilitySection capability={core?.inference.local_llama ?? core?.inference.qwen_cpu}>
         <LlamaRuntimePanel
           runtime={models.qwenRuntime}
+          loading={models.qwenLoading}
+          error={models.qwenMessage}
+          onRetry={actions.retryQwenModels}
           locale={locale}
           disabled={disabled}
           onDownload={actions.downloadQwenRuntime}
@@ -108,10 +111,12 @@ export function LocalModelsSection({
         qwen={{
           models: models.qwen,
           ready: models.qwenReady,
+          loading: models.qwenLoading,
           message: models.qwenMessage,
           selectedId: settings.asr.backend === "qwen_local_managed"
             ? settings.asr.managed_qwen.package_id
             : null,
+          onRetry: actions.retryQwenModels,
           onDownload: actions.downloadQwenModel,
           onCancel: actions.cancelQwenDownload,
           onRemove: actions.removeQwenModel,

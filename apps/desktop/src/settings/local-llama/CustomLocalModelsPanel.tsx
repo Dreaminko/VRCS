@@ -1,5 +1,5 @@
-import { Cpu, Download, FlaskConical, FolderOpen, Image, LoaderCircle, Pencil, Play, Plus, RefreshCw, Square, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Cpu, Download, FlaskConical, FolderOpen, Image, LoaderCircle, Pencil, Play, Plus, Square, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { localizedError } from "../../shared/app-utils";
@@ -15,6 +15,8 @@ import {
   type LocalLlamaModelsState,
 } from "../local-llama-api";
 import { formatBytes } from "../settings-derived";
+import { LocalPanelStatusGate } from "../shared/LocalPanelStatusGate";
+import { useLocalPanelStatus } from "../shared/useLocalPanelStatus";
 import { CustomLocalModelDialog } from "./CustomLocalModelDialog";
 
 interface RowFeedback {
@@ -34,8 +36,18 @@ export function CustomLocalModelsPanel({
   runtimeAvailable?: boolean;
 }) {
   const { t } = useTranslation();
-  const [state, setState] = useState<LocalLlamaModelsState | null>(null);
-  const [loadError, setLoadError] = useState("");
+  const {
+    data: state,
+    setData: setState,
+    loading: statusLoading,
+    error: statusError,
+    load,
+    retry: retryStatus,
+  } = useLocalPanelStatus<LocalLlamaModelsState>({
+    fetcher: localLlamaApi.status,
+    formatError: (reason) => localizedError(reason, t, "errors.localLlama.loadFailed"),
+  });
+  const [actionError, setActionError] = useState("");
   const [busyAction, setBusyAction] = useState<{
     id: string;
     kind: "load" | "test" | "delete";
@@ -56,19 +68,6 @@ export function CustomLocalModelsPanel({
       mountedRef.current = false;
     };
   }, []);
-
-  const load = useCallback(async () => {
-    try {
-      const next = await localLlamaApi.status();
-      if (!mountedRef.current) return;
-      setState(next);
-      setLoadError("");
-    } catch (reason) {
-      if (mountedRef.current) {
-        setLoadError(localizedError(reason, t, "errors.localLlama.loadFailed"));
-      }
-    }
-  }, [t]);
 
   useEffect(() => {
     void load();
@@ -97,12 +96,12 @@ export function CustomLocalModelsPanel({
   const runRuntimeAction = async (action: () => Promise<unknown>) => {
     if (runtimeBusy) return;
     setRuntimeBusy(true);
-    setLoadError("");
+    setActionError("");
     try {
       await action();
       await load();
     } catch (reason) {
-      setLoadError(localizedError(reason, t, "errors.localLlama.runtimeFailed"));
+      setActionError(localizedError(reason, t, "errors.localLlama.runtimeFailed"));
     } finally {
       setRuntimeBusy(false);
     }
@@ -166,7 +165,7 @@ export function CustomLocalModelsPanel({
       ]).catch(() => undefined);
     } catch (reason) {
       if (mountedRef.current) {
-        setLoadError(localizedError(reason, t, "errors.localLlama.deleteFailed"));
+        setActionError(localizedError(reason, t, "errors.localLlama.deleteFailed"));
       }
     } finally {
       if (mountedRef.current) {
@@ -213,12 +212,14 @@ export function CustomLocalModelsPanel({
         </div>
       </div>
 
-      {!state ? (
-        <div className="model-list-pending" role="status">
-          <RefreshCw size={17} />
-          <span>{t("settings.localLlama.checking")}</span>
-        </div>
-      ) : (
+      <LocalPanelStatusGate
+        ready={Boolean(state)}
+        loading={statusLoading}
+        error={statusError}
+        checkingLabel={t("settings.localLlama.checking")}
+        disabled={disabled}
+        onRetry={retryStatus}
+      >
         <div className="model-list">
           {!hideRuntimeRow && runtime && (!runtime.runtime_available || runtime.error) && (
             <article className={`model-row model-status-${runtime.status}`}>
@@ -450,11 +451,11 @@ export function CustomLocalModelsPanel({
             })
           )}
         </div>
-      )}
+      </LocalPanelStatusGate>
 
-      {(loadError || (hideRuntimeRow && runtime?.error)) && (
+      {((Boolean(state) && statusError) || actionError || (hideRuntimeRow && runtime?.error)) && (
         <InlineAlert tone="error" compact className="model-manager-feedback is-error">
-          {loadError || runtime?.error}
+          {(Boolean(state) ? statusError : "") || actionError || runtime?.error}
         </InlineAlert>
       )}
 

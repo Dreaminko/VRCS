@@ -1,4 +1,4 @@
-import { AudioLines, Download, RefreshCw, Trash2 } from "lucide-react";
+import { AudioLines, Download, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -8,6 +8,7 @@ import type { QwenModelRecord, QwenRuntimeStatus } from "../../providers/types";
 import { managedQwenModelLabel } from "../../providers/recognition-services";
 import { formatBytes } from "../settings-derived";
 import type { SaveState } from "../settings-types";
+import { LocalPanelStatusGate } from "../shared/LocalPanelStatusGate";
 import { QwenRuntimePanel } from "./ManagedQwenSettings";
 import { ModelDirectorySetting } from "./ModelDirectorySetting";
 
@@ -33,8 +34,10 @@ export function ModelManagerPanel({
   qwen: {
     models: QwenModelRecord[];
     ready: boolean;
+    loading?: boolean;
     message: string;
     selectedId: string | null;
+    onRetry?: () => Promise<unknown> | void;
     onDownload: (model: QwenModelRecord) => Promise<void>;
     onCancel: (model: QwenModelRecord) => Promise<void>;
     onRemove: (model: QwenModelRecord) => Promise<void>;
@@ -74,7 +77,8 @@ export function ModelManagerPanel({
   const downloadingCount = qwen.models.filter(
     (model) => model.status === "downloading" || model.status === "verifying",
   ).length;
-  const ready = qwen.ready;
+  const ready = qwen.ready || qwen.models.length > 0;
+  const loading = qwen.loading ?? (!ready && !qwen.message);
   return (
     <section className="model-section recognition-models" aria-labelledby="local-models-heading">
       <div className="section-heading">
@@ -96,12 +100,14 @@ export function ModelManagerPanel({
         onChooseDirectory={onChooseDirectory}
       />}
 
-      {!ready && qwen.models.length === 0 ? (
-        <div className="model-list-pending" role="status">
-          <RefreshCw size={17} />
-          <span>{t("settings.recognition.checkingLocalModels")}</span>
-        </div>
-      ) : (
+      <LocalPanelStatusGate
+        ready={ready}
+        loading={loading}
+        error={qwen.message}
+        checkingLabel={t("settings.recognition.checkingLocalModels")}
+        disabled={disabled}
+        onRetry={qwen.onRetry}
+      >
         <div className="model-list">
           {runtime !== undefined && onDownloadRuntime && onCancelRuntimeDownload && <QwenRuntimePanel
             runtime={runtime}
@@ -144,8 +150,8 @@ export function ModelManagerPanel({
             </article>;
           })}
         </div>
-      )}
-      {qwen.message && (
+      </LocalPanelStatusGate>
+      {ready && qwen.message && (
         <InlineAlert tone="error" compact className="model-manager-feedback is-error">
           {qwen.message}
         </InlineAlert>
