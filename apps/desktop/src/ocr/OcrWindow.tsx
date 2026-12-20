@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import { Check, Copy, RefreshCw, TriangleAlert, X } from "lucide-react";
+import { Check, Copy, LoaderCircle, RefreshCw, TriangleAlert, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { closeDesktopOcr, getDesktopOcrStatus, listenDesktopOcrStatus, scanDesktopOcr } from "./api";
-import { applyDesktopOcrStatus, desktopOcrCopyText, type DesktopOcrStatus } from "./status";
+import { applyDesktopOcrStatus, canRescanDesktopOcr, desktopOcrCopyText, desktopOcrProcessing, type DesktopOcrStatus } from "./status";
 import { localizedLanguageName } from "../translation/translation-languages";
 import { localizedError } from "../shared/app-utils";
 import { contentLanguageTag } from "../shared/ui-language";
@@ -24,6 +24,8 @@ export function OcrWindow() {
   const [status, setStatus] = useState<DesktopOcrStatus | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const scanningRef = useRef(false);
   const close = useCallback(() => {
     void closeDesktopOcr().catch(() => setError(t("ocrWindow.errors.failed")));
   }, [t]);
@@ -51,15 +53,25 @@ export function OcrWindow() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [close]);
+  const processing = desktopOcrProcessing(status);
+  const canRescan = canRescanDesktopOcr(status, scanning);
+  const rescanning = processing || scanning;
   const scan = async () => {
+    if (scanningRef.current || !canRescan) return;
+    scanningRef.current = true;
+    setScanning(true);
     setError("");
-    try { await scanDesktopOcr(); } catch (reason) { setError(localizedError(reason, t, "ocrWindow.errors.failed")); }
+    try { await scanDesktopOcr(); }
+    catch (reason) { setError(localizedError(reason, t, "ocrWindow.errors.failed")); }
+    finally {
+      scanningRef.current = false;
+      setScanning(false);
+    }
   };
   const copy = async () => {
     try { await navigator.clipboard.writeText(desktopOcrCopyText(status?.blocks ?? [])); setCopied(true); }
     catch { setError(t("ocrWindow.copyFailed")); }
   };
-  const processing = Boolean(status && ["capturing", "selecting", "recognizing", "translating"].includes(status.state));
   const nativeError = status?.error ?? status?.shortcut_error;
   const state = status?.state ?? "idle";
   const stateLabel = status ? t(`ocrWindow.states.${state}`) : t("common.loading");
@@ -70,14 +82,17 @@ export function OcrWindow() {
         <button className="window-close" type="button" aria-label={t("ocrWindow.close")} data-tooltip={t("ocrWindow.close")} onClick={close}><X size={15} strokeWidth={1.8} /></button>
       </div>
     </header>
-    <div className="ocr-window-content" aria-busy={!status || processing}>
+    <div className="ocr-window-content" aria-busy={!status || rescanning}>
       {(error || nativeError) && <p className="error-banner ocr-window-error" role="alert">
         <TriangleAlert size={15} aria-hidden="true" />
         <span>{error || t(nativeError?.startsWith("platform.") ? nativeError : nativeError?.startsWith("capture.") ? `errors.${nativeError}` : `ocrWindow.errors.${nativeError?.replace("desktop_ocr.", "")}`, { defaultValue: t("ocrWindow.errors.failed") })}</span>
       </p>}
       {status?.timed_out && <p className="ocr-window-notice" role="status"><TriangleAlert size={15} aria-hidden="true" />{t("ocrWindow.timedOut")}</p>}
       {!status?.blocks.length && !error && !nativeError && !status?.timed_out && <div className="empty-state ocr-window-empty">
-        <p role="status" aria-live="polite">{state === "disabled" ? t("ocrWindow.errors.disabled") : stateLabel}</p>
+        <p role="status" aria-live="polite">
+          {(!status || processing) && <LoaderCircle className="spinning" size={16} aria-hidden="true" />}
+          <span>{state === "disabled" ? t("ocrWindow.errors.disabled") : stateLabel}</span>
+        </p>
       </div>}
       {Boolean(status?.blocks.length) && <div className="ocr-result-list">{status?.blocks.map((block) => <article className="ocr-result-block" key={block.source.id}>
         <p className="ocr-result-source" aria-label={t("ocrWindow.source")}>{block.source.text}</p>
@@ -105,9 +120,9 @@ export function OcrWindow() {
           onClick={() => void copy()}>
           {copied ? <Check /> : <Copy />}
         </button>
-        <button className="dock-button active" type="button" disabled={!status || status.state === "disabled"}
+        <button className="dock-button active" type="button" disabled={!canRescan}
           aria-label={t("ocrWindow.rescan")} data-tooltip={t("ocrWindow.rescan")} onClick={() => void scan()}>
-          <RefreshCw />
+          <RefreshCw className={rescanning ? "spinning" : undefined} aria-hidden="true" />
         </button>
       </div>
     </footer>

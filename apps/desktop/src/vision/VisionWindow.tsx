@@ -6,8 +6,9 @@ import {
   askDesktopVision, cancelDesktopVision, captureDesktopVision, closeDesktopVision,
   finishDesktopVisionRecording, getDesktopVisionImage, startDesktopVisionRecording,
 } from "./api";
-import { canAskDesktopVision, DESKTOP_VISION_QUESTION_LIMIT, desktopVisionBusy, desktopVisionSendKey } from "./status";
+import { canAskDesktopVision, DESKTOP_VISION_QUESTION_LIMIT, desktopVisionBusy, desktopVisionEmptyState, desktopVisionSendKey } from "./status";
 import { useDesktopVisionSession } from "./useDesktopVisionSession";
+import { localizedError } from "../shared/app-utils";
 import { useAppTheme } from "../shared/useAppTheme";
 import { useDocumentHidden } from "../shared/hooks/use-document-hidden";
 import { VisionAnswerMarkdown } from "./VisionAnswerMarkdown";
@@ -26,7 +27,7 @@ export function VisionWindow() {
       .then(({ getCurrentWindow }) => getCurrentWindow().setTitle(title))
       .catch(() => undefined);
   }, [title]);
-  const { status, draft, setDraft, statusError } = useDesktopVisionSession();
+  const { status, draft, setDraft, statusError, retry } = useDesktopVisionSession();
   const [commandError, setCommandError] = useState("");
   const [copyError, setCopyError] = useState(false);
   const [pending, setPending] = useState(false);
@@ -40,7 +41,8 @@ export function VisionWindow() {
   const hidden = useDocumentHidden();
   const imageId = status?.image_id ?? null;
   const busy = desktopVisionBusy(status);
-  const enabled = Boolean(status?.available && status.state !== "disabled");
+  const emptyState = desktopVisionEmptyState(status);
+  const enabled = emptyState === "ready";
   const editable = enabled && imageId !== null && !busy && !pending;
   const sendable = canAskDesktopVision(status, draft) && !pending;
   const questionLength = Array.from(draft.trim()).length;
@@ -86,11 +88,11 @@ export function VisionWindow() {
     setCopyError(false);
     try { await action(() => revision === commandRevision.current); }
     catch (error) {
-      if (revision === commandRevision.current) setCommandError(error instanceof Error ? error.message : String(error));
+      if (revision === commandRevision.current) setCommandError(localizedError(error, t, "visionWindow.errors.failed"));
     } finally {
       if (revision === commandRevision.current) { pendingRef.current = false; setPending(false); }
     }
-  }, []);
+  }, [t]);
   const close = useCallback(() => {
     // Closing must cancel native work even while another command is settling.
     void run(closeDesktopVision, true);
@@ -120,8 +122,10 @@ export function VisionWindow() {
     try { await navigator.clipboard.writeText(status.answer); setCopied(true); }
     catch { setCopyError(true); }
   };
-  const nativeError = status?.error;
-  const errorCode = commandError || nativeError;
+  const nativeError = status?.error ? localizedError(status.error, t, "visionWindow.errors.failed") : "";
+  const errorMessage = copyError
+    ? t("visionWindow.copyFailed")
+    : commandError || nativeError || (statusError ? t("visionWindow.errors.statusFailed") : "");
   const shortcutError = status?.shortcut_error;
 
   return <main className="vision-window">
@@ -133,26 +137,31 @@ export function VisionWindow() {
     </header>
     <div className="vision-window-content" aria-busy={!status || busy || pending}>
 
-      {(statusError || errorCode || copyError) && <div className="error-banner vision-window-error" role="alert">
-        <TriangleAlert size={15} aria-hidden="true" />
-        <div>
-          <span>{copyError
-            ? t("visionWindow.copyFailed")
-            : t(errorCode?.startsWith("platform.") ? errorCode : errorCode?.startsWith("capture.") ? `errors.${errorCode}` : `visionWindow.errors.${errorCode?.replace("desktop_vision.", "") ?? "statusFailed"}`, { defaultValue: t("visionWindow.errors.failed") })}</span>
-          {errorCode && <details><summary>{t("visionWindow.errorDetail")}</summary><p>{errorCode}{status?.error_detail ? `\n${status.error_detail}` : ""}</p></details>}
+      {errorMessage && <div className="error-banner vision-window-error" role="alert">
+        <div className="error-banner-body">
+          <span className="error-banner-icon" aria-hidden="true"><TriangleAlert size={15} /></span>
+          <span className="error-banner-message">{errorMessage}</span>
         </div>
+        {statusError && <div className="error-banner-actions">
+          <button className="error-banner-action" type="button" onClick={retry}>{t("common.retry")}</button>
+        </div>}
       </div>}
-      {shortcutError && shortcutError !== errorCode && <p className="vision-window-notice" role="alert">
+      {shortcutError && shortcutError !== status?.error && <p className="vision-window-notice" role="alert">
         <TriangleAlert size={15} aria-hidden="true" />
         {t(shortcutError.startsWith("capture.") ? `errors.${shortcutError}` : `visionWindow.errors.${shortcutError.replace("desktop_vision.", "")}`, { defaultValue: t("visionWindow.errors.shortcutFailed") })}
       </p>}
-      {imageId === null && !statusError && !errorCode && <div className="empty-state vision-window-empty">
-        <span className="vision-window-empty-icon" aria-hidden="true"><ScanEye size={32} strokeWidth={1.5} /></span>
-        <h2>{t("visionWindow.title")}</h2>
-        <p>{enabled
-          ? <Trans i18nKey="visionWindow.captureHint" values={{ shortcut: status?.shortcut || "Ctrl+Alt+V" }} components={{ shortcut: <kbd /> }} />
-          : t("visionWindow.errors.disabled")}</p>
-      </div>}
+      {imageId === null && !statusError && !commandError && !nativeError && (emptyState === "loading"
+        ? <div className="empty-state vision-window-empty" role="status" aria-live="polite">
+            <span className="vision-window-empty-icon" aria-hidden="true"><LoaderCircle className="spinning" size={28} strokeWidth={1.75} /></span>
+            <p>{t("common.loading")}</p>
+          </div>
+        : <div className="empty-state vision-window-empty">
+            <span className="vision-window-empty-icon" aria-hidden="true"><ScanEye size={32} strokeWidth={1.5} /></span>
+            <h2>{t("visionWindow.title")}</h2>
+            <p>{emptyState === "ready"
+              ? <Trans i18nKey="visionWindow.captureHint" values={{ shortcut: status?.shortcut || "Ctrl+Alt+V" }} components={{ shortcut: <kbd /> }} />
+              : t("visionWindow.errors.disabled")}</p>
+          </div>)}
       {imageId !== null && <>
         <figure className="settings-surface vision-window-image-card">
           <figcaption className="vision-window-section-heading"><Image size={15} aria-hidden="true" />{t("visionWindow.preview")}</figcaption>
