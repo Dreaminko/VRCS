@@ -1018,6 +1018,163 @@ async fn storage_stats_quota_update_and_history_clear_are_available_over_http() 
 }
 
 #[tokio::test]
+async fn storage_stats_http_reuses_cache_across_read_pool_and_invalidates_on_writes() {
+    let directory = tempfile::tempdir().unwrap();
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let handle = start(CoreOptions {
+        config_path: directory.path().join("config.json"),
+        host: Some("127.0.0.1".into()),
+        port: Some(port),
+        session_token: Some("storage-cache-token".into()),
+        vad_model_path: Some(directory.path().join("missing-silero.onnx")),
+        asr_model_dir: None,
+    })
+    .await
+    .unwrap();
+    let client = crate::http_client();
+    let base_url = format!("http://{}", handle.address());
+
+    handle
+        .state
+        .content
+        .db
+        .lock()
+        .unwrap()
+        .reset_dbstat_scan_count();
+
+    // Poll GET /api/storage/stats 8 times (2 full cycles of the 4-connection read pool).
+    let mut first_used = None;
+    for _ in 0..8 {
+        let stats: serde_json::Value = client
+            .get(format!("{base_url}/api/storage/stats"))
+            .bearer_auth("storage-cache-token")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let used = stats["used_bytes"].as_u64().unwrap();
+        if let Some(expected) = first_used {
+            assert_eq!(used, expected);
+        } else {
+            first_used = Some(used);
+        }
+    }
+    assert_eq!(
+        handle.state.content.db.lock().unwrap().dbstat_scan_count(),
+        1,
+        "repeated GET /api/storage/stats across read pool should execute dbstat only once"
+    );
+
+    // Adding subtitles invalidates the shared cache; next poll recomputes once.
+    {
+        let db = handle.state.content.db.lock().unwrap();
+        for index in 0..6 {
+            db.add_subtitle(&crate::models::Subtitle {
+                speaker: None,
+                id: None,
+                conversation_id: None,
+                text: format!("cached stats line {index} {}", "x".repeat(4_000)),
+                language: Some("en".into()),
+                started_at: None,
+                ended_at: None,
+                source: "speaker".into(),
+                created_at: crate::models::now_iso8601(),
+                translations: Vec::new(),
+            })
+            .unwrap();
+        }
+    }
+    let after_write: serde_json::Value = client
+        .get(format!("{base_url}/api/storage/stats"))
+        .bearer_auth("storage-cache-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(after_write["used_bytes"].as_u64().unwrap() > first_used.unwrap());
+    assert_eq!(
+        handle.state.content.db.lock().unwrap().dbstat_scan_count(),
+        2
+    );
+
+    // Updating quota propagates max_bytes to every read-only pool connection.
+    let mut settings: serde_json::Value = client
+        .get(format!("{base_url}/api/settings"))
+        .bearer_auth("storage-cache-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let updated_quota = 64_u64 * 1024 * 1024;
+    settings["storage"]["subtitle_history_max_bytes"] = serde_json::json!(updated_quota);
+    let saved = client
+        .put(format!("{base_url}/api/settings"))
+        .bearer_auth("storage-cache-token")
+        .json(&settings)
+        .send()
+        .await
+        .unwrap();
+    assert!(saved.status().is_success());
+    let scans_after_quota = handle.state.content.db.lock().unwrap().dbstat_scan_count();
+    for _ in 0..4 {
+        let stats: serde_json::Value = client
+            .get(format!("{base_url}/api/storage/stats"))
+            .bearer_auth("storage-cache-token")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(stats["max_bytes"], serde_json::json!(updated_quota));
+    }
+    assert_eq!(
+        handle.state.content.db.lock().unwrap().dbstat_scan_count(),
+        scans_after_quota + 1
+    );
+
+    // Clearing subtitle history updates stats and caches the post-clear count.
+    let cleared: serde_json::Value = client
+        .delete(format!("{base_url}/api/subtitles"))
+        .bearer_auth("storage-cache-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let scans_after_clear = handle.state.content.db.lock().unwrap().dbstat_scan_count();
+    for _ in 0..4 {
+        let stats: serde_json::Value = client
+            .get(format!("{base_url}/api/storage/stats"))
+            .bearer_auth("storage-cache-token")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(stats["used_bytes"], cleared["used_bytes"]);
+    }
+    assert_eq!(
+        handle.state.content.db.lock().unwrap().dbstat_scan_count(),
+        scans_after_clear
+    );
+
+    handle.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn model_download_source_preference_is_loaded_persisted_and_applied_only_after_commit() {
     let directory = tempfile::tempdir().unwrap();
     let config_path = directory.path().join("config.json");

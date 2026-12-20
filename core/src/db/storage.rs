@@ -20,6 +20,7 @@ impl Database {
         self.subtitle_history_max_bytes = max_bytes;
         self.cached_subtitle_bytes.set(None);
         self.pending_subtitle_bytes.set(0);
+        self.invalidate_exact_subtitle_bytes();
         self.trim_subtitle_history_to_size()
     }
 
@@ -29,7 +30,7 @@ impl Database {
         let freelist_count = self.pragma_u64("freelist_count")?;
         let allocated_bytes = page_count.saturating_mul(page_size);
         let reclaimable_bytes = freelist_count.saturating_mul(page_size);
-        let used_bytes = self.subtitle_history_bytes()?;
+        let used_bytes = self.exact_subtitle_history_bytes()?;
         self.cached_subtitle_bytes.set(Some(used_bytes));
         self.pending_subtitle_bytes.set(0);
         Ok(DatabaseStorageStats {
@@ -56,6 +57,7 @@ impl Database {
         }
         self.cached_subtitle_bytes.set(None);
         self.pending_subtitle_bytes.set(0);
+        self.invalidate_exact_subtitle_bytes();
         self.storage_stats()
     }
 
@@ -103,6 +105,7 @@ impl Database {
             transaction.commit()?;
             self.cached_subtitle_bytes.set(None);
             self.pending_subtitle_bytes.set(0);
+            self.invalidate_exact_subtitle_bytes();
             self.history_trimmed.set(true);
             catalog_changed = true;
         }
@@ -130,15 +133,39 @@ impl Database {
                 return Ok(false);
             }
         }
-        let actual = self.subtitle_history_bytes()?;
+        let actual = self.exact_subtitle_history_bytes()?;
         self.cached_subtitle_bytes.set(Some(actual));
         self.pending_subtitle_bytes.set(0);
         Ok(actual > self.subtitle_history_max_bytes)
     }
 
+    fn exact_subtitle_history_bytes(&self) -> AppResult<u64> {
+        let total_changes = self.conn.total_changes();
+        if total_changes != self.last_total_changes.get() {
+            self.last_total_changes.set(total_changes);
+            self.exact_subtitle_bytes_cache.invalidate();
+        }
+        if std::sync::Arc::strong_count(&self.exact_subtitle_bytes_cache) == 1 {
+            let data_version = self.pragma_u64("data_version")?;
+            if data_version != self.last_data_version.get() {
+                self.last_data_version.set(data_version);
+                self.exact_subtitle_bytes_cache.invalidate();
+            }
+        }
+        if let Some(cached) = self.exact_subtitle_bytes_cache.get() {
+            return Ok(cached);
+        }
+        let generation = self.exact_subtitle_bytes_cache.generation();
+        let actual = self.subtitle_history_bytes()?;
+        self.exact_subtitle_bytes_cache.store(generation, actual);
+        Ok(actual)
+    }
+
     /// Bytes used by subtitle tables, their indexes and search index, excluding
     /// dictionaries and learning data that share the database file.
     fn subtitle_history_bytes(&self) -> AppResult<u64> {
+        #[cfg(test)]
+        self.exact_subtitle_bytes_cache.record_dbstat_scan();
         let value = self.conn.query_row(
             "SELECT COALESCE(SUM(d.pgsize), 0)
              FROM sqlite_schema AS m CROSS JOIN dbstat AS d
@@ -149,7 +176,7 @@ impl Database {
         Ok(value.max(0) as u64)
     }
 
-    fn pragma_u64(&self, name: &str) -> AppResult<u64> {
+    pub(super) fn pragma_u64(&self, name: &str) -> AppResult<u64> {
         let value = self
             .conn
             .query_row(&format!("PRAGMA {name}"), [], |row| row.get::<_, i64>(0))?;

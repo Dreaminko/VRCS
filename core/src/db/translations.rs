@@ -54,6 +54,7 @@ impl Database {
             )?;
         }
         transaction.commit()?;
+        self.invalidate_exact_subtitle_bytes();
         let write_estimate = translations.iter().fold(4096_u64, |acc, translation| {
             acc.saturating_add(
                 (translation.text.len() as u64)
@@ -107,6 +108,7 @@ impl Database {
         )?;
         }
         transaction.commit()?;
+        self.invalidate_exact_subtitle_bytes();
         let write_estimate = (translation.text.len() as u64)
             .saturating_mul(subtitle_ids.len() as u64)
             .saturating_mul(4)
