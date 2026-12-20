@@ -14,6 +14,7 @@ import {
   type ChatboxDraft,
   updateChatboxTranslation,
 } from "./chatbox";
+import { useChatboxComposerState } from "./chatbox-store";
 import { LanguagePicker } from "../shared/ui/LanguagePicker";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 import type { DropdownOption } from "../shared/ui/DropdownField";
@@ -27,12 +28,12 @@ import "../styles/chatbox.css";
 const FOLLOW_TRANSLATION_VALUE = "__follow_translation__";
 
 export function ChatboxComposer({
-  draft,
-  preferredTarget,
-  preview,
-  busy,
-  feedback,
-  translationStale,
+  draft: draftProp,
+  preferredTarget: preferredTargetProp,
+  preview: previewProp,
+  busy: busyProp,
+  feedback: feedbackProp,
+  translationStale: translationStaleProp,
   oscEnabled,
   unitextEnabled = false,
   languageCodes,
@@ -46,12 +47,12 @@ export function ChatboxComposer({
   onExpandedChange,
   onClose,
 }: {
-  draft: ChatboxDraft;
-  preferredTarget: string;
-  preview: ChatboxPreview;
-  busy: "translate" | "send" | null;
-  feedback: { tone: "success" | "error"; text: string } | null;
-  translationStale: boolean;
+  draft?: ChatboxDraft;
+  preferredTarget?: string;
+  preview?: ChatboxPreview;
+  busy?: "translate" | "send" | null;
+  feedback?: { tone: "success" | "error"; text: string } | null;
+  translationStale?: boolean;
   oscEnabled: boolean;
   unitextEnabled?: boolean;
   languageCodes: readonly string[];
@@ -66,6 +67,19 @@ export function ChatboxComposer({
   onClose?: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  const useStoreState = draftProp === undefined
+    || preferredTargetProp === undefined
+    || previewProp === undefined
+    || busyProp === undefined
+    || feedbackProp === undefined
+    || translationStaleProp === undefined;
+  const storeState = useChatboxComposerState(useStoreState);
+  const draft = draftProp ?? storeState.draft;
+  const preferredTarget = preferredTargetProp ?? storeState.preferredTarget;
+  const preview = previewProp ?? storeState.preview;
+  const busy = busyProp !== undefined ? busyProp : storeState.busy;
+  const feedback = feedbackProp !== undefined ? feedbackProp : storeState.feedback;
+  const translationStale = translationStaleProp ?? storeState.translationStale;
   const originalRef = useRef<HTMLTextAreaElement | null>(null);
   const [localExpanded, setLocalExpanded] = useState(false);
   const expanded = controlledExpanded ?? localExpanded;

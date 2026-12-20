@@ -11,6 +11,13 @@ import {
   mergeLearningItemPages,
   normalizeLearningCardDraft,
 } from "../learning";
+import {
+  clearAllStreamingLearningAnalyses,
+  clearStreamingLearningAnalysis,
+  setStreamingLearningAnalysis,
+  updateStreamingLearningAnalysisPartial,
+  updateStreamingLearningAnalysisStage,
+} from "../learning-store-core";
 import type {
   CardTemplateLayout,
   CustomCardBlock,
@@ -25,7 +32,6 @@ import type {
   LearningItemPatchInput,
   LearningItemStatus,
   LearningItemSummary,
-  StreamingLearningAnalysis,
 } from "../types";
 
 export type LearningStatusFilter = LearningItemStatus | "all";
@@ -53,9 +59,6 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
   const [error, setError] = useState("");
   const [itemErrors, setItemErrors] = useState<Record<number, string>>({});
   const [busyByItem, setBusyByItem] = useState<Record<number, LearningBusyAction | undefined>>({});
-  const [streamingAnalysisByItem, setStreamingAnalysisByItem] = useState<
-    Record<number, StreamingLearningAnalysis | undefined>
-  >({});
   const itemBusyRef = useRef(new Map<number, LearningBusyAction>());
   const analysisControllersRef = useRef(new Map<number, AbortController>());
   const detailCacheRef = useRef(new Map<number, LearningItem>());
@@ -205,7 +208,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
           controller.abort();
         }
         analysisControllersRef.current.clear();
-        setStreamingAnalysisByItem({});
+        clearAllStreamingLearningAnalyses();
       }
       return;
     }
@@ -400,20 +403,17 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     }
     const controller = new AbortController();
     analysisControllersRef.current.set(itemId, controller);
-    setStreamingAnalysisByItem((current) => ({
-      ...current,
-      [itemId]: {
-        stage: "generating",
-        partial: {
-          task_type: input.task_type,
-          summary: "",
-          segments: [],
-          grammar_points: [],
-          uncertainties: [],
-          examples: [],
-        },
+    setStreamingLearningAnalysis(itemId, {
+      stage: "generating",
+      partial: {
+        task_type: input.task_type,
+        summary: "",
+        segments: [],
+        grammar_points: [],
+        uncertainties: [],
+        examples: [],
       },
-    }));
+    });
     return runItemAction(
       itemId,
       "analysis",
@@ -423,18 +423,11 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
         {
           onStage: (stage) => {
             if (controller.signal.aborted) return;
-            setStreamingAnalysisByItem((current) => {
-              const prev = current[itemId];
-              if (!prev) return current;
-              return { ...current, [itemId]: { ...prev, stage } };
-            });
+            updateStreamingLearningAnalysisStage(itemId, stage);
           },
           onPartial: (partial) => {
             if (controller.signal.aborted) return;
-            setStreamingAnalysisByItem((current) => ({
-              ...current,
-              [itemId]: { stage: current[itemId]?.stage ?? "generating", partial },
-            }));
+            updateStreamingLearningAnalysisPartial(itemId, partial);
           },
         },
         controller.signal,
@@ -443,7 +436,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     ).finally(() => {
       if (analysisControllersRef.current.get(itemId) === controller) {
         analysisControllersRef.current.delete(itemId);
-        setStreamingAnalysisByItem((current) => removeRecordKey(current, itemId));
+        clearStreamingLearningAnalysis(itemId);
       }
     });
   }, [runItemAction]);
@@ -453,7 +446,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     if (!controller) return;
     analysisControllersRef.current.delete(itemId);
     controller.abort();
-    setStreamingAnalysisByItem((current) => removeRecordKey(current, itemId));
+    clearStreamingLearningAnalysis(itemId);
   }, []);
 
   const generateDraft = useCallback((
@@ -605,7 +598,6 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     itemErrors,
     getItemError,
     busyByItem,
-    streamingAnalysisByItem,
     isItemBusy,
     applyItem,
     patchItem,
@@ -653,7 +645,6 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     setKindFilter,
     setStatusFilter,
     statusFilter,
-    streamingAnalysisByItem,
     updateWorkingText,
   ]);
 }

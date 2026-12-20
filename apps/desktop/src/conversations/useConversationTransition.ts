@@ -29,6 +29,7 @@ export function useConversationTransition<T>({
   targetId = null,
   committedId = null,
   orderedIds,
+  getOrderedIds,
   loading,
   data,
 }: {
@@ -37,6 +38,7 @@ export function useConversationTransition<T>({
   targetId?: string | null;
   committedId?: string | null;
   orderedIds?: readonly string[];
+  getOrderedIds?: () => readonly string[];
   loading: boolean;
   data: T;
 }): {
@@ -65,6 +67,7 @@ export function useConversationTransition<T>({
     targetId,
     committedId,
     orderedIds,
+    getOrderedIds,
     loading,
     data,
   });
@@ -74,6 +77,7 @@ export function useConversationTransition<T>({
     targetId,
     committedId,
     orderedIds,
+    getOrderedIds,
     loading,
     data,
   };
@@ -121,7 +125,7 @@ export function useConversationTransition<T>({
       fromId: string | null,
       toId: string | null,
     ): ConversationSwitchDirection => {
-      const ids = latestRef.current.orderedIds;
+      const ids = latestRef.current.orderedIds ?? latestRef.current.getOrderedIds?.();
       return ids ? conversationSwitchDirection(ids, fromId, toId) : "neutral";
     };
 

@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -10,6 +10,7 @@ import { ErrorBanner } from "./components/ErrorBanner";
 import { LiveConversationStage, LiveScrollToBottomButton } from "./components/LiveConversationStage";
 import { WorkspaceFrame } from "./components/WorkspaceFrame";
 import { conversationViewKey } from "../conversations/conversation-state";
+import { getConversationCatalog } from "../conversations/conversation-store";
 import { ConversationSidebar } from "../conversations/ConversationSidebar";
 import { useConversationTransition } from "../conversations/useConversationTransition";
 import { useLiveConversationScroll } from "../conversations/useLiveConversationScroll";
@@ -82,12 +83,12 @@ export function DesktopShell({
     locale,
     playerDisplay,
   } = workspace;
-  const conversationIds = useMemo(
-    () => conversations.conversations.map((item) => item.id),
-    [conversations.conversations],
+  const getOrderedConversationIds = useCallback(
+    () => getConversationCatalog()?.conversations.map((item) => item.id) ?? [],
+    [],
   );
   const liveTargetKey = subtitles.targetViewKey ?? conversationViewKey(
-    conversations.selectedConversation?.id ?? null,
+    conversations.selectedConversationId ?? null,
     subtitles.focusedSubtitleId ?? null,
   );
   const liveCommittedKey = subtitles.committedViewKey ?? conversationViewKey(
@@ -97,26 +98,25 @@ export function DesktopShell({
   const liveStage = useConversationTransition({
     targetKey: liveTargetKey,
     committedKey: liveCommittedKey,
-    targetId: conversations.selectedConversation?.id ?? null,
-    committedId: conversations.displayedConversation?.id ?? subtitles.openedConversationId ?? null,
-    orderedIds: conversationIds,
+    targetId: conversations.selectedConversationId ?? null,
+    committedId: subtitles.openedConversationId ?? null,
+    getOrderedIds: getOrderedConversationIds,
     loading: conversations.selectedLoading,
     data: {
-      conversation: conversations.displayedConversation ?? conversations.selectedConversation,
+      conversationId: subtitles.openedConversationId ?? conversations.selectedConversationId,
       hasOlder: conversations.selectedConversationHasOlder,
       focusedSubtitleId: subtitles.focusedSubtitleId,
     },
   });
   const stageWaiting = liveStage.phase === "waiting" || liveStage.phase === "skeleton";
   const stageTransitioning = liveStage.phase === "exiting" || stageWaiting;
-  const displayedConversation = liveStage.displayedData.conversation;
+  const displayedConversationId = liveStage.displayedData.conversationId;
   const liveScroll = useLiveConversationScroll({
     page,
-    activeConversationId: conversations.activeConversation?.id ?? null,
-    selectedConversationId: displayedConversation?.id ?? conversations.selectedConversation?.id ?? null,
-    openedConversationId: displayedConversation?.id ?? subtitles.openedConversationId,
+    activeConversationId: conversations.activeConversationId,
+    selectedConversationId: displayedConversationId ?? conversations.selectedConversationId,
+    openedConversationId: displayedConversationId ?? subtitles.openedConversationId,
     loadingConversationSubtitles: stageTransitioning,
-    selectedConversationUpdatedAt: displayedConversation?.updatedAt ?? null,
     focusedSubtitleId: liveStage.displayedData.focusedSubtitleId,
   });
   const scrollButtonPresence = useAnimatedPresence(
@@ -193,8 +193,7 @@ export function DesktopShell({
               coreReady={runtime.ready}
               page={page}
               features={features}
-              conversations={conversations.conversations}
-              selectedConversationId={conversations.selectedConversation?.id}
+              selectedConversationId={conversations.selectedConversationId ?? undefined}
               learningAvailable={Boolean(features?.learning)}
               openSearchRef={openGlobalSearchRef}
               onSelectConversation={actions.handleGlobalOpenConversation}
@@ -211,9 +210,8 @@ export function DesktopShell({
         {page === "live" && (
           <ConversationSidebar
             open={conversations.sidebarOpen}
-            conversations={conversations.conversations}
-            activeId={conversations.activeConversation?.id}
-            selectedId={conversations.selectedConversation?.id}
+            activeId={conversations.activeConversationId ?? undefined}
+            selectedId={conversations.selectedConversationId ?? undefined}
             width={conversations.sidebarWidth}
             onPreviewWidth={previewSidebarWidth}
             onWidthChange={conversations.setSidebarWidth}
@@ -247,12 +245,6 @@ export function DesktopShell({
           chatbox={chatboxMounted && (
             <Suspense fallback={null}>
               <ChatboxComposer
-                draft={chatbox.draft}
-                preferredTarget={chatbox.preferredTarget}
-                preview={chatbox.preview}
-                busy={chatbox.busy}
-                feedback={chatbox.feedback}
-                translationStale={chatbox.translationStale}
                 oscEnabled={settings.value?.osc.enabled ?? false}
                 unitextEnabled={settings.value?.unitext?.enabled ?? false}
                 languageCodes={providers.translationLanguageCodes}
@@ -344,8 +336,8 @@ export function DesktopShell({
               openedConversationId={subtitles.openedConversationId}
               hasOlder={liveStage.displayedData.hasOlder}
               stageWaiting={stageWaiting}
-              displayedConversation={displayedConversation}
-              activeConversation={conversations.activeConversation}
+              displayedConversationId={displayedConversationId}
+              activeConversationId={conversations.activeConversationId}
               locale={locale}
               onReturnCurrent={conversations.selectConversation}
               liveViewProps={{
@@ -356,7 +348,7 @@ export function DesktopShell({
                 running:
                   (runtime.health?.capture_requested ?? false)
                   && !stageTransitioning
-                  && displayedConversation?.id === conversations.activeConversation?.id
+                  && displayedConversationId === conversations.activeConversationId
                   && liveStage.displayedData.focusedSubtitleId === null,
                 loading: liveStage.phase === "skeleton",
                 loadingOlder: subtitles.loadingOlder,
@@ -371,7 +363,6 @@ export function DesktopShell({
                 onAnalyzeSelection: features?.learning ? learning.actions.analyzeSubtitleSelection : undefined,
                 quickAnalyses: features?.learning ? learning.actions.quickAnalyses : undefined,
                 openQuickAnalysisKey: features?.learning ? learning.actions.openQuickAnalysisKey : undefined,
-                streamingAnalysisByItem: features?.learning ? learning.workspace.streamingAnalysisByItem : undefined,
                 onReanalyzeQuickAnalysis: features?.learning ? learning.actions.reanalyzeQuickAnalysis : undefined,
                 onCancelQuickAnalysis: features?.learning ? learning.actions.cancelQuickAnalysis : undefined,
                 onOpenQuickAnalysis: features?.learning ? learning.actions.openQuickAnalysis : undefined,
@@ -393,9 +384,7 @@ export function DesktopShell({
               <Suspense fallback={<PageLoading />}>
                 <LiveLearningWorkspace
                   openedConversationId={subtitles.openedConversationId}
-                  conversation={conversations.selectedConversation}
-                  conversations={conversations.conversations}
-                  activeConversationId={conversations.activeConversation?.id}
+                  selectedConversationId={conversations.selectedConversationId}
                   onSelectConversation={actions.selectConversation}
                   workspace={learning.workspace}
                   ankiAvailable={features?.anki ?? false}
@@ -454,7 +443,7 @@ export function DesktopShell({
         mounted={scrollButtonPresence.mounted}
         closing={scrollButtonPresence.closing}
         focusedSubtitleId={subtitles.focusedSubtitleId}
-        selectedConversationId={conversations.selectedConversation?.id ?? null}
+        selectedConversationId={conversations.selectedConversationId}
         onOpenConversation={(id) => void subtitles.openConversation(id)}
         onScrollToBottom={liveScroll.scrollLiveViewToBottom}
       />

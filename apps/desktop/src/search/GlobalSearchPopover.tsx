@@ -15,6 +15,7 @@ import {
 import type { Page } from "../shared/protocol/lookup";
 import { useTimeFormat } from "../shared/useTimeFormat";
 import type { ConversationSummary } from "../conversations/conversations";
+import { useConversationSummaries } from "../conversations/conversation-store";
 import type { DictionaryEntry } from "../dictionary/types";
 import type { LearningItemSummary } from "../learning/types";
 import type { SettingsCategory } from "../settings/settings-types";
@@ -42,7 +43,7 @@ export function GlobalSearchPopover({
   coreReady,
   page,
   features,
-  conversations,
+  conversations: conversationsProp,
   selectedConversationId,
   learningAvailable,
   openSearchRef,
@@ -58,7 +59,7 @@ export function GlobalSearchPopover({
   coreReady: boolean;
   page: Page;
   features?: FeatureSettings;
-  conversations: ConversationSummary[];
+  conversations?: ConversationSummary[];
   selectedConversationId?: string;
   learningAvailable: boolean;
   openSearchRef?: RefObject<((options?: GlobalSearchOpenOptions) => void) | null>;
@@ -70,6 +71,8 @@ export function GlobalSearchPopover({
   onCollectDictionaryEntry?: (entry: DictionaryEntry) => Promise<void>;
   initialOpenOptions?: GlobalSearchOpenOptions | null;
 }) {
+  const storeConversations = useConversationSummaries(conversationsProp === undefined);
+  const conversations = conversationsProp ?? storeConversations;
   const search = useGlobalSearch({
     enabled,
     coreReady,

@@ -8,6 +8,7 @@ import { DropdownField } from "../../shared/ui/DropdownField";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
 import { useLearningInboxVirtualWindow } from "../hooks/useLearningInboxVirtualWindow";
+import { getLearningItemEdits } from "../learning-store-core";
 import type { LearningItemKind, LearningItemSummary } from "../types";
 import { LearningItemDetail } from "./LearningItemDetail";
 import { LearningSettingsDialog } from "./LearningSettingsDialog";
@@ -49,8 +50,6 @@ export function LearningInbox({
   const revealedSelectionIdRef = useRef<number | null>(null);
   const itemsRef = useRef(workspace.items);
   itemsRef.current = workspace.items;
-  const itemEditsRef = useRef(workspace.itemEdits);
-  itemEditsRef.current = workspace.itemEdits;
   const serverBackedSearch = workspace.searchQuery !== undefined;
   const filteredItems = useMemo(
     () => filterLearningItems(workspace.items, serverBackedSearch ? "" : query, kindFilter),
@@ -123,7 +122,7 @@ export function LearningInbox({
 
   const handleSelectItem = useCallback((id: number) => {
     const nextItem = itemsRef.current.find((candidate) => candidate.id === id);
-    if (!nextItem?.has_draft && !itemEditsRef.current[id]?.draft) {
+    if (!nextItem?.has_draft && !getLearningItemEdits(id)?.draft) {
       setView("study");
     }
     workspace.setSelectedId(id);
