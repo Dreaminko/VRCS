@@ -17,8 +17,18 @@ export interface PlayerAudioDisclaimer {
 const SECTION_KEYS = ["principle", "terms", "anticheat", "privacy", "disclaimer"] as const;
 
 export function playerAudioDisclaimer(t: TFunction, os?: string): PlayerAudioDisclaimer {
-  const prefix = os === "linux" ? "warnings.playerAudio.linux" : "warnings.playerAudio";
-  const principleExtra = os === "linux" ? "warnings.playerAudio.linux.privileges" : "warnings.playerAudio.paging";
+  const prefix =
+    os === "linux"
+      ? "warnings.playerAudio.linux"
+      : os === "macos"
+        ? "warnings.playerAudio.macos"
+        : "warnings.playerAudio";
+  const principleExtra =
+    os === "linux"
+      ? "warnings.playerAudio.linux.privileges"
+      : os === "macos"
+        ? "warnings.playerAudio.macos.privileges"
+        : "warnings.playerAudio.paging";
   return {
     title: t(`${prefix}.title`),
     intro: t(`${prefix}.intro`),

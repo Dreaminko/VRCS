@@ -138,7 +138,7 @@ export function VisionWindow() {
         <div>
           <span>{copyError
             ? t("visionWindow.copyFailed")
-            : t(errorCode?.startsWith("capture.") ? `errors.${errorCode}` : `visionWindow.errors.${errorCode?.replace("desktop_vision.", "") ?? "statusFailed"}`, { defaultValue: t("visionWindow.errors.failed") })}</span>
+            : t(errorCode?.startsWith("platform.") ? errorCode : errorCode?.startsWith("capture.") ? `errors.${errorCode}` : `visionWindow.errors.${errorCode?.replace("desktop_vision.", "") ?? "statusFailed"}`, { defaultValue: t("visionWindow.errors.failed") })}</span>
           {errorCode && <details><summary>{t("visionWindow.errorDetail")}</summary><p>{errorCode}{status?.error_detail ? `\n${status.error_detail}` : ""}</p></details>}
         </div>
       </div>}

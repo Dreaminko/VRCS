@@ -96,7 +96,7 @@ export function useCompactWindow({
     let unlisten: UnlistenFn | undefined;
     try {
       const os = desktopOs ?? (await runtimeApi.platformCapabilities())?.os;
-      if (os !== "windows") return;
+      if (os !== "windows" && os !== "macos") return;
       const shortcut = readCompactLockShortcut();
       unlisten = await listen<{ locked: boolean; error?: string }>("compact-lock-changed", ({ payload }) => {
         lockedRef.current = payload.locked;

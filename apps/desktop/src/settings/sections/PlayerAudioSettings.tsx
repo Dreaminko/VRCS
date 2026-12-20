@@ -29,6 +29,7 @@ export function PlayerAudioSettings({ value, status, memory, disabled, showUnsup
   const capabilities = usePlatformCapabilities();
   const os = capabilities.desktop?.os ?? capabilities.core?.os;
   const linux = capabilities.core?.os === "linux";
+  const nonWindows = linux || capabilities.core?.os === "macos";
   const [disclaimerOpen, setDisclaimerOpen] = useState(false);
   const disclaimerTitle = playerAudioDisclaimer(t, os).title;
   const options = value ?? DEFAULT_PLAYER_AUDIO;
@@ -52,10 +53,10 @@ export function PlayerAudioSettings({ value, status, memory, disabled, showUnsup
       <PreferenceToggle title={t("settings.capture.networkEnable")} hideLabel
         checked={options.enabled === true} disabled={disabled && !options.enabled} onChange={(enabled) => onChange({ enabled })} />
     </div>
-    {!linux && showUnsupportedNotice && memory?.status?.supported === false && <p className="settings-field-note" role="status">{t("settings.capture.unsupported")}</p>}
-    {!linux && memory && memory.status?.supported !== false && <MemoryCompressionControls memory={memory} />}
+    {!nonWindows && showUnsupportedNotice && memory?.status?.supported === false && <p className="settings-field-note" role="status">{t("settings.capture.unsupported")}</p>}
+    {!nonWindows && memory && memory.status?.supported !== false && <MemoryCompressionControls memory={memory} />}
     <div className="form-grid">
-      {!linux && <Select label={t("settings.audio.players.drive")} value={options.pagefile_drive.toUpperCase()}
+      {!nonWindows && <Select label={t("settings.audio.players.drive")} value={options.pagefile_drive.toUpperCase()}
         values={Array.from({ length: 26 }, (_, i) => `${String.fromCharCode(65 + i)}:`)}
         disabled={fieldsDisabled} onChange={(pagefile_drive) => onChange({ pagefile_drive })} />}
       {!linux && <div className="field">

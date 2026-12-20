@@ -18,6 +18,15 @@ test("shortcut capture normalizes supported modifiers and keys for native regist
   assert.deepEqual(shortcutModifiers(key({ altKey: true, shiftKey: true })), ["Ctrl", "Alt", "Shift"]);
 });
 
+test("shortcut capture supports Cmd when meta is allowed for macOS", () => {
+  assert.equal(captureShortcut(key({ ctrlKey: false, metaKey: true }), true), "Cmd+V");
+  assert.equal(
+    captureShortcut(key({ ctrlKey: false, metaKey: true, shiftKey: true, key: "F5", code: "F5" }), true),
+    "Shift+Cmd+F5",
+  );
+  assert.deepEqual(shortcutModifiers(key({ ctrlKey: false, metaKey: true, shiftKey: true }), true), ["Shift", "Cmd"]);
+});
+
 test("shortcut capture rejects unsupported, incomplete, repeated and composing keys", () => {
   for (const event of [
     key({ ctrlKey: false }), key({ metaKey: true }), key({ repeat: true }), key({ isComposing: true }),

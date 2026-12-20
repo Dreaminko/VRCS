@@ -16,16 +16,17 @@
       "network_capture_unsupported": "当前平台不支持实验性分玩家音轨和 Chatbox 网络接收；OSC Chatbox 发送独立可用。",
       "network_helper_missing": "系统网络采集授权不可用。启用分玩家音轨或 Chatbox 网络接收前，请先通过系统安装包（如 .deb / .rpm）安装 VRCS 与 polkit 策略。",
       "windows_only": "此选项仅在 Windows 上可用。",
-      "directml_unsupported": "DirectML 仅支持 Windows，Linux 本地 OCR 请使用 CPU。",
-      "vr_unavailable": "Linux VR 字幕与控制器输入尚未实现，桌面字幕仍可使用。",
+      "directml_unsupported": "DirectML 仅支持 Windows，在当前平台本地 OCR 请使用 CPU。",
+      "vr_unavailable": "当前平台暂不支持 VR 字幕与控制器输入，桌面字幕仍可使用。",
       "vr": {
         "runtime_arch_unverified": "此 ARM64 构建未包含通过验证的原生 VR 后端。",
-        "scene_capture_unavailable": "Linux 暂不支持供 OCR 与视觉问答使用的 VR 场景捕获。字幕、腕部面板、Dashboard 与控制器输入仍可用。"
+        "scene_capture_unavailable": "当前平台暂不支持供 OCR 与视觉问答使用的 VR 场景捕获。字幕、腕部面板、Dashboard 与控制器输入仍可用。"
       },
       "screenshot_unavailable": "当前平台尚未实现桌面授权截图，OCR 与视觉问答的截图入口不可用。",
+      "screen_recording_permission_required": "需要屏幕录制权限。请在「系统设置 → 隐私与安全性 → 录屏与系统录音」中允许 VRCS 后重试。",
       "window_stacking_unavailable": "当前会话无法保证窗口全局置顶，悬浮字幕将使用普通窗口。",
       "shortcuts_unavailable": "当前会话不支持系统全局快捷键，请使用应用内按钮。",
-      "manual_updates": "此 Linux 构建不使用应用内更新，请通过包管理器或下载新安装包升级。",
+      "manual_updates": "此构建不使用应用内更新，请通过包管理器或下载新安装包升级。",
       "capture_unavailable": "当前平台无法使用所选采集源，已保存的设置会保留。"
     },
     "wristReader": {
@@ -314,6 +315,25 @@
           "countdown": "请阅读说明，{{seconds}} 秒后可继续",
           "ready": "请确认已了解上述说明，再继续启动。",
           "confirm": "我已了解，继续启动"
+        },
+        "macos": {
+          "title": "启动 VRChat 网络采集",
+          "intro": "单人语音与 Chatbox 共用 macOS 实验性网络采集会话（基于 Obelisk 实测适配）。继续前请仔细阅读要求与风险说明。",
+          "principleTitle": "工作原理",
+          "principle": "VRCS 主程序以普通用户权限运行。检测到 VRChat（Obelisk/fexdarwin）进程后，会通过 macOS 管理员授权启动仅限本次会话的特权 helper，使用 BPF 被动接收本机 UDP 27002 流量（兼容 TUN 代理网卡）。进入世界后，helper 对目标进程执行只读 Mach VM 扫描以恢复并校验会话密钥。语音仅在启用时通过 libopus（如 Homebrew opus）解码为独立 PCM 音轨；Chatbox 文本直接进入字幕与文本翻译。",
+          "privileges": "此功能需要 macOS 管理员授权以访问 /dev/bpf* 与 task_for_pid 只读内存检查（ad-hoc 签名的 fexdarwin-run 在开启 SIP 下可用）。helper 会禁用核心转储并清零扫描缓冲区，主程序不接收原始进程内存；停止采集、关闭 VRCS 或退出 VRChat 时自动退出。",
+          "termsTitle": "服务条款与账号风险",
+          "terms": "采集、解密或处理 VRChat 语音与房间流量可能违反 VRChat 服务条款，并可能导致账号受限或封禁。请自行评估相关规则与风险后再决定是否使用。",
+          "anticheatTitle": "反作弊与兼容性",
+          "anticheat": "macOS 网络 helper 通过 Mach VM 以只读方式读取 VRChat（Obelisk/fexdarwin）进程内存。尽管不会修改游戏内存/文件或注入代码，读取游戏进程内存仍存在被反作弊检测的风险。若未来 Obelisk 为 fexdarwin-run 开启无 get-task-allow 的 Hardened Runtime，SIP 开启下采集将失效。",
+          "privacyTitle": "音频与数据处理",
+          "privacy": "启用的语音音轨会发送给所配置的识别与翻译服务，收到的 Chatbox 文本在启用翻译时也会发送给对应服务。云端服务会接收这些数据，并发请求可能增加费用。VRCS 不会将原始音频或会话密钥落盘；文本、翻译和玩家昵称会写入历史记录。语音音轨不应用游戏内距离衰减、音量或静音过滤。",
+          "privacyConsent": "请告知所有参与者并征得同意，遵守适用隐私要求，勿用于未经同意的监听、骚扰或侵权。",
+          "disclaimerTitle": "实验性功能免责声明",
+          "disclaimer": "macOS 网络采集为实验性适配，按原样提供，不保证准确性、稳定性或持续兼容性。受系统权限、代理/TUN 配置或 Obelisk 更新影响，可能出现授权失败、丢包、延迟、名称缺失或识别错误。在法律允许范围内，开发者不对使用本功能导致的账号处罚、数据丢失或其他损失负责。如不同意，请取消并停止使用。",
+          "countdown": "请仔细阅读 — {{seconds}} 秒后可继续",
+          "ready": "确认了解上述内容后再继续。",
+          "confirm": "我已了解，继续"
         }
       },
       "vrchat": {
@@ -967,7 +987,7 @@
         "listening": "请按下快捷键…",
         "hint": "点击录制快捷键。使用 Ctrl、Alt 或 Shift 搭配字母、数字或 F1–F11。",
         "listeningHint": "按下并松开组合键后自动保存。按 Esc 或点击其他位置取消。",
-        "unsupported": "请使用 Ctrl、Alt 或 Shift 搭配一个字母、数字或 F1–F11，不支持 Win、AltGr 和 F12。",
+        "unsupported": "请使用 Ctrl、Alt、Shift（或 macOS 上的 Cmd）搭配一个字母、数字或 F1–F11，不支持 Win、AltGr 和 F12。",
         "startFailed": "无法开始快捷键录制，请重试。"
       },
       "vision": {
@@ -2715,9 +2735,9 @@
       "credentials": {
         "not_set": "尚未保存 API 密钥。",
         "locked": "系统密钥环已锁定。输入并保存密钥可请求解锁，请批准系统授权提示。",
-        "no_service": "安全凭据存储不可用。请安装或启用用户 Secret Service（GNOME Keyring 或 KWallet），也可使用环境变量提供凭据；密钥不会明文保存。",
-        "cancelled": "已取消密钥环解锁。再次保存可重试。",
-        "read_failed": "无法读取系统密钥环。请检查 Secret Service 后重试。",
+        "no_service": "安全凭据存储不可用。Linux 请安装或启用用户 Secret Service（GNOME Keyring 或 KWallet），macOS 请解锁钥匙串（Keychain），也可使用环境变量提供凭据；密钥不会明文保存。",
+        "cancelled": "已取消系统凭据解锁。再次保存可重试。",
+        "read_failed": "无法读取系统凭据存储。请检查 Secret Service 或 macOS 钥匙串后重试。",
         "write_failed": "无法将密钥保存到系统密钥环。请解锁后重试。",
         "rollback_failed": "凭据操作失败，且无法恢复原凭据。请检查系统密钥环后重试。",
         "task_failed": "凭据操作任务异常退出。请检查系统密钥环后重试。",
@@ -2737,10 +2757,10 @@
         "device_task_failed": "音频设备枚举任务意外失败，请尝试重新扫描设备。",
         "device_unavailable": "所选或默认音频设备不可用。请重新连接设备、明确选择设备并重新扫描。",
         "device_in_use": "音频设备正被占用。请关闭以独占模式使用该设备的程序，或在 Windows 声音设置中关闭独占控制。",
-        "service_not_running": "音频服务不可用。Linux 请启动用户 PipeWire 服务；Windows 请启动或重启 Windows Audio。",
+        "service_not_running": "音频服务不可用。Linux 请启动用户 PipeWire 服务；Windows 请启动或重启 Windows Audio；macOS 请检查 Core Audio。",
         "permission_denied": "音频访问被拒绝。请在系统权限中允许麦克风或音频访问，并批准授权提示。",
         "unsupported_format": "音频设备无法提供所需的采集格式。请改选设备或检查系统音频格式设置。",
-        "process_loopback_unavailable": "无法仅采集 VRChat 音频。请使用 Windows 11 或 Windows 10 Build 20348 及以上版本，或改选「系统输出」。",
+        "process_loopback_unavailable": "无法仅采集 VRChat 音频。请使用 Windows 11、Windows 10 Build 20348+ 或 macOS 14.2+，或改选「系统输出」。",
         "com_initialization_failed": "Windows 音频初始化失败。请重启 VRCS；如果问题仍然存在，请重启 Windows。",
         "start_timeout": "音频流未及时就绪。请等待设备切换完成、重新连接设备后重试。",
         "start_thread_failed": "VRCS 无法创建音频采集工作线程。请关闭其他程序或重启 VRCS。",
@@ -2838,7 +2858,7 @@
         "read": "无法读取桌面偏好。",
         "save": "无法保存桌面偏好。",
         "language": "无法切换界面语言。",
-        "autostart_not_applied": "Windows 开机启动设置未能生效。",
+        "autostart_not_applied": "系统开机启动设置未能生效。",
         "administrator_not_saved": "无法保存默认以管理员运行的偏好。",
         "tray_not_saved": "无法保存系统托盘偏好。"
       },

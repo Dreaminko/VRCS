@@ -10,9 +10,13 @@ export interface ShortcutKeyEvent {
   getModifierState?: (key: string) => boolean;
 }
 
-export function shortcutModifiers(event: ShortcutKeyEvent): string[] {
-  return [event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift"]
-    .filter((modifier): modifier is string => Boolean(modifier));
+export function shortcutModifiers(event: ShortcutKeyEvent, allowMeta = false): string[] {
+  return [
+    event.ctrlKey && "Ctrl",
+    event.altKey && "Alt",
+    event.shiftKey && "Shift",
+    allowMeta && event.metaKey && "Cmd",
+  ].filter((modifier): modifier is string => Boolean(modifier));
 }
 
 export function isShortcutModifier(key: string): boolean {
@@ -20,10 +24,10 @@ export function isShortcutModifier(key: string): boolean {
 }
 
 // Keep this format aligned with desktop_capture::shortcut::Shortcut::parse.
-export function captureShortcut(event: ShortcutKeyEvent): string | null {
-  if (event.repeat || event.isComposing || event.metaKey || event.getModifierState?.("AltGraph")
+export function captureShortcut(event: ShortcutKeyEvent, allowMeta = false): string | null {
+  if (event.repeat || event.isComposing || (!allowMeta && event.metaKey) || event.getModifierState?.("AltGraph")
     || ["Dead", "Process", "Unidentified"].includes(event.key)) return null;
-  const modifiers = shortcutModifiers(event);
+  const modifiers = shortcutModifiers(event, allowMeta);
   if (!modifiers.length) return null;
   let key: string;
   if (/^[a-z0-9]$/i.test(event.key)) key = event.key.toUpperCase();

@@ -265,7 +265,7 @@ export function SystemSettingsSection({
               </span>
             </div>
           </div>
-          {desktop?.os === "windows" && <>
+          {(desktop?.os === "windows" || desktop?.os === "macos") && <>
             <ShortcutField label={t("settings.system.compactLockShortcut")} value={compactLockShortcut}
               className="system-shortcut-setting"
               onChange={(shortcut) => {

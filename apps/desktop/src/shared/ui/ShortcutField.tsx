@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Keyboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { IS_MACOS } from "../../app/app-environment";
 import { captureShortcut, isShortcutModifier, shortcutModifiers } from "./shortcut";
 
 // Serialize transitions so an old field's cleanup cannot resume a new recorder.
@@ -56,16 +57,16 @@ export function ShortcutField({ label, value, disabled = false, className, onCha
       if (!listening || event.repeat) return;
       pressed.add(event.code || event.key);
       if (isShortcutModifier(event.key)) {
-        if (!candidate) setPreview(shortcutModifiers(event).join("+"));
-        if (event.metaKey || event.key === "AltGraph") setError("unsupported");
+        if (!candidate) setPreview(shortcutModifiers(event, IS_MACOS).join("+"));
+        if ((!IS_MACOS && event.metaKey) || event.key === "AltGraph") setError("unsupported");
         return;
       }
-      const shortcut = captureShortcut(event);
+      const shortcut = captureShortcut(event, IS_MACOS);
       const mainKeys = [...pressed].filter((code) => !/^(Control|Alt|Shift|Meta)(Left|Right)$/.test(code));
       if (!shortcut || mainKeys.length > 1) {
         candidate = null;
         setError("unsupported");
-        setPreview(shortcutModifiers(event).join("+"));
+        setPreview(shortcutModifiers(event, IS_MACOS).join("+"));
         return;
       }
       candidate = shortcut;
@@ -81,7 +82,7 @@ export function ShortcutField({ label, value, disabled = false, className, onCha
       // Wait for release before registration, so the recorded press cannot capture the screen.
       if (candidate && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && !pressed.size) {
         finish(candidate);
-      } else if (!candidate) setPreview(shortcutModifiers(event).join("+"));
+      } else if (!candidate) setPreview(shortcutModifiers(event, IS_MACOS).join("+"));
     };
     const blur = () => finish();
     const visibility = () => { if (document.hidden) finish(); };
