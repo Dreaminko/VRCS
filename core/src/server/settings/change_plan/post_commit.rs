@@ -2,8 +2,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use crate::config::AppConfig;
+use crate::conversation_catalog::publish_latest_catalog;
 use crate::credentials;
-use crate::db::conversations::publish_latest_catalog;
 
 use super::super::super::{SettingsContext, capture, db_call};
 

@@ -6,6 +6,7 @@ pub mod edit_toolbar;
 pub mod menu;
 pub mod passive;
 pub mod reader;
+pub(super) mod widgets;
 
 use std::time::Instant;
 

@@ -10,7 +10,7 @@ use crate::chatbox::{
     ChatboxPreferences, ChatboxSendMode, ChatboxTranslationOrigin, NewChatboxMessage, compact_text,
     preview_chatbox_with_limit,
 };
-use crate::db::conversations::{publish_conversation_delta, publish_latest_catalog};
+use crate::conversation_catalog::{publish_conversation_delta, publish_latest_catalog};
 use crate::models::{Subtitle, SubtitleTranslation, now_iso8601};
 use crate::osc::ManualSendError;
 

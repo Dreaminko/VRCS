@@ -9,8 +9,8 @@ use crate::config::{
     ApiProfile, AppConfig, TranslationBackend, TranslationPromptConfig, TranslationTargetConfig,
     VrchatContextConfig,
 };
+use crate::conversation_catalog::{CatalogBroadcast, CatalogRefresh};
 use crate::db::Database;
-use crate::db::conversations::{CatalogBroadcast, CatalogRefresh};
 use crate::models::Subtitle;
 use crate::room_context::{RoomContextReader, RoomContextSnapshot};
 use crate::subtitle_output::{SubtitleLifecyclePublisher, TranslationFailure};

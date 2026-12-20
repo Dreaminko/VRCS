@@ -7,8 +7,8 @@ use axum::extract::FromRef;
 use tokio::sync::{Mutex as AsyncMutex, broadcast, watch};
 
 use crate::config::{AppConfig, VrOcrConfig, VrOverlayConfig};
+use crate::conversation_catalog::CatalogBroadcast;
 use crate::db::Database;
-use crate::db::conversations::CatalogBroadcast;
 use crate::microphone_monitor::MicrophoneMonitor;
 use crate::models::LiveTranscription;
 use crate::osc::OscChatboxDispatcher;
