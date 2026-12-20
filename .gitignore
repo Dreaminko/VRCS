@@ -94,3 +94,6 @@ Desktop.ini
 !/docs/LOCALIZATION.md
 !/docs/THIRD_PARTY_NOTICES.md
 !/docs/CHANGELOG.md
+
+# Local macOS icon generator script
+/scripts/generate-macos-icons.mjs
