@@ -8,6 +8,50 @@
 
 # Changelog
 
+## [0.5.6] - 2026-12-20
+
+#### Features & Improvements
+
+- **macOS support & native desktop integration**: Added full macOS support including event-driven Core Audio capture with a lock-free SPSC ring, Metal local runtime & GPU labels, Keychain credential storage, macOS VRChat / Obelisk (`fexdarwin`) process discovery and log watching, VRChat player audio & chatbox capture (with kernel-level `BIOCSETF` Photon UDP filtering), concurrent display capture, native `Cmd` shortcuts, compact lock, Liquid Glass app/tray icons, bundle channel detection, and DMG packaging, alongside localized native menu bar and tray actions.
+- **Global search transitions & UI responsiveness**: Eliminated global search flicker on query/filter changes by keeping existing async results visible while refreshing and adding smooth WAAPI height and content transitions; virtualized live subtitles and the learning source browser, isolated live subtitle state into `useSyncExternalStore`, lazy-loaded global search and VR bridges, paused hidden settings polls, and emitted incremental catalog delta events.
+- **Database, search & core performance**: Added SQLite v18 expression indexes for speaker/language filters, a short-token inverted index for CJK and prefix subtitle search, speaker/language facet summary tables, single-pass conversation preview scans, adaptive batch deletion, summary-only learning list responses with an item detail endpoint, concurrent manual subtitle translation, overlapped pipeline startup (`tokio::join!`), offloaded config persistence, and single-flight/SWR OpenRouter catalog caching.
+- **VR Overlay Vulkan & rendering optimizations**: Unified `VulkanPainter` onto `XrRuntime`'s OpenXR Vulkan device, coalesced dirty glyph atlas uploads, and added indexed lookup maps with time-based caption eviction.
+
+#### Bug Fixes & Security
+
+- **MCP & glossary security hardening**: Enforced `allow_read` across MCP resources, subscriptions, prompts, and notifications; enforced protected settings on ancestor resets and after deserialization; and blocked remote glossary subscription redirects to loopback addresses.
+- **Stability & cross-platform fixes**: Boxed settings change plan and profile mutation futures to prevent Windows stack overflows, released capture mutexes across async startup/shutdown, decoupled read-only settings and VRCX probes from `config_control`, rejected unsupported Meta modifiers in Linux shortcut bindings, fixed macOS network helper socket path and inherited `O_NONBLOCK` handling, and modularized core, VR overlay, and desktop codebases with a layered frontend boundary CI check.
+
+---
+
+#### 新功能与体验优化
+
+- **macOS 完整支持与原生桌面集成**：新增完整 macOS 平台支持，涵盖事件驱动的 Core Audio 音频采集与无锁 SPSC 环形缓冲、Metal 本地运行时与 GPU 标识、系统钥匙串凭据存储、VRChat / Obelisk（`fexdarwin`）进程识别与日志监听、玩家音频与 Chatbox 采集（支持内核级 `BIOCSETF` Photon UDP 过滤）、并发屏幕采集、原生 `Cmd` 快捷键、精简模式锁定、Liquid Glass 图标、渠道检测与 DMG 打包，并新增多语言原生菜单栏与托盘操作。
+- **全局搜索过渡动画与界面响应优化**：修复全局搜索在输入或筛选变更时的整框闪烁问题，刷新期间保留现有异步结果并为搜索框高度与内容变化加入平滑 WAAPI 过渡动画；同步实现实时字幕列表与学习来源浏览器的虚拟滚动，将实时字幕状态隔离至 `useSyncExternalStore`，懒加载全局搜索弹窗与 VR 桥接，暂停后台隐藏设置的轮询，并为会话目录引入增量变更事件。
+- **数据库、检索与核心性能优化**：新增 SQLite v18 说话人／语言筛选表达式索引、面向中日韩与前缀检索的短词倒排索引、说话人／语言聚合统计表、单遍扫描会话预览、自适应批量清理、学习列表摘要接口与详情端点、手动多目标并发字幕翻译、流水线并发启动（`tokio::join!`）、后台线程池配置落盘以及 OpenRouter 模型目录的单飞去重与 SWR 缓存。
+- **VR 遮罩 Vulkan 与渲染优化**：将 `VulkanPainter` 统一复用 `XrRuntime` 的 OpenXR Vulkan 设备，合并字形图集脏区上传，并为字幕条目加入索引查找与基于时间的自动清理。
+
+#### 问题修复与安全加固
+
+- **MCP 与术语表安全加固**：在 MCP 资源、订阅、提示词与通知中严格校验 `allow_read` 权限，在祖先节点重置及反序列化后强制保护受限设置项，并拦截远程术语表订阅向回环地址的重定向。
+- **稳定性与跨平台修复**：在 `vrcs-core` 中对设置变更计划与配置修改 Future 进行堆装箱以防止 Windows 栈溢出，在异步启停阶段释放采集锁，将只读设置与 VRCX 探测从 `config_control` 解耦，拒绝 Linux 快捷键绑定中不受支持的 Meta 修饰键，修复 macOS 网络辅助进程 socket 路径过长与继承 `O_NONBLOCK` 标志问题；同时完成了核心服务、VR 遮罩与桌面端的模块化拆分及前端分层边界 CI 检查。
+
+---
+
+#### 新機能と改善
+
+- **macOS フル対応とネイティブデスクトップ統合**: イベント駆動の Core Audio キャプチャとロックフリー SPSC リング、Metal ローカルランタイム・GPU 表示、Keychain 資格情報保存、macOS 版 VRChat / Obelisk（`fexdarwin`）プロセス検出とログ監視、プレイヤー音声・Chatbox キャプチャ（カーネルレベル `BIOCSETF` Photon UDP フィルター対応）、並列ディスプレイキャプチャ、`Cmd` ショートカット、コンパクトロック、Liquid Glass アイコン、チャネル判定および DMG パッケージングに対応し、ローカライズされたネイティブメニューバー・トレイ操作を追加しました。
+- **グローバル検索アニメーションと UI 応答性の改善**: クエリ・フィルター変更時のグローバル検索ポップオーバーのちらつきを解消し、再取得中も既存結果を維持しつつ WAAPI による滑らかな高さ・コンテンツ遷移アニメーションを追加しました。あわせてライブ字幕一覧と学習ソースブラウザーの仮想化、`useSyncExternalStore` によるライブ字幕状態の分離、グローバル検索・VR ブリッジの遅延読み込み、非表示設定のポーリング停止、カタログ差分イベントの配信を実装しました。
+- **データベース・検索・コア処理の高速化**: SQLite v18 の話者／言語フィルター式インデックス、CJK・前方一致検索向け短トークン転置インデックス、話者／言語ファセット集計テーブル、単一パスでの会話プレビュー走査、適応型バッチ削除、学習一覧サマリー API と詳細エンドポイント、手動翻訳の並列実行、`tokio::join!` によるパイプライン起動の並列化、設定保存のブロッキングプールオフロード、OpenRouter カタログのシングル・フライト重複排除および SWR キャッシュを追加しました。
+- **VR オーバーレイ Vulkan・描画最適化**: `VulkanPainter` を `XrRuntime` の OpenXR Vulkan デバイスへ統合し、グリフアトラスのダーティ領域アップロードを統合したほか、インデックス検索と時間ベースの字幕破棄を導入しました。
+
+#### 不具合修正とセキュリティ強化
+
+- **MCP・用語集のセキュリティ強化**: MCP のリソース・購読・プロンプト・通知全体で `allow_read` 権限チェックを徹底し、上位ノードのリセット時およびデシリアライズ後も保護設定を維持するようにしたほか、リモート用語集購読のループバックアドレスへのリダイレクトをブロックしました。
+- **安定性とクロスプラットフォーム修正**: Windows でのスタックオーバーフローを防ぐため `vrcs-core` の設定変更計画とプロファイル更新 Future をボックス化し、非同期起動／停止中のキャプチャミューテックス解放、読み取り専用設定・VRCX プローブの `config_control` からの分離、Linux ショートカットでの未対応 Meta 修飾キー拒否、macOS ネットワークヘルパーのソケットパス長および `O_NONBLOCK` 継承不具合を修正しました。あわせてコア・VR オーバーレイ・デスクトップのモジュール分割とフロントエンドレイヤー境界 CI チェックを導入しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.5.5...0.5.6](https://github.com/Dreaminko/VRCS/compare/0.5.5...0.5.6)
+
 ## [0.5.5] - 2026-12-17
 
 #### Features & Improvements
