@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::db::conversations::{publish_conversation_delta, publish_latest_catalog};
+use crate::conversation_catalog::{publish_conversation_delta, publish_latest_catalog};
 use crate::models::SubtitleTranslation;
 use crate::subtitle_output::TranslationFailure;
 use crate::translation::TranslationError;

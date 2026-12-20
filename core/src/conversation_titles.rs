@@ -3,9 +3,8 @@
 use std::time::{Duration, Instant};
 
 use crate::config::{ApiProfile, AppConfig, TITLE_OUTPUT_LANGUAGES};
-use crate::db::conversations::{
-    SummaryJob, TitleJob, canonical_conversation_icon, publish_conversation_delta,
-};
+use crate::conversation_catalog::publish_conversation_delta;
+use crate::db::conversations::{SummaryJob, TitleJob, canonical_conversation_icon};
 use crate::error::AppResult;
 use crate::llm::{LlmClient, LlmRequest};
 use crate::providers::{CAPABILITY_TEXT_GENERATION, resolve_profile_capability};
@@ -625,7 +624,8 @@ fn normalize_title(response: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::conversations::{CatalogBroadcastEvent, Conversation};
+    use crate::conversation_catalog::{CatalogBroadcast, CatalogBroadcastEvent};
+    use crate::db::conversations::Conversation;
     use axum::{Json, Router, http::StatusCode, routing::post};
     use serde_json::{Value, json};
     use tokio::sync::{broadcast, mpsc, oneshot};
@@ -634,14 +634,14 @@ mod tests {
     const PROVIDER_TIMEOUT_MS: u64 = 30_000;
 
     async fn title_state(
-        events: &mut broadcast::Receiver<crate::db::conversations::CatalogBroadcast>,
+        events: &mut broadcast::Receiver<CatalogBroadcast>,
         id: &str,
         status: &str,
     ) -> Conversation {
         tokio::time::timeout(TEST_WAIT, async {
             loop {
                 match events.recv().await.unwrap().event {
-                    crate::db::conversations::CatalogBroadcastEvent::Snapshot(catalog) => {
+                    CatalogBroadcastEvent::Snapshot(catalog) => {
                         if let Some(item) = catalog
                             .conversations
                             .into_iter()
@@ -650,12 +650,12 @@ mod tests {
                             return item;
                         }
                     }
-                    crate::db::conversations::CatalogBroadcastEvent::Updated(item) => {
+                    CatalogBroadcastEvent::Updated(item) => {
                         if item.id == id && item.title_generation_status == status {
                             return item;
                         }
                     }
-                    crate::db::conversations::CatalogBroadcastEvent::Deleted { .. } => {}
+                    CatalogBroadcastEvent::Deleted { .. } => {}
                 }
             }
         })

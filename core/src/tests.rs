@@ -130,7 +130,7 @@ async fn vrchat_quit_event_archives_non_empty_active_conversation() {
         .unwrap()
         .event
     {
-        db::conversations::CatalogBroadcastEvent::Snapshot(catalog) => catalog,
+        conversation_catalog::CatalogBroadcastEvent::Snapshot(catalog) => catalog,
         other => panic!("expected full catalog snapshot after archive, got {other:?}"),
     };
     assert_eq!(archived.conversations.len(), 2);
@@ -3222,7 +3222,7 @@ async fn websocket_sends_initial_snapshot_targeted_deltas_and_resync_when_lagged
         .unwrap()
         .unwrap();
     for _ in 0..80 {
-        db::conversations::publish_conversation_updated(
+        conversation_catalog::publish_conversation_updated(
             &handle.state.content.conversation_catalog_tx,
             &active_row,
         );

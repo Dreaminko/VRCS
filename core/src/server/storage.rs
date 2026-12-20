@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
-use crate::db::conversations::publish_latest_catalog;
+use crate::conversation_catalog::publish_latest_catalog;
 
 use super::{ApiResult, ContentState, api_error, db_call};
 

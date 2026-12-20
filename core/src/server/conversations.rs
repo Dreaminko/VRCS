@@ -7,10 +7,10 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
-use crate::db::conversations::{
-    CONVERSATION_ICONS, TitleRequestError, publish_catalog, publish_conversation_deleted,
-    publish_conversation_updated,
+use crate::conversation_catalog::{
+    publish_catalog, publish_conversation_deleted, publish_conversation_updated,
 };
+use crate::db::conversations::{CONVERSATION_ICONS, TitleRequestError};
 
 use super::{ApiResult, ContentState, ServiceContext, api_domain_error, api_error, db_call};
 use crate::conversation_titles;

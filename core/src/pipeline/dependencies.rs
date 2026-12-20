@@ -5,8 +5,8 @@ use tokio::sync::broadcast;
 
 use crate::asr::{ModelManager, QwenRuntime};
 use crate::config::AppConfig;
+use crate::conversation_catalog::CatalogBroadcast;
 use crate::db::Database;
-use crate::db::conversations::CatalogBroadcast;
 use crate::models::{LiveTranscription, Subtitle, SubtitleTranslation, now_iso8601};
 use crate::subtitle_output::{SubtitleLifecyclePublisher, TranslationFailure};
 use crate::translation::TranslationDispatcher;

@@ -2,8 +2,8 @@ use std::sync::{Arc, Mutex};
 
 use tokio::sync::broadcast;
 
+use crate::conversation_catalog::{CatalogBroadcast, CatalogRefresh};
 use crate::db::Database;
-use crate::db::conversations::{CatalogBroadcast, CatalogRefresh};
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 use crate::models::SpeakerIdentity;
 use crate::models::{Subtitle, SubtitleTranslation};
