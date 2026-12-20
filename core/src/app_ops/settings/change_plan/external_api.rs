@@ -1,9 +1,7 @@
-use axum::http::StatusCode;
-
+use crate::app_ops::{AppOpError, AppOpErrorKind, AppOpResult};
 use crate::config::{AppConfig, ExternalApiConfig};
 use crate::credentials;
-
-use super::super::super::{ApiResult, SettingsContext, api_error};
+use crate::runtime::SettingsContext;
 
 pub(super) struct ExternalApiChange {
     reload: bool,
@@ -22,7 +20,7 @@ impl ExternalApiChange {
         &mut self,
         state: &SettingsContext,
         candidate: &AppConfig,
-    ) -> ApiResult<()> {
+    ) -> AppOpResult<()> {
         if !self.reload {
             return Ok(());
         }
@@ -30,8 +28,8 @@ impl ExternalApiChange {
         reload_external_api_runtime(state, &candidate.external_api, token)
             .await
             .map_err(|error| {
-                api_error(
-                    StatusCode::CONFLICT,
+                AppOpError::new(
+                    AppOpErrorKind::Conflict,
                     "settings.external_api_reload_failed",
                     error,
                 )
@@ -59,13 +57,13 @@ impl ExternalApiChange {
     }
 }
 
-async fn read_external_api_token(config: &ExternalApiConfig) -> ApiResult<Option<String>> {
+async fn read_external_api_token(config: &ExternalApiConfig) -> AppOpResult<Option<String>> {
     if config.enabled && config.require_token {
         credentials::blocking(credentials::read_external_api_token)
             .await
             .map_err(|error| {
-                api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
+                AppOpError::new(
+                    AppOpErrorKind::Internal,
                     credentials::error_reason_code(&error)
                         .unwrap_or("external_api.token_status_failed"),
                     error,

@@ -1,11 +1,12 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use crate::app_ops::capture;
 use crate::config::AppConfig;
 use crate::conversation_catalog::publish_latest_catalog;
 use crate::credentials;
-
-use super::super::super::{SettingsContext, capture, db_call};
+use crate::db::db_call;
+use crate::runtime::SettingsContext;
 
 pub(super) struct PostCommitUpdates {
     storage_quota_changed: bool,

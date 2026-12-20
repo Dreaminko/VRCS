@@ -1,10 +1,6 @@
-use axum::Json;
-use axum::http::StatusCode;
-use serde_json::Value;
-
+use crate::app_ops::{AppOpError, AppOpErrorKind, AppOpResult};
 use crate::config::AppConfig;
-
-use super::super::{ApiResult, SettingsContext, api_error, api_error_with_params};
+use crate::runtime::SettingsContext;
 
 mod capture;
 mod external_api;
@@ -25,14 +21,12 @@ use persisted_config::PersistedConfigChange;
 use post_commit::PostCommitUpdates;
 use qwen_runtime::QwenRuntimeChange;
 
-type ApiError = (StatusCode, Json<Value>);
-
-pub(super) struct SettingsCommitResult {
-    pub(super) revision: u64,
-    pub(super) config: AppConfig,
+pub(crate) struct SettingsCommitResult {
+    pub(crate) revision: u64,
+    pub(crate) config: AppConfig,
 }
 
-pub(super) struct SettingsChangePlan {
+pub(crate) struct SettingsChangePlan {
     current: AppConfig,
     effective_current: AppConfig,
     candidate: AppConfig,
@@ -50,17 +44,17 @@ pub(super) struct SettingsChangePlan {
 }
 
 impl SettingsChangePlan {
-    pub(super) async fn prepare_update(
+    pub(crate) async fn prepare_update(
         state: &SettingsContext,
         mut candidate: AppConfig,
         has_current_revision: bool,
-    ) -> ApiResult<Box<Self>> {
+    ) -> AppOpResult<Box<Self>> {
         let current = state.config.config.read().expect("config lock").clone();
         if candidate.asr.backend != crate::config::QWEN_MANAGED_BACKEND
             && crate::providers::recognition_service(&candidate.asr.backend).is_none()
         {
-            return Err(api_error(
-                StatusCode::UNPROCESSABLE_ENTITY,
+            return Err(AppOpError::new(
+                AppOpErrorKind::UnprocessableEntity,
                 "settings.invalid",
                 format!("Unsupported recognition backend: {}", candidate.asr.backend),
             ));
@@ -70,24 +64,24 @@ impl SettingsChangePlan {
         Box::pin(Self::build(state, candidate, current, None, true)).await
     }
 
-    pub(super) async fn prepare(
+    pub(crate) async fn prepare(
         state: &SettingsContext,
         candidate: AppConfig,
-    ) -> ApiResult<Box<Self>> {
+    ) -> AppOpResult<Box<Self>> {
         let current = state.config.config.read().expect("config lock").clone();
         Box::pin(Self::build(state, candidate, current, None, false)).await
     }
 
-    pub(super) async fn prepare_profile_update(
+    pub(crate) async fn prepare_profile_update(
         state: &SettingsContext,
         candidate: AppConfig,
         profile: &crate::config::ApiProfile,
         api_key: &str,
-    ) -> ApiResult<Box<Self>> {
+    ) -> AppOpResult<Box<Self>> {
         let current = state.config.config.read().expect("config lock").clone();
         let credential_error = |detail: String| {
-            api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
+            AppOpError::new(
+                AppOpErrorKind::Internal,
                 crate::credentials::error_reason_code(&detail)
                     .unwrap_or("profile.credential_store_failed"),
                 detail,
@@ -113,9 +107,9 @@ impl SettingsChangePlan {
                 plan.credential = Some((profile.clone(), previous));
                 Ok(plan)
             }
-            Err(error) => match super::super::cloud::restore_credential(profile, previous).await {
+            Err(error) => match restore_credential(profile, previous).await {
                 Ok(()) => Err(error),
-                Err(recovery) => Err(rollback_error(api_detail(&error), recovery)),
+                Err(recovery) => Err(rollback_error(&error.detail, recovery)),
             },
         }
     }
@@ -126,7 +120,7 @@ impl SettingsChangePlan {
         current: AppConfig,
         credential_profile: Option<&str>,
         already_validated: bool,
-    ) -> ApiResult<Box<Self>> {
+    ) -> AppOpResult<Box<Self>> {
         if !already_validated {
             candidate.resolve_model_assignments();
             candidate.clear_changed_inherited_reasoning(&current);
@@ -142,7 +136,7 @@ impl SettingsChangePlan {
             validate_effective_candidate(&language_session, &candidate, already_validated)?;
         let mut capture = CaptureChange::between(state, &effective_current, &effective_candidate);
         if credential_profile
-            .is_some_and(|id| super::super::capture::uses_asr_profile(&effective_candidate, id))
+            .is_some_and(|id| crate::app_ops::capture::uses_asr_profile(&effective_candidate, id))
         {
             capture.include_credential_change(state);
         }
@@ -178,15 +172,15 @@ impl SettingsChangePlan {
         }))
     }
 
-    pub(super) async fn apply(
+    pub(crate) async fn apply(
         mut self: Box<Self>,
         state: &SettingsContext,
-    ) -> ApiResult<SettingsCommitResult> {
+    ) -> AppOpResult<SettingsCommitResult> {
         self.capture.stop(state).await;
 
         if let Err(detail) = self.model_directory.apply(state).await {
-            let error = api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
+            let error = AppOpError::new(
+                AppOpErrorKind::Internal,
                 "settings.model_directory_migration_failed",
                 detail,
             );
@@ -194,8 +188,8 @@ impl SettingsChangePlan {
         }
 
         if let Err(detail) = self.asr_runtime.prepare(state, &self.candidate).await {
-            let error = api_error(
-                StatusCode::UNPROCESSABLE_ENTITY,
+            let error = AppOpError::new(
+                AppOpErrorKind::UnprocessableEntity,
                 "settings.asr_preload_failed",
                 detail,
             );
@@ -203,7 +197,11 @@ impl SettingsChangePlan {
         }
 
         if let Err(detail) = self.persisted_config.apply(state, &self.candidate).await {
-            let error = api_error(StatusCode::UNPROCESSABLE_ENTITY, "settings.invalid", detail);
+            let error = AppOpError::new(
+                AppOpErrorKind::UnprocessableEntity,
+                "settings.invalid",
+                detail,
+            );
             return Err(self.rollback_or(state, error).await);
         }
 
@@ -255,8 +253,8 @@ impl SettingsChangePlan {
         })
     }
 
-    async fn rollback_or(&mut self, state: &SettingsContext, error: ApiError) -> ApiError {
-        let detail = api_detail(&error);
+    async fn rollback_or(&mut self, state: &SettingsContext, error: AppOpError) -> AppOpError {
+        let detail = error.detail.clone();
         match Box::pin(self.rollback(state)).await {
             Ok(()) => error,
             Err(recovery) => rollback_error(detail, recovery),
@@ -284,7 +282,7 @@ impl SettingsChangePlan {
             errors.push(error);
         }
         if let Some((profile, previous)) = self.credential.take()
-            && let Err(error) = super::super::cloud::restore_credential(&profile, previous).await
+            && let Err(error) = restore_credential(&profile, previous).await
         {
             errors.push(format!("credential rollback failed: {error}"));
         }
@@ -312,7 +310,7 @@ impl SettingsChangePlan {
     }
 }
 
-pub(super) async fn reload_external_api_runtime(
+pub(crate) async fn reload_external_api_runtime(
     state: &SettingsContext,
     config: &crate::config::ExternalApiConfig,
     token: Option<String>,
@@ -320,7 +318,7 @@ pub(super) async fn reload_external_api_runtime(
     external_api::reload_external_api_runtime(state, config, token).await
 }
 
-pub(super) async fn reload_mcp_runtime(
+pub(crate) async fn reload_mcp_runtime(
     state: &SettingsContext,
     config: &crate::config::McpConfig,
     token: Option<String>,
@@ -328,24 +326,31 @@ pub(super) async fn reload_mcp_runtime(
     mcp::reload_mcp_runtime(state, config, token).await
 }
 
-fn api_detail(error: &ApiError) -> String {
-    error
-        .1
-        .get("detail")
-        .and_then(Value::as_str)
-        .unwrap_or("Capture reconfiguration failed")
-        .to_string()
+async fn restore_credential(
+    profile: &crate::config::ApiProfile,
+    previous: Option<String>,
+) -> Result<(), String> {
+    match previous {
+        Some(key) => {
+            crate::credentials::write_credential_async(&profile.id, &profile.provider, &key).await
+        }
+        None => crate::credentials::delete_credential_async(&profile.id, &profile.provider).await,
+    }
 }
 
-fn validation_api_error(error: crate::config::SettingsValidationError) -> ApiError {
+fn validation_op_error(error: crate::config::SettingsValidationError) -> AppOpError {
     match error.params {
-        Some(params) => api_error_with_params(
-            StatusCode::UNPROCESSABLE_ENTITY,
+        Some(params) => AppOpError::with_params(
+            AppOpErrorKind::UnprocessableEntity,
             error.code,
             params,
             error.detail,
         ),
-        None => api_error(StatusCode::UNPROCESSABLE_ENTITY, error.code, error.detail),
+        None => AppOpError::new(
+            AppOpErrorKind::UnprocessableEntity,
+            error.code,
+            error.detail,
+        ),
     }
 }
 
@@ -353,7 +358,7 @@ fn validate_effective_candidate(
     language_session: &crate::language_session::ActiveLanguageSession,
     candidate: &AppConfig,
     already_validated: bool,
-) -> ApiResult<AppConfig> {
+) -> AppOpResult<AppConfig> {
     let effective = language_session.apply_to(candidate);
     if !(already_validated
         && matches!(
@@ -363,14 +368,14 @@ fn validate_effective_candidate(
     {
         effective
             .validate_settings_detailed()
-            .map_err(validation_api_error)?;
+            .map_err(validation_op_error)?;
     }
     Ok(effective)
 }
 
-fn rollback_error(error: impl std::fmt::Display, recovery: impl std::fmt::Display) -> ApiError {
-    api_error(
-        StatusCode::INTERNAL_SERVER_ERROR,
+fn rollback_error(error: impl std::fmt::Display, recovery: impl std::fmt::Display) -> AppOpError {
+    AppOpError::new(
+        AppOpErrorKind::Internal,
         "settings.rollback_failed",
         format!("{error}; rollback failed: {recovery}"),
     )
@@ -418,11 +423,10 @@ mod tests {
         };
 
         let error = validate_effective_candidate(&session, &candidate, true).unwrap_err();
-        assert_eq!(error.0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error.kind, AppOpErrorKind::UnprocessableEntity);
         assert!(
-            error.1["detail"]
-                .as_str()
-                .unwrap()
+            error
+                .detail
                 .contains("PLaMo does not support target language: pt-BR")
         );
     }

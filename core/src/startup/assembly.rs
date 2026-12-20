@@ -5,9 +5,10 @@ use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
 use crate::db::Database;
-use crate::server::{
+use crate::runtime::{
     AppState, CaptureRuntime, CaptureRuntimeInput, ConfigRuntime, ConfigRuntimeInput,
     ContentServices, ContentServicesInput, IntegrationRuntime, IntegrationRuntimeInput,
+    McpRuntimeStatus, McpServerHandle,
 };
 use crate::{
     asr, credentials, domain_events, external_api, glossary, learning, osc, subtitle_output,
@@ -260,6 +261,9 @@ impl RuntimeAssembly {
             integration_runtime,
         ));
         state.integrations.set_app_state(&state);
+        state
+            .integrations
+            .set_mcp_reconfigure(Arc::new(crate::mcp::reconfigure_handle));
         start_mcp(&state, &effective.mcp, shutdown_rx.clone()).await;
         start_osc_inbound(&state, &effective.osc, shutdown_rx.clone()).await;
 
@@ -388,13 +392,17 @@ async fn start_mcp(
     };
     let (server, status) = match result {
         Ok(Some(server)) => {
-            let status = crate::mcp::McpRuntimeStatus::running(server.address, config);
-            (Some(server), status)
+            let active_tools = crate::mcp::active_tool_count(&crate::config::AppConfig {
+                mcp: config.clone(),
+                ..Default::default()
+            });
+            let status = McpRuntimeStatus::running(server.address, active_tools);
+            (Some(Box::new(server) as Box<dyn McpServerHandle>), status)
         }
-        Ok(None) => (None, crate::mcp::McpRuntimeStatus::disabled()),
+        Ok(None) => (None, McpRuntimeStatus::disabled()),
         Err(error) => {
             tracing::error!(%error, "MCP listener could not start");
-            (None, crate::mcp::McpRuntimeStatus::failed(error))
+            (None, McpRuntimeStatus::failed(error))
         }
     };
     *state.integrations.mcp_server.lock().await = server;
@@ -413,8 +421,9 @@ async fn start_osc_inbound(
     if !config.inbound.enabled {
         return;
     }
-    let callback =
-        crate::server::osc_inbound_callback(crate::server::ServiceContext::from_app(state));
+    let callback = crate::app_ops::chatbox::osc_inbound_callback(
+        crate::runtime::ServiceContext::from_app(state),
+    );
     let status = Arc::clone(&state.integrations.osc_inbound_status);
     match osc::OscInboundServer::start(config, callback, Arc::clone(&status), shutdown).await {
         Ok(Some(server)) => {

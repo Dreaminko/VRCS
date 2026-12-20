@@ -18,10 +18,10 @@ struct Entry {
 }
 
 #[derive(Default)]
-pub(super) struct ModelCatalogCache(Mutex<HashMap<(String, String), Entry>>);
+pub(crate) struct ModelCatalogCache(Mutex<HashMap<(String, String), Entry>>);
 
 impl ModelCatalogCache {
-    pub(super) fn get(&self, profile: &ApiProfile, service: &str, api_key: &str) -> Option<Value> {
+    pub(crate) fn get(&self, profile: &ApiProfile, service: &str, api_key: &str) -> Option<Value> {
         let mut entries = self.0.lock().expect("model catalog cache lock");
         entries.retain(|_, entry| entry.created.elapsed() < TTL);
         let entry = entries.get(&(profile.id.clone(), service.to_owned()))?;
@@ -30,7 +30,7 @@ impl ModelCatalogCache {
         .then(|| entry.catalog.clone())
     }
 
-    pub(super) fn insert(
+    pub(crate) fn insert(
         &self,
         profile: &ApiProfile,
         service: &str,

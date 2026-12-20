@@ -91,7 +91,7 @@ impl CaptureReloadPlan {
     }
 
     #[cfg(test)]
-    pub(super) fn audio() -> Self {
+    pub(crate) fn audio() -> Self {
         Self {
             speaker: true,
             microphone: true,
@@ -165,7 +165,7 @@ pub(crate) fn uses_asr_profile(config: &AppConfig, profile_id: &str) -> bool {
         && config.asr.active_profile_id.as_deref() == Some(profile_id)
 }
 
-pub(super) fn effective_asr_config(config: &AppConfig, source: &str) -> AsrConfig {
+pub(crate) fn effective_asr_config(config: &AppConfig, source: &str) -> AsrConfig {
     let mut asr = config.asr.for_source(source);
     if source == "microphone" {
         asr.single_speaker = true;

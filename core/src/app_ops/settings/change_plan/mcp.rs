@@ -1,9 +1,7 @@
-use axum::http::StatusCode;
-
+use crate::app_ops::{AppOpError, AppOpErrorKind, AppOpResult};
 use crate::config::{AppConfig, McpConfig};
 use crate::credentials;
-
-use super::super::super::{ApiResult, SettingsContext, api_error};
+use crate::runtime::{McpRuntimeStatus, SettingsContext};
 
 pub(super) struct McpChange {
     reload: bool,
@@ -22,7 +20,7 @@ impl McpChange {
         &mut self,
         state: &SettingsContext,
         candidate: &AppConfig,
-    ) -> ApiResult<()> {
+    ) -> AppOpResult<()> {
         if !self.reload {
             return Ok(());
         }
@@ -30,7 +28,11 @@ impl McpChange {
         reload_mcp_runtime(state, &candidate.mcp, token)
             .await
             .map_err(|error| {
-                api_error(StatusCode::CONFLICT, "settings.mcp_reload_failed", error)
+                AppOpError::new(
+                    AppOpErrorKind::Conflict,
+                    "settings.mcp_reload_failed",
+                    error,
+                )
             })?;
         self.applied = true;
         Ok(())
@@ -55,13 +57,13 @@ impl McpChange {
     }
 }
 
-async fn read_mcp_token(config: &McpConfig) -> ApiResult<Option<String>> {
+async fn read_mcp_token(config: &McpConfig) -> AppOpResult<Option<String>> {
     if config.enabled && config.require_token {
         credentials::blocking(credentials::read_mcp_token)
             .await
             .map_err(|error| {
-                api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
+                AppOpError::new(
+                    AppOpErrorKind::Internal,
                     credentials::error_reason_code(&error).unwrap_or("mcp.token_status_failed"),
                     error,
                 )
@@ -81,24 +83,32 @@ pub(super) async fn reload_mcp_runtime(
         .app_state()
         .ok_or_else(|| "VRCS Core state is unavailable for MCP reconfiguration".to_string())?;
     let mut server = state.integrations.mcp_server.lock().await;
-    let result = crate::mcp::reconfigure(
-        &mut server,
-        config,
-        app_state,
-        token,
-        state.integrations.shutdown.clone(),
-    )
-    .await;
+    let result = state
+        .integrations
+        .reconfigure_mcp(
+            &mut server,
+            config,
+            app_state,
+            token,
+            state.integrations.shutdown.clone(),
+        )
+        .await;
     let status = match server.as_ref() {
-        Some(server) => crate::mcp::McpRuntimeStatus::running(server.address, config),
-        None if config.enabled => crate::mcp::McpRuntimeStatus::failed(
+        Some(server) => {
+            let active_tools = server.active_tools(&AppConfig {
+                mcp: config.clone(),
+                ..Default::default()
+            });
+            McpRuntimeStatus::running(server.address(), active_tools)
+        }
+        None if config.enabled => McpRuntimeStatus::failed(
             result
                 .as_ref()
                 .err()
                 .cloned()
                 .unwrap_or_else(|| "MCP listener is unavailable".into()),
         ),
-        None => crate::mcp::McpRuntimeStatus::disabled(),
+        None => McpRuntimeStatus::disabled(),
     };
     *state
         .integrations

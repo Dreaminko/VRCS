@@ -1,12 +1,9 @@
 use std::sync::Arc;
 
-use axum::http::StatusCode;
-
+use crate::app_ops::chatbox::osc_inbound_callback;
+use crate::app_ops::{AppOpError, AppOpErrorKind, AppOpResult};
 use crate::config::AppConfig;
-
-use super::super::super::{
-    ApiResult, ServiceContext, SettingsContext, api_error, osc_inbound_callback,
-};
+use crate::runtime::{ServiceContext, SettingsContext};
 
 pub(super) struct OscInboundChange {
     reload: bool,
@@ -26,7 +23,7 @@ impl OscInboundChange {
         &mut self,
         state: &SettingsContext,
         candidate: &AppConfig,
-    ) -> ApiResult<()> {
+    ) -> AppOpResult<()> {
         if !self.reload {
             return Ok(());
         }
@@ -45,8 +42,8 @@ impl OscInboundChange {
         )
         .await
         .map_err(|error| {
-            api_error(
-                StatusCode::CONFLICT,
+            AppOpError::new(
+                AppOpErrorKind::Conflict,
                 "settings.osc_inbound_reload_failed",
                 error,
             )

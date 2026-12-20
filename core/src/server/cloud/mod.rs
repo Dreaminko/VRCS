@@ -27,8 +27,6 @@ use lifecycle::{
     api_detail, bump_config_revision, commit_profile_config, reload_after_credential_change,
 };
 
-pub(crate) use lifecycle::restore_credential;
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CreateProfileInput {

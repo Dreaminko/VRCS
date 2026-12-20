@@ -155,7 +155,7 @@ impl StreamingSession {
 
     pub(crate) async fn transcribe_question_live(
         &mut self,
-        mut reader: crate::vision::QuestionAudioReader,
+        mut reader: crate::audio::AudioReader,
         on_event: impl FnMut(&CloudEvent),
     ) -> Result<Vec<CloudEvent>, String> {
         let audio = self.audio.clone();
@@ -1992,7 +1992,7 @@ mod tests {
     #[tokio::test]
     async fn live_question_replaces_draft_before_release_and_waits_for_tail_final() {
         let (session, mut server) = mock_question_session(Provider::Qwen).await;
-        let tap = crate::vision::MicrophoneTap::default();
+        let tap = crate::audio::MicrophoneTap::default();
         tap.started();
         let base = std::time::Instant::now();
         let mut window = tap.begin(2).unwrap();
@@ -2079,7 +2079,7 @@ mod tests {
     async fn live_question_cancellation_aborts_worker_before_release() {
         let (session, _server) = mock_question_session(Provider::Qwen).await;
         let worker = session.task.abort_handle();
-        let tap = crate::vision::MicrophoneTap::default();
+        let tap = crate::audio::MicrophoneTap::default();
         tap.started();
         let window = tap.begin(2).unwrap();
         let result = tokio::time::timeout(

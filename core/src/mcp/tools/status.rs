@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::server::{AppState, HealthContext, health_snapshot};
+use crate::app_ops::health::health_snapshot;
+use crate::runtime::{AppState, HealthContext};
 
 use super::super::settings_patch::McpToolError;
 use super::{PermissionGroup, ToolSpec, empty_schema};

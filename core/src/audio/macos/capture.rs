@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc;
 
+use super::super::MicrophoneTap;
 use super::super::tap::{TAP_RATE, TapResampler};
 use super::super::{AudioError, CHUNK_FRAMES};
 use super::devices::{
@@ -19,7 +20,6 @@ use super::devices::{
 use super::ffi::*;
 use super::{CaptureTarget, DeviceDirection};
 use crate::models::AudioDevice;
-use crate::vision::MicrophoneTap;
 
 const RING_CAPACITY_SAMPLES: usize = 131_072; // 2^17 samples (~2.7s @ 48 kHz)
 const WAKE_INTERVAL: Duration = Duration::from_millis(50);

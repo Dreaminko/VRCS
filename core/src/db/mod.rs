@@ -280,5 +280,22 @@ fn tighten_wal_sidecar_permissions(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+pub(crate) async fn db_call<T, F>(db: Arc<Mutex<Database>>, operation: F) -> AppResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&mut Database) -> AppResult<T> + Send + 'static,
+{
+    tokio::task::spawn_blocking(move || {
+        let mut database = db
+            .lock()
+            .map_err(|_| crate::error::AppError::internal("Database lock is unavailable"))?;
+        operation(&mut database)
+    })
+    .await
+    .map_err(|error| {
+        crate::error::AppError::internal(format!("Database task exited unexpectedly: {error}"))
+    })?
+}
+
 #[cfg(test)]
 mod tests;

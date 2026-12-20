@@ -1,3 +1,5 @@
+mod module_boundaries;
+
 use super::*;
 
 #[tokio::test]

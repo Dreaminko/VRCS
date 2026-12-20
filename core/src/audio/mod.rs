@@ -23,8 +23,8 @@ use pipewire as platform;
 mod macos;
 #[cfg(target_os = "macos")]
 use macos as platform;
-#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod tap;
+pub(crate) use tap::{AudioReader, AudioWindow, MicrophoneTap};
 
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub const CHUNK_FRAMES: usize = 512;
@@ -133,7 +133,7 @@ pub struct AudioCapture {
     output_rate: u32,
     source: CaptureSource,
     session: Option<CaptureSession>,
-    microphone_tap: Option<crate::vision::MicrophoneTap>,
+    microphone_tap: Option<MicrophoneTap>,
 }
 
 impl AudioCapture {
@@ -181,7 +181,7 @@ impl AudioCapture {
         }
     }
 
-    pub(crate) fn with_microphone_tap(mut self, tap: crate::vision::MicrophoneTap) -> Self {
+    pub(crate) fn with_microphone_tap(mut self, tap: MicrophoneTap) -> Self {
         if self.source == CaptureSource::Microphone {
             self.microphone_tap = Some(tap);
         }

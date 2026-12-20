@@ -100,7 +100,7 @@ impl Transcript {
 /// request in flight. Longer questions cost more compute/bandwidth than realtime.
 pub(crate) async fn recognize_live_question(
     config: AsrConfig,
-    reader: crate::vision::QuestionAudioReader,
+    reader: crate::audio::AudioReader,
     silence_seconds: f64,
     runtime: Arc<QwenRuntime>,
     manager: Arc<ModelManager>,
@@ -125,7 +125,7 @@ pub(crate) async fn recognize_live_question(
 
 pub(super) async fn recognize_live_session(
     session: CloudRecognitionSession,
-    mut reader: crate::vision::QuestionAudioReader,
+    mut reader: crate::audio::AudioReader,
     draft: QuestionDraft,
 ) -> Result<String, String> {
     let mut session = QuestionSession(session);

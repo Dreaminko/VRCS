@@ -16,7 +16,6 @@ mod learning;
 mod local_llama;
 mod local_translation;
 mod mcp;
-mod model_cache;
 mod ocr;
 mod osc;
 mod provider_diagnostics;
@@ -31,7 +30,7 @@ mod vision;
 mod vrcx;
 mod ws;
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::{Method, Request, StatusCode, header};
@@ -42,28 +41,15 @@ use serde_json::{Value, json};
 
 use tower_http::cors::CorsLayer;
 
-use crate::db::Database;
-use crate::error::{AppError, AppResult};
+use crate::db::db_call;
+use crate::error::AppError;
 
-pub(crate) use chatbox::{osc_inbound_callback, send_input as send_chatbox_input};
-pub(crate) use conversations::archive_active_conversation;
-pub(crate) use health::health_snapshot;
-pub(crate) use osc::clear_unitext;
-pub(crate) use runtime::{
-    AppState, CaptureContext, CaptureRuntime, CaptureRuntimeInput, ConfigRuntime,
-    ConfigRuntimeInput, ContentServices, ContentServicesInput, ContentState, HealthContext,
-    IntegrationRuntime, IntegrationRuntimeInput, IntegrationState, ModelContext, OutputContext,
-    RealtimeContext, ServiceContext, SettingsContext,
+pub(crate) use crate::runtime::{
+    AppState, CaptureContext, ContentState, HealthContext, IntegrationState, ModelContext,
+    OutputContext, RealtimeContext, ServiceContext, SettingsContext, revision_token_for,
 };
-pub(crate) use settings::{apply_validated_candidate_update, dry_run_candidate_update};
-pub(crate) use translation::translate_chatbox_text;
 
-pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
 const CONFIG_REVISION_HEADER: &str = "x-vrcs-config-revision";
-
-pub(crate) fn revision_token_for(config: &ConfigRuntime, revision: u64) -> String {
-    format!("{}:{revision}", config.config_epoch)
-}
 const ALLOWED_ORIGINS: [&str; 4] = [
     "http://tauri.localhost",
     "https://tauri.localhost",
@@ -100,6 +86,17 @@ fn api_error_with_params(
             "detail": detail,
         })),
     )
+}
+
+fn map_app_op_error(error: crate::app_ops::AppOpError) -> (StatusCode, Json<Value>) {
+    let status = match error.kind {
+        crate::app_ops::AppOpErrorKind::UnprocessableEntity => StatusCode::UNPROCESSABLE_ENTITY,
+        crate::app_ops::AppOpErrorKind::Conflict => StatusCode::CONFLICT,
+        crate::app_ops::AppOpErrorKind::ServiceUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+        crate::app_ops::AppOpErrorKind::GatewayTimeout => StatusCode::GATEWAY_TIMEOUT,
+        crate::app_ops::AppOpErrorKind::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    api_error_with_params(status, error.code, error.params, error.detail)
 }
 
 fn api_domain_error(error: AppError, code: &'static str) -> (StatusCode, Json<Value>) {
@@ -142,21 +139,6 @@ fn dictionary_import_error(error: AppError) -> (StatusCode, Json<Value>) {
         AppError::Internal(_) => "dictionary.import_failed",
     };
     api_domain_error(error, code)
-}
-
-pub(crate) async fn db_call<T, F>(db: Arc<Mutex<Database>>, operation: F) -> AppResult<T>
-where
-    T: Send + 'static,
-    F: FnOnce(&mut Database) -> AppResult<T> + Send + 'static,
-{
-    tokio::task::spawn_blocking(move || {
-        let mut database = db
-            .lock()
-            .map_err(|_| AppError::internal("Database lock is unavailable"))?;
-        operation(&mut database)
-    })
-    .await
-    .map_err(|error| AppError::internal(format!("Database task exited unexpectedly: {error}")))?
 }
 
 /// Constant-time comparison to avoid timing side channels when checking tokens.
@@ -438,7 +420,7 @@ mod tests {
         // Poll health_snapshot repeatedly while all four components are blocked.
         for _ in 0..5 {
             let poll_started = Instant::now();
-            let snapshot = super::health_snapshot(&health_ctx).await;
+            let snapshot = crate::app_ops::health::health_snapshot(&health_ctx).await;
             let elapsed = poll_started.elapsed();
             assert!(
                 elapsed < Duration::from_millis(100),

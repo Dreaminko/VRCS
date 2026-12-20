@@ -1,8 +1,8 @@
 use std::sync::atomic::Ordering;
 
+use crate::app_ops::{AppOpResult, capture};
 use crate::config::AppConfig;
-
-use super::super::super::{ApiResult, SettingsContext, capture};
+use crate::runtime::SettingsContext;
 
 #[derive(Clone, Copy)]
 pub(super) struct CaptureChange {
@@ -65,7 +65,7 @@ impl CaptureChange {
         &self,
         state: &SettingsContext,
         candidate: &AppConfig,
-    ) -> ApiResult<()> {
+    ) -> AppOpResult<()> {
         if self.reload && self.resume && self.plan.audio_changed() {
             capture::validate_capture_config(state, candidate).await?;
         }
@@ -98,7 +98,7 @@ impl CaptureChange {
         &self,
         state: &SettingsContext,
         candidate: &AppConfig,
-    ) -> ApiResult<()> {
+    ) -> AppOpResult<()> {
         if self.reload {
             if self.resume {
                 capture::start_pipelines(state, candidate, self.plan).await?;
@@ -133,7 +133,7 @@ impl CaptureChange {
                 .apply_to(previous);
             capture::start_pipelines(state, &effective, self.plan)
                 .await
-                .map_err(|error| super::api_detail(&error))?;
+                .map_err(|error| error.detail)?;
         } else if self.stop_network || self.standby_network_restart {
             let effective = state
                 .config
@@ -144,7 +144,7 @@ impl CaptureChange {
             capture::reconcile_network_with(state, &effective, true, Default::default())
                 .await
                 .map(|_| ())
-                .map_err(|error| super::api_detail(&error))?;
+                .map_err(|error| error.detail)?;
         }
         Ok(())
     }

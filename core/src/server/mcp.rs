@@ -27,7 +27,7 @@ pub(super) async fn token_status() -> ApiResult<Json<credentials::CredentialStat
 
 pub(super) async fn runtime_status(
     State(state): State<SettingsContext>,
-) -> Json<crate::mcp::McpRuntimeStatus> {
+) -> Json<crate::runtime::McpRuntimeStatus> {
     let mut status = state
         .integrations
         .mcp_status
@@ -35,13 +35,13 @@ pub(super) async fn runtime_status(
         .expect("MCP status lock")
         .clone();
     if status.state == "running" {
+        let cfg =
+            crate::config::apply_feature_gates(&state.config.config.read().expect("config lock"));
         let server = state.integrations.mcp_server.lock().await;
         if let Some(server) = server.as_ref() {
             status.active_sessions = server.active_sessions().await;
+            status.active_tools = server.active_tools(&cfg);
         }
-        let cfg =
-            crate::config::apply_feature_gates(&state.config.config.read().expect("config lock"));
-        status.active_tools = crate::mcp::active_tool_count(&cfg);
     }
     Json(status)
 }

@@ -2,13 +2,13 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
+use crate::app_ops::AppOpError;
+use crate::app_ops::settings::{apply_validated_candidate_update, dry_run_candidate_update};
 use crate::audio;
 use crate::config::{AppConfig, GlossarySource, QWEN_MANAGED_BACKEND};
 use crate::models::SettingsUpdate;
 use crate::providers;
-use crate::server::{
-    AppState, SettingsContext, apply_validated_candidate_update, dry_run_candidate_update,
-};
+use crate::runtime::{AppState, SettingsContext, revision_token_for};
 
 const MAX_DIFF_ITEMS: usize = 200;
 
@@ -26,20 +26,11 @@ impl McpToolError {
         }
     }
 
-    pub(crate) fn from_api(
-        (status, axum::Json(body)): (axum::http::StatusCode, axum::Json<Value>),
-    ) -> Self {
-        let code = body
-            .get("code")
-            .and_then(Value::as_str)
-            .unwrap_or("mcp.internal_error")
-            .to_owned();
-        let detail = body
-            .get("detail")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("Request failed with status {status}"));
-        Self { code, detail }
+    pub(crate) fn from_op(error: AppOpError) -> Self {
+        Self {
+            code: error.code,
+            detail: error.detail,
+        }
     }
 }
 
@@ -48,7 +39,7 @@ pub(crate) fn get_settings_payload(
     sections: Option<&[String]>,
 ) -> Result<Value, McpToolError> {
     let snapshot = state.config.committed_snapshot();
-    let revision = crate::server::revision_token_for(&state.config, snapshot.revision);
+    let revision = revision_token_for(&state.config, snapshot.revision);
     let mut sanitized = sanitize_config_json(&snapshot.config);
     if let Some(sections) = sections {
         let Some(map) = sanitized.as_object() else {
@@ -326,7 +317,7 @@ pub(crate) fn update_settings_with_patch<'a>(
                 expected_revision,
             ))
             .await
-            .map_err(McpToolError::from_api)?;
+            .map_err(McpToolError::from_op)?;
             let mut preview_candidate = *candidate;
             preview_candidate.resolve_model_assignments();
             let after_sanitized = sanitize_config_json(&preview_candidate);
@@ -334,7 +325,7 @@ pub(crate) fn update_settings_with_patch<'a>(
             collect_diff("", &current_sanitized, &after_sanitized, &mut changes);
             return Ok(json!({
                 "dry_run": true,
-                "revision": crate::server::revision_token_for(&state.config, rev),
+                "revision": revision_token_for(&state.config, rev),
                 "change_count": changes.len(),
                 "changes": changes,
             }));
@@ -346,13 +337,13 @@ pub(crate) fn update_settings_with_patch<'a>(
             expected_revision,
         ))
         .await
-        .map_err(McpToolError::from_api)?;
+        .map_err(McpToolError::from_op)?;
         let after_sanitized = sanitize_config_json(&committed);
         let mut changes = Vec::new();
         collect_diff("", &current_sanitized, &after_sanitized, &mut changes);
         Ok(json!({
             "dry_run": false,
-            "revision": crate::server::revision_token_for(&state.config, rev),
+            "revision": revision_token_for(&state.config, rev),
             "change_count": changes.len(),
             "changes": changes,
         }))

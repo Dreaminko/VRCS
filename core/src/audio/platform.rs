@@ -46,7 +46,7 @@ pub(crate) fn capture_main(
     _stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     _tx: tokio::sync::mpsc::Sender<Vec<f32>>,
     ready: std::sync::mpsc::Sender<Result<AudioDevice, AudioError>>,
-    _microphone_tap: Option<crate::vision::MicrophoneTap>,
+    _microphone_tap: Option<super::MicrophoneTap>,
 ) {
     let _ = ready.send(Err(AudioError::with_code(
         crate::platform_capabilities::AUDIO_UNAVAILABLE,

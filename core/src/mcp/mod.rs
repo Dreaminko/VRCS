@@ -10,13 +10,15 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
-use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::config::{AppConfig, McpConfig};
-use crate::server::AppState;
+use crate::runtime::{AppState, McpBoxFuture, McpServerHandle};
+
+#[cfg(test)]
+use crate::runtime::McpRuntimeStatus;
 
 mod protocol;
 mod resources;
@@ -35,51 +37,6 @@ const MAX_SESSIONS: usize = 16;
 const SESSION_CHANNEL_CAPACITY: usize = 64;
 const SUBTITLE_NOTIFY_DEBOUNCE: Duration = Duration::from_millis(500);
 const SESSION_HEADER: &str = "mcp-session-id";
-
-#[derive(Debug, Clone, Serialize)]
-pub struct McpRuntimeStatus {
-    pub state: &'static str,
-    pub address: Option<String>,
-    pub active_sessions: usize,
-    pub active_tools: usize,
-    pub error: Option<String>,
-}
-
-impl McpRuntimeStatus {
-    pub fn disabled() -> Self {
-        Self {
-            state: "disabled",
-            address: None,
-            active_sessions: 0,
-            active_tools: 0,
-            error: None,
-        }
-    }
-
-    pub fn running(address: SocketAddr, config: &McpConfig) -> Self {
-        let app = AppConfig {
-            mcp: config.clone(),
-            ..Default::default()
-        };
-        Self {
-            state: "running",
-            address: Some(address.to_string()),
-            active_sessions: 0,
-            active_tools: tools::active_tool_count(&app),
-            error: None,
-        }
-    }
-
-    pub fn failed(error: String) -> Self {
-        Self {
-            state: "failed",
-            address: None,
-            active_sessions: 0,
-            active_tools: 0,
-            error: Some(error),
-        }
-    }
-}
 
 pub(crate) fn active_tool_count(config: &AppConfig) -> usize {
     tools::active_tool_count(config)
@@ -246,6 +203,51 @@ impl McpServer {
             Err(error) => tracing::warn!(%error, "MCP listener task exited unexpectedly"),
         }
     }
+}
+
+impl McpServerHandle for McpServer {
+    fn address(&self) -> SocketAddr {
+        self.address
+    }
+
+    fn active_sessions(&self) -> McpBoxFuture<'_, usize> {
+        Box::pin(McpServer::active_sessions(self))
+    }
+
+    fn active_tools(&self, config: &AppConfig) -> usize {
+        active_tool_count(config)
+    }
+
+    fn stop(self: Box<Self>) -> McpBoxFuture<'static, ()> {
+        Box::pin(McpServer::stop(*self))
+    }
+
+    fn into_any(self: Box<Self>) -> Box<dyn std::any::Any + Send> {
+        self
+    }
+}
+
+pub(crate) fn reconfigure_handle<'a>(
+    server: &'a mut Option<Box<dyn McpServerHandle>>,
+    config: &'a McpConfig,
+    app: Arc<AppState>,
+    token: Option<String>,
+    shutdown: watch::Receiver<bool>,
+) -> McpBoxFuture<'a, Result<(), String>> {
+    Box::pin(async move {
+        let mut concrete = match server.take() {
+            Some(handle) => match handle.into_any().downcast::<McpServer>() {
+                Ok(concrete) => Some(*concrete),
+                Err(_) => {
+                    return Err("Unexpected MCP server handle implementation".into());
+                }
+            },
+            None => None,
+        };
+        let result = reconfigure(&mut concrete, config, app, token, shutdown).await;
+        *server = concrete.map(|srv| Box::new(srv) as Box<dyn McpServerHandle>);
+        result
+    })
 }
 
 pub async fn start(
