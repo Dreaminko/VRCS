@@ -120,7 +120,7 @@ impl ConfigRuntime {
         self.publish_committed_config(current)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn refresh_committed_snapshot_for_test(&self) {
         let mut current = self.config.read().expect("config lock").clone();
         current.resolve_model_assignments();
