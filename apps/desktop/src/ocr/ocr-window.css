@@ -40,7 +40,10 @@
   scrollbar-gutter: stable;
 }
 .ocr-window-content > * { flex-shrink: 0; }
+.ocr-window .spinning { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 .ocr-window-empty { min-height: 0; flex: 1; padding: 24px 12px; }
+.ocr-window-empty p { display: inline-flex; align-items: center; gap: 8px; }
+.ocr-window-empty p svg { flex: none; }
 .ocr-window-error { margin: 0; justify-content: flex-start; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.6; user-select: text; }
 .ocr-window-error svg { flex: 0 0 auto; margin-top: 2px; }
 .ocr-window-notice {
@@ -70,4 +73,8 @@
   .ocr-window-header { padding-left: 16px; }
   .ocr-window-toolbar { padding-inline: 16px; }
   .ocr-window-content { padding: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ocr-window .spinning { animation: none; }
 }

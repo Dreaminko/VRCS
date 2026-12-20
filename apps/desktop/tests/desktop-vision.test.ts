@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import i18next from "i18next";
+import en from "../src/i18n/locales/en-US.json" with { type: "json" };
+import { localizedError } from "../src/shared/app-utils.ts";
 import {
   applyDesktopVisionSession, applyDesktopVisionStatus, canAskDesktopVision,
-  desktopVisionBusy, desktopVisionSendKey, type DesktopVisionStatus,
+  desktopVisionBusy, desktopVisionEmptyState, desktopVisionSendKey, type DesktopVisionStatus,
 } from "../src/vision/status.ts";
 
 const status: DesktopVisionStatus = {
@@ -96,4 +99,39 @@ test("Enter sends, Shift+Enter is a newline, and IME composition cannot send", (
   assert.equal(desktopVisionSendKey({ ...event, isComposing: true }), false);
   assert.equal(desktopVisionSendKey({ ...event, keyCode: 229 }), false);
   assert.equal(desktopVisionSendKey({ ...event, key: "Escape" }), false);
+});
+
+test("empty state distinguishes initial loading from loaded ready and disabled states", () => {
+  assert.equal(desktopVisionEmptyState(null), "loading");
+  assert.equal(desktopVisionEmptyState({ ...status, available: true, state: "idle" }), "ready");
+  assert.equal(desktopVisionEmptyState({ ...status, available: false, state: "idle" }), "disabled");
+  assert.equal(desktopVisionEmptyState({ ...status, available: true, state: "disabled" }), "disabled");
+  assert.equal(desktopVisionEmptyState({ ...status, available: false, state: "disabled" }), "disabled");
+});
+
+test("localizedError resolves desktop_vision.* codes and falls back for unknown errors", async () => {
+  const instance = i18next.createInstance();
+  await instance.init({ lng: "en-US", resources: { "en-US": { translation: en.translation } } });
+  const t = instance.t.bind(instance);
+
+  assert.equal(
+    localizedError("desktop_vision.busy", t, "visionWindow.errors.failed"),
+    en.translation.visionWindow.errors.busy,
+  );
+  assert.equal(
+    localizedError(new Error("desktop_vision.request_failed"), t, "visionWindow.errors.failed"),
+    en.translation.visionWindow.errors.request_failed,
+  );
+  assert.equal(
+    localizedError("desktop_vision.unknown_code", t, "visionWindow.errors.failed"),
+    en.translation.visionWindow.errors.failed,
+  );
+  assert.equal(
+    localizedError("raw internal ipc failure", t, "visionWindow.errors.failed"),
+    en.translation.visionWindow.errors.failed,
+  );
+  assert.equal(
+    localizedError(new TypeError("network error"), t, "visionWindow.errors.failed"),
+    en.translation.visionWindow.errors.failed,
+  );
 });
