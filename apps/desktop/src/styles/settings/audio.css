@@ -99,7 +99,7 @@
 }
 .microphone-level-setting.triggered .microphone-live-fill { background: var(--primary-hover); }
 .microphone-live-peak { position: absolute; z-index: 1; inset: 1px 0; transform: translateX(var(--microphone-peak)); pointer-events: none; }
-.microphone-live-peak::after { content: ""; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; border-radius: var(--radius-pill); background: var(--surface); box-shadow: 0 0 0 1px rgb(29 40 52 / 22%); }
+.microphone-live-peak::after { content: ""; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; border-radius: var(--radius-pill); background: var(--surface); box-shadow: 0 0 0 1px var(--border-strong); }
 .microphone-test-control { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; }
 
 .microphone-test-button { flex: 0 0 auto; min-width: 128px; }
@@ -134,8 +134,8 @@
 .microphone-calibration-status > span { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 50%; background: var(--surface-subtle); }
 .microphone-calibration-status i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-quiet); }
 .microphone-calibration-status.phase-quiet i,
-.microphone-calibration-status.phase-speech i { background: var(--primary); box-shadow: 0 0 0 5px rgba(116, 214, 255, 0.18); animation: microphone-calibration-pulse 1s ease-in-out infinite; }
-.microphone-calibration-status.phase-ready i { background: var(--primary-hover); box-shadow: 0 0 0 5px rgba(116, 214, 255, 0.16); }
+.microphone-calibration-status.phase-speech i { background: var(--primary); box-shadow: 0 0 0 5px var(--primary-ring-soft); animation: microphone-calibration-pulse 1s ease-in-out infinite; }
+.microphone-calibration-status.phase-ready i { background: var(--primary-hover); box-shadow: 0 0 0 5px var(--primary-ring-soft); }
 .microphone-calibration-status.phase-failed i { background: var(--error); }
 .microphone-calibration-status > div { display: grid; gap: 4px; }
 .microphone-calibration-status strong { color: var(--text); font-size: var(--settings-text-label); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-label); }
