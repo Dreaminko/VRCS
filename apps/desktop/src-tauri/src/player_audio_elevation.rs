@@ -27,6 +27,7 @@ impl ElevationState {
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Outcome {
+    #[cfg_attr(not(any(windows, target_os = "linux")), expect(dead_code))]
     Ready,
     #[cfg(windows)]
     Relaunching,

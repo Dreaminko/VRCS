@@ -3,7 +3,7 @@
 use super::dashboard::DashboardCommand;
 #[cfg(windows)]
 use super::ocr_wrist::{Action, Button};
-#[cfg(any(windows, linux_vr))]
+#[cfg(any(windows, linux_vr, test))]
 use super::{
     control_protocol::ControlSnapshot,
     dashboard::{DashboardUi, DashboardViewModel},
@@ -15,7 +15,7 @@ use super::{
     ocr_plane::OcrScene, ocr_progress::ProgressView, ocr_wrist::View, wrist_labels::WristLabels,
 };
 use serde::{Deserialize, Serialize};
-#[cfg(any(windows, linux_vr))]
+#[cfg(any(windows, linux_vr, test))]
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -99,7 +99,7 @@ pub struct SurfaceKey {
     pub revision: u32,
 }
 
-#[cfg(any(windows, linux_vr))]
+#[cfg(any(windows, linux_vr, test))]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EditSurfaceOverlay {
     pub title: String,
@@ -110,7 +110,7 @@ pub struct EditSurfaceOverlay {
     pub shared_hint: Option<String>,
 }
 
-#[cfg(any(windows, linux_vr))]
+#[cfg(any(windows, linux_vr, test))]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EditToolbarView {
     pub title: String,
@@ -135,7 +135,7 @@ pub struct EditToolbarView {
     pub label_save: String,
 }
 
-#[cfg(any(windows, linux_vr))]
+#[cfg(any(windows, linux_vr, test))]
 #[derive(Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SurfaceView {
@@ -228,7 +228,7 @@ pub enum SurfaceView {
     OcrResult { dark: bool, scene: Arc<OcrScene> },
 }
 
-#[cfg(any(windows, linux_vr))]
+#[cfg(any(windows, linux_vr, test))]
 impl SurfaceView {
     pub(crate) fn same_scroll_view(&self, other: &Self) -> bool {
         match (self, other) {
@@ -316,7 +316,7 @@ impl SurfaceView {
     }
 }
 
-#[cfg(any(windows, linux_vr))]
+#[cfg(any(windows, linux_vr, test))]
 #[derive(Clone, Serialize)]
 pub struct SurfaceState {
     pub key: SurfaceKey,
@@ -339,7 +339,7 @@ pub(crate) struct ReaderIdentity(
     usize,
 );
 
-#[cfg(linux_vr)]
+#[cfg(not(windows))]
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct ReaderIdentity;
 
@@ -359,7 +359,7 @@ pub(crate) fn reader_identity(view: &SurfaceView) -> Option<ReaderIdentity> {
     }
 }
 
-#[cfg(linux_vr)]
+#[cfg(not(windows))]
 pub(crate) fn reader_identity(_view: &SurfaceView) -> Option<ReaderIdentity> {
     None
 }

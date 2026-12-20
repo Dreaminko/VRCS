@@ -20,7 +20,7 @@ use super::control_protocol::{ControlAction, ControlSource};
 use super::dashboard::DashboardPointerEvent;
 use super::dashboard::{DashboardState, DashboardViewModel};
 use super::placement::{Mode, Placement};
-#[cfg(any(windows, linux_vr, test))]
+#[cfg(any(windows, linux_vr))]
 use super::presentation::PresentationFrame;
 use super::presentation::{HeadsetPresentation, WristPresentation};
 #[cfg(any(windows, linux_vr))]
@@ -216,6 +216,7 @@ pub struct Manager {
     app: AppHandle,
     pub(super) controls: Arc<Mutex<ControlHub>>,
     pub(super) placement: Arc<Mutex<Placement>>,
+    #[cfg(any(windows, linux_vr))]
     pub(super) layout_edit: Arc<Mutex<super::layout_edit::LayoutEditSession>>,
     status: Arc<Mutex<VrOverlayStatus>>,
     event_sender: Mutex<Option<SyncSender<PresentationEvent>>>,
@@ -243,6 +244,7 @@ impl Manager {
     pub fn revoke_controls(&self) {
         lock_unpoisoned(&self.controls).revoke();
         lock_unpoisoned(&self.placement).cancel();
+        #[cfg(any(windows, linux_vr))]
         lock_unpoisoned(&self.layout_edit).cancel();
     }
     pub fn new(app: AppHandle) -> Self {
@@ -250,6 +252,7 @@ impl Manager {
             app,
             controls: Arc::new(Mutex::new(ControlHub::default())),
             placement: Arc::new(Mutex::new(Placement::default())),
+            #[cfg(any(windows, linux_vr))]
             layout_edit: Arc::new(Mutex::new(super::layout_edit::LayoutEditSession::default())),
             status: Arc::new(Mutex::new(VrOverlayStatus::initial())),
             event_sender: Mutex::new(None),
@@ -322,6 +325,7 @@ impl Manager {
         let latest_dashboard = self.latest_dashboard.clone();
         let controls = self.controls.clone();
         let placement = self.placement.clone();
+        #[cfg(any(windows, linux_vr))]
         let layout_edit = self.layout_edit.clone();
         let wakeup = self.wakeup.clone();
         self.wakeup.store(false, Ordering::Release);
@@ -337,6 +341,7 @@ impl Manager {
                     latest_dashboard,
                     controls,
                     placement,
+                    #[cfg(any(windows, linux_vr))]
                     layout_edit,
                     stopping,
                     wakeup,
@@ -534,6 +539,7 @@ struct WorkerState {
     controls: Arc<Mutex<ControlHub>>,
     #[cfg(any(windows, linux_vr))]
     ui: super::ui_runtime::UiRuntime,
+    #[cfg(any(windows, linux_vr))]
     layout_edit: Arc<Mutex<super::layout_edit::LayoutEditSession>>,
     #[cfg(any(windows, linux_vr))]
     edit_toolbar_surface: super::surface::SurfaceRenderer,
@@ -818,6 +824,7 @@ fn evaluate_probe(
 }
 
 fn reset_detached_state(app: &AppHandle, state: &mut WorkerState) {
+    #[cfg(any(windows, linux_vr))]
     lock_unpoisoned(&state.layout_edit).cancel_grab();
     if let Some(mut backend) = state.backend.take() {
         backend.hide_all();
@@ -837,7 +844,10 @@ fn reset_detached_state(app: &AppHandle, state: &mut WorkerState) {
     }
     state.reset_headset();
     state.reset_dashboard();
+    #[cfg(any(windows, linux_vr))]
     super::surface::release_gpu(app);
+    #[cfg(not(any(windows, linux_vr)))]
+    let _ = app;
     state.probe_ready = false;
     state.xr_session_ready = false;
 }
@@ -917,7 +927,7 @@ fn worker_loop(
     latest_dashboard: Arc<Mutex<Option<Arc<DashboardViewModel>>>>,
     controls: Arc<Mutex<ControlHub>>,
     placement: Arc<Mutex<Placement>>,
-    layout_edit: Arc<Mutex<super::layout_edit::LayoutEditSession>>,
+    #[cfg(any(windows, linux_vr))] layout_edit: Arc<Mutex<super::layout_edit::LayoutEditSession>>,
     stopping: Arc<AtomicBool>,
     wakeup: Arc<AtomicBool>,
     config: (VrOverlayConfig, VrOcrConfig),
@@ -952,6 +962,7 @@ fn worker_loop(
         controls,
         #[cfg(any(windows, linux_vr))]
         ui: super::ui_runtime::UiRuntime::new(placement, layout_edit.clone()),
+        #[cfg(any(windows, linux_vr))]
         layout_edit,
         #[cfg(any(windows, linux_vr))]
         edit_toolbar_surface: super::surface::SurfaceRenderer::new(
@@ -1480,6 +1491,7 @@ fn recover_from_panic(state: &mut WorkerState, status: &mut VrOverlayStatus) {
     }
     #[cfg(linux_vr)]
     state.reset_ui();
+    #[cfg(any(windows, linux_vr))]
     lock_unpoisoned(&state.layout_edit).cancel_grab();
     state.backend = None;
     if state.config.backend == "auto" {
@@ -1524,6 +1536,7 @@ fn tick(
         if let Some(mut backend) = state.backend.take() {
             backend.hide_all();
         }
+        #[cfg(any(windows, linux_vr))]
         super::surface::release_gpu(app);
         state.selected_backend = None;
         state.probe_ready = false;

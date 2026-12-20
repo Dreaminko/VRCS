@@ -2905,6 +2905,7 @@ mod platform {
             Err("VR Overlay is not available on this platform".into())
         }
         pub fn hide(&mut self, _: OverlayKind) {}
+        #[cfg(any(windows, linux_vr))]
         pub fn close_dashboard(&mut self) {}
         pub fn hide_all(&mut self) {}
         pub fn reset(&mut self, _: OverlayKind) {}
@@ -3088,7 +3089,8 @@ impl Backend {
     pub fn ensure_headset(
         &mut self,
         config: &vrcs_core::VrOverlayHeadsetConfig,
-        absolute_override: Option<(Pose, SpaceId)>,
+        #[cfg(any(windows, linux_vr))] absolute_override: Option<(Pose, SpaceId)>,
+        #[cfg(not(any(windows, linux_vr)))] absolute_override: Option<()>,
     ) -> Result<(), String> {
         #[cfg(any(windows, linux_vr))]
         {
@@ -3112,8 +3114,8 @@ impl Backend {
         backend_mut!(self, hide(kind));
     }
 
+    #[cfg(any(windows, linux_vr))]
     pub fn close_dashboard(&mut self) {
-        #[cfg(any(windows, linux_vr))]
         self.dashboard_visible_cache.set(None);
         backend_mut!(self, close_dashboard());
     }

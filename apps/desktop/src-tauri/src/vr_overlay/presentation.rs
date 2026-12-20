@@ -1,6 +1,7 @@
 use std::borrow::{Borrow, Cow};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
+#[cfg(any(windows, linux_vr, test))]
 use std::ops::Bound;
 use std::time::{Duration, Instant};
 
@@ -9,12 +10,14 @@ use vrcs_core::{
     same_translation_language,
 };
 
+#[cfg(any(windows, linux_vr, test))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct PresentationFrame {
     pub content: PresentationContent,
     pub opacity: f32,
 }
 
+#[cfg(any(windows, linux_vr, test))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PresentationContent {
     Headset(Vec<WristMessage>),
@@ -22,6 +25,7 @@ pub enum PresentationContent {
     Wrist(Vec<WristMessage>),
 }
 
+#[cfg(any(windows, linux_vr, test))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 pub struct WristMessage {
     pub speaker: Option<String>,
@@ -33,6 +37,7 @@ pub struct WristMessage {
 
 /// Unformatted source data lets every surface use the same visibility and
 /// language-detection rules, even when the caption shows translations only.
+#[cfg(any(windows, linux_vr, test))]
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize)]
 pub struct CaptionOriginal {
     pub source: String,
@@ -45,6 +50,7 @@ pub struct CaptionOriginal {
     pub live: bool,
 }
 
+#[cfg(any(windows, linux_vr, test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MessageSide {
@@ -52,6 +58,7 @@ pub enum MessageSide {
     Right,
 }
 
+#[cfg(any(windows, linux_vr, test))]
 impl PresentationFrame {
     pub fn headset(text: impl Into<String>, opacity: f32) -> Self {
         Self {
@@ -105,8 +112,10 @@ const MAX_WRIST_CANDIDATES: usize = 128;
 // or replacements can still attach and revive them.
 const HEADSET_TRANSLATION_GRACE_WINDOW: Duration = Duration::from_secs(30);
 
+#[cfg(any(windows, linux_vr, test))]
 type LaneKey<'a> = (&'a str, Option<&'a str>);
 
+#[cfg(any(windows, linux_vr, test))]
 fn lane_key(item: &PresentationItem) -> LaneKey<'_> {
     (
         item.source.as_str(),
@@ -203,6 +212,7 @@ impl TerminatedUtterances {
     }
 }
 
+#[cfg(any(windows, linux_vr, test))]
 struct HeadsetLane<'a> {
     item: &'a PresentationItem,
     completed: Option<&'a PresentationItem>,
@@ -223,7 +233,7 @@ pub struct HeadsetPresentation {
 }
 
 impl HeadsetPresentation {
-    #[cfg(any(windows, linux_vr, test))]
+    #[cfg(any(windows, linux_vr))]
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -282,12 +292,14 @@ impl HeadsetPresentation {
         }
     }
 
+    #[cfg(any(windows, linux_vr, test))]
     fn recent_by_utterance(&self, source: &str, utterance_id: &str) -> Option<&PresentationItem> {
         let key: &dyn UtteranceKeyRef = &(source, utterance_id);
         let seq = self.by_utterance.get(key)?;
         self.recent.get(seq)
     }
 
+    #[cfg(any(windows, linux_vr, test))]
     fn active_expiry_start(now: Instant, fade_seconds: f32) -> Bound<(Instant, u64)> {
         if fade_seconds <= 0.0 {
             Bound::Included((now, 0))
@@ -533,6 +545,7 @@ impl HeadsetPresentation {
         self.frame_with_translation_display(now, config, "all_languages")
     }
 
+    #[cfg(any(windows, linux_vr, test))]
     pub fn frame_with_translation_display(
         &self,
         now: Instant,
@@ -749,7 +762,7 @@ impl WristPresentation {
         self.entries.get(index)
     }
 
-    #[cfg(any(windows, linux_vr, test))]
+    #[cfg(any(windows, linux_vr))]
     pub fn idle_expires_at(&self, config: &VrOverlayWristConfig) -> Option<Instant> {
         (config.idle_hide_seconds > 0).then(|| {
             self.last_activity
@@ -1328,6 +1341,7 @@ fn wrist_message(item: &PresentationItem, mode: &str, translation_display: &str)
     }
 }
 
+#[cfg(any(windows, linux_vr, test))]
 fn caption_original(
     item: &PresentationItem,
     live: bool,
@@ -1373,6 +1387,7 @@ fn caption_original(
     }
 }
 
+#[cfg(any(windows, linux_vr, test))]
 fn message_side(source: &str) -> MessageSide {
     match source {
         "microphone" | "chatbox" => MessageSide::Right,
@@ -1392,6 +1407,7 @@ fn expiry(now: Instant, seconds: f32) -> Instant {
     now + fade_duration(seconds)
 }
 
+#[cfg(any(windows, linux_vr, test))]
 fn fade_opacity(now: Instant, expires_at: Instant, fade_seconds: f32) -> Option<f32> {
     if now <= expires_at {
         return Some(1.0);
@@ -1403,6 +1419,7 @@ fn fade_opacity(now: Instant, expires_at: Instant, fade_seconds: f32) -> Option<
     (elapsed < fade_seconds).then(|| 1.0 - elapsed / fade_seconds)
 }
 
+#[cfg(any(windows, linux_vr, test))]
 fn display_text(
     item: &PresentationItem,
     mode: &str,
@@ -1457,6 +1474,7 @@ fn preview_text(
     )
 }
 
+#[cfg(any(windows, linux_vr, test))]
 fn selected_caption_mode(show_original: bool, show_translation: bool) -> &'static str {
     // A single enabled lane selects that language for previews and final captions.
     // With both preview switches off, completed captions remain bilingual.
@@ -1467,6 +1485,7 @@ fn selected_caption_mode(show_original: bool, show_translation: bool) -> &'stati
     }
 }
 
+#[cfg(any(windows, linux_vr, test))]
 fn speaker_label(item: &PresentationItem) -> Option<String> {
     if !matches!(item.source.as_str(), "speaker" | "vrchat_chatbox") {
         return None;
@@ -1607,6 +1626,7 @@ fn source_enabled(source: &str, config: &impl SourceConfig) -> bool {
     }
 }
 
+#[cfg(any(windows, linux_vr, test))]
 fn other_player_source(source: &str) -> bool {
     matches!(source, "speaker" | "vrchat_chatbox")
 }

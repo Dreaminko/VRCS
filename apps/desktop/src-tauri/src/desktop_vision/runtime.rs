@@ -283,6 +283,7 @@ impl Manager {
         true
     }
 
+    #[cfg(any(windows, target_os = "linux"))]
     async fn show_window(&self, id: u64) -> Result<(), String> {
         self.show_window_inner(id, true).await
     }

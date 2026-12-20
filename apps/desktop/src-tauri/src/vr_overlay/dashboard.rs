@@ -267,7 +267,6 @@ pub enum TargetGroup {
     Microphone,
 }
 
-#[cfg(any(windows, linux_vr, test))]
 impl DashboardLanguage {
     pub(crate) fn recognition(&self, group: TargetGroup) -> &DashboardRecognitionChoice {
         match group {
@@ -276,6 +275,7 @@ impl DashboardLanguage {
         }
     }
 
+    #[cfg(any(windows, linux_vr, test))]
     fn targets(&self, group: TargetGroup) -> &[DashboardChoice] {
         match group {
             TargetGroup::Speaker => &self.speaker_targets,

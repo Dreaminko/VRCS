@@ -9,10 +9,13 @@ mod dashboard;
 #[cfg(any(windows, linux_vr))]
 mod dialogue;
 #[cfg(any(windows, linux_vr, test))]
+#[cfg_attr(all(test, not(any(windows, linux_vr))), allow(dead_code))]
 pub(crate) mod gpu_ui;
 #[cfg(any(windows, linux_vr, test))]
+#[cfg_attr(all(test, not(any(windows, linux_vr))), allow(dead_code))]
 mod interaction;
 #[cfg(any(windows, linux_vr, test))]
+#[cfg_attr(all(test, not(any(windows, linux_vr))), allow(dead_code))]
 mod layout_edit;
 #[cfg(windows)]
 pub(crate) mod ocr_capture;
@@ -53,17 +56,21 @@ mod runtime;
 #[cfg(any(windows, linux_vr))]
 pub(crate) mod surface;
 #[cfg(any(windows, linux_vr, test))]
+#[cfg_attr(all(test, not(any(windows, linux_vr))), allow(dead_code))]
 pub(crate) mod surface_protocol;
 #[cfg(any(windows, linux_vr, test))]
+#[cfg_attr(all(test, not(any(windows, linux_vr))), allow(dead_code))]
 mod transform;
 #[cfg(any(windows, linux_vr))]
 mod ui_runtime;
 #[cfg(any(windows, linux_vr, test))]
+#[cfg_attr(all(test, not(any(windows, linux_vr))), allow(dead_code))]
 mod visibility;
 #[cfg(windows)]
 mod vision_runtime;
 mod wrist_labels;
 #[cfg(any(windows, linux_vr, test))]
+#[cfg_attr(all(test, not(any(windows, linux_vr))), allow(dead_code))]
 mod wrist_menu;
 #[cfg(all(linux_vr, target_arch = "x86_64"))]
 pub(crate) mod xr;
@@ -95,6 +102,7 @@ pub fn vr_overlay_control_ready(
         .lock()
         .map_err(|e| e.to_string())?
         .cancel();
+    #[cfg(any(windows, linux_vr))]
     manager
         .layout_edit
         .lock()
@@ -235,11 +243,19 @@ pub fn vr_overlay_layout_edit_result(
     if !hub.active() || hub.snapshot().owner_epoch != epoch {
         return Ok(false);
     }
-    Ok(manager
-        .layout_edit
-        .lock()
-        .map_err(|e| e.to_string())?
-        .resolve_commit(id, error))
+    #[cfg(any(windows, linux_vr))]
+    {
+        Ok(manager
+            .layout_edit
+            .lock()
+            .map_err(|e| e.to_string())?
+            .resolve_commit(id, error))
+    }
+    #[cfg(not(any(windows, linux_vr)))]
+    {
+        let _ = (id, error);
+        Ok(false)
+    }
 }
 
 #[tauri::command]

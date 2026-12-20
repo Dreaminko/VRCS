@@ -5,12 +5,13 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use tauri::{AppHandle, Emitter, Manager as _, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager as _};
+#[cfg(any(windows, target_os = "linux"))]
+use tauri::{WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::watch;
-use vrcs_core::{
-    VrOcrConfig, VrOverlayConfig,
-    ocr::{BlockUpdate, Phase, ScanOutcome, TranslatedBlock, VrOcrService},
-};
+#[cfg(any(windows, target_os = "linux"))]
+use vrcs_core::ocr::{BlockUpdate, Phase, ScanOutcome, TranslatedBlock};
+use vrcs_core::{VrOcrConfig, VrOverlayConfig, ocr::VrOcrService};
 
 const STATUS_EVENT: &str = "desktop-ocr-status-changed";
 
@@ -95,6 +96,7 @@ fn desktop_scan_config_matches(a: &VrOcrConfig, b: &VrOcrConfig) -> bool {
 pub struct Manager {
     app: AppHandle,
     state: Mutex<State>,
+    #[cfg(any(windows, target_os = "linux"))]
     window_creation: Mutex<()>,
     bridge: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     #[cfg(windows)]
@@ -106,6 +108,7 @@ impl Manager {
         Self {
             app,
             state: Mutex::new(State::default()),
+            #[cfg(any(windows, target_os = "linux"))]
             window_creation: Mutex::new(()),
             bridge: Mutex::new(None),
             #[cfg(windows)]
@@ -279,6 +282,7 @@ impl Manager {
         }
     }
 
+    #[cfg(any(windows, target_os = "linux"))]
     fn update(&self, scan_id: u64, update: impl FnOnce(&mut DesktopOcrStatus)) -> bool {
         let mut state = self.state.lock().unwrap();
         if !state.status.update(scan_id, update) {
@@ -291,6 +295,7 @@ impl Manager {
         true
     }
 
+    #[cfg(any(windows, target_os = "linux"))]
     fn update_block(&self, scan_id: u64, update: BlockUpdate) {
         let mut state = self.state.lock().unwrap();
         if !state
@@ -313,6 +318,7 @@ impl Manager {
         }
     }
 
+    #[cfg(any(windows, target_os = "linux"))]
     fn show_result(&self, scan_id: u64) {
         let app = self.app.clone();
         tauri::async_runtime::spawn_blocking(move || {
@@ -555,6 +561,7 @@ impl Manager {
     }
 }
 
+#[cfg(any(windows, target_os = "linux"))]
 fn upsert_block(blocks: &mut Vec<TranslatedBlock>, update: BlockUpdate) {
     if let Some(block) = blocks
         .iter_mut()
@@ -567,6 +574,7 @@ fn upsert_block(blocks: &mut Vec<TranslatedBlock>, update: BlockUpdate) {
     sort_blocks(blocks);
 }
 
+#[cfg(any(windows, target_os = "linux"))]
 fn sort_blocks(blocks: &mut [TranslatedBlock]) {
     blocks.sort_by_key(|block| block.source.id);
 }

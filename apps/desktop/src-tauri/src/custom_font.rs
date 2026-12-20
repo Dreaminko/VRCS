@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 
 use cosmic_text::fontdb::{self, Language};
 use serde::{Deserialize, Serialize};
+#[cfg(any(windows, linux_vr))]
 use tauri::Manager;
 use tauri_plugin_store::StoreExt;
 

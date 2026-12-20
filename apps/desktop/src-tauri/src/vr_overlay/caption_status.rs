@@ -39,6 +39,7 @@ impl CaptionStatus {
         self.notice = notice;
     }
 
+    #[cfg(any(windows, linux_vr, test))]
     pub fn text(&self, now: Instant) -> Option<String> {
         self.notice
             .as_ref()
@@ -46,6 +47,7 @@ impl CaptionStatus {
             .map(|notice| notice.text.clone())
     }
 
+    #[cfg(any(windows, linux_vr))]
     pub fn is_error(&self, now: Instant) -> bool {
         self.notice
             .as_ref()

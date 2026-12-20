@@ -27,6 +27,7 @@ impl Default for DesktopOcrStatus {
 }
 
 impl DesktopOcrStatus {
+    #[cfg(any(windows, target_os = "linux", test))]
     pub fn update(&mut self, scan_id: u64, update: impl FnOnce(&mut Self)) -> bool {
         if self.scan_id != scan_id {
             return false;
