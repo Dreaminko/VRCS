@@ -14,7 +14,7 @@ const LINE_LIMIT: usize = 4096;
 
 pub(super) struct WorldWatcher {
     directory: PathBuf,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pid: Option<u32>,
     error: Option<String>,
     started: SystemTime,
@@ -52,10 +52,18 @@ impl WorldWatcher {
         watcher
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn for_process(owner: crate::vrchat_process::ProcessIdentity) -> Self {
+        let started = SystemTime::UNIX_EPOCH + Duration::from_micros(owner.created);
+        let mut watcher = Self::new(PathBuf::new(), started);
+        watcher.pid = Some(owner.pid);
+        watcher
+    }
+
     fn new(directory: PathBuf, started: SystemTime) -> Self {
         Self {
             directory,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             pid: None,
             error: None,
             started,
@@ -89,6 +97,7 @@ impl WorldWatcher {
         self.ready && self.caught_up
     }
 
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
@@ -149,6 +158,22 @@ impl WorldWatcher {
                     std::io::Error::new(
                         std::io::ErrorKind::NotFound,
                         "waiting for an output_log in the target Wine/Proton prefix",
+                    )
+                })?;
+        }
+        #[cfg(target_os = "macos")]
+        if self.path.is_none()
+            && let Some(pid) = self.pid
+        {
+            let home = std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_default();
+            self.directory = macos_proc_fd_log_directory(pid, earliest)
+                .or_else(|| macos_obelisk_log_directory(&home, earliest))
+                .ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        "waiting for an output_log in the target VRChat prefix",
                     )
                 })?;
         }
@@ -528,6 +553,113 @@ fn linux_process_start(created: u64) -> SystemTime {
     seconds
         .map(|seconds| SystemTime::UNIX_EPOCH + Duration::from_secs(seconds + created / hz))
         .unwrap_or(SystemTime::UNIX_EPOCH)
+}
+
+#[cfg(target_os = "macos")]
+fn latest_vrchat_log_timestamp(
+    directory: &std::path::Path,
+    earliest: SystemTime,
+) -> Option<SystemTime> {
+    fs::read_dir(directory)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("output_log_") && name.ends_with(".txt")
+        })
+        .filter_map(|entry| entry.metadata().ok())
+        .filter(|metadata| metadata.is_file())
+        .filter_map(|metadata| metadata.created().or_else(|_| metadata.modified()).ok())
+        .filter(|created| *created >= earliest)
+        .max()
+}
+
+#[cfg(target_os = "macos")]
+fn macos_proc_fd_log_directory(pid: u32, earliest: SystemTime) -> Option<PathBuf> {
+    crate::vrchat_process::open_vnode_paths(pid)
+        .into_iter()
+        .filter_map(|target| {
+            let name = target.file_name()?.to_str()?;
+            if !name.starts_with("output_log_") || !name.ends_with(".txt") {
+                return None;
+            }
+            let metadata = fs::metadata(&target).ok()?;
+            if !metadata.is_file() {
+                return None;
+            }
+            let created = metadata.created().or_else(|_| metadata.modified()).ok()?;
+            (created >= earliest).then(|| Some((created, target.parent()?.to_path_buf())))?
+        })
+        .max_by_key(|(created, _)| *created)
+        .map(|(_, directory)| directory)
+}
+
+#[cfg(target_os = "macos")]
+fn push_unique_path(paths: &mut Vec<PathBuf>, candidate: PathBuf) {
+    if !paths.contains(&candidate) {
+        paths.push(candidate);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn collect_wine_prefix_users(paths: &mut Vec<PathBuf>, prefix_root: &std::path::Path) {
+    if let Ok(users) = fs::read_dir(prefix_root.join("drive_c/users")) {
+        for user in users.flatten() {
+            push_unique_path(paths, user.path().join("AppData/LocalLow/VRChat/VRChat"));
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn scan_obelisk_root(paths: &mut Vec<PathBuf>, root: &std::path::Path) {
+    if let Ok(prefixes) = fs::read_dir(root.join("Prefixes")) {
+        for prefix in prefixes.flatten() {
+            collect_wine_prefix_users(paths, &prefix.path().join("prefix"));
+            collect_wine_prefix_users(paths, &prefix.path());
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_obelisk_log_directory(home: &std::path::Path, earliest: SystemTime) -> Option<PathBuf> {
+    let app_support = home.join("Library/Application Support");
+    let mut candidate_dirs = Vec::new();
+
+    scan_obelisk_root(
+        &mut candidate_dirs,
+        &app_support.join("com.zagrios.obelisk"),
+    );
+    if let Ok(entries) = fs::read_dir(&app_support) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if name.contains("obelisk") {
+                scan_obelisk_root(&mut candidate_dirs, &entry.path());
+            }
+        }
+    }
+    push_unique_path(&mut candidate_dirs, app_support.join("VRChat/VRChat"));
+
+    if let Ok(bottles) = fs::read_dir(app_support.join("CrossOver/Bottles")) {
+        for bottle in bottles.flatten() {
+            collect_wine_prefix_users(&mut candidate_dirs, &bottle.path());
+        }
+    }
+    if let Ok(bottles) =
+        fs::read_dir(home.join("Library/Containers/com.isaacmarovitz.Whisky/Bottles"))
+    {
+        for bottle in bottles.flatten() {
+            collect_wine_prefix_users(&mut candidate_dirs, &bottle.path());
+        }
+    }
+
+    candidate_dirs
+        .into_iter()
+        .filter_map(|directory| {
+            latest_vrchat_log_timestamp(&directory, earliest).map(|latest| (latest, directory))
+        })
+        .max_by_key(|(latest, _)| *latest)
+        .map(|(_, directory)| directory)
 }
 
 fn read_range(file: &mut File, offset: u64, length: u64) -> std::io::Result<Vec<u8>> {
@@ -1085,5 +1217,27 @@ mod tests {
             linux_log_directory(env.as_bytes(), home.path(), SystemTime::UNIX_EPOCH),
             Some(compat_logs)
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_obelisk_log_directory_finds_prefix_logs_and_ignores_stale_ones() {
+        let home = tempfile::tempdir().unwrap();
+        let active_dir = home.path().join(
+            "Library/Application Support/com.zagrios.obelisk/Prefixes/steam-438100-windows-linux/prefix/drive_c/users/crossover/AppData/LocalLow/VRChat/VRChat",
+        );
+        fs::create_dir_all(&active_dir).unwrap();
+        fs::write(
+            active_dir.join("output_log_2026-12-18_11-05-25.txt"),
+            line("Memory Usage: after world loaded"),
+        )
+        .unwrap();
+
+        let future_earliest = SystemTime::now() + Duration::from_secs(60);
+        assert!(macos_obelisk_log_directory(home.path(), future_earliest).is_none());
+
+        let found = macos_obelisk_log_directory(home.path(), SystemTime::UNIX_EPOCH).unwrap();
+        assert_eq!(found, active_dir);
+        assert!(WorldWatcher::new(found, SystemTime::UNIX_EPOCH).poll());
     }
 }

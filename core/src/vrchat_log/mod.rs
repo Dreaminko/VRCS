@@ -3,16 +3,19 @@
 //! The watcher runs independently of network capture, discovers the current
 //! VRChat process itself, and publishes a small snapshot. Consumers such as the
 //! player-audio worker read the snapshot instead of owning file polling.
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 mod watcher;
 
 use std::sync::Arc;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 use crate::vrchat_process::ProcessIdentity;
 
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 const DISCOVERY_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Current log-derived state. Extend this type with new fields rather than
@@ -43,7 +46,7 @@ impl Default for VrchatLog {
 impl VrchatLog {
     pub(crate) fn start(shutdown: watch::Receiver<bool>) -> Self {
         let log = Self::default();
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         {
             let tx = Arc::clone(&log.tx);
             if let Err(error) = std::thread::Builder::new()
@@ -53,7 +56,7 @@ impl VrchatLog {
                 tracing::warn!(%error, "VRChat log watcher could not start");
             }
         }
-        #[cfg(not(any(windows, target_os = "linux")))]
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
         let _ = shutdown;
         log
     }
@@ -72,7 +75,7 @@ impl VrchatLog {
     }
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn run(tx: Arc<watch::Sender<Snapshot>>, shutdown: watch::Receiver<bool>) {
     crate::work_priority::lower_current_thread_priority();
     let mut active: Option<(ProcessIdentity, watcher::WorldWatcher)> = None;
@@ -153,6 +156,7 @@ fn run(tx: Arc<watch::Sender<Snapshot>>, shutdown: watch::Receiver<bool>) {
     }
 }
 
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 fn publish(tx: &watch::Sender<Snapshot>, next: Snapshot) {
     tx.send_if_modified(|current| {
         if *current == next {
