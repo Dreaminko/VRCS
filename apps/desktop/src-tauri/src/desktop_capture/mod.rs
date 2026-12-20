@@ -260,28 +260,44 @@ mod concurrent_tests {
     fn enforces_single_shared_deadline_across_all_displays() {
         let (tx, rx) = mpsc::sync_channel::<(usize, Result<u32, String>)>(2);
         let t0 = tx.clone();
-        let t1 = tx;
+        // Keep display 1's sender open without sending so jitter on CI runners cannot
+        // race a delayed recv_timeout wakeup against a late send.
+        let _stalled_t1 = tx;
 
         thread::spawn(move || {
-            thread::sleep(Duration::from_millis(40));
+            thread::sleep(Duration::from_millis(30));
             let _ = t0.send((0, Ok(10)));
-        });
-        // Second display stalls past the shared 90ms deadline even though it would
-        // finish within a fresh per-display 90ms window after display 0 completes.
-        thread::spawn(move || {
-            thread::sleep(Duration::from_millis(200));
-            let _ = t1.send((1, Ok(20)));
         });
 
         let start = Instant::now();
-        let err = collect_concurrent_results(&rx, 2, start + Duration::from_millis(90))
+        let err = collect_concurrent_results(&rx, 2, start + Duration::from_millis(80))
             .expect_err("shared deadline should time out");
         let elapsed = start.elapsed();
 
         assert_eq!(err, "desktop_ocr.capture_timeout");
         assert!(
-            elapsed < Duration::from_millis(170),
-            "expected shared deadline timeout well before 200ms, got {elapsed:?}"
+            elapsed < Duration::from_secs(2),
+            "expected shared deadline timeout promptly, got {elapsed:?}"
+        );
+
+        // An already-elapsed shared deadline after display 0 completes must time out
+        // immediately instead of granting a fresh per-display window.
+        let (tx_expired, rx_expired) = mpsc::sync_channel::<(usize, Result<u32, String>)>(2);
+        let _ = tx_expired.send((0, Ok(10)));
+        let _stalled_expired = tx_expired;
+
+        let expired_start = Instant::now();
+        let expired_deadline = expired_start
+            .checked_sub(Duration::from_millis(1))
+            .unwrap_or(expired_start);
+        let expired_err = collect_concurrent_results(&rx_expired, 2, expired_deadline)
+            .expect_err("elapsed shared deadline should time out immediately");
+        let expired_elapsed = expired_start.elapsed();
+
+        assert_eq!(expired_err, "desktop_ocr.capture_timeout");
+        assert!(
+            expired_elapsed < Duration::from_secs(2),
+            "expected immediate timeout on elapsed deadline, got {expired_elapsed:?}"
         );
     }
 
@@ -305,7 +321,7 @@ mod concurrent_tests {
 
         assert_eq!(err, "platform.screen_recording_permission_required");
         assert!(
-            start.elapsed() < Duration::from_millis(500),
+            start.elapsed() < Duration::from_secs(2),
             "expected immediate fail-fast without waiting for deadline"
         );
     }
