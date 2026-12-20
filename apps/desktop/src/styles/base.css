@@ -91,6 +91,22 @@
   --settings-leading-label: 1.4;
   --settings-leading-copy: 1.5;
   --settings-leading-reading: 1.6;
+  --z-banner: 30;
+  --z-dock: 40;
+  --z-toolbar: 45;
+  --z-scrim: 50;
+  --z-sidebar: 60;
+  --z-selection: 80;
+  --z-chrome: 100;
+  --z-panel: 200;
+  --z-panel-raised: 220;
+  --z-popover: 400;
+  --z-floating-menu: 500;
+  --z-toast: 600;
+  --z-tooltip: 700;
+  --z-modal: 800;
+  --z-modal-menu: 900;
+  --z-drag-ghost: 1000;
 }
 
 :root[data-theme="dark"] {

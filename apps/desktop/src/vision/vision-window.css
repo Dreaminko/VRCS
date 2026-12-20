@@ -98,7 +98,7 @@
 .vision-window-ask-again { min-height: 32px; justify-self: start; padding-inline: 12px; border-radius: var(--radius-pill); font-size: 11px; }
 
 
-.vision-window-toolbar { position: absolute; z-index: 40; bottom: 24px; left: 50%; width: max-content; max-width: calc(100% - 32px); transform: translateX(-50%); }
+.vision-window-toolbar { position: absolute; z-index: var(--z-dock); bottom: 24px; left: 50%; width: max-content; max-width: calc(100% - 32px); transform: translateX(-50%); }
 .vision-window-copy-feedback { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .vision-window-actions { display: flex; max-width: 100%; align-items: center; gap: 4px; padding: 7px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); box-shadow: var(--overlay-shadow); }
 

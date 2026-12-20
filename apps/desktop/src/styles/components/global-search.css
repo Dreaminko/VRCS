@@ -143,7 +143,7 @@
 
 .global-search-popover-anchor {
   position: fixed;
-  z-index: 600;
+  z-index: var(--z-popover);
   top: 56px;
   left: 50%;
   width: min(660px, calc(100vw - 32px));

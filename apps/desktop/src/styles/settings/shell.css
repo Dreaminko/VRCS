@@ -106,7 +106,7 @@
 .settings-tab-dragging .settings-tab-icon { transform: translateY(-1px) scale(1.08); }
 .settings-tab-tooltip {
   position: fixed;
-  z-index: 360;
+  z-index: var(--z-tooltip);
   pointer-events: none;
   transform-origin: top center;
   animation: vrcs-tooltip-in 150ms 180ms var(--motion-ease-enter) both;

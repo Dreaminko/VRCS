@@ -1,6 +1,6 @@
 .subtitle-context-menu {
   position: fixed;
-  z-index: 250;
+  z-index: var(--z-floating-menu);
   display: grid;
   width: 236px;
   gap: 2px;

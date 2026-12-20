@@ -100,7 +100,7 @@
 .conversation.multi-selection-active .bubble { user-select: none; }
 .subtitle-selection-rect {
   position: fixed;
-  z-index: 80;
+  z-index: var(--z-selection);
   border-radius: var(--radius-sm);
   background: var(--primary-selection);
   pointer-events: none;
@@ -241,7 +241,7 @@
 }
 .subtitle-word-tooltip {
   position: fixed;
-  z-index: 1600;
+  z-index: var(--z-tooltip);
   display: grid;
   gap: 8px;
   max-width: min(320px, calc(100vw - 24px));
@@ -426,8 +426,8 @@
 }
 .subtitle-copy-toast {
   position: fixed;
-  z-index: 90;
-  top: 52px;
+  z-index: var(--z-toast);
+  top: calc(var(--window-chrome-height, 54px) + 24px);
   left: 50%;
   display: inline-flex;
   align-items: center;

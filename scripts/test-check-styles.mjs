@@ -100,3 +100,25 @@ test("permits documented allowlist entries while still rejecting unapproved rule
     },
   );
 });
+
+test("allows --z-* tokens and local stacking z-index values while flagging raw global z-index literals", () => {
+  withTempWorkspace(
+    {
+      "apps/desktop/src/styles/base.css": `:root {\n  --z-dock: 40;\n  --z-modal: 800;\n}\n`,
+      "apps/desktop/src/styles/components/layers.css": `
+.local-layer { z-index: 2; }
+.negative-layer { z-index: -1; }
+.token-layer { z-index: var(--z-modal); }
+.calc-layer { z-index: calc(var(--z-dock) - 1); }
+.raw-overlay { z-index: 90; }
+.raw-modal { z-index: 1600; }
+`,
+    },
+    (root) => {
+      const result = validateStyles(root);
+      assert.equal(result.errors.length, 2);
+      assert.match(result.errors[0], /Raw global z-index literal.*layers\.css:6.*"90"/);
+      assert.match(result.errors[1], /Raw global z-index literal.*layers\.css:7.*"1600"/);
+    },
+  );
+});
