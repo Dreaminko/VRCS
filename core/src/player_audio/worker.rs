@@ -53,6 +53,7 @@ pub(super) fn start(
             state.active_players = 0;
             state.players.clear();
             if let Err(error) = result {
+                tracing::warn!(%error, "VRChat network capture failed");
                 state.phase = "failed";
                 state.detail = Some(error);
             } else {
@@ -916,12 +917,14 @@ impl Engine {
             if let Some(path) = path {
                 match Opus::load(&path) {
                     Ok(opus) => self.opus = Some(opus),
-                    Err(error) => self
-                        .tx
-                        .0
-                        .lock()
-                        .expect("network outputs")
-                        .voice_failed(error),
+                    Err(error) => {
+                        tracing::warn!(%error, path = %path.display(), "VRChat player audio Opus load failed");
+                        self.tx
+                            .0
+                            .lock()
+                            .expect("network outputs")
+                            .voice_failed(error);
+                    }
                 }
             }
         }

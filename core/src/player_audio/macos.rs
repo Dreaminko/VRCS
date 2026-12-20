@@ -365,25 +365,31 @@ impl Network {
         }
         drop(listener);
         verify_helper_root_peer(&stream)?;
+        // macOS/BSD inherits O_NONBLOCK from a non-blocking UnixListener onto accepted streams.
+        stream
+            .set_nonblocking(false)
+            .map_err(|error| error.to_string())?;
         stream
             .set_read_timeout(Some(Duration::from_millis(100)))
             .map_err(|error| error.to_string())?;
         let mut hello = stream;
-        let Some(Event::Hello {
-            version,
-            token: received,
-            pid,
-            starttime,
-            monotonic_us,
-        }) = read_event(&mut StartupReader {
+        let hello_event = read_event(&mut StartupReader {
             stream: &mut hello,
             stop,
             owner,
             deadline: Instant::now() + Duration::from_secs(5),
         })
-        .map_err(|error| error.to_string())?
-        else {
-            return Err("The network helper did not identify itself".into());
+        .map_err(|error| error.to_string())?;
+        let (version, received, pid, starttime, monotonic_us) = match hello_event {
+            Some(Event::Hello {
+                version,
+                token,
+                pid,
+                starttime,
+                monotonic_us,
+            }) => (version, token, pid, starttime, monotonic_us),
+            Some(Event::Status { detail, .. }) => return Err(detail),
+            _ => return Err("The network helper did not identify itself".into()),
         };
         if version != VERSION {
             return Err("The network helper protocol does not match this VRCS build".into());
@@ -482,6 +488,7 @@ impl Network {
                         }
                         Ok(Some(Event::Status { fatal, detail })) => {
                             if fatal {
+                                tracing::warn!(%detail, "macOS network helper fatal status");
                                 *thread_fatal.lock().expect("helper fatal") = Some(detail);
                                 thread_waiter.lock().expect("scan waiter").take();
                                 notify();
@@ -489,7 +496,24 @@ impl Network {
                             }
                             thread_status.lock().expect("player status").detail = Some(detail);
                         }
-                        Ok(Some(Event::Hello { .. })) | Err(_) | Ok(None) => {
+                        Ok(Some(Event::Hello { .. })) => {
+                            tracing::warn!("macOS network helper sent unexpected Hello event");
+                            *thread_fatal.lock().expect("helper fatal") =
+                                Some("The network helper connection closed".into());
+                            thread_waiter.lock().expect("scan waiter").take();
+                            notify();
+                            return;
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "macOS network helper stream error");
+                            *thread_fatal.lock().expect("helper fatal") =
+                                Some(format!("The network helper connection failed: {error}"));
+                            thread_waiter.lock().expect("scan waiter").take();
+                            notify();
+                            return;
+                        }
+                        Ok(None) => {
+                            tracing::warn!("macOS network helper connection closed unexpectedly");
                             *thread_fatal.lock().expect("helper fatal") =
                                 Some("The network helper connection closed".into());
                             thread_waiter.lock().expect("scan waiter").take();
