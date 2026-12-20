@@ -100,7 +100,7 @@ impl DomainEventHub {
         });
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub fn speaker_updated(&self, speaker: &crate::models::SpeakerIdentity) {
         self.publish_ui_and_external(|| {
             DomainEvent::new(

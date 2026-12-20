@@ -46,7 +46,7 @@ pub(crate) fn quota_error_code(detail: &str) -> Option<&'static str> {
     alibaba_quota::exhausted(detail).then_some(alibaba_quota::ERROR_CODE)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub(crate) use streaming::connection_rate_controlled;
 pub use streaming::{
     CloudEvent, LiveTranslationResult, SegmentationMode, streaming_test_backend,

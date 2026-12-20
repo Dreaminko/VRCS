@@ -5,7 +5,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::models::SpeakerIdentity;
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 use crate::player_audio::PlayerInfo;
 use crate::player_audio::session::NetworkConsumers;
 use crate::vrchat_chatbox::TaskValidity;
@@ -399,7 +399,7 @@ impl NetworkCapturePublisher {
         state.publish(&self.store.tx);
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(crate) fn set_stream_ready(&self, ready: bool) {
         let mut state = self.store.state.lock().expect("room context state");
         state.network_stream_ready = ready;
@@ -409,7 +409,7 @@ impl NetworkCapturePublisher {
         state.publish(&self.store.tx);
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(crate) fn replace_members(&self, players: &[PlayerInfo]) {
         let mut state = self.store.state.lock().expect("room context state");
         let mut deduped: HashMap<String, RoomMember> = HashMap::new();
@@ -486,7 +486,7 @@ impl NetworkCapturePublisher {
         state.publish(&self.store.tx);
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub(crate) fn invalidate_network_room(&self) {
         let mut state = self.store.state.lock().expect("room context state");
         state.reset_room_validity();

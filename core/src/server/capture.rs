@@ -442,14 +442,14 @@ async fn start_speaker_pipeline(
         .prefer_traditional_chinese_asr
         .load(std::sync::atomic::Ordering::Relaxed);
     if output.mode == "vrchat_players" {
-        #[cfg(not(any(windows, target_os = "linux")))]
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
         {
             let _ = voice;
             return Err(platform_error(
                 crate::platform_capabilities::NETWORK_CAPTURE_UNSUPPORTED,
             ));
         }
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         {
             let events = voice.ok_or_else(|| {
                 api_error(
@@ -737,7 +737,7 @@ pub(crate) async fn reconcile_network_with(
                 detail,
             )
         })?;
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     // Capture is authorized above; each supported platform owns its consumer worker.
     if let Some(receiver) = subscriptions.chatbox {
         if let Some(task) = state.capture.chatbox_task.lock().await.take() {

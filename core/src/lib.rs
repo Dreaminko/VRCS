@@ -72,7 +72,7 @@ pub use crate::models::{
 pub use crate::subtitle_output::PresentationEvent;
 pub use crate::translation::same_translation_language;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn run_network_helper(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     player_audio::run_network_helper(args)
 }

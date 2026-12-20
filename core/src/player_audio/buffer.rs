@@ -54,7 +54,7 @@ impl JitterBuffer {
         self.next = self.next.wrapping_add(1);
         packet
     }
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub(super) fn resume_after_idle(&mut self, sequence: u16) {
         if self.len == 0 && sequence.wrapping_sub(self.next) as i16 >= 0 {
             self.next = sequence;

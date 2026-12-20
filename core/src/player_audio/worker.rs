@@ -161,7 +161,7 @@ fn supervise(
         // Game installation and sockets are opened only after a process exists;
         // starting transcription itself never requires being in VRChat.
         let default_opus_path = platform::opus_path(&path);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             status.lock().expect("player status").phase = "authorizing";
         }
@@ -184,20 +184,32 @@ fn supervise(
         if stop.load(Ordering::Relaxed) {
             break;
         }
-        #[cfg(target_os = "linux")]
-        let result = finish_linux_session(owner, result, cache);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let result = finish_helper_session(owner, result, cache);
         result?;
     }
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
-fn finish_linux_session(
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn helper_target_exited(owner: ProcessIdentity) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        super::helper::procfs::exited(owner.pid, owner.created)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        !crate::vrchat_process::is_alive(owner)
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn finish_helper_session(
     owner: ProcessIdentity,
     result: Result<(), String>,
     cache: &SessionCache,
 ) -> Result<(), String> {
-    if result.is_err() && super::helper::procfs::exited(owner.pid, owner.created) {
+    if result.is_err() && helper_target_exited(owner) {
         cache.invalidate();
         Ok(())
     } else {
@@ -275,8 +287,8 @@ fn run(
     let mut candidate: Option<zeroize::Zeroizing<[u8; 32]>> = None;
     #[cfg(windows)]
     let mut scanner: Option<std::thread::JoinHandle<()>> = None;
-    #[cfg(target_os = "linux")]
-    let mut scanner: Option<super::linux::PendingScan> = None;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let mut scanner: Option<platform::PendingScan> = None;
     #[cfg(windows)]
     let (key_tx, key_rx) = mpsc::sync_channel(1);
     let started = Instant::now();
@@ -364,8 +376,8 @@ fn run(
             };
             if refresh.elapsed() >= refresh_interval {
                 if crate::vrchat_process::identity(pid).ok() != Some(owner) {
-                    #[cfg(target_os = "linux")]
-                    if !super::helper::procfs::exited(owner.pid, owner.created) {
+                    #[cfg(any(target_os = "linux", target_os = "macos"))]
+                    if !helper_target_exited(owner) {
                         // Read/permission failures are not evidence of exit.
                         crate::vrchat_process::identity(pid)?;
                     }
@@ -488,7 +500,7 @@ fn run(
                     }
                 }
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             if let Some(pending_scan) = scanner.as_ref()
                 && let Some(result) = network.poll_key_scan(pending_scan)
             {
@@ -633,7 +645,7 @@ fn run(
                                         ));
                                     }));
                                 }
-                                #[cfg(target_os = "linux")]
+                                #[cfg(any(target_os = "linux", target_os = "macos"))]
                                 {
                                     match network.start_key_scan(&samples) {
                                         Ok(pending_scan) => scanner = Some(pending_scan),
@@ -691,7 +703,7 @@ fn run(
     if let Some(thread) = scanner {
         let _ = thread.join();
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let Some(pending_scan) = scanner {
         network.cancel_key_scan(pending_scan);
     }

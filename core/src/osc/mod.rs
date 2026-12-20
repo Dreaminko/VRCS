@@ -47,7 +47,10 @@ struct RecentSentState {
 
 struct RecentSentEntry {
     id: u64,
-    #[cfg_attr(not(any(windows, target_os = "linux", test)), expect(dead_code))]
+    #[cfg_attr(
+        not(any(windows, target_os = "linux", target_os = "macos", test)),
+        expect(dead_code)
+    )]
     text: String,
     at: Instant,
 }
@@ -85,7 +88,7 @@ impl RecentSentTracker {
         }
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     fn consume(&self, text: &str, now: Instant) -> bool {
         let normalized = normalize_echo_text(text);
         if normalized.is_empty() {
@@ -140,7 +143,10 @@ pub struct OscChatboxDispatcher {
     sender: mpsc::Sender<OscEvent>,
     config: watch::Sender<OscConfigState>,
     status: Arc<Mutex<OscRuntimeStatus>>,
-    #[cfg_attr(not(any(windows, target_os = "linux", test)), expect(dead_code))]
+    #[cfg_attr(
+        not(any(windows, target_os = "linux", target_os = "macos", test)),
+        expect(dead_code)
+    )]
     recent_sent: RecentSentTracker,
 }
 
@@ -485,7 +491,7 @@ impl OscChatboxDispatcher {
         self.config.borrow().config.enabled
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(crate) fn consume_recent_sent(&self, text: &str) -> bool {
         self.recent_sent.consume(text, Instant::now())
     }

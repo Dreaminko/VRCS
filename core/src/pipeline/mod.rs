@@ -20,7 +20,7 @@ use crate::smart_turn::{COMPLETION_THRESHOLD, SmartTurnRuntime};
 use crate::vad::{SpeechSegmenter, VadPreparer, VadRuntimeState, VoiceDetector};
 
 mod dependencies;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod players;
 mod recognition_lifecycle;
 

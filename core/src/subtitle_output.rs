@@ -136,7 +136,7 @@ impl SubtitleLifecyclePublisher {
         self.subtitles.subscribe()
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(crate) fn speaker_updated(&self, speaker: &crate::models::SpeakerIdentity) {
         self.events.speaker_updated(speaker);
         let _ = self.presentation.send(PresentationEvent::SpeakerUpdated {
@@ -189,7 +189,7 @@ impl SubtitleLifecyclePublisher {
         let _ = self.subtitles.send(subtitle);
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(crate) fn remote_subtitle_recorded(&self, subtitle: Subtitle, message_id: &str) {
         debug_assert!(matches!(
             subtitle.source.as_str(),
@@ -198,7 +198,7 @@ impl SubtitleLifecyclePublisher {
         self.publish_subtitle(subtitle, Some(message_id));
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(crate) fn consume_recent_osc_echo(&self, text: &str) -> bool {
         self.osc.consume_recent_sent(text)
     }

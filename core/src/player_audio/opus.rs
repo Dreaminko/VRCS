@@ -4,24 +4,24 @@ use std::sync::Arc;
 
 type Create = unsafe extern "C" fn(c_int, c_int, *mut c_int) -> *mut c_void;
 type Decode = unsafe extern "C" fn(*mut c_void, *const u8, c_int, *mut f32, c_int, c_int) -> c_int;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 type Ctl = unsafe extern "C" fn(*mut c_void, c_int, ...) -> c_int;
 type Destroy = unsafe extern "C" fn(*mut c_void);
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 const OPUS_RESET_STATE: c_int = 4028;
 
 pub(super) struct Opus {
     _library: libloading::Library,
     create: Create,
     decode: Decode,
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     ctl: Option<Ctl>,
     destroy: Destroy,
 }
 
 impl Opus {
-    #[cfg(all(test, any(windows, target_os = "linux")))]
+    #[cfg(all(test, any(windows, target_os = "linux", target_os = "macos")))]
     pub(super) fn test_tone(&self, frequency: f32, frames: usize) -> Vec<Vec<u8>> {
         type EncoderCreate = unsafe extern "C" fn(c_int, c_int, c_int, *mut c_int) -> *mut c_void;
         type Encode = unsafe extern "C" fn(*mut c_void, *const f32, c_int, *mut u8, c_int) -> c_int;
@@ -74,7 +74,22 @@ impl Opus {
             // Imported Windows paths are ignored; the distro provides libopus.
             vec![Path::new("libopus.so.0"), Path::new("libopus.so")]
         };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
+        let candidates: Vec<&Path> = if path.is_absolute() && path.is_file() {
+            vec![
+                path,
+                Path::new("/opt/homebrew/lib/libopus.0.dylib"),
+                Path::new("/usr/local/lib/libopus.0.dylib"),
+                Path::new("libopus.0.dylib"),
+            ]
+        } else {
+            vec![
+                Path::new("/opt/homebrew/lib/libopus.0.dylib"),
+                Path::new("/usr/local/lib/libopus.0.dylib"),
+                Path::new("libopus.0.dylib"),
+            ]
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         let candidates = [path];
         // The manually selected absolute path avoids DLL search-path loading on Windows.
         unsafe {
@@ -101,7 +116,7 @@ impl Opus {
             let decode = *library
                 .get::<Decode>(c"opus_decode_float")
                 .map_err(|e| e.to_string())?;
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             let ctl = library
                 .get::<Ctl>(c"opus_decoder_ctl")
                 .ok()
@@ -113,7 +128,7 @@ impl Opus {
                 _library: library,
                 create,
                 decode,
-                #[cfg(any(windows, target_os = "linux"))]
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
                 ctl,
                 destroy,
             }))
@@ -144,7 +159,7 @@ pub(super) struct Decoder {
 unsafe impl Send for Decoder {}
 
 impl Decoder {
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub(super) fn reset(&mut self) -> bool {
         self.opus
             .ctl

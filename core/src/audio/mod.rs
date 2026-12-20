@@ -137,7 +137,7 @@ pub struct AudioCapture {
 }
 
 impl AudioCapture {
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(crate) fn from_stream(
         rx: mpsc::Receiver<Vec<f32>>,
         priming: std::collections::VecDeque<Vec<f32>>,

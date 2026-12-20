@@ -104,6 +104,7 @@ pub(crate) const fn network_capture_supported() -> bool {
             target_arch = "x86_64",
             target_env = "gnu"
         ))
+        || cfg!(all(target_os = "macos", target_arch = "aarch64"))
 }
 
 pub(crate) fn network_capture_available() -> bool {
@@ -111,11 +112,11 @@ pub(crate) fn network_capture_available() -> bool {
     {
         true
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         crate::player_audio::network_available()
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         false
     }

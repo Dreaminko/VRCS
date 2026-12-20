@@ -7,7 +7,7 @@ pub(super) struct Connection {
     pub challenge: [u8; 4],
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug)]
 pub(super) struct Datagram {
     pub connection: Connection,

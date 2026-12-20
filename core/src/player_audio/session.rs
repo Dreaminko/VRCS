@@ -80,24 +80,24 @@ pub(super) struct Outputs {
 pub(super) type SharedOutputs = Arc<Mutex<Outputs>>;
 
 impl Outputs {
-    #[cfg(all(test, any(windows, target_os = "linux")))]
+    #[cfg(all(test, any(windows, target_os = "linux", target_os = "macos")))]
     pub(super) fn with_voice(sender: mpsc::Sender<AudioEvent>) -> Self {
         Self {
             voice: Some(sender),
             ..Self::default()
         }
     }
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub(super) fn voice_enabled(&self) -> bool {
         self.voice.is_some()
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub(super) fn chatbox_enabled(&self) -> bool {
         self.chatbox.is_some()
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(super) fn network_closed(&self) -> bool {
         !self.standby_active
             && self.voice.is_none()
@@ -107,21 +107,21 @@ impl Outputs {
                 .is_none_or(|until| Instant::now() >= until)
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub(super) fn voice_failed(&mut self, error: String) {
         self.voice_error = Some(error);
         self.voice.take();
         super::clear_view_priority();
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(super) fn audio(&self, event: AudioEvent) -> bool {
         self.voice
             .as_ref()
             .is_some_and(|tx| tx.try_send(event).is_ok())
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(super) fn speaker(&mut self, speaker: SpeakerIdentity) {
         self.audio(AudioEvent::Speaker(speaker.clone()));
         if let Some(tx) = &self.chatbox
@@ -133,14 +133,14 @@ impl Outputs {
         }
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(super) fn flush_speakers(&mut self) {
         let Some(tx) = &self.chatbox else { return };
         self.pending_speakers
             .retain(|_, speaker| tx.try_send(ChatboxEvent::Speaker(speaker.clone())).is_err());
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(super) fn invalidate_scope(&mut self, id: &str) {
         if let Some((validity, _)) = self.scopes.remove(id) {
             validity.invalidate();
@@ -155,7 +155,7 @@ impl Outputs {
         self.pending_speakers.clear();
     }
 
-    #[cfg(any(windows, target_os = "linux", test))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(super) fn validity(&mut self, id: &str, now: Instant) -> TaskValidity {
         if self.scopes.len() >= 512
             && !self.scopes.contains_key(id)
@@ -190,7 +190,7 @@ pub(crate) struct VrchatNetworkSession {
     state: Mutex<SessionState>,
     status: SharedStatus,
     outputs: SharedOutputs,
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     cache: Arc<super::SessionCache>,
 }
 
@@ -203,7 +203,7 @@ impl VrchatNetworkSession {
             .is_some_and(|capture| !capture.finished())
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub(crate) fn shared_status(&self) -> SharedStatus {
         Arc::clone(&self.status)
     }
@@ -351,7 +351,7 @@ impl VrchatNetworkSession {
                 .clone_from(&options.opus_library_path);
             outputs.max_players = options.max_players;
         }
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         let cache = Arc::clone(&self.cache);
         self.reconcile_with_inner(keep_alive, consumers, move |status, outputs| {
             Capture::start(
@@ -359,7 +359,7 @@ impl VrchatNetworkSession {
                 status,
                 outputs,
                 log,
-                #[cfg(any(windows, target_os = "linux"))]
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
                 cache,
                 settings,
                 room_context,
@@ -406,14 +406,14 @@ impl VrchatNetworkSession {
         if (keep_alive || consumers.any()) && !has_capture {
             {
                 let mut status = self.status.lock().expect("network status");
-                #[cfg(any(windows, target_os = "linux"))]
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
                 let blocked_players = {
                     let blocked = Arc::clone(&status.proximity.blocked_players);
                     blocked.lock().expect("blocked players").clear();
                     blocked
                 };
                 *status = Status::default();
-                #[cfg(any(windows, target_os = "linux"))]
+                #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
                 {
                     status.proximity.blocked_players = blocked_players;
                 }
@@ -871,19 +871,19 @@ mod tests {
         assert!(rx.try_recv().is_ok());
         outputs.flush_speakers();
         let event = rx.try_recv().unwrap();
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         let ChatboxEvent::Speaker(speaker) = event else {
             panic!("metadata")
         };
-        #[cfg(not(any(windows, target_os = "linux")))]
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
         let ChatboxEvent::Speaker(speaker) = event;
         assert_eq!(speaker.display_name.as_deref(), Some("After"));
         let event = voice_rx.try_recv().unwrap();
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         let AudioEvent::Speaker(first) = event else {
             panic!("voice metadata")
         };
-        #[cfg(not(any(windows, target_os = "linux")))]
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
         let AudioEvent::Speaker(first) = event;
         assert_eq!(first.display_name.as_deref(), Some("Before"));
     }

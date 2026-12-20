@@ -208,7 +208,7 @@ pub(super) fn voice(message: &[u8]) -> Option<Vec<VoicePacket>> {
     Some(packets)
 }
 
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub(super) fn joined_world(message: &[u8]) -> Option<String> {
     let at = message
         .windows(3)

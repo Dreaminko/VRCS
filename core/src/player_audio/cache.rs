@@ -13,7 +13,7 @@ struct Entry {
 #[derive(Default)]
 pub(crate) struct SessionCache {
     key: Mutex<Option<Entry>>,
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub(super) room: Mutex<Option<super::worker::RoomMetadata>>,
 }
 pub(super) enum Lookup {
@@ -72,13 +72,13 @@ impl SessionCache {
     pub(super) fn store(&self, owner: ProcessIdentity, key: Zeroizing<[u8; 32]>) {
         *self.key.lock().expect("session key cache") = Some(Entry { owner, key });
     }
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub(super) fn invalidate(&self) {
         *self.key.lock().expect("session key cache") = None;
         self.clear_room();
     }
     fn clear_room(&self) {
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         {
             self.room.lock().expect("room identity cache").take();
         }
