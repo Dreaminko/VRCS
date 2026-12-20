@@ -24,7 +24,7 @@ By contributing, you agree that your contributions are licensed under the
 | --- | --- |
 | `core/` | Rust backend (`vrcs-core`): audio capture, VAD, local/cloud ASR, translation, OCR/VQA, SQLite history, dictionaries, AnkiConnect, OSC, MCP, and HTTP/WebSocket API. |
 | `apps/desktop/` | React + TypeScript + Vite desktop frontend, localization files (`src/i18n/locales/`), and unit/browser tests (`tests/`). |
-| `apps/desktop/src-tauri/` | Tauri shell (`vrcs-desktop`), native desktop/VR integration, embedded Core lifecycle, and Linux `--network-helper` entry point. |
+| `apps/desktop/src-tauri/` | Tauri shell (`vrcs-desktop`), native desktop/VR integration, embedded Core lifecycle, and Linux/macOS `--network-helper` entry point. |
 | `crates/player-audio-scan/` | Rust crate for experimental VRChat network-capture key scanning and packet authentication. |
 | `packaging/` | Linux polkit policy, macOS `Info.plist` / `Entitlements.plist`, and distribution packaging files. |
 | `scripts/` | Build, CI change-detection, localization, release metadata, and verification scripts. |
@@ -207,7 +207,7 @@ When rolling back older installations (for example across schema 41/42/43 device
 <a id="macos-development"></a>
 ## macOS development
 
-VRCS targets **Apple Silicon (`aarch64-apple-darwin`) + macOS 14.2 (Sonoma) or newer**, with full desktop support (Core Audio Process Taps, Keychain, Metal `llama.cpp` inference, Carbon global shortcuts, `ScreenCaptureKit` OCR/VQA, and Obelisk FX integration). VR Overlay and experimental VRChat network capture remain unsupported on macOS.
+VRCS targets **Apple Silicon (`aarch64-apple-darwin`) + macOS 14.2 (Sonoma) or newer**, with full desktop support (Core Audio Process Taps, Keychain, Metal `llama.cpp` inference, Carbon global shortcuts, `ScreenCaptureKit` OCR/VQA, Obelisk FX integration, and experimental VRChat network capture via a session-scoped privileged `--network-helper` using BPF, read-only Mach VM scanning, and `libopus` such as Homebrew `opus` for voice decoding). VR Overlay remains unsupported on macOS.
 
 ### macOS setup
 
