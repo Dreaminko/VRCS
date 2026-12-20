@@ -293,32 +293,43 @@ pub(super) async fn subtitle_translate(
             "No translation target is configured",
         ));
     }
-    let mut completed: Vec<SubtitleTranslation> = Vec::with_capacity(targets.len());
-    let mut last_error = None;
     for (index, target) in targets.iter().enumerate() {
-        let preferred = index == 0;
         state
             .content
             .subtitle_output
             .translation_started_with_message(
                 subtitle_id,
                 &target.target_language,
-                preferred,
+                index == 0,
                 &message_id,
                 &source,
             );
-        let result = state
+    }
+    let state_ref = &state;
+    let prompt = &config.translation.prompt;
+    let api_profiles = &config.asr.api_profiles;
+    let subtitle_text = subtitle.text.as_str();
+    let subtitle_language = subtitle.language.as_deref();
+    let context_slice = context.as_slice();
+    let results = futures_util::future::join_all(targets.iter().map(|target| async move {
+        state_ref
             .content
             .translation_service
             .translate(
                 target,
-                &config.translation.prompt,
-                &config.asr.api_profiles,
-                &subtitle.text,
-                subtitle.language.as_deref(),
-                &context,
+                prompt,
+                api_profiles,
+                subtitle_text,
+                subtitle_language,
+                context_slice,
             )
-            .await;
+            .await
+    }))
+    .await;
+    let mut completed: Vec<SubtitleTranslation> = Vec::with_capacity(targets.len());
+    let mut last_error = None;
+    for ((index, target), result) in targets.iter().enumerate().zip(results) {
+        let preferred = index == 0;
         match result {
             Ok(result) => completed.push(result.into_record()),
             Err(error) => {
