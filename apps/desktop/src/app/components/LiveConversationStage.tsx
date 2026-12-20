@@ -2,7 +2,6 @@ import { useRef, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 
-import type { ConversationSummary } from "../../conversations/conversations";
 import { LiveView } from "../../subtitles/components/SubtitleViews";
 import { MAX_SUBTITLE_HISTORY_ITEMS } from "../../subtitles/subtitle-stream";
 import { useSubtitleItems, useTranslatingSubtitleIds } from "../../subtitles/subtitle-store";
@@ -19,8 +18,8 @@ export function LiveConversationStage({
   openedConversationId,
   hasOlder,
   stageWaiting,
-  displayedConversation,
-  activeConversation,
+  displayedConversationId,
+  activeConversationId,
   locale,
   onReturnCurrent,
   liveViewProps,
@@ -32,8 +31,8 @@ export function LiveConversationStage({
   openedConversationId: string | null;
   hasOlder: boolean;
   stageWaiting: boolean;
-  displayedConversation: ConversationSummary | null;
-  activeConversation: ConversationSummary | null;
+  displayedConversationId: string | null;
+  activeConversationId: string | null;
   locale: string;
   onReturnCurrent: (conversationId: string) => void;
   liveViewProps: Omit<
@@ -59,9 +58,9 @@ export function LiveConversationStage({
       : EMPTY_SUBTITLES;
 
   const showPastNotice = !stageWaiting
-    && Boolean(displayedConversation)
-    && Boolean(activeConversation)
-    && displayedConversation!.id !== activeConversation!.id;
+    && displayedConversationId !== null
+    && activeConversationId !== null
+    && displayedConversationId !== activeConversationId;
 
   return (
     <div
@@ -69,11 +68,11 @@ export function LiveConversationStage({
       data-transition-phase={phase}
       data-transition-direction={direction}
     >
-      {showPastNotice && displayedConversation && activeConversation && (
+      {showPastNotice && displayedConversationId && activeConversationId && (
         <PastConversationNotice
-          conversation={displayedConversation}
+          conversationId={displayedConversationId}
           locale={locale}
-          onReturnCurrent={() => onReturnCurrent(activeConversation.id)}
+          onReturnCurrent={() => onReturnCurrent(activeConversationId)}
         />
       )}
       <LiveView

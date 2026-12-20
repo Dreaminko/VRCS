@@ -4,6 +4,7 @@ import { LoaderCircle } from "lucide-react";
 
 import { useHealthSelector } from "../core-client/health-store";
 import type { Health } from "../core-client/types";
+import { useConversationSummaries } from "../conversations/conversation-store";
 import { MAX_SUBTITLE_HISTORY_ITEMS } from "../subtitles/subtitle-stream";
 import { useSubtitleItems, useTranslatingSubtitleIds } from "../subtitles/subtitle-store";
 import type { Subtitle } from "../subtitles/types";
@@ -69,17 +70,31 @@ export function LiveSettingsPanel(props: ComponentProps<typeof SettingsPanel>) {
 
 export function LiveLearningWorkspace({
   openedConversationId,
+  selectedConversationId,
   hasOlder,
   ...props
-}: Omit<ComponentProps<typeof LearningWorkspace>, "subtitles" | "translatingSubtitleIds"> & {
+}: Omit<
+  ComponentProps<typeof LearningWorkspace>,
+  "subtitles" | "translatingSubtitleIds" | "conversation" | "conversations" | "activeConversationId"
+> & {
   openedConversationId: string | null;
+  selectedConversationId: string | null;
 }) {
   const liveSubtitles = useSubtitleItems();
   const translatingSubtitleIds = useTranslatingSubtitleIds();
+  const conversations = useConversationSummaries();
+  const activeConversation = conversations.find((conversation) => conversation.active)
+    ?? conversations[0];
+  const selectedConversation = conversations.find(
+    (conversation) => conversation.id === selectedConversationId,
+  ) ?? activeConversation;
   const subtitles = openedConversationId !== null ? liveSubtitles : EMPTY_SUBTITLES;
   return (
     <LearningWorkspace
       {...props}
+      conversation={selectedConversation}
+      conversations={conversations}
+      activeConversationId={activeConversation?.id}
       subtitles={subtitles}
       translatingSubtitleIds={translatingSubtitleIds}
       hasOlder={hasOlder && subtitles.length < MAX_SUBTITLE_HISTORY_ITEMS}

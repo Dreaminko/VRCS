@@ -2,7 +2,7 @@
 .onboarding-error-banner {
   position: absolute;
   inset: 48px 24px auto;
-  z-index: 30;
+  z-index: var(--z-banner);
 }
 .onboarding-error-banner .error-banner {
   margin: 0;

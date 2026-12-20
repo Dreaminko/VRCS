@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Page } from "../shared/protocol/lookup";
 import { DesktopShell } from "./DesktopShell";
@@ -57,19 +57,37 @@ function App() {
   const platformOs = workspace.runtime.capabilities.desktop?.os ?? workspace.runtime.capabilities.core?.os;
   const vrSceneCapture = workspace.runtime.capabilities.desktop?.vr.scene_capture.supported === true;
   const vrBridgesEnabled = shouldMountVrBridges(workspace.runtime.capabilities, workspace.settings.value);
+  const controllerInputSupported = workspace.runtime.capabilities.desktop?.vr.controller_input.supported === true;
   const networkAvailable = workspace.runtime.ready && workspace.onboarding.status === "complete"
-    && workspace.runtime.capabilities.desktop?.vr.controller_input.supported === true
+    && controllerInputSupported
     && workspace.capture.networkCaptureVisible;
-  const dashboardCapture = {
-    playerAudio: workspace.runtime.health?.network_capture ?? workspace.runtime.health?.player_audio,
-    running: workspace.runtime.health?.capture_requested ?? false,
-    available: workspace.runtime.ready && !workspace.capture.pending && workspace.onboarding.status === "complete"
-      && workspace.runtime.capabilities.desktop?.vr.controller_input.supported === true,
+  const dashboardPlayerAudio = workspace.runtime.health?.network_capture ?? workspace.runtime.health?.player_audio;
+  const dashboardCaptureRunning = workspace.runtime.health?.capture_requested ?? false;
+  const dashboardCaptureAvailable = workspace.runtime.ready
+    && !workspace.capture.pending
+    && workspace.onboarding.status === "complete"
+    && controllerInputSupported;
+  const dashboardNetworkRunning = workspace.runtime.health?.network_capture_requested ?? false;
+  const dashboardNetworkAvailable = networkAvailable
+    && !workspace.capture.networkPending
+    && (Boolean(workspace.runtime.health?.network_capture_requested) || workspace.capture.networkAvailable);
+  const dashboardCapture = useMemo(() => ({
+    playerAudio: dashboardPlayerAudio,
+    running: dashboardCaptureRunning,
+    available: dashboardCaptureAvailable,
     toggle: workspace.capture.toggleCapture,
     networkVisible: workspace.capture.networkCaptureVisible,
-    networkRunning: workspace.runtime.health?.network_capture_requested ?? false,
-    networkAvailable: networkAvailable && !workspace.capture.networkPending && (Boolean(workspace.runtime.health?.network_capture_requested) || workspace.capture.networkAvailable),
-  };
+    networkRunning: dashboardNetworkRunning,
+    networkAvailable: dashboardNetworkAvailable,
+  }), [
+    dashboardCaptureAvailable,
+    dashboardCaptureRunning,
+    dashboardNetworkAvailable,
+    dashboardNetworkRunning,
+    dashboardPlayerAudio,
+    workspace.capture.networkCaptureVisible,
+    workspace.capture.toggleCapture,
+  ]);
 
   useEffect(() => {
     const preventBrowserContextMenu = (event: MouseEvent) => event.preventDefault();

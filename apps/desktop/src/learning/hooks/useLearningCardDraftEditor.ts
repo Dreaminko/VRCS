@@ -1,4 +1,5 @@
 import { learningItemEditor } from "../learning-edits";
+import { useLearningItemEdits } from "../learning-store";
 import type { LearningWorkspaceController } from "./useLearningWorkspace";
 import type {
   LearningCardDraft,
@@ -7,7 +8,8 @@ import type {
 } from "../types";
 
 export function useLearningCardDraftEditor(item: LearningItem, workspace: LearningWorkspaceController) {
-  const { cardType, templateId, draft, dirty } = learningItemEditor(item, workspace.itemEdits[item.id]);
+  const itemEdit = useLearningItemEdits(item.id);
+  const { cardType, templateId, draft, dirty } = learningItemEditor(item, itemEdit);
   const setTemplate = (nextCardType: LearningCardType, nextTemplateId: string | null) => {
     workspace.editItem(item.id, {
       cardType: nextCardType,

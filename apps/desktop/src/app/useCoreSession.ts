@@ -1,5 +1,9 @@
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useMemo } from "react";
 import { useSubtitleStream } from "../subtitles/hooks/useSubtitleStream";
+import { resetSubtitleStore } from "../subtitles/subtitle-store";
+import { resetConversationStore } from "../conversations/conversation-store";
+import { resetChatboxStore } from "../chatbox/chatbox-store";
+import { resetLearningStore } from "../learning/learning-store";
 import { useCaptureRuntime } from "../capture/useCaptureRuntime";
 import { useDictionaryRuntime } from "../dictionary/useDictionaryRuntime";
 import { useSettingsRuntime } from "../settings/hooks/useSettingsRuntime";
@@ -11,6 +15,10 @@ import { useRuntimeErrors } from "../core-client/useRuntimeErrors";
 import { usePlayerAudioStart } from "../capture/usePlayerAudioStart";
 
 registerCoreResetCallback(resetSettingsRevision);
+registerCoreResetCallback(resetSubtitleStore);
+registerCoreResetCallback(resetConversationStore);
+registerCoreResetCallback(resetChatboxStore);
+registerCoreResetCallback(resetLearningStore);
 
 export function useCoreSession(resourcesActive: boolean) {
   const errors = useRuntimeErrors();
@@ -69,40 +77,79 @@ export function useCoreSession(resourcesActive: boolean) {
   useEffect(() => subscribeCoreStreamResync(() => onStreamResync()), []);
   useEffect(() => subscribeCoreSettingsUpdated((revision) => onSettingsUpdated(revision)), []);
 
-  return {
-    runtime: {
-      connection: runtime.startupFailed ? "disconnected" as const : subtitles.connection,
-      ready: runtime.ready,
-      startupFailed: runtime.startupFailed,
-      health: runtime.health.value,
-      capabilities: runtime.capabilities,
-      vrchatMuteStatus: subtitles.vrchatMuteStatus
-        ?? runtime.health.value?.vrchat_mute_sync
-        ?? null,
-      error: errors.error,
-      errorCode: errors.errorCode,
-      errorDetail: errors.errorDetail,
-      retry: runtime.retry,
-      reportError: errors.reportError,
-      dismissError: errors.dismissError,
-      clearError: errors.clearError,
-      clearErrorFrom: errors.clearErrorFrom,
-    },
-    capture: { ...capture, playerAudioStart },
+  const connection = runtime.startupFailed ? "disconnected" as const : subtitles.connection;
+  const vrchatMuteStatus = subtitles.vrchatMuteStatus
+    ?? runtime.health.value?.vrchat_mute_sync
+    ?? null;
+
+  const runtimeValue = useMemo(() => ({
+    connection,
+    ready: runtime.ready,
+    startupFailed: runtime.startupFailed,
+    health: runtime.health.value,
+    capabilities: runtime.capabilities,
+    vrchatMuteStatus,
+    error: errors.error,
+    errorCode: errors.errorCode,
+    errorDetail: errors.errorDetail,
+    retry: runtime.retry,
+    reportError: errors.reportError,
+    dismissError: errors.dismissError,
+    clearError: errors.clearError,
+    clearErrorFrom: errors.clearErrorFrom,
+  }), [
+    connection,
+    errors.clearError,
+    errors.clearErrorFrom,
+    errors.dismissError,
+    errors.error,
+    errors.errorCode,
+    errors.errorDetail,
+    errors.reportError,
+    runtime.capabilities,
+    runtime.health.value,
+    runtime.ready,
+    runtime.retry,
+    runtime.startupFailed,
+    vrchatMuteStatus,
+  ]);
+
+  const captureValue = useMemo(() => ({
+    ...capture,
+    playerAudioStart,
+  }), [capture, playerAudioStart]);
+
+  const subtitlesValue = useMemo(() => ({
+    openedConversationId: subtitles.openedConversationId,
+    targetViewKey: subtitles.targetViewKey,
+    committedViewKey: subtitles.committedViewKey,
+    hasOlder: subtitles.hasOlderSubtitles,
+    loadingConversation: subtitles.loadingConversationSubtitles,
+    loadingOlder: subtitles.loadingOlderSubtitles,
+    focusedSubtitleId: subtitles.focusedSubtitleId,
+    openConversation: subtitles.openConversation,
+    openConversationAt: subtitles.openConversationAt,
+    loadOlder: subtitles.loadOlderSubtitles,
+    translate: subtitles.translateSubtitle,
+  }), [
+    subtitles.committedViewKey,
+    subtitles.focusedSubtitleId,
+    subtitles.hasOlderSubtitles,
+    subtitles.loadOlderSubtitles,
+    subtitles.loadingConversationSubtitles,
+    subtitles.loadingOlderSubtitles,
+    subtitles.openConversation,
+    subtitles.openConversationAt,
+    subtitles.openedConversationId,
+    subtitles.targetViewKey,
+    subtitles.translateSubtitle,
+  ]);
+
+  return useMemo(() => ({
+    runtime: runtimeValue,
+    capture: captureValue,
     settings,
     dictionary,
-    subtitles: {
-      openedConversationId: subtitles.openedConversationId,
-      targetViewKey: subtitles.targetViewKey,
-      committedViewKey: subtitles.committedViewKey,
-      hasOlder: subtitles.hasOlderSubtitles,
-      loadingConversation: subtitles.loadingConversationSubtitles,
-      loadingOlder: subtitles.loadingOlderSubtitles,
-      focusedSubtitleId: subtitles.focusedSubtitleId,
-      openConversation: subtitles.openConversation,
-      openConversationAt: subtitles.openConversationAt,
-      loadOlder: subtitles.loadOlderSubtitles,
-      translate: subtitles.translateSubtitle,
-    },
-  };
+    subtitles: subtitlesValue,
+  }), [captureValue, dictionary, runtimeValue, settings, subtitlesValue]);
 }

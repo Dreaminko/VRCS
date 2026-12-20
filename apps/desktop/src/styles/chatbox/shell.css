@@ -2,7 +2,7 @@
   container-type: inline-size;
   container-name: chatbox-composer;
   position: relative;
-  z-index: 300;
+  z-index: var(--z-panel);
   display: grid;
   width: min(580px, calc(100% - 32px));
   gap: 0;

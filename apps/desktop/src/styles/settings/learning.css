@@ -265,7 +265,7 @@
   animation: card-template-drop-line-in 100ms ease-out;
 }
 .card-template-drag-ghost {
-  position: fixed; z-index: 9999; pointer-events: none; will-change: opacity;
+  position: fixed; z-index: var(--z-drag-ghost); pointer-events: none; will-change: opacity;
   display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px;
   border: 1px solid var(--primary); border-radius: var(--radius-sm);
   background: var(--surface); color: var(--primary-ink); font-size: 12px; font-weight: 600;

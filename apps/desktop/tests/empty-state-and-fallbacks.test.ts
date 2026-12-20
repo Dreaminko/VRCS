@@ -67,6 +67,9 @@ function createHooks() {
       },
       useEffect() {},
       useLayoutEffect() {},
+      useSyncExternalStore<T>(_subscribe: () => () => void, getSnapshot: () => T) {
+        return getSnapshot();
+      },
     },
   };
 }
@@ -556,7 +559,7 @@ test("DesktopShell renders loading and retryable error EmptyStates on Learning a
         }, (args) => ({ path: args.path, namespace: "test" }));
         builder.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
           if (args.path === "react") {
-            return { contents: `export const {useState, useRef, useMemo, useCallback, useEffect} = globalThis.${key}.hooks; export const Suspense = ({ children }) => children;` };
+            return { contents: `export const {useState, useRef, useMemo, useCallback, useEffect, useSyncExternalStore} = globalThis.${key}.hooks; export const Suspense = ({ children }) => children;` };
           }
           if (args.path === "react/jsx-runtime") {
             return { contents: `export const jsx = globalThis.${key}.jsx; export const jsxs = globalThis.${key}.jsx; export const Fragment = Symbol("Fragment");` };

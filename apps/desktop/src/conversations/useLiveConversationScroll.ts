@@ -4,6 +4,8 @@ import type { UIEvent } from "react";
 import type { Page } from "../shared/protocol/lookup";
 import { prefersReducedMotion } from "../shared/app-motion";
 import { shouldFollowLiveScroll } from "../shared/lib/live-scroll";
+import { catalogConversation } from "./conversation-state";
+import { getConversationCatalog, subscribeConversationCatalog } from "./conversation-store";
 
 export function useLiveConversationScroll({
   page,
@@ -19,7 +21,7 @@ export function useLiveConversationScroll({
   selectedConversationId: string | null;
   openedConversationId: string | null;
   loadingConversationSubtitles: boolean;
-  selectedConversationUpdatedAt: string | null;
+  selectedConversationUpdatedAt?: string | null;
   focusedSubtitleId: number | null;
 }) {
   const liveScrollRef = useRef<HTMLDivElement>(null);
@@ -171,13 +173,40 @@ export function useLiveConversationScroll({
   ]);
 
   useEffect(() => {
-    if (!liveAutoScrollActive || !followingLiveSubtitles || selectedConversationUpdatedAt === null) return;
+    if (!liveAutoScrollActive || !followingLiveSubtitles || selectedConversationUpdatedAt === undefined || selectedConversationUpdatedAt === null) return;
     const frame = window.requestAnimationFrame(autoScrollLiveViewToBottom);
     return () => window.cancelAnimationFrame(frame);
   }, [
     autoScrollLiveViewToBottom,
     followingLiveSubtitles,
     liveAutoScrollActive,
+    selectedConversationUpdatedAt,
+  ]);
+
+  useEffect(() => {
+    if (selectedConversationUpdatedAt !== undefined) return;
+    if (!liveAutoScrollActive || !followingLiveSubtitles || selectedConversationId === null) return;
+    let lastUpdatedAt = catalogConversation(getConversationCatalog(), selectedConversationId)?.updated_at ?? null;
+    let frame: number | null = null;
+    const unsubscribe = subscribeConversationCatalog(() => {
+      const nextUpdatedAt = catalogConversation(getConversationCatalog(), selectedConversationId)?.updated_at ?? null;
+      if (nextUpdatedAt === null || nextUpdatedAt === lastUpdatedAt) return;
+      lastUpdatedAt = nextUpdatedAt;
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        autoScrollLiveViewToBottom();
+      });
+    });
+    return () => {
+      unsubscribe();
+      if (frame !== null) window.cancelAnimationFrame(frame);
+    };
+  }, [
+    autoScrollLiveViewToBottom,
+    followingLiveSubtitles,
+    liveAutoScrollActive,
+    selectedConversationId,
     selectedConversationUpdatedAt,
   ]);
 

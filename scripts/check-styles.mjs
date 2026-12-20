@@ -8,6 +8,10 @@ const defaultRepositoryRoot = join(scriptDirectory, "..");
 const TOKEN_SOURCE_FILE = "apps/desktop/src/styles/base.css";
 const COLOR_LITERAL_PATTERN = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\s*\([^)]*\)/gi;
 const LIGHT_PRIMARY_RGBA_PATTERN = /\brgba?\(\s*116\s*,\s*214\s*,\s*255\b/i;
+const Z_INDEX_KEYWORDS = new Set(["auto", "inherit", "initial", "unset", "revert", "revert-layer"]);
+const Z_INDEX_TOKEN_PATTERN = /\bvar\(\s*--z-[a-z0-9-]+\b/i;
+const LOCAL_Z_INDEX_MIN = -1;
+const LOCAL_Z_INDEX_MAX = 6;
 
 /**
  * Intentionally theme-invariant style rules that are exempt from semantic token enforcement.
@@ -165,6 +169,17 @@ function parseDeclarations(source) {
   return { cleaned, declarations };
 }
 
+function isApprovedZIndexValue(rawValue) {
+  const normalized = normalizeWhitespace(rawValue.replace(/\s*!important\s*$/i, ""));
+  if (Z_INDEX_KEYWORDS.has(normalized.toLowerCase())) return true;
+  if (Z_INDEX_TOKEN_PATTERN.test(normalized)) return true;
+  if (/^[+-]?\d+$/.test(normalized)) {
+    const parsed = Number.parseInt(normalized, 10);
+    return parsed >= LOCAL_Z_INDEX_MIN && parsed <= LOCAL_Z_INDEX_MAX;
+  }
+  return false;
+}
+
 function isAllowlisted(entry) {
   return ALLOWLIST.some((rule) => rule.file === entry.file && rule.matches(entry));
 }
@@ -184,6 +199,14 @@ export function validateStyles(repositoryRoot = defaultRepositoryRoot) {
     for (const declaration of declarations) {
       if (isTokenFile && declaration.inTokenBlock && declaration.property.startsWith("--")) {
         continue;
+      }
+
+      if (declaration.property === "z-index" && !isApprovedZIndexValue(declaration.rawValue)) {
+        const value = normalizeWhitespace(declaration.rawValue);
+        const line = lineNumberAt(cleaned, declaration.valueOffset);
+        errors.push(
+          `Raw global z-index literal in ${relativeFile}:${line} (${declaration.selector}): "${value}". Use a --z-* token from ${TOKEN_SOURCE_FILE} or a local stacking value (${LOCAL_Z_INDEX_MIN}..${LOCAL_Z_INDEX_MAX}).`,
+        );
       }
 
       const maskedValue = maskStringsAndUrls(declaration.rawValue);
