@@ -8,6 +8,29 @@
 
 # Changelog
 
+## [0.5.7] - 2026-12-20
+
+#### Bug Fixes & Improvements
+
+- **macOS software update checks**: Enabled in-app stable update checking for official macOS releases via `latest.json` with download-source mirror fallback while keeping manual `.dmg` upgrades, added macOS-specific upgrade guidance, and stopped mislabeling non-development builds as development builds.
+- **Local OCR model panel feature gating**: Hid the local PP-OCRv6 model panel in Local Models when the OCR feature switch is disabled and preserved structured Core API errors instead of showing a generic connection error.
+
+---
+
+#### 问题修复与体验改进
+
+- **macOS 软件更新检查**：为 macOS 正式安装版启用基于 `latest.json` 的应用内稳定版更新检查（支持下载源镜像回退），保留手动 `.dmg` 升级流程并补充 macOS 专属升级引导，同时修复正式构建被误提示为开发版本的问题。
+- **本地 OCR 模型面板功能开关同步**：当系统设置中关闭 OCR 功能开关时在「本地模型」页面隐藏本地 PP-OCRv6 面板，并在模型请求失败时保留后端结构化错误信息，避免将其误报为网络连接异常。
+
+---
+
+#### 不具合修正と改善
+
+- **macOS ソフトウェア更新確認**: 正式版 macOS ビルドでダウンロードソースのミラーフォールバックに対応した `latest.json` によるアプリ内安定版更新確認を有効化し、手動 `.dmg` 更新案内を追加するとともに、非開発ビルドが開発ビルドとして誤表示される不具合を修正しました。
+- **ローカル OCR モデルパネルの機能スイッチ連動**: OCR 機能スイッチが無効な場合は「ローカルモデル」画面からローカル PP-OCRv6 パネルを非表示にし、API エラー時に接続エラーへ一律置換せず構造化エラーを表示するようにしました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.5.6...0.5.7](https://github.com/Dreaminko/VRCS/compare/0.5.6...0.5.7)
+
 ## [0.5.6] - 2026-12-20
 
 #### Features & Improvements
