@@ -1811,7 +1811,7 @@ mod platform {
                 self.clear_surface_texture(kind)?;
             }
             let handle = self.handle(kind).ok_or("Overlay is not created")?;
-            let texture = &frame.texture;
+            let texture = frame.cpu_texture()?;
             if texture.pixels.len() != texture.width as usize * texture.height as usize * 4 {
                 return Err("Invalid overlay texture".into());
             }
@@ -3155,6 +3155,20 @@ impl Backend {
             Inner::Vr(_) => false,
             #[cfg(all(linux_vr, target_arch = "x86_64"))]
             Inner::Xr(_) => true,
+        }
+    }
+
+    /// True when the active backend owns a shared-device `VulkanPainter` (Linux OpenXR).
+    #[cfg(all(linux_vr, target_arch = "x86_64"))]
+    pub fn uses_shared_vulkan_painter(&self) -> bool {
+        matches!(self.inner, Inner::Xr(_))
+    }
+
+    /// Syncs dirty glyph atlas regions into the OpenXR shared-device painter.
+    #[cfg(all(linux_vr, target_arch = "x86_64"))]
+    pub fn sync_vulkan_atlases(&mut self, atlas: &crate::vr_overlay::gpu_ui::text::GlyphAtlas) {
+        if let Inner::Xr(xr) = &mut self.inner {
+            xr.sync_vulkan_atlases(atlas);
         }
     }
 }

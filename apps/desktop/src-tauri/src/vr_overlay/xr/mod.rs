@@ -10,6 +10,11 @@ use ash::vk::{self, Handle as _};
 use openxr as xr;
 use openxr::sys::Handle as _;
 
+use super::gpu_ui::draw::DrawList;
+use super::gpu_ui::painter_vulkan::{
+    CpuSwapchainUpload, OpenXrSurfaceOp, SharedVulkanContext, VulkanPainter, clamp_capture_bounds,
+};
+use super::gpu_ui::text::GlyphAtlas;
 use super::pose::{DeviceId, PointerId, PointerInput, SpaceId, TrackedPose, pose_from_quaternion};
 
 const VIEW_TYPE: xr::ViewConfigurationType = xr::ViewConfigurationType::PRIMARY_STEREO;
@@ -86,12 +91,12 @@ pub struct XrRuntime {
     /// Session and its child handles; taken first on drop so they are released
     /// while the Vulkan device still exists.
     handles: Option<Handles>,
+    /// Shared-device GPU painter; explicitly dropped before `device` is destroyed.
+    painter: Option<VulkanPainter>,
     device: ash::Device,
     vk_instance: ash::Instance,
-    pool: vk::CommandPool,
-    command: vk::CommandBuffer,
-    fence: vk::Fence,
     queue: vk::Queue,
+    queue_family: u32,
     physical_device: vk::PhysicalDevice,
     stagings: [Option<Staging>; PANEL_COUNT],
     frame: Option<(xr::Time, bool)>,
@@ -104,6 +109,13 @@ pub struct XrRuntime {
     instance: Option<xr::Instance>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PanelSource {
+    None,
+    Cpu,
+    Gpu,
+}
+
 struct Panel {
     pose: xr::Posef,
     size: xr::Extent2Df,
@@ -111,9 +123,14 @@ struct Panel {
     visible: bool,
     swapchain: Option<xr::Swapchain<xr::Vulkan>>,
     images: Vec<u64>,
+    image_views: Vec<vk::ImageView>,
+    framebuffers: Vec<vk::Framebuffer>,
     acquired_image: Option<u32>,
     texture_size: [u32; 2],
     pixels: Vec<u8>,
+    source: PanelSource,
+    pending_draw: Option<DrawList>,
+    capture_bounds: [u32; 4],
     opacity: f32,
     has_image: bool,
     pending: bool,
@@ -138,12 +155,28 @@ impl Panel {
             visible,
             swapchain: None,
             images: Vec::new(),
+            image_views: Vec::new(),
+            framebuffers: Vec::new(),
             acquired_image: None,
             texture_size: [0, 0],
             pixels: Vec::new(),
+            source: PanelSource::None,
+            pending_draw: None,
+            capture_bounds: [0, 0, 0, 0],
             opacity: 1.0,
             has_image: false,
             pending: false,
+        }
+    }
+
+    fn destroy_swapchain_views(&mut self, device: &ash::Device) {
+        unsafe {
+            for fb in self.framebuffers.drain(..) {
+                device.destroy_framebuffer(fb, None);
+            }
+            for view in self.image_views.drain(..) {
+                device.destroy_image_view(view, None);
+            }
         }
     }
 }
@@ -587,8 +620,6 @@ impl XrRuntime {
         }));
 
         struct InitCleanup {
-            fence: Option<vk::Fence>,
-            pool: Option<vk::CommandPool>,
             device: Option<ash::Device>,
             vk_instance: Option<ash::Instance>,
             instance: Option<xr::Instance>,
@@ -597,12 +628,6 @@ impl XrRuntime {
             fn drop(&mut self) {
                 unsafe {
                     if let Some(device) = self.device.take() {
-                        if let Some(fence) = self.fence.take() {
-                            device.destroy_fence(fence, None);
-                        }
-                        if let Some(pool) = self.pool.take() {
-                            device.destroy_command_pool(pool, None);
-                        }
                         device.destroy_device(None);
                     }
                     if let Some(vk_instance) = self.vk_instance.take() {
@@ -615,8 +640,6 @@ impl XrRuntime {
         let hand_interaction = available.ext_hand_interaction;
         let color_scale_bias = available.khr_composition_layer_color_scale_bias;
         let mut cleanup = InitCleanup {
-            fence: None,
-            pool: None,
             device: None,
             vk_instance: None,
             instance: Some(instance),
@@ -719,7 +742,7 @@ impl XrRuntime {
         let device = cleanup.device.as_ref().expect("device initialized");
         let queue = unsafe { device.get_device_queue(queue_family, 0) };
 
-        let (session, pool, waiter, stream) = unsafe {
+        let (session, waiter, stream) = unsafe {
             create_overlay_session(
                 instance,
                 system,
@@ -730,7 +753,6 @@ impl XrRuntime {
             )
         }
         .map_err(|error| format!("Overlay session creation failed: {error:?}"))?;
-        cleanup.pool = Some(pool);
         let stage = session
             .create_reference_space(xr::ReferenceSpaceType::STAGE, xr::Posef::IDENTITY)
             .or_else(|_| {
@@ -755,24 +777,12 @@ impl XrRuntime {
         } else {
             return Err("Runtime exposes no supported 8-bit sRGB swapchain format".into());
         };
-        let command = unsafe {
-            device.allocate_command_buffers(
-                &vk::CommandBufferAllocateInfo::default()
-                    .command_pool(pool)
-                    .level(vk::CommandBufferLevel::PRIMARY)
-                    .command_buffer_count(1),
-            )
-        }
-        .map_err(|error| format!("Command buffer allocation failed: {error}"))?[0];
-        let fence = unsafe { device.create_fence(&vk::FenceCreateInfo::default(), None) }
-            .map_err(|error| format!("Fence creation failed: {error}"))?;
-        cleanup.fence = Some(fence);
         emit(serde_json::json!({
             "event": "session", "ok": true,
             "format": format, "width": WIDTH, "height": HEIGHT,
         }));
 
-        Ok(Self {
+        let mut runtime = Self {
             handles: Some(Handles {
                 session,
                 waiter,
@@ -786,12 +796,11 @@ impl XrRuntime {
                 format,
                 bgra: format == bgra,
             }),
+            painter: None,
             device: cleanup.device.take().expect("device"),
             vk_instance: cleanup.vk_instance.take().expect("vk_instance"),
-            pool: cleanup.pool.take().expect("pool"),
-            command,
-            fence: cleanup.fence.take().expect("fence"),
             queue,
+            queue_family,
             physical_device,
             stagings: std::array::from_fn(|_| None),
             frame: None,
@@ -801,7 +810,31 @@ impl XrRuntime {
             running: false,
             tracking_reset: false,
             instance: cleanup.instance.take(),
-        })
+        };
+        let shared_ctx = runtime.shared_vulkan_context();
+        runtime.painter = Some(VulkanPainter::from_shared_device(
+            shared_ctx,
+            vk::Format::from_raw(format as i32),
+        )?);
+        Ok(runtime)
+    }
+
+    /// Exposes the shared Vulkan handles owned by this OpenXR session.
+    pub fn shared_vulkan_context(&self) -> SharedVulkanContext {
+        SharedVulkanContext {
+            instance: self.vk_instance.clone(),
+            physical_device: self.physical_device,
+            device: self.device.clone(),
+            queue: self.queue,
+            queue_family: self.queue_family,
+        }
+    }
+
+    /// Syncs dirty glyph atlas regions into the shared-device painter without GPU submission.
+    pub fn sync_vulkan_atlases(&mut self, atlas: &GlyphAtlas) {
+        if let Some(painter) = self.painter.as_mut() {
+            painter.sync_atlases(atlas);
+        }
     }
 
     /// Panel pose and physical size in the backend's head-locked view space.
@@ -954,11 +987,135 @@ impl XrRuntime {
         }
     }
 
+    fn ensure_swapchain(&mut self, index: usize, width: u32, height: u32) -> Result<(), String> {
+        let recreate = {
+            let handles = self.handles.as_ref().ok_or("XR session closed")?;
+            let panel = &handles.panels[index];
+            panel.swapchain.is_none() || panel.texture_size != [width, height]
+        };
+        if !recreate {
+            return Ok(());
+        }
+        if let Some(painter) = self.painter.as_mut() {
+            painter.wait_all_in_flight();
+        }
+        let composite_rp = self
+            .painter
+            .as_ref()
+            .and_then(VulkanPainter::composite_render_pass)
+            .ok_or("Shared Vulkan painter is unavailable")?;
+        let handles = self.handles.as_mut().ok_or("XR session closed")?;
+        let format = handles.format;
+        let vk_format = vk::Format::from_raw(format as i32);
+        handles.panels[index].destroy_swapchain_views(&self.device);
+        let swapchain = handles
+            .session
+            .create_swapchain(&xr::SwapchainCreateInfo {
+                create_flags: xr::SwapchainCreateFlags::EMPTY,
+                usage_flags: xr::SwapchainUsageFlags::SAMPLED
+                    | xr::SwapchainUsageFlags::COLOR_ATTACHMENT
+                    | xr::SwapchainUsageFlags::TRANSFER_DST,
+                format,
+                sample_count: 1,
+                width,
+                height,
+                face_count: 1,
+                array_size: 1,
+                mip_count: 1,
+            })
+            .map_err(|error| format!("Swapchain recreation failed: {error:?}"))?;
+        let images = swapchain
+            .enumerate_images()
+            .map_err(|error| format!("Swapchain image query failed: {error:?}"))?;
+        let mut image_views = Vec::with_capacity(images.len());
+        let mut framebuffers = Vec::with_capacity(images.len());
+        for &raw in &images {
+            let view = unsafe {
+                self.device.create_image_view(
+                    &vk::ImageViewCreateInfo::default()
+                        .image(vk::Image::from_raw(raw))
+                        .view_type(vk::ImageViewType::TYPE_2D)
+                        .format(vk_format)
+                        .subresource_range(vk::ImageSubresourceRange {
+                            aspect_mask: vk::ImageAspectFlags::COLOR,
+                            base_mip_level: 0,
+                            level_count: 1,
+                            base_array_layer: 0,
+                            layer_count: 1,
+                        }),
+                    None,
+                )
+            }
+            .map_err(|error| {
+                for fb in framebuffers.drain(..) {
+                    unsafe { self.device.destroy_framebuffer(fb, None) };
+                }
+                for v in image_views.drain(..) {
+                    unsafe { self.device.destroy_image_view(v, None) };
+                }
+                format!("Swapchain image view creation failed: {error:?}")
+            })?;
+            let atts = [view];
+            let fb = unsafe {
+                self.device.create_framebuffer(
+                    &vk::FramebufferCreateInfo::default()
+                        .render_pass(composite_rp)
+                        .attachments(&atts)
+                        .width(width)
+                        .height(height)
+                        .layers(1),
+                    None,
+                )
+            }
+            .map_err(|error| {
+                unsafe { self.device.destroy_image_view(view, None) };
+                for fb in framebuffers.drain(..) {
+                    unsafe { self.device.destroy_framebuffer(fb, None) };
+                }
+                for v in image_views.drain(..) {
+                    unsafe { self.device.destroy_image_view(v, None) };
+                }
+                format!("Swapchain framebuffer creation failed: {error:?}")
+            })?;
+            image_views.push(view);
+            framebuffers.push(fb);
+        }
+        let panel = &mut handles.panels[index];
+        panel.swapchain = Some(swapchain);
+        panel.images = images;
+        panel.image_views = image_views;
+        panel.framebuffers = framebuffers;
+        panel.acquired_image = None;
+        panel.texture_size = [width, height];
+        panel.has_image = false;
+        panel.pending = false;
+        Ok(())
+    }
+
+    /// Queue a GPU UI `DrawList` for direct rendering onto the shared OpenXR Vulkan
+    /// device during the next `submit`, avoiding CPU pixel readback and staging.
+    pub fn queue_draw(&mut self, kind: PanelId, draw: DrawList) -> Result<(), String> {
+        let (clamped_bounds, out_w, out_h) =
+            clamp_capture_bounds(draw.width, draw.height, draw.capture_bounds);
+        if out_w > MAX_TEXTURE || out_h > MAX_TEXTURE {
+            return Err("XR overlay frame exceeds the supported texture size".into());
+        }
+        let index = panel_index(kind);
+        self.ensure_swapchain(index, out_w, out_h)?;
+        let panel = &mut self.handles.as_mut().ok_or("XR session closed")?.panels[index];
+        panel.pixels.clear();
+        panel.source = PanelSource::Gpu;
+        panel.pending_draw = Some(draw);
+        panel.capture_bounds = clamped_bounds;
+        panel.size.height = panel.size.width * out_h as f32 / out_w as f32;
+        panel.pending = true;
+        Ok(())
+    }
+
     /// Copy one RGBA frame into the staging buffer; applied on the next submit.
     ///
-    /// Panels differ in size (headset 1024x1360, OCR result 2048x2048), so each
-    /// panel owns its swapchain and staging buffer and recreates them only when
-    /// its incoming surface dimensions change.
+    /// Used for CPU-generated assets such as the pointer cursor and dashboard
+    /// placeholder. GPU-rendered overlay surfaces use `queue_draw` instead.
     pub fn upload(
         &mut self,
         kind: PanelId,
@@ -974,50 +1131,18 @@ impl XrRuntime {
         }
         tracing::info!(?kind, width, height, "OpenXR surface upload");
         let index = panel_index(kind);
-        let recreate = {
-            let handles = self.handles.as_ref().ok_or("XR session closed")?;
-            let panel = &handles.panels[index];
-            panel.swapchain.is_none() || panel.texture_size != [width, height]
-        };
-        if recreate {
-            let handles = self.handles.as_mut().ok_or("XR session closed")?;
-            let format = handles.format;
-            let swapchain = handles
-                .session
-                .create_swapchain(&xr::SwapchainCreateInfo {
-                    create_flags: xr::SwapchainCreateFlags::EMPTY,
-                    usage_flags: xr::SwapchainUsageFlags::SAMPLED
-                        | xr::SwapchainUsageFlags::COLOR_ATTACHMENT
-                        | xr::SwapchainUsageFlags::TRANSFER_DST,
-                    format,
-                    sample_count: 1,
-                    width,
-                    height,
-                    face_count: 1,
-                    array_size: 1,
-                    mip_count: 1,
-                })
-                .map_err(|error| format!("Swapchain recreation failed: {error:?}"))?;
-            let images = swapchain
-                .enumerate_images()
-                .map_err(|error| format!("Swapchain image query failed: {error:?}"))?;
-            let panel = &mut handles.panels[index];
-            panel.swapchain = Some(swapchain);
-            panel.images = images;
-            panel.acquired_image = None;
-            panel.texture_size = [width, height];
-            panel.has_image = false;
-            panel.pending = false;
-        }
-        let staging = &mut self.stagings[index];
-        if staging
+        self.ensure_swapchain(index, width, height)?;
+        if self.stagings[index]
             .as_ref()
             .is_none_or(|staging| staging.len != pixels.len())
         {
-            if let Some(mut old) = staging.take() {
+            if let Some(painter) = self.painter.as_mut() {
+                painter.wait_all_in_flight();
+            }
+            if let Some(mut old) = self.stagings[index].take() {
                 old.destroy(&self.device);
             }
-            *staging = Some(Staging::new(
+            self.stagings[index] = Some(Staging::new(
                 &self.device,
                 &self.vk_instance,
                 self.physical_device,
@@ -1028,7 +1153,7 @@ impl XrRuntime {
             let handles = self.handles.as_ref().ok_or("XR session closed")?;
             (handles.panels[index].opacity, handles.bgra)
         };
-        staging
+        self.stagings[index]
             .as_mut()
             .expect("staging buffer exists")
             .write_scaled(
@@ -1041,30 +1166,46 @@ impl XrRuntime {
         if !self.color_scale_bias {
             panel.pixels.extend_from_slice(pixels);
         }
+        panel.source = PanelSource::Cpu;
+        panel.pending_draw = None;
         panel.size.height = panel.size.width * height as f32 / width as f32;
         panel.pending = true;
         Ok(())
     }
 
-    /// Set a panel's premultiplied opacity, restaging only when color scale bias is unsupported.
+    /// Set a panel's premultiplied opacity.
+    ///
+    /// When `XR_KHR_composition_layer_color_scale_bias` is unsupported, GPU-rendered
+    /// panels simply mark `pending = true` so the next `submit` re-composites from
+    /// their pooled GPU render target without storing or rescaling CPU pixels.
     pub fn set_opacity(&mut self, kind: PanelId, opacity: f32) -> Result<(), String> {
         let opacity = opacity.clamp(0.0, 1.0);
         let index = panel_index(kind);
-        if self.color_scale_bias || self.stagings[index].is_none() {
-            let panel = &self.handles.as_ref().ok_or("XR session closed")?.panels[index];
+        let (source, changed, has_gpu_content) = {
+            let panel = &mut self.handles.as_mut().ok_or("XR session closed")?.panels[index];
             if panel.opacity == opacity {
                 return Ok(());
             }
-            self.handles.as_mut().ok_or("XR session closed")?.panels[index].opacity = opacity;
+            panel.opacity = opacity;
+            (panel.source, true, panel.has_image || panel.pending)
+        };
+        if !changed || self.color_scale_bias {
+            return Ok(());
+        }
+        if source == PanelSource::Gpu {
+            if has_gpu_content {
+                self.handles.as_mut().ok_or("XR session closed")?.panels[index].pending = true;
+            }
+            return Ok(());
+        }
+        if self.stagings[index].is_none() {
             return Ok(());
         }
         let bgra = self.handles.as_ref().ok_or("XR session closed")?.bgra;
-        let panel = &mut self.handles.as_mut().ok_or("XR session closed")?.panels[index];
-        if panel.opacity == opacity {
-            return Ok(());
-        }
-        panel.opacity = opacity;
-        let pixels = std::mem::take(&mut panel.pixels);
+        let pixels = {
+            let panel = &mut self.handles.as_mut().ok_or("XR session closed")?.panels[index];
+            std::mem::take(&mut panel.pixels)
+        };
         if pixels.is_empty() {
             return Ok(());
         }
@@ -1072,8 +1213,9 @@ impl XrRuntime {
             .as_mut()
             .expect("staging buffer exists")
             .write_scaled(&pixels, opacity, bgra);
-        self.handles.as_mut().ok_or("XR session closed")?.panels[index].pixels = pixels;
-        self.handles.as_mut().ok_or("XR session closed")?.panels[index].pending = true;
+        let panel = &mut self.handles.as_mut().ok_or("XR session closed")?.panels[index];
+        panel.pixels = pixels;
+        panel.pending = true;
         Ok(())
     }
 
@@ -1089,14 +1231,17 @@ impl XrRuntime {
             panel.has_image = false;
             panel.pending = false;
             panel.pixels.clear();
+            panel.pending_draw = None;
+            panel.source = PanelSource::None;
         }
     }
 
-    /// Upload pending panel pixels and submit every visible quad layer.
+    /// Render/transfer pending panels in one batched GPU submission and present
+    /// every visible quad layer.
     pub fn submit(&mut self, time: xr::Time) -> Result<(), String> {
         let handles = self.handles.as_mut().ok_or("XR session closed")?;
-        let mut uploads = Vec::with_capacity(PANEL_COUNT);
-        let mut waited = Vec::with_capacity(PANEL_COUNT);
+        let mut waited_gpu: Vec<(usize, u32)> = Vec::with_capacity(PANEL_COUNT);
+        let mut waited_cpu: Vec<(usize, u32)> = Vec::with_capacity(PANEL_COUNT);
         for index in 0..PANEL_COUNT {
             let panel = &mut handles.panels[index];
             if !panel.visible || !panel.pending {
@@ -1105,10 +1250,12 @@ impl XrRuntime {
             let Some(swapchain) = panel.swapchain.as_mut() else {
                 continue;
             };
-            let buffer = self.stagings[index]
-                .as_ref()
-                .ok_or("Panel staging buffer is missing")?
-                .buffer;
+            if panel.source == PanelSource::Cpu && self.stagings[index].is_none() {
+                return Err("Panel staging buffer is missing".into());
+            }
+            if panel.source == PanelSource::None {
+                continue;
+            }
             let image_index = match panel.acquired_image {
                 Some(idx) => idx,
                 None => {
@@ -1120,30 +1267,57 @@ impl XrRuntime {
                 }
             };
             match swapchain.wait_image(xr::Duration::from_nanos(50_000_000)) {
-                Ok(()) => {
-                    uploads.push(PendingUpload {
-                        buffer,
-                        image: vk::Image::from_raw(panel.images[image_index as usize]),
-                        width: panel.texture_size[0],
-                        height: panel.texture_size[1],
-                    });
-                    waited.push(index);
-                }
+                Ok(()) => match panel.source {
+                    PanelSource::Gpu => waited_gpu.push((index, image_index)),
+                    PanelSource::Cpu => waited_cpu.push((index, image_index)),
+                    PanelSource::None => {}
+                },
                 Err(xr::sys::Result::TIMEOUT_EXPIRED) => {
                     tracing::debug!(index, "OpenXR swapchain wait timed out; deferring upload");
                 }
                 Err(error) => return Err(format!("Swapchain wait failed: {error:?}")),
             }
         }
-        if !uploads.is_empty() {
-            let upload_result = upload_images(
-                &self.device,
-                &self.queue,
-                self.command,
-                self.fence,
-                &uploads,
-            );
-            for &index in &waited {
+        if !waited_gpu.is_empty() || !waited_cpu.is_empty() {
+            let mut gpu_ops = Vec::with_capacity(waited_gpu.len());
+            for &(index, image_index) in &waited_gpu {
+                let panel = &handles.panels[index];
+                let slot = image_index as usize;
+                gpu_ops.push(OpenXrSurfaceOp {
+                    surface_index: index,
+                    draw: panel.pending_draw.as_ref(),
+                    capture_bounds: panel.capture_bounds,
+                    out_width: panel.texture_size[0],
+                    out_height: panel.texture_size[1],
+                    opacity: if self.color_scale_bias {
+                        1.0
+                    } else {
+                        panel.opacity
+                    },
+                    swapchain_image: vk::Image::from_raw(panel.images[slot]),
+                    swapchain_fb: panel.framebuffers[slot],
+                });
+            }
+            let mut cpu_uploads = Vec::with_capacity(waited_cpu.len());
+            for &(index, image_index) in &waited_cpu {
+                let panel = &handles.panels[index];
+                let buffer = self.stagings[index]
+                    .as_ref()
+                    .expect("staging buffer checked")
+                    .buffer;
+                cpu_uploads.push(CpuSwapchainUpload {
+                    buffer,
+                    image: vk::Image::from_raw(panel.images[image_index as usize]),
+                    width: panel.texture_size[0],
+                    height: panel.texture_size[1],
+                });
+            }
+            let submit_result = self
+                .painter
+                .as_mut()
+                .ok_or_else(|| "Shared Vulkan painter is unavailable".to_string())
+                .and_then(|painter| painter.submit_openxr_frame(&gpu_ops, &cpu_uploads));
+            for &(index, _) in waited_gpu.iter().chain(&waited_cpu) {
                 let panel = &mut handles.panels[index];
                 panel.acquired_image = None;
                 panel
@@ -1153,9 +1327,10 @@ impl XrRuntime {
                     .release_image()
                     .map_err(|error| format!("Swapchain release failed: {error:?}"))?;
             }
-            upload_result?;
-            for index in waited {
+            submit_result?;
+            for &(index, _) in waited_gpu.iter().chain(&waited_cpu) {
                 let panel = &mut handles.panels[index];
+                panel.pending_draw = None;
                 panel.has_image = true;
                 panel.pending = false;
             }
@@ -1432,7 +1607,7 @@ impl Drop for XrRuntime {
             let _ = self.end_frame();
         }
         self.end_session();
-        let Some(handles) = self.handles.take() else {
+        let Some(mut handles) = self.handles.take() else {
             return;
         };
         // The runtime can still have submissions in flight that reference the
@@ -1440,6 +1615,12 @@ impl Drop for XrRuntime {
         unsafe {
             let _ = self.device.device_wait_idle();
         }
+        for panel in &mut handles.panels {
+            panel.destroy_swapchain_views(&self.device);
+        }
+        // Destroy all VulkanPainter GPU resources that borrow `self.device`
+        // BEFORE destroying swapchains, session, or `self.device`.
+        drop(self.painter.take());
         let instance = self.instance.take();
         // Children (swapchains, spaces, actions, frame stream) drop before the
         // session, which drops before the Vulkan objects it was bound to.
@@ -1450,8 +1631,6 @@ impl Drop for XrRuntime {
             }
         }
         unsafe {
-            self.device.destroy_fence(self.fence, None);
-            self.device.destroy_command_pool(self.pool, None);
             self.device.destroy_device(None);
             self.vk_instance.destroy_instance(None);
         }
@@ -1675,7 +1854,6 @@ unsafe fn create_overlay_session(
 ) -> Result<
     (
         xr::Session<xr::Vulkan>,
-        vk::CommandPool,
         xr::FrameWaiter,
         xr::FrameStream<xr::Vulkan>,
     ),
@@ -1710,133 +1888,7 @@ unsafe fn create_overlay_session(
     }
     let (session, waiter, stream) =
         unsafe { xr::Session::from_raw(instance.clone(), raw, Box::new(())) };
-    let pool = unsafe {
-        device.create_command_pool(
-            &vk::CommandPoolCreateInfo::default()
-                .queue_family_index(queue_family_index)
-                .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER),
-            None,
-        )
-    }
-    .map_err(|_| xr::sys::Result::ERROR_RUNTIME_FAILURE)?;
-    Ok((session, pool, waiter, stream))
-}
-
-struct PendingUpload {
-    buffer: vk::Buffer,
-    image: vk::Image,
-    width: u32,
-    height: u32,
-}
-
-/// Batch-copy CPU RGBA frames into swapchain images with one command buffer submission.
-fn upload_images(
-    device: &ash::Device,
-    queue: &vk::Queue,
-    command: vk::CommandBuffer,
-    fence: vk::Fence,
-    uploads: &[PendingUpload],
-) -> Result<(), String> {
-    let barrier = |image: vk::Image,
-                   old: vk::ImageLayout,
-                   new: vk::ImageLayout,
-                   src_access: vk::AccessFlags,
-                   dst_access: vk::AccessFlags| {
-        vk::ImageMemoryBarrier::default()
-            .old_layout(old)
-            .new_layout(new)
-            .image(image)
-            .subresource_range(
-                vk::ImageSubresourceRange::default()
-                    .aspect_mask(vk::ImageAspectFlags::COLOR)
-                    .level_count(1)
-                    .layer_count(1),
-            )
-            .src_access_mask(src_access)
-            .dst_access_mask(dst_access)
-    };
-    unsafe {
-        device
-            .reset_command_buffer(command, vk::CommandBufferResetFlags::empty())
-            .map_err(|error| format!("Command buffer reset failed: {error}"))?;
-        device
-            .begin_command_buffer(
-                command,
-                &vk::CommandBufferBeginInfo::default()
-                    .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
-            )
-            .map_err(|error| format!("Command buffer begin failed: {error}"))?;
-        for upload in uploads {
-            let region = [vk::BufferImageCopy::default()
-                .buffer_row_length(0)
-                .buffer_image_height(0)
-                .image_subresource(
-                    vk::ImageSubresourceLayers::default()
-                        .aspect_mask(vk::ImageAspectFlags::COLOR)
-                        .layer_count(1),
-                )
-                .image_extent(vk::Extent3D {
-                    width: upload.width,
-                    height: upload.height,
-                    depth: 1,
-                })];
-            device.cmd_pipeline_barrier(
-                command,
-                vk::PipelineStageFlags::TOP_OF_PIPE,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[barrier(
-                    upload.image,
-                    vk::ImageLayout::UNDEFINED,
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                    vk::AccessFlags::empty(),
-                    vk::AccessFlags::TRANSFER_WRITE,
-                )],
-            );
-            device.cmd_copy_buffer_to_image(
-                command,
-                upload.buffer,
-                upload.image,
-                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                &region,
-            );
-            device.cmd_pipeline_barrier(
-                command,
-                vk::PipelineStageFlags::TRANSFER,
-                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT
-                    | vk::PipelineStageFlags::FRAGMENT_SHADER,
-                vk::DependencyFlags::empty(),
-                &[],
-                &[],
-                &[barrier(
-                    upload.image,
-                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
-                    vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-                    vk::AccessFlags::TRANSFER_WRITE,
-                    vk::AccessFlags::SHADER_READ | vk::AccessFlags::COLOR_ATTACHMENT_READ,
-                )],
-            );
-        }
-        device
-            .end_command_buffer(command)
-            .map_err(|error| format!("Command buffer end failed: {error}"))?;
-        device
-            .reset_fences(&[fence])
-            .map_err(|error| format!("Fence reset failed: {error}"))?;
-        device
-            .queue_submit(
-                *queue,
-                &[vk::SubmitInfo::default().command_buffers(&[command])],
-                fence,
-            )
-            .map_err(|error| format!("Queue submit failed: {error}"))?;
-        device
-            .wait_for_fences(&[fence], true, u64::MAX)
-            .map_err(|error| format!("Queue wait failed: {error}"))?;
-    }
-    Ok(())
+    Ok((session, waiter, stream))
 }
 
 struct Staging {

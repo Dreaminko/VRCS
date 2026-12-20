@@ -293,6 +293,10 @@ impl OpenXrBackend {
         self.runtime.end_frame()
     }
 
+    pub fn sync_vulkan_atlases(&mut self, atlas: &crate::vr_overlay::gpu_ui::text::GlyphAtlas) {
+        self.runtime.sync_vulkan_atlases(atlas);
+    }
+
     #[cfg(windows)]
     pub fn surface_adapter_index(&self) -> Result<u32, String> {
         Ok(0)
@@ -750,9 +754,19 @@ impl OpenXrBackend {
         frame: &crate::vr_overlay::surface::frame::Captured,
         _capture: std::rc::Rc<std::cell::RefCell<crate::vr_overlay::surface::frame::Capture>>,
     ) -> Result<(), String> {
-        let texture = &frame.texture;
-        self.runtime
-            .upload(panel(kind), &texture.pixels, texture.width, texture.height)?;
+        match frame {
+            crate::vr_overlay::surface::frame::Captured::Gpu(draw) => {
+                let draw = draw
+                    .borrow_mut()
+                    .take()
+                    .ok_or("OpenXR GPU draw list already consumed")?;
+                self.runtime.queue_draw(panel(kind), draw)?;
+            }
+            crate::vr_overlay::surface::frame::Captured::Cpu(texture) => {
+                self.runtime
+                    .upload(panel(kind), &texture.pixels, texture.width, texture.height)?;
+            }
+        }
         if kind == OverlayKind::Dashboard {
             self.dashboard_placeholder = None;
         }

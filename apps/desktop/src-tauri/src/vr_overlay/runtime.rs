@@ -826,6 +826,10 @@ fn evaluate_probe(
 fn reset_detached_state(app: &AppHandle, state: &mut WorkerState) {
     #[cfg(any(windows, linux_vr))]
     lock_unpoisoned(&state.layout_edit).cancel_grab();
+    #[cfg(any(windows, linux_vr))]
+    super::surface::release_gpu(app);
+    #[cfg(not(any(windows, linux_vr)))]
+    let _ = app;
     if let Some(mut backend) = state.backend.take() {
         backend.hide_all();
         if state.config.backend == "auto" {
@@ -844,10 +848,6 @@ fn reset_detached_state(app: &AppHandle, state: &mut WorkerState) {
     }
     state.reset_headset();
     state.reset_dashboard();
-    #[cfg(any(windows, linux_vr))]
-    super::surface::release_gpu(app);
-    #[cfg(not(any(windows, linux_vr)))]
-    let _ = app;
     state.probe_ready = false;
     state.xr_session_ready = false;
 }
@@ -1533,11 +1533,11 @@ fn tick(
         }
         #[cfg(linux_vr)]
         state.reset_ui();
+        #[cfg(any(windows, linux_vr))]
+        super::surface::release_gpu(app);
         if let Some(mut backend) = state.backend.take() {
             backend.hide_all();
         }
-        #[cfg(any(windows, linux_vr))]
-        super::surface::release_gpu(app);
         state.selected_backend = None;
         state.probe_ready = false;
         state.probe_incompatibility = None;
