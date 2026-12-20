@@ -236,7 +236,7 @@ fn scan_abort(abort: player_audio_scan::ScanAbort) -> io::Error {
     }
 }
 
-fn prepare_scanner(packets: &[Vec<u8>]) -> io::Result<player_audio_scan::PreparedScanner> {
+fn prepare_scanner(packets: &[Vec<u8>]) -> io::Result<player_audio_scan::PreparedScanner<'_>> {
     if packets.len() < 2
         || packets.iter().any(|p| !packet::encrypted(p))
         || packets
@@ -262,7 +262,7 @@ fn prepare_scanner(packets: &[Vec<u8>]) -> io::Result<player_audio_scan::Prepare
 struct SharedScanState<'a, F: FnMut(u64, u64, u64) + Send> {
     task: MachPortT,
     owner: ProcessIdentity,
-    scanner: &'a player_audio_scan::PreparedScanner,
+    scanner: &'a player_audio_scan::PreparedScanner<'a>,
     slices: &'a [ScanSlice],
     total: u64,
     pg: u64,
