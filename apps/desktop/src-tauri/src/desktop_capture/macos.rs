@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2::rc::{Allocated, Retained};
@@ -44,6 +44,7 @@ unsafe extern "C" {
     fn CGImageRelease(image: *mut c_void);
     fn CGImageGetWidth(image: *mut c_void) -> usize;
     fn CGImageGetHeight(image: *mut c_void) -> usize;
+    fn CGImageCreateWithImageInRect(image: *mut c_void, rect: NSRect) -> *mut c_void;
     fn CGColorSpaceCreateDeviceRGB() -> *mut c_void;
     fn CGColorSpaceRelease(space: *mut c_void);
     fn CGBitmapContextCreate(
@@ -149,6 +150,12 @@ impl CgImageGuard {
         (!retained.is_null()).then_some(Self(retained))
     }
 
+    /// Wraps an already-owned `+1` `CGImageRef` (such as the result of
+    /// `CGImageCreateWithImageInRect`) without an additional retain.
+    unsafe fn from_owned(raw: *mut c_void) -> Option<Self> {
+        (!raw.is_null()).then_some(Self(raw))
+    }
+
     fn as_ptr(&self) -> *mut c_void {
         self.0
     }
@@ -184,7 +191,45 @@ struct CapturedScreen {
     cg_image: CgImageGuard,
     pixel_width: u32,
     pixel_height: u32,
-    rgba: Vec<u8>,
+}
+
+fn cg_image_dimensions(image: &CgImageGuard) -> Result<(u32, u32), String> {
+    let width = unsafe { CGImageGetWidth(image.as_ptr()) };
+    let height = unsafe { CGImageGetHeight(image.as_ptr()) };
+    if width == 0 || height == 0 {
+        return Err("desktop_ocr.capture_failed".into());
+    }
+    let pixel_width = u32::try_from(width).map_err(|_| "desktop_ocr.capture_failed".to_string())?;
+    let pixel_height =
+        u32::try_from(height).map_err(|_| "desktop_ocr.capture_failed".to_string())?;
+    Ok((pixel_width, pixel_height))
+}
+
+fn crop_cg_image_to_rgba(
+    image: &CgImageGuard,
+    pixel_width: u32,
+    pixel_height: u32,
+    region: Region,
+) -> Result<Image, String> {
+    region.validate_bounds(pixel_width, pixel_height)?;
+    // CoreGraphics uses top-left pixel coordinates for CGImageCreateWithImageInRect.
+    let crop_rect = NSRect::new(
+        NSPoint::new(f64::from(region.left), f64::from(region.top)),
+        NSSize::new(f64::from(region.width), f64::from(region.height)),
+    );
+    let raw_cropped = unsafe { CGImageCreateWithImageInRect(image.as_ptr(), crop_rect) };
+    // SAFETY: CGImageCreateWithImageInRect returns an owned (+1) CGImageRef or null.
+    let cropped = unsafe { CgImageGuard::from_owned(raw_cropped) }
+        .ok_or_else(|| "desktop_ocr.capture_failed".to_string())?;
+    let (width, height, pixels) = cg_image_to_rgba(&cropped)?;
+    if width != region.width || height != region.height {
+        return Err("desktop_ocr.capture_failed".into());
+    }
+    Ok(Image {
+        width,
+        height,
+        pixels,
+    })
 }
 
 fn cg_image_to_rgba(image: &CgImageGuard) -> Result<(u32, u32, Vec<u8>), String> {
@@ -351,9 +396,10 @@ fn capture_screens(
     let excluded_array = NSArray::from_slice(&excluded_refs);
 
     let displays: Retained<NSArray<AnyObject>> = unsafe { msg_send![&*content, displays] };
-    let mut captured = Vec::with_capacity(screens.len());
+    let mut matched: Vec<(ScreenDescriptor, Retained<AnyObject>)> =
+        Vec::with_capacity(screens.len());
 
-    for screen in screens {
+    for &screen in screens {
         let mut matched_display: Option<Retained<AnyObject>> = None;
         for index in 0..displays.count() {
             let display = displays.objectAtIndex(index);
@@ -363,10 +409,20 @@ fn capture_screens(
                 break;
             }
         }
-        let Some(display) = matched_display else {
-            continue;
-        };
+        if let Some(display) = matched_display {
+            matched.push((screen, display));
+        }
+    }
 
+    if matched.is_empty() {
+        return Err("desktop_ocr.capture_failed".into());
+    }
+
+    let deadline = Instant::now() + CAPTURE_TIMEOUT;
+    let (img_tx, img_rx) =
+        mpsc::sync_channel::<(usize, Result<CgImageGuard, String>)>(matched.len());
+
+    for (index, (screen, display)) in matched.iter().enumerate() {
         let target_width = (screen.frame.size.width * screen.backing_scale)
             .round()
             .max(1.0) as usize;
@@ -378,7 +434,7 @@ fn capture_screens(
         let filter: Retained<AnyObject> = unsafe {
             msg_send![
                 filter_alloc,
-                initWithDisplay: &*display,
+                initWithDisplay: &**display,
                 excludingWindows: &*excluded_array
             ]
         };
@@ -392,17 +448,17 @@ fn capture_screens(
             let _: () = msg_send![&*config, setPixelFormat: PIXEL_FORMAT_32_BGRA];
         }
 
-        let (img_tx, img_rx) = mpsc::sync_channel::<Result<CgImageGuard, String>>(1);
-        let img_tx = Mutex::new(Some(img_tx));
+        let tx = Mutex::new(Some(img_tx.clone()));
         let img_block = RcBlock::new(move |cg_image: *mut c_void, error: *mut NSError| {
-            let Some(tx) = img_tx.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            let Some(tx) = tx.lock().unwrap_or_else(|e| e.into_inner()).take() else {
                 return;
             };
-            if let Some(guard) = unsafe { CgImageGuard::retain(cg_image) } {
-                let _ = tx.send(Ok(guard));
+            let result = if let Some(guard) = unsafe { CgImageGuard::retain(cg_image) } {
+                Ok(guard)
             } else {
-                let _ = tx.send(Err(error_code_from_ns_error(error)));
-            }
+                Err(error_code_from_ns_error(error))
+            };
+            let _ = tx.send((index, result));
         });
         unsafe {
             let _: () = msg_send![
@@ -412,21 +468,19 @@ fn capture_screens(
                 completionHandler: &*img_block
             ];
         }
-        let cg_image = img_rx
-            .recv_timeout(CAPTURE_TIMEOUT)
-            .map_err(|_| "desktop_ocr.capture_timeout".to_string())??;
-        let (pixel_width, pixel_height, rgba) = cg_image_to_rgba(&cg_image)?;
+    }
+    drop(img_tx);
+
+    let images = super::collect_concurrent_results(&img_rx, matched.len(), deadline)?;
+    let mut captured = Vec::with_capacity(matched.len());
+    for ((screen, _), cg_image) in matched.into_iter().zip(images) {
+        let (pixel_width, pixel_height) = cg_image_dimensions(&cg_image)?;
         captured.push(CapturedScreen {
             frame: screen.frame,
             cg_image,
             pixel_width,
             pixel_height,
-            rgba,
         });
-    }
-
-    if captured.is_empty() {
-        return Err("desktop_ocr.capture_failed".into());
     }
     Ok(captured)
 }
@@ -913,15 +967,24 @@ pub async fn capture_and_select(
     let Some((screen_index, region)) = selection else {
         return Ok(None);
     };
-    let screen = captures
-        .get(screen_index)
+    let CapturedScreen {
+        cg_image,
+        pixel_width,
+        pixel_height,
+        ..
+    } = captures
+        .into_iter()
+        .nth(screen_index)
         .ok_or_else(|| "desktop_ocr.capture_failed".to_string())?;
-    let pixels = region.crop(screen.pixel_width, screen.pixel_height, &screen.rgba)?;
-    Ok(Some(Image {
-        width: region.width,
-        height: region.height,
-        pixels,
-    }))
+    let image = tauri::async_runtime::spawn_blocking(move || {
+        crop_cg_image_to_rgba(&cg_image, pixel_width, pixel_height, region)
+    })
+    .await
+    .map_err(|_| "desktop_ocr.capture_failed".to_string())??;
+    if cancelled.load(Ordering::Acquire) {
+        return Ok(None);
+    }
+    Ok(Some(image))
 }
 
 #[cfg(test)]
@@ -956,6 +1019,24 @@ mod tests {
             appkit_point_to_pixel((10.0, 10.0), (0.0, 900.0), (2880, 1800)),
             (0, 0)
         );
+    }
+
+    #[test]
+    fn appkit_drag_maps_to_valid_top_left_crop_bounds() {
+        let pixel_size = (2880, 1800);
+        let start = appkit_point_to_pixel((100.0, 700.0), (1440.0, 900.0), pixel_size);
+        let end = appkit_point_to_pixel((500.0, 400.0), (1440.0, 900.0), pixel_size);
+        let region = Region::from_drag(start, end, pixel_size.0, pixel_size.1).unwrap();
+        assert_eq!(
+            region,
+            Region {
+                left: 200,
+                top: 400,
+                width: 800,
+                height: 600,
+            }
+        );
+        assert!(region.validate_bounds(pixel_size.0, pixel_size.1).is_ok());
     }
 
     #[test]

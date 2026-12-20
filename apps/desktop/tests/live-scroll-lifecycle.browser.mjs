@@ -33,6 +33,7 @@ async function checkLiveScroll(width, height) {
       import { previewChatboxLocally } from './src/chatbox/chatbox';
       import { useChatboxWorkspace } from './src/chatbox/useChatboxWorkspace';
       import { useConversationWorkspace } from './src/conversations/useConversationWorkspace';
+      import { publishSubtitleItems } from './src/subtitles/subtitle-store';
       import './src/styles.css';
       import './src/styles/app-shell.css';
 
@@ -58,18 +59,27 @@ async function checkLiveScroll(width, height) {
         const [openedId, setOpenedId] = useState('current');
         const chatbox = useChatboxWorkspace(settings);
         editDraft = changes => flushSync(() => chatbox.setDraft({ ...chatbox.draft, ...changes }));
-        const [rowsByConversation, setRowsByConversation] = useState(() => ({
-          current: Array.from({ length: 30 }, (_, i) => subtitle(30 - i, 'current')),
-          past: Array.from({ length: 30 }, (_, i) => subtitle(1030 - i, 'past')),
-        }));
+        const [rowsByConversation, setRowsByConversation] = useState(() => {
+          const initial = {
+            current: Array.from({ length: 30 }, (_, i) => subtitle(30 - i, 'current')),
+            past: Array.from({ length: 30 }, (_, i) => subtitle(1030 - i, 'past')),
+          };
+          publishSubtitleItems(initial.current);
+          return initial;
+        });
         showDesktop = value => flushSync(() => setShown(value));
-        appendSubtitle = () => flushSync(() => setRowsByConversation(current => ({
-          ...current,
-          current: [subtitle(current.current.length + 1, 'current'), ...current.current],
-        })));
-        const openConversation = useCallback(async id => setOpenedId(id ?? 'current'), []);
+        appendSubtitle = () => flushSync(() => setRowsByConversation(current => {
+          const nextCurrent = [subtitle(current.current.length + 1, 'current'), ...current.current];
+          if (openedId === 'current') publishSubtitleItems(nextCurrent);
+          return { ...current, current: nextCurrent };
+        }));
+        const openConversation = useCallback(async id => {
+          const nextId = id ?? 'current';
+          publishSubtitleItems(rowsByConversation[nextId] ?? []);
+          setOpenedId(nextId);
+        }, [rowsByConversation]);
         const conversations = useConversationWorkspace({ coreReady: true, page: 'live',
-          openedConversationId: openedId, subtitles: rowsByConversation[openedId] ?? [], conversationCatalogEvent: null,
+          openedConversationId: openedId, conversationCatalogEvent: null,
           openConversation, openConversationAt: noop, hasOlderSubtitles: false,
           reportError, clearErrorFrom: noop });
         selectConversation = id => conversations.selectConversation(id);

@@ -4,7 +4,26 @@ use super::Database;
 use crate::error::AppResult;
 
 const DELETE_BATCH_SIZE: u64 = 100;
+const MAX_DELETE_BATCH_SIZE: u64 = 2_000;
+const DBSTAT_RECHECK_BATCH_STRIDE: u64 = 8;
 const DBSTAT_RECHECK_MIN_BYTES: u64 = 32 * 1024;
+
+pub(super) fn adaptive_delete_batch_size(
+    estimated_bytes: u64,
+    max_bytes: u64,
+    remaining_rows: u64,
+) -> u64 {
+    let max_deletable = remaining_rows.saturating_sub(1);
+    if max_deletable == 0 {
+        return 0;
+    }
+    let excess_bytes = estimated_bytes.saturating_sub(max_bytes);
+    let avg_bytes_per_row = (estimated_bytes / remaining_rows).max(1);
+    let target_rows = excess_bytes.div_ceil(avg_bytes_per_row);
+    target_rows
+        .clamp(DELETE_BATCH_SIZE, MAX_DELETE_BATCH_SIZE)
+        .min(max_deletable)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct DatabaseStorageStats {
@@ -82,61 +101,123 @@ impl Database {
     }
 
     pub(super) fn trim_subtitle_history_to_size(&self) -> AppResult<bool> {
+        let Some(mut estimated_bytes) = self.subtitle_history_bytes_if_over_limit()? else {
+            return Ok(false);
+        };
+
+        let mut remaining_rows = self.count_subtitles()?;
+        if remaining_rows <= 1 {
+            return Ok(false);
+        }
+
+        let page_size = self.pragma_u64("page_size")?;
         let mut catalog_changed = false;
-        while self.subtitle_history_over_limit()? {
-            let transaction = self.conn.unchecked_transaction()?;
-            let subtitle_count =
-                transaction.query_row("SELECT COUNT(*) FROM subtitles", [], |row| {
-                    row.get::<_, u64>(0)
-                })?;
-            if subtitle_count <= 1 {
+        let mut batches_since_recheck: u64 = 0;
+
+        while remaining_rows > 1 {
+            let delete_count = adaptive_delete_batch_size(
+                estimated_bytes,
+                self.subtitle_history_max_bytes,
+                remaining_rows,
+            );
+            if delete_count == 0 {
                 break;
             }
-            let delete_count = DELETE_BATCH_SIZE.min(subtitle_count - 1);
+
+            let used_pages_before = self.used_page_count()?;
+            let transaction = self.conn.unchecked_transaction()?;
             let deleted = transaction.execute(
                 "DELETE FROM subtitles
                  WHERE id IN (SELECT id FROM subtitles ORDER BY id ASC LIMIT ?)",
                 [delete_count],
-            )?;
+            )? as u64;
             if deleted == 0 {
                 break;
             }
             super::conversations::cleanup_empty_ended(&transaction)?;
             transaction.commit()?;
+
             self.cached_subtitle_bytes.set(None);
             self.pending_subtitle_bytes.set(0);
             self.invalidate_exact_subtitle_bytes();
             self.history_trimmed.set(true);
             catalog_changed = true;
+            remaining_rows = remaining_rows.saturating_sub(deleted);
+            batches_since_recheck = batches_since_recheck.saturating_add(1);
+
+            let used_pages_after = self.used_page_count()?;
+            let freed_bytes = used_pages_before
+                .saturating_sub(used_pages_after)
+                .saturating_mul(page_size);
+            estimated_bytes = estimated_bytes.saturating_sub(freed_bytes);
+
+            if remaining_rows <= 1 {
+                break;
+            }
+
+            if estimated_bytes <= self.subtitle_history_max_bytes
+                || batches_since_recheck >= DBSTAT_RECHECK_BATCH_STRIDE
+            {
+                let actual = self.subtitle_history_bytes()?;
+                self.cached_subtitle_bytes.set(Some(actual));
+                self.pending_subtitle_bytes.set(0);
+                if actual <= self.subtitle_history_max_bytes {
+                    return Ok(catalog_changed);
+                }
+                estimated_bytes = actual;
+                batches_since_recheck = 0;
+            }
         }
+
+        if catalog_changed && self.cached_subtitle_bytes.get().is_none() {
+            let actual = self.subtitle_history_bytes()?;
+            self.cached_subtitle_bytes.set(Some(actual));
+            self.pending_subtitle_bytes.set(0);
+        }
+
         Ok(catalog_changed)
     }
 
-    fn subtitle_history_over_limit(&self) -> AppResult<bool> {
+    fn subtitle_history_bytes_if_over_limit(&self) -> AppResult<Option<u64>> {
         // Subtitle pages are a subset of the used pages, so the cheap whole-file
         // check avoids walking subtitle B-trees on every insert.
         let page_size = self.pragma_u64("page_size")?;
-        let used_pages = self
-            .pragma_u64("page_count")?
-            .saturating_sub(self.pragma_u64("freelist_count")?);
-        let used_bytes = used_pages.saturating_mul(page_size);
+        let used_bytes = self.used_page_count()?.saturating_mul(page_size);
         if used_bytes <= self.subtitle_history_max_bytes {
             self.cached_subtitle_bytes.set(Some(used_bytes));
             self.pending_subtitle_bytes.set(0);
-            return Ok(false);
+            return Ok(None);
         }
         if let Some(cached) = self.cached_subtitle_bytes.get() {
             let estimate = cached.saturating_add(self.pending_subtitle_bytes.get());
             if estimate <= self.subtitle_history_max_bytes {
                 self.cached_subtitle_bytes.set(Some(estimate));
                 self.pending_subtitle_bytes.set(0);
-                return Ok(false);
+                return Ok(None);
             }
         }
         let actual = self.exact_subtitle_history_bytes()?;
         self.cached_subtitle_bytes.set(Some(actual));
         self.pending_subtitle_bytes.set(0);
-        Ok(actual > self.subtitle_history_max_bytes)
+        Ok((actual > self.subtitle_history_max_bytes).then_some(actual))
+    }
+
+    fn count_subtitles(&self) -> AppResult<u64> {
+        #[cfg(test)]
+        self.trim_count_query_count
+            .set(self.trim_count_query_count.get() + 1);
+        let count = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM subtitles", [], |row| {
+                row.get::<_, u64>(0)
+            })?;
+        Ok(count)
+    }
+
+    fn used_page_count(&self) -> AppResult<u64> {
+        Ok(self
+            .pragma_u64("page_count")?
+            .saturating_sub(self.pragma_u64("freelist_count")?))
     }
 
     fn exact_subtitle_history_bytes(&self) -> AppResult<u64> {
@@ -165,7 +246,11 @@ impl Database {
     /// dictionaries and learning data that share the database file.
     fn subtitle_history_bytes(&self) -> AppResult<u64> {
         #[cfg(test)]
-        self.exact_subtitle_bytes_cache.record_dbstat_scan();
+        {
+            self.exact_subtitle_bytes_cache.record_dbstat_scan();
+            self.dbstat_query_count
+                .set(self.dbstat_query_count.get() + 1);
+        }
         let value = self.conn.query_row(
             "SELECT COALESCE(SUM(d.pgsize), 0)
              FROM sqlite_schema AS m CROSS JOIN dbstat AS d
@@ -181,5 +266,21 @@ impl Database {
             .conn
             .query_row(&format!("PRAGMA {name}"), [], |row| row.get::<_, i64>(0))?;
         Ok(value.max(0) as u64)
+    }
+
+    #[cfg(test)]
+    pub(super) fn reset_storage_query_counts(&self) {
+        self.dbstat_query_count.set(0);
+        self.trim_count_query_count.set(0);
+    }
+
+    #[cfg(test)]
+    pub(super) fn dbstat_query_count(&self) -> u64 {
+        self.dbstat_query_count.get()
+    }
+
+    #[cfg(test)]
+    pub(super) fn trim_count_query_count(&self) -> u64 {
+        self.trim_count_query_count.get()
     }
 }

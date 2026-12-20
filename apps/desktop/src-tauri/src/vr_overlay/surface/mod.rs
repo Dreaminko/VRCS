@@ -38,12 +38,29 @@ pub(crate) mod frame {
 
 #[cfg(linux_vr)]
 pub(crate) mod frame {
+    #[cfg(target_arch = "x86_64")]
+    use std::cell::RefCell;
+
+    #[cfg(target_arch = "x86_64")]
+    use crate::vr_overlay::gpu_ui::draw::DrawList;
     use crate::vr_overlay::renderer::Texture;
 
     pub struct Capture;
 
-    pub(crate) struct Captured {
-        pub texture: Texture,
+    pub(crate) enum Captured {
+        Cpu(Texture),
+        #[cfg(target_arch = "x86_64")]
+        Gpu(RefCell<Option<DrawList>>),
+    }
+
+    impl Captured {
+        pub(crate) fn cpu_texture(&self) -> Result<&Texture, String> {
+            match self {
+                Self::Cpu(texture) => Ok(texture),
+                #[cfg(target_arch = "x86_64")]
+                Self::Gpu(_) => Err("Expected CPU texture for OpenVR overlay upload".into()),
+            }
+        }
     }
 
     impl Capture {
@@ -631,7 +648,7 @@ impl SurfaceRenderer {
         };
 
         #[cfg(all(linux_vr, target_arch = "x86_64"))]
-        let (key, captured) = {
+        let (key, draw) = {
             let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&hub.0);
             let inner = &mut *inner;
             let locale = &inner.locale;
@@ -660,17 +677,34 @@ impl SurfaceRenderer {
             entry.layout = Some(Arc::new(layout));
             entry.dirty = false;
 
-            let captured = VULKAN_PAINTER.with(|cell| {
-                let mut slot = cell.borrow_mut();
-                if slot.is_none() {
-                    *slot = Some(crate::vr_overlay::gpu_ui::painter_vulkan::VulkanPainter::new()?);
-                }
-                let painter = slot.as_mut().expect("vulkan painter");
-                let texture = painter.render_rgba(&engine.text.atlas, &draw)?;
-                Ok::<_, String>(frame::Captured { texture })
-            })?;
+            if backend.uses_shared_vulkan_painter() {
+                backend.sync_vulkan_atlases(&engine.text.atlas);
+            } else {
+                VULKAN_PAINTER.with(|cell| {
+                    let mut slot = cell.borrow_mut();
+                    if slot.is_none() {
+                        *slot =
+                            Some(crate::vr_overlay::gpu_ui::painter_vulkan::VulkanPainter::new()?);
+                    }
+                    let painter = slot.as_mut().expect("vulkan painter");
+                    painter.sync_atlases(&engine.text.atlas);
+                    Ok::<_, String>(())
+                })?;
+            }
 
-            (key, captured)
+            (key, draw)
+        };
+
+        #[cfg(all(linux_vr, target_arch = "x86_64"))]
+        let captured = if backend.uses_shared_vulkan_painter() {
+            frame::Captured::Gpu(RefCell::new(Some(draw)))
+        } else {
+            VULKAN_PAINTER.with(|cell| {
+                let mut slot = cell.borrow_mut();
+                let painter = slot.as_mut().expect("vulkan painter");
+                let texture = painter.render_rgba_synced(&draw)?;
+                Ok::<_, String>(frame::Captured::Cpu(texture))
+            })?
         };
 
         backend.upload_surface(kind, &captured, Rc::clone(&capture))?;

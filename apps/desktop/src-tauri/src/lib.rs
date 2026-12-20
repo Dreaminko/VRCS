@@ -6,6 +6,7 @@ mod desktop_ocr;
 mod desktop_vision;
 mod diagnostics;
 mod memory_compression;
+mod native_menu;
 pub mod platform_capabilities;
 mod player_audio_elevation;
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
@@ -20,7 +21,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::menu::{Menu, MenuItem};
 #[cfg(target_os = "macos")]
 use tauri::tray::TrayIconBuilder;
 #[cfg(not(target_os = "macos"))]
@@ -101,8 +101,6 @@ impl CoreRuntime {
 }
 
 struct NativeUiState {
-    show_item: Mutex<Option<MenuItem<tauri::Wry>>>,
-    quit_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     tray_available: AtomicBool,
     compact_topmost: AtomicBool,
 }
@@ -478,31 +476,6 @@ fn launch_core(app: &tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-fn update_native_labels(
-    show: String,
-    quit: String,
-    native_ui: State<'_, NativeUiState>,
-) -> Result<(), String> {
-    if let Some(item) = native_ui
-        .show_item
-        .lock()
-        .map_err(|error| error.to_string())?
-        .as_ref()
-    {
-        item.set_text(show).map_err(|error| error.to_string())?;
-    }
-    if let Some(item) = native_ui
-        .quit_item
-        .lock()
-        .map_err(|error| error.to_string())?
-        .as_ref()
-    {
-        item.set_text(quit).map_err(|error| error.to_string())?;
-    }
-    Ok(())
-}
-
 #[cfg(windows)]
 fn apply_native_topmost(window: &tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -809,43 +782,6 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
-    use tauri::menu::{MenuBuilder, SubmenuBuilder};
-
-    let app_submenu = SubmenuBuilder::new(app, "VRCS")
-        .about(None)
-        .separator()
-        .services()
-        .separator()
-        .hide()
-        .hide_others()
-        .show_all()
-        .separator()
-        .quit()
-        .build()?;
-    let edit_submenu = SubmenuBuilder::new(app, "Edit")
-        .undo()
-        .redo()
-        .separator()
-        .cut()
-        .copy()
-        .paste()
-        .select_all()
-        .build()?;
-    let window_submenu = SubmenuBuilder::new(app, "Window")
-        .minimize()
-        .maximize()
-        .separator()
-        .close_window()
-        .build()?;
-    let menu = MenuBuilder::new(app)
-        .items(&[&app_submenu, &edit_submenu, &window_submenu])
-        .build()?;
-    app.set_menu(menu)?;
-    Ok(())
-}
-
 #[cfg(target_os = "linux")]
 async fn tray_host_registered() -> bool {
     let check = async {
@@ -1027,11 +963,16 @@ pub fn run() {
         ))
         .manage(memory_compression::MemoryCompressionState::default())
         .manage(desktop_capture::ShortcutRecording::default())
+        .manage(native_menu::NativeMenuManager::default())
         .manage(NativeUiState {
-            show_item: Mutex::new(None),
-            quit_item: Mutex::new(None),
             compact_topmost: AtomicBool::new(false),
             tray_available: AtomicBool::new(false),
+        })
+        .on_menu_event(|app, event| {
+            #[cfg(target_os = "macos")]
+            native_menu::handle_app_menu_event(app, event.id().as_ref());
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
         })
         .invoke_handler(tauri::generate_handler![
             core_connection,
@@ -1056,7 +997,8 @@ pub fn run() {
             app_updates::check_for_update,
             app_updates::set_receive_nightly_updates,
             app_updates::download_and_install_update,
-            update_native_labels,
+            native_menu::update_native_labels,
+            native_menu::update_native_menu_state,
             set_compact_window_topmost,
             compact_lock::configure_compact_lock,
             compact_lock::set_compact_lock,
@@ -1113,31 +1055,20 @@ pub fn run() {
             );
             app_updates::register_plugin(app)?;
             #[cfg(target_os = "macos")]
-            install_macos_menu(app)?;
+            native_menu::install_macos_menu(app.handle())?;
             // Preference writers save explicitly so a failed Nightly save can roll back.
             app.store_builder("preferences.json")
                 .disable_auto_save()
                 .build()?;
 
-            let show_item = MenuItem::with_id(app, "show", "Show VRCS", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit VRCS", true, None::<&str>)?;
-            let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+            let tray_menu = native_menu::build_tray_menu(app.handle())?;
+            #[cfg(not(target_os = "linux"))]
             let native_ui = app.state::<NativeUiState>();
-            *native_ui
-                .show_item
-                .lock()
-                .expect("native UI state lock poisoned") = Some(show_item.clone());
-            *native_ui
-                .quit_item
-                .lock()
-                .expect("native UI state lock poisoned") = Some(quit_item.clone());
             let mut tray = TrayIconBuilder::new()
                 .tooltip("VRCS")
                 .menu(&tray_menu)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "show" => show_main_window(app),
-                    "quit" => app.exit(0),
-                    _ => {}
+                .on_menu_event(|app, event| {
+                    native_menu::handle_tray_menu_event(app, event.id().as_ref());
                 });
             #[cfg(target_os = "macos")]
             {

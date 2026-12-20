@@ -2123,6 +2123,477 @@ fn version_16_adds_summary_columns_and_conversation_preview_aggregates_players_a
     assert_eq!(catalog.conversations[0].summary_generation_status, "idle");
 }
 
+#[test]
+fn conversation_preview_handles_languages_caps_and_malformed_speaker_json() {
+    let (_path, db) = open_temp_db("preview-edge-cases");
+    assert!(db.conversation_preview("missing-conv").unwrap().is_none());
+
+    let first = db
+        .add_subtitle(&Subtitle {
+            id: None,
+            conversation_id: None,
+            text: "First line".into(),
+            language: Some("en".into()),
+            started_at: None,
+            ended_at: None,
+            source: "speaker".into(),
+            created_at: "2026-12-10T10:00:00Z".into(),
+            speaker: None,
+            translations: Vec::new(),
+        })
+        .unwrap();
+    let conv_id = first.conversation_id.clone().unwrap();
+
+    // Drop the expression index on json_extract(speaker, '$.id') so the test can insert
+    // malformed speaker JSON rows (e.g., legacy or corrupted rows) and verify graceful fallback.
+    db.conn
+        .execute_batch("DROP INDEX IF EXISTS idx_subtitles_speaker_id; BEGIN IMMEDIATE;")
+        .unwrap();
+    {
+        let mut insert = db
+            .conn
+            .prepare(
+                "INSERT INTO subtitles (conversation_id, text, speaker, language, source, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )
+            .unwrap();
+
+        // World row with non-empty language must NOT appear in preview.languages.
+        insert
+            .execute(params![
+                &conv_id,
+                "World With Lang",
+                Option::<&str>::None,
+                Some("world-only-lang"),
+                "world",
+                "2026-12-10T10:00:01Z"
+            ])
+            .unwrap();
+
+        // Malformed speaker JSON, non-object JSON, and null speaker all map to unidentified.
+        insert
+            .execute(params![
+                &conv_id,
+                "Broken json",
+                Some("{not valid json"),
+                Some("   "),
+                "speaker",
+                "2026-12-10T10:00:02Z"
+            ])
+            .unwrap();
+        insert
+            .execute(params![
+                &conv_id,
+                "Array json",
+                Some("[1, 2, 3]"),
+                Some(""),
+                "vrchat_chatbox",
+                "2026-12-10T10:00:03Z"
+            ])
+            .unwrap();
+        // Partial speaker JSON with only `id` (missing `index`, `display_name`, `user_id`).
+        insert
+            .execute(params![
+                &conv_id,
+                "Id only",
+                Some(r#"{"id":"track-only-id"}"#),
+                Some(" ja "),
+                "speaker",
+                "2026-12-10T10:00:04Z"
+            ])
+            .unwrap();
+        // Partial speaker JSON with `display_name` only (missing `id` and `index`).
+        insert
+            .execute(params![
+                &conv_id,
+                "Partial named",
+                Some(r#"{"display_name":"Partial Bob"}"#),
+                Some("ja"),
+                "speaker",
+                "2026-12-10T10:00:05Z"
+            ])
+            .unwrap();
+        // Speaker JSON with non-string `id` should still extract `display_name` cleanly.
+        insert
+            .execute(params![
+                &conv_id,
+                "Typed id named",
+                Some(r#"{"id":42,"display_name":"Partial Bob"}"#),
+                Some("ja"),
+                "vrchat_chatbox",
+                "2026-12-10T10:00:05.5Z"
+            ])
+            .unwrap();
+        // Malformed speaker JSON on microphone/chatbox/world should be ignored cleanly.
+        insert
+            .execute(params![
+                &conv_id,
+                "Mic line",
+                Some("{ignored"),
+                Some("ko"),
+                "microphone",
+                "2026-12-10T10:00:06Z"
+            ])
+            .unwrap();
+        insert
+            .execute(params![
+                &conv_id,
+                "Chatbox line",
+                Some("{ignored"),
+                Some("fr"),
+                "chatbox",
+                "2026-12-10T10:00:07Z"
+            ])
+            .unwrap();
+
+        // Add more distinct languages to exceed the 10-language cap (we already have:
+        // "en", " ja ", "ja", "ko", "fr" = 5).
+        for idx in 0..8 {
+            let lang = format!("lang-{idx:02}");
+            insert
+                .execute(params![
+                    &conv_id,
+                    format!("Lang line {idx}"),
+                    Option::<&str>::None,
+                    Some(lang),
+                    "microphone",
+                    format!("2026-12-10T10:01:{idx:02}Z")
+                ])
+                .unwrap();
+        }
+
+        // Add 105 distinct worlds (plus duplicates and blank world text) to exceed the 100-world cap.
+        // Note: "World With Lang" was already added above, so we have 106 unique valid worlds total.
+        insert
+            .execute(params![
+                &conv_id,
+                "   ",
+                Option::<&str>::None,
+                Option::<&str>::None,
+                "world",
+                "2026-12-10T10:02:00Z"
+            ])
+            .unwrap();
+        for idx in 1..=105 {
+            let world_name = format!("World {idx:03}");
+            insert
+                .execute(params![
+                    &conv_id,
+                    &world_name,
+                    Option::<&str>::None,
+                    Some("ignored-world-lang"),
+                    "world",
+                    format!("2026-12-10T10:03:{:02}Z", idx % 60)
+                ])
+                .unwrap();
+            // Duplicate immediately to verify deduplication before cap.
+            if idx <= 5 {
+                insert
+                    .execute(params![
+                        &conv_id,
+                        format!("  {world_name}  "),
+                        Option::<&str>::None,
+                        Option::<&str>::None,
+                        "world",
+                        format!("2026-12-10T10:04:{:02}Z", idx % 60)
+                    ])
+                    .unwrap();
+            }
+        }
+    }
+    db.conn.execute_batch("COMMIT;").unwrap();
+
+    let preview = db.conversation_preview(&conv_id).unwrap().unwrap();
+    assert_eq!(preview.total_player_count, 1);
+    assert_eq!(
+        preview.players[0].display_name.as_deref(),
+        Some("Partial Bob")
+    );
+    assert_eq!(preview.players[0].subtitle_count, 2);
+    assert_eq!(
+        preview.players[0].sources,
+        vec!["speaker", "vrchat_chatbox"]
+    );
+    // Two distinct unidentified buckets: "other:unidentified" and "track-only-id".
+    assert_eq!(preview.unidentified_speaker_count, 2);
+    // 2 initial mic/chatbox + 8 language mic rows = 10.
+    assert_eq!(preview.self_subtitle_count, 10);
+
+    // Languages: capped at 10, excludes "world-only-lang"/"ignored-world-lang" and blanks,
+    // preserves raw untrimmed " ja ".
+    assert_eq!(preview.languages.len(), 10);
+    assert!(!preview.languages.iter().any(|l| l.contains("world")));
+    assert!(!preview.languages.iter().any(|l| l.trim().is_empty()));
+    assert!(preview.languages.contains(&"en".to_owned()));
+    assert!(preview.languages.contains(&" ja ".to_owned()));
+    assert!(preview.languages.contains(&"ja".to_owned()));
+    assert!(preview.languages.contains(&"ko".to_owned()));
+    assert!(preview.languages.contains(&"fr".to_owned()));
+
+    // Worlds: capped at 100 in first-seen id ASC order, deduplicated after sanitization.
+    assert_eq!(preview.worlds.len(), 100);
+    assert_eq!(preview.worlds[0], "World With Lang");
+    assert_eq!(preview.worlds[1], "World 001");
+    assert_eq!(preview.worlds[99], "World 099");
+}
+
+#[test]
+fn conversation_preview_large_conversation_parity_and_latency() {
+    let (_path, db) = open_temp_db("preview-large-latency");
+    let first = db
+        .add_subtitle(&Subtitle {
+            id: None,
+            conversation_id: None,
+            text: "Seed line".into(),
+            language: Some("en".into()),
+            started_at: None,
+            ended_at: None,
+            source: "microphone".into(),
+            created_at: "2026-12-10T10:00:00Z".into(),
+            speaker: None,
+            translations: Vec::new(),
+        })
+        .unwrap();
+    let conv_id = first.conversation_id.clone().unwrap();
+
+    let total_rows = 6_000usize;
+    db.conn.execute_batch("BEGIN IMMEDIATE;").unwrap();
+    {
+        let mut insert = db
+            .conn
+            .prepare(
+                "INSERT INTO subtitles (conversation_id, text, speaker, language, source, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )
+            .unwrap();
+        for i in 0..total_rows {
+            let ts = format!(
+                "2026-12-10T{:02}:{:02}:{:02}Z",
+                10 + (i / 3600),
+                (i / 60) % 60,
+                i % 60
+            );
+            match i % 10 {
+                0 => {
+                    insert
+                        .execute(params![
+                            &conv_id,
+                            format!("World {:02}", i % 15),
+                            Option::<&str>::None,
+                            Some("world-lang-ignored"),
+                            "world",
+                            &ts
+                        ])
+                        .unwrap();
+                }
+                1 | 2 => {
+                    insert
+                        .execute(params![
+                            &conv_id,
+                            format!("Self line {i}"),
+                            Option::<&str>::None,
+                            Some(if i % 2 == 0 { "en" } else { "ja" }),
+                            if i % 10 == 1 { "microphone" } else { "chatbox" },
+                            &ts
+                        ])
+                        .unwrap();
+                }
+                3 => {
+                    insert
+                        .execute(params![
+                            &conv_id,
+                            format!("Anon line {i}"),
+                            Some(r#"{"id":"anon-track","index":9}"#),
+                            Some("zh"),
+                            "speaker",
+                            &ts
+                        ])
+                        .unwrap();
+                }
+                _ => {
+                    let player_idx = i % 25;
+                    let speaker_json = format!(
+                        r#"{{"id":"track-{player_idx}","index":{player_idx},"display_name":"Player {player_idx:02}","user_id":"usr_{player_idx:08}-1111-4111-8111-111111111111"}}"#
+                    );
+                    let source = if i % 10 == 4 {
+                        "vrchat_chatbox"
+                    } else {
+                        "speaker"
+                    };
+                    let lang = match i % 4 {
+                        0 => "en",
+                        1 => "ja",
+                        2 => "ko",
+                        _ => "es",
+                    };
+                    insert
+                        .execute(params![
+                            &conv_id,
+                            format!("Spoken line {i}"),
+                            Some(speaker_json),
+                            Some(lang),
+                            source,
+                            &ts
+                        ])
+                        .unwrap();
+                }
+            }
+        }
+    }
+    db.conn.execute_batch("COMMIT;").unwrap();
+
+    // Reference baseline implementation mirroring the previous 5-query / 3-scan path
+    // to verify exact parity and measure before-vs-after latency on the same dataset.
+    let run_baseline_three_scans = || -> (u64, u64, u64, Vec<String>, Vec<String>) {
+        use std::collections::{HashMap, HashSet};
+        let mut by_user_id: HashMap<String, u64> = HashMap::new();
+        let mut unidentified: HashSet<String> = HashSet::new();
+        let mut self_count = 0u64;
+        {
+            let mut stmt = db
+                .conn
+                .prepare_cached(
+                    "SELECT source,
+                            CASE WHEN json_valid(speaker) THEN json_extract(speaker, '$.id') END,
+                            CASE WHEN json_valid(speaker) THEN json_extract(speaker, '$.display_name') END,
+                            CASE WHEN json_valid(speaker) THEN json_extract(speaker, '$.user_id') END,
+                            created_at
+                     FROM subtitles
+                     WHERE conversation_id = ?1
+                     ORDER BY id ASC",
+                )
+                .unwrap();
+            let mut rows = stmt.query([&conv_id]).unwrap();
+            while let Some(row) = rows.next().unwrap() {
+                let source = row.get::<_, String>(0).unwrap();
+                if matches!(source.as_str(), "microphone" | "chatbox") {
+                    self_count += 1;
+                    continue;
+                }
+                if !matches!(source.as_str(), "speaker" | "vrchat_chatbox") {
+                    continue;
+                }
+                let speaker_id = row
+                    .get::<_, Option<String>>(1)
+                    .unwrap()
+                    .map(|v| v.trim().to_owned())
+                    .filter(|v| !v.is_empty());
+                let display_name = row
+                    .get::<_, Option<String>>(2)
+                    .unwrap()
+                    .as_deref()
+                    .and_then(crate::room_context::sanitize_display_name);
+                let user_id = row
+                    .get::<_, Option<String>>(3)
+                    .unwrap()
+                    .map(|v| v.trim().to_owned())
+                    .filter(|v| crate::models::is_vrchat_user_id(v));
+                let _created_at = row.get::<_, String>(4).unwrap();
+                if display_name.is_none() && user_id.is_none() {
+                    unidentified.insert(speaker_id.unwrap_or_else(|| "other:unidentified".into()));
+                    continue;
+                }
+                if let Some(uid) = user_id {
+                    *by_user_id.entry(uid).or_default() += 1;
+                }
+            }
+        }
+        let mut worlds = Vec::new();
+        let mut seen_worlds = HashSet::new();
+        {
+            let mut stmt = db
+                .conn
+                .prepare_cached(
+                    "SELECT text FROM subtitles
+                     WHERE conversation_id = ?1 AND source = 'world'
+                     ORDER BY id ASC",
+                )
+                .unwrap();
+            let mut rows = stmt.query([&conv_id]).unwrap();
+            while let Some(row) = rows.next().unwrap() {
+                let raw = row.get::<_, String>(0).unwrap();
+                if let Some(world) = crate::room_context::sanitize_world_name(&raw)
+                    && seen_worlds.insert(world.clone())
+                {
+                    worlds.push(world);
+                    if worlds.len() >= 100 {
+                        break;
+                    }
+                }
+            }
+        }
+        let languages = {
+            let mut stmt = db
+                .conn
+                .prepare_cached(
+                    "SELECT DISTINCT language FROM subtitles
+                     WHERE conversation_id = ?1 AND source <> 'world'
+                       AND language IS NOT NULL AND trim(language) <> ''
+                     LIMIT 10",
+                )
+                .unwrap();
+            stmt.query_map([&conv_id], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+        (
+            by_user_id.len() as u64,
+            unidentified.len() as u64,
+            self_count,
+            worlds,
+            languages,
+        )
+    };
+
+    // Warm up prepared statements once, then measure before vs after over 10 runs.
+    let baseline = run_baseline_three_scans();
+    let preview = db.conversation_preview(&conv_id).unwrap().unwrap();
+    let iterations = 10u32;
+
+    let baseline_start = std::time::Instant::now();
+    for _ in 0..iterations {
+        let _ = run_baseline_three_scans();
+    }
+    let baseline_avg_ms = baseline_start.elapsed().as_secs_f64() * 1000.0 / f64::from(iterations);
+
+    let optimized_start = std::time::Instant::now();
+    for _ in 0..iterations {
+        let _ = db.conversation_preview(&conv_id).unwrap().unwrap();
+    }
+    let optimized_avg_ms = optimized_start.elapsed().as_secs_f64() * 1000.0 / f64::from(iterations);
+
+    eprintln!(
+        "conversation_preview ({} rows): baseline(3-scan) avg {:.2} ms vs consolidated(1-scan) avg {:.2} ms ({:.2}x)",
+        total_rows + 1,
+        baseline_avg_ms,
+        optimized_avg_ms,
+        baseline_avg_ms / optimized_avg_ms.max(0.001)
+    );
+
+    assert_eq!(preview.total_player_count, baseline.0);
+    assert_eq!(preview.unidentified_speaker_count, baseline.1);
+    assert_eq!(preview.self_subtitle_count, baseline.2);
+    assert_eq!(preview.worlds, baseline.3);
+    let mut actual_langs = preview.languages.clone();
+    let mut baseline_langs = baseline.4;
+    actual_langs.sort();
+    baseline_langs.sort();
+    assert_eq!(actual_langs, baseline_langs);
+
+    assert_eq!(preview.total_player_count, 25);
+    assert_eq!(preview.unidentified_speaker_count, 1);
+    // 1 seed microphone + 1200 (i % 10 in {1, 2}) = 1201
+    assert_eq!(preview.self_subtitle_count, 1201);
+    assert_eq!(preview.worlds.len(), 3); // i % 10 == 0 => i % 15 in {0, 10, 5}
+    assert_eq!(preview.languages.len(), 5); // en, ja, zh, ko, es
+    assert!(!preview.languages.contains(&"world-lang-ignored".to_owned()));
+    assert_eq!(
+        preview.recent_excerpt.as_ref().map(|e| e.text.as_str()),
+        Some("Spoken line 5999")
+    );
+}
+
 fn active_conversation_id(catalog: &super::conversations::ConversationCatalog) -> String {
     catalog
         .conversations
@@ -3600,4 +4071,264 @@ fn benchmark_short_token_subtitle_search() {
             times_ms[0]
         );
     }
+}
+
+#[test]
+#[ignore = "repeatable 10k subtitle quota trim benchmark"]
+fn benchmark_subtitle_quota_trim_10k() {
+    use std::time::Instant;
+
+    let (_path, mut db) = open_temp_db("subtitle-trim-bench-10k");
+    let conv_id = db.conversation_catalog().unwrap().conversations[0]
+        .id
+        .clone();
+
+    let total_rows: usize = 10_000;
+    let tx = db.conn.unchecked_transaction().unwrap();
+    {
+        let mut insert_sub = tx
+            .prepare(
+                "INSERT INTO subtitles(conversation_id, text, language, source, created_at)
+                 VALUES (?1, ?2, ?3, 'speaker', ?4)",
+            )
+            .unwrap();
+        let mut insert_tr = tx
+            .prepare(
+                "INSERT INTO subtitle_translations(
+                    subtitle_id, text, source_language, target_language, provider, created_at
+                 ) VALUES (?1, ?2, ?3, ?4, 'local', ?5)",
+            )
+            .unwrap();
+
+        for i in 0..total_rows {
+            let text = format!(
+                "バーチャルマーケットに行きましょう、音楽が流れていて心地いい空間です #{}",
+                i
+            );
+            let tr_text = format!(
+                "Let us visit the virtual market together, the ambient music feels very relaxing #{}",
+                i
+            );
+            let ts = format!("2026-12-10T10:{:02}:{:02}Z", (i / 60) % 60, i % 60);
+            insert_sub
+                .execute(rusqlite::params![&conv_id, &text, "ja", &ts])
+                .unwrap();
+            let sub_id = tx.last_insert_rowid();
+            insert_tr
+                .execute(rusqlite::params![sub_id, &tr_text, "ja", "en", &ts])
+                .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+
+    let stats_before = db.storage_stats().unwrap();
+    let target_quota = stats_before.used_bytes / 2;
+    db.reset_storage_query_counts();
+
+    let trim_start = Instant::now();
+    let trimmed = db.set_subtitle_history_max_bytes(target_quota).unwrap();
+    let trim_elapsed = trim_start.elapsed();
+    let dbstat_calls = db.dbstat_query_count();
+    let count_calls = db.trim_count_query_count();
+
+    let stats_after = db.storage_stats().unwrap();
+    let remaining: u64 = db
+        .conn
+        .query_row("SELECT COUNT(*) FROM subtitles", [], |row| row.get(0))
+        .unwrap();
+
+    println!(
+        "trim 10k rows to half: trimmed={trimmed} elapsed={:?} dbstat_calls={dbstat_calls} count_calls={count_calls} used_before={} used_after={} target_quota={target_quota} remaining_rows={remaining}",
+        trim_elapsed, stats_before.used_bytes, stats_after.used_bytes
+    );
+
+    assert!(trimmed);
+    assert!(!stats_after.over_limit);
+}
+
+#[test]
+fn adaptive_delete_batch_size_respects_bounds_and_preserves_last_row() {
+    use super::storage::adaptive_delete_batch_size;
+
+    assert_eq!(adaptive_delete_batch_size(100_000, 10_000, 0), 0);
+    assert_eq!(adaptive_delete_batch_size(100_000, 10_000, 1), 0);
+    // Preserves at least one row when remaining_rows <= DELETE_BATCH_SIZE.
+    assert_eq!(adaptive_delete_batch_size(100_000, 10_000, 5), 4);
+    // Small excess is clamped up to DELETE_BATCH_SIZE (100).
+    assert_eq!(adaptive_delete_batch_size(5_010_000, 5_000_000, 5_000), 100);
+    // Middle range scales proportionally to byte excess.
+    assert_eq!(adaptive_delete_batch_size(5_500_000, 5_000_000, 5_500), 500);
+    // Large excess is clamped to MAX_DELETE_BATCH_SIZE (2_000).
+    assert_eq!(
+        adaptive_delete_batch_size(10_000_000, 5_000_000, 10_000),
+        2_000
+    );
+}
+
+#[test]
+fn large_quota_trim_bounds_dbstat_and_count_queries_and_preserves_invariants() {
+    let (_path, mut db) = open_temp_db("large-trim-bounded-dbstat");
+    let ended_conv_id = db.conversation_catalog().unwrap().conversations[0]
+        .id
+        .clone();
+
+    // Populate 1,000 rows in the first conversation, then start a new active conversation
+    // with another 2,000 rows so trimming to half removes the entire ended conversation.
+    let tx = db.conn.unchecked_transaction().unwrap();
+    {
+        let mut insert_sub = tx
+            .prepare(
+                "INSERT INTO subtitles(conversation_id, text, language, source, created_at)
+                 VALUES (?1, ?2, 'ja', 'speaker', ?3)",
+            )
+            .unwrap();
+        let mut insert_tr = tx
+            .prepare(
+                "INSERT INTO subtitle_translations(
+                    subtitle_id, text, source_language, target_language, provider, created_at
+                 ) VALUES (?1, ?2, 'ja', 'en', 'local', ?3)",
+            )
+            .unwrap();
+
+        for i in 0..1_000usize {
+            let text = format!("バーチャルマーケットに行きましょう、今日も元気です #{i}");
+            let tr = format!("Let us visit the virtual market together today #{i}");
+            let ts = format!("2026-12-10T09:{:02}:{:02}Z", (i / 60) % 60, i % 60);
+            insert_sub
+                .execute(rusqlite::params![&ended_conv_id, &text, &ts])
+                .unwrap();
+            let sub_id = tx.last_insert_rowid();
+            insert_tr
+                .execute(rusqlite::params![sub_id, &tr, &ts])
+                .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+
+    let active_conv_id = db
+        .create_conversation()
+        .unwrap()
+        .conversations
+        .into_iter()
+        .find(|conv| conv.active)
+        .unwrap()
+        .id;
+    let tx = db.conn.unchecked_transaction().unwrap();
+    {
+        let mut insert_sub = tx
+            .prepare(
+                "INSERT INTO subtitles(conversation_id, text, language, source, created_at)
+                 VALUES (?1, ?2, 'ja', 'speaker', ?3)",
+            )
+            .unwrap();
+        let mut insert_tr = tx
+            .prepare(
+                "INSERT INTO subtitle_translations(
+                    subtitle_id, text, source_language, target_language, provider, created_at
+                 ) VALUES (?1, ?2, 'ja', 'en', 'local', ?3)",
+            )
+            .unwrap();
+
+        for i in 1_000..3_000usize {
+            let text = format!("音楽が流れていて心地いい空間です、写真を撮りました #{i}");
+            let tr = format!("Ambient music feels relaxing here and we took photos #{i}");
+            let ts = format!("2026-12-10T10:{:02}:{:02}Z", (i / 60) % 60, i % 60);
+            insert_sub
+                .execute(rusqlite::params![&active_conv_id, &text, &ts])
+                .unwrap();
+            let sub_id = tx.last_insert_rowid();
+            insert_tr
+                .execute(rusqlite::params![sub_id, &tr, &ts])
+                .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+
+    let stats_before = db.storage_stats().unwrap();
+    let target_quota = stats_before.used_bytes / 2;
+    db.take_history_trimmed();
+    db.reset_storage_query_counts();
+
+    let trimmed = db.set_subtitle_history_max_bytes(target_quota).unwrap();
+    assert!(trimmed, "expected quota reduction to trim subtitle history");
+    assert!(
+        db.take_history_trimmed(),
+        "expected history_trimmed flag to be set after trimming"
+    );
+
+    let dbstat_calls = db.dbstat_query_count();
+    let count_calls = db.trim_count_query_count();
+    assert!(
+        dbstat_calls <= 6,
+        "expected bounded dbstat calls during 3k-row trim, got {dbstat_calls}"
+    );
+    assert_eq!(
+        count_calls, 1,
+        "expected SELECT COUNT(*) FROM subtitles to run at most once per trim, got {count_calls}"
+    );
+
+    // Final measured bytes must remain cached so the next small write does not trigger dbstat.
+    assert!(
+        db.cached_subtitle_bytes.get().is_some(),
+        "expected cached_subtitle_bytes to be retained after trim"
+    );
+    assert_eq!(db.pending_subtitle_bytes.get(), 0);
+
+    db.reset_storage_query_counts();
+    db.add_subtitle(&subtitle("small follow-up subtitle"))
+        .unwrap();
+    assert_eq!(
+        db.dbstat_query_count(),
+        0,
+        "expected next small write after trim to avoid an immediate dbstat cache miss"
+    );
+
+    let stats_after = db.storage_stats().unwrap();
+    assert!(
+        !stats_after.over_limit,
+        "expected storage_stats().over_limit to be false after trim ({} <= {})",
+        stats_after.used_bytes, stats_after.max_bytes
+    );
+
+    let orphaned_grams: i64 = db
+        .conn
+        .query_row(
+            "SELECT COUNT(*)
+             FROM subtitle_search_grams AS g
+             LEFT JOIN subtitles AS s ON s.id = g.subtitle_id
+             WHERE s.id IS NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        orphaned_grams, 0,
+        "expected zero orphaned subtitle_search_grams rows after trimming"
+    );
+
+    let catalog = db.conversation_catalog().unwrap();
+    assert!(
+        catalog
+            .conversations
+            .iter()
+            .all(|conv| conv.id != ended_conv_id),
+        "expected ended conversation emptied by trim to be removed"
+    );
+}
+
+#[test]
+fn single_row_retention_still_retains_cached_subtitle_bytes() {
+    let (_path, mut db) = open_temp_db("single-row-cache-retention");
+    for index in 0..4 {
+        let text = format!("line {index} {}", "x".repeat(16_000));
+        db.add_subtitle(&subtitle(&text)).unwrap();
+    }
+    db.reset_storage_query_counts();
+
+    let trimmed = db.set_subtitle_history_max_bytes(1).unwrap();
+    assert!(trimmed);
+    assert_eq!(db.subtitle_history(10).unwrap().len(), 1);
+    assert_eq!(db.trim_count_query_count(), 1);
+    assert!(db.cached_subtitle_bytes.get().is_some());
+    assert_eq!(db.pending_subtitle_bytes.get(), 0);
 }

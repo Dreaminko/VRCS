@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
-import type { ComponentProps, CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ComponentProps, CSSProperties, Dispatch, MutableRefObject, ReactNode, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, LoaderCircle } from "lucide-react";
 
@@ -19,6 +19,7 @@ import { useConversationTransition } from "../conversations/useConversationTrans
 import { useLiveConversationScroll } from "../conversations/useLiveConversationScroll";
 
 import type { SettingsCategory } from "../settings/settings-types";
+import type { SettingsNavigationTarget } from "./useNativeMenuBridge";
 import type { ApiSettingsTab } from "../settings/sections/ApiSettingsSection";
 import {
   errorRequiresApiProfileSettings,
@@ -31,6 +32,9 @@ import type { GlobalSearchOpenOptions, QuickActionId } from "../search/types";
 import { learningApi } from "../learning/api";
 import type { DictionaryEntry } from "../dictionary/types";
 import { LiveView, TopStatus } from "../subtitles/components/SubtitleViews";
+import { MAX_SUBTITLE_HISTORY_ITEMS } from "../subtitles/subtitle-stream";
+import { useSubtitleItems, useTranslatingSubtitleIds } from "../subtitles/subtitle-store";
+import type { Subtitle } from "../subtitles/types";
 import { RuntimeUpdateNotice } from "../updates/RuntimeUpdateNotice";
 import { UpdateNotice } from "../updates/UpdateNotice";
 import { SelectionToolOverlays } from "./SelectionToolOverlays";
@@ -90,9 +94,88 @@ function isSettingsHealthEqual(previous: Health | null, next: Health | null): bo
   return settingsHealthKey(previous) === settingsHealthKey(next);
 }
 
+const EMPTY_SUBTITLES: Subtitle[] = [];
+
 function LiveSettingsPanel(props: ComponentProps<typeof SettingsPanel>) {
   const liveHealth = useHealthSelector((health) => health, isSettingsHealthEqual);
   return <SettingsPanel {...props} health={liveHealth ?? props.health} />;
+}
+
+function LiveLearningWorkspace({
+  openedConversationId,
+  hasOlder,
+  ...props
+}: Omit<ComponentProps<typeof LearningWorkspace>, "subtitles" | "translatingSubtitleIds"> & {
+  openedConversationId: string | null;
+}) {
+  const liveSubtitles = useSubtitleItems();
+  const translatingSubtitleIds = useTranslatingSubtitleIds();
+  const subtitles = openedConversationId !== null ? liveSubtitles : EMPTY_SUBTITLES;
+  return (
+    <LearningWorkspace
+      {...props}
+      subtitles={subtitles}
+      translatingSubtitleIds={translatingSubtitleIds}
+      hasOlder={hasOlder && subtitles.length < MAX_SUBTITLE_HISTORY_ITEMS}
+    />
+  );
+}
+
+function LiveConversationStage({
+  displayedKey,
+  committedKey,
+  phase,
+  direction,
+  openedConversationId,
+  hasOlder,
+  notice,
+  liveViewProps,
+}: {
+  displayedKey: string | null;
+  committedKey: string | null;
+  phase: ComponentProps<typeof LiveView>["transitionPhase"];
+  direction: string;
+  openedConversationId: string | null;
+  hasOlder: boolean;
+  notice: ReactNode;
+  liveViewProps: Omit<
+    ComponentProps<typeof LiveView>,
+    "subtitles" | "hasOlder" | "translatingSubtitleIds" | "transitionPhase"
+  >;
+}) {
+  const liveSubtitles = useSubtitleItems();
+  const translatingSubtitleIds = useTranslatingSubtitleIds();
+  const selectedSubtitles = openedConversationId !== null ? liveSubtitles : EMPTY_SUBTITLES;
+  const lastLiveSubtitlesRef = useRef<{ key: string | null; subtitles: Subtitle[] }>({
+    key: committedKey,
+    subtitles: selectedSubtitles,
+  });
+  const isLive = displayedKey === committedKey && (phase === "idle" || phase === "entering");
+  if (isLive) {
+    lastLiveSubtitlesRef.current = { key: committedKey, subtitles: selectedSubtitles };
+  }
+  const displayedSubtitles = isLive
+    ? selectedSubtitles
+    : displayedKey === lastLiveSubtitlesRef.current.key
+      ? lastLiveSubtitlesRef.current.subtitles
+      : EMPTY_SUBTITLES;
+
+  return (
+    <div
+      className="conversation-stage"
+      data-transition-phase={phase}
+      data-transition-direction={direction}
+    >
+      {notice}
+      <LiveView
+        {...liveViewProps}
+        subtitles={displayedSubtitles}
+        hasOlder={hasOlder && displayedSubtitles.length < MAX_SUBTITLE_HISTORY_ITEMS}
+        translatingSubtitleIds={translatingSubtitleIds}
+        transitionPhase={phase}
+      />
+    </div>
+  );
 }
 
 function PageLoading() {
@@ -109,6 +192,10 @@ export function DesktopShell({
   hidden = false,
   page,
   settingsInitialCategory,
+  settingsNavigation,
+  setSettingsNavigation,
+  openGlobalSearchRef,
+  pendingSearchRef,
   setPage,
   setSettingsInitialCategory,
   workspace,
@@ -116,6 +203,10 @@ export function DesktopShell({
   hidden?: boolean;
   page: Page;
   settingsInitialCategory: SettingsCategory;
+  settingsNavigation: SettingsNavigationTarget | null;
+  setSettingsNavigation: Dispatch<SetStateAction<SettingsNavigationTarget | null>>;
+  openGlobalSearchRef: MutableRefObject<((options?: GlobalSearchOpenOptions) => void) | null>;
+  pendingSearchRef: MutableRefObject<GlobalSearchOpenOptions | null>;
   setPage: (page: Page) => void;
   setSettingsInitialCategory: (category: SettingsCategory) => void;
   workspace: AppWorkspace;
@@ -159,7 +250,6 @@ export function DesktopShell({
     loading: conversations.selectedLoading,
     data: {
       conversation: conversations.displayedConversation ?? conversations.selectedConversation,
-      subtitles: conversations.selectedSubtitles,
       hasOlder: conversations.selectedConversationHasOlder,
       focusedSubtitleId: subtitles.focusedSubtitleId,
     },
@@ -187,12 +277,12 @@ export function DesktopShell({
       && profile.capabilities.supports_text_generation));
   const [sidebarResizing, setSidebarResizing] = useState(false);
   const [visionOpenError, setVisionOpenError] = useState(false);
-  const [settingsNavigation, setSettingsNavigation] = useState<{
-    category: SettingsCategory;
-    apiTab?: ApiSettingsTab;
-    highlightText?: string;
-    token: number;
-  } | null>(null);
+  useEffect(() => {
+    if (hidden || !pendingSearchRef.current || !openGlobalSearchRef.current) return;
+    const options = pendingSearchRef.current;
+    pendingSearchRef.current = null;
+    openGlobalSearchRef.current(options);
+  }, [hidden, openGlobalSearchRef, pendingSearchRef]);
   const openVision = useCallback(() => {
     setVisionOpenError(false);
     void openDesktopVision().catch(() => setVisionOpenError(true));
@@ -307,8 +397,6 @@ export function DesktopShell({
     chatbox.close();
     requestAnimationFrame(() => chatboxButtonRef.current?.focus());
   }, [chatbox.close]);
-
-  const openGlobalSearchRef = useRef<((options?: GlobalSearchOpenOptions) => void) | null>(null);
 
   const handleGlobalOpenConversation = useCallback((conversationId: string) => {
     setPage("live");
@@ -498,8 +586,8 @@ export function DesktopShell({
               providerDefinitions={providers.catalog.providerDefinitions}
               controls={
                 <PlayerHistoryControls
-                  subtitles={conversations.selectedSubtitles}
                   useLiveHealth
+                  useLiveSubtitles
                   enabled={settings.value?.audio.output.mode === "vrchat_players" && runtime.capabilities.core?.audio.player_audio.available === true}
                   proximityEnabled={
                     (settings.value?.audio.output.mode === "vrchat_players" && runtime.capabilities.core?.audio.player_audio.available === true)
@@ -555,12 +643,15 @@ export function DesktopShell({
             )}
 
             {page === "live" && (
-              <div
-                className="conversation-stage"
-                data-transition-phase={liveStage.phase}
-                data-transition-direction={liveStage.direction}
-              >
-                {!stageWaiting
+              <LiveConversationStage
+                displayedKey={liveStage.displayedKey}
+                committedKey={liveCommittedKey}
+                phase={liveStage.phase}
+                direction={liveStage.direction}
+                openedConversationId={subtitles.openedConversationId}
+                hasOlder={liveStage.displayedData.hasOlder}
+                notice={
+                  !stageWaiting
                   && displayedConversation
                   && conversations.activeConversation
                   && displayedConversation.id !== conversations.activeConversation.id
@@ -572,68 +663,63 @@ export function DesktopShell({
                         conversations.activeConversation!.id,
                       )}
                     />
-                  )}
-                <LiveView
-                  subtitles={liveStage.displayedData.subtitles}
-                  playerName={settings.value?.vrchat_player_id?.trim() || undefined}
-                  hiddenTracks={playerDisplay.hiddenTracks}
-                  hiddenSourceLanguages={playerDisplay.hiddenSourceLanguages}
-                  scrollContainerRef={liveScroll.liveScrollRef}
-                  running={
+                  )
+                }
+                liveViewProps={{
+                  playerName: settings.value?.vrchat_player_id?.trim() || undefined,
+                  hiddenTracks: playerDisplay.hiddenTracks,
+                  hiddenSourceLanguages: playerDisplay.hiddenSourceLanguages,
+                  scrollContainerRef: liveScroll.liveScrollRef,
+                  running:
                     (runtime.health?.capture_requested ?? false)
                     && !stageTransitioning
                     && displayedConversation?.id === conversations.activeConversation?.id
-                    && liveStage.displayedData.focusedSubtitleId === null
-                  }
-                  hasOlder={liveStage.displayedData.hasOlder}
-                  loading={liveStage.phase === "skeleton"}
-                  loadingOlder={subtitles.loadingOlder}
-                  onLoadOlder={subtitles.loadOlder}
-                  onSelect={selection.selectText}
-                  onTranslate={subtitles.translationHandler}
-                  onAddLearning={features?.learning ? learning.workspace.collectSubtitle : undefined}
-                  onOpenLearning={features?.learning ? learning.actions.openSubtitleLearning : undefined}
-                  onAnalyzeSentence={features?.learning ? learning.actions.analyzeSubtitleSentence : undefined}
-                  onAddLearningSelection={features?.learning ? learning.actions.collectSubtitleSelection : undefined}
-                  onOpenLearningSelection={features?.learning ? learning.actions.openSubtitleSelectionLearning : undefined}
-                  onAnalyzeSelection={features?.learning ? learning.actions.analyzeSubtitleSelection : undefined}
-                  quickAnalyses={features?.learning ? learning.actions.quickAnalyses : undefined}
-                  openQuickAnalysisKey={features?.learning ? learning.actions.openQuickAnalysisKey : undefined}
-                  streamingAnalysisByItem={features?.learning ? learning.workspace.streamingAnalysisByItem : undefined}
-                  onReanalyzeQuickAnalysis={features?.learning ? learning.actions.reanalyzeQuickAnalysis : undefined}
-                  onCancelQuickAnalysis={features?.learning ? learning.actions.cancelQuickAnalysis : undefined}
-                  onOpenQuickAnalysis={features?.learning ? learning.actions.openQuickAnalysis : undefined}
-                  onCloseQuickAnalysis={features?.learning ? learning.actions.closeQuickAnalysis : undefined}
-                  onDismissQuickAnalysis={features?.learning ? learning.actions.dismissQuickAnalysis : undefined}
-                  onOpenLearningItem={features?.learning ? learning.actions.openLearningItem : undefined}
-                  ankiEnabled={Boolean(features?.anki && settings.value?.anki.enabled)}
-                  isLearningBusy={learning.actions.isSubtitleLearningBusy}
-                  isLearningCaptured={learning.actions.isSubtitleLearningCaptured}
-                  isLearningSelectionBusy={learning.actions.isSubtitleSelectionLearningBusy}
-                  isLearningSelectionCaptured={learning.actions.isSubtitleSelectionLearningCaptured}
-                  translatingSubtitleIds={subtitles.translatingIds}
-                  focusedSubtitleId={liveStage.displayedData.focusedSubtitleId}
-                  transitionPhase={liveStage.phase}
-                />
-              </div>
+                    && liveStage.displayedData.focusedSubtitleId === null,
+                  loading: liveStage.phase === "skeleton",
+                  loadingOlder: subtitles.loadingOlder,
+                  onLoadOlder: subtitles.loadOlder,
+                  onSelect: selection.selectText,
+                  onTranslate: subtitles.translationHandler,
+                  onAddLearning: features?.learning ? learning.workspace.collectSubtitle : undefined,
+                  onOpenLearning: features?.learning ? learning.actions.openSubtitleLearning : undefined,
+                  onAnalyzeSentence: features?.learning ? learning.actions.analyzeSubtitleSentence : undefined,
+                  onAddLearningSelection: features?.learning ? learning.actions.collectSubtitleSelection : undefined,
+                  onOpenLearningSelection: features?.learning ? learning.actions.openSubtitleSelectionLearning : undefined,
+                  onAnalyzeSelection: features?.learning ? learning.actions.analyzeSubtitleSelection : undefined,
+                  quickAnalyses: features?.learning ? learning.actions.quickAnalyses : undefined,
+                  openQuickAnalysisKey: features?.learning ? learning.actions.openQuickAnalysisKey : undefined,
+                  streamingAnalysisByItem: features?.learning ? learning.workspace.streamingAnalysisByItem : undefined,
+                  onReanalyzeQuickAnalysis: features?.learning ? learning.actions.reanalyzeQuickAnalysis : undefined,
+                  onCancelQuickAnalysis: features?.learning ? learning.actions.cancelQuickAnalysis : undefined,
+                  onOpenQuickAnalysis: features?.learning ? learning.actions.openQuickAnalysis : undefined,
+                  onCloseQuickAnalysis: features?.learning ? learning.actions.closeQuickAnalysis : undefined,
+                  onDismissQuickAnalysis: features?.learning ? learning.actions.dismissQuickAnalysis : undefined,
+                  onOpenLearningItem: features?.learning ? learning.actions.openLearningItem : undefined,
+                  ankiEnabled: Boolean(features?.anki && settings.value?.anki.enabled),
+                  isLearningBusy: learning.actions.isSubtitleLearningBusy,
+                  isLearningCaptured: learning.actions.isSubtitleLearningCaptured,
+                  isLearningSelectionBusy: learning.actions.isSubtitleSelectionLearningBusy,
+                  isLearningSelectionCaptured: learning.actions.isSubtitleSelectionLearningCaptured,
+                  focusedSubtitleId: liveStage.displayedData.focusedSubtitleId,
+                }}
+              />
             )}
 
             {page === "learning" && features?.learning && (
               <SectionErrorBoundary section="learning" resetKey={page}>
                 <Suspense fallback={<PageLoading />}>
-                  <LearningWorkspace
+                  <LiveLearningWorkspace
+                    openedConversationId={subtitles.openedConversationId}
                     conversation={conversations.selectedConversation}
                     conversations={conversations.conversations}
                     activeConversationId={conversations.activeConversation?.id}
                     onSelectConversation={selectConversation}
-                    subtitles={conversations.selectedSubtitles}
                     workspace={learning.workspace}
                     ankiAvailable={features?.anki ?? false}
                     ankiEnabled={Boolean(features?.anki && settings.value?.anki.enabled)}
                     onOpenAiSettings={openTitleSettings}
                     onSelect={selection.selectText}
                     onTranslate={subtitles.translationHandler}
-                    translatingSubtitleIds={subtitles.translatingIds}
                     hasOlder={conversations.selectedConversationHasOlder}
                     loading={conversations.selectedLoading}
                     loadingOlder={subtitles.loadingOlder}

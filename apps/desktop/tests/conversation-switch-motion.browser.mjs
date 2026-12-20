@@ -114,7 +114,6 @@ test("conversation switching masks fast loads with smooth motion and shows skele
           const conversations = useConversationWorkspace({
             coreReady: true,
             openedConversationId: history.openedConversationId,
-            subtitles: history.subtitles,
             conversationCatalogEvent: null,
             openConversation: history.openConversation,
             openConversationAt: history.openConversationAt,
@@ -147,7 +146,6 @@ test("conversation switching masks fast loads with smooth motion and shows skele
                   loadingConversation: history.loadingConversationSubtitles,
                   loadingOlder: history.loadingOlderSubtitles,
                   focusedSubtitleId: history.focusedSubtitleId,
-                  translatingIds: history.translatingSubtitleIds,
                   loadOlder: history.loadOlderSubtitles,
                   openConversation: history.openConversation,
                 },

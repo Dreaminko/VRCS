@@ -65,25 +65,29 @@ struct RuntimeDir(PathBuf);
 
 impl RuntimeDir {
     fn create() -> Result<(Self, PathBuf, PathBuf), String> {
-        let dir = std::env::temp_dir().join(format!(
-            "vrcs-net-{}-{}",
-            std::process::id(),
-            uuid::Uuid::new_v4().simple()
-        ));
+        let temp = std::env::temp_dir();
+        let base = if temp.as_os_str().len() <= 75 {
+            temp
+        } else {
+            PathBuf::from("/tmp")
+        };
+        let short_id = uuid::Uuid::new_v4().simple().to_string();
+        let dir = base.join(format!("vrcs-{}", &short_id[..8]));
         fs::DirBuilder::new()
             .mode(0o700)
             .create(&dir)
+            .and_then(|()| fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)))
             .map_err(|error| format!("Cannot create network helper directory: {error}"))?;
-        let sock = dir.join("network.sock");
-        let token = dir.join("token");
+        let sock = dir.join("s");
+        let token = dir.join("t");
         Ok((Self(dir), sock, token))
     }
 }
 
 impl Drop for RuntimeDir {
     fn drop(&mut self) {
-        let _ = fs::remove_file(self.0.join("network.sock"));
-        let _ = fs::remove_file(self.0.join("token"));
+        let _ = fs::remove_file(self.0.join("s"));
+        let _ = fs::remove_file(self.0.join("t"));
         let _ = fs::remove_dir(&self.0);
     }
 }
@@ -139,10 +143,24 @@ impl HelperChild {
         let lower = stderr.to_ascii_lowercase();
         let message = if lower.contains("canceled") || stderr.contains("-128") {
             "Network capture authorization was cancelled".into()
-        } else if let Some(code) = status.code() {
-            format!("Network helper exited before startup (code {code})")
         } else {
-            "Network helper exited before startup".into()
+            let detail: String = stderr
+                .lines()
+                .rev()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .unwrap_or("")
+                .chars()
+                .take(200)
+                .collect();
+            match (status.code(), detail.is_empty()) {
+                (Some(code), false) => {
+                    format!("Network helper exited before startup (code {code}): {detail}")
+                }
+                (Some(code), true) => format!("Network helper exited before startup (code {code})"),
+                (None, false) => format!("Network helper exited before startup: {detail}"),
+                (None, true) => "Network helper exited before startup".into(),
+            }
         };
         Ok(Some(message))
     }
@@ -231,6 +249,18 @@ fn verify_helper_root_peer(stream: &UnixStream) -> Result<(), String> {
 
 impl Network {
     pub(super) fn open(
+        owner: ProcessIdentity,
+        status: SharedStatus,
+        stop: &AtomicBool,
+    ) -> Result<Self, String> {
+        let result = Self::open_inner(owner, status, stop);
+        if let Err(ref error) = result {
+            tracing::warn!(%error, "macOS network helper startup failed");
+        }
+        result
+    }
+
+    fn open_inner(
         owner: ProcessIdentity,
         status: SharedStatus,
         stop: &AtomicBool,
@@ -625,6 +655,13 @@ impl Drop for Network {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runtime_dir_socket_binds_within_sun_len() {
+        let (_runtime, sock, _token) = RuntimeDir::create().unwrap();
+        let listener = UnixListener::bind(&sock).unwrap();
+        drop(listener);
+    }
 
     #[test]
     fn escapes_paths_for_osascript_shell_command() {

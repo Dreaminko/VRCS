@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import type { Page } from "./app-types";
 import { DesktopShell } from "./DesktopShell";
@@ -7,77 +7,57 @@ import { RuntimeWarningDialogs } from "./components/RuntimeNotices";
 import "../styles/app-shell.css";
 import { useAppTheme } from "./useAppTheme";
 import { useAppWorkspace } from "./useAppWorkspace";
+import { useNativeMenuBridge, type SettingsNavigationTarget } from "./useNativeMenuBridge";
+import type { GlobalSearchOpenOptions } from "../search/types";
 import type { SettingsCategory } from "../settings/settings-types";
-import { useVrDashboardBridge } from "../vr-dashboard/useVrDashboardBridge";
-import { useVrControlBridge } from "../vr-controls/useVrControlBridge";
-import { useVrPlayerDisplayBridge } from "../vr-controls/useVrPlayerDisplayBridge";
 import { PlayerAudioStartDialog } from "../capture/PlayerAudioStartDialog";
 import { MemoryCompressionDialog } from "../capture/MemoryCompressionControls";
 import { PlatformCapabilitiesContext } from "../core-client/capabilities";
+import { createLazyModuleLoader } from "../shared/lazy-module";
+import { shouldMountVrBridges, shouldMountVrPlayerDisplayBridge } from "./vr-bridge-gating";
 
-const CompactEntry = lazy(() => import("./CompactEntry").then(
+const loadCompactEntry = createLazyModuleLoader(() => import("./CompactEntry"));
+const loadVrControlBridgeHost = createLazyModuleLoader(() => import("../vr-controls/VrControlBridgeHost"));
+const loadVrDashboardBridgeHost = createLazyModuleLoader(() => import("../vr-dashboard/VrDashboardBridgeHost"));
+const loadVrPlayerDisplayBridgeHost = createLazyModuleLoader(() => import("../vr-controls/VrPlayerDisplayBridgeHost"));
+
+const CompactEntry = lazy(() => loadCompactEntry().then(
   ({ CompactEntry }) => ({ default: CompactEntry }),
 ));
-
-function VrPlayerDisplayBridge({ epoch, workspace }: { epoch: number; workspace: ReturnType<typeof useAppWorkspace> }) {
-  useVrPlayerDisplayBridge(epoch, workspace);
-  return null;
-}
-
-function VrDashboardBridge(props: {
-  settings: ReturnType<typeof useAppWorkspace>["settings"]["value"];
-  save: ReturnType<typeof useAppWorkspace>["settings"]["update"];
-  profiles: ReturnType<typeof useAppWorkspace>["providers"]["catalog"]["profiles"];
-  capture: Parameters<typeof useVrDashboardBridge>[3];
-  display: Parameters<typeof useVrDashboardBridge>[4];
-  sceneCapture: boolean;
-  providerDefinitions: Parameters<typeof useVrDashboardBridge>[6];
-}) {
-  useVrDashboardBridge(
-    props.settings,
-    props.save,
-    props.profiles,
-    props.capture,
-    props.display,
-    props.sceneCapture,
-    props.providerDefinitions,
-  );
-  return null;
-}
+const VrControlBridgeHost = lazy(() => loadVrControlBridgeHost().then(
+  ({ VrControlBridgeHost }) => ({ default: VrControlBridgeHost }),
+));
+const VrDashboardBridgeHost = lazy(() => loadVrDashboardBridgeHost().then(
+  ({ VrDashboardBridgeHost }) => ({ default: VrDashboardBridgeHost }),
+));
+const VrPlayerDisplayBridgeHost = lazy(() => loadVrPlayerDisplayBridgeHost().then(
+  ({ VrPlayerDisplayBridgeHost }) => ({ default: VrPlayerDisplayBridgeHost }),
+));
 
 function App() {
   const [page, setPage] = useState<Page>("live");
   const [settingsInitialCategory, setSettingsInitialCategory] = useState<SettingsCategory>("system");
+  const [settingsNavigation, setSettingsNavigation] = useState<SettingsNavigationTarget | null>(null);
+  const [controlEpoch, setControlEpoch] = useState(0);
+  const openGlobalSearchRef = useRef<((options?: GlobalSearchOpenOptions) => void) | null>(null);
+  const pendingSearchRef = useRef<GlobalSearchOpenOptions | null>(null);
   useAppTheme();
   const workspace = useAppWorkspace({ page, setPage, setSettingsInitialCategory });
+  useNativeMenuBridge({
+    page,
+    setPage,
+    setSettingsInitialCategory,
+    setSettingsNavigation,
+    openGlobalSearchRef,
+    pendingSearchRef,
+    workspace,
+  });
   const platformOs = workspace.runtime.capabilities.desktop?.os ?? workspace.runtime.capabilities.core?.os;
   const vrSceneCapture = workspace.runtime.capabilities.desktop?.vr.scene_capture.supported === true;
+  const vrBridgesEnabled = shouldMountVrBridges(workspace.runtime.capabilities, workspace.settings.value);
   const networkAvailable = workspace.runtime.ready && workspace.onboarding.status === "complete"
     && workspace.runtime.capabilities.desktop?.vr.controller_input.supported === true
     && workspace.capture.networkCaptureVisible;
-  const controlEpoch = useVrControlBridge({
-    os: platformOs,
-    settings: workspace.settings.value,
-    getSettings: workspace.settings.getCurrent,
-    update: workspace.settings.update,
-    available: workspace.runtime.ready && workspace.onboarding.status === "complete"
-      && workspace.runtime.capabilities.desktop?.vr.controller_input.supported === true,
-    sceneCapture: vrSceneCapture,
-    requested: workspace.runtime.health?.capture_requested,
-    getRequested: workspace.capture.getRunning,
-    running: workspace.runtime.health?.capture_running ?? false,
-    busy: workspace.capture.pending,
-    setCaptureRunning: workspace.capture.setCaptureRunning,
-    networkVisible: workspace.capture.networkCaptureVisible,
-    networkRequested: workspace.runtime.health?.network_capture_requested,
-    getNetworkRequested: workspace.capture.getNetworkRunning,
-    networkRunning: workspace.runtime.health?.network_capture_running ?? false,
-    networkBusy: workspace.capture.networkPending,
-    setNetworkCaptureRunning: workspace.capture.setNetworkCaptureRunning,
-    playerAudioStart: workspace.capture.playerAudioStart,
-    playerAudioStatus: workspace.runtime.health?.network_capture ?? workspace.runtime.health?.player_audio,
-    chatboxStatus: workspace.runtime.health?.vrchat_chatbox,
-  });
   const dashboardCapture = {
     playerAudio: workspace.runtime.health?.network_capture ?? workspace.runtime.health?.player_audio,
     running: workspace.runtime.health?.capture_requested ?? false,
@@ -97,21 +77,56 @@ function App() {
 
   const onboardingComplete = workspace.onboarding.status === "complete";
   const compactActive = onboardingComplete && workspace.compact.compact;
-  const vrPlayerDisplayEnabled = controlEpoch > 0
-    && Boolean(workspace.settings.value?.features.vr_overlay && workspace.settings.value?.vr_overlay.enabled);
+  const vrPlayerDisplayEnabled = shouldMountVrPlayerDisplayBridge(
+    vrBridgesEnabled,
+    controlEpoch,
+    workspace.settings.value,
+  );
 
   return (
     <PlatformCapabilitiesContext.Provider value={workspace.runtime.capabilities}>
-      <VrDashboardBridge
-        settings={workspace.settings.value}
-        save={workspace.settings.update}
-        profiles={workspace.providers.catalog.profiles}
-        capture={dashboardCapture}
-        display={workspace.playerDisplay}
-        sceneCapture={vrSceneCapture}
-        providerDefinitions={workspace.providers.catalog.providerDefinitions}
-      />
-      {vrPlayerDisplayEnabled && <VrPlayerDisplayBridge epoch={controlEpoch} workspace={workspace} />}
+      {vrBridgesEnabled && (
+        <Suspense fallback={null}>
+          <VrControlBridgeHost
+            os={platformOs}
+            settings={workspace.settings.value}
+            getSettings={workspace.settings.getCurrent}
+            update={workspace.settings.update}
+            available={workspace.runtime.ready && workspace.onboarding.status === "complete"
+              && workspace.runtime.capabilities.desktop?.vr.controller_input.supported === true}
+            sceneCapture={vrSceneCapture}
+            requested={workspace.runtime.health?.capture_requested}
+            getRequested={workspace.capture.getRunning}
+            running={workspace.runtime.health?.capture_running ?? false}
+            busy={workspace.capture.pending}
+            setCaptureRunning={workspace.capture.setCaptureRunning}
+            networkVisible={workspace.capture.networkCaptureVisible}
+            networkRequested={workspace.runtime.health?.network_capture_requested}
+            getNetworkRequested={workspace.capture.getNetworkRunning}
+            networkRunning={workspace.runtime.health?.network_capture_running ?? false}
+            networkBusy={workspace.capture.networkPending}
+            setNetworkCaptureRunning={workspace.capture.setNetworkCaptureRunning}
+            playerAudioStart={workspace.capture.playerAudioStart}
+            playerAudioStatus={workspace.runtime.health?.network_capture ?? workspace.runtime.health?.player_audio}
+            chatboxStatus={workspace.runtime.health?.vrchat_chatbox}
+            onEpochChange={setControlEpoch}
+          />
+          <VrDashboardBridgeHost
+            settings={workspace.settings.value}
+            save={workspace.settings.update}
+            profiles={workspace.providers.catalog.profiles}
+            capture={dashboardCapture}
+            display={workspace.playerDisplay}
+            sceneCapture={vrSceneCapture}
+            providerDefinitions={workspace.providers.catalog.providerDefinitions}
+          />
+        </Suspense>
+      )}
+      {vrPlayerDisplayEnabled && (
+        <Suspense fallback={null}>
+          <VrPlayerDisplayBridgeHost epoch={controlEpoch} workspace={workspace} />
+        </Suspense>
+      )}
       {!onboardingComplete && (
         <OnboardingEntry
           onboarding={workspace.onboarding}
@@ -124,6 +139,10 @@ function App() {
         <DesktopShell
           page={page}
           settingsInitialCategory={settingsInitialCategory}
+          settingsNavigation={settingsNavigation}
+          setSettingsNavigation={setSettingsNavigation}
+          openGlobalSearchRef={openGlobalSearchRef}
+          pendingSearchRef={pendingSearchRef}
           setPage={setPage}
           setSettingsInitialCategory={setSettingsInitialCategory}
           workspace={workspace}

@@ -8,12 +8,10 @@ import {
   type ConversationIcon,
   type ConversationSummary,
 } from "./conversations";
-import type { Subtitle } from "../subtitles/types";
 import { useConversationCatalog } from "./useConversationCatalog";
 
 const SIDEBAR_OPEN_KEY = "vrcs.conversation-sidebar-open";
 const SIDEBAR_WIDTH_KEY = "vrcs.conversation-sidebar-width";
-const EMPTY_SUBTITLES: Subtitle[] = [];
 
 function initialSidebarWidth(): number {
   return normalizeConversationSidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_KEY));
@@ -22,7 +20,6 @@ function initialSidebarWidth(): number {
 export function useConversationWorkspace({
   coreReady,
   openedConversationId,
-  subtitles,
   openConversation,
   openConversationAt,
   hasOlderSubtitles,
@@ -31,7 +28,6 @@ export function useConversationWorkspace({
 }: {
   coreReady: boolean;
   openedConversationId: string | null;
-  subtitles: Subtitle[];
   openConversation: (conversationId: string | null) => Promise<void>;
   openConversationAt: (conversationId: string, subtitleId: number) => Promise<void>;
   hasOlderSubtitles: boolean;
@@ -71,9 +67,6 @@ export function useConversationWorkspace({
   const displayedConversation = openedConversationId
     ? conversations.find((conversation) => conversation.id === openedConversationId)
     : undefined;
-  const selectedSubtitles = openedConversationId !== null
-    ? subtitles
-    : EMPTY_SUBTITLES;
   const selectedConversationHasOlder = Boolean(
     openedConversationId !== null && hasOlderSubtitles,
   );
@@ -110,7 +103,6 @@ export function useConversationWorkspace({
     activeConversation,
     selectedConversation,
     displayedConversation,
-    selectedSubtitles,
     sidebarOpen,
     setSidebarOpen,
     sidebarWidth,

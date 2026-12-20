@@ -199,6 +199,10 @@ pub struct Database {
     exact_subtitle_bytes_cache: Arc<ExactSubtitleBytesCache>,
     last_total_changes: Cell<u64>,
     last_data_version: Cell<u64>,
+    #[cfg(test)]
+    dbstat_query_count: Cell<u64>,
+    #[cfg(test)]
+    trim_count_query_count: Cell<u64>,
 }
 
 impl Database {
@@ -248,6 +252,10 @@ impl Database {
             exact_subtitle_bytes_cache: Arc::new(ExactSubtitleBytesCache::default()),
             last_total_changes: Cell::new(0),
             last_data_version: Cell::new(0),
+            #[cfg(test)]
+            dbstat_query_count: Cell::new(0),
+            #[cfg(test)]
+            trim_count_query_count: Cell::new(0),
         };
         database.initialize()?;
         database.remove_staged_dictionary_sources()?;
@@ -276,6 +284,10 @@ impl Database {
             exact_subtitle_bytes_cache: Arc::new(ExactSubtitleBytesCache::default()),
             last_total_changes: Cell::new(0),
             last_data_version: Cell::new(0),
+            #[cfg(test)]
+            dbstat_query_count: Cell::new(0),
+            #[cfg(test)]
+            trim_count_query_count: Cell::new(0),
         };
         database.sync_local_change_trackers()?;
         Ok(database)

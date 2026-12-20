@@ -8,6 +8,7 @@ export const ESTIMATED_BUBBLE_HEIGHT = 72;
 export const ESTIMATED_WORLD_MARKER_HEIGHT = 24;
 export const SUBTITLE_LIST_GAP = 22;
 export const DEFAULT_OVERSCAN_ITEMS = 6;
+const DEFAULT_ROW_SELECTOR = ":scope > .message-group:not(.streaming-message), :scope > .world-marker";
 const DEFAULT_FALLBACK_VIEWPORT_HEIGHT = 760;
 const HEIGHT_CHANGE_EPSILON = 0.5;
 
@@ -296,6 +297,9 @@ export interface UseSubtitleVirtualWindowOptions {
   listRef: RefObject<HTMLElement | null>;
   pinnedIndices?: readonly number[];
   overscan?: number;
+  gap?: number;
+  rowSelector?: string;
+  estimateRowHeight?: (item: Subtitle) => number;
   disabled?: boolean;
 }
 
@@ -311,9 +315,13 @@ export interface SubtitleVirtualWindowResult {
   syncScroll: (scrollTop?: number) => void;
 }
 
-function measureListOffsetTop(scrollRegion: HTMLElement, list: HTMLElement): number {
+function measureListOffsetTop(
+  scrollRegion: HTMLElement,
+  list: HTMLElement,
+  rowSelector: string,
+): number {
   const firstListChild = list.querySelector<HTMLElement>(
-    "[data-virtual-spacer], .message-group:not(.streaming-message), .world-marker",
+    `[data-virtual-spacer], ${rowSelector}`,
   );
   const anchor = firstListChild ?? list;
   const scrollRect = scrollRegion.getBoundingClientRect();
@@ -327,6 +335,9 @@ export function useSubtitleVirtualWindow({
   listRef,
   pinnedIndices,
   overscan = DEFAULT_OVERSCAN_ITEMS,
+  gap = SUBTITLE_LIST_GAP,
+  rowSelector = DEFAULT_ROW_SELECTOR,
+  estimateRowHeight = estimateSubtitleRowHeight,
   disabled = false,
 }: UseSubtitleVirtualWindowOptions): SubtitleVirtualWindowResult {
   const measuredHeightsRef = useRef<Map<number, number>>(new Map());
@@ -366,17 +377,18 @@ export function useSubtitleVirtualWindow({
         cached = currentHeights.get(index);
       }
     }
-    heights[index] = cached ?? estimateSubtitleRowHeight(items[index]);
+    heights[index] = cached ?? estimateRowHeight(items[index]);
   }
-  const offsets = computePrefixOffsets(heights, SUBTITLE_LIST_GAP);
+  const offsets = computePrefixOffsets(heights, gap);
 
   let effectiveScrollTop = scrollTopRef.current;
   if (prependDelta > 0) {
     effectiveScrollTop += offsets[prependDelta];
   } else if (frontEvictionDelta > 0) {
+    const fallbackHeight = estimateRowHeight({ source: "speaker" } as Subtitle);
     let evictedHeight = 0;
     for (let index = 0; index < frontEvictionDelta; index += 1) {
-      evictedHeight += (currentHeights.get(index) ?? ESTIMATED_BUBBLE_HEIGHT) + SUBTITLE_LIST_GAP;
+      evictedHeight += (currentHeights.get(index) ?? fallbackHeight) + gap;
     }
     effectiveScrollTop = Math.max(0, effectiveScrollTop - evictedHeight);
   }
@@ -390,7 +402,7 @@ export function useSubtitleVirtualWindow({
     viewportHeight: viewportHeightRef.current,
     listOffsetTop: listOffsetTopRef.current,
     overscan,
-    gap: SUBTITLE_LIST_GAP,
+    gap,
     minVirtualizeItems: shouldVirtualize ? VIRTUALIZE_MIN_ITEMS : Number.MAX_SAFE_INTEGER,
   });
 
@@ -400,7 +412,7 @@ export function useSubtitleVirtualWindow({
         startIndex: windowRange.startIndex,
         endIndex: windowRange.endIndex,
         offsets,
-        gap: SUBTITLE_LIST_GAP,
+        gap,
         pinnedIndices,
       })
     : items.map((_, index): VirtualRenderSegment => ({ type: "item", index }));
@@ -410,6 +422,7 @@ export function useSubtitleVirtualWindow({
     offsets,
     heights,
     overscan,
+    gap,
     shouldVirtualize,
   });
   layoutRef.current = {
@@ -417,6 +430,7 @@ export function useSubtitleVirtualWindow({
     offsets,
     heights,
     overscan,
+    gap,
     shouldVirtualize,
   };
   rangeRef.current = { startIndex: windowRange.startIndex, endIndex: windowRange.endIndex };
@@ -432,14 +446,21 @@ export function useSubtitleVirtualWindow({
 
     const nextScrollTop = explicitScrollTop ?? scrollRegion.scrollTop;
     const nextViewportHeight = scrollRegion.clientHeight;
-    const nextListOffsetTop = list ? measureListOffsetTop(scrollRegion, list) : listOffsetTopRef.current;
+    const nextListOffsetTop = list ? measureListOffsetTop(scrollRegion, list, rowSelector) : listOffsetTopRef.current;
 
     const viewportChanged = Math.abs(nextViewportHeight - viewportHeightRef.current) >= HEIGHT_CHANGE_EPSILON;
     scrollTopRef.current = nextScrollTop;
     viewportHeightRef.current = nextViewportHeight;
     listOffsetTopRef.current = nextListOffsetTop;
 
-    const { itemCount, offsets: currentOffsets, heights: currentRowHeights, overscan: currentOverscan, shouldVirtualize: active } = layoutRef.current;
+    const {
+      itemCount,
+      offsets: currentOffsets,
+      heights: currentRowHeights,
+      overscan: currentOverscan,
+      gap: currentGap,
+      shouldVirtualize: active,
+    } = layoutRef.current;
     if (!active) return;
 
     const nextWindow = computeVirtualWindow({
@@ -450,7 +471,7 @@ export function useSubtitleVirtualWindow({
       viewportHeight: nextViewportHeight,
       listOffsetTop: nextListOffsetTop,
       overscan: currentOverscan,
-      gap: SUBTITLE_LIST_GAP,
+      gap: currentGap,
       minVirtualizeItems: VIRTUALIZE_MIN_ITEMS,
     });
 
@@ -461,7 +482,7 @@ export function useSubtitleVirtualWindow({
     ) {
       bumpVersion();
     }
-  }, [bumpVersion, listRef, scrollContainerRef]);
+  }, [bumpVersion, listRef, rowSelector, scrollContainerRef]);
 
   const scrollToIndex = useCallback((index: number) => {
     const scrollRegion = scrollContainerRef.current;
@@ -469,7 +490,7 @@ export function useSubtitleVirtualWindow({
     const { itemCount, offsets: currentOffsets, heights: currentRowHeights } = layoutRef.current;
     if (!scrollRegion || index < 0 || index >= itemCount) return;
 
-    const listOffsetTop = list ? measureListOffsetTop(scrollRegion, list) : listOffsetTopRef.current;
+    const listOffsetTop = list ? measureListOffsetTop(scrollRegion, list, rowSelector) : listOffsetTopRef.current;
     const viewportHeight = scrollRegion.clientHeight || viewportHeightRef.current || DEFAULT_FALLBACK_VIEWPORT_HEIGHT;
     const itemTop = listOffsetTop + currentOffsets[index];
     const itemHeight = currentRowHeights[index];
@@ -480,7 +501,7 @@ export function useSubtitleVirtualWindow({
     viewportHeightRef.current = viewportHeight;
     scrollTopRef.current = scrollRegion.scrollTop;
     bumpVersion();
-  }, [bumpVersion, listRef, scrollContainerRef]);
+  }, [bumpVersion, listRef, rowSelector, scrollContainerRef]);
 
   // Commit shifted heights & keys after render (StrictMode-safe).
   useLayoutEffect(() => {
@@ -498,7 +519,7 @@ export function useSubtitleVirtualWindow({
     const scrollRegion = scrollContainerRef.current;
     const list = listRef.current;
     if (scrollRegion && list) {
-      listOffsetTopRef.current = measureListOffsetTop(scrollRegion, list);
+      listOffsetTopRef.current = measureListOffsetTop(scrollRegion, list, rowSelector);
       if (viewportHeightRef.current === 0 && scrollRegion.clientHeight > 0) {
         viewportHeightRef.current = scrollRegion.clientHeight;
       }
@@ -541,9 +562,7 @@ export function useSubtitleVirtualWindow({
       if (segment.type === "item") mountedIndices.push(segment.index);
     }
 
-    const rowElements = list.querySelectorAll<HTMLElement>(
-      ":scope > .message-group:not(.streaming-message), :scope > .world-marker",
-    );
+    const rowElements = list.querySelectorAll<HTMLElement>(rowSelector);
     if (rowElements.length !== mountedIndices.length) return;
 
     const elementToIndex = new WeakMap<Element, number>();
@@ -588,7 +607,7 @@ export function useSubtitleVirtualWindow({
 
     return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mountedRangeKey captures the exact mounted indices
-  }, [bumpVersion, listRef, mountedRangeKey, shouldVirtualize]);
+  }, [bumpVersion, listRef, mountedRangeKey, rowSelector, shouldVirtualize]);
 
   return {
     virtualized: windowRange.virtualized,

@@ -1,9 +1,10 @@
 //! Core Audio capture worker: passive AUHAL microphone + macOS 14.2+ Process Taps.
 
-use std::collections::VecDeque;
+use std::cell::UnsafeCell;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering, fence};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -12,7 +13,7 @@ use tokio::sync::mpsc;
 use super::super::tap::{TAP_RATE, TapResampler};
 use super::super::{AudioError, CHUNK_FRAMES};
 use super::devices::{
-    AGGREGATE_UID_PREFIX, device_is_alive, find_matching_audio_process_objects, resolve_device,
+    AGGREGATE_UID_PREFIX, ProcessMatchCache, device_is_alive, resolve_device,
     translate_pid_to_process_object,
 };
 use super::ffi::*;
@@ -20,14 +21,14 @@ use super::{CaptureTarget, DeviceDirection};
 use crate::models::AudioDevice;
 use crate::vision::MicrophoneTap;
 
-const RING_CAPACITY_SAMPLES: usize = 96_000;
+const RING_CAPACITY_SAMPLES: usize = 131_072; // 2^17 samples (~2.7s @ 48 kHz)
 const WAKE_INTERVAL: Duration = Duration::from_millis(50);
 const RECOVERY_DELAY: Duration = Duration::from_millis(150);
 const MAX_RECOVERY_DELAY: Duration = Duration::from_secs(5);
 const EXPLICIT_RECONNECT_WINDOW: Duration = Duration::from_millis(1800);
 const EXPLICIT_RETRY_DELAY: Duration = Duration::from_millis(250);
 const HEALTHY_RESET_AGE: Duration = Duration::from_secs(5);
-const PROCESS_POLL_INTERVAL: Duration = Duration::from_millis(500);
+const PROCESS_LIVENESS_INTERVAL: Duration = Duration::from_secs(3);
 const MAX_TIMING_GAP: Duration = Duration::from_millis(250);
 const DEFAULT_MAX_CALLBACK_FRAMES: usize = 8192;
 
@@ -71,62 +72,125 @@ impl PcmSampleFormat {
     }
 }
 
-struct RingStorage {
-    buffer: Vec<f32>,
-    head: usize,
-    len: usize,
-    last_write: Option<Instant>,
+#[repr(align(64))]
+struct CachePadded<T>(T);
+
+/// Wait-free single-producer, single-consumer (SPSC) PCM ring buffer.
+///
+/// The real-time Core Audio callback thread is the sole producer and writes samples
+/// without taking any mutex or allocating memory. The capture worker thread is the
+/// sole consumer and drains contiguous slices via `Acquire`/`Release` atomic indices.
+pub(super) struct PcmRing {
+    buffer: Box<[UnsafeCell<f32>]>,
+    mask: usize,
+    capacity: usize,
+    write: CachePadded<AtomicUsize>,
+    read: CachePadded<AtomicUsize>,
+    epoch: Instant,
+    /// `0` means no write yet; `n + 1` means `epoch + Duration::from_nanos(n)`.
+    last_write_nanos: AtomicU64,
+    dropped: AtomicU64,
+    consumer_waiting: AtomicBool,
+    wait_lock: Mutex<()>,
+    ready: Condvar,
 }
 
-impl RingStorage {
-    fn new(capacity: usize) -> Self {
-        Self {
-            buffer: vec![0.0; capacity],
-            head: 0,
-            len: 0,
-            last_write: None,
-        }
+// SAFETY: `PcmRing` upholds SPSC disjointness via `Acquire`/`Release` synchronization on
+// `read` and `write`. Producer threads only mutate slots in `[write, read + capacity)`,
+// while the consumer thread only reads slots in `[read, write)`.
+unsafe impl Sync for PcmRing {}
+
+struct SpscWriter<'a> {
+    ring: &'a PcmRing,
+    write: usize,
+    free: usize,
+}
+
+impl<'a> SpscWriter<'a> {
+    #[inline]
+    fn new(ring: &'a PcmRing) -> Self {
+        let write = ring.write.0.load(Ordering::Relaxed);
+        let read = ring.read.0.load(Ordering::Acquire);
+        let used = write.wrapping_sub(read);
+        let free = ring.capacity.saturating_sub(used);
+        Self { ring, write, free }
     }
 
+    #[inline]
     fn push_sample(&mut self, sample: f32) -> bool {
-        let cap = self.buffer.len();
-        if self.len == cap {
+        if self.free == 0 {
             return false;
         }
-        let tail = (self.head + self.len) % cap;
-        self.buffer[tail] = sample;
-        self.len += 1;
+        let slot = self.write & self.ring.mask;
+        // SAFETY: `self.free > 0` guarantees `slot` is outside the consumer's readable range
+        // `[read, write)`, and SPSC discipline guarantees no other producer writes concurrently.
+        unsafe {
+            *self.ring.buffer[slot].get() = sample;
+        }
+        self.write = self.write.wrapping_add(1);
+        self.free -= 1;
         true
     }
 
-    fn drain_into(&mut self, out: &mut Vec<f32>) -> Option<Instant> {
-        let cap = self.buffer.len();
-        while self.len > 0 {
-            let sample = self.buffer[self.head];
-            self.head = (self.head + 1) % cap;
-            self.len -= 1;
-            out.push(sample);
-        }
-        self.last_write
+    #[inline]
+    fn commit(self) {
+        self.ring.write.0.store(self.write, Ordering::Release);
     }
-}
-
-pub(super) struct PcmRing {
-    storage: Mutex<RingStorage>,
-    ready: Condvar,
-    dropped: AtomicU64,
 }
 
 impl PcmRing {
     fn new(capacity: usize) -> Self {
+        let capacity = capacity.max(1);
+        let slot_count = capacity.next_power_of_two();
+        let mut buffer = Vec::with_capacity(slot_count);
+        buffer.resize_with(slot_count, || UnsafeCell::new(0.0));
         Self {
-            storage: Mutex::new(RingStorage::new(capacity)),
-            ready: Condvar::new(),
+            buffer: buffer.into_boxed_slice(),
+            mask: slot_count - 1,
+            capacity,
+            write: CachePadded(AtomicUsize::new(0)),
+            read: CachePadded(AtomicUsize::new(0)),
+            epoch: Instant::now(),
+            last_write_nanos: AtomicU64::new(0),
             dropped: AtomicU64::new(0),
+            consumer_waiting: AtomicBool::new(false),
+            wait_lock: Mutex::new(()),
+            ready: Condvar::new(),
         }
     }
 
-    /// Real-time audio callback entry point: never allocates, never blocks.
+    #[inline]
+    fn available_len(&self) -> usize {
+        let read = self.read.0.load(Ordering::Relaxed);
+        let write = self.write.0.load(Ordering::Acquire);
+        write.wrapping_sub(read)
+    }
+
+    #[cfg(test)]
+    #[inline]
+    fn free_len(&self) -> usize {
+        let write = self.write.0.load(Ordering::Relaxed);
+        let read = self.read.0.load(Ordering::Acquire);
+        self.capacity.saturating_sub(write.wrapping_sub(read))
+    }
+
+    #[inline]
+    fn record_last_write(&self, now: Instant) {
+        let elapsed_nanos = now
+            .saturating_duration_since(self.epoch)
+            .as_nanos()
+            .min(u128::from(u64::MAX - 1)) as u64;
+        self.last_write_nanos
+            .store(elapsed_nanos + 1, Ordering::Release);
+    }
+
+    #[inline]
+    fn last_write(&self) -> Option<Instant> {
+        let raw = self.last_write_nanos.load(Ordering::Acquire);
+        (raw != 0).then(|| self.epoch + Duration::from_nanos(raw - 1))
+    }
+
+    /// Real-time audio callback entry point: wait-free, never allocates, never blocks.
     fn try_push_buffer_list(
         &self,
         list: &AudioBufferList,
@@ -134,21 +198,53 @@ impl PcmRing {
         expected_channels: u32,
         now: Instant,
     ) {
-        let Ok(mut storage) = self.storage.try_lock() else {
-            self.dropped.fetch_add(1, Ordering::Relaxed);
-            return;
-        };
         let buffer_count = list.mNumberBuffers as usize;
         if buffer_count == 0 {
             return;
         }
         let buffers = unsafe { std::slice::from_raw_parts(list.mBuffers.as_ptr(), buffer_count) };
-        let pushed_ok = push_mono_downmix(&mut storage, buffers, format, expected_channels);
+        let pushed_ok = push_mono_downmix(self, buffers, format, expected_channels);
         if !pushed_ok {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
-        storage.last_write = Some(now);
-        self.ready.notify_one();
+        self.record_last_write(now);
+        // Pair with the consumer's `SeqCst` store to `consumer_waiting` before re-checking
+        // `available_len()` so wakeups are not missed when the consumer is about to sleep.
+        fence(Ordering::SeqCst);
+        if self.consumer_waiting.load(Ordering::Relaxed) {
+            self.ready.notify_one();
+        }
+    }
+
+    fn drain_into(&self, out: &mut Vec<f32>) -> Option<Instant> {
+        let read = self.read.0.load(Ordering::Relaxed);
+        let write = self.write.0.load(Ordering::Acquire);
+        let available = write.wrapping_sub(read);
+        if available > 0 {
+            let slot_count = self.mask + 1;
+            let start = read & self.mask;
+            let first_len = available.min(slot_count - start);
+            let second_len = available - first_len;
+
+            out.reserve(available);
+            // SAFETY: `write.load(Acquire)` synchronizes with the producer's `write.store(Release)`,
+            // ensuring all slots in `[read, write)` are initialized and will not be overwritten
+            // until `self.read` is advanced below. `UnsafeCell<f32>` is `#[repr(transparent)]`.
+            let first_slice = unsafe {
+                std::slice::from_raw_parts(self.buffer.as_ptr().add(start).cast::<f32>(), first_len)
+            };
+            out.extend_from_slice(first_slice);
+            if second_len > 0 {
+                let second_slice = unsafe {
+                    std::slice::from_raw_parts(self.buffer.as_ptr().cast::<f32>(), second_len)
+                };
+                out.extend_from_slice(second_slice);
+            }
+            self.read
+                .0
+                .store(read.wrapping_add(available), Ordering::Release);
+        }
+        self.last_write()
     }
 }
 
@@ -158,15 +254,21 @@ fn drain_ring_wait(
     out: &mut Vec<f32>,
 ) -> (u64, Option<Instant>) {
     out.clear();
-    let mut guard = ring.storage.lock().expect("coreaudio ring lock");
-    if guard.len == 0 {
-        let (next, _) = ring
-            .ready
-            .wait_timeout_while(guard, timeout, |state| state.len == 0)
-            .expect("coreaudio ring wait");
-        guard = next;
+    let mut last_write = ring.drain_into(out);
+    if out.is_empty() {
+        {
+            let guard = ring.wait_lock.lock().expect("coreaudio ring wait lock");
+            ring.consumer_waiting.store(true, Ordering::SeqCst);
+            if ring.available_len() == 0 {
+                let _ = ring
+                    .ready
+                    .wait_timeout(guard, timeout)
+                    .expect("coreaudio ring wait");
+            }
+            ring.consumer_waiting.store(false, Ordering::Relaxed);
+        }
+        last_write = ring.drain_into(out);
     }
-    let last_write = guard.drain_into(out);
     let dropped = ring.dropped.swap(0, Ordering::AcqRel);
     (dropped, last_write)
 }
@@ -200,11 +302,12 @@ fn decode_i32_le(bytes: &[u8], offset: usize) -> f32 {
 }
 
 fn push_mono_downmix(
-    storage: &mut RingStorage,
+    ring: &PcmRing,
     buffers: &[AudioBuffer],
     format: PcmSampleFormat,
     expected_channels: u32,
 ) -> bool {
+    let mut writer = SpscWriter::new(ring);
     let mut all_fit = true;
     match format {
         PcmSampleFormat::Float32 {
@@ -253,7 +356,7 @@ fn push_mono_downmix(
                         PcmSampleFormat::SignedInt32 { .. } => decode_i32_le(slice, offset),
                     };
                 }
-                if !storage.push_sample(sum * inv) {
+                if !writer.push_sample(sum * inv) {
                     all_fit = false;
                     break;
                 }
@@ -277,7 +380,7 @@ fn push_mono_downmix(
                     for ch in 0..channels {
                         sum += decode_f32_le(frame, ch * 4);
                     }
-                    if !storage.push_sample(sum * inv) {
+                    if !writer.push_sample(sum * inv) {
                         all_fit = false;
                         break;
                     }
@@ -302,7 +405,7 @@ fn push_mono_downmix(
                     for ch in 0..channels {
                         sum += decode_i16_le(frame, ch * 2);
                     }
-                    if !storage.push_sample(sum * inv) {
+                    if !writer.push_sample(sum * inv) {
                         all_fit = false;
                         break;
                     }
@@ -327,7 +430,7 @@ fn push_mono_downmix(
                     for ch in 0..channels {
                         sum += decode_i32_le(frame, ch * 4);
                     }
-                    if !storage.push_sample(sum * inv) {
+                    if !writer.push_sample(sum * inv) {
                         all_fit = false;
                         break;
                     }
@@ -335,6 +438,7 @@ fn push_mono_downmix(
             }
         }
     }
+    writer.commit();
     all_fit
 }
 
@@ -449,6 +553,8 @@ struct ListenerFlags {
     default_changed: AtomicBool,
     device_dead: AtomicBool,
     format_changed: AtomicBool,
+    process_list_changed: AtomicBool,
+    process_running_changed: AtomicBool,
 }
 
 impl ListenerFlags {
@@ -457,6 +563,8 @@ impl ListenerFlags {
             default_changed: AtomicBool::new(false),
             device_dead: AtomicBool::new(false),
             format_changed: AtomicBool::new(false),
+            process_list_changed: AtomicBool::new(false),
+            process_running_changed: AtomicBool::new(false),
         })
     }
 }
@@ -484,6 +592,12 @@ unsafe extern "C" fn property_listener_proc(
             }
             x if x == kAudioDevicePropertyNominalSampleRate => {
                 flags.format_changed.store(true, Ordering::Release);
+            }
+            x if x == kAudioHardwarePropertyProcessObjectList => {
+                flags.process_list_changed.store(true, Ordering::Release);
+            }
+            x if x == kAudioProcessPropertyIsRunningOutput => {
+                flags.process_running_changed.store(true, Ordering::Release);
             }
             _ => {}
         }
@@ -1141,6 +1255,26 @@ fn run_output_tap(
     }
 }
 
+fn sync_running_output_listeners(
+    listeners: &mut HashMap<AudioObjectID, ListenerRegistration>,
+    candidates: &[AudioObjectID],
+    flags: &Arc<ListenerFlags>,
+) {
+    let keep: HashSet<AudioObjectID> = candidates.iter().copied().collect();
+    listeners.retain(|obj_id, _| keep.contains(obj_id));
+    let running_addr = property_address(
+        kAudioProcessPropertyIsRunningOutput,
+        kAudioObjectPropertyScopeGlobal,
+    );
+    for &obj_id in candidates {
+        if !listeners.contains_key(&obj_id)
+            && let Some(reg) = ListenerRegistration::register(obj_id, running_addr, flags)
+        {
+            listeners.insert(obj_id, reg);
+        }
+    }
+}
+
 fn run_process_tap(
     target_pid: u32,
     output_rate: u32,
@@ -1149,15 +1283,31 @@ fn run_process_tap(
     ready: &std::sync::mpsc::Sender<Result<AudioDevice, AudioError>>,
     first_ready: &mut bool,
 ) -> Result<(), AudioError> {
-    if crate::vrchat_process::identity(target_pid).is_err() {
-        return Err(AudioError::with_code(
-            "audio.vrchat_not_running",
-            "VRChat is not running",
-        ));
-    }
+    let target_identity = crate::vrchat_process::identity(target_pid)
+        .map_err(|_| AudioError::with_code("audio.vrchat_not_running", "VRChat is not running"))?;
 
     let ring = Arc::new(PcmRing::new(RING_CAPACITY_SAMPLES));
-    let mut attached_objects = find_matching_audio_process_objects(target_pid);
+    let flags = ListenerFlags::new();
+    // Register the system-wide process list listener before the initial scan so any
+    // process joining or leaving during startup sets `process_list_changed`.
+    let process_list_listener = ListenerRegistration::register(
+        kAudioObjectSystemObject,
+        property_address(
+            kAudioHardwarePropertyProcessObjectList,
+            kAudioObjectPropertyScopeGlobal,
+        ),
+        &flags,
+    );
+    let mut running_listeners: HashMap<AudioObjectID, ListenerRegistration> = HashMap::new();
+    let mut process_cache = ProcessMatchCache::new(target_pid);
+
+    let initial_match = process_cache.find_matching_audio_process_objects();
+    sync_running_output_listeners(
+        &mut running_listeners,
+        &initial_match.candidate_objects,
+        &flags,
+    );
+    let mut attached_objects = initial_match.active_objects;
     let mut session_and_rate = if !attached_objects.is_empty() {
         Some(start_tap_session(
             TapMode::ProcessesOnly {
@@ -1181,24 +1331,41 @@ fn run_process_tap(
         output_rate,
     );
     let mut scratch = Vec::with_capacity(8192);
-    let mut last_poll = Instant::now();
+    let mut last_liveness_check = Instant::now();
 
     loop {
         if stop.load(Ordering::Relaxed) {
             return Ok(());
         }
-        if last_poll.elapsed() >= PROCESS_POLL_INTERVAL {
-            last_poll = Instant::now();
-            if crate::vrchat_process::identity(target_pid).is_err() {
+
+        let mut should_refresh_processes = flags.process_list_changed.swap(false, Ordering::AcqRel)
+            || flags.process_running_changed.swap(false, Ordering::AcqRel);
+
+        if last_liveness_check.elapsed() >= PROCESS_LIVENESS_INTERVAL {
+            last_liveness_check = Instant::now();
+            if !crate::vrchat_process::is_alive(target_identity) {
                 return Err(AudioError::with_code(
                     "audio.vrchat_not_running",
                     "Target VRChat process exited",
                 ));
             }
-            let current_objects = find_matching_audio_process_objects(target_pid);
-            if current_objects != attached_objects {
+            if process_list_listener.is_none() {
+                should_refresh_processes = true;
+            }
+        }
+
+        if should_refresh_processes {
+            let current = process_cache.find_matching_audio_process_objects();
+            sync_running_output_listeners(
+                &mut running_listeners,
+                &current.candidate_objects,
+                &flags,
+            );
+            if current.active_objects != attached_objects {
+                // Stop and destroy the previous TapSession before starting a new one on the
+                // same ring so SPSC single-producer safety holds across tap restarts.
                 drop(session_and_rate.take());
-                attached_objects = current_objects;
+                attached_objects = current.active_objects;
                 if !attached_objects.is_empty() {
                     let (new_session, new_rate) = start_tap_session(
                         TapMode::ProcessesOnly {
@@ -1384,7 +1551,7 @@ mod tests {
 
     #[test]
     fn downmixes_interleaved_and_non_interleaved_float32_and_resamples_chunks() {
-        let mut ring = RingStorage::new(32);
+        let ring = PcmRing::new(32);
         let mut stereo_interleaved = Vec::new();
         for _ in 0..4 {
             stereo_interleaved.extend_from_slice(&0.25_f32.to_le_bytes());
@@ -1396,7 +1563,7 @@ mod tests {
             mData: stereo_interleaved.as_mut_ptr().cast(),
         }];
         assert!(push_mono_downmix(
-            &mut ring,
+            &ring,
             &interleaved_buf,
             PcmSampleFormat::Float32 {
                 non_interleaved: false
@@ -1426,7 +1593,7 @@ mod tests {
             },
         ];
         assert!(push_mono_downmix(
-            &mut ring,
+            &ring,
             &non_interleaved_bufs,
             PcmSampleFormat::Float32 {
                 non_interleaved: true
@@ -1440,8 +1607,69 @@ mod tests {
     }
 
     #[test]
+    fn downmixes_signed_int16_and_signed_int32_formats() {
+        let ring = PcmRing::new(32);
+
+        // Interleaved SignedInt16: (16384 + 0) / 2 = 0.25
+        let mut i16_bytes = Vec::new();
+        for _ in 0..4 {
+            i16_bytes.extend_from_slice(&16_384_i16.to_le_bytes());
+            i16_bytes.extend_from_slice(&0_i16.to_le_bytes());
+        }
+        let i16_buf = [AudioBuffer {
+            mNumberChannels: 2,
+            mDataByteSize: i16_bytes.len() as u32,
+            mData: i16_bytes.as_mut_ptr().cast(),
+        }];
+        assert!(push_mono_downmix(
+            &ring,
+            &i16_buf,
+            PcmSampleFormat::SignedInt16 {
+                non_interleaved: false
+            },
+            2,
+        ));
+        let mut out = Vec::new();
+        ring.drain_into(&mut out);
+        assert_eq!(out.len(), 4);
+        assert!(out.iter().all(|&sample| (sample - 0.25).abs() < 1e-6));
+
+        // Non-interleaved SignedInt32: (0.5 + 0.25) / 2 = 0.375
+        let mut i32_left = Vec::new();
+        let mut i32_right = Vec::new();
+        for _ in 0..4 {
+            i32_left.extend_from_slice(&(1_073_741_824_i32).to_le_bytes());
+            i32_right.extend_from_slice(&(536_870_912_i32).to_le_bytes());
+        }
+        let i32_bufs = [
+            AudioBuffer {
+                mNumberChannels: 1,
+                mDataByteSize: i32_left.len() as u32,
+                mData: i32_left.as_mut_ptr().cast(),
+            },
+            AudioBuffer {
+                mNumberChannels: 1,
+                mDataByteSize: i32_right.len() as u32,
+                mData: i32_right.as_mut_ptr().cast(),
+            },
+        ];
+        assert!(push_mono_downmix(
+            &ring,
+            &i32_bufs,
+            PcmSampleFormat::SignedInt32 {
+                non_interleaved: true
+            },
+            2,
+        ));
+        out.clear();
+        ring.drain_into(&mut out);
+        assert_eq!(out.len(), 4);
+        assert!(out.iter().all(|&sample| (sample - 0.375).abs() < 1e-6));
+    }
+
+    #[test]
     fn ring_overflow_signals_drop_and_preserves_wraparound() {
-        let mut ring = RingStorage::new(3);
+        let ring = PcmRing::new(3);
         let mut data = Vec::new();
         for value in [0.1_f32, 0.2, 0.3, 0.4] {
             data.extend_from_slice(&value.to_le_bytes());
@@ -1452,7 +1680,7 @@ mod tests {
             mData: data.as_mut_ptr().cast(),
         }];
         assert!(!push_mono_downmix(
-            &mut ring,
+            &ring,
             &buf,
             PcmSampleFormat::Float32 {
                 non_interleaved: false
@@ -1474,7 +1702,7 @@ mod tests {
             mData: next.as_mut_ptr().cast(),
         }];
         assert!(push_mono_downmix(
-            &mut ring,
+            &ring,
             &next_buf,
             PcmSampleFormat::Float32 {
                 non_interleaved: false
@@ -1484,5 +1712,105 @@ mod tests {
         out.clear();
         ring.drain_into(&mut out);
         assert_eq!(out, vec![0.8, 0.9]);
+    }
+
+    #[test]
+    fn spsc_ring_concurrent_stress_zero_contention_drops_and_order_integrity() {
+        // Use a small power-of-two ring so the stress test exercises thousands of wraparounds.
+        let ring = Arc::new(PcmRing::new(4096));
+        let total_batches: usize = 2_000;
+        let frames_per_batch: usize = 128;
+        let total_samples = total_batches * frames_per_batch;
+
+        let producer_ring = Arc::clone(&ring);
+        let producer = std::thread::spawn(move || {
+            let mut bytes = vec![0u8; frames_per_batch * 4];
+            for batch in 0..total_batches {
+                for frame in 0..frames_per_batch {
+                    let sample = (batch * frames_per_batch + frame) as f32;
+                    let start = frame * 4;
+                    bytes[start..start + 4].copy_from_slice(&sample.to_le_bytes());
+                }
+                let list = AudioBufferList {
+                    mNumberBuffers: 1,
+                    mBuffers: [AudioBuffer {
+                        mNumberChannels: 1,
+                        mDataByteSize: bytes.len() as u32,
+                        mData: bytes.as_mut_ptr().cast(),
+                    }],
+                };
+                // Pace only if the intentionally tiny ring is near full so we test
+                // lock-free concurrency rather than deliberate consumer starvation.
+                while producer_ring.free_len() < frames_per_batch {
+                    std::thread::yield_now();
+                }
+                producer_ring.try_push_buffer_list(
+                    &list,
+                    PcmSampleFormat::Float32 {
+                        non_interleaved: false,
+                    },
+                    1,
+                    Instant::now(),
+                );
+            }
+        });
+
+        let mut received = 0usize;
+        let mut total_dropped = 0u64;
+        let mut scratch = Vec::with_capacity(1024);
+        let mut last_seen_write: Option<Instant> = None;
+
+        while received < total_samples {
+            let (dropped, last_write) =
+                drain_ring_wait(&ring, Duration::from_millis(20), &mut scratch);
+            total_dropped += dropped;
+            if let Some(ts) = last_write {
+                if let Some(prev) = last_seen_write {
+                    assert!(ts >= prev, "last_write must be monotonic");
+                }
+                last_seen_write = Some(ts);
+            }
+            for &sample in &scratch {
+                assert_eq!(
+                    sample, received as f32,
+                    "sample order corrupted at index {received}"
+                );
+                received += 1;
+            }
+        }
+
+        producer.join().expect("producer thread panicked");
+        assert_eq!(
+            total_dropped, 0,
+            "SPSC ring must have zero contention drops"
+        );
+        assert!(last_seen_write.is_some());
+    }
+
+    #[test]
+    fn property_listener_sets_process_list_and_running_output_flags() {
+        let flags = ListenerFlags::new();
+        let flags_ptr = Arc::as_ptr(&flags).cast_mut().cast();
+        let addrs = [
+            property_address(
+                kAudioHardwarePropertyProcessObjectList,
+                kAudioObjectPropertyScopeGlobal,
+            ),
+            property_address(
+                kAudioProcessPropertyIsRunningOutput,
+                kAudioObjectPropertyScopeGlobal,
+            ),
+        ];
+        let status = unsafe {
+            property_listener_proc(
+                kAudioObjectSystemObject,
+                addrs.len() as u32,
+                addrs.as_ptr(),
+                flags_ptr,
+            )
+        };
+        assert_eq!(status, 0);
+        assert!(flags.process_list_changed.load(Ordering::Acquire));
+        assert!(flags.process_running_changed.load(Ordering::Acquire));
     }
 }

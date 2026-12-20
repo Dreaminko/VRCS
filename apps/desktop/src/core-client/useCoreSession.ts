@@ -92,7 +92,6 @@ export function useCoreSession(resourcesActive: boolean) {
       openedConversationId: subtitles.openedConversationId,
       targetViewKey: subtitles.targetViewKey,
       committedViewKey: subtitles.committedViewKey,
-      items: subtitles.subtitles,
       hasOlder: subtitles.hasOlderSubtitles,
       loadingConversation: subtitles.loadingConversationSubtitles,
       loadingOlder: subtitles.loadingOlderSubtitles,
@@ -101,7 +100,6 @@ export function useCoreSession(resourcesActive: boolean) {
       openConversationAt: subtitles.openConversationAt,
       loadOlder: subtitles.loadOlderSubtitles,
       translate: subtitles.translateSubtitle,
-      translatingIds: subtitles.translatingSubtitleIds,
     },
   };
 }

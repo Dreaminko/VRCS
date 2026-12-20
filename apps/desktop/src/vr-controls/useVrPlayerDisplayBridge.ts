@@ -10,6 +10,7 @@ import type { Health, PlayerAudioStatus } from "../core-client/types";
 import { collectPlayerSpeakers, playerLanguageOptions, sourceMode } from "../subtitles/player-controls";
 import { defaultHiddenSourceLanguages, isAudioTrack } from "../subtitles/player-history";
 import { useSpeakerIdentities } from "../subtitles/speaker-state";
+import { getSubtitleItems, useSubtitleItems } from "../subtitles/subtitle-store";
 import type { SpeakerIdentity, Subtitle } from "../subtitles/types";
 import { localizedLanguageName } from "../translation/translation-languages";
 import type { TranslationTargetSettings } from "../settings/types";
@@ -59,19 +60,20 @@ function playerDisplayState(workspace: AppWorkspace, optimistic = false, cached?
   const preferences = workspace.playerDisplay.getCurrent();
   const defaultLanguages = defaultHiddenSourceLanguages(settings?.translation, health?.language_session);
   const available = workspace.onboarding.status === "complete";
+  const subtitles = getSubtitleItems();
   const speakers = cached
-    && cached.subtitles === workspace.subtitles.items
+    && cached.subtitles === subtitles
     && cached.roster === roster
     && cached.overrides === overrides
     && cached.names === names
     ? cached.observedSpeakers
-    : collectPlayerSpeakers(workspace.subtitles.items, current, savedIds, names);
+    : collectPlayerSpeakers(subtitles, current, savedIds, names);
   const languages = cached
-    && cached.subtitles === workspace.subtitles.items
+    && cached.subtitles === subtitles
     && cached.defaultLanguages === defaultLanguages
     && cached.hiddenSourceLanguages === preferences.hiddenSourceLanguages
     ? cached.languageOptions
-    : playerLanguageOptions(workspace.subtitles.items, defaultLanguages, preferences.hiddenSourceLanguages);
+    : playerLanguageOptions(subtitles, defaultLanguages, preferences.hiddenSourceLanguages);
   return {
     available, processingAvailable: available && workspace.runtime.ready && playerMode && playerAudioAvailable,
     playerMode, proximityAvailable, sourceMode: sourceMode(settings?.audio.output.player_audio), names, overrides, proximity, viewPriority, current, distances, preferences, defaultLanguages, unmatchedBlocked,
@@ -198,7 +200,7 @@ export function useVrPlayerDisplayBridge(epoch: number, workspace: AppWorkspace)
     : (fallbackHealth?.network_players ?? (playerMode ? fallbackHealth?.player_audio?.players : undefined) ?? EMPTY_ROSTER);
   const viewHealth = selectedHealth.hasHealth ? selectedHealth.viewHealth : fallbackHealth?.player_audio?.proximity;
   const languageSession = selectedHealth.hasHealth ? selectedHealth.languageSession : fallbackHealth?.language_session;
-  const subtitles = workspace.subtitles.items;
+  const subtitles = useSubtitleItems(active);
   const defaultLanguages = workspace.playerDisplay.defaultLanguages;
   const hiddenSourceLanguages = workspace.playerDisplay.preferences.hiddenSourceLanguages;
 

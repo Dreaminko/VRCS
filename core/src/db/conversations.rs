@@ -1,10 +1,11 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::ws::Utf8Bytes;
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
 use super::Database;
@@ -519,92 +520,130 @@ impl Database {
         let mut by_name: HashMap<String, ConversationPreviewPlayer> = HashMap::new();
         let mut unidentified_ids: HashSet<String> = HashSet::new();
         let mut self_subtitle_count: u64 = 0;
+        let mut worlds = Vec::new();
+        let mut seen_worlds = HashSet::new();
+        let mut languages = Vec::new();
+        let mut seen_languages = HashSet::new();
 
         {
             let mut stmt = self.conn.prepare_cached(
                 "SELECT source,
-                        CASE WHEN json_valid(speaker) THEN json_extract(speaker, '$.id') END,
-                        CASE WHEN json_valid(speaker) THEN json_extract(speaker, '$.display_name') END,
-                        CASE WHEN json_valid(speaker) THEN json_extract(speaker, '$.user_id') END,
-                        created_at
+                        speaker,
+                        created_at,
+                        language,
+                        CASE WHEN source = 'world' THEN text ELSE NULL END
                  FROM subtitles
                  WHERE conversation_id = ?1
                  ORDER BY id ASC",
             )?;
             let mut rows = stmt.query([id])?;
             while let Some(row) = rows.next()? {
-                let source = row.get::<_, String>(0)?;
-                if matches!(source.as_str(), "microphone" | "chatbox") {
+                let source = text_column(row, 0)?;
+                if source == "world" {
+                    if worlds.len() < 100
+                        && let Some(raw) = optional_text_column(row, 4)?
+                        && let Some(world) = sanitize_world_name(raw)
+                        && seen_worlds.insert(world.clone())
+                    {
+                        worlds.push(world);
+                    }
+                    continue;
+                }
+
+                if languages.len() < 10
+                    && let Some(language) = optional_text_column(row, 3)?
+                    && !language.trim().is_empty()
+                    && !seen_languages.contains(language)
+                {
+                    let owned = language.to_owned();
+                    seen_languages.insert(owned.clone());
+                    languages.push(owned);
+                }
+
+                if matches!(source, "microphone" | "chatbox") {
                     self_subtitle_count += 1;
                     continue;
                 }
-                if !matches!(source.as_str(), "speaker" | "vrchat_chatbox") {
+                if !matches!(source, "speaker" | "vrchat_chatbox") {
                     continue;
                 }
-                let speaker_id = row
-                    .get::<_, Option<String>>(1)?
-                    .map(|value| value.trim().to_owned())
+
+                let parsed_speaker = parse_preview_speaker(optional_text_column(row, 1)?);
+                let speaker_id = parsed_speaker
+                    .id
+                    .as_deref()
+                    .map(str::trim)
                     .filter(|value| !value.is_empty());
-                let display_name = row
-                    .get::<_, Option<String>>(2)?
+                let display_name = parsed_speaker
+                    .display_name
                     .as_deref()
                     .and_then(sanitize_display_name);
-                let user_id = row
-                    .get::<_, Option<String>>(3)?
-                    .map(|value| value.trim().to_owned())
+                let user_id = parsed_speaker
+                    .user_id
+                    .as_deref()
+                    .map(str::trim)
                     .filter(|value| is_vrchat_user_id(value));
-                let created_at = row.get::<_, String>(4)?;
 
                 if display_name.is_none() && user_id.is_none() {
-                    unidentified_ids
-                        .insert(speaker_id.unwrap_or_else(|| "other:unidentified".to_owned()));
+                    let unidentified_key = speaker_id.unwrap_or("other:unidentified");
+                    if !unidentified_ids.contains(unidentified_key) {
+                        unidentified_ids.insert(unidentified_key.to_owned());
+                    }
                     continue;
                 }
 
+                let created_at = text_column(row, 2)?;
+
                 if let Some(uid) = user_id {
-                    let entry = by_user_id.entry(uid.clone()).or_insert_with(|| {
-                        ConversationPreviewPlayer {
-                            key: uid.clone(),
-                            speaker_id: speaker_id.clone(),
-                            display_name: display_name.clone(),
-                            user_id: Some(uid.clone()),
-                            search_key: uid.clone(),
-                            subtitle_count: 0,
-                            sources: Vec::new(),
-                            last_spoke_at: created_at.clone(),
-                        }
-                    });
+                    let entry = if let Some(existing) = by_user_id.get_mut(uid) {
+                        existing
+                    } else {
+                        by_user_id.entry(uid.to_owned()).or_insert_with(|| {
+                            ConversationPreviewPlayer {
+                                key: uid.to_owned(),
+                                speaker_id: speaker_id.map(str::to_owned),
+                                display_name: display_name.clone(),
+                                user_id: Some(uid.to_owned()),
+                                search_key: uid.to_owned(),
+                                subtitle_count: 0,
+                                sources: Vec::new(),
+                                last_spoke_at: created_at.to_owned(),
+                            }
+                        })
+                    };
                     entry.subtitle_count += 1;
-                    if !entry.sources.contains(&source) {
-                        entry.sources.push(source);
+                    if !entry.sources.iter().any(|existing| existing == source) {
+                        entry.sources.push(source.to_owned());
                     }
-                    entry.last_spoke_at = created_at;
+                    entry.last_spoke_at.clear();
+                    entry.last_spoke_at.push_str(created_at);
                     if display_name.is_some() {
                         entry.display_name = display_name;
                     }
-                    if speaker_id.is_some() {
-                        entry.speaker_id = speaker_id;
+                    if let Some(sid) = speaker_id {
+                        entry.speaker_id = Some(sid.to_owned());
                     }
                 } else if let Some(name) = display_name {
                     let entry = by_name.entry(name.to_lowercase()).or_insert_with(|| {
                         ConversationPreviewPlayer {
                             key: format!("name:{name}"),
-                            speaker_id: speaker_id.clone(),
+                            speaker_id: speaker_id.map(str::to_owned),
                             display_name: Some(name.clone()),
                             user_id: None,
                             search_key: format!("name:{name}"),
                             subtitle_count: 0,
                             sources: Vec::new(),
-                            last_spoke_at: created_at.clone(),
+                            last_spoke_at: created_at.to_owned(),
                         }
                     });
                     entry.subtitle_count += 1;
-                    if !entry.sources.contains(&source) {
-                        entry.sources.push(source);
+                    if !entry.sources.iter().any(|existing| existing == source) {
+                        entry.sources.push(source.to_owned());
                     }
-                    entry.last_spoke_at = created_at;
-                    if speaker_id.is_some() {
-                        entry.speaker_id = speaker_id;
+                    entry.last_spoke_at.clear();
+                    entry.last_spoke_at.push_str(created_at);
+                    if let Some(sid) = speaker_id {
+                        entry.speaker_id = Some(sid.to_owned());
                     }
                 }
             }
@@ -664,39 +703,6 @@ impl Database {
         });
         let total_player_count = players.len() as u64;
         players.truncate(200);
-
-        let mut worlds = Vec::new();
-        let mut seen_worlds = HashSet::new();
-        {
-            let mut stmt = self.conn.prepare_cached(
-                "SELECT text FROM subtitles
-                 WHERE conversation_id = ?1 AND source = 'world'
-                 ORDER BY id ASC",
-            )?;
-            let mut rows = stmt.query([id])?;
-            while let Some(row) = rows.next()? {
-                let raw = row.get::<_, String>(0)?;
-                if let Some(world) = sanitize_world_name(&raw)
-                    && seen_worlds.insert(world.clone())
-                {
-                    worlds.push(world);
-                    if worlds.len() >= 100 {
-                        break;
-                    }
-                }
-            }
-        }
-
-        let languages = {
-            let mut stmt = self.conn.prepare_cached(
-                "SELECT DISTINCT language FROM subtitles
-                 WHERE conversation_id = ?1 AND source <> 'world'
-                   AND language IS NOT NULL AND trim(language) <> ''
-                 LIMIT 10",
-            )?;
-            let mapped = stmt.query_map([id], |row| row.get::<_, String>(0))?;
-            mapped.collect::<Result<Vec<_>, _>>()?
-        };
 
         let recent_excerpt = self
             .conn
@@ -1126,6 +1132,108 @@ fn register_summary(
         conversation_id: id.into(),
         request_id,
     }))
+}
+
+#[derive(Default, Deserialize)]
+struct PreviewSpeakerFields<'a> {
+    #[serde(default, borrow, deserialize_with = "deserialize_optional_cow")]
+    id: Option<Cow<'a, str>>,
+    #[serde(default, borrow, deserialize_with = "deserialize_optional_cow")]
+    display_name: Option<Cow<'a, str>>,
+    #[serde(default, borrow, deserialize_with = "deserialize_optional_cow")]
+    user_id: Option<Cow<'a, str>>,
+}
+
+fn parse_preview_speaker(raw: Option<&str>) -> PreviewSpeakerFields<'_> {
+    raw.and_then(|json| serde_json::from_str::<PreviewSpeakerFields<'_>>(json).ok())
+        .unwrap_or_default()
+}
+
+fn deserialize_optional_cow<'de, D>(deserializer: D) -> Result<Option<Cow<'de, str>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct OptionalCowVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for OptionalCowVisitor {
+        type Value = Option<Cow<'de, str>>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("an optional string")
+        }
+
+        fn visit_borrowed_str<E>(self, value: &'de str) -> Result<Self::Value, E> {
+            Ok(Some(Cow::Borrowed(value)))
+        }
+
+        fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
+            Ok(Some(Cow::Owned(value.to_owned())))
+        }
+
+        fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
+            Ok(Some(Cow::Owned(value)))
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+        where
+            A: serde::de::SeqAccess<'de>,
+        {
+            while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+            Ok(None)
+        }
+
+        fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+        where
+            A: serde::de::MapAccess<'de>,
+        {
+            while map
+                .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                .is_some()
+            {}
+            Ok(None)
+        }
+    }
+
+    deserializer.deserialize_any(OptionalCowVisitor)
+}
+
+fn text_column<'a>(row: &'a rusqlite::Row<'_>, index: usize) -> rusqlite::Result<&'a str> {
+    row.get_ref(index)?.as_str().map_err(|err| {
+        rusqlite::Error::FromSqlConversionFailure(index, rusqlite::types::Type::Text, Box::new(err))
+    })
+}
+
+fn optional_text_column<'a>(
+    row: &'a rusqlite::Row<'_>,
+    index: usize,
+) -> rusqlite::Result<Option<&'a str>> {
+    row.get_ref(index)?.as_str_or_null().map_err(|err| {
+        rusqlite::Error::FromSqlConversionFailure(index, rusqlite::types::Type::Text, Box::new(err))
+    })
 }
 
 fn truncate_excerpt(raw: &str, max_chars: usize) -> String {
