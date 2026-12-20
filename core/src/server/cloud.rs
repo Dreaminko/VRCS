@@ -1188,10 +1188,7 @@ async fn commit_profile_config(
 }
 
 fn bump_config_revision(state: &SettingsContext) {
-    state
-        .config
-        .config_revision
-        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    state.config.bump_committed_revision();
     state
         .config
         .config_changed

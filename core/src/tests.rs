@@ -3087,6 +3087,511 @@ async fn websocket_sends_initial_snapshot_targeted_deltas_and_resync_when_lagged
 }
 
 #[tokio::test]
+async fn get_settings_and_mcp_snapshot_do_not_wait_on_config_control_and_hide_uncommitted_candidates()
+ {
+    let directory = tempfile::tempdir().unwrap();
+    let config_path = directory.path().join("config.json");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let handle = start(CoreOptions {
+        config_path,
+        host: Some("127.0.0.1".into()),
+        port: Some(port),
+        session_token: Some("snapshot-token".into()),
+        vad_model_path: Some(directory.path().join("missing-silero.onnx")),
+        asr_model_dir: None,
+    })
+    .await
+    .unwrap();
+
+    let client = crate::http_client();
+    let base_url = format!("http://{}", handle.address());
+    let initial_response = client
+        .get(format!("{base_url}/api/settings"))
+        .bearer_auth("snapshot-token")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(initial_response.status(), reqwest::StatusCode::OK);
+    let initial_revision = initial_response.headers()["x-vrcs-config-revision"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let initial_body: serde_json::Value = initial_response.json().await.unwrap();
+    let original_player_id = initial_body["vrchat_player_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Hold config_control to simulate an active mutation (e.g. SettingsChangePlan::apply or Qwen delete)
+    // and publish an uncommitted candidate into state.config.config (simulating change_plan.rs:L202).
+    let control_guard = handle.state.config.config_control.lock().await;
+    {
+        let mut config = handle.state.config.config.write().unwrap();
+        config.vrchat_player_id = "usr_uncommitted_candidate".into();
+    }
+
+    // GET /api/settings must return promptly without waiting for config_control,
+    // and must serve the last committed snapshot rather than the uncommitted candidate.
+    let concurrent_response = tokio::time::timeout(
+        std::time::Duration::from_millis(500),
+        client
+            .get(format!("{base_url}/api/settings"))
+            .bearer_auth("snapshot-token")
+            .send(),
+    )
+    .await
+    .expect("GET /api/settings must not block while config_control is held")
+    .unwrap();
+    assert_eq!(concurrent_response.status(), reqwest::StatusCode::OK);
+    let concurrent_revision = concurrent_response.headers()["x-vrcs-config-revision"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let concurrent_body: serde_json::Value = concurrent_response.json().await.unwrap();
+    assert_eq!(concurrent_revision, initial_revision);
+    assert_eq!(concurrent_body["vrchat_player_id"], original_player_id);
+
+    // MCP get_settings_payload must read from the exact same committed snapshot.
+    let mcp_payload =
+        crate::mcp::get_settings_payload(&handle.state, None).expect("MCP settings payload");
+    assert_eq!(mcp_payload["revision"], initial_revision);
+    assert_eq!(
+        mcp_payload["settings"]["vrchat_player_id"],
+        original_player_id
+    );
+
+    // Simulate rollback restoring state.config.config and releasing config_control.
+    {
+        let mut config = handle.state.config.config.write().unwrap();
+        config.vrchat_player_id = original_player_id.clone();
+    }
+    drop(control_guard);
+
+    // Revision bump via bump_committed_revision must atomically advance the committed snapshot.
+    let bumped = handle.state.config.bump_committed_revision();
+    let expected_bumped_token = format!("{}:{bumped}", handle.state.config.config_epoch);
+    let after_bump = client
+        .get(format!("{base_url}/api/settings"))
+        .bearer_auth("snapshot-token")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        after_bump.headers()["x-vrcs-config-revision"]
+            .to_str()
+            .unwrap(),
+        expected_bumped_token
+    );
+    let mcp_after_bump = crate::mcp::get_settings_payload(&handle.state, None)
+        .expect("MCP settings payload after bump");
+    assert_eq!(mcp_after_bump["revision"], expected_bumped_token);
+
+    handle.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn get_settings_never_observes_rolled_back_candidate_during_settings_change_plan_apply() {
+    let directory = tempfile::tempdir().unwrap();
+    let config_path = directory.path().join("config.json");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let handle = start(CoreOptions {
+        config_path,
+        host: Some("127.0.0.1".into()),
+        port: Some(port),
+        session_token: Some("rollback-token".into()),
+        vad_model_path: Some(directory.path().join("missing-silero.onnx")),
+        asr_model_dir: None,
+    })
+    .await
+    .unwrap();
+
+    let client = crate::http_client();
+    let base_url = format!("http://{}", handle.address());
+    let initial_response = client
+        .get(format!("{base_url}/api/settings"))
+        .bearer_auth("rollback-token")
+        .send()
+        .await
+        .unwrap();
+    let initial_revision = initial_response.headers()["x-vrcs-config-revision"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let initial_settings: serde_json::Value = initial_response.json().await.unwrap();
+
+    // Occupy a local TCP port so external_api.apply fails after state.config.config is tentatively updated.
+    let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let occupied_port = occupied.local_addr().unwrap().port();
+
+    let stop_reader = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let reader_stop = std::sync::Arc::clone(&stop_reader);
+    let reader_client = client.clone();
+    let reader_url = format!("{base_url}/api/settings");
+    let reader_state = std::sync::Arc::clone(&handle.state);
+    let expected_revision = initial_revision.clone();
+
+    let reader_task = tokio::spawn(async move {
+        let mut reads = 0usize;
+        while !reader_stop.load(std::sync::atomic::Ordering::Relaxed) {
+            let response = reader_client
+                .get(&reader_url)
+                .bearer_auth("rollback-token")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), reqwest::StatusCode::OK);
+            let rev = response.headers()["x-vrcs-config-revision"]
+                .to_str()
+                .unwrap()
+                .to_owned();
+            let body: serde_json::Value = response.json().await.unwrap();
+            assert_eq!(rev, expected_revision);
+            assert_ne!(body["vrchat_player_id"], "usr_rolled_back_candidate");
+            assert_eq!(body["external_api"]["enabled"], false);
+
+            let mcp_payload = crate::mcp::get_settings_payload(&reader_state, None).unwrap();
+            assert_eq!(mcp_payload["revision"], expected_revision);
+            assert_ne!(
+                mcp_payload["settings"]["vrchat_player_id"],
+                "usr_rolled_back_candidate"
+            );
+            reads += 1;
+            tokio::task::yield_now().await;
+        }
+        reads
+    });
+
+    for _ in 0..3 {
+        let mut failing_candidate = initial_settings.clone();
+        failing_candidate["vrchat_player_id"] = serde_json::json!("usr_rolled_back_candidate");
+        failing_candidate["features"]["external_api"] = serde_json::json!(true);
+        failing_candidate["external_api"]["enabled"] = serde_json::json!(true);
+        failing_candidate["external_api"]["host"] = serde_json::json!("127.0.0.1");
+        failing_candidate["external_api"]["port"] = serde_json::json!(occupied_port);
+        let response = client
+            .put(format!("{base_url}/api/settings"))
+            .bearer_auth("rollback-token")
+            .header("x-vrcs-config-revision", &initial_revision)
+            .json(&failing_candidate)
+            .send()
+            .await
+            .unwrap();
+        assert!(
+            !response.status().is_success(),
+            "expected occupied port to trigger SettingsChangePlan::apply rollback"
+        );
+    }
+
+    stop_reader.store(true, std::sync::atomic::Ordering::Relaxed);
+    let read_count = reader_task.await.unwrap();
+    assert!(read_count > 0);
+    drop(occupied);
+
+    // A valid update using initial_revision still succeeds, and a stale edit using initial_revision returns 409 settings.stale.
+    let mut committed_candidate = initial_settings.clone();
+    committed_candidate["vrchat_player_id"] = serde_json::json!("usr_committed_after_rollback");
+    let ok_response = client
+        .put(format!("{base_url}/api/settings"))
+        .bearer_auth("rollback-token")
+        .header("x-vrcs-config-revision", &initial_revision)
+        .json(&committed_candidate)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok_response.status(), reqwest::StatusCode::OK);
+    let new_revision = ok_response.headers()["x-vrcs-config-revision"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(new_revision, initial_revision);
+
+    let stale_response = client
+        .put(format!("{base_url}/api/settings"))
+        .bearer_auth("rollback-token")
+        .header("x-vrcs-config-revision", &initial_revision)
+        .json(&committed_candidate)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stale_response.status(), reqwest::StatusCode::CONFLICT);
+    let stale_body: serde_json::Value = stale_response.json().await.unwrap();
+    assert_eq!(stale_body["code"], "settings.stale");
+
+    handle.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn vrcx_test_connection_does_not_block_get_or_put_settings() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message as WsMessage;
+
+    static VRCX_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    struct VrcxTokenEnvGuard {
+        previous: Option<std::ffi::OsString>,
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+    impl VrcxTokenEnvGuard {
+        fn set(value: &str) -> Self {
+            let lock = VRCX_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let previous = std::env::var_os("VRCS_VRCX_INTEGRATION_TOKEN");
+            // SAFETY: serialized by VRCX_ENV_LOCK in test process.
+            unsafe { std::env::set_var("VRCS_VRCX_INTEGRATION_TOKEN", value) };
+            Self {
+                previous,
+                _lock: lock,
+            }
+        }
+    }
+    impl Drop for VrcxTokenEnvGuard {
+        fn drop(&mut self) {
+            match &self.previous {
+                Some(prev) => unsafe { std::env::set_var("VRCS_VRCX_INTEGRATION_TOKEN", prev) },
+                None => unsafe { std::env::remove_var("VRCS_VRCX_INTEGRATION_TOKEN") },
+            }
+        }
+    }
+
+    let _token_guard = VrcxTokenEnvGuard::set("test-vrcx-token");
+
+    // Start a local mock VRCX-0 WebSocket server that holds the connection open until released.
+    let vrcx_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let vrcx_port = vrcx_listener.local_addr().unwrap().port();
+    let (connected_tx, connected_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+    let mock_vrcx_server = tokio::spawn(async move {
+        let (stream, _) = vrcx_listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        let _ = connected_tx.send(());
+        let _ = release_rx.await;
+        ws.send(WsMessage::Text(
+            serde_json::json!({
+                "type": "hello",
+                "protocol": 1,
+                "scopes": ["room"],
+                "appVersion": "1.0.0-test",
+                "heartbeatSec": 20
+            })
+            .to_string()
+            .into(),
+        ))
+        .await
+        .unwrap();
+        // Wait for the client's resync request before sending the room snapshot.
+        let _ = ws.next().await;
+        ws.send(WsMessage::Text(
+            serde_json::json!({
+                "type": "room.snapshot",
+                "room": null
+            })
+            .to_string()
+            .into(),
+        ))
+        .await
+        .unwrap();
+    });
+
+    let directory = tempfile::tempdir().unwrap();
+    let config_path = directory.path().join("config.json");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut initial_config = config::AppConfig::default();
+    initial_config.server.port = port;
+    initial_config.features.vrcx = true;
+    initial_config.vrcx.enabled = false;
+    initial_config.vrcx.port = vrcx_port;
+    config::save_config(&config_path, &initial_config).unwrap();
+
+    let handle = start(CoreOptions {
+        config_path,
+        host: Some("127.0.0.1".into()),
+        port: Some(port),
+        session_token: Some("vrcx-concurrency-token".into()),
+        vad_model_path: Some(directory.path().join("missing-silero.onnx")),
+        asr_model_dir: None,
+    })
+    .await
+    .unwrap();
+
+    let client = crate::http_client();
+    let base_url = format!("http://{}", handle.address());
+
+    // Start a slow POST /api/vrcx/test probe.
+    let probe_client = client.clone();
+    let probe_url = format!("{base_url}/api/vrcx/test");
+    let probe_task = tokio::spawn(async move {
+        probe_client
+            .post(probe_url)
+            .bearer_auth("vrcx-concurrency-token")
+            .send()
+            .await
+            .unwrap()
+    });
+
+    // Wait until the probe is actively awaiting the slow VRCX-0 WebSocket server.
+    tokio::time::timeout(std::time::Duration::from_secs(5), connected_rx)
+        .await
+        .expect("VRCX probe should connect to mock server")
+        .unwrap();
+
+    // While POST /api/vrcx/test is in flight, GET /api/settings must complete immediately.
+    let get_response = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        client
+            .get(format!("{base_url}/api/settings"))
+            .bearer_auth("vrcx-concurrency-token")
+            .send(),
+    )
+    .await
+    .expect("GET /api/settings must not block on in-flight POST /api/vrcx/test")
+    .unwrap();
+    assert_eq!(get_response.status(), reqwest::StatusCode::OK);
+    let revision = get_response.headers()["x-vrcs-config-revision"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let mut settings: serde_json::Value = get_response.json().await.unwrap();
+
+    // While POST /api/vrcx/test is still in flight, PUT /api/settings must also complete immediately.
+    // This fails with a timeout if config_control.lock().await is restored in vrcx::test_connection.
+    settings["vrchat_player_id"] = serde_json::json!("usr_updated_during_vrcx_test");
+    let put_response = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        client
+            .put(format!("{base_url}/api/settings"))
+            .bearer_auth("vrcx-concurrency-token")
+            .header("x-vrcs-config-revision", &revision)
+            .json(&settings)
+            .send(),
+    )
+    .await
+    .expect("PUT /api/settings must not block on in-flight POST /api/vrcx/test")
+    .unwrap();
+    assert_eq!(put_response.status(), reqwest::StatusCode::OK);
+
+    // Release the mock VRCX server and confirm POST /api/vrcx/test finishes cleanly.
+    let _ = release_tx.send(());
+    let probe_response = tokio::time::timeout(std::time::Duration::from_secs(5), probe_task)
+        .await
+        .expect("POST /api/vrcx/test should finish after mock server responds")
+        .unwrap();
+    assert_eq!(probe_response.status(), reqwest::StatusCode::OK);
+    let probe_body: serde_json::Value = probe_response.json().await.unwrap();
+    assert_eq!(probe_body["state"], "connected");
+
+    mock_vrcx_server.await.unwrap();
+    handle.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn benchmark_get_settings_latency_under_config_control_contention() {
+    let directory = tempfile::tempdir().unwrap();
+    let config_path = directory.path().join("config.json");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let handle = start(CoreOptions {
+        config_path,
+        host: Some("127.0.0.1".into()),
+        port: Some(port),
+        session_token: Some("bench-token".into()),
+        vad_model_path: Some(directory.path().join("missing-silero.onnx")),
+        asr_model_dir: None,
+    })
+    .await
+    .unwrap();
+
+    let client = crate::http_client();
+    let settings_url = format!("http://{}/api/settings", handle.address());
+    let hold_duration = std::time::Duration::from_millis(200);
+    let iterations = 3u32;
+
+    // Warm up HTTP connection pool.
+    let warmup = client
+        .get(&settings_url)
+        .bearer_auth("bench-token")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(warmup.status(), reqwest::StatusCode::OK);
+
+    // Measure "before" baseline: waiting on config_control before reading settings while a mutation holds the lock.
+    let mut before_total = std::time::Duration::ZERO;
+    for _ in 0..iterations {
+        let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
+        let config_state = std::sync::Arc::clone(&handle.state.config);
+        let holder = tokio::spawn(async move {
+            let _guard = config_state.config_control.lock().await;
+            let _ = locked_tx.send(());
+            tokio::time::sleep(hold_duration).await;
+        });
+        locked_rx.await.unwrap();
+
+        let started = std::time::Instant::now();
+        let _serialized_read = handle.state.config.config_control.lock().await;
+        let _snapshot = handle.state.config.committed_snapshot();
+        before_total += started.elapsed();
+        drop(_serialized_read);
+        holder.await.unwrap();
+    }
+
+    // Measure "after": actual GET /api/settings HTTP requests while config_control is held for the same duration.
+    let mut after_total = std::time::Duration::ZERO;
+    for _ in 0..iterations {
+        let (locked_tx, locked_rx) = tokio::sync::oneshot::channel();
+        let config_state = std::sync::Arc::clone(&handle.state.config);
+        let holder = tokio::spawn(async move {
+            let _guard = config_state.config_control.lock().await;
+            let _ = locked_tx.send(());
+            tokio::time::sleep(hold_duration).await;
+        });
+        locked_rx.await.unwrap();
+
+        let started = std::time::Instant::now();
+        let response = client
+            .get(&settings_url)
+            .bearer_auth("bench-token")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let _body: serde_json::Value = response.json().await.unwrap();
+        after_total += started.elapsed();
+        holder.await.unwrap();
+    }
+
+    let before_avg_ms = before_total.as_secs_f64() * 1000.0 / f64::from(iterations);
+    let after_avg_ms = after_total.as_secs_f64() * 1000.0 / f64::from(iterations);
+    let speedup = before_avg_ms / after_avg_ms.max(0.001);
+    eprintln!(
+        "GET /api/settings under 200ms config_control hold: before={before_avg_ms:.2}ms, after={after_avg_ms:.2}ms, speedup={speedup:.1}x"
+    );
+
+    assert!(
+        before_avg_ms >= 180.0,
+        "baseline should reflect config_control wait: {before_avg_ms:.2}ms"
+    );
+    assert!(
+        after_avg_ms < 100.0 && after_avg_ms * 4.0 < before_avg_ms,
+        "decoupled GET /api/settings should be much faster than serialized baseline: before={before_avg_ms:.2}ms, after={after_avg_ms:.2}ms"
+    );
+
+    handle.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn subtitle_translate_runs_targets_concurrently_and_preserves_order() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};

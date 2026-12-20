@@ -133,7 +133,6 @@ pub(super) async fn token_delete(
 pub(super) async fn test_connection(
     State(state): State<ServiceContext>,
 ) -> ApiResult<Json<crate::vrcx::VrcxRuntimeStatus>> {
-    let _config_control = state.config.config_control.lock().await;
     let token = credentials::blocking(credentials::read_vrcx_token_for_use)
         .await
         .map_err(|error| {

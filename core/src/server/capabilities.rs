@@ -243,6 +243,7 @@ mod tests {
         .unwrap();
         // Runtime port overrides are ephemeral; settings still require a nonzero port.
         handle.state.config.config.write().unwrap().server.port = handle.address().port();
+        handle.state.config.refresh_committed_snapshot_for_test();
         let client = crate::http_client();
         let base = format!("http://{}", handle.address());
         assert_eq!(

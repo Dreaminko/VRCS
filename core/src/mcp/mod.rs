@@ -25,6 +25,9 @@ pub(crate) mod stdio;
 mod tools;
 
 #[cfg(test)]
+pub(crate) use settings_patch::get_settings_payload;
+
+#[cfg(test)]
 mod tests;
 
 const MAX_BODY_BYTES: usize = 256 * 1024;

@@ -18,6 +18,12 @@ use crate::translation::{TranslationDispatcher, TranslationService};
 use crate::unitext::UniTextDispatcher;
 use crate::{asr, smart_turn, vad};
 
+#[derive(Clone)]
+pub(crate) struct CommittedConfigSnapshot {
+    pub(crate) config: Arc<AppConfig>,
+    pub(crate) revision: u64,
+}
+
 pub(crate) struct ConfigRuntime {
     pub(crate) features_tx: watch::Sender<crate::config::FeatureConfig>,
     pub(crate) vision_config_tx: watch::Sender<crate::config::VisionConfig>,
@@ -29,6 +35,7 @@ pub(crate) struct ConfigRuntime {
     pub(crate) config_path: PathBuf,
     pub(crate) asr_model_dir_override: Option<PathBuf>,
     pub(crate) config: Arc<RwLock<AppConfig>>,
+    pub(crate) committed_snapshot: RwLock<CommittedConfigSnapshot>,
     pub(crate) language_session: Arc<RwLock<crate::language_session::ActiveLanguageSession>>,
     pub(crate) prefer_traditional_chinese_asr: Arc<AtomicBool>,
     pub(crate) config_epoch: String,
@@ -54,6 +61,8 @@ impl ConfigRuntime {
             qwen_runtime_dir,
             input.config.local_inference.gpu_preference.clone(),
         ));
+        let mut initial_snapshot = input.config.clone();
+        initial_snapshot.resolve_model_assignments();
         Self {
             features_tx: watch::channel(input.config.features.clone()).0,
             vision_config_tx: watch::channel(
@@ -73,6 +82,10 @@ impl ConfigRuntime {
             config_path: input.config_path,
             asr_model_dir_override: input.asr_model_dir_override,
             config: Arc::new(RwLock::new(input.config)),
+            committed_snapshot: RwLock::new(CommittedConfigSnapshot {
+                config: Arc::new(initial_snapshot),
+                revision: 0,
+            }),
             language_session: Arc::new(RwLock::new(
                 crate::language_session::ActiveLanguageSession::Global,
             )),
@@ -81,6 +94,41 @@ impl ConfigRuntime {
             config_revision: AtomicU64::new(0),
             config_control: AsyncMutex::new(()),
         }
+    }
+
+    pub(crate) fn committed_snapshot(&self) -> CommittedConfigSnapshot {
+        self.committed_snapshot
+            .read()
+            .expect("committed config snapshot lock")
+            .clone()
+    }
+
+    pub(crate) fn publish_committed_config(&self, mut config: AppConfig) -> u64 {
+        config.resolve_model_assignments();
+        let config = Arc::new(config);
+        let mut guard = self
+            .committed_snapshot
+            .write()
+            .expect("committed config snapshot lock");
+        let revision = self.config_revision.fetch_add(1, Ordering::SeqCst) + 1;
+        *guard = CommittedConfigSnapshot { config, revision };
+        revision
+    }
+
+    pub(crate) fn bump_committed_revision(&self) -> u64 {
+        let current = self.config.read().expect("config lock").clone();
+        self.publish_committed_config(current)
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn refresh_committed_snapshot_for_test(&self) {
+        let mut current = self.config.read().expect("config lock").clone();
+        current.resolve_model_assignments();
+        let mut guard = self
+            .committed_snapshot
+            .write()
+            .expect("committed config snapshot lock");
+        guard.config = Arc::new(current);
     }
 }
 

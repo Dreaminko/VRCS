@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use serde_json::{Map, Value, json};
 
@@ -48,11 +47,9 @@ pub(crate) fn get_settings_payload(
     state: &Arc<AppState>,
     sections: Option<&[String]>,
 ) -> Result<Value, McpToolError> {
-    let mut config = state.config.config.read().expect("config lock").clone();
-    config.resolve_model_assignments();
-    let revision_num = state.config.config_revision.load(Ordering::SeqCst);
-    let revision = crate::server::revision_token_for(&state.config, revision_num);
-    let mut sanitized = sanitize_config_json(&config);
+    let snapshot = state.config.committed_snapshot();
+    let revision = crate::server::revision_token_for(&state.config, snapshot.revision);
+    let mut sanitized = sanitize_config_json(&snapshot.config);
     if let Some(sections) = sections {
         let Some(map) = sanitized.as_object() else {
             return Err(McpToolError::new(
