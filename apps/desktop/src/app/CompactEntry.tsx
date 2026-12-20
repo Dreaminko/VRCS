@@ -372,12 +372,6 @@ export function CompactEntry({
                 expanded={expanded}
                 onExpandedChange={handleExpandedChange}
                 onClose={closeChatbox}
-                draft={chatbox.draft}
-                preferredTarget={chatbox.preferredTarget}
-                preview={chatbox.preview}
-                busy={chatbox.busy}
-                feedback={chatbox.feedback}
-                translationStale={chatbox.translationStale}
                 oscEnabled={settings.value?.osc.enabled ?? false}
                 unitextEnabled={settings.value?.unitext?.enabled ?? false}
                 languageCodes={providers.translationLanguageCodes}

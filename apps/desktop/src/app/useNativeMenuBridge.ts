@@ -233,7 +233,7 @@ export function useNativeMenuBridge({
             } else {
               openSearch({
                 tab: "subtitles",
-                currentConversationOnly: Boolean(ws.conversations.selectedConversation?.id),
+                currentConversationOnly: Boolean(ws.conversations.selectedConversationId),
               });
             }
           }

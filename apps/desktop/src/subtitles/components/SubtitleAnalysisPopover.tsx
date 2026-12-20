@@ -9,6 +9,7 @@ import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { hasPartialLearningAnalysisContent } from "../../learning/analysis-format";
 import { LearningAnalysisView } from "../../learning/components/LearningAnalysisView";
+import { useStreamingLearningAnalysis } from "../../learning/learning-store";
 import type { LearningTaskType, StreamingLearningAnalysis } from "../../learning/types";
 import type { SubtitleQuickAnalysis } from "../subtitle-actions";
 
@@ -17,7 +18,7 @@ const ANALYSIS_POPOVER_HEIGHT = 520;
 export function SubtitleAnalysisPopover({
   anchorRef,
   entry,
-  streaming,
+  streaming: streamingProp,
   closing = false,
   onReanalyze,
   onCancel,
@@ -34,6 +35,10 @@ export function SubtitleAnalysisPopover({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const storeStreaming = useStreamingLearningAnalysis(
+    streamingProp === undefined && entry.status === "analyzing" ? entry.itemId : null,
+  );
+  const streaming = streamingProp ?? storeStreaming;
   const popoverRef = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState(() => anchorForElement(anchorRef.current));
   const [viewport, setViewport] = useState(() => ({

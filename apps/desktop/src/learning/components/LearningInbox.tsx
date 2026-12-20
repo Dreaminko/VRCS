@@ -7,6 +7,7 @@ import { useTimeFormat } from "../../shared/useTimeFormat";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
+import { getLearningItemEdits } from "../learning-store";
 import type { LearningItemKind, LearningItemSummary } from "../types";
 import { LearningItemDetail } from "./LearningItemDetail";
 import { LearningSettingsDialog } from "./LearningSettingsDialog";
@@ -99,7 +100,7 @@ export function LearningInbox({
 
   const handleSelectItem = useCallback((id: number) => {
     const nextItem = workspace.items.find((candidate) => candidate.id === id);
-    if (!nextItem?.has_draft && !workspace.itemEdits[id]?.draft) {
+    if (!nextItem?.has_draft && !getLearningItemEdits(id)?.draft) {
       setView("study");
     }
     workspace.setSelectedId(id);
@@ -107,7 +108,7 @@ export function LearningInbox({
     requestAnimationFrame(() => {
       if (!listRef.current?.offsetParent) detailPaneRef.current?.focus({ preventScroll: true });
     });
-  }, [onDetailOpen, workspace.itemEdits, workspace.items, workspace.setSelectedId]);
+  }, [onDetailOpen, workspace.items, workspace.setSelectedId]);
 
   const returnToList = () => {
     onDetailOpen(false);

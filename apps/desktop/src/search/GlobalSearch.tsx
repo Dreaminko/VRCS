@@ -17,7 +17,7 @@ export interface GlobalSearchProps {
   coreReady: boolean;
   page: Page;
   features?: FeatureSettings;
-  conversations: ConversationSummary[];
+  conversations?: ConversationSummary[];
   selectedConversationId?: string;
   learningAvailable: boolean;
   openSearchRef?: RefObject<((options?: GlobalSearchOpenOptions) => void) | null>;

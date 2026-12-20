@@ -142,8 +142,8 @@ export function useAppWorkspace({
   const selectedConversationLoading = Boolean(
     subtitles.loadingConversation
     || (
-      conversation.selectedConversation
-      && conversation.selectedConversation.id !== subtitles.openedConversationId
+      conversation.selectedConversationId !== null
+      && conversation.selectedConversationId !== subtitles.openedConversationId
     ),
   );
 

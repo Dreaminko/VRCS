@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import type {
@@ -15,7 +15,12 @@ import { learningApi } from "../api";
 import { useLearningAiConfiguration } from "./useLearningAiConfiguration";
 import { useLearningCapture } from "./useLearningCapture";
 import { useLearningInbox } from "./useLearningInbox";
-import { updateLearningItemEdits, type LearningItemEdits } from "../learning-edits";
+import type { LearningItemEdits } from "../learning-edits";
+import {
+  clearAllLearningItemEdits,
+  clearLearningItemEdits,
+  patchLearningItemEdits,
+} from "../learning-store-core";
 import type { Settings } from "../../settings/types";
 
 export type { LearningPreferences } from "./useLearningAiConfiguration";
@@ -31,11 +36,16 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     learningLanguage: ai.preferences.defaultSpeakingLanguage,
     explanationLanguage: ai.preferences.explanationLanguage,
   });
-  const [itemEdits, setItemEdits] = useState<Record<number, LearningItemEdits>>({});
   const prepareCacheRef = useRef(new Map<string, FillBlankPrepareResponse>());
   const editItem = useCallback((itemId: number, patch: LearningItemEdits) => {
-    setItemEdits((current) => updateLearningItemEdits(current, itemId, patch));
+    patchLearningItemEdits(itemId, patch);
   }, []);
+
+  useEffect(() => {
+    if (!ready) {
+      clearAllLearningItemEdits();
+    }
+  }, [ready]);
 
   const fillBlankSectionLabels = useCallback((): FillBlankSectionLabels => ({
     sentence_and_translation: t("learning.card.sections.sentenceAndTranslation"),
@@ -211,11 +221,7 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
   const deleteItem = useCallback(async (itemId: number): Promise<boolean> => {
     const result = await inbox.deleteItem(itemId);
     if (!result.deleted) return false;
-    setItemEdits((current) => {
-      const next = { ...current };
-      delete next[itemId];
-      return next;
-    });
+    clearLearningItemEdits(itemId);
     await capture.refreshAfterDelete(result.item);
     return true;
   }, [capture.refreshAfterDelete, inbox.deleteItem]);
@@ -227,7 +233,6 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
   const locale = i18n.resolvedLanguage ?? "en-US";
 
   return useMemo(() => ({
-    itemEdits,
     editItem,
     items: inbox.items,
     selectedItem: inbox.selectedItem,
@@ -252,7 +257,6 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     itemErrors: inbox.itemErrors,
     getItemError: inbox.getItemError,
     busyByItem: inbox.busyByItem,
-    streamingAnalysisByItem: inbox.streamingAnalysisByItem,
     isItemBusy: inbox.isItemBusy,
     isCollecting: capture.isCollecting,
     isCaptured: capture.isCaptured,
@@ -299,7 +303,6 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     generateDraft,
     generateFillBlank,
     inbox,
-    itemEdits,
     locale,
     prepareFillBlank,
   ]);

@@ -9,6 +9,7 @@ import {
   type ConversationIcon,
   type ConversationSummary,
 } from "./conversations";
+import { useConversationSummaries } from "./conversation-store";
 import {
   DEFAULT_CONVERSATION_SIDEBAR_WIDTH,
   MAX_CONVERSATION_SIDEBAR_WIDTH,
@@ -36,7 +37,7 @@ const HOVER_EXIT_MS = 130;
 
 type SidebarProps = {
   open: boolean;
-  conversations: ConversationSummary[];
+  conversations?: ConversationSummary[];
   activeId?: string;
   selectedId?: string;
   width: number;
@@ -60,7 +61,7 @@ type SidebarProps = {
 
 export const ConversationSidebar = memo(function ConversationSidebar({
   open,
-  conversations,
+  conversations: conversationsProp,
   activeId,
   selectedId,
   width,
@@ -81,6 +82,8 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   onOpenTitleSettings,
 }: SidebarProps) {
   const { t } = useTranslation();
+  const storeConversations = useConversationSummaries(conversationsProp === undefined);
+  const conversations = conversationsProp ?? storeConversations;
   const previousSortedRef = useRef<ConversationSummary[]>([]);
   const sortedConversations = useMemo(() => {
     const next = sortConversationsByUpdatedAt(conversations, previousSortedRef.current);
