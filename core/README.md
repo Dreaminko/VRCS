@@ -36,7 +36,7 @@ schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升�
 
 | 能力 | 状态 |
 |---|---|
-| 配置读写、schema v1→v52 迁移 | 已实现（`src/config/`） |
+| 配置读写、schema v1→v53 迁移 | 已实现（`src/config/`，完整配置与环境变量参考见 [CONFIGURATION.md](../docs/CONFIGURATION.md)） |
 | 字幕历史存储与裁剪（SQLite） | 已实现（`src/db/`） |
 | 词典查询、Yomitan 词典包导入/删除 | 已实现（`src/db/dictionary.rs`、`src/yomitan.rs`） |
 | AnkiConnect 状态探测与制卡 | 已实现（`src/anki/`） |
