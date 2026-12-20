@@ -50,10 +50,19 @@ ferrous-opencc = { version = "0.4", default-features = false, features = ["s2t-c
 png.workspace = true
 vrchat-output-log = "0.1"
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
 pipewire = { version = "=0.10.1", features = ["v0_3_65"] }
 secret-service = { version = "=6.0.0", default-features = false, features = ["rt-default", "crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+core-foundation-sys = "0.8"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSString", "NSUUID", "NSValue"] }
+security-framework-sys = "2"
 
 [target.'cfg(windows)'.dependencies]
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["directml"] }
