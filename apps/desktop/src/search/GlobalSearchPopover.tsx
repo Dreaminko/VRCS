@@ -27,6 +27,7 @@ import { GlobalSearchHomeView, type DiscoverEntry } from "./GlobalSearchHomeView
 import { GlobalSearchResults } from "./GlobalSearchResults";
 import type { RecentSearchItem } from "./recent-items";
 import { useGlobalSearch } from "./useGlobalSearch";
+import { useGlobalSearchBodyMotion } from "./useGlobalSearchBodyMotion";
 import { useGlobalSearchNavigation } from "./useGlobalSearchNavigation";
 import { useGlobalSearchRecents } from "./useGlobalSearchRecents";
 import type {
@@ -321,10 +322,53 @@ export function GlobalSearchPopover({
   }, [onQuickAction, search]);
 
   const trimmedQuery = search.query.trim();
-  const hasAnyAsyncLoading = (showSubtitles && search.subtitleLoading)
-    || (showLearning && search.learningLoading)
-    || (showDictionary && search.dictionaryLoading);
+  const hasAnyAsyncPending = (showSubtitles && (search.subtitlePending || search.subtitleLoading))
+    || (showLearning && (search.learningPending || search.learningLoading))
+    || (showDictionary && (search.dictionaryPending || search.dictionaryLoading));
   const hasAnyResults = navigation.flatActions.length > 0;
+
+  const emptySubtitleLoading = showSubtitles && visibleSubtitles.length === 0
+    && (search.subtitlePending || search.subtitleLoading);
+  const emptyLearningLoading = showLearning && visibleLearning.length === 0
+    && (search.learningPending || search.learningLoading);
+  const emptyDictionaryLoading = showDictionary && visibleDictionary.length === 0
+    && (search.dictionaryPending || search.dictionaryLoading);
+
+  const bodyContentSignature = useMemo(() => {
+    const visibleIds = showHomeView
+      ? [
+          visibleRecents.map((item) => item.key).join(","),
+          discoverEntries.map((entry) => entry.tab).join(","),
+        ].join("/")
+      : navigation.flatActions.map((action) => action.id).join(",");
+    return [
+      search.tab,
+      showHomeView ? "home" : "results",
+      hasTabSearchInput ? "input" : "empty",
+      search.subtitleFailed ? "sub-err" : "",
+      search.subtitleHasMore ? "sub-more" : "",
+      hasAnyAsyncPending ? "pending" : "settled",
+      emptySubtitleLoading ? "sub-load" : "",
+      emptyLearningLoading ? "learn-load" : "",
+      emptyDictionaryLoading ? "dict-load" : "",
+      visibleIds,
+    ].join("|");
+  }, [
+    discoverEntries,
+    emptyDictionaryLoading,
+    emptyLearningLoading,
+    emptySubtitleLoading,
+    hasAnyAsyncPending,
+    hasTabSearchInput,
+    navigation.flatActions,
+    search.subtitleFailed,
+    search.subtitleHasMore,
+    search.tab,
+    showHomeView,
+    visibleRecents,
+  ]);
+
+  useGlobalSearchBodyMotion(navigation.listRef, mounted && search.open, bodyContentSignature);
 
   return (
     <>
@@ -460,7 +504,7 @@ export function GlobalSearchPopover({
             )}
 
             <div className="global-search-body" ref={navigation.listRef}>
-              <div key={search.tab} className="global-search-stage" data-direction={navigation.tabDirection}>
+              <div key={`${search.tab}:${showHomeView ? "home" : "results"}`} className="global-search-stage" data-direction={navigation.tabDirection}>
                 {showHomeView ? (
                   <GlobalSearchHomeView
                     visibleRecents={visibleRecents}
@@ -482,7 +526,7 @@ export function GlobalSearchPopover({
                     timeFormatPreference={timeFormatPreference}
                     conversationMap={conversationMap}
                     activeActionId={navigation.activeActionId}
-                    hasAnyAsyncLoading={hasAnyAsyncLoading}
+                    hasAnyAsyncPending={hasAnyAsyncPending}
                     hasAnyResults={hasAnyResults}
                     showSubtitles={showSubtitles}
                     showConversations={showConversations}
@@ -490,6 +534,7 @@ export function GlobalSearchPopover({
                     showDictionary={showDictionary}
                     showSettings={showSettings}
                     subtitleFailed={search.subtitleFailed}
+                    subtitlePending={search.subtitlePending}
                     subtitleLoading={search.subtitleLoading}
                     subtitleLoadingMore={search.subtitleLoadingMore}
                     subtitleHasMore={search.subtitleHasMore}
@@ -497,9 +542,11 @@ export function GlobalSearchPopover({
                     visibleSubtitles={visibleSubtitles}
                     totalConversationCount={search.conversationResults.length}
                     visibleConversations={visibleConversations}
+                    learningPending={search.learningPending}
                     learningLoading={search.learningLoading}
                     totalLearningCount={search.learningItems.length}
                     visibleLearning={visibleLearning}
+                    dictionaryPending={search.dictionaryPending}
                     dictionaryLoading={search.dictionaryLoading}
                     totalDictionaryCount={search.dictionaryItems.length}
                     visibleDictionary={visibleDictionary}

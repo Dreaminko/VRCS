@@ -77,7 +77,7 @@ export function GlobalSearchResults({
   timeFormatPreference,
   conversationMap,
   activeActionId,
-  hasAnyAsyncLoading,
+  hasAnyAsyncPending,
   hasAnyResults,
   showSubtitles,
   showConversations,
@@ -85,6 +85,7 @@ export function GlobalSearchResults({
   showDictionary,
   showSettings,
   subtitleFailed,
+  subtitlePending,
   subtitleLoading,
   subtitleLoadingMore,
   subtitleHasMore,
@@ -92,9 +93,11 @@ export function GlobalSearchResults({
   visibleSubtitles,
   totalConversationCount,
   visibleConversations,
+  learningPending,
   learningLoading,
   totalLearningCount,
   visibleLearning,
+  dictionaryPending,
   dictionaryLoading,
   totalDictionaryCount,
   visibleDictionary,
@@ -119,7 +122,7 @@ export function GlobalSearchResults({
   timeFormatPreference: ReturnType<typeof useTimeFormat>["timeFormatPreference"];
   conversationMap: ReadonlyMap<string, ConversationSummary>;
   activeActionId: string | null;
-  hasAnyAsyncLoading: boolean;
+  hasAnyAsyncPending: boolean;
   hasAnyResults: boolean;
   showSubtitles: boolean;
   showConversations: boolean;
@@ -127,6 +130,7 @@ export function GlobalSearchResults({
   showDictionary: boolean;
   showSettings: boolean;
   subtitleFailed: boolean;
+  subtitlePending: boolean;
   subtitleLoading: boolean;
   subtitleLoadingMore: boolean;
   subtitleHasMore: boolean;
@@ -134,9 +138,11 @@ export function GlobalSearchResults({
   visibleSubtitles: SubtitleSearchHit[];
   totalConversationCount: number;
   visibleConversations: ConversationSummary[];
+  learningPending: boolean;
   learningLoading: boolean;
   totalLearningCount: number;
   visibleLearning: LearningItemSummary[];
+  dictionaryPending: boolean;
   dictionaryLoading: boolean;
   totalDictionaryCount: number;
   visibleDictionary: DictionaryEntry[];
@@ -166,10 +172,16 @@ export function GlobalSearchResults({
         </InlineAlert>
       )}
 
-      {showSubtitles && (visibleSubtitles.length > 0 || (tab === "subtitles" && subtitleLoading)) && (
-        <section className="global-search-section">
+      {showSubtitles && (visibleSubtitles.length > 0 || (tab === "subtitles" && (subtitlePending || subtitleLoading))) && (
+        <section className="global-search-section global-search-results-section">
           <div className="global-search-section-header">
-            <span><Subtitles size={13} aria-hidden="true" />{t("globalSearch.tabs.subtitles")}</span>
+            <span>
+              <Subtitles size={13} aria-hidden="true" />
+              {t("globalSearch.tabs.subtitles")}
+              {subtitleLoading && visibleSubtitles.length > 0 && (
+                <LoaderCircle className="spinning global-search-section-spinner" size={12} aria-hidden="true" />
+              )}
+            </span>
             {showAll && (totalSubtitleCount > visibleSubtitles.length || subtitleHasMore) && (
               <button type="button" onClick={() => onSelectTab("subtitles")}>
                 {subtitleHasMore
@@ -178,25 +190,27 @@ export function GlobalSearchResults({
               </button>
             )}
           </div>
-          {subtitleLoading ? (
+          {visibleSubtitles.length > 0 ? (
+            <div className={`global-search-section-items${subtitleLoading ? " is-refreshing" : ""}`}>
+              {visibleSubtitles.map((hit) => (
+                <SubtitleResultRow
+                  key={`${hit.subtitle.conversation_id ?? ""}:${hit.subtitle.id ?? hit.subtitle.created_at}`}
+                  hit={hit}
+                  query={trimmedQuery}
+                  conversationTitle={hit.subtitle.conversation_id ? conversationMap.get(hit.subtitle.conversation_id)?.title : undefined}
+                  locale={locale}
+                  timeFormatPreference={timeFormatPreference}
+                  active={activeActionId === `sub:${hit.subtitle.conversation_id ?? ""}:${hit.subtitle.id ?? ""}`}
+                  onSelect={onActivateSubtitle}
+                />
+              ))}
+            </div>
+          ) : (
             <p className="global-search-status" role="status">
               <LoaderCircle className="spinning" size={14} />{t("conversations.searching")}
             </p>
-          ) : (
-            visibleSubtitles.map((hit) => (
-              <SubtitleResultRow
-                key={`${hit.subtitle.conversation_id ?? ""}:${hit.subtitle.id ?? hit.subtitle.created_at}`}
-                hit={hit}
-                query={trimmedQuery}
-                conversationTitle={hit.subtitle.conversation_id ? conversationMap.get(hit.subtitle.conversation_id)?.title : undefined}
-                locale={locale}
-                timeFormatPreference={timeFormatPreference}
-                active={activeActionId === `sub:${hit.subtitle.conversation_id ?? ""}:${hit.subtitle.id ?? ""}`}
-                onSelect={onActivateSubtitle}
-              />
-            ))
           )}
-          {tab === "subtitles" && subtitleHasMore && !subtitleLoading && (
+          {tab === "subtitles" && subtitleHasMore && !subtitleLoading && !subtitlePending && (
             <button
               type="button"
               className="global-search-load-more"
@@ -211,7 +225,7 @@ export function GlobalSearchResults({
       )}
 
       {showConversations && visibleConversations.length > 0 && (
-        <section className="global-search-section">
+        <section className="global-search-section global-search-results-section">
           <div className="global-search-section-header">
             <span><MessageSquare size={13} aria-hidden="true" />{t("globalSearch.tabs.conversations")}</span>
             {showAll && totalConversationCount > visibleConversations.length && (
@@ -220,221 +234,247 @@ export function GlobalSearchResults({
               </button>
             )}
           </div>
-          {visibleConversations.map((conversation) => (
-            <button
-              key={conversation.id}
-              type="button"
-              data-result-id={`conv:${conversation.id}`}
-              className={`global-search-item${activeActionId === `conv:${conversation.id}` ? " is-keyboard-active" : ""}`}
-              onClick={() => onActivateConversation(conversation)}
-            >
-              <span className="global-search-item-meta">
-                <strong><HighlightedText text={conversation.title} query={trimmedQuery} /></strong>
-                <time>{conversationTime(conversation.startedAt, locale, t("date.today"), t("date.yesterday"), timeFormatPreference)}</time>
-              </span>
-              <span className="global-search-item-sub">
-                {t("conversations.subtitleCount", { count: conversation.subtitleCount })}
-              </span>
-            </button>
-          ))}
+          <div className="global-search-section-items">
+            {visibleConversations.map((conversation) => (
+              <button
+                key={conversation.id}
+                type="button"
+                data-result-id={`conv:${conversation.id}`}
+                className={`global-search-item${activeActionId === `conv:${conversation.id}` ? " is-keyboard-active" : ""}`}
+                onClick={() => onActivateConversation(conversation)}
+              >
+                <span className="global-search-item-meta">
+                  <strong><HighlightedText text={conversation.title} query={trimmedQuery} /></strong>
+                  <time>{conversationTime(conversation.startedAt, locale, t("date.today"), t("date.yesterday"), timeFormatPreference)}</time>
+                </span>
+                <span className="global-search-item-sub">
+                  {t("conversations.subtitleCount", { count: conversation.subtitleCount })}
+                </span>
+              </button>
+            ))}
+          </div>
         </section>
       )}
 
-      {showLearning && (visibleLearning.length > 0 || (tab === "learning" && learningLoading)) && (
-        <section className="global-search-section">
+      {showLearning && (visibleLearning.length > 0 || (tab === "learning" && (learningPending || learningLoading))) && (
+        <section className="global-search-section global-search-results-section">
           <div className="global-search-section-header">
-            <span><GraduationCap size={13} aria-hidden="true" />{t("globalSearch.tabs.learning")}</span>
+            <span>
+              <GraduationCap size={13} aria-hidden="true" />
+              {t("globalSearch.tabs.learning")}
+              {learningLoading && visibleLearning.length > 0 && (
+                <LoaderCircle className="spinning global-search-section-spinner" size={12} aria-hidden="true" />
+              )}
+            </span>
             {showAll && totalLearningCount > visibleLearning.length && (
               <button type="button" onClick={() => onSelectTab("learning")}>
                 {t("globalSearch.viewAllCount", { count: totalLearningCount })}
               </button>
             )}
           </div>
-          {learningLoading ? (
+          {visibleLearning.length > 0 ? (
+            <div className={`global-search-section-items${learningLoading ? " is-refreshing" : ""}`}>
+              {visibleLearning.map((item) => {
+                const title = item.selected_text || item.working_text;
+                const preview = item.source_translation || item.analysis_summary || "";
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-result-id={`learn:${item.id}`}
+                    className={`global-search-item${activeActionId === `learn:${item.id}` ? " is-keyboard-active" : ""}`}
+                    onClick={() => onActivateLearning(item)}
+                  >
+                    <span className="global-search-item-meta">
+                      <strong><HighlightedText text={title} query={trimmedQuery} /></strong>
+                      <span className="global-search-badge">{t(`learning.statuses.${item.status}`)}</span>
+                    </span>
+                    {preview && preview !== title && (
+                      <span className="global-search-item-sub">
+                        <HighlightedSnippet text={preview} query={trimmedQuery} />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
             <p className="global-search-status" role="status">
               <LoaderCircle className="spinning" size={14} />{t("conversations.searching")}
             </p>
-          ) : (
-            visibleLearning.map((item) => {
-              const title = item.selected_text || item.working_text;
-              const preview = item.source_translation || item.analysis_summary || "";
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-result-id={`learn:${item.id}`}
-                  className={`global-search-item${activeActionId === `learn:${item.id}` ? " is-keyboard-active" : ""}`}
-                  onClick={() => onActivateLearning(item)}
-                >
-                  <span className="global-search-item-meta">
-                    <strong><HighlightedText text={title} query={trimmedQuery} /></strong>
-                    <span className="global-search-badge">{t(`learning.statuses.${item.status}`)}</span>
-                  </span>
-                  {preview && preview !== title && (
-                    <span className="global-search-item-sub">
-                      <HighlightedSnippet text={preview} query={trimmedQuery} />
-                    </span>
-                  )}
-                </button>
-              );
-            })
           )}
         </section>
       )}
 
-      {showDictionary && (visibleDictionary.length > 0 || (tab === "dictionary" && dictionaryLoading)) && (
-        <section className="global-search-section">
+      {showDictionary && (visibleDictionary.length > 0 || (tab === "dictionary" && (dictionaryPending || dictionaryLoading))) && (
+        <section className="global-search-section global-search-results-section">
           <div className="global-search-section-header">
-            <span><BookOpen size={13} aria-hidden="true" />{t("globalSearch.tabs.dictionary")}</span>
+            <span>
+              <BookOpen size={13} aria-hidden="true" />
+              {t("globalSearch.tabs.dictionary")}
+              {dictionaryLoading && visibleDictionary.length > 0 && (
+                <LoaderCircle className="spinning global-search-section-spinner" size={12} aria-hidden="true" />
+              )}
+            </span>
             {showAll && totalDictionaryCount > visibleDictionary.length && (
               <button type="button" onClick={() => onSelectTab("dictionary")}>
                 {t("globalSearch.viewAllCount", { count: totalDictionaryCount })}
               </button>
             )}
           </div>
-          {dictionaryLoading ? (
-            <p className="global-search-status" role="status">
-              <LoaderCircle className="spinning" size={14} />{t("conversations.searching")}
-            </p>
-          ) : (
-            visibleDictionary.map((entry, index) => {
-              const key = dictEntryKey(entry, index);
-              const expanded = expandedDictKey === key;
-              const added = Boolean(addedDictKeys[key]);
-              const adding = addingDictKey === key;
-              return (
-                <div
-                  key={key}
-                  data-result-id={`dict:${key}`}
-                  className={`global-search-dict-card${activeActionId === `dict:${key}` ? " is-keyboard-active" : ""}`}
-                >
-                  <button
-                    type="button"
-                    className="global-search-dict-trigger"
-                    aria-expanded={expanded}
-                    onClick={() => setExpandedDictKey(expanded ? null : key)}
-                  >
-                    <span className="global-search-item-meta">
-                      <strong>
-                        {entry.term}
-                        {entry.reading && entry.reading !== entry.term ? ` (${entry.reading})` : ""}
-                      </strong>
-                      {entry.dictionary && <span className="global-search-badge">{entry.dictionary}</span>}
-                    </span>
-                    <span className={`global-search-item-sub${expanded ? " is-expanded" : ""}`}>
-                      {entry.definition}
-                    </span>
-                  </button>
+          {visibleDictionary.length > 0 ? (
+            <div className={`global-search-section-items${dictionaryLoading ? " is-refreshing" : ""}`}>
+              {visibleDictionary.map((entry, index) => {
+                const key = dictEntryKey(entry, index);
+                const expanded = expandedDictKey === key;
+                const added = Boolean(addedDictKeys[key]);
+                const adding = addingDictKey === key;
+                return (
                   <div
-                    className="motion-reveal global-search-dict-reveal"
-                    data-open={expanded}
+                    key={key}
+                    data-result-id={`dict:${key}`}
+                    className={`global-search-dict-card${activeActionId === `dict:${key}` ? " is-keyboard-active" : ""}`}
                   >
-                    <div className="motion-reveal-clip">
-                      <div className="global-search-dict-actions">
-                        <button
-                          type="button"
-                          className="secondary-button"
-                          tabIndex={expanded ? 0 : -1}
-                          onClick={() => {
-                            void navigator.clipboard?.writeText(`${entry.term}: ${entry.definition}`);
-                            setCopiedDictKey(key);
-                            window.setTimeout(() => setCopiedDictKey((c) => (c === key ? null : c)), 1400);
-                          }}
-                        >
-                          {copiedDictKey === key ? <Check size={12} /> : <Copy size={12} />}
-                          <span>{t(copiedDictKey === key ? "globalSearch.copied" : "globalSearch.copy")}</span>
-                        </button>
-                        {onCollectDictionaryEntry && (
+                    <button
+                      type="button"
+                      className="global-search-dict-trigger"
+                      aria-expanded={expanded}
+                      onClick={() => setExpandedDictKey(expanded ? null : key)}
+                    >
+                      <span className="global-search-item-meta">
+                        <strong>
+                          {entry.term}
+                          {entry.reading && entry.reading !== entry.term ? ` (${entry.reading})` : ""}
+                        </strong>
+                        {entry.dictionary && <span className="global-search-badge">{entry.dictionary}</span>}
+                      </span>
+                      <span className={`global-search-item-sub${expanded ? " is-expanded" : ""}`}>
+                        {entry.definition}
+                      </span>
+                    </button>
+                    <div
+                      className="motion-reveal global-search-dict-reveal"
+                      data-open={expanded}
+                    >
+                      <div className="motion-reveal-clip">
+                        <div className="global-search-dict-actions">
                           <button
                             type="button"
                             className="secondary-button"
                             tabIndex={expanded ? 0 : -1}
-                            disabled={adding || added}
                             onClick={() => {
-                              setAddingDictKey(key);
-                              void onCollectDictionaryEntry(entry)
-                                .then(() => setAddedDictKeys((prev) => ({ ...prev, [key]: true })))
-                                .finally(() => setAddingDictKey((c) => (c === key ? null : c)));
+                              void navigator.clipboard?.writeText(`${entry.term}: ${entry.definition}`);
+                              setCopiedDictKey(key);
+                              window.setTimeout(() => setCopiedDictKey((c) => (c === key ? null : c)), 1400);
                             }}
                           >
-                            {added ? <Check size={12} /> : <Plus size={12} />}
-                            <span>{t(added ? "learning.actions.added" : "learning.actions.add")}</span>
+                            {copiedDictKey === key ? <Check size={12} /> : <Copy size={12} />}
+                            <span>{t(copiedDictKey === key ? "globalSearch.copied" : "globalSearch.copy")}</span>
                           </button>
-                        )}
+                          {onCollectDictionaryEntry && (
+                            <button
+                              type="button"
+                              className="secondary-button"
+                              tabIndex={expanded ? 0 : -1}
+                              disabled={adding || added}
+                              onClick={() => {
+                                setAddingDictKey(key);
+                                void onCollectDictionaryEntry(entry)
+                                  .then(() => setAddedDictKeys((prev) => ({ ...prev, [key]: true })))
+                                  .finally(() => setAddingDictKey((c) => (c === key ? null : c)));
+                              }}
+                            >
+                              {added ? <Check size={12} /> : <Plus size={12} />}
+                              <span>{t(added ? "learning.actions.added" : "learning.actions.add")}</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              );
-            })
+                );
+              })}
+            </div>
+          ) : (
+            <p className="global-search-status" role="status">
+              <LoaderCircle className="spinning" size={14} />{t("conversations.searching")}
+            </p>
           )}
         </section>
       )}
 
       {showSettings && (visibleSettings.length > 0 || visibleQuickActions.length > 0) && (
-        <section className="global-search-section">
+        <section className="global-search-section global-search-results-section">
           <div className="global-search-section-header">
             <span><SettingsIcon size={13} aria-hidden="true" />{t("globalSearch.tabs.settings")}</span>
           </div>
-          {visibleQuickActions.map((action) => {
-            const ActionIcon = QUICK_ACTION_ICONS[action.id];
-            return (
-              <button
-                key={action.id}
-                type="button"
-                data-result-id={`act:${action.id}`}
-                className={`global-search-item global-search-item-compact${activeActionId === `act:${action.id}` ? " is-keyboard-active" : ""}`}
-                onClick={() => onActivateQuickAction(action.id)}
-              >
-                <span className="global-search-item-meta">
-                  <strong>
-                    <ActionIcon size={14} className="global-search-item-icon" aria-hidden="true" />
-                    <HighlightedText text={t(action.titleKey)} query={trimmedQuery} />
-                  </strong>
-                  <span className="global-search-badge">{t("globalSearch.quickAction")}</span>
-                </span>
-              </button>
-            );
-          })}
-          {visibleSettings.map((setting) => {
-            const CategoryIcon = SETTINGS_CATEGORY_ICONS[setting.category];
-            const breadcrumb = setting.pathKeys.map((key) => t(key)).join(" → ");
-            return (
-              <button
-                key={setting.id}
-                type="button"
-                data-result-id={`set:${setting.id}`}
-                className={`global-search-item global-search-item-compact${activeActionId === `set:${setting.id}` ? " is-keyboard-active" : ""}`}
-                onClick={() => onActivateSetting(setting)}
-              >
-                <span className="global-search-item-meta">
-                  <strong>
-                    <CategoryIcon size={14} className="global-search-item-icon" aria-hidden="true" />
-                    <HighlightedText text={t(setting.titleKey)} query={trimmedQuery} />
-                  </strong>
-                  <span className="global-search-badge">
-                    <HighlightedText text={breadcrumb} query={trimmedQuery} />
+          <div className="global-search-section-items">
+            {visibleQuickActions.map((action) => {
+              const ActionIcon = QUICK_ACTION_ICONS[action.id];
+              return (
+                <button
+                  key={action.id}
+                  type="button"
+                  data-result-id={`act:${action.id}`}
+                  className={`global-search-item global-search-item-compact${activeActionId === `act:${action.id}` ? " is-keyboard-active" : ""}`}
+                  onClick={() => onActivateQuickAction(action.id)}
+                >
+                  <span className="global-search-item-meta">
+                    <strong>
+                      <ActionIcon size={14} className="global-search-item-icon" aria-hidden="true" />
+                      <HighlightedText text={t(action.titleKey)} query={trimmedQuery} />
+                    </strong>
+                    <span className="global-search-badge">{t("globalSearch.quickAction")}</span>
                   </span>
-                </span>
-                {setting.descriptionKey && (
-                  <span className="global-search-item-sub">
-                    <HighlightedText text={t(setting.descriptionKey)} query={trimmedQuery} />
+                </button>
+              );
+            })}
+            {visibleSettings.map((setting) => {
+              const CategoryIcon = SETTINGS_CATEGORY_ICONS[setting.category];
+              const breadcrumb = setting.pathKeys.map((key) => t(key)).join(" → ");
+              return (
+                <button
+                  key={setting.id}
+                  type="button"
+                  data-result-id={`set:${setting.id}`}
+                  className={`global-search-item global-search-item-compact${activeActionId === `set:${setting.id}` ? " is-keyboard-active" : ""}`}
+                  onClick={() => onActivateSetting(setting)}
+                >
+                  <span className="global-search-item-meta">
+                    <strong>
+                      <CategoryIcon size={14} className="global-search-item-icon" aria-hidden="true" />
+                      <HighlightedText text={t(setting.titleKey)} query={trimmedQuery} />
+                    </strong>
+                    <span className="global-search-badge">
+                      <HighlightedText text={breadcrumb} query={trimmedQuery} />
+                    </span>
                   </span>
-                )}
-              </button>
-            );
-          })}
+                  {setting.descriptionKey && (
+                    <span className="global-search-item-sub">
+                      <HighlightedText text={t(setting.descriptionKey)} query={trimmedQuery} />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </section>
       )}
 
-      {!hasAnyAsyncLoading && !hasAnyResults && (
+      {showAll && hasAnyAsyncPending && !hasAnyResults && (
+        <p key="searching" className="global-search-status" role="status">
+          <LoaderCircle className="spinning" size={14} />{t("conversations.searching")}
+        </p>
+      )}
+
+      {!hasAnyAsyncPending && !hasAnyResults && (
         hasTabSearchInput ? (
-          <p className="global-search-empty">
+          <p key="no-results" className="global-search-empty">
             <SearchX size={16} aria-hidden="true" />
             <span>{t("conversations.searchEmpty")}</span>
           </p>
         ) : (
-          <p className="global-search-empty">
+          <p key="prompt" className="global-search-empty">
             <Search size={15} aria-hidden="true" />
             <span>{t(`globalSearch.emptyPrompt.${tab}`)}</span>
           </p>

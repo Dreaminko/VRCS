@@ -168,6 +168,9 @@
 .global-search-popover[inert] {
   pointer-events: none;
 }
+.global-search-popover .spinning {
+  animation: vrcs-spin var(--motion-spin-duration) linear infinite;
+}
 
 .global-search-tabs {
   position: relative;
@@ -237,6 +240,7 @@
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   line-height: 16px;
+  animation: vrcs-chip-in 150ms var(--motion-ease-enter);
 }
 
 .global-search-filters {
@@ -383,6 +387,23 @@
 }
 .global-search-alert { margin: 4px 4px 8px; }
 .global-search-section + .global-search-section { margin-top: 12px; }
+.global-search-results-section {
+  animation: global-search-content-in 150ms var(--motion-ease-enter);
+}
+.global-search-section-spinner {
+  flex: 0 0 auto;
+  color: var(--text-quiet);
+}
+.global-search-section-items {
+  transition: opacity 150ms ease-out;
+}
+.global-search-section-items.is-refreshing {
+  opacity: 0.68;
+}
+.global-search-section-items > .global-search-item,
+.global-search-section-items > .global-search-dict-card {
+  animation: global-search-content-in 140ms var(--motion-ease-enter);
+}
 .global-search-recents-reveal {
   margin-bottom: 0;
   transition:
@@ -654,6 +675,7 @@
   color: var(--text-quiet);
   font-size: 12px;
   text-align: center;
+  animation: global-search-content-in 150ms var(--motion-ease-enter);
 }
 
 @media (max-width: 680px) {
@@ -689,6 +711,7 @@
   .global-search-filter-toggle,
   .global-search-filter-reset,
   .global-search-chip,
+  .global-search-section-items,
   .global-search-item,
   .global-search-dict-card,
   .global-search-dict-actions .secondary-button,
@@ -698,10 +721,22 @@
   .global-search-bar-clear,
   .global-search-trigger-kbd,
   .global-search-filter-btn,
+  .global-search-tab small,
+  .global-search-popover .spinning,
   .global-search-chip,
-  .global-search-stage {
+  .global-search-stage,
+  .global-search-results-section,
+  .global-search-section-items > .global-search-item,
+  .global-search-section-items > .global-search-dict-card,
+  .global-search-status,
+  .global-search-empty {
     animation: none;
   }
+}
+
+@keyframes global-search-content-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes global-search-stage-in {

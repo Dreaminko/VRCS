@@ -139,15 +139,18 @@ export function useGlobalSearch({
   const [facets, setFacets] = useState<SubtitleSearchFacets>({ speakers: [], languages: [] });
   const [subtitleItems, setSubtitleItems] = useState<SubtitleSearchHit[]>([]);
   const [subtitleHasMore, setSubtitleHasMore] = useState(false);
+  const [subtitleSettledKey, setSubtitleSettledKey] = useState<string | null>(null);
   const [subtitleLoading, setSubtitleLoading] = useState(false);
   const [subtitleLoadingMore, setSubtitleLoadingMore] = useState(false);
   const [subtitleFailed, setSubtitleFailed] = useState(false);
 
   const [learningItems, setLearningItems] = useState<LearningItemSummary[]>([]);
+  const [learningSettledKey, setLearningSettledKey] = useState<string | null>(null);
   const [learningLoading, setLearningLoading] = useState(false);
   const [learningFailed, setLearningFailed] = useState(false);
 
   const [dictionaryItems, setDictionaryItems] = useState<DictionaryEntry[]>([]);
+  const [dictionarySettledKey, setDictionarySettledKey] = useState<string | null>(null);
   const [dictionaryLoading, setDictionaryLoading] = useState(false);
   const [dictionaryFailed, setDictionaryFailed] = useState(false);
 
@@ -171,6 +174,34 @@ export function useGlobalSearch({
     || Boolean(filters.speakerId)
     || filters.datePreset !== "all"
   ), [filters, selectedConversationId]);
+
+  const trimmedQuery = query.trim();
+  const canSubtitles = open && coreReady
+    && (Boolean(trimmedQuery) || hasSubtitleFilter);
+  const canLearning = open && coreReady && learningAvailable
+    && Boolean(trimmedQuery);
+  const canDictionary = open && coreReady && learningAvailable
+    && Boolean(trimmedQuery)
+    && trimmedQuery.length <= MAX_DICTIONARY_QUERY_CHARS
+    && !hasSubtitleFilter;
+
+  const subtitleScopeKey = useMemo(() => (
+    canSubtitles
+      ? JSON.stringify([trimmedQuery, filters, filters.currentConversationOnly ? selectedConversationId : undefined])
+      : null
+  ), [canSubtitles, filters, selectedConversationId, trimmedQuery]);
+  const learningScopeKey = canLearning ? trimmedQuery : null;
+  const dictionaryScopeKey = canDictionary ? trimmedQuery : null;
+
+  const subtitlePending = canSubtitles
+    && (effectiveTab === "all" || effectiveTab === "subtitles")
+    && subtitleSettledKey !== subtitleScopeKey;
+  const learningPending = canLearning
+    && (effectiveTab === "all" || effectiveTab === "learning")
+    && learningSettledKey !== learningScopeKey;
+  const dictionaryPending = canDictionary
+    && (effectiveTab === "all" || effectiveTab === "dictionary")
+    && dictionarySettledKey !== dictionaryScopeKey;
 
   const cancelRequests = useCallback(() => {
     controllerRef.current?.abort();
@@ -266,24 +297,9 @@ export function useGlobalSearch({
     requestVersionRef.current += 1;
     const version = requestVersionRef.current;
 
-    const trimmedQuery = query.trim();
-    const canSubtitles = open && coreReady
-      && (Boolean(trimmedQuery) || hasSubtitleFilter);
-    const canLearning = open && coreReady && learningAvailable
-      && Boolean(trimmedQuery);
-    const canDictionary = open && coreReady && learningAvailable
-      && Boolean(trimmedQuery)
-      && trimmedQuery.length <= MAX_DICTIONARY_QUERY_CHARS
-      && !hasSubtitleFilter;
-
-    const subtitleScopeKey = canSubtitles
-      ? JSON.stringify([trimmedQuery, filters, filters.currentConversationOnly ? selectedConversationId : undefined])
-      : null;
-    const learningScopeKey = canLearning ? trimmedQuery : null;
-    const dictionaryScopeKey = canDictionary ? trimmedQuery : null;
-
     if (!canSubtitles) {
       subtitleFetchKeyRef.current = null;
+      setSubtitleSettledKey(null);
       setSubtitleItems((cur) => (cur.length ? EMPTY_SUBTITLE_HITS : cur));
       setSubtitleHasMore(false);
       setSubtitleLoading(false);
@@ -295,6 +311,7 @@ export function useGlobalSearch({
 
     if (!canLearning) {
       learningFetchKeyRef.current = null;
+      setLearningSettledKey(null);
       setLearningItems((cur) => (cur.length ? EMPTY_LEARNING_ITEMS : cur));
       setLearningLoading(false);
       setLearningFailed(false);
@@ -304,6 +321,7 @@ export function useGlobalSearch({
 
     if (!canDictionary) {
       dictionaryFetchKeyRef.current = null;
+      setDictionarySettledKey(null);
       setDictionaryItems((cur) => (cur.length ? EMPTY_DICTIONARY_ENTRIES : cur));
       setDictionaryLoading(false);
       setDictionaryFailed(false);
@@ -320,6 +338,10 @@ export function useGlobalSearch({
     const wantDictionary = canDictionary
       && (effectiveTab === "all" || effectiveTab === "dictionary")
       && dictionaryFetchKeyRef.current !== dictionaryScopeKey;
+
+    setSubtitleLoading(false);
+    setLearningLoading(false);
+    setDictionaryLoading(false);
 
     if (!wantSubtitles && !wantLearning && !wantDictionary) return;
 
@@ -343,7 +365,10 @@ export function useGlobalSearch({
             setSubtitleFailed(true);
           })
           .finally(() => {
-            if (version === requestVersionRef.current) setSubtitleLoading(false);
+            if (version === requestVersionRef.current) {
+              setSubtitleSettledKey(subtitleScopeKey);
+              setSubtitleLoading(false);
+            }
           });
       }
 
@@ -361,7 +386,10 @@ export function useGlobalSearch({
             setLearningFailed(true);
           })
           .finally(() => {
-            if (version === requestVersionRef.current) setLearningLoading(false);
+            if (version === requestVersionRef.current) {
+              setLearningSettledKey(learningScopeKey);
+              setLearningLoading(false);
+            }
           });
       }
 
@@ -379,22 +407,27 @@ export function useGlobalSearch({
             setDictionaryFailed(true);
           })
           .finally(() => {
-            if (version === requestVersionRef.current) setDictionaryLoading(false);
+            if (version === requestVersionRef.current) {
+              setDictionarySettledKey(dictionaryScopeKey);
+              setDictionaryLoading(false);
+            }
           });
       }
     }, SEARCH_DELAY_MS);
 
     return () => window.clearTimeout(timer);
   }, [
+    canDictionary,
+    canLearning,
+    canSubtitles,
     cancelRequests,
-    coreReady,
+    dictionaryScopeKey,
     effectiveTab,
     filters,
-    hasSubtitleFilter,
-    learningAvailable,
-    open,
-    query,
+    learningScopeKey,
     selectedConversationId,
+    subtitleScopeKey,
+    trimmedQuery,
   ]);
 
   const loadMoreSubtitles = useCallback(async () => {
@@ -477,15 +510,18 @@ export function useGlobalSearch({
     facets,
     subtitleItems,
     subtitleHasMore,
+    subtitlePending,
     subtitleLoading,
     subtitleLoadingMore,
     subtitleFailed,
     loadMoreSubtitles,
     conversationResults,
     learningItems,
+    learningPending,
     learningLoading,
     learningFailed,
     dictionaryItems,
+    dictionaryPending,
     dictionaryLoading,
     dictionaryFailed,
     settingsResults,

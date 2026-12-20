@@ -126,18 +126,26 @@ export function useGlobalSearchNavigation({
 
   const [trackedTab, setTrackedTab] = useState(search.tab);
   const [trackedOpen, setTrackedOpen] = useState(search.open);
+  const [trackedShowHomeView, setTrackedShowHomeView] = useState(showHomeView);
   const [tabDirection, setTabDirection] = useState<"none" | "forward" | "backward">("none");
 
-  if (search.open !== trackedOpen || search.tab !== trackedTab) {
+  if (
+    search.open !== trackedOpen
+    || search.tab !== trackedTab
+    || showHomeView !== trackedShowHomeView
+  ) {
     if (!search.open || !trackedOpen) {
       if (tabDirection !== "none") setTabDirection("none");
     } else if (search.tab !== trackedTab) {
       const prevIndex = tabs.indexOf(trackedTab);
       const nextIndex = tabs.indexOf(search.tab);
       setTabDirection(nextIndex >= prevIndex ? "forward" : "backward");
+    } else if (showHomeView !== trackedShowHomeView) {
+      if (tabDirection !== "none") setTabDirection("none");
     }
     if (search.open !== trackedOpen) setTrackedOpen(search.open);
     if (search.tab !== trackedTab) setTrackedTab(search.tab);
+    if (showHomeView !== trackedShowHomeView) setTrackedShowHomeView(showHomeView);
   }
 
   const tabCountLabels = useMemo(
