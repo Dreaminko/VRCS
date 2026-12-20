@@ -475,7 +475,40 @@
   text-align: center;
 }
 .empty-state p { margin: 0; font-size: 13px; }
+.empty-state-icon { display: inline-flex; align-items: center; justify-content: center; }
+.empty-state-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 4px; }
 .workspace-live > .conversation > .empty-state,
 .conversation-stage > .conversation > .empty-state { flex: 1; transform: translateY(-12px); }
+
+.chatbox-loading-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 54px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text-quiet);
+  font-size: 13px;
+}
+
+.dialog-loading-fallback {
+  min-height: 180px;
+  display: grid;
+  place-items: center;
+}
+
+.compact-loading-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 100vh;
+  padding: 12px 16px;
+  background: var(--surface);
+  color: var(--text-quiet);
+  font-size: 13px;
+}
 
 .bubble-translation-group { display: block; margin-bottom: 4px; color: var(--text-quiet); font-size: 0.8em; user-select: none; }

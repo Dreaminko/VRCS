@@ -33,6 +33,7 @@ import { useSubtitleVirtualWindow } from "../../subtitles/hooks/useSubtitleVirtu
 import type { Subtitle } from "../../subtitles/types";
 import { contentLanguageTag } from "../../shared/ui-language";
 import { DropdownField } from "../../shared/ui/DropdownField";
+import { EmptyState } from "../../shared/ui/EmptyState";
 
 const MAX_SELECTION_SUBTITLES = 200;
 const ESTIMATED_LEARNING_ROW_HEIGHT = 76;
@@ -101,6 +102,13 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
   const [source, setSource] = useState("all");
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
+  const hasActiveFilters = query.trim().length > 0 || language !== "all" || source !== "all" || range !== "all";
+  const clearFilters = useCallback(() => {
+    setQuery("");
+    setLanguage("all");
+    setSource("all");
+    setRange("all");
+  }, []);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const lastSelectedIndexRef = useRef<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -476,7 +484,27 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
                 </div>
               </section>
             </div>
-          ) : <div className="empty-state"><BookOpenText size={22} /><p>{t("learning.empty")}</p></div>}
+          ) : hasActiveFilters ? (
+            <EmptyState
+              variant="filtered"
+              message={t("learning.empty")}
+              secondaryAction={{
+                label: t("common.clearFilters"),
+                onClick: clearFilters,
+              }}
+            />
+          ) : (
+            <EmptyState
+              variant="empty"
+              icon={<BookOpenText size={22} />}
+              message={t("learning.materials.emptyConversation")}
+              secondaryAction={{
+                label: t("learning.inbox.back"),
+                icon: <ArrowLeft size={14} aria-hidden="true" />,
+                onClick: onBackToInbox,
+              }}
+            />
+          )}
           {displayedHasOlder && stage.phase !== "waiting" && stage.phase !== "skeleton" && (
             <div className="history-load-older">
               <button className="secondary-button" type="button" disabled={loadingOlder} onClick={() => void onLoadOlder()}>

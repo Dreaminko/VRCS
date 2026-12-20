@@ -14,6 +14,8 @@ import { PlayerAudioStartDialog } from "../capture/PlayerAudioStartDialog";
 import { MemoryCompressionDialog } from "../capture/MemoryCompressionControls";
 import { PlatformCapabilitiesContext } from "../core-client/capabilities";
 import { createLazyModuleLoader } from "../shared/lazy-module";
+import { SectionErrorBoundary } from "../shared/ui/AppErrorBoundary";
+import { CompactLoadingFallback } from "./LazyFallbacks";
 import { shouldMountVrBridges, shouldMountVrPlayerDisplayBridge } from "./vr-bridge-gating";
 
 const loadCompactEntry = createLazyModuleLoader(() => import("./CompactEntry"));
@@ -104,46 +106,50 @@ function App() {
   return (
     <PlatformCapabilitiesContext.Provider value={workspace.runtime.capabilities}>
       {vrBridgesEnabled && (
-        <Suspense fallback={null}>
-          <VrControlBridgeHost
-            os={platformOs}
-            settings={workspace.settings.value}
-            getSettings={workspace.settings.getCurrent}
-            update={workspace.settings.update}
-            available={workspace.runtime.ready && workspace.onboarding.status === "complete"
-              && workspace.runtime.capabilities.desktop?.vr.controller_input.supported === true}
-            sceneCapture={vrSceneCapture}
-            requested={workspace.runtime.health?.capture_requested}
-            getRequested={workspace.capture.getRunning}
-            running={workspace.runtime.health?.capture_running ?? false}
-            busy={workspace.capture.pending}
-            setCaptureRunning={workspace.capture.setCaptureRunning}
-            networkVisible={workspace.capture.networkCaptureVisible}
-            networkRequested={workspace.runtime.health?.network_capture_requested}
-            getNetworkRequested={workspace.capture.getNetworkRunning}
-            networkRunning={workspace.runtime.health?.network_capture_running ?? false}
-            networkBusy={workspace.capture.networkPending}
-            setNetworkCaptureRunning={workspace.capture.setNetworkCaptureRunning}
-            playerAudioStart={workspace.capture.playerAudioStart}
-            playerAudioStatus={workspace.runtime.health?.network_capture ?? workspace.runtime.health?.player_audio}
-            chatboxStatus={workspace.runtime.health?.vrchat_chatbox}
-            onEpochChange={setControlEpoch}
-          />
-          <VrDashboardBridgeHost
-            settings={workspace.settings.value}
-            save={workspace.settings.update}
-            profiles={workspace.providers.catalog.profiles}
-            capture={dashboardCapture}
-            display={workspace.playerDisplay}
-            sceneCapture={vrSceneCapture}
-            providerDefinitions={workspace.providers.catalog.providerDefinitions}
-          />
-        </Suspense>
+        <SectionErrorBoundary section="vr_bridges" fallback={null}>
+          <Suspense fallback={null}>
+            <VrControlBridgeHost
+              os={platformOs}
+              settings={workspace.settings.value}
+              getSettings={workspace.settings.getCurrent}
+              update={workspace.settings.update}
+              available={workspace.runtime.ready && workspace.onboarding.status === "complete"
+                && workspace.runtime.capabilities.desktop?.vr.controller_input.supported === true}
+              sceneCapture={vrSceneCapture}
+              requested={workspace.runtime.health?.capture_requested}
+              getRequested={workspace.capture.getRunning}
+              running={workspace.runtime.health?.capture_running ?? false}
+              busy={workspace.capture.pending}
+              setCaptureRunning={workspace.capture.setCaptureRunning}
+              networkVisible={workspace.capture.networkCaptureVisible}
+              networkRequested={workspace.runtime.health?.network_capture_requested}
+              getNetworkRequested={workspace.capture.getNetworkRunning}
+              networkRunning={workspace.runtime.health?.network_capture_running ?? false}
+              networkBusy={workspace.capture.networkPending}
+              setNetworkCaptureRunning={workspace.capture.setNetworkCaptureRunning}
+              playerAudioStart={workspace.capture.playerAudioStart}
+              playerAudioStatus={workspace.runtime.health?.network_capture ?? workspace.runtime.health?.player_audio}
+              chatboxStatus={workspace.runtime.health?.vrchat_chatbox}
+              onEpochChange={setControlEpoch}
+            />
+            <VrDashboardBridgeHost
+              settings={workspace.settings.value}
+              save={workspace.settings.update}
+              profiles={workspace.providers.catalog.profiles}
+              capture={dashboardCapture}
+              display={workspace.playerDisplay}
+              sceneCapture={vrSceneCapture}
+              providerDefinitions={workspace.providers.catalog.providerDefinitions}
+            />
+          </Suspense>
+        </SectionErrorBoundary>
       )}
       {vrPlayerDisplayEnabled && (
-        <Suspense fallback={null}>
-          <VrPlayerDisplayBridgeHost epoch={controlEpoch} workspace={workspace} />
-        </Suspense>
+        <SectionErrorBoundary section="vr_player_display_bridge" fallback={null}>
+          <Suspense fallback={null}>
+            <VrPlayerDisplayBridgeHost epoch={controlEpoch} workspace={workspace} />
+          </Suspense>
+        </SectionErrorBoundary>
       )}
       {!onboardingComplete && (
         <OnboardingEntry
@@ -167,7 +173,7 @@ function App() {
         />
       )}
       {compactActive && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<CompactLoadingFallback />}>
           <CompactEntry
             playerDisplay={workspace.playerDisplay}
             compact={workspace.compact}

@@ -94,7 +94,9 @@
       "save": "儲存",
       "unavailable": "不可用",
       "understood": "知道了",
-      "update": "更新"
+      "update": "更新",
+      "clearFilters": "清除篩選",
+      "backToLive": "返回即時字幕"
     },
     "diagnostics": {
       "fatalTitle": "VRCS 遇到意外錯誤",
@@ -603,7 +605,9 @@
         "loadMore": "載入更多學習項目",
         "loadingMore": "正在載入…",
         "back": "返回收件匣",
-        "search": "搜尋學習項目"
+        "search": "搜尋學習項目",
+        "filteredEmpty": "沒有符合目前篩選條件的學習項目。",
+        "emptyNoItems": "還沒有學習項目。"
       },
       "materials": {
         "title": "對話素材",
@@ -622,7 +626,8 @@
         "selectAll": "選取可見項目",
         "clearSelection": "清除",
         "selectSubtitle": "選取字幕",
-        "openCollected": "開啟項目"
+        "openCollected": "開啟項目",
+        "emptyConversation": "此對話中還沒有字幕。"
       },
       "filters": {
         "all": "全部",
@@ -3009,7 +3014,8 @@
         "invalid_id": "術語表 ID 無效。",
         "not_found": "找不到該術語表，可能已被刪除。",
         "read_only_source": "訂閱術語表為唯讀內容，無法直接編輯或覆寫。"
-      }
+      },
+      "settingsUnavailable": "暫時無法載入設定。"
     },
     "visionWindow": {
       "title": "視覺問答",

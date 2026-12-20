@@ -660,7 +660,7 @@ test("LearningInbox keeps handleSelectItem and filter options stable across item
       name: "inbox-component-boundaries",
       setup(builder) {
         builder.onResolve({
-          filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react)$|\/DropdownField$|\/InlineAlert$|\/LearningItemDetail$|\/LearningSettingsDialog$|\/useTimeFormat$|\/app-utils$/,
+          filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react)$|\/DropdownField$|\/EmptyState$|\/InlineAlert$|\/LearningItemDetail$|\/LearningSettingsDialog$|\/useTimeFormat$|\/app-utils$/,
         }, (args) => ({ path: args.path, namespace: "test" }));
         builder.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
           if (args.path === "react") {
@@ -680,6 +680,7 @@ test("LearningInbox keeps handleSelectItem and filter options stable across item
           }
           return {
             contents: [
+              "export const EmptyState = () => null;",
               "export const InlineAlert = () => null;",
               "export const LearningItemDetail = () => null;",
               "export const LearningSettingsDialog = () => null;",
