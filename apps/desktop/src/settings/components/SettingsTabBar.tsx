@@ -24,12 +24,10 @@ export function SettingsTabBar({
   activeCategory,
   visibleCategories,
   onChange,
-  onCategoryIntent,
 }: {
   activeCategory: SettingsCategory;
   visibleCategories: SettingsCategory[];
   onChange: (category: SettingsCategory) => void;
-  onCategoryIntent?: (category: SettingsCategory) => void;
 }) {
   const { t } = useTranslation();
   const reorder = useSettingsTabReorder();
@@ -112,12 +110,10 @@ export function SettingsTabBar({
                 onContextMenu={(event) => event.preventDefault()}
                 onDragStart={(event) => event.preventDefault()}
                 onPointerEnter={(event) => {
-                  onCategoryIntent?.(category.id);
                   if (event.pointerType !== "touch") showTooltip(event.currentTarget, category.label);
                 }}
                 onPointerLeave={hideTooltip}
                 onFocus={(event) => {
-                  onCategoryIntent?.(category.id);
                   if (event.currentTarget.matches(":focus-visible")) showTooltip(event.currentTarget, category.label, true);
                 }}
                 onBlur={hideTooltip}
