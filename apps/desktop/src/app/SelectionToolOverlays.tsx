@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { Lookup, SelectionTarget } from "../shared/protocol/lookup";
 import { DictionaryPopover } from "../dictionary/DictionaryPopover";
 import { learningItemCaptureKeys, lookupLearningKey } from "../learning/learning";
 import type { LearningItem } from "../learning/types";
-import { SelectionAiPopover } from "../selection/SelectionAiPopover";
 import { useSelectionAiQuery } from "../selection/useSelectionAiQuery";
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
+import { createLazyModuleLoader } from "../shared/lazy-module";
 import type { AppWorkspace } from "./useAppWorkspace";
 
 const POPOVER_CLOSE_MS = 140;
+
+const loadSelectionAiPopover = createLazyModuleLoader(() => import("../selection/SelectionAiPopover"));
+const SelectionAiPopover = lazy(() => loadSelectionAiPopover().then(
+  ({ SelectionAiPopover }) => ({ default: SelectionAiPopover }),
+));
 
 type ActiveSelectionOverlay =
   | { kind: "dictionary"; lookup: Lookup; loading: boolean }
@@ -104,19 +109,21 @@ export function SelectionToolOverlays({
         />
       )}
       {active.kind === "ai" && (
-        <SelectionAiPopover
-          target={active.target}
-          preferences={learning.workspace.preferences}
-          query={aiQuery}
-          captured={captured}
-          compact={compact || undefined}
-          closing={presence.closing}
-          onBack={active.hasLookup ? selection.returnToDictionary : undefined}
-          onAddLearning={() => collectForLookup(currentLookupForTarget(selection.target ?? active.target))}
-          onOpenLearning={!compact ? () => void openLearningForLookup(currentLookupForTarget(selection.target ?? active.target)) : undefined}
-          onConfigure={() => void selection.openAiSettings()}
-          onClose={selection.close}
-        />
+        <Suspense fallback={null}>
+          <SelectionAiPopover
+            target={active.target}
+            preferences={learning.workspace.preferences}
+            query={aiQuery}
+            captured={captured}
+            compact={compact || undefined}
+            closing={presence.closing}
+            onBack={active.hasLookup ? selection.returnToDictionary : undefined}
+            onAddLearning={() => collectForLookup(currentLookupForTarget(selection.target ?? active.target))}
+            onOpenLearning={!compact ? () => void openLearningForLookup(currentLookupForTarget(selection.target ?? active.target)) : undefined}
+            onConfigure={() => void selection.openAiSettings()}
+            onClose={selection.close}
+          />
+        </Suspense>
       )}
     </>
   );

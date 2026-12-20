@@ -1,8 +1,9 @@
 import { ExternalLink, FileText, RefreshCw } from "lucide-react";
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useTimeFormat } from "../shared/useTimeFormat";
+import { createLazyModuleLoader } from "../shared/lazy-module";
 import { PreferenceToggle } from "../settings/SettingsControls";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 import {
@@ -11,7 +12,6 @@ import {
   resolveManualUpdatesKey,
   resolveUpdateStatusKey,
 } from "./app-updater";
-import { ChangelogDialog } from "./ChangelogDialog";
 import { UpdateDownloadProgress } from "./UpdateDownloadProgress";
 import {
   formatLastCheckedTime,
@@ -19,6 +19,11 @@ import {
   resolveUpdateErrorKey,
 } from "./update-notes";
 import type { AppUpdaterState } from "./useAppUpdater";
+
+const loadChangelogDialog = createLazyModuleLoader(() => import("./ChangelogDialog"));
+const ChangelogDialog = lazy(() => loadChangelogDialog().then(
+  ({ ChangelogDialog }) => ({ default: ChangelogDialog }),
+));
 
 export function SoftwareUpdateSettings({
   updater,
@@ -30,6 +35,7 @@ export function SoftwareUpdateSettings({
   const { t, i18n } = useTranslation();
   const { timeFormatPreference } = useTimeFormat();
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const [changelogRequested, setChangelogRequested] = useState(false);
   const changelogButtonRef = useRef<HTMLButtonElement | null>(null);
   const busy = updater.preferenceSaving || updater.phase === "checking"
     || updater.phase === "downloading"
@@ -82,7 +88,10 @@ export function SoftwareUpdateSettings({
             ref={changelogButtonRef}
             className="secondary-button"
             type="button"
-            onClick={() => setChangelogOpen(true)}
+            onClick={() => {
+              setChangelogRequested(true);
+              setChangelogOpen(true);
+            }}
           >
             <FileText size={15} />
             {t("updates.changelog")}
@@ -197,12 +206,16 @@ export function SoftwareUpdateSettings({
           {t(`updates.errors.${resolveUpdateErrorKey(updater.preferenceError)}`)}
         </InlineAlert>
       )}
-      <ChangelogDialog
-        open={changelogOpen}
-        updater={updater}
-        returnFocusRef={changelogButtonRef}
-        onClose={() => setChangelogOpen(false)}
-      />
+      {changelogRequested && (
+        <Suspense fallback={null}>
+          <ChangelogDialog
+            open={changelogOpen}
+            updater={updater}
+            returnFocusRef={changelogButtonRef}
+            onClose={() => setChangelogOpen(false)}
+          />
+        </Suspense>
+      )}
     </section>
   );
 }
