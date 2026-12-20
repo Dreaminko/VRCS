@@ -37,6 +37,29 @@ function extractPath(selected: string | string[] | null): string | null {
   return Array.isArray(selected) ? (selected[0] ?? null) : selected;
 }
 
+function customLocalModelSnapshot(values: {
+  modelPath: string;
+  mmprojPath: string;
+  name: string;
+  capabilities: ApiCapability[];
+  options: LocalLlamaOptions;
+}): string {
+  return JSON.stringify(values);
+}
+
+const DEFAULT_CAPABILITIES: ApiCapability[] = [
+  "text_generation",
+  "text_translation",
+];
+
+const DEFAULT_SNAPSHOT = customLocalModelSnapshot({
+  modelPath: "",
+  mmprojPath: "",
+  name: "",
+  capabilities: DEFAULT_CAPABILITIES,
+  options: DEFAULT_OPTIONS,
+});
+
 export function useCustomLocalModelForm({
   open,
   initial,
@@ -53,11 +76,9 @@ export function useCustomLocalModelForm({
   const [modelPath, setModelPath] = useState("");
   const [mmprojPath, setMmprojPath] = useState("");
   const [name, setName] = useState("");
-  const [capabilities, setCapabilities] = useState<ApiCapability[]>([
-    "text_generation",
-    "text_translation",
-  ]);
+  const [capabilities, setCapabilities] = useState<ApiCapability[]>(DEFAULT_CAPABILITIES);
   const [options, setOptions] = useState<LocalLlamaOptions>(DEFAULT_OPTIONS);
+  const [initialSnapshot, setInitialSnapshot] = useState(DEFAULT_SNAPSHOT);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [inspection, setInspection] = useState<GgufInspection | null>(null);
   const [inspecting, setInspecting] = useState(false);
@@ -76,6 +97,13 @@ export function useCustomLocalModelForm({
       setName(initial.name);
       setCapabilities(initial.capabilities);
       setOptions(nextOptions);
+      setInitialSnapshot(customLocalModelSnapshot({
+        modelPath: cleanModelPath,
+        mmprojPath: cleanMmprojPath,
+        name: initial.name,
+        capabilities: initial.capabilities,
+        options: nextOptions,
+      }));
       setInspection({
         model_path: cleanModelPath,
         mmproj_path: cleanMmprojPath || null,
@@ -91,8 +119,9 @@ export function useCustomLocalModelForm({
       setModelPath("");
       setMmprojPath("");
       setName("");
-      setCapabilities(["text_generation", "text_translation"]);
+      setCapabilities(DEFAULT_CAPABILITIES);
       setOptions(DEFAULT_OPTIONS);
+      setInitialSnapshot(DEFAULT_SNAPSHOT);
       setInspection(null);
     }
     setAdvancedOpen(false);
@@ -222,6 +251,14 @@ export function useCustomLocalModelForm({
     }
   };
 
+  const dirty = initialSnapshot !== customLocalModelSnapshot({
+    modelPath,
+    mmprojPath,
+    name,
+    capabilities,
+    options,
+  });
+
   const hasMmproj = Boolean(mmprojPath.trim());
   const canInspect = Boolean(modelPath.trim()) && !inspecting && !saving;
   const disabledCapabilities: ApiCapability[] = [
@@ -231,6 +268,7 @@ export function useCustomLocalModelForm({
 
   return {
     editing,
+    dirty,
     modelPath,
     setModelPath,
     mmprojPath,

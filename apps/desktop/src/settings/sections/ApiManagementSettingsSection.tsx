@@ -30,7 +30,22 @@ import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { isLocalLlamaProfile } from "../local-llama-api";
 import { useApiProfiles } from "../useApiProfiles";
 
-function ApiProfileEditorDialog({
+function apiProfileDraftSnapshot(draft: ApiProfileEditorDraft): string {
+  return JSON.stringify({
+    name: draft.name,
+    provider: draft.provider,
+    enabled_capabilities: draft.enabled_capabilities,
+    base_url: draft.base_url,
+    api_key: draft.api_key,
+    preset_id: draft.preset_id ?? "",
+    auth_mode: draft.auth_mode,
+    timeout_ms: draft.timeout_ms,
+    headers: draft.headers,
+    fields: draft.fields,
+  });
+}
+
+export function ApiProfileEditorDialog({
   open = true,
   draft,
   saving,
@@ -64,15 +79,25 @@ function ApiProfileEditorDialog({
   onRemoveCredential?: () => void;
 }) {
   const { t } = useTranslation();
+  const isOpen = open && Boolean(draft);
+  const wasOpenRef = useRef(false);
+  const initialSnapshotRef = useRef("");
+  if (isOpen && !wasOpenRef.current && draft) {
+    initialSnapshotRef.current = apiProfileDraftSnapshot(draft);
+  }
+  wasOpenRef.current = isOpen;
+  const dirty = draft ? initialSnapshotRef.current !== apiProfileDraftSnapshot(draft) : false;
+
   return (
     <SettingsDialog
-      open={open && Boolean(draft)}
+      open={isOpen}
       label={t(draft?.id ? "settings.apiManagement.editProfile" : "settings.apiManagement.addProfile")}
       saving={saving}
+      dirty={dirty}
       returnFocusRef={returnFocusRef}
       onClose={onClose}
     >
-      {draft && (
+      {({ requestClose }) => draft && (
         <ApiProfileEditor
           draft={draft}
           saving={saving}
@@ -86,7 +111,7 @@ function ApiProfileEditorDialog({
           capabilityFeedback={capabilityFeedback}
           onChange={onChange}
           onSave={onSave}
-          onCancel={onClose}
+          onCancel={requestClose}
           onRemoveCredential={onRemoveCredential}
         />
       )}
