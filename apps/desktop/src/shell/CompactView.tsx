@@ -2,11 +2,11 @@ import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { Lock, LockOpen, Maximize2, MessageSquare, Mic, Minus, Pin, PinOff, Plus, Radar, ScrollText, Square, Users, X } from "lucide-react";
 
-import type { LookupOrigin, SelectionTarget } from "../app/app-types";
+import type { LookupOrigin, SelectionTarget } from "../shared/protocol/lookup";
 import type { LiveTranscription } from "../capture/types";
 import { useLivePartials } from "../core-client/realtime-state";
 import type { SpeakerIdentity, Subtitle } from "../subtitles/types";
-import { contentLanguageTag } from "../app/ui-language";
+import { contentLanguageTag } from "../shared/ui-language";
 import { useSpeakerIdentity } from "../subtitles/speaker-state";
 import { livePartialVisible, subtitleVisible } from "../subtitles/player-history";
 import { MessageSourceIcon } from "../subtitles/components/MessageSourceIcon";

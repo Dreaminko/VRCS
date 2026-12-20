@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { prefersReducedMotion } from "../../app/app-motion";
+import { prefersReducedMotion } from "../app-motion";
 
 const EXIT_MS = 115;
 const MOTION_MS = 190;

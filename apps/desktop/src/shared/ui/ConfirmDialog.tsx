@@ -1,7 +1,7 @@
 import { useRef, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
-import { SettingsDialog } from "../../settings/components/SettingsDialog";
+import { ModalDialog } from "./ModalDialog";
 
 // In-app replacement for the native window.confirm/window.alert prompts.
 export function ConfirmDialog({
@@ -37,7 +37,7 @@ export function ConfirmDialog({
   wasOpenRef.current = open;
   const confirmText = confirmLabel ?? t("common.understood");
   return (
-    <SettingsDialog
+    <ModalDialog
       open={open}
       label={title}
       saving={busy}
@@ -76,6 +76,6 @@ export function ConfirmDialog({
           </div>
         </div>
       </div>
-    </SettingsDialog>
+    </ModalDialog>
   );
 }

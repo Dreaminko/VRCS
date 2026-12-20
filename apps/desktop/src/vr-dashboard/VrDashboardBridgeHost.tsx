@@ -1,10 +1,9 @@
-import type { useAppWorkspace } from "../app/useAppWorkspace";
 import { useVrDashboardBridge } from "./useVrDashboardBridge";
 
 export function VrDashboardBridgeHost(props: {
-  settings: ReturnType<typeof useAppWorkspace>["settings"]["value"];
-  save: ReturnType<typeof useAppWorkspace>["settings"]["update"];
-  profiles: ReturnType<typeof useAppWorkspace>["providers"]["catalog"]["profiles"];
+  settings: Parameters<typeof useVrDashboardBridge>[0];
+  save: Parameters<typeof useVrDashboardBridge>[1];
+  profiles: Parameters<typeof useVrDashboardBridge>[2];
   capture: Parameters<typeof useVrDashboardBridge>[3];
   display: Parameters<typeof useVrDashboardBridge>[4];
   sceneCapture: boolean;

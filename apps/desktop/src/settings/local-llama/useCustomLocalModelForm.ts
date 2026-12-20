@@ -3,7 +3,7 @@ import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
-import { localizedError } from "../../app/app-utils";
+import { localizedError } from "../../shared/app-utils";
 import type { ApiCapability } from "../../providers/types";
 import {
   formatLocalPath,

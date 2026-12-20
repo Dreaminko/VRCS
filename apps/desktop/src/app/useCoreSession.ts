@@ -3,11 +3,14 @@ import { useSubtitleStream } from "../subtitles/hooks/useSubtitleStream";
 import { useCaptureRuntime } from "../capture/useCaptureRuntime";
 import { useDictionaryRuntime } from "../dictionary/useDictionaryRuntime";
 import { useSettingsRuntime } from "../settings/hooks/useSettingsRuntime";
-import { subscribeCoreSettingsUpdated, subscribeCoreStreamResync } from "./useCoreEventStream";
-import { isCurrentSettingsRevision } from "../settings/api";
-import { useCoreRuntime } from "./useCoreRuntime";
-import { useRuntimeErrors } from "./useRuntimeErrors";
+import { subscribeCoreSettingsUpdated, subscribeCoreStreamResync } from "../core-client/useCoreEventStream";
+import { isCurrentSettingsRevision, resetSettingsRevision } from "../settings/api";
+import { registerCoreResetCallback } from "../core-client/startup-api";
+import { useCoreRuntime } from "../core-client/useCoreRuntime";
+import { useRuntimeErrors } from "../core-client/useRuntimeErrors";
 import { usePlayerAudioStart } from "../capture/usePlayerAudioStart";
+
+registerCoreResetCallback(resetSettingsRevision);
 
 export function useCoreSession(resourcesActive: boolean) {
   const errors = useRuntimeErrors();

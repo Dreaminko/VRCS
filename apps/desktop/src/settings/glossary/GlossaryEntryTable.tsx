@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, BookOpen, ChevronDown, ChevronRight, FileUp, Plus, 
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { TRANSLATION_LANGUAGES, localizedLanguageName } from "../../translation/translation-languages";
 import { DropdownField, type DropdownOption } from "../../shared/ui/DropdownField";
 import {

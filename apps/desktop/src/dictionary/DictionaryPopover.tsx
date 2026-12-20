@@ -5,8 +5,8 @@ import { BookOpenText, Check, LoaderCircle, PlusCircle, Sparkles, TriangleAlert,
 import { ankiApi } from "../anki/api";
 import { ankiButtonLabel } from "../anki/anki";
 import type { AnkiAddState } from "../anki/anki";
-import { contextExcerpt, localizedError } from "../app/app-utils";
-import type { Lookup } from "../app/app-types";
+import { contextExcerpt, localizedError } from "../shared/app-utils";
+import type { Lookup } from "../shared/protocol/lookup";
 import { ankiDictionaryContent, definitionGlosses, groupDictionaryEntries } from "./dictionary";
 import { LOOKUP_POPOVER_HEIGHT } from "../shared/lib/popover-placement";
 import { SelectionPopoverSurface } from "../selection/SelectionPopoverSurface";

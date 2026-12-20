@@ -17,8 +17,8 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { conversationTime, timestamp } from "../app/app-utils";
-import { useTimeFormat } from "../app/useTimeFormat";
+import { conversationTime, timestamp } from "../shared/app-utils";
+import { useTimeFormat } from "../shared/useTimeFormat";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 import { useSpeakerIdentities } from "../subtitles/speaker-state";
 import type { SpeakerIdentity } from "../subtitles/types";

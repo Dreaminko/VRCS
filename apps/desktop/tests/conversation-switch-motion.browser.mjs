@@ -32,7 +32,7 @@ test("conversation switching masks fast loads with smooth motion and shows skele
         import { DesktopShell } from './src/app/DesktopShell';
         import { useConversationHistory } from './src/conversations/useConversationHistory';
         import { useConversationWorkspace } from './src/conversations/useConversationWorkspace';
-        import { initializeMotionPreference, updateReducedMotionPreference } from './src/app/app-motion';
+        import { initializeMotionPreference, updateReducedMotionPreference } from './src/shared/app-motion';
         import './src/styles.css';
 
         await i18next.use(initReactI18next).init({

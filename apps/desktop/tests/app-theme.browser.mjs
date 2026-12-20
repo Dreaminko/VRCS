@@ -20,7 +20,7 @@ test("dark theme applies tokens through the document root and settings surfaces"
     stdin: { resolveDir: join(testDirectory, ".."), loader: "tsx", contents: `
       import React from 'react';
       import { createRoot } from 'react-dom/client';
-      import { useAppTheme } from './src/app/useAppTheme';
+      import { useAppTheme } from './src/shared/useAppTheme';
       import './src/styles.css';
 
       function ThemeProbe() {

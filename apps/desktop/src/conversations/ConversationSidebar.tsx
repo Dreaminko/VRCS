@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { MessageSquare, PanelLeftClose, Plus, Trash2 } from "lucide-react";
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
 import { useScrollEdges } from "../shared/hooks/use-scroll-edges";
-import { ConfirmDialog } from "../app/components/ConfirmDialog";
+import { ConfirmDialog } from "../shared/ui/ConfirmDialog";
 import {
   sortConversationsByUpdatedAt,
   type ConversationIcon,

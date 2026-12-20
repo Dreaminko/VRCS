@@ -5,13 +5,13 @@ import { listen } from "@tauri-apps/api/event";
 import type { GlobalSearchOpenOptions } from "../search/types";
 import type { ApiSettingsTab } from "../settings/sections/ApiSettingsSection";
 import type { SettingsCategory } from "../settings/settings-types";
-import type { Page } from "./app-types";
-import { exportErrorReport } from "./diagnostics";
+import type { Page } from "../shared/protocol/lookup";
+import { exportErrorReport } from "../shared/diagnostics";
 import {
   DEFAULT_INTERFACE_SCALE,
   INTERFACE_SCALE_STEP,
   normalizeInterfaceScale,
-} from "./interface-scale";
+} from "../shared/interface-scale";
 import type { AppWorkspace } from "./useAppWorkspace";
 
 export type SettingsNavigationTarget = {

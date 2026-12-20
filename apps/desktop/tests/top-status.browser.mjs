@@ -29,7 +29,7 @@ for (const [width, reduced] of [[1100, false], [860, false], [380, false], [1100
         import {TopStatus} from './src/subtitles/components/TopStatus';
         import {PlayerHistoryControls} from './src/subtitles/components/PlayerHistoryControls';
         import {WorkspaceFrame} from './src/app/components/WorkspaceFrame';
-        import {updateReducedMotionPreference} from './src/app/app-motion';
+        import {updateReducedMotionPreference} from './src/shared/app-motion';
         import './src/styles.css';
 
         await i18next.use(initReactI18next).init({lng: 'zh-CN', resources: {

@@ -1,10 +1,4 @@
-export interface DictionaryEntry {
-  term: string;
-  language: string;
-  definition: string;
-  reading?: string | null;
-  dictionary?: string | null;
-}
+export type { DictionaryEntry } from "../shared/protocol/lookup";
 
 export interface DictionarySource {
   id: number;

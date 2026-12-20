@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, RefObject } from "react";
 
-import { INTERFACE_LAYOUT_CHANGE_EVENT } from "../../app/interface-scale";
+import { INTERFACE_LAYOUT_CHANGE_EVENT } from "../interface-scale";
 import { placeLookupPopover } from "../lib/popover-placement";
 import { useDropdownMenuMotion } from "./use-dropdown-menu-motion";
 

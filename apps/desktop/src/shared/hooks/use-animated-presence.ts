@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { prefersReducedMotion } from "../../app/app-motion";
+import { prefersReducedMotion } from "../app-motion";
 
 export interface AnimatedPresence<T> {
   mounted: boolean;

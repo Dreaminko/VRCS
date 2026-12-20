@@ -37,7 +37,7 @@ test("feature presets and custom switches commit visibility and roll back on sav
         import { SettingsTabBar } from './src/settings/components/SettingsTabBar';
         import { DEFAULT_FEATURE_SETTINGS, visibleSettingsCategories } from './src/settings/feature-availability';
         import { WindowsCapabilities } from './tests/fixtures/platform-capabilities';
-        import { updateReducedMotionPreference } from './src/app/app-motion';
+        import { updateReducedMotionPreference } from './src/shared/app-motion';
         import './src/styles.css';
 
         await i18next.use(initReactI18next).init({

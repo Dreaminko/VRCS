@@ -5,9 +5,9 @@ import { useTranslation } from "react-i18next";
 import { closeDesktopOcr, getDesktopOcrStatus, listenDesktopOcrStatus, scanDesktopOcr } from "./api";
 import { applyDesktopOcrStatus, desktopOcrCopyText, type DesktopOcrStatus } from "./status";
 import { localizedLanguageName } from "../translation/translation-languages";
-import { localizedError } from "../app/app-utils";
-import { contentLanguageTag } from "../app/ui-language";
-import { useAppTheme } from "../app/useAppTheme";
+import { localizedError } from "../shared/app-utils";
+import { contentLanguageTag } from "../shared/ui-language";
+import { useAppTheme } from "../shared/useAppTheme";
 import "./ocr-window.css";
 
 export function OcrWindow() {

@@ -8,7 +8,7 @@ import {
 } from "./api";
 import { canAskDesktopVision, DESKTOP_VISION_QUESTION_LIMIT, desktopVisionBusy, desktopVisionSendKey } from "./status";
 import { useDesktopVisionSession } from "./useDesktopVisionSession";
-import { useAppTheme } from "../app/useAppTheme";
+import { useAppTheme } from "../shared/useAppTheme";
 import { useDocumentHidden } from "../shared/hooks/use-document-hidden";
 import { VisionAnswerMarkdown } from "./VisionAnswerMarkdown";
 

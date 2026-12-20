@@ -2,8 +2,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useTranslation } from "react-i18next";
 import { BookOpenText, RefreshCw, Search, Settings, X } from "lucide-react";
 
-import { timestamp } from "../../app/app-utils";
-import { useTimeFormat } from "../../app/useTimeFormat";
+import { timestamp } from "../../shared/app-utils";
+import { useTimeFormat } from "../../shared/useTimeFormat";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";

@@ -2,7 +2,7 @@ import { ExternalLink, FileText, RefreshCw } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useTimeFormat } from "../app/useTimeFormat";
+import { useTimeFormat } from "../shared/useTimeFormat";
 import { PreferenceToggle } from "../settings/SettingsControls";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 import { openReleasePage } from "./app-updater";

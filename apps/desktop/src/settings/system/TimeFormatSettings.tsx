@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-import { useTimeFormat } from "../../app/useTimeFormat";
+import { useTimeFormat } from "../../shared/useTimeFormat";
 
 /** Time format preference selector in system settings. */
 export function TimeFormatSettings({

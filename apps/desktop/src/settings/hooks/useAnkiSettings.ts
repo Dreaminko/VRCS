@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ankiApi } from "../../anki/api";
-import { localizedError } from "../../app/app-utils";
+import { localizedError } from "../../shared/app-utils";
 import type { AnkiStatus } from "../../anki/types";
 import type { Settings } from "../types";
 import { createAnkiOptions } from "../settings-derived";

@@ -7,10 +7,10 @@ import {
   installGlobalErrorReporting,
   normalizeFrontendError,
   reportFrontendError,
-} from "./app/diagnostics";
+} from "./shared/diagnostics";
 import { initializeI18n } from "./i18n";
-import { initializeCustomFont } from "./app/custom-font";
-import { initializeMotionPreference } from "./app/app-motion";
+import { initializeCustomFont } from "./shared/custom-font";
+import { initializeMotionPreference } from "./shared/app-motion";
 import { installTouchWindowDrag } from "./shell/touch-window-drag";
 import "./styles.css";
 

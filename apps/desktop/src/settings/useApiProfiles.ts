@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { providersApi } from "../providers/api";
-import { localizedError } from "../app/app-utils";
+import { localizedError } from "../shared/app-utils";
 import { ApiError } from "../core-client/api-error";
 import { formatLocalizedList } from "../i18n/format-list";
 import { refreshApiProfileCatalog, useApiProfileCatalog } from "../providers/useApiProfileCatalog";

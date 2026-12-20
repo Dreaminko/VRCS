@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowLeftRight, Dices, RefreshCw, RotateCcw, Shuffle, Sparkles, X } from "lucide-react";
 
 import { localizedLanguageName } from "../../translation/translation-languages";
-import { localizedError } from "../../app/app-utils";
+import { localizedError } from "../../shared/app-utils";
 import { buildSwapItemTextPatch } from "../language-control";
 import {
   DEFAULT_FILL_BLANK_CHOICE_COUNT,

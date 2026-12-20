@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Lookup, SelectionTarget } from "./app-types";
+import type { Lookup, SelectionTarget } from "../shared/protocol/lookup";
 import { DictionaryPopover } from "../dictionary/DictionaryPopover";
 import { learningItemCaptureKeys, lookupLearningKey } from "../learning/learning";
 import type { LearningItem } from "../learning/types";

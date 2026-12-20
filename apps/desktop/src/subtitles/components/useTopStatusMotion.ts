@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { prefersReducedMotion } from "../../app/app-motion";
+import { prefersReducedMotion } from "../../shared/app-motion";
 
 const STATUS_MOTION = {
   expand: { duration: 260, easing: "cubic-bezier(0.16, 1, 0.3, 1)" },

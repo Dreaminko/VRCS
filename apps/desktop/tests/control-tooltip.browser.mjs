@@ -36,7 +36,7 @@ test("compact controls use themed tooltips instead of native titles", {
       import {COMPACT_LAYOUT,compactFontMetrics} from './src/shell/compact-layout';
       import {WindowChrome} from './src/shell/WindowChrome';
       import {ControlTooltip} from './src/shared/ui/ControlTooltip';
-      import {applyInterfaceScale, INTERFACE_LAYOUT_CHANGE_EVENT} from './src/app/interface-scale';
+      import {applyInterfaceScale, INTERFACE_LAYOUT_CHANGE_EVENT} from './src/shared/interface-scale';
       import './src/styles.css';
       import './src/styles/compact.css';
       await i18next.use(initReactI18next).init({lng:'zh-CN',resources:{'zh-CN':{translation:locale.translation}}});

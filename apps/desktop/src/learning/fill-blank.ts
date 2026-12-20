@@ -1,4 +1,4 @@
-import { isSourceTranslationUsable } from "./language-control.ts";
+import { isSourceTranslationUsable } from "./language-helpers.ts";
 import type {
   FillBlankAlignment,
   FillBlankCardData,

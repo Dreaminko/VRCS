@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 
-import type { LookupOrigin, SelectionTarget } from "../app/app-types";
+import type { LookupOrigin, SelectionTarget } from "../shared/protocol/lookup";
 
 const SELECTION_BOUNDARY_PUNCTUATION = (
   /^[\s.,!?;:，。！？；：“”'"「」『』（）()]+|[\s.,!?;:，。！？；：“”'"「」『』（）()]+$/g

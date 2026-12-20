@@ -7,7 +7,7 @@ import {
   languageSearchText,
   localizedLanguageName,
   translationLanguage,
-} from "../../translation/translation-languages";
+} from "../lib/language-catalog";
 import { DropdownField } from "./DropdownField";
 import type { DropdownOption } from "./DropdownField";
 

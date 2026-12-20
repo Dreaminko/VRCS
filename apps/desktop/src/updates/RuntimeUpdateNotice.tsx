@@ -2,7 +2,7 @@ import { Download, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { localizedError } from "../app/app-utils";
+import { localizedError } from "../shared/app-utils";
 import { providersApi } from "../providers/api";
 import type { QwenRuntimeStatus } from "../providers/types";
 import { formatBytes } from "../settings/settings-derived";

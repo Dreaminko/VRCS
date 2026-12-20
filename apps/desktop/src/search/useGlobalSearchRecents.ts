@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { prefersReducedMotion } from "../app/app-motion";
+import { prefersReducedMotion } from "../shared/app-motion";
 import {
   clearRecentSearchItems,
   loadRecentSearchItems,

@@ -48,8 +48,8 @@ for (const width of [1200, 380]) {
             import en from './src/i18n/locales/en-US.json';
             import ja from './src/i18n/locales/ja-JP.json';
             import { SystemSettingsSection } from './src/settings/sections/SystemSettingsSection';
-            import { conversationTime, timestamp } from './src/app/app-utils';
-            import { useTimeFormat } from './src/app/useTimeFormat';
+            import { conversationTime, timestamp } from './src/shared/app-utils';
+            import { useTimeFormat } from './src/shared/useTimeFormat';
             import './src/styles.css';
             import './src/styles/app-shell.css';
 

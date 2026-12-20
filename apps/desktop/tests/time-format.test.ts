@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { conversationTime, timestamp } from "../src/app/app-utils.ts";
+import { conversationTime, timestamp } from "../src/shared/app-utils.ts";
 import {
   currentTimeFormatPreference,
   isTimeFormatPreference,
@@ -11,7 +11,7 @@ import {
   timeFormatIntlOptions,
   updateTimeFormatPreference,
   writeTimeFormatPreference,
-} from "../src/app/time-format.ts";
+} from "../src/shared/time-format.ts";
 import { formatLastCheckedTime } from "../src/updates/update-notes.ts";
 
 function installFakeWindow(storage = new Map<string, string>()) {

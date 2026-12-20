@@ -22,8 +22,8 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { conversationTime } from "../app/app-utils";
-import { useTimeFormat } from "../app/useTimeFormat";
+import { conversationTime } from "../shared/app-utils";
+import { useTimeFormat } from "../shared/useTimeFormat";
 import type { ConversationIcon, ConversationSummary } from "./conversations";
 
 const ICONS: Record<ConversationIcon, LucideIcon> = {

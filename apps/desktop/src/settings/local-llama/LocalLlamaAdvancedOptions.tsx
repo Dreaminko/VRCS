@@ -1,7 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { IS_MACOS } from "../../app/app-environment";
+import { IS_MACOS } from "../../shared/app-environment";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import {
   buildGpuSelectOptions,

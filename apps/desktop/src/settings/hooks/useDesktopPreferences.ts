@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { localizedError } from "../../app/app-utils";
+import { localizedError } from "../../shared/app-utils";
 import {
   defaultDesktopPreferences,
   loadDesktopPreferences,
@@ -12,7 +12,7 @@ import {
   changeUiLanguage,
   currentUiLanguagePreference,
 } from "../../i18n";
-import type { UiLanguagePreference } from "../../app/ui-language";
+import type { UiLanguagePreference } from "../../shared/ui-language";
 
 export function useDesktopPreferences() {
   const { t } = useTranslation();

@@ -1,4 +1,4 @@
-import type { Page } from "../app/app-types";
+import type { Page } from "../shared/protocol/lookup";
 import type { GlobalSearchOpenOptions } from "./types";
 
 export function resolveGlobalSearchShortcut(

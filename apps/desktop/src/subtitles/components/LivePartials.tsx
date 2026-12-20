@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { MessageSquare } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { contentLanguageTag } from "../../app/ui-language";
+import { contentLanguageTag } from "../../shared/ui-language";
 import { useLivePartials } from "../../core-client/realtime-state";
 import { useDocumentHidden } from "../../shared/hooks/use-document-hidden";
 import type { SpeakerIdentity, Subtitle } from "../types";

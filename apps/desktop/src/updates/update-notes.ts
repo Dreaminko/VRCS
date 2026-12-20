@@ -2,7 +2,7 @@ import {
   currentTimeFormatPreference,
   timeFormatIntlOptions,
   type TimeFormatPreference,
-} from "../app/time-format.ts";
+} from "../shared/time-format.ts";
 
 export const KNOWN_UPDATE_ERROR_CODES = new Set([
   "unavailable",

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { INTERFACE_LAYOUT_CHANGE_EVENT } from "../../app/interface-scale";
+import { INTERFACE_LAYOUT_CHANGE_EVENT } from "../../shared/interface-scale";
 import type { SettingsCategory } from "../settings-types";
 import { useSettingsTabReorder } from "../hooks/useSettingsTabReorder";
 

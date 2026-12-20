@@ -12,7 +12,7 @@ import {
   applyPlayerViewPriority,
 } from "../subtitles/player-controls";
 import { openDesktopVision } from "../vision/api";
-import type { Page } from "./app-types";
+import type { Page } from "../shared/protocol/lookup";
 import type { AppWorkspace } from "./useAppWorkspace";
 import type { SettingsNavigationTarget } from "./useNativeMenuBridge";
 

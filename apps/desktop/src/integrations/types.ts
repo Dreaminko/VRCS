@@ -1,3 +1,18 @@
+import type {
+  ModelSelection,
+  ReasoningSetting,
+  TranslationTargetSettings,
+} from "../shared/protocol/models";
+import type { UniTextTier } from "../shared/protocol/runtime";
+
+export type {
+  OscInboundRuntimeStatus,
+  OscRuntimeStatus,
+  UniTextRuntimeStatus,
+  UniTextTier,
+  VrchatMuteStatus,
+} from "../shared/protocol/runtime";
+
 export interface ExternalApiSettings {
   enabled: boolean;
   host: string;
@@ -149,11 +164,11 @@ export interface OcrVisionModelSettings {
   profile_id: string | null;
   model: string;
   thinking_enabled: boolean;
-  reasoning_control?: import("../translation/translation-thinking").ReasoningSetting | null;
+  reasoning_control?: ReasoningSetting | null;
 }
 
 export interface VrOcrSettings {
-  model_selection?: import("../settings/types").ModelSelection;
+  model_selection?: ModelSelection;
   use_vision_model?: boolean;
   vision_model?: OcrVisionModelSettings;
   master_enabled: boolean;
@@ -167,7 +182,7 @@ export interface VrOcrSettings {
   timeout_seconds: number;
   minimum_confidence: number;
   region_fraction: number;
-  targets: import("../settings/types").TranslationTargetSettings[];
+  targets: TranslationTargetSettings[];
   hand_gesture_enabled: boolean;
   display_seconds: number;
   background_opacity: number;
@@ -272,44 +287,12 @@ export interface VrOcrStatus {
   last_error: string | null;
 }
 
-export interface VrchatMuteStatus {
-  enabled: boolean;
-  connection: "disabled" | "discovering" | "connected" | "unavailable";
-  muted: boolean | null;
-  last_error: string | null;
-}
-
 export interface OscInboundSettings {
   enabled: boolean;
   port: number;
   intercept_chatbox_input: boolean;
   forward_unmatched: boolean;
 }
-
-export interface OscInboundRuntimeStatus {
-  enabled: boolean;
-  state: "disabled" | "listening" | "error";
-  listen_address: string | null;
-  received_packets: number;
-  intercepted_chatbox_messages: number;
-  forwarded_packets: number;
-  dropped_messages: number;
-  decode_errors: number;
-  last_received_at: string | null;
-  last_error: string | null;
-}
-
-export interface OscRuntimeStatus {
-  enabled: boolean;
-  target: string;
-  status: "disabled" | "ready" | "error";
-  last_error: string | null;
-  last_sent_at: string | null;
-  dropped_messages: number;
-  send_gate: "open" | "blocked_vrchat_muted" | "blocked_mute_unknown";
-}
-
-export type UniTextTier = "auto" | "lite" | "compact" | "balanced" | "standard" | "turbo";
 
 export interface UniTextSettings {
   enabled: boolean;
@@ -322,14 +305,4 @@ export interface UniTextSettings {
   show_player_id: boolean;
   mute_sync_enabled: boolean;
   clear_after_seconds: number;
-}
-
-export interface UniTextRuntimeStatus {
-  enabled: boolean;
-  status: "disabled" | "discovering" | "not_detected" | "ready" | "error";
-  target: string;
-  detected_tier: Exclude<UniTextTier, "auto"> | null;
-  active_tier: Exclude<UniTextTier, "auto"> | null;
-  last_error: string | null;
-  last_sent_at: string | null;
 }

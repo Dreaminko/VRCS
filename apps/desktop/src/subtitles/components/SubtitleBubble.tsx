@@ -2,12 +2,12 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSPr
 import { Check, LoaderCircle, PlusCircle, Sparkles, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { prefersReducedMotion } from "../../app/app-motion";
+import { prefersReducedMotion } from "../../shared/app-motion";
 import { ankiApi } from "../../anki/api";
-import { localizedError, timestamp } from "../../app/app-utils";
-import type { LookupOrigin } from "../../app/app-types";
-import { contentLanguageTag } from "../../app/ui-language";
-import { useTimeFormat } from "../../app/useTimeFormat";
+import { localizedError, timestamp } from "../../shared/app-utils";
+import type { LookupOrigin } from "../../shared/protocol/lookup";
+import { contentLanguageTag } from "../../shared/ui-language";
+import { useTimeFormat } from "../../shared/useTimeFormat";
 import { useTranslationPartials } from "../../core-client/realtime-state";
 import { subtitleLearningKey, subtitleSelectionLearningKey } from "../../learning/learning";
 import type { LearningTaskType, StreamingLearningAnalysis } from "../../learning/types";

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
 
-import { localizedError } from "../app/app-utils";
+import { localizedError } from "../shared/app-utils";
 import { runtimeApi } from "../core-client/runtime-api";
 import { PLAYER_AUDIO_READING_MS, type PlayerAudioPreparation } from "./player-audio-vr";
 export { PLAYER_AUDIO_READING_MS } from "./player-audio-vr";

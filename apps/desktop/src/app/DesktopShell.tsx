@@ -3,7 +3,7 @@ import type { CSSProperties, Dispatch, MutableRefObject, SetStateAction } from "
 import { useTranslation } from "react-i18next";
 
 import { ALIBABA_FREE_TIER_ERROR, AlibabaQuotaHelp } from "../providers/AlibabaQuotaHelp";
-import type { Page } from "./app-types";
+import type { Page } from "../shared/protocol/lookup";
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
 import { SectionErrorBoundary } from "../shared/ui/AppErrorBoundary";
 import { ErrorBanner } from "./components/ErrorBanner";

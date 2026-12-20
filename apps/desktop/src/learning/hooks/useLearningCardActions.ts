@@ -8,11 +8,16 @@ import {
 } from "../analysis-format";
 import { normalizeLearningCardDraft } from "../learning";
 import type { LearningCardDraft, LearningItem } from "../types";
-import type { AppendFeedback } from "../components/LearningCardEditor";
 import type { EditingBlockState } from "../components/EditableStructuredBlocks";
 import type { FillBlankSelectionState } from "../components/FillBlankBuilder";
 import type { useLearningCardDraftEditor } from "./useLearningCardDraftEditor";
 import type { LearningWorkspaceController } from "./useLearningWorkspace";
+
+export interface AppendFeedback {
+  draft: LearningCardDraft;
+  statusKey: string;
+  focusTarget?: "front" | "back";
+}
 
 export function useLearningCardActions({
   item,

@@ -2,7 +2,8 @@ import type { ApiModelDetails } from "../providers/types";
 
 export type ThinkingControl = "unsupported" | "hide_only" | "disable_supported";
 
-export type ReasoningSetting = { type: "effort"; value: string } | { type: "budget_tokens"; value: number };
+export type { ReasoningSetting } from "../shared/protocol/models";
+import type { ReasoningSetting } from "../shared/protocol/models";
 
 function currentField(details: ApiModelDetails | undefined, field: string): boolean {
   if (!details?.stale) return true;
