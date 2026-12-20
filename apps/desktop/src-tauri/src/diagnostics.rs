@@ -51,11 +51,15 @@ pub(crate) struct FrontendErrorReport {
 }
 
 pub(crate) fn desktop_log_dir() -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        vrcs_core::macos_log_directory()
+    }
     #[cfg(target_os = "linux")]
     {
         vrcs_core::linux_log_directory()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     std::env::var("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir().join("VRCS"))
@@ -478,5 +482,18 @@ mod tests {
             ]
         );
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_desktop_log_dir_uses_library_logs() {
+        if let Some(home) = std::env::var_os("HOME").filter(|value| !value.is_empty()) {
+            let expected = std::path::PathBuf::from(home).join("Library/Logs/VRCS");
+            if expected.is_absolute() {
+                assert_eq!(super::desktop_log_dir(), expected);
+                return;
+            }
+        }
+        assert!(super::desktop_log_dir().ends_with("VRCS/logs"));
     }
 }

@@ -8,6 +8,7 @@ mod diagnostics;
 mod memory_compression;
 pub mod platform_capabilities;
 mod player_audio_elevation;
+#[cfg(any(windows, target_os = "linux", test))]
 mod vision_image;
 mod vr_overlay;
 mod webview_memory;
@@ -737,6 +738,43 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{MenuBuilder, SubmenuBuilder};
+
+    let app_submenu = SubmenuBuilder::new(app, "VRCS")
+        .about(None)
+        .separator()
+        .services()
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .quit()
+        .build()?;
+    let edit_submenu = SubmenuBuilder::new(app, "Edit")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+    let window_submenu = SubmenuBuilder::new(app, "Window")
+        .minimize()
+        .maximize()
+        .separator()
+        .close_window()
+        .build()?;
+    let menu = MenuBuilder::new(app)
+        .items(&[&app_submenu, &edit_submenu, &window_submenu])
+        .build()?;
+    app.set_menu(menu)?;
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 async fn tray_host_registered() -> bool {
     let check = async {
@@ -1003,6 +1041,8 @@ pub fn run() {
                 "VRCS desktop starting"
             );
             app_updates::register_plugin(app)?;
+            #[cfg(target_os = "macos")]
+            install_macos_menu(app)?;
             // Preference writers save explicitly so a failed Nightly save can roll back.
             app.store_builder("preferences.json")
                 .disable_auto_save()
@@ -1067,7 +1107,7 @@ pub fn run() {
             }
 
             let data_dir = app.path().local_data_dir()?.join(".vrcs");
-            #[cfg(target_os = "linux")]
+            #[cfg(unix)]
             {
                 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
                 std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&data_dir)?;
@@ -1180,6 +1220,14 @@ pub fn run() {
         .expect("error while building VRCS");
 
     app.run(|app_handle, event| {
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } = event
+        {
+            show_main_window(app_handle);
+        }
         if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
             prepare_for_exit(app_handle);
         }

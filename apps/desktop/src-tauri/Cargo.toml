@@ -34,7 +34,7 @@ tauri-build = { version = "2", features = [] }
 serde_json.workspace = true
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
 semver = "1"
 serde = { workspace = true, features = ["derive", "rc"] }
 serde_json.workspace = true

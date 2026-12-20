@@ -16,6 +16,7 @@ switch (process.platform) {
     ];
     break;
   case "linux":
+  case "darwin":
     command = process.execPath;
     commandArgs = [
       fileURLToPath(new URL("../node_modules/@tauri-apps/cli/tauri.js", import.meta.url)),
