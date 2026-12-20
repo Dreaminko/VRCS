@@ -24,10 +24,7 @@ impl Region {
         })
     }
 
-    pub fn crop(self, width: u32, height: u32, pixels: &[u8]) -> Result<Vec<u8>, String> {
-        let expected = (width as usize)
-            .checked_mul(height as usize)
-            .and_then(|n| n.checked_mul(4));
+    pub fn validate_bounds(self, width: u32, height: u32) -> Result<(), String> {
         if self.width == 0
             || self.height == 0
             || self
@@ -38,8 +35,19 @@ impl Region {
                 .top
                 .checked_add(self.height)
                 .is_none_or(|bottom| bottom > height)
-            || expected != Some(pixels.len())
         {
+            return Err("desktop_ocr.capture_failed".into());
+        }
+        Ok(())
+    }
+
+    #[cfg(any(windows, test))]
+    pub fn crop(self, width: u32, height: u32, pixels: &[u8]) -> Result<Vec<u8>, String> {
+        self.validate_bounds(width, height)?;
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(4));
+        if expected != Some(pixels.len()) {
             return Err("desktop_ocr.capture_failed".into());
         }
         let stride = width as usize * 4;
@@ -155,5 +163,72 @@ mod tests {
             .crop(4, 3, &[0; 48])
             .is_err()
         );
+    }
+
+    #[test]
+    fn validate_bounds_accepts_in_bounds_and_rejects_overflow_or_empty() {
+        assert!(
+            Region {
+                left: 0,
+                top: 0,
+                width: 2880,
+                height: 1800,
+            }
+            .validate_bounds(2880, 1800)
+            .is_ok()
+        );
+        assert!(
+            Region {
+                left: 200,
+                top: 400,
+                width: 800,
+                height: 600,
+            }
+            .validate_bounds(2880, 1800)
+            .is_ok()
+        );
+        for invalid in [
+            Region {
+                left: 0,
+                top: 0,
+                width: 0,
+                height: 10,
+            },
+            Region {
+                left: 0,
+                top: 0,
+                width: 10,
+                height: 0,
+            },
+            Region {
+                left: 2800,
+                top: 0,
+                width: 81,
+                height: 10,
+            },
+            Region {
+                left: 0,
+                top: 1750,
+                width: 10,
+                height: 51,
+            },
+            Region {
+                left: u32::MAX,
+                top: 0,
+                width: 1,
+                height: 1,
+            },
+            Region {
+                left: 0,
+                top: u32::MAX,
+                width: 1,
+                height: 1,
+            },
+        ] {
+            assert_eq!(
+                invalid.validate_bounds(2880, 1800),
+                Err("desktop_ocr.capture_failed".into())
+            );
+        }
     }
 }
