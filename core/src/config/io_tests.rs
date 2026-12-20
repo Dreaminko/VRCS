@@ -2,7 +2,7 @@ use std::fs;
 
 use super::{AppConfig, load_config};
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[test]
 fn config_and_existing_backups_are_private() {
     use std::os::unix::fs::PermissionsExt;

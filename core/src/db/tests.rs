@@ -12,7 +12,7 @@ fn open_temp_db(name: &str) -> (std::path::PathBuf, Database) {
     (path, database)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[test]
 fn database_is_private_on_creation_and_reopen() {
     use std::os::unix::fs::PermissionsExt;

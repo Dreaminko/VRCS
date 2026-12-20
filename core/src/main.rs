@@ -62,9 +62,11 @@ async fn async_main() -> ExitCode {
     let log_dir = std::env::var("VRCS_LOG_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| {
+            #[cfg(target_os = "macos")]
+            return vrcs_core::macos_log_directory();
             #[cfg(target_os = "linux")]
             return vrcs_core::linux_log_directory();
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
             options
                 .config_path
                 .parent()

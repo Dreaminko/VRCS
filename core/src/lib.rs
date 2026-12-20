@@ -288,13 +288,22 @@ pub fn linux_log_directory() -> PathBuf {
     state.join("vrcs/logs")
 }
 
+#[cfg(target_os = "macos")]
+pub fn macos_log_directory() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .map(|home| home.join("Library/Logs/VRCS"))
+        .unwrap_or_else(|| std::env::temp_dir().join("VRCS/logs"))
+}
+
 pub fn init_tracing(log_dir: Option<&Path>) -> Result<LoggingGuard, String> {
     use tracing_subscriber::fmt::writer::MakeWriterExt;
 
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| "vrcs_core=info,vrcs_desktop_lib=info,tower_http=info".into());
     if let Some(log_dir) = log_dir {
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
             std::fs::DirBuilder::new()
@@ -303,7 +312,7 @@ pub fn init_tracing(log_dir: Option<&Path>) -> Result<LoggingGuard, String> {
                 .create(log_dir)
                 .map_err(|error| format!("Failed to create private log directory: {error}"))?;
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(unix))]
         std::fs::create_dir_all(log_dir).map_err(|error| {
             format!(
                 "Failed to create log directory {}: {error}",

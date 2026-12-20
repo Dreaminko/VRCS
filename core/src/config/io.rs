@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::migration::{LEGACY_WRIST_MENU_FIELDS, finalize_migrated_config, migrate_config_value};
 use super::{AppConfig, GlossaryEntry, SCHEMA_VERSION, is_safe_glossary_id};
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn protect_config_files(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
 
@@ -41,7 +41,7 @@ pub fn load_config(path: &Path) -> Result<AppConfig, String> {
         save_config(path, &config)?;
         return Ok(config);
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     protect_config_files(path).map_err(|error| error.to_string())?;
     let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
     let raw: serde_json::Value = serde_json::from_str(&text)
@@ -156,7 +156,7 @@ fn write_atomic_bytes(path: &Path, payload: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
             builder.mode(0o700);
@@ -171,7 +171,7 @@ fn write_atomic_bytes(path: &Path, payload: &[u8]) -> Result<(), String> {
     let result = (|| {
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
@@ -197,7 +197,7 @@ pub fn save_config(path: &Path, config: &AppConfig) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
             builder.mode(0o700);
@@ -214,7 +214,7 @@ pub fn save_config(path: &Path, config: &AppConfig) -> Result<(), String> {
     let result = (|| {
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);

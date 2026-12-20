@@ -284,6 +284,10 @@ pub(crate) fn lower_current_thread_priority() {
     unsafe {
         let _ = libc::setpriority(libc::PRIO_PROCESS, 0, 10);
     }
+    #[cfg(target_os = "macos")]
+    unsafe {
+        let _ = libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
+    }
 }
 
 pub(crate) struct CpuBelowNormalGuard {
@@ -291,6 +295,8 @@ pub(crate) struct CpuBelowNormalGuard {
     previous: Option<i32>,
     #[cfg(target_os = "linux")]
     previous: Option<i32>,
+    #[cfg(target_os = "macos")]
+    previous: Option<(libc::qos_class_t, libc::c_int)>,
 }
 
 impl Drop for CpuBelowNormalGuard {
@@ -308,6 +314,12 @@ impl Drop for CpuBelowNormalGuard {
         if let Some(previous) = self.previous {
             unsafe {
                 let _ = libc::setpriority(libc::PRIO_PROCESS, 0, previous);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let Some((qos_class, relative_priority)) = self.previous {
+            unsafe {
+                let _ = libc::pthread_set_qos_class_self_np(qos_class, relative_priority);
             }
         }
     }
@@ -342,8 +354,32 @@ pub(crate) fn enter_cpu_below_normal_thread() -> CpuBelowNormalGuard {
             let _ = libc::setpriority(libc::PRIO_PROCESS, 0, 10);
             prev
         };
+        #[cfg(target_os = "macos")]
+        let previous = unsafe {
+            let mut qos_class = libc::qos_class_t::QOS_CLASS_UNSPECIFIED;
+            let mut relative_priority: libc::c_int = 0;
+            if libc::pthread_get_qos_class_np(
+                libc::pthread_self(),
+                &mut qos_class,
+                &mut relative_priority,
+            ) == 0
+                && !matches!(
+                    qos_class,
+                    libc::qos_class_t::QOS_CLASS_UTILITY
+                        | libc::qos_class_t::QOS_CLASS_BACKGROUND
+                        | libc::qos_class_t::QOS_CLASS_UNSPECIFIED
+                )
+                && libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0) == 0
+            {
+                Some((qos_class, relative_priority))
+            } else {
+                None
+            }
+        };
         CpuBelowNormalGuard {
             #[cfg(target_os = "linux")]
+            previous,
+            #[cfg(target_os = "macos")]
             previous,
         }
     }
@@ -389,5 +425,42 @@ mod tests {
             .unwrap();
         drop(permit);
         assert_eq!(gate.0.state.lock().unwrap().available, 1);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_cpu_below_normal_guard_lowers_and_restores_qos() {
+        std::thread::spawn(|| {
+            let set_initial = unsafe {
+                libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0)
+            };
+            assert_eq!(set_initial, 0);
+
+            let guard = enter_cpu_below_normal_thread();
+            let mut active = libc::qos_class_t::QOS_CLASS_UNSPECIFIED;
+            let mut rel = 0;
+            assert_eq!(
+                unsafe {
+                    libc::pthread_get_qos_class_np(libc::pthread_self(), &mut active, &mut rel)
+                },
+                0
+            );
+            assert!(matches!(active, libc::qos_class_t::QOS_CLASS_UTILITY));
+
+            drop(guard);
+            let mut restored = libc::qos_class_t::QOS_CLASS_UNSPECIFIED;
+            assert_eq!(
+                unsafe {
+                    libc::pthread_get_qos_class_np(libc::pthread_self(), &mut restored, &mut rel)
+                },
+                0
+            );
+            assert!(matches!(
+                restored,
+                libc::qos_class_t::QOS_CLASS_USER_INITIATED
+            ));
+        })
+        .join()
+        .unwrap();
     }
 }
