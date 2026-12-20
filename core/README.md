@@ -147,7 +147,7 @@ cargo run --manifest-path core/Cargo.toml --no-default-features
 .\scripts\check-rust.ps1 -Vulkan
 ```
 
-可用 `-Check format`、`-Check clippy` 或 `-Check test` 单独执行一个阶段。Vulkan 检查会准备 loader，无需 SDK。发布包支持 CPU/Vulkan。
+可用 `-Check format`、`-Check clippy` 或 `-Check test` 单独执行一个阶段。`.\scripts\check-rust.ps1 -Vulkan` 会传入 `--features vulkan` 并使用系统 Vulkan 加载器，无需 SDK。发布包支持 CPU/Vulkan。
 
 会话标题生成的集成测试在模拟服务收到 HTTP 请求后才推进 Tokio 的虚拟时钟。这样既能验证请求超时的错误码，也不会把 Windows CI 上的本地网络调度耗时计入超时场景。
 
