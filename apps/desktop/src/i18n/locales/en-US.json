@@ -94,7 +94,9 @@
       "save": "Save",
       "unavailable": "Unavailable",
       "understood": "Got it",
-      "update": "Update"
+      "update": "Update",
+      "clearFilters": "Clear filters",
+      "backToLive": "Back to live subtitles"
     },
     "diagnostics": {
       "fatalTitle": "VRCS encountered an unexpected error",
@@ -603,7 +605,9 @@
         "loadMore": "Load more items",
         "loadingMore": "Loading…",
         "back": "Back to inbox",
-        "search": "Search learning items"
+        "search": "Search learning items",
+        "filteredEmpty": "No learning items match the current filters.",
+        "emptyNoItems": "No learning items yet."
       },
       "materials": {
         "title": "Materials",
@@ -622,7 +626,8 @@
         "selectAll": "Select visible",
         "clearSelection": "Clear",
         "selectSubtitle": "Select subtitle",
-        "openCollected": "Open item"
+        "openCollected": "Open item",
+        "emptyConversation": "No subtitles in this conversation yet."
       },
       "filters": {
         "all": "All",
@@ -3009,7 +3014,8 @@
         "invalid_id": "The glossary ID is invalid.",
         "not_found": "The glossary was not found. It may have been deleted.",
         "read_only_source": "Subscribed glossaries are read-only and cannot be edited directly."
-      }
+      },
+      "settingsUnavailable": "Unable to load settings right now."
     },
     "visionWindow": {
       "title": "Visual Q&A",

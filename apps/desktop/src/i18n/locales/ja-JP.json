@@ -94,7 +94,9 @@
       "save": "保存",
       "unavailable": "利用不可",
       "understood": "了解",
-      "update": "更新"
+      "update": "更新",
+      "clearFilters": "フィルターをクリア",
+      "backToLive": "リアルタイム字幕に戻る"
     },
     "diagnostics": {
       "fatalTitle": "VRCS で予期しないエラーが発生しました",
@@ -603,7 +605,9 @@
         "loadMore": "さらに読み込む",
         "loadingMore": "読み込み中…",
         "back": "インボックスに戻る",
-        "search": "学習項目を検索"
+        "search": "学習項目を検索",
+        "filteredEmpty": "現在のフィルターに一致する学習項目はありません。",
+        "emptyNoItems": "学習項目はまだありません。"
       },
       "materials": {
         "title": "会話素材",
@@ -622,7 +626,8 @@
         "selectAll": "表示中を選択",
         "clearSelection": "クリア",
         "selectSubtitle": "字幕を選択",
-        "openCollected": "項目を開く"
+        "openCollected": "項目を開く",
+        "emptyConversation": "この会話にはまだ字幕がありません。"
       },
       "filters": {
         "all": "すべて",
@@ -3009,7 +3014,8 @@
         "invalid_id": "用語集 ID が無効です。",
         "not_found": "用語集が見つかりません。削除された可能性があります。",
         "read_only_source": "購読した用語集は読み取り専用のため直接編集できません。"
-      }
+      },
+      "settingsUnavailable": "現在設定を読み込めません。"
     },
     "visionWindow": {
       "title": "画像質問応答",

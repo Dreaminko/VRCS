@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { subtitleVisible } from "../player-history";
 
 import type { LookupOrigin } from "../../shared/protocol/lookup";
+import { EmptyState } from "../../shared/ui/EmptyState";
 import type { ConversationTransitionPhase } from "../../conversations/useConversationTransition";
 import { subtitleLearningKey, subtitleSelectionLearningKey } from "../../learning/learning";
 import type { LearningTaskType, StreamingLearningAnalysis } from "../../learning/types";
@@ -34,6 +35,7 @@ export const LiveView = memo(function LiveView({
   playerName,
   hiddenTracks = EMPTY_HIDDEN_TRACKS,
   hiddenSourceLanguages,
+  onClearFilters,
   scrollContainerRef,
   running,
   hasOlder,
@@ -70,6 +72,7 @@ export const LiveView = memo(function LiveView({
   playerName?: string;
   hiddenTracks?: readonly string[];
   hiddenSourceLanguages?: readonly string[];
+  onClearFilters?: () => void;
   scrollContainerRef: RefObject<HTMLDivElement | null>;
   running: boolean;
   hasOlder: boolean;
@@ -379,10 +382,15 @@ export const LiveView = memo(function LiveView({
       ) : loading ? (
         <ConversationSkeleton />
       ) : subtitles.length ? (
-        <div className="empty-state">
-          <SlidersHorizontal size={22} aria-hidden="true" />
-          <p>{t("live.players.filteredEmpty")}</p>
-        </div>
+        <EmptyState
+          variant="filtered"
+          icon={<SlidersHorizontal size={22} />}
+          message={t("live.players.filteredEmpty")}
+          secondaryAction={onClearFilters ? {
+            label: t("common.clearFilters"),
+            onClick: onClearFilters,
+          } : undefined}
+        />
       ) : (
         <EmptyLiveView running={running} />
       )}

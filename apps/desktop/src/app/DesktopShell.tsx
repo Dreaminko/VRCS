@@ -6,6 +6,7 @@ import { ALIBABA_FREE_TIER_ERROR, AlibabaQuotaHelp } from "../providers/AlibabaQ
 import type { Page } from "../shared/protocol/lookup";
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
 import { SectionErrorBoundary } from "../shared/ui/AppErrorBoundary";
+import { EmptyState } from "../shared/ui/EmptyState";
 import { ErrorBanner } from "./components/ErrorBanner";
 import { LiveConversationStage, LiveScrollToBottomButton } from "./components/LiveConversationStage";
 import { WorkspaceFrame } from "./components/WorkspaceFrame";
@@ -39,6 +40,7 @@ import {
   preloadPage,
   UpdateDetailsDialog,
 } from "./desktop-shell-pages";
+import { ChatboxLoadingFallback, DialogLoadingFallback } from "./LazyFallbacks";
 import { useDesktopShellActions } from "./useDesktopShellActions";
 
 export function DesktopShell({
@@ -168,6 +170,32 @@ export function DesktopShell({
   const chatboxVisible = !hidden && page === "live" && chatbox.open;
   const chatboxPresence = useAnimatedPresence(chatboxVisible, hidden || page !== "live" ? 0 : 130);
   const chatboxMounted = !hidden && page === "live" && chatboxPresence.mounted;
+  const clearLiveFilters = useCallback(() => {
+    playerDisplay.update((current) => ({
+      ...current,
+      hiddenTracks: [],
+      hiddenSourceLanguages: [],
+    }));
+  }, [playerDisplay.update]);
+  const nullSettingsFallback = runtime.startupFailed ? (
+    <EmptyState
+      variant="error"
+      message={runtime.error || t("errors.settingsUnavailable")}
+      primaryAction={{
+        label: t("common.retry"),
+        onClick: () => void runtime.retry(),
+      }}
+      secondaryAction={{
+        label: t("common.backToLive"),
+        onClick: () => setPage("live"),
+      }}
+    />
+  ) : (
+    <EmptyState
+      variant="loading"
+      message={t("common.loading")}
+    />
+  );
 
   return (
     <div
@@ -245,7 +273,7 @@ export function DesktopShell({
           scrollRef={liveScroll.liveScrollRef}
           onScroll={liveScroll.onLiveScroll}
           chatbox={chatboxMounted && (
-            <Suspense fallback={null}>
+            <Suspense fallback={<ChatboxLoadingFallback />}>
               <ChatboxComposer
                 draft={chatbox.draft}
                 preferredTarget={chatbox.preferredTarget}
@@ -352,6 +380,7 @@ export function DesktopShell({
                 playerName: settings.value?.vrchat_player_id?.trim() || undefined,
                 hiddenTracks: playerDisplay.hiddenTracks,
                 hiddenSourceLanguages: playerDisplay.hiddenSourceLanguages,
+                onClearFilters: clearLiveFilters,
                 scrollContainerRef: liveScroll.liveScrollRef,
                 running:
                   (runtime.health?.capture_requested ?? false)
@@ -388,64 +417,72 @@ export function DesktopShell({
             />
           )}
 
-          {page === "learning" && features?.learning && (
-            <SectionErrorBoundary section="learning" resetKey={page}>
-              <Suspense fallback={<PageLoading />}>
-                <LiveLearningWorkspace
-                  openedConversationId={subtitles.openedConversationId}
-                  conversation={conversations.selectedConversation}
-                  conversations={conversations.conversations}
-                  activeConversationId={conversations.activeConversation?.id}
-                  onSelectConversation={actions.selectConversation}
-                  workspace={learning.workspace}
-                  ankiAvailable={features?.anki ?? false}
-                  ankiEnabled={Boolean(features?.anki && settings.value?.anki.enabled)}
-                  onOpenAiSettings={actions.openTitleSettings}
-                  onSelect={selection.selectText}
-                  onTranslate={subtitles.translationHandler}
-                  hasOlder={conversations.selectedConversationHasOlder}
-                  loading={conversations.selectedLoading}
-                  loadingOlder={subtitles.loadingOlder}
-                  onLoadOlder={subtitles.loadOlder}
-                  targetViewKey={subtitles.targetViewKey}
-                  committedViewKey={subtitles.committedViewKey}
-                />
-              </Suspense>
-            </SectionErrorBoundary>
+          {page === "learning" && (
+            features?.learning ? (
+              <SectionErrorBoundary section="learning" resetKey={page}>
+                <Suspense fallback={<PageLoading />}>
+                  <LiveLearningWorkspace
+                    openedConversationId={subtitles.openedConversationId}
+                    conversation={conversations.selectedConversation}
+                    conversations={conversations.conversations}
+                    activeConversationId={conversations.activeConversation?.id}
+                    onSelectConversation={actions.selectConversation}
+                    workspace={learning.workspace}
+                    ankiAvailable={features?.anki ?? false}
+                    ankiEnabled={Boolean(features?.anki && settings.value?.anki.enabled)}
+                    onOpenAiSettings={actions.openTitleSettings}
+                    onSelect={selection.selectText}
+                    onTranslate={subtitles.translationHandler}
+                    hasOlder={conversations.selectedConversationHasOlder}
+                    loading={conversations.selectedLoading}
+                    loadingOlder={subtitles.loadingOlder}
+                    onLoadOlder={subtitles.loadOlder}
+                    targetViewKey={subtitles.targetViewKey}
+                    committedViewKey={subtitles.committedViewKey}
+                  />
+                </Suspense>
+              </SectionErrorBoundary>
+            ) : settings.value === null ? (
+              nullSettingsFallback
+            ) : null
           )}
 
-          {page === "settings" && settings.value && (
-            <SectionErrorBoundary section="settings" resetKey={page}>
-              <Suspense fallback={<PageLoading />}>
-                <LiveSettingsPanel
-                  initialCategory={settingsInitialCategory}
-                  navigationTarget={settingsNavigation}
-                  settings={settings.value}
-                  playerAudioStart={capture.playerAudioStart}
-                  interfaceScale={settings.interfaceScale}
-                  devices={settings.devices.items}
-                  devicesReady={settings.devices.ready}
-                  devicesError={settings.devices.error}
-                  onStartMicrophoneTest={capture.startMicrophoneTest}
-                  onStopMicrophoneTest={capture.stopMicrophoneTest}
-                  dictionaries={dictionary.sources}
-                  disabled={runtime.health?.capture_requested ?? false}
-                  health={runtime.health}
-                  modelStatus={runtime.health?.asr_status ?? "unknown"}
-                  onRefresh={settings.devices.refresh}
-                  onRefreshSettings={settings.refresh}
-                  onImportDictionary={dictionary.importFile}
-                  onDeleteDictionary={dictionary.deleteById}
-                  onModelsChanged={settings.asr.refresh}
-                  onInterfaceScaleChange={settings.setInterfaceScale}
-                  onSave={settings.save}
-                  onClearSettingsError={actions.handleClearSettingsError}
-                  onTestOsc={settings.testOsc}
-                  onStartOnboarding={actions.handleStartOnboarding}
-                  updater={integrations.updater}
-                />
-              </Suspense>
-            </SectionErrorBoundary>
+          {page === "settings" && (
+            settings.value ? (
+              <SectionErrorBoundary section="settings" resetKey={page}>
+                <Suspense fallback={<PageLoading />}>
+                  <LiveSettingsPanel
+                    initialCategory={settingsInitialCategory}
+                    navigationTarget={settingsNavigation}
+                    settings={settings.value}
+                    playerAudioStart={capture.playerAudioStart}
+                    interfaceScale={settings.interfaceScale}
+                    devices={settings.devices.items}
+                    devicesReady={settings.devices.ready}
+                    devicesError={settings.devices.error}
+                    onStartMicrophoneTest={capture.startMicrophoneTest}
+                    onStopMicrophoneTest={capture.stopMicrophoneTest}
+                    dictionaries={dictionary.sources}
+                    disabled={runtime.health?.capture_requested ?? false}
+                    health={runtime.health}
+                    modelStatus={runtime.health?.asr_status ?? "unknown"}
+                    onRefresh={settings.devices.refresh}
+                    onRefreshSettings={settings.refresh}
+                    onImportDictionary={dictionary.importFile}
+                    onDeleteDictionary={dictionary.deleteById}
+                    onModelsChanged={settings.asr.refresh}
+                    onInterfaceScaleChange={settings.setInterfaceScale}
+                    onSave={settings.save}
+                    onClearSettingsError={actions.handleClearSettingsError}
+                    onTestOsc={settings.testOsc}
+                    onStartOnboarding={actions.handleStartOnboarding}
+                    updater={integrations.updater}
+                  />
+                </Suspense>
+              </SectionErrorBoundary>
+            ) : (
+              nullSettingsFallback
+            )
           )}
         </WorkspaceFrame>
       </div>
@@ -515,7 +552,7 @@ export function DesktopShell({
             onOpenLocalModels={actions.openLocalModels}
           />
           {integrations.updater.detailsOpen && integrations.updater.update && (
-            <Suspense fallback={null}>
+            <Suspense fallback={<DialogLoadingFallback />}>
               <UpdateDetailsDialog
                 updater={integrations.updater}
                 transcriptionRunning={runtime.health?.capture_requested ?? false}

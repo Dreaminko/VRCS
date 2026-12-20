@@ -5,6 +5,7 @@ import { BookOpenText, RefreshCw, Search, Settings, X } from "lucide-react";
 import { timestamp } from "../../shared/app-utils";
 import { useTimeFormat } from "../../shared/useTimeFormat";
 import { DropdownField } from "../../shared/ui/DropdownField";
+import { EmptyState } from "../../shared/ui/EmptyState";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
 import { useLearningInboxVirtualWindow } from "../hooks/useLearningInboxVirtualWindow";
@@ -98,6 +99,14 @@ export function LearningInbox({
       workspace.setSelectedId(nextFiltered[0].id);
     }
   }, [serverBackedSearch, setKindFilter, setQuery, workspace.items, workspace.selectedId, workspace.setSelectedId]);
+
+  const hasActiveFilters = query.trim().length > 0 || kindFilter !== "all" || workspace.statusFilter !== "all";
+  const clearFilters = useCallback(() => {
+    updateFilters("", "all");
+    if (workspace.statusFilter !== "all") {
+      workspace.setStatusFilter("all");
+    }
+  }, [updateFilters, workspace.setStatusFilter, workspace.statusFilter]);
 
   // Reveal items opened from another page once items finish loading.
   useEffect(() => {
@@ -271,7 +280,12 @@ export function LearningInbox({
           }}
         >
           {workspace.loading ? (
-            <div className="learning-empty" role="status"><RefreshCw className="learning-spin" size={20} /><p>{t("common.loading")}</p></div>
+            <EmptyState
+              surface="learning"
+              variant="loading"
+              icon={<RefreshCw className="learning-spin" size={20} />}
+              message={t("common.loading")}
+            />
           ) : filteredItems.length ? (
             virtualWindow.segments.map((segment) => {
               if (segment.type === "spacer") {
@@ -296,8 +310,28 @@ export function LearningInbox({
                 />
               );
             })
+          ) : hasActiveFilters ? (
+            <EmptyState
+              surface="learning"
+              variant="filtered"
+              message={t("learning.inbox.filteredEmpty")}
+              secondaryAction={{
+                label: t("common.clearFilters"),
+                onClick: clearFilters,
+              }}
+            />
           ) : (
-            <div className="learning-empty"><BookOpenText size={22} /><p>{t("learning.inbox.empty")}</p></div>
+            <EmptyState
+              surface="learning"
+              variant="empty"
+              icon={<BookOpenText size={22} />}
+              message={t("learning.inbox.emptyNoItems")}
+              primaryAction={{
+                label: t("learning.materials.title"),
+                icon: <BookOpenText size={14} aria-hidden="true" />,
+                onClick: onOpenMaterials,
+              }}
+            />
           )}
           {!workspace.loading && workspace.hasMore && (
             <footer className="learning-inbox-pagination">

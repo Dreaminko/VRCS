@@ -70,7 +70,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
 }
 
 export class SectionErrorBoundary extends Component<
-  { section: string; resetKey?: string; children: ReactNode },
+  { section: string; resetKey?: string; fallback?: ReactNode; children: ReactNode },
   State
 > {
   state: State = { failed: false, reportId: null };
@@ -99,6 +99,7 @@ export class SectionErrorBoundary extends Component<
 
   render() {
     if (!this.state.failed) return this.props.children;
+    if (this.props.fallback !== undefined) return this.props.fallback;
 
     return (
       <div className="fatal-error-screen section-error-screen" role="alert">
