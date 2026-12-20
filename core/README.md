@@ -21,9 +21,9 @@ Linux 助手按目标进程持有的 socket inode、本地/远端端点确认流
 无需各自轮询日志；未启动网络接收时也能记录世界名称，不触发 polkit 授权。
 
 `GET /api/capabilities` 沿用 Bearer 鉴权，返回 OS、arch 与各功能的
-`supported`／`available`／`reason_code`，不包含凭据。已接入 PipeWire 麦克风／系统输出／VRChat 进程音频采集、
-Secret Service 和固定 llama.cpp b12774（v1.1.0）的托管 Qwen CPU/Vulkan（当前面向 GNU x86_64，ARM64 暂缓发布）。
-Linux GNU x86_64 支持 PLaMo 本地翻译（默认 CPU，支持 Vulkan GPU 加速），复用 b12774 运行组件（ARM64 PLaMo 保持禁用）。网络接收仅支持 x86_64 且需系统安装匹配的 `/usr/bin/vrcs-desktop` 与策略，AppImage 不含系统安装的程序。OSC 发送独立，用户偏好与模型绑定保留。
+`supported`／`available`／`reason_code`，不包含凭据。Linux 端已接入 PipeWire 麦克风／系统输出／VRChat 进程音频采集、
+Secret Service 和固定 llama.cpp b12774 的托管 Qwen CPU/Vulkan（当前面向 GNU x86_64，Linux ARM64 暂缓发布）；macOS `aarch64` 亦支持基于固定 llama.cpp b12774 Metal 运行组件的托管 Qwen 与本地 PLaMo 翻译。
+Linux GNU x86_64 支持 PLaMo 本地翻译（默认 CPU，支持 Vulkan GPU 加速），复用 b12774 运行组件（Linux ARM64 的 PLaMo 与网络接收保持禁用）。网络接收在 Linux 端仅支持 GNU `x86_64` 且需系统安装匹配的 `/usr/bin/vrcs-desktop` 与策略（AppImage 不含系统安装的程序）；在 macOS 端支持 `aarch64`，通过 `/usr/bin/osascript` 拉起会话级特权助手（`with administrator privileges`）完成抓包与取钥。OSC 发送独立，用户偏好与模型绑定保留。
 schema 42 增加 `audio.output.device_key`／`audio.microphone.device_key`，保留旧 `device_id`。
 PipeWire key 不存在时要求重选，不回退其他设备；旧 Windows 数值 ID 不在 Linux 猜测映射。
 schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升级时保留 schema 41／42
@@ -36,7 +36,7 @@ schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升�
 
 | 能力 | 状态 |
 |---|---|
-| 配置读写、schema v1→v52 迁移 | 已实现（`src/config/`） |
+| 配置读写、schema v1→v53 迁移 | 已实现（`src/config/`） |
 | 字幕历史存储与裁剪（SQLite） | 已实现（`src/db/`） |
 | 词典查询、Yomitan 词典包导入/删除 | 已实现（`src/db/dictionary.rs`、`src/yomitan.rs`） |
 | AnkiConnect 状态探测与制卡 | 已实现（`src/anki/`） |
@@ -51,7 +51,7 @@ schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升�
 | 内置 MCP 服务 | 已实现 Streamable HTTP/SSE 与 `--mcp-stdio` 传输，提供上下文、字幕、词典/翻译工具及受保护设置修改（`src/mcp/`、`src/server/mcp.rs`） |
 | OSC Chatbox / UniText / Mute Sync | 已实现麦克风字幕与译文的本机 UDP 输出、限长、限速、静音发送门、UniText 道具输出（`src/unitext/`）、OSC 输入接管中继（`src/osc/inbound.rs`），以及通过 OSCQuery 发现并同步 VRChat 麦克风静音状态（`src/osc/`、`src/vrchat_mute_sync.rs`） |
 
-SQLite DDL 与 Python 版完全一致，可直接打开已有的 `vrcs.db`。配置文件格式、环境变量（`VRCS_CONFIG` / `VRCS_HOST` / `VRCS_PORT` / `VRCS_SESSION_TOKEN`）与 Python 版一致。回环监听未设置 token 时会自动生成临时 token；监听非回环地址时必须显式设置非空的 `VRCS_SESSION_TOKEN`。Yomitan 压缩包上限为 128 MiB，并额外限制解压大小、压缩比、单文件大小和词条文本总量。
+SQLite DDL 与 Python 版完全一致，可直接打开已有的 `vrcs.db`。配置文件格式、环境变量（`VRCS_CONFIG` / `VRCS_HOST` / `VRCS_PORT` / `VRCS_SESSION_TOKEN`）与 Python 版一致，另支持 `VRCS_LOG_DIR` 覆盖默认的日志目录。回环监听未设置 token 时会自动生成临时 token；监听非回环地址时必须显式设置非空的 `VRCS_SESSION_TOKEN`。Yomitan 压缩包上限为 128 MiB，并额外限制解压大小、压缩比、单文件大小和词条文本总量。
 
 Core 首次启动时会从 Silero 官方仓库下载固定的 v6.2.1 模型到配置文件同目录的 `models/`。下载文件仅在大小为 2,327,524 字节且 SHA-256 为 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3` 时安装；已有文件也会在启动和加载时校验。`VRCS_SILERO_MODEL` 可将同一固定版本放在自行管理的位置，此路径不会触发自动下载。模型下载、校验、初始化或推理失败时自动回退到能量检测，`/health` 的 `vad_backend` 和 `vad_model_version` 会报告实际状态。
 
@@ -72,14 +72,14 @@ Linux GNU x86_64 的 Vulkan 构建下载对应的固定 Vulkan 运行包，包�
 
 Windows 构建的本地 PP-OCRv6 small 支持 ONNX Runtime DirectML，无需 CUDA 或 Vulkan SDK。`ocr.device` 默认为 `cpu`，设为 `directml` 时会按全局 GPU 偏好或 `ocr.gpu_device` 选择兼容 GPU（默认优先高性能显卡）；模型加载或推理失败后回退 CPU。回退后的 CPU 会话保持使用，直到切换推理设备或重新启动服务。`GET /api/ocr/runtime` 返回最近请求的设备、实际加载的设备和回退原因。其他平台会回退 CPU。
 
-Windows x64 与 Linux GNU x86_64 上的本地 PLaMo 翻译使用固定 `plamo-3-translate-0.8b-Q4_K_M.gguf`
+Windows x64、Linux GNU x86_64 与 macOS `aarch64` 上的本地 PLaMo 翻译使用固定 `plamo-3-translate-0.8b-Q4_K_M.gguf`
 （revision `7de4409f84a9d70e3a5e87b81e84883d49f77b58`，573,126,848 字节），
 下载后验证 SHA-256 与许可证文件；使用前须确认对应 revision 的 PLaMo Community License。
 在 API 和模型设置中下载共享 llama.cpp 运行组件与 PLaMo 模型，将翻译模型设为 Local PLaMo。
-默认使用 CPU（可通过 `local_translation.device` 与 GPU 偏好启用 Vulkan 加速），无需云端凭据；完整安装后可离线翻译。Linux 启动子进程不继承
+Windows 与 Linux 默认使用 CPU（可通过 `local_translation.device` 与 GPU 偏好启用 Vulkan 加速），macOS `aarch64` 使用 Metal 加速，无需云端凭据；完整安装后可离线翻译。Linux 启动子进程不继承
 `LD_LIBRARY_PATH`／`LD_PRELOAD`，不需要手工指定系统库路径。
 PLaMo 与 Qwen 使用独立进程、loopback 端口和会话 token，共享已校验的 runtime 文件。
-ARM64 目前暂缓发布，ARM64 PLaMo 前后端保持禁用。
+Linux ARM64 目前暂缓发布，Linux ARM64 的 PLaMo 与网络接收保持禁用（macOS `x86_64` 亦不支持）。
 
 ## 实验性视野优先
 
@@ -140,7 +140,7 @@ Vulkan 推理直接调用系统 Vulkan 加载器与显卡驱动，无需安装 V
 cargo run --manifest-path core/Cargo.toml --no-default-features
 ```
 
-对两个 Rust crate 执行格式检查、Clippy 和测试，在仓库根目录运行：
+对工作区的三个 Rust crate（`core`、`apps/desktop/src-tauri`、`crates/player-audio-scan`）执行格式检查、Clippy 和测试，在仓库根目录运行：
 
 ```powershell
 .\scripts\check-rust.ps1

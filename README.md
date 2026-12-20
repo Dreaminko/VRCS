@@ -66,6 +66,7 @@
 - Both features share the experimental **VRChat network capture** backend.
 - **Windows**: Requires administrator privileges, selecting the active pagefile drive, and disabling Windows Memory Compression (requires a PC restart).
 - **Linux (`x86_64`)**: Requires a system package installation (`.deb`, `.rpm`, or AUR `vrcs-bin`, which provides `/usr/bin/vrcs-desktop` and its polkit policy), a running polkit authentication agent in your graphical session, and system Opus (`libopus0` / `opus`) for per-player audio. AppImage does not include the system binary or polkit policy; use a system package or follow [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation).
+- **macOS (`aarch64`)**: Launches a session-scoped privileged helper via `/usr/bin/osascript` and prompts for administrator authentication when starting network capture.
 - Please review the in-app terms, privacy, and account-risk notice before enabling.
 
 </details>
