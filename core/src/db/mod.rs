@@ -136,6 +136,10 @@ pub struct Database {
     cached_subtitle_bytes: Cell<Option<u64>>,
     pending_subtitle_bytes: Cell<u64>,
     history_trimmed: Cell<bool>,
+    #[cfg(test)]
+    dbstat_query_count: Cell<u64>,
+    #[cfg(test)]
+    trim_count_query_count: Cell<u64>,
 }
 
 impl Database {
@@ -182,6 +186,10 @@ impl Database {
             cached_subtitle_bytes: Cell::new(None),
             pending_subtitle_bytes: Cell::new(0),
             history_trimmed: Cell::new(false),
+            #[cfg(test)]
+            dbstat_query_count: Cell::new(0),
+            #[cfg(test)]
+            trim_count_query_count: Cell::new(0),
         };
         database.initialize()?;
         database.remove_staged_dictionary_sources()?;
@@ -206,6 +214,10 @@ impl Database {
             cached_subtitle_bytes: Cell::new(None),
             pending_subtitle_bytes: Cell::new(0),
             history_trimmed: Cell::new(false),
+            #[cfg(test)]
+            dbstat_query_count: Cell::new(0),
+            #[cfg(test)]
+            trim_count_query_count: Cell::new(0),
         })
     }
 
