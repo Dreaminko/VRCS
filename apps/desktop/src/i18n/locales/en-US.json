@@ -121,7 +121,8 @@
       "learning": "Learning workspace",
       "settings": "Settings",
       "compact": "Floating subtitles",
-      "chatbox": "Chatbox message"
+      "chatbox": "Chatbox message",
+      "more": "More actions"
     },
     "chatbox": {
       "title": "Send to Chatbox",

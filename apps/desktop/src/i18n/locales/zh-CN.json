@@ -121,7 +121,8 @@
       "learning": "学习工作台",
       "settings": "设置",
       "compact": "悬浮字幕",
-      "chatbox": "Chatbox 消息"
+      "chatbox": "Chatbox 消息",
+      "more": "更多操作"
     },
     "chatbox": {
       "title": "Chatbox 发送",

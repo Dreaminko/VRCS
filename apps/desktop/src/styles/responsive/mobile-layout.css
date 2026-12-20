@@ -1,5 +1,6 @@
 @media (max-width: 680px) {
-  .app-shell.live-shell.sidebar-open { --dock-sidebar-offset: 0px; }
+  .app-shell.live-shell.sidebar-open,
+  .app-shell.live-shell.sidebar-collapsed { --dock-sidebar-offset: 0px; }
   .conversation-sidebar:not(.conversation-sidebar-collapsed) { position: absolute; inset: 12px auto 12px 12px; width: min(var(--conversation-sidebar-width, 268px), calc(100vw - 72px)); min-width: 0; margin: 0; box-shadow: var(--overlay-shadow), var(--shadow-subtle); }
   .conversation-sidebar-resize-handle { display: none; }
   .sidebar-scrim { position: absolute; z-index: var(--z-scrim); inset: 0; display: block; padding: 0; border: 0; background: var(--scrim-subtle); }
