@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   getLatestCatalogEventSequence,
@@ -15,6 +15,12 @@ import {
   reconcileConversationCatalog,
   selectedConversationIdForCatalog,
 } from "./conversation-state";
+import {
+  getConversationCatalog,
+  publishConversationCatalog,
+  publishSelectedConversationId,
+  resetConversationStore,
+} from "./conversation-store";
 import type {
   ConversationCatalog,
   ConversationIcon,
@@ -36,15 +42,35 @@ export function useConversationCatalog({
   reportError: (reason: unknown, fallbackKey: string, source?: string) => void;
   clearErrorFrom: (source: string) => void;
 }) {
-  const [catalog, setCatalog] = useState<ConversationCatalog | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
-  const catalogRef = useRef<ConversationCatalog | null>(catalog);
+  const catalogRef = useRef<ConversationCatalog | null>(getConversationCatalog());
   const appliedCatalogSequenceRef = useRef(0);
   const inFlightRequestsRef = useRef(0);
   const pendingEventsRef = useRef<ConversationCatalogEvent[]>([]);
+  const activeIdRef = useRef(activeId);
   const selectedConversationIdRef = useRef(selectedConversationId);
-  catalogRef.current = catalog;
+  activeIdRef.current = activeId;
   selectedConversationIdRef.current = selectedConversationId;
+
+  const syncActiveId = useCallback((nextCatalog: ConversationCatalog | null) => {
+    const nextActiveId = nextCatalog ? activeConversationId(nextCatalog) : null;
+    if (nextActiveId !== activeIdRef.current) {
+      activeIdRef.current = nextActiveId;
+      setActiveId(nextActiveId);
+    }
+  }, []);
+
+  const syncSelectedId = useCallback((nextId: string | null) => {
+    if (nextId !== selectedConversationIdRef.current) {
+      selectedConversationIdRef.current = nextId;
+      publishSelectedConversationId(nextId);
+      setSelectedConversationId(nextId);
+      return true;
+    }
+    publishSelectedConversationId(nextId);
+    return false;
+  }, []);
 
   const commitCatalog = useCallback(async (
     nextCatalog: ConversationCatalog,
@@ -57,13 +83,12 @@ export function useConversationCatalog({
       : selectedConversationIdForCatalog(reconciled, currentId);
     if (reconciled !== catalogRef.current) {
       catalogRef.current = reconciled;
-      setCatalog(reconciled);
+      publishConversationCatalog(reconciled);
     }
-    if (nextId === currentId) return;
-    selectedConversationIdRef.current = nextId;
-    setSelectedConversationId(nextId);
+    syncActiveId(reconciled);
+    if (!syncSelectedId(nextId)) return;
     await openConversation(nextId);
-  }, [openConversation]);
+  }, [openConversation, syncActiveId, syncSelectedId]);
 
   const applyCatalogEvent = useCallback((event: ConversationCatalogEvent) => {
     if (inFlightRequestsRef.current > 0) {
@@ -89,18 +114,17 @@ export function useConversationCatalog({
     if (next === null) return;
     if (next !== previous) {
       catalogRef.current = next;
-      setCatalog(next);
+      publishConversationCatalog(next);
     }
+    syncActiveId(next);
     clearErrorFrom("conversation-catalog");
 
     const currentId = selectedConversationIdRef.current;
     const nextId = selectedConversationIdForCatalog(next, currentId);
-    if (nextId !== currentId) {
-      selectedConversationIdRef.current = nextId;
-      setSelectedConversationId(nextId);
+    if (syncSelectedId(nextId)) {
       void openConversation(nextId);
     }
-  }, [clearErrorFrom, openConversation]);
+  }, [clearErrorFrom, openConversation, syncActiveId, syncSelectedId]);
 
   const beginRequest = useCallback((): number => {
     inFlightRequestsRef.current += 1;
@@ -137,9 +161,11 @@ export function useConversationCatalog({
   useEffect(() => {
     if (!coreReady) {
       catalogRef.current = null;
-      setCatalog(null);
-      setSelectedConversationId(null);
+      activeIdRef.current = null;
       selectedConversationIdRef.current = null;
+      resetConversationStore();
+      setActiveId(null);
+      setSelectedConversationId(null);
       inFlightRequestsRef.current = 0;
       pendingEventsRef.current = [];
       appliedCatalogSequenceRef.current = getLatestCatalogEventSequence();
@@ -192,17 +218,15 @@ export function useConversationCatalog({
 
   const selectConversation = useCallback((id: string) => {
     if (!catalogConversation(catalogRef.current, id) || id === selectedConversationIdRef.current) return;
-    selectedConversationIdRef.current = id;
-    setSelectedConversationId(id);
+    syncSelectedId(id);
     void openConversation(id);
-  }, [openConversation]);
+  }, [openConversation, syncSelectedId]);
 
   const selectConversationAt = useCallback((id: string, subtitleId: number) => {
     if (!catalogConversation(catalogRef.current, id)) return;
-    selectedConversationIdRef.current = id;
-    setSelectedConversationId(id);
+    syncSelectedId(id);
     void openConversationAt(id, subtitleId);
-  }, [openConversationAt]);
+  }, [openConversationAt, syncSelectedId]);
 
   const createConversation = useCallback(async (): Promise<boolean> => {
     const requestStartSequence = beginRequest();
@@ -280,8 +304,8 @@ export function useConversationCatalog({
     }
   }, [abortRequest, beginRequest, clearErrorFrom, commitCatalog, finishRequest, reportError]);
 
-  return {
-    catalog,
+  return useMemo(() => ({
+    activeConversationId: activeId,
     selectedConversationId,
     selectConversation,
     selectConversationAt,
@@ -290,5 +314,15 @@ export function useConversationCatalog({
     deleteConversation,
     generateTitle,
     generateSummary,
-  };
+  }), [
+    activeId,
+    createConversation,
+    deleteConversation,
+    generateSummary,
+    generateTitle,
+    selectConversation,
+    selectConversationAt,
+    selectedConversationId,
+    updateConversation,
+  ]);
 }

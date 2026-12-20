@@ -140,7 +140,19 @@ pub(super) async fn profile_value(
 }
 
 async fn profile_value_resolved(profile: &ApiProfile, config: &AppConfig) -> Result<Value, String> {
-    let status = credentials::credential_status_async(&profile.id, &profile.provider).await?;
+    let status = if profile.requires_api_key() {
+        credentials::credential_status_async(&profile.id, &profile.provider).await?
+    } else {
+        credentials::CredentialStatus::not_required()
+    };
+    profile_value_with_status(profile, config, status)
+}
+
+fn profile_value_with_status(
+    profile: &ApiProfile,
+    config: &AppConfig,
+    status: credentials::CredentialStatus,
+) -> Result<Value, String> {
     let provider = providers::definition(&profile.provider)
         .ok_or_else(|| format!("Unsupported API provider: {}", profile.provider))?;
     let active = config.asr.backend != crate::config::QWEN_MANAGED_BACKEND
@@ -215,21 +227,63 @@ fn unavailable_profile_value_resolved(profile: &ApiProfile, config: &AppConfig) 
     value
 }
 
-async fn push_managed_profile(profiles: &mut Vec<Value>, profile: &ApiProfile, config: &AppConfig) {
-    if let Ok(mut value) = profile_value_resolved(profile, config).await {
-        if let Some(object) = value.as_object_mut() {
-            object.insert("managed".into(), json!(true));
-        }
-        profiles.push(value);
+fn build_managed_profile_value(
+    profile: &ApiProfile,
+    config: &AppConfig,
+    status: credentials::CredentialStatus,
+) -> Option<Value> {
+    let mut value = profile_value_with_status(profile, config, status).ok()?;
+    if let Some(object) = value.as_object_mut() {
+        object.insert("managed".into(), json!(true));
     }
+    Some(value)
 }
 
-pub(super) async fn profile_list_response(state: &SettingsContext) -> ApiResult<Json<Value>> {
-    let mut config = state.config.config.read().expect("config lock").clone();
-    config.resolve_model_assignments();
-    let mut profiles = Vec::with_capacity(config.asr.api_profiles.len() + 1);
+pub(super) async fn profile_list_values_with<F, Fut>(
+    config: &AppConfig,
+    include_managed_llama: bool,
+    resolve_bearer_statuses: F,
+) -> Vec<Value>
+where
+    F: FnOnce(Vec<(String, String)>) -> Fut,
+    Fut: std::future::Future<
+            Output = Result<Vec<Result<credentials::CredentialStatus, String>>, String>,
+        >,
+{
+    let mut managed_profiles = vec![providers::managed_index_translate_profile()];
+    if include_managed_llama {
+        managed_profiles.push(providers::managed_llama_profile());
+    }
+    let bearer_requests = config
+        .asr
+        .api_profiles
+        .iter()
+        .chain(managed_profiles.iter())
+        .filter(|profile| profile.requires_api_key())
+        .map(|profile| (profile.id.clone(), profile.provider.clone()))
+        .collect::<Vec<_>>();
+    let bearer_count = bearer_requests.len();
+    let bearer_statuses = if bearer_requests.is_empty() {
+        Vec::new()
+    } else {
+        match resolve_bearer_statuses(bearer_requests).await {
+            Ok(statuses) => statuses,
+            Err(error) => vec![Err(error); bearer_count],
+        }
+    };
+    let mut bearer_statuses = bearer_statuses.into_iter();
+    let mut profiles = Vec::with_capacity(config.asr.api_profiles.len() + managed_profiles.len());
     for profile in &config.asr.api_profiles {
-        profiles.push(match profile_value_resolved(profile, &config).await {
+        let status_result = if profile.requires_api_key() {
+            bearer_statuses
+                .next()
+                .expect("batched credential status for bearer profile")
+        } else {
+            Ok(credentials::CredentialStatus::not_required())
+        };
+        let resolved =
+            status_result.and_then(|status| profile_value_with_status(profile, config, status));
+        profiles.push(match resolved {
             Ok(value) => value,
             Err(error) => {
                 tracing::warn!(
@@ -237,20 +291,38 @@ pub(super) async fn profile_list_response(state: &SettingsContext) -> ApiResult<
                     %error,
                     "Failed to inspect API profile status"
                 );
-                unavailable_profile_value_resolved(profile, &config)
+                unavailable_profile_value_resolved(profile, config)
             }
         });
     }
-    push_managed_profile(
-        &mut profiles,
-        &providers::managed_index_translate_profile(),
+    for managed in &managed_profiles {
+        let status_result = if managed.requires_api_key() {
+            bearer_statuses
+                .next()
+                .expect("batched credential status for managed bearer profile")
+        } else {
+            Ok(credentials::CredentialStatus::not_required())
+        };
+        if let Ok(status) = status_result
+            && let Some(value) = build_managed_profile_value(managed, config, status)
+        {
+            profiles.push(value);
+        }
+    }
+    profiles
+}
+
+pub(super) async fn profile_list_response(state: &SettingsContext) -> ApiResult<Json<Value>> {
+    let mut config = state.config.config.read().expect("config lock").clone();
+    config.resolve_model_assignments();
+    let include_managed_llama =
+        state.content.local_llama_models.has_any() || config_uses_managed_llama(&config);
+    let profiles = profile_list_values_with(
         &config,
+        include_managed_llama,
+        credentials::credential_statuses_async,
     )
     .await;
-    if state.content.local_llama_models.has_any() || config_uses_managed_llama(&config) {
-        let managed = providers::managed_llama_profile();
-        push_managed_profile(&mut profiles, &managed, &config).await;
-    }
     Ok(Json(json!({ "profiles": profiles })))
 }
 
@@ -261,7 +333,17 @@ pub(super) async fn service_models(
     query: ModelCatalogQuery,
 ) -> ApiResult<Json<Value>> {
     if profile.provider == providers::LOCAL_LLAMA_PROVIDER {
-        let mut catalog = json!(state.content.local_llama_models.model_catalog());
+        let models = std::sync::Arc::clone(&state.content.local_llama_models);
+        let catalog_data = tokio::task::spawn_blocking(move || models.model_catalog())
+            .await
+            .map_err(|error| {
+                api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "local_llama.internal_error",
+                    error.to_string(),
+                )
+            })?;
+        let mut catalog = json!(catalog_data);
         catalog["updated_at"] = json!(chrono::Utc::now().timestamp());
         return Ok(Json(catalog));
     }

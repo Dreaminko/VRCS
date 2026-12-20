@@ -14,53 +14,12 @@ pub(super) async fn get(State(state): State<Arc<AppState>>) -> Json<PlatformCapa
 }
 
 pub(crate) async fn snapshot(state: &AppState) -> PlatformCapabilities {
-    let (microphone, system_output, audio_reason) =
-        if cfg!(any(windows, target_os = "linux", target_os = "macos")) {
-            let devices = tokio::task::spawn_blocking(crate::audio::list_devices).await;
-            match devices {
-                Ok(Ok(devices)) => (
-                    devices.iter().any(|device| !device.is_loopback),
-                    devices.iter().any(|device| device.is_loopback),
-                    "audio.device_unavailable",
-                ),
-                Ok(Err(error)) => (false, false, error.code()),
-                Err(_) => (false, false, "audio.device_task_failed"),
-            }
-        } else {
-            (false, false, platform::AUDIO_UNAVAILABLE)
-        };
-    let qwen = state.capture.qwen_runtime.snapshot().await;
-    let plamo = state.content.plamo_runtime.snapshot().await;
     let ocr = state.config.local_ocr.execution_status();
     let managed = platform::managed_inference_supported();
+    let local_translation_supported = platform::local_translation_supported();
     let network_capture_supported = platform::network_capture_supported();
-    let ((credentials_available, credentials_reason), network_capture_available) = tokio::join!(
-        async {
-            match tokio::task::spawn_blocking(crate::credentials::storage_capability).await {
-                Ok(capability) => capability,
-                Err(error) => {
-                    tracing::warn!(%error, "Credential storage capability probe failed");
-                    (false, Some("credentials.no_service"))
-                }
-            }
-        },
-        async {
-            if network_capture_supported {
-                match tokio::task::spawn_blocking(platform::network_capture_available).await {
-                    Ok(available) => available,
-                    Err(error) => {
-                        tracing::warn!(%error, "Network capture capability probe failed");
-                        false
-                    }
-                }
-            } else {
-                false
-            }
-        }
-    );
-    let qwen_installed = if managed {
-        let manager = Arc::clone(&state.capture.model_manager);
-        let package = state
+    let qwen_package = managed.then(|| {
+        state
             .config
             .config
             .read()
@@ -68,51 +27,53 @@ pub(crate) async fn snapshot(state: &AppState) -> PlatformCapabilities {
             .asr
             .managed_qwen
             .package_id
-            .clone();
-        state
-            .capture
-            .qwen_runtime
-            .executable_path()
-            .is_ok_and(|path| path.is_file())
-            && match tokio::task::spawn_blocking(move || manager.describe_qwen(&package)).await {
-                Ok(Ok(model)) => model.status == "installed",
-                Ok(Err(error)) => {
-                    tracing::warn!(%error, "Failed to inspect Qwen model status");
-                    false
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "Qwen model capability probe failed");
-                    false
-                }
-            }
-    } else {
-        false
-    };
-    let local_installed = if managed && plamo.runtime_available {
-        let models = Arc::clone(&state.content.local_translation_models);
-        match tokio::task::spawn_blocking(move || {
-            let model = models.status();
+            .clone()
+    });
+    let qwen_runtime = Arc::clone(&state.capture.qwen_runtime);
+    let model_manager = Arc::clone(&state.capture.model_manager);
+    let local_translation_models = Arc::clone(&state.content.local_translation_models);
+    let local_llama_models = Arc::clone(&state.content.local_llama_models);
+
+    let (
+        (microphone, system_output, audio_reason),
+        qwen,
+        plamo,
+        (credentials_available, credentials_reason),
+        network_capture_available,
+        qwen_executable_available,
+        qwen_model_installed,
+        local_translation_installed,
+        local_llama_models_ready,
+    ) = tokio::join!(
+        probe_audio(crate::audio::list_devices),
+        state.capture.qwen_runtime.snapshot(),
+        state.content.plamo_runtime.snapshot(),
+        probe_credentials(crate::credentials::storage_capability),
+        probe_network_capture(
+            network_capture_supported,
+            platform::network_capture_available
+        ),
+        probe_qwen_executable(managed, move || {
+            qwen_runtime
+                .executable_path()
+                .is_ok_and(|path| path.is_file())
+        }),
+        probe_qwen_model_installed(qwen_package, move |package| {
+            model_manager
+                .describe_qwen(&package)
+                .map(|model| model.status == "installed")
+        }),
+        probe_local_translation_installed(managed && local_translation_supported, move || {
+            let model = local_translation_models.status();
             model.status == "installed" && model.license_accepted
-        })
-        .await
-        {
-            Ok(installed) => installed,
-            Err(error) => {
-                tracing::warn!(%error, "Local translation capability probe failed");
-                false
-            }
-        }
-    } else {
-        false
-    };
-    let local_llama_runtime_available = managed
-        && state
-            .capture
-            .qwen_runtime
-            .executable_path()
-            .is_ok_and(|path| path.is_file());
-    let local_llama_ready =
-        local_llama_runtime_available && state.content.local_llama_models.has_ready();
+        }),
+        probe_local_llama_ready(managed, move || local_llama_models.has_ready()),
+    );
+
+    let qwen_installed = managed && qwen_executable_available && qwen_model_installed;
+    let local_installed = managed && plamo.runtime_available && local_translation_installed;
+    let local_llama_runtime_available = managed && qwen_executable_available;
+    let local_llama_ready = local_llama_runtime_available && local_llama_models_ready;
     PlatformCapabilities {
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
@@ -210,6 +171,228 @@ pub(crate) async fn snapshot(state: &AppState) -> PlatformCapabilities {
                 },
             ),
         },
+    }
+}
+
+async fn probe_audio<F>(list_devices: F) -> (bool, bool, &'static str)
+where
+    F: FnOnce() -> Result<Vec<crate::models::AudioDevice>, crate::audio::AudioError>
+        + Send
+        + 'static,
+{
+    if cfg!(any(windows, target_os = "linux", target_os = "macos")) {
+        match tokio::task::spawn_blocking(list_devices).await {
+            Ok(Ok(devices)) => (
+                devices.iter().any(|device| !device.is_loopback),
+                devices.iter().any(|device| device.is_loopback),
+                "audio.device_unavailable",
+            ),
+            Ok(Err(error)) => (false, false, error.code()),
+            Err(_) => (false, false, "audio.device_task_failed"),
+        }
+    } else {
+        (false, false, platform::AUDIO_UNAVAILABLE)
+    }
+}
+
+async fn probe_credentials<F>(check: F) -> (bool, Option<&'static str>)
+where
+    F: FnOnce() -> (bool, Option<&'static str>) + Send + 'static,
+{
+    match tokio::task::spawn_blocking(check).await {
+        Ok(capability) => capability,
+        Err(error) => {
+            tracing::warn!(%error, "Credential storage capability probe failed");
+            (false, Some("credentials.no_service"))
+        }
+    }
+}
+
+async fn probe_network_capture<F>(supported: bool, check: F) -> bool
+where
+    F: FnOnce() -> bool + Send + 'static,
+{
+    if !supported {
+        return false;
+    }
+    match tokio::task::spawn_blocking(check).await {
+        Ok(available) => available,
+        Err(error) => {
+            tracing::warn!(%error, "Network capture capability probe failed");
+            false
+        }
+    }
+}
+
+async fn probe_qwen_executable<F>(managed: bool, check: F) -> bool
+where
+    F: FnOnce() -> bool + Send + 'static,
+{
+    if !managed {
+        return false;
+    }
+    match tokio::task::spawn_blocking(check).await {
+        Ok(available) => available,
+        Err(error) => {
+            tracing::warn!(%error, "Qwen runtime executable capability probe failed");
+            false
+        }
+    }
+}
+
+async fn probe_qwen_model_installed<F>(package: Option<String>, describe: F) -> bool
+where
+    F: FnOnce(String) -> Result<bool, String> + Send + 'static,
+{
+    let Some(package) = package else {
+        return false;
+    };
+    match tokio::task::spawn_blocking(move || describe(package)).await {
+        Ok(Ok(installed)) => installed,
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "Failed to inspect Qwen model status");
+            false
+        }
+        Err(error) => {
+            tracing::warn!(%error, "Qwen model capability probe failed");
+            false
+        }
+    }
+}
+
+async fn probe_local_translation_installed<F>(enabled: bool, check: F) -> bool
+where
+    F: FnOnce() -> bool + Send + 'static,
+{
+    if !enabled {
+        return false;
+    }
+    match tokio::task::spawn_blocking(check).await {
+        Ok(installed) => installed,
+        Err(error) => {
+            tracing::warn!(%error, "Local translation capability probe failed");
+            false
+        }
+    }
+}
+
+async fn probe_local_llama_ready<F>(managed: bool, check: F) -> bool
+where
+    F: FnOnce() -> bool + Send + 'static,
+{
+    if !managed {
+        return false;
+    }
+    match tokio::task::spawn_blocking(check).await {
+        Ok(ready) => ready,
+        Err(error) => {
+            tracing::warn!(%error, "Custom local model capability probe failed");
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use std::sync::{Arc, Barrier};
+    use std::time::Duration;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn blocking_capability_probes_run_concurrently_on_blocking_pool() {
+        let barrier = Arc::new(Barrier::new(5));
+        let b1 = Arc::clone(&barrier);
+        let b2 = Arc::clone(&barrier);
+        let b3 = Arc::clone(&barrier);
+        let b4 = Arc::clone(&barrier);
+        let b5 = Arc::clone(&barrier);
+
+        let (creds, net, qwen_exec, local_trans, local_llama) =
+            tokio::time::timeout(Duration::from_secs(5), async move {
+                tokio::join!(
+                    probe_credentials(move || {
+                        b1.wait();
+                        (true, None)
+                    }),
+                    probe_network_capture(true, move || {
+                        b2.wait();
+                        true
+                    }),
+                    probe_qwen_executable(true, move || {
+                        b3.wait();
+                        true
+                    }),
+                    probe_local_translation_installed(true, move || {
+                        b4.wait();
+                        true
+                    }),
+                    probe_local_llama_ready(true, move || {
+                        b5.wait();
+                        true
+                    }),
+                )
+            })
+            .await
+            .expect("probes should execute concurrently without deadlocking");
+
+        assert_eq!(creds, (true, None));
+        assert!(net);
+        assert!(qwen_exec);
+        assert!(local_trans);
+        assert!(local_llama);
+    }
+
+    #[tokio::test]
+    async fn capability_probes_preserve_fallbacks_on_error_and_panic() {
+        let audio_panic = probe_audio(
+            || -> Result<Vec<crate::models::AudioDevice>, crate::audio::AudioError> {
+                panic!("audio probe panic");
+            },
+        )
+        .await;
+        if cfg!(any(windows, target_os = "linux", target_os = "macos")) {
+            assert_eq!(audio_panic, (false, false, "audio.device_task_failed"));
+        } else {
+            assert_eq!(audio_panic, (false, false, platform::AUDIO_UNAVAILABLE));
+        }
+
+        let creds_panic = probe_credentials(|| -> (bool, Option<&'static str>) {
+            panic!("credentials probe panic");
+        })
+        .await;
+        assert_eq!(creds_panic, (false, Some("credentials.no_service")));
+
+        assert!(!probe_network_capture(true, || -> bool { panic!("network panic") }).await);
+        assert!(!probe_network_capture(false, || -> bool { panic!("should not run") }).await);
+
+        assert!(!probe_qwen_executable(true, || -> bool { panic!("qwen exec panic") }).await);
+        assert!(!probe_qwen_executable(false, || -> bool { panic!("should not run") }).await);
+
+        assert!(!probe_qwen_model_installed(Some("pkg".into()), |_| Err("missing".into())).await);
+        assert!(
+            !probe_qwen_model_installed(Some("pkg".into()), |_| -> Result<bool, String> {
+                panic!("qwen model panic");
+            })
+            .await
+        );
+        assert!(
+            !probe_qwen_model_installed(None, |_| -> Result<bool, String> {
+                panic!("should not run");
+            })
+            .await
+        );
+
+        assert!(
+            !probe_local_translation_installed(true, || -> bool { panic!("plamo panic") }).await
+        );
+        assert!(
+            !probe_local_translation_installed(false, || -> bool { panic!("should not run") })
+                .await
+        );
+
+        assert!(!probe_local_llama_ready(true, || -> bool { panic!("llama panic") }).await);
+        assert!(!probe_local_llama_ready(false, || -> bool { panic!("should not run") }).await);
     }
 }
 

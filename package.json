@@ -14,6 +14,7 @@
     "dev:vr": "node scripts/dev-vr.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:boundaries": "node scripts/check-frontend-boundaries.mjs",
+    "check:styles": "node scripts/check-styles.mjs",
     "i18n:new": "node scripts/create-locale.mjs",
     "build:frontend": "npm --workspace apps/desktop run build",
     "build": "powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1"

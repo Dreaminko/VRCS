@@ -382,36 +382,60 @@ impl PlamoRuntime {
     }
 
     pub(crate) async fn snapshot(&self) -> PlamoRuntimeStatus {
-        let mut state = self.state.lock().await;
-        if !crate::platform_capabilities::local_translation_supported() {
-            state.status = "error";
-            state.error = Some("Local PLaMo CPU translation requires Windows x64 or Linux GNU x86_64; ARM64 is not yet verified".to_owned());
-        }
-        if let Err(error) = check_child(&mut state) {
-            state.status = "error";
-            state.error = Some(error.detail);
-        }
-        let configured_device = self
-            .config
-            .read()
-            .expect("PLaMo config lock")
-            .device
-            .clone();
-        let device = state.device.unwrap_or(if configured_device == "gpu" {
-            "gpu"
+        let (status, device, device_name, fallback, error) = {
+            let mut state = self.state.lock().await;
+            if !crate::platform_capabilities::local_translation_supported() {
+                state.status = "error";
+                state.error = Some("Local PLaMo CPU translation requires Windows x64 or Linux GNU x86_64; ARM64 is not yet verified".to_owned());
+            }
+            if let Err(error) = check_child(&mut state) {
+                state.status = "error";
+                state.error = Some(error.detail);
+            }
+            let configured_device = self
+                .config
+                .read()
+                .expect("PLaMo config lock")
+                .device
+                .clone();
+            let device = state.device.unwrap_or(if configured_device == "gpu" {
+                "gpu"
+            } else {
+                "cpu"
+            });
+            (
+                state.status,
+                device,
+                state.device_name.clone(),
+                state.fallback.clone(),
+                state.error.clone(),
+            )
+        };
+        let runtime_available = if crate::platform_capabilities::local_translation_supported() {
+            let runtime_directory = self.runtime_directory.clone();
+            match tokio::task::spawn_blocking(move || {
+                crate::asr::llama_server_executable_path(&runtime_directory)
+                    .is_ok_and(|path| path.is_file())
+            })
+            .await
+            {
+                Ok(available) => available,
+                Err(error) => {
+                    tracing::warn!(%error, "PLaMo runtime executable probe failed");
+                    false
+                }
+            }
         } else {
-            "cpu"
-        });
+            false
+        };
         PlamoRuntimeStatus {
-            status: state.status,
+            status,
             device,
-            device_name: state.device_name.clone(),
-            fallback: state.fallback.clone(),
+            device_name,
+            fallback,
             model: MODEL_ID,
-            runtime_available: crate::platform_capabilities::local_translation_supported()
-                && crate::asr::llama_server_executable_path(&self.runtime_directory)
-                    .is_ok_and(|path| path.is_file()),
-            error: state.error.clone(),
+            runtime_available,
+            error,
         }
     }
 

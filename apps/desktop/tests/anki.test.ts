@@ -26,7 +26,7 @@ test("collects every displayed dictionary definition for the Anki back field", (
       dictionary: "汉字词典",
       definition: "消息\n便利",
     },
-  ]);
+  ], "Built-in dictionary");
 
   assert.equal(
     content.definition,

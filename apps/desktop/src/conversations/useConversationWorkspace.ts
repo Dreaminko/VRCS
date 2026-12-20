@@ -1,13 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { normalizeConversationTitle } from "./conversation-state";
 import { normalizeConversationSidebarWidth } from "./conversation-sidebar-width";
-import {
-  conversationsFromCatalog,
-  type ConversationIcon,
-  type ConversationSummary,
-} from "./conversations";
+import type { ConversationIcon } from "./conversations";
 import { useConversationCatalog } from "./useConversationCatalog";
 
 const SIDEBAR_OPEN_KEY = "vrcs.conversation-sidebar-open";
@@ -34,12 +29,10 @@ export function useConversationWorkspace({
   reportError: (reason: unknown, fallbackKey: string, source?: string) => void;
   clearErrorFrom: (source: string) => void;
 }) {
-  const { t, i18n } = useTranslation();
   const [sidebarOpen, setSidebarOpen] = useState(
     () => localStorage.getItem(SIDEBAR_OPEN_KEY) !== "false",
   );
   const [sidebarWidth, setSidebarWidth] = useState(initialSidebarWidth);
-  const previousConversationsRef = useRef<ConversationSummary[]>([]);
   const catalogState = useConversationCatalog({
     coreReady,
     openConversation,
@@ -47,26 +40,6 @@ export function useConversationWorkspace({
     reportError,
     clearErrorFrom,
   });
-  const conversations = useMemo(() => {
-    const next = conversationsFromCatalog(
-      catalogState.catalog,
-      {
-        untitled: t("conversations.untitled"),
-        newConversation: t("conversations.new"),
-      },
-      previousConversationsRef.current,
-    );
-    previousConversationsRef.current = next;
-    return next;
-  }, [catalogState.catalog, i18n.resolvedLanguage, t]);
-  const activeConversation = conversations.find((conversation) => conversation.active)
-    ?? conversations[0];
-  const selectedConversation = conversations.find(
-    (conversation) => conversation.id === catalogState.selectedConversationId,
-  ) ?? activeConversation;
-  const displayedConversation = openedConversationId
-    ? conversations.find((conversation) => conversation.id === openedConversationId)
-    : undefined;
   const selectedConversationHasOlder = Boolean(
     openedConversationId !== null && hasOlderSubtitles,
   );
@@ -98,11 +71,9 @@ export function useConversationWorkspace({
     });
   }, [catalogState.updateConversation]);
 
-  return {
-    conversations,
-    activeConversation,
-    selectedConversation,
-    displayedConversation,
+  return useMemo(() => ({
+    activeConversationId: catalogState.activeConversationId,
+    selectedConversationId: catalogState.selectedConversationId,
     sidebarOpen,
     setSidebarOpen,
     sidebarWidth,
@@ -117,5 +88,20 @@ export function useConversationWorkspace({
     generateTitle: catalogState.generateTitle,
     generateSummary: catalogState.generateSummary,
     selectedConversationHasOlder,
-  };
+  }), [
+    catalogState.activeConversationId,
+    catalogState.createConversation,
+    catalogState.deleteConversation,
+    catalogState.generateSummary,
+    catalogState.generateTitle,
+    catalogState.selectConversation,
+    catalogState.selectConversationAt,
+    catalogState.selectedConversationId,
+    renameConversation,
+    resetConversationCustomization,
+    selectedConversationHasOlder,
+    setConversationIcon,
+    sidebarOpen,
+    sidebarWidth,
+  ]);
 }

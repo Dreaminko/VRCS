@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{OnceLock, mpsc};
 use std::time::Duration;
 
@@ -66,6 +66,10 @@ enum Request {
     Status {
         targets: Vec<String>,
         reply: mpsc::SyncSender<StoredStatus>,
+    },
+    Statuses {
+        target_batches: Vec<Vec<String>>,
+        reply: mpsc::SyncSender<Vec<StoredStatus>>,
     },
     Read {
         target: String,
@@ -170,6 +174,66 @@ impl KeyringWorker {
             available: false,
             reason_code: super::error_reason_code(&error),
         })
+    }
+
+    fn statuses(&mut self, target_batches: &[Vec<String>]) -> Vec<StoredStatus> {
+        if target_batches.is_empty() {
+            return Vec::new();
+        }
+        let cache = &self.cache;
+        let cached_matches: Vec<bool> = target_batches
+            .iter()
+            .map(|targets| targets.iter().any(|target| cache.contains_key(target)))
+            .collect();
+        if cached_matches.iter().all(|hit| *hit) {
+            return vec![
+                StoredStatus {
+                    configured: true,
+                    available: true,
+                    reason_code: None,
+                };
+                target_batches.len()
+            ];
+        }
+        let mut results: Vec<Option<StoredStatus>> = cached_matches
+            .into_iter()
+            .map(|hit| {
+                hit.then_some(StoredStatus {
+                    configured: true,
+                    available: true,
+                    reason_code: None,
+                })
+            })
+            .collect();
+
+        let service_result = self.run_with_service(READ_FAILED, |service| {
+            resolve_uncached_statuses(
+                target_batches,
+                &results,
+                || search_vrcs_targets(service),
+                || check_default_collection_unlocked(service),
+            )
+        });
+
+        match service_result {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                let fallback = StoredStatus {
+                    configured: false,
+                    available: false,
+                    reason_code: super::error_reason_code(&error),
+                };
+                for slot in &mut results {
+                    if slot.is_none() {
+                        *slot = Some(fallback.clone());
+                    }
+                }
+                results
+                    .into_iter()
+                    .map(|slot| slot.expect("resolved status"))
+                    .collect()
+            }
+        }
     }
 
     fn read(&mut self, target: &str, authorize: bool) -> Result<Option<String>, String> {
@@ -300,6 +364,105 @@ impl KeyringWorker {
     }
 }
 
+fn search_vrcs_targets(
+    service: &SecretService<'_>,
+) -> Result<(HashSet<String>, HashSet<String>), Error> {
+    let items = service.search_items(HashMap::from([("application", "VRCS")]))?;
+    let mut unlocked_targets = HashSet::new();
+    for item in items
+        .unlocked
+        .iter()
+        .filter(|item| is_persistent_item(item))
+    {
+        if let Some(target) = item.get_attributes()?.remove("target") {
+            unlocked_targets.insert(target);
+        }
+    }
+    let mut locked_targets = HashSet::new();
+    for item in items.locked.iter().filter(|item| is_persistent_item(item)) {
+        if let Some(target) = item.get_attributes()?.remove("target") {
+            locked_targets.insert(target);
+        }
+    }
+    Ok((unlocked_targets, locked_targets))
+}
+
+fn check_default_collection_unlocked(service: &SecretService<'_>) -> Result<(), Error> {
+    match service.get_default_collection() {
+        Ok(collection) => collection.ensure_unlocked(),
+        Err(Error::NoResult) => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+fn resolve_uncached_statuses(
+    target_batches: &[Vec<String>],
+    cached_results: &[Option<StoredStatus>],
+    mut search_all: impl FnMut() -> Result<(HashSet<String>, HashSet<String>), Error>,
+    mut check_default_unlocked: impl FnMut() -> Result<(), Error>,
+) -> Result<Vec<StoredStatus>, Error> {
+    let (unlocked_targets, locked_targets) = search_all()?;
+    let mut resolved = cached_results.to_vec();
+    let mut has_miss = false;
+    for (targets, slot) in target_batches.iter().zip(resolved.iter_mut()) {
+        if slot.is_some() {
+            continue;
+        }
+        let found = targets.iter().find_map(|target| {
+            if unlocked_targets.contains(target) {
+                Some(StoredStatus {
+                    configured: true,
+                    available: true,
+                    reason_code: None,
+                })
+            } else if locked_targets.contains(target) {
+                Some(StoredStatus {
+                    configured: true,
+                    available: false,
+                    reason_code: Some("credentials.locked"),
+                })
+            } else {
+                None
+            }
+        });
+        if let Some(status) = found {
+            *slot = Some(status);
+        } else {
+            has_miss = true;
+        }
+    }
+
+    let miss_status = if has_miss {
+        match check_default_unlocked() {
+            Ok(()) => StoredStatus {
+                configured: false,
+                available: true,
+                reason_code: Some("credentials.not_set"),
+            },
+            Err(error) if is_transport_error(&error) => return Err(error),
+            Err(error) => {
+                let message = failure(error, READ_FAILED);
+                StoredStatus {
+                    configured: false,
+                    available: false,
+                    reason_code: super::error_reason_code(&message),
+                }
+            }
+        }
+    } else {
+        StoredStatus {
+            configured: false,
+            available: true,
+            reason_code: Some("credentials.not_set"),
+        }
+    };
+
+    Ok(resolved
+        .into_iter()
+        .map(|slot| slot.unwrap_or_else(|| miss_status.clone()))
+        .collect())
+}
+
 fn unlock_default_if_locked(service: &SecretService<'_>, authorize: bool) -> Result<bool, Error> {
     let collection = match service.get_default_collection() {
         Ok(collection) => collection,
@@ -332,6 +495,12 @@ fn worker_sender() -> &'static mpsc::Sender<Request> {
                         }
                         Request::Status { targets, reply } => {
                             let _ = reply.send(worker.status(&targets));
+                        }
+                        Request::Statuses {
+                            target_batches,
+                            reply,
+                        } => {
+                            let _ = reply.send(worker.statuses(&target_batches));
                         }
                         Request::Read {
                             target,
@@ -415,6 +584,31 @@ pub(super) fn status(targets: &[String]) -> StoredStatus {
     )
 }
 
+pub(super) fn statuses(target_batches: &[Vec<String>]) -> Vec<StoredStatus> {
+    if target_batches.is_empty() {
+        return Vec::new();
+    }
+    let count = target_batches.len();
+    let owned = target_batches.to_vec();
+    send_request(
+        NON_INTERACTIVE_TIMEOUT,
+        |reply| Request::Statuses {
+            target_batches: owned,
+            reply,
+        },
+        |_| {
+            vec![
+                StoredStatus {
+                    configured: false,
+                    available: false,
+                    reason_code: Some("credentials.read_failed"),
+                };
+                count
+            ]
+        },
+    )
+}
+
 pub(super) fn read(target: &str, authorize: bool) -> Result<Option<String>, String> {
     let timeout = if authorize {
         INTERACTIVE_TIMEOUT
@@ -471,6 +665,188 @@ mod tests {
         assert_eq!(
             failure(Error::Locked, READ_FAILED),
             format!("credentials.locked: {}", Error::Locked)
+        );
+    }
+
+    #[test]
+    fn batch_status_searches_once_and_checks_default_collection_at_most_once() {
+        let target_batches = vec![
+            vec!["VRCS/API/profile/cached".to_owned()],
+            vec!["VRCS/API/profile/unlocked".to_owned()],
+            vec!["VRCS/API/profile/locked".to_owned()],
+            vec![
+                "VRCS/API/profile/missing-a".to_owned(),
+                "VRCS/ASR/profile/missing-a".to_owned(),
+            ],
+            vec![
+                "VRCS/API/profile/missing-b".to_owned(),
+                "VRCS/ASR/profile/missing-b".to_owned(),
+            ],
+        ];
+        let cached_results = vec![
+            Some(StoredStatus {
+                configured: true,
+                available: true,
+                reason_code: None,
+            }),
+            None,
+            None,
+            None,
+            None,
+        ];
+        let mut search_calls = 0usize;
+        let mut default_checks = 0usize;
+
+        let statuses = resolve_uncached_statuses(
+            &target_batches,
+            &cached_results,
+            || {
+                search_calls += 1;
+                Ok((
+                    HashSet::from(["VRCS/API/profile/unlocked".to_owned()]),
+                    HashSet::from(["VRCS/API/profile/locked".to_owned()]),
+                ))
+            },
+            || {
+                default_checks += 1;
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        assert_eq!(search_calls, 1);
+        assert_eq!(default_checks, 1);
+        assert_eq!(
+            statuses,
+            vec![
+                StoredStatus {
+                    configured: true,
+                    available: true,
+                    reason_code: None,
+                },
+                StoredStatus {
+                    configured: true,
+                    available: true,
+                    reason_code: None,
+                },
+                StoredStatus {
+                    configured: true,
+                    available: false,
+                    reason_code: Some("credentials.locked"),
+                },
+                StoredStatus {
+                    configured: false,
+                    available: true,
+                    reason_code: Some("credentials.not_set"),
+                },
+                StoredStatus {
+                    configured: false,
+                    available: true,
+                    reason_code: Some("credentials.not_set"),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn batch_status_skips_default_collection_check_when_all_profiles_hit() {
+        let target_batches = vec![
+            vec!["VRCS/API/profile/one".to_owned()],
+            vec!["VRCS/API/profile/two".to_owned()],
+        ];
+        let mut search_calls = 0usize;
+        let mut default_checks = 0usize;
+
+        let statuses = resolve_uncached_statuses(
+            &target_batches,
+            &[None, None],
+            || {
+                search_calls += 1;
+                Ok((
+                    HashSet::from([
+                        "VRCS/API/profile/one".to_owned(),
+                        "VRCS/API/profile/two".to_owned(),
+                    ]),
+                    HashSet::new(),
+                ))
+            },
+            || {
+                default_checks += 1;
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        assert_eq!(search_calls, 1);
+        assert_eq!(default_checks, 0);
+        assert!(
+            statuses
+                .iter()
+                .all(|status| status.configured && status.available)
+        );
+    }
+
+    #[test]
+    fn batch_status_reports_locked_keyring_for_misses_while_preserving_hits() {
+        let target_batches = vec![
+            vec!["VRCS/API/profile/hit".to_owned()],
+            vec!["VRCS/API/profile/miss-a".to_owned()],
+            vec!["VRCS/API/profile/miss-b".to_owned()],
+        ];
+        let mut default_checks = 0usize;
+
+        let statuses = resolve_uncached_statuses(
+            &target_batches,
+            &[None, None, None],
+            || {
+                Ok((
+                    HashSet::from(["VRCS/API/profile/hit".to_owned()]),
+                    HashSet::new(),
+                ))
+            },
+            || {
+                default_checks += 1;
+                Err(Error::Locked)
+            },
+        )
+        .unwrap();
+
+        assert_eq!(default_checks, 1);
+        assert_eq!(
+            statuses[0],
+            StoredStatus {
+                configured: true,
+                available: true,
+                reason_code: None,
+            }
+        );
+        for missed in &statuses[1..] {
+            assert_eq!(
+                *missed,
+                StoredStatus {
+                    configured: false,
+                    available: false,
+                    reason_code: Some("credentials.locked"),
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn worker_statuses_skips_dbus_when_all_targets_are_cached() {
+        let mut worker = KeyringWorker::default();
+        worker.cache.insert(
+            "VRCS/API/profile/cached".to_owned(),
+            Zeroizing::new("secret".to_owned()),
+        );
+        let statuses = worker.statuses(&[vec!["VRCS/API/profile/cached".to_owned()]]);
+        assert_eq!(
+            statuses,
+            vec![StoredStatus {
+                configured: true,
+                available: true,
+                reason_code: None,
+            }]
         );
     }
 }

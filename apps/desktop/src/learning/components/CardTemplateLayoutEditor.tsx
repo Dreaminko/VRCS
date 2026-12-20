@@ -612,7 +612,7 @@ function CardTemplateStage({
   );
 }
 
-function CustomBlockEditorDialog({
+export function CustomBlockEditorDialog({
   open,
   block,
   existingBlocks,
@@ -640,6 +640,7 @@ function CustomBlockEditorDialog({
   }, [open, block?.id, block?.name, block?.prompt]);
 
   const title = t(block ? "learning.card.templates.editBlockTitle" : "learning.card.templates.newBlockTitle");
+  const dirty = name !== (block?.name ?? "") || prompt !== (block?.prompt ?? "");
   const canSave = Boolean(name.trim() && prompt.trim());
 
   const handleSubmit = (event: React.FormEvent) => {
@@ -659,11 +660,13 @@ function CustomBlockEditorDialog({
       open={open}
       label={title}
       saving={false}
+      dirty={dirty}
       returnFocusRef={returnFocusRef}
       className="card-template-block-dialog"
       autoFocus
       onClose={onClose}
     >
+      {({ requestClose }) => (
       <form className="api-profile-editor" onSubmit={handleSubmit}>
         <div className="api-profile-editor-heading">
           <strong>{title}</strong>
@@ -700,7 +703,7 @@ function CustomBlockEditorDialog({
               {t("learning.actions.delete")}
             </button>
           )}
-          <button type="button" className="secondary-button" onClick={onClose}>
+          <button type="button" className="secondary-button" onClick={requestClose}>
             {t("common.cancel")}
           </button>
           <button type="submit" className="primary-button" disabled={!canSave}>
@@ -708,6 +711,7 @@ function CustomBlockEditorDialog({
           </button>
         </div>
       </form>
+      )}
     </SettingsDialog>
   );
 }

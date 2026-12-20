@@ -45,43 +45,70 @@ export function useAsrModels({
   const qwenModelsRef = useRef(qwenModels);
   qwenModelsRef.current = qwenModels;
   const [qwenModelsReady, setQwenModelsReady] = useState(false);
+  const [qwenModelsLoading, setQwenModelsLoading] = useState(active);
   const [qwenRuntime, setQwenRuntime] = useState<QwenRuntimeStatus | null>(null);
   const [qwenMessage, setQwenMessage] = useState("");
   const [modelDirectoryText, setModelDirectoryText] = useState(settings.storage.model_directory);
+  const qwenRequestIdRef = useRef(0);
+  const qwenInFlightRef = useRef<Promise<boolean | null> | null>(null);
 
   useEffect(() => {
     setModelDirectoryText(settings.storage.model_directory);
   }, [settings.storage.model_directory]);
 
   const fetchQwenModels = useCallback(async (isCancelled: () => boolean): Promise<boolean | null> => {
-    try {
-      const [next, runtime] = await Promise.all([providersApi.qwenModels(), providersApi.qwenRuntime()]);
-      if (isCancelled()) return false;
-      const wasBusy = qwenModelsRef.current.some((model) => ["downloading", "verifying"].includes(model.status));
-      qwenModelsRef.current = next;
-      setQwenModels((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
-      if (wasBusy && !next.some((model) => ["downloading", "verifying"].includes(model.status))) {
-        void onModelsChanged().catch(() => undefined);
-      }
-      setQwenRuntime((current) => JSON.stringify(current) === JSON.stringify(runtime) ? current : runtime);
-      setQwenModelsReady(true);
-      return isQwenTransferBusy(next, runtime);
-    } catch (reason) {
-      if (isCancelled()) return false;
-      setQwenModelsReady(false);
-      setQwenMessage(localizedError(reason, t, "errors.asr.models"));
-      return null;
+    const requestId = ++qwenRequestIdRef.current;
+    if (!isCancelled()) {
+      setQwenModelsLoading(true);
     }
+    const task = (async (): Promise<boolean | null> => {
+      try {
+        const [next, runtime] = await Promise.all([providersApi.qwenModels(), providersApi.qwenRuntime()]);
+        if (isCancelled() || requestId !== qwenRequestIdRef.current) return false;
+        const wasBusy = qwenModelsRef.current.some((model) => ["downloading", "verifying"].includes(model.status));
+        qwenModelsRef.current = next;
+        setQwenModels((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+        if (wasBusy && !next.some((model) => ["downloading", "verifying"].includes(model.status))) {
+          void onModelsChanged().catch(() => undefined);
+        }
+        setQwenRuntime((current) => JSON.stringify(current) === JSON.stringify(runtime) ? current : runtime);
+        setQwenModelsReady(true);
+        setQwenMessage("");
+        setQwenModelsLoading(false);
+        return isQwenTransferBusy(next, runtime);
+      } catch (reason) {
+        if (isCancelled() || requestId !== qwenRequestIdRef.current) return false;
+        setQwenMessage(localizedError(reason, t, "errors.asr.models"));
+        setQwenModelsLoading(false);
+        return null;
+      } finally {
+        if (requestId === qwenRequestIdRef.current) {
+          qwenInFlightRef.current = null;
+        }
+      }
+    })();
+    qwenInFlightRef.current = task;
+    return task;
   }, [onModelsChanged, t]);
   const loadQwenModels = useCallback(
     () => fetchQwenModels(() => false),
     [fetchQwenModels],
   );
+  const retryQwenModels = useCallback(async () => {
+    if (qwenInFlightRef.current) {
+      await qwenInFlightRef.current;
+      return;
+    }
+    await loadQwenModels();
+  }, [loadQwenModels]);
 
   const transferBusy = isQwenTransferBusy(qwenModels, qwenRuntime);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      setQwenModelsLoading(false);
+      return;
+    }
     let cancelled = false;
     void fetchQwenModels(() => cancelled);
     return () => {
@@ -246,6 +273,7 @@ export function useAsrModels({
   return {
     qwenModels,
     qwenModelsReady,
+    qwenModelsLoading,
     qwenRuntime,
     qwenMessage,
     modelDirectoryText,
@@ -257,6 +285,7 @@ export function useAsrModels({
     updateVad,
     updateModelDirectory,
     chooseModelDirectory,
+    retryQwenModels,
     downloadQwenModel: (model: QwenModelRecord) => runQwenAction(model, providersApi.downloadQwenModel),
     downloadQwenRuntime: () => runQwenRuntimeAction(providersApi.downloadQwenRuntime),
     cancelQwenRuntimeDownload: () => runQwenRuntimeAction(providersApi.cancelQwenRuntimeDownload),

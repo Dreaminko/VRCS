@@ -1,7 +1,7 @@
 .update-notice {
   position: fixed;
-  z-index: 90;
-  top: 52px;
+  z-index: var(--z-toast);
+  top: calc(var(--window-chrome-height, 54px) + 24px);
   right: 20px;
   display: grid;
   width: min(440px, calc(100vw - 40px));
@@ -281,7 +281,7 @@
 }
 
 @media (max-width: 680px) {
-  .update-notice { top: 48px; right: 14px; width: calc(100vw - 28px); }
+  .update-notice { right: 14px; width: calc(100vw - 28px); }
   .api-profile-dialog.update-details-dialog .api-profile-editor-heading.update-details-heading { padding-right: 16px; }
   .api-profile-dialog.changelog-dialog .api-profile-editor-content {
     margin-bottom: 12px;

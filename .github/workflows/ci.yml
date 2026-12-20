@@ -95,6 +95,12 @@ jobs:
       - name: Validate frontend boundaries
         run: npm run check:boundaries
 
+      - name: Validate styles
+        run: npm run check:styles
+
+      - name: Test style guard
+        run: node --test scripts/test-check-styles.mjs
+
       - name: Test desktop
         run: npm --workspace apps/desktop test
 

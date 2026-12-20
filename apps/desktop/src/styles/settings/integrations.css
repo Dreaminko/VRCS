@@ -108,12 +108,12 @@
   height: 8px;
   border-radius: 50%;
   background: var(--text-quiet);
-  box-shadow: 0 0 0 4px rgba(139, 152, 167, 0.10);
+  box-shadow: 0 0 0 4px var(--neutral-ring);
 }
 .anki-connection.ready .anki-connection-dot,
 .osc-connection.ready .osc-connection-dot {
   background: var(--primary);
-  box-shadow: 0 0 0 4px rgba(116, 214, 255, 0.13);
+  box-shadow: 0 0 0 4px var(--primary-ring-subtle);
 }
 .anki-connection.needs-setup .anki-connection-dot {
   background: var(--warning);

@@ -1,8 +1,8 @@
 @media (max-width: 680px) {
   .app-shell.live-shell.sidebar-open { --dock-sidebar-offset: 0px; }
-  .conversation-sidebar:not(.conversation-sidebar-collapsed) { position: absolute; inset: 12px auto 12px 12px; width: min(var(--conversation-sidebar-width, 268px), calc(100vw - 72px)); min-width: 0; margin: 0; box-shadow: 0 18px 46px rgba(0, 0, 0, 0.10), 0 1px 3px rgba(0, 0, 0, 0.065); }
+  .conversation-sidebar:not(.conversation-sidebar-collapsed) { position: absolute; inset: 12px auto 12px 12px; width: min(var(--conversation-sidebar-width, 268px), calc(100vw - 72px)); min-width: 0; margin: 0; box-shadow: var(--overlay-shadow), var(--shadow-subtle); }
   .conversation-sidebar-resize-handle { display: none; }
-  .sidebar-scrim { position: absolute; z-index: 50; inset: 0; display: block; padding: 0; border: 0; background: rgba(0, 0, 0, 0.12); }
+  .sidebar-scrim { position: absolute; z-index: var(--z-scrim); inset: 0; display: block; padding: 0; border: 0; background: var(--scrim-subtle); }
   .top-status-row { align-items: flex-start; }
   .top-status-row .status-summary { border-radius: 14px; --status-radius: 14px; }
   .status-summary .status-motion-content { flex-wrap: wrap; gap: 8px 0; }

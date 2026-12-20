@@ -14,7 +14,7 @@
   line-height: var(--settings-leading-label);
   transition: background-color 140ms ease-out, color 140ms ease-out, transform 120ms ease-out, border-color 120ms ease-out;
 }
-.api-add-button:hover:not(:disabled) { color: #ffffff; background: var(--primary); }
+.api-add-button:hover:not(:disabled) { color: var(--on-primary); background: var(--primary); }
 .switch-track {
   display: flex;
   align-items: center;
@@ -30,7 +30,7 @@
   height: 16px;
   border-radius: 50%;
   background: var(--surface-elevated);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+  box-shadow: var(--shadow-thumb);
   transition: transform 160ms ease;
 }
 .settings-toggle-list { display: grid; gap: 0; }
@@ -195,7 +195,7 @@
 .system-scale-stepper button:first-child { border-bottom: 1px solid var(--border); }
 .system-scale-stepper button:hover:not(:disabled) { color: var(--primary-ink); background: var(--primary-softer); }
 .system-scale-stepper button:active:not(:disabled) { color: var(--primary); background: var(--primary-soft); }
-.system-scale-stepper button:focus-visible { outline: 0; color: var(--primary-ink); background: var(--primary-softer); box-shadow: inset 0 0 0 1px rgba(116, 214, 255, 0.34); }
+.system-scale-stepper button:focus-visible { outline: 0; color: var(--primary-ink); background: var(--primary-softer); box-shadow: inset 0 0 0 1px var(--primary-border-subtle); }
 .system-scale-stepper button:disabled { opacity: 0.32; cursor: not-allowed; }
 .system-onboarding-setting > div { display: grid; gap: 4px; }
 .system-onboarding-setting > div > .settings-validation-error { margin: 2px 0 0; }

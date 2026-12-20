@@ -1,6 +1,6 @@
 .undo-toast-viewport {
   position: fixed;
-  z-index: 1550;
+  z-index: calc(var(--z-modal-menu) + 10);
   right: 16px;
   bottom: 24px;
   left: 16px;
@@ -19,7 +19,7 @@
   border-radius: var(--radius-md);
   color: var(--text);
   background: var(--surface);
-  box-shadow: var(--overlay-shadow), 0 4px 14px rgba(20, 31, 43, 0.12);
+  box-shadow: var(--shadow-floating);
   font-size: 13px;
   line-height: 1.45;
   pointer-events: auto;

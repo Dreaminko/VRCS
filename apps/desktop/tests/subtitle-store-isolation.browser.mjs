@@ -280,7 +280,7 @@ test("live subtitle and translation events isolate renders to active consumers a
 
           const selectedLoading = Boolean(
             history.loadingConversationSubtitles
-            || (conversations.selectedConversation && conversations.selectedConversation.id !== history.openedConversationId),
+            || (conversations.selectedConversationId !== null && conversations.selectedConversationId !== history.openedConversationId),
           );
 
           const workspace: any = useMemo(() => ({

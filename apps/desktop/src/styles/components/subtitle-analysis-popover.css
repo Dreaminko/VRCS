@@ -1,6 +1,6 @@
 .subtitle-analysis-popover {
   position: fixed;
-  z-index: 1000;
+  z-index: var(--z-popover);
   display: flex;
   flex-direction: column;
   overflow: visible;
@@ -8,7 +8,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: var(--overlay-shadow), 0 1px 3px rgba(0, 0, 0, 0.055);
+  box-shadow: var(--overlay-shadow), var(--shadow-subtle);
   animation: popover-in 160ms ease-out both;
 }
 .subtitle-analysis-popover.closing {

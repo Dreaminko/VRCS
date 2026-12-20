@@ -62,7 +62,7 @@
   padding-inline: 13px 15px;
   color: var(--primary-ink);
   background: var(--surface-selected);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.065);
+  box-shadow: var(--shadow-subtle);
 }
 .settings-tab-icon {
   display: grid;
@@ -99,14 +99,14 @@
   z-index: 1;
   color: var(--primary-ink);
   background: var(--surface-selected);
-  box-shadow: 0 0 0 2px var(--focus-ring), 0 2px 8px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 0 0 2px var(--focus-ring), var(--shadow-floating);
   cursor: grabbing;
   transform: translateX(var(--settings-tab-drag-x, 0px));
 }
 .settings-tab-dragging .settings-tab-icon { transform: translateY(-1px) scale(1.08); }
 .settings-tab-tooltip {
   position: fixed;
-  z-index: 360;
+  z-index: var(--z-tooltip);
   pointer-events: none;
   transform-origin: top center;
   animation: vrcs-tooltip-in 150ms 180ms var(--motion-ease-enter) both;

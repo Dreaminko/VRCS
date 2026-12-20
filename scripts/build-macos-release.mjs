@@ -216,10 +216,12 @@ Installation & first-launch authorization (ad-hoc signed build):
    when prompted.
 
 Updates:
-- In-app automatic installation is disabled for ad-hoc macOS builds.
-- Download newer VRCS-*-macos-arm64.dmg releases from GitHub Releases and replace
-  /Applications/VRCS.app manually. After replacing an ad-hoc build, macOS may ask
-  you to re-approve Keychain and privacy permissions once.
+- Preview builds do not auto-update.
+- Official /Applications/VRCS.app releases support signed in-app updates
+  (.app.tar.gz). Installs run directly from a DMG or read-only folder update
+  manually by downloading a newer VRCS-*-macos-arm64.dmg from GitHub Releases.
+- After upgrading an ad-hoc build, macOS may ask you to re-approve Keychain and
+  privacy permissions once.
 `;
 
 try {

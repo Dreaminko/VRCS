@@ -100,9 +100,9 @@
 .conversation.multi-selection-active .bubble { user-select: none; }
 .subtitle-selection-rect {
   position: fixed;
-  z-index: 80;
+  z-index: var(--z-selection);
   border-radius: var(--radius-sm);
-  background: rgba(116, 214, 255, 0.12);
+  background: var(--primary-selection);
   pointer-events: none;
 }
 .message-group .bubble { transition: background-color 140ms ease-out; }
@@ -129,7 +129,7 @@
   border-radius: 20px;
   border-top-left-radius: 5px;
   background: var(--surface);
-  box-shadow: 0 2px 7px rgba(0, 0, 0, 0.03);
+  box-shadow: var(--control-shadow);
   font-size: 16px;
   font-weight: 400;
   line-height: 1.7;
@@ -241,7 +241,7 @@
 }
 .subtitle-word-tooltip {
   position: fixed;
-  z-index: 1600;
+  z-index: var(--z-tooltip);
   display: grid;
   gap: 8px;
   max-width: min(320px, calc(100vw - 24px));
@@ -250,7 +250,7 @@
   border-radius: var(--radius-md);
   color: var(--text);
   background: var(--surface);
-  box-shadow: var(--overlay-shadow), 0 1px 3px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--overlay-shadow), var(--shadow-subtle);
   pointer-events: none;
   animation: vrcs-tooltip-in 130ms var(--motion-ease-enter) both;
 }
@@ -426,8 +426,8 @@
 }
 .subtitle-copy-toast {
   position: fixed;
-  z-index: 90;
-  top: 52px;
+  z-index: var(--z-toast);
+  top: calc(var(--window-chrome-height, 54px) + 24px);
   left: 50%;
   display: inline-flex;
   align-items: center;

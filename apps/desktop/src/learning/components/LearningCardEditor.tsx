@@ -16,6 +16,7 @@ import {
 import { useLearningCardActions, type AppendFeedback } from "../hooks/useLearningCardActions";
 import { useLearningCardDraftEditor } from "../hooks/useLearningCardDraftEditor";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
+import { useStreamingLearningAnalysis } from "../learning-store";
 import type {
   LearningItem,
   LearningTaskType,
@@ -89,7 +90,7 @@ export function LearningCardEditor({
     cardTemplates,
     customCardTemplates,
   );
-  const streamingAnalysis = workspace.streamingAnalysisByItem?.[item.id];
+  const streamingAnalysis = useStreamingLearningAnalysis(analyzing ? item.id : null);
   const streamingDraft = useMemo(() => {
     if (!analyzing || !streamingAnalysis) return null;
     const taskType = streamingAnalysis.partial.task_type === "word_for_word_breakdown"

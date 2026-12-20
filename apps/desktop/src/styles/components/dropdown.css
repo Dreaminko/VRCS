@@ -2,7 +2,7 @@
   position: relative;
   min-width: 0;
 }
-.dropdown-field.menu-visible { z-index: 180; }
+.dropdown-field.menu-visible { z-index: var(--z-panel); }
 .dropdown-menu,
 .deck-tree-menu { transform-origin: top center; transition: none; }
 .dropdown-menu[data-side="above"] { transform-origin: bottom center; }
@@ -98,7 +98,7 @@
   position: relative;
   min-width: 0;
 }
-.deck-tree-field.menu-visible { z-index: 180; }
+.deck-tree-field.menu-visible { z-index: var(--z-panel); }
 .deck-tree-field.open .dropdown-trigger {
   border-color: var(--primary);
   box-shadow: var(--control-focus-shadow);
@@ -106,7 +106,7 @@
 .deck-tree-field.open .dropdown-chevron { transform: rotate(180deg); }
 .deck-tree-menu {
   position: absolute;
-  z-index: 140;
+  z-index: var(--z-panel);
   top: calc(100% + 6px);
   right: 0;
   left: 0;
@@ -115,7 +115,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
-  box-shadow: var(--overlay-shadow), 0 1px 3px rgba(0, 0, 0, 0.055);
+  box-shadow: var(--overlay-shadow), var(--shadow-subtle);
 }
 .deck-tree-list {
   display: grid;
@@ -200,7 +200,7 @@
 }
 .dropdown-menu {
   position: absolute;
-  z-index: 140;
+  z-index: var(--z-panel);
   top: calc(100% + 6px);
   right: 0;
   left: 0;
@@ -211,11 +211,11 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.055);
+  box-shadow: var(--overlay-shadow), var(--shadow-subtle);
 }
 .dropdown-menu-floating {
   position: fixed;
-  z-index: 360;
+  z-index: var(--z-floating-menu);
   min-width: 0;
   overflow-x: hidden;
   overflow-y: auto;
@@ -226,7 +226,7 @@
   margin: var(--radius-md) 0;
 }
 .dropdown-menu-floating .dropdown-option > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dropdown-menu-floating-dialog { z-index: 1700; }
+.dropdown-menu-floating-dialog { z-index: var(--z-modal-menu); }
 .dropdown-menu-searchable {
   display: flex;
   flex-direction: column;

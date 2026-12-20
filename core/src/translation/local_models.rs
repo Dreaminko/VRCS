@@ -441,6 +441,18 @@ async fn cancel_job(job: DownloadJob) {
     }
 }
 
+async fn remove_managed_assets_blocking(
+    path: &Path,
+    allow_partials: bool,
+    assets: &[ModelAssetSpec],
+) -> Result<bool, String> {
+    let path = path.to_path_buf();
+    let assets = assets.to_vec();
+    tokio::task::spawn_blocking(move || remove_managed_assets(&path, allow_partials, &assets))
+        .await
+        .map_err(|error| format!("Local PLaMo cleanup task failed: {error}"))?
+}
+
 async fn download_assets(
     client: &reqwest::Client,
     sources: &crate::downloads::DownloadSources,
@@ -451,7 +463,7 @@ async fn download_assets(
     mut on_progress: impl FnMut(ModelAssetSpec, u64),
 ) -> Result<(), String> {
     let specs = assets.iter().map(|(asset, _)| *asset).collect::<Vec<_>>();
-    remove_managed_assets(stage, true, &specs)?;
+    remove_managed_assets_blocking(stage, true, &specs).await?;
     tokio::fs::create_dir_all(stage)
         .await
         .map_err(|error| error.to_string())?;
@@ -480,14 +492,14 @@ async fn download_assets(
         if *cancel.borrow() {
             return Err("PLaMo model download was cancelled".into());
         }
-        remove_managed_assets(target, false, &specs)?;
+        remove_managed_assets_blocking(target, false, &specs).await?;
         tokio::fs::rename(stage, target)
             .await
             .map_err(|error| format!("Could not activate local PLaMo model: {error}"))
     }
     .await;
     if result.is_err() {
-        let _ = remove_managed_assets(stage, true, &specs);
+        let _ = remove_managed_assets_blocking(stage, true, &specs).await;
     }
     result
 }
@@ -1026,6 +1038,45 @@ mod tests {
             assert_eq!(std::fs::read(target.join(MODEL_FILENAME)).unwrap(), b"abc");
             assert!(manager.delete_locked(&lifecycle).unwrap());
         }
+        server.abort();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn download_assets_offloads_cleanup_without_blocking_concurrent_tasks() {
+        let directory = test_directory();
+        let stage = directory.path().join(".staging");
+        let target = directory.path().join("installed");
+        std::fs::create_dir_all(&stage).unwrap();
+        std::fs::write(stage.join(format!(".{}.part", FIXTURE.name)), b"stale").unwrap();
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join(FIXTURE.name), b"old").unwrap();
+
+        let (origin, server) = fixture_server("abc").await;
+        let (_cancel_tx, cancel) = watch::channel(false);
+        let concurrent = tokio::spawn(async {
+            let mut ticks = 0usize;
+            for _ in 0..8 {
+                tokio::task::yield_now().await;
+                ticks += 1;
+            }
+            ticks
+        });
+
+        download_assets(
+            &crate::http_client(),
+            &crate::downloads::DownloadSources::new(crate::config::ModelDownloadSource::Official),
+            &stage,
+            &target,
+            &[(FIXTURE, format!("{origin}/model"))],
+            cancel,
+            |_, _| {},
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(concurrent.await.unwrap(), 8);
+        assert_eq!(std::fs::read(target.join(FIXTURE.name)).unwrap(), b"abc");
+        assert!(!stage.exists());
         server.abort();
     }
 }

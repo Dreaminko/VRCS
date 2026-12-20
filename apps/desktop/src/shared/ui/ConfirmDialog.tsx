@@ -23,16 +23,18 @@ export function ConfirmDialog({
   busy?: boolean;
   busyLabel?: string;
   icon?: ReactNode;
-  returnFocusRef?: RefObject<HTMLButtonElement | null>;
+  returnFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
   onConfirm?: () => void | Promise<void>;
 }) {
   const { t } = useTranslation();
-  // Dialogs open from a click, so the focused element is the trigger button by default.
+  // Capture the active control before opening so cancelling returns focus to buttons or form fields.
   const wasOpenRef = useRef(false);
-  const capturedFocusRef = useRef<HTMLButtonElement | null>(null);
+  const capturedFocusRef = useRef<HTMLElement | null>(null);
   if (open && !wasOpenRef.current) {
-    capturedFocusRef.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+    capturedFocusRef.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+      ? document.activeElement
+      : null;
   }
   wasOpenRef.current = open;
   const confirmText = confirmLabel ?? t("common.understood");

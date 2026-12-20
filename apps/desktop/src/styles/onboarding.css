@@ -2,7 +2,7 @@
 .onboarding-error-banner {
   position: absolute;
   inset: 48px 24px auto;
-  z-index: 30;
+  z-index: var(--z-banner);
 }
 .onboarding-error-banner .error-banner {
   margin: 0;
@@ -26,7 +26,7 @@
   width: 72px;
   height: 72px;
   place-items: center;
-  border: 1px solid rgba(116, 214, 255, 0.42);
+  border: 1px solid var(--primary-border-subtle);
   border-radius: 24px;
   color: var(--primary-ink);
   background: var(--primary-soft);
@@ -99,7 +99,7 @@
   background: var(--surface);
 }
 .onboarding-progress li.current > span,
-.onboarding-progress li.complete > span { border-color: rgba(116, 214, 255, 0.48); color: var(--primary-ink); background: var(--primary-soft); }
+.onboarding-progress li.complete > span { border-color: var(--primary-border-subtle); color: var(--primary-ink); background: var(--primary-soft); }
 .onboarding-progress li > div { display: grid; min-width: 0; gap: 2px; }
 .onboarding-progress small { font-size: 9px; font-variant-numeric: tabular-nums; }
 .onboarding-progress strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
@@ -141,7 +141,7 @@
   transition: border-color 150ms ease-out, color 150ms ease-out, background-color 150ms ease-out, transform 120ms ease-out, box-shadow 150ms ease-out;
 }
 .onboarding-skip-button:hover:not(:disabled) {
-  border-color: rgba(116, 214, 255, 0.56);
+  border-color: var(--primary-border);
   color: var(--primary-ink);
   background: var(--primary-softer);
   transform: translateY(-1px);
@@ -317,7 +317,7 @@
   transition: border-color 150ms ease-out, background-color 150ms ease-out, transform 150ms ease-out, box-shadow 150ms ease-out;
 }
 .onboarding-choice:hover:not(:disabled) { border-color: var(--border-strong); transform: translateY(-1px); box-shadow: var(--control-shadow); }
-.onboarding-choice.selected { border-color: rgba(116, 214, 255, 0.62); color: var(--primary-ink); background: var(--primary-softer); box-shadow: inset 0 0 0 1px rgba(116, 214, 255, 0.12); }
+.onboarding-choice.selected { border-color: var(--primary-border); color: var(--primary-ink); background: var(--primary-softer); box-shadow: inset 0 0 0 1px var(--primary-ring-subtle); }
 .onboarding-choice > svg { margin-top: 1px; }
 .onboarding-choice > span { display: grid; gap: 6px; }
 .onboarding-choice strong { color: var(--text); font-size: 13px; }
@@ -366,7 +366,7 @@
   border-radius: var(--radius-md);
   background: var(--surface);
 }
-.onboarding-connection.ready { border-color: rgba(116, 214, 255, 0.58); background: var(--primary-softer); }
+.onboarding-connection.ready { border-color: var(--primary-border); background: var(--primary-softer); }
 .onboarding-connection.ready .recognition-runtime-dot { background: var(--primary); }
 .onboarding-connection > div { display: grid; gap: 3px; }
 .onboarding-connection strong { font-size: 12px; }
@@ -389,8 +389,8 @@
 .onboarding-calibration-status > span { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 50%; background: var(--surface-subtle); }
 .onboarding-calibration-status i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-quiet); }
 .onboarding-calibration-status.phase-quiet i,
-.onboarding-calibration-status.phase-speech i { background: var(--primary); box-shadow: 0 0 0 5px rgba(116, 214, 255, 0.18); animation: onboarding-pulse 1s ease-in-out infinite; }
-.onboarding-calibration-status.phase-ready i { background: var(--primary-hover); box-shadow: 0 0 0 5px rgba(116, 214, 255, 0.16); }
+.onboarding-calibration-status.phase-speech i { background: var(--primary); box-shadow: 0 0 0 5px var(--primary-ring-soft); animation: onboarding-pulse 1s ease-in-out infinite; }
+.onboarding-calibration-status.phase-ready i { background: var(--primary-hover); box-shadow: 0 0 0 5px var(--primary-ring-soft); }
 .onboarding-calibration-status.phase-failed i { background: var(--error); }
 .onboarding-calibration-status > div { display: grid; gap: 4px; }
 .onboarding-calibration-status strong { color: var(--text); font-size: 12px; }

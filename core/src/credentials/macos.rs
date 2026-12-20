@@ -117,17 +117,7 @@ pub(super) fn capability() -> (bool, Option<&'static str>) {
     (true, None)
 }
 
-pub(super) fn status(targets: &[String]) -> StoredStatus {
-    if let Ok(guard) = cache().lock()
-        && targets.iter().any(|target| guard.contains_key(target))
-    {
-        return StoredStatus {
-            configured: true,
-            available: true,
-            reason_code: None,
-        };
-    }
-
+fn probe_targets(targets: &[String]) -> Option<StoredStatus> {
     for target in targets {
         let mut query = base_query(target);
         unsafe {
@@ -149,31 +139,96 @@ pub(super) fn status(targets: &[String]) -> StoredStatus {
         let _guard = CfReleaseGuard(result);
         match status {
             ERR_SEC_SUCCESS => {
-                return StoredStatus {
+                return Some(StoredStatus {
                     configured: true,
                     available: true,
                     reason_code: None,
-                };
+                });
             }
             ERR_SEC_INTERACTION_NOT_ALLOWED => {
-                return StoredStatus {
+                return Some(StoredStatus {
                     configured: true,
                     available: false,
                     reason_code: Some("credentials.locked"),
-                };
+                });
             }
             ERR_SEC_ITEM_NOT_FOUND => continue,
             other => {
                 let err = map_osstatus(other, READ_FAILED);
-                return StoredStatus {
+                return Some(StoredStatus {
                     configured: false,
                     available: false,
                     reason_code: super::error_reason_code(&err),
-                };
+                });
             }
         }
     }
+    None
+}
 
+fn statuses_with(
+    target_batches: &[Vec<String>],
+    cached_hits: &[bool],
+    mut probe: impl FnMut(&[String]) -> Option<StoredStatus>,
+    mut check_capability: impl FnMut() -> (bool, Option<&'static str>),
+) -> Vec<StoredStatus> {
+    if target_batches.is_empty() {
+        return Vec::new();
+    }
+    let mut resolved = Vec::with_capacity(target_batches.len());
+    let mut has_miss = false;
+    for (targets, cached) in target_batches.iter().zip(cached_hits.iter().copied()) {
+        if cached {
+            resolved.push(Some(StoredStatus {
+                configured: true,
+                available: true,
+                reason_code: None,
+            }));
+        } else {
+            let status = probe(targets);
+            if status.is_none() {
+                has_miss = true;
+            }
+            resolved.push(status);
+        }
+    }
+
+    let miss_status = if has_miss {
+        let (available, reason_code) = check_capability();
+        Some(StoredStatus {
+            configured: false,
+            available,
+            reason_code: if available {
+                Some("credentials.not_set")
+            } else {
+                reason_code
+            },
+        })
+    } else {
+        None
+    };
+
+    resolved
+        .into_iter()
+        .map(|slot| slot.unwrap_or_else(|| miss_status.clone().expect("miss status")))
+        .collect()
+}
+
+pub(super) fn status(targets: &[String]) -> StoredStatus {
+    let cached = cache()
+        .lock()
+        .ok()
+        .is_some_and(|guard| targets.iter().any(|target| guard.contains_key(target)));
+    if cached {
+        return StoredStatus {
+            configured: true,
+            available: true,
+            reason_code: None,
+        };
+    }
+    if let Some(found) = probe_targets(targets) {
+        return found;
+    }
     let (available, reason_code) = capability();
     StoredStatus {
         configured: false,
@@ -184,6 +239,20 @@ pub(super) fn status(targets: &[String]) -> StoredStatus {
             reason_code
         },
     }
+}
+
+pub(super) fn statuses(target_batches: &[Vec<String>]) -> Vec<StoredStatus> {
+    if target_batches.is_empty() {
+        return Vec::new();
+    }
+    let cached_hits: Vec<bool> = match cache().lock() {
+        Ok(guard) => target_batches
+            .iter()
+            .map(|targets| targets.iter().any(|target| guard.contains_key(target)))
+            .collect(),
+        Err(_) => vec![false; target_batches.len()],
+    };
+    statuses_with(target_batches, &cached_hits, probe_targets, capability)
 }
 
 pub(super) fn read(target: &str, authorize: bool) -> Result<Option<String>, String> {
@@ -333,6 +402,93 @@ mod tests {
         assert_eq!(
             super::super::error_reason_code(&generic),
             Some("credentials.write_failed")
+        );
+    }
+
+    #[test]
+    fn batch_statuses_calls_capability_once_for_multiple_misses() {
+        let batches = vec![
+            vec!["VRCS/API/profile/cached".to_owned()],
+            vec!["VRCS/API/profile/found".to_owned()],
+            vec!["VRCS/API/profile/missing-a".to_owned()],
+            vec!["VRCS/API/profile/missing-b".to_owned()],
+        ];
+        let mut probe_calls = 0usize;
+        let mut capability_calls = 0usize;
+
+        let results = statuses_with(
+            &batches,
+            &[true, false, false, false],
+            |targets| {
+                probe_calls += 1;
+                (targets[0] == "VRCS/API/profile/found").then_some(StoredStatus {
+                    configured: true,
+                    available: true,
+                    reason_code: None,
+                })
+            },
+            || {
+                capability_calls += 1;
+                (false, Some("credentials.locked"))
+            },
+        );
+
+        assert_eq!(probe_calls, 3);
+        assert_eq!(capability_calls, 1);
+        assert_eq!(
+            results,
+            vec![
+                StoredStatus {
+                    configured: true,
+                    available: true,
+                    reason_code: None,
+                },
+                StoredStatus {
+                    configured: true,
+                    available: true,
+                    reason_code: None,
+                },
+                StoredStatus {
+                    configured: false,
+                    available: false,
+                    reason_code: Some("credentials.locked"),
+                },
+                StoredStatus {
+                    configured: false,
+                    available: false,
+                    reason_code: Some("credentials.locked"),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn batch_statuses_skips_capability_when_no_profile_misses() {
+        let batches = vec![
+            vec!["VRCS/API/profile/a".to_owned()],
+            vec!["VRCS/API/profile/b".to_owned()],
+        ];
+        let mut capability_calls = 0usize;
+        let results = statuses_with(
+            &batches,
+            &[false, true],
+            |_| {
+                Some(StoredStatus {
+                    configured: true,
+                    available: true,
+                    reason_code: None,
+                })
+            },
+            || {
+                capability_calls += 1;
+                (true, None)
+            },
+        );
+        assert_eq!(capability_calls, 0);
+        assert!(
+            results
+                .iter()
+                .all(|status| status.configured && status.available)
         );
     }
 

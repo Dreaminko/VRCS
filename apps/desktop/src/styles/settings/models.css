@@ -36,7 +36,32 @@
   font-size: var(--settings-text-body);
   line-height: var(--settings-leading-reading);
 }
-.model-list-pending svg { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
+.model-list-pending.is-loading svg { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
+.model-list-error {
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 94px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px var(--settings-card-padding);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.model-list-error-alert {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.model-list-error-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-left: auto;
+}
+.model-list-error-actions .secondary-button {
+  min-height: var(--settings-control-height);
+}
 .model-row {
   display: grid;
   min-height: 94px;

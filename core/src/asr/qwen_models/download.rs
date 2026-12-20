@@ -22,7 +22,10 @@ pub(crate) async fn download_into_staging(
     mut on_progress: impl FnMut(u64, u64),
 ) -> Result<(), String> {
     let stage = staging_dir(root, spec);
-    managed_parent(root, spec, true)?;
+    let parent_root = root.to_path_buf();
+    tokio::task::spawn_blocking(move || managed_parent(&parent_root, spec, true))
+        .await
+        .map_err(|error| format!("Qwen ASR staging preparation task failed: {error}"))??;
     match tokio::fs::create_dir(&stage).await {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -81,7 +84,10 @@ pub(crate) async fn download_into_staging(
     if *cancel.borrow() {
         return Err("Model download was cancelled".into());
     }
-    activate_staging(root, spec)
+    let activate_root = root.to_path_buf();
+    tokio::task::spawn_blocking(move || activate_staging(&activate_root, spec))
+        .await
+        .map_err(|error| format!("Qwen ASR activation task failed: {error}"))?
 }
 
 pub(crate) async fn download_file_from_sources(
@@ -308,7 +314,11 @@ async fn download_file_with_attempts(
         .await
         .map_err(|error| format!("Could not save model download: {error}"))?;
     drop(file);
-    if cfg!(windows) && path.exists() {
+    if cfg!(windows)
+        && tokio::fs::try_exists(path)
+            .await
+            .map_err(|error| format!("Could not inspect existing model asset: {error}"))?
+    {
         tokio::fs::remove_file(path)
             .await
             .map_err(|error| format!("Could not replace invalid model asset: {error}"))?;
@@ -316,7 +326,10 @@ async fn download_file_with_attempts(
     tokio::fs::rename(temporary, path)
         .await
         .map_err(|error| format!("Could not stage model asset: {error}"))?;
-    cache_verified_asset(path, asset, digest)
+    let cached_path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || cache_verified_asset(&cached_path, asset, digest))
+        .await
+        .map_err(|error| format!("Qwen ASR verification cache task failed: {error}"))?
 }
 
 #[cfg(test)]

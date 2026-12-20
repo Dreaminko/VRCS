@@ -42,7 +42,7 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
 
 .window-chrome {
   position: relative;
-  z-index: 100;
+  z-index: var(--z-chrome);
   display: flex;
   height: 40px;
   align-items: stretch;
@@ -52,7 +52,7 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
 .window-chrome.window-chrome-has-center {
   position: absolute;
   inset: 0 0 auto 0;
-  z-index: 100;
+  z-index: var(--z-chrome);
   display: grid;
   height: var(--window-chrome-height, 54px);
   grid-template-columns: minmax(128px, 1fr) minmax(0, 480px) minmax(128px, 1fr);
@@ -197,7 +197,7 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
 
 .live-toolbar {
   position: absolute;
-  z-index: 45;
+  z-index: var(--z-toolbar);
   inset: 0 0 auto;
   padding: 12px 24px 0;
   overflow: visible;
@@ -242,7 +242,7 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
 .live-chatbox-slot {
   --chatbox-dock-clearance: 100px;
   position: absolute;
-  z-index: 300;
+  z-index: var(--z-panel);
   inset: auto 0 var(--chatbox-dock-clearance);
   display: flex;
   justify-content: center;

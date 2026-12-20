@@ -106,17 +106,28 @@ impl GpuCatalog {
         if !crate::platform_capabilities::qwen_vulkan_supported() {
             return Vec::new();
         }
-        let Some(executable) = crate::asr::llama_server_executable_path(&self.runtime_directory)
-            .ok()
-            .filter(|path| path.is_file())
-        else {
-            // Do not cache empty while llama-server is not yet installed.
-            return Vec::new();
+        let runtime_directory = self.runtime_directory.clone();
+        let executable = match tokio::task::spawn_blocking(move || {
+            crate::asr::llama_server_executable_path(&runtime_directory)
+                .ok()
+                .filter(|path| path.is_file())
+        })
+        .await
+        {
+            Ok(Some(executable)) => executable,
+            Ok(None) => {
+                // Do not cache empty while llama-server is not yet installed.
+                return Vec::new();
+            }
+            Err(error) => {
+                tracing::warn!(%error, "Vulkan runtime executable probe failed");
+                return Vec::new();
+            }
         };
         if !refresh && let Some(cached) = self.vulkan_cache.lock().await.as_ref() {
             return cached.clone();
         }
-        let dxgi = self.directml_devices(refresh);
+        let dxgi = self.directml_devices_async(refresh).await;
         let devices = enumerate_vulkan_devices(&executable, &dxgi).await;
         if !devices.is_empty() || refresh {
             *self.vulkan_cache.lock().await = Some(devices.clone());
@@ -124,6 +135,7 @@ impl GpuCatalog {
         devices
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn directml_devices(&self, refresh: bool) -> Vec<GpuDevice> {
         if !cfg!(windows) {
             return Vec::new();
@@ -136,8 +148,37 @@ impl GpuCatalog {
         devices
     }
 
+    pub(crate) async fn directml_devices_async(&self, refresh: bool) -> Vec<GpuDevice> {
+        if !cfg!(windows) {
+            return Vec::new();
+        }
+        self.resolve_cached_directml(refresh, enumerate_directml_devices)
+            .await
+    }
+
+    async fn resolve_cached_directml<F>(&self, refresh: bool, enumerate: F) -> Vec<GpuDevice>
+    where
+        F: FnOnce() -> Vec<GpuDevice> + Send + 'static,
+    {
+        if !refresh {
+            let cached = self.directml_cache.lock().expect("DXGI cache").clone();
+            if let Some(cached) = cached {
+                return cached;
+            }
+        }
+        let devices = match tokio::task::spawn_blocking(enumerate).await {
+            Ok(devices) => devices,
+            Err(error) => {
+                tracing::warn!(%error, "DirectML GPU enumeration task failed");
+                return Vec::new();
+            }
+        };
+        *self.directml_cache.lock().expect("DXGI cache") = Some(devices.clone());
+        devices
+    }
+
     pub(crate) async fn inventory(&self, refresh: bool) -> GpuInventory {
-        let directml = self.directml_devices(refresh);
+        let directml = self.directml_devices_async(refresh).await;
         let vulkan = self.vulkan_devices(refresh).await;
         GpuInventory { vulkan, directml }
     }
@@ -591,5 +632,87 @@ Available devices:
         ] {
             assert!(validate_gpu_preference(invalid).is_err(), "{invalid}");
         }
+    }
+
+    #[tokio::test]
+    async fn directml_async_caches_results_and_runs_enumeration_off_worker() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let catalog = GpuCatalog::default();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let worker_thread = std::thread::current().id();
+
+        let calls_first = Arc::clone(&calls);
+        let first = catalog
+            .resolve_cached_directml(false, move || {
+                assert_ne!(
+                    std::thread::current().id(),
+                    worker_thread,
+                    "DirectML enumeration should run on a blocking thread"
+                );
+                calls_first.fetch_add(1, Ordering::SeqCst);
+                vec![GpuDevice {
+                    id: "dml:0".into(),
+                    backend: "directml",
+                    index: 0,
+                    name: "Mock GPU".into(),
+                    kind: GpuKind::Discrete,
+                    vram_total_mib: Some(8192),
+                    vram_free_mib: None,
+                    raw_label: "DirectML0: Mock GPU".into(),
+                }]
+            })
+            .await;
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].id, "dml:0");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // Cache hit must return cached results without re-invoking enumerate.
+        let calls_hit = Arc::clone(&calls);
+        let second = catalog
+            .resolve_cached_directml(false, move || {
+                calls_hit.fetch_add(1, Ordering::SeqCst);
+                Vec::new()
+            })
+            .await;
+        assert_eq!(second, first);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // Refresh bypasses cache and updates stored value.
+        let calls_refresh = Arc::clone(&calls);
+        let refreshed = catalog
+            .resolve_cached_directml(true, move || {
+                calls_refresh.fetch_add(1, Ordering::SeqCst);
+                vec![GpuDevice {
+                    id: "dml:1".into(),
+                    backend: "directml",
+                    index: 1,
+                    name: "Refreshed GPU".into(),
+                    kind: GpuKind::Integrated,
+                    vram_total_mib: Some(4096),
+                    vram_free_mib: None,
+                    raw_label: "DirectML1: Refreshed GPU".into(),
+                }]
+            })
+            .await;
+        assert_eq!(refreshed.len(), 1);
+        assert_eq!(refreshed[0].id, "dml:1");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        // Blocking task panic falls back to empty without overwriting cached devices.
+        let panicked = catalog
+            .resolve_cached_directml(true, || -> Vec<GpuDevice> {
+                panic!("simulated DXGI panic");
+            })
+            .await;
+        assert!(panicked.is_empty());
+
+        let still_cached = catalog
+            .resolve_cached_directml(false, || -> Vec<GpuDevice> {
+                panic!("cache should still be intact after refresh panic");
+            })
+            .await;
+        assert_eq!(still_cached, refreshed);
     }
 }

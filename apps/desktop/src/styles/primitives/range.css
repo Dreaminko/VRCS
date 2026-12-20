@@ -41,7 +41,7 @@
   border: 3px solid var(--surface);
   border-radius: 50%;
   background: var(--primary);
-  box-shadow: 0 0 0 1px var(--primary), 0 2px 5px rgba(0, 0, 0, 0.10);
+  box-shadow: 0 0 0 1px var(--primary), var(--shadow-thumb);
   transition: box-shadow 140ms ease-out, transform 140ms ease-out;
 }
 .range-input::-moz-range-track {
@@ -61,12 +61,12 @@
   border: 3px solid var(--surface);
   border-radius: 50%;
   background: var(--primary);
-  box-shadow: 0 0 0 1px var(--primary), 0 2px 5px rgba(0, 0, 0, 0.10);
+  box-shadow: 0 0 0 1px var(--primary), var(--shadow-thumb);
   transition: box-shadow 140ms ease-out, transform 140ms ease-out;
 }
 .range-input:focus-visible { outline: none; }
-.range-input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--focus-ring), 0 2px 5px rgba(0, 0, 0, 0.10); }
-.range-input:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px var(--focus-ring), 0 2px 5px rgba(0, 0, 0, 0.10); }
+.range-input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--focus-ring), var(--shadow-thumb); }
+.range-input:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px var(--focus-ring), var(--shadow-thumb); }
 .range-input:active::-webkit-slider-thumb { transform: scale(1.08); }
 .range-input:active::-moz-range-thumb { transform: scale(1.08); }
 .range-input:disabled { cursor: not-allowed; }

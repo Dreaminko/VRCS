@@ -19,6 +19,7 @@ import {
 import { hasPartialLearningAnalysisContent } from "../analysis-format";
 import { learningTaskForKind } from "../learning";
 import { learningItemEditor } from "../learning-edits";
+import { useLearningItemEdits, useStreamingLearningAnalysis } from "../learning-store";
 import type { LearningAnalysisFocus, LearningItem, LearningTaskType } from "../types";
 import { LearningAnalysisView } from "./LearningAnalysisView";
 import { LearningCardEditor, type AppendFeedback } from "./LearningCardEditor";
@@ -49,7 +50,7 @@ export function LearningItemDetail({
   onScroll: UIEventHandler<HTMLDivElement>;
 }) {
   const { t, i18n } = useTranslation();
-  const itemEdit = workspace.itemEdits[item.id];
+  const itemEdit = useLearningItemEdits(item.id);
   const { workingText, cardType, templateId, draft } = learningItemEditor(item, itemEdit);
   const [appendFeedback, setAppendFeedback] = useState<AppendFeedback | null>(null);
   const locale = i18n.resolvedLanguage ?? workspace.locale ?? "en-US";
@@ -158,7 +159,7 @@ export function LearningItemDetail({
   const analysisDisabled = busy || archived || !canUseAi || !workingText.trim();
   const analyzing = workspace.busyByItem[item.id] === "analysis";
   const generating = workspace.busyByItem[item.id] === "draft";
-  const streamingAnalysis = workspace.streamingAnalysisByItem?.[item.id];
+  const streamingAnalysis = useStreamingLearningAnalysis(analyzing ? item.id : null);
   const hasStreamingContent = hasPartialLearningAnalysisContent(streamingAnalysis?.partial);
   const textLabel = t(`learning.detail.textLabels.${item.kind}`);
   const selectedTerm = item.selected_text?.trim();

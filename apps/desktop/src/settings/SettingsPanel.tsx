@@ -141,6 +141,7 @@ export function SettingsPanel({
     directoryText: asr.modelDirectoryText,
     qwen: asr.qwenModels,
     qwenReady: asr.qwenModelsReady,
+    qwenLoading: asr.qwenModelsLoading,
     qwenRuntime: asr.qwenRuntime,
     qwenMessage: asr.qwenMessage,
   };
@@ -153,6 +154,7 @@ export function SettingsPanel({
     setModelDirectoryText: asr.setModelDirectoryText,
     updateModelDirectory: asr.updateModelDirectory,
     chooseModelDirectory: asr.chooseModelDirectory,
+    retryQwenModels: asr.retryQwenModels,
     downloadQwenModel: asr.downloadQwenModel,
     downloadQwenRuntime: asr.downloadQwenRuntime,
     cancelQwenRuntimeDownload: asr.cancelQwenRuntimeDownload,
