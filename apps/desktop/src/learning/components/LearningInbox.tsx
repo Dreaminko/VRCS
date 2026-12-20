@@ -7,6 +7,7 @@ import { useTimeFormat } from "../../shared/useTimeFormat";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
+import { useLearningInboxVirtualWindow } from "../hooks/useLearningInboxVirtualWindow";
 import type { LearningItemKind, LearningItemSummary } from "../types";
 import { LearningItemDetail } from "./LearningItemDetail";
 import { LearningSettingsDialog } from "./LearningSettingsDialog";
@@ -46,11 +47,34 @@ export function LearningInbox({
   const listRef = useRef<HTMLDivElement>(null);
   const scrollPositions = useRef<Record<string, number>>({});
   const revealedSelectionIdRef = useRef<number | null>(null);
+  const itemsRef = useRef(workspace.items);
+  itemsRef.current = workspace.items;
+  const itemEditsRef = useRef(workspace.itemEdits);
+  itemEditsRef.current = workspace.itemEdits;
   const serverBackedSearch = workspace.searchQuery !== undefined;
   const filteredItems = useMemo(
     () => filterLearningItems(workspace.items, serverBackedSearch ? "" : query, kindFilter),
     [kindFilter, query, serverBackedSearch, workspace.items],
   );
+  const kindFilterOptions = useMemo(() => kindOptions(t), [t]);
+  const statusFilterOptions = useMemo(() => statusOptions(t), [t]);
+  const virtualWindow = useLearningInboxVirtualWindow({
+    items: filteredItems,
+    listRef,
+    disabled: workspace.loading,
+  });
+  const syncListScroll = virtualWindow.syncScroll;
+  const filterResetKey = `${query}\0${kindFilter}\0${workspace.statusFilter}`;
+  const prevFilterResetKeyRef = useRef(filterResetKey);
+  useLayoutEffect(() => {
+    if (prevFilterResetKeyRef.current === filterResetKey) return;
+    prevFilterResetKeyRef.current = filterResetKey;
+    const list = listRef.current;
+    if (list) {
+      list.scrollTop = 0;
+    }
+    syncListScroll(0);
+  }, [filterResetKey, syncListScroll]);
   const selectedSummary = workspace.selectedId !== null
     ? filteredItems.find((candidate) => candidate.id === workspace.selectedId) ?? null
     : filteredItems[0] ?? null;
@@ -98,8 +122,8 @@ export function LearningInbox({
   }, [scrollKey, visible, detailOpen]);
 
   const handleSelectItem = useCallback((id: number) => {
-    const nextItem = workspace.items.find((candidate) => candidate.id === id);
-    if (!nextItem?.has_draft && !workspace.itemEdits[id]?.draft) {
+    const nextItem = itemsRef.current.find((candidate) => candidate.id === id);
+    if (!nextItem?.has_draft && !itemEditsRef.current[id]?.draft) {
       setView("study");
     }
     workspace.setSelectedId(id);
@@ -107,12 +131,25 @@ export function LearningInbox({
     requestAnimationFrame(() => {
       if (!listRef.current?.offsetParent) detailPaneRef.current?.focus({ preventScroll: true });
     });
-  }, [onDetailOpen, workspace.itemEdits, workspace.items, workspace.setSelectedId]);
+  }, [onDetailOpen, workspace.setSelectedId]);
 
   const returnToList = () => {
     onDetailOpen(false);
     requestAnimationFrame(() => {
-      listRef.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus({ preventScroll: true });
+      const list = listRef.current;
+      if (!list || activeId === null) return;
+      const selector = `.learning-item-row[data-item-id="${activeId}"]`;
+      const existing = list.querySelector<HTMLButtonElement>(selector);
+      if (existing) {
+        existing.focus({ preventScroll: true });
+        return;
+      }
+      const activeIndex = filteredItems.findIndex((candidate) => candidate.id === activeId);
+      if (activeIndex < 0) return;
+      virtualWindow.scrollToIndex(activeIndex, { block: "center" });
+      requestAnimationFrame(() => {
+        listRef.current?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
+      });
     });
   };
 
@@ -181,12 +218,12 @@ export function LearningInbox({
                 floating
                 label={t("learning.inbox.kindFilter")}
                 value={kindFilter}
-                options={kindOptions(t)}
+                options={kindFilterOptions}
                 onChange={(value) => updateFilters(query, value as LearningItemKind | "all")}
               />
             </div>
             <div className="learning-status-pills" role="group" aria-label={t("learning.inbox.statusFilter")}>
-              {statusOptions(t).map((option) => (
+              {statusFilterOptions.map((option) => (
                 <button
                   key={option.value}
                   type="button"
@@ -225,23 +262,40 @@ export function LearningInbox({
             const nextItem = filteredItems[nextIndex];
             if (!nextItem) return;
             workspace.setSelectedId(nextItem.id);
+            virtualWindow.scrollToIndex(nextIndex, { block: "nearest" });
             requestAnimationFrame(() => {
-              listRef.current?.querySelectorAll<HTMLButtonElement>(".learning-item-row")[nextIndex]?.focus();
+              listRef.current
+                ?.querySelector<HTMLButtonElement>(`.learning-item-row[data-item-id="${nextItem.id}"]`)
+                ?.focus();
             });
           }}
         >
           {workspace.loading ? (
             <div className="learning-empty" role="status"><RefreshCw className="learning-spin" size={20} /><p>{t("common.loading")}</p></div>
           ) : filteredItems.length ? (
-            filteredItems.map((candidate) => (
-              <LearningItemRow
-                key={candidate.id}
-                item={candidate}
-                active={candidate.id === activeId}
-                locale={workspace.locale}
-                onSelect={handleSelectItem}
-              />
-            ))
+            virtualWindow.segments.map((segment) => {
+              if (segment.type === "spacer") {
+                return (
+                  <div
+                    key={segment.key}
+                    data-virtual-spacer="true"
+                    aria-hidden="true"
+                    style={{ height: segment.height, flexShrink: 0, pointerEvents: "none" }}
+                  />
+                );
+              }
+              const candidate = filteredItems[segment.index];
+              if (!candidate) return null;
+              return (
+                <LearningItemRow
+                  key={candidate.id}
+                  item={candidate}
+                  active={candidate.id === activeId}
+                  locale={workspace.locale}
+                  onSelect={handleSelectItem}
+                />
+              );
+            })
           ) : (
             <div className="learning-empty"><BookOpenText size={22} /><p>{t("learning.inbox.empty")}</p></div>
           )}
@@ -330,7 +384,13 @@ const LearningItemRow = memo(function LearningItemRow({
   const context = item.selected_text ? item.working_text : item.working_text.slice(title?.length ?? 0).trim();
   const preview = item.source_translation || context;
   return (
-    <button className={`learning-item-row ${active ? "active" : ""}`} type="button" aria-current={active ? "true" : undefined} onClick={() => onSelect(item.id)}>
+    <button
+      className={`learning-item-row ${active ? "active" : ""}`}
+      type="button"
+      data-item-id={item.id}
+      aria-current={active ? "true" : undefined}
+      onClick={() => onSelect(item.id)}
+    >
       <strong>{title}</strong>
       {preview && preview !== title && <p>{preview}</p>}
       <span className="learning-item-row-meta">

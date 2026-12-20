@@ -371,3 +371,396 @@ test("detail fetch failure exposes error and retrySelectedItem recovers", async 
   assert.equal((inbox.current.selectedItem as LearningItem | null)?.id, 5);
   assert.equal(attempts, 2);
 });
+
+async function virtualWindowHarness() {
+  const slots: unknown[] = [];
+  let index = 0;
+  let changed = false;
+  let layoutEffects: { deps: unknown[] | undefined; cleanup?: () => void; callback: () => void | (() => void) }[] = [];
+  let passiveEffects: { deps: unknown[] | undefined; cleanup?: () => void; callback: () => void | (() => void) }[] = [];
+  const pendingLayout: number[] = [];
+  const pendingPassive: number[] = [];
+  let layoutSlot = 0;
+  let passiveSlot = 0;
+
+  const depsChanged = (prev: unknown[] | undefined, next: unknown[] | undefined) => {
+    if (prev === undefined || next === undefined) return true;
+    if (prev.length !== next.length) return true;
+    return next.some((dep, i) => !Object.is(dep, prev[i]));
+  };
+
+  const hooks = {
+    useState(initial: unknown) {
+      const slot = index++;
+      if (!(slot in slots)) slots[slot] = typeof initial === "function" ? initial() : initial;
+      return [slots[slot], (value: unknown) => {
+        const next = typeof value === "function" ? value(slots[slot]) : value;
+        if (!Object.is(next, slots[slot])) changed = true;
+        slots[slot] = next;
+      }];
+    },
+    useRef(initial: unknown) {
+      const slot = index++;
+      if (!(slot in slots)) slots[slot] = { current: initial };
+      return slots[slot];
+    },
+    useMemo<T>(callback: () => T, deps: unknown[]) {
+      const slot = index++;
+      const previous = slots[slot] as { deps: unknown[]; value: T } | undefined;
+      if (!previous || deps.some((dep, i) => !Object.is(dep, previous.deps[i]))) {
+        slots[slot] = { deps, value: callback() };
+      }
+      return (slots[slot] as { value: T }).value;
+    },
+    useCallback<T>(callback: T, deps: unknown[]) {
+      return hooks.useMemo(() => callback, deps);
+    },
+    useLayoutEffect(callback: () => void | (() => void), deps?: unknown[]) {
+      const slot = layoutSlot++;
+      const prev = layoutEffects[slot];
+      if (!prev || depsChanged(prev.deps, deps)) {
+        layoutEffects[slot] = { deps, cleanup: prev?.cleanup, callback };
+        pendingLayout.push(slot);
+      }
+    },
+    useEffect(callback: () => void | (() => void), deps?: unknown[]) {
+      const slot = passiveSlot++;
+      const prev = passiveEffects[slot];
+      if (!prev || depsChanged(prev.deps, deps)) {
+        passiveEffects[slot] = { deps, cleanup: prev?.cleanup, callback };
+        pendingPassive.push(slot);
+      }
+    },
+  };
+
+  const key = `learningInboxVirtualTest${Math.random().toString(36).slice(2)}`;
+  Object.assign(globalThis, { [key]: { hooks } });
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL("../src/learning/hooks/useLearningInboxVirtualWindow.ts", import.meta.url))],
+    bundle: true, write: false, format: "esm", platform: "node",
+    plugins: [{
+      name: "react-hooks-mock",
+      setup(builder) {
+        builder.onResolve({ filter: /^react$/ }, (args) => ({ path: args.path, namespace: "test" }));
+        builder.onLoad({ filter: /.*/, namespace: "test" }, () => ({
+          contents: `export const {useState, useRef, useMemo, useCallback, useLayoutEffect, useEffect} = globalThis.${key}.hooks;`,
+        }));
+      },
+    }],
+  });
+  const mod = await import(
+    `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
+  ) as typeof import("../src/learning/hooks/useLearningInboxVirtualWindow.ts");
+  Reflect.deleteProperty(globalThis, key);
+
+  let current!: ReturnType<typeof mod.useLearningInboxVirtualWindow>;
+  function flush(options: Parameters<typeof mod.useLearningInboxVirtualWindow>[0]) {
+    for (let pass = 0; pass < 20; pass++) {
+      changed = false;
+      index = 0;
+      layoutSlot = 0;
+      passiveSlot = 0;
+      current = mod.useLearningInboxVirtualWindow(options);
+      while (pendingLayout.length) {
+        const slot = pendingLayout.shift()!;
+        layoutEffects[slot].cleanup?.();
+        const cleanup = layoutEffects[slot].callback();
+        layoutEffects[slot].cleanup = typeof cleanup === "function" ? cleanup : undefined;
+      }
+      while (pendingPassive.length) {
+        const slot = pendingPassive.shift()!;
+        passiveEffects[slot].cleanup?.();
+        const cleanup = passiveEffects[slot].callback();
+        passiveEffects[slot].cleanup = typeof cleanup === "function" ? cleanup : undefined;
+      }
+      if (!changed) return current;
+    }
+    throw new Error("Virtual window hook did not settle");
+  }
+  function unmount() {
+    for (const entry of layoutEffects) entry?.cleanup?.();
+    for (const entry of passiveEffects) entry?.cleanup?.();
+    layoutEffects = [];
+    passiveEffects = [];
+  }
+  return { mod, flush, unmount, get current() { return current; } };
+}
+
+test("useLearningInboxVirtualWindow skips virtualization at or below 40 items and virtualizes above 40", async () => {
+  const harness = await virtualWindowHarness();
+  const listEl = {
+    scrollTop: 0,
+    clientHeight: 500,
+    addEventListener() {},
+    removeEventListener() {},
+    querySelectorAll() { return []; },
+  };
+  const listRef = { current: listEl as unknown as HTMLDivElement };
+
+  try {
+    const fortyItems = Array.from({ length: 40 }, (_, i) => summary(i + 1));
+    const small = harness.flush({ items: fortyItems, listRef });
+    assert.equal(small.virtualized, false);
+    assert.equal(small.startIndex, 0);
+    assert.equal(small.endIndex, 39);
+    assert.equal(small.segments.length, 40);
+    assert.equal(small.segments.every((segment) => segment.type === "item"), true);
+
+    const largeItems = Array.from({ length: 120 }, (_, i) => summary(i + 1));
+    const large = harness.flush({ items: largeItems, listRef });
+    assert.equal(large.virtualized, true);
+    assert.equal(large.startIndex, 0);
+    assert.equal(large.totalHeight, 120 * harness.mod.ESTIMATED_INBOX_ROW_HEIGHT);
+    const mountedCount = large.segments.filter((segment) => segment.type === "item").length;
+    assert.ok(mountedCount > 0 && mountedCount < 30, `expected bounded mounted count, got ${mountedCount}`);
+    assert.equal(large.segments.at(-1)?.type, "spacer");
+
+    // Scroll to an off-screen index and verify the window shifts to mount it.
+    large.scrollToIndex(80, { block: "center" });
+    const scrolled = harness.flush({ items: largeItems, listRef });
+    assert.ok(scrolled.startIndex <= 80 && scrolled.endIndex >= 80, "index 80 should be mounted after scrollToIndex");
+    assert.equal(scrolled.segments[0]?.type, "spacer");
+
+    // Resetting scroll to 0 brings the window back to the top.
+    listEl.scrollTop = 0;
+    scrolled.syncScroll(0);
+    const reset = harness.flush({ items: largeItems, listRef });
+    assert.equal(reset.startIndex, 0);
+    assert.equal(reset.topSpacerHeight, 0);
+  } finally {
+    harness.unmount();
+  }
+});
+
+test("useLearningInboxVirtualWindow updates cached heights via ResizeObserver for rows without preview text", async () => {
+  const observedEntries: Array<{ observer: MockResizeObserver; element: unknown }> = [];
+  const originalResizeObserver = globalThis.ResizeObserver;
+  class MockResizeObserver {
+    callback: ResizeObserverCallback;
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback;
+    }
+    observe(element: Element) {
+      observedEntries.push({ observer: this, element });
+    }
+    unobserve() {}
+    disconnect() {}
+  }
+  globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+
+  const harness = await virtualWindowHarness();
+  try {
+    const items = Array.from({ length: 60 }, (_, i) => summary(i + 1));
+    const currentHeights: number[] = Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? 54 : 76));
+    const rowElements = currentHeights.map((_, i) => ({
+      getBoundingClientRect: () => ({ height: currentHeights[i] }),
+    }));
+    let maxMeasuredCount = 0;
+    const listEl = {
+      scrollTop: 0,
+      clientHeight: 500,
+      addEventListener() {},
+      removeEventListener() {},
+      querySelectorAll() {
+        const mountedCount = harness.current
+          ? harness.current.segments.filter((segment) => segment.type === "item").length
+          : 13;
+        maxMeasuredCount = Math.max(maxMeasuredCount, mountedCount);
+        return rowElements.slice(0, mountedCount);
+      },
+    };
+    const listRef = { current: listEl as unknown as HTMLDivElement };
+
+    const measured = harness.flush({ items, listRef });
+    assert.ok(maxMeasuredCount > 0 && maxMeasuredCount <= rowElements.length);
+    const measuredSum = currentHeights.slice(0, maxMeasuredCount).reduce((sum, h) => sum + h, 0);
+    const unmeasuredSum = (60 - maxMeasuredCount) * 76;
+    assert.equal(measured.totalHeight, measuredSum + unmeasuredSum);
+
+    // Simulate ResizeObserver reporting row 1 shrinking from 76px to 52px (e.g., preview text removed).
+    const rowObserverEntry = observedEntries.find((entry) => entry.element === rowElements[1]);
+    assert.ok(rowObserverEntry, "expected ResizeObserver to observe mounted row element");
+    currentHeights[1] = 52;
+    rowObserverEntry.observer.callback(
+      [{ target: rowElements[1] as unknown as Element, borderBoxSize: [{ blockSize: 52, inlineSize: 280 }] } as unknown as ResizeObserverEntry],
+      rowObserverEntry.observer as unknown as ResizeObserver,
+    );
+    const updated = harness.flush({ items, listRef });
+    assert.equal(updated.totalHeight, measured.totalHeight - (76 - 52));
+  } finally {
+    harness.unmount();
+    globalThis.ResizeObserver = originalResizeObserver;
+  }
+});
+
+test("LearningInbox keeps handleSelectItem and filter options stable across itemEdits updates", async () => {
+  const slots: unknown[] = [];
+  let index = 0;
+  const hooks = {
+    memo<T>(component: T) { return component; },
+    useState(initial: unknown) {
+      const slot = index++;
+      if (!(slot in slots)) slots[slot] = typeof initial === "function" ? initial() : initial;
+      return [slots[slot], (value: unknown) => {
+        slots[slot] = typeof value === "function" ? value(slots[slot]) : value;
+      }];
+    },
+    useRef(initial: unknown) {
+      const slot = index++;
+      if (!(slot in slots)) slots[slot] = { current: initial };
+      return slots[slot];
+    },
+    useMemo<T>(callback: () => T, deps: unknown[]) {
+      const slot = index++;
+      const previous = slots[slot] as { deps: unknown[]; value: T } | undefined;
+      if (!previous || deps.some((dep, i) => !Object.is(dep, previous.deps[i]))) {
+        slots[slot] = { deps, value: callback() };
+      }
+      return (slots[slot] as { value: T }).value;
+    },
+    useCallback<T>(callback: T, deps: unknown[]) {
+      return hooks.useMemo(() => callback, deps);
+    },
+    useEffect() {},
+    useLayoutEffect() {},
+  };
+
+  const capturedRows: Array<{ onSelect: (id: number) => void; item: LearningItemSummary }> = [];
+  const capturedKindOptions: unknown[] = [];
+  const DropdownStub = () => null;
+  const key = `learningInboxMemoTest${Math.random().toString(36).slice(2)}`;
+  Object.assign(globalThis, {
+    [key]: {
+      hooks,
+      DropdownStub,
+      jsx(type: unknown, props: Record<string, unknown>) {
+        if (type === DropdownStub) {
+          capturedKindOptions.push(props.options);
+        } else if (
+          typeof type === "function"
+          && typeof props.onSelect === "function"
+          && props.item
+          && typeof props.item === "object"
+          && "working_text" in props.item
+        ) {
+          capturedRows.push({
+            onSelect: props.onSelect as (id: number) => void,
+            item: props.item as LearningItemSummary,
+          });
+        }
+        return { type, props };
+      },
+    },
+  });
+
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL("../src/learning/components/LearningInbox.tsx", import.meta.url))],
+    bundle: true, write: false, format: "esm", platform: "node", jsx: "automatic",
+    plugins: [{
+      name: "inbox-component-boundaries",
+      setup(builder) {
+        builder.onResolve({
+          filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react)$|\/DropdownField$|\/InlineAlert$|\/LearningItemDetail$|\/LearningSettingsDialog$|\/useTimeFormat$|\/app-utils$/,
+        }, (args) => ({ path: args.path, namespace: "test" }));
+        builder.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
+          if (args.path === "react") {
+            return { contents: `export const {memo, useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect} = globalThis.${key}.hooks;` };
+          }
+          if (args.path === "react/jsx-runtime") {
+            return { contents: `export const jsx = globalThis.${key}.jsx; export const jsxs = globalThis.${key}.jsx; export const Fragment = Symbol("Fragment");` };
+          }
+          if (args.path === "react-i18next") {
+            return { contents: 'const t = key => key; export const useTranslation = () => ({ t });' };
+          }
+          if (args.path === "lucide-react") {
+            return { contents: 'export const BookOpenText = () => null; export const RefreshCw = () => null; export const Search = () => null; export const Settings = () => null; export const X = () => null;' };
+          }
+          if (args.path.endsWith("DropdownField")) {
+            return { contents: `export const DropdownField = globalThis.${key}.DropdownStub;` };
+          }
+          return {
+            contents: [
+              "export const InlineAlert = () => null;",
+              "export const LearningItemDetail = () => null;",
+              "export const LearningSettingsDialog = () => null;",
+              'export const useTimeFormat = () => ({ timeFormatPreference: "24h" });',
+              'export const timestamp = () => "";',
+            ].join("\n"),
+          };
+        });
+      },
+    }],
+  });
+
+  const { LearningInbox } = await import(
+    `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
+  ) as typeof import("../src/learning/components/LearningInbox.tsx");
+  Reflect.deleteProperty(globalThis, key);
+
+  const items = [summary(1), summary(2), summary(3)];
+  const setSelectedId = () => {};
+  const setStatusFilter = () => {};
+  const setKindFilter = () => {};
+  const setSearchQuery = () => {};
+  const onDetailOpen = () => {};
+  const baseWorkspace = {
+    items,
+    selectedId: 1,
+    selectedItem: item(1),
+    setSelectedId,
+    statusFilter: "all" as const,
+    setStatusFilter,
+    kindFilter: "all" as const,
+    setKindFilter,
+    searchQuery: "",
+    setSearchQuery,
+    loading: false,
+    loadingMore: false,
+    hasMore: false,
+    loadMore: async () => {},
+    error: "",
+    clearError: () => {},
+    detailError: "",
+    retrySelectedItem: () => {},
+    locale: "en-US",
+  };
+
+  // Render 1 with empty itemEdits
+  index = 0;
+  capturedRows.length = 0;
+  capturedKindOptions.length = 0;
+  LearningInbox({
+    workspace: { ...baseWorkspace, itemEdits: {} } as never,
+    ankiEnabled: false,
+    ankiAvailable: false,
+    onOpenAiSettings: () => {},
+    detailOpen: true,
+    onDetailOpen,
+    visible: true,
+    onOpenMaterials: () => {},
+  });
+  const firstOnSelect = capturedRows[0]?.onSelect;
+  const firstKindOptions = capturedKindOptions[0];
+  assert.equal(capturedRows.length, 3);
+  assert.equal(typeof firstOnSelect, "function");
+
+  // Render 2 with updated itemEdits (simulating a typing keystroke in detail view)
+  index = 0;
+  capturedRows.length = 0;
+  capturedKindOptions.length = 0;
+  LearningInbox({
+    workspace: { ...baseWorkspace, itemEdits: { 1: { workingText: "Edited text" } } } as never,
+    ankiEnabled: false,
+    ankiAvailable: false,
+    onOpenAiSettings: () => {},
+    detailOpen: true,
+    onDetailOpen,
+    visible: true,
+    onOpenMaterials: () => {},
+  });
+  const secondOnSelect = capturedRows[0]?.onSelect;
+  const secondKindOptions = capturedKindOptions[0];
+  assert.equal(secondOnSelect, firstOnSelect, "handleSelectItem must stay referentially stable across itemEdits changes");
+  assert.equal(secondKindOptions, firstKindOptions, "kindOptions must stay referentially stable when t does not change");
+});
+
