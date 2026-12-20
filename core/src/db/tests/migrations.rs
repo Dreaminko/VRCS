@@ -112,7 +112,7 @@ fn version_4_preserves_existing_version_3_subtitles() {
     let original = db.add_subtitle(&subtitle("Keep existing history")).unwrap();
     db.conn
         .execute_batch(
-            "DROP TRIGGER IF EXISTS subtitle_speaker_facets_ai; DROP TRIGGER IF EXISTS subtitle_speaker_facets_ad; DROP TRIGGER IF EXISTS subtitle_speaker_facets_au; DROP INDEX IF EXISTS idx_subtitles_speaker_id; ALTER TABLE subtitle_translations DROP COLUMN source_group; ALTER TABLE subtitles DROP COLUMN speaker; ALTER TABLE learning_items DROP COLUMN anki_sync_pending; ALTER TABLE learning_items DROP COLUMN analysis_stale; ALTER TABLE learning_items DROP COLUMN draft_stale; ALTER TABLE conversations DROP COLUMN summary_title; ALTER TABLE conversations DROP COLUMN title_generation_status; ALTER TABLE conversations DROP COLUMN title_generation_error_code; ALTER TABLE conversations DROP COLUMN title_generation_request_id; PRAGMA user_version = 3;",
+            "DROP TRIGGER IF EXISTS subtitle_speaker_facets_ai; DROP TRIGGER IF EXISTS subtitle_speaker_facets_ad; DROP TRIGGER IF EXISTS subtitle_speaker_facets_au; DROP INDEX IF EXISTS idx_subtitles_speaker_id; DROP INDEX IF EXISTS idx_subtitles_speaker_user_id; DROP INDEX IF EXISTS idx_subtitles_speaker_display_name_nocase; ALTER TABLE subtitle_translations DROP COLUMN source_group; ALTER TABLE subtitles DROP COLUMN speaker; ALTER TABLE learning_items DROP COLUMN anki_sync_pending; ALTER TABLE learning_items DROP COLUMN analysis_stale; ALTER TABLE learning_items DROP COLUMN draft_stale; ALTER TABLE conversations DROP COLUMN summary_title; ALTER TABLE conversations DROP COLUMN title_generation_status; ALTER TABLE conversations DROP COLUMN title_generation_error_code; ALTER TABLE conversations DROP COLUMN title_generation_request_id; PRAGMA user_version = 3;",
         )
         .unwrap();
     drop(db);
@@ -137,7 +137,7 @@ fn version_5_preserves_history_and_round_trips_session_scoped_speakers() {
     let legacy = db.add_subtitle(&subtitle("Legacy history")).unwrap();
     db.conn
         .execute_batch(
-            "DROP TRIGGER IF EXISTS subtitle_speaker_facets_ai; DROP TRIGGER IF EXISTS subtitle_speaker_facets_ad; DROP TRIGGER IF EXISTS subtitle_speaker_facets_au; DROP INDEX IF EXISTS idx_subtitles_speaker_id; ALTER TABLE subtitles DROP COLUMN speaker; ALTER TABLE learning_items DROP COLUMN anki_sync_pending; ALTER TABLE learning_items DROP COLUMN analysis_stale; ALTER TABLE learning_items DROP COLUMN draft_stale; ALTER TABLE conversations DROP COLUMN summary_title; ALTER TABLE conversations DROP COLUMN title_generation_status; ALTER TABLE conversations DROP COLUMN title_generation_error_code; ALTER TABLE conversations DROP COLUMN title_generation_request_id; PRAGMA user_version = 4;",
+            "DROP TRIGGER IF EXISTS subtitle_speaker_facets_ai; DROP TRIGGER IF EXISTS subtitle_speaker_facets_ad; DROP TRIGGER IF EXISTS subtitle_speaker_facets_au; DROP INDEX IF EXISTS idx_subtitles_speaker_id; DROP INDEX IF EXISTS idx_subtitles_speaker_user_id; DROP INDEX IF EXISTS idx_subtitles_speaker_display_name_nocase; ALTER TABLE subtitles DROP COLUMN speaker; ALTER TABLE learning_items DROP COLUMN anki_sync_pending; ALTER TABLE learning_items DROP COLUMN analysis_stale; ALTER TABLE learning_items DROP COLUMN draft_stale; ALTER TABLE conversations DROP COLUMN summary_title; ALTER TABLE conversations DROP COLUMN title_generation_status; ALTER TABLE conversations DROP COLUMN title_generation_error_code; ALTER TABLE conversations DROP COLUMN title_generation_request_id; PRAGMA user_version = 4;",
         )
         .unwrap();
     drop(db);
@@ -817,5 +817,110 @@ fn version_17_migrates_and_backfills_facet_summary_tables_with_exact_equivalence
             .subtitle_search_facets(Some(&conv1))
             .unwrap()
             .languages
+    );
+}
+
+#[test]
+fn version_18_migrates_v17_database_idempotently_and_preserves_rows_and_facets() {
+    use crate::models::{SpeakerIdentity, SubtitleTranslation};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("schema-v17-to-v18.db");
+    let db = Database::open(&path).unwrap();
+
+    let mut s1 = subtitle("First v17 row");
+    s1.language = Some("ja".into());
+    s1.speaker = Some(SpeakerIdentity {
+        id: "track-1".into(),
+        index: 0,
+        display_name: Some("Mika".into()),
+        user_id: Some("usr_00000000-0000-4000-8000-000000000201".into()),
+    });
+    let s1 = db.add_subtitle(&s1).unwrap();
+    db.save_translation(
+        s1.id.unwrap(),
+        &SubtitleTranslation {
+            text: "First translation".into(),
+            source_language: Some("ja".into()),
+            target_language: "en".into(),
+            provider: "local".into(),
+            model: None,
+            source_group: None,
+            created_at: now_iso8601(),
+        },
+    )
+    .unwrap();
+
+    let conv_id = s1.conversation_id.as_deref().unwrap().to_owned();
+    let facets_before = db.subtitle_search_facets(None).unwrap();
+
+    // Downgrade schema state to v17 (removing v18 indexes and inserting a legacy malformed speaker row).
+    db.conn
+        .execute_batch(
+            "DROP INDEX IF EXISTS idx_subtitles_language_nocase;
+             DROP INDEX IF EXISTS idx_subtitles_speaker_id;
+             DROP INDEX IF EXISTS idx_subtitles_speaker_user_id;
+             DROP INDEX IF EXISTS idx_subtitles_speaker_display_name_nocase;
+             DROP INDEX IF EXISTS idx_subtitle_translations_target_language_nocase;
+             PRAGMA user_version = 17;",
+        )
+        .unwrap();
+    db.conn
+        .execute(
+            "INSERT INTO subtitles(conversation_id, text, language, source, created_at, speaker)
+             VALUES (?1, 'Legacy malformed row', 'en', 'speaker', ?2, '{broken-json')",
+            params![conv_id, now_iso8601()],
+        )
+        .unwrap();
+    drop(db);
+
+    // First reopen: migrates v17 -> v18.
+    let migrated = Database::open(&path).unwrap();
+    let version: u32 = migrated
+        .conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, LATEST_SCHEMA_VERSION);
+    assert_eq!(version, 18);
+
+    for index_name in [
+        "idx_subtitles_language_nocase",
+        "idx_subtitles_speaker_id",
+        "idx_subtitles_speaker_user_id",
+        "idx_subtitles_speaker_display_name_nocase",
+        "idx_subtitle_translations_target_language_nocase",
+    ] {
+        let exists: bool = migrated
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+                [index_name],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(exists, "expected v18 index `{index_name}` to exist");
+    }
+
+    let row_count: i64 = migrated
+        .conn
+        .query_row("SELECT COUNT(*) FROM subtitles", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(row_count, 2);
+
+    let facets_after = migrated.subtitle_search_facets(None).unwrap();
+    assert_eq!(facets_after.speakers, facets_before.speakers);
+    assert_eq!(facets_after.languages, vec!["en", "ja"]);
+    drop(migrated);
+
+    // Second reopen: idempotent.
+    let reopened = Database::open(&path).unwrap();
+    let version_reopened: u32 = reopened
+        .conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version_reopened, 18);
+    assert_eq!(
+        reopened.subtitle_search_facets(None).unwrap().speakers,
+        facets_before.speakers
     );
 }

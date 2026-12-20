@@ -1427,3 +1427,457 @@ fn benchmark_short_token_subtitle_search() {
         );
     }
 }
+
+#[test]
+fn subtitle_search_filter_only_explain_query_plan_uses_indexes_without_scanning_subtitles() {
+    use crate::db::subtitle_search::{SubtitleSearchRequest, SubtitleSearchSort};
+    use crate::models::SpeakerIdentity;
+
+    let (path, db) = open_temp_db("filter-only-explain");
+    let vrc_uid = "usr_00000000-0000-4000-8000-000000000042";
+
+    let mut sub = subtitle("Hello indexed filter world");
+    sub.language = Some("ja".into());
+    sub.speaker = Some(SpeakerIdentity {
+        id: "session-speaker-1".into(),
+        index: 0,
+        display_name: Some("Alice".into()),
+        user_id: Some(vrc_uid.into()),
+    });
+    let saved = db.add_subtitle(&sub).unwrap();
+    db.save_translation(
+        saved.id.unwrap(),
+        &SubtitleTranslation {
+            text: "你好索引过滤世界".into(),
+            source_language: Some("ja".into()),
+            target_language: "zh-Hans".into(),
+            provider: "local".into(),
+            model: None,
+            source_group: None,
+            created_at: now_iso8601(),
+        },
+    )
+    .unwrap();
+
+    let reader = Database::open_read_only(&path).unwrap();
+    for sort in [SubtitleSearchSort::Newest, SubtitleSearchSort::Oldest] {
+        let cases: [(&str, SubtitleSearchRequest, &[&str]); 4] = [
+            (
+                "language",
+                SubtitleSearchRequest {
+                    language: Some("JA".into()),
+                    sort,
+                    limit: 30,
+                    ..Default::default()
+                },
+                &["idx_subtitles_language_nocase"],
+            ),
+            (
+                "target_language",
+                SubtitleSearchRequest {
+                    target_language: Some("ZH-HANS".into()),
+                    sort,
+                    limit: 30,
+                    ..Default::default()
+                },
+                &[
+                    "idx_subtitle_translations_target_language_nocase",
+                    "SEARCH s USING INTEGER PRIMARY KEY",
+                ],
+            ),
+            (
+                "speaker_id user_id",
+                SubtitleSearchRequest {
+                    speaker_id: Some(vrc_uid.into()),
+                    sort,
+                    limit: 30,
+                    ..Default::default()
+                },
+                &[
+                    "MERGE (UNION)",
+                    "idx_subtitles_speaker_id",
+                    "idx_subtitles_speaker_user_id",
+                    "SEARCH s USING INTEGER PRIMARY KEY",
+                ],
+            ),
+            (
+                "speaker_id name:",
+                SubtitleSearchRequest {
+                    speaker_id: Some("name:alice".into()),
+                    sort,
+                    limit: 30,
+                    ..Default::default()
+                },
+                &["idx_subtitles_speaker_display_name_nocase"],
+            ),
+        ];
+
+        for (label, request, expected_tokens) in cases {
+            let plan = reader.explain_subtitle_search_query_plan(&request).unwrap();
+            let joined = plan.join("\n");
+            assert!(
+                !plan.is_empty(),
+                "{label} ({sort:?}): expected non-empty EXPLAIN QUERY PLAN"
+            );
+            assert!(
+                !joined.contains("SCAN s ")
+                    && !joined.ends_with("SCAN s")
+                    && !joined.contains("SCAN subtitles"),
+                "{label} ({sort:?}): unexpected full-table scan on subtitles:\n{joined}"
+            );
+            for token in expected_tokens {
+                assert!(
+                    joined.contains(token),
+                    "{label} ({sort:?}): expected plan to contain `{token}`, got:\n{joined}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn subtitle_search_indexed_filters_preserve_semantics_case_insensitivity_and_malformed_json() {
+    use crate::db::subtitle_search::{SubtitleSearchRequest, SubtitleSearchSort};
+    use crate::models::SpeakerIdentity;
+
+    let (_path, db) = open_temp_db("indexed-filter-semantics");
+    let uid_alice = "usr_00000000-0000-4000-8000-000000000101";
+
+    let mut s1 = subtitle("Alpha greeting");
+    s1.language = Some("ja".into());
+    s1.speaker = Some(SpeakerIdentity {
+        id: "track-alice-1".into(),
+        index: 0,
+        display_name: Some("  Alice  ".into()),
+        user_id: Some(uid_alice.into()),
+    });
+    let s1 = db.add_subtitle(&s1).unwrap();
+    db.save_translation(
+        s1.id.unwrap(),
+        &SubtitleTranslation {
+            text: "Alpha translated zh".into(),
+            source_language: Some("ja".into()),
+            target_language: "zh-Hans".into(),
+            provider: "local".into(),
+            model: None,
+            source_group: None,
+            created_at: now_iso8601(),
+        },
+    )
+    .unwrap();
+
+    let mut s2 = subtitle("Beta greeting");
+    s2.language = Some("JA".into());
+    s2.speaker = Some(SpeakerIdentity {
+        id: "legacy-speaker-42".into(),
+        index: 1,
+        display_name: Some("Bob".into()),
+        user_id: None,
+    });
+    let s2 = db.add_subtitle(&s2).unwrap();
+    db.save_translation(
+        s2.id.unwrap(),
+        &SubtitleTranslation {
+            text: "Beta translated ZH".into(),
+            source_language: Some("JA".into()),
+            target_language: "ZH-HANS".into(),
+            provider: "local".into(),
+            model: None,
+            source_group: None,
+            created_at: now_iso8601(),
+        },
+    )
+    .unwrap();
+
+    let mut s3 = subtitle("Gamma greeting");
+    s3.language = Some("en-US".into());
+    s3.speaker = Some(SpeakerIdentity {
+        id: "dual-id".into(),
+        index: 2,
+        display_name: Some("ALICE".into()),
+        user_id: Some("dual-id".into()),
+    });
+    let s3 = db.add_subtitle(&s3).unwrap();
+    db.save_translation(
+        s3.id.unwrap(),
+        &SubtitleTranslation {
+            text: "Gamma translated EN".into(),
+            source_language: Some("en-US".into()),
+            target_language: "en".into(),
+            provider: "local".into(),
+            model: None,
+            source_group: None,
+            created_at: now_iso8601(),
+        },
+    )
+    .unwrap();
+
+    // Insert a malformed speaker JSON row directly with all v18 indexes active.
+    let conv_id = s1.conversation_id.as_deref().unwrap();
+    db.conn
+        .execute(
+            "INSERT INTO subtitles(conversation_id, text, language, source, created_at, speaker)
+             VALUES (?1, 'Malformed speaker greeting', 'fr', 'speaker', ?2, '{not-valid-json')",
+            params![conv_id, now_iso8601()],
+        )
+        .unwrap();
+
+    let ids = |page: crate::db::subtitle_search::SubtitleSearchPage| -> Vec<i64> {
+        page.items
+            .into_iter()
+            .filter_map(|hit| hit.subtitle.id)
+            .collect()
+    };
+
+    // Mixed-case source language with newest-first, oldest-first, and pagination.
+    let lang_newest = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            language: Some("Ja".into()),
+            sort: SubtitleSearchSort::Newest,
+            limit: 1,
+            offset: 0,
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(lang_newest.has_more);
+    assert_eq!(ids(lang_newest), vec![s2.id.unwrap()]);
+
+    let lang_page2 = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            language: Some("Ja".into()),
+            sort: SubtitleSearchSort::Newest,
+            limit: 1,
+            offset: 1,
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(!lang_page2.has_more);
+    assert_eq!(ids(lang_page2), vec![s1.id.unwrap()]);
+
+    let lang_oldest = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            language: Some("jA".into()),
+            sort: SubtitleSearchSort::Oldest,
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(ids(lang_oldest), vec![s1.id.unwrap(), s2.id.unwrap()]);
+
+    // Mixed-case target language.
+    let target_newest = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            target_language: Some("zh-hans".into()),
+            sort: SubtitleSearchSort::Newest,
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(ids(target_newest), vec![s2.id.unwrap(), s1.id.unwrap()]);
+
+    let target_oldest = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            target_language: Some("ZH-hans".into()),
+            sort: SubtitleSearchSort::Oldest,
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(ids(target_oldest), vec![s1.id.unwrap(), s2.id.unwrap()]);
+
+    // Speaker by user_id, legacy $.id, dual $.id == $.user_id (deduplicated), and mixed-case name:.
+    let by_uid = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            speaker_id: Some(uid_alice.into()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(ids(by_uid), vec![s1.id.unwrap()]);
+
+    let by_legacy_id = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            speaker_id: Some("legacy-speaker-42".into()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(ids(by_legacy_id), vec![s2.id.unwrap()]);
+
+    let by_dual_id = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            speaker_id: Some("dual-id".into()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(ids(by_dual_id), vec![s3.id.unwrap()]);
+
+    let by_name = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            speaker_id: Some("name:aLiCe".into()),
+            sort: SubtitleSearchSort::Oldest,
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(ids(by_name), vec![s1.id.unwrap(), s3.id.unwrap()]);
+
+    // Combined filters + FTS query preserve exact semantics.
+    let combined_fts = db
+        .search_subtitles_filtered(&SubtitleSearchRequest {
+            query: Some("greeting".into()),
+            language: Some("JA".into()),
+            target_language: Some("zh-HANS".into()),
+            speaker_id: Some("name:alice".into()),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(ids(combined_fts), vec![s1.id.unwrap()]);
+}
+
+#[test]
+#[ignore = "repeatable 100k subtitle filter-only latency benchmark"]
+fn benchmark_filter_only_subtitle_search_100k_rows() {
+    use crate::db::subtitle_search::{SubtitleSearchRequest, SubtitleSearchSort};
+
+    let (path, db) = open_temp_db("filter-only-bench-100k");
+    let conv_id = db.conversation_catalog().unwrap().conversations[0]
+        .id
+        .clone();
+    let total_rows = 100_000_i64;
+    let target_uid = "usr_00000000-0000-4000-8000-000000000099";
+
+    // Disable FTS/gram/facet triggers during bulk fixture load so the 100k fixture builds quickly.
+    db.conn
+        .execute_batch(
+            "DROP TRIGGER IF EXISTS subtitle_search_subtitles_ai;
+             DROP TRIGGER IF EXISTS subtitle_search_translations_ai;
+             DROP TRIGGER IF EXISTS subtitle_search_grams_subtitles_ai;
+             DROP TRIGGER IF EXISTS subtitle_search_grams_translations_ai;
+             DROP TRIGGER IF EXISTS subtitle_language_facets_ai;
+             DROP TRIGGER IF EXISTS subtitle_speaker_facets_ai;
+             DROP TRIGGER IF EXISTS conversations_subtitle_count_ai;",
+        )
+        .unwrap();
+
+    {
+        let tx = db.conn.unchecked_transaction().unwrap();
+        let mut sub_stmt = tx
+            .prepare(
+                "INSERT INTO subtitles(conversation_id, text, language, source, created_at, speaker)
+                 VALUES (?1, ?2, ?3, 'speaker', '2026-01-01T00:00:00.000000Z', ?4)",
+            )
+            .unwrap();
+        let mut tr_stmt = tx
+            .prepare(
+                "INSERT INTO subtitle_translations(
+                    subtitle_id, text, source_language, target_language, provider, created_at
+                 ) VALUES (?1, ?2, ?3, ?4, 'local', '2026-01-01T00:00:00.000000Z')",
+            )
+            .unwrap();
+        for i in 0..total_rows {
+            let lang = match i % 20 {
+                0 => "ja",
+                1 => "ko",
+                _ => "en",
+            };
+            let speaker = if i % 500 == 0 {
+                format!(
+                    r#"{{"id":"session-99","index":99,"display_name":"TargetSpeaker","user_id":"{target_uid}"}}"#
+                )
+            } else {
+                let s = i % 200;
+                format!(
+                    r#"{{"id":"session-{s}","index":{s},"display_name":"Speaker{s}","user_id":"usr_00000000-0000-4000-8000-{s:012}"}}"#
+                )
+            };
+            sub_stmt
+                .execute(params![
+                    &conv_id,
+                    format!("Subtitle line {i}"),
+                    lang,
+                    speaker
+                ])
+                .unwrap();
+            let sid = tx.last_insert_rowid();
+            if i % 4 == 0 {
+                let target_lang = if i % 200 == 0 { "zh-Hans" } else { "en" };
+                tr_stmt
+                    .execute(params![sid, format!("Translated {i}"), lang, target_lang])
+                    .unwrap();
+            }
+        }
+        drop(tr_stmt);
+        drop(sub_stmt);
+        tx.commit().unwrap();
+    }
+
+    let reader = Database::open_read_only(&path).unwrap();
+    let cases = [
+        (
+            "language",
+            SubtitleSearchRequest {
+                language: Some("JA".into()),
+                sort: SubtitleSearchSort::Newest,
+                limit: 30,
+                ..Default::default()
+            },
+        ),
+        (
+            "target_language",
+            SubtitleSearchRequest {
+                target_language: Some("ZH-HANS".into()),
+                sort: SubtitleSearchSort::Newest,
+                limit: 30,
+                ..Default::default()
+            },
+        ),
+        (
+            "speaker_id user_id",
+            SubtitleSearchRequest {
+                speaker_id: Some(target_uid.into()),
+                sort: SubtitleSearchSort::Newest,
+                limit: 30,
+                ..Default::default()
+            },
+        ),
+        (
+            "speaker_id name:",
+            SubtitleSearchRequest {
+                speaker_id: Some("name:targetspeaker".into()),
+                sort: SubtitleSearchSort::Newest,
+                limit: 30,
+                ..Default::default()
+            },
+        ),
+    ];
+
+    for (label, request) in cases {
+        let plan = reader.explain_subtitle_search_query_plan(&request).unwrap();
+        let joined = plan.join("\n");
+        assert!(
+            !joined.contains("SCAN s ") && !joined.ends_with("SCAN s"),
+            "{label}: unexpected SCAN s:\n{joined}"
+        );
+        // Warm up once, then measure median of 5 runs.
+        let warm = reader.search_subtitles_filtered(&request).unwrap();
+        assert_eq!(warm.items.len(), 30, "{label}: expected full page");
+        let mut samples_us = Vec::with_capacity(5);
+        for _ in 0..5 {
+            let start = std::time::Instant::now();
+            let page = reader.search_subtitles_filtered(&request).unwrap();
+            let elapsed_us = start.elapsed().as_micros();
+            assert_eq!(page.items.len(), 30);
+            samples_us.push(elapsed_us);
+        }
+        samples_us.sort_unstable();
+        let median_ms = samples_us[2] as f64 / 1000.0;
+        eprintln!("[100k bench] {label}: median={median_ms:.3} ms, plan={joined}");
+        assert!(
+            median_ms < 5.0,
+            "{label}: expected median latency < 5 ms on 100k rows, got {median_ms:.3} ms"
+        );
+    }
+}

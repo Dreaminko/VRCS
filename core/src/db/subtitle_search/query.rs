@@ -54,7 +54,9 @@ pub(super) fn push_subtitle_filters(
         .map(str::trim)
         .filter(|v| !v.is_empty())
     {
-        conditions.push(format!("LOWER({subtitle_alias}.language) = LOWER(?)"));
+        conditions.push(format!(
+            "{subtitle_alias}.language IS NOT NULL AND {subtitle_alias}.language COLLATE NOCASE = ?"
+        ));
         params.push(language.to_owned().into());
     }
     if let Some(target_language) = request
@@ -66,26 +68,26 @@ pub(super) fn push_subtitle_filters(
         match translation_alias {
             Some("t") => {
                 conditions.push(format!(
-                    "((t.id IS NOT NULL AND LOWER(t.target_language) = LOWER(?))
+                    "((t.id IS NOT NULL AND t.target_language COLLATE NOCASE = ?)
                       OR (t.id IS NULL AND EXISTS (
                           SELECT 1 FROM subtitle_translations AS st
                           WHERE st.subtitle_id = {subtitle_alias}.id
-                            AND LOWER(st.target_language) = LOWER(?)
+                            AND st.target_language COLLATE NOCASE = ?
                       )))"
                 ));
                 params.push(target_language.to_owned().into());
                 params.push(target_language.to_owned().into());
             }
             Some(alias) => {
-                conditions.push(format!("LOWER({alias}.target_language) = LOWER(?)"));
+                conditions.push(format!("{alias}.target_language COLLATE NOCASE = ?"));
                 params.push(target_language.to_owned().into());
             }
             None => {
                 conditions.push(format!(
-                    "EXISTS (
-                        SELECT 1 FROM subtitle_translations AS st
-                        WHERE st.subtitle_id = {subtitle_alias}.id
-                          AND LOWER(st.target_language) = LOWER(?)
+                    "{subtitle_alias}.id IN (
+                        SELECT st.subtitle_id
+                        FROM subtitle_translations AS st
+                        WHERE st.target_language COLLATE NOCASE = ?
                     )"
                 ));
                 params.push(target_language.to_owned().into());
@@ -105,14 +107,24 @@ pub(super) fn push_subtitle_filters(
         {
             conditions.push(format!(
                 "{subtitle_alias}.speaker IS NOT NULL AND json_valid({subtitle_alias}.speaker)
-                 AND LOWER(TRIM(COALESCE(json_extract({subtitle_alias}.speaker, '$.display_name'), ''))) = LOWER(?)"
+                 AND TRIM(COALESCE(json_extract({subtitle_alias}.speaker, '$.display_name'), '')) COLLATE NOCASE = ?"
             ));
             params.push(name.to_owned().into());
         } else {
             conditions.push(format!(
-                "{subtitle_alias}.speaker IS NOT NULL AND json_valid({subtitle_alias}.speaker)
-                 AND (json_extract({subtitle_alias}.speaker, '$.id') = ?
-                      OR json_extract({subtitle_alias}.speaker, '$.user_id') = ?)"
+                "{subtitle_alias}.id IN (
+                    SELECT sp_id.id
+                    FROM subtitles AS sp_id
+                    WHERE sp_id.speaker IS NOT NULL
+                      AND json_valid(sp_id.speaker)
+                      AND json_extract(sp_id.speaker, '$.id') = ?
+                    UNION
+                    SELECT sp_uid.id
+                    FROM subtitles AS sp_uid
+                    WHERE sp_uid.speaker IS NOT NULL
+                      AND json_valid(sp_uid.speaker)
+                      AND json_extract(sp_uid.speaker, '$.user_id') = ?
+                )"
             ));
             params.push(speaker_id.to_owned().into());
             params.push(speaker_id.to_owned().into());

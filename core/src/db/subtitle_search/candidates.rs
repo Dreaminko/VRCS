@@ -14,33 +14,7 @@ impl Database {
         request: &SubtitleSearchRequest,
         excluded: &[String],
     ) -> AppResult<Vec<(i64, i64)>> {
-        let mut conditions = Vec::new();
-        let mut params: Vec<SqlValue> = Vec::new();
-        push_subtitle_filters(request, "s", None, &mut conditions, &mut params);
-        for term in excluded {
-            conditions.push("LOWER(s.text) NOT LIKE LOWER(?) ESCAPE '\\'".to_owned());
-            params.push(like_contains(term).into());
-        }
-        let where_clause = if conditions.is_empty() {
-            String::new()
-        } else {
-            format!("WHERE {}", conditions.join(" AND "))
-        };
-        let order_dir = match request.sort {
-            SubtitleSearchSort::Oldest => "ASC",
-            SubtitleSearchSort::Relevance | SubtitleSearchSort::Newest => "DESC",
-        };
-        let fetch_limit = i64::from(request.limit.saturating_add(1));
-        let offset = i64::from(request.offset);
-        params.push(fetch_limit.into());
-        params.push(offset.into());
-        let sql = format!(
-            "SELECT s.id, s.id * 2
-             FROM subtitles AS s
-             {where_clause}
-             ORDER BY s.id {order_dir}
-             LIMIT ? OFFSET ?"
-        );
+        let (sql, params) = build_filter_only_subtitle_query(request, excluded);
         let mut statement = self.conn.prepare(&sql)?;
         let candidates = statement
             .query_map(params_from_iter(params), |row| {
@@ -181,7 +155,9 @@ impl Database {
             }
         }
         let short_terms = normalize_short_terms(short_terms);
-        let (sql, params) = if long_terms.is_empty() && !short_terms.is_empty() {
+        let (sql, params) = if long_terms.is_empty() && short_terms.is_empty() {
+            build_filter_only_subtitle_query(request, &parsed.excluded)
+        } else if long_terms.is_empty() && !short_terms.is_empty() {
             build_short_subtitle_query(request, &short_terms, &parsed.excluded)
         } else if !long_terms.is_empty() && !short_terms.is_empty() {
             build_mixed_subtitle_query(request, &long_terms, &short_terms, &parsed.excluded)
@@ -195,6 +171,40 @@ impl Database {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(details)
     }
+}
+
+fn build_filter_only_subtitle_query(
+    request: &SubtitleSearchRequest,
+    excluded: &[String],
+) -> (String, Vec<SqlValue>) {
+    let mut conditions = Vec::new();
+    let mut params: Vec<SqlValue> = Vec::new();
+    push_subtitle_filters(request, "s", None, &mut conditions, &mut params);
+    for term in excluded {
+        conditions.push("LOWER(s.text) NOT LIKE LOWER(?) ESCAPE '\\'".to_owned());
+        params.push(like_contains(term).into());
+    }
+    let where_clause = if conditions.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", conditions.join(" AND "))
+    };
+    let order_dir = match request.sort {
+        SubtitleSearchSort::Oldest => "ASC",
+        SubtitleSearchSort::Relevance | SubtitleSearchSort::Newest => "DESC",
+    };
+    let fetch_limit = i64::from(request.limit.saturating_add(1));
+    let offset = i64::from(request.offset);
+    params.push(fetch_limit.into());
+    params.push(offset.into());
+    let sql = format!(
+        "SELECT s.id, s.id * 2
+         FROM subtitles AS s
+         {where_clause}
+         ORDER BY s.id {order_dir}
+         LIMIT ? OFFSET ?"
+    );
+    (sql, params)
 }
 
 fn build_short_subtitle_query(
