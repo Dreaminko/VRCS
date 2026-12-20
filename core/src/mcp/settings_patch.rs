@@ -79,20 +79,25 @@ pub(crate) fn get_settings_payload(
 pub(crate) async fn get_settings_catalog_payload(
     state: &Arc<AppState>,
 ) -> Result<Value, McpToolError> {
-    let audio_devices = tokio::task::spawn_blocking(audio::list_devices)
-        .await
-        .map_err(|error| McpToolError::new("mcp.internal_error", error.to_string()))?
-        .unwrap_or_default();
     let manager = Arc::clone(&state.capture.model_manager);
-    let qwen_models = tokio::task::spawn_blocking(move || manager.list_qwen())
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .unwrap_or_default();
-    let local_translation = state.content.local_translation_models.status();
-    let custom_local_models = state.content.local_llama_models.list();
-    let qwen_gpus = state.capture.qwen_runtime.devices().await;
-    let directml_gpus = state.config.gpu_catalog.directml_devices(false);
+    let local_translation_models = Arc::clone(&state.content.local_translation_models);
+    let local_llama_models = Arc::clone(&state.content.local_llama_models);
+    let (
+        audio_devices,
+        qwen_models,
+        local_translation,
+        custom_local_models,
+        qwen_gpus,
+        directml_gpus,
+    ) = collect_catalog_probes(
+        audio::list_devices,
+        move || manager.list_qwen(),
+        move || local_translation_models.status(),
+        move || local_llama_models.list(),
+        state.capture.qwen_runtime.devices(),
+        state.config.gpu_catalog.directml_devices_async(false),
+    )
+    .await?;
 
     let config = state.config.config.read().expect("config lock").clone();
     let built_in_index = providers::managed_index_translate_profile();
@@ -163,6 +168,61 @@ pub(crate) async fn get_settings_catalog_payload(
             "name": p.name,
         })).collect::<Vec<_>>(),
     }))
+}
+
+async fn collect_catalog_probes<FA, FQ, FT, FL, FQG, FDG, A, E, Q, QE, T, L, QG, DG>(
+    list_audio: FA,
+    list_qwen: FQ,
+    translation_status: FT,
+    list_custom_local: FL,
+    qwen_gpus_fut: FQG,
+    directml_gpus_fut: FDG,
+) -> Result<(Vec<A>, Vec<Q>, T, Vec<L>, QG, DG), McpToolError>
+where
+    FA: FnOnce() -> Result<Vec<A>, E> + Send + 'static,
+    FQ: FnOnce() -> Result<Vec<Q>, QE> + Send + 'static,
+    FT: FnOnce() -> T + Send + 'static,
+    FL: FnOnce() -> Vec<L> + Send + 'static,
+    FQG: std::future::Future<Output = QG>,
+    FDG: std::future::Future<Output = DG>,
+    A: Send + 'static,
+    E: Send + 'static,
+    Q: Send + 'static,
+    QE: Send + 'static,
+    T: Send + 'static,
+    L: Send + 'static,
+{
+    let (
+        audio_devices,
+        qwen_models,
+        local_translation,
+        custom_local_models,
+        qwen_gpus,
+        directml_gpus,
+    ) = tokio::join!(
+        tokio::task::spawn_blocking(list_audio),
+        tokio::task::spawn_blocking(list_qwen),
+        tokio::task::spawn_blocking(translation_status),
+        tokio::task::spawn_blocking(list_custom_local),
+        qwen_gpus_fut,
+        directml_gpus_fut,
+    );
+    let audio_devices = audio_devices
+        .map_err(|error| McpToolError::new("mcp.internal_error", error.to_string()))?
+        .unwrap_or_default();
+    let qwen_models = qwen_models.ok().and_then(Result::ok).unwrap_or_default();
+    let local_translation = local_translation
+        .map_err(|error| McpToolError::new("mcp.internal_error", error.to_string()))?;
+    let custom_local_models = custom_local_models
+        .map_err(|error| McpToolError::new("mcp.internal_error", error.to_string()))?;
+    Ok((
+        audio_devices,
+        qwen_models,
+        local_translation,
+        custom_local_models,
+        qwen_gpus,
+        directml_gpus,
+    ))
 }
 
 fn build_candidate_config(
@@ -614,5 +674,114 @@ mod tests {
                 .expect_err(&format!("expected rejection for {label}"));
             assert_eq!(err.code, "mcp.settings_field_protected", "field={label}");
         }
+    }
+
+    #[tokio::test]
+    async fn catalog_probes_run_concurrently_off_tokio_worker() {
+        use std::sync::Barrier;
+        use std::time::Duration;
+
+        let worker_thread = std::thread::current().id();
+        let barrier = Arc::new(Barrier::new(4));
+        let b1 = Arc::clone(&barrier);
+        let b2 = Arc::clone(&barrier);
+        let b3 = Arc::clone(&barrier);
+        let b4 = Arc::clone(&barrier);
+
+        let (audio, qwen, translation, custom, qwen_gpus, directml_gpus) = tokio::time::timeout(
+            Duration::from_secs(5),
+            collect_catalog_probes(
+                move || -> Result<Vec<&'static str>, &'static str> {
+                    assert_ne!(std::thread::current().id(), worker_thread);
+                    b1.wait();
+                    Ok(vec!["mic"])
+                },
+                move || -> Result<Vec<&'static str>, &'static str> {
+                    assert_ne!(std::thread::current().id(), worker_thread);
+                    b2.wait();
+                    Ok(vec!["qwen-model"])
+                },
+                move || {
+                    assert_ne!(std::thread::current().id(), worker_thread);
+                    b3.wait();
+                    "installed"
+                },
+                move || {
+                    assert_ne!(std::thread::current().id(), worker_thread);
+                    b4.wait();
+                    vec!["llama-model"]
+                },
+                async { vec!["Vulkan0".to_owned()] },
+                async { vec!["DirectML0".to_owned()] },
+            ),
+        )
+        .await
+        .expect("catalog probes should execute concurrently without deadlocking")
+        .expect("catalog probes should succeed");
+
+        assert_eq!(audio, vec!["mic"]);
+        assert_eq!(qwen, vec!["qwen-model"]);
+        assert_eq!(translation, "installed");
+        assert_eq!(custom, vec!["llama-model"]);
+        assert_eq!(qwen_gpus, vec!["Vulkan0"]);
+        assert_eq!(directml_gpus, vec!["DirectML0"]);
+    }
+
+    #[tokio::test]
+    async fn catalog_probes_preserve_error_and_panic_fallbacks() {
+        // Audio and Qwen Err values fall back to empty vectors; Qwen panic also falls back to empty.
+        let (audio, qwen, translation, custom, _, _) = collect_catalog_probes(
+            || -> Result<Vec<&'static str>, &'static str> { Err("audio unavailable") },
+            || -> Result<Vec<&'static str>, &'static str> { panic!("qwen panic") },
+            || "not_downloaded",
+            || vec!["custom"],
+            async { Vec::<String>::new() },
+            async { Vec::<String>::new() },
+        )
+        .await
+        .expect("recoverable audio/qwen failures should fall back cleanly");
+        assert!(audio.is_empty());
+        assert!(qwen.is_empty());
+        assert_eq!(translation, "not_downloaded");
+        assert_eq!(custom, vec!["custom"]);
+
+        // Audio blocking task panic returns mcp.internal_error.
+        let audio_panic = collect_catalog_probes(
+            || -> Result<Vec<&'static str>, &'static str> { panic!("audio panic") },
+            || -> Result<Vec<&'static str>, &'static str> { Ok(vec![]) },
+            || "ok",
+            Vec::<&'static str>::new,
+            async { Vec::<String>::new() },
+            async { Vec::<String>::new() },
+        )
+        .await
+        .expect_err("audio panic should return mcp.internal_error");
+        assert_eq!(audio_panic.code, "mcp.internal_error");
+
+        // Local translation status blocking task panic returns mcp.internal_error.
+        let trans_panic = collect_catalog_probes(
+            || -> Result<Vec<&'static str>, &'static str> { Ok(vec![]) },
+            || -> Result<Vec<&'static str>, &'static str> { Ok(vec![]) },
+            || -> &'static str { panic!("translation panic") },
+            Vec::<&'static str>::new,
+            async { Vec::<String>::new() },
+            async { Vec::<String>::new() },
+        )
+        .await
+        .expect_err("translation panic should return mcp.internal_error");
+        assert_eq!(trans_panic.code, "mcp.internal_error");
+
+        // Custom local models blocking task panic returns mcp.internal_error.
+        let custom_panic = collect_catalog_probes(
+            || -> Result<Vec<&'static str>, &'static str> { Ok(vec![]) },
+            || -> Result<Vec<&'static str>, &'static str> { Ok(vec![]) },
+            || "ok",
+            || -> Vec<&'static str> { panic!("custom models panic") },
+            async { Vec::<String>::new() },
+            async { Vec::<String>::new() },
+        )
+        .await
+        .expect_err("custom models panic should return mcp.internal_error");
+        assert_eq!(custom_panic.code, "mcp.internal_error");
     }
 }
