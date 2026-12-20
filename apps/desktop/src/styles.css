@@ -8,4 +8,5 @@
 @import "./styles/layout/bottom-dock.css";
 @import "./styles/layout/live-view.css";
 @import "./styles/components/control-tooltip.css";
+@import "./styles/components/undo-toast.css";
 @import "./styles/responsive/reduced-motion.css";

@@ -326,7 +326,7 @@ async function loadVrcxSettingsCard(
       name: "vrcx-poll-test-boundaries",
       setup(builder) {
         builder.onResolve(
-          { filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react|@tauri-apps\/api\/core)$|\/integrations\/api$|SettingsControls$|SettingsDisclosure$|InlineAlert$/ },
+          { filter: /^(react|react\/jsx-runtime|react-i18next|lucide-react|@tauri-apps\/api\/core)$|\/integrations\/api$|SettingsControls$|SettingsDisclosure$|ConfirmDialog$|InlineAlert$/ },
           (args) => ({ path: args.path, namespace: "test" }),
         );
         builder.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
@@ -348,7 +348,7 @@ async function loadVrcxSettingsCard(
           if (args.path.endsWith("/integrations/api")) {
             return { contents: `export const integrationsApi = globalThis.${key}.integrationsApi;` };
           }
-          return { contents: "export const PreferenceToggle = () => null; export const SettingsDisclosure = () => null; export const InlineAlert = () => null;" };
+          return { contents: "export const PreferenceToggle = () => null; export const SettingsDisclosure = () => null; export const ConfirmDialog = () => null; export const InlineAlert = () => null;" };
         });
       },
     }],

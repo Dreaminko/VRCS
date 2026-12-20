@@ -1,7 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MessageSquare, PanelLeftClose, Plus, Trash2 } from "lucide-react";
+import { MessageSquare, PanelLeftClose, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
+import { useConfirmAction } from "../shared/hooks/use-confirm-action";
 import { useScrollEdges } from "../shared/hooks/use-scroll-edges";
 import { ConfirmDialog } from "../shared/ui/ConfirmDialog";
 import {
@@ -82,6 +83,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   onOpenTitleSettings,
 }: SidebarProps) {
   const { t } = useTranslation();
+  const confirmAction = useConfirmAction();
   const storeConversations = useConversationSummaries(conversationsProp === undefined);
   const conversations = conversationsProp ?? storeConversations;
   const previousSortedRef = useRef<ConversationSummary[]>([]);
@@ -388,8 +390,16 @@ export const ConversationSidebar = memo(function ConversationSidebar({
           onStartRename={() => startRename(actionsPresence.value!.conversation)}
           onShowIconPicker={() => setChoosingIcon(true)}
           onResetCustomization={() => {
-            onResetCustomization(actionsPresence.value!.conversation.id);
+            const target = actionsPresence.value!.conversation;
             closeActions();
+            confirmAction.confirm({
+              title: t("conversations.resetCustomization"),
+              message: t("conversations.resetCustomizationConfirm", { title: target.title }),
+              confirmLabel: t("conversations.resetCustomization"),
+              icon: <RotateCcw size={15} aria-hidden="true" />,
+              returnFocusRef: actionsTriggerRef,
+              onConfirm: () => onResetCustomization(target.id),
+            });
           }}
           titleConfigured={titleConfigured}
           onGenerateTitle={() => {
@@ -419,6 +429,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
         onClose={() => setPendingDelete(null)}
         onConfirm={confirmDelete}
       />
+      {confirmAction.dialog}
       </>}
       {hoverPresence.mounted && hoverPresence.value && hoveredConversation && (
         <ConversationHoverCard

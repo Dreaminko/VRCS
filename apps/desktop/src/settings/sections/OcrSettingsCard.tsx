@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Eye, Monitor, Plus, RectangleGoggles, ScanEye, ScanText, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { request } from "../../core-client/transport";
@@ -19,7 +19,9 @@ import { useOcrModels } from "../ocr/useOcrModels";
 import { usePlatformCapabilities } from "../../core-client/capabilities";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { LanguagePicker } from "../../shared/ui/LanguagePicker";
-import { TRANSLATION_LANGUAGE_CODES } from "../../translation/translation-languages";
+import { useUndoToast } from "../../shared/ui/UndoToast";
+import { restoreListItemAtIndex } from "../../shared/ui/undo-list";
+import { localizedLanguageName, TRANSLATION_LANGUAGE_CODES } from "../../translation/translation-languages";
 import {
   buildGpuSelectOptions,
   FOLLOW_GLOBAL_GPU_VALUE,
@@ -38,7 +40,12 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
   desktopStatus: DesktopOcrStatus | null;
   onChange: (patch: Partial<VrOcrSettings>) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { showUndoToast } = useUndoToast();
+  const configRef = useRef(config);
+  const onChangeRef = useRef(onChange);
+  configRef.current = config;
+  onChangeRef.current = onChange;
   const { core, desktop } = usePlatformCapabilities();
   const { inventory: gpuInventory } = useLocalGpuInventory();
   const disabled = saving || !config.master_enabled;
@@ -117,6 +124,31 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
       targets: [...config.targets, { target_language, use_default_model: true, backend: "api", profile_id: null, model: "", thinking_enabled: false }],
     });
   };
+  const removeVisionTarget = (index: number) => {
+    const latest = configRef.current;
+    const removedTarget = latest.targets[index];
+    if (!removedTarget) return;
+    const snapshot = structuredClone(removedTarget);
+    onChangeRef.current({ targets: latest.targets.filter((_, i) => i !== index) });
+    showUndoToast({
+      message: t("settings.vrOcr.targetDeletedToast", {
+        language: localizedLanguageName(snapshot.target_language, i18n.language),
+      }),
+      onUndo: () => {
+        const current = configRef.current;
+        const nextTargets = restoreListItemAtIndex(
+          current.targets,
+          snapshot,
+          index,
+          (item) => item.target_language === snapshot.target_language,
+          3,
+        );
+        if (nextTargets !== current.targets) {
+          onChangeRef.current({ targets: nextTargets });
+        }
+      },
+    });
+  };
   const timeoutField = (
     <RangeField label={t("settings.vrOcr.timeout")} value={config.timeout_seconds} min={5} max={120} step={5}
       disabled={disabled} formatValue={(value) => `${value}s`} onCommit={(timeout_seconds) => onChange({ timeout_seconds })} />
@@ -160,7 +192,7 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
                     <div className="translation-route-actions">
                       <button type="button" aria-label={t("common.delete")} data-tooltip={t("common.delete")}
                         disabled={disabled}
-                        onClick={() => onChange({ targets: config.targets.filter((_, i) => i !== index) })}>
+                        onClick={() => removeVisionTarget(index)}>
                         <Trash2 size={14} />
                       </button>
                     </div>

@@ -6,6 +6,7 @@ import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { SettingsDialog } from "../../settings/components/SettingsDialog";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
+import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import {
   BUILTIN_CARD_TYPES,
   DEFAULT_CARD_TEMPLATES,
@@ -189,6 +190,7 @@ function CardTemplateStage({
   onDeleteCustomBlock: (id: string) => void;
 }) {
   const { t } = useTranslation();
+  const confirmAction = useConfirmAction();
   const [nameDraft, setNameDraft] = useState(active.custom?.name ?? "");
   const [drag, setDrag] = useState<DragState | null>(null);
   const [blockDialog, setBlockDialog] = useState<{ open: boolean; block: CustomCardBlock | null }>({
@@ -447,7 +449,13 @@ function CardTemplateStage({
               type="button"
               className="secondary-button"
               disabled={isDefault}
-              onClick={onResetDefault}
+              onClick={() => confirmAction.confirm({
+                title: t("learning.card.templates.resetDefault"),
+                message: t("learning.card.templates.resetDefaultConfirm", { name: builtinLabel(active.cardType) }),
+                confirmLabel: t("learning.card.templates.resetDefault"),
+                icon: <RotateCcw size={15} aria-hidden="true" />,
+                onConfirm: onResetDefault,
+              })}
             >
               <RotateCcw size={13} aria-hidden="true" />
               {t("learning.card.templates.resetDefault")}
@@ -569,11 +577,22 @@ function CardTemplateStage({
           setBlockDialog((current) => ({ ...current, open: false }));
         }}
         onDelete={(id) => {
-          blockReturnFocusRef.current = newBlockButtonRef.current;
-          onDeleteCustomBlock(id);
-          setBlockDialog((current) => ({ ...current, open: false }));
+          const target = customCardBlocks.find((item) => item.id === id) ?? blockDialog.block;
+          confirmAction.confirm({
+            title: t("learning.actions.delete"),
+            message: t("learning.card.templates.deleteBlockConfirm", { name: target?.name ?? "" }),
+            confirmLabel: t("learning.actions.delete"),
+            icon: <Trash2 size={15} aria-hidden="true" />,
+            onConfirm: () => {
+              blockReturnFocusRef.current = newBlockButtonRef.current;
+              onDeleteCustomBlock(id);
+              setBlockDialog((current) => ({ ...current, open: false }));
+            },
+          });
         }}
       />
+
+      {confirmAction.dialog}
 
       <ConfirmDialog
         open={deleteConfirm.open}
