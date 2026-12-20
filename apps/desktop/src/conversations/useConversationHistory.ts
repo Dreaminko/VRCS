@@ -5,6 +5,7 @@ import { conversationsApi } from "./api";
 import {
   conversationViewKey,
   getCachedConversationPage,
+  replaceCachedConversationItems,
   setCachedConversationPage,
   updateCachedConversationPage,
   type CachedConversationPage,
@@ -20,6 +21,13 @@ import {
   upsertSubtitleHistory,
   type ConversationRequestToken,
 } from "../subtitles/subtitle-stream";
+import {
+  getSubtitleItems,
+  publishSubtitleItems,
+  publishTranslatingSubtitleIds,
+  updateSubtitleItems,
+  updateTranslatingSubtitleIds,
+} from "../subtitles/subtitle-store";
 import { clearTranslationPartial } from "../core-client/realtime-state";
 import type {
   Subtitle,
@@ -76,6 +84,13 @@ function withoutTranslationPartial(
   ));
 }
 
+function removeTranslatingId(current: number[], subtitleId: number): number[] {
+  if (!current.includes(subtitleId)) return current;
+  return current.filter((id) => id !== subtitleId);
+}
+
+const EMPTY_TRANSLATING_IDS: number[] = [];
+
 export function useConversationHistory({
   coreConfigured,
   reportError,
@@ -88,14 +103,13 @@ export function useConversationHistory({
   const [openedConversationId, setOpenedConversationId] = useState<string | null>(null);
   const [targetViewKey, setTargetViewKey] = useState<string | null>(null);
   const [committedViewKey, setCommittedViewKey] = useState<string | null>(null);
-  const [subtitles, setSubtitles] = useState<Subtitle[]>([]);
   const [hasOlderSubtitles, setHasOlderSubtitles] = useState(false);
   const [loadingConversationSubtitles, setLoadingConversationSubtitles] = useState(false);
   const [loadingOlderSubtitles, setLoadingOlderSubtitles] = useState(false);
   const [focusedSubtitleId, setFocusedSubtitleId] = useState<number | null>(null);
-  const [translatingSubtitleIds, setTranslatingSubtitleIds] = useState<number[]>([]);
   const currentConversationIdRef = useRef<string | null>(null);
   const openedConversationIdRef = useRef<string | null>(null);
+  const hasOlderSubtitlesRef = useRef(false);
   const focusedSubtitleIdRef = useRef<number | null>(null);
   const nextBeforeIdRef = useRef<number | null>(null);
   const requestVersionRef = useRef(0);
@@ -139,15 +153,16 @@ export function useConversationHistory({
     openedConversationIdRef.current = conversationId;
     nextBeforeIdRef.current = nextBeforeId;
     paginationInitializedRef.current = conversationId !== null;
+    hasOlderSubtitlesRef.current = hasOlder;
     focusedSubtitleIdRef.current = nextFocusedId;
     loadingOlderSubtitlesRef.current = false;
     setOpenedConversationId(conversationId);
-    setSubtitles(items);
     setHasOlderSubtitles(hasOlder);
     setLoadingOlderSubtitles(false);
     setFocusedSubtitleId(nextFocusedId);
-    setTranslatingSubtitleIds([]);
     setCommittedViewKey(viewKey);
+    publishSubtitleItems(items);
+    publishTranslatingSubtitleIds(EMPTY_TRANSLATING_IDS);
   }, []);
 
   const clearPool = useCallback((conversationId: string | null) => {
@@ -206,18 +221,16 @@ export function useConversationHistory({
         });
         if (!requestIsCurrent(request)) return;
         const page = conversationSubtitlePage(response);
-        setSubtitles((current) => {
-          const merged = mergeSubtitleHistory(current, page.items);
-          const hasOlder = page.hasOlder || nextBeforeIdRef.current !== null;
-          const nextBeforeId = nextBeforeIdRef.current ?? page.nextBeforeId;
-          setHasOlderSubtitles(hasOlder);
-          nextBeforeIdRef.current = nextBeforeId;
-          setCachedConversationPage(cacheRef.current, conversationId, {
-            items: merged,
-            hasOlder,
-            nextBeforeId,
-          });
-          return merged;
+        const merged = updateSubtitleItems((current) => mergeSubtitleHistory(current, page.items));
+        const hasOlder = page.hasOlder || nextBeforeIdRef.current !== null;
+        const nextBeforeId = nextBeforeIdRef.current ?? page.nextBeforeId;
+        hasOlderSubtitlesRef.current = hasOlder;
+        setHasOlderSubtitles(hasOlder);
+        nextBeforeIdRef.current = nextBeforeId;
+        setCachedConversationPage(cacheRef.current, conversationId, {
+          items: merged,
+          hasOlder,
+          nextBeforeId,
         });
         clearErrorFrom("subtitle-history");
       } catch (reason) {
@@ -366,20 +379,18 @@ export function useConversationHistory({
         ? page.nextBeforeId
         : nextBeforeIdRef.current ?? page.nextBeforeId;
       if (!paginationInitializedRef.current) {
+        hasOlderSubtitlesRef.current = nextHasOlder;
         setHasOlderSubtitles(nextHasOlder);
         nextBeforeIdRef.current = nextBeforeId;
         paginationInitializedRef.current = true;
       }
-      setSubtitles((current) => {
-        const merged = mergeSubtitleHistory(current, page.items);
-        setCachedConversationPage(cacheRef.current, conversationId, {
-          items: merged,
-          hasOlder: nextHasOlder,
-          nextBeforeId,
-        });
-        return merged;
+      const merged = updateSubtitleItems((current) => mergeSubtitleHistory(current, page.items));
+      setCachedConversationPage(cacheRef.current, conversationId, {
+        items: merged,
+        hasOlder: nextHasOlder,
+        nextBeforeId,
       });
-      setTranslatingSubtitleIds([]);
+      publishTranslatingSubtitleIds(EMPTY_TRANSLATING_IDS);
       clearErrorFrom("subtitle-history");
     } catch (reason) {
       // A reconnect refresh must not replace or clear the current pool.
@@ -393,16 +404,15 @@ export function useConversationHistory({
     }
   }, [clearErrorFrom, coreConfigured, requestIsCurrent]);
 
-  const canLoadOlderSubtitles = hasOlderSubtitles
-    && subtitles.length < MAX_SUBTITLE_HISTORY_ITEMS;
-
   const loadOlderSubtitles = useCallback(async () => {
     const conversationId = openedConversationIdRef.current;
     const beforeId = nextBeforeIdRef.current;
+    const canLoadOlder = hasOlderSubtitlesRef.current
+      && getSubtitleItems().length < MAX_SUBTITLE_HISTORY_ITEMS;
     if (
       conversationId === null
       || conversationId !== currentConversationIdRef.current
-      || !canLoadOlderSubtitles
+      || !canLoadOlder
       || beforeId === null
       || loadingOlderSubtitlesRef.current
     ) return;
@@ -423,19 +433,17 @@ export function useConversationHistory({
       });
       if (!requestIsCurrent(request)) return;
       const page = conversationSubtitlePage(response);
+      hasOlderSubtitlesRef.current = page.hasOlder;
       setHasOlderSubtitles(page.hasOlder);
       nextBeforeIdRef.current = page.nextBeforeId;
-      setSubtitles((current) => {
-        const merged = mergeSubtitleHistory(current, page.items);
-        if (focusedSubtitleIdRef.current === null) {
-          setCachedConversationPage(cacheRef.current, conversationId, {
-            items: merged,
-            hasOlder: page.hasOlder,
-            nextBeforeId: page.nextBeforeId,
-          });
-        }
-        return merged;
-      });
+      const merged = updateSubtitleItems((current) => mergeSubtitleHistory(current, page.items));
+      if (focusedSubtitleIdRef.current === null) {
+        setCachedConversationPage(cacheRef.current, conversationId, {
+          items: merged,
+          hasOlder: page.hasOlder,
+          nextBeforeId: page.nextBeforeId,
+        });
+      }
       clearErrorFrom("subtitle-history");
     } catch (reason) {
       if (!isAbortError(reason) && requestIsCurrent(request)) {
@@ -450,7 +458,7 @@ export function useConversationHistory({
         setLoadingOlderSubtitles(false);
       }
     }
-  }, [canLoadOlderSubtitles, clearErrorFrom, reportError, requestIsCurrent]);
+  }, [clearErrorFrom, reportError, requestIsCurrent]);
 
   const receiveSubtitle = useCallback((subtitle: Subtitle) => {
     const subtitleConversationId = subtitle.conversation_id;
@@ -460,12 +468,8 @@ export function useConversationHistory({
       focusedSubtitleIdRef.current === null
       && subtitleConversationId === openedConversationIdRef.current
     ) {
-      setSubtitles((current) => upsertSubtitleHistory(current, subtitle));
-      updateCachedConversationPage(
-        cacheRef.current,
-        subtitleConversationId,
-        (items) => upsertSubtitleHistory(items, subtitle),
-      );
+      const next = updateSubtitleItems((current) => upsertSubtitleHistory(current, subtitle));
+      replaceCachedConversationItems(cacheRef.current, subtitleConversationId, next);
       return;
     }
 
@@ -488,8 +492,8 @@ export function useConversationHistory({
   }, []);
 
   const translationStarted = useCallback((subtitleId: number) => {
-    setSubtitles((current) => withoutTranslationPartial(current, subtitleId));
-    setTranslatingSubtitleIds((current) => current.includes(subtitleId)
+    updateSubtitleItems((current) => withoutTranslationPartial(current, subtitleId));
+    updateTranslatingSubtitleIds((current) => current.includes(subtitleId)
       ? current
       : [...current, subtitleId]);
   }, []);
@@ -499,71 +503,75 @@ export function useConversationHistory({
     translation: SubtitleTranslation,
     preferred: boolean,
   ) => {
-    setSubtitles((current) => withTranslation(current, subtitleId, translation, preferred));
+    const next = updateSubtitleItems((current) => withTranslation(current, subtitleId, translation, preferred));
     const conversationId = openedConversationIdRef.current;
     if (conversationId !== null && focusedSubtitleIdRef.current === null) {
-      updateCachedConversationPage(
-        cacheRef.current,
-        conversationId,
-        (items) => withTranslation(items, subtitleId, translation, preferred),
-      );
+      replaceCachedConversationItems(cacheRef.current, conversationId, next);
     }
-    setTranslatingSubtitleIds((current) => current.filter((id) => id !== subtitleId));
+    updateTranslatingSubtitleIds((current) => removeTranslatingId(current, subtitleId));
   }, []);
 
   const translationsReplaced = useCallback((
     subtitleId: number,
     translations: SubtitleTranslation[],
   ) => {
-    setSubtitles((current) => replaceSubtitleTranslations(current, subtitleId, translations));
+    const next = updateSubtitleItems((current) => replaceSubtitleTranslations(current, subtitleId, translations));
     const conversationId = openedConversationIdRef.current;
     if (conversationId !== null) {
-      updateCachedConversationPage(
-        cacheRef.current,
-        conversationId,
-        (items) => replaceSubtitleTranslations(items, subtitleId, translations),
-      );
-    }
-    setTranslatingSubtitleIds((current) => current.filter((id) => id !== subtitleId));
-  }, []);
-
-  const translationFailed = useCallback((subtitleId: number) => {
-    setSubtitles((current) => withoutTranslationPartial(current, subtitleId));
-    setTranslatingSubtitleIds((current) => current.filter((id) => id !== subtitleId));
-  }, []);
-
-  const translateSubtitle = useCallback(async (subtitleId: number) => {
-    clearErrorFrom(`translation:${subtitleId}`);
-    setTranslatingSubtitleIds((current) => current.includes(subtitleId)
-      ? current
-      : [...current, subtitleId]);
-    try {
-      const translations = await subtitlesApi.translateSubtitle(subtitleId);
-      clearTranslationPartial(subtitleId);
-      setSubtitles((current) => replaceSubtitleTranslations(current, subtitleId, translations));
-      const conversationId = openedConversationIdRef.current;
-      if (conversationId !== null) {
+      if (focusedSubtitleIdRef.current === null) {
+        replaceCachedConversationItems(cacheRef.current, conversationId, next);
+      } else {
         updateCachedConversationPage(
           cacheRef.current,
           conversationId,
           (items) => replaceSubtitleTranslations(items, subtitleId, translations),
         );
       }
+    }
+    updateTranslatingSubtitleIds((current) => removeTranslatingId(current, subtitleId));
+  }, []);
+
+  const translationFailed = useCallback((subtitleId: number) => {
+    updateSubtitleItems((current) => withoutTranslationPartial(current, subtitleId));
+    updateTranslatingSubtitleIds((current) => removeTranslatingId(current, subtitleId));
+  }, []);
+
+  const translateSubtitle = useCallback(async (subtitleId: number) => {
+    clearErrorFrom(`translation:${subtitleId}`);
+    updateTranslatingSubtitleIds((current) => current.includes(subtitleId)
+      ? current
+      : [...current, subtitleId]);
+    try {
+      const translations = await subtitlesApi.translateSubtitle(subtitleId);
+      clearTranslationPartial(subtitleId);
+      const next = updateSubtitleItems((current) => replaceSubtitleTranslations(current, subtitleId, translations));
+      const conversationId = openedConversationIdRef.current;
+      if (conversationId !== null) {
+        if (focusedSubtitleIdRef.current === null) {
+          replaceCachedConversationItems(cacheRef.current, conversationId, next);
+        } else {
+          updateCachedConversationPage(
+            cacheRef.current,
+            conversationId,
+            (items) => replaceSubtitleTranslations(items, subtitleId, translations),
+          );
+        }
+      }
     } catch (reason) {
       clearTranslationPartial(subtitleId);
-      setSubtitles((current) => withoutTranslationPartial(current, subtitleId));
+      updateSubtitleItems((current) => withoutTranslationPartial(current, subtitleId));
       reportError(
         reason,
         "errors.translation.failed",
         `translation:${subtitleId}`,
       );
     } finally {
-      setTranslatingSubtitleIds((current) => current.filter((id) => id !== subtitleId));
+      updateTranslatingSubtitleIds((current) => removeTranslatingId(current, subtitleId));
     }
   }, [clearErrorFrom, reportError]);
 
   const clearTranslating = useCallback(() => {
-    setTranslatingSubtitleIds([]);
+    publishTranslatingSubtitleIds(EMPTY_TRANSLATING_IDS);
   }, []);
 
   useEffect(() => {
@@ -586,12 +594,10 @@ export function useConversationHistory({
     openedConversationId,
     targetViewKey,
     committedViewKey,
-    subtitles,
-    hasOlderSubtitles: canLoadOlderSubtitles,
+    hasOlderSubtitles,
     loadingConversationSubtitles,
     loadingOlderSubtitles,
     focusedSubtitleId,
-    translatingSubtitleIds,
     openConversation,
     openConversationAt,
     refreshOpenConversation,

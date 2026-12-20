@@ -5,6 +5,7 @@ import type { PlayerProximitySettings, PlayerViewPrioritySettings } from "../../
 import type { PlayerAudioStatus } from "../../core-client/types";
 import type { SpeakerIdentity, Subtitle } from "../types";
 import { useSpeakerIdentity } from "../speaker-state";
+import { useSubtitleItems } from "../subtitle-store";
 import { useHealthSelector } from "../../core-client/health-store";
 import { isAudioTrack, type PlayerHistoryPreferences } from "../player-history";
 import { collectPlayerSpeakers, playerLanguageOptions, applyPlayerVisibilityAction, sortPlayerSpeakersByDistance, type PlayerSourceAction, type PlayerVisibilityAction } from "../player-controls";
@@ -17,11 +18,12 @@ import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
 import { useDropdownMenuMotion } from "../../shared/hooks/use-dropdown-menu-motion";
 import { PreferenceToggle, RangeField } from "../../settings/SettingsControls";
 
-export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth = false, enabled, proximityEnabled, selectedUserNames = {}, sourceOverrides = {}, sourceMode = "allowlist", proximity, viewPriority, defaultLanguages, preferences, onPreferences, onSource, onSourceMode, onProximityChange, onViewPriorityChange }: {
-  subtitles: Subtitle[];
+export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth = false, useLiveSubtitles = false, enabled, proximityEnabled, selectedUserNames = {}, sourceOverrides = {}, sourceMode = "allowlist", proximity, viewPriority, defaultLanguages, preferences, onPreferences, onSource, onSourceMode, onProximityChange, onViewPriorityChange }: {
+  subtitles?: Subtitle[];
   status?: PlayerAudioStatus | null;
   roster?: PlayerAudioStatus["players"];
   useLiveHealth?: boolean;
+  useLiveSubtitles?: boolean;
   enabled: boolean;
   proximityEnabled?: boolean;
   selectedUserNames?: Record<string, string>;
@@ -68,6 +70,8 @@ export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<"current" | "history">("current");
+  const liveSubtitles = useSubtitleItems((useLiveSubtitles || subtitles === undefined) && panelMounted);
+  const effectiveSubtitles = subtitles !== undefined ? subtitles : liveSubtitles;
   const livePlayerAudio = useHealthSelector((health) => (useLiveHealth && panelMounted ? health?.player_audio ?? null : null));
   const liveRoster = useHealthSelector((health) => (useLiveHealth && panelMounted ? health?.network_players : undefined));
   const effectiveStatus = status !== undefined ? status : livePlayerAudio;
@@ -80,9 +84,9 @@ export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth
   const savedUserIds = useMemo(() => Object.keys(sourceOverrides), [sourceOverrides]);
   const playerDistances = useMemo(() => new Map(current.map(player => [player.speaker.id, player.distance_m])), [current]);
   const speakers = useMemo(() => panelMounted ? sortPlayerSpeakersByDistance(
-    collectPlayerSpeakers(subtitles, current.map(p => p.speaker), savedUserIds, selectedUserNames),
+    collectPlayerSpeakers(effectiveSubtitles, current.map(p => p.speaker), savedUserIds, selectedUserNames),
     playerDistances,
-  ) : [], [panelMounted, subtitles, current, savedUserIds, selectedUserNames, playerDistances]);
+  ) : [], [panelMounted, effectiveSubtitles, current, savedUserIds, selectedUserNames, playerDistances]);
   const currentSpeakerIds = new Set(currentIds);
   const currentSpeakers = speakers.filter((speaker) => currentSpeakerIds.has(speaker.id));
   const historySpeakers = speakers.filter((speaker) => !currentSpeakerIds.has(speaker.id));
@@ -116,9 +120,9 @@ export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth
   ].filter((item): item is { key: string; label: string; value: string; active: boolean } => Boolean(item));
   const languageCodes = useMemo(
     () => panelMounted
-      ? playerLanguageOptions(subtitles, defaultLanguages, preferences.hiddenSourceLanguages).filter(language => !languages.includes(language))
+      ? playerLanguageOptions(effectiveSubtitles, defaultLanguages, preferences.hiddenSourceLanguages).filter(language => !languages.includes(language))
       : [],
-    [panelMounted, subtitles, defaultLanguages, preferences.hiddenSourceLanguages, languages],
+    [panelMounted, effectiveSubtitles, defaultLanguages, preferences.hiddenSourceLanguages, languages],
   );
   const languageName = (language: string) => localizedLanguageName(language, i18n.resolvedLanguage ?? "en-US");
   const display = (action: PlayerVisibilityAction) => onPreferences(value => applyPlayerVisibilityAction(value, action, defaultLanguages));

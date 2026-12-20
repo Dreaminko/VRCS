@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type TransitionEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type TransitionEvent } from "react";
 import { ChatboxComposer } from "../chatbox/ChatboxComposer";
 import { ErrorBanner } from "./components/ErrorBanner";
 import { CompactView } from "../shell/CompactView";
 import { compactFontMetrics, COMPACT_LAYOUT } from "../shell/compact-layout";
-import { COMPACT_WINDOW_MAX_HEIGHT } from "../shell/compact-mode";
+import { COMPACT_WINDOW_MAX_HEIGHT, subtitlesForCompactView } from "../shell/compact-mode";
+import { useSubtitleItems } from "../subtitles/subtitle-store";
 import { NATIVE_APP } from "./app-environment";
 import { prefersReducedMotion } from "./app-motion";
 import { SelectionToolOverlays } from "./SelectionToolOverlays";
@@ -54,6 +55,11 @@ export function CompactEntry({
   providers: AppWorkspace["providers"];
 }) {
   const { selectionPanelOpen, overlayOpen, resizeCompactWindow } = compact;
+  const subtitleHistory = useSubtitleItems();
+  const compactSubtitles = useMemo(
+    () => subtitlesForCompactView(subtitleHistory, selection.target?.context),
+    [subtitleHistory, selection.target?.context],
+  );
   const { reportError } = runtime;
   const chatboxButtonRef = useRef<HTMLButtonElement>(null);
   const chatboxRef = useRef<HTMLDivElement>(null);
@@ -324,8 +330,8 @@ export function CompactEntry({
         displayMode={playerLimit !== undefined ? compact.displayMode : undefined}
         onToggleDisplayMode={playerLimit !== undefined ? compact.toggleDisplayMode : undefined}
         onCaptionHeight={compact.ensureCaptionHeight}
-        subtitles={compact.subtitles}
-        subtitleHistory={compact.subtitleHistory}
+        subtitles={compactSubtitles}
+        subtitleHistory={subtitleHistory}
         playerName={settings.value?.vrchat_player_id?.trim() || undefined}
         selectionTarget={selection.target}
         running={runtime.health?.capture_requested ?? false}

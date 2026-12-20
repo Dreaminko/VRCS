@@ -53,7 +53,6 @@ export function useSubtitleStream({
     openedConversationId: history.openedConversationId,
     targetViewKey: history.targetViewKey,
     committedViewKey: history.committedViewKey,
-    subtitles: history.subtitles,
     hasOlderSubtitles: history.hasOlderSubtitles,
     loadingConversationSubtitles: history.loadingConversationSubtitles,
     loadingOlderSubtitles: history.loadingOlderSubtitles,
@@ -62,7 +61,6 @@ export function useSubtitleStream({
     openConversationAt: history.openConversationAt,
     loadOlderSubtitles: history.loadOlderSubtitles,
     vrchatMuteStatus: stream.vrchatMuteStatus,
-    translatingSubtitleIds: history.translatingSubtitleIds,
     clearPartials: stream.clearPartials,
     translateSubtitle: history.translateSubtitle,
   };
