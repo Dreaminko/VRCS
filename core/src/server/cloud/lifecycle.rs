@@ -60,13 +60,13 @@ pub(super) async fn reload_after_credential_change(
 
     let plan = capture::CaptureReloadPlan::all();
     capture::stop_pipelines(state, plan).await;
-    if let Err(error) = capture::start_pipelines(state, config, plan).await {
+    if let Err(error) = Box::pin(capture::start_pipelines(state, config, plan)).await {
         let mut recovery_errors = Vec::new();
         if let Err(recovery) = restore_credential(profile, previous).await {
             recovery_errors.push(format!("credential rollback failed: {recovery}"));
         } else {
             capture::stop_pipelines(state, plan).await;
-            if let Err(recovery) = capture::start_pipelines(state, config, plan).await {
+            if let Err(recovery) = Box::pin(capture::start_pipelines(state, config, plan)).await {
                 recovery_errors.push(api_detail(&recovery));
             }
         }

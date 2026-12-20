@@ -54,7 +54,7 @@ impl SettingsChangePlan {
         state: &SettingsContext,
         mut candidate: AppConfig,
         has_current_revision: bool,
-    ) -> ApiResult<Self> {
+    ) -> ApiResult<Box<Self>> {
         let current = state.config.config.read().expect("config lock").clone();
         if candidate.asr.backend != crate::config::QWEN_MANAGED_BACKEND
             && crate::providers::recognition_service(&candidate.asr.backend).is_none()
@@ -67,12 +67,15 @@ impl SettingsChangePlan {
         }
         super::protect_profile_owned_settings(&mut candidate, &current, has_current_revision);
         validation::validate_candidate(state, &mut candidate, &current).await?;
-        Self::build(state, candidate, current, None, true).await
+        Box::pin(Self::build(state, candidate, current, None, true)).await
     }
 
-    pub(super) async fn prepare(state: &SettingsContext, candidate: AppConfig) -> ApiResult<Self> {
+    pub(super) async fn prepare(
+        state: &SettingsContext,
+        candidate: AppConfig,
+    ) -> ApiResult<Box<Self>> {
         let current = state.config.config.read().expect("config lock").clone();
-        Self::build(state, candidate, current, None, false).await
+        Box::pin(Self::build(state, candidate, current, None, false)).await
     }
 
     pub(super) async fn prepare_profile_update(
@@ -80,7 +83,7 @@ impl SettingsChangePlan {
         candidate: AppConfig,
         profile: &crate::config::ApiProfile,
         api_key: &str,
-    ) -> ApiResult<Self> {
+    ) -> ApiResult<Box<Self>> {
         let current = state.config.config.read().expect("config lock").clone();
         let credential_error = |detail: String| {
             api_error(
@@ -97,7 +100,15 @@ impl SettingsChangePlan {
         crate::credentials::write_credential_async(&profile.id, &profile.provider, api_key)
             .await
             .map_err(credential_error)?;
-        match Self::build(state, candidate, current, Some(&profile.id), false).await {
+        match Box::pin(Self::build(
+            state,
+            candidate,
+            current,
+            Some(&profile.id),
+            false,
+        ))
+        .await
+        {
             Ok(mut plan) => {
                 plan.credential = Some((profile.clone(), previous));
                 Ok(plan)
@@ -115,7 +126,7 @@ impl SettingsChangePlan {
         current: AppConfig,
         credential_profile: Option<&str>,
         already_validated: bool,
-    ) -> ApiResult<Self> {
+    ) -> ApiResult<Box<Self>> {
         if !already_validated {
             candidate.resolve_model_assignments();
             candidate.clear_changed_inherited_reasoning(&current);
@@ -149,7 +160,7 @@ impl SettingsChangePlan {
         let osc_inbound = OscInboundChange::between(&effective_current, &effective_candidate);
         let post_commit = PostCommitUpdates::between(&effective_current, &effective_candidate);
 
-        Ok(Self {
+        Ok(Box::new(Self {
             current,
             effective_current,
             candidate,
@@ -164,11 +175,11 @@ impl SettingsChangePlan {
             post_commit,
             in_memory_config_applied: false,
             credential: None,
-        })
+        }))
     }
 
     pub(super) async fn apply(
-        mut self,
+        mut self: Box<Self>,
         state: &SettingsContext,
     ) -> ApiResult<SettingsCommitResult> {
         self.capture.stop(state).await;
@@ -200,10 +211,11 @@ impl SettingsChangePlan {
         *state.config.config.write().expect("config lock") = self.candidate.clone();
         self.in_memory_config_applied = true;
 
-        if let Err(error) = self
-            .capture
-            .start_candidate(state, &self.effective_candidate)
-            .await
+        if let Err(error) = Box::pin(
+            self.capture
+                .start_candidate(state, &self.effective_candidate),
+        )
+        .await
         {
             return Err(self.rollback_or(state, error).await);
         }
@@ -245,7 +257,7 @@ impl SettingsChangePlan {
 
     async fn rollback_or(&mut self, state: &SettingsContext, error: ApiError) -> ApiError {
         let detail = api_detail(&error);
-        match self.rollback(state).await {
+        match Box::pin(self.rollback(state)).await {
             Ok(()) => error,
             Err(recovery) => rollback_error(detail, recovery),
         }
@@ -289,7 +301,7 @@ impl SettingsChangePlan {
         if let Err(error) = self.asr_runtime.rollback(state).await {
             errors.push(error);
         }
-        if let Err(error) = self.capture.restore(state, &self.current).await {
+        if let Err(error) = Box::pin(self.capture.restore(state, &self.current)).await {
             errors.push(error);
         }
         if errors.is_empty() {

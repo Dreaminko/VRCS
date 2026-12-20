@@ -62,14 +62,13 @@ pub(super) async fn update_settings(
             ));
         }
         let _capture_control = state.capture.capture_control.lock().await;
-        let result = change_plan::SettingsChangePlan::prepare_update(
+        let plan = Box::pin(change_plan::SettingsChangePlan::prepare_update(
             &state,
             candidate,
             expected_revision.is_some(),
-        )
-        .await?
-        .apply(&state)
+        ))
         .await?;
+        let result = Box::pin(plan.apply(&state)).await?;
         Ok((
             revision_headers(&state, result.revision),
             Json(json!(result.config)),
@@ -123,10 +122,8 @@ pub(super) async fn commit_candidate(
     candidate: AppConfig,
 ) -> ApiResult<u64> {
     let _capture_control = state.capture.capture_control.lock().await;
-    let result = change_plan::SettingsChangePlan::prepare(state, candidate)
-        .await?
-        .apply(state)
-        .await?;
+    let plan = Box::pin(change_plan::SettingsChangePlan::prepare(state, candidate)).await?;
+    let result = Box::pin(plan.apply(state)).await?;
     Ok(result.revision)
 }
 
@@ -137,10 +134,11 @@ pub(super) async fn commit_profile_candidate(
     api_key: &str,
 ) -> ApiResult<()> {
     let _capture_control = state.capture.capture_control.lock().await;
-    change_plan::SettingsChangePlan::prepare_profile_update(state, candidate, profile, api_key)
-        .await?
-        .apply(state)
-        .await?;
+    let plan = Box::pin(change_plan::SettingsChangePlan::prepare_profile_update(
+        state, candidate, profile, api_key,
+    ))
+    .await?;
+    Box::pin(plan.apply(state)).await?;
     Ok(())
 }
 

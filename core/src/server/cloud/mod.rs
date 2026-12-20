@@ -189,12 +189,17 @@ pub(super) async fn profile_create(
             .map(str::trim)
             .filter(|value| profile.requires_api_key() && !value.is_empty());
         if let Some(api_key) = api_key {
-            let mut validated = candidate.clone();
-            validated.resolve_model_assignments();
-            validated.validate_settings().map_err(profile_invalid)?;
-            super::settings::commit_profile_candidate(&state, candidate, &profile, api_key).await?;
+            {
+                let mut validated = candidate.clone();
+                validated.resolve_model_assignments();
+                validated.validate_settings().map_err(profile_invalid)?;
+            }
+            Box::pin(super::settings::commit_profile_candidate(
+                &state, candidate, &profile, api_key,
+            ))
+            .await?;
         } else {
-            commit_profile_config(&state, candidate).await?;
+            Box::pin(commit_profile_config(&state, candidate)).await?;
         }
         let config = state.config.config.read().expect("config lock").clone();
         Ok(Json(
@@ -310,9 +315,12 @@ pub(super) async fn profile_update(
         }
         if let Some(api_key) = api_key {
             candidate.validate_settings().map_err(profile_invalid)?;
-            super::settings::commit_profile_candidate(&state, candidate, &updated, api_key).await?;
+            Box::pin(super::settings::commit_profile_candidate(
+                &state, candidate, &updated, api_key,
+            ))
+            .await?;
         } else {
-            commit_profile_config(&state, candidate).await?;
+            Box::pin(commit_profile_config(&state, candidate)).await?;
         }
         let config = state.config.config.read().expect("config lock").clone();
         let mut response = profile_value(&updated, &config)
@@ -371,7 +379,7 @@ pub(super) async fn profile_delete(
             credentials::read_profile_stored_for_use_async(&profile.id, &profile.provider)
                 .await
                 .map_err(credential_error)?;
-        commit_profile_config(&state, candidate).await?;
+        Box::pin(commit_profile_config(&state, candidate)).await?;
         if let Err(error) =
             credentials::delete_credential_async(&profile.id, &profile.provider).await
         {
@@ -383,7 +391,7 @@ pub(super) async fn profile_delete(
                 if let Err(recovery) = restore_credential(&profile, previous_credential).await {
                     recovery_errors.push(format!("credential rollback failed: {recovery}"));
                 }
-                if let Err(recovery) = commit_profile_config(&state, current).await {
+                if let Err(recovery) = Box::pin(commit_profile_config(&state, current)).await {
                     recovery_errors.push(api_detail(&recovery));
                 }
                 if !recovery_errors.is_empty() {
