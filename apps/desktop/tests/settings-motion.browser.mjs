@@ -29,8 +29,8 @@ for (const [width, systemReduced] of [[1200, false], [380, false], [1200, true]]
         import { createDebugRows } from './src/settings/settings-derived';
         import { VisionSettingsCard } from './src/settings/sections/VisionSettingsCard';
         import { DEFAULT_VISION_SETTINGS } from './src/settings/vision-settings';
-        import { initializeMotionPreference, readReducedMotionPreference } from './src/app/app-motion';
-        import { updateThemePreference } from './src/app/app-theme';
+        import { initializeMotionPreference, readReducedMotionPreference } from './src/shared/app-motion';
+        import { updateThemePreference } from './src/shared/app-theme';
         import './src/styles.css';
         await i18next.use(initReactI18next).init({ lng: 'en-US', resources: { 'en-US': { translation: en.translation } } });
         window.requestAnimationFrame = callback => window.setTimeout(() => callback(performance.now()), 16);

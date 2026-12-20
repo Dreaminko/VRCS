@@ -14,8 +14,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { glossaryApi } from "./api";
-import { localizedError } from "../../app/app-utils";
-import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { localizedError } from "../../shared/app-utils";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import {
   subscribeCoreGlossaryStatusesUpdated,
   subscribeCoreStreamResync,

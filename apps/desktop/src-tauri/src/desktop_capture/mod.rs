@@ -149,6 +149,70 @@ pub(crate) fn collect_concurrent_results<T>(
         .collect()
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+pub fn selection_hint(app: &tauri::AppHandle, window: &str) -> String {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use tauri_plugin_store::StoreExt;
+
+    static CACHE: OnceLock<Mutex<HashMap<(&'static str, String), String>>> = OnceLock::new();
+
+    let locale = app
+        .store("preferences.json")
+        .ok()
+        .and_then(|store| store.get("uiLanguage"))
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .filter(|value| value != "system")
+        .unwrap_or_else(|| {
+            #[cfg(windows)]
+            {
+                match unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } {
+                    0x0404 | 0x0c04 | 0x1404 => "zh-Hant",
+                    0x0804 | 0x1004 => "zh-CN",
+                    0x0411 => "ja-JP",
+                    _ => "en-US",
+                }
+                .into()
+            }
+            #[cfg(target_os = "macos")]
+            {
+                macos::preferred_locale()
+            }
+        });
+    let locale_key = match locale.as_str() {
+        "zh-CN" => "zh-CN",
+        "zh-Hant" => "zh-Hant",
+        "ja-JP" => "ja-JP",
+        _ => "en-US",
+    };
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(cached) = cache
+        .lock()
+        .expect("selection hint cache lock")
+        .get(&(locale_key, window.to_owned()))
+    {
+        return cached.clone();
+    }
+    static HINTS: OnceLock<serde_json::Value> = OnceLock::new();
+    let hints = HINTS.get_or_init(|| {
+        serde_json::from_str(include_str!(concat!(
+            env!("OUT_DIR"),
+            "/selection_hints.json"
+        )))
+        .expect("embedded selection hints JSON is valid")
+    });
+    let hint = hints
+        .pointer(&format!("/{locale_key}/{window}"))
+        .and_then(|text| text.as_str())
+        .map(str::to_owned)
+        .unwrap_or_else(|| "Drag to select an area. Esc / right-click to cancel.".into());
+    cache
+        .lock()
+        .expect("selection hint cache lock")
+        .insert((locale_key, window.to_owned()), hint.clone());
+    hint
+}
+
 #[cfg(all(any(windows, target_os = "macos"), test))]
 mod tests {
     #[test]
@@ -256,68 +320,4 @@ mod concurrent_tests {
             .expect_err("disconnected channel should fail");
         assert_eq!(err, "desktop_ocr.capture_failed");
     }
-}
-
-#[cfg(any(windows, target_os = "macos"))]
-pub fn selection_hint(app: &tauri::AppHandle, window: &str) -> String {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    use tauri_plugin_store::StoreExt;
-
-    static CACHE: OnceLock<Mutex<HashMap<(&'static str, String), String>>> = OnceLock::new();
-
-    let locale = app
-        .store("preferences.json")
-        .ok()
-        .and_then(|store| store.get("uiLanguage"))
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .filter(|value| value != "system")
-        .unwrap_or_else(|| {
-            #[cfg(windows)]
-            {
-                match unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } {
-                    0x0404 | 0x0c04 | 0x1404 => "zh-Hant",
-                    0x0804 | 0x1004 => "zh-CN",
-                    0x0411 => "ja-JP",
-                    _ => "en-US",
-                }
-                .into()
-            }
-            #[cfg(target_os = "macos")]
-            {
-                macos::preferred_locale()
-            }
-        });
-    let locale_key = match locale.as_str() {
-        "zh-CN" => "zh-CN",
-        "zh-Hant" => "zh-Hant",
-        "ja-JP" => "ja-JP",
-        _ => "en-US",
-    };
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(cached) = cache
-        .lock()
-        .expect("selection hint cache lock")
-        .get(&(locale_key, window.to_owned()))
-    {
-        return cached.clone();
-    }
-    static HINTS: OnceLock<serde_json::Value> = OnceLock::new();
-    let hints = HINTS.get_or_init(|| {
-        serde_json::from_str(include_str!(concat!(
-            env!("OUT_DIR"),
-            "/selection_hints.json"
-        )))
-        .expect("embedded selection hints JSON is valid")
-    });
-    let hint = hints
-        .pointer(&format!("/{locale_key}/{window}"))
-        .and_then(|text| text.as_str())
-        .map(str::to_owned)
-        .unwrap_or_else(|| "Drag to select an area. Esc / right-click to cancel.".into());
-    cache
-        .lock()
-        .expect("selection hint cache lock")
-        .insert((locale_key, window.to_owned()), hint.clone());
-    hint
 }

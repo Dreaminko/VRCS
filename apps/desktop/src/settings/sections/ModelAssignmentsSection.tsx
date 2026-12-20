@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Eye, FileText, Languages, Layers2, Link2, MessageSquareText, ScanText, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { formatLocalizedList } from "../../i18n/format-list";
 import { profileSupportsCapability } from "../../providers/provider-catalog";
 import type { ApiProfileView } from "../../providers/types";

@@ -1,12 +1,11 @@
-import type { useAppWorkspace } from "../app/useAppWorkspace";
-import { useVrPlayerDisplayBridge } from "./useVrPlayerDisplayBridge";
+import { useVrPlayerDisplayBridge, type PlayerDisplayBridgeWorkspace } from "./useVrPlayerDisplayBridge";
 
 export function VrPlayerDisplayBridgeHost({
   epoch,
   workspace,
 }: {
   epoch: number;
-  workspace: ReturnType<typeof useAppWorkspace>;
+  workspace: PlayerDisplayBridgeWorkspace;
 }) {
   useVrPlayerDisplayBridge(epoch, workspace);
   return null;

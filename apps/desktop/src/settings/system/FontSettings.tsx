@@ -9,8 +9,8 @@ import {
   listSystemFonts,
   sanitizeFontFamilyName,
   type SystemFontInfo,
-} from "../../app/custom-font";
-import { useCustomFont } from "../../app/useCustomFont";
+} from "../../shared/custom-font";
+import { useCustomFont } from "../../shared/useCustomFont";
 import { DropdownField, type DropdownOption } from "../../shared/ui/DropdownField";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { LookupOrigin } from "../app/app-types";
+import type { LookupOrigin } from "../shared/protocol/lookup";
 import type { ReportRuntimeError } from "../core-client/useRuntimeErrors";
 import { useDictionaryLookup } from "../dictionary/useDictionaryLookup";
 import { useTextSelection } from "./useTextSelection";

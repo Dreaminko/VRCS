@@ -28,7 +28,7 @@ async function checkLiveScroll(width, height) {
       import i18next from 'i18next';
       import { initReactI18next } from 'react-i18next';
       import en from './src/i18n/locales/en-US.json';
-      import { prefersReducedMotion, updateReducedMotionPreference } from './src/app/app-motion';
+      import { prefersReducedMotion, updateReducedMotionPreference } from './src/shared/app-motion';
       import { DesktopShell } from './src/app/DesktopShell';
       import { previewChatboxLocally } from './src/chatbox/chatbox';
       import { useChatboxWorkspace } from './src/chatbox/useChatboxWorkspace';

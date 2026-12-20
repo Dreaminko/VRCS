@@ -2,20 +2,43 @@ import { useEffect, useMemo, useRef } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
-import type { AppWorkspace } from "../app/useAppWorkspace";
+import type { CoreCapabilities } from "../core-client/capabilities";
 import type { PlayerSourceOverride } from "../capture/types";
 import { playerUserId } from "../capture/player-selection";
 import { getCurrentHealth, useHealthSelector } from "../core-client/health-store";
 import type { Health, PlayerAudioStatus } from "../core-client/types";
 import { collectPlayerSpeakers, playerLanguageOptions, sourceMode } from "../subtitles/player-controls";
-import { defaultHiddenSourceLanguages, isAudioTrack } from "../subtitles/player-history";
+import { defaultHiddenSourceLanguages, isAudioTrack, type PlayerHistoryPreferences } from "../subtitles/player-history";
 import { useSpeakerIdentities } from "../subtitles/speaker-state";
 import { getSubtitleItems, useSubtitleItems } from "../subtitles/subtitle-store";
 import type { SpeakerIdentity, Subtitle } from "../subtitles/types";
 import { localizedLanguageName } from "../translation/translation-languages";
-import type { TranslationTargetSettings } from "../settings/types";
+import type { Settings, TranslationTargetSettings } from "../settings/types";
 import { createPlayerDisplayExecutor, createPlayerDisplayPublisher, createPlayerDisplayReceiver, type PlayerDisplayRequest, type PlayerDisplayView } from "./player-display-protocol";
 import { vrBridgeErrorMessage } from "./error-messages";
+
+export interface PlayerDisplayBridgeWorkspace {
+  settings: {
+    value: Settings | null;
+    getCurrent: () => Settings | null;
+    getOptimistic: () => Settings | null;
+    update: (apply: (current: Settings) => Settings) => Promise<Settings>;
+  };
+  runtime: {
+    ready: boolean;
+    health: Health | null;
+    capabilities: { core: CoreCapabilities | null };
+  };
+  playerDisplay: {
+    preferences: PlayerHistoryPreferences;
+    defaultLanguages: string[];
+    getCurrent: () => PlayerHistoryPreferences;
+    update: (apply: (current: PlayerHistoryPreferences) => PlayerHistoryPreferences) => void;
+  };
+  onboarding: {
+    status: string;
+  };
+}
 
 const EMPTY_NAMES: Record<string, string> = {};
 const EMPTY_OVERRIDES: Record<string, PlayerSourceOverride> = {};
@@ -34,7 +57,7 @@ interface CachedPlayerLists {
   languageOptions: string[];
 }
 
-function playerDisplayState(workspace: AppWorkspace, optimistic = false, cached?: CachedPlayerLists) {
+function playerDisplayState(workspace: PlayerDisplayBridgeWorkspace, optimistic = false, cached?: CachedPlayerLists) {
   const confirmed = workspace.settings.getCurrent();
   const settings = optimistic
     ? workspace.settings.getOptimistic() ?? workspace.settings.value
@@ -173,7 +196,7 @@ function isVrPlayerHealthEqual(previous: VrPlayerHealthSlice, next: VrPlayerHeal
   return true;
 }
 
-export function useVrPlayerDisplayBridge(epoch: number, workspace: AppWorkspace) {
+export function useVrPlayerDisplayBridge(epoch: number, workspace: PlayerDisplayBridgeWorkspace) {
   const { t, i18n } = useTranslation();
   const active = Boolean(epoch && isTauri());
   const locale = i18n.resolvedLanguage ?? "en-US";

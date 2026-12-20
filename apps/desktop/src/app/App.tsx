@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
-import type { Page } from "./app-types";
+import type { Page } from "../shared/protocol/lookup";
 import { DesktopShell } from "./DesktopShell";
 import { OnboardingEntry } from "./OnboardingEntry";
 import { RuntimeWarningDialogs } from "./components/RuntimeNotices";
 import "../styles/app-shell.css";
-import { useAppTheme } from "./useAppTheme";
+import { useAppTheme } from "../shared/useAppTheme";
 import { useAppWorkspace } from "./useAppWorkspace";
 import { useNativeMenuBridge, type SettingsNavigationTarget } from "./useNativeMenuBridge";
 import type { GlobalSearchOpenOptions } from "../search/types";

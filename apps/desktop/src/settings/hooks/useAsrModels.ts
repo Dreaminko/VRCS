@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import { providersApi } from "../../providers/api";
-import { localizedError } from "../../app/app-utils";
+import { localizedError } from "../../shared/app-utils";
 import type {
   ApiProfileView,
   QwenModelRecord,

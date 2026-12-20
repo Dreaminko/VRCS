@@ -12,8 +12,8 @@ import {
   X,
 } from "lucide-react";
 
-import type { Page } from "../app/app-types";
-import { useTimeFormat } from "../app/useTimeFormat";
+import type { Page } from "../shared/protocol/lookup";
+import { useTimeFormat } from "../shared/useTimeFormat";
 import type { ConversationSummary } from "../conversations/conversations";
 import type { DictionaryEntry } from "../dictionary/types";
 import type { LearningItemSummary } from "../learning/types";

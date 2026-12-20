@@ -36,7 +36,7 @@ for (const width of [1200, 380]) {
           import { OnboardingWizard } from './src/onboarding/OnboardingWizard';
           import { DEFAULT_FEATURE_SETTINGS } from './src/settings/feature-availability';
           import { WindowsCapabilities } from './tests/fixtures/platform-capabilities';
-          import { updateReducedMotionPreference } from './src/app/app-motion';
+          import { updateReducedMotionPreference } from './src/shared/app-motion';
           import './src/styles.css';
 
           await i18next.use(initReactI18next).init({

@@ -20,28 +20,12 @@ export const CONVERSATION_ICON_KEYS = [
 
 export type ConversationIcon = typeof CONVERSATION_ICON_KEYS[number];
 
-export interface CoreConversation {
-  id: string;
-  started_at: string;
-  ended_at: string | null;
-  automatic_title: string | null;
-  summary_title?: string | null;
-  summary_icon?: string | null;
-  title_generation_status?: "idle" | "pending" | "running" | "ready" | "failed";
-  title_generation_error_code?: string | null;
-  summary_text?: string | null;
-  summary_generation_status?: "idle" | "pending" | "running" | "ready" | "failed";
-  summary_generation_error_code?: string | null;
-  custom_title: string | null;
-  icon: string | null;
-  subtitle_count: number;
-  updated_at: string;
-  active: boolean;
-}
+import type { ConversationCatalog, CoreConversation } from "../shared/protocol/runtime";
 
-export interface ConversationCatalog {
-  conversations: CoreConversation[];
-}
+export type {
+  ConversationCatalog,
+  CoreConversation,
+} from "../shared/protocol/runtime";
 
 export type ConversationPreviewPlayer = {
   key: string;

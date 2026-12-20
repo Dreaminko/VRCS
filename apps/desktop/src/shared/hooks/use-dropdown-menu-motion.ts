@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { prefersReducedMotion } from "../../app/app-motion";
+import { prefersReducedMotion } from "../app-motion";
 
 export function useDropdownMenuMotion(open: boolean, ready = true) {
   const [retained, setRetained] = useState(false);

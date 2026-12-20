@@ -10,9 +10,9 @@ import {
   Volume2,
 } from "lucide-react";
 
-import { prefersReducedMotion } from "../app/app-motion";
-import { localizedError } from "../app/app-utils";
-import type { UiLanguagePreference } from "../app/ui-language";
+import { prefersReducedMotion } from "../shared/app-motion";
+import { localizedError } from "../shared/app-utils";
+import type { UiLanguagePreference } from "../shared/ui-language";
 import { changeUiLanguage, currentUiLanguagePreference } from "../i18n";
 import type { AudioDevice } from "../capture/types";
 import type { Health } from "../core-client/types";

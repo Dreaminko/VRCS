@@ -21,7 +21,7 @@ test("Chatbox capture prepares before start and hot save without restarting othe
       import {initReactI18next} from 'react-i18next';
       import en from './src/i18n/locales/en-US.json';
       import {useSettingsRuntime} from './src/settings/hooks/useSettingsRuntime';
-      import {useCaptureControl} from './src/core-client/useCaptureControl';
+      import {useCaptureControl} from './src/app/useCaptureControl';
       import {usesVrchatNetwork} from './src/capture/vrchat-network';
       import {createControlExecutor} from './src/vr-controls/actions';
       await i18next.use(initReactI18next).init({lng:'en-US',resources:{'en-US':{translation:en.translation}}});

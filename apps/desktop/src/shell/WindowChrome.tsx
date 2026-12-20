@@ -3,7 +3,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
 import { Copy, Minus, Square, X } from "lucide-react";
 
-import { IS_MACOS } from "../app/app-environment";
+import { IS_MACOS } from "../shared/app-environment";
 
 type WindowAction = "minimize" | "maximize" | "close";
 

@@ -16,7 +16,7 @@ import { DEFAULT_PLAYER_AUDIO, PlayerAudioSettings } from "./PlayerAudioSettings
 import type { ChatboxStatus, PlayerAudioStatus } from "../../core-client/types";
 import type { ApiProfileView } from "../../providers/types";
 import type { PlayerAudioStart } from "../../capture/usePlayerAudioStart";
-import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { CapabilityNotice, usePlatformCapabilities } from "../../core-client/capabilities";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 

@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Database, HardDrive, RefreshCw, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { storageApi } from "../../storage/api";
-import { localizedError } from "../../app/app-utils";
+import { localizedError } from "../../shared/app-utils";
 import type { Settings } from "../types";
 import type { DatabaseStorageStats } from "../../storage/types";
 import { formatBytes } from "../settings-derived";

@@ -895,16 +895,16 @@ pub(crate) fn handle_app_menu_event(app: &AppHandle, id: &str) {
         }
         MENU_WINDOW_SHOW_MAIN_WINDOW_ID => crate::show_main_window(app),
         MENU_HELP_GITHUB_ID => {
-            let _ = crate::open_project_link("github".into());
+            let _ = crate::external_commands::open_project_link("github".into());
         }
         MENU_HELP_DISCORD_ID => {
-            let _ = crate::open_project_link("discord".into());
+            let _ = crate::external_commands::open_project_link("discord".into());
         }
         MENU_HELP_QQ_ID => {
-            let _ = crate::open_project_link("qq".into());
+            let _ = crate::external_commands::open_project_link("qq".into());
         }
         MENU_HELP_VRCHAT_ID => {
-            let _ = crate::open_project_link("vrchat".into());
+            let _ = crate::external_commands::open_project_link("vrchat".into());
         }
         MENU_FILE_CAPTURE_ID => {
             let _ = app.emit_to("main", NATIVE_MENU_ACTION_EVENT, "toggle_capture");

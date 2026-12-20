@@ -2,6 +2,8 @@ import { useMemo } from "react";
 
 import { useConversationHistory } from "../../conversations/useConversationHistory";
 import { useCoreEventStream } from "../../core-client/useCoreEventStream";
+import { clearSpeakerIdentities, publishSpeakerIdentity } from "../speaker-state";
+import { parseSubtitleStreamMessage } from "../subtitle-stream";
 
 export function useSubtitleStream({
   coreConfigured,
@@ -27,6 +29,8 @@ export function useSubtitleStream({
       void history.refreshOpenConversation();
     },
     onDisconnected: history.clearTranslating,
+    onSpeakerUpdated: publishSpeakerIdentity,
+    onResetSpeakers: clearSpeakerIdentities,
     onSubtitle: history.receiveSubtitle,
     onTranslationStarted: history.translationStarted,
     onTranslationCompleted: history.translationCompleted,
@@ -43,6 +47,7 @@ export function useSubtitleStream({
   ]);
   const stream = useCoreEventStream({
     coreConfigured,
+    parseMessage: parseSubtitleStreamMessage,
     handlers,
     reportError,
     clearErrorFrom,

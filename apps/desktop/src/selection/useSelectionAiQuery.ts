@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { learningApi } from "../learning/api";
-import { localizedError } from "../app/app-utils";
+import { localizedError } from "../shared/app-utils";
 import type { LearningPreferences } from "../learning/hooks/useLearningWorkspace";
-import type { SelectionTarget } from "../app/app-types";
+import type { SelectionTarget } from "../shared/protocol/lookup";
 import type { SelectionQueryResponse } from "../learning/types";
 import { createPreviewBatcher } from "../shared/hooks/streaming-preview";
 import { selectionAiConfigured, selectionQueryInput } from "./selection-ai";

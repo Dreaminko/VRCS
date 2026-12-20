@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import type { LookupOrigin, SelectionTarget } from "../app/app-types";
+import type { LookupOrigin, SelectionTarget } from "../shared/protocol/lookup";
 import type { LiveTranscription } from "../capture/types";
 import { useTranslationPartialsForSubtitles } from "../core-client/realtime-state";
 import { useBatchedPreview } from "../shared/hooks/streaming-preview";

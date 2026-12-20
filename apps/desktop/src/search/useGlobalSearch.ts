@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { Page } from "../app/app-types";
+import type { Page } from "../shared/protocol/lookup";
 import { matchingConversationTitles, type ConversationSummary } from "../conversations/conversations";
 import { dictionaryApi } from "../dictionary/api";
 import type { DictionaryEntry } from "../dictionary/types";

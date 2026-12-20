@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { prefersReducedMotion } from "../../app/app-motion";
+import { prefersReducedMotion } from "../../shared/app-motion";
 
 export function SettingsDisclosure({ open, children, className = "" }: {
   open: boolean;

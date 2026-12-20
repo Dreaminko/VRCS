@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { prefersReducedMotion } from "../../app/app-motion";
+import { prefersReducedMotion } from "../../shared/app-motion";
 import { networkCaptureFeatureEnabled } from "../../capture/vrchat-network";
 import type { VrOverlayWristMenuItemId } from "../../integrations/types";
 import { UniTextIcon } from "../../shared/ui/UniTextIcon";

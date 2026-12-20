@@ -1,0 +1,108 @@
+import { useEffect, useEffectEvent } from "react";
+import { useSubtitleStream } from "../subtitles/hooks/useSubtitleStream";
+import { useCaptureRuntime } from "../capture/useCaptureRuntime";
+import { useDictionaryRuntime } from "../dictionary/useDictionaryRuntime";
+import { useSettingsRuntime } from "../settings/hooks/useSettingsRuntime";
+import { subscribeCoreSettingsUpdated, subscribeCoreStreamResync } from "../core-client/useCoreEventStream";
+import { isCurrentSettingsRevision, resetSettingsRevision } from "../settings/api";
+import { registerCoreResetCallback } from "../core-client/startup-api";
+import { useCoreRuntime } from "../core-client/useCoreRuntime";
+import { useRuntimeErrors } from "../core-client/useRuntimeErrors";
+import { usePlayerAudioStart } from "../capture/usePlayerAudioStart";
+
+registerCoreResetCallback(resetSettingsRevision);
+
+export function useCoreSession(resourcesActive: boolean) {
+  const errors = useRuntimeErrors();
+  const runtime = useCoreRuntime(errors);
+  const subtitles = useSubtitleStream({
+    coreConfigured: runtime.coreConfigured,
+    reportError: errors.reportError,
+    clearErrorFrom: errors.clearErrorFrom,
+  });
+  const capture = useCaptureRuntime({
+    health: runtime.health,
+    clearPartials: subtitles.clearPartials,
+    clearErrorFrom: errors.clearErrorFrom,
+    reportError: errors.reportError,
+  });
+  const playerAudioStart = usePlayerAudioStart({
+    os: runtime.capabilities.desktop?.os ?? runtime.capabilities.core?.os,
+    beforeMemoryChange: async () => {
+      const current = runtime.health.getCurrent();
+      if (current?.capture_requested && !await capture.setRunning(false)) return false;
+      if (current?.network_capture_requested && !await capture.setNetworkRunning(false)) return false;
+      return true;
+    },
+  });
+  const settings = useSettingsRuntime({
+    active: resourcesActive,
+    coreConfigured: runtime.coreConfigured,
+    audioSupported: runtime.capabilities.core
+      ? runtime.capabilities.core.audio.microphone.supported || runtime.capabilities.core.audio.system_output.supported
+      : undefined,
+    refreshCapabilities: runtime.refreshCapabilities,
+    health: runtime.health,
+    stopMicrophoneTest: capture.stopMicrophoneTest,
+    setCaptureRunning: capture.setRunning,
+    playerAudioStart,
+    clearErrorFrom: errors.clearErrorFrom,
+    reportError: errors.reportError,
+  });
+  const dictionary = useDictionaryRuntime({
+    active: resourcesActive && Boolean(settings.value?.features.learning),
+    coreConfigured: runtime.coreConfigured && Boolean(settings.value?.features.learning),
+    clearErrorFrom: errors.clearErrorFrom,
+    reportError: errors.reportError,
+  });
+
+  const onStreamResync = useEffectEvent(() => {
+    void runtime.health.refreshQuietly();
+    void runtime.refreshCapabilities();
+    void settings.refresh().catch(() => undefined);
+  });
+  const onSettingsUpdated = useEffectEvent((revision: string) => {
+    if (isCurrentSettingsRevision(revision)) return;
+    void runtime.health.refreshQuietly();
+    void settings.refresh().catch(() => undefined);
+  });
+  useEffect(() => subscribeCoreStreamResync(() => onStreamResync()), []);
+  useEffect(() => subscribeCoreSettingsUpdated((revision) => onSettingsUpdated(revision)), []);
+
+  return {
+    runtime: {
+      connection: runtime.startupFailed ? "disconnected" as const : subtitles.connection,
+      ready: runtime.ready,
+      startupFailed: runtime.startupFailed,
+      health: runtime.health.value,
+      capabilities: runtime.capabilities,
+      vrchatMuteStatus: subtitles.vrchatMuteStatus
+        ?? runtime.health.value?.vrchat_mute_sync
+        ?? null,
+      error: errors.error,
+      errorCode: errors.errorCode,
+      errorDetail: errors.errorDetail,
+      retry: runtime.retry,
+      reportError: errors.reportError,
+      dismissError: errors.dismissError,
+      clearError: errors.clearError,
+      clearErrorFrom: errors.clearErrorFrom,
+    },
+    capture: { ...capture, playerAudioStart },
+    settings,
+    dictionary,
+    subtitles: {
+      openedConversationId: subtitles.openedConversationId,
+      targetViewKey: subtitles.targetViewKey,
+      committedViewKey: subtitles.committedViewKey,
+      hasOlder: subtitles.hasOlderSubtitles,
+      loadingConversation: subtitles.loadingConversationSubtitles,
+      loadingOlder: subtitles.loadingOlderSubtitles,
+      focusedSubtitleId: subtitles.focusedSubtitleId,
+      openConversation: subtitles.openConversation,
+      openConversationAt: subtitles.openConversationAt,
+      loadOlder: subtitles.loadOlderSubtitles,
+      translate: subtitles.translateSubtitle,
+    },
+  };
+}

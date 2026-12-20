@@ -2,7 +2,7 @@ import { useId } from "react";
 import { AudioLines, Languages, ShieldCheck, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import type { UiLanguagePreference } from "../../app/ui-language";
+import type { UiLanguagePreference } from "../../shared/ui-language";
 import { localeCatalog } from "../../i18n/catalog";
 import { Select } from "../../settings/SettingsControls";
 import { DownloadSourceSettings } from "../../settings/system/DownloadSourceSettings";

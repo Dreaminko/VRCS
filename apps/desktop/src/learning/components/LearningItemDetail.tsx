@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState, type RefObject, type UIEventHandl
 import { useTranslation } from "react-i18next";
 import { Archive, ArrowLeft, ArrowLeftRight, BookOpenText, ChevronDown, CreditCard, MoreHorizontal, Pencil, RefreshCw, RotateCcw, Save, Sparkles, Trash2, TriangleAlert } from "lucide-react";
 
-import { prefersReducedMotion } from "../../app/app-motion";
-import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { prefersReducedMotion } from "../../shared/app-motion";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
 import { useDropdownMenuMotion } from "../../shared/hooks/use-dropdown-menu-motion";
 import { DropdownField } from "../../shared/ui/DropdownField";

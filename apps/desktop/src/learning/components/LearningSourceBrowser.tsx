@@ -17,10 +17,10 @@ import {
   X,
 } from "lucide-react";
 
-import { conversationTime, timestamp } from "../../app/app-utils";
-import type { LookupOrigin } from "../../app/app-types";
-import type { TimeFormatPreference } from "../../app/time-format";
-import { useTimeFormat } from "../../app/useTimeFormat";
+import { conversationTime, timestamp } from "../../shared/app-utils";
+import type { LookupOrigin } from "../../shared/protocol/lookup";
+import type { TimeFormatPreference } from "../../shared/time-format";
+import { useTimeFormat } from "../../shared/useTimeFormat";
 import { conversationViewKey } from "../../conversations/conversation-state";
 import type { ConversationSummary } from "../../conversations/conversations";
 import { useConversationTransition } from "../../conversations/useConversationTransition";
@@ -31,7 +31,7 @@ import { buildSubtitleSearchRecords, filterSubtitleSearchRecords } from "../sour
 import { useTranslationPartials } from "../../core-client/realtime-state";
 import { useSubtitleVirtualWindow } from "../../subtitles/hooks/useSubtitleVirtualWindow";
 import type { Subtitle } from "../../subtitles/types";
-import { contentLanguageTag } from "../../app/ui-language";
+import { contentLanguageTag } from "../../shared/ui-language";
 import { DropdownField } from "../../shared/ui/DropdownField";
 
 const MAX_SELECTION_SUBTITLES = 200;

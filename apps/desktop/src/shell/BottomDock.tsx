@@ -2,7 +2,7 @@ import type { ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Eye, GraduationCap, MessageSquare, MessageSquarePlus, Mic, Radar, Shrink, SlidersHorizontal, Square } from "lucide-react";
 
-import type { Page } from "../app/app-types";
+import type { Page } from "../shared/protocol/lookup";
 
 export function BottomDock({
   learningAvailable,

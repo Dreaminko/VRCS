@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { learningApi } from "../api";
-import { localizedError } from "../../app/app-utils";
-import type { Lookup } from "../../app/app-types";
+import { localizedError } from "../../shared/app-utils";
+import type { Lookup } from "../../shared/protocol/lookup";
 import {
   buildLookupLearningCapture,
   buildSubtitleLearningCapture,

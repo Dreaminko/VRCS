@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
-import type { SelectionTarget } from "../app/app-types";
+import type { SelectionTarget } from "../shared/protocol/lookup";
 import {
   isLookupAnchorVisible,
   placeLookupPopover,

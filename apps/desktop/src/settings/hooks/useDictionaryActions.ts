@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { localizedError } from "../../app/app-utils";
+import { localizedError } from "../../shared/app-utils";
 import type { DictionarySource } from "../../dictionary/types";
 
 export function useDictionaryActions({

@@ -38,8 +38,8 @@ for (const scenario of scenarios) {
         import { LearningWorkspace } from './src/learning/components/LearningWorkspace';
         import { BottomDock } from './src/shell/BottomDock';
         import { updateLearningItemEdits } from './src/learning/learning-edits';
-        import { applyInterfaceScale } from './src/app/interface-scale';
-        import { updateReducedMotionPreference } from './src/app/app-motion';
+        import { applyInterfaceScale } from './src/shared/interface-scale';
+        import { updateReducedMotionPreference } from './src/shared/app-motion';
         await i18next.use(initReactI18next).init({ lng: '${scenario.locale}', resources: {
           'en-US': { translation: en.translation }, 'zh-CN': { translation: zh.translation },
         } });

@@ -2,7 +2,7 @@ import { Download, RefreshCw, ScanText, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { formatBytes } from "../settings-derived";
 import { useOcrModels } from "./useOcrModels";

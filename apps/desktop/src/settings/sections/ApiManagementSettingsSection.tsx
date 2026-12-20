@@ -21,7 +21,7 @@ import type {
   ProviderDefinition,
 } from "../../providers/types";
 import type { Settings } from "../types";
-import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { formatLocalizedList } from "../../i18n/format-list";
 import { ApiProfileEditor } from "../api/ApiProfileEditor";
 import { API_CAPABILITY_ICONS, type ApiCapabilityTests } from "../api/ApiCapabilitySelector";

@@ -1,7 +1,7 @@
 import { FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { NATIVE_APP } from "../../app/app-environment";
+import { NATIVE_APP } from "../../shared/app-environment";
 import type { SaveState } from "../settings-types";
 
 export function ModelDirectorySetting({

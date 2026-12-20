@@ -7,7 +7,7 @@ import {
   loadDiagnosticStatus,
   openLogDirectory,
   type DiagnosticStatus,
-} from "../../app/diagnostics";
+} from "../../shared/diagnostics";
 import type { DebugRow } from "../settings-types";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 

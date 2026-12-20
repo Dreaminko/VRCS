@@ -84,7 +84,7 @@ pub(super) async fn send(
     State(state): State<OutputContext>,
     Json(input): Json<ChatboxComposeInput>,
 ) -> ApiResult<Json<Value>> {
-    send_input(&state, input, "manual").await
+    send_input(&state, input, "manual").await.map(Json)
 }
 
 pub(crate) fn osc_inbound_callback(state: ServiceContext) -> crate::osc::InboundChatboxCallback {
@@ -254,7 +254,7 @@ pub(crate) async fn send_input(
     state: &OutputContext,
     input: ChatboxComposeInput,
     source: &str,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Value> {
     send_input_with_outcome(state, input, source).await.0
 }
 
@@ -262,7 +262,7 @@ async fn send_input_with_outcome(
     state: &OutputContext,
     input: ChatboxComposeInput,
     source: &str,
-) -> (ApiResult<Json<Value>>, bool) {
+) -> (ApiResult<Value>, bool) {
     let (send_osc, send_unitext) = resolve_outputs(
         state.integrations.osc.is_enabled(),
         state.integrations.unitext.is_enabled(),
@@ -411,7 +411,7 @@ async fn finish_delivery(
     saved: crate::error::AppResult<ChatboxMessage>,
     message_id: &str,
     translation_origin: Option<ChatboxTranslationOrigin>,
-) -> ApiResult<Json<Value>> {
+) -> ApiResult<Value> {
     let message = saved.map_err(|error| api_domain_error(error, "chatbox.history_store_failed"))?;
     let subtitle = record_conversation_message(state, &message, translation_origin.as_ref())
         .await
@@ -421,7 +421,7 @@ async fn finish_delivery(
         .content
         .subtitle_output
         .chatbox_sent(message_id, &message);
-    Ok(Json(json!(message)))
+    Ok(json!(message))
 }
 
 async fn record_conversation_message(

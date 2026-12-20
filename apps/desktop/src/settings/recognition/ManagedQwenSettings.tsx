@@ -7,7 +7,7 @@ import { managedQwenModelLabel } from "../../providers/recognition-services";
 import type { Settings } from "../types";
 import { PreferenceToggle, Select } from "../SettingsControls";
 import { formatBytes } from "../settings-derived";
-import { IS_MACOS } from "../../app/app-environment";
+import { IS_MACOS } from "../../shared/app-environment";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import {
   buildGpuSelectOptions,

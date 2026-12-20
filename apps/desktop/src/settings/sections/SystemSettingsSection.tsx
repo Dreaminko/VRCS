@@ -9,16 +9,16 @@ import {
   currentReducedMotionPreference,
   subscribeReducedMotionPreference,
   updateReducedMotionPreference,
-} from "../../app/app-motion";
+} from "../../shared/app-motion";
 import {
   INTERFACE_SCALE_MAX,
   INTERFACE_SCALE_MIN,
   INTERFACE_SCALE_STEP,
   normalizeInterfaceScale,
-} from "../../app/interface-scale";
+} from "../../shared/interface-scale";
 import type { ApiProfileView } from "../../providers/types";
 import type { Settings } from "../types";
-import type { UiLanguagePreference } from "../../app/ui-language";
+import type { UiLanguagePreference } from "../../shared/ui-language";
 import type { ApplySettings, DebugRow } from "../settings-types";
 import { PreferenceToggle, Select } from "../SettingsControls";
 import { StorageSettingsSection } from "./StorageSettingsSection";

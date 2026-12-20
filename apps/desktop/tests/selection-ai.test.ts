@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { SelectionTarget } from "../src/app/app-types.ts";
+import type { SelectionTarget } from "../src/shared/protocol/lookup.ts";
 import type { LearningPreferences } from "../src/learning/hooks/useLearningWorkspace.ts";
 import {
   selectionAiConfigured,

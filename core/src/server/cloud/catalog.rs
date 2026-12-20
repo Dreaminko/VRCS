@@ -1,0 +1,368 @@
+use axum::Json;
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+
+use crate::config::{ApiAuthMode, ApiProfile, AppConfig};
+use crate::credentials;
+use crate::providers::{
+    self, BaseUrlPolicy, ProviderCategory, ProviderDefinition, ProviderServiceDefinition,
+    ServiceAdapter,
+};
+
+use super::super::{ApiResult, SettingsContext, api_error};
+use super::bindings::{
+    config_uses_managed_llama, profile_usages_resolved, uses_global_translation_profile,
+};
+use super::{ModelCatalogQuery, credential_error, profile_api_key};
+
+pub(super) fn provider_value(provider: ProviderDefinition) -> Value {
+    let (base_url_mode, base_url_default) = match provider.connection.base_url {
+        BaseUrlPolicy::Fixed(value) => ("fixed", Some(value)),
+        BaseUrlPolicy::Regional => ("fixed", None),
+        BaseUrlPolicy::Editable(value) => ("editable", (!value.is_empty()).then_some(value)),
+    };
+    let auth_modes = if provider.category == ProviderCategory::CustomProtocol {
+        vec![ApiAuthMode::Bearer, ApiAuthMode::None]
+    } else {
+        vec![provider.connection.auth_mode]
+    };
+    let spec = providers::endpoint(provider.id);
+    let fields = spec
+        .map(|spec| {
+            spec.connection_fields
+                .iter()
+                .map(|field| {
+                    let mut entry = json!({
+                        "id": field.id,
+                        "label_key": field.label_key,
+                        "type": field.field_type,
+                        "required": field.required,
+                        "default": field.default,
+                    });
+                    if !field.options.is_empty() {
+                        entry["options"] = json!(
+                            field
+                                .options
+                                .iter()
+                                .map(
+                                    |option| json!({ "value": option.value, "label": option.label })
+                                )
+                                .collect::<Vec<_>>()
+                        );
+                    }
+                    entry
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let services = provider
+        .services
+        .iter()
+        .map(service_value)
+        .collect::<Vec<_>>();
+    let default_timeout_ms = spec.map_or(crate::config::DEFAULT_PROFILE_TIMEOUT_MS, |s| {
+        s.default_timeout_ms
+    });
+    let mut value = json!({
+        "id": provider.id,
+        "display_name": provider.display_name,
+        "category": provider.category,
+        "connection": {
+            "base_url": {
+                "mode": base_url_mode,
+                "default": base_url_default,
+            },
+            "auth_modes": auth_modes,
+            "default_auth_mode": provider.connection.auth_mode,
+            "default_timeout_ms": default_timeout_ms,
+            "fields": fields,
+        },
+        "services": services,
+        "support_levels": provider.support_levels,
+        "capabilities": provider.capabilities,
+        "presets": provider.presets,
+        "diagnostic_models": provider.diagnostic_models,
+    });
+    if let Some(defaults) = spec.and_then(|s| s.default_enabled_capabilities) {
+        value["default_enabled_capabilities"] = json!(defaults);
+    }
+    value
+}
+
+fn service_value(service: &ProviderServiceDefinition) -> Value {
+    json!({
+        "id": service.id,
+        "display_name": service.display_name,
+        "capabilities": service.capabilities,
+        "adapter": adapter_id(service.adapter),
+        "recognition_transport": service.recognition_transport,
+        "recognition_language_mode": service.recognition_language_mode,
+        "recognition_segmentation": crate::providers::recognition_segmentation(service.id),
+        "recognition_languages": service.recognition_languages,
+        "min_silence_seconds": service.min_silence_seconds,
+        "is_live_translation": crate::providers::is_live_translation(service.id),
+        "partial_results": service.partial_results,
+        "models": service.models,
+        "model_listing": service.supports_model_listing,
+        "supports_context": service.supports_context,
+    })
+}
+
+fn adapter_id(adapter: ServiceAdapter) -> &'static str {
+    match adapter {
+        ServiceAdapter::AlibabaChatCompletions => "alibaba_chat_completions",
+        ServiceAdapter::OpenAiResponses => "openai_responses",
+        ServiceAdapter::OpenAiChatCompletions { .. } => "openai_chat_completions",
+        ServiceAdapter::ManagedLlamaChatCompletions => "managed_llama_chat_completions",
+        ServiceAdapter::GeminiGenerateContent => "gemini_generate_content",
+        ServiceAdapter::DeepLTextTranslation => "deepl_text_translation",
+        ServiceAdapter::MicrosoftTextTranslation => "microsoft_text_translation",
+        ServiceAdapter::QwenRealtime => "qwen_realtime",
+        ServiceAdapter::QwenLiveTranslate => "qwen_live_translate",
+        ServiceAdapter::AlibabaTokenPlanRealtime => "alibaba_token_plan_realtime",
+        ServiceAdapter::FunAsrRealtime => "fun_asr_realtime",
+        ServiceAdapter::OpenAiRealtime => "openai_realtime",
+        ServiceAdapter::GeminiTranscribe => "gemini_transcribe",
+        ServiceAdapter::GeminiLiveTranslate => "gemini_live_translate",
+        ServiceAdapter::OpenAiRealtimeTranslate => "openai_realtime_translate",
+        ServiceAdapter::OpenAiAudioTranscriptions => "openai_audio_transcriptions",
+        ServiceAdapter::MimoTranscription => "mimo_transcription",
+    }
+}
+
+pub(super) async fn profile_value(
+    profile: &ApiProfile,
+    config: &AppConfig,
+) -> Result<Value, String> {
+    let mut resolved = config.clone();
+    resolved.resolve_model_assignments();
+    profile_value_resolved(profile, &resolved).await
+}
+
+async fn profile_value_resolved(profile: &ApiProfile, config: &AppConfig) -> Result<Value, String> {
+    let status = credentials::credential_status_async(&profile.id, &profile.provider).await?;
+    let provider = providers::definition(&profile.provider)
+        .ok_or_else(|| format!("Unsupported API provider: {}", profile.provider))?;
+    let active = config.asr.backend != crate::config::QWEN_MANAGED_BACKEND
+        && config.asr.active_profile_id.as_deref() == Some(profile.id.as_str())
+        && providers::resolve_profile_service(profile, &config.asr.backend).is_ok();
+    let translation_active = uses_global_translation_profile(config, &profile.id);
+    let services = provider
+        .services
+        .iter()
+        .filter(|service| {
+            service.capabilities.iter().any(|capability| {
+                profile
+                    .enabled_capabilities
+                    .iter()
+                    .any(|enabled| enabled == capability)
+            })
+        })
+        .map(service_value)
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "id": profile.id,
+        "name": profile.name,
+        "provider": profile.provider,
+        "provider_display_name": provider.display_name,
+        "region": profile.region,
+        "workspace_id": profile.workspace_id,
+        "base_url": profile.base_url,
+        "enabled_capabilities": profile.enabled_capabilities,
+        "preset_id": profile.preset_id,
+        "auth_mode": profile.auth_mode,
+        "is_local": profile.is_local,
+        "timeout_ms": profile.timeout_ms,
+        "headers": profile.headers,
+        "active": active,
+        "translation_active": translation_active,
+        "credential": status,
+        "capabilities": providers::profile_capabilities(profile),
+        "support_levels": providers::profile_support_levels(profile),
+        "services": services,
+        "status": "ready",
+        "usages": profile_usages_resolved(config, &profile.id),
+    }))
+}
+
+#[cfg(test)]
+pub(super) fn unavailable_profile_value(profile: &ApiProfile, config: &AppConfig) -> Value {
+    let mut resolved = config.clone();
+    resolved.resolve_model_assignments();
+    unavailable_profile_value_resolved(profile, &resolved)
+}
+
+fn unavailable_profile_value_resolved(profile: &ApiProfile, config: &AppConfig) -> Value {
+    let provider = providers::definition(&profile.provider);
+    let mut value = json!(profile);
+    let object = value.as_object_mut().expect("profile object");
+    object.extend(json!({
+        "provider_display_name": provider.as_ref().map_or(profile.provider.as_str(), |provider| provider.display_name),
+        "active": false,
+        "translation_active": false,
+        "status": if provider.is_some() { "credential_error" } else { "unsupported" },
+        "credential": { "configured": false, "stored_configured": false, "environment_override": false, "source": null,
+            "storage_available": false, "reason_code": "credentials.read_failed" },
+        "capabilities": providers::profile_capabilities(profile).map_or_else(|| json!({
+            "supports_asr": false, "supports_translation": false, "supports_text_generation": false,
+            "supports_image_understanding": false, "supports_model_listing": false,
+            "supports_context": false, "supports_streaming": false, "requires_api_key": false,
+            "is_local": false, "supports_custom_translation_language": false, "supported_languages": []
+        }), |capabilities| json!(capabilities)),
+        "support_levels": { "asr": null, "translation": null },
+        "usages": profile_usages_resolved(config, &profile.id),
+    }).as_object().expect("profile status object").clone());
+    value
+}
+
+async fn push_managed_profile(profiles: &mut Vec<Value>, profile: &ApiProfile, config: &AppConfig) {
+    if let Ok(mut value) = profile_value_resolved(profile, config).await {
+        if let Some(object) = value.as_object_mut() {
+            object.insert("managed".into(), json!(true));
+        }
+        profiles.push(value);
+    }
+}
+
+pub(super) async fn profile_list_response(state: &SettingsContext) -> ApiResult<Json<Value>> {
+    let mut config = state.config.config.read().expect("config lock").clone();
+    config.resolve_model_assignments();
+    let mut profiles = Vec::with_capacity(config.asr.api_profiles.len() + 1);
+    for profile in &config.asr.api_profiles {
+        profiles.push(match profile_value_resolved(profile, &config).await {
+            Ok(value) => value,
+            Err(error) => {
+                tracing::warn!(
+                    profile_id = %profile.id,
+                    %error,
+                    "Failed to inspect API profile status"
+                );
+                unavailable_profile_value_resolved(profile, &config)
+            }
+        });
+    }
+    push_managed_profile(
+        &mut profiles,
+        &providers::managed_index_translate_profile(),
+        &config,
+    )
+    .await;
+    if state.content.local_llama_models.has_any() || config_uses_managed_llama(&config) {
+        let managed = providers::managed_llama_profile();
+        push_managed_profile(&mut profiles, &managed, &config).await;
+    }
+    Ok(Json(json!({ "profiles": profiles })))
+}
+
+pub(super) async fn service_models(
+    state: &SettingsContext,
+    profile: &ApiProfile,
+    service: &ProviderServiceDefinition,
+    query: ModelCatalogQuery,
+) -> ApiResult<Json<Value>> {
+    if profile.provider == providers::LOCAL_LLAMA_PROVIDER {
+        let mut catalog = json!(state.content.local_llama_models.model_catalog());
+        catalog["updated_at"] = json!(chrono::Utc::now().timestamp());
+        return Ok(Json(catalog));
+    }
+    let api_key = if profile.requires_api_key()
+        && (service.supports_model_listing
+            || service.id == providers::SERVICE_OPENROUTER_TRANSCRIPTION)
+    {
+        if query.refresh {
+            profile_api_key(profile).await?
+        } else {
+            match credentials::read_credential_async(&profile.id, &profile.provider).await {
+                Ok(Some(key)) => key,
+                Ok(None) => String::new(),
+                Err(error) if query.cached_only => {
+                    return Ok(Json(json!({
+                        "models": [], "model_details": {}, "updated_at": null,
+                        "reason_code": crate::credentials::error_reason_code(&error),
+                    })));
+                }
+                Err(error) => return Err(credential_error(error)),
+            }
+        }
+    } else {
+        String::new()
+    };
+    if !query.refresh
+        && let Some(catalog) = state
+            .integrations
+            .model_catalogs
+            .get(profile, service.id, &api_key)
+    {
+        return Ok(Json(catalog));
+    }
+    if query.cached_only {
+        return Ok(Json(
+            json!({ "models": [], "model_details": {}, "updated_at": null }),
+        ));
+    }
+    let mut catalog = fetch_service_models(state, profile, service, &api_key).await?;
+    catalog.0["updated_at"] = json!(chrono::Utc::now().timestamp());
+    state
+        .integrations
+        .model_catalogs
+        .insert(profile, service.id, &api_key, catalog.0.clone());
+    Ok(catalog)
+}
+
+async fn fetch_service_models(
+    state: &SettingsContext,
+    profile: &ApiProfile,
+    service: &ProviderServiceDefinition,
+    api_key: &str,
+) -> ApiResult<Json<Value>> {
+    if service.id == providers::SERVICE_OPENROUTER_TRANSCRIPTION {
+        let catalog = crate::llm::openrouter::fetch_transcription_catalog(
+            &state.integrations.http,
+            profile,
+            api_key,
+        )
+        .await
+        .map_err(|error| api_error(StatusCode::BAD_GATEWAY, error.code, error.detail))?;
+        return Ok(Json(json!(catalog)));
+    }
+    if service.supports_model_listing {
+        let mut catalog = crate::llm::LlmClient::with_local_llama(
+            state.integrations.http.clone(),
+            std::sync::Arc::clone(&state.content.local_llama_runtime),
+        )
+        .list_model_catalog(profile, api_key)
+        .await
+        .map_err(|error| api_error(StatusCode::BAD_GATEWAY, error.code, error.detail))?;
+        catalog.models = providers::compatible_service_models(service, catalog.models);
+        catalog
+            .model_details
+            .retain(|model, _| catalog.models.contains(model));
+        if !catalog.models.is_empty() {
+            return Ok(Json(json!(catalog)));
+        }
+    }
+    if !service.models.is_empty() {
+        let mut catalog = crate::llm::model_catalog::ModelCatalog {
+            models: service
+                .models
+                .iter()
+                .map(|model| (*model).to_owned())
+                .collect(),
+            ..Default::default()
+        };
+        crate::llm::models_dev::supplement(profile, &mut catalog);
+        return Ok(Json(json!(catalog)));
+    }
+    if !service.supports_model_listing {
+        return Err(api_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "llm.models_unsupported",
+            format!("Service {} does not expose model listing", service.id),
+        ));
+    }
+    Err(api_error(
+        StatusCode::BAD_GATEWAY,
+        "llm.invalid_response",
+        format!("Service {} did not return compatible models", service.id),
+    ))
+}

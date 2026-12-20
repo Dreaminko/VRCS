@@ -5,7 +5,7 @@ import { Globe2, LoaderCircle, SlidersHorizontal, TriangleAlert } from "lucide-r
 import { useTranslation } from "react-i18next";
 import { subtitleVisible } from "../player-history";
 
-import type { LookupOrigin } from "../../app/app-types";
+import type { LookupOrigin } from "../../shared/protocol/lookup";
 import type { ConversationTransitionPhase } from "../../conversations/useConversationTransition";
 import { subtitleLearningKey, subtitleSelectionLearningKey } from "../../learning/learning";
 import type { LearningTaskType, StreamingLearningAnalysis } from "../../learning/types";

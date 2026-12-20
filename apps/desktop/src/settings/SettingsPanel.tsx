@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { prefersReducedMotion } from "../app/app-motion";
+import { prefersReducedMotion } from "../shared/app-motion";
 
 import { audioSelectionErrors } from "./settings-validation";
 import type { AudioDevice } from "../capture/types";

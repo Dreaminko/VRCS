@@ -2,7 +2,7 @@ import { useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { BookOpen, Trash2, Upload } from "lucide-react";
 
-import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import type { DictionarySource } from "../../dictionary/types";
 import { PreferenceToggle } from "../SettingsControls";
 import { InlineAlert } from "../../shared/ui/InlineAlert";

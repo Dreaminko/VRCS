@@ -8,7 +8,7 @@ import {
   interfaceScaleFactor,
   interfaceScaleShortcutStep,
   normalizeInterfaceScale,
-} from "../src/app/interface-scale.ts";
+} from "../src/shared/interface-scale.ts";
 
 test("normalizes interface scale to 5 percent steps within its supported range", () => {
   assert.equal(normalizeInterfaceScale(73), 75);
