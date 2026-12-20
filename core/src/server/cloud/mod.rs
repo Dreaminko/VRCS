@@ -278,9 +278,13 @@ pub(super) async fn profile_update(
             .iter()
             .find(|profile| profile.id == profile_id)
             .expect("profile exists");
-        let status = credentials::credential_status_async(&profile_id, &updated.provider)
-            .await
-            .map_err(credential_error)?;
+        let status = if updated.requires_api_key() {
+            credentials::credential_status_async(&profile_id, &updated.provider)
+                .await
+                .map_err(credential_error)?
+        } else {
+            credentials::CredentialStatus::not_required()
+        };
         if credential_reconfirmation_required(
             previous,
             &updated,
@@ -534,16 +538,16 @@ pub(super) async fn profile_activate(
             credentials::read_credential_for_use_async(&profile.id, &profile.provider)
                 .await
                 .map_err(credential_error)?;
-        }
-        let status = credentials::credential_status_async(&profile.id, &profile.provider)
-            .await
-            .map_err(credential_error)?;
-        if profile.requires_api_key() && !status.configured {
-            return Err(api_error(
-                StatusCode::CONFLICT,
-                "profile.credential_missing",
-                "Configure an API key before activating this profile",
-            ));
+            let status = credentials::credential_status_async(&profile.id, &profile.provider)
+                .await
+                .map_err(credential_error)?;
+            if !status.configured {
+                return Err(api_error(
+                    StatusCode::CONFLICT,
+                    "profile.credential_missing",
+                    "Configure an API key before activating this profile",
+                ));
+            }
         }
         ensure_asr_profile_ready(profile)?;
         let settings = candidate
@@ -676,7 +680,7 @@ mod tests {
         disable_vision_profile, normalize_profile_fields, profile_side_effects, profile_usages,
         uses_translation_profile,
     };
-    use super::catalog::{provider_value, unavailable_profile_value};
+    use super::catalog::{profile_list_values_with, provider_value, unavailable_profile_value};
     use super::*;
     use crate::providers::{
         ALIBABA_PROVIDER, GROQ_PROVIDER, OPENAI_COMPATIBLE_PROVIDER, OPENAI_PROVIDER,
@@ -1188,5 +1192,157 @@ mod tests {
             ..profile
         };
         assert!(ensure_asr_profile_ready(&ready).is_ok());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn profile_list_skips_keyring_probes_for_no_auth_and_managed_profiles() {
+        let mut config = crate::config::AppConfig::default();
+        config.asr.api_profiles = vec![ApiProfile {
+            id: "local-no-auth".into(),
+            name: "Local No Auth".into(),
+            provider: OPENAI_COMPATIBLE_PROVIDER.into(),
+            base_url: Some("http://127.0.0.1:8000/v1".into()),
+            auth_mode: ApiAuthMode::None,
+            is_local: true,
+            enabled_capabilities: vec![CAPABILITY_TEXT_GENERATION.into()],
+            ..Default::default()
+        }];
+        config.resolve_model_assignments();
+
+        let called = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let called_ref = called.clone();
+        let profiles = profile_list_values_with(&config, true, move |_requests| {
+            called_ref.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async { Ok(Vec::new()) }
+        })
+        .await;
+
+        assert_eq!(called.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(profiles.len(), 3);
+        let expected_credential = json!({
+            "configured": false,
+            "stored_configured": false,
+            "environment_override": false,
+            "source": null,
+            "storage_available": true,
+            "reason_code": null,
+        });
+        for profile in &profiles {
+            assert_eq!(profile["status"], "ready");
+            assert_eq!(profile["credential"], expected_credential);
+        }
+        assert_eq!(profiles[0]["id"], "local-no-auth");
+        assert_eq!(
+            profiles[1]["id"],
+            providers::MANAGED_INDEX_TRANSLATE_PROFILE_ID
+        );
+        assert_eq!(profiles[1]["managed"], true);
+        assert_eq!(profiles[2]["id"], providers::MANAGED_LLAMA_PROFILE_ID);
+        assert_eq!(profiles[2]["managed"], true);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn profile_list_batches_bearer_profiles_and_degrades_individual_errors() {
+        let mut config = crate::config::AppConfig::default();
+        config.asr.api_profiles = vec![
+            ApiProfile {
+                id: "openai-ok".into(),
+                name: "OpenAI".into(),
+                provider: OPENAI_PROVIDER.into(),
+                auth_mode: ApiAuthMode::Bearer,
+                enabled_capabilities: vec![CAPABILITY_TEXT_GENERATION.into()],
+                ..Default::default()
+            },
+            ApiProfile {
+                id: "no-auth".into(),
+                name: "Local".into(),
+                provider: OPENAI_COMPATIBLE_PROVIDER.into(),
+                base_url: Some("http://127.0.0.1:8000/v1".into()),
+                auth_mode: ApiAuthMode::None,
+                is_local: true,
+                enabled_capabilities: vec![CAPABILITY_TEXT_GENERATION.into()],
+                ..Default::default()
+            },
+            ApiProfile {
+                id: "removed-bearer".into(),
+                name: "Removed".into(),
+                provider: "removed-provider".into(),
+                auth_mode: ApiAuthMode::Bearer,
+                ..Default::default()
+            },
+            ApiProfile {
+                id: "groq-locked".into(),
+                name: "Groq".into(),
+                provider: GROQ_PROVIDER.into(),
+                auth_mode: ApiAuthMode::Bearer,
+                enabled_capabilities: vec![CAPABILITY_TEXT_GENERATION.into()],
+                ..Default::default()
+            },
+        ];
+        config.resolve_model_assignments();
+
+        let batch_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen_requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let batch_calls_ref = batch_calls.clone();
+        let seen_requests_ref = seen_requests.clone();
+
+        let profiles = profile_list_values_with(&config, false, move |requests| {
+            batch_calls_ref.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            *seen_requests_ref.lock().unwrap() = requests;
+            async {
+                Ok(vec![
+                    Ok(credentials::CredentialStatus {
+                        configured: true,
+                        stored_configured: false,
+                        environment_override: true,
+                        source: Some("environment"),
+                        storage_available: true,
+                        reason_code: Some("credentials.not_set"),
+                    }),
+                    Err("Unsupported API provider: removed-provider".into()),
+                    Ok(credentials::CredentialStatus {
+                        configured: false,
+                        stored_configured: false,
+                        environment_override: false,
+                        source: None,
+                        storage_available: false,
+                        reason_code: Some("credentials.locked"),
+                    }),
+                ])
+            }
+        })
+        .await;
+
+        assert_eq!(batch_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(
+            *seen_requests.lock().unwrap(),
+            vec![
+                ("openai-ok".to_owned(), OPENAI_PROVIDER.to_owned()),
+                ("removed-bearer".to_owned(), "removed-provider".to_owned()),
+                ("groq-locked".to_owned(), GROQ_PROVIDER.to_owned()),
+            ]
+        );
+        assert_eq!(profiles.len(), 5);
+        assert_eq!(profiles[0]["id"], "openai-ok");
+        assert_eq!(profiles[0]["status"], "ready");
+        assert_eq!(profiles[0]["credential"]["source"], "environment");
+        assert_eq!(profiles[1]["id"], "no-auth");
+        assert_eq!(profiles[1]["status"], "ready");
+        assert_eq!(profiles[1]["credential"]["storage_available"], true);
+        assert_eq!(profiles[1]["credential"]["reason_code"], Value::Null);
+        assert_eq!(profiles[2]["id"], "removed-bearer");
+        assert_eq!(profiles[2]["status"], "unsupported");
+        assert_eq!(profiles[3]["id"], "groq-locked");
+        assert_eq!(profiles[3]["status"], "ready");
+        assert_eq!(profiles[3]["credential"]["storage_available"], false);
+        assert_eq!(
+            profiles[3]["credential"]["reason_code"],
+            "credentials.locked"
+        );
+        assert_eq!(
+            profiles[4]["id"],
+            providers::MANAGED_INDEX_TRANSLATE_PROFILE_ID
+        );
+        assert_eq!(profiles[4]["managed"], true);
     }
 }
