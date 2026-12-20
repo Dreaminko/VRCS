@@ -19,7 +19,7 @@ export interface AppBuildInfo {
   variant: "standard";
   os?: string;
   arch?: string;
-  packageChannel?: "development" | "installer" | "manual" | "system" | "deb" | "rpm" | "appimage";
+  packageChannel?: "development" | "installer" | "manual" | "system" | "deb" | "rpm" | "appimage" | "app" | "dmg" | "translocated";
   updaterAvailable: boolean;
   canInstall: boolean;
 }

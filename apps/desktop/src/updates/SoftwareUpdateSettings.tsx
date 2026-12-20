@@ -78,7 +78,7 @@ export function SoftwareUpdateSettings({
               channel: available ? t(`updates.channel.${available.channel}`) : undefined,
             })}</p>
           )}
-          {updater.buildInfo?.os === "linux" && updater.buildInfo.canInstall === false && (
+          {(updater.buildInfo?.os === "linux" || updater.buildInfo?.os === "macos") && updater.buildInfo.canInstall === false && (
             <p role="status">{t("platform.manual_updates")}</p>
           )}
         </div>
@@ -92,6 +92,16 @@ export function SoftwareUpdateSettings({
             <FileText size={15} />
             {t("updates.changelog")}
           </button>
+          {updater.buildInfo?.os === "macos" && !updater.buildInfo.updaterAvailable && (
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={() => void openReleasePage()}
+            >
+              <ExternalLink size={15} aria-hidden="true" />
+              {t("updates.openReleasePage")}
+            </button>
+          )}
           <button
             className="secondary-button"
             type="button"
@@ -173,7 +183,7 @@ export function SoftwareUpdateSettings({
         disabled={!updater.buildInfo?.updaterAvailable || !updater.preferenceReady || busy}
         onChange={(enabled) => void updater.setAutomaticChecks(enabled)}
       />
-      {updater.buildInfo?.os !== "linux" && (
+      {updater.buildInfo?.os !== "linux" && updater.buildInfo?.os !== "macos" && (
         <>
           <PreferenceToggle
             title={t("updates.receiveNightlyUpdates")}

@@ -263,6 +263,23 @@ fn nightly_supported() -> bool {
     cfg!(windows)
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn classify_macos_bundle_channel(exe_path: &std::path::Path, debug: bool) -> &'static str {
+    if debug {
+        return "development";
+    }
+    let path = exe_path.to_string_lossy();
+    if path.contains("/AppTranslocation/") {
+        "translocated"
+    } else if path.starts_with("/Volumes/") {
+        "dmg"
+    } else if path.contains(".app/Contents/MacOS/") {
+        "app"
+    } else {
+        "manual"
+    }
+}
+
 fn package_channel() -> &'static str {
     #[cfg(target_os = "linux")]
     {
@@ -294,7 +311,17 @@ fn package_channel() -> &'static str {
             "manual"
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        std::env::current_exe()
+            .map(|path| classify_macos_bundle_channel(&path, cfg!(debug_assertions)))
+            .unwrap_or(if cfg!(debug_assertions) {
+                "development"
+            } else {
+                "manual"
+            })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         if cfg!(debug_assertions) {
             "development"
@@ -580,11 +607,50 @@ pub(crate) async fn download_and_install_update(
 #[cfg(test)]
 mod tests {
     use super::{
-        DownloadEvent, UpdateChannel, UpdateError, classify_install_error, release_tag_for,
-        release_url_for, target, variant,
+        DownloadEvent, UpdateChannel, UpdateError, classify_install_error,
+        classify_macos_bundle_channel, release_tag_for, release_url_for, target, variant,
     };
     use semver::Version;
     use serde_json::json;
+    use std::path::Path;
+
+    #[test]
+    fn macos_bundle_channel_detects_translocation_dmg_and_app_installs() {
+        assert_eq!(
+            classify_macos_bundle_channel(
+                Path::new("/Applications/VRCS.app/Contents/MacOS/vrcs-desktop"),
+                true
+            ),
+            "development"
+        );
+        assert_eq!(
+            classify_macos_bundle_channel(
+                Path::new("/Applications/VRCS.app/Contents/MacOS/vrcs-desktop"),
+                false
+            ),
+            "app"
+        );
+        assert_eq!(
+            classify_macos_bundle_channel(
+                Path::new("/Volumes/VRCS 0.5.5/VRCS.app/Contents/MacOS/vrcs-desktop"),
+                false
+            ),
+            "dmg"
+        );
+        assert_eq!(
+            classify_macos_bundle_channel(
+                Path::new(
+                    "/private/var/folders/ab/cd/T/AppTranslocation/1234/d/VRCS.app/Contents/MacOS/vrcs-desktop"
+                ),
+                false
+            ),
+            "translocated"
+        );
+        assert_eq!(
+            classify_macos_bundle_channel(Path::new("/usr/local/bin/vrcs-desktop"), false),
+            "manual"
+        );
+    }
 
     #[test]
     fn download_events_match_the_frontend_contract() {
