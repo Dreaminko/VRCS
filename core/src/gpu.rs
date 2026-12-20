@@ -147,11 +147,11 @@ impl GpuCatalog {
         override_pref: Option<&str>,
     ) -> Result<GpuDevice, String> {
         if !crate::platform_capabilities::qwen_vulkan_supported() {
-            return Err("This build does not include the Vulkan backend".into());
+            return Err("This build does not include GPU acceleration".into());
         }
         let devices = self.vulkan_devices(false).await;
         if devices.is_empty() {
-            return Err("No Vulkan GPU device is available".into());
+            return Err("No compatible GPU device is available".into());
         }
         let pref = self.effective_preference(override_pref);
         select_gpu(&pref, &devices)
@@ -253,7 +253,11 @@ pub(crate) fn parse_vulkan_devices(stdout: &str, dxgi_devices: &[GpuDevice]) -> 
     let mut devices = Vec::new();
     for line in stdout.lines() {
         let trimmed = line.trim();
-        let Some(rest) = trimmed.strip_prefix("Vulkan") else {
+        let (backend, prefix, rest) = if let Some(rest) = trimmed.strip_prefix("Vulkan") {
+            ("vulkan", "Vulkan", rest)
+        } else if let Some(rest) = trimmed.strip_prefix("MTL") {
+            ("metal", "MTL", rest)
+        } else {
             continue;
         };
         let lower = trimmed.to_ascii_lowercase();
@@ -275,8 +279,8 @@ pub(crate) fn parse_vulkan_devices(stdout: &str, dxgi_devices: &[GpuDevice]) -> 
         let kind = match_dxgi_kind(&name, dxgi_devices)
             .unwrap_or_else(|| classify_gpu_kind(&name, None, None));
         devices.push(GpuDevice {
-            id: format!("Vulkan{index}"),
-            backend: "vulkan",
+            id: format!("{prefix}{index}"),
+            backend,
             index,
             name,
             kind,
@@ -549,6 +553,26 @@ Available devices:
             "Vulkan1"
         );
         assert!(select_gpu("gpu:Missing GPU", &parsed).is_err());
+    }
+
+    #[test]
+    fn parses_metal_devices_and_ignores_blas_accelerate() {
+        let stdout = "\
+Available devices:
+  MTL0: Apple M4 (12124 MiB, 12123 MiB free)
+  BLAS: Accelerate (0 MiB, 0 MiB free)
+";
+        let parsed = parse_vulkan_devices(stdout, &[]);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].id, "MTL0");
+        assert_eq!(parsed[0].backend, "metal");
+        assert_eq!(parsed[0].index, 0);
+        assert_eq!(parsed[0].name, "Apple M4");
+        assert_eq!(parsed[0].kind, GpuKind::Integrated);
+        assert_eq!(parsed[0].vram_total_mib, Some(12124));
+        assert_eq!(parsed[0].vram_free_mib, Some(12123));
+        assert_eq!(select_gpu("auto", &parsed).unwrap().id, "MTL0");
+        assert_eq!(select_gpu("gpu:Apple M4", &parsed).unwrap().id, "MTL0");
     }
 
     #[test]

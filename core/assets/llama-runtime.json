@@ -158,6 +158,40 @@
         "libggml-vulkan.so"
       ],
       "extra_licenses": []
+    },
+    {
+      "os": "macos",
+      "arch": "aarch64",
+      "backend": "metal",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12774/llama-b12774-bin-macos-arm64.tar.gz",
+      "format": "tar.gz",
+      "archive_name": "runtime.tar.gz",
+      "bytes": 16889601,
+      "sha256": "70311c4751ed3221e63f47769327dd088d7400f76dcfb81c66ec843db165814d",
+      "archive_root": "llama-b12774",
+      "executable": "llama-server",
+      "required_files": [
+        "llama-server",
+        "libllama-server-impl.dylib",
+        "libllama.dylib",
+        "libllama.1.dylib",
+        "libllama-common.dylib",
+        "libllama-common.1.dylib",
+        "libmtmd.dylib",
+        "libmtmd.1.dylib",
+        "libggml.dylib",
+        "libggml.1.dylib",
+        "libggml-base.dylib",
+        "libggml-base.1.dylib",
+        "libggml-cpu.dylib",
+        "libggml-cpu.1.dylib",
+        "libggml-metal.dylib",
+        "libggml-metal.1.dylib",
+        "libggml-blas.dylib",
+        "libggml-blas.1.dylib",
+        "LICENSE"
+      ],
+      "extra_licenses": []
     }
   ]
 }

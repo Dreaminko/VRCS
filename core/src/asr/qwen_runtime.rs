@@ -14,7 +14,8 @@ use tokio::sync::Mutex;
 
 use crate::gpu::{GpuCatalog, GpuDevice};
 use crate::llm::llama_server::{
-    append_gpu_args, probe_ready, runtime_command, stop_child as stop_managed, with_diagnostics,
+    append_gpu_args, arm_orphan_guard, probe_ready, runtime_command, stop_child as stop_managed,
+    with_diagnostics,
 };
 
 #[cfg(test)]
@@ -448,6 +449,7 @@ impl QwenRuntime {
                 let mut child = command
                     .spawn()
                     .map_err(|error| format!("Could not start Qwen ASR runtime: {error}"))?;
+                arm_orphan_guard(&child);
                 let stderr = child.stderr.take().expect("piped stderr");
                 let tail = Arc::clone(&diagnostics);
                 let redacted = token.clone();

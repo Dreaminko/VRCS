@@ -19,8 +19,8 @@ use crate::work_priority::{Gate, Permit};
 use super::LlmError;
 use super::gguf;
 use super::llama_server::{
-    append_gpu_args, is_address_in_use_diagnostic, probe_ready, runtime_command,
-    stop_child as stop_managed, with_diagnostics,
+    append_gpu_args, arm_orphan_guard, disarm_orphan_guard, is_address_in_use_diagnostic,
+    probe_ready, runtime_command, stop_child as stop_managed, with_diagnostics,
 };
 use super::local_models::{CustomLocalModelRecord, CustomLocalModels, LocalLlamaOptions};
 
@@ -536,12 +536,17 @@ impl LocalLlamaRuntime {
                     true,
                 )
             })?;
+            arm_orphan_guard(&child);
 
             let mut stderr_task = {
                 let mut state = self.state.lock().await;
                 if state.generation != generation {
                     drop(state);
+                    let pid = child.id();
                     let _ = child.kill().await;
+                    if let Some(pid) = pid {
+                        disarm_orphan_guard(pid);
+                    }
                     return Err(llm_error(
                         "llm.request_failed",
                         "Local llama.cpp startup was cancelled",
@@ -868,7 +873,7 @@ mod tests {
         assert!(!gpu.iter().any(|a| a == "--reasoning-format"));
         assert!(gpu.windows(2).any(|w| w == ["--ctx-size", "8192"]));
         assert!(gpu.windows(2).any(|w| w == ["--parallel", "2"]));
-        if cfg!(feature = "vulkan") {
+        if crate::platform_capabilities::qwen_vulkan_supported() {
             assert!(gpu.windows(2).any(|w| w == ["--gpu-layers", "all"]));
             assert!(gpu.windows(2).any(|w| w == ["--device", "Vulkan1"]));
             assert!(gpu.windows(2).any(|w| w == ["--split-mode", "none"]));

@@ -17,7 +17,8 @@ use crate::work_priority::{Gate, Permit};
 use super::plamo::{self, CompletionRequest, MODEL_ID};
 use super::{LlmProgress, TranslationError};
 use crate::llm::llama_server::{
-    append_gpu_args, probe_ready, runtime_command, stop_child as stop_managed, with_diagnostics,
+    append_gpu_args, arm_orphan_guard, disarm_orphan_guard, probe_ready, runtime_command,
+    stop_child as stop_managed, with_diagnostics,
 };
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
@@ -491,11 +492,16 @@ impl PlamoRuntime {
                     true,
                 )
             })?;
+            arm_orphan_guard(&child);
             let mut stderr_task = {
                 let mut state = self.state.lock().await;
                 if state.generation != generation {
                     drop(state);
+                    let pid = child.id();
                     let _ = child.kill().await;
+                    if let Some(pid) = pid {
+                        disarm_orphan_guard(pid);
+                    }
                     return Err(local_error(
                         "translation.local_runtime_unavailable",
                         "Local PLaMo startup was cancelled",
@@ -795,7 +801,7 @@ mod tests {
             .iter()
             .map(|argument| argument.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
-        if cfg!(feature = "vulkan") {
+        if crate::platform_capabilities::qwen_vulkan_supported() {
             assert!(gpu.windows(2).any(|pair| pair == ["--device", "Vulkan1"]));
             assert!(gpu.windows(2).any(|pair| pair == ["--split-mode", "none"]));
             assert!(gpu.windows(2).any(|pair| pair == ["--gpu-layers", "all"]));
@@ -804,9 +810,12 @@ mod tests {
         }
     }
 
-    #[cfg(all(
-        target_arch = "x86_64",
-        any(windows, all(target_os = "linux", target_env = "gnu"))
+    #[cfg(any(
+        all(
+            target_arch = "x86_64",
+            any(windows, all(target_os = "linux", target_env = "gnu"))
+        ),
+        all(target_os = "macos", target_arch = "aarch64")
     ))]
     #[tokio::test]
     async fn an_unchanged_ready_runtime_is_not_restarted() {

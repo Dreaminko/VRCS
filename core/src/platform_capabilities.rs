@@ -76,14 +76,17 @@ pub(crate) const fn managed_inference_supported() -> bool {
             target_env = "gnu",
             any(target_arch = "x86_64", target_arch = "aarch64")
         ))
+        || cfg!(all(target_os = "macos", target_arch = "aarch64"))
 }
 
 pub(crate) const fn qwen_vulkan_supported() -> bool {
-    cfg!(feature = "vulkan") && managed_inference_supported()
+    (cfg!(feature = "vulkan") || cfg!(all(target_os = "macos", target_arch = "aarch64")))
+        && managed_inference_supported()
 }
 
 pub(crate) const fn local_translation_supported() -> bool {
-    managed_inference_supported() && cfg!(target_arch = "x86_64")
+    managed_inference_supported()
+        && (cfg!(target_arch = "x86_64") || cfg!(all(target_os = "macos", target_arch = "aarch64")))
 }
 
 pub(crate) fn require_local_translation() -> Result<(), &'static str> {

@@ -32,7 +32,7 @@ pub(in crate::asr) fn installed(directory: &Path, asset: &RuntimeAsset) -> bool 
 }
 
 fn executable_valid(path: &Path, asset: &RuntimeAsset) -> bool {
-    if asset.os != "linux" {
+    if asset.os != "linux" && asset.os != "macos" {
         return true;
     }
     #[cfg(unix)]
@@ -45,7 +45,69 @@ fn executable_valid(path: &Path, asset: &RuntimeAsset) -> bool {
             return false;
         }
     }
-    elf_valid(path, asset).is_ok()
+    binary_valid(path, asset).is_ok()
+}
+
+fn binary_valid(path: &Path, asset: &RuntimeAsset) -> Result<(), String> {
+    match asset.os.as_str() {
+        "linux" => elf_valid(path, asset),
+        "macos" => macho_valid(path, asset),
+        _ => Ok(()),
+    }
+}
+
+fn macho_valid(path: &Path, asset: &RuntimeAsset) -> Result<(), String> {
+    const MH_MAGIC_64: [u8; 4] = 0xfeed_facf_u32.to_le_bytes();
+    const FAT_MAGIC: [u8; 4] = 0xcafe_babe_u32.to_be_bytes();
+    const FAT_MAGIC_64: [u8; 4] = 0xcafe_babf_u32.to_be_bytes();
+    const CPU_TYPE_ARM64: u32 = 0x0100_000c;
+    const CPU_TYPE_X86_64: u32 = 0x0100_0007;
+
+    let expected_cpu = match asset.arch.as_str() {
+        "aarch64" => CPU_TYPE_ARM64,
+        "x86_64" => CPU_TYPE_X86_64,
+        _ => 0,
+    };
+    let mut file = std::fs::File::open(path)
+        .map_err(|error| format!("Could not read runtime Mach-O {}: {error}", path.display()))?;
+    let mut header = [0u8; 8];
+    file.read_exact(&mut header)
+        .map_err(|error| format!("Could not read runtime Mach-O {}: {error}", path.display()))?;
+    let magic = [header[0], header[1], header[2], header[3]];
+    if magic == MH_MAGIC_64 {
+        let cputype = u32::from_le_bytes([header[4], header[5], header[6], header[7]]);
+        if expected_cpu != 0 && cputype == expected_cpu {
+            return Ok(());
+        }
+        return Err(format!(
+            "Runtime Mach-O architecture mismatch: {}",
+            path.display()
+        ));
+    }
+    if magic == FAT_MAGIC || magic == FAT_MAGIC_64 {
+        let nfat_arch = u32::from_be_bytes([header[4], header[5], header[6], header[7]]);
+        let stride = if magic == FAT_MAGIC_64 { 32 } else { 20 };
+        for _ in 0..nfat_arch.min(16) {
+            let mut arch_entry = [0u8; 32];
+            file.read_exact(&mut arch_entry[..stride])
+                .map_err(|error| {
+                    format!("Could not read fat Mach-O {}: {error}", path.display())
+                })?;
+            let cputype =
+                u32::from_be_bytes([arch_entry[0], arch_entry[1], arch_entry[2], arch_entry[3]]);
+            if expected_cpu != 0 && cputype == expected_cpu {
+                return Ok(());
+            }
+        }
+        return Err(format!(
+            "Runtime universal Mach-O architecture mismatch: {}",
+            path.display()
+        ));
+    }
+    Err(format!(
+        "Invalid runtime Mach-O magic in {}",
+        path.display()
+    ))
 }
 
 fn elf_valid(path: &Path, asset: &RuntimeAsset) -> Result<(), String> {
@@ -253,19 +315,21 @@ fn extract_tar(archive: &Path, directory: &Path, asset: &RuntimeAsset) -> Result
         file.flush()
             .and_then(|_| file.sync_all())
             .map_err(|e| e.to_string())?;
-        if name == asset.executable || name.contains(".so") {
-            elf_valid(&path, asset)?;
+        if name == asset.executable || name.contains(".so") || name.ends_with(".dylib") {
+            binary_valid(&path, asset)?;
         }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(
                 &path,
-                std::fs::Permissions::from_mode(if name == asset.executable {
-                    0o755
-                } else {
-                    0o644
-                }),
+                std::fs::Permissions::from_mode(
+                    if name == asset.executable || name.ends_with(".dylib") {
+                        0o755
+                    } else {
+                        0o644
+                    },
+                ),
             )
             .map_err(|e| e.to_string())?;
         }

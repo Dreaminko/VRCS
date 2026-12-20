@@ -10,11 +10,13 @@ const ORT_VERSION: &str = "1.24.4";
 const WIN_X64_WHEEL_URL: &str = "https://files.pythonhosted.org/packages/88/ea/33814eb0ec96775eda4c1d30b0d86e91d7d2cd0d84c66d3915aef0e06fa3/onnxruntime_directml-1.24.4-cp312-cp312-win_amd64.whl";
 const LINUX_X64_WHEEL_URL: &str = "https://files.pythonhosted.org/packages/6d/ab/5b68110e0460d73fad814d5bd11c7b1ddcce5c37b10177eb264d6a36e331/onnxruntime-1.24.4-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl";
 const LINUX_AARCH64_WHEEL_URL: &str = "https://files.pythonhosted.org/packages/aa/60/c4d1c8043eb42f8a9aa9e931c8c293d289c48ff463267130eca97d13357f/onnxruntime-1.24.4-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl";
+const MACOS_AARCH64_WHEEL_URL: &str = "https://files.pythonhosted.org/packages/d7/38/31db1b232b4ba960065a90c1506ad7a56995cd8482033184e97fadca17cc/onnxruntime-1.24.4-cp312-cp312-macosx_14_0_arm64.whl";
 
-pub(crate) const PINNED_WHEEL_URLS: [&str; 3] = [
+pub(crate) const PINNED_WHEEL_URLS: [&str; 4] = [
     WIN_X64_WHEEL_URL,
     LINUX_X64_WHEEL_URL,
     LINUX_AARCH64_WHEEL_URL,
+    MACOS_AARCH64_WHEEL_URL,
 ];
 
 pub(crate) fn probe_wheel_url() -> &'static str {
@@ -83,10 +85,25 @@ const CURRENT_SPEC: Option<OrtAssetSpec> = Some(OrtAssetSpec {
     ],
 });
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const CURRENT_SPEC: Option<OrtAssetSpec> = Some(OrtAssetSpec {
+    url: MACOS_AARCH64_WHEEL_URL,
+    sha256: "cad1c2b3f455c55678ab2a8caa51fb420c25e6e3cf10f4c23653cdabedc8de78",
+    main_lib: "libonnxruntime.1.24.4.dylib",
+    files: &[
+        (
+            "onnxruntime/capi/libonnxruntime.1.24.4.dylib",
+            "libonnxruntime.1.24.4.dylib",
+        ),
+        ("onnxruntime/LICENSE", "LICENSE"),
+    ],
+});
+
 #[cfg(not(any(
     all(target_os = "windows", target_arch = "x86_64"),
     all(target_os = "linux", target_arch = "x86_64"),
-    all(target_os = "linux", target_arch = "aarch64")
+    all(target_os = "linux", target_arch = "aarch64"),
+    all(target_os = "macos", target_arch = "aarch64")
 )))]
 const CURRENT_SPEC: Option<OrtAssetSpec> = None;
 
@@ -276,7 +293,7 @@ fn extract_wheel(archive_path: &Path, directory: &Path, spec: &OrtAssetSpec) -> 
             .map_err(|error| format!("Could not flush {target_name}: {error}"))?;
         drop(out);
         #[cfg(unix)]
-        if target_name.contains(".so") {
+        if target_name.contains(".so") || target_name.ends_with(".dylib") {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o755));
         }
@@ -329,7 +346,19 @@ mod tests {
 
     #[test]
     fn installed_check_requires_matching_version_and_files() {
-        let spec = current_spec().expect("supported test platform");
+        const FALLBACK_SPEC: OrtAssetSpec = OrtAssetSpec {
+            url: "",
+            sha256: "",
+            main_lib: "libonnxruntime.dylib",
+            files: &[
+                (
+                    "onnxruntime/capi/libonnxruntime.dylib",
+                    "libonnxruntime.dylib",
+                ),
+                ("onnxruntime/LICENSE", "LICENSE"),
+            ],
+        };
+        let spec = CURRENT_SPEC.as_ref().unwrap_or(&FALLBACK_SPEC);
         let dir = tempfile::tempdir().unwrap();
         assert!(!is_installed(dir.path(), spec));
 
@@ -340,5 +369,30 @@ mod tests {
             std::fs::write(dir.path().join(name), b"stub").unwrap();
         }
         assert!(is_installed(dir.path(), spec));
+    }
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[tokio::test]
+    #[ignore = "downloads pinned ONNX Runtime wheel and initializes ort environment"]
+    async fn real_ort_runtime_installs_and_initializes() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let previous = RUNTIME_DIR.read().expect("ORT runtime dir lock").clone();
+        set_runtime_dir(dir.path().to_path_buf());
+        let sources = crate::downloads::DownloadSources::default();
+        let dylib_path = ensure_installed(&sources).await.unwrap();
+        assert!(dylib_path.is_file());
+        assert_eq!(
+            std::fs::metadata(&dylib_path).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+        let env = ort::init_from(&dylib_path)
+            .unwrap()
+            .with_name("vrcs-ort-smoke")
+            .build()
+            .unwrap();
+        drop(env);
+        *RUNTIME_DIR.write().expect("ORT runtime dir lock") = previous;
     }
 }

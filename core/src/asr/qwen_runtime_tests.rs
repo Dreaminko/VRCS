@@ -2,7 +2,7 @@ use std::path::Path;
 
 use super::{QwenRuntime, launch_args, probe_ready};
 
-#[cfg(not(feature = "vulkan"))]
+#[cfg(not(any(feature = "vulkan", all(target_os = "macos", target_arch = "aarch64"))))]
 #[tokio::test]
 async fn managed_qwen_explicit_gpu_is_rejected_without_the_vulkan_feature() {
     let runtime = QwenRuntime::new(std::path::PathBuf::new());
@@ -38,13 +38,14 @@ fn managed_qwen_gpu_arguments_respect_the_vulkan_feature() {
     .iter()
     .map(|argument| argument.to_string_lossy().into_owned())
     .collect::<Vec<_>>();
-    let layers = if cfg!(feature = "vulkan") { "all" } else { "0" };
+    let gpu_supported = crate::platform_capabilities::qwen_vulkan_supported();
+    let layers = if gpu_supported { "all" } else { "0" };
     assert!(
         arguments
             .windows(2)
             .any(|pair| pair == ["--gpu-layers", layers])
     );
-    if cfg!(feature = "vulkan") {
+    if gpu_supported {
         assert!(
             arguments
                 .windows(2)
@@ -63,7 +64,7 @@ fn managed_qwen_gpu_arguments_respect_the_vulkan_feature() {
     }
     assert_eq!(
         arguments.contains(&"--no-mmproj-offload".into()),
-        !cfg!(feature = "vulkan")
+        !gpu_supported
     );
 }
 

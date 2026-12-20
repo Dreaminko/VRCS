@@ -348,9 +348,12 @@ async fn cancelling_runtime_download_cleans_staging_and_releases_the_download_sl
     let root = tempfile::tempdir().unwrap();
     let manager = Arc::new(super::ModelManager::new(root.path().join("models")).unwrap());
     let runtime = Arc::new(super::QwenRuntime::new(root.path().join("runtimes/qwen")));
-    manager
-        .start_qwen_runtime_download(Arc::clone(&runtime))
-        .unwrap();
+    let start_result = manager.start_qwen_runtime_download(Arc::clone(&runtime));
+    if !crate::platform_capabilities::managed_inference_supported() {
+        assert!(start_result.is_err());
+        return;
+    }
+    start_result.unwrap();
     manager
         .start_qwen_runtime_download(Arc::clone(&runtime))
         .unwrap();
@@ -372,7 +375,12 @@ fn runtime_installation_reports_update_available_only_when_stale_version_exists(
     let root = tempfile::tempdir().unwrap();
     let manager = super::ModelManager::new(root.path().join("models")).unwrap();
     let runtime = super::QwenRuntime::new(root.path().join("runtimes/qwen"));
-    let asset = assets::current().unwrap();
+    let asset_result = assets::current();
+    if !crate::platform_capabilities::managed_inference_supported() {
+        assert!(asset_result.is_err());
+        return;
+    }
+    let asset = asset_result.unwrap();
     let parent = runtime.directory.parent().unwrap();
     std::fs::create_dir_all(parent).unwrap();
 
@@ -447,7 +455,13 @@ async fn real_qwen_runtime_download_installs_and_launches() {
             std::fs::metadata(&executable).unwrap().permissions().mode() & 0o777,
             0o755
         );
-        assert!(std::fs::read_link(executable.parent().unwrap().join("libllama.so")).is_ok());
+        if cfg!(target_os = "macos") {
+            assert!(
+                std::fs::read_link(executable.parent().unwrap().join("libllama.dylib")).is_ok()
+            );
+        } else {
+            assert!(std::fs::read_link(executable.parent().unwrap().join("libllama.so")).is_ok());
+        }
     }
     let output = crate::llm::llama_server::runtime_command(&executable)
         .arg("--list-devices")
@@ -460,4 +474,103 @@ async fn real_qwen_runtime_download_installs_and_launches() {
         String::from_utf8_lossy(&output.stderr)
     );
     println!("{}", String::from_utf8_lossy(&output.stdout));
+}
+
+#[cfg(unix)]
+#[test]
+fn macos_tar_validates_macho_arm64_and_versioned_dylib_symlinks() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("macos-runtime.tar.gz");
+    let mut macos_asset = assets::select("macos", "aarch64", "metal").unwrap().clone();
+    macos_asset.licenses.clear();
+    let tar_root = macos_asset.archive_root.as_deref().unwrap();
+
+    let mut arm64_macho = Vec::new();
+    arm64_macho.extend_from_slice(&0xfeed_facf_u32.to_le_bytes());
+    arm64_macho.extend_from_slice(&0x0100_000c_u32.to_le_bytes());
+    arm64_macho.extend_from_slice(&[0u8; 16]);
+
+    let mut x64_macho = arm64_macho.clone();
+    x64_macho[4..8].copy_from_slice(&0x0100_0007_u32.to_le_bytes());
+
+    let bad_stage = root.path().join("bad-arch");
+    std::fs::create_dir(&bad_stage).unwrap();
+    let bad_name = format!("{tar_root}/llama-server");
+    tar_archive(
+        &source,
+        &[(
+            bad_name.as_str(),
+            tar::EntryType::Regular,
+            "",
+            &x64_macho,
+            None,
+        )],
+    );
+    assert!(extract::extract_archive(&source, &bad_stage, &macos_asset).is_err());
+    assert!(!bad_stage.join("version.txt").exists());
+
+    let mut entries: Vec<(String, tar::EntryType, String, Vec<u8>)> = vec![
+        (
+            format!("{tar_root}/llama-server"),
+            tar::EntryType::Regular,
+            String::new(),
+            arm64_macho.clone(),
+        ),
+        (
+            format!("{tar_root}/LICENSE"),
+            tar::EntryType::Regular,
+            String::new(),
+            b"MIT".to_vec(),
+        ),
+        (
+            format!("{tar_root}/libllama-server-impl.dylib"),
+            tar::EntryType::Regular,
+            String::new(),
+            arm64_macho.clone(),
+        ),
+    ];
+    for (stem, version) in [
+        ("libllama", "1.1.0"),
+        ("libllama-common", "1.1.0"),
+        ("libmtmd", "1.1.0"),
+        ("libggml", "1.1.1"),
+        ("libggml-base", "1.1.1"),
+        ("libggml-cpu", "1.1.1"),
+        ("libggml-metal", "1.1.1"),
+        ("libggml-blas", "1.1.1"),
+    ] {
+        let concrete = format!("{stem}.{version}.dylib");
+        let soname = format!("{stem}.1.dylib");
+        let unversioned = format!("{stem}.dylib");
+        entries.push((
+            format!("{tar_root}/{concrete}"),
+            tar::EntryType::Regular,
+            String::new(),
+            arm64_macho.clone(),
+        ));
+        entries.push((
+            format!("{tar_root}/{soname}"),
+            tar::EntryType::Symlink,
+            concrete,
+            Vec::new(),
+        ));
+        entries.push((
+            format!("{tar_root}/{unversioned}"),
+            tar::EntryType::Symlink,
+            soname,
+            Vec::new(),
+        ));
+    }
+    let borrowed: Vec<TarEntry<'_>> = entries
+        .iter()
+        .map(|(n, kind, target, bytes)| {
+            (n.as_str(), *kind, target.as_str(), bytes.as_slice(), None)
+        })
+        .collect();
+    tar_archive(&source, &borrowed);
+
+    let ok_stage = root.path().join("ok");
+    std::fs::create_dir(&ok_stage).unwrap();
+    extract::extract_archive(&source, &ok_stage, &macos_asset).unwrap();
+    assert!(extract::installed(&ok_stage, &macos_asset));
 }

@@ -167,6 +167,32 @@ fn is_versioned_runtime_so(name: &str) -> bool {
             .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+fn is_versioned_runtime_dylib(name: &str) -> bool {
+    const STEMS: &[&str] = &[
+        "libllama",
+        "libllama-common",
+        "libmtmd",
+        "libggml",
+        "libggml-base",
+        "libllama-server-impl",
+        "libggml-cpu",
+        "libggml-metal",
+        "libggml-blas",
+        "libggml-rpc",
+    ];
+    let Some(prefix) = name.strip_suffix(".dylib") else {
+        return false;
+    };
+    let Some((stem, version)) = prefix.split_once('.') else {
+        return false;
+    };
+    STEMS.contains(&stem)
+        && !version.is_empty()
+        && version
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
 pub(in crate::asr) fn select(
     os: &str,
     arch: &str,
@@ -186,7 +212,9 @@ pub(in crate::asr) fn current() -> Result<&'static RuntimeAsset, String> {
     select(
         std::env::consts::OS,
         std::env::consts::ARCH,
-        if cfg!(windows) || cfg!(feature = "vulkan") {
+        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            "metal"
+        } else if cfg!(windows) || cfg!(feature = "vulkan") {
             "vulkan"
         } else {
             "cpu"
@@ -216,6 +244,8 @@ impl RuntimeAsset {
         }
         if self.os == "windows" {
             (name.starts_with("ggml-cpu-") && name.ends_with(".dll")) || name == "ggml-rpc.dll"
+        } else if self.os == "macos" {
+            is_versioned_runtime_dylib(name) || name == "libggml-rpc.dylib"
         } else {
             if is_versioned_runtime_so(name) {
                 return true;

@@ -1,12 +1,104 @@
 //! Shared supervision for managed local llama-server processes.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use serde::Deserialize;
 use tokio::process::{Child, Command};
+
+#[cfg(target_os = "macos")]
+struct OrphanWatchdog {
+    child: std::process::Child,
+    stdin: Option<std::process::ChildStdin>,
+}
+
+#[cfg(target_os = "macos")]
+static ORPHAN_GUARDS: OnceLock<Mutex<HashMap<u32, OrphanWatchdog>>> = OnceLock::new();
+
+#[cfg(target_os = "macos")]
+fn orphan_guards() -> &'static Mutex<HashMap<u32, OrphanWatchdog>> {
+    ORPHAN_GUARDS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[cfg(target_os = "macos")]
+fn cleanup_watchdog(mut guard: OrphanWatchdog) {
+    if let Some(mut stdin) = guard.stdin.take() {
+        use std::io::Write;
+        let _ = stdin.write_all(b"done\n");
+        let _ = stdin.flush();
+    }
+    let _ = guard.child.wait();
+}
+
+pub(crate) fn arm_orphan_guard(child: &Child) {
+    #[cfg(target_os = "macos")]
+    {
+        let Some(target_pid) = child.id() else {
+            return;
+        };
+        let mut command = std::process::Command::new("/bin/sh");
+        command
+            .args([
+                "-c",
+                "IFS= read -r msg; [ \"$msg\" = \"done\" ] && exit 0; kill -TERM \"$1\" 2>/dev/null || exit 0; sleep 1; kill -KILL \"$1\" 2>/dev/null || true",
+                "_",
+                &target_pid.to_string(),
+            ])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        let Ok(mut watchdog) = command.spawn() else {
+            return;
+        };
+        let stdin = watchdog.stdin.take();
+
+        let mut stale = Vec::new();
+        {
+            let mut map = orphan_guards().lock().expect("orphan guard lock");
+            let dead_pids: Vec<u32> = map
+                .keys()
+                .copied()
+                .filter(|&pid| i32::try_from(pid).is_ok_and(|p| unsafe { libc::kill(p, 0) != 0 }))
+                .collect();
+            for pid in dead_pids {
+                if let Some(old) = map.remove(&pid) {
+                    stale.push(old);
+                }
+            }
+            if let Some(prev) = map.insert(
+                target_pid,
+                OrphanWatchdog {
+                    child: watchdog,
+                    stdin,
+                },
+            ) {
+                stale.push(prev);
+            }
+        }
+        for old in stale {
+            cleanup_watchdog(old);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = child;
+}
+
+pub(crate) fn disarm_orphan_guard(pid: u32) {
+    #[cfg(target_os = "macos")]
+    {
+        let removed = orphan_guards()
+            .lock()
+            .expect("orphan guard lock")
+            .remove(&pid);
+        if let Some(watchdog) = removed {
+            cleanup_watchdog(watchdog);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = pid;
+}
 
 pub(crate) fn runtime_command(executable: &Path) -> Command {
     let mut command = Command::new(executable);
@@ -32,6 +124,16 @@ pub(crate) fn runtime_command(executable: &Path) -> Command {
                 if libc::getppid() != parent_pid {
                     libc::_exit(1);
                 }
+                let _ = libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+                Ok(())
+            });
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // Lower CPU scheduling priority on the child llama-server before exec.
+        unsafe {
+            command.pre_exec(|| {
                 let _ = libc::setpriority(libc::PRIO_PROCESS, 0, 10);
                 Ok(())
             });
@@ -124,29 +226,42 @@ pub(crate) async fn probe_ready(
 
 /// Stop a managed child gracefully first on Unix, then escalate to SIGKILL on timeout.
 pub(crate) async fn stop_child(child: &mut Option<Child>, label: &str) -> Result<(), String> {
-    if let Some(mut child) = child.take()
-        && child
+    if let Some(mut child) = child.take() {
+        let tracked_pid = child.id();
+        if child
             .try_wait()
             .map_err(|error| error.to_string())?
             .is_none()
-    {
-        #[cfg(unix)]
         {
-            if let Some(pid) = child.id()
-                && let Ok(pid) = libc::pid_t::try_from(pid)
+            #[cfg(unix)]
             {
-                unsafe { libc::kill(pid, libc::SIGTERM) };
+                if let Some(pid) = tracked_pid
+                    && let Ok(pid) = libc::pid_t::try_from(pid)
+                {
+                    unsafe { libc::kill(pid, libc::SIGTERM) };
+                }
+                let exited =
+                    tokio::time::timeout(std::time::Duration::from_millis(1500), child.wait())
+                        .await;
+                if matches!(exited, Ok(Ok(_))) {
+                    if let Some(pid) = tracked_pid {
+                        disarm_orphan_guard(pid);
+                    }
+                    return Ok(());
+                }
             }
-            let exited =
-                tokio::time::timeout(std::time::Duration::from_millis(1500), child.wait()).await;
-            if matches!(exited, Ok(Ok(_))) {
-                return Ok(());
+            let res = child
+                .kill()
+                .await
+                .map_err(|error| format!("Could not stop {label} runtime: {error}"));
+            if let Some(pid) = tracked_pid {
+                disarm_orphan_guard(pid);
             }
+            return res;
         }
-        child
-            .kill()
-            .await
-            .map_err(|error| format!("Could not stop {label} runtime: {error}"))?;
+        if let Some(pid) = tracked_pid {
+            disarm_orphan_guard(pid);
+        }
     }
     Ok(())
 }
@@ -157,7 +272,7 @@ pub(crate) fn append_gpu_args(
     gpu_layers: i32,
     has_mmproj: bool,
 ) {
-    if !cfg!(feature = "vulkan") || gpu_layers == 0 {
+    if !crate::platform_capabilities::qwen_vulkan_supported() || gpu_layers == 0 {
         args.extend([
             "--device".into(),
             "none".into(),
@@ -225,5 +340,42 @@ pub(crate) fn with_diagnostics(error: String, tail: &Mutex<VecDeque<String>>) ->
         error
     } else {
         format!("{error}\n{lines}")
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod macos_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn orphan_guard_disarms_cleanly_and_terminates_child_when_parent_pipe_closes() {
+        let child = Command::new("/bin/sleep")
+            .arg("30")
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let pid = child.id().unwrap();
+        arm_orphan_guard(&child);
+        assert!(orphan_guards().lock().unwrap().contains_key(&pid));
+        let mut slot = Some(child);
+        stop_child(&mut slot, "test-clean-stop").await.unwrap();
+        assert!(!orphan_guards().lock().unwrap().contains_key(&pid));
+
+        let mut victim = Command::new("/bin/sleep")
+            .arg("30")
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let victim_pid = victim.id().unwrap();
+        arm_orphan_guard(&victim);
+        let mut watchdog = orphan_guards().lock().unwrap().remove(&victim_pid).unwrap();
+        // Drop stdin without writing "done\n" to simulate parent SIGKILL / crash.
+        drop(watchdog.stdin.take());
+        let status = tokio::time::timeout(std::time::Duration::from_secs(3), victim.wait())
+            .await
+            .expect("watchdog should terminate orphaned child promptly")
+            .unwrap();
+        assert!(!status.success());
+        let _ = watchdog.child.wait();
     }
 }
