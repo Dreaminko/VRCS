@@ -1,6 +1,6 @@
 //! Core Audio hardware device enumeration, UID resolution, and process object lookup.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ptr;
 
 use super::super::{AudioError, CaptureSource};
@@ -270,7 +270,10 @@ pub(super) fn translate_pid_to_process_object(pid: u32) -> Option<AudioObjectID>
     }
 }
 
-fn ancestor_pids(pid: u32, max_hops: usize) -> Vec<u32> {
+fn ancestor_pids_with<F>(pid: u32, max_hops: usize, mut parent_pid: F) -> Vec<u32>
+where
+    F: FnMut(u32) -> Option<u32>,
+{
     let mut chain = Vec::with_capacity(max_hops + 1);
     let mut current = pid;
     for _ in 0..=max_hops {
@@ -278,7 +281,7 @@ fn ancestor_pids(pid: u32, max_hops: usize) -> Vec<u32> {
         if current <= 1 {
             break;
         }
-        let Some(parent) = crate::vrchat_process::parent_pid(current) else {
+        let Some(parent) = parent_pid(current) else {
             break;
         };
         if parent == current || chain.contains(&parent) {
@@ -310,57 +313,196 @@ fn is_wine_or_obelisk_audio_host(pid: u32) -> bool {
             .any(|arg| is_emulated_token(&arg.to_ascii_lowercase()))
 }
 
-/// Find Core Audio process objects belonging to VRChat or its Wine/fexdarwin/Obelisk tree.
-pub(super) fn find_matching_audio_process_objects(target_pid: u32) -> Vec<AudioObjectID> {
-    let self_pid = std::process::id();
-    let address = property_address(
-        kAudioHardwarePropertyProcessObjectList,
-        kAudioObjectPropertyScopeGlobal,
-    );
-    let Ok(process_objects) = get_property_vec::<AudioObjectID>(kAudioObjectSystemObject, &address)
-    else {
-        return Vec::new();
-    };
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct MatchingAudioProcesses {
+    /// All process objects matching `target_pid` or its Wine/fexdarwin/Obelisk launch subtree,
+    /// regardless of current running-output state. Used to register
+    /// `kAudioProcessPropertyIsRunningOutput` listeners.
+    pub candidate_objects: Vec<AudioObjectID>,
+    /// Matching process objects that are currently outputting audio (or are the target PID itself)
+    /// and should be included in the active process tap.
+    pub active_objects: Vec<AudioObjectID>,
+}
 
-    let target_ancestors = ancestor_pids(target_pid, 4);
-    let mut matched = BTreeSet::new();
-    let pid_addr = property_address(kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal);
-    let running_out_addr = property_address(
-        kAudioProcessPropertyIsRunningOutput,
-        kAudioObjectPropertyScopeGlobal,
-    );
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PidClassification {
+    is_target_or_descendant: bool,
+    shares_launch_subtree: bool,
+}
 
-    for obj_id in process_objects {
-        let Ok(candidate_pid_raw) = get_property_value::<i32>(obj_id, &pid_addr) else {
-            continue;
-        };
-        let Ok(candidate_pid) = u32::try_from(candidate_pid_raw) else {
-            continue;
-        };
-        if candidate_pid == 0 || candidate_pid == self_pid {
-            continue;
+impl PidClassification {
+    fn matches(self) -> bool {
+        self.is_target_or_descendant || self.shares_launch_subtree
+    }
+}
+
+pub(super) trait ProcessInspector {
+    fn created_timestamp(&self, pid: u32) -> Option<u64>;
+    fn parent_pid(&self, pid: u32) -> Option<u32>;
+    fn is_wine_or_obelisk_audio_host(&self, pid: u32) -> bool;
+}
+
+struct OsProcessInspector;
+
+impl ProcessInspector for OsProcessInspector {
+    fn created_timestamp(&self, pid: u32) -> Option<u64> {
+        crate::vrchat_process::identity(pid)
+            .ok()
+            .map(|id| id.created)
+    }
+
+    fn parent_pid(&self, pid: u32) -> Option<u32> {
+        crate::vrchat_process::parent_pid(pid)
+    }
+
+    fn is_wine_or_obelisk_audio_host(&self, pid: u32) -> bool {
+        is_wine_or_obelisk_audio_host(pid)
+    }
+}
+
+/// Per-session PID classification cache keyed by `(pid, created_timestamp)`.
+///
+/// Caches ancestor-tree matching and Wine/Obelisk host classification so that
+/// `proc_pidinfo`, `proc_pidpath`, and `sysctl` `KERN_PROCARGS2` execute at most
+/// once per unique process instance, and evicts entries for PIDs that leave
+/// `kAudioHardwarePropertyProcessObjectList`.
+pub(super) struct ProcessMatchCache {
+    target_pid: u32,
+    target_ancestors: Vec<u32>,
+    entries: HashMap<(u32, u64), PidClassification>,
+}
+
+impl ProcessMatchCache {
+    pub(super) fn new(target_pid: u32) -> Self {
+        Self::with_inspector(target_pid, &OsProcessInspector)
+    }
+
+    fn with_inspector(target_pid: u32, inspector: &impl ProcessInspector) -> Self {
+        let target_ancestors = ancestor_pids_with(target_pid, 4, |pid| inspector.parent_pid(pid));
+        Self {
+            target_pid,
+            target_ancestors,
+            entries: HashMap::new(),
         }
-        let candidate_ancestors = ancestor_pids(candidate_pid, 8);
-        let is_target_or_descendant = candidate_ancestors.contains(&target_pid);
-        let shares_launch_subtree = !is_target_or_descendant
-            && candidate_ancestors.iter().take(5).any(|&anc| {
-                anc > 1
-                    && target_ancestors.contains(&anc)
-                    && is_wine_or_obelisk_audio_host(candidate_pid)
-            });
+    }
 
-        if is_target_or_descendant || shares_launch_subtree {
-            let running_out = get_property_value::<u32>(obj_id, &running_out_addr).unwrap_or(1);
-            if running_out != 0 || candidate_pid == target_pid {
-                matched.insert(obj_id);
+    fn classify_pid(
+        &mut self,
+        candidate_pid: u32,
+        created: u64,
+        inspector: &impl ProcessInspector,
+    ) -> PidClassification {
+        let key = (candidate_pid, created);
+        if let Some(&cached) = self.entries.get(&key) {
+            return cached;
+        }
+        let classification = if candidate_pid == self.target_pid {
+            PidClassification {
+                is_target_or_descendant: true,
+                shares_launch_subtree: false,
+            }
+        } else {
+            let candidate_ancestors =
+                ancestor_pids_with(candidate_pid, 8, |pid| inspector.parent_pid(pid));
+            let is_target_or_descendant = candidate_ancestors.contains(&self.target_pid);
+            let shares_ancestor = !is_target_or_descendant
+                && candidate_ancestors
+                    .iter()
+                    .take(5)
+                    .any(|&anc| anc > 1 && self.target_ancestors.contains(&anc));
+            let shares_launch_subtree =
+                shares_ancestor && inspector.is_wine_or_obelisk_audio_host(candidate_pid);
+            PidClassification {
+                is_target_or_descendant,
+                shares_launch_subtree,
+            }
+        };
+        self.entries.insert(key, classification);
+        classification
+    }
+
+    fn evaluate_candidates<F>(
+        &mut self,
+        candidates: &[(AudioObjectID, u32)],
+        self_pid: u32,
+        direct_target_obj: Option<AudioObjectID>,
+        inspector: &impl ProcessInspector,
+        mut is_running_output: F,
+    ) -> MatchingAudioProcesses
+    where
+        F: FnMut(AudioObjectID) -> bool,
+    {
+        let mut candidate_objects = BTreeSet::new();
+        let mut active_objects = BTreeSet::new();
+        let mut seen_keys = HashSet::with_capacity(candidates.len());
+
+        for &(obj_id, candidate_pid) in candidates {
+            if candidate_pid == 0 || candidate_pid == self_pid {
+                continue;
+            }
+            let Some(created) = inspector.created_timestamp(candidate_pid) else {
+                continue;
+            };
+            seen_keys.insert((candidate_pid, created));
+            let classification = self.classify_pid(candidate_pid, created, inspector);
+            if classification.matches() {
+                candidate_objects.insert(obj_id);
+                if candidate_pid == self.target_pid || is_running_output(obj_id) {
+                    active_objects.insert(obj_id);
+                }
             }
         }
+
+        // Evict entries for PIDs that disappeared from kAudioHardwarePropertyProcessObjectList
+        // or were reused with a new creation timestamp.
+        self.entries.retain(|key, _| seen_keys.contains(key));
+
+        if let Some(direct) = direct_target_obj {
+            candidate_objects.insert(direct);
+            active_objects.insert(direct);
+        }
+
+        MatchingAudioProcesses {
+            candidate_objects: candidate_objects.into_iter().collect(),
+            active_objects: active_objects.into_iter().collect(),
+        }
     }
 
-    if let Some(direct) = translate_pid_to_process_object(target_pid) {
-        matched.insert(direct);
+    /// Find Core Audio process objects belonging to VRChat or its Wine/fexdarwin/Obelisk tree.
+    pub(super) fn find_matching_audio_process_objects(&mut self) -> MatchingAudioProcesses {
+        let self_pid = std::process::id();
+        let address = property_address(
+            kAudioHardwarePropertyProcessObjectList,
+            kAudioObjectPropertyScopeGlobal,
+        );
+        let Ok(process_objects) =
+            get_property_vec::<AudioObjectID>(kAudioObjectSystemObject, &address)
+        else {
+            return MatchingAudioProcesses::default();
+        };
+
+        let pid_addr = property_address(kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal);
+        let running_out_addr = property_address(
+            kAudioProcessPropertyIsRunningOutput,
+            kAudioObjectPropertyScopeGlobal,
+        );
+
+        let mut candidates = Vec::with_capacity(process_objects.len());
+        for obj_id in process_objects {
+            let Ok(candidate_pid_raw) = get_property_value::<i32>(obj_id, &pid_addr) else {
+                continue;
+            };
+            let Ok(candidate_pid) = u32::try_from(candidate_pid_raw) else {
+                continue;
+            };
+            candidates.push((obj_id, candidate_pid));
+        }
+
+        let direct = translate_pid_to_process_object(self.target_pid);
+        self.evaluate_candidates(&candidates, self_pid, direct, &OsProcessInspector, |obj| {
+            get_property_value::<u32>(obj, &running_out_addr).unwrap_or(1) != 0
+        })
     }
-    matched.into_iter().collect()
 }
 
 pub(crate) fn source_matches_key(key: &str, source: CaptureSource) -> bool {
@@ -371,4 +513,176 @@ pub(crate) fn source_matches_key(key: &str, source: CaptureSource) -> bool {
             CaptureSource::Microphone
         ) | (Some((DeviceDirection::Render, _)), CaptureSource::Speaker)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct MockProcess {
+        created: u64,
+        parent: Option<u32>,
+        is_wine_host: bool,
+    }
+
+    struct MockInspector {
+        processes: RefCell<HashMap<u32, MockProcess>>,
+        parent_queries: RefCell<HashMap<u32, usize>>,
+        host_queries: RefCell<HashMap<u32, usize>>,
+    }
+
+    impl MockInspector {
+        fn new() -> Self {
+            Self {
+                processes: RefCell::new(HashMap::new()),
+                parent_queries: RefCell::new(HashMap::new()),
+                host_queries: RefCell::new(HashMap::new()),
+            }
+        }
+
+        fn insert(&self, pid: u32, created: u64, parent: Option<u32>, is_wine_host: bool) {
+            self.processes.borrow_mut().insert(
+                pid,
+                MockProcess {
+                    created,
+                    parent,
+                    is_wine_host,
+                },
+            );
+        }
+
+        fn parent_query_count(&self, pid: u32) -> usize {
+            *self.parent_queries.borrow().get(&pid).unwrap_or(&0)
+        }
+
+        fn host_query_count(&self, pid: u32) -> usize {
+            *self.host_queries.borrow().get(&pid).unwrap_or(&0)
+        }
+    }
+
+    impl ProcessInspector for MockInspector {
+        fn created_timestamp(&self, pid: u32) -> Option<u64> {
+            self.processes.borrow().get(&pid).map(|p| p.created)
+        }
+
+        fn parent_pid(&self, pid: u32) -> Option<u32> {
+            *self.parent_queries.borrow_mut().entry(pid).or_insert(0) += 1;
+            self.processes.borrow().get(&pid).and_then(|p| p.parent)
+        }
+
+        fn is_wine_or_obelisk_audio_host(&self, pid: u32) -> bool {
+            *self.host_queries.borrow_mut().entry(pid).or_insert(0) += 1;
+            self.processes
+                .borrow()
+                .get(&pid)
+                .is_some_and(|p| p.is_wine_host)
+        }
+    }
+
+    #[test]
+    fn pid_cache_avoids_repeated_ancestor_walks_and_host_queries() {
+        let inspector = MockInspector::new();
+        // Launcher (10) -> Wine root (20) -> VRChat target (100)
+        //                                 -> Wine audio host (200)
+        // Unrelated app (300) under PID 1
+        inspector.insert(10, 1000, Some(1), false);
+        inspector.insert(20, 1001, Some(10), false);
+        inspector.insert(100, 1002, Some(20), true);
+        inspector.insert(200, 1003, Some(20), true);
+        inspector.insert(300, 1004, Some(1), false);
+
+        let mut cache = ProcessMatchCache::with_inspector(100, &inspector);
+        let candidates = [(1001, 200), (1002, 300)];
+
+        let first = cache.evaluate_candidates(&candidates, 999, None, &inspector, |_| true);
+        assert_eq!(first.candidate_objects, vec![1001]);
+        assert_eq!(first.active_objects, vec![1001]);
+        assert_eq!(inspector.parent_query_count(200), 1);
+        assert_eq!(inspector.host_query_count(200), 1);
+        assert_eq!(inspector.parent_query_count(300), 1);
+        assert_eq!(inspector.host_query_count(300), 0);
+
+        // Re-evaluating the same process list must hit the cache with zero extra walks or host queries.
+        let second = cache.evaluate_candidates(&candidates, 999, None, &inspector, |_| true);
+        assert_eq!(second, first);
+        assert_eq!(inspector.parent_query_count(200), 1);
+        assert_eq!(inspector.host_query_count(200), 1);
+        assert_eq!(inspector.parent_query_count(300), 1);
+        assert_eq!(inspector.host_query_count(300), 0);
+    }
+
+    #[test]
+    fn pid_cache_invalidates_on_created_timestamp_change_and_evicts_departed_pids() {
+        let inspector = MockInspector::new();
+        inspector.insert(20, 1000, Some(1), false);
+        inspector.insert(100, 1001, Some(20), true);
+        inspector.insert(200, 1002, Some(20), true);
+        inspector.insert(300, 1003, Some(1), false);
+
+        let mut cache = ProcessMatchCache::with_inspector(100, &inspector);
+        let first =
+            cache.evaluate_candidates(&[(1001, 200), (1002, 300)], 999, None, &inspector, |_| true);
+        assert_eq!(first.active_objects, vec![1001]);
+        assert_eq!(cache.entries.len(), 2);
+
+        // PID 300 disappears -> must be evicted.
+        let second = cache.evaluate_candidates(&[(1001, 200)], 999, None, &inspector, |_| true);
+        assert_eq!(second.active_objects, vec![1001]);
+        assert_eq!(cache.entries.len(), 1);
+        assert!(cache.entries.contains_key(&(200, 1002)));
+
+        // PID 200 is reused by a different, non-Wine process with a new creation timestamp.
+        inspector.insert(200, 9999, Some(20), false);
+        let third = cache.evaluate_candidates(&[(1001, 200)], 999, None, &inspector, |_| true);
+        assert!(third.candidate_objects.is_empty());
+        assert!(third.active_objects.is_empty());
+        assert_eq!(inspector.host_query_count(200), 2);
+        assert_eq!(cache.entries.len(), 1);
+        assert!(cache.entries.contains_key(&(200, 9999)));
+        assert!(!cache.entries.contains_key(&(200, 1002)));
+    }
+
+    #[test]
+    fn wine_host_check_runs_at_most_once_per_candidate_with_multiple_shared_ancestors() {
+        let inspector = MockInspector::new();
+        // Both target (100) and candidate (200) share 3 ancestors: 30 -> 20 -> 10.
+        inspector.insert(10, 100, Some(1), false);
+        inspector.insert(20, 101, Some(10), false);
+        inspector.insert(30, 102, Some(20), false);
+        inspector.insert(100, 103, Some(30), true);
+        inspector.insert(200, 104, Some(30), false);
+
+        let mut cache = ProcessMatchCache::with_inspector(100, &inspector);
+        let result = cache.evaluate_candidates(&[(1001, 200)], 999, None, &inspector, |_| true);
+        assert!(result.candidate_objects.is_empty());
+        assert_eq!(
+            inspector.host_query_count(200),
+            1,
+            "is_wine_or_obelisk_audio_host must be evaluated at most once per candidate PID"
+        );
+    }
+
+    #[test]
+    fn candidate_objects_include_silent_matching_processes_for_running_output_listeners() {
+        let inspector = MockInspector::new();
+        inspector.insert(20, 1000, Some(1), false);
+        inspector.insert(100, 1001, Some(20), true);
+        inspector.insert(200, 1002, Some(20), true);
+
+        let mut cache = ProcessMatchCache::with_inspector(100, &inspector);
+        // Wine audio host (obj 1001) exists but is not currently outputting audio.
+        let silent = cache.evaluate_candidates(&[(1001, 200)], 999, None, &inspector, |_| false);
+        assert_eq!(silent.candidate_objects, vec![1001]);
+        assert!(silent.active_objects.is_empty());
+
+        // When it starts outputting audio, active_objects includes it without re-walking ancestors.
+        let running = cache.evaluate_candidates(&[(1001, 200)], 999, None, &inspector, |_| true);
+        assert_eq!(running.candidate_objects, vec![1001]);
+        assert_eq!(running.active_objects, vec![1001]);
+        assert_eq!(inspector.parent_query_count(200), 1);
+        assert_eq!(inspector.host_query_count(200), 1);
+    }
 }
