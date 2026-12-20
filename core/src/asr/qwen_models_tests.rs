@@ -280,3 +280,49 @@ async fn qwen_download_reuses_verified_files_after_a_failed_companion_download()
     assert_eq!(main_hits.load(Ordering::SeqCst), 1);
     server.abort();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn qwen_download_and_activation_succeed_on_small_runtime_with_concurrent_tasks() {
+    use axum::{Router, routing::get};
+
+    let app = Router::new()
+        .route("/main.gguf", get(|| async { b"abc".to_vec() }))
+        .route("/mmproj.gguf", get(|| async { b"abc".to_vec() }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let root = tempfile::tempdir().unwrap();
+    let client = crate::http_client();
+    let (_cancel_sender, cancel) = tokio::sync::watch::channel(false);
+    let url = format!("http://{address}");
+
+    let concurrent = tokio::spawn(async {
+        let mut ticks = 0usize;
+        for _ in 0..8 {
+            tokio::task::yield_now().await;
+            ticks += 1;
+        }
+        ticks
+    });
+
+    download_into_staging(
+        root.path(),
+        FIXTURE,
+        &url,
+        &client,
+        &crate::downloads::DownloadSources::new(crate::config::ModelDownloadSource::Official),
+        cancel,
+        |_, _| {},
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(concurrent.await.unwrap(), 8);
+    assert!(is_installed(root.path(), FIXTURE, false).unwrap());
+    assert!(!staging_dir(root.path(), FIXTURE).exists());
+    for file in FIXTURE.files {
+        let asset = package_dir(root.path(), FIXTURE).join(file.name);
+        assert!(super::verification::verification_path(&asset).is_file());
+    }
+    server.abort();
+}
