@@ -14,6 +14,7 @@ export const releaseTargets = [
     { os: "linux", arch, channel: "rpm", suffix: `linux-${arch}.rpm`, targets: [] },
     { os: "linux", arch, channel: "appimage", suffix: `linux-${arch}.AppImage`, targets: [`linux-${arch}-standard`] },
   ]),
+  { os: "macos", arch: "aarch64", channel: "dmg", suffix: "macos-arm64.dmg", targets: [] },
 ];
 const digest = (data) => createHash("sha256").update(data).digest("hex");
 function requireVersion(version) {
@@ -65,6 +66,38 @@ function elfArchitecture(data, arch) {
 }
 function elfArchitectureFile(filePath, arch) {
   elfArchitecture(readHead(filePath, 64), arch);
+}
+export function validateMachOArchitecture(data, arch) {
+  const expectedCpuType = { aarch64: 0x0100000c, x86_64: 0x01000007 }[arch];
+  if (!expectedCpuType || data.length < 8) {
+    throw new Error(`Mach-O architecture does not match ${arch}`);
+  }
+  const magicLE = data.readUInt32LE(0);
+  const magicBE = data.readUInt32BE(0);
+  if (magicLE === 0xfeedfacf) {
+    if (data.length >= 32 && data.readUInt32LE(4) === expectedCpuType) return;
+    throw new Error(`Mach-O architecture does not match ${arch}`);
+  }
+  if (magicBE === 0xfeedfacf) {
+    if (data.length >= 32 && data.readUInt32BE(4) === expectedCpuType) return;
+    throw new Error(`Mach-O architecture does not match ${arch}`);
+  }
+  if (magicBE === 0xcafebabe || magicBE === 0xcafebabf) {
+    const entrySize = magicBE === 0xcafebabf ? 32 : 20;
+    const count = data.readUInt32BE(4);
+    const tableEnd = 8 + count * entrySize;
+    if (count > 0 && tableEnd <= data.length) {
+      for (let index = 0; index < count; index += 1) {
+        const cpuType = data.readUInt32BE(8 + index * entrySize);
+        if (cpuType === expectedCpuType) return;
+      }
+    }
+    throw new Error(`Mach-O architecture does not match ${arch}`);
+  }
+  throw new Error(`Mach-O architecture does not match ${arch}`);
+}
+export function validateMachOArchitectureFile(filePath, arch) {
+  validateMachOArchitecture(readHead(filePath, 4096), arch);
 }
 function walk(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((item) => {
@@ -131,6 +164,17 @@ export function validatePackage(path, target, options = {}) {
       });
       validateExtractedLinuxTree(directory, target.arch, "Rpm");
     } finally { if (!options.extractTo) rmSync(directory, { recursive: true, force: true }); }
+  } else if (target.channel === "dmg") {
+    if (size < 512) throw new Error("Expected a valid Apple UDIF DMG package");
+    const trailer = readHead(packagePath, 512, size - 512);
+    if (
+      trailer.length !== 512
+      || trailer.toString("ascii", 0, 4) !== "koly"
+      || trailer.readUInt32BE(4) !== 4
+      || trailer.readUInt32BE(8) !== 512
+    ) {
+      throw new Error("Expected a valid Apple UDIF DMG package");
+    }
   } else {
     const dosHeader = readHead(packagePath, 64);
     if (dosHeader.length < 64 || dosHeader.toString("ascii", 0, 2) !== "MZ") throw new Error("Expected a PE installer");
@@ -302,7 +346,13 @@ export function aggregateRelease({
       const signature = readFileSync(`${path}.sig`, "utf8").trim();
       verifyUpdaterSignature(data, signature, publicKey);
       for (const name of target.targets) platforms[name] = { url: `https://github.com/${repository}/releases/download/${version}/${artifact}`, signature };
-    } else if (manifest.signature !== null) throw new Error("System packages (deb/rpm) must use package-manager updates");
+    } else if (manifest.signature !== null) {
+      throw new Error(
+        target.channel === "dmg"
+          ? "Unsigned macOS DMG packages must not carry an updater signature"
+          : "System packages (deb/rpm) must use package-manager updates",
+      );
+    }
     checksums.push({ artifact, hash });
   }
   checksums.sort((a, b) => (a.artifact < b.artifact ? -1 : a.artifact > b.artifact ? 1 : 0));

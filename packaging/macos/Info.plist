@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIconName</key>
+  <string>AppIcon</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>VRCS needs microphone access to transcribe your speech, generate live subtitles, and support voice questions in Visual Q&amp;A.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>VRCS needs system audio capture access to transcribe system output or VRChat audio into live subtitles.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>VRCS needs screen recording access to capture user-selected regions for Desktop OCR and Visual Q&amp;A.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>VRCS needs local network access to discover VRChat via OSCQuery (Bonjour/mDNS) for mute synchronization and local OSC communication.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_oscjson._tcp</string>
+  </array>
+</dict>
+</plist>

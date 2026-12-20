@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
-import { aggregateRelease, checkProjectVersion, publishAssetNames, releaseTargets, resolveReleaseNotes, stagePublishAssets, validatePackage, verifyUpdaterSignature, writeTargetManifest } from "./release-metadata.mjs";
+import { aggregateRelease, checkProjectVersion, publishAssetNames, releaseTargets, resolveReleaseNotes, stagePublishAssets, validateMachOArchitecture, validatePackage, verifyUpdaterSignature, writeTargetManifest } from "./release-metadata.mjs";
 import { extractChangelogSection, formatCommitChangelog } from "./changelog-utils.mjs";
 import { buildNightlyNotes } from "./nightly-release.mjs";
 
@@ -27,6 +27,29 @@ function elf(arch, appimage = false) {
   data.writeUInt16LE(arch === "x86_64" ? 62 : 183, 18);
   if (appimage) Buffer.from([65, 73, 2]).copy(data, 8);
   return data;
+}
+function machO64(arch) {
+  const data = Buffer.alloc(32);
+  data.writeUInt32LE(0xfeedfacf, 0);
+  data.writeUInt32LE(arch === "aarch64" ? 0x0100000c : 0x01000007, 4);
+  return data;
+}
+function machOFat(arches, is64 = false) {
+  const entrySize = is64 ? 32 : 20;
+  const data = Buffer.alloc(8 + arches.length * entrySize);
+  data.writeUInt32BE(is64 ? 0xcafebabf : 0xcafebabe, 0);
+  data.writeUInt32BE(arches.length, 4);
+  arches.forEach((arch, index) => {
+    data.writeUInt32BE(arch === "aarch64" ? 0x0100000c : 0x01000007, 8 + index * entrySize);
+  });
+  return data;
+}
+function dmgFixture() {
+  const trailer = Buffer.alloc(512);
+  trailer.write("koly", 0, "ascii");
+  trailer.writeUInt32BE(4, 4);
+  trailer.writeUInt32BE(512, 8);
+  return Buffer.concat([Buffer.from("VRCS DMG fixture"), trailer]);
 }
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "vrcs-metadata-"));
@@ -90,6 +113,7 @@ function packageFixture(root, target) {
   } else if (target.channel === "rpm") {
     buildRpmFixture(root, target.arch, artifact);
   } else if (target.channel === "appimage") writeFileSync(artifact, appimage(root, target.arch));
+  else if (target.channel === "dmg") writeFileSync(artifact, dmgFixture());
   else {
     const data = Buffer.alloc(128);
     data.write("MZ");
@@ -245,10 +269,41 @@ test("publishAssetNames lists only the installers, SHA256SUMS.txt, and latest.js
     `VRCS-${version}-linux-x86_64.deb`,
     `VRCS-${version}-linux-x86_64.rpm`,
     `VRCS-${version}-linux-x86_64.AppImage`,
+    `VRCS-${version}-macos-arm64.dmg`,
     "SHA256SUMS.txt",
     "latest.json",
   ]);
   assert.throws(() => publishAssetNames("not-a-version"), /Invalid release version/);
+});
+
+test("validateMachOArchitecture accepts matching 64-bit thin and universal binaries", () => {
+  assert.doesNotThrow(() => validateMachOArchitecture(machO64("aarch64"), "aarch64"));
+  assert.doesNotThrow(() => validateMachOArchitecture(machO64("x86_64"), "x86_64"));
+  assert.doesNotThrow(() => validateMachOArchitecture(machOFat(["x86_64", "aarch64"]), "aarch64"));
+  assert.doesNotThrow(() => validateMachOArchitecture(machOFat(["x86_64", "aarch64"], true), "aarch64"));
+
+  assert.throws(() => validateMachOArchitecture(machO64("x86_64"), "aarch64"), /Mach-O/);
+  assert.throws(() => validateMachOArchitecture(machOFat(["x86_64"]), "aarch64"), /Mach-O/);
+  assert.throws(() => validateMachOArchitecture(elf("aarch64"), "aarch64"), /Mach-O/);
+  assert.throws(() => validateMachOArchitecture(Buffer.alloc(4), "aarch64"), /Mach-O/);
+});
+
+test("validatePackage checks Apple UDIF DMG trailers and writes unsigned macOS manifests", (t) => {
+  const root = fixture(t);
+  const target = releaseTargets.find((item) => item.os === "macos" && item.channel === "dmg");
+  const artifact = packageFixture(root, target);
+  assert.doesNotThrow(() => validatePackage(artifact, target));
+  const manifest = JSON.parse(readFileSync(join(root, "macos-aarch64-dmg.manifest.json"), "utf8"));
+  assert.equal(manifest.artifact, `VRCS-${version}-macos-arm64.dmg`);
+  assert.equal(manifest.signature, null);
+
+  const truncated = join(root, "truncated.dmg");
+  writeFileSync(truncated, Buffer.alloc(128));
+  assert.throws(() => validatePackage(truncated, target), /UDIF DMG/);
+
+  const badMagic = join(root, "bad-magic.dmg");
+  writeFileSync(badMagic, Buffer.alloc(512));
+  assert.throws(() => validatePackage(badMagic, target), /UDIF DMG/);
 });
 
 test("stagePublishAssets isolates publishable files and rejects overlapping or incomplete directories", (t) => {

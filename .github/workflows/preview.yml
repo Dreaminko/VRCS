@@ -11,6 +11,7 @@ on:
           - all
           - windows
           - linux
+          - macos
 
 concurrency:
   group: preview-${{ github.ref }}
@@ -150,6 +151,45 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: VRCS-preview-linux-${{ matrix.arch }}-${{ github.sha }}
+          path: preview-artifacts/*
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macos (${{ matrix.arch }})
+    if: ${{ (inputs.platform || 'all') == 'all' || inputs.platform == 'macos' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.build
+      CARGO_BUILD_TARGET: ${{ matrix.arch }}-apple-darwin
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "26"
+          cache: npm
+      - name: Install pinned Rust toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-macos-${{ matrix.arch }}-v1
+          save-if: false
+          workspaces: . -> .build
+      - run: npm ci
+      - name: Build ad-hoc preview DMG and run self-test
+        run: node scripts/build-macos-release.mjs --preview
+      - uses: actions/upload-artifact@v7
+        with:
+          name: VRCS-preview-macos-arm64-${{ github.sha }}
           path: preview-artifacts/*
           if-no-files-found: error
           retention-days: 7

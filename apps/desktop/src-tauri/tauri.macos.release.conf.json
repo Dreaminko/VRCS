@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "app.vrcs.desktop",
+  "bundle": {
+    "active": true,
+    "category": "Utility",
+    "targets": ["app"],
+    "createUpdaterArtifacts": false,
+    "icon": ["icons/icon.icns"],
+    "resources": {
+      "../../../LICENSE": "LICENSE",
+      "../../../docs/THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../../../packaging/macos/Assets.car": "Assets.car"
+    },
+    "macOS": {
+      "minimumSystemVersion": "14.2",
+      "signingIdentity": null,
+      "hardenedRuntime": false,
+      "entitlements": "../../../packaging/macos/Entitlements.plist",
+      "infoPlist": "../../../packaging/macos/Info.plist"
+    }
+  }
+}

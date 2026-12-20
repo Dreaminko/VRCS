@@ -208,8 +208,54 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  macos:
+    name: macos (${{ matrix.arch }})
+    needs: [changes]
+    if: needs.changes.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.build
+      CARGO_BUILD_TARGET: ${{ matrix.arch }}-apple-darwin
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.target-sha }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "26"
+          cache: npm
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-macos-${{ matrix.arch }}-v1
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          workspaces: . -> .build
+      - run: npm ci
+      - run: npm run build:frontend
+      - name: Check Clippy and test workspace
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+      - name: Build and verify ad-hoc preview DMG
+        run: node scripts/build-macos-release.mjs --preview --skip-frontend-build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ci-macos-${{ matrix.arch }}-runtime-${{ github.sha }}
+          path: preview-artifacts/*.runtime.json
+          if-no-files-found: error
+          retention-days: 7
+
   gate:
-    needs: [changes, ci-scripts, frontend, rustfmt, rust, linux]
+    needs: [changes, ci-scripts, frontend, rustfmt, rust, linux, macos]
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -220,7 +266,7 @@ jobs:
               needs.ci-scripts.result != 'success' ||
               contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||
               (needs.changes.outputs.rust == 'true' &&
-                (needs.rustfmt.result != 'success' || needs.rust.result != 'success' || needs.linux.result != 'success')) ||
+                (needs.rustfmt.result != 'success' || needs.rust.result != 'success' || needs.linux.result != 'success' || needs.macos.result != 'success')) ||
               (((github.event_name == 'push' && needs.changes.outputs.rust == 'true') || needs.changes.outputs.frontend == 'true') &&
                 needs.frontend.result != 'success') }}
         run: exit 1

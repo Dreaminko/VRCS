@@ -223,12 +223,71 @@ jobs:
             "${{ matrix.image }}" \
             /verify.sh "${{ matrix.format }}" "$GITHUB_REF_NAME"
 
+  macos:
+    name: macos (${{ matrix.arch }})
+    needs: [ci-status, validate]
+    if: >-
+      ${{ !cancelled() && (
+          github.ref == 'refs/heads/main' ||
+          (startsWith(github.ref, 'refs/tags/') &&
+            needs.ci-status.result == 'success' &&
+            (needs.ci-status.outputs.reuse == 'true' || needs.validate.result == 'success'))
+        ) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.build
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        id: cache
+        with:
+          shared-key: release-macos-${{ matrix.arch }}-metal
+          save-if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') }}
+          workspaces: . -> .build
+      - uses: actions/setup-node@v6
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          node-version: "26"
+          cache: npm
+      - name: Install frontend dependencies
+        if: startsWith(github.ref, 'refs/tags/')
+        run: npm ci
+      - name: Warm release dependency cache
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p apps/desktop/dist
+          printf '<!doctype html>\n' > apps/desktop/dist/index.html
+          cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml --target ${{ matrix.arch }}-apple-darwin --lib --release --locked
+      - name: Build ad-hoc signed macOS DMG and target manifest
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node scripts/build-macos-release.mjs
+      - uses: actions/upload-artifact@v7
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: release-macos-${{ matrix.arch }}-${{ github.sha }}
+          path: release-artifacts/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   publish:
-    needs: [ci-status, validate, windows-x64, linux, verify-linux-packages]
+    needs: [ci-status, validate, windows-x64, linux, verify-linux-packages, macos]
     if: >-
       ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') &&
           needs.ci-status.result == 'success' && needs.windows-x64.result == 'success' &&
           needs.linux.result == 'success' && needs.verify-linux-packages.result == 'success' &&
+          needs.macos.result == 'success' &&
           (needs.ci-status.outputs.reuse == 'true' || needs.validate.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -267,7 +326,7 @@ jobs:
           <details>
           <summary>Platform &amp; Installation Notes</summary>
 
-          Windows 10/11 x64 and Linux x86_64 (\`.deb\`, \`.rpm\`, and \`.AppImage\`) packages for VRCS.
+          Windows 10/11 x64, Linux x86_64 (\`.deb\`, \`.rpm\`, and \`.AppImage\`), and macOS Apple Silicon (\`.dmg\`, macOS 14.2+) packages for VRCS.
 
           - \`VRCS-${GITHUB_REF_NAME}-windows-x64.exe\` supports cloud recognition and managed local Qwen ASR on CPU or Vulkan. A compatible GPU and graphics driver are required for Vulkan.
           - Local recognition models and the Qwen runtime are downloaded through recognition settings. Cloud recognition does not require the Qwen runtime.
@@ -277,6 +336,8 @@ jobs:
           - AppImage installations use architecture-specific signed in-app updates.
           - Linux player audio needs Opus (\`libopus0\` on Debian/Ubuntu/openSUSE, \`opus\` on Fedora/RHEL); \`.deb\` and \`.rpm\` declare it, AppImage users install it separately.
           - Install CJK fonts (\`fonts-noto-cjk\` / \`google-noto-sans-cjk-fonts\` / \`noto-sans-cjk-fonts\`) when they are not already available.
+          - **macOS (Apple Silicon / \`arm64\`, macOS 14.2+)**: \`VRCS-${GITHUB_REF_NAME}-macos-arm64.dmg\` is **ad-hoc signed** (not notarized with an Apple Developer ID). Drag \`VRCS.app\` into \`/Applications\` first (do not launch from the DMG), then authorize it once via \`xattr -cr /Applications/VRCS.app\` or **System Settings → Privacy & Security → Open Anyway**. Local AI uses Metal acceleration.
+          - macOS ad-hoc builds do not support in-app updates; download newer \`.dmg\` releases manually to upgrade. After replacing an ad-hoc build, macOS may prompt you to re-approve Keychain and privacy permissions (Microphone, Screen & System Audio Recording, Local Network) once.
           - CI ONNX loading and container install checks do not replace real desktop/audio/VR hardware acceptance; consult the compatibility matrix.
 
           </details>
