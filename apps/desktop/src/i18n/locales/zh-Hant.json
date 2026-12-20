@@ -880,6 +880,7 @@
       "dialogLabel": "{{term}} 的辭典釋義",
       "close": "關閉辭典",
       "noDefinitions": "已匯入的辭典中沒有釋義。",
+      "retry": "重試",
       "showMore": "展開其餘 {{count}} 筆",
       "context": "原文語境",
       "learning": {
@@ -3148,6 +3149,11 @@
       "copy": "複製",
       "copied": "已複製",
       "quickAction": "快速動作",
+      "retry": "重試",
+      "errors": {
+        "learningFailed": "無法載入學習搜尋結果，請重試。",
+        "dictionaryFailed": "無法載入詞典搜尋結果，請重試。"
+      },
       "sections": {
         "recentOpened": "最近開啟",
         "discover": "找點什麼",

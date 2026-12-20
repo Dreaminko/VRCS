@@ -11,6 +11,8 @@ export type GlobalSearchTab =
   | "dictionary"
   | "settings";
 
+export type GlobalSearchAsyncDomain = "subtitles" | "learning" | "dictionary";
+
 export type GlobalSearchDatePreset = "all" | "today" | "week" | "month";
 
 export type GlobalSearchSubtitleFilters = {

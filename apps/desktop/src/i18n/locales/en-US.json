@@ -880,6 +880,7 @@
       "dialogLabel": "Dictionary definition for {{term}}",
       "close": "Close dictionary",
       "noDefinitions": "No definitions found in your imported dictionaries.",
+      "retry": "Retry",
       "showMore": "Show {{count}} more",
       "context": "Original context",
       "learning": {
@@ -3148,6 +3149,11 @@
       "copy": "Copy",
       "copied": "Copied",
       "quickAction": "Action",
+      "retry": "Retry",
+      "errors": {
+        "learningFailed": "We couldn't load learning results. Try again.",
+        "dictionaryFailed": "We couldn't load dictionary results. Try again."
+      },
       "sections": {
         "recentOpened": "Recently opened",
         "discover": "What to search",

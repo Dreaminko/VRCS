@@ -352,7 +352,7 @@ export function useGlobalSearchNavigation({
     }
     if (event.key === "Enter" && flatActions[activeIndex]) {
       const target = event.target as HTMLElement | null;
-      if (target?.closest(".dropdown-field")) return;
+      if (target?.closest(".dropdown-field, .inline-alert-action")) return;
       event.preventDefault();
       flatActions[activeIndex].activate();
       return;
