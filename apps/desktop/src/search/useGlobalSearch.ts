@@ -97,6 +97,7 @@ export function useGlobalSearch({
   conversations,
   selectedConversationId,
   features,
+  initialOpenOptions,
 }: {
   enabled: boolean;
   coreReady: boolean;
@@ -105,13 +106,35 @@ export function useGlobalSearch({
   conversations: ConversationSummary[];
   selectedConversationId?: string;
   features?: FeatureSettings;
+  initialOpenOptions?: GlobalSearchOpenOptions | null;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<GlobalSearchTab>("all");
-  const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState<GlobalSearchSubtitleFilters>(DEFAULT_FILTERS);
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [open, setOpen] = useState(() => Boolean(initialOpenOptions));
+  const [tab, setTab] = useState<GlobalSearchTab>(() => {
+    const requested = initialOpenOptions?.tab;
+    if (!requested) return "all";
+    return !learningAvailable && (requested === "learning" || requested === "dictionary")
+      ? "all"
+      : requested;
+  });
+  const [query, setQuery] = useState(() => initialOpenOptions?.query ?? "");
+  const [filters, setFilters] = useState<GlobalSearchSubtitleFilters>(() => {
+    if (initialOpenOptions?.speakerId !== undefined) {
+      return {
+        ...DEFAULT_FILTERS,
+        currentConversationOnly: initialOpenOptions.currentConversationOnly ?? false,
+        speakerId: initialOpenOptions.speakerId,
+      };
+    }
+    if (initialOpenOptions?.currentConversationOnly !== undefined) {
+      return {
+        ...DEFAULT_FILTERS,
+        currentConversationOnly: initialOpenOptions.currentConversationOnly,
+      };
+    }
+    return DEFAULT_FILTERS;
+  });
+  const [filtersOpen, setFiltersOpen] = useState(() => Boolean(initialOpenOptions?.filtersOpen));
 
   const [facets, setFacets] = useState<SubtitleSearchFacets>({ speakers: [], languages: [] });
   const [subtitleItems, setSubtitleItems] = useState<SubtitleSearchHit[]>([]);
