@@ -4,6 +4,7 @@ import { classifyChanges } from "./ci-changes.mjs";
 
 for (const [file, rust, frontend] of [
   ["README.md", false, false],
+  ["docs/CONFIGURATION.md", true, false],
   ["Cargo.toml", true, false],
   ["Cargo.lock", true, false],
   [".cargo/config.toml", true, false],

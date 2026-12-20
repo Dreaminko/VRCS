@@ -21,6 +21,8 @@ mod vrchat_chatbox;
 mod vrchat_context;
 
 #[cfg(test)]
+mod docs_drift_tests;
+#[cfg(test)]
 mod io_tests;
 #[cfg(test)]
 mod migration_tests;
