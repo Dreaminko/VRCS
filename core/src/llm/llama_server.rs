@@ -1,9 +1,13 @@
 //! Shared supervision for managed local llama-server processes.
 
-use std::collections::{HashMap, VecDeque};
+#[cfg(target_os = "macos")]
+use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
+#[cfg(target_os = "macos")]
+use std::sync::OnceLock;
 
 use serde::Deserialize;
 use tokio::process::{Child, Command};
