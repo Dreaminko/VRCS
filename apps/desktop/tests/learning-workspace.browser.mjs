@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -12,6 +12,12 @@ const browser = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], pro
     join(root, "Google/Chrome/Application/chrome.exe"),
     join(root, "Microsoft/Edge/Application/msedge.exe"),
   ]).find(existsSync);
+const crossPlatformBrowser = [
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  browser,
+].filter(Boolean).find(existsSync);
 
 const scenarios = [
   { width: 1200, height: 800, scale: 100, locale: "zh-CN", theme: "light", view: "study", capture: "controls" },
@@ -382,3 +388,417 @@ for (const scenario of scenarios) {
     }
   });
 }
+
+test("virtualized LearningInbox bounds mounted rows, preserves row memo stability during edits, handles keyboard/returnToList focus, and resets scroll on filters", {
+  timeout: 45000,
+  skip: !crossPlatformBrowser && "No installed Chrome or Edge executable was found.",
+}, async () => {
+  const bundle = await build({
+    stdin: {
+      resolveDir: join(testDirectory, ".."),
+      loader: "tsx",
+      contents: String.raw`
+        import React, { StrictMode, useCallback, useMemo, useRef, useState } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { flushSync } from 'react-dom';
+        import i18next from 'i18next';
+        import { initReactI18next } from 'react-i18next';
+        import en from './src/i18n/locales/en-US.json';
+        import './src/styles.css';
+        import './src/styles/app-shell.css';
+        import './src/styles/layout/learning-workspace.css';
+        import { LearningInbox } from './src/learning/components/LearningInbox';
+        import { updateLearningItemEdits } from './src/learning/learning-edits';
+
+        await i18next.use(initReactI18next).init({
+          lng: 'en-US',
+          resources: { 'en-US': { translation: en.translation } },
+        });
+
+        const initialItems = Array.from({ length: 120 }, (_, index) => {
+          const id = index + 1;
+          const kind = index % 3 === 0 ? 'word' : index % 3 === 1 ? 'sentence' : 'excerpt';
+          const status = index < 20 ? 'analyzed' : 'collected';
+          const withoutPreview = index % 4 === 0;
+          return {
+            id,
+            kind,
+            status,
+            source_text: 'Item #' + id + ' text',
+            working_text: 'Item #' + id + ' text',
+            selected_text: null,
+            source_translation: withoutPreview ? null : 'Preview translation for item #' + id,
+            source_language: 'ja',
+            source_subtitle_ids: [],
+            dictionary_entries: [],
+            analysis: null,
+            analysis_summary: null,
+            has_analysis: false,
+            has_draft: false,
+            draft: null,
+            analysis_stale: false,
+            draft_stale: false,
+            anki_note_id: null,
+            anki_sync_pending: false,
+            created_at: '2026-10-18T08:00:00Z',
+            updated_at: '2026-10-18T08:00:00Z',
+          };
+        });
+
+        let setCompactViewport;
+
+        function Harness() {
+          const [compact, setCompact] = useState(false);
+          const [items] = useState(initialItems);
+          const [selectedId, setSelectedId] = useState(1);
+          const [statusFilter, setStatusFilter] = useState('all');
+          const [itemEdits, setItemEdits] = useState({});
+          const [detailOpen, setDetailOpen] = useState(false);
+          setCompactViewport = (next) => flushSync(() => setCompact(next));
+
+          const visibleItems = useMemo(
+            () => (statusFilter === 'all' ? items : items.filter((entry) => entry.status === statusFilter)),
+            [items, statusFilter],
+          );
+          const selectedItem = useMemo(
+            () => items.find((entry) => entry.id === selectedId) ?? null,
+            [items, selectedId],
+          );
+          const editItem = useCallback((id, values) => {
+            setItemEdits((current) => updateLearningItemEdits(current, id, values));
+          }, []);
+          const noop = useCallback(() => {}, []);
+          const noopAsync = useCallback(async () => null, []);
+
+          const workspace = useMemo(() => ({
+            items: visibleItems,
+            selectedId,
+            selectedItem,
+            setSelectedId,
+            detailLoading: false,
+            detailError: '',
+            retrySelectedItem: noop,
+            statusFilter,
+            setStatusFilter,
+            itemEdits,
+            editItem,
+            loading: false,
+            loadingMore: false,
+            hasMore: true,
+            reload: noopAsync,
+            loadMore: noopAsync,
+            error: '',
+            clearError: noop,
+            itemErrors: {},
+            getItemError: () => '',
+            busyByItem: {},
+            streamingAnalysisByItem: {},
+            isItemBusy: () => false,
+            isCollecting: () => false,
+            isCaptured: () => false,
+            captureBusyKeys: {},
+            preferences: { profileId: '', model: '', defaultSpeakingLanguage: 'auto', explanationLanguage: 'en', explanationLevel: 'beginner', thinkingEnabled: false, reasoningControl: null },
+            setExplanationLevel: noop,
+            fillBlankPreferences: { choiceCount: 4, includeNativeOnFront: true },
+            setFillBlankPreferences: noop,
+            cardTemplates: {},
+            customCardTemplates: [],
+            customCardBlocks: [],
+            collectSubtitle: noopAsync,
+            collectSubtitles: noopAsync,
+            collectLookup: noopAsync,
+            patchItem: noopAsync,
+            updateWorkingText: noopAsync,
+            analyze: noopAsync,
+            cancelAnalysis: noop,
+            generateDraft: noopAsync,
+            prepareFillBlank: noopAsync,
+            generateFillBlank: noopAsync,
+            fillBlankSectionLabels: () => ({}),
+            saveDraft: noopAsync,
+            exportItem: noopAsync,
+            archiveItem: noopAsync,
+            restoreItem: noopAsync,
+            deleteItem: async () => false,
+            applyItem: (item) => item,
+            locale: 'en-US',
+          }), [editItem, itemEdits, noop, noopAsync, selectedId, selectedItem, statusFilter, visibleItems]);
+
+          return (
+            <div className="workspace workspace-learning" style={{ width: compact ? 640 : 1120, height: 700, padding: 16 }}>
+              <section className="learning-workspace" style={{ height: '100%' }}>
+                <div className="learning-workspace-view">
+                  <LearningInbox
+                    workspace={workspace}
+                    ankiEnabled={false}
+                    ankiAvailable={false}
+                    onOpenAiSettings={noop}
+                    detailOpen={detailOpen}
+                    onDetailOpen={setDetailOpen}
+                    visible={true}
+                    onOpenMaterials={noop}
+                  />
+                </div>
+              </section>
+            </div>
+          );
+        }
+
+        const check = (cond, msg) => { if (!cond) throw new Error(msg); };
+        const wait = async (pred, label) => {
+          for (let i = 0; i < 120; i++) {
+            if (pred()) return;
+            await new Promise((r) => setTimeout(r, 20));
+          }
+          throw new Error('Timed out: ' + label);
+        };
+        const setInput = (el, value) => {
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, value);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+
+        try {
+          flushSync(() => createRoot(document.getElementById('root')).render(<StrictMode><Harness /></StrictMode>));
+          const list = document.querySelector('.learning-item-list');
+          await wait(() => list.querySelectorAll('.learning-item-row').length > 0, 'initial inbox rows mounted');
+
+          // 1. Virtual window bounds mounted rows for 120 items (> 40) and measures rows without preview text.
+          const mountedAtTop = list.querySelectorAll('.learning-item-row').length;
+          check(mountedAtTop > 0 && mountedAtTop <= 35, 'Expected bounded mounted rows at top, got ' + mountedAtTop);
+          check(Boolean(list.querySelector('[data-virtual-spacer="true"]')), 'Expected bottom virtual spacer for 120 items');
+          const rowWithoutPreview = list.querySelector('.learning-item-row[data-item-id="1"]');
+          const rowWithPreview = list.querySelector('.learning-item-row[data-item-id="2"]');
+          check(Boolean(rowWithoutPreview && rowWithPreview), 'Expected rows 1 and 2 mounted at top');
+          await wait(
+            () => rowWithoutPreview.getBoundingClientRect().height < rowWithPreview.getBoundingClientRect().height,
+            'row without preview text rendered shorter than row with preview text',
+          );
+
+          // 2. Typing edits in detail view does not mutate/recreate row buttons (stable memoized rows).
+          const editButton = [...document.querySelectorAll('.learning-copy-section button')]
+            .find((btn) => btn.textContent.trim() === i18next.t('learning.detail.edit'));
+          check(Boolean(editButton), 'Expected edit button in detail view');
+          editButton.click();
+          await wait(() => Boolean(document.querySelector('.learning-copy-section textarea')), 'detail textarea opened');
+          const textarea = document.querySelector('.learning-copy-section textarea');
+          const row2BeforeEdit = list.querySelector('.learning-item-row[data-item-id="2"]');
+          let rowMutations = 0;
+          const observer = new MutationObserver((records) => { rowMutations += records.length; });
+          observer.observe(row2BeforeEdit, { attributes: true, childList: true, subtree: true, characterData: true });
+          for (const text of ['Edit 1', 'Edit 12', 'Edit 123', 'Edit 1234']) {
+            setInput(textarea, text);
+            await new Promise((r) => requestAnimationFrame(r));
+          }
+          observer.disconnect();
+          check(list.querySelector('.learning-item-row[data-item-id="2"]') === row2BeforeEdit && rowMutations === 0,
+            'Non-active rows must not mutate or remount during detail keystrokes');
+
+          // 3. ArrowDown / ArrowUp navigation scrolls off-screen items into view and focuses [data-item-id].
+          list.scrollTop = 3200;
+          await wait(() => !list.querySelector('.learning-item-row[data-item-id="1"]'), 'item 1 scrolled off-screen');
+          const mountedAtMid = list.querySelectorAll('.learning-item-row').length;
+          check(mountedAtMid > 0 && mountedAtMid <= 35, 'Expected bounded mounted rows at middle, got ' + mountedAtMid);
+          check(list.querySelectorAll('[data-virtual-spacer="true"]').length === 2, 'Expected top and bottom spacers in middle');
+
+          // Active item is still 1 (off-screen). Pressing ArrowDown moves to item 2, scrolls it into view, and focuses it.
+          list.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+          await wait(() => document.activeElement?.dataset?.itemId === '2', 'ArrowDown scrolled and focused item 2');
+          list.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+          await wait(() => document.activeElement?.dataset?.itemId === '1', 'ArrowUp scrolled and focused item 1');
+
+          // 4. Filter changes (search, kind, status) reset scroll position to top and <=40 items skips virtualization.
+          list.scrollTop = 2400;
+          await wait(() => list.scrollTop > 2000, 'scrolled down before status filter');
+          const analyzedPill = [...document.querySelectorAll('.learning-status-pills button')]
+            .find((btn) => btn.textContent.trim() === i18next.t('learning.filters.analyzed'));
+          check(Boolean(analyzedPill), 'Expected analyzed status filter pill');
+          analyzedPill.click();
+          await wait(() => list.scrollTop === 0 && list.querySelectorAll('.learning-item-row').length === 20,
+            'status filter reset scrollTop to 0 and mounted all 20 items without virtualization');
+          check(!list.querySelector('[data-virtual-spacer="true"]'), 'List with <= 40 items should skip virtualization spacers');
+
+          const allPill = [...document.querySelectorAll('.learning-status-pills button')]
+            .find((btn) => btn.textContent.trim() === i18next.t('learning.filters.all'));
+          allPill.click();
+          await wait(() => Boolean(list.querySelector('[data-virtual-spacer="true"]')), 'restored 120 items with virtualization');
+
+          list.scrollTop = 2400;
+          await wait(() => list.scrollTop > 2000, 'scrolled down before kind filter');
+          const kindTrigger = document.querySelector('.learning-pane-search-row .dropdown-trigger');
+          check(Boolean(kindTrigger), 'Expected kind filter dropdown trigger');
+          kindTrigger.click();
+          await wait(() => [...document.querySelectorAll('[role="option"]')].some((el) => el.textContent.trim() === i18next.t('learning.kinds.word')), 'kind filter options opened');
+          [...document.querySelectorAll('[role="option"]')].find((el) => el.textContent.trim() === i18next.t('learning.kinds.word')).click();
+          await wait(() => list.scrollTop === 0 && list.querySelectorAll('.learning-item-row').length === 40,
+            'kind filter reset scrollTop to 0 and mounted all 40 word items without virtualization');
+          check(!list.querySelector('[data-virtual-spacer="true"]'), 'List with exactly 40 items should skip virtualization spacers');
+          kindTrigger.click();
+          await wait(() => [...document.querySelectorAll('[role="option"]')].some((el) => el.textContent.trim() === i18next.t('learning.filters.all')), 'kind filter options reopened');
+          [...document.querySelectorAll('[role="option"]')].find((el) => el.textContent.trim() === i18next.t('learning.filters.all')).click();
+          await wait(() => Boolean(list.querySelector('[data-virtual-spacer="true"]')), 'restored all kinds with virtualization');
+
+          list.scrollTop = 2400;
+          await wait(() => list.scrollTop > 2000, 'scrolled down before search filter');
+          const searchInput = document.querySelector('.learning-pane-filters input[type="search"]');
+          setInput(searchInput, 'Item #50');
+          await wait(() => list.scrollTop === 0 && list.querySelectorAll('.learning-item-row').length === 1,
+            'search filter reset scrollTop to 0');
+          setInput(searchInput, '');
+          await wait(() => Boolean(list.querySelector('[data-virtual-spacer="true"]')), 'cleared search filter');
+
+          // 5. Compact layout returnToList scrolls off-screen active item into view before focusing it.
+          setCompactViewport(true);
+          await wait(() => Boolean(list.querySelector('.learning-item-row[data-item-id="1"]')), 'compact view ready');
+          list.scrollTop = 3600;
+          await wait(() => !list.querySelector('.learning-item-row[data-item-id="1"]'), 'item 1 off-screen in compact mode');
+          // Select item 1 programmatically via click on another row, then verify returnToList on an off-screen row:
+          // Actually click item 1 after scrolling back to top, then scroll list off-screen while detail is open?
+          // Better: open item 1, scroll list off-screen while detail is open, then click Back.
+          list.scrollTop = 0;
+          await wait(() => Boolean(list.querySelector('.learning-item-row[data-item-id="1"]')), 'item 1 mounted for click');
+          list.querySelector('.learning-item-row[data-item-id="1"]').click();
+          await wait(() => Boolean(document.querySelector('.learning-back-button')), 'compact detail opened');
+          // Simulate list being scrolled far away before returning.
+          list.scrollTop = 3600;
+          list.dispatchEvent(new Event('scroll'));
+          await new Promise((r) => setTimeout(r, 40));
+          document.querySelector('.learning-back-button').click();
+          await wait(() => document.activeElement?.dataset?.itemId === '1', 'returnToList scrolled off-screen item 1 into view and focused it');
+
+          document.getElementById('result').textContent = JSON.stringify({
+            status: 'PASS',
+            mountedAtTop,
+            mountedAtMid,
+          });
+        } catch (error) {
+          document.getElementById('result').textContent = error.stack || String(error);
+        }
+      `,
+    },
+    plugins: [{
+      name: "locale-catalog-fixture",
+      setup(pluginBuild) {
+        pluginBuild.onResolve({ filter: /(?:i18n\/catalog|^\.\/catalog)$/ }, () => ({
+          path: "locale-catalog",
+          namespace: "fixture",
+        }));
+        pluginBuild.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
+          resolveDir: join(testDirectory, ".."),
+          contents: 'import en from "./src/i18n/locales/en-US.json"; export const localeCatalog = [en]; export const supportedUiLocales = ["en-US"]; export const localeResources = { "en-US": { translation: en.translation } };',
+        }));
+      },
+    }],
+    bundle: true,
+    write: false,
+    outfile: "learning-inbox-virtual-test.js",
+    format: "esm",
+    platform: "browser",
+    jsx: "automatic",
+    loader: { ".md": "text" },
+    define: { "import.meta.env.VITE_VRCS_SESSION_TOKEN": '""' },
+  });
+
+  const directory = mkdtempSync(join(testDirectory, ".learning-inbox-virtual-browser-"));
+  let browserProcess;
+  let socket;
+  try {
+    const javascript = bundle.outputFiles.find((file) => file.path.endsWith(".js")).text;
+    const stylesheet = bundle.outputFiles.find((file) => file.path.endsWith(".css")).text;
+    const html = join(directory, "test.html");
+    writeFileSync(
+      html,
+      '<!doctype html><style>' + stylesheet + '</style><div id="root"></div><pre id="result" hidden>PENDING</pre>'
+      + '<script>window.addEventListener("error", e => document.getElementById("result").textContent = e.error?.stack ?? e.message)</script><script type="module">'
+      + javascript.replace(/<\/script/gi, "<\\/script") + '</script>',
+    );
+    browserProcess = spawn(crossPlatformBrowser, [
+      "--headless=new",
+      "--no-sandbox",
+      "--disable-gpu",
+      "--no-first-run",
+      "--disable-background-networking",
+      "--disable-extensions",
+      "--window-size=1180,760",
+      "--remote-debugging-port=0",
+      "--user-data-dir=" + join(directory, "profile"),
+      "about:blank",
+    ], { timeout: 25000, windowsHide: true });
+
+    const endpoint = await new Promise((resolve, reject) => {
+      let stderr = "";
+      browserProcess.once("error", reject);
+      browserProcess.once("exit", (code) => reject(new Error("Browser exited: " + code + " " + stderr)));
+      browserProcess.stderr.on("data", (chunk) => {
+        stderr += chunk;
+        const match = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+        if (match) resolve(match[1]);
+      });
+    });
+
+    socket = new WebSocket(endpoint);
+    await new Promise((resolve, reject) => {
+      socket.addEventListener("open", resolve, { once: true });
+      socket.addEventListener("error", reject, { once: true });
+    });
+
+    let id = 0;
+    const pending = new Map();
+    socket.addEventListener("message", (event) => {
+      const response = JSON.parse(event.data);
+      const request = pending.get(response.id);
+      if (request) {
+        pending.delete(response.id);
+        response.error ? request.reject(new Error(response.error.message)) : request.resolve(response.result);
+      }
+    });
+    const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+      const requestId = ++id;
+      pending.set(requestId, { resolve, reject });
+      socket.send(JSON.stringify({ id: requestId, method, params, sessionId }));
+    });
+
+    const { targetInfos } = await send("Target.getTargets");
+    const page = targetInfos.find((target) => target.type === "page");
+    const { sessionId } = await send("Target.attachToTarget", { targetId: page.targetId, flatten: true });
+    await send("Emulation.setDeviceMetricsOverride", { width: 1180, height: 760, deviceScaleFactor: 1, mobile: false }, sessionId);
+    await send("Page.navigate", { url: pathToFileURL(html).href }, sessionId);
+
+    let outcome;
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      const response = await send("Runtime.evaluate", {
+        expression: "document.getElementById('result')?.textContent",
+        returnByValue: true,
+      }, sessionId);
+      outcome = response.result?.value;
+      if (outcome && outcome !== "PENDING") break;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+
+    if (process.env.VRCS_LEARNING_SCREENSHOTS) {
+      mkdirSync(process.env.VRCS_LEARNING_SCREENSHOTS, { recursive: true });
+      const shot = await send("Page.captureScreenshot", { format: "png" }, sessionId);
+      writeFileSync(join(process.env.VRCS_LEARNING_SCREENSHOTS, "learning-inbox-virtualized.png"), Buffer.from(shot.data, "base64"));
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(outcome);
+    } catch {
+      assert.fail("Browser test failed:\n" + outcome);
+    }
+    assert.equal(parsed.status, "PASS");
+    await send("Browser.close");
+  } finally {
+    socket?.close();
+    if (browserProcess?.pid && browserProcess.exitCode === null) {
+      browserProcess.kill("SIGKILL");
+      await new Promise((resolve) => browserProcess.exitCode !== null ? resolve() : browserProcess.once("exit", resolve));
+    }
+    try {
+      rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch {
+      // Ignore transient Chrome profile lock cleanup errors on exit.
+    }
+  }
+});
