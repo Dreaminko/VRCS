@@ -1,16 +1,16 @@
-import type { AudioDevice } from "../capture/types";
-import type {
-  OscInboundRuntimeStatus,
-  OscRuntimeStatus,
-  UniTextRuntimeStatus,
-  VrchatMuteStatus,
-} from "../integrations/types";
 import type {
   LanguagePreset,
   OscTranslationStrategy,
   TranslationSettings,
-} from "../settings/types";
-import type { SpeakerIdentity } from "../subtitles/types";
+} from "../shared/protocol/models";
+import type {
+  AudioDevice,
+  OscInboundRuntimeStatus,
+  OscRuntimeStatus,
+  SpeakerIdentity,
+  UniTextRuntimeStatus,
+  VrchatMuteStatus,
+} from "../shared/protocol/runtime";
 
 export type ConnectionState = "connecting" | "connected" | "disconnected";
 

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import type { ReactNode, RefObject, UIEventHandler } from "react";
-import type { Page } from "../app-types";
+import type { Page } from "../../shared/protocol/lookup";
 
 export function WorkspaceFrame({ page, toolbar, chatbox, scrollRef, onScroll, children }: {
   page: Page;

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, CreditCard, LayoutTemplate, Plus, PlusCircle, RefreshCw, RotateCcw, WholeWord } from "lucide-react";
 
-import { prefersReducedMotion } from "../../app/app-motion";
+import { prefersReducedMotion } from "../../shared/app-motion";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import {
   CARD_DEFINITION_MAX_LENGTH,
@@ -13,11 +13,10 @@ import {
   resolveCardTemplateSelection,
   templateSelectionKey,
 } from "../analysis-format";
-import { useLearningCardActions } from "../hooks/useLearningCardActions";
+import { useLearningCardActions, type AppendFeedback } from "../hooks/useLearningCardActions";
 import { useLearningCardDraftEditor } from "../hooks/useLearningCardDraftEditor";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
 import type {
-  LearningCardDraft,
   LearningItem,
   LearningTaskType,
 } from "../types";
@@ -26,11 +25,7 @@ import { FillBlankBuilder, type FillBlankSelectionState } from "./FillBlankBuild
 import { CardField, CardTextArea, cardTypeOptions } from "./LearningCardFields";
 import { LearningCardPreview } from "./LearningCardPreview";
 
-export interface AppendFeedback {
-  draft: LearningCardDraft;
-  statusKey: string;
-  focusTarget?: "front" | "back";
-}
+export type { AppendFeedback };
 
 export function LearningCardEditor({
   item,

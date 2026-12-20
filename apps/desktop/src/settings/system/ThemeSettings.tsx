@@ -1,7 +1,7 @@
 import { SunMoon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { useAppTheme } from "../../app/useAppTheme";
+import { useAppTheme } from "../../shared/useAppTheme";
 
 /** Theme preference selector shared between system settings and onboarding. */
 export function ThemeSettings({

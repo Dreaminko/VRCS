@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { learningApi } from "../api";
-import { localizedError } from "../../app/app-utils";
+import { localizedError } from "../../shared/app-utils";
 import { cardBlockLabels } from "../analysis-format";
 import {
   LEARNING_PAGE_SIZE,

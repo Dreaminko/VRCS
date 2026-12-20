@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type RefObject 
 import { BookOpen, Search, SearchX } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { DropdownField, type DropdownOption } from "../../shared/ui/DropdownField";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { localizedLanguageName } from "../../translation/translation-languages";

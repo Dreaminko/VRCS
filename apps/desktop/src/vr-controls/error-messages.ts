@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { localizedError } from "../app/app-utils";
+import { localizedError } from "../shared/app-utils";
 import { ApiError } from "../core-client/api-error";
 
 const PROTOCOL_ERROR_KEYS: Record<string, string> = {

@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 
-import { ApiError, formatApiErrorMessage } from "../core-client/api-error.ts";
+import { ApiError, formatApiErrorMessage } from "./protocol/api-error.ts";
 import {
   currentTimeFormatPreference,
   resolveTimeFormat,

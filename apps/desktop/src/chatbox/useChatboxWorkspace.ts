@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { subtitlesApi } from "../subtitles/api";
 import { chatboxApi } from "./api";
-import { localizedError } from "../app/app-utils";
+import { localizedError } from "../shared/app-utils";
 import {
   type ChatboxDraft,
   applyChatboxPreferences,

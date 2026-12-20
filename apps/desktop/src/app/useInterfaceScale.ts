@@ -7,7 +7,7 @@ import {
   normalizeInterfaceScale,
   readInterfaceScale,
   writeInterfaceScale,
-} from "./interface-scale";
+} from "../shared/interface-scale";
 
 export function useInterfaceScale(compact = false) {
   const [interfaceScale, setInterfaceScale] = useState(readInterfaceScale);

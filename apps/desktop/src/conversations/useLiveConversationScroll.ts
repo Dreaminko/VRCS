@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { UIEvent } from "react";
 
-import type { Page } from "../app/app-types";
-import { prefersReducedMotion } from "../app/app-motion";
+import type { Page } from "../shared/protocol/lookup";
+import { prefersReducedMotion } from "../shared/app-motion";
 import { shouldFollowLiveScroll } from "../shared/lib/live-scroll";
 
 export function useLiveConversationScroll({

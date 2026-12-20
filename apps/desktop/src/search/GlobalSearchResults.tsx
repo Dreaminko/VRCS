@@ -28,9 +28,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { conversationTime, timestamp } from "../app/app-utils";
-import { contentLanguageTag } from "../app/ui-language";
-import type { useTimeFormat } from "../app/useTimeFormat";
+import { conversationTime, timestamp } from "../shared/app-utils";
+import { contentLanguageTag } from "../shared/ui-language";
+import type { useTimeFormat } from "../shared/useTimeFormat";
 import type { ConversationSummary } from "../conversations/conversations";
 import type { DictionaryEntry } from "../dictionary/types";
 import type { LearningItemSummary } from "../learning/types";

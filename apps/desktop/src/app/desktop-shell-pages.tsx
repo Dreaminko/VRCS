@@ -7,7 +7,7 @@ import type { Health } from "../core-client/types";
 import { MAX_SUBTITLE_HISTORY_ITEMS } from "../subtitles/subtitle-stream";
 import { useSubtitleItems, useTranslatingSubtitleIds } from "../subtitles/subtitle-store";
 import type { Subtitle } from "../subtitles/types";
-import type { Page } from "./app-types";
+import type { Page } from "../shared/protocol/lookup";
 
 let learningWorkspaceModule: Promise<typeof import("../learning/components/LearningWorkspace")> | undefined;
 let settingsPanelModule: Promise<typeof import("../settings/SettingsPanel")> | undefined;

@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { localizedError } from "../app/app-utils";
+import { localizedError } from "../shared/app-utils";
 import { ApiError } from "./api-error";
 
 export type ReportRuntimeError = (

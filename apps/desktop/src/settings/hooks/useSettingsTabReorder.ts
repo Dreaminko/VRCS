@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
-import { prefersReducedMotion } from "../../app/app-motion";
-import { INTERFACE_LAYOUT_CHANGE_EVENT } from "../../app/interface-scale";
+import { prefersReducedMotion } from "../../shared/app-motion";
+import { INTERFACE_LAYOUT_CHANGE_EVENT } from "../../shared/interface-scale";
 import { moveSettingsTab, readSettingsTabOrder, saveSettingsTabOrder } from "../settings-tab-order";
 import type { SettingsCategory } from "../settings-types";
 

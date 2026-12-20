@@ -17,7 +17,7 @@ for (const [width,reduced] of [[1100,false],[860,false],[380,false],[1100,true]]
         import React, {useRef,useState} from 'react';
         import {createRoot} from 'react-dom/client';
         import {flushSync} from 'react-dom';
-        import {updateReducedMotionPreference} from './src/app/app-motion';
+        import {updateReducedMotionPreference} from './src/shared/app-motion';
         import i18next from 'i18next';
         import {initReactI18next} from 'react-i18next';
         import locale from './src/i18n/locales/zh-CN.json';

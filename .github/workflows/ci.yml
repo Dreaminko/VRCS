@@ -92,6 +92,9 @@ jobs:
       - name: Validate localization
         run: npm run check:i18n
 
+      - name: Validate frontend boundaries
+        run: npm run check:boundaries
+
       - name: Test desktop
         run: npm --workspace apps/desktop test
 

@@ -3,9 +3,9 @@ import { Download, Languages, RefreshCw, Square, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { IS_MACOS } from "../../app/app-environment";
-import { localizedError } from "../../app/app-utils";
-import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { IS_MACOS } from "../../shared/app-environment";
+import { localizedError } from "../../shared/app-utils";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { providersApi } from "../../providers/api";
 import { localTranslationApi } from "../local-translation-api";

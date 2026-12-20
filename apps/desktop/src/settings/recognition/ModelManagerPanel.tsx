@@ -2,7 +2,7 @@ import { AudioLines, Download, RefreshCw, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import type { QwenModelRecord, QwenRuntimeStatus } from "../../providers/types";
 import { managedQwenModelLabel } from "../../providers/recognition-services";

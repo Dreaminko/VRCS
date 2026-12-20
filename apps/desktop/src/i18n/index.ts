@@ -6,8 +6,8 @@ import {
   loadUiLanguagePreference,
   resolveUiLocale,
   saveUiLanguagePreference,
-} from "../app/ui-language";
-import type { UiLanguagePreference, UiLocale } from "../app/ui-language";
+} from "../shared/ui-language";
+import type { UiLanguagePreference, UiLocale } from "../shared/ui-language";
 
 let selectedPreference: UiLanguagePreference = "system";
 

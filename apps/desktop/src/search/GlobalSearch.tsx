@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentType, type RefO
 import { useTranslation } from "react-i18next";
 import { Search, X } from "lucide-react";
 
-import type { Page } from "../app/app-types";
+import type { Page } from "../shared/protocol/lookup";
 import type { ConversationSummary } from "../conversations/conversations";
 import type { DictionaryEntry } from "../dictionary/types";
 import type { SettingsCategory } from "../settings/settings-types";

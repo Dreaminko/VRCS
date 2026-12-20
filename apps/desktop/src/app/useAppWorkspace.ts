@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { Page } from "./app-types";
+import type { Page } from "../shared/protocol/lookup";
 import { useChatboxWorkspace } from "../chatbox/useChatboxWorkspace";
 import { useConversationWorkspace } from "../conversations/useConversationWorkspace";
-import { useCaptureControl } from "../core-client/useCaptureControl";
-import { useCoreSession } from "../core-client/useCoreSession";
+import { useCaptureControl } from "./useCaptureControl";
+import { useCoreSession } from "./useCoreSession";
 import { useLearningWorkspace } from "../learning/hooks/useLearningWorkspace";
 import { useSubtitleLearningActions } from "../learning/hooks/useSubtitleLearningActions";
 import { useOnboardingFlow } from "../onboarding/useOnboardingFlow";

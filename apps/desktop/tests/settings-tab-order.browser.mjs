@@ -27,7 +27,7 @@ for (const [width, pointerType] of [[1200, "mouse"], [380, "touch"]]) {
         import { initReactI18next } from 'react-i18next';
         import en from './src/i18n/locales/en-US.json';
         import { SettingsTabBar } from './src/settings/components/SettingsTabBar';
-        import { applyInterfaceScale } from './src/app/interface-scale';
+        import { applyInterfaceScale } from './src/shared/interface-scale';
         import './src/styles.css';
         await i18next.use(initReactI18next).init({ lng: 'en-US', resources: { 'en-US': { translation: en.translation } } });
         window.requestAnimationFrame = callback => setTimeout(() => callback(performance.now()), 16);
@@ -233,7 +233,7 @@ test("native tab reordering eases between positions, retains capture, and honors
       import { initReactI18next } from 'react-i18next';
       import zh from './src/i18n/locales/zh-CN.json';
       import { SettingsTabBar } from './src/settings/components/SettingsTabBar';
-      import { initializeMotionPreference, updateReducedMotionPreference } from './src/app/app-motion';
+      import { initializeMotionPreference, updateReducedMotionPreference } from './src/shared/app-motion';
       import './src/styles.css';
       await i18next.use(initReactI18next).init({ lng: 'zh-CN', resources: { 'zh-CN': { translation: zh.translation } } });
       initializeMotionPreference();

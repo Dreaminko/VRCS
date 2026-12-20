@@ -9,7 +9,7 @@ import {
   subscribeThemePreference,
   updateThemePreference,
   writeThemePreference,
-} from "../src/app/app-theme.ts";
+} from "../src/shared/app-theme.ts";
 
 function installFakeWindow(storage = new Map<string, string>()) {
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");

@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-import { NATIVE_APP } from "../app/app-environment";
+import { NATIVE_APP } from "../shared/app-environment";
 import { runtimeApi } from "../core-client/runtime-api";
 import {
   applyInterfaceScale,
   DEFAULT_INTERFACE_SCALE,
   readInterfaceScale,
-} from "../app/interface-scale";
+} from "../shared/interface-scale";
 import { normalizeCompactFontSize } from "./compact-layout";
 import {
   clampCompactWindowHeight,

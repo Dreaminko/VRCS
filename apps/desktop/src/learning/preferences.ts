@@ -11,7 +11,7 @@ import {
   normalizeCustomCardBlocks,
   normalizeCustomCardTemplates,
 } from "./analysis-format.ts";
-import { normalizeLanguageList, normalizeLearningLanguage } from "./language-control.ts";
+import { normalizeLanguageList, normalizeLearningLanguage } from "./language-helpers.ts";
 import type { CardTemplateMap, CustomCardBlock, CustomCardTemplate, LearningLevel } from "./types";
 import type { ReasoningSetting } from "../translation/translation-thinking";
 import type { LearningAiSettings } from "../settings/types";

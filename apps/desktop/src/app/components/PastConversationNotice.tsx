@@ -2,8 +2,8 @@ import { Clock3 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { ConversationSummary } from "../../conversations/conversations";
-import { conversationTime } from "../app-utils";
-import { useTimeFormat } from "../useTimeFormat";
+import { conversationTime } from "../../shared/app-utils";
+import { useTimeFormat } from "../../shared/useTimeFormat";
 
 export function PastConversationNotice({
   conversation,

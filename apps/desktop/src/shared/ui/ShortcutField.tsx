@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Keyboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { IS_MACOS } from "../../app/app-environment";
+import { IS_MACOS } from "../app-environment";
 import { captureShortcut, isShortcutModifier, shortcutModifiers } from "./shortcut";
 
 // Serialize transitions so an old field's cleanup cannot resume a new recorder.

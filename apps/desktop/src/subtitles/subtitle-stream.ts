@@ -1,15 +1,19 @@
-import type { ConversationCatalog, CoreConversation } from "../conversations/conversations";
 import type {
-  AudioLevel,
+  ConversationCatalog,
+  CoreConversation,
   LiveTranscription,
-} from "../capture/types";
-import type { VrchatMuteStatus } from "../integrations/types";
-import type { GlossarySourceStatus } from "../settings/types";
-import type {
-  Subtitle,
-  SubtitleTranslation,
   SpeakerIdentity,
-} from "./types";
+  Subtitle,
+  SubtitleStreamMessage,
+  SubtitleTranslation,
+  VrchatMuteStatus,
+} from "../shared/protocol/runtime";
+import type { GlossarySourceStatus } from "../shared/protocol/models";
+
+export type {
+  ConversationCatalogEvent,
+  SubtitleStreamMessage,
+} from "../shared/protocol/runtime";
 
 export const SUBTITLE_HISTORY_PAGE_SIZE = 100;
 export const MAX_SUBTITLE_HISTORY_ITEMS = 400;
@@ -32,66 +36,6 @@ export interface ConversationRequestToken {
   conversationId: string;
   version: number;
 }
-
-export type ConversationCatalogEvent =
-  | { type: "conversation_catalog"; sequence: number; catalog: ConversationCatalog }
-  | { type: "conversation_updated"; sequence: number; conversation: CoreConversation }
-  | { type: "conversation_deleted"; sequence: number; id: string };
-
-export type SubtitleStreamMessage =
-  | { type: "resync_required" }
-  | { type: "settings_updated"; revision: string }
-  | { type: "glossary_status_updated"; statuses: GlossarySourceStatus[] }
-  | { type: "speaker_updated"; speaker: SpeakerIdentity }
-  | { type: "subtitle"; subtitle: Subtitle; utterance_id?: string }
-  | { type: "conversation_catalog"; catalog: ConversationCatalog }
-  | { type: "conversation_updated"; conversation: CoreConversation }
-  | { type: "conversation_deleted"; id: string }
-  | (Omit<LiveTranscription, "type"> & { type: "live_translation_updated"; translation: string; target_language: string })
-  | LiveTranscription
-  | AudioLevel
-  | { type: "vrchat_mute_status"; status: VrchatMuteStatus }
-  | {
-      type: "recognition_cancelled";
-      utterance_id: string;
-      source: LiveTranscription["source"];
-      reason: string;
-    }
-  | { type: "recognition_reset"; source?: LiveTranscription["source"] }
-  | {
-      type: "failed";
-      utterance_id?: string | null;
-      source?: LiveTranscription["source"];
-      code?: string;
-      detail?: string;
-    }
-  | { type: "translation_started"; subtitle_id: number; target_language: string; preferred?: boolean }
-  | {
-      type: "translation_partial";
-      subtitle_id: number;
-      text: string;
-      target_language: string;
-      preferred?: boolean;
-    }
-  | {
-      type: "translation_completed";
-      subtitle_id: number;
-      translation: SubtitleTranslation;
-      preferred?: boolean;
-    }
-  | {
-      type: "translations_replaced";
-      subtitle_id: number;
-      translations: SubtitleTranslation[];
-    }
-  | {
-      type: "translation_failed";
-      subtitle_id: number;
-      target_language: string;
-      preferred?: boolean;
-      code?: string;
-      detail?: string;
-    };
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;

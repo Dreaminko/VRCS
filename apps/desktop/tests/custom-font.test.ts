@@ -17,8 +17,8 @@ import {
   selectSystemFont,
   subscribeCustomFontPreference,
   writeCustomFontPreference,
-} from "../src/app/custom-font.ts";
-import { INTERFACE_LAYOUT_CHANGE_EVENT } from "../src/app/interface-scale.ts";
+} from "../src/shared/custom-font.ts";
+import { INTERFACE_LAYOUT_CHANGE_EVENT } from "../src/shared/interface-scale.ts";
 
 const baseCss = readFileSync(new URL("../src/styles/base.css", import.meta.url), "utf8");
 const themeBootJs = readFileSync(new URL("../public/theme-boot.js", import.meta.url), "utf8");

@@ -1,11 +1,23 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-import { resetSettingsRevision } from "../settings/api";
 import { initializeCoreTransport } from "./transport";
 
 export const CORE_STARTUP_CHANGED_EVENT = "core-startup-changed";
 const FALLBACK_POLL_INTERVAL_MS = 1000;
+
+const resetCallbacks = new Set<() => void>();
+
+export function registerCoreResetCallback(callback: () => void): () => void {
+  resetCallbacks.add(callback);
+  return () => {
+    resetCallbacks.delete(callback);
+  };
+}
+
+function notifyCoreReset(): void {
+  resetCallbacks.forEach((callback) => callback());
+}
 
 export interface CoreStartup {
   state: "starting" | "ready" | "failed";
@@ -13,7 +25,7 @@ export interface CoreStartup {
 }
 
 export async function initializeCoreApi(): Promise<void> {
-  resetSettingsRevision();
+  notifyCoreReset();
   await initializeCoreTransport();
 }
 
@@ -25,7 +37,7 @@ export async function coreStartup(): Promise<CoreStartup> {
 export async function retryCore(): Promise<void> {
   if (!isTauri()) return;
   await invoke("retry_core");
-  resetSettingsRevision();
+  notifyCoreReset();
 }
 
 export interface WatchCoreStartupDeps {

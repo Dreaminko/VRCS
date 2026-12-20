@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { INTERFACE_LAYOUT_CHANGE_EVENT } from "../../app/interface-scale";
+import { INTERFACE_LAYOUT_CHANGE_EVENT } from "../interface-scale";
 
 type Tooltip = { target: HTMLElement; label: string; keyboard: boolean };
 

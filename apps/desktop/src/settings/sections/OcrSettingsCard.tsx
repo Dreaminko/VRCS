@@ -3,7 +3,7 @@ import { Eye, Monitor, Plus, RectangleGoggles, ScanEye, ScanText, Trash2 } from 
 import { useTranslation } from "react-i18next";
 import { request } from "../../core-client/transport";
 import { scanDesktopOcr } from "../../ocr/api";
-import { localizedError } from "../../app/app-utils";
+import { localizedError } from "../../shared/app-utils";
 import type { ApiProfileView } from "../../providers/types";
 import type { OcrExecutionStatus, VrOcrSettings, VrOcrStatus, VrOcrWristSettings } from "../../integrations/types";
 import { PreferenceToggle, RangeField, Select } from "../SettingsControls";

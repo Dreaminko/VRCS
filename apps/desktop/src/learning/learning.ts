@@ -1,4 +1,4 @@
-import type { Lookup } from "../app/app-types";
+import type { Lookup } from "../shared/protocol/lookup";
 import type {
   LearningCardDraft,
   LearningItem,
@@ -10,7 +10,7 @@ import type {
 } from "./types";
 import type { Subtitle } from "../subtitles/types";
 import { canonicalLanguageTag } from "../translation/translation-languages.ts";
-import { normalizeLearningLanguage } from "./language-control.ts";
+import { normalizeLearningLanguage } from "./language-helpers.ts";
 
 export const LEARNING_PAGE_SIZE = 50;
 

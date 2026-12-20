@@ -1,8 +1,8 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { prefersReducedMotion } from "../../app/app-motion";
-import type { LookupOrigin } from "../../app/app-types";
+import { prefersReducedMotion } from "../../shared/app-motion";
+import type { LookupOrigin } from "../../shared/protocol/lookup";
 import type { ConversationSummary } from "../../conversations/conversations";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
 import type { LearningItem } from "../types";

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useEffectEvent, useState } from "react";
 
 import { coreWebSocketUrl, initializeCoreTransport } from "./transport";
 import { ApiError } from "./api-error";
-import { clearSpeakerIdentities, publishSpeakerIdentity } from "../subtitles/speaker-state";
 import {
   clearAudioLevels,
   clearLivePartial,
@@ -16,21 +15,22 @@ import {
   publishTranslationPartial,
   resetLivePartial,
 } from "./realtime-state";
-import {
-  parseSubtitleStreamMessage,
-  type ConversationCatalogEvent,
-} from "../subtitles/subtitle-stream";
 import type { ConnectionState } from "./types";
-import type { VrchatMuteStatus } from "../integrations/types";
-import type { GlossarySourceStatus } from "../settings/types";
+import type { GlossarySourceStatus } from "../shared/protocol/models";
 import type {
+  ConversationCatalogEvent,
+  SpeakerIdentity,
   Subtitle,
+  SubtitleStreamMessage,
   SubtitleTranslation,
-} from "../subtitles/types";
+  VrchatMuteStatus,
+} from "../shared/protocol/runtime";
 
 type EventHandlers = {
   onConnected: () => void;
   onDisconnected?: () => void;
+  onSpeakerUpdated?: (speaker: SpeakerIdentity) => void;
+  onResetSpeakers?: () => void;
   onSubtitle: (subtitle: Subtitle) => void;
   onTranslationStarted: (subtitleId: number) => void;
   onTranslationCompleted: (
@@ -105,19 +105,24 @@ function notifyCoreCatalogEvent(event: ConversationCatalogEvent): void {
 
 export function useCoreEventStream({
   coreConfigured,
+  parseMessage,
   handlers,
   reportError,
   clearErrorFrom,
 }: {
   coreConfigured: boolean;
+  parseMessage: (raw: unknown) => SubtitleStreamMessage | null;
   handlers: EventHandlers;
   reportError: (reason: unknown, fallbackKey: string, source?: string) => void;
   clearErrorFrom: (source: string) => void;
 }) {
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   const [vrchatMuteStatus, setVrchatMuteStatus] = useState<VrchatMuteStatus | null>(null);
+  const onParseMessage = useEffectEvent((raw: unknown) => parseMessage(raw));
   const onConnected = useEffectEvent(() => handlers.onConnected());
   const onDisconnected = useEffectEvent(() => handlers.onDisconnected?.());
+  const onSpeakerUpdated = useEffectEvent((speaker: SpeakerIdentity) => handlers.onSpeakerUpdated?.(speaker));
+  const onResetSpeakers = useEffectEvent(() => handlers.onResetSpeakers?.());
   const onSubtitle = useEffectEvent((subtitle: Subtitle) => handlers.onSubtitle(subtitle));
   const onTranslationStarted = useEffectEvent((subtitleId: number) => handlers.onTranslationStarted(subtitleId));
   const onTranslationCompleted = useEffectEvent(
@@ -190,13 +195,13 @@ export function useCoreEventStream({
         reconnectDelayMs = 1_000;
         const reconnected = hasConnected;
         hasConnected = true;
-        clearSpeakerIdentities();
+        onResetSpeakers();
         setConnection("connected");
         onConnected();
         if (reconnected) notifyCoreStreamResync();
       };
       socket.onmessage = (event) => {
-        const message = parseSubtitleStreamMessage(event.data);
+        const message = onParseMessage(event.data);
         if (message === null) {
           console.warn(
             "Dropped invalid core stream message",
@@ -208,7 +213,7 @@ export function useCoreEventStream({
           case "resync_required":
             clearLivePartials();
             clearTranslationPartials();
-            clearSpeakerIdentities();
+            onResetSpeakers();
             onConnected();
             notifyCoreStreamResync();
             break;
@@ -219,7 +224,7 @@ export function useCoreEventStream({
             notifyGlossaryStatusesUpdated(message.statuses);
             break;
           case "speaker_updated":
-            publishSpeakerIdentity(message.speaker);
+            onSpeakerUpdated(message.speaker);
             break;
           case "subtitle": {
             const source = message.subtitle.source ?? "speaker";

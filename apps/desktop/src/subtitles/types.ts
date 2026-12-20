@@ -1,41 +1,10 @@
-import type { ApiProvider } from "../providers/types";
+import type { Subtitle } from "../shared/protocol/runtime";
 
-export interface SpeakerIdentity {
-  id: string;
-  index: number;
-  display_name?: string | null;
-  user_id?: string | null;
-}
-
-export interface Subtitle {
-  /** Runtime link from the subtitle event; not stored in history. */
-  utterance_id?: string;
-  speaker?: SpeakerIdentity | null;
-  id: number | null;
-  text: string;
-  language: string | null;
-  detected_language?: string | null;
-  started_at: number | null;
-  ended_at: number | null;
-  created_at: string;
-  conversation_id?: string | null;
-  source?: "speaker" | "microphone" | "chatbox" | "vrchat_chatbox" | "world";
-  translations: SubtitleTranslation[];
-  translation_partial?: {
-    text: string;
-    target_language: string;
-  };
-}
-
-export interface SubtitleTranslation {
-  source_group?: { subtitle_ids: number[]; text: string };
-  text: string;
-  source_language: string | null;
-  target_language: string;
-  provider: ApiProvider | "local";
-  model: string | null;
-  created_at: string;
-}
+export type {
+  SpeakerIdentity,
+  Subtitle,
+  SubtitleTranslation,
+} from "../shared/protocol/runtime";
 
 export interface ConversationSubtitleContext {
   items: Subtitle[];

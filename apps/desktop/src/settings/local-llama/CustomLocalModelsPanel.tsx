@@ -2,8 +2,8 @@ import { Cpu, Download, FlaskConical, FolderOpen, Image, LoaderCircle, Pencil, P
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { localizedError } from "../../app/app-utils";
-import { ConfirmDialog } from "../../app/components/ConfirmDialog";
+import { localizedError } from "../../shared/app-utils";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { providersApi } from "../../providers/api";
 import { refreshApiProfileCatalog } from "../../providers/useApiProfileCatalog";
 import { InlineAlert } from "../../shared/ui/InlineAlert";

@@ -1,6 +1,13 @@
-import type { DictionaryEntry } from "../dictionary/types";
-import type { Subtitle } from "../subtitles/types";
-import type { LookupAnchor } from "../shared/lib/popover-placement";
+import type { LookupAnchor } from "../lib/popover-placement";
+import type { Subtitle } from "./runtime";
+
+export interface DictionaryEntry {
+  term: string;
+  language: string;
+  definition: string;
+  reading?: string | null;
+  dictionary?: string | null;
+}
 
 export type Page = "live" | "learning" | "settings";
 

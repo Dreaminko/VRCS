@@ -1,4 +1,4 @@
-import type { SelectionTarget } from "../app/app-types";
+import type { SelectionTarget } from "../shared/protocol/lookup";
 import type { LearningPreferences } from "../learning/hooks/useLearningWorkspace";
 import type { SelectionQueryInput, SelectionQueryTurn } from "../learning/types";
 

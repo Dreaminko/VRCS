@@ -19,7 +19,8 @@ export interface AsrSettings {
   service_settings: Record<string, RecognitionServiceSettings>;
 }
 
-export type ApiProvider = string;
+import type { ApiProvider } from "../shared/protocol/models";
+export type { ApiProvider } from "../shared/protocol/models";
 export type ApiCapability = "speech_to_text" | "text_generation" | "text_translation" | "image_understanding";
 export type ProviderCategory = "cloud_provider" | "local_service" | "custom_protocol";
 export type RecognitionTransport = "realtime_stream" | "segmented_upload";

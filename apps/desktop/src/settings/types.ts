@@ -11,9 +11,32 @@ import type {
   VrcxSettings,
 } from "../integrations/types";
 import type { AsrSettings } from "../providers/types";
+import type {
+  GlossarySource,
+  LanguagePreset,
+  ModelBinding,
+  ModelSelection,
+  OscTranslationStrategy,
+  ReasoningSetting,
+  TranslationSettings,
+} from "../shared/protocol/models";
+
+export type {
+  GlossaryLocalSource,
+  GlossarySource,
+  GlossarySourceStatus,
+  GlossarySubscriptionSource,
+  LanguagePreset,
+  ModelBinding,
+  ModelSelection,
+  OscTranslationStrategy,
+  TranslationBackend,
+  TranslationPromptSettings,
+  TranslationSettings,
+  TranslationTargetSettings,
+} from "../shared/protocol/models";
 
 export type ModelDownloadSource = "auto" | "official" | "mirror";
-export type TranslationBackend = "api" | "plamo_local";
 
 export interface Settings {
   schema_version: 53;
@@ -122,7 +145,7 @@ export interface VisionSettings {
   profile_id: string | null;
   model: string;
   thinking_enabled: boolean;
-  reasoning_control?: import("../translation/translation-thinking").ReasoningSetting | null;
+  reasoning_control?: ReasoningSetting | null;
   answer_language: string;
   system_prompt: string;
   max_capture_seconds: number;
@@ -135,35 +158,6 @@ export interface VisionSettings {
   wrist: import("../integrations/types").VrOcrWristSettings | null;
 }
 
-export interface TranslationSettings {
-  model_selection?: ModelSelection;
-  mode: "disabled" | "manual" | "automatic";
-  speaker_targets: TranslationTargetSettings[];
-  microphone_targets: TranslationTargetSettings[];
-  prompt: TranslationPromptSettings;
-}
-
-export interface TranslationTargetSettings {
-  use_default_model?: boolean;
-  target_language: string;
-  backend?: TranslationBackend;
-  profile_id: string | null;
-  model: string;
-  model_by_profile?: Record<string, string>;
-  thinking_enabled: boolean;
-  reasoning_control?: import("../translation/translation-thinking").ReasoningSetting | null;
-}
-
-export interface ModelBinding {
-  backend?: TranslationBackend;
-  profile_id: string | null;
-  model: string;
-}
-
-export interface ModelSelection extends ModelBinding {
-  use_default_model?: boolean;
-}
-
 export interface ModelDefaults {
   text: ModelBinding;
   translation: ModelBinding;
@@ -172,20 +166,7 @@ export interface ModelDefaults {
 
 export interface LearningAiSettings extends ModelSelection {
   thinking_enabled: boolean;
-  reasoning_control?: import("../translation/translation-thinking").ReasoningSetting | null;
-}
-
-export type OscTranslationStrategy = "preferred_only" | "round_robin" | "all_languages";
-
-export interface LanguagePreset {
-  id: string;
-  name: string;
-  speaker_recognition_languages: AsrSettings["speaker_languages"];
-  microphone_recognition_languages: AsrSettings["microphone_languages"];
-  translation_mode: TranslationSettings["mode"];
-  speaker_targets: TranslationTargetSettings[];
-  microphone_targets: TranslationTargetSettings[];
-  osc_translation_strategy: OscTranslationStrategy;
+  reasoning_control?: ReasoningSetting | null;
 }
 
 export type GlossaryCategory = "person" | "world" | "game" | "custom";
@@ -203,53 +184,10 @@ export interface GlossaryEntry {
   note?: string | null;
 }
 
-export interface GlossaryLocalSource {
-  id: string;
-  type: "local";
-  name: string;
-  enabled: boolean;
-}
-
-export interface GlossarySubscriptionSource {
-  id: string;
-  type: "subscription";
-  url: string;
-  display_name: string | null;
-  enabled: boolean;
-}
-
-export type GlossarySource = GlossaryLocalSource | GlossarySubscriptionSource;
-
 export interface GlossarySettings {
   llm_enabled: boolean;
   asr_enabled: boolean;
   sources: GlossarySource[];
-}
-
-export interface TranslationPromptSettings {
-  system_prompt: string;
-  context_enabled: boolean;
-  include_speaker: boolean;
-  include_microphone: boolean;
-  include_chatbox: boolean;
-  max_messages: number;
-  max_chars: number;
-}
-
-export interface GlossarySourceStatus {
-  id: string;
-  type: GlossarySource["type"];
-  name: string;
-  enabled: boolean;
-  url: string | null;
-  state: string;
-  entry_count: number;
-  effective_entry_count: number;
-  omitted_entry_count: number;
-  last_attempt_at: string | null;
-  last_success_at: string | null;
-  error_code: string | null;
-  detail: string | null;
 }
 
 export interface GlossaryEntryOmission {

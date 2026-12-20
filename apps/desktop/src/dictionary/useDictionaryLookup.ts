@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { dictionaryApi } from "./api";
 import type { DictionaryEntry } from "./types";
-import type { Lookup, SelectionTarget } from "../app/app-types";
+import type { Lookup, SelectionTarget } from "../shared/protocol/lookup";
 
 const MAX_LOOKUP_CACHE_ENTRIES = 64;
 

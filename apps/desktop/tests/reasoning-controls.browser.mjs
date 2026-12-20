@@ -25,7 +25,7 @@ for (const width of [1200, 500]) {
         import { initReactI18next } from 'react-i18next';
         import './src/styles.css';
         import en from './src/i18n/locales/en-US.json';
-        import { updateReducedMotionPreference } from './src/app/app-motion';
+        import { updateReducedMotionPreference } from './src/shared/app-motion';
         import { learningPreferencesSnapshot, readLearningPreferences, updateLearningPreferences } from './src/learning/preferences';
         import { providersApi } from './src/providers/api';
         import { notifyApiProfilesChanged } from './src/providers/api-profile-events';

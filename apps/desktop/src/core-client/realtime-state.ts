@@ -3,8 +3,8 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type {
   AudioLevel,
   LiveTranscription,
-} from "../capture/types";
-import type { Subtitle } from "../subtitles/types";
+  Subtitle,
+} from "../shared/protocol/runtime";
 
 type Listener = () => void;
 type TranslationPartial = NonNullable<Subtitle["translation_partial"]> & { preferred: boolean };
