@@ -26,14 +26,15 @@
 
 - **Windows（`x64`）**：[GitHub Releases](https://github.com/Dreaminko/VRCS/releases) から `VRCS-<version>-windows-x64.exe` をダウンロードします。Windows 10 / 11 と [Microsoft Visual C++ v14 Redistributable（x64）](https://aka.ms/vs/17/release/vc_redist.x64.exe) が必要です。
 - **Linux（`x86_64`）**：[GitHub Releases](https://github.com/Dreaminko/VRCS/releases) から `.deb`、`.rpm`、または `AppImage` を入手するか、AUR から [`vrcs-bin`](https://aur.archlinux.org/packages/vrcs-bin)（`yay -S vrcs-bin` / `paru -S vrcs-bin`）をインストールします。PipeWire と Secret Service、GPU アクセラレーションにはシステムの Vulkan ローダーとドライバーが必要です。
-- **アップデート**：Windows と AppImage はアプリ内アップデートに対応し、設定から Nightly 版を受け取ることもできます。`.deb`、`.rpm`、AUR（`vrcs-bin`）はパッケージマネージャーから更新してください。
+- **macOS（`Apple Silicon / arm64`、macOS 14.2+）**：[GitHub Releases](https://github.com/Dreaminko/VRCS/releases) から `VRCS-<version>-macos-arm64.dmg` をダウンロードします。[Obelisk FX](https://github.com/SpecialOperations/Obelisk) との連携（VRChat プロセス音声・ログ追跡・OSC・フルスクリーン重畳字幕）に対応しています。このビルドは **ad-hoc 署名**（Apple Developer ID による公証なし）のため、まず `VRCS.app` を `/Applications` にドラッグして移動し（DMG から直接起動しないでください）、初回起動前にターミナルで `xattr -cr /Applications/VRCS.app` を実行するか、初回ブロック後に「システム設定 → プライバシーとセキュリティ → このまま開く」を選択してください。上書き更新後は、キーチェーンやプライバシー権限（マイク・画面収録とシステムオーディオ録音・ローカルネットワーク）の再承認を求められる場合があります。
+- **アップデート**：Windows と AppImage はアプリ内アップデートに対応し、設定から Nightly 版を受け取ることもできます。`.deb`、`.rpm`、AUR（`vrcs-bin`）はパッケージマネージャーから更新し、macOS ad-hoc `.dmg` 版は新しい `.dmg` を手動でダウンロードして置き換えてください。
 
 ## 主な機能
 
 ### リアルタイム字幕・翻訳
 
-- **2 系統のリアルタイム字幕**：システム音声または VRChat プロセス音声とマイク音声を同時に取り込み、個別制御、フローティング字幕ウィンドウ（Windows ではクリックスルーロック対応）、ローカル履歴に対応します。
-- **ローカル・クラウド音声認識**：ローカル Qwen3 ASR（CPU / Vulkan）およびクラウド各社（Qwen3 ASR、Fun-ASR、OpenAI Realtime、Gemini、Groq、OpenRouter、Xiaomi MiMo、OpenAI 互換エンドポイント）に対応し、発話区間・ターン検出を備えています。
+- **2 系統のリアルタイム字幕**：システム音声または VRChat プロセス音声とマイク音声を同時に取り込み、個別制御、フローティング字幕ウィンドウ（Windows・macOS ではクリックスルーロック対応）、ローカル履歴に対応します。
+- **ローカル・クラウド音声認識**：ローカル Qwen3 ASR（CPU / Vulkan / Apple Silicon Metal）およびクラウド各社（Qwen3 ASR、Fun-ASR、OpenAI Realtime、Gemini、Groq、OpenRouter、Xiaomi MiMo、OpenAI 互換エンドポイント）に対応し、発話区間・ターン検出を備えています。
 - **多言語翻訳と音声直接翻訳**：音声ごとに最大 3 言語へ翻訳でき、オフラインのローカル PLaMo、カスタムローカル GGUF モデル（`llama.cpp` 経由）、DeepL、Microsoft Translator、OpenAI、Gemini、Alibaba Cloud、DeepSeek、Ollama、LM Studio、OpenAI 互換 API に対応。Qwen・Gemini・OpenAI Realtime によるライブ音声直接翻訳も利用できます。
 - **コンテキストと用語管理**：カスタムプロンプト、ローカル／購読用語集、ルームや字幕のコンテキスト（[VRCX-0](https://vrcx-0.dev/) 連携に対応）、言語プリセットによる一括切り替えに対応します。
 
@@ -100,6 +101,8 @@ npm run dev
 デフォルトのビルドはローカル `llama.cpp` 推論に CPU を使用します。Vulkan GPU アクセラレーション（ローカル Qwen ASR・PLaMo・カスタム GGUF モデル対応）を使う場合は `npm run dev:vulkan` を実行してください。ローダーは自動で準備されるため、GPU SDK やシェーダーコンパイラーは不要です。ローカルのランタイム・モデル管理と GPU 選択は「設定 → API とモデル → ローカルモデル」から行います。独立したバックエンドの開発は [Core README](core/README.md) を参照してください。
 
 Linux（`x86_64`）で開発する場合は、`bash scripts/install-linux-deps.sh` でシステム依存パッケージを導入した上で `npm ci` を実行し、`npm run dev` または `npm run dev:vulkan` で起動してください。Linux ビルドの詳細とネットワークキャプチャ開発手順は [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) を参照してください。
+
+macOS（`Apple Silicon / arm64`、macOS 14.2+）で開発する場合は、Xcode Command Line Tools・Node.js 24+・Rustup・CMake を用意した上で `npm ci` と `npm run dev` を実行します（ローカル `llama.cpp` は Metal を自動使用）。ad-hoc プレビュー DMG は `node scripts/build-macos-release.mjs --preview` でビルドできます。詳細は [CONTRIBUTING.md](docs/CONTRIBUTING.md#macos-development) を参照してください。
 
 変更に応じたチェックを実行します。
 

@@ -26,14 +26,15 @@
 
 - **Windows（`x64`）**：从 [GitHub Releases](https://github.com/Dreaminko/VRCS/releases) 下载 `VRCS-<version>-windows-x64.exe`。需要 Windows 10 / 11 与 [Microsoft Visual C++ v14 Redistributable（x64）](https://aka.ms/vs/17/release/vc_redist.x64.exe)。
 - **Linux（`x86_64`）**：从 [GitHub Releases](https://github.com/Dreaminko/VRCS/releases) 下载 `.deb`、`.rpm` 或 `AppImage`，或通过 AUR 安装 [`vrcs-bin`](https://aur.archlinux.org/packages/vrcs-bin)（`yay -S vrcs-bin` / `paru -S vrcs-bin`）。依赖 PipeWire 与 Secret Service；启用 GPU 加速需系统具备 Vulkan 加载器与显卡驱动。
-- **软件更新**：Windows 与 AppImage 支持应用内更新，并可在设置中开启 Nightly 测试版。`.deb`、`.rpm` 与 AUR（`vrcs-bin`）请通过包管理器更新。
+- **macOS（`Apple Silicon / arm64`，macOS 14.2+）**：从 [GitHub Releases](https://github.com/Dreaminko/VRCS/releases) 下载 `VRCS-<version>-macos-arm64.dmg`。支持与 [Obelisk FX](https://github.com/SpecialOperations/Obelisk) 联动的 VRChat 进程音频、日志追踪、OSC 与原生全屏悬浮字幕。当前版本采用 **ad-hoc 签名**（无 Apple Developer ID 公证）：请先将 `VRCS.app` 拖入 `/Applications`（勿直接在 DMG 内运行），首次运行前在终端执行 `xattr -cr /Applications/VRCS.app`，或在首次被拦截后前往「系统设置 → 隐私与安全性」点击「仍要打开」。覆盖升级后，macOS 可能会要求重新确认一次钥匙串（Keychain）与隐私权限（麦克风、录屏与系统录音、本地网络）。
+- **软件更新**：Windows 与 AppImage 支持应用内更新，并可在设置中开启 Nightly 测试版。`.deb`、`.rpm` 与 AUR（`vrcs-bin`）请通过包管理器更新；macOS ad-hoc `.dmg` 请手动下载新版覆盖安装。
 
 ## 主要功能
 
 ### 实时字幕与翻译
 
-- **双路实时字幕**：同时采集系统或 VRChat 进程音频与麦克风，支持独立音源控制、悬浮字幕窗口（Windows 下支持点击穿透锁定）和本地对话历史。
-- **本地与云端语音识别**：支持本地 Qwen3 ASR（CPU / Vulkan），以及云端 Qwen3 ASR、Fun-ASR、OpenAI Realtime、Gemini、Groq、OpenRouter、Xiaomi MiMo 与 OpenAI 兼容接口，内置人声检测与智能断句。
+- **双路实时字幕**：同时采集系统或 VRChat 进程音频与麦克风，支持独立音源控制、悬浮字幕窗口（Windows 与 macOS 下支持点击穿透锁定）和本地对话历史。
+- **本地与云端语音识别**：支持本地 Qwen3 ASR（CPU / Vulkan / Apple Silicon Metal），以及云端 Qwen3 ASR、Fun-ASR、OpenAI Realtime、Gemini、Groq、OpenRouter、Xiaomi MiMo 与 OpenAI 兼容接口，内置人声检测与智能断句。
 - **多语言与实时直译**：每路音源最多可译为三种语言，支持离线本地 PLaMo、自定义本地 GGUF 模型（基于 `llama.cpp`）、DeepL、Microsoft Translator、OpenAI、Gemini、阿里云、DeepSeek、Ollama、LM Studio 及 OpenAI 兼容接口；另支持 Qwen、Gemini、OpenAI Realtime 实时音频直译。
 - **上下文与术语管理**：支持自定义提示词、本地与订阅术语表、房间及字幕上下文（可联动 [VRCX-0](https://vrcx-0.dev/) 获取世界与成员信息），以及一键切换语言预设。
 
@@ -100,6 +101,8 @@ npm run dev
 默认构建使用 CPU 运行本地 `llama.cpp` 推理；如需 Vulkan GPU 加速（支持本地 Qwen ASR、PLaMo 与自定义 GGUF 模型），可使用 `npm run dev:vulkan`，命令会自动准备加载器，无需安装 GPU SDK 或着色器编译器。本地运行组件、模型下载与 GPU 选择可在「设置 → API 与模型 → 本地模型」中管理。独立后端开发见 [Core README](core/README.md)。
 
 在 Linux（`x86_64`）上开发时，可先运行 `bash scripts/install-linux-deps.sh` 安装系统依赖，再执行 `npm ci` 与 `npm run dev`（或 `npm run dev:vulkan`）。完整的 Linux 构建条件及网络采集开发配置说明见 [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation)。
+
+在 macOS（`Apple Silicon / arm64`，macOS 14.2+）上开发时，安装 Xcode Command Line Tools、Node.js 24+、Rustup 与 CMake 后，运行 `npm ci` 与 `npm run dev`（本地 `llama.cpp` 默认启用 Metal 加速）；构建 ad-hoc 预览 DMG 可运行 `node scripts/build-macos-release.mjs --preview`。详情见 [CONTRIBUTING.md](docs/CONTRIBUTING.md#macos-development)。
 
 按改动范围运行检查：
 

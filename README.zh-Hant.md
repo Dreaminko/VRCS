@@ -26,14 +26,15 @@
 
 - **Windows（`x64`）**：從 [GitHub Releases](https://github.com/Dreaminko/VRCS/releases) 下載 `VRCS-<version>-windows-x64.exe`。需要 Windows 10 / 11 與 [Microsoft Visual C++ v14 Redistributable（x64）](https://aka.ms/vs/17/release/vc_redist.x64.exe)。
 - **Linux（`x86_64`）**：從 [GitHub Releases](https://github.com/Dreaminko/VRCS/releases) 下載 `.deb`、`.rpm` 或 `AppImage`，或透過 AUR 安裝 [`vrcs-bin`](https://aur.archlinux.org/packages/vrcs-bin)（`yay -S vrcs-bin` / `paru -S vrcs-bin`）。相依於 PipeWire 與 Secret Service；啟用 GPU 加速需系統具備 Vulkan 載入器與顯示卡驅動程式。
-- **軟體更新**：Windows 與 AppImage 支援應用程式內更新，並可在設定中開啟 Nightly 測試版。`.deb`、`.rpm` 與 AUR（`vrcs-bin`）請透過套件管理員更新。
+- **macOS（`Apple Silicon / arm64`，macOS 14.2+）**：從 [GitHub Releases](https://github.com/Dreaminko/VRCS/releases) 下載 `VRCS-<version>-macos-arm64.dmg`。支援與 [Obelisk FX](https://github.com/SpecialOperations/Obelisk) 聯動的 VRChat 程序音訊、記錄檔追蹤、OSC 與原生全螢幕懸浮字幕。目前版本採用 **ad-hoc 簽章**（無 Apple Developer ID 公證）：請先將 `VRCS.app` 拖入 `/Applications`（勿直接於 DMG 內執行），首次執行前在終端機執行 `xattr -cr /Applications/VRCS.app`，或在首次被攔截後前往「系統設定 → 隱私權與安全性」點擊「仍要打開」。覆蓋升級後，macOS 可能會要求重新確認一次鑰匙圈（Keychain）與隱私權限（麥克風、螢幕與系統音訊錄製、區域網路）。
+- **軟體更新**：Windows 與 AppImage 支援應用程式內更新，並可在設定中開啟 Nightly 測試版。`.deb`、`.rpm` 與 AUR（`vrcs-bin`）請透過套件管理員更新；macOS ad-hoc `.dmg` 請手動下載新版覆蓋安裝。
 
 ## 主要功能
 
 ### 即時字幕與翻譯
 
-- **雙串流即時字幕**：同時擷取系統或 VRChat 程序音訊與麥克風，支援獨立音源控制、懸浮字幕視窗（Windows 下支援滑鼠穿透鎖定）與本機對話記錄。
-- **本機與雲端語音辨識**：支援本機 Qwen3 ASR（CPU / Vulkan），以及雲端 Qwen3 ASR、Fun-ASR、OpenAI Realtime、Gemini、Groq、OpenRouter、Xiaomi MiMo 與 OpenAI 相容 API，內建人聲偵測與智慧斷句。
+- **雙串流即時字幕**：同時擷取系統或 VRChat 程序音訊與麥克風，支援獨立音源控制、懸浮字幕視窗（Windows 與 macOS 下支援滑鼠穿透鎖定）與本機對話記錄。
+- **本機與雲端語音辨識**：支援本機 Qwen3 ASR（CPU / Vulkan / Apple Silicon Metal），以及雲端 Qwen3 ASR、Fun-ASR、OpenAI Realtime、Gemini、Groq、OpenRouter、Xiaomi MiMo 與 OpenAI 相容 API，內建人聲偵測與智慧斷句。
 - **多語與即時直譯**：每路音源最多可譯為三種語言，支援離線本機 PLaMo、自訂本機 GGUF 模型（透過 `llama.cpp`）、DeepL、Microsoft Translator、OpenAI、Gemini、阿里雲、DeepSeek、Ollama、LM Studio 及 OpenAI 相容 API；另支援 Qwen、Gemini、OpenAI Realtime 即時音訊直譯。
 - **上下文與術語管理**：支援自訂提示詞、本機與訂閱術語表、房間及字幕上下文（可串接 [VRCX-0](https://vrcx-0.dev/) 取得世界與成員資訊），以及一鍵切換語言預設。
 
@@ -100,6 +101,8 @@ npm run dev
 預設建置以 CPU 執行本機 `llama.cpp` 推論；如需 Vulkan GPU 加速（支援本機 Qwen ASR、PLaMo 與自訂 GGUF 模型）可使用 `npm run dev:vulkan`，命令會自動準備載入器，不需安裝 GPU SDK 或著色器編譯器。本機執行階段、模型下載與 GPU 選擇可於「設定 → API 與模型 → 本機模型」管理。獨立後端開發請見 [Core README](core/README.md)。
 
 在 Linux（`x86_64`）上開發時，可先執行 `bash scripts/install-linux-deps.sh` 安裝系統相依套件，再執行 `npm ci` 與 `npm run dev`（或 `npm run dev:vulkan`）。完整的 Linux 建置條件及網路擷取開發說明請見 [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation)。
+
+在 macOS（`Apple Silicon / arm64`，macOS 14.2+）上開發時，安裝 Xcode Command Line Tools、Node.js 24+、Rustup 與 CMake 後，執行 `npm ci` 與 `npm run dev`（本機 `llama.cpp` 預設啟用 Metal 加速）；建置 ad-hoc 預覽 DMG 可執行 `node scripts/build-macos-release.mjs --preview`。詳情請見 [CONTRIBUTING.md](docs/CONTRIBUTING.md#macos-development)。
 
 依變更範圍執行檢查：
 

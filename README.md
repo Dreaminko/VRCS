@@ -26,14 +26,15 @@
 
 - **Windows (`x64`)**: Download `VRCS-<version>-windows-x64.exe` from [GitHub Releases](https://github.com/Dreaminko/VRCS/releases). Requires Windows 10 or 11 and [Microsoft Visual C++ v14 Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 - **Linux (`x86_64`)**: Download `.deb`, `.rpm`, or `AppImage` from [GitHub Releases](https://github.com/Dreaminko/VRCS/releases), or install [`vrcs-bin`](https://aur.archlinux.org/packages/vrcs-bin) from the AUR (`yay -S vrcs-bin` / `paru -S vrcs-bin`). Requires PipeWire and Secret Service, plus a system Vulkan loader and GPU driver for GPU acceleration.
-- **Updates**: Windows and AppImage support in-app updates, with optional Nightly builds available in Settings. `.deb`, `.rpm`, and AUR (`vrcs-bin`) update through your package manager.
+- **macOS (`Apple Silicon / arm64`, macOS 14.2+)**: Download `VRCS-<version>-macos-arm64.dmg` from [GitHub Releases](https://github.com/Dreaminko/VRCS/releases). Compatible with [Obelisk FX](https://github.com/SpecialOperations/Obelisk) for VRChat audio, log tracking, OSC, and fullscreen overlays. This build is **ad-hoc signed** (not notarized with an Apple Developer ID): drag `VRCS.app` into `/Applications` first (do not launch from the DMG), then authorize it once by running `xattr -cr /Applications/VRCS.app` in Terminal or opening **System Settings → Privacy & Security → Open Anyway** after the first blocked launch. After replacing an ad-hoc build during an upgrade, macOS may prompt you to re-approve Keychain and privacy permissions (Microphone, Screen & System Audio Recording, Local Network) once.
+- **Updates**: Windows and AppImage support in-app updates, with optional Nightly builds available in Settings. `.deb`, `.rpm`, and AUR (`vrcs-bin`) update through your package manager; macOS ad-hoc `.dmg` builds update manually by downloading the newer `.dmg`.
 
 ## Features
 
 ### Real-time Subtitles & Translation
 
-- **Dual-stream subtitles**: Capture system or VRChat process audio alongside your microphone with independent controls, a floating subtitle window with click-through lock on Windows, and local session history.
-- **Local & cloud speech recognition**: Run local Qwen3 ASR (CPU or Vulkan) or cloud providers (Qwen3 ASR, Fun-ASR, OpenAI Realtime, Gemini, Groq, OpenRouter, Xiaomi MiMo, and OpenAI-compatible endpoints) with built-in voice activity and turn detection.
+- **Dual-stream subtitles**: Capture system or VRChat process audio alongside your microphone with independent controls, a floating subtitle window with click-through lock on Windows and macOS, and local session history.
+- **Local & cloud speech recognition**: Run local Qwen3 ASR (CPU, Vulkan, or Metal on Apple Silicon) or cloud providers (Qwen3 ASR, Fun-ASR, OpenAI Realtime, Gemini, Groq, OpenRouter, Xiaomi MiMo, and OpenAI-compatible endpoints) with built-in voice activity and turn detection.
 - **Flexible & live translation**: Translate each stream into up to three languages using offline local PLaMo, custom local GGUF models (via `llama.cpp`), DeepL, Microsoft Translator, OpenAI, Gemini, Alibaba Cloud, DeepSeek, Ollama, LM Studio, or OpenAI-compatible APIs—or use direct live audio translation via Qwen, Gemini, or OpenAI Realtime.
 - **Context & terminology**: Improve accuracy with custom prompts, local or subscribed glossaries, room and subtitle context (with optional [VRCX-0](https://vrcx-0.dev/) integration), and one-click language presets.
 
@@ -100,6 +101,8 @@ npm run dev
 The default build uses CPU for local `llama.cpp` inference. Use `npm run dev:vulkan` for Vulkan GPU acceleration (supporting local Qwen ASR, PLaMo, and custom GGUF models); the loader is prepared automatically with no GPU SDK or shader compiler required. Download local runtimes and models, and configure GPU selection, inside **Settings → API and models → Local models**. For standalone backend development, see [Core README](core/README.md).
 
 On Linux (`x86_64`), install system build dependencies with `bash scripts/install-linux-deps.sh`, run `npm ci`, and start with `npm run dev` or `npm run dev:vulkan`. See [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) for Linux build prerequisites and network-capture development details.
+
+On macOS (`Apple Silicon / arm64`, macOS 14.2+), install Xcode Command Line Tools, Node.js 24+, Rustup, and CMake, then run `npm ci` and start with `npm run dev` (local `llama.cpp` uses Metal automatically). Build an ad-hoc preview DMG with `node scripts/build-macos-release.mjs --preview`. See [CONTRIBUTING.md](docs/CONTRIBUTING.md#macos-development) for details.
 
 Run the checks relevant to your changes:
 

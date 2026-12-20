@@ -12,6 +12,7 @@ By contributing, you agree that your contributions are licensed under the
 - [Localization](#localization)
 - [Development setup](#development-setup)
 - [Linux development](#linux-development)
+- [macOS development](#macos-development)
 - [Running checks and tests](#running-checks-and-tests)
 - [Local Qwen runtime and Vulkan builds](#local-qwen-runtime-and-vulkan-builds)
 - [Experimental player audio and network capture](#experimental-player-audio-and-network-capture)
@@ -25,7 +26,7 @@ By contributing, you agree that your contributions are licensed under the
 | `apps/desktop/` | React + TypeScript + Vite desktop frontend, localization files (`src/i18n/locales/`), and unit/browser tests (`tests/`). |
 | `apps/desktop/src-tauri/` | Tauri shell (`vrcs-desktop`), native desktop/VR integration, embedded Core lifecycle, and Linux `--network-helper` entry point. |
 | `crates/player-audio-scan/` | Rust crate for experimental VRChat network-capture key scanning and packet authentication. |
-| `packaging/` | Linux polkit policy and distribution packaging files. |
+| `packaging/` | Linux polkit policy, macOS `Info.plist` / `Entitlements.plist`, and distribution packaging files. |
 | `scripts/` | Build, CI change-detection, localization, release metadata, and verification scripts. |
 | `docs/` | Tracked contributor guides, localization guide, changelog, and third-party notices. |
 
@@ -203,6 +204,33 @@ When rolling back older installations (for example across schema 41/42/43 device
 
 </details>
 
+<a id="macos-development"></a>
+## macOS development
+
+VRCS targets **Apple Silicon (`aarch64-apple-darwin`) + macOS 14.2 (Sonoma) or newer**, with full desktop support (Core Audio Process Taps, Keychain, Metal `llama.cpp` inference, Carbon global shortcuts, `ScreenCaptureKit` OCR/VQA, and Obelisk FX integration). VR Overlay and experimental VRChat network capture remain unsupported on macOS.
+
+### macOS setup
+
+Install Xcode Command Line Tools, Node.js 24+, Rustup (toolchain pinned in `rust-toolchain.toml`), and CMake, then run:
+
+```sh
+npm ci
+npm run dev
+```
+
+### macOS packaging (ad-hoc signed DMG)
+
+Release and preview builds do not require an Apple Developer ID certificate or notarization Secrets:
+
+```sh
+node scripts/build-macos-release.mjs --preview
+node scripts/build-macos-release.mjs
+```
+
+- `build-macos-release.mjs` builds `VRCS.app`, verifies Mach-O `arm64` architecture, `Info.plist` usage descriptions / Bonjour `_oscjson._tcp`, and bundled notices, applies ad-hoc signing (`codesign --force --deep --sign - --entitlements packaging/macos/Entitlements.plist`), creates a compressed `.dmg` via `hdiutil`, mounts it read-only, and runs `--release-self-test`.
+- Pass `--require-signed` with `APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`, and `APPLE_API_ISSUER` to enable Developer ID Hardened Runtime signing and notarization in the future.
+- **First-launch self-authorization**: Drag `VRCS.app` to `/Applications` (never run directly from the DMG), then run `xattr -cr /Applications/VRCS.app` or use **System Settings → Privacy & Security → Open Anyway**. Replacing an ad-hoc build during manual upgrades may require re-approving Keychain and TCC privacy permissions once.
+
 ## Running checks and tests
 
 Run the checks relevant to your change from the repository root before opening a pull request.
@@ -328,27 +356,29 @@ At runtime, `/health` exposes `player_audio` counters (`authenticated packets`, 
 
 ### Continuous Integration (`.github/workflows/ci.yml`)
 
-- **`changes`**: Classifies changed paths via `scripts/ci-changes.mjs` (including `packaging/linux/` and release scripts) to select required jobs.
+- **`changes`**: Classifies changed paths via `scripts/ci-changes.mjs` (including `packaging/linux/`, `packaging/macos/`, and release scripts) to select required jobs.
 - **`ci-scripts`**: Always runs CI/release script tests and verifies manifest version consistency.
 - **`frontend`**: Runs `npm run check:i18n`, desktop tests, `scripts/dev-vr.test.mjs`, and `npm run build:frontend`.
 - **`rustfmt`**: Checks Rust formatting on Linux.
 - **`rust`**: Runs `test-check-rust.ps1`, Clippy, and tests on Windows for both CPU and Vulkan builds.
 - **`linux (x86_64)`**: Runs on `ubuntu-24.04` (`glibc 2.39`), checking CPU/Vulkan Clippy, workspace and Vulkan runtime tests, and preview package verification.
+- **`macos (aarch64)`**: Runs on `macos-15`, checking Clippy, workspace tests, and ad-hoc preview DMG build + `--release-self-test`.
 - **`gate`**: Enforces that every required job succeeded. Only pushes to `main` save Rust caches.
 
 ### Preview builds (`.github/workflows/preview.yml`)
 
-Trigger the **Preview** workflow manually from GitHub Actions on any branch and choose `platform` (`all`, `windows`, or `linux`). Artifacts expire after 7 days and do not sign binaries, build installers, publish releases, or enable automatic updates.
+Trigger the **Preview** workflow manually from GitHub Actions on any branch and choose `platform` (`all`, `windows`, `linux`, or `macos`). Artifacts expire after 7 days and do not sign binaries with release certificates, publish releases, or enable automatic updates.
 
 - **Windows (`VRCS-preview-windows-x64-<commit>`)**: Unsigned debug build with CPU and Vulkan support (`VRCS-preview.exe`, runtime DLLs, notices, and commit metadata). Extract the entire folder before running. Requires Windows 10/11 `x64`, WebView2 Runtime, and Microsoft Visual C++ `x64` Runtime. **Close VRCS first**, as the preview shares your existing VRCS data directory. Passes `--release-self-test` before upload.
 - **Linux (`VRCS-preview-linux-x86_64-<commit>`)**: Unsigned `x86_64` preview (`glibc <= 2.39`) with ONNX runtime load verification.
+- **macOS (`VRCS-preview-macos-arm64-<commit>`)**: Ad-hoc signed Apple Silicon `.dmg` (`VRCS-preview-macos-arm64.dmg`) with `Info.plist`, Mach-O `arm64`, and `--release-self-test` verification.
 
 ### Release workflow (`.github/workflows/release.yml`)
 
 - **Same-commit CI reuse**: Release tags (`X.Y.Z`) reuse the latest `main` CI run for the exact commit only if it completed successfully with every required job passing. Partial, failed, cancelled, or missing CI records trigger a full `ci.yml` validation run before packaging starts.
-- **Packaging and verification**: Builds signed Windows `x64` and Linux `x86_64` (`.deb`, `.rpm`, signed `AppImage`) artifacts. Linux packages undergo container install checks (`scripts/verify-linux-package.sh`) on Ubuntu 24.04, Fedora, and openSUSE Tumbleweed.
-- **Draft publication**: The `publish` job verifies every package, architecture, checksum, and updater signature before generating `latest.json` and uploading assets to a **draft** GitHub release (refusing to modify an already-published release).
-- **Cache warming**: Relevant dependency/packaging pushes to `main` warm the Windows and Linux release Rust caches when no exact cache hit exists, without signing or publishing.
+- **Packaging and verification**: Builds signed Windows `x64`, Linux `x86_64` (`.deb`, `.rpm`, signed `AppImage`), and ad-hoc signed macOS `arm64` (`.dmg`, no Apple Secrets required) artifacts. Linux packages undergo container install checks (`scripts/verify-linux-package.sh`) on Ubuntu 24.04, Fedora, and openSUSE Tumbleweed.
+- **Draft publication**: The `publish` job verifies every package, architecture, checksum, and updater signature (Windows/AppImage only) before generating `latest.json` and uploading assets to a **draft** GitHub release (refusing to modify an already-published release).
+- **Cache warming**: Relevant dependency/packaging pushes to `main` warm the Windows, Linux, and macOS release Rust caches when no exact cache hit exists, without signing or publishing.
 
 ### Nightly releases (`.github/workflows/nightly.yml`)
 
