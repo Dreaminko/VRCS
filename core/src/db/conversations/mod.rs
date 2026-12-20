@@ -163,6 +163,9 @@ impl Database {
         }
         let result = catalog(&transaction)?;
         transaction.commit()?;
+        self.cached_subtitle_bytes.set(None);
+        self.pending_subtitle_bytes.set(0);
+        self.invalidate_exact_subtitle_bytes();
         Ok(Some(result))
     }
 }

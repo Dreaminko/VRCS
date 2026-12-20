@@ -1,6 +1,5 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { LoaderCircle } from "lucide-react";
 
 import { prefersReducedMotion } from "../app/app-motion";
 
@@ -17,21 +16,17 @@ import { useDesktopPreferences } from "./hooks/useDesktopPreferences";
 import { useDictionaryActions } from "./hooks/useDictionaryActions";
 import { useSettingsDraft, type SettingsSaveHandler } from "./hooks/useSettingsDraft";
 import { createDebugRows } from "./settings-derived";
-import type { ApiSettingsTab } from "./sections/ApiSettingsSection";
-import {
-  LazyAboutSettingsSection,
-  LazyApiSettingsSection,
-  LazyCaptureSettingsSection,
-  LazyConnectionSettingsSection,
-  LazyGlossarySettingsSection,
-  LazyLearningSettingsSection,
-  LazyOcrSettingsSection,
-  LazyRecognitionSettingsSection,
-  LazySystemSettingsSection,
-  LazyTranslationSettingsSection,
-  LazyVrOverlaySettingsSection,
-  preloadSettingsSection,
-} from "./section-loaders";
+import { AboutSettingsSection } from "./sections/AboutSettingsSection";
+import { ApiSettingsSection, type ApiSettingsTab } from "./sections/ApiSettingsSection";
+import { CaptureSettingsSection } from "./sections/CaptureSettingsSection";
+import { ConnectionSettingsSection } from "./sections/ConnectionSettingsSection";
+import { GlossarySettingsSection } from "./sections/GlossarySettingsSection";
+import { LearningSettingsSection } from "./sections/LearningSettingsSection";
+import { OcrSettingsSection } from "./sections/OcrSettingsSection";
+import { RecognitionSettingsSection } from "./sections/RecognitionSettingsSection";
+import { SystemSettingsSection } from "./sections/SystemSettingsSection";
+import { TranslationSettingsSection } from "./sections/TranslationSettingsSection";
+import { VrOverlaySettingsSection } from "./sections/VrOverlaySettingsSection";
 import { observeAndHighlightSetting } from "./settings-highlight";
 import type { SettingsCategory } from "./settings-types";
 import type { AppUpdaterState } from "../updates/useAppUpdater";
@@ -40,16 +35,6 @@ import { applyModelDefaults } from "./model-selection";
 import type { ApplySettings } from "./settings-types";
 import { useApiProfileCatalog } from "../providers/useApiProfileCatalog";
 import { usePlatformCapabilities } from "../core-client/capabilities";
-
-function SettingsSectionLoading() {
-  const { t } = useTranslation();
-  return (
-    <div className="empty-state" role="status">
-      <LoaderCircle className="spinning" size={22} />
-      <p>{t("common.loading")}</p>
-    </div>
-  );
-}
 
 export function SettingsPanel({
   initialCategory = "system",
@@ -224,175 +209,172 @@ export function SettingsPanel({
         activeCategory={activeCategory}
         visibleCategories={visibleSettingsCategories(settings.features)}
         onChange={setActiveCategory}
-        onCategoryIntent={preloadSettingsSection}
       />
 
-      <Suspense fallback={<SettingsSectionLoading />}>
-        {activeCategory === "system" && (
-          <LazySystemSettingsSection
-            desktopPreferences={desktop.desktopPreferences}
-            desktopPreferencesReady={desktop.ready}
-            uiLanguageSaving={desktop.uiLanguageSaving}
-            desktopMessage={desktop.message}
-            uiLanguagePreference={desktop.uiLanguagePreference}
-            interfaceScale={interfaceScale}
-            onUpdateDesktop={desktop.updateDesktop}
-            onInterfaceScaleChange={onInterfaceScaleChange}
-            onUpdateUiLanguage={desktop.updateUiLanguage}
-            onboardingDisabled={health?.capture_requested ?? false}
-            onStartOnboarding={onStartOnboarding}
-            locale={locale}
-            draft={draft}
-            applySettings={applySettings}
-            updater={updater}
-            transcriptionRunning={health?.capture_requested ?? false}
-            profiles={apiProfileCatalog.profiles}
-            debugRows={debugRows}
-          />
-        )}
+      {activeCategory === "system" && (
+        <SystemSettingsSection
+          desktopPreferences={desktop.desktopPreferences}
+          desktopPreferencesReady={desktop.ready}
+          uiLanguageSaving={desktop.uiLanguageSaving}
+          desktopMessage={desktop.message}
+          uiLanguagePreference={desktop.uiLanguagePreference}
+          interfaceScale={interfaceScale}
+          onUpdateDesktop={desktop.updateDesktop}
+          onInterfaceScaleChange={onInterfaceScaleChange}
+          onUpdateUiLanguage={desktop.updateUiLanguage}
+          onboardingDisabled={health?.capture_requested ?? false}
+          onStartOnboarding={onStartOnboarding}
+          locale={locale}
+          draft={draft}
+          applySettings={applySettings}
+          updater={updater}
+          transcriptionRunning={health?.capture_requested ?? false}
+          profiles={apiProfileCatalog.profiles}
+          debugRows={debugRows}
+        />
+      )}
 
-        {activeCategory === "recognition" && (
-          <LazyRecognitionSettingsSection
-            draft={draft}
-            apiProfiles={apiProfileCatalog.profiles}
-            providerDefinitions={apiProfileCatalog.providerDefinitions}
-            modelStatus={modelStatus}
-            models={recognitionModels}
-            actions={recognitionActions}
-            onManageLocalModels={openLocalModels}
-          />
-        )}
+      {activeCategory === "recognition" && (
+        <RecognitionSettingsSection
+          draft={draft}
+          apiProfiles={apiProfileCatalog.profiles}
+          providerDefinitions={apiProfileCatalog.providerDefinitions}
+          modelStatus={modelStatus}
+          models={recognitionModels}
+          actions={recognitionActions}
+          onManageLocalModels={openLocalModels}
+        />
+      )}
 
-        {activeCategory === "audio" && (
-          <LazyCaptureSettingsSection
-            draft={draft}
-            playerAudioStatus={health?.network_capture ?? health?.player_audio}
-            playerAudioStart={playerAudioStart}
-            chatboxStatus={health?.vrchat_chatbox}
-            translation={sessionTranslation}
-            profiles={apiProfileCatalog.profiles}
-            onOpenTranslation={() => setActiveCategory("translation")}
-            devices={devices}
-            devicesReady={devicesReady}
-            devicesError={devicesError}
-            microphoneRunning={Boolean(health?.capture_running && health.microphone_device)}
-            transcriptionRunning={health?.capture_requested ?? false}
-            microphoneTestRunning={health?.microphone_test_running ?? false}
-            deviceErrors={deviceErrors}
-            outputDevices={outputDevices}
-            microphoneDevices={microphoneDevices}
-            saveState={saveState}
-            onRefresh={onRefresh}
-            applySettings={applySettings}
-            onStartMicrophoneTest={onStartMicrophoneTest}
-            onStopMicrophoneTest={onStopMicrophoneTest}
-          />
-        )}
+      {activeCategory === "audio" && (
+        <CaptureSettingsSection
+          draft={draft}
+          playerAudioStatus={health?.network_capture ?? health?.player_audio}
+          playerAudioStart={playerAudioStart}
+          chatboxStatus={health?.vrchat_chatbox}
+          translation={sessionTranslation}
+          profiles={apiProfileCatalog.profiles}
+          onOpenTranslation={() => setActiveCategory("translation")}
+          devices={devices}
+          devicesReady={devicesReady}
+          devicesError={devicesError}
+          microphoneRunning={Boolean(health?.capture_running && health.microphone_device)}
+          transcriptionRunning={health?.capture_requested ?? false}
+          microphoneTestRunning={health?.microphone_test_running ?? false}
+          deviceErrors={deviceErrors}
+          outputDevices={outputDevices}
+          microphoneDevices={microphoneDevices}
+          saveState={saveState}
+          onRefresh={onRefresh}
+          applySettings={applySettings}
+          onStartMicrophoneTest={onStartMicrophoneTest}
+          onStopMicrophoneTest={onStopMicrophoneTest}
+        />
+      )}
 
-        {activeCategory === "translation" && (
-          <LazyTranslationSettingsSection
-            draft={draft}
-            apiProfiles={apiProfileCatalog.profiles}
-            applySettings={applySettings}
-            onOpenModelAssignments={openModelAssignments}
-          />
-        )}
+      {activeCategory === "translation" && (
+        <TranslationSettingsSection
+          draft={draft}
+          apiProfiles={apiProfileCatalog.profiles}
+          applySettings={applySettings}
+          onOpenModelAssignments={openModelAssignments}
+        />
+      )}
 
-        {activeCategory === "glossary" && (
-          <LazyGlossarySettingsSection
-            draft={draft}
-            apiProfiles={apiProfileCatalog.profiles}
-            applySettings={applySettings}
-            onClearSettingsError={onClearSettingsError}
-          />
-        )}
+      {activeCategory === "glossary" && (
+        <GlossarySettingsSection
+          draft={draft}
+          apiProfiles={apiProfileCatalog.profiles}
+          applySettings={applySettings}
+          onClearSettingsError={onClearSettingsError}
+        />
+      )}
 
-        {activeCategory === "api" && (
-          <LazyApiSettingsSection
-            settings={draft}
-            profiles={apiProfileCatalog.profiles}
-            applySettings={applySettings}
-            onRefreshSettings={onRefreshSettings}
-            onOpenRecognition={() => setActiveCategory("recognition")}
-            activeTab={apiTab}
-            onTabChange={setApiTab}
-            asrModels={recognitionModels}
-            asrActions={recognitionActions}
-            saveState={saveState}
-            disabled={disabled}
-          />
-        )}
+      {activeCategory === "api" && (
+        <ApiSettingsSection
+          settings={draft}
+          profiles={apiProfileCatalog.profiles}
+          applySettings={applySettings}
+          onRefreshSettings={onRefreshSettings}
+          onOpenRecognition={() => setActiveCategory("recognition")}
+          activeTab={apiTab}
+          onTabChange={setApiTab}
+          asrModels={recognitionModels}
+          asrActions={recognitionActions}
+          saveState={saveState}
+          disabled={disabled}
+        />
+      )}
 
-        {activeCategory === "learning" && (
-          <LazyLearningSettingsSection
-            settings={draft}
-            locale={locale}
-            selectionLookupEnabled={draft.dictionary.selection_lookup_enabled}
-            dictionaries={dictionaries}
-            dictionaryBusy={dictionary.busy}
-            dictionaryMessage={dictionary.message}
-            dictionaryMessageError={dictionary.messageError}
-            dictionaryProgress={dictionary.progress}
-            dictionaryFileRef={dictionary.fileInputRef}
-            onSelectionLookupChange={(enabled) => applySettings((current) => ({
-              ...current,
-              dictionary: {
-                ...current.dictionary,
-                selection_lookup_enabled: enabled,
-              },
-            }))}
-            onChooseDictionary={dictionary.choose}
-            onRemoveDictionary={dictionary.remove}
-          />
-        )}
+      {activeCategory === "learning" && (
+        <LearningSettingsSection
+          settings={draft}
+          locale={locale}
+          selectionLookupEnabled={draft.dictionary.selection_lookup_enabled}
+          dictionaries={dictionaries}
+          dictionaryBusy={dictionary.busy}
+          dictionaryMessage={dictionary.message}
+          dictionaryMessageError={dictionary.messageError}
+          dictionaryProgress={dictionary.progress}
+          dictionaryFileRef={dictionary.fileInputRef}
+          onSelectionLookupChange={(enabled) => applySettings((current) => ({
+            ...current,
+            dictionary: {
+              ...current.dictionary,
+              selection_lookup_enabled: enabled,
+            },
+          }))}
+          onChooseDictionary={dictionary.choose}
+          onRemoveDictionary={dictionary.remove}
+        />
+      )}
 
-        {activeCategory === "connections" && (
-          <LazyConnectionSettingsSection
-            features={settings.features}
-            draft={draft}
-            health={health}
-            saveState={saveState}
-            applySettings={applySettings}
-            onTest={onTestOsc}
-            anki={{
-              status: anki.status,
-              busy: anki.busy,
-              message: anki.message,
-              portText: anki.portText,
-              portError: anki.portError,
-              deckNames: anki.decks,
-              modelOptions: anki.models,
-              frontFieldOptions: anki.frontFields,
-              backFieldOptions: anki.backFields,
-              onLoadStatus: anki.loadStatus,
-              onSetPortText: anki.setPortText,
-              onCommitPort: anki.commitPort,
-              onUpdate: anki.update,
-            }}
-          />
-        )}
+      {activeCategory === "connections" && (
+        <ConnectionSettingsSection
+          features={settings.features}
+          draft={draft}
+          health={health}
+          saveState={saveState}
+          applySettings={applySettings}
+          onTest={onTestOsc}
+          anki={{
+            status: anki.status,
+            busy: anki.busy,
+            message: anki.message,
+            portText: anki.portText,
+            portError: anki.portError,
+            deckNames: anki.decks,
+            modelOptions: anki.models,
+            frontFieldOptions: anki.frontFields,
+            backFieldOptions: anki.backFields,
+            onLoadStatus: anki.loadStatus,
+            onSetPortText: anki.setPortText,
+            onCommitPort: anki.commitPort,
+            onUpdate: anki.update,
+          }}
+        />
+      )}
 
-        {activeCategory === "vision" && (
-          <LazyOcrSettingsSection
-            vrAvailable={settings.features.vr_overlay && Boolean(capabilities.desktop?.vr.scene_capture.supported)}
-            draft={draft}
-            profiles={apiProfileCatalog.profiles}
-            applySettings={applySettings}
-            onManageLocalModels={openLocalModels}
-          />
-        )}
+      {activeCategory === "vision" && (
+        <OcrSettingsSection
+          vrAvailable={settings.features.vr_overlay && Boolean(capabilities.desktop?.vr.scene_capture.supported)}
+          draft={draft}
+          profiles={apiProfileCatalog.profiles}
+          applySettings={applySettings}
+          onManageLocalModels={openLocalModels}
+        />
+      )}
 
-        {activeCategory === "about" && <LazyAboutSettingsSection version={updater.buildInfo?.version} />}
+      {activeCategory === "about" && <AboutSettingsSection version={updater.buildInfo?.version} />}
 
-        {activeCategory === "vr_overlay" && (
-          <LazyVrOverlaySettingsSection
-            draft={draft}
-            os={capabilities.desktop?.os}
-            saveState={saveState}
-            applySettings={applySettings}
-          />
-        )}
-      </Suspense>
+      {activeCategory === "vr_overlay" && (
+        <VrOverlaySettingsSection
+          draft={draft}
+          os={capabilities.desktop?.os}
+          saveState={saveState}
+          applySettings={applySettings}
+        />
+      )}
     </section>
   );
 }

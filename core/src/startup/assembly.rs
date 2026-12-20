@@ -88,6 +88,7 @@ impl RuntimeAssembly {
         let (conversation_catalog_tx, _) = broadcast::channel(50);
         let (translation_tx, _) = broadcast::channel(100);
         let domain_events = domain_events::DomainEventHub::new();
+        let exact_subtitle_bytes_cache = database.exact_subtitle_bytes_cache();
         let db = Arc::new(Mutex::new(database));
         let (db_read, db_read_pool) = if plan.database_path == std::path::Path::new(":memory:") {
             (Arc::clone(&db), vec![Arc::clone(&db)])
@@ -103,6 +104,7 @@ impl RuntimeAssembly {
                         )
                     })?;
                 reader.set_read_only_quota(plan.config.storage.subtitle_history_max_bytes);
+                reader.set_exact_subtitle_bytes_cache(Arc::clone(&exact_subtitle_bytes_cache));
                 pool.push(Arc::new(Mutex::new(reader)));
             }
             (Arc::clone(&pool[0]), pool)

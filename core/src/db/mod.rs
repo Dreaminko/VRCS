@@ -4,6 +4,9 @@
 
 use std::cell::Cell;
 use std::path::Path;
+#[cfg(test)]
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, params};
 
@@ -30,12 +33,72 @@ const SEED_ENTRIES: [(&str, &str, &str); 4] = [
     ("ありがとう", "ja", "谢谢"),
 ];
 
+#[derive(Debug, Default)]
+struct ExactSubtitleBytesState {
+    generation: u64,
+    cached: Option<(u64, u64)>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct ExactSubtitleBytesCache {
+    state: Mutex<ExactSubtitleBytesState>,
+    #[cfg(test)]
+    dbstat_scan_count: AtomicU64,
+}
+
+impl ExactSubtitleBytesCache {
+    pub(super) fn get(&self) -> Option<u64> {
+        let state = self.state.lock().unwrap_or_else(|err| err.into_inner());
+        state
+            .cached
+            .and_then(|(generation, bytes)| (generation == state.generation).then_some(bytes))
+    }
+
+    pub(super) fn generation(&self) -> u64 {
+        self.state
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .generation
+    }
+
+    pub(super) fn store(&self, expected_generation: u64, exact_bytes: u64) {
+        let mut state = self.state.lock().unwrap_or_else(|err| err.into_inner());
+        if state.generation == expected_generation {
+            state.cached = Some((expected_generation, exact_bytes));
+        }
+    }
+
+    pub(super) fn invalidate(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|err| err.into_inner());
+        state.generation = state.generation.wrapping_add(1);
+        state.cached = None;
+    }
+
+    #[cfg(test)]
+    pub(super) fn record_dbstat_scan(&self) {
+        self.dbstat_scan_count.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn dbstat_scan_count(&self) -> u64 {
+        self.dbstat_scan_count.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reset_dbstat_scan_count(&self) {
+        self.dbstat_scan_count.store(0, Ordering::Relaxed);
+    }
+}
+
 pub struct Database {
     conn: Connection,
     subtitle_history_max_bytes: u64,
     cached_subtitle_bytes: Cell<Option<u64>>,
     pending_subtitle_bytes: Cell<u64>,
     history_trimmed: Cell<bool>,
+    exact_subtitle_bytes_cache: Arc<ExactSubtitleBytesCache>,
+    last_total_changes: Cell<u64>,
+    last_data_version: Cell<u64>,
     #[cfg(test)]
     dbstat_query_count: Cell<u64>,
     #[cfg(test)]
@@ -86,6 +149,9 @@ impl Database {
             cached_subtitle_bytes: Cell::new(None),
             pending_subtitle_bytes: Cell::new(0),
             history_trimmed: Cell::new(false),
+            exact_subtitle_bytes_cache: Arc::new(ExactSubtitleBytesCache::default()),
+            last_total_changes: Cell::new(0),
+            last_data_version: Cell::new(0),
             #[cfg(test)]
             dbstat_query_count: Cell::new(0),
             #[cfg(test)]
@@ -93,6 +159,7 @@ impl Database {
         };
         database.initialize()?;
         database.remove_staged_dictionary_sources()?;
+        database.sync_local_change_trackers()?;
         Ok(database)
     }
 
@@ -108,17 +175,51 @@ impl Database {
              PRAGMA mmap_size = 268435456;
              PRAGMA busy_timeout = 5000;",
         )?;
-        Ok(Self {
+        let database = Self {
             conn,
             subtitle_history_max_bytes: u64::MAX,
             cached_subtitle_bytes: Cell::new(None),
             pending_subtitle_bytes: Cell::new(0),
             history_trimmed: Cell::new(false),
+            exact_subtitle_bytes_cache: Arc::new(ExactSubtitleBytesCache::default()),
+            last_total_changes: Cell::new(0),
+            last_data_version: Cell::new(0),
             #[cfg(test)]
             dbstat_query_count: Cell::new(0),
             #[cfg(test)]
             trim_count_query_count: Cell::new(0),
-        })
+        };
+        database.sync_local_change_trackers()?;
+        Ok(database)
+    }
+
+    pub(crate) fn exact_subtitle_bytes_cache(&self) -> Arc<ExactSubtitleBytesCache> {
+        Arc::clone(&self.exact_subtitle_bytes_cache)
+    }
+
+    pub(crate) fn set_exact_subtitle_bytes_cache(&mut self, cache: Arc<ExactSubtitleBytesCache>) {
+        self.exact_subtitle_bytes_cache = cache;
+    }
+
+    pub(super) fn invalidate_exact_subtitle_bytes(&self) {
+        self.exact_subtitle_bytes_cache.invalidate();
+        self.last_total_changes.set(self.conn.total_changes());
+    }
+
+    fn sync_local_change_trackers(&self) -> AppResult<()> {
+        self.last_total_changes.set(self.conn.total_changes());
+        self.last_data_version.set(self.pragma_u64("data_version")?);
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn dbstat_scan_count(&self) -> u64 {
+        self.exact_subtitle_bytes_cache.dbstat_scan_count()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn reset_dbstat_scan_count(&self) {
+        self.exact_subtitle_bytes_cache.reset_dbstat_scan_count();
     }
 
     pub(crate) fn take_history_trimmed(&self) -> bool {

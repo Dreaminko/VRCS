@@ -93,6 +93,7 @@ impl Database {
              WHERE speaker IS NOT NULL AND json_extract(speaker, '$.id') = ?1 AND json_valid(speaker)",
             params![speaker.id, speaker.display_name, speaker.user_id],
         )?;
+        self.invalidate_exact_subtitle_bytes();
         Ok(())
     }
 
@@ -148,6 +149,7 @@ impl Database {
             )?;
         }
         transaction.commit()?;
+        self.invalidate_exact_subtitle_bytes();
         let write_estimate = (subtitle.text.len() as u64)
             .saturating_mul(4)
             .saturating_add(4096);

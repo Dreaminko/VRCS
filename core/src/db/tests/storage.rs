@@ -122,6 +122,164 @@ fn subtitle_history_clear_reclaims_database_pages() {
 }
 
 #[test]
+fn storage_stats_caches_exact_subtitle_bytes_across_pool_and_invalidates_on_mutations() {
+    let (path, mut writer) = open_temp_db("storage-stats-cache");
+    let mut reader_a = Database::open_read_only(&path).unwrap();
+    let mut reader_b = Database::open_read_only(&path).unwrap();
+    let standalone_reader = Database::open_read_only(&path).unwrap();
+    let shared_cache = writer.exact_subtitle_bytes_cache();
+    reader_a.set_exact_subtitle_bytes_cache(std::sync::Arc::clone(&shared_cache));
+    reader_b.set_exact_subtitle_bytes_cache(shared_cache);
+
+    // Populate large dictionary data to verify whole-file upper-bound shortcuts
+    // in subtitle_history_over_limit never pollute exact subtitle-only used_bytes.
+    writer
+        .conn
+        .execute(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400)
+             INSERT INTO dictionary (term, language, definition)
+             SELECT 'dict-' || i, 'ja', printf('%.1000c', 'd') FROM n",
+            [],
+        )
+        .unwrap();
+    let saved = writer
+        .add_subtitle(&subtitle(&format!("initial {}", "a".repeat(2_000))))
+        .unwrap();
+
+    // Set a quota large enough that whole-file bytes are below quota, triggering
+    // subtitle_history_over_limit's whole-file shortcut on subsequent writes.
+    let large_quota = 64 * 1024 * 1024;
+    writer.set_subtitle_history_max_bytes(large_quota).unwrap();
+    reader_a.set_read_only_quota(large_quota);
+    reader_b.set_read_only_quota(large_quota);
+    writer.reset_dbstat_scan_count();
+
+    let first = reader_a.storage_stats().unwrap();
+    assert_eq!(writer.dbstat_scan_count(), 1);
+    assert!(
+        first.used_bytes < first.allocated_bytes / 2,
+        "expected subtitle-only used_bytes ({}) to exclude dictionary pages ({})",
+        first.used_bytes,
+        first.allocated_bytes
+    );
+
+    // Repeated reads across both read-only pool connections and writer must reuse
+    // the cached exact byte count with zero additional dbstat scans.
+    for _ in 0..4 {
+        assert_eq!(
+            reader_b.storage_stats().unwrap().used_bytes,
+            first.used_bytes
+        );
+        assert_eq!(
+            reader_a.storage_stats().unwrap().used_bytes,
+            first.used_bytes
+        );
+        assert_eq!(writer.storage_stats().unwrap().used_bytes, first.used_bytes);
+    }
+    assert_eq!(writer.dbstat_scan_count(), 1);
+
+    // Standalone unshared reader also caches until PRAGMA data_version changes.
+    standalone_reader.reset_dbstat_scan_count();
+    let standalone_first = standalone_reader.storage_stats().unwrap();
+    assert_eq!(standalone_first.used_bytes, first.used_bytes);
+    assert_eq!(standalone_reader.dbstat_scan_count(), 1);
+    assert_eq!(
+        standalone_reader.storage_stats().unwrap().used_bytes,
+        first.used_bytes
+    );
+    assert_eq!(standalone_reader.dbstat_scan_count(), 1);
+
+    // Adding subtitles invalidates the shared cache immediately.
+    for index in 0..8 {
+        writer
+            .add_subtitle(&subtitle(&format!("sub {index} {}", "s".repeat(4_000))))
+            .unwrap();
+    }
+    let after_insert = reader_b.storage_stats().unwrap();
+    assert_eq!(writer.dbstat_scan_count(), 2);
+    assert!(after_insert.used_bytes > first.used_bytes);
+    assert_eq!(
+        reader_a.storage_stats().unwrap().used_bytes,
+        after_insert.used_bytes
+    );
+    assert_eq!(writer.dbstat_scan_count(), 2);
+
+    // Standalone unshared reader detects the writer's commit via PRAGMA data_version.
+    let standalone_after_insert = standalone_reader.storage_stats().unwrap();
+    assert_eq!(standalone_after_insert.used_bytes, after_insert.used_bytes);
+    assert_eq!(standalone_reader.dbstat_scan_count(), 2);
+
+    // Saving a translation invalidates the shared cache.
+    let translation = SubtitleTranslation {
+        source_group: None,
+        text: "t".repeat(16_000),
+        source_language: Some("en".into()),
+        target_language: "ja".into(),
+        provider: "deepl".into(),
+        model: None,
+        created_at: now_iso8601(),
+    };
+    writer
+        .save_translation(saved.id.unwrap(), &translation)
+        .unwrap();
+    let after_translation = reader_a.storage_stats().unwrap();
+    assert_eq!(writer.dbstat_scan_count(), 3);
+    assert!(after_translation.used_bytes >= after_insert.used_bytes);
+    assert_eq!(
+        reader_b.storage_stats().unwrap().used_bytes,
+        after_translation.used_bytes
+    );
+    assert_eq!(writer.dbstat_scan_count(), 3);
+
+    // Clearing subtitle history invalidates and refreshes the shared cache.
+    let after_clear = writer.clear_subtitle_history().unwrap();
+    assert_eq!(writer.dbstat_scan_count(), 4);
+    assert!(after_clear.used_bytes < after_insert.used_bytes);
+    // Subsequent pool reads reuse the post-clear exact measurement with 0 extra scans.
+    assert_eq!(
+        reader_a.storage_stats().unwrap().used_bytes,
+        after_clear.used_bytes
+    );
+    assert_eq!(
+        reader_b.storage_stats().unwrap().used_bytes,
+        after_clear.used_bytes
+    );
+    assert_eq!(writer.dbstat_scan_count(), 4);
+}
+
+#[test]
+fn storage_stats_repeated_unchanged_reads_avoid_dbstat_scans_and_stay_fast() {
+    let (path, writer) = open_temp_db("storage-stats-benchmark");
+    let mut reader = Database::open_read_only(&path).unwrap();
+    reader.set_exact_subtitle_bytes_cache(writer.exact_subtitle_bytes_cache());
+    for index in 0..200 {
+        writer
+            .add_subtitle(&subtitle(&format!(
+                "benchmark line {index} {}",
+                "word ".repeat(40)
+            )))
+            .unwrap();
+    }
+    writer.reset_dbstat_scan_count();
+
+    let first = reader.storage_stats().unwrap();
+    assert_eq!(writer.dbstat_scan_count(), 1);
+    assert!(first.used_bytes > 0);
+
+    let start = std::time::Instant::now();
+    for _ in 0..100 {
+        let stats = reader.storage_stats().unwrap();
+        assert_eq!(stats.used_bytes, first.used_bytes);
+    }
+    let elapsed = start.elapsed();
+    assert_eq!(writer.dbstat_scan_count(), 1);
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "expected 100 cached storage_stats calls to stay O(1), took {elapsed:?}"
+    );
+}
+
+#[test]
 fn subtitle_translation_is_saved_and_loaded() {
     let (_path, database) = open_temp_db("translation");
     let saved = database.add_subtitle(&subtitle("hello")).unwrap();

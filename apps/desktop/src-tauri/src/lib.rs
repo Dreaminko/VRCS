@@ -1062,6 +1062,7 @@ pub fn run() {
                 .build()?;
 
             let tray_menu = native_menu::build_tray_menu(app.handle())?;
+            #[cfg(not(target_os = "linux"))]
             let native_ui = app.state::<NativeUiState>();
             let mut tray = TrayIconBuilder::new()
                 .tooltip("VRCS")

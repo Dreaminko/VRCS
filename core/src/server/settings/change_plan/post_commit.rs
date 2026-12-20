@@ -176,7 +176,6 @@ impl PostCommitUpdates {
 
 async fn apply_storage_quota(state: &SettingsContext, max_bytes: u64) {
     let conversation_catalog = state.content.conversation_catalog_tx.clone();
-    let db_read = Arc::clone(&state.content.db_read);
     let write_db = Arc::clone(&state.content.db);
     if let Err(error) = db_call(Arc::clone(&write_db), move |db| {
         if db.set_subtitle_history_max_bytes(max_bytes)? {
@@ -188,12 +187,14 @@ async fn apply_storage_quota(state: &SettingsContext, max_bytes: u64) {
     {
         tracing::warn!(%error, "subtitle history storage quota could not be enforced immediately");
     }
-    if !Arc::ptr_eq(&write_db, &db_read) {
-        let _ = db_call(db_read, move |db| {
-            db.set_read_only_quota(max_bytes);
-            Ok(())
-        })
-        .await;
+    for reader in &state.content.db_read_pool {
+        if !Arc::ptr_eq(&write_db, reader) {
+            let _ = db_call(Arc::clone(reader), move |db| {
+                db.set_read_only_quota(max_bytes);
+                Ok(())
+            })
+            .await;
+        }
     }
 }
 

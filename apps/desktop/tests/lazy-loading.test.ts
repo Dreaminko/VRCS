@@ -238,7 +238,7 @@ test("observeAndHighlightSetting waits for async lazy settings panel mount befor
   dispose();
 });
 
-test("entry modules contain no static value imports for lazy-loaded settings sections, global search popover, or VR bridges", () => {
+test("settings sections are statically imported while global search popover and VR bridges stay lazy-loaded", () => {
   const settingsPanel = readFileSync(join(desktopSrc, "settings/SettingsPanel.tsx"), "utf8");
   const sectionNames = [
     "ApiSettingsSection",
@@ -254,12 +254,15 @@ test("entry modules contain no static value imports for lazy-loaded settings sec
     "VrOverlaySettingsSection",
   ];
   for (const name of sectionNames) {
-    assert.doesNotMatch(
+    assert.match(
       settingsPanel,
       new RegExp(`^import\\s+(?!type\\b).*\\b${name}\\b`, "m"),
-      `SettingsPanel.tsx must not statically import ${name}`,
+      `SettingsPanel.tsx must statically import ${name}`,
     );
   }
+  assert.doesNotMatch(settingsPanel, /\bSuspense\b/);
+  assert.doesNotMatch(settingsPanel, /\blazy\(/);
+  assert.doesNotMatch(settingsPanel, /section-loaders/);
 
   const desktopShell = readFileSync(join(desktopSrc, "app/DesktopShell.tsx"), "utf8");
   const globalSearch = readFileSync(join(desktopSrc, "search/GlobalSearch.tsx"), "utf8");
