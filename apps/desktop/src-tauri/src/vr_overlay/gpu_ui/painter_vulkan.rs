@@ -43,6 +43,48 @@ struct AllocatedImage {
     height: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AtlasRect {
+    left: u32,
+    top: u32,
+    right: u32,
+    bottom: u32,
+}
+
+impl AtlasRect {
+    fn full(size: u32) -> Self {
+        Self {
+            left: 0,
+            top: 0,
+            right: size,
+            bottom: size,
+        }
+    }
+
+    fn width(self) -> u32 {
+        self.right - self.left
+    }
+
+    fn height(self) -> u32 {
+        self.bottom - self.top
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AtlasUploadPlan {
+    rect: AtlasRect,
+    full_replace: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StagingLayout {
+    r8_offset: u64,
+    r8_bytes: usize,
+    rgba_offset: u64,
+    rgba_bytes: usize,
+    total_bytes: u64,
+}
+
 pub struct VulkanPainter {
     _entry: ash::Entry,
     instance: ash::Instance,
@@ -67,8 +109,10 @@ pub struct VulkanPainter {
     rgba_img: AllocatedImage,
     scratch_img: AllocatedImage,
     scratch_fb: vk::Framebuffer,
-    r8_generation: u64,
-    rgba_generation: u64,
+    r8_reset_gen: u64,
+    r8_synced_dirty: usize,
+    rgba_reset_gen: u64,
+    rgba_synced_dirty: usize,
     atlas_staging: Option<AllocatedBuffer>,
     inst_buf: Option<AllocatedBuffer>,
     mask_buf: Option<AllocatedBuffer>,
@@ -280,8 +324,10 @@ impl VulkanPainter {
             rgba_img,
             scratch_img,
             scratch_fb,
-            r8_generation: 0,
-            rgba_generation: 0,
+            r8_reset_gen: 0,
+            r8_synced_dirty: 0,
+            rgba_reset_gen: 0,
+            rgba_synced_dirty: 0,
             atlas_staging: None,
             inst_buf: None,
             mask_buf: None,
@@ -293,8 +339,21 @@ impl VulkanPainter {
     pub fn render_rgba(&mut self, atlas: &GlyphAtlas, draw: &DrawList) -> Result<Texture, String> {
         let w = draw.width.max(1);
         let h = draw.height.max(1);
-        let needs_r8 = self.r8_generation != atlas.r8_generation;
-        let needs_rgba = self.rgba_generation != atlas.rgba_generation;
+        let r8_plan = plan_atlas_upload(
+            self.r8_reset_gen,
+            self.r8_synced_dirty,
+            atlas.r8_reset_gen,
+            &atlas.r8_dirty,
+            ATLAS_R8_SIZE,
+        );
+        let rgba_plan = plan_atlas_upload(
+            self.rgba_reset_gen,
+            self.rgba_synced_dirty,
+            atlas.rgba_reset_gen,
+            &atlas.rgba_dirty,
+            ATLAS_RGBA_SIZE,
+        );
+        let staging_layout = compute_staging_layout(r8_plan, rgba_plan);
 
         // Collect all instances across main pass + cards into one dynamic vertex buffer.
         let mut total_inst = draw.instances.len();
@@ -357,33 +416,46 @@ impl VulkanPainter {
             self.target_img = Some((img, fb));
         }
 
-        let staging_bytes = (ATLAS_R8_SIZE * ATLAS_R8_SIZE + ATLAS_RGBA_SIZE * ATLAS_RGBA_SIZE * 4)
-            as vk::DeviceSize;
-        if needs_r8 || needs_rgba {
+        if staging_layout.total_bytes > 0 {
             ensure_host_buffer(
                 &self.device,
                 &self.mem_props,
                 &mut self.atlas_staging,
-                staging_bytes,
+                staging_layout.total_bytes,
                 vk::BufferUsageFlags::TRANSFER_SRC,
             )?;
             let sb = self.atlas_staging.as_ref().unwrap();
             let ptr = unsafe {
-                self.device
-                    .map_memory(sb.memory, 0, staging_bytes, vk::MemoryMapFlags::empty())
+                self.device.map_memory(
+                    sb.memory,
+                    0,
+                    staging_layout.total_bytes,
+                    vk::MemoryMapFlags::empty(),
+                )
             }
             .map_err(|e| format!("vkMapMemory atlas staging: {e:?}"))?
                 as *mut u8;
-            let r8_len = (ATLAS_R8_SIZE * ATLAS_R8_SIZE) as usize;
             unsafe {
-                if needs_r8 {
-                    std::ptr::copy_nonoverlapping(atlas.r8_data.as_ptr(), ptr, r8_len);
+                let staging =
+                    std::slice::from_raw_parts_mut(ptr, staging_layout.total_bytes as usize);
+                if let Some(plan) = r8_plan {
+                    let start = staging_layout.r8_offset as usize;
+                    pack_atlas_region(
+                        &atlas.r8_data,
+                        ATLAS_R8_SIZE,
+                        1,
+                        plan.rect,
+                        &mut staging[start..start + staging_layout.r8_bytes],
+                    );
                 }
-                if needs_rgba {
-                    std::ptr::copy_nonoverlapping(
-                        atlas.rgba_data.as_ptr(),
-                        ptr.add(r8_len),
-                        (ATLAS_RGBA_SIZE * ATLAS_RGBA_SIZE * 4) as usize,
+                if let Some(plan) = rgba_plan {
+                    let start = staging_layout.rgba_offset as usize;
+                    pack_atlas_region(
+                        &atlas.rgba_data,
+                        ATLAS_RGBA_SIZE,
+                        4,
+                        plan.rect,
+                        &mut staging[start..start + staging_layout.rgba_bytes],
                     );
                 }
                 self.device.unmap_memory(sb.memory);
@@ -412,33 +484,27 @@ impl VulkanPainter {
                 .map_err(|e| format!("vkBeginCommandBuffer: {e:?}"))?;
         }
 
-        if needs_r8 || needs_rgba {
+        if staging_layout.total_bytes > 0 {
             let sb = self.atlas_staging.as_ref().unwrap().buffer;
-            let r8_offset = 0u64;
-            let rgba_offset = (ATLAS_R8_SIZE * ATLAS_R8_SIZE) as u64;
-            if needs_r8 {
+            if let Some(plan) = r8_plan {
                 record_image_upload(
                     &self.device,
                     self.cmd_buf,
                     sb,
-                    r8_offset,
+                    staging_layout.r8_offset,
                     self.r8_img.image,
-                    ATLAS_R8_SIZE,
-                    ATLAS_R8_SIZE,
+                    plan,
                 );
-                self.r8_generation = atlas.r8_generation;
             }
-            if needs_rgba {
+            if let Some(plan) = rgba_plan {
                 record_image_upload(
                     &self.device,
                     self.cmd_buf,
                     sb,
-                    rgba_offset,
+                    staging_layout.rgba_offset,
                     self.rgba_img.image,
-                    ATLAS_RGBA_SIZE,
-                    ATLAS_RGBA_SIZE,
+                    plan,
                 );
-                self.rgba_generation = atlas.rgba_generation;
             }
         }
 
@@ -604,6 +670,10 @@ impl VulkanPainter {
                 .wait_for_fences(&[self.fence], true, u64::MAX)
                 .map_err(|e| format!("vkWaitForFences: {e:?}"))?;
         }
+        self.r8_reset_gen = atlas.r8_reset_gen;
+        self.r8_synced_dirty = atlas.r8_dirty.len();
+        self.rgba_reset_gen = atlas.rgba_reset_gen;
+        self.rgba_synced_dirty = atlas.rgba_dirty.len();
 
         let ptr = unsafe {
             self.device
@@ -1111,18 +1181,122 @@ fn upload_host_buffer<T: Copy>(
     Ok(())
 }
 
+fn coalesce_dirty(rects: &[[u32; 4]]) -> Option<AtlasRect> {
+    let mut left = u32::MAX;
+    let mut top = u32::MAX;
+    let mut right = 0u32;
+    let mut bottom = 0u32;
+    for &[l, t, r, b] in rects {
+        if l < r && t < b {
+            left = left.min(l);
+            top = top.min(t);
+            right = right.max(r);
+            bottom = bottom.max(b);
+        }
+    }
+    (left < right && top < bottom).then_some(AtlasRect {
+        left,
+        top,
+        right,
+        bottom,
+    })
+}
+
+fn plan_atlas_upload(
+    synced_reset_gen: u64,
+    synced_dirty: usize,
+    atlas_reset_gen: u64,
+    dirty: &[[u32; 4]],
+    atlas_size: u32,
+) -> Option<AtlasUploadPlan> {
+    if synced_reset_gen != atlas_reset_gen || synced_dirty > dirty.len() {
+        return Some(AtlasUploadPlan {
+            rect: AtlasRect::full(atlas_size),
+            full_replace: true,
+        });
+    }
+    if synced_dirty < dirty.len() {
+        return coalesce_dirty(&dirty[synced_dirty..]).map(|rect| AtlasUploadPlan {
+            rect,
+            full_replace: false,
+        });
+    }
+    None
+}
+
+fn compute_staging_layout(
+    r8_plan: Option<AtlasUploadPlan>,
+    rgba_plan: Option<AtlasUploadPlan>,
+) -> StagingLayout {
+    let r8_bytes = r8_plan.map_or(0, |p| p.rect.width() as usize * p.rect.height() as usize);
+    let rgba_bytes = rgba_plan.map_or(0, |p| {
+        p.rect.width() as usize * p.rect.height() as usize * 4
+    });
+    let r8_offset = 0u64;
+    let rgba_offset = if rgba_bytes > 0 {
+        (r8_bytes as u64).next_multiple_of(4)
+    } else {
+        0
+    };
+    let total_bytes = if rgba_bytes > 0 {
+        rgba_offset + rgba_bytes as u64
+    } else {
+        r8_bytes as u64
+    };
+    StagingLayout {
+        r8_offset,
+        r8_bytes,
+        rgba_offset,
+        rgba_bytes,
+        total_bytes,
+    }
+}
+
+fn pack_atlas_region(src: &[u8], atlas_width: u32, bpp: usize, rect: AtlasRect, dst: &mut [u8]) {
+    let width = rect.width() as usize;
+    let height = rect.height() as usize;
+    let row_bytes = width * bpp;
+    debug_assert_eq!(dst.len(), row_bytes * height);
+    if rect.left == 0 && width == atlas_width as usize {
+        let start = rect.top as usize * atlas_width as usize * bpp;
+        dst.copy_from_slice(&src[start..start + row_bytes * height]);
+        return;
+    }
+    let src_stride = atlas_width as usize * bpp;
+    let x_bytes = rect.left as usize * bpp;
+    for row in 0..height {
+        let src_start = (rect.top as usize + row) * src_stride + x_bytes;
+        let dst_start = row * row_bytes;
+        dst[dst_start..dst_start + row_bytes]
+            .copy_from_slice(&src[src_start..src_start + row_bytes]);
+    }
+}
+
 fn record_image_upload(
     device: &ash::Device,
     cmd: vk::CommandBuffer,
     src: vk::Buffer,
     offset: u64,
     dst: vk::Image,
-    w: u32,
-    h: u32,
+    plan: AtlasUploadPlan,
 ) {
+    let (old_layout, src_access_mask, src_stage) = if plan.full_replace {
+        (
+            vk::ImageLayout::UNDEFINED,
+            vk::AccessFlags::empty(),
+            vk::PipelineStageFlags::TOP_OF_PIPE,
+        )
+    } else {
+        (
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            vk::AccessFlags::SHADER_READ,
+            vk::PipelineStageFlags::FRAGMENT_SHADER,
+        )
+    };
     let barrier1 = [vk::ImageMemoryBarrier::default()
-        .old_layout(vk::ImageLayout::UNDEFINED)
+        .old_layout(old_layout)
         .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+        .src_access_mask(src_access_mask)
         .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)
         .image(dst)
         .subresource_range(vk::ImageSubresourceRange {
@@ -1134,15 +1308,22 @@ fn record_image_upload(
         })];
     let region = [vk::BufferImageCopy::default()
         .buffer_offset(offset)
+        .buffer_row_length(0)
+        .buffer_image_height(0)
         .image_subresource(vk::ImageSubresourceLayers {
             aspect_mask: vk::ImageAspectFlags::COLOR,
             mip_level: 0,
             base_array_layer: 0,
             layer_count: 1,
         })
+        .image_offset(vk::Offset3D {
+            x: plan.rect.left as i32,
+            y: plan.rect.top as i32,
+            z: 0,
+        })
         .image_extent(vk::Extent3D {
-            width: w,
-            height: h,
+            width: plan.rect.width(),
+            height: plan.rect.height(),
             depth: 1,
         })];
     let barrier2 = [vk::ImageMemoryBarrier::default()
@@ -1161,7 +1342,7 @@ fn record_image_upload(
     unsafe {
         device.cmd_pipeline_barrier(
             cmd,
-            vk::PipelineStageFlags::TOP_OF_PIPE,
+            src_stage,
             vk::PipelineStageFlags::TRANSFER,
             vk::DependencyFlags::empty(),
             &[],
@@ -1243,5 +1424,367 @@ fn push_params(
     };
     unsafe {
         device.cmd_push_constants(cmd, layout, vk::ShaderStageFlags::VERTEX, 0, bytes);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vr_overlay::gpu_ui::theme::Color;
+
+    #[test]
+    fn initial_upload_uses_full_replace_even_when_dirty_empty() {
+        let plan = plan_atlas_upload(0, 0, 1, &[], ATLAS_R8_SIZE);
+        assert_eq!(
+            plan,
+            Some(AtlasUploadPlan {
+                rect: AtlasRect::full(ATLAS_R8_SIZE),
+                full_replace: true,
+            })
+        );
+    }
+
+    #[test]
+    fn incremental_dirty_rects_coalesce_into_bounding_box() {
+        let dirty = [[1, 1, 10, 12], [20, 5, 36, 22], [12, 18, 28, 40]];
+        let plan = plan_atlas_upload(1, 1, 1, &dirty, ATLAS_R8_SIZE);
+        assert_eq!(
+            plan,
+            Some(AtlasUploadPlan {
+                rect: AtlasRect {
+                    left: 12,
+                    top: 5,
+                    right: 36,
+                    bottom: 40,
+                },
+                full_replace: false,
+            })
+        );
+    }
+
+    #[test]
+    fn empty_or_inverted_dirty_rects_are_no_op() {
+        let dirty = [[4, 4, 4, 12], [10, 8, 5, 12], [2, 9, 8, 9], [1, 10, 6, 4]];
+        assert_eq!(coalesce_dirty(&dirty), None);
+        assert_eq!(plan_atlas_upload(1, 0, 1, &dirty, ATLAS_R8_SIZE), None);
+        assert_eq!(
+            plan_atlas_upload(1, dirty.len(), 1, &dirty, ATLAS_R8_SIZE),
+            None
+        );
+    }
+
+    #[test]
+    fn atlas_reset_or_shrunk_dirty_list_forces_full_replace() {
+        let dirty = [[1, 1, 16, 16]];
+        assert_eq!(
+            plan_atlas_upload(1, 1, 2, &dirty, ATLAS_RGBA_SIZE),
+            Some(AtlasUploadPlan {
+                rect: AtlasRect::full(ATLAS_RGBA_SIZE),
+                full_replace: true,
+            })
+        );
+        assert_eq!(
+            plan_atlas_upload(1, 5, 1, &dirty, ATLAS_R8_SIZE),
+            Some(AtlasUploadPlan {
+                rect: AtlasRect::full(ATLAS_R8_SIZE),
+                full_replace: true,
+            })
+        );
+    }
+
+    #[test]
+    fn staging_layout_aligns_rgba_offset_to_four_bytes() {
+        let r8_odd = Some(AtlasUploadPlan {
+            rect: AtlasRect {
+                left: 1,
+                top: 1,
+                right: 4,
+                bottom: 4,
+            },
+            full_replace: false,
+        }); // 3 * 3 = 9 bytes
+        let rgba = Some(AtlasUploadPlan {
+            rect: AtlasRect {
+                left: 2,
+                top: 2,
+                right: 6,
+                bottom: 5,
+            },
+            full_replace: false,
+        }); // 4 * 3 * 4 = 48 bytes
+
+        let both = compute_staging_layout(r8_odd, rgba);
+        assert_eq!(both.r8_offset, 0);
+        assert_eq!(both.r8_bytes, 9);
+        assert_eq!(both.rgba_offset, 12);
+        assert_eq!(both.rgba_offset % 4, 0);
+        assert_eq!(both.rgba_bytes, 48);
+        assert_eq!(both.total_bytes, 60);
+
+        let rgba_only = compute_staging_layout(None, rgba);
+        assert_eq!(rgba_only.rgba_offset, 0);
+        assert_eq!(rgba_only.total_bytes, 48);
+
+        let r8_only = compute_staging_layout(r8_odd, None);
+        assert_eq!(r8_only.r8_offset, 0);
+        assert_eq!(r8_only.r8_bytes, 9);
+        assert_eq!(r8_only.total_bytes, 9);
+
+        let neither = compute_staging_layout(None, None);
+        assert_eq!(neither.total_bytes, 0);
+    }
+
+    #[test]
+    fn pack_atlas_region_packs_subrect_and_full_width_rows_tightly() {
+        // R8 (1 bpp) on an 8x8 atlas
+        let mut r8_src = vec![0u8; 8 * 8];
+        for y in 0..8usize {
+            for x in 0..8usize {
+                r8_src[y * 8 + x] = (y * 10 + x) as u8;
+            }
+        }
+        let rect = AtlasRect {
+            left: 2,
+            top: 3,
+            right: 5,
+            bottom: 6,
+        };
+        let mut dst = vec![0u8; (rect.width() * rect.height()) as usize];
+        pack_atlas_region(&r8_src, 8, 1, rect, &mut dst);
+        assert_eq!(dst, vec![32, 33, 34, 42, 43, 44, 52, 53, 54]);
+
+        // Full-width strip fast path
+        let strip = AtlasRect {
+            left: 0,
+            top: 2,
+            right: 8,
+            bottom: 4,
+        };
+        let mut strip_dst = vec![0u8; 16];
+        pack_atlas_region(&r8_src, 8, 1, strip, &mut strip_dst);
+        assert_eq!(strip_dst, r8_src[16..32]);
+
+        // RGBA (4 bpp) on a 4x4 atlas
+        let mut rgba_src = vec![0u8; 4 * 4 * 4];
+        for y in 0..4usize {
+            for x in 0..4usize {
+                let i = (y * 4 + x) * 4;
+                rgba_src[i..i + 4].copy_from_slice(&[x as u8, y as u8, 0xAA, 0xFF]);
+            }
+        }
+        let rgba_rect = AtlasRect {
+            left: 1,
+            top: 2,
+            right: 3,
+            bottom: 4,
+        };
+        let mut rgba_dst = vec![0u8; (rgba_rect.width() * rgba_rect.height() * 4) as usize];
+        pack_atlas_region(&rgba_src, 4, 4, rgba_rect, &mut rgba_dst);
+        assert_eq!(
+            rgba_dst,
+            vec![
+                1, 2, 0xAA, 0xFF, 2, 2, 0xAA, 0xFF, // row 2, cols 1..3
+                1, 3, 0xAA, 0xFF, 2, 3, 0xAA, 0xFF, // row 3, cols 1..3
+            ]
+        );
+    }
+
+    #[test]
+    fn vulkan_incremental_upload_preserves_untouched_glyphs_and_reduces_staged_bytes() {
+        let Ok(mut painter) = VulkanPainter::new() else {
+            return;
+        };
+
+        let mut atlas = GlyphAtlas::new();
+
+        // Populate an initial R8 patch at (8..24, 8..24) and RGBA patch at (8..24, 8..24).
+        let paint_r8 = |atlas: &mut GlyphAtlas, x: u32, y: u32, w: u32, h: u32, val: u8| {
+            let stride = ATLAS_R8_SIZE as usize;
+            for row in 0..h as usize {
+                let start = (y as usize + row) * stride + x as usize;
+                atlas.r8_data[start..start + w as usize].fill(val);
+            }
+            atlas.r8_dirty.push([x, y, x + w, y + h]);
+            atlas.r8_generation = atlas.r8_generation.wrapping_add(1);
+        };
+        let paint_rgba = |atlas: &mut GlyphAtlas, x: u32, y: u32, w: u32, h: u32, px: [u8; 4]| {
+            let stride = ATLAS_RGBA_SIZE as usize * 4;
+            for row in 0..h as usize {
+                for col in 0..w as usize {
+                    let start = (y as usize + row) * stride + (x as usize + col) * 4;
+                    atlas.rgba_data[start..start + 4].copy_from_slice(&px);
+                }
+            }
+            atlas.rgba_dirty.push([x, y, x + w, y + h]);
+            atlas.rgba_generation = atlas.rgba_generation.wrapping_add(1);
+        };
+
+        paint_r8(&mut atlas, 8, 8, 16, 16, 255);
+        paint_rgba(&mut atlas, 8, 8, 16, 16, [255, 0, 0, 255]);
+
+        let uv_r8_1 = [
+            8.0 / ATLAS_R8_SIZE as f32,
+            8.0 / ATLAS_R8_SIZE as f32,
+            24.0 / ATLAS_R8_SIZE as f32,
+            24.0 / ATLAS_R8_SIZE as f32,
+        ];
+        let uv_rgba_1 = [
+            8.0 / ATLAS_RGBA_SIZE as f32,
+            8.0 / ATLAS_RGBA_SIZE as f32,
+            24.0 / ATLAS_RGBA_SIZE as f32,
+            24.0 / ATLAS_RGBA_SIZE as f32,
+        ];
+
+        // Frame 1: initial full upload.
+        let clip = [0.0, 0.0, 128.0, 64.0];
+        let mut draw = DrawList::new(128, 64);
+        draw.instances.push(Instance::mask_r8(
+            [4.0, 4.0, 16.0, 16.0],
+            uv_r8_1,
+            Color::WHITE,
+            clip,
+            0.0,
+        ));
+        draw.instances.push(Instance::sprite_rgba8(
+            [28.0, 4.0, 16.0, 16.0],
+            uv_rgba_1,
+            Color::WHITE,
+            clip,
+            0.0,
+        ));
+        let tex1 = painter
+            .render_rgba(&atlas, &draw)
+            .expect("frame 1 render_rgba");
+        assert_eq!(painter.r8_reset_gen, 1);
+        assert_eq!(painter.r8_synced_dirty, 1);
+        assert_eq!(painter.rgba_reset_gen, 1);
+        assert_eq!(painter.rgba_synced_dirty, 1);
+
+        let pixel_at = |tex: &Texture, x: u32, y: u32| -> [u8; 4] {
+            let idx = (y as usize * tex.width as usize + x as usize) * 4;
+            [
+                tex.pixels[idx],
+                tex.pixels[idx + 1],
+                tex.pixels[idx + 2],
+                tex.pixels[idx + 3],
+            ]
+        };
+        assert_eq!(pixel_at(&tex1, 12, 12), [255, 255, 255, 255]);
+        assert_eq!(pixel_at(&tex1, 36, 12), [255, 0, 0, 255]);
+
+        // Frame 2: incremental addition of a new R8 glyph (odd byte count: 15x15 = 225 bytes)
+        // and a new RGBA glyph (16x16 = 1024 bytes).
+        paint_r8(&mut atlas, 64, 64, 15, 15, 255);
+        paint_rgba(&mut atlas, 64, 64, 16, 16, [0, 255, 0, 255]);
+
+        let r8_plan = plan_atlas_upload(
+            painter.r8_reset_gen,
+            painter.r8_synced_dirty,
+            atlas.r8_reset_gen,
+            &atlas.r8_dirty,
+            ATLAS_R8_SIZE,
+        )
+        .expect("expected partial R8 plan");
+        let rgba_plan = plan_atlas_upload(
+            painter.rgba_reset_gen,
+            painter.rgba_synced_dirty,
+            atlas.rgba_reset_gen,
+            &atlas.rgba_dirty,
+            ATLAS_RGBA_SIZE,
+        )
+        .expect("expected partial RGBA plan");
+        assert!(!r8_plan.full_replace);
+        assert!(!rgba_plan.full_replace);
+        let layout = compute_staging_layout(Some(r8_plan), Some(rgba_plan));
+        assert_eq!(layout.r8_bytes, 225);
+        assert_eq!(layout.rgba_offset, 228); // 4-byte aligned
+        assert_eq!(layout.rgba_bytes, 1024);
+        assert_eq!(layout.total_bytes, 1252);
+        assert!(layout.total_bytes < 4096); // vs 8,388,608 bytes full upload
+
+        let uv_r8_2 = [
+            64.0 / ATLAS_R8_SIZE as f32,
+            64.0 / ATLAS_R8_SIZE as f32,
+            79.0 / ATLAS_R8_SIZE as f32,
+            79.0 / ATLAS_R8_SIZE as f32,
+        ];
+        let uv_rgba_2 = [
+            64.0 / ATLAS_RGBA_SIZE as f32,
+            64.0 / ATLAS_RGBA_SIZE as f32,
+            80.0 / ATLAS_RGBA_SIZE as f32,
+            80.0 / ATLAS_RGBA_SIZE as f32,
+        ];
+        let mut draw2 = DrawList::new(128, 64);
+        draw2.instances.push(Instance::mask_r8(
+            [4.0, 4.0, 16.0, 16.0],
+            uv_r8_1,
+            Color::WHITE,
+            clip,
+            0.0,
+        ));
+        draw2.instances.push(Instance::sprite_rgba8(
+            [28.0, 4.0, 16.0, 16.0],
+            uv_rgba_1,
+            Color::WHITE,
+            clip,
+            0.0,
+        ));
+        draw2.instances.push(Instance::mask_r8(
+            [52.0, 4.0, 15.0, 15.0],
+            uv_r8_2,
+            Color::rgb(0, 128, 255),
+            clip,
+            0.0,
+        ));
+        draw2.instances.push(Instance::sprite_rgba8(
+            [76.0, 4.0, 16.0, 16.0],
+            uv_rgba_2,
+            Color::WHITE,
+            clip,
+            0.0,
+        ));
+
+        let tex2 = painter
+            .render_rgba(&atlas, &draw2)
+            .expect("frame 2 render_rgba");
+        assert_eq!(painter.r8_synced_dirty, 2);
+        assert_eq!(painter.rgba_synced_dirty, 2);
+
+        // Untouched glyphs from frame 1 MUST still be intact!
+        assert_eq!(pixel_at(&tex2, 12, 12), [255, 255, 255, 255]);
+        assert_eq!(pixel_at(&tex2, 36, 12), [255, 0, 0, 255]);
+        // Newly uploaded glyphs from frame 2 MUST be visible!
+        assert_eq!(pixel_at(&tex2, 59, 11), [0, 128, 255, 255]);
+        assert_eq!(pixel_at(&tex2, 84, 12), [0, 255, 0, 255]);
+
+        // Frame 3: no dirty changes -> zero bytes staged, output identical.
+        assert_eq!(
+            plan_atlas_upload(
+                painter.r8_reset_gen,
+                painter.r8_synced_dirty,
+                atlas.r8_reset_gen,
+                &atlas.r8_dirty,
+                ATLAS_R8_SIZE,
+            ),
+            None
+        );
+        let tex3 = painter
+            .render_rgba(&atlas, &draw2)
+            .expect("frame 3 render_rgba");
+        assert_eq!(tex3.pixels, tex2.pixels);
+
+        // Frame 4: simulate atlas reset (clear old regions, increment reset_gen, paint only new patch).
+        atlas.r8_data.fill(0);
+        atlas.r8_dirty.clear();
+        atlas.r8_reset_gen = atlas.r8_reset_gen.wrapping_add(1);
+        paint_r8(&mut atlas, 64, 64, 15, 15, 255);
+        let tex4 = painter
+            .render_rgba(&atlas, &draw2)
+            .expect("frame 4 render_rgba after reset");
+        assert_eq!(painter.r8_reset_gen, 2);
+        assert_eq!(painter.r8_synced_dirty, 1);
+        // Old R8 glyph at (8..24, 8..24) was cleared by reset -> transparent; new R8 glyph remains visible.
+        assert_eq!(pixel_at(&tex4, 12, 12), [0, 0, 0, 0]);
+        assert_eq!(pixel_at(&tex4, 59, 11), [0, 128, 255, 255]);
     }
 }
