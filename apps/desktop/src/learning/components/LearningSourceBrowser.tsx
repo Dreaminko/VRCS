@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
@@ -19,6 +19,7 @@ import {
 
 import { conversationTime, timestamp } from "../../app/app-utils";
 import type { LookupOrigin } from "../../app/app-types";
+import type { TimeFormatPreference } from "../../app/time-format";
 import { useTimeFormat } from "../../app/useTimeFormat";
 import { conversationViewKey } from "../../conversations/conversation-state";
 import type { ConversationSummary } from "../../conversations/conversations";
@@ -26,12 +27,16 @@ import { useConversationTransition } from "../../conversations/useConversationTr
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
 import type { LearningItem } from "../types";
 import { subtitleLearningKey, subtitleSelectionLearningKey } from "../learning";
+import { buildSubtitleSearchRecords, filterSubtitleSearchRecords } from "../source-browser-filter";
 import { useTranslationPartials } from "../../core-client/realtime-state";
+import { useSubtitleVirtualWindow } from "../../subtitles/hooks/useSubtitleVirtualWindow";
 import type { Subtitle } from "../../subtitles/types";
 import { contentLanguageTag } from "../../app/ui-language";
 import { DropdownField } from "../../shared/ui/DropdownField";
 
 const MAX_SELECTION_SUBTITLES = 200;
+const ESTIMATED_LEARNING_ROW_HEIGHT = 76;
+const estimateLearningRowHeight = () => ESTIMATED_LEARNING_ROW_HEIGHT;
 
 const KNOWN_LANGUAGE_LABEL_KEYS: Record<string, string> = {
   ja: "languages.japanese",
@@ -95,8 +100,11 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
   const [range, setRange] = useState("all");
   const [source, setSource] = useState("all");
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const lastSelectedIndexRef = useRef<number | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const conversationIds = useMemo(
     () => conversations.map((item) => item.id),
@@ -135,31 +143,43 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
     ];
   }, [displayedSubtitles, t]);
 
-  const filtered = useMemo(() => {
-    const now = Date.now();
-    const todayStart = new Date(now);
-    todayStart.setHours(0, 0, 0, 0);
-    const todayStartMs = todayStart.getTime();
-    const normalizedQuery = query.trim().toLocaleLowerCase();
-    return displayedSubtitles.filter((subtitle) => {
-      if (subtitle.id === null) return false;
-      if (language !== "all" && subtitle.language !== language) return false;
-      if (source !== "all" && (subtitle.source ?? "speaker") !== source) return false;
-      if (range === "today" && new Date(subtitle.created_at).getTime() < todayStartMs) return false;
-      if (range === "week" && now - new Date(subtitle.created_at).getTime() > 604_800_000) return false;
-      if (normalizedQuery) {
-        const searchable = [subtitle.text, ...subtitle.translations.map((translation) => translation.text)]
-          .join("\n")
-          .toLocaleLowerCase();
-        if (!searchable.includes(normalizedQuery)) return false;
-      }
-      return true;
-    });
-  }, [displayedSubtitles, language, query, range, source]);
-  const indexById = useMemo(
-    () => new Map(filtered.map((subtitle, index) => [subtitle.id as number, index])),
-    [filtered],
+  const searchRecords = useMemo(
+    () => buildSubtitleSearchRecords(displayedSubtitles),
+    [displayedSubtitles],
   );
+
+  const filtered = useMemo(
+    () => filterSubtitleSearchRecords(searchRecords, {
+      language,
+      source,
+      range,
+      query: deferredQuery,
+    }),
+    [deferredQuery, language, range, searchRecords, source],
+  );
+
+  const virtualWindow = useSubtitleVirtualWindow({
+    items: filtered,
+    scrollContainerRef,
+    listRef,
+    gap: 0,
+    rowSelector: ":scope > article",
+    estimateRowHeight: estimateLearningRowHeight,
+    disabled: stage.phase === "waiting" || stage.phase === "skeleton",
+  });
+
+  const syncScroll = virtualWindow.syncScroll;
+  const filterResetKey = `${displayedConversation?.id ?? ""}\0${language}\0${source}\0${range}\0${deferredQuery}`;
+  const prevFilterResetKeyRef = useRef(filterResetKey);
+  useLayoutEffect(() => {
+    if (prevFilterResetKeyRef.current === filterResetKey) return;
+    prevFilterResetKeyRef.current = filterResetKey;
+    const scrollRegion = scrollContainerRef.current;
+    if (scrollRegion) {
+      scrollRegion.scrollTop = 0;
+    }
+    syncScroll(0);
+  }, [filterResetKey, syncScroll]);
 
   // Retain selections across search/filter refinements within the same conversation,
   // and only prune IDs that no longer exist in the conversation's subtitle list.
@@ -185,11 +205,13 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
   const filteredRef = useRef(filtered);
   filteredRef.current = filtered;
   const toggleSelection = useCallback((id: number, index: number, rangeSelection: boolean) => {
+    const anchorIndex = lastSelectedIndexRef.current;
+    lastSelectedIndexRef.current = index;
     setSelectedIds((current) => {
       const next = new Set(current);
-      if (rangeSelection && lastSelectedIndexRef.current !== null) {
-        const start = Math.min(lastSelectedIndexRef.current, index);
-        const end = Math.max(lastSelectedIndexRef.current, index);
+      if (rangeSelection && anchorIndex !== null) {
+        const start = Math.min(anchorIndex, index);
+        const end = Math.max(anchorIndex, index);
         const shouldSelect = !current.has(id);
         for (const subtitle of filteredRef.current.slice(start, end + 1)) {
           if (subtitle.id === null) continue;
@@ -200,7 +222,6 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
       else next.add(id);
       return next;
     });
-    lastSelectedIndexRef.current = index;
   }, []);
   const translatingIds = useMemo(() => new Set(translatingSubtitleIds), [translatingSubtitleIds]);
 
@@ -396,7 +417,7 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
           ><PlusCircle size={15} />{t(selectionBusy ? "learning.actions.adding" : "learning.actions.addSelected")}</button>
         </div>
       </div>
-      <div className="learning-material-scroll" data-floating-boundary>
+      <div ref={scrollContainerRef} className="learning-material-scroll" data-floating-boundary>
         <div
           className="learning-material-stage"
           data-transition-phase={stage.phase}
@@ -418,25 +439,40 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
           ) : displayedConversation && filtered.length ? (
             <div className="history-list learning-material-list">
               <section className="learning-material-group">
-                <div>
-                  {filtered.map((subtitle) => (
-                    <LearningMaterialRow
-                      key={subtitle.id ?? subtitle.created_at}
-                      subtitle={subtitle}
-                      index={subtitle.id === null ? 0 : indexById.get(subtitle.id) ?? 0}
-                      locale={locale}
-                      selected={subtitle.id !== null && selectedIds.has(subtitle.id)}
-                      onToggle={toggleSelection}
-                      onSelect={onSelect}
-                      onTranslate={onTranslate}
-                      translating={subtitle.id !== null && translatingIds.has(subtitle.id)}
-                      collectSubtitle={workspace.collectSubtitle}
-                      isCollecting={workspace.isCollecting}
-                      isCaptured={workspace.isCaptured}
-                      onOpenItem={onOpenItem}
-                      onCollected={onCollected}
-                    />
-                  ))}
+                <div ref={listRef}>
+                  {virtualWindow.segments.map((segment) => {
+                    if (segment.type === "spacer") {
+                      return (
+                        <div
+                          key={segment.key}
+                          data-virtual-spacer="true"
+                          aria-hidden="true"
+                          style={{ height: segment.height, flexShrink: 0, pointerEvents: "none" }}
+                        />
+                      );
+                    }
+                    const subtitle = filtered[segment.index];
+                    if (!subtitle) return null;
+                    return (
+                      <LearningMaterialRow
+                        key={subtitle.id ?? subtitle.created_at}
+                        subtitle={subtitle}
+                        index={segment.index}
+                        locale={locale}
+                        timeFormatPreference={timeFormatPreference}
+                        selected={subtitle.id !== null && selectedIds.has(subtitle.id)}
+                        onToggle={toggleSelection}
+                        onSelect={onSelect}
+                        onTranslate={onTranslate}
+                        translating={subtitle.id !== null && translatingIds.has(subtitle.id)}
+                        collectSubtitle={workspace.collectSubtitle}
+                        isCollecting={workspace.isCollecting}
+                        isCaptured={workspace.isCaptured}
+                        onOpenItem={onOpenItem}
+                        onCollected={onCollected}
+                      />
+                    );
+                  })}
                 </div>
               </section>
             </div>
@@ -458,6 +494,7 @@ const LearningMaterialRow = memo(function LearningMaterialRow({
   subtitle,
   index,
   locale,
+  timeFormatPreference,
   selected,
   onToggle,
   onSelect,
@@ -472,6 +509,7 @@ const LearningMaterialRow = memo(function LearningMaterialRow({
   subtitle: Subtitle;
   index: number;
   locale: string;
+  timeFormatPreference: TimeFormatPreference;
   selected: boolean;
   onToggle: (id: number, index: number, rangeSelection: boolean) => void;
   onSelect: (context: string, origin?: LookupOrigin) => Promise<void>;
@@ -484,7 +522,6 @@ const LearningMaterialRow = memo(function LearningMaterialRow({
   onCollected: (item: LearningItem) => void;
 }) {
   const { t } = useTranslation();
-  const { timeFormatPreference } = useTimeFormat();
   const translationPartial = useTranslationPartials(subtitle.id)[0];
   const visibleTranslation = translationPartial ?? subtitle.translation_partial ?? subtitle.translations[0];
   const key = subtitleLearningKey(subtitle);

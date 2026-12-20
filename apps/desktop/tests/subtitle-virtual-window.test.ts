@@ -251,3 +251,86 @@ test("detects prepend deltas, front eviction deltas, and shifts cached heights",
     [2, 140],
   ]);
 });
+
+test("computes exact zero-gap offsets, custom 76px row estimates, and bounded mounted rows on 450 items", () => {
+  const itemCount = 450;
+  const estimateLearningRowHeight = () => 76;
+  const heights = Array.from({ length: itemCount }, () => estimateLearningRowHeight());
+  const offsets = computePrefixOffsets(heights, 0);
+  const expectedTotal = itemCount * 76;
+
+  assert.equal(offsets[0], 0);
+  assert.equal(offsets[1], 76);
+  assert.equal(offsets[itemCount], expectedTotal);
+
+  // Top of list: no top spacer, bounded mounted items
+  const topRange = computeVirtualWindow({
+    itemCount,
+    offsets,
+    heights,
+    scrollTop: 0,
+    viewportHeight: 680,
+    overscan: DEFAULT_OVERSCAN_ITEMS,
+    gap: 0,
+  });
+  assert.equal(topRange.virtualized, true);
+  assert.equal(topRange.startIndex, 0);
+  assert.equal(topRange.topSpacerHeight, 0);
+  assert.equal(topRange.totalHeight, expectedTotal);
+  const topSegments = buildRenderSegments({
+    itemCount,
+    startIndex: topRange.startIndex,
+    endIndex: topRange.endIndex,
+    offsets,
+    gap: 0,
+  });
+  const topMountedCount = topSegments.filter((segment) => segment.type === "item").length;
+  assert.ok(topMountedCount > 0 && topMountedCount <= 30, `expected bounded mounted count, got ${topMountedCount}`);
+  assert.equal(totalSegmentHeight(topSegments, heights, 0), expectedTotal);
+
+  // Middle of list: both spacers exact with zero gap
+  const midScrollTop = offsets[225];
+  const midRange = computeVirtualWindow({
+    itemCount,
+    offsets,
+    heights,
+    scrollTop: midScrollTop,
+    viewportHeight: 680,
+    overscan: DEFAULT_OVERSCAN_ITEMS,
+    gap: 0,
+  });
+  assert.equal(midRange.startIndex, 225 - DEFAULT_OVERSCAN_ITEMS);
+  assert.equal(midRange.topSpacerHeight, midRange.startIndex * 76);
+  assert.equal(midRange.bottomSpacerHeight, (itemCount - 1 - midRange.endIndex) * 76);
+  const midSegments = buildRenderSegments({
+    itemCount,
+    startIndex: midRange.startIndex,
+    endIndex: midRange.endIndex,
+    offsets,
+    gap: 0,
+  });
+  assert.equal(totalSegmentHeight(midSegments, heights, 0), expectedTotal);
+
+  // Bottom of list: no bottom spacer so :last-child styling is preserved
+  const bottomRange = computeVirtualWindow({
+    itemCount,
+    offsets,
+    heights,
+    scrollTop: expectedTotal - 680,
+    viewportHeight: 680,
+    overscan: DEFAULT_OVERSCAN_ITEMS,
+    gap: 0,
+  });
+  assert.equal(bottomRange.endIndex, itemCount - 1);
+  assert.equal(bottomRange.bottomSpacerHeight, 0);
+  const bottomSegments = buildRenderSegments({
+    itemCount,
+    startIndex: bottomRange.startIndex,
+    endIndex: bottomRange.endIndex,
+    offsets,
+    gap: 0,
+  });
+  assert.equal(bottomSegments[bottomSegments.length - 1]?.type, "item");
+  assert.equal(totalSegmentHeight(bottomSegments, heights, 0), expectedTotal);
+});
+
