@@ -5,7 +5,7 @@ use std::collections::HashMap;
 impl TranscriptionPipeline {
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn start_players(
-        &mut self,
+        &self,
         config: &crate::config::PlayerAudioConfig,
         events: mpsc::Receiver<AudioEvent>,
         status: SharedStatus,
@@ -14,15 +14,19 @@ impl TranscriptionPipeline {
         asr: AsrConfig,
         dependencies: PipelineDependencies,
     ) -> Result<AudioDevice, AudioError> {
+        let _lifecycle = self.lifecycle.lock().await;
         if self.running() {
             return Err(AudioError::with_code(
                 "capture.already_running",
                 "Transcription is already running",
             ));
         }
-        self.task.take();
-        self.stop.take();
-        self.device = None;
+        {
+            let mut state = self.state.lock().expect("pipeline state lock");
+            state.task.take();
+            state.stop.take();
+            state.device = None;
+        }
         *self.last_error.lock().expect("pipeline error") = None;
         let smart_turn = if vad.endpointing == "smart_turn"
             && asr.backend != crate::providers::SERVICE_FUN_ASR_REALTIME
@@ -33,7 +37,6 @@ impl TranscriptionPipeline {
             None
         };
         let (stop, stop_rx) = watch::channel(false);
-        self.stop = Some(stop);
         self.discard_on_stop.store(false, Ordering::SeqCst);
         let input = PlayerRun {
             vad: vad.clone(),
@@ -51,11 +54,11 @@ impl TranscriptionPipeline {
             discard: Arc::clone(&self.discard_on_stop),
         };
         let last_error = Arc::clone(&self.last_error);
-        self.task = Some(tokio::spawn(async move {
+        let task = tokio::spawn(async move {
             if let Err(error) = run_players(events, input).await {
                 *last_error.lock().expect("pipeline error") = Some(error);
             }
-        }));
+        });
         let device = AudioDevice {
             id: -2,
             device_key: None,
@@ -65,7 +68,12 @@ impl TranscriptionPipeline {
             sample_rate: 16_000,
             channels: 1,
         };
-        self.device = Some(device.clone());
+        {
+            let mut state = self.state.lock().expect("pipeline state lock");
+            state.stop = Some(stop);
+            state.task = Some(task);
+            state.device = Some(device.clone());
+        }
         Ok(device)
     }
 }

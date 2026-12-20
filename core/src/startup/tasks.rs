@@ -260,8 +260,6 @@ fn spawn_mute_coordinator(
                 capture
                     .capture
                     .microphone_pipeline
-                    .lock()
-                    .await
                     .stop_discarding_results()
                     .await;
             } else if snapshot.muted == Some(false) || !snapshot.enabled {

@@ -203,8 +203,8 @@ pub(super) async fn microphone_test_start(
     crate::platform_capabilities::require_audio().map_err(platform_error)?;
     let _control = state.capture.capture_control.lock().await;
     if state.capture.capture_requested.load(Ordering::SeqCst)
-        || state.capture.speaker_pipeline.lock().await.running()
-        || state.capture.microphone_pipeline.lock().await.running()
+        || state.capture.speaker_pipeline.running()
+        || state.capture.microphone_pipeline.running()
     {
         return Err(api_error(
             StatusCode::CONFLICT,
@@ -227,8 +227,6 @@ pub(super) async fn microphone_test_start(
     let device = state
         .capture
         .microphone_monitor
-        .lock()
-        .await
         .start(
             config.audio.sample_rate,
             device_id,
@@ -248,7 +246,7 @@ pub(super) async fn microphone_test_start(
 
 pub(super) async fn microphone_test_stop(State(state): State<CaptureContext>) -> Json<Value> {
     let _control = state.capture.capture_control.lock().await;
-    state.capture.microphone_monitor.lock().await.stop().await;
+    state.capture.microphone_monitor.stop().await;
     Json(json!({ "running": false }))
 }
 
@@ -458,12 +456,10 @@ async fn start_speaker_pipeline(
                     "The player audio subscription is unavailable",
                 )
             })?;
-            let status = state.capture.network_session.lock().await.shared_status();
+            let status = state.capture.network_session.shared_status();
             return state
                 .capture
                 .speaker_pipeline
-                .lock()
-                .await
                 .start_players(
                     &output.player_audio,
                     events,
@@ -487,8 +483,6 @@ async fn start_speaker_pipeline(
     state
         .capture
         .speaker_pipeline
-        .lock()
-        .await
         .start(
             config.audio.sample_rate,
             device_id,
@@ -530,8 +524,6 @@ async fn start_microphone_pipeline(
     state
         .capture
         .microphone_pipeline
-        .lock()
-        .await
         .start(
             config.audio.sample_rate,
             microphone_id,
@@ -584,7 +576,7 @@ async fn start_planned_pipelines(
     let voice = reconcile_network(state, config).await?;
     if voice.is_some() && !plan.speaker {
         // A failed worker can produce a new subscription during a text-only reload.
-        state.capture.speaker_pipeline.lock().await.stop().await;
+        state.capture.speaker_pipeline.stop().await;
         plan.speaker = true;
     }
     let preparation_error = if config.asr.backend == QWEN_MANAGED_BACKEND
@@ -640,7 +632,7 @@ async fn start_planned_pipelines(
         }
     );
     let text_active = config.vrchat_chatbox.enabled && {
-        let network = state.capture.network_session.lock().await;
+        let network = &state.capture.network_session;
         network.running()
             && network
                 .chatbox_status()
@@ -659,18 +651,17 @@ async fn start_planned_pipelines(
         }
         pipeline.set_start_error(detail);
     };
-    let speaker = {
-        let pipeline = state.capture.speaker_pipeline.lock().await;
-        isolate_audio_failure(speaker, text_active, |code, detail| {
-            record_start_failure(&pipeline, "speaker", code, detail)
-        })
-    };
-    let microphone = {
-        let pipeline = state.capture.microphone_pipeline.lock().await;
-        isolate_audio_failure(microphone, text_active, |code, detail| {
-            record_start_failure(&pipeline, "microphone", code, detail)
-        })
-    };
+    let speaker = isolate_audio_failure(speaker, text_active, |code, detail| {
+        record_start_failure(&state.capture.speaker_pipeline, "speaker", code, detail)
+    });
+    let microphone = isolate_audio_failure(microphone, text_active, |code, detail| {
+        record_start_failure(
+            &state.capture.microphone_pipeline,
+            "microphone",
+            code,
+            detail,
+        )
+    });
     match (speaker, microphone) {
         (Ok(speaker), Ok(microphone)) => Ok((speaker, microphone)),
         (Err(error), _) | (_, Err(error)) => {
@@ -728,8 +719,6 @@ pub(crate) async fn reconcile_network_with(
     let subscriptions = state
         .capture
         .network_session
-        .lock()
-        .await
         .reconcile(
             config,
             keep_alive,
@@ -767,19 +756,16 @@ pub(crate) async fn reconcile_network_with(
 }
 
 pub(crate) async fn stop_pipelines(state: &CaptureContext, plan: CaptureReloadPlan) {
-    {
-        let mut network = state.capture.network_session.lock().await;
-        if plan.network_restart {
-            network.stop().await;
-        } else {
-            let consumers = NetworkConsumers {
-                voice: !plan.speaker && network.voice_status().is_some(),
-                chatbox: !plan.chatbox && network.chatbox_status().is_some(),
-            };
-            // Detach before aborting the consumer so in-flight text loses validity.
-            // The reconciled replacement consumers decide whether capture stops.
-            network.detach_outputs(consumers);
-        }
+    if plan.network_restart {
+        state.capture.network_session.stop().await;
+    } else {
+        let consumers = NetworkConsumers {
+            voice: !plan.speaker && state.capture.network_session.voice_status().is_some(),
+            chatbox: !plan.chatbox && state.capture.network_session.chatbox_status().is_some(),
+        };
+        // Detach before aborting the consumer so in-flight text loses validity.
+        // The reconciled replacement consumers decide whether capture stops.
+        state.capture.network_session.detach_outputs(consumers);
     }
     if (plan.chatbox || plan.network_restart)
         && let Some(task) = state.capture.chatbox_task.lock().await.take()
@@ -789,12 +775,13 @@ pub(crate) async fn stop_pipelines(state: &CaptureContext, plan: CaptureReloadPl
     }
     match (plan.speaker, plan.microphone) {
         (true, true) => {
-            let mut speaker = state.capture.speaker_pipeline.lock().await;
-            let mut microphone = state.capture.microphone_pipeline.lock().await;
-            tokio::join!(speaker.stop(), microphone.stop());
+            tokio::join!(
+                state.capture.speaker_pipeline.stop(),
+                state.capture.microphone_pipeline.stop(),
+            );
         }
-        (true, false) => state.capture.speaker_pipeline.lock().await.stop().await,
-        (false, true) => state.capture.microphone_pipeline.lock().await.stop().await,
+        (true, false) => state.capture.speaker_pipeline.stop().await,
+        (false, true) => state.capture.microphone_pipeline.stop().await,
         (false, false) => {}
     }
 }
@@ -856,13 +843,11 @@ pub(super) async fn network_capture_start(
         state
             .capture
             .network_session
-            .lock()
-            .await
             .detach_outputs(NetworkConsumers {
                 voice: false,
                 chatbox: consumers.chatbox,
             });
-        state.capture.speaker_pipeline.lock().await.set_start_error(
+        state.capture.speaker_pipeline.set_start_error(
             error.1["detail"]
                 .as_str()
                 .unwrap_or("Audio startup failed")
@@ -891,15 +876,15 @@ pub(super) async fn network_capture_stop(State(state): State<CaptureContext>) ->
         .apply_to(&global);
     let transcribing = state.capture.capture_requested.load(Ordering::SeqCst);
     if transcribing && config.audio.output.mode == "vrchat_players" {
-        state.capture.speaker_pipeline.lock().await.stop().await;
+        state.capture.speaker_pipeline.stop().await;
     }
-    state.capture.network_session.lock().await.stop().await;
+    state.capture.network_session.stop().await;
     if transcribing {
         let speaker_active = config.audio.output.mode != "disabled"
             && config.audio.output.mode != "vrchat_players"
-            && state.capture.speaker_pipeline.lock().await.running();
+            && state.capture.speaker_pipeline.running();
         let mic_active = config.audio.microphone.mode != "disabled"
-            && (state.capture.microphone_pipeline.lock().await.running()
+            && (state.capture.microphone_pipeline.running()
                 || state.integrations.vrchat_mute_sync.status().muted == Some(true));
         if !speaker_active && !mic_active {
             state.capture.set_capture_requested(false);
@@ -972,8 +957,8 @@ pub(crate) async fn capture_start(
     }
     validate_capture_config(&state, &config).await?;
     if state.capture.capture_requested.load(Ordering::SeqCst)
-        || state.capture.speaker_pipeline.lock().await.running()
-        || state.capture.microphone_pipeline.lock().await.running()
+        || state.capture.speaker_pipeline.running()
+        || state.capture.microphone_pipeline.running()
     {
         return Err(api_error(
             StatusCode::CONFLICT,
@@ -981,7 +966,7 @@ pub(crate) async fn capture_start(
             "Transcription is already running",
         ));
     }
-    state.capture.microphone_monitor.lock().await.stop().await;
+    state.capture.microphone_monitor.stop().await;
 
     let was_network_requested = state
         .capture
@@ -1011,7 +996,7 @@ pub(crate) async fn capture_start(
         Err(error) => {
             if !was_network_requested {
                 state.capture.set_network_capture_requested(false);
-                state.capture.network_session.lock().await.stop().await;
+                state.capture.network_session.stop().await;
             }
             if let Err(stop_error) = state.capture.qwen_runtime.stop().await {
                 tracing::warn!(%stop_error, "could not stop Qwen ASR after capture start failed");
@@ -1074,12 +1059,7 @@ pub(crate) async fn capture_stop(State(state): State<CaptureContext>) -> Json<Va
     {
         tracing::warn!(%error, "could not stop PLaMo translation runtime after capture");
     }
-    state
-        .capture
-        .speaker_pipeline
-        .lock()
-        .await
-        .unload_smart_turn();
+    state.capture.speaker_pipeline.unload_smart_turn();
     if !keep_network {
         crate::vad::clear_shared_silero();
     }
@@ -1096,7 +1076,7 @@ pub(crate) async fn capture_stop(State(state): State<CaptureContext>) -> Json<Va
 
 pub(crate) async fn resume_microphone(state: &CaptureContext) -> Result<(), String> {
     if !state.capture.capture_requested.load(Ordering::SeqCst)
-        || state.capture.microphone_pipeline.lock().await.running()
+        || state.capture.microphone_pipeline.running()
     {
         return Ok(());
     }
@@ -1123,8 +1103,6 @@ pub(crate) async fn resume_microphone(state: &CaptureContext) -> Result<(), Stri
     state
         .capture
         .microphone_pipeline
-        .lock()
-        .await
         .start(
             config.audio.sample_rate,
             microphone_id,
