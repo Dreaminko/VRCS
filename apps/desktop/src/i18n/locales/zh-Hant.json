@@ -27,6 +27,7 @@
       "window_stacking_unavailable": "目前工作階段無法保證視窗全域置頂，懸浮字幕將使用一般視窗。",
       "shortcuts_unavailable": "目前工作階段不支援系統全域快速鍵，請使用應用程式內的按鈕。",
       "manual_updates": "此組建不使用應用程式內更新，請透過套件管理器或下載新安裝套件升級。",
+      "manual_updates_macos": "此 macOS 版本支援檢查更新，但不支援應用程式內自動安裝。請前往 GitHub 發布頁面下載新版 .dmg 覆蓋安裝。",
       "capture_unavailable": "目前平台無法使用所選擷取來源，已儲存的設定會保留。"
     },
     "wristReader": {
@@ -980,6 +981,7 @@
       "status": {
         "ready": "可檢查軟體更新。",
         "unavailable": "此開發版本不提供更新功能。",
+        "unconfigured": "此組建未設定更新檢查功能。",
         "checking": "正在檢查更新…",
         "upToDate": "目前已是最新版本。",
         "available": "版本 {{version}}（{{channel}}）已可下載。",

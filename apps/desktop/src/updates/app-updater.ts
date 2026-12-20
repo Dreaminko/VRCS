@@ -156,6 +156,44 @@ export async function downloadAndInstallAppUpdate(
   await invoke("download_and_install_update", { version, onEvent: channel });
 }
 
+export type UpdatePhase =
+  | "idle"
+  | "checking"
+  | "upToDate"
+  | "available"
+  | "downloading"
+  | "installing"
+  | "error";
+
+export function isDevelopmentBuild(buildInfo: AppBuildInfo | null | undefined): boolean {
+  return Boolean(buildInfo && (buildInfo.packageChannel === "development" || buildInfo.version === "development"));
+}
+
+export function resolveUpdateStatusKey(
+  phase: UpdatePhase,
+  buildInfo: AppBuildInfo | null | undefined,
+  errorCode: string | null | undefined,
+): string {
+  if (phase === "error") return `updates.errors.${resolveUpdateErrorKey(errorCode)}`;
+  if (!buildInfo) return "updates.status.ready";
+  if (!buildInfo.updaterAvailable) {
+    return isDevelopmentBuild(buildInfo) ? "updates.status.unavailable" : "updates.status.unconfigured";
+  }
+  if (phase === "checking") return "updates.status.checking";
+  if (phase === "upToDate") return "updates.status.upToDate";
+  if (phase === "available") return "updates.status.available";
+  if (phase === "downloading") return "updates.status.downloading";
+  if (phase === "installing") return "updates.status.installing";
+  return "updates.status.ready";
+}
+
+export function resolveManualUpdatesKey(buildInfo: AppBuildInfo | null | undefined): string | null {
+  if (!buildInfo || buildInfo.canInstall !== false || isDevelopmentBuild(buildInfo)) return null;
+  if (buildInfo.os === "macos") return "platform.manual_updates_macos";
+  if (buildInfo.os === "linux") return "platform.manual_updates";
+  return null;
+}
+
 export function updaterErrorCode(reason: unknown): string {
   if (typeof reason === "string" && reason.startsWith("update.")) {
     return resolveUpdateErrorKey(reason.slice("update.".length));

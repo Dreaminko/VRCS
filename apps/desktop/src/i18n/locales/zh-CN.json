@@ -27,6 +27,7 @@
       "window_stacking_unavailable": "当前会话无法保证窗口全局置顶，悬浮字幕将使用普通窗口。",
       "shortcuts_unavailable": "当前会话不支持系统全局快捷键，请使用应用内按钮。",
       "manual_updates": "此构建不使用应用内更新，请通过包管理器或下载新安装包升级。",
+      "manual_updates_macos": "此 macOS 构建支持检查更新，但不支持应用内自动安装。请前往 GitHub 发布页面下载新版 .dmg 覆盖安装。",
       "capture_unavailable": "当前平台无法使用所选采集源，已保存的设置会保留。"
     },
     "wristReader": {
@@ -980,6 +981,7 @@
       "status": {
         "ready": "可检查软件更新。",
         "unavailable": "当前开发构建未启用更新功能。",
+        "unconfigured": "当前构建未配置更新检查功能。",
         "checking": "正在检查更新…",
         "upToDate": "当前已是最新版本。",
         "available": "版本 {{version}}（{{channel}}）已可下载。",

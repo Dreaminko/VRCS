@@ -27,6 +27,7 @@
       "window_stacking_unavailable": "This session cannot guarantee always-on-top windows. Floating subtitles use a normal window.",
       "shortcuts_unavailable": "System-wide shortcuts are unavailable in this session. Use application buttons instead.",
       "manual_updates": "This build does not use in-app updates. Install upgrades through the package manager or a downloaded package.",
+      "manual_updates_macos": "This macOS build checks for updates but does not install them in-app. Download the new .dmg from GitHub Releases to upgrade.",
       "capture_unavailable": "The selected capture source is unavailable on this platform. Your settings are preserved."
     },
     "wristReader": {
@@ -980,6 +981,7 @@
       "status": {
         "ready": "Ready to check for updates.",
         "unavailable": "Updates are unavailable in this development build.",
+        "unconfigured": "In-app update checks are not configured for this build.",
         "checking": "Checking for updates…",
         "upToDate": "VRCS is up to date.",
         "available": "Version {{version}} ({{channel}}) is ready to download.",

@@ -3,11 +3,12 @@ import { useTranslation } from "react-i18next";
 
 import { request } from "../../core-client/transport";
 import type { VrOcrModelStatus } from "../../integrations/types";
+import { localizedError } from "../../shared/app-utils";
 
 export function useOcrModels() {
   const { t } = useTranslation();
-  const onPollFailed = useEffectEvent(() => {
-    setError(t("settings.vrOcr.modelFailed"));
+  const onPollFailed = useEffectEvent((reason: unknown) => {
+    setError(localizedError(reason, t, "settings.vrOcr.modelFailed"));
   });
   const [models, setModels] = useState<VrOcrModelStatus | null>(null);
   const stateRef = useRef<VrOcrModelStatus["state"] | undefined>(undefined);
@@ -52,9 +53,9 @@ export function useOcrModels() {
         setModels(next);
         setError("");
         if (next.state === "downloading") schedule(1_000);
-      } catch {
+      } catch (reason) {
         if (disposed || nextController.signal.aborted) return;
-        onPollFailed();
+        onPollFailed(reason);
         schedule(3_000);
       }
     };
@@ -88,8 +89,8 @@ export function useOcrModels() {
       setModels(next);
       if (next.state === "downloading") schedulePollRef.current(1_000);
       return true;
-    } catch {
-      setError(t("settings.vrOcr.modelFailed"));
+    } catch (reason) {
+      setError(localizedError(reason, t, "settings.vrOcr.modelFailed"));
       return false;
     } finally {
       setBusy(false);
@@ -106,8 +107,8 @@ export function useOcrModels() {
       stateRef.current = next.state;
       setModels(next);
       return true;
-    } catch {
-      setError(t("settings.vrOcr.modelDeleteFailed"));
+    } catch (reason) {
+      setError(localizedError(reason, t, "settings.vrOcr.modelDeleteFailed"));
       return false;
     } finally {
       setRemoving(false);

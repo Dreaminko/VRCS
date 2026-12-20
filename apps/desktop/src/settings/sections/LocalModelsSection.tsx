@@ -144,9 +144,11 @@ export function LocalModelsSection({
       />
       </CapabilitySection>
     </div>
-    <div className="local-model-category">
-      <OcrModelManagerPanel locale={locale} disabled={disabled} />
-    </div>
+    {settings.features.ocr && (
+      <div className="local-model-category">
+        <OcrModelManagerPanel locale={locale} disabled={disabled} />
+      </div>
+    )}
     <div className="local-model-category">
       <CapabilitySection capability={core?.inference.local_llama}>
       <CustomLocalModelsPanel

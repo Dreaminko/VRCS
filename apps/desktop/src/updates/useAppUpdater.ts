@@ -8,6 +8,7 @@ import {
   updaterErrorCode,
   type AppBuildInfo,
   type AppUpdateMetadata,
+  type UpdatePhase,
 } from "./app-updater";
 import {
   loadUpdatePreferences,
@@ -26,14 +27,7 @@ const CHECK_ONLY_ERROR_CODES = new Set([
   "both_checks_failed",
 ]);
 
-export type UpdatePhase =
-  | "idle"
-  | "checking"
-  | "upToDate"
-  | "available"
-  | "downloading"
-  | "installing"
-  | "error";
+export type { UpdatePhase };
 
 export interface AppUpdaterState {
   buildInfo: AppBuildInfo | null;

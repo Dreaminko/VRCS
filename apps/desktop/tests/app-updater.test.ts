@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { updaterErrorCode } from "../src/updates/app-updater.ts";
+import {
+  isDevelopmentBuild,
+  resolveManualUpdatesKey,
+  resolveUpdateStatusKey,
+  updaterErrorCode,
+} from "../src/updates/app-updater.ts";
 import {
   extractNotesPreview,
   formatBytes,
@@ -16,6 +21,87 @@ import {
   resolveUpdateErrorKey,
   stripPlatformNotesSection,
 } from "../src/updates/update-notes.ts";
+
+test("classifies macOS, development, and unconfigured build update states accurately", () => {
+  const macosApp = {
+    version: "0.5.6",
+    variant: "standard" as const,
+    os: "macos",
+    arch: "aarch64",
+    packageChannel: "app" as const,
+    updaterAvailable: true,
+    canInstall: false,
+  };
+  assert.equal(isDevelopmentBuild(macosApp), false);
+  assert.equal(resolveUpdateStatusKey("idle", macosApp, null), "updates.status.ready");
+  assert.equal(resolveUpdateStatusKey("upToDate", macosApp, null), "updates.status.upToDate");
+  assert.equal(resolveUpdateStatusKey("available", macosApp, null), "updates.status.available");
+  assert.equal(resolveManualUpdatesKey(macosApp), "platform.manual_updates_macos");
+
+  for (const channel of ["dmg", "translocated"] as const) {
+    const info = { ...macosApp, packageChannel: channel };
+    assert.equal(isDevelopmentBuild(info), false);
+    assert.equal(resolveUpdateStatusKey("idle", info, null), "updates.status.ready");
+    assert.equal(resolveManualUpdatesKey(info), "platform.manual_updates_macos");
+  }
+
+  const macosDev = {
+    version: "0.5.6",
+    variant: "standard" as const,
+    os: "macos",
+    arch: "aarch64",
+    packageChannel: "development" as const,
+    updaterAvailable: false,
+    canInstall: false,
+  };
+  assert.equal(isDevelopmentBuild(macosDev), true);
+  assert.equal(resolveUpdateStatusKey("idle", macosDev, null), "updates.status.unavailable");
+  assert.equal(resolveManualUpdatesKey(macosDev), null);
+
+  const browserDev = {
+    version: "development",
+    variant: "standard" as const,
+    updaterAvailable: false,
+    canInstall: false,
+  };
+  assert.equal(isDevelopmentBuild(browserDev), true);
+  assert.equal(resolveUpdateStatusKey("idle", browserDev, null), "updates.status.unavailable");
+  assert.equal(resolveManualUpdatesKey(browserDev), null);
+
+  const unconfiguredRelease = {
+    version: "0.5.6",
+    variant: "standard" as const,
+    os: "windows",
+    arch: "x86_64",
+    packageChannel: "installer" as const,
+    updaterAvailable: false,
+    canInstall: false,
+  };
+  assert.equal(isDevelopmentBuild(unconfiguredRelease), false);
+  assert.equal(resolveUpdateStatusKey("idle", unconfiguredRelease, null), "updates.status.unconfigured");
+  assert.equal(resolveManualUpdatesKey(unconfiguredRelease), null);
+
+  assert.equal(resolveUpdateStatusKey("idle", null, null), "updates.status.ready");
+  assert.equal(resolveManualUpdatesKey(null), null);
+
+  const linuxDeb = {
+    version: "0.5.6",
+    variant: "standard" as const,
+    os: "linux",
+    arch: "x86_64",
+    packageChannel: "deb" as const,
+    updaterAvailable: true,
+    canInstall: false,
+  };
+  assert.equal(resolveManualUpdatesKey(linuxDeb), "platform.manual_updates");
+
+  const linuxAppImage = {
+    ...linuxDeb,
+    packageChannel: "appimage" as const,
+    canInstall: true,
+  };
+  assert.equal(resolveManualUpdatesKey(linuxAppImage), null);
+});
 
 test("normalizes native updater errors to localization keys", () => {
   assert.equal(updaterErrorCode("update.no_pending"), "no_pending");

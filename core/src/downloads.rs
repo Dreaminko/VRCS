@@ -2,9 +2,12 @@ use std::path::Path;
 use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
+use serde::de::DeserializeOwned;
 use tokio::sync::Mutex;
 
 use crate::config::ModelDownloadSource;
+
+const MAX_JSON_BYTES: usize = 2 * 1024 * 1024;
 
 // Revisions belong to each hosting service. Keep these mappings pinned to the
 // exact assets verified by the model manifests; never rewrite arbitrary URLs.
@@ -236,6 +239,61 @@ impl DownloadSources {
         }
         urls
     }
+
+    pub async fn fetch_json<T: DeserializeOwned>(
+        &self,
+        official: &str,
+        timeout: Duration,
+    ) -> Result<T, String> {
+        let candidate_urls = self.urls(official).await;
+        let client = client_builder()
+            .timeout(timeout)
+            .build()
+            .map_err(|error| error.to_string())?;
+        fetch_json_from_urls(&client, &candidate_urls).await
+    }
+}
+
+async fn fetch_json_from_urls<T: DeserializeOwned>(
+    client: &reqwest::Client,
+    urls: &[String],
+) -> Result<T, String> {
+    let mut last_error = None;
+    for url in urls {
+        let result = async {
+            let mut response = client
+                .get(url)
+                .header(reqwest::header::ACCEPT, "application/json")
+                .send()
+                .await
+                .map_err(|error| error.to_string())?
+                .error_for_status()
+                .map_err(|error| error.to_string())?;
+            if response
+                .content_length()
+                .is_some_and(|len| len > MAX_JSON_BYTES as u64)
+            {
+                return Err("JSON response exceeds size limit".to_owned());
+            }
+            let mut body = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+                if body.len().saturating_add(chunk.len()) > MAX_JSON_BYTES {
+                    return Err("JSON response exceeds size limit".to_owned());
+                }
+                body.extend_from_slice(&chunk);
+            }
+            serde_json::from_slice::<T>(&body).map_err(|error| error.to_string())
+        }
+        .await;
+        match result {
+            Ok(parsed) => return Ok(parsed),
+            Err(error) => {
+                tracing::warn!(%url, %error, "download source JSON fetch failed");
+                last_error = Some(error);
+            }
+        }
+    }
+    Err(last_error.unwrap_or_else(|| "no download source succeeded".to_owned()))
 }
 
 fn github_mirrors(official: &str) -> Option<Vec<String>> {
@@ -591,6 +649,71 @@ mod tests {
             assert_eq!(urls[0], official);
             assert!(urls[1].starts_with("https://modelscope.cn/"), "{}", urls[1]);
         }
+    }
+
+    #[tokio::test]
+    async fn fetch_json_falls_back_past_errors_html_and_oversized_bodies() {
+        use axum::{Router, http::StatusCode, routing::get};
+
+        #[derive(Debug, PartialEq, Eq, serde::Deserialize)]
+        struct SamplePayload {
+            version: String,
+        }
+
+        let oversized = "x".repeat(MAX_JSON_BYTES + 1);
+        let app = Router::new()
+            .route("/not-found", get(|| async { StatusCode::NOT_FOUND }))
+            .route("/html", get(|| async { "<html>proxy error</html>" }))
+            .route("/too-large", get(move || async move { oversized.clone() }))
+            .route("/valid", get(|| async { r#"{"version":"0.5.7"}"# }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let client = client_builder().build().unwrap();
+        let candidates = vec![
+            format!("http://{address}/not-found"),
+            format!("http://{address}/html"),
+            format!("http://{address}/too-large"),
+            format!("http://{address}/valid"),
+        ];
+        let payload: SamplePayload = fetch_json_from_urls(&client, &candidates).await.unwrap();
+        assert_eq!(
+            payload,
+            SamplePayload {
+                version: "0.5.7".to_owned()
+            }
+        );
+
+        let all_bad = vec![
+            format!("http://{address}/not-found"),
+            format!("http://{address}/html"),
+            format!("http://{address}/too-large"),
+        ];
+        assert!(
+            fetch_json_from_urls::<SamplePayload>(&client, &all_bad)
+                .await
+                .is_err()
+        );
+        assert!(
+            fetch_json_from_urls::<SamplePayload>(&client, &[])
+                .await
+                .is_err()
+        );
+
+        let sources = DownloadSources::new(Official);
+        let fetched: SamplePayload = sources
+            .fetch_json(&format!("http://{address}/valid"), Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(
+            fetched,
+            SamplePayload {
+                version: "0.5.7".to_owned()
+            }
+        );
+
+        server.abort();
     }
 
     #[tokio::test]

@@ -5,7 +5,12 @@ import { useTranslation } from "react-i18next";
 import { useTimeFormat } from "../shared/useTimeFormat";
 import { PreferenceToggle } from "../settings/SettingsControls";
 import { InlineAlert } from "../shared/ui/InlineAlert";
-import { openReleasePage } from "./app-updater";
+import {
+  isDevelopmentBuild,
+  openReleasePage,
+  resolveManualUpdatesKey,
+  resolveUpdateStatusKey,
+} from "./app-updater";
 import { ChangelogDialog } from "./ChangelogDialog";
 import { UpdateDownloadProgress } from "./UpdateDownloadProgress";
 import {
@@ -14,17 +19,6 @@ import {
   resolveUpdateErrorKey,
 } from "./update-notes";
 import type { AppUpdaterState } from "./useAppUpdater";
-
-function updateStatusKey(updater: AppUpdaterState): string {
-  if (updater.phase === "error") return `updates.errors.${resolveUpdateErrorKey(updater.errorCode)}`;
-  if (!updater.buildInfo?.updaterAvailable) return "updates.status.unavailable";
-  if (updater.phase === "checking") return "updates.status.checking";
-  if (updater.phase === "upToDate") return "updates.status.upToDate";
-  if (updater.phase === "available") return "updates.status.available";
-  if (updater.phase === "downloading") return "updates.status.downloading";
-  if (updater.phase === "installing") return "updates.status.installing";
-  return "updates.status.ready";
-}
 
 export function SoftwareUpdateSettings({
   updater,
@@ -40,7 +34,8 @@ export function SoftwareUpdateSettings({
   const busy = updater.preferenceSaving || updater.phase === "checking"
     || updater.phase === "downloading"
     || updater.phase === "installing";
-  const statusKey = updateStatusKey(updater);
+  const statusKey = resolveUpdateStatusKey(updater.phase, updater.buildInfo, updater.errorCode);
+  const manualUpdatesKey = resolveManualUpdatesKey(updater.buildInfo);
   const canInstall = updater.buildInfo?.canInstall ?? false;
   const currentIsNightly = isNightlyVersion(updater.buildInfo?.version);
   const lastCheckedText = formatLastCheckedTime(updater.lastCheckedAt, i18n.language, timeFormatPreference);
@@ -78,8 +73,8 @@ export function SoftwareUpdateSettings({
               channel: available ? t(`updates.channel.${available.channel}`) : undefined,
             })}</p>
           )}
-          {(updater.buildInfo?.os === "linux" || updater.buildInfo?.os === "macos") && updater.buildInfo.canInstall === false && (
-            <p role="status">{t("platform.manual_updates")}</p>
+          {manualUpdatesKey && (
+            <p role="status">{t(manualUpdatesKey)}</p>
           )}
         </div>
         <div className="software-update-summary-actions">
@@ -92,7 +87,7 @@ export function SoftwareUpdateSettings({
             <FileText size={15} />
             {t("updates.changelog")}
           </button>
-          {updater.buildInfo?.os === "macos" && !updater.buildInfo.updaterAvailable && (
+          {updater.buildInfo?.os === "macos" && !canInstall && !available && !isDevelopmentBuild(updater.buildInfo) && (
             <button
               className="secondary-button"
               type="button"
