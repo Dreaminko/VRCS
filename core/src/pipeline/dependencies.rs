@@ -1,122 +1,79 @@
-use std::collections::{HashMap, HashSet};
-#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
-use std::sync::Weak;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, RwLock};
 
 use tokio::sync::broadcast;
 
 use crate::asr::{ModelManager, QwenRuntime};
-use crate::config::{AppConfig, TranslationConfig};
+use crate::config::AppConfig;
 use crate::db::Database;
-use crate::db::conversations::{CatalogBroadcast, CatalogRefresh};
-use crate::models::{
-    LiveTranscription, Subtitle, SubtitleTranslation, TranslationSourceGroup, now_iso8601,
-};
+use crate::db::conversations::CatalogBroadcast;
+use crate::models::{LiveTranscription, Subtitle, SubtitleTranslation, now_iso8601};
 use crate::subtitle_output::{SubtitleLifecyclePublisher, TranslationFailure};
-use crate::translation::{TranslationDispatcher, same_translation_language};
+use crate::translation::TranslationDispatcher;
 use crate::vrchat_chatbox::TaskValidity;
 
-#[derive(Clone)]
-struct PendingNative {
-    subtitle_id: i64,
-    source: String,
-    target_language: String,
-    completed: Option<SubtitleTranslation>,
-}
+use super::native_translation::NativeTranslationCoordinator;
+use super::persistence::SubtitleStore;
+use super::player_scope::PlayerScope;
+use super::text_processing::{automatic_translation_targets, normalize_asr_output};
 
-struct RecognizedText {
-    text: String,
-    language: Option<String>,
-    speaker: Option<crate::models::SpeakerIdentity>,
+pub(super) struct RecognizedText {
+    pub(super) text: String,
+    pub(super) language: Option<String>,
+    pub(super) speaker: Option<crate::models::SpeakerIdentity>,
 }
-
-type PlayerIdentity = Arc<RwLock<crate::models::SpeakerIdentity>>;
-#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
-type PlayerIdentities = Arc<Mutex<HashMap<String, Weak<RwLock<crate::models::SpeakerIdentity>>>>>;
 
 #[derive(Clone)]
 pub(crate) struct PipelineDependencies {
-    database: Arc<Mutex<Database>>,
+    store: SubtitleStore,
     live: broadcast::Sender<LiveTranscription>,
-    catalog: CatalogRefresh,
     translation: TranslationDispatcher,
-    config: Arc<std::sync::RwLock<AppConfig>>,
-    language_session: Arc<std::sync::RwLock<crate::language_session::ActiveLanguageSession>>,
+    config: Arc<RwLock<AppConfig>>,
+    language_session: Arc<RwLock<crate::language_session::ActiveLanguageSession>>,
     output: SubtitleLifecyclePublisher,
-    pending_native: Arc<Mutex<HashMap<String, PendingNative>>>,
+    native_translation: NativeTranslationCoordinator,
     managed_qwen: Option<(Arc<QwenRuntime>, Arc<ModelManager>)>,
-    player: Option<(PlayerIdentity, String)>,
-    player_validity: Option<TaskValidity>,
-    #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
-    player_identities: PlayerIdentities,
-    player_previews: Arc<Mutex<HashSet<String>>>,
-    room_context: crate::room_context::RoomContextReader,
+    player_scope: PlayerScope,
     asr_context_source: Option<crate::asr::AsrContextSource>,
     prefer_traditional_chinese: Arc<AtomicBool>,
 }
 
 impl PipelineDependencies {
     pub(super) fn player_selected(&self, speaker: &crate::models::SpeakerIdentity) -> bool {
-        let config = self.config.read().expect("config lock");
-        let player_audio = &config.audio.output.player_audio;
-        let selected = player_audio
-            .selected_tracks
-            .as_ref()
-            .is_none_or(|ids| speaker.user_id.as_ref().is_some_and(|id| ids.contains(id)));
-        // A revoked voice source must also suppress results from tasks that
-        // already left the active map while finishing their last utterance.
-        let rule = speaker
-            .user_id
-            .as_ref()
-            .and_then(|id| player_audio.source_overrides.get(id));
-        let voice_blocked = rule.map_or(player_audio.source_mode != "everyone", |rule| {
-            rule.voice_disabled
-        });
-        selected && !voice_blocked
+        self.player_scope.player_selected(&self.config, speaker)
     }
 
     pub(super) fn current_player_selected(&self) -> bool {
-        self.player_validity
-            .as_ref()
-            .is_none_or(TaskValidity::is_current)
-            && self
-                .player_identity()
-                .is_none_or(|player| self.player_selected(&player))
+        self.player_scope.current_player_selected(&self.config)
     }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         database: Arc<Mutex<Database>>,
         live: broadcast::Sender<LiveTranscription>,
         conversation_catalog: broadcast::Sender<CatalogBroadcast>,
         translation: TranslationDispatcher,
-        config: Arc<std::sync::RwLock<AppConfig>>,
-        language_session: Arc<std::sync::RwLock<crate::language_session::ActiveLanguageSession>>,
+        config: Arc<RwLock<AppConfig>>,
+        language_session: Arc<RwLock<crate::language_session::ActiveLanguageSession>>,
         output: SubtitleLifecyclePublisher,
     ) -> Self {
         Self {
-            catalog: CatalogRefresh::new(Arc::clone(&database), conversation_catalog),
-            database,
+            store: SubtitleStore::new(database, conversation_catalog),
             live,
             translation,
             config,
             language_session,
             output,
-            pending_native: Arc::default(),
+            native_translation: NativeTranslationCoordinator::default(),
             managed_qwen: None,
-            player: None,
-            player_validity: None,
-            #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
-            player_identities: Arc::default(),
-            player_previews: Arc::default(),
-            room_context: crate::room_context::RoomContextReader::default(),
+            player_scope: PlayerScope::default(),
             asr_context_source: None,
             prefer_traditional_chinese: Arc::new(AtomicBool::new(false)),
         }
     }
 
     pub(crate) fn with_catalog_db(mut self, db_read: Arc<Mutex<Database>>) -> Self {
-        self.catalog = CatalogRefresh::new(db_read, self.catalog.sender().clone());
+        self.store.with_catalog_db(db_read);
         self
     }
 
@@ -140,7 +97,7 @@ impl PipelineDependencies {
         mut self,
         room_context: crate::room_context::RoomContextReader,
     ) -> Self {
-        self.room_context = room_context;
+        self.store.with_room_context(room_context);
         self
     }
 
@@ -158,209 +115,100 @@ impl PipelineDependencies {
         self
     }
 
-    fn normalize_asr_output(
-        &self,
-        text: String,
-        language: Option<String>,
-    ) -> (String, Option<String>) {
-        if !self.prefer_traditional_chinese.load(Ordering::Relaxed)
-            || !crate::language_detect::should_convert_asr_to_traditional(
-                language.as_deref(),
-                &text,
-            )
-        {
-            return (text, language);
-        }
-        let converted = crate::language_detect::to_traditional_chinese_s2t(&text);
-        let normalized_language = match language.as_deref() {
-            Some(lang) if crate::language_detect::has_explicit_language(Some(lang)) => {
-                let base = lang
-                    .trim()
-                    .split(['-', '_'])
-                    .next()
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                if matches!(base.as_str(), "zh" | "cmn") {
-                    Some("zh-Hant".into())
-                } else {
-                    language
-                }
-            }
-            _ => Some("zh-Hant".into()),
-        };
-        (converted, normalized_language)
-    }
-
     pub(crate) fn managed_qwen(&self) -> Option<(Arc<QwenRuntime>, Arc<ModelManager>)> {
         self.managed_qwen.clone()
     }
 
     #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(crate) fn with_player(mut self, speaker: crate::models::SpeakerIdentity) -> Self {
-        let shared = {
-            let mut identities = self.player_identities.lock().expect("player identities");
-            identities.retain(|_, value| value.strong_count() > 0);
-            let shared = identities
-                .get(&speaker.id)
-                .and_then(Weak::upgrade)
-                .unwrap_or_else(|| Arc::new(RwLock::new(speaker.clone())));
-            if speaker.display_name.is_some() {
-                shared
-                    .write()
-                    .expect("player identity")
-                    .display_name
-                    .clone_from(&speaker.display_name);
-            }
-            if speaker.user_id.is_some() {
-                shared
-                    .write()
-                    .expect("player identity")
-                    .user_id
-                    .clone_from(&speaker.user_id);
-            }
-            identities.insert(speaker.id.clone(), Arc::downgrade(&shared));
-            shared
-        };
-        self.player = Some((shared, format!("player-{}", uuid::Uuid::new_v4())));
-        self.player_validity = Some(TaskValidity::new());
-        self.pending_native = Arc::default();
-        self.player_previews = Arc::default();
+        self.player_scope.with_player(speaker);
+        self.native_translation.reset();
         self
     }
 
     pub(super) fn player_validity(&self) -> Option<TaskValidity> {
-        self.player_validity.clone()
+        self.player_scope.validity()
     }
 
     #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(super) fn invalidate_player(&self) {
-        if let Some(validity) = &self.player_validity {
-            validity.invalidate();
-        }
+        self.player_scope.invalidate();
     }
 
     pub(super) fn player_identity(&self) -> Option<crate::models::SpeakerIdentity> {
-        self.player
-            .as_ref()
-            .map(|(speaker, _)| speaker.read().expect("player identity").clone())
+        self.player_scope.identity()
     }
 
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub(super) fn update_player(&self, speaker: &crate::models::SpeakerIdentity) -> bool {
-        let Some((current, _)) = &self.player else {
-            return false;
-        };
-        {
-            let current = current.read().expect("player identity");
-            if current.id != speaker.id
-                || (current.display_name == speaker.display_name
-                    && current.user_id == speaker.user_id)
-            {
-                return false;
-            }
-        }
-        let mut current = current.write().expect("player identity");
-        if current.id != speaker.id
-            || (current.display_name == speaker.display_name && current.user_id == speaker.user_id)
-        {
-            return false;
-        }
-        current.display_name.clone_from(&speaker.display_name);
-        current.user_id.clone_from(&speaker.user_id);
-        true
+        self.player_scope.update_player(speaker)
     }
 
     #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
     pub(super) async fn publish_speaker(&self, speaker: crate::models::SpeakerIdentity) {
-        // Retiring ASR tasks can still be saving their last sentence.
-        // They share this identity even after removal from the active task map.
-        if let Some(shared) = self
-            .player_identities
-            .lock()
-            .expect("player identities")
-            .get(&speaker.id)
-            .and_then(Weak::upgrade)
-        {
-            let mut current = shared.write().expect("player identity");
-            current.display_name.clone_from(&speaker.display_name);
-            current.user_id.clone_from(&speaker.user_id);
-        }
-        let database = Arc::clone(&self.database);
-        let update = speaker.clone();
-        match tokio::task::spawn_blocking(move || -> Result<(), String> {
-            database
-                .lock()
-                .map_err(|_| "Database lock is unavailable".to_string())?
-                .update_speaker_identity(&update)
-                .map_err(|error| error.to_string())
-        })
-        .await
-        {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => tracing::warn!(
-                speaker_id = %speaker.id,
-                %error,
-                "Could not update stored player display names"
-            ),
-            Err(error) => tracing::warn!(
-                speaker_id = %speaker.id,
-                %error,
-                "Player display name update task failed"
-            ),
-        }
+        self.player_scope.sync_shared_identity(&speaker);
+        self.store.update_speaker_identity(speaker.clone()).await;
         self.output.speaker_updated(&speaker);
     }
 
     pub(super) fn scope_id(&self, id: &str) -> String {
-        self.player
-            .as_ref()
-            .map_or_else(|| id.to_owned(), |(_, prefix)| format!("{prefix}:{id}"))
+        self.player_scope.scope_id(id)
     }
 
-    pub(super) fn scope_event(&self, mut event: crate::asr::CloudEvent) -> crate::asr::CloudEvent {
-        let Some(speaker) = self.player_identity() else {
-            return event;
-        };
-        let transcript = |value: &mut crate::models::LiveTranslation| {
-            value.utterance_id = self.scope_id(&value.utterance_id);
-            value.source_utterance_id = value
-                .source_utterance_id
-                .as_ref()
-                .map(|id| self.scope_id(id));
-            value.speaker = Some(speaker.clone());
-        };
-        match &mut event {
-            crate::asr::CloudEvent::Partial { utterance_id, .. }
-            | crate::asr::CloudEvent::Final { utterance_id, .. }
-            | crate::asr::CloudEvent::EchoFiltered { utterance_id } => {
-                *utterance_id = self.scope_id(utterance_id)
-            }
-            crate::asr::CloudEvent::Failed { utterance_id, .. } => {
-                *utterance_id = utterance_id.as_ref().map(|id| self.scope_id(id))
-            }
-            crate::asr::CloudEvent::LiveTranslation {
-                snapshot,
-                completed,
-                translations,
-                finished_preview_ids,
-                ..
-            } => {
-                transcript(snapshot);
-                for result in completed.iter_mut().chain(translations) {
-                    transcript(&mut result.transcript);
-                    result.source_utterance_ids = result
-                        .source_utterance_ids
-                        .iter()
-                        .map(|id| self.scope_id(id))
-                        .collect();
-                }
-                *finished_preview_ids = finished_preview_ids
-                    .iter()
-                    .map(|id| self.scope_id(id))
-                    .collect();
-            }
+    pub(super) fn scope_event(&self, event: crate::asr::CloudEvent) -> crate::asr::CloudEvent {
+        self.player_scope.scope_event(event)
+    }
+
+    pub(super) fn store(&self) -> &SubtitleStore {
+        &self.store
+    }
+
+    pub(super) fn config(&self) -> &Arc<RwLock<AppConfig>> {
+        &self.config
+    }
+
+    pub(super) fn language_session(
+        &self,
+    ) -> &Arc<RwLock<crate::language_session::ActiveLanguageSession>> {
+        &self.language_session
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn enqueue_translation(
+        &self,
+        subtitle: Subtitle,
+        targets: Vec<crate::config::TranslationTargetConfig>,
+        prompt: crate::config::TranslationPromptConfig,
+        profiles: Vec<crate::config::ApiProfile>,
+        message_id: String,
+        include_vrcx_context: bool,
+        preferred_first: bool,
+    ) -> Result<(), String> {
+        match self.player_validity() {
+            Some(validity) => self.translation.enqueue_guarded(
+                subtitle,
+                targets,
+                prompt,
+                profiles,
+                message_id,
+                include_vrcx_context,
+                preferred_first,
+                validity,
+            ),
+            None => self.translation.enqueue(
+                subtitle,
+                targets,
+                prompt,
+                profiles,
+                message_id,
+                include_vrcx_context,
+                preferred_first,
+            ),
         }
-        event
+    }
+
+    pub(super) fn output(&self) -> &SubtitleLifecyclePublisher {
+        &self.output
     }
 
     pub(crate) fn publish_live_translation(
@@ -372,13 +220,16 @@ impl PipelineDependencies {
             return;
         }
         let source_language = snapshot.language.clone();
-        let (text, next_language) =
-            self.normalize_asr_output(snapshot.text, source_language.clone());
+        let (text, next_language) = normalize_asr_output(
+            &self.prefer_traditional_chinese,
+            snapshot.text,
+            source_language.clone(),
+        );
         snapshot.text = text;
         snapshot.language = next_language;
         if let Some(completed) = snapshot.completed_original.take() {
             let (completed, completed_language) =
-                self.normalize_asr_output(completed, source_language);
+                normalize_asr_output(&self.prefer_traditional_chinese, completed, source_language);
             snapshot.completed_original = Some(completed);
             if snapshot.language.is_none() || completed_language.as_deref() == Some("zh-Hant") {
                 snapshot.language = completed_language;
@@ -387,12 +238,8 @@ impl PipelineDependencies {
         if source == "microphone" {
             snapshot.speaker = None;
         }
-        if self.player.is_some() {
-            self.player_previews
-                .lock()
-                .expect("player previews")
-                .insert(snapshot.utterance_id.clone());
-        }
+        self.player_scope
+            .track_preview(snapshot.utterance_id.clone());
         self.output.live_translation(source, snapshot);
     }
 
@@ -401,8 +248,11 @@ impl PipelineDependencies {
             return;
         }
         if let LiveTranscription::Partial { text, language, .. } = &mut event {
-            let (normalized_text, normalized_language) =
-                self.normalize_asr_output(std::mem::take(text), language.take());
+            let (normalized_text, normalized_language) = normalize_asr_output(
+                &self.prefer_traditional_chinese,
+                std::mem::take(text),
+                language.take(),
+            );
             *text = normalized_text;
             *language = normalized_language;
         }
@@ -414,10 +264,7 @@ impl PipelineDependencies {
                 language,
             } => {
                 if let Some(speaker) = self.player_identity() {
-                    self.player_previews
-                        .lock()
-                        .expect("player previews")
-                        .insert(utterance_id.clone());
+                    self.player_scope.track_preview(utterance_id.clone());
                     self.output.asr_player_partial(
                         utterance_id,
                         source,
@@ -436,20 +283,14 @@ impl PipelineDependencies {
                 code,
                 detail,
             } => {
-                if self.player.is_some() {
+                if self.player_scope.is_player_scoped() {
                     if let Some(id) = utterance_id {
-                        self.player_previews
-                            .lock()
-                            .expect("player previews")
-                            .remove(id);
+                        self.player_scope.remove_preview(id);
                     } else {
                         self.reset_recognition(source);
                     }
                 }
-                let scoped = self
-                    .player
-                    .as_ref()
-                    .map(|(_, prefix)| format!("{prefix}:session"));
+                let scoped = self.player_scope.session_failure_id();
                 self.output.asr_failed(
                     utterance_id.as_deref().or(scoped.as_deref()),
                     source,
@@ -460,30 +301,24 @@ impl PipelineDependencies {
             LiveTranscription::AudioLevel { .. } => {}
         }
         if let LiveTranscription::Failed { source, .. } = &event {
-            self.fail_pending_native(source);
+            self.native_translation
+                .fail_pending_native(source, &self.output);
         }
         let _ = self.live.send(event);
     }
 
     pub(crate) fn cancel_recognition(&self, utterance_id: &str, source: &str, reason: &str) {
-        self.player_previews
-            .lock()
-            .expect("player previews")
-            .remove(utterance_id);
+        self.player_scope.remove_preview(utterance_id);
         self.output.asr_cancelled(utterance_id, source, reason);
     }
 
     pub(crate) fn reset_recognition(&self, source: &str) {
-        self.fail_pending_native(source);
-        if self.player.is_none() {
+        self.native_translation
+            .fail_pending_native(source, &self.output);
+        if !self.player_scope.is_player_scoped() {
             self.output.asr_reset(source);
         } else {
-            for id in self
-                .player_previews
-                .lock()
-                .expect("player previews")
-                .drain()
-            {
+            for id in self.player_scope.drain_previews() {
                 self.output
                     .asr_cancelled(&id, source, "player_session_ended");
             }
@@ -516,55 +351,9 @@ impl PipelineDependencies {
         source: &'static str,
         result: crate::asr::LiveTranslationResult,
     ) -> Result<(), String> {
-        let transcript = result.transcript;
-        let translation = SubtitleTranslation {
-            source_group: None,
-            text: transcript.translation.trim().to_owned(),
-            source_language: transcript.language.clone(),
-            target_language: transcript.target_language,
-            provider: result.provider,
-            model: Some(result.model),
-            created_at: now_iso8601(),
-        };
-        self.publish_text_with_translation(
-            RecognizedText {
-                text: transcript.text,
-                language: transcript.language,
-                speaker: if source == "microphone" {
-                    None
-                } else {
-                    transcript.speaker
-                },
-            },
-            source,
-            transcript.utterance_id,
-            Some(translation),
-            result.pending,
-        )
-        .await
-    }
-
-    fn fail_pending_native(&self, source: &str) {
-        let mut pending = self.pending_native.lock().expect("native translation lock");
-        pending.retain(|id, item| {
-            if item.source != source {
-                return true;
-            }
-            if item.completed.is_some() {
-                return false;
-            }
-            self.output
-                .translation_failed_with_message(TranslationFailure {
-                    subtitle_id: item.subtitle_id,
-                    code: "translation.live_incomplete".into(),
-                    detail: "Live translation ended before the translated text arrived".into(),
-                    target_language: &item.target_language,
-                    preferred: true,
-                    message_id: id,
-                    source,
-                });
-            false
-        });
+        self.native_translation
+            .publish_native_translation(self, source, result)
+            .await
     }
 
     pub(crate) async fn publish_native_translation_update(
@@ -572,353 +361,12 @@ impl PipelineDependencies {
         source: &'static str,
         result: crate::asr::LiveTranslationResult,
     ) -> Result<(), String> {
-        if !self.current_player_selected() {
-            return Ok(());
-        }
-        if result.source_utterance_ids.len() > 1 {
-            return self.publish_native_translation_group(source, result).await;
-        }
-        let transcript = result.transcript;
-        let message_id = &transcript.utterance_id;
-        let item = self
-            .pending_native
-            .lock()
-            .expect("native translation lock")
-            .get(message_id)
-            .filter(|item| item.source == source)
-            .cloned();
-        let Some(item) = item else {
-            return Ok(());
-        };
-        if result.pending {
-            if item.completed.is_none() {
-                if transcript.translation.trim().is_empty() {
-                    self.output.translation_started_with_message(
-                        item.subtitle_id,
-                        &item.target_language,
-                        true,
-                        message_id,
-                        source,
-                    );
-                } else {
-                    self.output.translation_partial_with_message(
-                        item.subtitle_id,
-                        transcript.translation,
-                        item.target_language,
-                        true,
-                        message_id,
-                        source,
-                    );
-                }
-            }
-            return Ok(());
-        }
-        let translation = SubtitleTranslation {
-            text: transcript.translation.trim().to_owned(),
-            source_language: transcript.language,
-            target_language: item.target_language.clone(),
-            provider: result.provider,
-            model: Some(result.model),
-            created_at: now_iso8601(),
-            source_group: None,
-        };
-        if item
-            .completed
-            .as_ref()
-            .is_some_and(|previous| previous.text == translation.text)
-        {
-            return Ok(());
-        }
-        let storage_error = if translation.text.is_empty() {
-            None
-        } else {
-            let database = Arc::clone(&self.database);
-            let record = translation.clone();
-            let catalog = self.catalog.clone();
-            let task_validity = self.player_validity();
-            match tokio::task::spawn_blocking(move || {
-                let save = || {
-                    let database = database
-                        .lock()
-                        .map_err(|_| "Database lock is unavailable".to_string())?;
-                    let changed = database
-                        .save_translation(item.subtitle_id, &record)
-                        .map_err(|error| error.to_string())?;
-                    if changed {
-                        if database.take_history_trimmed() {
-                            catalog.request_full();
-                        } else if let Ok(Some(conversation_id)) =
-                            database.subtitle_conversation_id(item.subtitle_id)
-                        {
-                            catalog.request_conversation(conversation_id);
-                        } else {
-                            catalog.request_full();
-                        }
-                    }
-                    Ok::<_, String>(())
-                };
-                match task_validity.as_ref() {
-                    Some(validity) => validity.with_current(save).unwrap_or(Ok(())),
-                    None => save(),
-                }
-            })
+        self.native_translation
+            .publish_native_translation_update(self, source, result)
             .await
-            {
-                Ok(Ok(())) => None,
-                Ok(Err(error)) => Some(error),
-                Err(error) => Some(error.to_string()),
-            }
-        };
-        if !self.current_player_selected() {
-            return Ok(());
-        }
-        if translation.text.is_empty() || storage_error.is_some() {
-            self.pending_native
-                .lock()
-                .expect("native translation lock")
-                .remove(message_id);
-            self.output
-                .translation_failed_with_message(TranslationFailure {
-                    subtitle_id: item.subtitle_id,
-                    code: if storage_error.is_some() {
-                        "translation.storage_failed"
-                    } else {
-                        "translation.live_incomplete"
-                    }
-                    .into(),
-                    detail: storage_error.unwrap_or_else(|| {
-                        "Live translation ended before this sentence was translated".into()
-                    }),
-                    target_language: &item.target_language,
-                    preferred: true,
-                    message_id,
-                    source,
-                });
-        } else {
-            let mut pending = self.pending_native.lock().expect("native translation lock");
-            // Retain only the last completed sentence for a trailing target continuation.
-            pending.retain(|id, item| {
-                item.source != source || item.completed.is_none() || id == message_id
-            });
-            if let Some(item) = pending.get_mut(message_id) {
-                item.completed = Some(translation.clone());
-            }
-            drop(pending);
-            self.output.translation_completed_with_message(
-                item.subtitle_id,
-                translation,
-                true,
-                message_id,
-                source,
-            );
-        }
-        Ok(())
     }
 
-    async fn publish_native_translation_group(
-        &self,
-        source: &'static str,
-        result: crate::asr::LiveTranslationResult,
-    ) -> Result<(), String> {
-        let items = {
-            let pending = self.pending_native.lock().expect("native translation lock");
-            result
-                .source_utterance_ids
-                .iter()
-                .map(|id| {
-                    pending
-                        .get(id)
-                        .filter(|item| item.source == source)
-                        .cloned()
-                })
-                .collect::<Option<Vec<_>>>()
-        };
-        let Some(items) = items else {
-            return Ok(());
-        };
-        // OpenAI native results come only from Realtime Translation; preserve its text.
-        let repair = if result.provider == crate::providers::OPENAI_PROVIDER {
-            None
-        } else {
-            let config = self.config.read().expect("config lock");
-            let language = self
-                .language_session
-                .read()
-                .expect("language session lock")
-                .resolve(&config);
-            native_repair_target(
-                &language.translation,
-                &config.asr.api_profiles,
-                source,
-                &result.transcript.target_language,
-            )
-            .map(|target| {
-                (
-                    target,
-                    language.translation.prompt,
-                    config.asr.api_profiles.clone(),
-                    config.vrcx.enabled && config.vrcx.include_in_llm_context,
-                )
-            })
-        };
-        if let Some((target, prompt, profiles, include_vrcx_context)) = repair {
-            let database = Arc::clone(&self.database);
-            let subtitle_ids = items
-                .iter()
-                .map(|item| item.subtitle_id)
-                .collect::<Vec<_>>();
-            let subtitles = tokio::task::spawn_blocking(move || {
-                let database = database
-                    .lock()
-                    .map_err(|_| "Database lock is unavailable".to_string())?;
-                subtitle_ids
-                    .into_iter()
-                    .map(|subtitle_id| {
-                        database
-                            .subtitle(subtitle_id)
-                            .map_err(|error| error.to_string())
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-                    .map(|rows| rows.into_iter().collect::<Option<Vec<_>>>())
-            })
-            .await
-            .map_err(|error| error.to_string())??;
-            if let Some(subtitles) = subtitles {
-                self.pending_native
-                    .lock()
-                    .expect("native translation lock")
-                    .retain(|id, _| !result.source_utterance_ids.contains(id));
-                for ((message_id, item), subtitle) in result
-                    .source_utterance_ids
-                    .iter()
-                    .zip(&items)
-                    .zip(subtitles)
-                {
-                    let enqueue = match self.player_validity() {
-                        Some(validity) => self.translation.enqueue_guarded(
-                            subtitle,
-                            vec![target.clone()],
-                            prompt.clone(),
-                            profiles.clone(),
-                            message_id.clone(),
-                            include_vrcx_context,
-                            true,
-                            validity,
-                        ),
-                        None => self.translation.enqueue(
-                            subtitle,
-                            vec![target.clone()],
-                            prompt.clone(),
-                            profiles.clone(),
-                            message_id.clone(),
-                            include_vrcx_context,
-                            true,
-                        ),
-                    };
-                    if let Err(detail) = enqueue {
-                        self.output
-                            .translation_failed_with_message(TranslationFailure {
-                                subtitle_id: item.subtitle_id,
-                                code: "translation.queue_full".into(),
-                                detail,
-                                target_language: &target.target_language,
-                                preferred: true,
-                                message_id,
-                                source,
-                            });
-                    }
-                }
-                return Ok(());
-            }
-        }
-        let subtitle_ids = items
-            .iter()
-            .map(|item| item.subtitle_id)
-            .collect::<Vec<_>>();
-        let translation = SubtitleTranslation {
-            source_group: Some(TranslationSourceGroup {
-                subtitle_ids: subtitle_ids.clone(),
-                text: result.transcript.text,
-            }),
-            text: result.transcript.translation.trim().to_owned(),
-            source_language: result.transcript.language,
-            target_language: result.transcript.target_language,
-            provider: result.provider,
-            model: Some(result.model),
-            created_at: now_iso8601(),
-        };
-        let storage_error = {
-            let database = Arc::clone(&self.database);
-            let record = translation.clone();
-            let catalog = self.catalog.clone();
-            let task_validity = self.player_validity();
-            match tokio::task::spawn_blocking(move || {
-                let save = || {
-                    let database = database
-                        .lock()
-                        .map_err(|_| "Database lock is unavailable".to_string())?;
-                    let changed = database
-                        .save_translation_group(&subtitle_ids, &record)
-                        .map_err(|error| error.to_string())?;
-                    if changed {
-                        if database.take_history_trimmed() {
-                            catalog.request_full();
-                        } else if let Some(first_id) = subtitle_ids.first().copied()
-                            && let Ok(Some(conversation_id)) =
-                                database.subtitle_conversation_id(first_id)
-                        {
-                            catalog.request_conversation(conversation_id);
-                        } else {
-                            catalog.request_full();
-                        }
-                    }
-                    Ok::<_, String>(())
-                };
-                match task_validity.as_ref() {
-                    Some(validity) => validity.with_current(save).unwrap_or(Ok(())),
-                    None => save(),
-                }
-            })
-            .await
-            {
-                Ok(Ok(())) => None,
-                Ok(Err(error)) => Some(error),
-                Err(error) => Some(error.to_string()),
-            }
-        };
-        if !self.current_player_selected() {
-            return Ok(());
-        }
-        self.pending_native
-            .lock()
-            .expect("native translation lock")
-            .retain(|id, _| !result.source_utterance_ids.contains(id));
-        for (id, item) in result.source_utterance_ids.iter().zip(items) {
-            if let Some(detail) = &storage_error {
-                self.output
-                    .translation_failed_with_message(TranslationFailure {
-                        subtitle_id: item.subtitle_id,
-                        code: "translation.storage_failed".into(),
-                        detail: detail.clone(),
-                        target_language: &item.target_language,
-                        preferred: true,
-                        message_id: id,
-                        source,
-                    });
-            } else {
-                self.output.translation_completed_with_message(
-                    item.subtitle_id,
-                    translation.clone(),
-                    true,
-                    id,
-                    source,
-                );
-            }
-        }
-        Ok(())
-    }
-
-    async fn publish_text_with_translation(
+    pub(super) async fn publish_text_with_translation(
         &self,
         transcript: RecognizedText,
         source: &'static str,
@@ -936,18 +384,16 @@ impl PipelineDependencies {
             language,
             speaker,
         } = transcript;
-        self.player_previews
-            .lock()
-            .expect("player previews")
-            .remove(&message_id);
+        self.player_scope.remove_preview(&message_id);
         let text = text.trim().to_string();
         if text.is_empty() {
             self.output.asr_cancelled(&message_id, source, "empty");
             return Ok(());
         }
         let original_language = language.clone();
-        let (text, language) = self.normalize_asr_output(text, language);
-        let mut subtitle = Subtitle {
+        let (text, language) =
+            normalize_asr_output(&self.prefer_traditional_chinese, text, language);
+        let subtitle = Subtitle {
             speaker,
             id: None,
             conversation_id: None,
@@ -959,61 +405,22 @@ impl PipelineDependencies {
             created_at: now_iso8601(),
             translations: Vec::new(),
         };
-        let database = Arc::clone(&self.database);
-        let player = self.player.as_ref().map(|(speaker, _)| Arc::clone(speaker));
-        let catalog = self.catalog.clone();
         let native_record = native
             .clone()
             .filter(|translation| !translation.text.is_empty());
-        let task_validity = self.player_validity();
-        let context_scope_id = self.room_context.snapshot().scope_id;
-        let (saved, native_error) = match tokio::task::spawn_blocking(move || {
-            let save = || {
-                let database = database
-                    .lock()
-                    .map_err(|_| "Database lock is unavailable".to_string())?;
-                // Read under the database lock so a late metadata update cannot
-                // backfill history and then be overwritten by an older ASR snapshot.
-                if let Some(player) = player {
-                    subtitle.speaker = Some(player.read().expect("player identity").clone());
-                }
-                let mut saved = database
-                    .add_subtitle_in_scope(&subtitle, context_scope_id.as_deref(), None)
-                    .map_err(|error| error.to_string())?;
-                let mut native_error = None;
-                if let Some(translation) = native_record {
-                    match database
-                        .save_translation(saved.id.expect("saved subtitle id"), &translation)
-                    {
-                        Ok(_) => saved.translations.push(translation),
-                        Err(error) => native_error = Some(error.to_string()),
-                    }
-                }
-                if database.take_history_trimmed() {
-                    catalog.request_full();
-                } else if let Some(conversation_id) = saved.conversation_id.as_deref() {
-                    catalog.request_conversation(conversation_id);
-                } else {
-                    catalog.request_full();
-                }
-                Ok::<_, String>((saved, native_error))
-            };
-            match task_validity.as_ref() {
-                Some(validity) => validity.with_current(save).transpose(),
-                None => save().map(Some),
-            }
-        })
-        .await
+        let (saved, native_error) = match self
+            .store
+            .store_subtitle(
+                subtitle,
+                self.player_scope.player_identity_handle(),
+                native_record,
+                self.player_validity(),
+            )
+            .await
         {
-            Ok(Ok(Some(saved))) => saved,
-            Ok(Ok(None)) => return Ok(()),
-            Ok(Err(detail)) => {
-                self.output
-                    .asr_failed(Some(&message_id), source, "asr.storage_failed", &detail);
-                return Err(detail);
-            }
-            Err(error) => {
-                let detail = format!("Subtitle storage task exited unexpectedly: {error}");
+            Ok(Some(saved)) => saved,
+            Ok(None) => return Ok(()),
+            Err(detail) => {
                 self.output
                     .asr_failed(Some(&message_id), source, "asr.storage_failed", &detail);
                 return Err(detail);
@@ -1068,92 +475,30 @@ impl PipelineDependencies {
             &message_id,
         );
         if let Some(native) = &native {
-            if let Some(detail) = native_error {
-                self.output
-                    .translation_failed_with_message(TranslationFailure {
-                        subtitle_id: saved.id.unwrap(),
-                        code: "translation.storage_failed".into(),
-                        detail,
-                        target_language: &native.target_language,
-                        preferred: true,
-                        message_id: &message_id,
-                        source,
-                    });
-            } else if native_pending {
-                self.pending_native
-                    .lock()
-                    .expect("native translation lock")
-                    .insert(
-                        message_id.clone(),
-                        PendingNative {
-                            subtitle_id: saved.id.unwrap(),
-                            source: source.into(),
-                            target_language: native.target_language.clone(),
-                            completed: None,
-                        },
-                    );
-                self.output.translation_started_with_message(
-                    saved.id.unwrap(),
-                    &native.target_language,
-                    true,
-                    &message_id,
-                    source,
-                );
-            } else if !native.text.is_empty() {
-                self.output.translation_completed_with_message(
-                    saved.id.unwrap(),
-                    native.clone(),
-                    true,
-                    &message_id,
-                    source,
-                );
-            } else if !saved.language.as_deref().is_some_and(|language| {
-                same_translation_language(language, &native.target_language)
-                    || (native.provider == crate::providers::GEMINI_PROVIDER
-                        && crate::providers::same_live_translation_language(
-                            language,
-                            &native.target_language,
-                        ))
-            }) {
-                self.output
-                    .translation_failed_with_message(TranslationFailure {
-                        subtitle_id: saved.id.unwrap(),
-                        code: "translation.live_incomplete".into(),
-                        detail: "Live translation ended before the translated sentence arrived"
-                            .into(),
-                        target_language: &native.target_language,
-                        preferred: true,
-                        message_id: &message_id,
-                        source,
-                    });
-            }
+            self.native_translation.handle_stored_native(
+                &saved,
+                native,
+                native_pending,
+                native_error,
+                &message_id,
+                source,
+                &self.output,
+            );
         }
         if let Some(targets) = translation_targets {
             if targets.is_empty() {
                 return Ok(());
             }
             let failed_targets = targets.clone();
-            let enqueue = match self.player_validity() {
-                Some(validity) => self.translation.enqueue_guarded(
-                    saved.clone(),
-                    targets,
-                    translation_prompt,
-                    api_profiles,
-                    message_id.clone(),
-                    include_vrcx_context,
-                    native.is_none(),
-                    validity,
-                ),
-                None => self.translation.enqueue(
-                    saved.clone(),
-                    targets,
-                    translation_prompt,
-                    api_profiles,
-                    message_id.clone(),
-                    include_vrcx_context,
-                    native.is_none(),
-                ),
-            };
+            let enqueue = self.enqueue_translation(
+                saved.clone(),
+                targets,
+                translation_prompt,
+                api_profiles,
+                message_id.clone(),
+                include_vrcx_context,
+                native.is_none(),
+            );
             if let Err(detail) = enqueue {
                 if let Some(subtitle_id) = saved.id {
                     for (index, target) in failed_targets.iter().enumerate() {
@@ -1176,56 +521,9 @@ impl PipelineDependencies {
     }
 }
 
-fn automatic_translation_targets(
-    config: &TranslationConfig,
-    source: &str,
-    source_language: Option<&str>,
-) -> Option<Vec<crate::config::TranslationTargetConfig>> {
-    if config.mode != "automatic" {
-        return None;
-    }
-    let targets = if source == "microphone" {
-        &config.microphone_targets
-    } else {
-        &config.speaker_targets
-    };
-    let targets = targets
-        .iter()
-        .filter(|target| {
-            !source_language
-                .is_some_and(|source| same_translation_language(source, &target.target_language))
-        })
-        .cloned()
-        .collect::<Vec<_>>();
-    (!targets.is_empty()).then_some(targets)
-}
-
-fn native_repair_target(
-    config: &TranslationConfig,
-    profiles: &[crate::config::ApiProfile],
-    source: &str,
-    target_language: &str,
-) -> Option<crate::config::TranslationTargetConfig> {
-    automatic_translation_targets(config, source, None)?
-        .into_iter()
-        .find(|target| {
-            target.target_language == target_language
-                && target.profile_id.as_ref().is_some_and(|profile_id| {
-                    profiles.iter().any(|profile| {
-                        profile.id == *profile_id
-                            && crate::providers::supports_translation_language(
-                                profile,
-                                target_language,
-                            )
-                    })
-                })
-        })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{automatic_translation_targets, native_repair_target};
-    use crate::config::{ApiAuthMode, ApiProfile, TranslationConfig, TranslationTargetConfig};
+    use crate::config::{ApiAuthMode, ApiProfile, TranslationTargetConfig};
 
     #[tokio::test]
     async fn deselected_track_discards_late_previews_and_results_without_affecting_selected_track()
@@ -1269,7 +567,13 @@ mod tests {
             .publish_text("selected track".into(), None, "speaker", "a".into())
             .await
             .unwrap();
-        let history = base.database.lock().unwrap().subtitle_history(20).unwrap();
+        let history = base
+            .store
+            .database()
+            .lock()
+            .unwrap()
+            .subtitle_history(20)
+            .unwrap();
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].speaker.as_ref().unwrap().id, "track-a");
         // Returning to the default accepts new tracks again.
@@ -1285,7 +589,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            base.database
+            base.store
+                .database()
                 .lock()
                 .unwrap()
                 .subtitle_history(20)
@@ -1304,7 +609,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            base.database
+            base.store
+                .database()
                 .lock()
                 .unwrap()
                 .subtitle_history(20)
@@ -1332,32 +638,6 @@ mod tests {
             },
             model: "gemini-4-live-translate".into(),
         }
-    }
-
-    #[test]
-    fn native_repair_requires_the_configured_text_translation_profile() {
-        let mut target = TranslationTargetConfig::new("zh-Hans");
-        target.profile_id = Some("local".into());
-        let config = TranslationConfig {
-            mode: "automatic".into(),
-            microphone_targets: vec![target.clone()],
-            ..TranslationConfig::default()
-        };
-        let profile = ApiProfile {
-            id: "local".into(),
-            provider: crate::providers::OLLAMA_PROVIDER.into(),
-            enabled_capabilities: vec![crate::providers::CAPABILITY_TEXT_TRANSLATION.into()],
-            auth_mode: ApiAuthMode::None,
-            is_local: true,
-            ..ApiProfile::default()
-        };
-
-        assert_eq!(
-            native_repair_target(&config, &[profile], "microphone", "zh-Hans"),
-            Some(target)
-        );
-        assert!(native_repair_target(&config, &[], "microphone", "zh-Hans").is_none());
-        assert!(native_repair_target(&config, &[], "microphone", "ja").is_none());
     }
 
     #[tokio::test]
@@ -1402,7 +682,13 @@ mod tests {
         task.publish_text("revoked".into(), None, "speaker", "after-revocation".into())
             .await
             .unwrap();
-        let rows = base.database.lock().unwrap().subtitle_history(10).unwrap();
+        let rows = base
+            .store
+            .database()
+            .lock()
+            .unwrap()
+            .subtitle_history(10)
+            .unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].text, "kept");
     }
@@ -1460,7 +746,7 @@ mod tests {
             .publish_native_translation("speaker", native)
             .await
             .unwrap();
-        let database = base.database.lock().unwrap();
+        let database = base.store.database().lock().unwrap();
         let rows = database.subtitle_history(10).unwrap();
         assert_eq!(rows.len(), 3);
         assert!(
@@ -1558,7 +844,13 @@ mod tests {
                     .unwrap();
             }
         }
-        let rows = base.database.lock().unwrap().subtitle_history(20).unwrap();
+        let rows = base
+            .store
+            .database()
+            .lock()
+            .unwrap()
+            .subtitle_history(20)
+            .unwrap();
         assert_eq!(rows.len(), 8);
         for id in ["actor-1", "actor-2"] {
             let own: Vec<_> = rows
@@ -1577,7 +869,7 @@ mod tests {
         }
         while events.try_recv().is_ok() {}
         first.reset_recognition("speaker");
-        assert!(!second.player_previews.lock().unwrap().is_empty());
+        assert!(second.player_scope.has_previews());
         while let Ok(event) = events.try_recv() {
             assert_ne!(event.event_type, "asr.reset");
             assert_eq!(event.message_id, first.scope_id("preview-2"));
@@ -1746,7 +1038,13 @@ mod tests {
         .await
         .unwrap();
         drop(audio_senders);
-        let rows = base.database.lock().unwrap().subtitle_history(20).unwrap();
+        let rows = base
+            .store
+            .database()
+            .lock()
+            .unwrap()
+            .subtitle_history(20)
+            .unwrap();
         assert_eq!(rows.len(), 12);
         for row in rows {
             let first = row.speaker.as_ref().unwrap().index % 2 == 0;
@@ -1782,7 +1080,8 @@ mod tests {
             ));
         }
         let before = dependencies
-            .database
+            .store
+            .database()
             .lock()
             .unwrap()
             .subtitle_history(10)
@@ -1809,7 +1108,8 @@ mod tests {
         ));
         assert!(
             dependencies
-                .database
+                .store
+                .database()
                 .lock()
                 .unwrap()
                 .subtitle_history(10)
@@ -1835,7 +1135,8 @@ mod tests {
             assert!(events.try_recv().is_err());
         }
         let after = dependencies
-            .database
+            .store
+            .database()
             .lock()
             .unwrap()
             .subtitle_history(10)
@@ -1865,7 +1166,7 @@ mod tests {
                 .text,
             "最近怎么样？"
         );
-        assert_eq!(dependencies.pending_native.lock().unwrap().len(), 1);
+        assert_eq!(dependencies.native_translation.pending_len(), 1);
         let mut continuation = native_result();
         continuation.transcript.utterance_id = "second".into();
         continuation.transcript.translation = "最近怎么样？ 还好吗？".into();
@@ -1878,7 +1179,8 @@ mod tests {
             crate::subtitle_output::TranslationEvent::TranslationCompleted { .. }
         ));
         let continued = dependencies
-            .database
+            .store
+            .database()
             .lock()
             .unwrap()
             .subtitle_history(10)
@@ -1894,7 +1196,7 @@ mod tests {
             "最近怎么样？ 还好吗？"
         );
         dependencies.reset_recognition("microphone");
-        assert!(dependencies.pending_native.lock().unwrap().is_empty());
+        assert_eq!(dependencies.native_translation.pending_len(), 0);
         assert!(
             tokio::time::timeout(std::time::Duration::from_millis(50), events.recv())
                 .await
@@ -1931,7 +1233,8 @@ mod tests {
             .unwrap();
 
         let history = dependencies
-            .database
+            .store
+            .database()
             .lock()
             .unwrap()
             .subtitle_history(10)
@@ -1961,7 +1264,7 @@ mod tests {
             assert_eq!(translation.text, "第一句。 第二句。");
             assert_eq!(translation.source_group.unwrap().subtitle_ids, expected_ids);
         }
-        assert!(dependencies.pending_native.lock().unwrap().is_empty());
+        assert_eq!(dependencies.native_translation.pending_len(), 0);
         assert!(history.iter().all(|row| {
             row.translations.len() == 1
                 && row.translations[0]
@@ -2030,10 +1333,11 @@ mod tests {
                 started += 1;
             }
         }
-        assert!(dependencies.pending_native.lock().unwrap().is_empty());
+        assert_eq!(dependencies.native_translation.pending_len(), 0);
         assert!(
             dependencies
-                .database
+                .store
+                .database()
                 .lock()
                 .unwrap()
                 .subtitle_history(10)
@@ -2097,10 +1401,11 @@ mod tests {
             ));
         }
         assert!(events.try_recv().is_err());
-        assert!(dependencies.pending_native.lock().unwrap().is_empty());
+        assert_eq!(dependencies.native_translation.pending_len(), 0);
         assert!(
             dependencies
-                .database
+                .store
+                .database()
                 .lock()
                 .unwrap()
                 .subtitle_history(10)
@@ -2132,7 +1437,7 @@ mod tests {
             events.try_recv().unwrap(),
             crate::subtitle_output::TranslationEvent::TranslationFailed { .. }
         ));
-        assert_eq!(dependencies.pending_native.lock().unwrap().len(), 1);
+        assert_eq!(dependencies.native_translation.pending_len(), 1);
         dependencies
             .publish_native_translation_update(
                 "microphone",
@@ -2153,7 +1458,8 @@ mod tests {
         assert!(events.try_recv().is_err());
         assert!(
             dependencies
-                .database
+                .store
+                .database()
                 .lock()
                 .unwrap()
                 .subtitle_history(10)
@@ -2191,7 +1497,8 @@ mod tests {
                 .await
                 .unwrap();
             let history = dependencies
-                .database
+                .store
+                .database()
                 .lock()
                 .unwrap()
                 .subtitle_history(10)
@@ -2232,7 +1539,7 @@ mod tests {
         let dependencies = super::super::tests::test_dependencies(events);
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("storage-failure.db");
-        *dependencies.database.lock().unwrap() = crate::db::Database::open(&path).unwrap();
+        *dependencies.store.database().lock().unwrap() = crate::db::Database::open(&path).unwrap();
         let connection = rusqlite::Connection::open(&path).unwrap();
         connection.execute_batch("CREATE TRIGGER fail_translation BEFORE INSERT ON subtitle_translations BEGIN SELECT RAISE(FAIL, 'test storage failure'); END;").unwrap();
         let mut translations = dependencies.output.subscribe_translations();
@@ -2241,7 +1548,8 @@ mod tests {
             .await
             .unwrap();
         let history = dependencies
-            .database
+            .store
+            .database()
             .lock()
             .unwrap()
             .subtitle_history(10)
@@ -2285,7 +1593,8 @@ mod tests {
             .await
             .unwrap();
         let history = dependencies
-            .database
+            .store
+            .database()
             .lock()
             .unwrap()
             .subtitle_history(10)
@@ -2299,48 +1608,6 @@ mod tests {
                 if code == "translation.live_incomplete"));
     }
 
-    #[test]
-    fn automatic_mode_translates_microphone_with_its_own_target() {
-        let config = TranslationConfig {
-            mode: "automatic".into(),
-            speaker_targets: vec![TranslationTargetConfig::new("zh-Hans")],
-            microphone_targets: vec![TranslationTargetConfig::new("ja")],
-            ..TranslationConfig::default()
-        };
-
-        let microphone = automatic_translation_targets(&config, "microphone", None).unwrap();
-        assert_eq!(microphone[0].target_language, "ja");
-        let speaker = automatic_translation_targets(&config, "speaker", None).unwrap();
-        assert_eq!(speaker[0].target_language, "zh-Hans");
-    }
-
-    #[test]
-    fn automatic_mode_skips_matching_source_and_target_languages() {
-        let config = TranslationConfig {
-            mode: "automatic".into(),
-            speaker_targets: vec![TranslationTargetConfig::new("zh-Hans")],
-            microphone_targets: vec![TranslationTargetConfig::new("ja")],
-            ..TranslationConfig::default()
-        };
-
-        assert!(automatic_translation_targets(&config, "speaker", Some("zh-Hans")).is_none());
-        assert!(automatic_translation_targets(&config, "microphone", Some("ja")).is_none());
-        assert!(automatic_translation_targets(&config, "speaker", Some("ja")).is_some());
-        assert!(automatic_translation_targets(&config, "speaker", None).is_some());
-    }
-
-    #[test]
-    fn non_automatic_modes_do_not_translate_any_voice_automatically() {
-        for mode in ["disabled", "manual"] {
-            let config = TranslationConfig {
-                mode: mode.into(),
-                ..TranslationConfig::default()
-            };
-
-            assert!(automatic_translation_targets(&config, "microphone", Some("ja")).is_none());
-            assert!(automatic_translation_targets(&config, "speaker", Some("en")).is_none());
-        }
-    }
     #[tokio::test]
     async fn same_language_native_source_is_stored_and_published_without_translation_waiting() {
         let dependencies =
@@ -2357,7 +1624,8 @@ mod tests {
             .await
             .unwrap();
         let history = dependencies
-            .database
+            .store
+            .database()
             .lock()
             .unwrap()
             .subtitle_history(10)
@@ -2369,6 +1637,7 @@ mod tests {
         );
         assert!(translations.try_recv().is_err());
     }
+
     #[tokio::test]
     async fn native_speaker_metadata_is_saved_with_source_and_translation() {
         let dependencies =
@@ -2386,7 +1655,8 @@ mod tests {
             .await
             .unwrap();
         let history = dependencies
-            .database
+            .store
+            .database()
             .lock()
             .unwrap()
             .subtitle_history(10)
@@ -2394,6 +1664,7 @@ mod tests {
         assert_eq!(history[0].speaker.as_ref(), Some(&speaker));
         assert_eq!(history[0].translations[0].text, "你好。");
     }
+
     #[tokio::test]
     async fn microphone_native_translation_strips_synthetic_speaker_metadata() {
         let dependencies =
@@ -2410,7 +1681,8 @@ mod tests {
             .await
             .unwrap();
         let history = dependencies
-            .database
+            .store
+            .database()
             .lock()
             .unwrap()
             .subtitle_history(10)
@@ -2453,7 +1725,8 @@ mod tests {
             .unwrap();
 
         let history = dependencies
-            .database
+            .store
+            .database()
             .lock()
             .unwrap()
             .subtitle_history(10)
