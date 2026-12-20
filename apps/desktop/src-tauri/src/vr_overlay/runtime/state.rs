@@ -82,22 +82,15 @@ pub(super) struct DashboardRuntimeState {
     pub(super) last_error: Option<String>,
 }
 
+#[cfg(any(windows, linux_vr))]
 pub(super) struct SurfaceRuntimeState {
-    #[cfg(any(windows, linux_vr))]
     pub(super) ui: crate::vr_overlay::ui_runtime::UiRuntime,
-    #[cfg(any(windows, linux_vr))]
     pub(super) layout_edit: Arc<Mutex<crate::vr_overlay::layout_edit::LayoutEditSession>>,
-    #[cfg(any(windows, linux_vr))]
     pub(super) edit_toolbar: crate::vr_overlay::surface::SurfaceRenderer,
-    #[cfg(any(windows, linux_vr))]
     pub(super) headset: crate::vr_overlay::surface::SurfaceRenderer,
-    #[cfg(any(windows, linux_vr))]
     pub(super) player_audio: crate::vr_overlay::player_audio_ui::Runtime,
-    #[cfg(any(windows, linux_vr))]
     pub(super) headset_cache: Option<HeadsetPublishCache>,
-    #[cfg(any(windows, linux_vr))]
     pub(super) dialogue_cache: Option<DialoguePublishCache>,
-    #[cfg(any(windows, linux_vr))]
     pub(super) dormant: bool,
 }
 
@@ -123,6 +116,7 @@ pub(super) struct WorkerState {
     pub(super) ocr_config: VrOcrConfig,
     pub(super) conn: ConnectionState,
     pub(super) dashboard: DashboardRuntimeState,
+    #[cfg(any(windows, linux_vr))]
     pub(super) surfaces: SurfaceRuntimeState,
     pub(super) presentation: PresentationState,
     #[cfg(linux_vr)]

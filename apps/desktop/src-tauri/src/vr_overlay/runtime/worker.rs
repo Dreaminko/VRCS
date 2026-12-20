@@ -13,9 +13,9 @@ use super::probe::{
     detach_for_reconnect, detach_to_waiting_runtime, is_openxr_session_end, reconnect_backoff,
     recover_from_panic,
 };
-use super::state::{
-    ConnectionState, DashboardRuntimeState, PresentationState, SurfaceRuntimeState, WorkerState,
-};
+#[cfg(any(windows, linux_vr))]
+use super::state::SurfaceRuntimeState;
+use super::state::{ConnectionState, DashboardRuntimeState, PresentationState, WorkerState};
 use super::tick::tick;
 use super::{
     BusinessClock, EVENT_QUEUE_CAPACITY, IDLE_DISABLED_INTERVAL, IDLE_WAITING_INTERVAL,
@@ -97,26 +97,19 @@ fn init_worker_state(
             retry_at: None,
             last_error: None,
         },
+        #[cfg(any(windows, linux_vr))]
         surfaces: SurfaceRuntimeState {
-            #[cfg(any(windows, linux_vr))]
             ui: crate::vr_overlay::ui_runtime::UiRuntime::new(placement, layout_edit.clone()),
-            #[cfg(any(windows, linux_vr))]
             layout_edit,
-            #[cfg(any(windows, linux_vr))]
             edit_toolbar: crate::vr_overlay::surface::SurfaceRenderer::new(
                 crate::vr_overlay::surface_protocol::SurfaceId::EditToolbar,
             ),
-            #[cfg(any(windows, linux_vr))]
             headset: crate::vr_overlay::surface::SurfaceRenderer::new(
                 crate::vr_overlay::surface_protocol::SurfaceId::Headset,
             ),
-            #[cfg(any(windows, linux_vr))]
             player_audio: Default::default(),
-            #[cfg(any(windows, linux_vr))]
             headset_cache: None,
-            #[cfg(any(windows, linux_vr))]
             dialogue_cache: None,
-            #[cfg(any(windows, linux_vr))]
             dormant: false,
         },
         presentation: PresentationState {
@@ -416,15 +409,12 @@ fn apply_business_updates(
         state.dashboard.view = Some(view);
     }
     let control = std::mem::take(&mut *lock_unpoisoned(pending_control));
-    let mut commands = BusinessCommands::default();
-    #[cfg(any(windows, linux_vr))]
-    {
-        commands.placement_mode = control.placement_mode;
-    }
-    #[cfg(windows)]
-    {
-        commands.open_ocr_bindings = control.ocr_bindings;
-    }
+    let commands = BusinessCommands {
+        #[cfg(windows)]
+        open_ocr_bindings: control.ocr_bindings,
+        #[cfg(any(windows, linux_vr))]
+        placement_mode: control.placement_mode,
+    };
     if control.retry {
         if let Some(mut backend) = state.conn.backend.take() {
             backend.hide_all();

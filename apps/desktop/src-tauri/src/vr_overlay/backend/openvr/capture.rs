@@ -77,9 +77,11 @@ struct CaptureContext {
 unsafe fn validate_capture_scene_and_pose(
     compositor: &openvr_sys::VR_IVRCompositor_FnTable,
 ) -> Result<CaptureContext, String> {
-    let scene_pid = compositor
-        .GetLastFrameRenderer
-        .ok_or("Scene renderer query unavailable")?();
+    let scene_pid = unsafe {
+        compositor
+            .GetLastFrameRenderer
+            .ok_or("Scene renderer query unavailable")?()
+    };
     if scene_pid == 0 || !crate::vr_overlay::process::vrchat_process(scene_pid) {
         return Err("OCR requires an active VRChat VR scene".into());
     }
@@ -126,6 +128,14 @@ unsafe fn validate_capture_scene_and_pose(
     })
 }
 
+type PrimaryEyeCalibration = (EyeCapture, [u32; 4]);
+
+struct EyeReadbackOutput {
+    capture: EyeCapture,
+    readback: Readback,
+    next_primary: Option<PrimaryEyeCalibration>,
+}
+
 #[allow(clippy::too_many_arguments)]
 unsafe fn capture_eye_readback(
     index: usize,
@@ -137,8 +147,8 @@ unsafe fn capture_eye_readback(
     head_pose: [[f32; 4]; 3],
     config: &vrcs_core::VrOcrConfig,
     selection: Option<&crate::vr_overlay::ocr_selection::Selection>,
-    primary_full: Option<&(EyeCapture, [u32; 4])>,
-) -> Result<(EyeCapture, Readback, Option<(EyeCapture, [u32; 4])>), String> {
+    primary_full: Option<&PrimaryEyeCalibration>,
+) -> Result<EyeReadbackOutput, String> {
     let get_mirror = compositor
         .GetMirrorTextureD3D11
         .ok_or("D3D11 mirror capture unavailable")?;
@@ -200,24 +210,26 @@ unsafe fn capture_eye_readback(
     {
         return Err("Invalid eye projection".into());
     }
-    let readback = device.begin_readback(index, view, |width, height| {
-        eye_capture.image.width = width;
-        eye_capture.image.height = height;
-        if index == 1
-            && let Some((primary, p_bounds)) = primary_full
-            && let Some(bounds) =
-                epipolar_crop_bounds(primary, *p_bounds, &eye_capture, [width, height])
-        {
-            return Ok(bounds);
-        }
-        if let Some(selection) = selection {
-            selection
-                .crop_bounds(&eye_capture)
-                .ok_or_else(|| "OCR frame left the view before capture".into())
-        } else {
-            center_bounds(width, height, config.region_fraction)
-        }
-    })?;
+    let readback = unsafe {
+        device.begin_readback(index, view, |width, height| {
+            eye_capture.image.width = width;
+            eye_capture.image.height = height;
+            if index == 1
+                && let Some((primary, p_bounds)) = primary_full
+                && let Some(bounds) =
+                    epipolar_crop_bounds(primary, *p_bounds, &eye_capture, [width, height])
+            {
+                return Ok(bounds);
+            }
+            if let Some(selection) = selection {
+                selection
+                    .crop_bounds(&eye_capture)
+                    .ok_or_else(|| "OCR frame left the view before capture".into())
+            } else {
+                center_bounds(width, height, config.region_fraction)
+            }
+        })
+    }?;
     let [left, top, right, bottom] = readback.bounds;
     let next_primary = if index == 0 {
         let mut full_cal = eye_capture.calibration();
@@ -231,7 +243,11 @@ unsafe fn capture_eye_readback(
         crop_projection(eye_capture.projection, readback.size, readback.bounds);
     eye_capture.image.width = right - left;
     eye_capture.image.height = bottom - top;
-    Ok((eye_capture, readback, next_primary))
+    Ok(EyeReadbackOutput {
+        capture: eye_capture,
+        readback,
+        next_primary,
+    })
 }
 
 unsafe fn verify_capture_stability(
@@ -395,7 +411,7 @@ impl VrBackend {
             let ctx = validate_capture_scene_and_pose(compositor)?;
             let mut eyes = Vec::new();
             let mut readbacks = Vec::new();
-            let mut primary_full: Option<(EyeCapture, [u32; 4])> = None;
+            let mut primary_full: Option<PrimaryEyeCalibration> = None;
             let eye_count = if config.display_mode == vrcs_core::VrOcrDisplayMode::Stereo {
                 2
             } else {
@@ -406,7 +422,11 @@ impl VrBackend {
                 .take(eye_count)
                 .enumerate()
             {
-                let (eye_capture, readback, next_primary) = capture_eye_readback(
+                let EyeReadbackOutput {
+                    capture: eye_capture,
+                    readback,
+                    next_primary,
+                } = capture_eye_readback(
                     index,
                     eye,
                     compositor,
