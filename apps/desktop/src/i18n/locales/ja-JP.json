@@ -885,6 +885,7 @@
       "dialogLabel": "{{term}} の辞書定義",
       "close": "辞書を閉じる",
       "noDefinitions": "インポート済みの辞書に定義がありません。",
+      "retry": "再試行",
       "showMore": "さらに {{count}} 件表示",
       "context": "元の文脈",
       "learning": {
@@ -3154,6 +3155,11 @@
       "copy": "コピー",
       "copied": "コピーしました",
       "quickAction": "操作",
+      "retry": "再試行",
+      "errors": {
+        "learningFailed": "学習項目の検索結果を読み込めませんでした。もう一度お試しください。",
+        "dictionaryFailed": "辞書の検索結果を読み込めませんでした。もう一度お試しください。"
+      },
       "sections": {
         "recentOpened": "最近開いた項目",
         "discover": "何を探しますか",

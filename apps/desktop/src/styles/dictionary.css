@@ -53,6 +53,7 @@
 .dictionary-header button:hover { color: var(--text); background: var(--surface-subtle); }
 .dictionary-header button:active { transform: scale(0.94); }
 .dictionary-popover .definition.muted { margin: 0 0 14px; padding: 12px; border-radius: 11px; color: var(--text-secondary); background: var(--canvas); font-size: 13px; line-height: 1.55; }
+.dictionary-lookup-error.inline-alert { margin: 0 0 10px; }
 .dictionary-scroll {
   flex: 1 1 auto;
   min-height: 0;

@@ -1,4 +1,4 @@
-import { memo, useState, type Dispatch, type SetStateAction } from "react";
+import { memo, useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AudioLines,
@@ -28,7 +28,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { conversationTime, timestamp } from "../shared/app-utils";
+import { conversationTime, localizedError, timestamp } from "../shared/app-utils";
 import { contentLanguageTag } from "../shared/ui-language";
 import type { useTimeFormat } from "../shared/useTimeFormat";
 import type { ConversationSummary } from "../conversations/conversations";
@@ -40,6 +40,7 @@ import type { SubtitleSearchHit } from "../subtitles/types";
 import { HighlightedSnippet, HighlightedText } from "./GlobalSearchHighlight";
 import { dictEntryKey } from "./useGlobalSearchNavigation";
 import type {
+  GlobalSearchAsyncDomain,
   GlobalSearchTab,
   QuickActionId,
   QuickActionItem,
@@ -93,10 +94,12 @@ export function GlobalSearchResults({
   visibleSubtitles,
   totalConversationCount,
   visibleConversations,
+  learningFailed,
   learningPending,
   learningLoading,
   totalLearningCount,
   visibleLearning,
+  dictionaryFailed,
   dictionaryPending,
   dictionaryLoading,
   totalDictionaryCount,
@@ -106,6 +109,7 @@ export function GlobalSearchResults({
   expandedDictKey,
   setExpandedDictKey,
   onSelectTab,
+  onRetryDomain,
   onLoadMoreSubtitles,
   onActivateSubtitle,
   onActivateConversation,
@@ -138,10 +142,12 @@ export function GlobalSearchResults({
   visibleSubtitles: SubtitleSearchHit[];
   totalConversationCount: number;
   visibleConversations: ConversationSummary[];
+  learningFailed: boolean;
   learningPending: boolean;
   learningLoading: boolean;
   totalLearningCount: number;
   visibleLearning: LearningItemSummary[];
+  dictionaryFailed: boolean;
   dictionaryPending: boolean;
   dictionaryLoading: boolean;
   totalDictionaryCount: number;
@@ -151,6 +157,7 @@ export function GlobalSearchResults({
   expandedDictKey: string | null;
   setExpandedDictKey: Dispatch<SetStateAction<string | null>>;
   onSelectTab: (tab: GlobalSearchTab) => void;
+  onRetryDomain: (domain: GlobalSearchAsyncDomain) => void;
   onLoadMoreSubtitles: () => Promise<void>;
   onActivateSubtitle: (hit: SubtitleSearchHit) => void;
   onActivateConversation: (conversation: Pick<ConversationSummary, "id" | "title">) => void;
@@ -163,11 +170,26 @@ export function GlobalSearchResults({
   const [copiedDictKey, setCopiedDictKey] = useState<string | null>(null);
   const [addedDictKeys, setAddedDictKeys] = useState<Record<string, boolean>>({});
   const [addingDictKey, setAddingDictKey] = useState<string | null>(null);
+  const [dictCollectErrors, setDictCollectErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setDictCollectErrors({});
+  }, [trimmedQuery]);
+
+  const hasVisibleAsyncFailure = (showSubtitles && subtitleFailed)
+    || (showLearning && learningFailed)
+    || (showDictionary && dictionaryFailed);
 
   return (
     <>
       {showSubtitles && subtitleFailed && (
-        <InlineAlert tone="error" compact className="global-search-alert">
+        <InlineAlert
+          tone="error"
+          compact
+          className="global-search-alert"
+          actionLabel={t("globalSearch.retry")}
+          onAction={() => onRetryDomain("subtitles")}
+        >
           {t("conversations.searchFailed")}
         </InlineAlert>
       )}
@@ -256,6 +278,18 @@ export function GlobalSearchResults({
         </section>
       )}
 
+      {showLearning && learningFailed && (
+        <InlineAlert
+          tone="error"
+          compact
+          className="global-search-alert"
+          actionLabel={t("globalSearch.retry")}
+          onAction={() => onRetryDomain("learning")}
+        >
+          {t("globalSearch.errors.learningFailed")}
+        </InlineAlert>
+      )}
+
       {showLearning && (visibleLearning.length > 0 || (tab === "learning" && (learningPending || learningLoading))) && (
         <section className="global-search-section global-search-results-section">
           <div className="global-search-section-header">
@@ -306,6 +340,18 @@ export function GlobalSearchResults({
         </section>
       )}
 
+      {showDictionary && dictionaryFailed && (
+        <InlineAlert
+          tone="error"
+          compact
+          className="global-search-alert"
+          actionLabel={t("globalSearch.retry")}
+          onAction={() => onRetryDomain("dictionary")}
+        >
+          {t("globalSearch.errors.dictionaryFailed")}
+        </InlineAlert>
+      )}
+
       {showDictionary && (visibleDictionary.length > 0 || (tab === "dictionary" && (dictionaryPending || dictionaryLoading))) && (
         <section className="global-search-section global-search-results-section">
           <div className="global-search-section-header">
@@ -329,6 +375,7 @@ export function GlobalSearchResults({
                 const expanded = expandedDictKey === key;
                 const added = Boolean(addedDictKeys[key]);
                 const adding = addingDictKey === key;
+                const collectError = dictCollectErrors[key];
                 return (
                   <div
                     key={key}
@@ -379,8 +426,20 @@ export function GlobalSearchResults({
                               disabled={adding || added}
                               onClick={() => {
                                 setAddingDictKey(key);
+                                setDictCollectErrors((prev) => {
+                                  if (!(key in prev)) return prev;
+                                  const next = { ...prev };
+                                  delete next[key];
+                                  return next;
+                                });
                                 void onCollectDictionaryEntry(entry)
                                   .then(() => setAddedDictKeys((prev) => ({ ...prev, [key]: true })))
+                                  .catch((reason) => {
+                                    setDictCollectErrors((prev) => ({
+                                      ...prev,
+                                      [key]: localizedError(reason, t, "dictionary.learning.failed"),
+                                    }));
+                                  })
                                   .finally(() => setAddingDictKey((c) => (c === key ? null : c)));
                               }}
                             >
@@ -389,6 +448,11 @@ export function GlobalSearchResults({
                             </button>
                           )}
                         </div>
+                        {collectError && (
+                          <InlineAlert tone="error" compact className="global-search-dict-alert">
+                            {collectError}
+                          </InlineAlert>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -467,7 +531,7 @@ export function GlobalSearchResults({
         </p>
       )}
 
-      {!hasAnyAsyncPending && !hasAnyResults && (
+      {!hasAnyAsyncPending && !hasAnyResults && !hasVisibleAsyncFailure && (
         hasTabSearchInput ? (
           <p key="no-results" className="global-search-empty">
             <SearchX size={16} aria-hidden="true" />

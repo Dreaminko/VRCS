@@ -16,7 +16,7 @@ const SelectionAiPopover = lazy(() => loadSelectionAiPopover().then(
 ));
 
 type ActiveSelectionOverlay =
-  | { kind: "dictionary"; lookup: Lookup; loading: boolean }
+  | { kind: "dictionary"; lookup: Lookup; loading: boolean; error: string | null }
   | { kind: "ai"; target: SelectionTarget; hasLookup: boolean };
 
 export function SelectionToolOverlays({
@@ -35,7 +35,7 @@ export function SelectionToolOverlays({
   const lastTargetRef = useRef<SelectionTarget | null>(null);
 
   const activeOverlay: ActiveSelectionOverlay | null = selection.lookup && selection.tool === "dictionary"
-    ? { kind: "dictionary", lookup: selection.lookup, loading: selection.lookupLoading }
+    ? { kind: "dictionary", lookup: selection.lookup, loading: selection.lookupLoading, error: selection.lookupError }
     : selection.target && selection.tool === "ai"
       ? { kind: "ai", target: selection.target, hasLookup: Boolean(selection.lookup) }
       : null;
@@ -98,6 +98,8 @@ export function SelectionToolOverlays({
         <DictionaryPopover
           lookup={active.lookup}
           loading={active.loading}
+          error={active.error}
+          onRetry={() => void selection.retryLookup()}
           ankiEnabled={ankiEnabled}
           captured={captured}
           compact={compact || undefined}

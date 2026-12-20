@@ -885,6 +885,7 @@
       "dialogLabel": "{{term}} 的词典解释",
       "close": "关闭词典",
       "noDefinitions": "已导入的词典中暂无释义。",
+      "retry": "重试",
       "showMore": "展开其余 {{count}} 条",
       "context": "原始语境",
       "learning": {
@@ -3154,6 +3155,11 @@
       "copy": "复制",
       "copied": "已复制",
       "quickAction": "快捷操作",
+      "retry": "重试",
+      "errors": {
+        "learningFailed": "无法加载学习搜索结果，请重试。",
+        "dictionaryFailed": "无法加载词典搜索结果，请重试。"
+      },
       "sections": {
         "recentOpened": "最近打开",
         "discover": "搜点什么",

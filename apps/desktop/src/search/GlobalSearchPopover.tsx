@@ -349,6 +349,8 @@ export function GlobalSearchPopover({
       showHomeView ? "home" : "results",
       hasTabSearchInput ? "input" : "empty",
       search.subtitleFailed ? "sub-err" : "",
+      search.learningFailed ? "learn-err" : "",
+      search.dictionaryFailed ? "dict-err" : "",
       search.subtitleHasMore ? "sub-more" : "",
       hasAnyAsyncPending ? "pending" : "settled",
       emptySubtitleLoading ? "sub-load" : "",
@@ -364,6 +366,8 @@ export function GlobalSearchPopover({
     hasAnyAsyncPending,
     hasTabSearchInput,
     navigation.flatActions,
+    search.dictionaryFailed,
+    search.learningFailed,
     search.subtitleFailed,
     search.subtitleHasMore,
     search.tab,
@@ -545,10 +549,12 @@ export function GlobalSearchPopover({
                     visibleSubtitles={visibleSubtitles}
                     totalConversationCount={search.conversationResults.length}
                     visibleConversations={visibleConversations}
+                    learningFailed={search.learningFailed}
                     learningPending={search.learningPending}
                     learningLoading={search.learningLoading}
                     totalLearningCount={search.learningItems.length}
                     visibleLearning={visibleLearning}
+                    dictionaryFailed={search.dictionaryFailed}
                     dictionaryPending={search.dictionaryPending}
                     dictionaryLoading={search.dictionaryLoading}
                     totalDictionaryCount={search.dictionaryItems.length}
@@ -558,6 +564,7 @@ export function GlobalSearchPopover({
                     expandedDictKey={expandedDictKey}
                     setExpandedDictKey={setExpandedDictKey}
                     onSelectTab={search.setTab}
+                    onRetryDomain={search.retryDomain}
                     onLoadMoreSubtitles={search.loadMoreSubtitles}
                     onActivateSubtitle={activateSubtitle}
                     onActivateConversation={activateConversation}

@@ -15,6 +15,8 @@ import { InlineAlert } from "../shared/ui/InlineAlert";
 export function DictionaryPopover({
   lookup,
   loading = false,
+  error = null,
+  onRetry,
   ankiEnabled,
   captured = false,
   compact = false,
@@ -26,6 +28,8 @@ export function DictionaryPopover({
 }: {
   lookup: Lookup;
   loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   ankiEnabled: boolean;
   captured?: boolean;
   compact?: boolean;
@@ -135,6 +139,16 @@ export function DictionaryPopover({
             <LoaderCircle className="spinning" size={18} />
             <span>{t("selection.dictionaryLoading")}</span>
           </div>
+        ) : error ? (
+          <InlineAlert
+            tone="error"
+            compact
+            className="dictionary-lookup-error"
+            actionLabel={onRetry ? t("dictionary.retry") : undefined}
+            onAction={onRetry}
+          >
+            {error}
+          </InlineAlert>
         ) : visibleEntries.length ? (
           <div className="dictionary-definitions">
             {visibleEntries.map((item, index) => (
