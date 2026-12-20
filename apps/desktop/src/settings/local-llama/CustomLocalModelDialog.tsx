@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, ChevronUp, FolderOpen, LoaderCircle, Refresh
 import { useEffect, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
+import { IS_MACOS } from "../../app/app-environment";
 import { localizedError } from "../../app/app-utils";
 import type { ApiCapability } from "../../providers/types";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
@@ -22,6 +23,7 @@ import { PreferenceToggle, Select } from "../SettingsControls";
 import {
   buildGpuSelectOptions,
   FOLLOW_GLOBAL_GPU_VALUE,
+  localGpuBackendLabel,
   useLocalGpuInventory,
 } from "../local-gpu";
 
@@ -580,7 +582,12 @@ export function CustomLocalModelDialog({
                   floating="dialog"
                   options={[
                     { value: "auto", label: t("settings.localLlama.devices.auto") },
-                    { value: "gpu", label: t("settings.localLlama.devices.gpu") },
+                    {
+                      value: "gpu",
+                      label: IS_MACOS || gpuInventory.vulkan.some((device) => device.backend === "metal")
+                        ? localGpuBackendLabel(gpuInventory.vulkan, IS_MACOS)
+                        : t("settings.localLlama.devices.gpu"),
+                    },
                     { value: "cpu", label: t("settings.localLlama.devices.cpu") },
                   ]}
                   onChange={(device) => setOptions({ ...options, device: device as LocalLlamaOptions["device"] })}

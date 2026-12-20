@@ -7,10 +7,12 @@ import { managedQwenModelLabel } from "../../providers/recognition-services";
 import type { Settings } from "../types";
 import { PreferenceToggle, Select } from "../SettingsControls";
 import { formatBytes } from "../settings-derived";
+import { IS_MACOS } from "../../app/app-environment";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import {
   buildGpuSelectOptions,
   FOLLOW_GLOBAL_GPU_VALUE,
+  localGpuBackendLabel,
   useLocalGpuInventory,
 } from "../local-gpu";
 
@@ -131,6 +133,7 @@ export function ManagedQwenSettings({
   const installation = runtime?.installation;
   const installing = installation?.status === "downloading" || installation?.status === "verifying";
   const hasVulkanGpu = Boolean(runtime?.gpu_devices.length || gpuInventory.vulkan.length);
+  const gpuBackendLabel = localGpuBackendLabel(gpuInventory.vulkan, IS_MACOS);
   const globalGpuPreference = draft.local_inference?.gpu_preference ?? "auto";
   const gpuDeviceValue = draft.asr.managed_qwen.gpu_device ?? FOLLOW_GLOBAL_GPU_VALUE;
   return <>
@@ -180,9 +183,9 @@ export function ManagedQwenSettings({
           options={[
             { value: "auto", label: t("common.autoSelect") },
             { value: "cpu", label: "CPU" },
-            ...(hasVulkanGpu ? [{ value: "gpu", label: "GPU (Vulkan)" }] : []),
+            ...(hasVulkanGpu ? [{ value: "gpu", label: gpuBackendLabel }] : []),
             ...(draft.asr.managed_qwen.device === "gpu" && !hasVulkanGpu
-              ? [{ value: "gpu", label: `GPU (Vulkan) · ${t("common.unavailable")}` }]
+              ? [{ value: "gpu", label: `${gpuBackendLabel} · ${t("common.unavailable")}` }]
               : []),
           ]}
           disabled={disabled}
@@ -217,7 +220,7 @@ export function ManagedQwenSettings({
     </div>
     {runtime?.status === "ready" && runtime.device === "gpu" && runtime.device_name && (
       <p className="model-manager-feedback" role="status">
-        {t("settings.localGpu.activeDevice", { device: `GPU (Vulkan) · ${runtime.device_name}` })}
+        {t("settings.localGpu.activeDevice", { device: `${gpuBackendLabel} · ${runtime.device_name}` })}
       </p>
     )}
     {runtime?.fallback && <p className="model-manager-feedback" role="status">{t("settings.recognition.qwenCpuFallback")}</p>}

@@ -8,7 +8,7 @@ export type GpuKind = "integrated" | "discrete" | "other";
 
 export interface GpuDevice {
   id: string;
-  backend: "vulkan" | "directml";
+  backend: "vulkan" | "metal" | "directml";
   index: number;
   name: string;
   kind: GpuKind;
@@ -152,4 +152,10 @@ export function formatGpuPreferenceLabel(
 ): string {
   if (preference === "auto") return t("settings.localGpu.options.auto");
   return preference.startsWith("gpu:") ? preference.slice(4) : preference;
+}
+
+export function localGpuBackendLabel(devices: GpuDevice[], preferMetal = false): string {
+  const isMetal = devices.some((device) => device.backend === "metal")
+    || (devices.length === 0 && preferMetal);
+  return isMetal ? "GPU (Metal)" : "GPU (Vulkan)";
 }

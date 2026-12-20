@@ -3,6 +3,7 @@ import { Download, Languages, RefreshCw, Square, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { IS_MACOS } from "../../app/app-environment";
 import { localizedError } from "../../app/app-utils";
 import { ConfirmDialog } from "../../app/components/ConfirmDialog";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
@@ -13,6 +14,7 @@ import { Select } from "../SettingsControls";
 import {
   buildGpuSelectOptions,
   FOLLOW_GLOBAL_GPU_VALUE,
+  localGpuBackendLabel,
   useLocalGpuInventory,
 } from "../local-gpu";
 import type { LocalTranslationStatus, Settings } from "../types";
@@ -252,9 +254,14 @@ export function LocalTranslationPanel({
           value={localTranslation.device}
           options={[
             { value: "auto", label: t("common.autoSelect") },
-            ...(gpuInventory.vulkan.length > 0 ? [{ value: "gpu", label: "GPU (Vulkan)" }] : []),
+            ...(gpuInventory.vulkan.length > 0
+              ? [{ value: "gpu", label: localGpuBackendLabel(gpuInventory.vulkan, IS_MACOS) }]
+              : []),
             ...(localTranslation.device === "gpu" && gpuInventory.vulkan.length === 0
-              ? [{ value: "gpu", label: `GPU (Vulkan) · ${t("common.unavailable")}` }]
+              ? [{
+                value: "gpu",
+                label: `${localGpuBackendLabel(gpuInventory.vulkan, IS_MACOS)} · ${t("common.unavailable")}`,
+              }]
               : []),
             { value: "cpu", label: "CPU" },
           ]}
