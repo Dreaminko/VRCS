@@ -1,6 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { Download, Languages, RefreshCw, Square, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Download, Languages, Square, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { IS_MACOS } from "../../shared/app-environment";
@@ -10,6 +10,8 @@ import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { providersApi } from "../../providers/api";
 import { localTranslationApi } from "../local-translation-api";
 import { formatBytes } from "../settings-derived";
+import { LocalPanelStatusGate } from "../shared/LocalPanelStatusGate";
+import { useLocalPanelStatus } from "../shared/useLocalPanelStatus";
 import { Select } from "../SettingsControls";
 import {
   buildGpuSelectOptions,
@@ -47,38 +49,21 @@ export function LocalTranslationPanel({
 }) {
   const { t } = useTranslation();
   const { inventory: gpuInventory } = useLocalGpuInventory();
-  const [status, setStatus] = useState<LocalTranslationStatus | null>(null);
-  const [statusError, setStatusError] = useState("");
+  const {
+    data: status,
+    loading: statusLoading,
+    error: statusError,
+    load,
+    retry: retryStatus,
+  } = useLocalPanelStatus<LocalTranslationStatus>({
+    fetcher: localTranslationApi.status,
+    formatError: (reason) => localizedError(reason, t, "errors.translation.failed"),
+  });
   const [actionMessage, setActionMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const deleteButton = useRef<HTMLButtonElement>(null);
-  const mountedRef = useRef(true);
-  const requestIdRef = useRef(0);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  const load = useCallback(async (): Promise<LocalTranslationStatus | null> => {
-    const requestId = ++requestIdRef.current;
-    try {
-      const next = await localTranslationApi.status();
-      if (!mountedRef.current || requestId !== requestIdRef.current) return next;
-      setStatus(next);
-      setStatusError("");
-      return next;
-    } catch (reason) {
-      if (mountedRef.current && requestId === requestIdRef.current) {
-        setStatusError(localizedError(reason, t, "errors.translation.failed"));
-      }
-      return null;
-    }
-  }, [t]);
 
   const transferBusy = isLocalTranslationBusy(status);
 
@@ -139,6 +124,7 @@ export function LocalTranslationPanel({
   const model = status?.model;
   const runtime = status?.runtime;
   const license = status?.license;
+  const ready = Boolean(model && runtime && license);
   const downloading = model?.status === "downloading" || model?.status === "verifying";
   const needsRuntime = Boolean(!hideRuntimeRow && runtime && (!runtime.runtime_available || runtime.error));
   return <section className="model-section local-translation-model" aria-labelledby="local-translation-heading">
@@ -149,10 +135,15 @@ export function LocalTranslationPanel({
       </div>
     </div>
 
-    {!model || !runtime || !license ? <div className="model-list-pending" role="status">
-      <RefreshCw size={17} /><span>{t("settings.translation.checkingLocalModel")}</span>
-    </div>
-      : <div className="model-list">
+    <LocalPanelStatusGate
+      ready={ready}
+      loading={statusLoading}
+      error={statusError}
+      checkingLabel={t("settings.translation.checkingLocalModel")}
+      disabled={disabled}
+      onRetry={retryStatus}
+    >
+      {model && runtime && license ? <div className="model-list">
         {needsRuntime && <article className={`model-row model-status-${runtime.status}`}>
           <div className="model-row-body">
             <div className="model-row-title">
@@ -246,7 +237,8 @@ export function LocalTranslationPanel({
               }}>{license.name}</a>
           </span>
         </label>}
-      </div>}
+      </div> : null}
+    </LocalPanelStatusGate>
     {localTranslation && onUpdateLocalTranslation && (
       <div className="local-translation-device-grid">
         <Select
@@ -295,9 +287,9 @@ export function LocalTranslationPanel({
     {license && <p className="local-model-license-note">
       {license.attribution}
     </p>}
-    {(statusError || actionMessage || (hideRuntimeRow && runtime?.error)) && (
+    {((ready && statusError) || actionMessage || (hideRuntimeRow && runtime?.error)) && (
       <InlineAlert tone="error" compact className="model-manager-feedback is-error">
-        {statusError || actionMessage || localizedError({
+        {(ready ? statusError : "") || actionMessage || localizedError({
           code: "translation.local_runtime_unavailable",
           detail: runtime?.error ?? "",
         }, t, "errors.translation.failed")}
