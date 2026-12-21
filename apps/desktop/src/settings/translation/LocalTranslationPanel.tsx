@@ -297,10 +297,17 @@ export function LocalTranslationPanel({
     )}
     <ConfirmDialog open={confirmDelete} title={t("settings.translation.deleteLocalModel")}
       message={t("settings.translation.confirmDeleteLocalModel")} confirmLabel={t("common.delete")}
-      busy={busy} returnFocusRef={deleteButton} onClose={() => setConfirmDelete(false)}
-      onConfirm={() => {
-        setConfirmDelete(false);
-        if (model) void run(() => localTranslationApi.delete(model.id));
+      busy={busy} returnFocusRef={deleteButton}
+      onClose={() => {
+        if (!busy) setConfirmDelete(false);
+      }}
+      onConfirm={async () => {
+        if (!model || busy) return;
+        try {
+          await run(() => localTranslationApi.delete(model.id));
+        } finally {
+          setConfirmDelete(false);
+        }
       }} />
   </section>;
 }

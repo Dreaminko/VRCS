@@ -151,8 +151,22 @@ export function apiProfileDraftErrors(
     errors.timeout_ms = "timeout";
   }
   for (const field of definition?.connection.fields ?? []) {
-    if (!field.required) continue;
     const value = draft.fields[field.id];
+    if (field.type === "number") {
+      const empty = typeof value === "string" ? value.trim().length === 0 : value === undefined;
+      if (empty) {
+        errors[field.id] = "required";
+        continue;
+      }
+      const parsed = typeof value === "number" ? value : Number(value);
+      if (!Number.isFinite(parsed)
+        || (field.min !== undefined && parsed < field.min)
+        || (field.max !== undefined && parsed > field.max)) {
+        errors[field.id] = "required";
+      }
+      continue;
+    }
+    if (!field.required) continue;
     if (!(typeof value === "boolean" ? value : String(value ?? "").trim().length > 0)) {
       errors[field.id] = "required";
     } else if (field.id === "tls_cert_sha256") {

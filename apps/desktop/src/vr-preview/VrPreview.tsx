@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Hand, Layers3, RotateCcw, StepForward } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import type { VrOverlayWristMenuItemId } from "../integrations/types";
 import {
   ALL_WRIST_MENU_ITEMS,
@@ -9,6 +10,7 @@ import {
   insertWristMenuItem,
   removeWristMenuItem,
 } from "../settings/vr-overlay-settings";
+import { localizedError } from "../shared/app-utils";
 import { DropdownField } from "../shared/ui/DropdownField";
 import { texturePoint } from "./coordinates";
 import { previewQueue, type PreviewOperation } from "./queue";
@@ -46,70 +48,61 @@ interface Info {
   menu_openxr_settings: boolean;
 }
 
-const panels = [
-  "手腕菜单",
-  "SteamVR Dashboard",
-  "手腕对话",
-  "面前字幕",
-  "OCR 阅读器",
-  "视觉问答",
-  "OCR 选区",
-  "空间 OCR 结果",
-  "OCR 进度",
-  "问答录音 / 确认",
-  "Dashboard 缩略图",
-  "Key 获取进度",
-  "视觉问答草稿胶囊",
-  "布局编辑工具栏",
-  "玩家音频确认",
-];
+const PANEL_KEYS = [
+  "wristMenu",
+  "steamvrDashboard",
+  "wristDialogue",
+  "headsetSubtitles",
+  "ocrReader",
+  "visionQa",
+  "ocrSelection",
+  "spatialOcrResult",
+  "ocrProgress",
+  "visionRecordingConfirm",
+  "dashboardThumbnail",
+  "keyFetchProgress",
+  "visionDraftCapsule",
+  "layoutEditToolbar",
+  "playerAudioConfirm",
+] as const;
 
-const scenes = [
-  ["normal", "正常"],
-  ["empty", "空内容"],
-  ["long", "长文本"],
-  ["partial", "流式 / 部分结果"],
-  ["expired", "内容过期"],
-  ["busy", "处理中"],
-  ["unavailable", "不可用"],
-  ["error", "错误"],
-  ["timeout", "超时"],
-];
+const SCENE_KEYS = [
+  "normal",
+  "empty",
+  "long",
+  "partial",
+  "expired",
+  "busy",
+  "unavailable",
+  "error",
+  "timeout",
+] as const;
 
-const wristMenuLabels: Record<VrOverlayWristMenuItemId, string> = {
-  wrist: "手腕对话",
-  headset: "面前字幕",
-  osc: "OSC",
-  ocr_gesture: "框选手势",
-  players: "采集管理",
-  network_capture: "网络捕获",
-  capture: "转录",
-  settings: "VR 设置",
-  unitext: "UniText",
-  osc_mute_sync: "静音同步",
-  translation: "自动翻译",
-  ocr: "VR OCR",
-  vision: "视觉问答",
-  layout_edit: "编辑布局",
-};
-
-const wristMenuPresets: ReadonlyArray<{ label: string; items: VrOverlayWristMenuItemId[] }> = [
-  { label: "默认 (8)", items: [...DEFAULT_WRIST_MENU_ITEMS] },
+const WRIST_MENU_PRESETS: ReadonlyArray<{
+  id: "default" | "extended" | "compact";
+  items: VrOverlayWristMenuItemId[];
+}> = [
+  { id: "default", items: [...DEFAULT_WRIST_MENU_ITEMS] },
   {
-    label: "新增项 (10)",
+    id: "extended",
     items: ["wrist", "headset", "osc", "unitext", "osc_mute_sync", "translation", "ocr", "vision", "layout_edit", "capture"],
   },
-  { label: "精简 (4)", items: ["wrist", "headset", "players", "capture"] },
+  { id: "compact", items: ["wrist", "headset", "players", "capture"] },
 ];
 
+const ROTATION_AXES = ["pitch", "yaw", "roll"] as const;
+
 export function VrPreview() {
+  const { t } = useTranslation();
   const [info, setInfo] = useState<Info | null>(null);
-  const [error, setError] = useState("");
+  const [errorReason, setErrorReason] = useState<unknown>(null);
+  const [openError, setOpenError] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
   const [background, setBackground] = useState("checker");
   const [depth, setDepth] = useState(0.8);
   const [rotation, setRotation] = useState([0, 0, 0]);
   const [source, setSource] = useState("Welcome to VRCS.\n欢迎使用 VRCS。");
-  const [translation, setTranslation] = useState("操作面板时仍可在游戏中移动。");
+  const [translation, setTranslation] = useState(() => t("vrPreview.subtitleContent.defaultTranslation"));
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const stage = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -119,6 +112,17 @@ export function VrPreview() {
   const pointer = useRef<{ point: [number, number] | null; buttons: number }>({ point: null, buttons: 0 });
   const pose = useRef({ depth, rotation });
   pose.current = { depth, rotation };
+
+  const title = t("vrPreview.title");
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+
+  const retry = useCallback(() => {
+    setOpenError(false);
+    setErrorReason(null);
+    setReloadCount((count) => count + 1);
+  }, []);
 
   useEffect(() => {
     const element = stage.current;
@@ -153,11 +157,11 @@ export function VrPreview() {
       try {
         const next = await invoke<Info>("vr_preview_update", { session, operation });
         display(next);
-        if (!disposed) setError("");
+        if (!disposed) setErrorReason(null);
       } catch (reason) {
         if (!disposed) {
           pointer.current.buttons = 0;
-          setError(String(reason));
+          setErrorReason(reason);
         }
       }
     });
@@ -165,9 +169,14 @@ export function VrPreview() {
       if (disposed) return;
       session = next.session;
       queue.current = transport;
+      setOpenError(false);
+      setErrorReason(null);
       display(next);
     }).catch((reason) => {
-      if (!disposed) setError(String(reason));
+      if (!disposed) {
+        setOpenError(true);
+        setErrorReason(reason);
+      }
     });
     const timer = window.setInterval(() => {
       if (!document.hidden && queue.current === transport) transport.push({ type: "refresh" });
@@ -205,8 +214,9 @@ export function VrPreview() {
       if (session) void invoke("vr_preview_update", { session, operation: { type: "cancel" } }).catch(() => {});
       if (queue.current === transport) queue.current = null;
       shown.current = null;
+      frameRequest.current.rendered = 0;
     };
-  }, []);
+  }, [reloadCount]);
 
   useEffect(() => {
     if (!info || info.closed || info.width <= 0 || info.height <= 0) return;
@@ -225,7 +235,7 @@ export function VrPreview() {
       ctx.putImageData(new ImageData(new Uint8ClampedArray(buffer), width, height), 0, 0);
       frameRequest.current.rendered = frameId;
     }).catch((reason) => {
-      if (frameRequest.current.seq === seq) setError(String(reason));
+      if (frameRequest.current.seq === seq) setErrorReason(reason);
     });
   }, [info?.session, info?.frame_id, info?.width, info?.height, info?.closed]);
 
@@ -280,26 +290,28 @@ export function VrPreview() {
   };
 
   const ready = Boolean(info);
+  const error = errorReason !== null ? localizedError(errorReason, t, "vrPreview.errors.failed") : "";
+  const panelLabels = PANEL_KEYS.map((key) => t(`vrPreview.panels.${key}`));
   return <main className="vr-preview">
     <header className="vr-preview-header">
       <div className="vr-preview-title">
         <Layers3 size={22} />
         <div>
-          <h1>VR 功能预览</h1>
-          <p>Rust GPU · 合成姿态</p>
+          <h1>{title}</h1>
+          <p>{t("vrPreview.subtitle")}</p>
         </div>
       </div>
       <span className={`vr-preview-mode ${info?.live ? "live" : ""}`}>
-        {info?.live ? "LIVE · 操作真实配置与服务" : "MOCK · 仅内存模拟"}
+        {info?.live ? t("vrPreview.modeLive") : t("vrPreview.modeMock")}
       </span>
     </header>
     <div className="vr-preview-layout">
       <section className="vr-preview-main">
         <div className="vr-preview-toolbar">
           <DropdownField
-            label="面板"
+            label={t("vrPreview.panelLabel")}
             value={String(info?.panel ?? 0)}
-            options={(info?.panels ?? panels).map((label, i) => ({ label: panels[i] ?? label, value: String(i) }))}
+            options={(info?.panels ?? panelLabels).map((label, i) => ({ label: panelLabels[i] ?? label, value: String(i) }))}
             disabled={!ready}
             floating
             onChange={(value) => {
@@ -308,9 +320,9 @@ export function VrPreview() {
             }}
           />
           <DropdownField
-            label="场景"
+            label={t("vrPreview.sceneLabel")}
             value={info?.scene ?? "normal"}
-            options={scenes.map(([value, label]) => ({ value, label }))}
+            options={SCENE_KEYS.map((value) => ({ value, label: t(`vrPreview.scenes.${value}`) }))}
             disabled={!ready}
             floating
             onChange={(scene) => {
@@ -319,7 +331,7 @@ export function VrPreview() {
             }}
           />
           <button className="secondary-button" disabled={!ready} onClick={() => send({ type: "advance" })}>
-            <StepForward size={16} />推进状态
+            <StepForward size={16} />{t("vrPreview.advanceState")}
           </button>
         </div>
         <div ref={stage} className={`vr-preview-stage ${background}`}>
@@ -331,7 +343,7 @@ export function VrPreview() {
               visibility: info.closed ? "hidden" : "visible",
             }}
             tabIndex={0}
-            aria-label="Rust GPU VR 面板预览，左键点击，右键抓取字幕把手，滚轮滚动阅读内容"
+            aria-label={t("vrPreview.surfaceAriaLabel")}
             {...pointerHandlers}
             onContextMenu={(event) => event.preventDefault()}
             onKeyDown={(event) => {
@@ -366,34 +378,44 @@ export function VrPreview() {
             />}
           </div>}
         </div>
-        <p className="vr-preview-hint">左键 = Trigger；滚轮滚动对话 / OCR / 问答 / 音频确认内容；右键抓取字幕或视觉问答把手，滚轮调深度，释放后固定；Esc 取消。先移入再按下。</p>
-        <output className={error ? "vr-preview-output is-error" : "vr-preview-output"} role={error ? "alert" : "status"} aria-live="polite">
-          {error || info?.last_action || "正在连接预览窗口…"}
-        </output>
+        <p className="vr-preview-hint">{t("vrPreview.hint")}</p>
+        <div className={error ? "vr-preview-output is-error" : "vr-preview-output"} role={error ? "alert" : "status"} aria-live="polite">
+          <output className="vr-preview-output-text">
+            {error || info?.last_action || t("vrPreview.connecting")}
+          </output>
+          {openError && !ready && (
+            <button className="secondary-button vr-preview-retry" type="button" onClick={retry}>
+              {t("common.retry")}
+            </button>
+          )}
+        </div>
       </section>
       <aside className="vr-preview-options">
         <section>
-          <h2>显示</h2>
+          <h2>{t("vrPreview.display.title")}</h2>
           <DropdownField
-            label="背景"
+            label={t("vrPreview.display.background")}
             value={background}
-            options={[{ value: "checker", label: "透明棋盘格" }, { value: "plain", label: "纯色背景" }]}
+            options={[
+              { value: "checker", label: t("vrPreview.display.backgroundChecker") },
+              { value: "plain", label: t("vrPreview.display.backgroundPlain") },
+            ]}
             floating
             onChange={setBackground}
           />
           <label className="vr-preview-check">
             <input type="checkbox" checked={info?.dark ?? false} disabled={!ready} onChange={(e) => send({ type: "dark", enabled: e.target.checked })} />
-            深色面板
+            {t("vrPreview.display.darkPanel")}
           </label>
           <label className="vr-preview-check">
             <input type="checkbox" checked={info?.edit_mode ?? false} disabled={!ready} onChange={(e) => send({ type: "edit_mode", enabled: e.target.checked })} />
-            布局编辑模式
+            {t("vrPreview.display.layoutEditMode")}
           </label>
         </section>
         {info?.panel === 0 && <section>
-          <h2>手腕菜单</h2>
+          <h2>{t("vrPreview.wristMenu.title")}</h2>
           <label className="vr-preview-range">
-            不透明度 {Math.round(info.menu_opacity * 100)}%
+            {t("vrPreview.wristMenu.opacity", { percent: Math.round(info.menu_opacity * 100) })}
             <input
               type="range"
               min="0.1"
@@ -404,7 +426,7 @@ export function VrPreview() {
               onChange={(e) => send({ type: "menu_opacity", opacity: Number(e.target.value) })}
             />
           </label>
-          {info.edit_mode && <small>布局编辑模式下临时以 100% 不透明度显示。</small>}
+          {info.edit_mode && <small>{t("vrPreview.wristMenu.editModeOpacityNote")}</small>}
           {!info.live ? <>
             <label className="vr-preview-check">
               <input
@@ -413,12 +435,12 @@ export function VrPreview() {
                 disabled={!ready}
                 onChange={(e) => send({ type: "menu_openxr_settings", enabled: e.target.checked })}
               />
-              显示 OpenXR 设置按钮
+              {t("vrPreview.wristMenu.showOpenXrSettings")}
             </label>
             <div className="vr-preview-presets">
-              {wristMenuPresets.map((preset) => (
+              {WRIST_MENU_PRESETS.map((preset) => (
                 <button
-                  key={preset.label}
+                  key={preset.id}
                   className="secondary-button"
                   disabled={!ready}
                   onClick={() => {
@@ -426,11 +448,11 @@ export function VrPreview() {
                     send({ type: "menu_items", items: preset.items });
                   }}
                 >
-                  {preset.label}
+                  {t(`vrPreview.wristMenu.presets.${preset.id}`)}
                 </button>
               ))}
             </div>
-            <small>菜单按钮 ({info.menu_items.length} / {MAX_WRIST_MENU_ITEMS})</small>
+            <small>{t("vrPreview.wristMenu.menuButtonsCount", { count: info.menu_items.length, max: MAX_WRIST_MENU_ITEMS })}</small>
             <div className="vr-preview-chips">
               {ALL_WRIST_MENU_ITEMS.map((id) => {
                 const active = info.menu_items.includes(id);
@@ -447,32 +469,32 @@ export function VrPreview() {
                     send({ type: "menu_items", items: next });
                   }}
                 >
-                  {wristMenuLabels[id]}
+                  {t(`vrPreview.wristMenu.items.${id}`)}
                 </button>;
               })}
             </div>
           </> : <>
-            <small>菜单项与不透明度由当前应用设置实时同步。</small>
+            <small>{t("vrPreview.wristMenu.liveSyncNote")}</small>
             <div className="vr-preview-chips">
               {info.menu_items.map((id) => (
-                <span key={id} className="vr-preview-chip is-active">{wristMenuLabels[id] ?? id}</span>
+                <span key={id} className="vr-preview-chip is-active">{t(`vrPreview.wristMenu.items.${id}`, { defaultValue: id })}</span>
               ))}
             </div>
           </>}
         </section>}
         <section>
-          <h2>{info?.panel === 4 || info?.panel === 5 || info?.panel === 9 ? "卡片位置" : "字幕位置"}</h2>
+          <h2>{info?.panel === 4 || info?.panel === 5 || info?.panel === 9 ? t("vrPreview.position.cardTitle") : t("vrPreview.position.subtitleTitle")}</h2>
           <div className="vr-preview-actions">
             <button className="secondary-button" disabled={!ready || info?.busy} onClick={() => send({ type: "place", mode: "wrist" })}>
-              <Hand size={15} />回到手腕
+              <Hand size={15} />{t("vrPreview.position.returnToWrist")}
             </button>
             <button className="secondary-button" disabled={!ready || info?.busy} onClick={() => send({ type: "place", mode: "world" })}>
-              移到面前
+              {t("vrPreview.position.moveToFront")}
             </button>
           </div>
-          <p>{info?.dragging ? "抓取中" : info?.busy ? "正在保存锚定模式" : info?.mode === "world" ? (info?.follow_view ? "固定在空间（跟随视角）" : "固定在空间") : "固定在手腕"}</p>
+          <p>{info?.dragging ? t("vrPreview.position.stateDragging") : info?.busy ? t("vrPreview.position.stateSaving") : info?.mode === "world" ? (info?.follow_view ? t("vrPreview.position.stateWorldFollow") : t("vrPreview.position.stateWorld")) : t("vrPreview.position.stateWrist")}</p>
           <label className="vr-preview-range">
-            深度 {depth.toFixed(2)} m
+            {t("vrPreview.position.depth", { meters: depth.toFixed(2) })}
             <input
               type="range"
               min="0.2"
@@ -487,9 +509,9 @@ export function VrPreview() {
               }}
             />
           </label>
-          {["俯仰", "偏航", "滚转"].map((label, i) => (
-            <label className="vr-preview-range" key={label}>
-              {label} {rotation[i]}°
+          {ROTATION_AXES.map((axis, i) => (
+            <label className="vr-preview-range" key={axis}>
+              {t(`vrPreview.position.${axis}`, { degrees: rotation[i] })}
               <input
                 type="range"
                 min="-180"
@@ -507,31 +529,31 @@ export function VrPreview() {
           ))}
           <label className="vr-preview-check">
             <input type="checkbox" checked={info?.tracking ?? true} disabled={!ready} onChange={(e) => send({ type: "tracking", available: e.target.checked })} />
-            控制器追踪有效
+            {t("vrPreview.position.trackingValid")}
           </label>
           <button className="secondary-button" disabled={!ready} onClick={() => send({ type: "origin_changed" })}>
-            模拟追踪原点变化
+            {t("vrPreview.position.simulateOriginChanged")}
           </button>
           <code className="vr-preview-pose">{info?.pose?.map((row) => row.map((v) => v.toFixed(3)).join("  ")).join("\n")}</code>
-          <small>位置为合成 pose；LIVE 只保存锚定模式。</small>
+          <small>{t("vrPreview.position.poseNote")}</small>
         </section>
         <section>
-          <h2>字幕内容</h2>
-          <label>原文<textarea value={source} maxLength={8000} onChange={(e) => setSource(e.target.value)} /></label>
-          <label>译文<textarea value={translation} maxLength={8000} onChange={(e) => setTranslation(e.target.value)} /></label>
-          <button className="secondary-button" disabled={!ready} onClick={() => send({ type: "text", source, translation })}>注入字幕</button>
+          <h2>{t("vrPreview.subtitleContent.title")}</h2>
+          <label>{t("vrPreview.subtitleContent.source")}<textarea value={source} maxLength={8000} onChange={(e) => setSource(e.target.value)} /></label>
+          <label>{t("vrPreview.subtitleContent.translation")}<textarea value={translation} maxLength={8000} onChange={(e) => setTranslation(e.target.value)} /></label>
+          <button className="secondary-button" disabled={!ready} onClick={() => send({ type: "text", source, translation })}>{t("vrPreview.subtitleContent.inject")}</button>
         </section>
         {!info?.live && <section>
-          <h2>模拟执行</h2>
+          <h2>{t("vrPreview.simulation.title")}</h2>
           <label className="vr-preview-check">
             <input type="checkbox" checked={info?.fail_save ?? false} disabled={!ready} onChange={(e) => send({ type: "save_failure", enabled: e.target.checked })} />
-            模拟保存失败
+            {t("vrPreview.simulation.failSave")}
           </label>
           <button className="secondary-button" disabled={!ready} onClick={() => { cancel(); send({ type: "reset" }); }}>
-            <RotateCcw size={15} />重置模拟
+            <RotateCcw size={15} />{t("vrPreview.simulation.reset")}
           </button>
         </section>}
-        <small>截图、设备绑定、真实追踪和游戏输入共存需要头显验证。</small>
+        <small>{t("vrPreview.headsetVerificationNote")}</small>
       </aside>
     </div>
   </main>;

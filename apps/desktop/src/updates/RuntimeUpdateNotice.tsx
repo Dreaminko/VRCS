@@ -10,6 +10,13 @@ import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 
 const NOTICE_CLOSE_MS = 160;
+export const RUNTIME_POLL_BASE_MS = 750;
+export const RUNTIME_POLL_MAX_MS = 12_000;
+
+export function nextRuntimePollDelay(currentDelayMs: number, succeeded: boolean): number {
+  if (succeeded) return RUNTIME_POLL_BASE_MS;
+  return Math.min(Math.max(currentDelayMs, RUNTIME_POLL_BASE_MS) * 2, RUNTIME_POLL_MAX_MS);
+}
 
 export function RuntimeUpdateNotice({
   enabled,
@@ -54,29 +61,54 @@ export function RuntimeUpdateNotice({
     if (!enabled || !installing) return;
     let cancelled = false;
     let timer: number | null = null;
-    const schedule = () => {
+    let inFlight = false;
+    let delay = RUNTIME_POLL_BASE_MS;
+    const clearTimer = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+    };
+    const schedule = (wait = delay) => {
       if (cancelled || document.hidden || timer !== null) return;
       timer = window.setTimeout(() => {
         timer = null;
         void poll();
-      }, 750);
+      }, wait);
     };
     const poll = async () => {
+      if (cancelled || document.hidden || inFlight) return;
+      inFlight = true;
+      let next: QwenRuntimeStatus | null = null;
+      try {
+        next = await refresh();
+      } finally {
+        inFlight = false;
+      }
       if (cancelled || document.hidden) return;
-      const next = await refresh();
-      if (cancelled || !next) return;
+      if (!next) {
+        delay = nextRuntimePollDelay(delay, false);
+        schedule(delay);
+        return;
+      }
+      delay = nextRuntimePollDelay(delay, true);
       if (next.installation.status === "downloading" || next.installation.status === "verifying") {
-        schedule();
+        schedule(delay);
       }
     };
     const onVisibility = () => {
-      if (!document.hidden) void poll();
+      if (document.hidden) {
+        clearTimer();
+      } else {
+        clearTimer();
+        void poll();
+      }
     };
     document.addEventListener("visibilitychange", onVisibility);
-    schedule();
+    schedule(delay);
     return () => {
       cancelled = true;
-      if (timer !== null) window.clearTimeout(timer);
+      clearTimer();
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [enabled, installing, refresh]);
@@ -93,7 +125,8 @@ export function RuntimeUpdateNotice({
 
   const installation = presence.value.installation;
   const locale = i18n.resolvedLanguage ?? i18n.language;
-  const errorText = actionError || installation.error || "";
+  const errorText = actionError
+    || (installation.error ? localizedError(installation.error, t, "errors.asr.download") : "");
   const percent = Math.min(100, Math.round(installation.progress * 100));
 
   const startUpdate = async () => {

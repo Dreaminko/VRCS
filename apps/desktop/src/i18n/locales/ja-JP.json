@@ -97,7 +97,9 @@
       "update": "更新",
       "clearFilters": "フィルターをクリア",
       "backToLive": "リアルタイム字幕に戻る",
-      "undo": "元に戻す"
+      "undo": "元に戻す",
+      "dropdownSearchPlaceholder": "オプションを検索…",
+      "dropdownEmpty": "一致するオプションがありません"
     },
     "diagnostics": {
       "fatalTitle": "VRCS で予期しないエラーが発生しました",
@@ -1555,7 +1557,10 @@
           "deleteTokenConfirm": "保存されている External API トークンを削除しますか？このトークンを使用している接続中のクライアントはすぐにアクセスできなくなります。",
           "regenerateTokenTitle": "トークンを再生成",
           "regenerateTokenConfirm": "現在の External API トークンを新しいトークンに置き換えますか？古いトークンを使用している接続中のクライアントは更新するまで動作しなくなります。",
-          "regenerateTokenConfirmButton": "再生成"
+          "regenerateTokenConfirmButton": "再生成",
+          "invalidHost": "有効なリッスンアドレスを入力してください。",
+          "tokenCopied": "トークンをクリップボードにコピーしました。",
+          "tokenCopyFailed": "トークンをクリップボードにコピーできませんでした。"
         },
         "lanServer": {
           "title": "LAN 推論サーバー",
@@ -1627,7 +1632,8 @@
             "running": "実行中（TLS）",
             "failed": "起動失敗",
             "metrics": "処理中のリクエスト: {{requests}}"
-          }
+          },
+          "invalidHost": "有効なリッスンアドレスを入力してください。"
         },
         "mcp": {
           "title": "MCP サーバー",
@@ -1688,7 +1694,10 @@
           "deleteTokenConfirm": "保存されている MCP トークンを削除しますか？このトークンを使用している接続中の MCP クライアントはすぐにアクセスできなくなります。",
           "regenerateTokenTitle": "トークンを再生成",
           "regenerateTokenConfirm": "現在の MCP トークンを新しいトークンに置き換えますか？古いトークンを使用している接続中の MCP クライアントは更新するまで動作しなくなります。",
-          "regenerateTokenConfirmButton": "再生成"
+          "regenerateTokenConfirmButton": "再生成",
+          "invalidHost": "有効なリッスンアドレスを入力してください。",
+          "tokenCopied": "トークンをクリップボードにコピーしました。",
+          "tokenCopyFailed": "トークンをクリップボードにコピーできませんでした。"
         }
       },
       "storage": {
@@ -2114,6 +2123,8 @@
       "recognition": {
         "title": "音声認識",
         "source": "認識ソース",
+        "sourceSearchPlaceholder": "認識ソースを検索…",
+        "sourceEmpty": "一致する認識ソースがありません",
         "changeSource": "認識ソースを切り替える",
         "quotaGuide": "無料枠の案内を見る",
         "managedQwenSource": "ローカル Qwen ASR",
@@ -2535,6 +2546,8 @@
         "independent": "個別設定",
         "source": "モデルの設定元",
         "selectProfile": "API プロファイルを選択",
+        "profileSearchPlaceholder": "API プロファイルを検索…",
+        "profileEmpty": "一致する API プロファイルがありません",
         "unavailable": "プロファイルが存在しないか、この用途に対応していません。",
         "changeModel": "モデルを変更",
         "translation": "字幕翻訳",
@@ -3258,8 +3271,10 @@
         "allSources": "すべての音源",
         "speaker": "話者",
         "allSpeakers": "すべての話者",
+        "speakerEmpty": "一致する話者がありません",
         "language": "言語",
         "allLanguages": "すべての言語",
+        "languageEmpty": "一致する言語がありません",
         "matchIn": "検索対象",
         "dateRange": "期間",
         "sort": "並び順",
@@ -3414,6 +3429,117 @@
         "newConversation": "新規, 新しい会話, セッション",
         "toggleChatbox": "メッセージ, 送信, チャットボックス",
         "enterCompact": "コンパクト, フローティング, オーバーレイ, 字幕"
+      }
+    },
+    "vrPreview": {
+      "title": "VR 機能プレビュー",
+      "subtitle": "Rust GPU · 合成ポーズ",
+      "modeLive": "LIVE · 実設定とサービスを操作",
+      "modeMock": "MOCK · メモリ内シミュレーション",
+      "panelLabel": "パネル",
+      "sceneLabel": "シーン",
+      "advanceState": "状態を進める",
+      "surfaceAriaLabel": "Rust GPU VR パネルプレビュー。左クリックで操作、右ドラッグでハンドル移動、ホイールでスクロール。",
+      "hint": "左クリック = トリガー。ホイールで会話 / OCR / Q&A / 音声確認をスクロール。右ドラッグで字幕またはビジョン Q&A のハンドルを掴み、ホイールで奥行きを調整し、離して固定。Esc でキャンセル。カーソルを合わせてから操作してください。",
+      "connecting": "プレビューウィンドウに接続中…",
+      "headsetVerificationNote": "スクリーンショット、デバイス紐付け、実トラッキング、ゲーム入力との共存はヘッドセットでの検証が必要です。",
+      "errors": {
+        "failed": "VR プレビューに接続または更新できませんでした。再試行してください。"
+      },
+      "panels": {
+        "wristMenu": "手首メニュー",
+        "steamvrDashboard": "SteamVR Dashboard",
+        "wristDialogue": "手首の会話表示",
+        "headsetSubtitles": "ヘッドセット字幕",
+        "ocrReader": "OCR リーダー",
+        "visionQa": "ビジョン Q&A",
+        "ocrSelection": "OCR 範囲選択",
+        "spatialOcrResult": "空間 OCR 結果",
+        "ocrProgress": "OCR 進捗",
+        "visionRecordingConfirm": "Q&A 録音 / 確認",
+        "dashboardThumbnail": "Dashboard サムネイル",
+        "keyFetchProgress": "キー取得進捗",
+        "visionDraftCapsule": "ビジョン下書きカプセル",
+        "layoutEditToolbar": "レイアウト編集ツールバー",
+        "playerAudioConfirm": "プレイヤー音声確認"
+      },
+      "scenes": {
+        "normal": "通常",
+        "empty": "空",
+        "long": "長文",
+        "partial": "ストリーミング / 部分結果",
+        "expired": "期限切れ",
+        "busy": "処理中",
+        "unavailable": "利用不可",
+        "error": "エラー",
+        "timeout": "タイムアウト"
+      },
+      "display": {
+        "title": "表示",
+        "background": "背景",
+        "backgroundChecker": "透過チェッカー",
+        "backgroundPlain": "単色背景",
+        "darkPanel": "ダークパネル",
+        "layoutEditMode": "レイアウト編集モード"
+      },
+      "wristMenu": {
+        "title": "手首メニュー",
+        "opacity": "不透明度 {{percent}}%",
+        "editModeOpacityNote": "レイアウト編集モードでは一時的に不透明度 100% で表示されます。",
+        "showOpenXrSettings": "OpenXR 設定ボタンを表示",
+        "menuButtonsCount": "メニューボタン ({{count}} / {{max}})",
+        "liveSyncNote": "メニュー項目と不透明度は現在のアプリ設定とリアルタイム同期されます。",
+        "presets": {
+          "default": "既定 (8)",
+          "extended": "拡張 (10)",
+          "compact": "コンパクト (4)"
+        },
+        "items": {
+          "wrist": "手首の会話",
+          "headset": "ヘッドセット字幕",
+          "osc": "OSC",
+          "ocr_gesture": "範囲ジェスチャー",
+          "players": "キャプチャ管理",
+          "network_capture": "ネットワークキャプチャ",
+          "capture": "文字起こし",
+          "settings": "VR 設定",
+          "unitext": "UniText",
+          "osc_mute_sync": "ミュート同期",
+          "translation": "自動翻訳",
+          "ocr": "VR OCR",
+          "vision": "ビジョン Q&A",
+          "layout_edit": "レイアウト編集"
+        }
+      },
+      "position": {
+        "cardTitle": "カード位置",
+        "subtitleTitle": "字幕位置",
+        "returnToWrist": "手首に戻す",
+        "moveToFront": "正面へ移動",
+        "stateDragging": "ドラッグ中",
+        "stateSaving": "アンカーモードを保存中",
+        "stateWorldFollow": "空間に固定（視点追従）",
+        "stateWorld": "空間に固定",
+        "stateWrist": "手首に固定",
+        "depth": "奥行き {{meters}} m",
+        "pitch": "ピッチ {{degrees}}°",
+        "yaw": "ヨー {{degrees}}°",
+        "roll": "ロール {{degrees}}°",
+        "trackingValid": "コントローラートラッキング有効",
+        "simulateOriginChanged": "トラッキング原点変更をシミュレート",
+        "poseNote": "位置は合成 pose です。LIVE はアンカーモードのみ保存します。"
+      },
+      "subtitleContent": {
+        "title": "字幕内容",
+        "source": "原文",
+        "translation": "訳文",
+        "inject": "字幕を注入",
+        "defaultTranslation": "パネル操作中もゲーム内で移動できます。"
+      },
+      "simulation": {
+        "title": "シミュレーション",
+        "failSave": "保存失敗をシミュレート",
+        "reset": "シミュレーションをリセット"
       }
     }
   }

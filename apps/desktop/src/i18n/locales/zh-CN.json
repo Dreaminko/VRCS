@@ -97,7 +97,9 @@
       "update": "更新",
       "clearFilters": "清除筛选",
       "backToLive": "返回实时字幕",
-      "undo": "撤销"
+      "undo": "撤销",
+      "dropdownSearchPlaceholder": "搜索选项…",
+      "dropdownEmpty": "没有匹配的选项"
     },
     "diagnostics": {
       "fatalTitle": "VRCS 遇到意外错误",
@@ -1555,7 +1557,10 @@
           "deleteTokenConfirm": "删除已保存的 External API 令牌？使用此令牌的已连接客户端将立即失去访问权限。",
           "regenerateTokenTitle": "重新生成令牌",
           "regenerateTokenConfirm": "使用新令牌替换当前的 External API 令牌？使用旧令牌的已连接客户端在更新前将无法继续连接。",
-          "regenerateTokenConfirmButton": "重新生成"
+          "regenerateTokenConfirmButton": "重新生成",
+          "invalidHost": "请输入有效的监听地址。",
+          "tokenCopied": "Token 已复制到剪贴板。",
+          "tokenCopyFailed": "无法将 Token 复制到剪贴板。"
         },
         "lanServer": {
           "title": "局域网推理服务",
@@ -1627,7 +1632,8 @@
             "running": "运行中（TLS）",
             "failed": "启动失败",
             "metrics": "当前 {{requests}} 个活跃请求"
-          }
+          },
+          "invalidHost": "请输入有效的监听地址。"
         },
         "mcp": {
           "title": "MCP 服务",
@@ -1688,7 +1694,10 @@
           "deleteTokenConfirm": "删除已保存的 MCP 令牌？使用此令牌的已连接 MCP 客户端将立即失去访问权限。",
           "regenerateTokenTitle": "重新生成令牌",
           "regenerateTokenConfirm": "使用新令牌替换当前的 MCP 令牌？使用旧令牌的已连接 MCP 客户端在更新前将无法继续连接。",
-          "regenerateTokenConfirmButton": "重新生成"
+          "regenerateTokenConfirmButton": "重新生成",
+          "invalidHost": "请输入有效的监听地址。",
+          "tokenCopied": "Token 已复制到剪贴板。",
+          "tokenCopyFailed": "无法将 Token 复制到剪贴板。"
         }
       },
       "storage": {
@@ -2114,6 +2123,8 @@
       "recognition": {
         "title": "语音识别",
         "source": "识别来源",
+        "sourceSearchPlaceholder": "搜索识别来源…",
+        "sourceEmpty": "没有匹配的识别来源",
         "changeSource": "切换识别来源",
         "quotaGuide": "查看额度说明",
         "managedQwenSource": "本地 Qwen ASR",
@@ -2535,6 +2546,8 @@
         "independent": "独立设置",
         "source": "模型来源",
         "selectProfile": "选择 API 配置",
+        "profileSearchPlaceholder": "搜索 API 配置…",
+        "profileEmpty": "没有匹配的 API 配置",
         "unavailable": "该 API 配置不存在或不支持此用途。",
         "changeModel": "更改模型",
         "translation": "字幕翻译",
@@ -3258,8 +3271,10 @@
         "allSources": "全部音源",
         "speaker": "说话人",
         "allSpeakers": "全部说话人",
+        "speakerEmpty": "没有匹配的说话人",
         "language": "语言",
         "allLanguages": "全部语言",
+        "languageEmpty": "没有匹配的语言",
         "matchIn": "匹配字段",
         "dateRange": "时间范围",
         "sort": "排序",
@@ -3414,6 +3429,117 @@
         "newConversation": "新建, 对话, 会话",
         "toggleChatbox": "消息, 发送, 聊天框",
         "enterCompact": "悬浮, 紧凑, 悬浮字幕"
+      }
+    },
+    "vrPreview": {
+      "title": "VR 功能预览",
+      "subtitle": "Rust GPU · 合成姿态",
+      "modeLive": "LIVE · 操作真实配置与服务",
+      "modeMock": "MOCK · 仅内存模拟",
+      "panelLabel": "面板",
+      "sceneLabel": "场景",
+      "advanceState": "推进状态",
+      "surfaceAriaLabel": "Rust GPU VR 面板预览，左键点击，右键抓取字幕把手，滚轮滚动阅读内容",
+      "hint": "左键 = Trigger；滚轮滚动对话 / OCR / 问答 / 音频确认内容；右键抓取字幕或视觉问答把手，滚轮调深度，释放后固定；Esc 取消。先移入再按下。",
+      "connecting": "正在连接预览窗口…",
+      "headsetVerificationNote": "截图、设备绑定、真实追踪和游戏输入共存需要头显验证。",
+      "errors": {
+        "failed": "无法连接或更新 VR 预览，请重试。"
+      },
+      "panels": {
+        "wristMenu": "手腕菜单",
+        "steamvrDashboard": "SteamVR Dashboard",
+        "wristDialogue": "手腕对话",
+        "headsetSubtitles": "面前字幕",
+        "ocrReader": "OCR 阅读器",
+        "visionQa": "视觉问答",
+        "ocrSelection": "OCR 选区",
+        "spatialOcrResult": "空间 OCR 结果",
+        "ocrProgress": "OCR 进度",
+        "visionRecordingConfirm": "问答录音 / 确认",
+        "dashboardThumbnail": "Dashboard 缩略图",
+        "keyFetchProgress": "Key 获取进度",
+        "visionDraftCapsule": "视觉问答草稿胶囊",
+        "layoutEditToolbar": "布局编辑工具栏",
+        "playerAudioConfirm": "玩家音频确认"
+      },
+      "scenes": {
+        "normal": "正常",
+        "empty": "空内容",
+        "long": "长文本",
+        "partial": "流式 / 部分结果",
+        "expired": "内容过期",
+        "busy": "处理中",
+        "unavailable": "不可用",
+        "error": "错误",
+        "timeout": "超时"
+      },
+      "display": {
+        "title": "显示",
+        "background": "背景",
+        "backgroundChecker": "透明棋盘格",
+        "backgroundPlain": "纯色背景",
+        "darkPanel": "深色面板",
+        "layoutEditMode": "布局编辑模式"
+      },
+      "wristMenu": {
+        "title": "手腕菜单",
+        "opacity": "不透明度 {{percent}}%",
+        "editModeOpacityNote": "布局编辑模式下临时以 100% 不透明度显示。",
+        "showOpenXrSettings": "显示 OpenXR 设置按钮",
+        "menuButtonsCount": "菜单按钮 ({{count}} / {{max}})",
+        "liveSyncNote": "菜单项与不透明度由当前应用设置实时同步。",
+        "presets": {
+          "default": "默认 (8)",
+          "extended": "新增项 (10)",
+          "compact": "精简 (4)"
+        },
+        "items": {
+          "wrist": "手腕对话",
+          "headset": "面前字幕",
+          "osc": "OSC",
+          "ocr_gesture": "框选手势",
+          "players": "采集管理",
+          "network_capture": "网络捕获",
+          "capture": "转录",
+          "settings": "VR 设置",
+          "unitext": "UniText",
+          "osc_mute_sync": "静音同步",
+          "translation": "自动翻译",
+          "ocr": "VR OCR",
+          "vision": "视觉问答",
+          "layout_edit": "编辑布局"
+        }
+      },
+      "position": {
+        "cardTitle": "卡片位置",
+        "subtitleTitle": "字幕位置",
+        "returnToWrist": "回到手腕",
+        "moveToFront": "移到面前",
+        "stateDragging": "抓取中",
+        "stateSaving": "正在保存锚定模式",
+        "stateWorldFollow": "固定在空间（跟随视角）",
+        "stateWorld": "固定在空间",
+        "stateWrist": "固定在手腕",
+        "depth": "深度 {{meters}} m",
+        "pitch": "俯仰 {{degrees}}°",
+        "yaw": "偏航 {{degrees}}°",
+        "roll": "滚转 {{degrees}}°",
+        "trackingValid": "控制器追踪有效",
+        "simulateOriginChanged": "模拟追踪原点变化",
+        "poseNote": "位置为合成 pose；LIVE 只保存锚定模式。"
+      },
+      "subtitleContent": {
+        "title": "字幕内容",
+        "source": "原文",
+        "translation": "译文",
+        "inject": "注入字幕",
+        "defaultTranslation": "操作面板时仍可在游戏中移动。"
+      },
+      "simulation": {
+        "title": "模拟执行",
+        "failSave": "模拟保存失败",
+        "reset": "重置模拟"
       }
     }
   }

@@ -465,7 +465,7 @@ export function ApiManagementSettingsSection({
           <button
             className="primary-button api-add-button"
             type="button"
-            disabled={locked || Boolean(editor)}
+            disabled={locked || Boolean(editor) || profiles.loading || profiles.providerDefinitions.length === 0}
             onClick={(event) => {
               editorTriggerRef.current = event.currentTarget;
               profiles.clearEditorError();
@@ -492,7 +492,25 @@ export function ApiManagementSettingsSection({
 
       <div className="api-profile-list" aria-busy={profiles.loading || undefined}>
         {profiles.loading && <p className="api-profile-empty">{t("settings.apiManagement.checking")}</p>}
-        {!profiles.loading && !visibleProfiles.length && !unaddedLanServers.length && (
+        {!profiles.loading && profiles.catalogError && !visibleProfiles.length && (
+          <div className="model-list-error">
+            <InlineAlert tone="error" compact className="model-list-error-alert">
+              {profiles.catalogError}
+            </InlineAlert>
+            <div className="model-list-error-actions">
+              <button
+                className="secondary-button"
+                type="button"
+                disabled={profiles.loading}
+                onClick={() => void profiles.retryCatalog()}
+              >
+                <RefreshCw size={14} aria-hidden="true" />
+                {t("common.retry")}
+              </button>
+            </div>
+          </div>
+        )}
+        {!profiles.loading && !profiles.catalogError && !visibleProfiles.length && !unaddedLanServers.length && (
           <div className="api-profile-empty">
             <Cloud size={20} aria-hidden="true" />
             <strong>{t("settings.apiManagement.emptyTitle")}</strong>
@@ -853,7 +871,7 @@ export function ApiManagementSettingsSection({
         onClose={() => setPendingUpdate(null)}
         onConfirm={confirmUpdate}
       />
-      {profiles.message && (
+      {profiles.message && !(profiles.messageIsError && !profiles.loading && profiles.catalogError && !visibleProfiles.length) && (
         profiles.messageIsError ? (
           <InlineAlert tone="error" compact className="api-credential-message is-error">
             {profiles.message}

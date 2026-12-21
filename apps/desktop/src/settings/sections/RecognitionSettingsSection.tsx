@@ -114,6 +114,8 @@ export function RecognitionSettingsSection({
                 value={recognitionSource}
                 floating
                 searchable
+                searchPlaceholder={t("settings.recognition.sourceSearchPlaceholder")}
+                emptyLabel={t("settings.recognition.sourceEmpty")}
                 options={sourceOptions}
                 disabled={false}
                 onChange={(value) => { if (value) actions.updateRecognitionSource(value); }}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Mic, RefreshCw, Sparkles, Volume2 } from "lucide-react";
 
@@ -68,6 +68,8 @@ export function CaptureSettingsSection({
   const { t } = useTranslation();
   const { core } = usePlatformCapabilities();
   const [microphoneTestBusy, setMicrophoneTestBusy] = useState(false);
+  const [refreshingDevices, setRefreshingDevices] = useState(false);
+  const refreshingDevicesRef = useRef(false);
   const [networkRequiredOpen, setNetworkRequiredOpen] = useState(false);
   const networkEnabled = draft.audio.output.player_audio?.enabled === true;
   const networkSupported = core?.chatbox.network_receive.available === true;
@@ -126,6 +128,18 @@ export function CaptureSettingsSection({
     },
   }));
 
+  const refreshDevices = async () => {
+    if (refreshingDevicesRef.current) return;
+    refreshingDevicesRef.current = true;
+    setRefreshingDevices(true);
+    try {
+      await onRefresh();
+    } finally {
+      refreshingDevicesRef.current = false;
+      setRefreshingDevices(false);
+    }
+  };
+
   const calibrationDisabled = (
     !core?.audio.microphone.available ||
     draft.audio.microphone.mode === "disabled"
@@ -136,7 +150,15 @@ export function CaptureSettingsSection({
         <div className="settings-section settings-section-active audio-section" id="settings-panel-audio" role="tabpanel" aria-labelledby="settings-tab-audio">
           <div className="section-heading">
             <div><Volume2 size={18} /><h2>{t("settings.audio.title")}</h2>{!devicesError && <span>{core && !core.audio.system_output.supported ? t("common.unavailable") : devices.length ? t("settings.audio.devicesFound", { count: devices.length }) : t("settings.audio.waitingScan")}</span>}</div>
-            <button className="secondary-button" type="button" onClick={() => void onRefresh()}><RefreshCw size={15} />{t("settings.audio.rescan")}</button>
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={refreshingDevices}
+              onClick={() => void refreshDevices()}
+            >
+              <RefreshCw className={refreshingDevices ? "spin" : undefined} size={15} />
+              {t("settings.audio.rescan")}
+            </button>
           </div>
 
           {devicesError && (
