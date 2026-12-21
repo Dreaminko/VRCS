@@ -3,6 +3,7 @@ use std::io::{Read, Seek, SeekFrom};
 use zeroize::Zeroizing;
 
 const LIMIT: usize = 64 * 1024 * 1024;
+const USA_STRIDE: usize = 512;
 const BAD: &str = "Unsupported or inconsistent NTFS metadata";
 
 fn word(bytes: &[u8], at: usize) -> Result<u16, String> {
@@ -72,21 +73,34 @@ fn runs(bytes: &[u8], mut vcn: u64) -> Result<Vec<Run>, String> {
     Err(BAD.into())
 }
 
-fn fixup(bytes: &mut [u8], sector: usize) -> Result<(), String> {
+fn fixup(bytes: &mut [u8]) -> Result<(), String> {
+    if bytes.is_empty() || !bytes.len().is_multiple_of(USA_STRIDE) {
+        return Err(BAD.into());
+    }
     let at = word(bytes, 4)? as usize;
     let count = word(bytes, 6)? as usize;
-    if count != bytes.len() / sector + 1 {
+    if count != bytes.len() / USA_STRIDE + 1 {
         return Err(BAD.into());
     }
     let update = bytes.get(at..at + count * 2).ok_or(BAD)?.to_vec();
     for i in 1..count {
-        let tail = i * sector - 2;
+        let tail = i * USA_STRIDE - 2;
         if bytes.get(tail..tail + 2) != Some(&update[..2]) {
             return Err(BAD.into());
         }
         bytes[tail..tail + 2].copy_from_slice(&update[i * 2..i * 2 + 2]);
     }
     Ok(())
+}
+
+fn decode_cluster_size(sector: usize, raw: u8) -> Option<u64> {
+    let sectors_per_cluster = match raw {
+        v @ 1..=0x80 if v.is_power_of_two() => u64::from(v),
+        v @ 0xF4..=0xFF => 1u64 << (256u32 - u32::from(v)),
+        _ => return None,
+    };
+    let cluster = (sector as u64).checked_mul(sectors_per_cluster)?;
+    (1..=2 * 1024 * 1024).contains(&cluster).then_some(cluster)
 }
 
 struct Attribute<'a> {
@@ -189,14 +203,15 @@ impl<R: Read + Seek> Ntfs<R> {
         }
         fs.sector = word(&boot, 11)? as usize;
         if ![512, 1024, 2048, 4096].contains(&fs.sector) {
+            tracing::warn!(sector = fs.sector, "unsupported NTFS sector size");
             return Err(BAD.into());
         }
-        fs.cluster = (fs.sector as u64)
-            .checked_mul(u64::from(boot[13]))
-            .ok_or(BAD)?;
-        if fs.cluster == 0 || fs.cluster > 2 * 1024 * 1024 {
+        let spc_raw = boot[13];
+        let Some(cluster) = decode_cluster_size(fs.sector, spc_raw) else {
+            tracing::warn!(sector = fs.sector, spc_raw, "unsupported NTFS cluster size");
             return Err(BAD.into());
-        }
+        };
+        fs.cluster = cluster;
         let code = boot[64] as i8;
         fs.record_size = if code > 0 {
             (u64::from(code as u8) * fs.cluster) as usize
@@ -206,19 +221,52 @@ impl<R: Read + Seek> Ntfs<R> {
                 .ok_or(BAD)?
         };
         if !(512..=65536).contains(&fs.record_size) {
+            tracing::warn!(
+                sector = fs.sector,
+                cluster = fs.cluster,
+                spc_raw,
+                record_size = fs.record_size,
+                "unsupported NTFS MFT record size"
+            );
             return Err(BAD.into());
         }
         let mut record = fs.read_at(
             qword(&boot, 48)?.checked_mul(fs.cluster).ok_or(BAD)?,
             fs.record_size,
         )?;
-        fixup(&mut record, fs.sector)?;
+        if record.get(..4) != Some(b"FILE") {
+            tracing::warn!(
+                sector = fs.sector,
+                cluster = fs.cluster,
+                record_size = fs.record_size,
+                "invalid NTFS $MFT record 0 signature"
+            );
+            return Err(BAD.into());
+        }
+        if let Err(err) = fixup(&mut record) {
+            tracing::warn!(
+                sector = fs.sector,
+                cluster = fs.cluster,
+                record_size = fs.record_size,
+                "NTFS $MFT record 0 fixup failed"
+            );
+            return Err(err);
+        }
         for attr in attributes(&record)? {
             if attr.kind == 0x80 && attr.unnamed {
                 fs.mft.extend(attr.runs()?);
             }
         }
         fs.mft.sort_by_key(|r| r.vcn);
+        for reference in fs.attribute_list_extensions(&record, 0, &[0x80])? {
+            let ext = fs.record(reference)?;
+            for attr in attributes(&ext)? {
+                if attr.kind == 0x80 && attr.unnamed {
+                    fs.mft.extend(attr.runs()?);
+                }
+            }
+            fs.mft.sort_by_key(|r| r.vcn);
+        }
         if fs.mft.is_empty() {
             return Err("NTFS MFT extents are unavailable".into());
         }
@@ -309,7 +357,15 @@ impl<R: Read + Seek> Ntfs<R> {
         let mut position = offset;
         while result.len() < length {
             let vcn = position / self.cluster;
-            let run = find_run(list, vcn).ok_or(BAD)?;
+            let Some(run) = find_run(list, vcn) else {
+                tracing::warn!(
+                    vcn,
+                    runs = list.len(),
+                    cluster = self.cluster,
+                    "NTFS runlist missing VCN"
+                );
+                return Err(BAD.into());
+            };
             let within = position % self.cluster;
             let available = (run.count - (vcn - run.vcn))
                 .checked_mul(self.cluster)
@@ -371,7 +427,15 @@ impl<R: Read + Seek> Ntfs<R> {
         while copied < length {
             let position = offset.checked_add(copied as u64).ok_or(BAD)?;
             let vcn = position / self.cluster;
-            let run = find_run(list, vcn).ok_or(BAD)?;
+            let Some(run) = find_run(list, vcn) else {
+                tracing::warn!(
+                    vcn,
+                    runs = list.len(),
+                    cluster = self.cluster,
+                    "NTFS runlist missing VCN"
+                );
+                return Err(BAD.into());
+            };
             let within = position % self.cluster;
             let available = (run.count - (vcn - run.vcn))
                 .checked_mul(self.cluster)
@@ -401,16 +465,24 @@ impl<R: Read + Seek> Ntfs<R> {
             self.record_size,
         )?;
         if bytes.get(..4) != Some(b"FILE") {
+            tracing::warn!(record = number, "invalid NTFS FILE record signature");
             return Err(BAD.into());
         }
-        fixup(&mut bytes, self.sector)?;
+        if let Err(err) = fixup(&mut bytes) {
+            tracing::warn!(record = number, "NTFS FILE record fixup failed");
+            return Err(err);
+        }
         Ok(bytes)
     }
 
-    fn records(&mut self, number: u64, kinds: &[u32]) -> Result<Vec<Zeroizing<Vec<u8>>>, String> {
-        let record = self.record(number)?;
+    fn attribute_list_extensions(
+        &mut self,
+        record: &[u8],
+        base: u64,
+        kinds: &[u32],
+    ) -> Result<Vec<u64>, String> {
         let mut extensions = Vec::new();
-        for attr in attributes(&record)? {
+        for attr in attributes(record)? {
             if attr.kind != 0x20 {
                 continue;
             }
@@ -432,7 +504,7 @@ impl<R: Read + Seek> Ntfs<R> {
                 let kind = dword(&list, at)?;
                 if kinds.contains(&kind) && (kind != 0x80 || list[at + 6] == 0) {
                     let reference = qword(&list, at + 16)? & 0x0000_ffff_ffff_ffff;
-                    if reference != number && !extensions.contains(&reference) {
+                    if reference != base && !extensions.contains(&reference) {
                         if extensions.len() >= 32 {
                             return Err(BAD.into());
                         }
@@ -442,6 +514,12 @@ impl<R: Read + Seek> Ntfs<R> {
                 at += length;
             }
         }
+        Ok(extensions)
+    }
+
+    fn records(&mut self, number: u64, kinds: &[u32]) -> Result<Vec<Zeroizing<Vec<u8>>>, String> {
+        let record = self.record(number)?;
+        let extensions = self.attribute_list_extensions(&record, number, kinds)?;
         let mut result = vec![record];
         for reference in extensions {
             result.push(self.record(reference)?);
@@ -453,18 +531,32 @@ impl<R: Read + Seek> Ntfs<R> {
         let mut index_size = 4096;
         let mut allocation = Vec::new();
         let mut allocation_size = 0;
+        let mut bitmap: Option<Zeroizing<Vec<u8>>> = None;
+        let mut bitmap_runs = Vec::new();
+        let mut bitmap_size = 0;
         let mut number = None;
-        for record in self.records(5, &[0x90, 0xa0])? {
+        for record in self.records(5, &[0x90, 0xa0, 0xb0])? {
             for attr in attributes(&record)? {
                 if attr.kind == 0x90 {
                     let value = attr.resident()?;
                     index_size = dword(value, 8)? as usize;
-                    number = lookup_index(value, 16)?;
+                    if number.is_none() {
+                        number = lookup_index(value, 16)?;
+                    }
                 } else if attr.kind == 0xa0 {
                     allocation.extend(attr.runs()?);
                     // Continuation extents do not carry a valid stream size.
                     if qword(attr.bytes, 16)? == 0 {
                         allocation_size = qword(attr.bytes, 48)?;
+                    }
+                } else if attr.kind == 0xb0 {
+                    if attr.bytes[8] == 0 {
+                        bitmap = Some(Zeroizing::new(attr.resident()?.to_vec()));
+                    } else {
+                        bitmap_runs.extend(attr.runs()?);
+                        if qword(attr.bytes, 16)? == 0 {
+                            bitmap_size = qword(attr.bytes, 48)?;
+                        }
                     }
                 }
             }
@@ -472,25 +564,60 @@ impl<R: Read + Seek> Ntfs<R> {
         allocation.sort_by_key(|r| r.vcn);
         if number.is_none() {
             if !(512..=65536).contains(&index_size) || allocation_size > LIMIT as u64 {
+                tracing::warn!(
+                    index_size,
+                    allocation_size,
+                    "unsupported NTFS root directory index bounds"
+                );
                 return Err(BAD.into());
+            }
+            if bitmap.is_none() && bitmap_size > 0 && !bitmap_runs.is_empty() {
+                bitmap_runs.sort_by_key(|r| r.vcn);
+                bitmap = Some(self.read_runs(
+                    &bitmap_runs,
+                    0,
+                    usize::try_from(bitmap_size).map_err(|_| BAD)?,
+                )?);
             }
             let mut offset = 0;
             let mut invalid_index = false;
             while offset + index_size as u64 <= allocation_size {
+                let block = (offset / index_size as u64) as usize;
+                if let Some(bits) = bitmap.as_deref()
+                    && bits
+                        .get(block / 8)
+                        .is_none_or(|b| b & (1 << (block % 8)) == 0)
+                {
+                    offset += index_size as u64;
+                    continue;
+                }
                 let mut index = self.read_runs(&allocation, offset, index_size)?;
                 offset += index_size as u64;
-                if index.get(..4) != Some(b"INDX") || fixup(&mut index, self.sector).is_err() {
+                if index.get(..4) != Some(b"INDX") || fixup(&mut index).is_err() {
                     invalid_index = true;
                     continue;
                 }
-                number = lookup_index(&index, 24)?;
-                if number.is_some() {
-                    break;
+                match lookup_index(&index, 24) {
+                    Ok(found) => {
+                        number = found;
+                        if number.is_some() {
+                            break;
+                        }
+                    }
+                    Err(_) => {
+                        invalid_index = true;
+                    }
                 }
             }
             // Unused blocks can be invalid; keep searching, but do not claim
             // the file is absent when the index could not be read completely.
             if number.is_none() && invalid_index {
+                tracing::warn!(
+                    index_size,
+                    allocation_size,
+                    has_bitmap = bitmap.is_some(),
+                    "NTFS root directory index scan encountered invalid blocks"
+                );
                 return Err(BAD.into());
             }
         }
@@ -991,10 +1118,84 @@ mod tests {
         data[6..8].copy_from_slice(&3u16.to_le_bytes());
         data[48..54].copy_from_slice(&[9, 9, 1, 2, 3, 4]);
         data[510..512].copy_from_slice(&[9, 9]);
-        assert!(fixup(&mut data.clone(), 512).is_err());
+        assert!(fixup(&mut data.clone()).is_err());
         data[1022..1024].copy_from_slice(&[9, 9]);
-        fixup(&mut data, 512).unwrap();
+        fixup(&mut data).unwrap();
         assert_eq!(&data[510..512], &[1, 2]);
         assert_eq!(&data[1022..1024], &[3, 4]);
+    }
+
+    #[test]
+    fn supports_4kn_sectors_with_512_byte_fixup_stride() {
+        let mut disk = pagefile_disk();
+        disk[11..13].copy_from_slice(&4096u16.to_le_bytes());
+        disk[13] = 1;
+        disk[48..56].copy_from_slice(&1u64.to_le_bytes());
+        disk[4096..5120].copy_from_slice(&record(&[data_attr(&[0x11, 8, 1, 0], 32768)]));
+        disk[4096 + 9 * 1024..4096 + 10 * 1024]
+            .copy_from_slice(&record(&[data_attr(&[0x11, 1, 20, 0x11, 1, 4, 0], 1024)]));
+        disk.resize(32 * 4096, 0);
+        disk[20 * 4096..21 * 4096].fill(3);
+        disk[24 * 4096..25 * 4096].fill(4);
+        let mut ntfs = Ntfs::new(std::io::Cursor::new(disk)).unwrap();
+        assert_eq!(ntfs.sector, 4096);
+        assert_eq!(ntfs.cluster, 4096);
+        let (size, extents) = ntfs.pagefile().unwrap();
+        assert_eq!(size, 1024);
+        assert_eq!(
+            &ntfs.read_runs(&extents, 4092, 8).unwrap()[..],
+            &[3, 3, 3, 3, 4, 4, 4, 4]
+        );
+    }
+
+    #[test]
+    fn decodes_large_cluster_sizes_and_rejects_invalid_values() {
+        assert_eq!(decode_cluster_size(512, 0x80), Some(64 * 1024));
+        assert_eq!(decode_cluster_size(512, 0xF8), Some(128 * 1024));
+        assert_eq!(decode_cluster_size(512, 0xF4), Some(2 * 1024 * 1024));
+        assert_eq!(decode_cluster_size(4096, 0xF8), Some(1024 * 1024));
+        for (sector, raw) in [(512, 0), (512, 3), (512, 0x81), (512, 0xF3), (4096, 0xF4)] {
+            assert_eq!(decode_cluster_size(sector, raw), None);
+        }
+    }
+
+    #[test]
+    fn absent_pagefile_ignores_unallocated_index_blocks_via_bitmap() {
+        let mut disk = indexed_pagefile_disk(&[5, 10], false);
+        let mut root = disk[4096 + 5 * 1024..4096 + 6 * 1024].to_vec();
+        fixup(&mut root).unwrap();
+        let bmp = attributes(&root)
+            .unwrap()
+            .into_iter()
+            .find(|a| a.kind == 0xb0)
+            .unwrap();
+        let at = (bmp.bytes.as_ptr() as usize - root.as_ptr() as usize)
+            + word(bmp.bytes, 20).unwrap() as usize;
+        disk[4096 + 5 * 1024 + at] = 0b10;
+        disk[140 * 512..141 * 512].fill(0);
+        disk[141 * 512 + 130] = b'x';
+        let mut ntfs = Ntfs::new(std::io::Cursor::new(disk)).unwrap();
+        assert_eq!(
+            ntfs.pagefile().unwrap_err(),
+            "pagefile.sys was not found on the selected drive"
+        );
+    }
+
+    #[test]
+    fn discovers_pagefile_when_mft_uses_attribute_list_extensions() {
+        let mut disk = pagefile_disk();
+        let first = data_attr(&[0x11, 16, 8, 0], 32768);
+        let mut continuation = data_attr(&[0x11, 48, 24, 0], u64::MAX);
+        continuation[16..24].copy_from_slice(&16u64.to_le_bytes());
+        continuation[24..32].copy_from_slice(&63u64.to_le_bytes());
+        disk[4096..5120].copy_from_slice(&record(&[first, attribute_list(&[(0, 0), (16, 6)])]));
+        disk[4096 + 6 * 1024..4096 + 7 * 1024].copy_from_slice(&record(&[continuation]));
+        let mut ntfs = Ntfs::new(std::io::Cursor::new(disk)).unwrap();
+        let (size, extents) = ntfs.pagefile().unwrap();
+        assert_eq!(size, 1024);
+        assert_eq!(
+            &ntfs.read_runs(&extents, 508, 8).unwrap()[..],
+            &[1, 1, 1, 1, 2, 2, 2, 2]
+        );
     }
 }
