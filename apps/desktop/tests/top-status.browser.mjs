@@ -31,6 +31,7 @@ for (const [width, reduced] of [[1100, false], [860, false], [380, false], [1100
         import {WorkspaceFrame} from './src/app/components/WorkspaceFrame';
         import {updateReducedMotionPreference} from './src/shared/app-motion';
         import './src/styles.css';
+        import './src/styles/app-shell.css';
 
         await i18next.use(initReactI18next).init({lng: 'zh-CN', resources: {
           'zh-CN': {translation: zh.translation}, 'en-US': {translation: en.translation},
@@ -126,6 +127,9 @@ for (const [width, reduced] of [[1100, false], [860, false], [380, false], [1100
           await wait(() => !button.querySelector('.status-main.network-status'));
           const initialText = button.textContent;
           checkBounds(button);
+          check(getComputedStyle(button.querySelector('.status-motion-outline')).backgroundColor === getComputedStyle(personnel()).borderTopColor, 'expanded status keeps a visible border outline');
+          check(getComputedStyle(button.querySelector('.status-motion-surface')).boxShadow !== 'none'
+            && getComputedStyle(button.querySelector('.status-motion-surface')).boxShadow === getComputedStyle(personnel()).boxShadow, 'expanded status and personnel share the floating shadow');
           check(!motion().length, 'initial rendering does not animate');
           const expandedRect = button.getBoundingClientRect();
           const personnelRect = personnel().getBoundingClientRect();
@@ -137,6 +141,7 @@ for (const [width, reduced] of [[1100, false], [860, false], [380, false], [1100
             for (const animation of animations) { animation.pause(); animation.currentTime = 0; }
             const surface = button.querySelector('.status-motion-surface');
             check(surface, 'the background animates separately from the text');
+            check(getComputedStyle(surface).filter.includes('drop-shadow'), 'animating status surface keeps a valid drop-shadow filter');
             const start = paintedBounds(surface);
             check(Math.abs(start.width - expandedRect.width) < 1 && Math.abs(start.right - expandedRect.right) < 1, 'collapse starts at the visible expanded shape');
             check(Math.abs(personnel().getBoundingClientRect().left - personnelRect.left) < 1, 'the personnel button does not jump when collapse starts');
@@ -200,6 +205,8 @@ for (const [width, reduced] of [[1100, false], [860, false], [380, false], [1100
             document.documentElement.dataset.theme = theme;
             await finishMotion();
             check(getComputedStyle(button.querySelector('.status-motion-fill') ?? button).backgroundColor === getComputedStyle(personnel()).backgroundColor, 'both buttons share theme surfaces');
+            check(getComputedStyle(button.querySelector('.status-motion-surface')).boxShadow !== 'none'
+              && getComputedStyle(button.querySelector('.status-motion-surface')).boxShadow === getComputedStyle(personnel()).boxShadow, 'both buttons share the floating shadow across themes');
           }
           click(button);
           check(button.textContent === initialText && button.getAttribute('aria-expanded') === 'true', 'one click restores all status details');

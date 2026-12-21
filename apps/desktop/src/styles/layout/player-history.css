@@ -11,7 +11,7 @@
   border-radius: 50%;
   color: var(--text-secondary);
   background: var(--surface);
-  box-shadow: var(--control-shadow);
+  box-shadow: var(--shadow-floating);
   cursor: pointer;
   transition: color 120ms ease-out, background-color 120ms ease-out, border-color 120ms ease-out;
 }

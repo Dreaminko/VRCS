@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import {
   createAnkiOptions,
+  createRecognitionSourceOptions,
   recognitionSourceValue,
   selectRecognitionSource,
 } from "../src/settings/settings-derived.ts";
@@ -261,4 +262,79 @@ test("Anki options retain current values and prevent duplicate field mapping", (
   assert.deepEqual(options.models.map((option) => option.value), ["Basic", "Japanese"]);
   assert.deepEqual(options.frontFields.map((option) => option.value), ["Front", "Reading"]);
   assert.deepEqual(options.backFields.map((option) => option.value), ["Back", "Reading"]);
+});
+
+test("createRecognitionSourceOptions aligns profile display and unavailable fallback", () => {
+  const labels = {
+    managedQwen: "Local Qwen ASR",
+    qwenUnavailable: "Qwen unavailable",
+    selectApiProfile: "Select an API profile",
+    unavailable: "Unavailable",
+  };
+  const customProfile: ApiProfileView = {
+    ...profile("custom-asr", "openai", ["speech_to_text"]),
+    name: "Work OpenAI",
+    provider_display_name: "OpenAI",
+  };
+  const presetProfile: ApiProfileView = {
+    ...profile("preset-groq", "groq", ["speech_to_text"]),
+    name: "  groq  ",
+    provider_display_name: "Groq",
+  };
+  const translationOnly: ApiProfileView = {
+    ...profile("tx-only", "deepl", ["text_translation"]),
+    name: "DeepL Translate",
+    provider_display_name: "DeepL",
+  };
+  const allProfiles = [customProfile, presetProfile, translationOnly];
+
+  const supported = createRecognitionSourceOptions({
+    asr: { ...settings.asr, backend: "qwen_local_managed", active_profile_id: null },
+    apiProfiles: allProfiles,
+    qwenSupported: true,
+    labels,
+  });
+  assert.deepEqual(supported, [
+    { value: "managed_qwen", label: "Local Qwen ASR", disabled: false, description: undefined },
+    { value: "custom-asr", label: "Work OpenAI", description: "OpenAI" },
+    { value: "preset-groq", label: "  groq  ", description: undefined },
+  ]);
+
+  const unsupported = createRecognitionSourceOptions({
+    asr: { ...settings.asr, backend: "openai_realtime", active_profile_id: null },
+    apiProfiles: allProfiles,
+    qwenSupported: false,
+    labels,
+  });
+  assert.deepEqual(unsupported[0], { value: "", label: "Select an API profile" });
+  assert.deepEqual(unsupported[1], {
+    value: "managed_qwen",
+    label: "Local Qwen ASR",
+    disabled: true,
+    description: "Qwen unavailable",
+  });
+
+  const missingProfile = createRecognitionSourceOptions({
+    asr: { ...settings.asr, backend: "openai_realtime", active_profile_id: "deleted-id" },
+    apiProfiles: allProfiles,
+    qwenSupported: true,
+    labels,
+  });
+  assert.deepEqual(missingProfile.at(-1), {
+    value: "deleted-id",
+    label: "deleted-id",
+    description: "Unavailable",
+  });
+
+  const ineligibleProfile = createRecognitionSourceOptions({
+    asr: { ...settings.asr, backend: "openai_realtime", active_profile_id: "tx-only" },
+    apiProfiles: allProfiles,
+    qwenSupported: true,
+    labels,
+  });
+  assert.deepEqual(ineligibleProfile.at(-1), {
+    value: "tx-only",
+    label: "DeepL Translate",
+    description: "Unavailable",
+  });
 });

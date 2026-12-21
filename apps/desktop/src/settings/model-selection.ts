@@ -1,6 +1,7 @@
 import { profileSupportsCapability } from "../providers/provider-catalog.ts";
 import { liveTranslationServiceName } from "../providers/recognition-services.ts";
 import type { ApiCapability, ApiProfileView } from "../providers/types";
+import type { DropdownOption } from "../shared/ui/DropdownField";
 import {
   PLAMO_LOCAL_MODEL_ID,
   PLAMO_TRANSLATION_LANGUAGE_CODES,
@@ -75,6 +76,26 @@ export function translationPromptBackend(
   return routes.some((route) => (route.backend ?? "api") !== "plamo_local")
     ? "api"
     : "plamo_local";
+}
+
+export function profileProviderDescription(
+  profile: Pick<ApiProfileView, "name" | "provider_display_name">,
+): string | undefined {
+  const providerLabel = profile.provider_display_name.trim();
+  if (!providerLabel) return undefined;
+  return profile.name.trim().toLocaleLowerCase() === providerLabel.toLocaleLowerCase()
+    ? undefined
+    : providerLabel;
+}
+
+export function profileDropdownOption(
+  profile: Pick<ApiProfileView, "id" | "name" | "provider_display_name">,
+): DropdownOption {
+  return {
+    value: profile.id,
+    label: profile.name,
+    description: profileProviderDescription(profile),
+  };
 }
 
 export function learningModelSelection(settings: Settings | null | undefined): LearningAiSettings {

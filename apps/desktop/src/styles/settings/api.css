@@ -384,7 +384,10 @@
 .api-profile-capability-row.required .api-profile-capability-switch:disabled { opacity: 0.78; cursor: default; }
 .api-compatible-url-field { grid-column: 1 / -1; }
 .api-lan-pairing-field { display: grid; grid-column: 1 / -1; gap: 8px; }
-.api-profile-mono-input { font: 13px var(--font-mono); }
+.cloud-text-field input.api-profile-mono-input:not(:placeholder-shown) {
+  font-family: var(--font-mono-faces), var(--font-ui-active);
+  font-variant-numeric: tabular-nums;
+}
 .api-section .spin,
 .api-profile-editor .spin { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 .api-lan-server-option {
@@ -444,10 +447,15 @@
   padding: 0 10px;
   font-size: var(--settings-text-micro);
 }
-.api-lan-pin-input {
-  font: 600 16px/1.2 var(--font-mono);
-  letter-spacing: 0.22em;
+.external-api-token-input input.api-lan-pin-input {
   font-variant-numeric: tabular-nums;
+}
+.external-api-token-input input.api-lan-pin-input:not(:placeholder-shown) {
+  font-family: var(--font-mono-faces), var(--font-ui-active);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.22em;
 }
 .api-profile-local-field { align-self: start; }
 .api-profile-local-control {

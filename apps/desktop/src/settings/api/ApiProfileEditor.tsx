@@ -16,6 +16,7 @@ import {
   providerCapabilities,
   providerDefinition,
 } from "../../providers/provider-catalog";
+import { ProviderIconBadge } from "../../providers/ProviderIconBadge";
 import type {
   ApiAuthMode,
   ApiCapability,
@@ -107,7 +108,10 @@ export function ApiProfileEditor({
     cloud_provider: t("settings.apiManagement.providerCategories.cloudProvider"),
     local_service: t("settings.apiManagement.providerCategories.localService"),
     custom_protocol: t("settings.apiManagement.providerCategories.customProtocol"),
-  });
+  }).map((option) => ({
+    ...option,
+    icon: <ProviderIconBadge provider={option.value} label={option.label} />,
+  }));
   const showAdvancedHttp = definition?.category === "custom_protocol";
   const applyPairingCode = () => {
     const parsed = parseVrcsLanPairingCode(pairingInput);
@@ -384,6 +388,8 @@ export function ApiProfileEditor({
                         className="api-lan-pin-input"
                         type="text"
                         inputMode="numeric"
+                        autoComplete="off"
+                        spellCheck={false}
                         maxLength={7}
                         value={pinInput}
                         disabled={saving || pinBusy}
@@ -426,6 +432,8 @@ export function ApiProfileEditor({
               <div className="external-api-token-input">
                 <input
                   value={pairingInput}
+                  autoComplete="off"
+                  spellCheck={false}
                   disabled={saving}
                   placeholder="vrcs-lan://192.168.1.10:8769?fp=...#token=..."
                   aria-label={t("settings.apiManagement.lanManualPairingLabel")}
@@ -461,6 +469,7 @@ export function ApiProfileEditor({
             <label className="field cloud-text-field api-compatible-url-field" data-profile-field="base_url">
               <span>{t("settings.apiManagement.baseUrl")}</span>
               <input
+                className={draft.provider === "vrcs_lan" ? "api-profile-mono-input" : undefined}
                 type="url"
                 value={draft.base_url}
                 aria-invalid={Boolean(errors.base_url) || errorField === "base_url"}

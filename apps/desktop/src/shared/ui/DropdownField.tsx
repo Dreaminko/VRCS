@@ -11,6 +11,7 @@ export interface DropdownOption {
   label: string;
   labelStyle?: CSSProperties;
   description?: string;
+  icon?: ReactNode;
   searchText?: string;
   group?: string;
   disabled?: boolean;
@@ -64,6 +65,7 @@ export function DropdownField({ label, value, options, disabled = false, compact
   const matched = options.find((option) => option.value === value);
   // With a placeholder, an unmatched value shows placeholder text instead of the first option.
   const selected = placeholder ? matched : matched ?? options[0];
+  const triggerIcon = icon ?? selected?.icon;
   const shouldRenderMenu = menuMounted && (!floating || floatingPosition !== null);
   const normalizedOptions = useMemo(
     () => (searchable && menuMounted ? normalizeDropdownOptions(options) : EMPTY_NORMALIZED_OPTIONS),
@@ -303,9 +305,12 @@ export function DropdownField({ label, value, options, disabled = false, compact
               disabled={option.disabled}
               onClick={() => choose(option.value)}
             >
-              <span className="dropdown-option-copy">
-                <span style={option.labelStyle}>{option.label}</span>
-                {option.description && <small>{option.description}</small>}
+              <span className="dropdown-option-main">
+                {option.icon && <span className="dropdown-option-icon" aria-hidden="true">{option.icon}</span>}
+                <span className="dropdown-option-copy">
+                  <span style={option.labelStyle}>{option.label}</span>
+                  {option.description && <small>{option.description}</small>}
+                </span>
               </span>
               {current && <Check size={15} />}
             </button>
@@ -419,8 +424,8 @@ export function DropdownField({ label, value, options, disabled = false, compact
           }
         }}
       >
-        {iconOnly ? (icon && <span className="dropdown-icon">{icon}</span>) : <>
-          {icon && <span className="dropdown-icon">{icon}</span>}
+        {iconOnly ? (triggerIcon && <span className="dropdown-icon" aria-hidden="true">{triggerIcon}</span>) : <>
+          {triggerIcon && <span className="dropdown-icon" aria-hidden="true">{triggerIcon}</span>}
           <span className="dropdown-value" style={selected?.labelStyle}>{selected?.label ?? placeholder ?? value}</span>
           <ChevronDown className="dropdown-chevron" size={16} />
         </>}

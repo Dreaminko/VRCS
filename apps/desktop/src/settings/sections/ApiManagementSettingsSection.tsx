@@ -714,6 +714,8 @@ export function ApiManagementSettingsSection({
                       className="api-lan-pin-input"
                       type="text"
                       inputMode="numeric"
+                      autoComplete="off"
+                      spellCheck={false}
                       maxLength={7}
                       value={pinInput}
                       disabled={locked || pinBusy}

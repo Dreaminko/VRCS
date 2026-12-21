@@ -8,6 +8,7 @@ import type { SettingsDraftController } from "../../settings/hooks/useSettingsDr
 import { ManagedQwenSettings } from "../../settings/recognition/ManagedQwenSettings";
 import { ModelManagerPanel } from "../../settings/recognition/ModelManagerPanel";
 import { Select } from "../../settings/SettingsControls";
+import { ProviderIconBadge } from "../../providers/ProviderIconBadge";
 import type { useApiProfiles } from "../../settings/useApiProfiles";
 import type {
   ApiProfileView,
@@ -102,6 +103,7 @@ export function RecognitionStep({
                 options={recognitionProfiles.map((profile) => ({
                   value: profile.id,
                   label: `${profile.name} · ${!profile.capabilities.requires_api_key || profile.credential.configured ? t("settings.apiManagement.configured") : t("settings.apiManagement.notConfigured")}`,
+                  icon: <ProviderIconBadge provider={profile.provider} label={profile.provider_display_name || profile.name} />,
                 }))}
                 disabled={operationBusy}
                 onChange={onSelectProfile}

@@ -9,7 +9,9 @@
   --font-ui-zh-hant: var(--font-ui-zh-hant-default);
   --font-ui-ja: var(--font-ui-ja-default);
   --font-ui-ko: var(--font-ui-ko-default);
-  --font-mono: "Cascadia Mono", "Consolas", monospace;
+  --font-ui-active: var(--font-ui);
+  --font-mono-faces: "Cascadia Mono", "Consolas", "SFMono-Regular", "Menlo", "DejaVu Sans Mono", "Liberation Mono";
+  --font-mono: var(--font-mono-faces), monospace;
   font-family: var(--font-ui);
   color-scheme: light;
   color: var(--text);
@@ -52,7 +54,8 @@
   --control-focus-shadow: 0 0 0 3px rgba(116, 214, 255, 0.14), var(--control-shadow);
   --shadow-subtle: 0 1px 3px rgba(0, 0, 0, 0.055);
   --shadow-surface: 0 10px 36px rgba(0, 0, 0, 0.04);
-  --shadow-floating: 0 8px 24px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.055);
+  --shadow-floating-ambient: 0 8px 24px rgba(0, 0, 0, 0.08);
+  --shadow-floating: var(--shadow-floating-ambient), var(--shadow-subtle);
   --shadow-tooltip: 0 12px 32px rgba(29, 40, 52, 0.11), 0 1px 3px rgba(29, 40, 52, 0.07);
   --shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.2);
   --scrim: rgba(21, 31, 42, 0.30);
@@ -148,7 +151,8 @@
   --control-focus-shadow: 0 0 0 3px rgba(63, 185, 236, 0.24), var(--control-shadow);
   --shadow-subtle: 0 1px 3px rgba(0, 0, 0, 0.24);
   --shadow-surface: 0 10px 36px rgba(0, 0, 0, 0.28);
-  --shadow-floating: 0 12px 32px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.24);
+  --shadow-floating-ambient: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --shadow-floating: var(--shadow-floating-ambient), var(--shadow-subtle);
   --shadow-tooltip: 0 12px 32px rgba(0, 0, 0, 0.44), 0 1px 3px rgba(0, 0, 0, 0.26);
   --shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.42);
   --scrim: rgba(0, 0, 0, 0.56);
@@ -170,6 +174,7 @@
 :lang(zh-CN),
 :lang(zh-SG),
 :lang(zh-Hans) {
+  --font-ui-active: var(--font-ui-zh-hans);
   font-family: var(--font-ui-zh-hans);
 }
 
@@ -178,14 +183,17 @@
 :lang(zh-HK),
 :lang(zh-MO),
 :lang(yue-Hant) {
+  --font-ui-active: var(--font-ui-zh-hant);
   font-family: var(--font-ui-zh-hant);
 }
 
 :lang(ja) {
+  --font-ui-active: var(--font-ui-ja);
   font-family: var(--font-ui-ja);
 }
 
 :lang(ko) {
+  --font-ui-active: var(--font-ui-ko);
   font-family: var(--font-ui-ko);
 }
 

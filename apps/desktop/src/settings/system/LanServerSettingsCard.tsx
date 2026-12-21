@@ -469,6 +469,7 @@ export function LanServerSettingsCard({
                 <input
                   key={effective.host}
                   defaultValue={effective.host}
+                  spellCheck={false}
                   onBlur={(event) => {
                     const host = event.currentTarget.value.trim();
                     if (host && host !== effective.host) onChange({ host });
@@ -603,6 +604,8 @@ export function LanServerSettingsCard({
               <input
                 type="password"
                 value={tokenInput}
+                autoComplete="off"
+                spellCheck={false}
                 placeholder={t("settings.system.lanServer.tokenInput")}
                 aria-label={t("settings.system.lanServer.tokenInput")}
                 disabled={tokenBusy || tokenStatus?.environment_override}

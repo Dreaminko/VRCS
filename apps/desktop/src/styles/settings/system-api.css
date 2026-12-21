@@ -37,8 +37,25 @@
   color: var(--text);
   background: var(--surface);
   box-shadow: var(--control-shadow);
-  font: 13px var(--font-mono);
+  font: inherit;
+  font-size: var(--settings-text-label);
+  line-height: var(--settings-leading-label);
   transition: border-color 140ms ease-out, box-shadow 140ms ease-out;
+}
+.external-api-address-grid input:not(:placeholder-shown),
+.external-api-token-input input:not(:placeholder-shown) {
+  font-family: var(--font-mono-faces), var(--font-ui-active);
+  font-variant-numeric: tabular-nums;
+}
+.external-api-address-grid input::placeholder,
+.external-api-token-input input::placeholder {
+  color: var(--text-quiet);
+  font-family: inherit;
+  font-size: var(--settings-text-label);
+  font-weight: 400;
+  line-height: var(--settings-leading-label);
+  letter-spacing: normal;
+  opacity: 1;
 }
 .external-api-address-grid input { padding: 0 12px; }
 .external-api-address-grid input:focus,

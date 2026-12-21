@@ -3,6 +3,7 @@ import { Cloud, Cpu, Pencil, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { profileSupportsCapability } from "../../providers/provider-catalog";
+import { LocalModelIconBadge, ProviderIconBadge } from "../../providers/ProviderIconBadge";
 import type { ApiCapability, ApiProfileView } from "../../providers/types";
 import { DropdownField, EditableDropdownField } from "../../shared/ui/DropdownField";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
@@ -24,7 +25,7 @@ import {
   useLocalLlamaModels,
   type CustomLocalModelView,
 } from "../local-llama-api";
-import { defaultBindingNeedsModel, resolveModelSelection } from "../model-selection";
+import { defaultBindingNeedsModel, profileDropdownOption, resolveModelSelection } from "../model-selection";
 import { ReasoningControlField } from "../ReasoningControlField";
 import type { ModelBinding, ModelSelection, TranslationTargetSettings } from "../types";
 import { visionModels } from "../vision-settings";
@@ -339,6 +340,7 @@ export function ModelBindingEditor({
           value: PLAMO_LOCAL_OPTION_VALUE,
           label: "PLaMo 3 Translate 0.8B",
           description: "PLaMo · CPU",
+          icon: <LocalModelIconBadge name="PLaMo 3 Translate 0.8B" protocol="plamo_pfml3" />,
           disabled: !core?.inference.local_translation.supported,
         },
         ...eligibleLocal.map((item) => ({
@@ -349,12 +351,20 @@ export function ModelBindingEditor({
             "llama.cpp",
             item.status === "missing" ? t("settings.localLlama.missingBadge") : null,
           ].filter(Boolean).join(" · "),
+          icon: (
+            <LocalModelIconBadge
+              name={item.name}
+              architecture={item.metadata.architecture}
+              protocol={item.effective_translation_protocol ?? item.metadata.detected_translation_protocol}
+            />
+          ),
         })),
         ...(!plamoLocal && value.model && !eligibleLocal.some((item) => item.id === value.model)
           ? [{
               value: value.model,
               label: value.model,
               description: t("settings.modelAssignments.unavailable"),
+              icon: <LocalModelIconBadge name={value.model} />,
             }]
           : []),
       ]
@@ -368,12 +378,20 @@ export function ModelBindingEditor({
             item.metadata.quantization,
             item.status === "missing" ? t("settings.localLlama.missingBadge") : "llama.cpp",
           ].filter(Boolean).join(" · "),
+          icon: (
+            <LocalModelIconBadge
+              name={item.name}
+              architecture={item.metadata.architecture}
+              protocol={item.effective_translation_protocol ?? item.metadata.detected_translation_protocol}
+            />
+          ),
         })),
         ...(value.model && !eligibleLocal.some((item) => item.id === value.model)
           ? [{
               value: value.model,
               label: value.model,
               description: t("settings.modelAssignments.unavailable"),
+              icon: <LocalModelIconBadge name={value.model} />,
             }]
           : []),
       ];
@@ -445,24 +463,38 @@ export function ModelBindingEditor({
       </InlineAlert>
     )}
 
-    {!local && !hideBinding && <div className="field">
-      <span>{t("settings.translation.profile")}</span>
-      <DropdownField label={t("settings.translation.profile")} value={value.profile_id ?? ""}
-        floating floatingLayer={floatingLayer} searchable disabled={disabled}
-        options={[
-          { value: "", label: t("settings.modelAssignments.selectProfile") },
-          ...cloudProfiles.map((profile) => ({ value: profile.id, label: profile.name, description: profile.provider_display_name })),
-          ...(unavailable ? [{ value: value.profile_id!, label: modelBindingLabel(value, profiles, "", localModels),
-            description: t("settings.modelAssignments.unavailable") }] : []),
-        ]}
-        onChange={(profile_id) => {
-          const next = cloudProfiles.find((profile) => profile.id === profile_id);
-          onChange("target_language" in value && next
-            ? { ...switchTranslationProfile(value as TranslationTargetSettings, next), reasoning_control: null }
-            : { ...value, profile_id: profile_id || null, model: "",
-              ...("thinking_enabled" in value ? { reasoning_control: null } : {}) });
-        }} />
-    </div>}
+    {!local && !hideBinding && (() => {
+      const unavailableProfile = unavailable
+        ? profiles.find((item) => item.id === value.profile_id)
+        : undefined;
+      return <div className="field">
+        <span>{t("settings.translation.profile")}</span>
+        <DropdownField label={t("settings.translation.profile")} value={value.profile_id ?? ""}
+          floating floatingLayer={floatingLayer} searchable disabled={disabled}
+          options={[
+            { value: "", label: t("settings.modelAssignments.selectProfile") },
+            ...cloudProfiles.map((profile) => ({
+              ...profileDropdownOption(profile),
+              icon: <ProviderIconBadge provider={profile.provider} label={profile.provider_display_name || profile.name} />,
+            })),
+            ...(unavailable ? [{
+              value: value.profile_id!,
+              label: modelBindingLabel(value, profiles, "", localModels),
+              description: t("settings.modelAssignments.unavailable"),
+              icon: unavailableProfile
+                ? <ProviderIconBadge provider={unavailableProfile.provider} label={unavailableProfile.provider_display_name || unavailableProfile.name} />
+                : undefined,
+            }] : []),
+          ]}
+          onChange={(profile_id) => {
+            const next = cloudProfiles.find((profile) => profile.id === profile_id);
+            onChange("target_language" in value && next
+              ? { ...switchTranslationProfile(value as TranslationTargetSettings, next), reasoning_control: null }
+              : { ...value, profile_id: profile_id || null, model: "",
+                ...("thinking_enabled" in value ? { reasoning_control: null } : {}) });
+          }} />
+      </div>;
+    })()}
     {!local && !hideBinding && usesCloudModels && <div className="field">
       <span>{t("settings.translation.model")}</span>
       <div className="translation-model-input-row">

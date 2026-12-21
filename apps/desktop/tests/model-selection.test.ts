@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyModelDefaults, defaultBindingNeedsModel, learningModelSelection } from "../src/settings/model-selection.ts";
+import { applyModelDefaults, defaultBindingNeedsModel, learningModelSelection, profileProviderDescription } from "../src/settings/model-selection.ts";
 import type { ApiProfileView } from "../src/providers/types.ts";
 import type { Settings } from "../src/settings/types.ts";
 
@@ -156,5 +156,28 @@ test("defaultBindingNeedsModel buffers incomplete API profile switches across ca
   assert.equal(
     defaultBindingNeedsModel("image_understanding", { backend: "api", profile_id: "managed_llama_local", model: "qwen3-vl" }, profiles),
     false,
+  );
+});
+
+test("profileProviderDescription omits duplicate provider preset names", () => {
+  assert.equal(
+    profileProviderDescription({ name: "OpenAI", provider_display_name: "OpenAI" }),
+    undefined,
+  );
+  assert.equal(
+    profileProviderDescription({ name: "openai", provider_display_name: "OpenAI" }),
+    undefined,
+  );
+  assert.equal(
+    profileProviderDescription({ name: "  OpenAI  ", provider_display_name: " OpenAI " }),
+    undefined,
+  );
+  assert.equal(
+    profileProviderDescription({ name: "My Profile", provider_display_name: "   " }),
+    undefined,
+  );
+  assert.equal(
+    profileProviderDescription({ name: "Work Account", provider_display_name: " OpenAI " }),
+    "OpenAI",
   );
 });

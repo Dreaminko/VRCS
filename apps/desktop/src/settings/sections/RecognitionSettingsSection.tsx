@@ -6,9 +6,9 @@ import {
   currentRecognitionProfile,
   currentRecognitionService,
   liveTranslationServiceName,
-  recognitionProfiles,
   recognitionServicesForProfile,
 } from "../../providers/recognition-services";
+import { ProviderIconBadge } from "../../providers/ProviderIconBadge";
 import type {
   ApiProfileView,
   ProviderDefinition,
@@ -18,9 +18,9 @@ import { CloudProviderSettings } from "../recognition/CloudProviderSettings";
 import { ManagedQwenSettings } from "../recognition/ManagedQwenSettings";
 import { RecognitionLanguagesGroup } from "../recognition/RecognitionLanguageSelect";
 import { VadSettings } from "../recognition/VadSettings";
-import { recognitionSourceValue } from "../settings-derived";
+import { createRecognitionSourceOptions, recognitionSourceValue } from "../settings-derived";
 import type { RecognitionActions, RecognitionModels } from "../settings-types";
-import { Select } from "../SettingsControls";
+import { DropdownField } from "../../shared/ui/DropdownField";
 import { CapabilityNotice, usePlatformCapabilities } from "../../core-client/capabilities";
 
 const KNOWN_RUNTIME_STATUSES = new Set(["not_loaded", "loading", "ready", "error", "unknown"]);
@@ -49,23 +49,35 @@ export function RecognitionSettingsSection({
     ? t(`settings.recognition.runtimeStatus.${modelStatus}`)
     : modelStatus;
   const recognitionSource = recognitionSourceValue(draft.asr);
-  const sourceOptions = [
-    { value: MANAGED_QWEN_RECOGNITION_SOURCE, label: t("settings.recognition.managedQwenSource"),
-      disabled: !core?.inference.qwen_cpu.supported, description: !core?.inference.qwen_cpu.supported ? t("platform.qwen_unavailable") : undefined },
-    ...recognitionProfiles(apiProfiles)
-      .map((profile) => {
-        const providerLabel = profile.provider_display_name;
-        return {
-          value: profile.id,
-          label: profile.name.toLocaleLowerCase() === providerLabel.toLocaleLowerCase()
-            ? profile.name
-            : `${profile.name} · ${providerLabel}`,
-        };
-      }),
-  ];
-  if (!recognitionSource) {
-    sourceOptions.unshift({ value: "", label: t("settings.recognition.selectApiProfile") });
-  }
+  const sourceOptions = createRecognitionSourceOptions({
+    asr: draft.asr,
+    apiProfiles,
+    qwenSupported: Boolean(core?.inference.qwen_cpu.supported),
+    labels: {
+      managedQwen: t("settings.recognition.managedQwenSource"),
+      qwenUnavailable: t("platform.qwen_unavailable"),
+      selectApiProfile: t("settings.recognition.selectApiProfile"),
+      unavailable: t("settings.modelAssignments.unavailable"),
+    },
+  }).map((option) => {
+    if (option.value === MANAGED_QWEN_RECOGNITION_SOURCE) {
+      return {
+        ...option,
+        icon: <ProviderIconBadge provider="qwen_local" label={option.label} />,
+      };
+    }
+    const matchedProfile = apiProfiles.find((profile) => profile.id === option.value);
+    if (!matchedProfile) return option;
+    return {
+      ...option,
+      icon: (
+        <ProviderIconBadge
+          provider={matchedProfile.provider}
+          label={matchedProfile.provider_display_name || matchedProfile.name}
+        />
+      ),
+    };
+  });
   const selectedProfile = usesManagedQwen ? undefined : currentRecognitionProfile(draft.asr, apiProfiles);
   const services = usesManagedQwen ? [] : recognitionServicesForProfile(selectedProfile, providerDefinitions);
   const service = usesManagedQwen
@@ -96,14 +108,17 @@ export function RecognitionSettingsSection({
             <span><strong>{t("settings.recognition.source")}</strong></span>
           </div>
           <div className="recognition-config-fields">
-            <Select
-              label={t("settings.recognition.source")}
-              hideLabel
-              value={recognitionSource}
-              options={sourceOptions}
-              disabled={false}
-              onChange={(value) => { if (value) actions.updateRecognitionSource(value); }}
-            />
+            <div className="field">
+              <DropdownField
+                label={t("settings.recognition.source")}
+                value={recognitionSource}
+                floating
+                searchable
+                options={sourceOptions}
+                disabled={false}
+                onChange={(value) => { if (value) actions.updateRecognitionSource(value); }}
+              />
+            </div>
           </div>
         </div>
         {!usesManagedQwen && (

@@ -9,7 +9,12 @@ import type {
   QwenRuntimeStatus,
 } from "../providers/types";
 import type { Settings } from "./types";
+import type { DropdownOption } from "../shared/ui/DropdownField";
+import { profileDropdownOption } from "./model-selection.ts";
 import {
+  MANAGED_QWEN_RECOGNITION_SOURCE,
+  currentRecognitionProfile,
+  recognitionProfiles,
   recognitionSourceValue as dynamicRecognitionSourceValue,
   selectRecognitionProfile,
 } from "../providers/recognition-services.ts";
@@ -29,6 +34,49 @@ export function selectRecognitionSource(
   definitions: ProviderDefinition[],
 ): Settings["asr"] {
   return selectRecognitionProfile(asr, source, profiles, definitions);
+}
+
+export function createRecognitionSourceOptions({
+  asr,
+  apiProfiles,
+  qwenSupported,
+  labels,
+}: {
+  asr: Settings["asr"];
+  apiProfiles: ApiProfileView[];
+  qwenSupported: boolean;
+  labels: {
+    managedQwen: string;
+    qwenUnavailable: string;
+    selectApiProfile: string;
+    unavailable: string;
+  };
+}): DropdownOption[] {
+  const recognitionSource = recognitionSourceValue(asr);
+  const usesManagedQwen = asr.backend === "qwen_local_managed";
+  const eligibleProfiles = recognitionProfiles(apiProfiles);
+  const selectedProfile = usesManagedQwen ? undefined : currentRecognitionProfile(asr, apiProfiles);
+  const unavailable = !usesManagedQwen
+    && Boolean(recognitionSource)
+    && !eligibleProfiles.some((profile) => profile.id === recognitionSource);
+  const options: DropdownOption[] = [
+    {
+      value: MANAGED_QWEN_RECOGNITION_SOURCE,
+      label: labels.managedQwen,
+      disabled: !qwenSupported,
+      description: !qwenSupported ? labels.qwenUnavailable : undefined,
+    },
+    ...eligibleProfiles.map(profileDropdownOption),
+    ...(unavailable ? [{
+      value: recognitionSource,
+      label: selectedProfile?.name ?? recognitionSource,
+      description: labels.unavailable,
+    }] : []),
+  ];
+  if (!recognitionSource) {
+    options.unshift({ value: "", label: labels.selectApiProfile });
+  }
+  return options;
 }
 
 export function managedQwenReady(
