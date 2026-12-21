@@ -59,7 +59,20 @@ export function ModelManagerPanel({
     remove: () => Promise<void>;
   } | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [busyModels, setBusyModels] = useState<Set<string>>(() => new Set());
+  const busyModelsRef = useRef(new Set<string>());
   const returnFocusRef = useRef<HTMLButtonElement>(null);
+  const runModelAction = async (modelId: string, action: () => Promise<void>) => {
+    if (busyModelsRef.current.has(modelId)) return;
+    busyModelsRef.current.add(modelId);
+    setBusyModels(new Set(busyModelsRef.current));
+    try {
+      await action();
+    } finally {
+      busyModelsRef.current.delete(modelId);
+      setBusyModels(new Set(busyModelsRef.current));
+    }
+  };
   const requestRemoval = (name: string, remove: () => Promise<void>, button: HTMLButtonElement) => {
     returnFocusRef.current = button;
     setPendingRemoval({ name, remove });
@@ -118,6 +131,7 @@ export function ModelManagerPanel({
           />}
           {qwen.models.map((model) => {
             const busy = model.status === "downloading" || model.status === "verifying";
+            const actionBusy = busyModels.has(model.id);
             const selectedModel = model.id === qwen.selectedId;
             return <article className={`model-row model-status-${model.status}`} key={model.id}>
               <div className="model-row-body">
@@ -141,11 +155,11 @@ export function ModelManagerPanel({
                 )}
               </div>
               <div className="model-row-action">
-                {busy ? <button className="secondary-button" type="button" onClick={() => void qwen.onCancel(model)}>{t("common.cancel")}</button>
+                {busy ? <button className="secondary-button" type="button" disabled={disabled || actionBusy} onClick={() => void runModelAction(model.id, () => qwen.onCancel(model))}>{t("common.cancel")}</button>
                   : model.status === "installed" || model.status === "corrupt" ? (
                     <button className="model-delete-button" type="button" disabled={disabled || saveState === "saving"} aria-label={t("settings.recognition.deleteModel", { name: model.id })} onClick={(event) => requestRemoval(managedQwenModelLabel(model.id), () => qwen.onRemove(model), event.currentTarget)}><Trash2 size={16} />{t("common.delete")}</button>
                   )
-                    : <button className="model-download-button" type="button" onClick={() => void qwen.onDownload(model)}><Download size={16} />{t(model.status === "error" ? "common.retry" : "common.download")}</button>}
+                    : <button className="model-download-button" type="button" disabled={disabled || actionBusy} onClick={() => void runModelAction(model.id, () => qwen.onDownload(model))}><Download size={16} />{t(model.status === "error" ? "common.retry" : "common.download")}</button>}
               </div>
             </article>;
           })}

@@ -98,6 +98,7 @@ export function LanServerSettingsCard({
   const [generatedToken, setGeneratedToken] = useState("");
   const [tokenInput, setTokenInput] = useState("");
   const [portText, setPortText] = useState(String(effective.port));
+  const [hostError, setHostError] = useState("");
   const [portError, setPortError] = useState("");
   const [copyFeedback, setCopyFeedback] = useState("");
   const [copiedKey, setCopiedKey] = useState<"token" | "fingerprint" | "pairing" | "pin" | null>(null);
@@ -115,6 +116,10 @@ export function LanServerSettingsCard({
     const secs = clamped % 60;
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   };
+
+  useEffect(() => {
+    setHostError("");
+  }, [effective.host]);
 
   useEffect(() => {
     setPortText(String(effective.port));
@@ -470,9 +475,18 @@ export function LanServerSettingsCard({
                   key={effective.host}
                   defaultValue={effective.host}
                   spellCheck={false}
+                  aria-invalid={Boolean(hostError)}
+                  onChange={() => {
+                    if (hostError) setHostError("");
+                  }}
                   onBlur={(event) => {
                     const host = event.currentTarget.value.trim();
-                    if (host && host !== effective.host) onChange({ host });
+                    if (!host) {
+                      setHostError(t("settings.system.lanServer.invalidHost"));
+                      return;
+                    }
+                    setHostError("");
+                    if (host !== effective.host) onChange({ host });
                   }}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
@@ -481,6 +495,7 @@ export function LanServerSettingsCard({
                     }
                   }}
                 />
+                {hostError && <small className="error" role="alert">{hostError}</small>}
               </label>
               <label className="field">
                 <span>{t("settings.system.lanServer.port")}</span>

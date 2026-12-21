@@ -104,8 +104,13 @@ export function McpSettingsCard({
   const [tokenMessageError, setTokenMessageError] = useState(false);
   const [generatedToken, setGeneratedToken] = useState("");
   const [tokenInput, setTokenInput] = useState("");
+  const [hostError, setHostError] = useState("");
   const [portError, setPortError] = useState("");
   const [snippetFeedback, setSnippetFeedback] = useState("");
+
+  useEffect(() => {
+    setHostError("");
+  }, [effective.host]);
 
   useEffect(() => {
     let cancelled = false;
@@ -242,6 +247,18 @@ export function McpSettingsCard({
     }
   };
 
+  const copyGeneratedToken = async () => {
+    if (!generatedToken) return;
+    try {
+      await navigator.clipboard.writeText(generatedToken);
+      setTokenMessageError(false);
+      setTokenMessage(t("settings.system.mcp.tokenCopied"));
+    } catch {
+      setTokenMessageError(true);
+      setTokenMessage(t("settings.system.mcp.tokenCopyFailed"));
+    }
+  };
+
   const copySnippet = async (kind: "http" | "stdio") => {
     const snippets = buildClientSnippets(effective, generatedToken);
     try {
@@ -336,9 +353,18 @@ export function McpSettingsCard({
                 <input
                   key={effective.host}
                   defaultValue={effective.host}
+                  aria-invalid={Boolean(hostError)}
+                  onChange={() => {
+                    if (hostError) setHostError("");
+                  }}
                   onBlur={(event) => {
                     const host = event.currentTarget.value.trim();
-                    if (!host || host === effective.host) return;
+                    if (!host) {
+                      setHostError(t("settings.system.mcp.invalidHost"));
+                      return;
+                    }
+                    setHostError("");
+                    if (host === effective.host) return;
                     const loopback = isLoopbackAddress(host);
                     onChange({ host, require_token: loopback ? effective.require_token : true });
                   }}
@@ -352,6 +378,10 @@ export function McpSettingsCard({
                   min={1}
                   max={65535}
                   defaultValue={effective.port}
+                  aria-invalid={Boolean(portError)}
+                  onChange={() => {
+                    if (portError) setPortError("");
+                  }}
                   onBlur={(event) => {
                     const port = Number.parseInt(event.currentTarget.value, 10);
                     if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -368,7 +398,8 @@ export function McpSettingsCard({
                 />
               </label>
             </div>
-            {portError && <small className="error">{portError}</small>}
+            {hostError && <small className="error" role="alert">{hostError}</small>}
+            {portError && <small className="error" role="alert">{portError}</small>}
           </div>
           <PreferenceToggle
             title={t("settings.system.mcp.requireToken")}
@@ -423,7 +454,7 @@ export function McpSettingsCard({
             {generatedToken && (
               <div className="external-api-generated-token">
                 <code>{generatedToken}</code>
-                <button className="secondary-button" type="button" onClick={() => void navigator.clipboard.writeText(generatedToken)}>
+                <button className="secondary-button" type="button" onClick={() => void copyGeneratedToken()}>
                   <Copy size={14} aria-hidden="true" />
                   {t("settings.system.mcp.copyToken")}
                 </button>

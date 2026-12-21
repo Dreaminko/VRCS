@@ -78,8 +78,20 @@ export function ApiProfileEditor({
   const [pinRequestState, setPinRequestState] = useState<"idle" | "requesting" | "sent" | "unsupported">("idle");
   const [pinError, setPinError] = useState("");
   const [pinPairedNotice, setPinPairedNotice] = useState("");
+  const [timeoutText, setTimeoutText] = useState(() => (
+    Number.isFinite(draft.timeout_ms) ? String(draft.timeout_ms) : ""
+  ));
   const autoScannedLanRef = useRef(false);
   const pinRequestIdRef = useRef(0);
+  useEffect(() => {
+    if (Number.isFinite(draft.timeout_ms)) {
+      setTimeoutText((current) => (
+        current.trim() !== "" && Number(current) === draft.timeout_ms
+          ? current
+          : String(draft.timeout_ms)
+      ));
+    }
+  }, [draft.timeout_ms]);
   useEffect(() => {
     if (!errorField || saving) return;
     const field = [...(formRef.current?.querySelectorAll<HTMLElement>("[data-profile-field]") ?? [])]
@@ -518,10 +530,20 @@ export function ApiProfileEditor({
                 min={1000}
                 max={120000}
                 step={1000}
-                value={draft.timeout_ms}
+                value={timeoutText}
                 aria-invalid={Boolean(errors.timeout_ms) || errorField === "timeout_ms"}
                 disabled={saving}
-                onChange={(event) => onChange({ ...draft, timeout_ms: Number(event.target.value) })}
+                onChange={(event) => {
+                  const raw = event.target.value;
+                  setTimeoutText(raw);
+                  const trimmed = raw.trim();
+                  if (!trimmed) {
+                    onChange({ ...draft, timeout_ms: Number.NaN });
+                    return;
+                  }
+                  const parsed = Number(trimmed);
+                  onChange({ ...draft, timeout_ms: Number.isFinite(parsed) ? parsed : Number.NaN });
+                }}
               />
             </label>
           )}
@@ -650,6 +672,22 @@ function ConnectionField({
   onChange: (value: string | number | boolean) => void;
 }) {
   const { t } = useTranslation();
+  const isNumber = field.type === "number";
+  const [numericText, setNumericText] = useState(() => (
+    typeof value === "number"
+      ? (Number.isFinite(value) ? String(value) : "")
+      : String(value)
+  ));
+  useEffect(() => {
+    if (!isNumber) return;
+    if (typeof value === "number" && Number.isFinite(value)) {
+      setNumericText((current) => (
+        current.trim() !== "" && Number(current) === value ? current : String(value)
+      ));
+    } else if (typeof value === "string") {
+      setNumericText(value);
+    }
+  }, [isNumber, value]);
   const label = t(field.label_key ?? `settings.apiManagement.connectionFields.${field.id}`, { defaultValue: field.label ?? field.id });
   if (field.type === "select" || field.options?.length) {
     return (
@@ -691,8 +729,8 @@ function ConnectionField({
       <span>{label}</span>
       <input
         className={isFingerprint ? "api-profile-mono-input" : undefined}
-        type={field.type === "number" ? "number" : "text"}
-        value={String(value)}
+        type={isNumber ? "number" : "text"}
+        value={isNumber ? numericText : String(value)}
         aria-invalid={invalid}
         min={field.min}
         max={field.max}
@@ -701,7 +739,21 @@ function ConnectionField({
         disabled={disabled}
         spellCheck={false}
         placeholder={field.placeholder}
-        onChange={(event) => onChange(field.type === "number" ? Number(event.target.value) : event.target.value)}
+        onChange={(event) => {
+          if (isNumber) {
+            const raw = event.target.value;
+            setNumericText(raw);
+            const trimmed = raw.trim();
+            if (!trimmed) {
+              onChange("");
+              return;
+            }
+            const parsed = Number(trimmed);
+            onChange(Number.isFinite(parsed) ? parsed : raw);
+            return;
+          }
+          onChange(event.target.value);
+        }}
       />
     </label>
   );

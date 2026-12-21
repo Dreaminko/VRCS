@@ -8,6 +8,7 @@ import type { Settings } from "../types";
 import type { ApplySettings, SaveState, SettingOption } from "../settings-types";
 import type { ChatboxMessageFormat } from "../../chatbox/types";
 import { isValidChatboxCustomFormat } from "../../chatbox/chatbox";
+import { localizedError } from "../../shared/app-utils";
 import { playerAudioTrackEnabled } from "../../capture/vrchat-network";
 import { NumericStepperInput, PreferenceToggle, Select } from "../SettingsControls";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
@@ -108,15 +109,16 @@ export function ConnectionSettingsSection({
   };
 
   const test = async () => {
+    if (testing) return;
     setTesting(true);
     setMessage("");
     setTestFailed(false);
     try {
       await onTest();
       setMessage(t("settings.osc.testQueued"));
-    } catch {
+    } catch (reason) {
       setTestFailed(true);
-      setMessage(t("settings.osc.testFailed"));
+      setMessage(localizedError(reason, t, "settings.osc.testFailed"));
     } finally {
       setTesting(false);
     }
