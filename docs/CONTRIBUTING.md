@@ -22,7 +22,7 @@ By contributing, you agree that your contributions are licensed under the
 
 | Path | Responsibility |
 | --- | --- |
-| `core/` | Rust backend (`vrcs-core`): audio capture, VAD, local/cloud ASR, translation, OCR/VQA, SQLite history, dictionaries, AnkiConnect, OSC, MCP, and HTTP/WebSocket API. |
+| `core/` | Rust backend (`vrcs-core`): audio capture, VAD, local/cloud ASR, translation, OCR/VQA, SQLite history, dictionaries, AnkiConnect, OSC, MCP, LAN inference server, and HTTP/WebSocket API. |
 | `apps/desktop/` | React + TypeScript + Vite desktop frontend, localization files (`src/i18n/locales/`), and unit/browser tests (`tests/`). |
 | `apps/desktop/src-tauri/` | Tauri shell (`vrcs-desktop`), native desktop/VR integration, embedded Core lifecycle, and Linux/macOS `--network-helper` entry point. |
 | `crates/player-audio-scan/` | Rust crate for experimental VRChat network-capture key scanning and packet authentication. |
@@ -227,7 +227,7 @@ node scripts/build-macos-release.mjs --preview
 node scripts/build-macos-release.mjs
 ```
 
-- `build-macos-release.mjs` builds `VRCS.app`, verifies Mach-O `arm64` architecture, `Info.plist` usage descriptions / Bonjour `_oscjson._tcp`, and bundled notices, applies ad-hoc signing (`codesign --force --deep --sign - --entitlements packaging/macos/Entitlements.plist`), creates a compressed `.dmg` via `hdiutil`, mounts it read-only, and runs `--release-self-test`.
+- `build-macos-release.mjs` builds `VRCS.app`, verifies Mach-O `arm64` architecture, `Info.plist` usage descriptions / Bonjour `_oscjson._tcp` and `_vrcs-infer._tcp`, and bundled notices, applies ad-hoc signing (`codesign --force --deep --sign - --entitlements packaging/macos/Entitlements.plist`), creates a compressed `.dmg` via `hdiutil`, mounts it read-only, and runs `--release-self-test`.
 - Non-preview release builds also package `VRCS-<version>-macos-arm64.app.tar.gz` (and its `.sig` signature when updater signing keys are configured) alongside the `.dmg`, enabling signed in-app updates for `/Applications/VRCS.app` installs (preview, DMG, and read-only installs update manually).
 - Supported CLI flags: `--preview` (debug preview DMG), `--require-updater-signed` (requires `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_UPDATER_PUBLIC_KEY` to sign `.app.tar.gz`), `--skip-frontend-build` (reuses an existing `apps/desktop/dist/index.html`), `--skip-self-test` (skips running `--release-self-test` against the mounted DMG), and `--require-signed` (with `APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`, and `APPLE_API_ISSUER` to enable Developer ID Hardened Runtime signing and notarization in the future).
 - **First-launch self-authorization**: Drag `VRCS.app` to `/Applications` (never run directly from the DMG), then run `xattr -cr /Applications/VRCS.app` or use **System Settings → Privacy & Security → Open Anyway**. Upgrading an ad-hoc build may require re-approving Keychain and TCC privacy permissions once.

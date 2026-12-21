@@ -55,6 +55,10 @@
 
 - **Built-in MCP server**: Connect external AI clients over Streamable HTTP/SSE or `--mcp-stdio` to read room context, subtitles, and dictionary/translation tools, or apply permission-scoped settings updates.
 
+### LAN Inference Sharing
+
+- **Built-in LAN inference server**: Share local speech recognition (Qwen3 ASR), local translation (PLaMo), and custom local GGUF models with other VRCS devices on the same network over TLS-pinned HTTPS, with automatic mDNS device discovery, 6-digit PIN quick pairing, and real-time active request status.
+
 ### Experimental VRChat Network Capture
 
 - **Per-player independent tracks**: Recognize and translate each player separately, filter who to process (with optional view-priority), and display speaker names on desktop and in VR.
