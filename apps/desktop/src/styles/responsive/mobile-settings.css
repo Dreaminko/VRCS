@@ -51,6 +51,7 @@
   .api-profile-form-grid { grid-template-columns: 1fr; }
   .api-profile-key-field { grid-column: 1; }
   .api-compatible-url-field { grid-column: 1; }
+  .api-lan-pairing-field { grid-column: 1; }
   .api-profile-dialog-backdrop { --api-dialog-gutter: 12px; }
   .api-profile-dialog .api-profile-editor-heading { padding: 20px 60px 14px 16px; }
   .api-profile-dialog .api-profile-editor-content { padding: 0 16px 16px; }

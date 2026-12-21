@@ -26,7 +26,7 @@
   background: var(--surface);
 }
 .external-api-panel > .settings-toggle-row { min-height: var(--settings-row-min-height); padding: 8px var(--settings-card-padding); }
-.external-api-address-row { padding: var(--settings-card-padding); }
+.external-api-address-row { display: grid; gap: 12px; padding: var(--settings-card-padding); }
 .external-api-address-grid { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 12px; }
 .external-api-address-grid input,
 .external-api-token-input input {
@@ -68,6 +68,30 @@
 .external-api-delete-button:hover:not(:disabled) { border-color: var(--error-border); color: var(--error); background: var(--error-soft); }
 .external-api-feedback { margin: 0; color: var(--text-secondary); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
 .external-api-feedback.is-error { color: var(--error); }
+.lan-server-addresses { display: flex; flex-wrap: wrap; gap: 8px; }
+.lan-pair-pin-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--primary-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--primary-softer);
+}
+.lan-pair-pin-copy { display: grid; min-width: 0; flex: 1 1 200px; gap: 3px; }
+.lan-pair-pin-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.lan-pair-pin-meta strong { color: var(--text); font-size: var(--settings-text-label); font-weight: var(--settings-weight-heading); }
+.lan-pair-pin-meta small { color: var(--primary-ink); font-size: var(--settings-text-caption); font-variant-numeric: tabular-nums; }
+.lan-pair-pin-copy > small { color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
+.lan-pair-pin-code {
+  color: var(--primary-ink);
+  font: 700 22px/1.2 var(--font-mono);
+  letter-spacing: 0.16em;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+}
 .vrcx-title-link { display: inline-flex; align-items: center; gap: 5px; color: inherit; text-decoration: none; }
 .vrcx-title-link:hover { color: var(--primary-ink); text-decoration: underline; text-underline-offset: 3px; }
 .vrcx-title-link:focus-visible { border-radius: 3px; outline: 2px solid var(--primary); outline-offset: 3px; }

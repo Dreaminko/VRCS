@@ -1,9 +1,10 @@
-import { Copy, KeyRound, RefreshCw, Save, Server, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, Copy, Hash, KeyRound, Link2, RefreshCw, Save, Server, ShieldCheck, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { integrationsApi } from "../../integrations/api";
 import type {
+  LanPairingPinStatus,
   LanServerExportsSettings,
   LanServerRuntimeStatus,
   LanServerSettings,
@@ -11,6 +12,7 @@ import type {
 import type { CredentialStatus } from "../../shared/protocol/credentials";
 import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { API_CAPABILITY_ICONS } from "../api/ApiCapabilitySelector";
 import { PreferenceToggle } from "../SettingsControls";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import type { SaveState } from "../settings-types";
@@ -34,6 +36,12 @@ const EXPORT_KEYS: readonly (keyof LanServerExportsSettings)[] = [
   "translation_plamo",
   "llm_llama",
 ];
+
+const EXPORT_ICONS = {
+  asr_qwen: API_CAPABILITY_ICONS.speech_to_text,
+  translation_plamo: API_CAPABILITY_ICONS.text_translation,
+  llm_llama: API_CAPABILITY_ICONS.text_generation,
+} as const;
 
 function createRandomToken(): string {
   return Array.from({ length: 2 }, () => crypto.randomUUID().replaceAll("-", "")).join("");
@@ -84,8 +92,30 @@ export function LanServerSettingsCard({
   const [tokenMessageError, setTokenMessageError] = useState(false);
   const [generatedToken, setGeneratedToken] = useState("");
   const [tokenInput, setTokenInput] = useState("");
+  const [portText, setPortText] = useState(String(effective.port));
   const [portError, setPortError] = useState("");
   const [copyFeedback, setCopyFeedback] = useState("");
+  const [copiedKey, setCopiedKey] = useState<"token" | "fingerprint" | "pairing" | "pin" | null>(null);
+  const [pairPin, setPairPin] = useState<LanPairingPinStatus | null>(null);
+  const [pairPinBusy, setPairPinBusy] = useState(false);
+  const [pairPinError, setPairPinError] = useState("");
+  const copyTimerRef = useRef<number | null>(null);
+
+  const formatCountdown = (seconds: number): string => {
+    const clamped = Math.max(0, Math.floor(seconds));
+    const mins = Math.floor(clamped / 60);
+    const secs = clamped % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  };
+
+  useEffect(() => {
+    setPortText(String(effective.port));
+    setPortError("");
+  }, [effective.port]);
+
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+  }, []);
 
   const refreshStatus = () => {
     void integrationsApi.lanServerRuntimeStatus().then(
@@ -117,12 +147,45 @@ export function LanServerSettingsCard({
       },
       () => { if (!cancelled) setRuntimeStatusError(true); },
     );
+    void integrationsApi.lanServerPairPinStatus().then(
+      (status) => { if (!cancelled) setPairPin(status); },
+      () => { /* non-fatal */ },
+    );
     return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
-    if (saveState === "saved") refreshStatus();
+    if (saveState === "saved") {
+      refreshStatus();
+      void integrationsApi.lanServerPairPinStatus().then(
+        (status) => setPairPin(status),
+        () => { /* non-fatal */ },
+      );
+    }
   }, [saveState]);
+
+  useEffect(() => {
+    if (!pairPin?.active) return;
+    const tick = window.setInterval(() => {
+      setPairPin((current) => {
+        if (!current?.active) return current;
+        const next = current.expires_in_seconds - 1;
+        return next <= 0
+          ? { active: false, pin: null, expires_in_seconds: 0 }
+          : { ...current, expires_in_seconds: next };
+      });
+    }, 1000);
+    const poll = window.setInterval(() => {
+      void integrationsApi.lanServerPairPinStatus().then(
+        (status) => setPairPin(status),
+        () => { /* keep local state on transient failure */ },
+      );
+    }, 3000);
+    return () => {
+      window.clearInterval(tick);
+      window.clearInterval(poll);
+    };
+  }, [pairPin?.active]);
 
   const storeToken = async (token: string, reveal: boolean): Promise<boolean> => {
     if (!token.trim()) return false;
@@ -209,12 +272,64 @@ export function LanServerSettingsCard({
     }
   };
 
-  const copyText = async (value: string, labelKey: string) => {
+  const copyText = async (
+    value: string,
+    labelKey: string,
+    key: "token" | "fingerprint" | "pairing" | "pin",
+  ) => {
     try {
       await navigator.clipboard.writeText(value);
       setCopyFeedback(t(labelKey));
+      setCopiedKey(key);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedKey(null);
+        setCopyFeedback("");
+        copyTimerRef.current = null;
+      }, 2500);
     } catch {
       setCopyFeedback("");
+      setCopiedKey(null);
+    }
+  };
+
+  const commitPort = () => {
+    const port = Number(portText);
+    if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+      setPortError(t("settings.osc.invalidPort"));
+      return;
+    }
+    if (
+      port === serverPort
+      || (externalApiEnabled && port === externalApiPort)
+      || (mcpEnabled && port === mcpPort)
+    ) {
+      setPortError(t("settings.system.lanServer.portConflict"));
+      return;
+    }
+    setPortError("");
+    if (port !== effective.port) onChange({ port });
+  };
+
+  const generatePairPin = async () => {
+    setPairPinBusy(true);
+    setPairPinError("");
+    try {
+      setPairPin(await integrationsApi.createLanServerPairPin());
+    } catch {
+      setPairPinError(t("settings.system.lanServer.pinCreateFailed"));
+    } finally {
+      setPairPinBusy(false);
+    }
+  };
+
+  const cancelPairPin = async () => {
+    setPairPinBusy(true);
+    setPairPinError("");
+    try {
+      setPairPin(await integrationsApi.cancelLanServerPairPin());
+    } finally {
+      setPairPinBusy(false);
     }
   };
 
@@ -296,78 +411,99 @@ export function LanServerSettingsCard({
                     const host = event.currentTarget.value.trim();
                     if (host && host !== effective.host) onChange({ host });
                   }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      event.currentTarget.blur();
+                    }
+                  }}
                 />
               </label>
               <label className="field">
                 <span>{t("settings.system.lanServer.port")}</span>
                 <input
-                  key={effective.port}
-                  type="number"
-                  min={1}
-                  max={65535}
-                  defaultValue={effective.port}
-                  onBlur={(event) => {
-                    const port = Number.parseInt(event.currentTarget.value, 10);
-                    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-                      setPortError(t("settings.osc.invalidPort"));
-                      return;
+                  type="text"
+                  inputMode="numeric"
+                  value={portText}
+                  aria-invalid={Boolean(portError)}
+                  onChange={(event) => setPortText(event.target.value.replace(/\D/g, "").slice(0, 5))}
+                  onBlur={commitPort}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      event.currentTarget.blur();
                     }
-                    if (
-                      port === serverPort
-                      || (externalApiEnabled && port === externalApiPort)
-                      || (mcpEnabled && port === mcpPort)
-                    ) {
-                      setPortError(t("settings.system.lanServer.portConflict"));
-                      return;
-                    }
-                    setPortError("");
-                    if (port !== effective.port) onChange({ port });
                   }}
                 />
+                {portError && <small role="alert">{portError}</small>}
               </label>
             </div>
-            {portError && <small className="error">{portError}</small>}
-          </div>
-          <label className="field">
-            <span>{t("settings.system.lanServer.nodeName")}</span>
-            <input
-              key={effective.node_name}
-              maxLength={64}
-              defaultValue={effective.node_name}
-              placeholder="VRCS LAN Server"
-              onBlur={(event) => {
-                const node_name = event.currentTarget.value.trim();
-                if (node_name !== effective.node_name) onChange({ node_name });
-              }}
-            />
-          </label>
-          <div className="settings-toggle-list">
-            <PreferenceToggle
-              title={t("settings.system.lanServer.mdnsEnabled")}
-              description={t("settings.system.lanServer.mdnsEnabledDescription")}
-              checked={effective.mdns_enabled}
-              disabled={false}
-              onChange={(mdns_enabled) => onChange({ mdns_enabled })}
-            />
-            <PreferenceToggle
-              title={t("settings.system.lanServer.privateOnly")}
-              description={t("settings.system.lanServer.privateOnlyDescription")}
-              checked={effective.allow_private_networks_only}
-              disabled={false}
-              onChange={(allow_private_networks_only) => onChange({ allow_private_networks_only })}
-            />
-            {EXPORT_KEYS.map((key) => (
-              <PreferenceToggle
-                key={key}
-                title={t(`settings.system.lanServer.exports.${key}`)}
-                checked={effective.exports[key]}
-                disabled={false}
-                onChange={(value) => onChange({
-                  exports: { ...effective.exports, [key]: value },
-                })}
+            <label className="field cloud-text-field">
+              <span>{t("settings.system.lanServer.nodeName")}</span>
+              <input
+                key={effective.node_name}
+                maxLength={64}
+                defaultValue={effective.node_name}
+                placeholder="VRCS LAN Server"
+                onBlur={(event) => {
+                  const node_name = event.currentTarget.value.trim();
+                  if (node_name !== effective.node_name) onChange({ node_name });
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  }
+                }}
               />
-            ))}
+            </label>
           </div>
+          <PreferenceToggle
+            title={t("settings.system.lanServer.mdnsEnabled")}
+            description={t("settings.system.lanServer.mdnsEnabledDescription")}
+            checked={effective.mdns_enabled}
+            disabled={false}
+            onChange={(mdns_enabled) => onChange({ mdns_enabled })}
+          />
+          <PreferenceToggle
+            title={t("settings.system.lanServer.privateOnly")}
+            description={t("settings.system.lanServer.privateOnlyDescription")}
+            checked={effective.allow_private_networks_only}
+            disabled={false}
+            onChange={(allow_private_networks_only) => onChange({ allow_private_networks_only })}
+          />
+          <fieldset className="api-profile-capabilities">
+            <legend>{t("settings.system.lanServer.exportsTitle")}</legend>
+            <div className="api-profile-capability-list">
+              {EXPORT_KEYS.map((key) => {
+                const Icon = EXPORT_ICONS[key];
+                const label = t(`settings.system.lanServer.exports.${key}`);
+                const checked = effective.exports[key];
+                return (
+                  <div className="api-profile-capability-row" key={key}>
+                    <span className="api-profile-capability-icon" aria-hidden="true">
+                      <Icon size={17} />
+                    </span>
+                    <span className="api-profile-capability-copy">
+                      <strong>{label}</strong>
+                    </span>
+                    <button
+                      className="settings-switch-button api-profile-capability-switch"
+                      type="button"
+                      role="switch"
+                      aria-checked={checked}
+                      aria-label={label}
+                      onClick={() => onChange({
+                        exports: { ...effective.exports, [key]: !checked },
+                      })}
+                    >
+                      <span className="switch-track" aria-hidden="true"><span /></span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </fieldset>
           <div className="external-api-token-section">
             <div className="external-api-token-row">
               <span className="external-api-token-copy">
@@ -415,8 +551,8 @@ export function LanServerSettingsCard({
             {generatedToken && (
               <div className="external-api-generated-token">
                 <code>{generatedToken}</code>
-                <button className="secondary-button" type="button" onClick={() => void copyText(generatedToken, "settings.system.lanServer.copied")}>
-                  <Copy size={14} aria-hidden="true" />
+                <button className="secondary-button" type="button" onClick={() => void copyText(generatedToken, "settings.system.lanServer.copied", "token")}>
+                  {copiedKey === "token" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
                   {t("settings.system.lanServer.copyToken")}
                 </button>
               </div>
@@ -435,17 +571,20 @@ export function LanServerSettingsCard({
             <div className="external-api-token-section">
               <div className="external-api-token-row">
                 <span className="external-api-token-copy">
-                  <strong>{t("settings.system.lanServer.fingerprint")}</strong>
-                  <small><code>{fingerprint}</code></small>
+                  <span className="external-api-token-title">
+                    <ShieldCheck size={15} aria-hidden="true" />
+                    <strong>{t("settings.system.lanServer.fingerprint")}</strong>
+                  </span>
                 </span>
                 <div className="external-api-token-actions">
                   <button
                     className="secondary-button"
                     type="button"
-                    onClick={() => void copyText(fingerprint, "settings.system.lanServer.copied")}
+                    disabled={pairPinBusy || runtimeState !== "running"}
+                    onClick={() => void generatePairPin()}
                   >
-                    <Copy size={14} aria-hidden="true" />
-                    {t("settings.system.lanServer.copyFingerprint")}
+                    <Hash size={14} aria-hidden="true" />
+                    {t("settings.system.lanServer.generatePin")}
                   </button>
                   <button
                     className="secondary-button"
@@ -453,17 +592,70 @@ export function LanServerSettingsCard({
                     onClick={() => void copyText(
                       buildPairingCode(primaryLanIp, effective.port, fingerprint, effective.node_name, generatedToken || tokenInput.trim()),
                       "settings.system.lanServer.pairingCodeCopied",
+                      "pairing",
                     )}
                   >
-                    <Copy size={14} aria-hidden="true" />
+                    {copiedKey === "pairing" ? <Check size={14} aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}
                     {t("settings.system.lanServer.copyPairingCode")}
                   </button>
                 </div>
               </div>
+              {pairPinError && (
+                <InlineAlert tone="error" compact className="external-api-feedback is-error">
+                  {pairPinError}
+                </InlineAlert>
+              )}
+              {runtimeState === "running" && pairPin?.active && pairPin.pin && (
+                <div className="lan-pair-pin-box" role="status" aria-live="polite">
+                  <div className="lan-pair-pin-copy">
+                    <span className="lan-pair-pin-meta">
+                      <strong>{t("settings.system.lanServer.pinTitle")}</strong>
+                      <small>{t("settings.system.lanServer.pinExpires", { time: formatCountdown(pairPin.expires_in_seconds) })}</small>
+                    </span>
+                    <small>{t("settings.system.lanServer.pinHint")}</small>
+                  </div>
+                  <code className="lan-pair-pin-code">{`${pairPin.pin.slice(0, 3)} ${pairPin.pin.slice(3)}`}</code>
+                  <div className="external-api-token-actions">
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      onClick={() => void copyText(pairPin.pin!, "settings.system.lanServer.pinCopied", "pin")}
+                    >
+                      {copiedKey === "pin" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                      {t("settings.system.lanServer.copyPin")}
+                    </button>
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      disabled={pairPinBusy}
+                      aria-label={t("settings.system.lanServer.cancelPin")}
+                      onClick={() => void cancelPairPin()}
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div className="external-api-generated-token">
+                <code>{fingerprint}</code>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  onClick={() => void copyText(fingerprint, "settings.system.lanServer.copied", "fingerprint")}
+                >
+                  {copiedKey === "fingerprint" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                  {t("settings.system.lanServer.copyFingerprint")}
+                </button>
+              </div>
               {runtimeStatus?.lan_addresses && runtimeStatus.lan_addresses.length > 0 && (
-                <p className="external-api-feedback">
-                  {t("settings.system.lanServer.lanAddresses")}: <code>{runtimeStatus.lan_addresses.map((ip) => `https://${ip}:${effective.port}`).join(", ")}</code>
-                </p>
+                <div className="field">
+                  <span>{t("settings.system.lanServer.lanAddresses")}</span>
+                  <div className="lan-server-addresses">
+                    {runtimeStatus.lan_addresses.map((ip) => (
+                      <code className="osc-address-value" key={ip}>{`https://${ip}:${effective.port}`}</code>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
           )}

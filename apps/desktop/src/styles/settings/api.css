@@ -279,7 +279,8 @@
   .api-profile-dialog-backdrop,
   .api-profile-dialog,
   .api-profile-dialog-backdrop.closing,
-  .api-profile-dialog-backdrop.closing .api-profile-dialog { animation: none; }
+  .api-profile-dialog-backdrop.closing .api-profile-dialog,
+  .api-profile-editor .spin { animation: none; }
 }
 .api-profile-editor-heading { display: grid; gap: 4px; }
 .api-profile-editor-heading strong { color: var(--text); font-size: var(--settings-text-label); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-label); }
@@ -354,6 +355,44 @@
 .api-profile-capability-switch { margin: 0 2px; }
 .api-profile-capability-row.required .api-profile-capability-switch:disabled { opacity: 0.78; cursor: default; }
 .api-compatible-url-field { grid-column: 1 / -1; }
+.api-lan-pairing-field { display: grid; grid-column: 1 / -1; gap: 8px; }
+.api-profile-mono-input { font: 13px var(--font-mono); }
+.api-profile-editor .spin { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
+.api-lan-server-option {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease-out;
+}
+.api-lan-server-option:hover:not(:disabled) { background: var(--surface-elevated); }
+.api-lan-server-option.is-selected { background: var(--primary-softer); }
+.api-lan-server-option:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.api-lan-server-check { color: var(--primary-ink); }
+.api-lan-pin-panel {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--primary-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--primary-softer);
+}
+.api-lan-pin-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--primary-ink);
+  font-size: var(--settings-text-caption);
+  font-weight: var(--settings-weight-label);
+}
+.api-lan-pin-input {
+  font: 600 16px/1.2 var(--font-mono);
+  letter-spacing: 0.22em;
+  font-variant-numeric: tabular-nums;
+}
 .api-profile-local-field { align-self: start; }
 .api-profile-local-control {
   display: flex;

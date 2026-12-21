@@ -1,4 +1,4 @@
-import { Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Check, KeyRound, Plus, RefreshCw, Server, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -71,6 +71,11 @@ export function ApiProfileEditor({
   const [scanningLan, setScanningLan] = useState(false);
   const [discoveredLan, setDiscoveredLan] = useState<DiscoveredLanServer[]>([]);
   const [scanLanDone, setScanLanDone] = useState(false);
+  const [pinInput, setPinInput] = useState("");
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinError, setPinError] = useState("");
+  const [pinPairedNotice, setPinPairedNotice] = useState("");
+  const autoScannedLanRef = useRef(false);
   useEffect(() => {
     if (!errorField || saving) return;
     const field = [...(formRef.current?.querySelectorAll<HTMLElement>("[data-profile-field]") ?? [])]
@@ -101,6 +106,97 @@ export function ApiProfileEditor({
     custom_protocol: t("settings.apiManagement.providerCategories.customProtocol"),
   });
   const showAdvancedHttp = definition?.category === "custom_protocol";
+  const applyPairingCode = () => {
+    const parsed = parseVrcsLanPairingCode(pairingInput);
+    if (!parsed) {
+      setPairingError(t("settings.apiManagement.lanPairingInvalid"));
+      return;
+    }
+    setPairingError("");
+    onChange({
+      ...draft,
+      name: draft.name.trim() ? draft.name : (parsed.name ?? "VRCS LAN Server"),
+      base_url: parsed.base_url,
+      fields: { ...draft.fields, tls_cert_sha256: parsed.tls_cert_sha256 },
+      ...(parsed.api_key ? { api_key: parsed.api_key } : {}),
+    });
+    setPairingInput("");
+  };
+  const selectedFingerprint = String(draft.fields.tls_cert_sha256 ?? "").replace(/[:\s-]/g, "").toLowerCase();
+  const selectedDiscoveredServer = discoveredLan.find(
+    (server) => server.tls_cert_sha256.replace(/[:\s-]/g, "").toLowerCase() === selectedFingerprint,
+  ) ?? null;
+
+  const runLanScan = () => {
+    setScanningLan(true);
+    setScanLanDone(false);
+    setPairingError("");
+    void integrationsApi.discoverLanServers().then(
+      (servers) => {
+        setDiscoveredLan(servers);
+        setScanLanDone(true);
+      },
+      () => {
+        setDiscoveredLan([]);
+        setScanLanDone(true);
+      },
+    ).finally(() => setScanningLan(false));
+  };
+
+  useEffect(() => {
+    if (draft.provider !== "vrcs_lan") {
+      autoScannedLanRef.current = false;
+      setPinInput("");
+      setPinError("");
+      setPinPairedNotice("");
+      return;
+    }
+    if (!editing && !autoScannedLanRef.current) {
+      autoScannedLanRef.current = true;
+      runLanScan();
+    }
+  }, [draft.provider, editing]);
+
+  const pinDigits = pinInput.replace(/\D/g, "").slice(0, 6);
+  const pairWithPin = async () => {
+    if (!selectedDiscoveredServer || pinDigits.length !== 6) return;
+    setPinBusy(true);
+    setPinError("");
+    setPinPairedNotice("");
+    try {
+      const result = await integrationsApi.pairLanServerWithPin({
+        base_url: selectedDiscoveredServer.base_url,
+        tls_cert_sha256: selectedDiscoveredServer.tls_cert_sha256,
+        pin: pinDigits,
+      });
+      const resolvedName = draft.name.trim() ? draft.name : (result.node_name || selectedDiscoveredServer.name);
+      onChange({
+        ...draft,
+        name: resolvedName,
+        base_url: selectedDiscoveredServer.base_url,
+        fields: { ...draft.fields, tls_cert_sha256: selectedDiscoveredServer.tls_cert_sha256 },
+        api_key: result.token,
+      });
+      setPinInput("");
+      setPinPairedNotice(t("settings.apiManagement.lanPinPaired", { name: resolvedName }));
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code;
+      const key = code === "lan_pair.wrong_pin"
+        ? "wrong_pin"
+        : code === "lan_pair.not_active"
+          ? "not_active"
+          : code === "lan_pair.too_many_attempts"
+            ? "too_many_attempts"
+            : code === "lan_pair.invalid_pin"
+              ? "invalid_pin"
+              : code === "lan_pair.unreachable"
+                ? "unreachable"
+                : "failed";
+      setPinError(t(`settings.apiManagement.lanPinErrors.${key}`));
+    } finally {
+      setPinBusy(false);
+    }
+  };
 
   return (
     <form ref={formRef} className="api-profile-editor" onSubmit={(event) => { event.preventDefault(); if (canSave) onSave(); }}>
@@ -153,90 +249,136 @@ export function ApiProfileEditor({
           )}
 
           {draft.provider === "vrcs_lan" && (
-            <div className="api-profile-headers-field">
+            <div className="api-lan-pairing-field">
               <div className="api-profile-headers-heading">
                 <span>{t("settings.apiManagement.lanPairingTitle")}</span>
                 <button
-                  className="secondary-button"
+                  className="secondary-button api-add-header-button"
                   type="button"
                   disabled={saving || scanningLan}
-                  onClick={() => {
-                    setScanningLan(true);
-                    setScanLanDone(false);
-                    setPairingError("");
-                    void integrationsApi.discoverLanServers().then(
-                      (servers) => {
-                        setDiscoveredLan(servers);
-                        setScanLanDone(true);
-                      },
-                      () => {
-                        setDiscoveredLan([]);
-                        setScanLanDone(true);
-                      },
-                    ).finally(() => setScanningLan(false));
-                  }}
+                  onClick={runLanScan}
                 >
-                  <RefreshCw size={14} className={scanningLan ? "spinning" : undefined} aria-hidden="true" />
+                  <RefreshCw size={14} className={scanningLan ? "spin" : undefined} aria-hidden="true" />
                   {t("settings.apiManagement.lanScan")}
                 </button>
               </div>
+              {scanLanDone && discoveredLan.length === 0 && (
+                <p className="api-environment-note" role="status">{t("settings.apiManagement.lanScanEmpty")}</p>
+              )}
+              {discoveredLan.length > 0 && (
+                <div className="api-profile-capability-list">
+                  {discoveredLan.map((server) => {
+                    const selected = selectedFingerprint === server.tls_cert_sha256.replace(/[:\s-]/g, "").toLowerCase();
+                    return (
+                      <button
+                        key={server.tls_cert_sha256}
+                        type="button"
+                        className={`api-profile-capability-row api-lan-server-option${selected ? " is-selected" : ""}`}
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setPinError("");
+                          setPinPairedNotice("");
+                          setPinInput("");
+                          onChange({
+                            ...draft,
+                            name: draft.name.trim() ? draft.name : server.name,
+                            base_url: server.base_url,
+                            fields: { ...draft.fields, tls_cert_sha256: server.tls_cert_sha256 },
+                          });
+                        }}
+                      >
+                        <span className="api-profile-capability-icon" aria-hidden="true">
+                          <Server size={16} />
+                        </span>
+                        <span className="api-profile-capability-copy">
+                          <strong>{server.name}</strong>
+                          <small>{server.base_url}{server.caps.length > 0 ? ` · ${server.caps.join(", ")}` : ""}</small>
+                        </span>
+                        {selected && <Check size={15} className="api-lan-server-check" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {selectedDiscoveredServer && (
+                <div className="api-lan-pin-panel">
+                  <span className="api-lan-pin-label">
+                    <KeyRound size={14} aria-hidden="true" />
+                    <span>{t("settings.apiManagement.lanPinLabel", { name: selectedDiscoveredServer.name })}</span>
+                  </span>
+                  <div className="external-api-token-input">
+                    <input
+                      className="api-lan-pin-input"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={7}
+                      value={pinInput}
+                      disabled={saving || pinBusy}
+                      placeholder={t("settings.apiManagement.lanPinPlaceholder")}
+                      aria-label={t("settings.apiManagement.lanPinLabel", { name: selectedDiscoveredServer.name })}
+                      onChange={(event) => {
+                        setPinInput(event.target.value.replace(/\D/g, "").slice(0, 6));
+                        setPinError("");
+                        setPinPairedNotice("");
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          if (pinDigits.length === 6 && !pinBusy) void pairWithPin();
+                        }
+                      }}
+                    />
+                    <button
+                      className="primary-button"
+                      type="button"
+                      disabled={saving || pinBusy || pinDigits.length !== 6}
+                      onClick={() => void pairWithPin()}
+                    >
+                      {pinBusy && <RefreshCw size={14} className="spin" aria-hidden="true" />}
+                      {pinBusy ? t("settings.apiManagement.lanPinPairing") : t("settings.apiManagement.lanPinPair")}
+                    </button>
+                  </div>
+                  {pinError && (
+                    <InlineAlert tone="error" compact className="api-model-catalog-error">
+                      {pinError}
+                    </InlineAlert>
+                  )}
+                  {pinPairedNotice && (
+                    <p className="api-credential-message" role="status">{pinPairedNotice}</p>
+                  )}
+                </div>
+              )}
+              <small className="api-environment-note">{t("settings.apiManagement.lanManualPairingLabel")}</small>
               <div className="external-api-token-input">
                 <input
                   value={pairingInput}
                   disabled={saving}
                   placeholder="vrcs-lan://192.168.1.10:8769?fp=...#token=..."
-                  aria-label={t("settings.apiManagement.lanPairingTitle")}
+                  aria-label={t("settings.apiManagement.lanManualPairingLabel")}
                   onChange={(event) => {
                     setPairingInput(event.target.value);
                     setPairingError("");
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      if (pairingInput.trim()) applyPairingCode();
+                    }
                   }}
                 />
                 <button
                   className="secondary-button"
                   type="button"
                   disabled={saving || !pairingInput.trim()}
-                  onClick={() => {
-                    const parsed = parseVrcsLanPairingCode(pairingInput);
-                    if (!parsed) {
-                      setPairingError(t("settings.apiManagement.lanPairingInvalid"));
-                      return;
-                    }
-                    setPairingError("");
-                    onChange({
-                      ...draft,
-                      name: draft.name.trim() ? draft.name : (parsed.name ?? "VRCS LAN Server"),
-                      base_url: parsed.base_url,
-                      fields: { ...draft.fields, tls_cert_sha256: parsed.tls_cert_sha256 },
-                      ...(parsed.api_key ? { api_key: parsed.api_key } : {}),
-                    });
-                    setPairingInput("");
-                  }}
+                  onClick={applyPairingCode}
                 >
                   {t("settings.apiManagement.lanPairingApply")}
                 </button>
               </div>
-              {pairingError && <small className="error">{pairingError}</small>}
-              {scanLanDone && discoveredLan.length === 0 && (
-                <small>{t("settings.apiManagement.lanScanEmpty")}</small>
-              )}
-              {discoveredLan.length > 0 && (
-                <div className="api-profile-header-list">
-                  {discoveredLan.map((server) => (
-                    <button
-                      key={server.tls_cert_sha256}
-                      type="button"
-                      className="secondary-button"
-                      onClick={() => onChange({
-                        ...draft,
-                        name: draft.name.trim() ? draft.name : server.name,
-                        base_url: server.base_url,
-                        fields: { ...draft.fields, tls_cert_sha256: server.tls_cert_sha256 },
-                      })}
-                    >
-                      {server.name} ({server.base_url})
-                    </button>
-                  ))}
-                </div>
+              {pairingError && (
+                <InlineAlert tone="error" compact className="api-model-catalog-error">
+                  {pairingError}
+                </InlineAlert>
               )}
             </div>
           )}
@@ -460,10 +602,12 @@ function ConnectionField({
       </div>
     );
   }
+  const isFingerprint = field.id === "tls_cert_sha256";
   return (
-    <label className="field cloud-text-field" data-profile-field={field.id}>
+    <label className={`field cloud-text-field${isFingerprint ? " api-compatible-url-field" : ""}`} data-profile-field={field.id}>
       <span>{label}</span>
       <input
+        className={isFingerprint ? "api-profile-mono-input" : undefined}
         type={field.type === "number" ? "number" : "text"}
         value={String(value)}
         aria-invalid={invalid}

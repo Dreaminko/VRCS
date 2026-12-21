@@ -3,6 +3,8 @@ import type { CredentialStatus } from "../shared/protocol/credentials";
 import type {
   DiscoveredLanServer,
   ExternalApiRuntimeStatus,
+  LanPairClaimResult,
+  LanPairingPinStatus,
   LanServerRuntimeStatus,
   McpRuntimeStatus,
   VrcxRuntimeStatus,
@@ -39,7 +41,24 @@ export const integrationsApi = {
     "/api/lan-server/token",
     { method: "DELETE" },
   ),
+  lanServerPairPinStatus: () => request<LanPairingPinStatus>("/api/lan-server/pair-pin"),
+  createLanServerPairPin: () => request<LanPairingPinStatus>(
+    "/api/lan-server/pair-pin",
+    { method: "POST" },
+  ),
+  cancelLanServerPairPin: () => request<LanPairingPinStatus>(
+    "/api/lan-server/pair-pin",
+    { method: "DELETE" },
+  ),
   discoverLanServers: () => request<DiscoveredLanServer[]>("/api/lan-client/discover"),
+  pairLanServerWithPin: (input: {
+    base_url: string;
+    tls_cert_sha256: string;
+    pin: string;
+  }) => request<LanPairClaimResult>(
+    "/api/lan-client/pair",
+    { method: "POST", body: JSON.stringify(input) },
+  ),
   vrcxTokenStatus: () => request<CredentialStatus>("/api/vrcx/token"),
   vrcxRuntimeStatus: () => request<VrcxRuntimeStatus>("/api/vrcx/status"),
   saveVrcxToken: (token: string) => request<CredentialStatus>(

@@ -85,6 +85,18 @@ export interface DiscoveredLanServer {
   caps: string[];
 }
 
+export interface LanPairingPinStatus {
+  active: boolean;
+  pin: string | null;
+  expires_in_seconds: number;
+}
+
+export interface LanPairClaimResult {
+  token: string;
+  node_name: string;
+  api_version: number;
+}
+
 export interface VrcxSettings {
   enabled: boolean;
   port: number;

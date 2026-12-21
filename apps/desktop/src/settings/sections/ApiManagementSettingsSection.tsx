@@ -1,4 +1,4 @@
-import { Check, Cloud, FlaskConical, Pencil, Plus, RefreshCw, Square, Trash2 } from "lucide-react";
+import { Check, Cloud, FlaskConical, Pencil, Plus, RefreshCw, Server, Square, Trash2 } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -315,6 +315,8 @@ export function ApiManagementSettingsSection({
                   <span className="api-profile-icon">
                     {Logo ? (
                       <Logo size={18} aria-hidden="true" />
+                    ) : profile.provider === "vrcs_lan" ? (
+                      <Server size={16} aria-hidden="true" />
                     ) : (
                       <strong aria-hidden="true">{initial}</strong>
                     )}
