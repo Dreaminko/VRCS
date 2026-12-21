@@ -167,6 +167,8 @@ export function ApiManagementSettingsSection({
   const [removing, setRemoving] = useState(false);
   const [discoveredLan, setDiscoveredLan] = useState<DiscoveredLanServer[]>([]);
   const [scanningLan, setScanningLan] = useState(false);
+  const [scanLanDone, setScanLanDone] = useState(false);
+  const [scanLanError, setScanLanError] = useState("");
   const [localLanFingerprint, setLocalLanFingerprint] = useState("");
   const [pairingFp, setPairingFp] = useState<string | null>(null);
   const [pinInput, setPinInput] = useState("");
@@ -176,8 +178,18 @@ export function ApiManagementSettingsSection({
   const editorTriggerRef = useRef<HTMLButtonElement>(null);
   const removalTriggerRef = useRef<HTMLButtonElement>(null);
   const pinInputRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
   const scanRequestIdRef = useRef(0);
   const pinRequestIdRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      scanRequestIdRef.current += 1;
+      pinRequestIdRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     if (pairingFp) {
@@ -202,15 +214,18 @@ export function ApiManagementSettingsSection({
   const scanLanServers = async () => {
     const requestId = ++scanRequestIdRef.current;
     setScanningLan(true);
+    setScanLanDone(false);
+    setScanLanError("");
     try {
       const servers = await integrationsApi.discoverLanServers();
-      if (scanRequestIdRef.current === requestId) {
-        setDiscoveredLan(servers);
-      }
+      if (!mountedRef.current || scanRequestIdRef.current !== requestId) return;
+      setDiscoveredLan(servers);
+      setScanLanDone(true);
     } catch {
-      // Keep existing list on transient scan failures.
+      if (!mountedRef.current || scanRequestIdRef.current !== requestId) return;
+      setScanLanError(t("settings.apiManagement.lanScanFailed"));
     } finally {
-      if (scanRequestIdRef.current === requestId) {
+      if (mountedRef.current && scanRequestIdRef.current === requestId) {
         setScanningLan(false);
       }
     }
@@ -284,7 +299,7 @@ export function ApiManagementSettingsSection({
       const enabledCaps = capabilitiesFromLanCaps(server.caps, vrcsLanCapabilities);
       const profileInput = apiProfileFromEditorDraft({
         ...draft,
-        name: result.node_name || server.name || "LAN Server",
+        name: result.node_name || server.name || t("settings.system.lanServer.defaultNodeName"),
         base_url: server.base_url,
         enabled_capabilities: enabledCaps,
         fields: { ...draft.fields, tls_cert_sha256: server.tls_cert_sha256 },
@@ -466,6 +481,14 @@ export function ApiManagementSettingsSection({
           </button>
         </div>
       </div>
+      {scanLanError && (
+        <InlineAlert tone="error" compact className="api-model-catalog-error">
+          {scanLanError}
+        </InlineAlert>
+      )}
+      {scanLanDone && !scanLanError && unaddedLanServers.length === 0 && (
+        <p className="api-environment-note" role="status">{t("settings.apiManagement.lanScanEmpty")}</p>
+      )}
 
       <div className="api-profile-list" aria-busy={profiles.loading || undefined}>
         {profiles.loading && <p className="api-profile-empty">{t("settings.apiManagement.checking")}</p>}
