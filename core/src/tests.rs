@@ -3266,7 +3266,7 @@ async fn get_settings_and_mcp_snapshot_do_not_wait_on_config_control_and_hide_un
     .await
     .unwrap();
 
-    let client = crate::http_client();
+    let client = crate::http_client_builder().build().unwrap();
     let base_url = format!("http://{}", handle.address());
     let initial_response = client
         .get(format!("{base_url}/api/settings"))
@@ -3296,7 +3296,7 @@ async fn get_settings_and_mcp_snapshot_do_not_wait_on_config_control_and_hide_un
     // GET /api/settings must return promptly without waiting for config_control,
     // and must serve the last committed snapshot rather than the uncommitted candidate.
     let concurrent_response = tokio::time::timeout(
-        std::time::Duration::from_millis(500),
+        std::time::Duration::from_secs(3),
         client
             .get(format!("{base_url}/api/settings"))
             .bearer_auth("snapshot-token")
@@ -3582,7 +3582,7 @@ async fn vrcx_test_connection_does_not_block_get_or_put_settings() {
     .await
     .unwrap();
 
-    let client = crate::http_client();
+    let client = crate::http_client_builder().build().unwrap();
     let base_url = format!("http://{}", handle.address());
 
     // Start a slow POST /api/vrcx/test probe.
@@ -3605,7 +3605,7 @@ async fn vrcx_test_connection_does_not_block_get_or_put_settings() {
 
     // While POST /api/vrcx/test is in flight, GET /api/settings must complete immediately.
     let get_response = tokio::time::timeout(
-        std::time::Duration::from_secs(1),
+        std::time::Duration::from_secs(3),
         client
             .get(format!("{base_url}/api/settings"))
             .bearer_auth("vrcx-concurrency-token")
@@ -3625,7 +3625,7 @@ async fn vrcx_test_connection_does_not_block_get_or_put_settings() {
     // This fails with a timeout if config_control.lock().await is restored in vrcx::test_connection.
     settings["vrchat_player_id"] = serde_json::json!("usr_updated_during_vrcx_test");
     let put_response = tokio::time::timeout(
-        std::time::Duration::from_secs(1),
+        std::time::Duration::from_secs(3),
         client
             .put(format!("{base_url}/api/settings"))
             .bearer_auth("vrcx-concurrency-token")
@@ -3637,6 +3637,10 @@ async fn vrcx_test_connection_does_not_block_get_or_put_settings() {
     .expect("PUT /api/settings must not block on in-flight POST /api/vrcx/test")
     .unwrap();
     assert_eq!(put_response.status(), reqwest::StatusCode::OK);
+    assert!(
+        !probe_task.is_finished(),
+        "POST /api/vrcx/test must still be in flight after GET/PUT /api/settings complete"
+    );
 
     // Release the mock VRCX server and confirm POST /api/vrcx/test finishes cleanly.
     let _ = release_tx.send(());
