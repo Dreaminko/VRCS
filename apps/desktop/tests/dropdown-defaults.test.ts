@@ -428,7 +428,7 @@ test("RecognitionSettingsSection, ModelSelectionField, and GlobalSearchFilters p
     assert.equal(languageDropdown.emptyLabel, "globalSearch.filters.languageEmpty");
   }
 
-  // Render ModelSelectionField in cloud mode and verify profile DropdownField receives searchPlaceholder & emptyLabel.
+  // Render ModelBindingEditor in cloud mode and verify profile DropdownField receives searchPlaceholder & emptyLabel.
   {
     const hookState = createHooks();
     const capturedDropdowns: Record<string, unknown>[] = [];
@@ -480,7 +480,7 @@ test("RecognitionSettingsSection, ModelSelectionField, and GlobalSearchFilters p
               return { contents: "export const CapabilityNotice = () => null; export const usePlatformCapabilities = () => ({ core: null });" };
             }
             if (args.path.endsWith("SettingsDialog")) {
-              return { contents: "export const SettingsDialog = ({ children }) => children;" };
+              return { contents: "export const SettingsDialog = ({ children }) => (typeof children === 'function' ? children({ requestClose: () => {} }) : children);" };
             }
             if (args.path.endsWith("useProfileModels")) {
               return { contents: "export const useProfileModels = () => ({ models: [], modelDetails: {}, loading: false, error: null, refresh: async () => {} });" };
@@ -507,14 +507,13 @@ test("RecognitionSettingsSection, ModelSelectionField, and GlobalSearchFilters p
         },
       }],
     });
-    const { ModelSelectionField } = await import(
+    const { ModelBindingEditor } = await import(
       `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
     ) as typeof import("../src/settings/api/ModelSelectionField.tsx");
     Reflect.deleteProperty(globalThis, key);
 
     hookState.reset();
-    const fieldTree = ModelSelectionField({
-      label: "Translation",
+    ModelBindingEditor({
       capability: "text_translation",
       value: {
         backend: "api",
@@ -524,21 +523,12 @@ test("RecognitionSettingsSection, ModelSelectionField, and GlobalSearchFilters p
         thinking_enabled: false,
         reasoning_control: null,
       } as never,
-      fallback: {
-        profile_id: null,
-        model: "",
-      } as never,
       profiles: [],
+      localModels: [],
+      localLoading: false,
+      floatingLayer: "dialog",
       onChange: () => {},
-    }) as unknown as VNode;
-
-    const editorNode = collectNodes(
-      fieldTree,
-      (node) => typeof node.type === "function" && (node.type as { name?: string }).name === "ModelBindingEditor",
-    )[0];
-    assert.ok(editorNode, "expected ModelBindingEditor inside ModelSelectionField");
-    hookState.reset();
-    (editorNode.type as (props: Record<string, unknown>) => unknown)(editorNode.props);
+    });
 
     const profileDropdown = capturedDropdowns.find((entry) => entry.label === "settings.translation.profile");
     assert.ok(profileDropdown, "expected cloud API profile DropdownField");
