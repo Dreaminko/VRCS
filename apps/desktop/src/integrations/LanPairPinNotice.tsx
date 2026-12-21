@@ -1,10 +1,10 @@
 import { Check, Copy, KeyRound, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
 import { subscribeCoreLanPairingPinUpdated } from "../core-client/useCoreEventStream";
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
+import { InlineAlert } from "../shared/ui/InlineAlert";
 import { integrationsApi } from "./api";
 import type { LanPairingPinStatus } from "./types";
 
@@ -46,16 +46,13 @@ export function LanPairPinNotice({
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [copied, setCopied] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const epochRef = useRef(0);
-  const claimedTimerRef = useRef<number | null>(null);
+  const noticeRef = useRef<ActivePinNotice | null>(null);
+  const cancellingRef = useRef(false);
   const copyTimerRef = useRef<number | null>(null);
 
-  const clearClaimedTimer = useCallback(() => {
-    if (claimedTimerRef.current !== null) {
-      window.clearTimeout(claimedTimerRef.current);
-      claimedTimerRef.current = null;
-    }
-  }, []);
+  noticeRef.current = notice;
 
   const clearCopyTimer = useCallback(() => {
     if (copyTimerRef.current !== null) {
@@ -66,11 +63,13 @@ export function LanPairPinNotice({
 
   const showFromStatus = useCallback((status: LanPairingPinStatus) => {
     if (!status.active || !status.pin) return;
-    clearClaimedTimer();
+    clearCopyTimer();
     epochRef.current += 1;
     const expiresIn = Math.max(1, Math.ceil(status.expires_in_seconds));
     setCopied(false);
     setCancelling(false);
+    cancellingRef.current = false;
+    setActionError(null);
     setRemainingSeconds(expiresIn);
     setNotice({
       pin: status.pin,
@@ -80,16 +79,15 @@ export function LanPairPinNotice({
       requestEpoch: epochRef.current,
       mode: "active",
     });
-  }, [clearClaimedTimer]);
+  }, [clearCopyTimer]);
 
   useEffect(() => () => {
-    clearClaimedTimer();
     clearCopyTimer();
-  }, [clearClaimedTimer, clearCopyTimer]);
+  }, [clearCopyTimer]);
 
   useEffect(() => {
     if (!enabled || !lanServerEnabled) {
-      clearClaimedTimer();
+      setActionError(null);
       setNotice(null);
       return;
     }
@@ -106,7 +104,7 @@ export function LanPairPinNotice({
     return () => {
       cancelled = true;
     };
-  }, [clearClaimedTimer, enabled, lanServerEnabled, showFromStatus]);
+  }, [enabled, lanServerEnabled, showFromStatus]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -116,21 +114,26 @@ export function LanPairPinNotice({
         return;
       }
       if (reason === "claimed") {
+        setActionError(null);
         setNotice((current) => {
           if (!current || current.mode !== "active") return current;
-          clearClaimedTimer();
-          claimedTimerRef.current = window.setTimeout(() => {
-            claimedTimerRef.current = null;
-            setNotice(null);
-          }, CLAIMED_DISMISS_MS);
           return { ...current, mode: "claimed" };
         });
         return;
       }
-      clearClaimedTimer();
+      setActionError(null);
       setNotice(null);
     });
-  }, [clearClaimedTimer, enabled, showFromStatus]);
+  }, [enabled, showFromStatus]);
+
+  useEffect(() => {
+    if (notice?.mode !== "claimed") return;
+    const targetEpoch = notice.requestEpoch;
+    const timer = window.setTimeout(() => {
+      setNotice((current) => (current?.requestEpoch === targetEpoch ? null : current));
+    }, CLAIMED_DISMISS_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice?.mode, notice?.requestEpoch]);
 
   useEffect(() => {
     if (!notice || notice.mode !== "active") return;
@@ -138,6 +141,7 @@ export function LanPairPinNotice({
       const next = Math.max(0, Math.ceil((notice.expiresAtMs - Date.now()) / 1000));
       setRemainingSeconds(next);
       if (next <= 0) {
+        setActionError(null);
         setNotice(null);
       }
     };
@@ -147,8 +151,16 @@ export function LanPairPinNotice({
   }, [notice]);
 
   const copyPin = async (pin: string) => {
+    const targetEpoch = noticeRef.current?.requestEpoch;
+    setActionError(null);
     try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Clipboard API unavailable");
+      }
       await navigator.clipboard.writeText(pin);
+      if (noticeRef.current?.requestEpoch !== targetEpoch || noticeRef.current?.mode !== "active") {
+        return;
+      }
       setCopied(true);
       clearCopyTimer();
       copyTimerRef.current = window.setTimeout(() => {
@@ -156,30 +168,42 @@ export function LanPairPinNotice({
         copyTimerRef.current = null;
       }, 2000);
     } catch {
+      clearCopyTimer();
       setCopied(false);
+      if (noticeRef.current?.requestEpoch === targetEpoch && noticeRef.current?.mode === "active") {
+        setActionError(t("settings.system.lanServer.pinCopyFailed"));
+      }
     }
   };
 
   const dismiss = async () => {
-    if (!notice) return;
-    clearClaimedTimer();
-    if (notice.mode === "claimed") {
+    const currentNotice = noticeRef.current;
+    if (!currentNotice) return;
+    if (currentNotice.mode === "claimed") {
+      setActionError(null);
       setNotice(null);
       return;
     }
+    if (cancellingRef.current) return;
+    const targetEpoch = currentNotice.requestEpoch;
+    cancellingRef.current = true;
     setCancelling(true);
-    setNotice(null);
+    setActionError(null);
     try {
       await integrationsApi.cancelLanServerPairPin();
+      setNotice((current) => (current?.requestEpoch === targetEpoch ? null : current));
     } catch {
-      // Already dismissed locally; Core will expire or replace the PIN.
+      if (noticeRef.current?.requestEpoch === targetEpoch && noticeRef.current?.mode === "active") {
+        setActionError(t("settings.system.lanServer.pinCancelFailed"));
+      }
     } finally {
+      cancellingRef.current = false;
       setCancelling(false);
     }
   };
 
   const presence = useAnimatedPresence(notice, NOTICE_CLOSE_MS);
-  if (typeof document === "undefined" || !presence.mounted || !presence.value) return null;
+  if (!presence.mounted || !presence.value) return null;
 
   const current = presence.value;
   const claimed = current.mode === "claimed";
@@ -189,7 +213,7 @@ export function LanPairPinNotice({
     ? Math.max(0, Math.min(100, (remainingSeconds / current.totalSeconds) * 100))
     : 0;
 
-  return createPortal(
+  return (
     <aside
       className={`lan-pair-pin-notice${claimed ? " is-claimed" : ""}${presence.closing ? " closing" : ""}`}
       role="status"
@@ -249,6 +273,11 @@ export function LanPairPinNotice({
               />
             </div>
           </div>
+          {actionError && (
+            <InlineAlert tone="error" compact className="lan-pair-pin-notice-error">
+              {actionError}
+            </InlineAlert>
+          )}
           <div className="lan-pair-pin-notice-actions">
             <button
               className="primary-button"
@@ -256,7 +285,7 @@ export function LanPairPinNotice({
               onClick={() => void copyPin(current.pin)}
             >
               {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-              {t(copied ? "settings.system.lanServer.pinCopied" : "settings.system.lanServer.copyPin")}
+              {t(copied ? "settings.system.lanServer.pinCopiedButton" : "settings.system.lanServer.copyPin")}
             </button>
             <button
               className="secondary-button"
@@ -269,7 +298,6 @@ export function LanPairPinNotice({
           </div>
         </>
       )}
-    </aside>,
-    document.body,
+    </aside>
   );
 }

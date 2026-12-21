@@ -1,10 +1,6 @@
 .lan-pair-pin-notice {
-  position: fixed;
-  z-index: calc(var(--z-modal-menu) + 15);
-  top: calc(var(--window-chrome-height, 54px) + 24px);
-  right: 20px;
   display: grid;
-  width: min(328px, calc(100vw - 40px));
+  width: min(328px, 100%);
   gap: 11px;
   padding: 14px;
   border: 1px solid var(--border-strong);
@@ -12,6 +8,7 @@
   color: var(--text);
   background: var(--surface);
   box-shadow: var(--overlay-shadow);
+  pointer-events: auto;
   animation: lan-pair-pin-notice-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -141,21 +138,29 @@
 }
 
 .lan-pair-pin-notice-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .lan-pair-pin-notice-actions :is(.primary-button, .secondary-button) {
   display: inline-flex;
+  flex: 1 0 auto;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  max-width: 100%;
   min-height: 32px;
-  padding-inline: 10px;
+  padding: 6px 10px;
   font-size: 12px;
-  white-space: nowrap;
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
   transition: background-color 140ms ease-out, border-color 140ms ease-out, transform 120ms ease-out;
+}
+
+.lan-pair-pin-notice-actions :is(.primary-button, .secondary-button) svg {
+  flex-shrink: 0;
 }
 
 .lan-pair-pin-notice-actions :is(.primary-button, .secondary-button):active:not(:disabled) {
@@ -188,9 +193,7 @@
 
 @media (max-width: 680px) {
   .lan-pair-pin-notice {
-    top: calc(var(--window-chrome-height, 54px) + 12px);
-    right: 14px;
-    width: calc(100vw - 28px);
+    width: 100%;
   }
 }
 
