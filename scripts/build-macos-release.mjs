@@ -118,8 +118,12 @@ function verifyAppBundle(appPath) {
       throw new Error(`Info.plist is missing non-empty ${key}`);
     }
   }
-  if (!Array.isArray(info.NSBonjourServices) || !info.NSBonjourServices.includes("_oscjson._tcp")) {
-    throw new Error("Info.plist NSBonjourServices must include _oscjson._tcp");
+  if (
+    !Array.isArray(info.NSBonjourServices)
+    || !info.NSBonjourServices.includes("_oscjson._tcp")
+    || !info.NSBonjourServices.includes("_vrcs-infer._tcp")
+  ) {
+    throw new Error("Info.plist NSBonjourServices must include _oscjson._tcp and _vrcs-infer._tcp");
   }
 
   const iconFile = info.CFBundleIconFile;

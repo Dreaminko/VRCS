@@ -28,6 +28,7 @@
   <key>NSBonjourServices</key>
   <array>
     <string>_oscjson._tcp</string>
+    <string>_vrcs-infer._tcp</string>
   </array>
 </dict>
 </plist>
