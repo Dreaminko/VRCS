@@ -15,6 +15,7 @@ import type {
   ProviderServiceDefinition,
 } from "../../providers/types";
 import type { RecognitionMode } from "../onboarding-types";
+import { hasRecognitionProfileCredential } from "../onboarding-helpers";
 import { CapabilityNotice, CapabilitySection, usePlatformCapabilities } from "../../core-client/capabilities";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 
@@ -102,7 +103,7 @@ export function RecognitionStep({
                 value={selectedProfileId}
                 options={recognitionProfiles.map((profile) => ({
                   value: profile.id,
-                  label: `${profile.name} · ${!profile.capabilities.requires_api_key || profile.credential.configured ? t("settings.apiManagement.configured") : t("settings.apiManagement.notConfigured")}`,
+                  label: `${profile.name} · ${hasRecognitionProfileCredential(profile) ? t("settings.apiManagement.configured") : t("settings.apiManagement.notConfigured")}`,
                   icon: <ProviderIconBadge provider={profile.provider} label={profile.provider_display_name || profile.name} />,
                 }))}
                 disabled={operationBusy}
@@ -152,7 +153,7 @@ export function RecognitionStep({
               <div className={`onboarding-connection ${connectionReady ? "ready" : ""}`}>
                 <span className="recognition-runtime-dot" />
                 <div><strong>{selectedService.display_name}</strong><small>{connectionReady ? t("onboarding.recognition.connectionReady") : t("onboarding.recognition.testRequired")}</small></div>
-                <button className="primary-button" type="button" disabled={operationBusy || (selectedProfile.capabilities.requires_api_key && !selectedProfile.credential.configured)} onClick={onTestAndApplyCloud}>
+                <button className="primary-button" type="button" disabled={operationBusy || !hasRecognitionProfileCredential(selectedProfile)} onClick={onTestAndApplyCloud}>
                   {busy ? <RefreshCw className="spin" size={15} /> : <ShieldCheck size={15} />}
                   {t("settings.apiManagement.testAsr")}
                 </button>

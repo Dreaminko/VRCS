@@ -3,6 +3,8 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { useUndoToast } from "../../shared/ui/UndoToast";
+import { restoreListItemAtIndex } from "../../shared/ui/undo-list";
 import { TRANSLATION_LANGUAGES, localizedLanguageName } from "../../translation/translation-languages";
 import { DropdownField, type DropdownOption } from "../../shared/ui/DropdownField";
 import {
@@ -51,6 +53,7 @@ export function GlossaryEntryTable({
   onChange,
 }: GlossaryEntryTableProps) {
   const { i18n, t } = useTranslation();
+  const { showUndoToast } = useUndoToast();
   const tableScrollRef = useRef<HTMLDivElement>(null);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
@@ -290,14 +293,37 @@ export function GlossaryEntryTable({
     )));
   }, []);
   const removeEntry = useCallback((rowId: string) => {
-    onChangeRef.current(entriesRef.current.filter((item) => item.rowId !== rowId));
+    const latest = entriesRef.current;
+    const removedIndex = latest.findIndex((item) => item.rowId === rowId);
+    if (removedIndex === -1) return;
+    const removedEntry = structuredClone(latest[removedIndex]);
+    onChangeRef.current(latest.filter((item) => item.rowId !== rowId));
     setSelectedRowIds((current) => {
       if (!current.has(rowId)) return current;
       const next = new Set(current);
       next.delete(rowId);
       return next;
     });
-  }, []);
+    const term = removedEntry.source.trim();
+    showUndoToast({
+      message: term
+        ? t("settings.glossary.table.entryDeletedToast", { term })
+        : t("settings.glossary.table.entryDeletedGenericToast"),
+      onUndo: () => {
+        const current = entriesRef.current;
+        const nextEntries = restoreListItemAtIndex(
+          current,
+          removedEntry,
+          removedIndex,
+          (item) => item.rowId === removedEntry.rowId,
+          MAX_GLOSSARY_ENTRIES,
+        );
+        if (nextEntries !== current) {
+          onChangeRef.current(nextEntries);
+        }
+      },
+    });
+  }, [showUndoToast, t]);
   const requestRemoval = (rowIds: ReadonlySet<string>) => {
     if (rowIds.size) setPendingRemoval(new Set(rowIds));
   };

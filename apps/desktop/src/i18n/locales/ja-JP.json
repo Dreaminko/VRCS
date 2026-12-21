@@ -708,6 +708,7 @@
         "defaultSelected": "{{language}}（デフォルト）",
         "setDefault": "{{language}} をデフォルトに設定",
         "addLanguage": "言語を追加",
+        "languageRemovedToast": "{{language}}を削除しました。",
         "swap": "入替",
         "swapLanguages": "学習言語と説明言語を入れ替え",
         "swapLanguagesTooltip": "{{speaking}} と {{explainIn}} を入れ替え",
@@ -1429,6 +1430,7 @@
         "showSample": "サンプルを表示",
         "hideSample": "サンプルを非表示",
         "restoreDefaults": "デフォルトに戻す",
+        "wristMenuRestoreDefaultsConfirm": "手首メニューの項目を既定のレイアウトに戻しますか？",
         "wristMenuEnable": "手首クイックメニュー",
         "menuHand": "メニューを表示する手",
         "wristMenuItems": "クイック操作",
@@ -1602,11 +1604,13 @@
           "cancelPin": "PIN を取り消し",
           "copyPin": "PIN をコピー",
           "pinCopied": "PIN をコピーしました。",
+          "pinCopiedButton": "コピー済み",
           "pinTitle": "6 桁ペアリング PIN",
           "pinHint": "同じ LAN 上の別の端末で本機を選び、この使い捨て PIN を入力してください。",
           "pinExpires": "残り {{time}}",
           "pinCreateFailed": "ペアリング PIN の発行に失敗しました。",
           "pinCancelFailed": "ペアリング PIN の取り消しに失敗しました。",
+          "pinCopyFailed": "ペアリング PIN のコピーに失敗しました。",
           "pinNoticeTitle": "LAN ペアリング要求",
           "pinNoticeFrom": "要求元: {{requester}}",
           "pinNoticePairedTitle": "ペアリング完了",
@@ -1762,6 +1766,7 @@
         "systemPrompt": "システムプロンプト",
         "promptVariables": "変数：{source_language}、{target_language}、{glossary}、{context}",
         "restorePrompt": "デフォルトに戻す",
+        "restorePromptConfirm": "デフォルトのシステムプロンプトに戻しますか？現在のカスタムプロンプトは上書きされます。",
         "previewPrompt": "ローカルプレビュー",
         "promptPreviewTitle": "次の LLM リクエストのシステム指示",
         "contextPreview": "最近の原文 {{count}} 件、{{chars}} 文字を添付",
@@ -1901,6 +1906,8 @@
           "applyBulkAction": "適用",
           "deleteSelected": "選択した項目を削除",
           "confirmDeleteEntries": "選択した {{count}} 件の用語を削除しますか？",
+          "entryDeletedToast": "用語「{{term}}」を削除しました。",
+          "entryDeletedGenericToast": "用語を削除しました。",
           "confirmDiscardChanges": "保存していない用語集の変更を破棄しますか？",
           "discardChanges": "変更を破棄"
         },
@@ -3294,7 +3301,8 @@
       "sections": {
         "recentOpened": "最近開いた項目",
         "discover": "何を探しますか",
-        "clearRecent": "クリア"
+        "clearRecent": "クリア",
+        "recentClearedToast": "最近開いた項目をクリアしました。"
       },
       "discoverHints": {
         "subtitles": "本文、話者、音源、言語で絞り込み",

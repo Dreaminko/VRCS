@@ -533,19 +533,21 @@ export function DesktopShell({
             learning={learning}
             ankiEnabled={Boolean(features?.anki && settings.value?.anki.enabled)}
           />
-          <UpdateNotice
-            updater={integrations.updater}
-            transcriptionRunning={runtime.health?.capture_requested ?? false}
-            hideError={page === "settings"}
-          />
-          <RuntimeUpdateNotice
-            enabled={runtime.ready && onboarding.status === "complete" && !appUpdateNoticeVisible}
-            onOpenLocalModels={actions.openLocalModels}
-          />
-          <LanPairPinNotice
-            enabled={runtime.ready && onboarding.status === "complete"}
-            lanServerEnabled={Boolean(settings.value?.lan_server?.enabled)}
-          />
+          <div className="desktop-notice-stack">
+            <LanPairPinNotice
+              enabled={runtime.ready && onboarding.status === "complete"}
+              lanServerEnabled={Boolean(settings.value?.lan_server?.enabled)}
+            />
+            <UpdateNotice
+              updater={integrations.updater}
+              transcriptionRunning={runtime.health?.capture_requested ?? false}
+              hideError={page === "settings"}
+            />
+            <RuntimeUpdateNotice
+              enabled={runtime.ready && onboarding.status === "complete" && !appUpdateNoticeVisible}
+              onOpenLocalModels={actions.openLocalModels}
+            />
+          </div>
           {integrations.updater.detailsOpen && integrations.updater.update && (
             <Suspense fallback={<DialogLoadingFallback />}>
               <UpdateDetailsDialog

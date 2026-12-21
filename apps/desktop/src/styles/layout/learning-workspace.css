@@ -524,6 +524,11 @@
   justify-content: space-between;
   gap: 6px;
 }
+.learning-fill-blank-lane-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .learning-fill-blank-status {
   display: inline-flex;
   align-items: center;

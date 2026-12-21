@@ -1,27 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeftRight, Dices, RefreshCw, RotateCcw, Shuffle, Sparkles, X } from "lucide-react";
+import { ArrowLeftRight, Check, Dices, Pencil, RefreshCw, RotateCcw, Shuffle, Sparkles, X } from "lucide-react";
 
 import { localizedLanguageName } from "../../translation/translation-languages";
 import { localizedError } from "../../shared/app-utils";
 import { buildSwapItemTextPatch } from "../language-control";
 import {
   DEFAULT_FILL_BLANK_CHOICE_COUNT,
+  FILL_BLANK_PREPARE_DEBOUNCE_MS,
   MAX_FILL_BLANK_CHOICES,
   MIN_FILL_BLANK_CHOICES,
+  beginEditingManualNative,
   buildBlankedSentence,
   buildLocalPrepareFallback,
+  cancelManualNativeEdit,
+  commitManualNativeDraft,
+  createInitialManualNativeState,
   formatFillBlankDraft,
   highlightedNativeIds,
   hoveredCounterpartIds,
   matchSpansToTokenIds,
   pickRandomBlankIds,
   selectedSpansFromTokenIds,
+  shouldShowManualNativeInput,
   shuffleFillBlankCardData,
   toggleLearningToken,
   toggleNativeToken,
   toggleNativeTranslationBlock,
   tokenizeSentenceLocally,
+  updateManualNativeDraft,
+  type ManualNativeState,
 } from "../fill-blank";
 import type { LearningWorkspaceController } from "../hooks/useLearningWorkspace";
 import type {
@@ -72,7 +80,7 @@ export function FillBlankBuilder({
     choiceCount: DEFAULT_FILL_BLANK_CHOICE_COUNT,
   };
 
-  const [manualNativeText, setManualNativeText] = useState("");
+  const [manualNative, setManualNative] = useState<ManualNativeState>(createInitialManualNativeState);
   const [aiPrepared, setAiPrepared] = useState<FillBlankPrepareResponse | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [prepareError, setPrepareError] = useState("");
@@ -81,46 +89,55 @@ export function FillBlankBuilder({
   const [pendingNativeTexts, setPendingNativeTexts] = useState<string[]>([]);
   const [hovered, setHovered] = useState<{ side: "learning" | "native"; id: number } | null>(null);
   const initializedItemRef = useRef<string>("");
+  const manualNativeInputRef = useRef<HTMLInputElement>(null);
   const selectedSpansRef = useRef<FillBlankSpan[]>([]);
   const pendingNativeRef = useRef<string[]>([]);
   pendingNativeRef.current = pendingNativeTexts;
+
+  useEffect(() => {
+    if (manualNative.editing) {
+      manualNativeInputRef.current?.focus();
+    }
+  }, [manualNative.editing]);
+
+  const committedManualNative = manualNative.committed;
 
   const fallbackPrepared = useMemo(
     () => buildLocalPrepareFallback(
       item,
       workingText,
-      manualNativeText,
+      committedManualNative,
       speakingLanguage,
       explanationLanguage,
     ),
-    [explanationLanguage, item, manualNativeText, speakingLanguage, workingText],
+    [committedManualNative, explanationLanguage, item, speakingLanguage, workingText],
   );
 
   const prepared = useMemo(() => {
     if (
       aiPrepared
       && aiPrepared.learning_sentence === workingText.trim()
-      && (!manualNativeText.trim() || aiPrepared.native_sentence === manualNativeText.trim())
+      && (!committedManualNative || aiPrepared.native_sentence === committedManualNative)
     ) {
       return aiPrepared;
     }
-    if (manualNativeText.trim() && aiPrepared && aiPrepared.learning_sentence === workingText.trim()) {
+    if (committedManualNative && aiPrepared && aiPrepared.learning_sentence === workingText.trim()) {
       return {
         ...aiPrepared,
-        native_sentence: manualNativeText.trim(),
-        native_tokens: tokenizeSentenceLocally(manualNativeText.trim(), explanationLanguage),
+        native_sentence: committedManualNative,
+        native_tokens: tokenizeSentenceLocally(committedManualNative, explanationLanguage),
         alignments: [],
       };
     }
     return fallbackPrepared;
-  }, [aiPrepared, explanationLanguage, fallbackPrepared, manualNativeText, workingText]);
+  }, [aiPrepared, committedManualNative, explanationLanguage, fallbackPrepared, workingText]);
 
   // Initialize selections when switching items or working text.
   useEffect(() => {
     const key = `${item.id}|${workingText.trim()}`;
     if (initializedItemRef.current === key) return;
     initializedItemRef.current = key;
-    setManualNativeText("");
+    setManualNative(createInitialManualNativeState());
     setAiPrepared(null);
     setPrepareError("");
     setPendingNativeTexts([]);
@@ -159,63 +176,76 @@ export function FillBlankBuilder({
     }
     const controller = new AbortController();
     let cancelled = false;
-    setPreparing(true);
-    setPrepareError("");
+    let timerId: ReturnType<typeof setTimeout> | null = null;
 
-    void workspace.prepareFillBlank(
-      item.id,
-      {
-        workingText,
-        nativeText: manualNativeText.trim() || undefined,
-        speakingLanguage,
-        explanationLanguage,
-      },
-      controller.signal,
-    ).then((response) => {
-      if (cancelled || !response) return;
-      setAiPrepared(response);
-      setSelectedLearningIds((current) => {
-        const preserved = matchSpansToTokenIds(selectedSpansRef.current, response.learning_tokens);
-        const pending = pendingNativeRef.current;
-        if (pending.length > 0) {
-          const pendingLower = new Set(pending.map((text) => text.trim().toLowerCase()));
-          let next = new Set(preserved);
-          for (const nativeToken of response.native_tokens) {
-            if (!nativeToken.selectable) continue;
-            if (pendingLower.has(nativeToken.text.trim().toLowerCase())) {
-              const toggled = toggleNativeToken(
-                next,
-                nativeToken.id,
-                response.alignments,
-                response.learning_tokens,
-              );
-              next = toggled.nextLearningIds;
+    const runPrepare = () => {
+      if (cancelled) return;
+      setPreparing(true);
+      setPrepareError("");
+
+      void workspace.prepareFillBlank(
+        item.id,
+        {
+          workingText,
+          nativeText: committedManualNative || undefined,
+          speakingLanguage,
+          explanationLanguage,
+        },
+        controller.signal,
+      ).then((response) => {
+        if (cancelled || !response) return;
+        setAiPrepared(response);
+        setSelectedLearningIds((current) => {
+          const preserved = matchSpansToTokenIds(selectedSpansRef.current, response.learning_tokens);
+          const pending = pendingNativeRef.current;
+          if (pending.length > 0) {
+            const pendingLower = new Set(pending.map((text) => text.trim().toLowerCase()));
+            let next = new Set(preserved);
+            for (const nativeToken of response.native_tokens) {
+              if (!nativeToken.selectable) continue;
+              if (pendingLower.has(nativeToken.text.trim().toLowerCase())) {
+                const toggled = toggleNativeToken(
+                  next,
+                  nativeToken.id,
+                  response.alignments,
+                  response.learning_tokens,
+                );
+                next = toggled.nextLearningIds;
+              }
             }
+            setPendingNativeTexts([]);
+            if (next.size > 0) return next;
           }
-          setPendingNativeTexts([]);
-          if (next.size > 0) return next;
-        }
-        if (preserved.size > 0) return preserved;
-        return current.size > 0 ? matchSpansToTokenIds(selectedSpansRef.current, response.learning_tokens) : new Set();
+          if (preserved.size > 0) return preserved;
+          return current.size > 0 ? matchSpansToTokenIds(selectedSpansRef.current, response.learning_tokens) : new Set();
+        });
+      }).catch((reason) => {
+        if (cancelled || (reason as { name?: string } | null)?.name === "AbortError") return;
+        setPrepareError(localizedError(reason, tRef.current, "errors.learning.analysis"));
+      }).finally(() => {
+        if (!cancelled) setPreparing(false);
       });
-    }).catch((reason) => {
-      if (cancelled || (reason as { name?: string } | null)?.name === "AbortError") return;
-      setPrepareError(localizedError(reason, tRef.current, "errors.learning.analysis"));
-    }).finally(() => {
-      if (!cancelled) setPreparing(false);
-    });
+    };
+
+    const debounceMs = committedManualNative ? FILL_BLANK_PREPARE_DEBOUNCE_MS : 0;
+    if (debounceMs > 0) {
+      timerId = setTimeout(runPrepare, debounceMs);
+    } else {
+      runPrepare();
+    }
 
     return () => {
       cancelled = true;
+      if (timerId !== null) clearTimeout(timerId);
       controller.abort();
       setPreparing(false);
     };
   }, [
     active,
     canUseAi,
+    committedManualNative,
     explanationLanguage,
     item.id,
-    manualNativeText,
     retryCounter,
     speakingLanguage,
     workingText,
@@ -334,7 +364,7 @@ export function FillBlankBuilder({
       speakingLanguage: undefined,
       explanationLanguage: undefined,
     });
-    setManualNativeText("");
+    setManualNative(createInitialManualNativeState());
     setAiPrepared(null);
     setPendingNativeTexts([]);
     setSelectedLearningIds(new Set());
@@ -350,6 +380,25 @@ export function FillBlankBuilder({
     () => new Set(pendingNativeTexts.map((entry) => entry.trim().toLowerCase())),
     [pendingNativeTexts],
   );
+
+  const showManualInput = shouldShowManualNativeInput(manualNative, prepared.native_tokens.length);
+
+  const handleCommitManualNative = () => {
+    const { next, committedChanged } = commitManualNativeDraft(manualNative);
+    setManualNative(next);
+    if (committedChanged) {
+      setPendingNativeTexts([]);
+    }
+  };
+
+  const handleCancelManualNative = () => {
+    setManualNative((current) => cancelManualNativeEdit(current));
+  };
+
+  const handleEditManualNative = () => {
+    if (disabled) return;
+    setManualNative((current) => beginEditingManualNative(current, prepared.native_sentence));
+  };
 
   return (
     <section className="learning-fill-blank-builder" aria-label={t("learning.card.types.fillBlank")}>
@@ -406,8 +455,46 @@ export function FillBlankBuilder({
             <span className="learning-card-preview-pill">
               {t("learning.card.fillBlank.nativeSentence", { language: nativeLanguageName })}
             </span>
+            {!showManualInput ? (
+              <button
+                type="button"
+                className="secondary-button learning-fill-blank-retry"
+                disabled={disabled}
+                onClick={handleEditManualNative}
+              >
+                <Pencil size={12} aria-hidden="true" />
+                {t("common.edit")}
+              </button>
+            ) : (
+              <div className="learning-fill-blank-lane-actions">
+                {manualNative.draft.trim() && (
+                  <button
+                    type="button"
+                    className="secondary-button learning-fill-blank-retry"
+                    disabled={disabled}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={handleCommitManualNative}
+                  >
+                    <Check size={12} aria-hidden="true" />
+                    {t("common.save")}
+                  </button>
+                )}
+                {manualNative.editing && prepared.native_tokens.length > 0 && (
+                  <button
+                    type="button"
+                    className="secondary-button learning-fill-blank-retry"
+                    disabled={disabled}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={handleCancelManualNative}
+                  >
+                    <X size={12} aria-hidden="true" />
+                    {t("common.cancel")}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-          {prepared.native_tokens.length > 0 ? (
+          {!showManualInput ? (
             <div className="learning-fill-blank-tokens" lang={explanationLanguage}>
               {prepared.native_tokens.map((token) => {
                 if (!token.selectable) {
@@ -435,10 +522,21 @@ export function FillBlankBuilder({
           ) : (
             <div className="learning-field">
               <input
-                value={manualNativeText}
-                disabled={disabled || preparing}
+                ref={manualNativeInputRef}
+                value={manualNative.draft}
+                disabled={disabled}
                 placeholder={t("learning.card.fillBlank.nativePlaceholder")}
-                onChange={(event) => setManualNativeText(event.target.value)}
+                onChange={(event) => setManualNative((current) => updateManualNativeDraft(current, event.target.value))}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    handleCommitManualNative();
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    handleCancelManualNative();
+                  }
+                }}
+                onBlur={handleCommitManualNative}
               />
             </div>
           )}

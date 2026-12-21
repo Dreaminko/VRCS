@@ -3,19 +3,25 @@ import test from "node:test";
 import type { TestContext } from "node:test";
 
 import {
+  beginEditingManualNative,
   buildBlankedSentence,
   buildLocalPrepareFallback,
+  cancelManualNativeEdit,
+  commitManualNativeDraft,
+  createInitialManualNativeState,
   formatFillBlankDraft,
   highlightedNativeIds,
   hoveredCounterpartIds,
   matchSpansToTokenIds,
   pickRandomBlankIds,
   selectedSpansFromTokenIds,
+  shouldShowManualNativeInput,
   shuffleFillBlankCardData,
   toggleLearningToken,
   toggleNativeToken,
   toggleNativeTranslationBlock,
   tokenizeSentenceLocally,
+  updateManualNativeDraft,
 } from "../src/learning/fill-blank.ts";
 import {
   DEFAULT_FILL_BLANK_PREFERENCES,
@@ -263,3 +269,63 @@ test("local fallback ignores mismatched source_translation_language", () => {
   assert.equal(prepared.native_sentence, "");
   assert.deepEqual(prepared.native_tokens, []);
 });
+
+test("manual native translation state keeps input mounted while typing and switches cleanly on commit and re-edit", () => {
+  const item = {
+    source_translation: null,
+    source_language: "ja",
+    source_translation_language: null,
+    analysis_stale: false,
+    analysis: null,
+  };
+
+  let state = createInitialManualNativeState();
+  assert.equal(shouldShowManualNativeInput(state, 0), true);
+
+  // Typing character by character updates draft only and never commits prematurely.
+  for (const partial of ["T", "Th", "The cat sleeps quietly."]) {
+    state = updateManualNativeDraft(state, partial);
+    assert.equal(state.draft, partial);
+    assert.equal(state.committed, "");
+    assert.equal(state.editing, true);
+
+    const prepared = buildLocalPrepareFallback(item, "猫が静かに眠る。", state.committed, "ja", "en");
+    assert.equal(prepared.native_tokens.length, 0);
+    assert.equal(shouldShowManualNativeInput(state, prepared.native_tokens.length), true);
+  }
+
+  // Committing trims the draft, updates committed text, and switches to token chips.
+  const firstCommit = commitManualNativeDraft(updateManualNativeDraft(state, "  The cat sleeps quietly.  "));
+  assert.equal(firstCommit.committedChanged, true);
+  state = firstCommit.next;
+  assert.deepEqual(state, {
+    draft: "The cat sleeps quietly.",
+    committed: "The cat sleeps quietly.",
+    editing: false,
+  });
+
+  const preparedAfterCommit = buildLocalPrepareFallback(item, "猫が静かに眠る。", state.committed, "ja", "en");
+  assert.ok(preparedAfterCommit.native_tokens.length > 0);
+  assert.equal(shouldShowManualNativeInput(state, preparedAfterCommit.native_tokens.length), false);
+
+  // Re-editing opens the input even though native tokens already exist.
+  state = beginEditingManualNative(state, preparedAfterCommit.native_sentence);
+  assert.equal(state.editing, true);
+  assert.equal(state.draft, "The cat sleeps quietly.");
+  assert.equal(shouldShowManualNativeInput(state, preparedAfterCommit.native_tokens.length), true);
+
+  // Canceling restores the previously committed value and returns to token chips.
+  state = updateManualNativeDraft(state, "Unsaved change");
+  state = cancelManualNativeEdit(state);
+  assert.deepEqual(state, {
+    draft: "The cat sleeps quietly.",
+    committed: "The cat sleeps quietly.",
+    editing: false,
+  });
+  assert.equal(shouldShowManualNativeInput(state, preparedAfterCommit.native_tokens.length), false);
+
+  // Re-committing unchanged text reports committedChanged = false.
+  const noopCommit = commitManualNativeDraft(state);
+  assert.equal(noopCommit.committedChanged, false);
+});
+

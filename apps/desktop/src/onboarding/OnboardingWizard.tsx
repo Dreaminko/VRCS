@@ -22,6 +22,7 @@ import type { FeatureSettings, Settings } from "../settings/types";
 import { useOnboardingAudio } from "./hooks/useOnboardingAudio";
 import { useOnboardingMicrophone } from "./hooks/useOnboardingMicrophone";
 import { useOnboardingRecognition } from "./hooks/useOnboardingRecognition";
+import { canContinueCloudRecognition } from "./onboarding-helpers";
 import { AudioStep } from "./steps/AudioStep";
 import { CompleteStep } from "./steps/CompleteStep";
 import { MicrophoneStep } from "./steps/MicrophoneStep";
@@ -134,6 +135,7 @@ export function OnboardingWizard({
     settings,
     devices,
     devicesReady,
+    onRefreshDevices,
     onSave,
     onUpdateSettings,
     clearMessage,
@@ -153,6 +155,7 @@ export function OnboardingWizard({
     || featureBusy
     || recognition.busy
     || audio.busy
+    || audio.refreshingDevices
     || microphone.operationBusy
     || recognition.saveBusy
     || recognition.apiProfiles.busy !== null;
@@ -283,9 +286,9 @@ export function OnboardingWizard({
     : step === 1
       ? recognition.recognitionMode === "local"
         ? recognition.localReady && !operationBusy
-        : Boolean(
-          recognition.selectedProfile?.credential.configured
-          && recognition.cloudReady,
+        : canContinueCloudRecognition(
+          recognition.selectedProfile,
+          recognition.cloudReady,
         ) && !operationBusy
       : step === 2
         ? audio.ready && !operationBusy
@@ -388,7 +391,8 @@ export function OnboardingWizard({
                 deviceErrors={audio.deviceErrors}
                 hasAudioSource={audio.hasAudioSource}
                 audioBusy={audio.busy}
-                onRefreshDevices={() => void onRefreshDevices()}
+                refreshingDevices={audio.refreshingDevices}
+                onRefreshDevices={() => void audio.refreshDevices()}
                 onUpdateSettings={(update) => void audio.updateSettings(update)}
                 onSetMicrophoneReviewed={microphone.setReviewed}
               />

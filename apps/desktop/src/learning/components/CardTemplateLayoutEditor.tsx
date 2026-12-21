@@ -20,6 +20,7 @@ import {
   resolveCardTemplateSelection,
   unusedTemplateBlocks,
 } from "../analysis-format";
+import { hitTestDropZone, type TemplateDropZone as DropZone } from "../card-template-drag";
 import { useLearningAiConfiguration } from "../hooks/useLearningAiConfiguration";
 import type {
   CardTemplateBaseType,
@@ -29,8 +30,6 @@ import type {
   CustomCardTemplate,
   LearningCardType,
 } from "../types";
-
-type DropZone = "front" | "back" | "pool";
 
 interface DragState {
   block: CardTemplateBlock;
@@ -714,33 +713,6 @@ export function CustomBlockEditorDialog({
       )}
     </SettingsDialog>
   );
-}
-
-function hitTestDropZone(
-  clientX: number,
-  clientY: number,
-  fallbackZone: DropZone,
-  layout: CardTemplateLayout,
-): { zone: DropZone; index: number } {
-  const elements = document.elementsFromPoint(clientX, clientY);
-  const zoneElement = elements.find((el) => el instanceof HTMLElement && el.dataset.dropZone) as HTMLElement | undefined;
-  const zone = (zoneElement?.dataset.dropZone as DropZone | undefined) ?? fallbackZone;
-  if (zone !== "front" && zone !== "back") {
-    return { zone: "pool", index: 0 };
-  }
-  const blockElements = Array.from(
-    zoneElement!.querySelectorAll<HTMLElement>("[data-drop-block]"),
-  );
-  let index = blockElements.length;
-  for (let i = 0; i < blockElements.length; i += 1) {
-    const rect = blockElements[i]!.getBoundingClientRect();
-    if (clientY < rect.top + rect.height / 2) {
-      index = i;
-      break;
-    }
-  }
-  const maxIndex = zone === "front" ? layout.front.length : layout.back.length;
-  return { zone, index: Math.min(index, maxIndex) };
 }
 
 function nextCustomTemplateId(existing: readonly CustomCardTemplate[]): string {

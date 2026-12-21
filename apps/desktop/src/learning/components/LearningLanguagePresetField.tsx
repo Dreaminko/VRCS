@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
 import { LanguagePicker } from "../../shared/ui/LanguagePicker";
+import { useUndoToast } from "../../shared/ui/UndoToast";
+import { restoreListItemAtIndex } from "../../shared/ui/undo-list";
 import {
   TRANSLATION_LANGUAGE_CODES,
   localizedLanguageName,
@@ -27,6 +29,7 @@ export function LearningLanguagePresetField({
   onChange: (languages: string[], defaultLanguage: string) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const { showUndoToast } = useUndoToast();
   const locale = i18n.resolvedLanguage ?? "en-US";
   const labelFor = (code: string) => localizedLanguageName(code, locale);
   const languagesRef = useRef(languages);
@@ -67,12 +70,31 @@ export function LearningLanguagePresetField({
   const removeLanguage = (code: string) => {
     animatedList.scheduleRemove(code, () => {
       const latest = languagesRef.current;
-      if (!latest.includes(code)) return;
+      const removedIndex = latest.findIndex((item) => item === code);
+      if (removedIndex === -1) return;
+      const wasDefault = defaultLanguageRef.current === code;
       const next = latest.filter((item) => item !== code);
-      const nextDefault = defaultLanguageRef.current === code
+      const nextDefault = wasDefault
         ? (next[0] ?? fallbackValueRef.current)
         : defaultLanguageRef.current;
       onChangeRef.current(next, nextDefault);
+      showUndoToast({
+        message: t("learning.ai.languageRemovedToast", { language: labelFor(code) }),
+        onUndo: () => {
+          const current = languagesRef.current;
+          const nextLanguages = restoreListItemAtIndex(
+            current,
+            code,
+            removedIndex,
+            (item) => item === code,
+            TRANSLATION_LANGUAGE_CODES.length,
+          );
+          if (nextLanguages !== current) {
+            const restoredDefault = wasDefault ? code : defaultLanguageRef.current;
+            onChangeRef.current(nextLanguages, restoredDefault);
+          }
+        },
+      });
     });
   };
 
