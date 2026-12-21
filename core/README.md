@@ -46,7 +46,7 @@ schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升�
 | VAD | 已实现 Silero ONNX、能量检测回退与流式语音分段（`src/vad.rs`） |
 | ASR | 已实现应用管理的本地 Qwen3 ASR、外部本机 Qwen HTTP 服务，以及云端 Qwen3 ASR / Fun-ASR / OpenAI / Gemini / Groq / OpenRouter / Xiaomi MiMo / OpenAI 兼容分段识别与实时音频直译适配（`src/asr/`） |
 | 识别管线与 `/api/capture/start` `/api/capture/stop` | 已实现双音源采集、VAD 上传门控、增量事件、最终结果 SQLite 写入与 WebSocket 发布（`src/pipeline/`） |
-| 本地推理与自定义 GGUF | 已实现本地 PLaMo 翻译、自定义本地 GGUF 文本/视觉模型（`llama-server`）及统一 GPU 发现与设备选择（`src/gpu.rs`、`src/llm/`、`src/translation/plamo_runtime.rs`） |
+| 本地推理与自定义 GGUF | 已实现本地 PLaMo 翻译、自定义本地 GGUF 文本/视觉模型（`llama-server`，含 PLaMo 3 / TranslateGemma / Index-Translate / HY-MT 专用翻译协议）、内置免密钥 Index-Translate 翻译提供方及统一 GPU 发现与设备选择（`src/gpu.rs`、`src/llm/`、`src/translation/`、`src/providers/endpoints/index_translate.rs`） |
 | 本地 OCR 与视觉问答 | 已实现 PP-OCRv6（CPU / DirectML）、视觉模型 OCR 及多模态视觉问答 SSE 流式输出（`src/ocr/`、`src/vision/`） |
 | 内置 MCP 服务 | 已实现 Streamable HTTP/SSE 与 `--mcp-stdio` 传输，提供上下文、字幕、词典/翻译工具及受保护设置修改（`src/mcp/`、`src/server/mcp.rs`） |
 | OSC Chatbox / UniText / Mute Sync | 已实现麦克风字幕与译文的本机 UDP 输出、限长、限速、静音发送门、UniText 道具输出（`src/unitext/`）、OSC 输入接管中继（`src/osc/inbound.rs`），以及通过 OSCQuery 发现并同步 VRChat 麦克风静音状态（`src/osc/`、`src/vrchat_mute_sync.rs`） |

@@ -35,7 +35,7 @@
 
 - **Dual-stream subtitles**: Capture system or VRChat process audio alongside your microphone with independent controls, a floating subtitle window with click-through lock on Windows and macOS, and local session history.
 - **Local & cloud speech recognition**: Run local Qwen3 ASR (CPU, Vulkan, or Metal on Apple Silicon) or cloud providers (Qwen3 ASR, Fun-ASR, OpenAI Realtime, Gemini, Groq, OpenRouter, Xiaomi MiMo, and OpenAI-compatible endpoints) with built-in voice activity and turn detection.
-- **Flexible & live translation**: Translate each stream into up to three languages using offline local PLaMo, custom local GGUF models (via `llama.cpp`), DeepL, Microsoft Translator, OpenAI, Gemini, Alibaba Cloud, DeepSeek, Ollama, LM Studio, or OpenAI-compatible APIs—or use direct live audio translation via Qwen, Gemini, or OpenAI Realtime.
+- **Flexible & live translation**: Translate each stream into up to three languages using offline local PLaMo, custom local GGUF models (via `llama.cpp`, including dedicated translation protocols for PLaMo 3, TranslateGemma, Index-Translate, and HY-MT), built-in keyless Index-Translate, DeepL, Microsoft Translator, OpenAI, Gemini, Alibaba Cloud, DeepSeek, Ollama, LM Studio, or OpenAI-compatible APIs—or use direct live audio translation via Qwen, Gemini, or OpenAI Realtime.
 - **Context & terminology**: Improve accuracy with custom prompts, local or subscribed glossaries, room and subtitle context (with optional [VRCX-0](https://vrcx-0.dev/) integration), and one-click language presets.
 
 ### VR Immersion & Visual AI

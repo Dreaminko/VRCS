@@ -13,13 +13,16 @@ This document is the primary reference for configuring VRCS Core (`vrcs-core`) a
 1. [`config.json` Reference (Schema v53)](#configjson-reference-schema-v53)
    - [Top-Level Sections Summary](#top-level-sections-summary)
    - [Detailed Section Reference](#detailed-section-reference)
-2. [Core Startup Environment Variables](#core-startup-environment-variables)
-3. [Credential & API Key Environment Overrides](#credential--api-key-environment-overrides)
+2. [`custom-local-models.json` Sidecar Reference](#custom-local-modelsjson-sidecar-reference)
+   - [`LocalLlamaOptions` Reference](#localllamaoptions-reference)
+   - [`translation_protocol` Values](#translation_protocol-values)
+3. [Core Startup Environment Variables](#core-startup-environment-variables)
+4. [Credential & API Key Environment Overrides](#credential--api-key-environment-overrides)
    - [Precedence Rules](#precedence-rules)
    - [Integration Tokens](#integration-tokens)
    - [Provider API Key Overrides](#provider-api-key-overrides)
-4. [Runtime & Developer Environment Variables](#runtime--developer-environment-variables)
-5. [CLI Flags & Submodes](#cli-flags--submodes)
+5. [Runtime & Developer Environment Variables](#runtime--developer-environment-variables)
+6. [CLI Flags & Submodes](#cli-flags--submodes)
 
 ---
 
@@ -210,6 +213,48 @@ Schema version: `53` defines 28 top-level keys in `AppConfig`:
 
 ---
 
+## `custom-local-models.json` Sidecar Reference
+
+User-imported custom local GGUF models are stored in a sidecar registry file named `custom-local-models.json` placed **beside `config.json`** (in the same directory resolved from `VRCS_CONFIG` or the platform application data directory).
+
+Top-level JSON structure:
+- `version`: integer registry format version (default: `1`).
+- `models`: array of `CustomLocalModelRecord` entries (`id`, `name`, `model_path`, `shard_files`, optional `mmproj_path`, `total_bytes`, `metadata`, `capabilities`, `options`, `imported_at`).
+- When importing without explicit `capabilities`, general models default to `["text_generation", "text_translation"]`, while dedicated translation models default to `["text_translation"]` only (plus `"image_understanding"` whenever `mmproj_path` is attached).
+
+### `LocalLlamaOptions` Reference
+
+Each entry's `options` object deserializes as `LocalLlamaOptions` (`#[serde(default, deny_unknown_fields)]`):
+
+| Key | Type | Default | Validation / Allowed Values |
+|---|---|---|---|
+| `device` | string | `"auto"` | `"auto"`, `"gpu"`, or `"cpu"`. |
+| `gpu_device` | string \| null | `null` *(omitted when `null`)* | Optional GPU preference string validated by `validate_gpu_preference` (follows `local_inference.gpu_preference` when unset). |
+| `gpu_layers` | integer | `-1` | `-1` (offload all layers) or `0`..=`999`. |
+| `ctx_size` | integer | `4096` | `512`..=`65536` tokens. |
+| `parallel` | integer | `1` | `1`..=`4` concurrent request slots. |
+| `threads` | integer \| null | `null` | Optional CPU thread override (`1`..=`64` when set). |
+| `jinja` | boolean | `true` | Enables GGUF embedded Jinja chat templates. |
+| `reasoning_format` | string | `"auto"` | `"auto"`, `"deepseek"`, or `"none"`. |
+| `request_timeout_ms` | integer | `60000` | `5000`..=`300000` milliseconds. |
+| `idle_unload_seconds` | integer | `300` | `0`..=`86400` seconds (`0` disables idle auto-unload). |
+| `translation_protocol` | string | `"auto"` | Canonical `LocalTranslationProtocolSetting` wire value (see below). |
+
+### `translation_protocol` Values
+
+Valid canonical Rust serde wire values for `LocalTranslationProtocolSetting`:
+
+| Value | Behavior |
+|---|---|
+| `auto` | Auto-detects the translation protocol from GGUF `tokenizer.chat_template`, `general.architecture`, `general.name`, or filename (falls back to `standard_chat`). |
+| `standard_chat` | Uses standard OpenAI-compatible chat completions with VRCS's configured translation system prompt. |
+| `plamo_pfml3` | Uses native PLaMo 3 (`PFML3`) raw `/v1/completions` prompt formatting; does not require a GGUF `chat_template`. |
+| `translate_gemma` | Uses native TranslateGemma raw `/v1/completions` prompt formatting; does not require a GGUF `chat_template`. |
+| `index_translate` | Uses native Index-Translate single-user chat prompt formatting with glossary and context handling. |
+| `hunyuan_mt` | Uses native HY-MT / Hunyuan-MT single-user chat prompt formatting with glossary and context handling. |
+
+---
+
 ## Core Startup Environment Variables
 
 Standalone `vrcs-core` reads these 6 startup variables in `CoreOptions::from_env()` (`core/src/lib.rs`):
@@ -263,8 +308,8 @@ All endpoints registered in `core/src/providers/registry.rs` (`ALL_ENDPOINTS`) r
 | Provider ID | Display Name | Primary Env Vars (in priority order) | Legacy Env Vars |
 |---|---|---|---|
 | `alibaba_cloud` | Alibaba Cloud Model Studio | `VRCS_QWEN_API_KEY`, `DASHSCOPE_API_KEY` | — |
-| `qwen_ai` | Qwen AI | `VRCS_QWEN_AI_API_KEY` | — |
-| `qwen_cloud` | Qwen Cloud | `VRCS_QWEN_CLOUD_API_KEY` | — |
+| `qwen_ai` | Qwen AI (千问AI平台) | `VRCS_QWEN_AI_API_KEY` | — |
+| `qwen_cloud` | QwenCloud | `VRCS_QWEN_CLOUD_API_KEY` | — |
 | `alibaba_token_plan` | Alibaba Cloud Token Plan | `VRCS_ALIBABA_TOKEN_PLAN_API_KEY` | — |
 | `openai` | OpenAI | `VRCS_OPENAI_API_KEY`, `OPENAI_API_KEY` | — |
 | `groq` | Groq | `VRCS_GROQ_API_KEY`, `GROQ_API_KEY` | `VRCS_OPENAI_COMPATIBLE_API_KEY` |
@@ -274,12 +319,12 @@ All endpoints registered in `core/src/providers/registry.rs` (`ALL_ENDPOINTS`) r
 | `gemini` | Google Gemini | `VRCS_GEMINI_API_KEY`, `GEMINI_API_KEY` | — |
 | `deepl` | DeepL | `VRCS_DEEPL_API_KEY`, `DEEPL_API_KEY` | — |
 | `microsoft_translator` | Microsoft Translator | `VRCS_MICROSOFT_TRANSLATOR_KEY` | — |
-| `openai_compatible` | OpenAI-Compatible | `VRCS_OPENAI_COMPATIBLE_API_KEY` | — |
+| `openai_compatible` | Custom OpenAI Compatible | `VRCS_OPENAI_COMPATIBLE_API_KEY` | — |
 | `lm_studio` | LM Studio (local) | — | `VRCS_OPENAI_COMPATIBLE_API_KEY` |
 | `ollama` | Ollama (local) | — | `VRCS_OPENAI_COMPATIBLE_API_KEY` |
-| `index_translate` | Index Translate | — *(no API key required)* | — |
-| `qwen_local` | Qwen Local HTTP | — *(no API key required)* | — |
-| `llama_local` | Local GGUF (`llama.cpp`) | — *(no API key required)* | — |
+| `index_translate` | Index-Translate | — *(no API key required)* | — |
+| `qwen_local` | Local Qwen ASR (HTTP) | — *(no API key required)* | — |
+| `llama_local` | Local Models (llama.cpp) | — *(no API key required)* | — |
 
 ---
 

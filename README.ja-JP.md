@@ -35,7 +35,7 @@
 
 - **2 系統のリアルタイム字幕**：システム音声または VRChat プロセス音声とマイク音声を同時に取り込み、個別制御、フローティング字幕ウィンドウ（Windows・macOS ではクリックスルーロック対応）、ローカル履歴に対応します。
 - **ローカル・クラウド音声認識**：ローカル Qwen3 ASR（CPU / Vulkan / Apple Silicon Metal）およびクラウド各社（Qwen3 ASR、Fun-ASR、OpenAI Realtime、Gemini、Groq、OpenRouter、Xiaomi MiMo、OpenAI 互換エンドポイント）に対応し、発話区間・ターン検出を備えています。
-- **多言語翻訳と音声直接翻訳**：音声ごとに最大 3 言語へ翻訳でき、オフラインのローカル PLaMo、カスタムローカル GGUF モデル（`llama.cpp` 経由）、DeepL、Microsoft Translator、OpenAI、Gemini、Alibaba Cloud、DeepSeek、Ollama、LM Studio、OpenAI 互換 API に対応。Qwen・Gemini・OpenAI Realtime によるライブ音声直接翻訳も利用できます。
+- **多言語翻訳と音声直接翻訳**：音声ごとに最大 3 言語へ翻訳でき、オフラインのローカル PLaMo、カスタムローカル GGUF モデル（`llama.cpp` 経由、PLaMo 3・TranslateGemma・Index-Translate・HY-MT などの翻訳専用プロトコルに対応）、内蔵の API キー不要クラウド翻訳 Index-Translate、DeepL、Microsoft Translator、OpenAI、Gemini、Alibaba Cloud、DeepSeek、Ollama、LM Studio、OpenAI 互換 API に対応。Qwen・Gemini・OpenAI Realtime によるライブ音声直接翻訳も利用できます。
 - **コンテキストと用語管理**：カスタムプロンプト、ローカル／購読用語集、ルームや字幕のコンテキスト（[VRCX-0](https://vrcx-0.dev/) 連携に対応）、言語プリセットによる一括切り替えに対応します。
 
 ### VR Overlay・視覚 AI

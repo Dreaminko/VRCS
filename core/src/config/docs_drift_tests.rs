@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::config::{AppConfig, SCHEMA_VERSION};
+use crate::llm::local_models::{LocalLlamaOptions, LocalTranslationProtocolSetting};
 use crate::providers::ALL_ENDPOINTS;
 
 fn configuration_doc_path() -> PathBuf {
@@ -109,6 +110,97 @@ fn configuration_doc_covers_core_and_integration_env_vars() {
     assert!(
         missing.is_empty(),
         "docs/CONFIGURATION.md is missing core/integration environment variables: {}",
+        missing.join(", ")
+    );
+}
+
+#[test]
+fn configuration_doc_covers_custom_local_models_and_local_llama_options() {
+    let doc = read_configuration_doc();
+    assert!(
+        doc.contains("`custom-local-models.json`"),
+        "docs/CONFIGURATION.md must document the `custom-local-models.json` sidecar file"
+    );
+
+    let default_options = LocalLlamaOptions {
+        gpu_device: Some("auto".into()),
+        ..LocalLlamaOptions::default()
+    };
+    let serialized = serde_json::to_value(default_options)
+        .expect("LocalLlamaOptions::default() must serialize to JSON");
+    let object = serialized
+        .as_object()
+        .expect("LocalLlamaOptions must serialize as a JSON object");
+
+    let missing_keys: Vec<&str> = object
+        .keys()
+        .map(String::as_str)
+        .filter(|key| !doc.contains(&format!("`{key}`")))
+        .collect();
+
+    assert!(
+        missing_keys.is_empty(),
+        "docs/CONFIGURATION.md is missing LocalLlamaOptions field documentation for: {}",
+        missing_keys.join(", ")
+    );
+
+    let all_protocol_settings = [
+        LocalTranslationProtocolSetting::Auto,
+        LocalTranslationProtocolSetting::StandardChat,
+        LocalTranslationProtocolSetting::PlamoPfml3,
+        LocalTranslationProtocolSetting::TranslateGemma,
+        LocalTranslationProtocolSetting::IndexTranslate,
+        LocalTranslationProtocolSetting::HunyuanMt,
+    ];
+
+    let mut missing_protocols = Vec::new();
+    for setting in all_protocol_settings {
+        match setting {
+            LocalTranslationProtocolSetting::Auto
+            | LocalTranslationProtocolSetting::StandardChat
+            | LocalTranslationProtocolSetting::PlamoPfml3
+            | LocalTranslationProtocolSetting::TranslateGemma
+            | LocalTranslationProtocolSetting::IndexTranslate
+            | LocalTranslationProtocolSetting::HunyuanMt => {}
+        }
+        let serialized_value = serde_json::to_value(setting)
+            .expect("LocalTranslationProtocolSetting must serialize to JSON");
+        let wire_name = serialized_value
+            .as_str()
+            .expect("LocalTranslationProtocolSetting must serialize as a JSON string");
+        if !doc.contains(&format!("`{wire_name}`")) {
+            missing_protocols.push(wire_name.to_owned());
+        }
+    }
+
+    assert!(
+        missing_protocols.is_empty(),
+        "docs/CONFIGURATION.md is missing LocalTranslationProtocolSetting value documentation for: {}",
+        missing_protocols.join(", ")
+    );
+}
+
+#[test]
+fn configuration_doc_covers_all_provider_ids_and_display_names() {
+    let doc = read_configuration_doc();
+    let mut missing = Vec::new();
+
+    for spec in ALL_ENDPOINTS {
+        let id_token = format!("`{}`", spec.id);
+        if !doc.contains(&id_token) {
+            missing.push(format!("id `{}`", spec.id));
+        }
+        if !doc.contains(spec.display_name) {
+            missing.push(format!(
+                "display_name \"{}\" (provider: {})",
+                spec.display_name, spec.id
+            ));
+        }
+    }
+
+    assert!(
+        missing.is_empty(),
+        "docs/CONFIGURATION.md is missing ALL_ENDPOINTS provider documentation for: {}",
         missing.join(", ")
     );
 }

@@ -35,7 +35,7 @@
 
 - **雙串流即時字幕**：同時擷取系統或 VRChat 程序音訊與麥克風，支援獨立音源控制、懸浮字幕視窗（Windows 與 macOS 下支援滑鼠穿透鎖定）與本機對話記錄。
 - **本機與雲端語音辨識**：支援本機 Qwen3 ASR（CPU / Vulkan / Apple Silicon Metal），以及雲端 Qwen3 ASR、Fun-ASR、OpenAI Realtime、Gemini、Groq、OpenRouter、Xiaomi MiMo 與 OpenAI 相容 API，內建人聲偵測與智慧斷句。
-- **多語與即時直譯**：每路音源最多可譯為三種語言，支援離線本機 PLaMo、自訂本機 GGUF 模型（透過 `llama.cpp`）、DeepL、Microsoft Translator、OpenAI、Gemini、阿里雲、DeepSeek、Ollama、LM Studio 及 OpenAI 相容 API；另支援 Qwen、Gemini、OpenAI Realtime 即時音訊直譯。
+- **多語與即時直譯**：每路音源最多可譯為三種語言，支援離線本機 PLaMo、自訂本機 GGUF 模型（透過 `llama.cpp`，支援 PLaMo 3、TranslateGemma、Index-Translate、HY-MT 等專用翻譯協定）、內建免金鑰雲端 Index-Translate、DeepL、Microsoft Translator、OpenAI、Gemini、阿里雲、DeepSeek、Ollama、LM Studio 及 OpenAI 相容 API；另支援 Qwen、Gemini、OpenAI Realtime 即時音訊直譯。
 - **上下文與術語管理**：支援自訂提示詞、本機與訂閱術語表、房間及字幕上下文（可串接 [VRCX-0](https://vrcx-0.dev/) 取得世界與成員資訊），以及一鍵切換語言預設。
 
 ### VR 沉浸與視覺 AI
