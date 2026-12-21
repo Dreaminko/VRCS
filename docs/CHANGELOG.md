@@ -8,6 +8,50 @@
 
 # Changelog
 
+## [0.5.8] - 2026-12-21
+
+#### Features & Improvements
+
+- **Signed macOS in-app auto-updates**: Enabled signed in-app auto-updates (`.app.tar.gz`) for `/Applications/VRCS.app` installations on macOS alongside updated macOS updater and Nightly documentation.
+- **Safety confirmations, undo toasts & discard guards**: Added a shared confirmation hook and `UndoToast` across destructive desktop actions (conversations, translation routes, presets, card templates, and settings) and an unsaved-changes discard guard in settings dialogs.
+- **Responsive layout, visual system & localization**: Added an adaptive overflow menu to the bottom dock with canonical responsive breakpoints, introduced a shared `EmptyState` primitive and unified lazy-loading fallbacks, expanded semantic theme tokens and `--z-*` layering tokens with automated style checks, localized settings search keywords and remaining hardcoded strings, and hid the redundant scrollbar on the settings scroll region.
+- **Core async & desktop performance**: Enabled bounded concurrent segmented ASR uploads with ordered event delivery; offloaded local Llama registry I/O, model download/activation, and macOS/Linux desktop vision image encoding to blocking worker threads; ran capability and catalog probes concurrently while skipping no-auth probes and batching keyring lookups; isolated high-frequency workspace state into external stores; virtualized Learning Inbox rows; and lazy-loaded `SelectionAiPopover` and `ChangelogDialog`.
+
+#### Bug Fixes & Reliability
+
+- **Inline search & dictionary recovery**: Added per-domain inline error banners and retry controls in Global Search and the Dictionary Popover.
+- **Vision, OCR & local model panel stability**: Improved Vision and OCR loading states, retry behavior, error handling, and busy gating; added a shared `LocalPanelStatusGate` with async status recovery across local ASR, translation, and Llama panels; and added a configuration and environment variable reference with automated drift checks.
+
+---
+
+#### 新功能与体验优化
+
+- **macOS 签名应用内自动更新**：为 macOS 上 `/Applications/VRCS.app` 安装版启用带签名的应用内自动更新（`.app.tar.gz`），并同步更新 macOS 自动更新与 Nightly 文档说明。
+- **操作确认、撤销提示与未保存离开保护**：为会话、翻译路由、预设、卡片模板与设置等破坏性操作引入统一的确认机制与 `UndoToast` 撤销提示，并在设置弹窗中新增未保存修改的放弃确认保护。
+- **响应式布局、视觉令牌与本地化完善**：为底部工具栏新增窄屏自适应溢出菜单并统一响应式断点，引入共享 `EmptyState` 组件与统一的懒加载占位，扩展语义化主题变量与 `--z-*` 层级令牌并加入样式守护检查，完成设置搜索关键词与残留硬编码文案的本地化，并隐藏设置滚动区域多余滚动条。
+- **核心异步与桌面端性能优化**：为分段语音识别实现有界并发上传与有序事件投递；将本地 Llama 注册表文件校验、模型下载与激活以及 macOS/Linux 视觉截图编码移至阻塞线程池；并发执行能力与模型目录探测、跳过免鉴权探测并合并钥匙串状态查询；将高频工作区状态隔离至外部存储，为学习收件箱列表启用虚拟滚动，并懒加载 `SelectionAiPopover` 与 `ChangelogDialog`。
+
+#### 问题修复与稳定性
+
+- **全局搜索与词典独立报错重试**：为全局搜索各分区及词典弹窗新增独立的局部错误提示与重试操作。
+- **视觉、OCR 与本地模型面板可靠性**：改进视觉与 OCR 窗口的加载态、重试逻辑、错误处理与忙碌状态门控；为本地 ASR、翻译及 Llama 面板引入共享 `LocalPanelStatusGate` 与异步状态恢复；并新增带漂移检测的配置与环境变量参考文档。
+
+---
+
+#### 新機能と改善
+
+- **macOS 署名付きアプリ内自動アップデート**: macOS の `/Applications/VRCS.app` インストール向けに署名付きアプリ内自動アップデート（`.app.tar.gz`）を有効化し、macOS アップデーターおよび Nightly ドキュメントを更新しました。
+- **破壊的操作の確認・元に戻すトースト・未保存破棄ガード**: 会話・翻訳ルート・プリセット・カードテンプレート・各種設定の破壊的操作に共通の確認フローと `UndoToast` を追加し、設定ダイアログへ未保存変更の破棄確認ガードを導入しました。
+- **レスポンシブレイアウト・デザインシステム・ローカライズ強化**: 下部ドックに幅に応じたオーバーフローメニューと統一ブレークポイントを追加し、共通 `EmptyState` コンポーネントと遅延読み込みフォールバックを整備しました。あわせてセマンティックテーマトークンと `--z-*` レイヤートークンおよびスタイルチェックを拡張し、設定検索キーワードとハードコード文字列をローカライズし、設定スクロール領域の不要なスクロールバーを非表示にしました。
+- **コア非同期処理とデスクトップ描画の高速化**: 分割 ASR アップロードを順序保証付きの制限並列実行に改善し、ローカル Llama レジストリ I/O・モデルダウンロード／有効化・macOS/Linux ビジョン画像エンコードをブロッキングワーカーへオフロードしました。さらに機能・カタログプローブの並列化、認証不要プローブのスキップとキーリング状態の一括照会、高頻度ワークスペース状態の外部ストア分離、学習インボックスの仮想スクロール、`SelectionAiPopover` と `ChangelogDialog` の遅延読み込みを実装しました。
+
+#### 不具合修正と安定性
+
+- **検索・辞書のドメイン別エラー表示と再試行**: グローバル検索の各ドメインおよび辞書ポップオーバーにインラインエラー表示と再試行ボタンを追加しました。
+- **ビジョン・OCR・ローカルモデルパネルの信頼性向上**: ビジョンと OCR ウィンドウの読み込み状態・再試行・エラー処理・ビジー制御を改善し、ローカル ASR・翻訳・Llama パネルへ共通の `LocalPanelStatusGate` と非同期状態復旧を導入しました。あわせてドリフトテスト付きの設定・環境変数リファレンスを追加しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.5.7...0.5.8](https://github.com/Dreaminko/VRCS/compare/0.5.7...0.5.8)
+
 ## [0.5.7] - 2026-12-20
 
 #### Bug Fixes & Improvements
