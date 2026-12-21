@@ -1569,6 +1569,7 @@
           "port": "端口",
           "portConflict": "局域网服务端口与 Core、外部 API 或 MCP 端口冲突。",
           "nodeName": "节点名称",
+          "defaultNodeName": "局域网服务端",
           "mdnsEnabled": "在局域网内广播（mDNS）",
           "mdnsEnabledDescription": "允许同一内网下的客户端自动发现此服务端（不会广播令牌）。",
           "privateOnly": "仅允许私网与虚拟局域网",
@@ -1582,6 +1583,7 @@
           "token": "访问令牌",
           "tokenChecking": "正在检查令牌状态。",
           "tokenConfigured": "已安全保存，可重新生成或删除。",
+          "tokenConfiguredEnabled": "已安全保存。请先停用局域网推理服务后再删除令牌。",
           "tokenMissing": "尚未配置令牌。",
           "tokenEnvironment": "已被环境变量 VRCS_LAN_SERVER_TOKEN 覆盖。",
           "tokenLoadFailed": "读取局域网服务令牌状态失败。",
@@ -1602,6 +1604,7 @@
           "copyFingerprint": "复制指纹",
           "copyPairingCode": "复制配对连接码",
           "pairingCodeCopied": "配对连接码已复制。",
+          "pairingCodeCopiedWithoutToken": "已复制配对连接码（不含访问令牌）。请使用 6 位配对码配对，或重新生成令牌后再复制。",
           "generatePin": "生成 6 位配对码",
           "cancelPin": "取消配对码",
           "copyPin": "复制配对码",
@@ -1619,6 +1622,7 @@
           "pinNoticePairedDetail": "{{requester}} 已完成配对。",
           "pinNoticePairedFallback": "客户端已完成配对。",
           "copied": "已复制到剪贴板。",
+          "copyFailed": "无法复制到剪贴板。",
           "lanAddresses": "内网地址",
           "statusLoadFailed": "无法获取局域网服务状态。",
           "runtime": {
@@ -1975,7 +1979,8 @@
         "connectionFields": {
           "region": "服务区域",
           "workspace_id": "Workspace ID",
-          "is_local": "本地服务"
+          "is_local": "本地服务",
+          "tls_cert_sha256": "TLS 证书 SHA-256 指纹"
         },
         "purpose": "服务用途",
         "purposes": {
@@ -2005,6 +2010,7 @@
         "lanPairingInvalid": "无效的局域网配对连接码。",
         "lanScan": "扫描局域网",
         "lanScanEmpty": "未发现局域网服务端。",
+        "lanScanFailed": "无法扫描局域网服务端，请重试。",
         "lanDiscoveredBadge": "局域网发现",
         "lanPinLabel": "输入 {{name}} 上显示的 6 位 PIN",
         "lanPinRequesting": "正在向 {{name}} 请求 6 位 PIN…",
@@ -2096,6 +2102,7 @@
           "apiKey": "请输入 API Key。",
           "timeout": "超时必须为 1000–120000 毫秒之间的整数。",
           "required": "请填写{{field}}。",
+          "invalidFingerprint": "请输入有效的 64 位十六进制 SHA-256 证书指纹。",
           "headerCount": "最多可添加 16 个 Header。",
           "headerName": "Header 名称无效或属于禁止自定义的字段。",
           "headerDuplicate": "Header 名称重复，请合并或删除重复项。",

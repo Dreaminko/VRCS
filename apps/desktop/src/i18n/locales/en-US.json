@@ -1569,6 +1569,7 @@
           "port": "Port",
           "portConflict": "LAN server port conflicts with Core, External API, or MCP.",
           "nodeName": "Node name",
+          "defaultNodeName": "LAN Server",
           "mdnsEnabled": "Broadcast on local network (mDNS)",
           "mdnsEnabledDescription": "Allows clients on the same LAN to discover this server automatically (tokens are never broadcast).",
           "privateOnly": "Restrict to private & virtual LANs",
@@ -1582,6 +1583,7 @@
           "token": "Access token",
           "tokenChecking": "Checking the token status.",
           "tokenConfigured": "Stored securely. You can regenerate or delete it.",
+          "tokenConfiguredEnabled": "Stored securely. Disable the LAN server first to delete it.",
           "tokenMissing": "No token configured yet.",
           "tokenEnvironment": "Overridden by VRCS_LAN_SERVER_TOKEN.",
           "tokenLoadFailed": "Failed to read LAN server token status.",
@@ -1602,6 +1604,7 @@
           "copyFingerprint": "Copy fingerprint",
           "copyPairingCode": "Copy pairing code",
           "pairingCodeCopied": "Pairing code copied.",
+          "pairingCodeCopiedWithoutToken": "Pairing code copied without the access token. Use 6-digit PIN pairing or regenerate the token to include it.",
           "generatePin": "Generate 6-digit PIN",
           "cancelPin": "Cancel PIN",
           "copyPin": "Copy PIN",
@@ -1619,6 +1622,7 @@
           "pinNoticePairedDetail": "{{requester}} is now paired.",
           "pinNoticePairedFallback": "Client is now paired.",
           "copied": "Copied to clipboard.",
+          "copyFailed": "Could not copy to clipboard.",
           "lanAddresses": "LAN addresses",
           "statusLoadFailed": "Failed to load LAN server status.",
           "runtime": {
@@ -1975,7 +1979,8 @@
         "connectionFields": {
           "region": "Service region",
           "workspace_id": "Workspace ID",
-          "is_local": "Local service"
+          "is_local": "Local service",
+          "tls_cert_sha256": "TLS certificate SHA-256 fingerprint"
         },
         "purpose": "Service purpose",
         "purposes": {
@@ -2005,6 +2010,7 @@
         "lanPairingInvalid": "Invalid LAN pairing code.",
         "lanScan": "Scan LAN",
         "lanScanEmpty": "No LAN servers found.",
+        "lanScanFailed": "Could not scan the local network for LAN servers. Try again.",
         "lanDiscoveredBadge": "LAN discovered",
         "lanPinLabel": "Enter 6-digit PIN shown on {{name}}",
         "lanPinRequesting": "Requesting 6-digit PIN from {{name}}…",
@@ -2096,6 +2102,7 @@
           "apiKey": "Enter an API key.",
           "timeout": "The timeout must be an integer from 1000 to 120000 milliseconds.",
           "required": "Enter {{field}}.",
+          "invalidFingerprint": "Enter a valid 64-character hexadecimal SHA-256 certificate fingerprint.",
           "headerCount": "Add no more than 16 headers.",
           "headerName": "A header name is invalid or cannot be customized.",
           "headerDuplicate": "Header names must be unique.",

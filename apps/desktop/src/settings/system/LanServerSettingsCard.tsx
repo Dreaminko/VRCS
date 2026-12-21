@@ -101,6 +101,7 @@ export function LanServerSettingsCard({
   const [hostError, setHostError] = useState("");
   const [portError, setPortError] = useState("");
   const [copyFeedback, setCopyFeedback] = useState("");
+  const [copyFeedbackError, setCopyFeedbackError] = useState(false);
   const [copiedKey, setCopiedKey] = useState<"token" | "fingerprint" | "pairing" | "pin" | null>(null);
   const [pairPin, setPairPin] = useState<LanPairingPinStatus | null>(null);
   const [pairPinBusy, setPairPinBusy] = useState(false);
@@ -324,20 +325,32 @@ export function LanServerSettingsCard({
     value: string,
     labelKey: string,
     key: "token" | "fingerprint" | "pairing" | "pin",
+    durationMs = 2500,
   ) => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
     try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("clipboard_unavailable");
+      }
       await navigator.clipboard.writeText(value);
+      if (!mountedRef.current) return;
+      setCopyFeedbackError(false);
       setCopyFeedback(t(labelKey));
       setCopiedKey(key);
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => {
         setCopiedKey(null);
         setCopyFeedback("");
+        setCopyFeedbackError(false);
         copyTimerRef.current = null;
-      }, 2500);
+      }, durationMs);
     } catch {
-      setCopyFeedback("");
+      if (!mountedRef.current) return;
       setCopiedKey(null);
+      setCopyFeedbackError(true);
+      setCopyFeedback(t("settings.system.lanServer.copyFailed"));
     }
   };
 
@@ -375,9 +388,12 @@ export function LanServerSettingsCard({
     setPairPinBusy(true);
     setPairPinError("");
     try {
-      setPairPin(await integrationsApi.cancelLanServerPairPin());
+      const status = await integrationsApi.cancelLanServerPairPin();
+      if (mountedRef.current) setPairPin(status);
+    } catch {
+      if (mountedRef.current) setPairPinError(t("settings.system.lanServer.pinCancelFailed"));
     } finally {
-      setPairPinBusy(false);
+      if (mountedRef.current) setPairPinBusy(false);
     }
   };
 
@@ -437,8 +453,13 @@ export function LanServerSettingsCard({
       : tokenStatus.environment_override
         ? t("settings.system.lanServer.tokenEnvironment")
         : tokenStatus.configured
-          ? t("settings.system.lanServer.tokenConfigured")
+          ? t(effective.enabled
+            ? "settings.system.lanServer.tokenConfiguredEnabled"
+            : "settings.system.lanServer.tokenConfigured")
           : t("settings.system.lanServer.tokenMissing");
+  const hasStoredDeletableToken = Boolean(tokenStatus?.stored_configured && !tokenStatus.environment_override);
+  const showDisabledTokenControl = !effective.enabled && (hasStoredDeletableToken || Boolean(tokenMessage));
+  const pairingToken = generatedToken || tokenInput.trim();
 
   return (
     <section className="connections-settings-group external-api-settings lan-server-settings" aria-labelledby="connections-lan-server-title">
@@ -455,7 +476,7 @@ export function LanServerSettingsCard({
           onChange={(enabled) => void handleEnabledChange(enabled)}
         />
       </div>
-      <SettingsDisclosure open={effective.enabled || tokenMessageError}>
+      <SettingsDisclosure open={effective.enabled}>
         {showRuntimeStatus && (
           <div className={`osc-connection ${connectionState}`} role="status" aria-live="polite">
             <span className="osc-connection-dot" aria-hidden="true" />
@@ -482,9 +503,11 @@ export function LanServerSettingsCard({
                   onBlur={(event) => {
                     const host = event.currentTarget.value.trim();
                     if (!host) {
+                      event.currentTarget.value = effective.host;
                       setHostError(t("settings.system.lanServer.invalidHost"));
                       return;
                     }
+                    event.currentTarget.value = host;
                     setHostError("");
                     if (host !== effective.host) onChange({ host });
                   }}
@@ -522,7 +545,7 @@ export function LanServerSettingsCard({
                 key={effective.node_name}
                 maxLength={64}
                 defaultValue={effective.node_name}
-                placeholder="LAN Server"
+                placeholder={t("settings.system.lanServer.defaultNodeName")}
                 onBlur={(event) => {
                   const node_name = event.currentTarget.value.trim();
                   if (node_name !== effective.node_name) onChange({ node_name });
@@ -673,9 +696,12 @@ export function LanServerSettingsCard({
                     className="secondary-button"
                     type="button"
                     onClick={() => void copyText(
-                      buildPairingCode(primaryLanIp, effective.port, displayFingerprint, effective.node_name, generatedToken || tokenInput.trim()),
-                      "settings.system.lanServer.pairingCodeCopied",
+                      buildPairingCode(primaryLanIp, effective.port, displayFingerprint, effective.node_name, pairingToken),
+                      pairingToken
+                        ? "settings.system.lanServer.pairingCodeCopied"
+                        : "settings.system.lanServer.pairingCodeCopiedWithoutToken",
                       "pairing",
+                      pairingToken ? 2500 : 6000,
                     )}
                   >
                     {copiedKey === "pairing" ? <Check size={14} aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}
@@ -745,8 +771,57 @@ export function LanServerSettingsCard({
             </div>
           </SettingsDisclosure>
           {copyFeedback && (
-            <p className="external-api-feedback" role="status" aria-live="polite">{copyFeedback}</p>
+            copyFeedbackError ? (
+              <InlineAlert tone="error" compact className="external-api-feedback is-error">
+                {copyFeedback}
+              </InlineAlert>
+            ) : (
+              <p className="external-api-feedback" role="status" aria-live="polite">{copyFeedback}</p>
+            )
           )}
+        </div>
+      </SettingsDisclosure>
+      <SettingsDisclosure open={showDisabledTokenControl}>
+        <div className="external-api-panel">
+          <div className="external-api-token-section">
+            {hasStoredDeletableToken && (
+              <div className="external-api-token-row">
+                <span className="external-api-token-copy">
+                  <span className="external-api-token-title">
+                    <KeyRound size={15} aria-hidden="true" />
+                    <strong>{t("settings.system.lanServer.token")}</strong>
+                  </span>
+                  <small className={`external-api-token-status ${tokenState}`}>{tokenStatusMessage}</small>
+                </span>
+                <div className="external-api-token-actions">
+                  <button
+                    className="secondary-button external-api-delete-button"
+                    type="button"
+                    disabled={tokenBusy}
+                    onClick={() => confirmAction.confirm({
+                      title: t("settings.system.lanServer.deleteToken"),
+                      message: t("settings.system.lanServer.deleteTokenConfirm"),
+                      confirmLabel: t("settings.system.lanServer.deleteToken"),
+                      icon: <Trash2 size={15} aria-hidden="true" />,
+                      onConfirm: deleteToken,
+                    })}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    {t("settings.system.lanServer.deleteToken")}
+                  </button>
+                </div>
+              </div>
+            )}
+            {tokenMessage && (
+              tokenMessageError ? (
+                <InlineAlert tone="error" compact className="external-api-feedback is-error">
+                  {tokenMessage}
+                </InlineAlert>
+              ) : (
+                <p className="external-api-feedback" role="status" aria-live="polite">{tokenMessage}</p>
+              )
+            )}
+          </div>
         </div>
       </SettingsDisclosure>
       {confirmAction.dialog}

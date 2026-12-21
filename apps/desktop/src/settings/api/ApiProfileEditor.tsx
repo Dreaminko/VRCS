@@ -73,6 +73,7 @@ export function ApiProfileEditor({
   const [scanningLan, setScanningLan] = useState(false);
   const [discoveredLan, setDiscoveredLan] = useState<DiscoveredLanServer[]>([]);
   const [scanLanDone, setScanLanDone] = useState(false);
+  const [scanLanError, setScanLanError] = useState("");
   const [pinInput, setPinInput] = useState("");
   const [pinBusy, setPinBusy] = useState(false);
   const [pinRequestState, setPinRequestState] = useState<"idle" | "requesting" | "sent" | "unsupported">("idle");
@@ -82,7 +83,19 @@ export function ApiProfileEditor({
     Number.isFinite(draft.timeout_ms) ? String(draft.timeout_ms) : ""
   ));
   const autoScannedLanRef = useRef(false);
+  const mountedRef = useRef(true);
+  const scanRequestIdRef = useRef(0);
   const pinRequestIdRef = useRef(0);
+  const pinPairRequestIdRef = useRef(0);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      scanRequestIdRef.current += 1;
+      pinRequestIdRef.current += 1;
+      pinPairRequestIdRef.current += 1;
+    };
+  }, []);
   useEffect(() => {
     if (Number.isFinite(draft.timeout_ms)) {
       setTimeoutText((current) => (
@@ -132,9 +145,10 @@ export function ApiProfileEditor({
       return;
     }
     setPairingError("");
+    pinPairRequestIdRef.current += 1;
     onChange({
       ...draft,
-      name: draft.name.trim() ? draft.name : (parsed.name ?? "LAN Server"),
+      name: draft.name.trim() ? draft.name : (parsed.name ?? t("settings.system.lanServer.defaultNodeName")),
       base_url: parsed.base_url,
       fields: { ...draft.fields, tls_cert_sha256: parsed.tls_cert_sha256 },
       ...(parsed.api_key ? { api_key: parsed.api_key } : {}),
@@ -157,25 +171,40 @@ export function ApiProfileEditor({
   const displayDiscoveredServer = selectedDiscoveredServer ?? lastDiscoveredServerRef.current;
 
   const runLanScan = () => {
+    const requestId = ++scanRequestIdRef.current;
     setScanningLan(true);
     setScanLanDone(false);
+    setScanLanError("");
     setPairingError("");
     void integrationsApi.discoverLanServers().then(
       (servers) => {
+        if (!mountedRef.current || scanRequestIdRef.current !== requestId) return;
         setDiscoveredLan(servers);
         setScanLanDone(true);
       },
       () => {
+        if (!mountedRef.current || scanRequestIdRef.current !== requestId) return;
         setDiscoveredLan([]);
-        setScanLanDone(true);
+        setScanLanDone(false);
+        setScanLanError(t("settings.apiManagement.lanScanFailed"));
       },
-    ).finally(() => setScanningLan(false));
+    ).finally(() => {
+      if (mountedRef.current && scanRequestIdRef.current === requestId) {
+        setScanningLan(false);
+      }
+    });
   };
 
   useEffect(() => {
     if (draft.provider !== "vrcs_lan") {
       autoScannedLanRef.current = false;
+      scanRequestIdRef.current += 1;
       pinRequestIdRef.current += 1;
+      pinPairRequestIdRef.current += 1;
+      setScanningLan(false);
+      setScanLanDone(false);
+      setScanLanError("");
+      setPinBusy(false);
       setPinInput("");
       setPinRequestState("idle");
       setPinError("");
@@ -198,11 +227,11 @@ export function ApiProfileEditor({
         base_url: server.base_url,
         tls_cert_sha256: server.tls_cert_sha256,
       });
-      if (pinRequestIdRef.current === requestId) {
+      if (mountedRef.current && pinRequestIdRef.current === requestId) {
         setPinRequestState("sent");
       }
     } catch (err) {
-      if (pinRequestIdRef.current !== requestId) return;
+      if (!mountedRef.current || pinRequestIdRef.current !== requestId) return;
       const code = (err as { code?: string } | null)?.code;
       if (code === "lan_pair.request_unsupported") {
         setPinRequestState("unsupported");
@@ -222,27 +251,31 @@ export function ApiProfileEditor({
 
   const pinDigits = pinInput.replace(/\D/g, "").slice(0, 6);
   const pairWithPin = async () => {
-    if (!selectedDiscoveredServer || pinDigits.length !== 6) return;
+    const server = selectedDiscoveredServer;
+    if (!server || pinDigits.length !== 6) return;
+    const requestId = ++pinPairRequestIdRef.current;
     setPinBusy(true);
     setPinError("");
     setPinPairedNotice("");
     try {
       const result = await integrationsApi.pairLanServerWithPin({
-        base_url: selectedDiscoveredServer.base_url,
-        tls_cert_sha256: selectedDiscoveredServer.tls_cert_sha256,
+        base_url: server.base_url,
+        tls_cert_sha256: server.tls_cert_sha256,
         pin: pinDigits,
       });
-      const resolvedName = draft.name.trim() ? draft.name : (result.node_name || selectedDiscoveredServer.name);
+      if (!mountedRef.current || pinPairRequestIdRef.current !== requestId) return;
+      const resolvedName = draft.name.trim() ? draft.name : (result.node_name || server.name);
       onChange({
         ...draft,
         name: resolvedName,
-        base_url: selectedDiscoveredServer.base_url,
-        fields: { ...draft.fields, tls_cert_sha256: selectedDiscoveredServer.tls_cert_sha256 },
+        base_url: server.base_url,
+        fields: { ...draft.fields, tls_cert_sha256: server.tls_cert_sha256 },
         api_key: result.token,
       });
       setPinInput("");
       setPinPairedNotice(t("settings.apiManagement.lanPinPaired", { name: resolvedName }));
     } catch (err) {
+      if (!mountedRef.current || pinPairRequestIdRef.current !== requestId) return;
       const code = (err as { code?: string } | null)?.code;
       const key = code === "lan_pair.wrong_pin"
         ? "wrong_pin"
@@ -259,7 +292,9 @@ export function ApiProfileEditor({
       const detail = (err as { detail?: string } | null)?.detail?.trim();
       setPinError((key === "unreachable" || key === "failed") && detail ? `${base} (${detail})` : base);
     } finally {
-      setPinBusy(false);
+      if (mountedRef.current && pinPairRequestIdRef.current === requestId) {
+        setPinBusy(false);
+      }
     }
   };
 
@@ -320,14 +355,19 @@ export function ApiProfileEditor({
                 <button
                   className="secondary-button api-add-header-button"
                   type="button"
-                  disabled={saving || scanningLan}
+                  disabled={saving || scanningLan || pinBusy}
                   onClick={runLanScan}
                 >
                   <RefreshCw size={14} className={scanningLan ? "spin" : undefined} aria-hidden="true" />
                   {t("settings.apiManagement.lanScan")}
                 </button>
               </div>
-              {scanLanDone && discoveredLan.length === 0 && (
+              {scanLanError && (
+                <InlineAlert tone="error" compact className="api-model-catalog-error">
+                  {scanLanError}
+                </InlineAlert>
+              )}
+              {scanLanDone && !scanLanError && discoveredLan.length === 0 && (
                 <p className="api-environment-note" role="status">{t("settings.apiManagement.lanScanEmpty")}</p>
               )}
               <SettingsDisclosure open={discoveredLan.length > 0}>
@@ -340,7 +380,9 @@ export function ApiProfileEditor({
                         type="button"
                         className={`api-profile-capability-row api-lan-server-option${selected ? " is-selected" : ""}`}
                         aria-pressed={selected}
+                        disabled={saving || pinBusy}
                         onClick={() => {
+                          pinPairRequestIdRef.current += 1;
                           setPinError("");
                           setPinPairedNotice("");
                           setPinInput("");
@@ -629,13 +671,20 @@ export function ApiProfileEditor({
         {draft.auth_mode !== "none" && credential?.environment_override && (
           <small className="api-environment-note">{t("settings.apiManagement.environmentManaged")}</small>
         )}
-        {Object.entries(errors).map(([field, key]) => (
-          <InlineAlert tone="error" compact className="api-model-catalog-error" key={field}>
-            {t(`settings.apiManagement.validation.${key}`, {
-              field: t(`settings.apiManagement.connectionFields.${field}`, { defaultValue: field }),
-            })}
-          </InlineAlert>
-        ))}
+        {Object.entries(errors).map(([field, key]) => {
+          const connectionField = definition?.connection.fields.find((item) => item.id === field);
+          const fieldLabel = t(
+            connectionField?.label_key ?? `settings.apiManagement.connectionFields.${field}`,
+            { defaultValue: connectionField?.label ?? field },
+          );
+          return (
+            <InlineAlert tone="error" compact className="api-model-catalog-error" key={field}>
+              {t(`settings.apiManagement.validation.${key}`, {
+                field: fieldLabel,
+              })}
+            </InlineAlert>
+          );
+        })}
         {warning && <p className="api-environment-note" role="status">{warning}</p>}
         {error && <InlineAlert tone="error" compact className="api-model-catalog-error">{error}</InlineAlert>}
       </div>
