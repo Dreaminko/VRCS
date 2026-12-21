@@ -3751,7 +3751,7 @@ async fn benchmark_get_settings_latency_under_config_control_contention() {
 #[tokio::test]
 async fn subtitle_translate_runs_targets_concurrently_and_preserves_order() {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let barrier = Arc::new(tokio::sync::Barrier::new(3));
     let in_flight = Arc::new(AtomicUsize::new(0));
@@ -3865,7 +3865,6 @@ async fn subtitle_translate_runs_targets_concurrently_and_preserves_order() {
         .unwrap()
     };
 
-    let started = Instant::now();
     let response = crate::http_client_builder()
         .no_proxy()
         .build()
@@ -3878,7 +3877,6 @@ async fn subtitle_translate_runs_targets_concurrently_and_preserves_order() {
         .send()
         .await
         .unwrap();
-    let elapsed = started.elapsed();
 
     assert_eq!(response.status(), reqwest::StatusCode::OK);
     let body: serde_json::Value = response.json().await.unwrap();
@@ -3890,11 +3888,10 @@ async fn subtitle_translate_runs_targets_concurrently_and_preserves_order() {
     assert_eq!(translations[1]["text"], "translated-target-ko");
     assert_eq!(translations[2]["target_language"], "fr");
     assert_eq!(translations[2]["text"], "translated-target-fr");
+    // All three requests synchronize on the 3-party barrier above and reach
+    // max_in_flight == 3, which deterministically proves concurrent execution
+    // without relying on wall-clock timing that can flake under CI load.
     assert_eq!(max_in_flight.load(Ordering::SeqCst), 3);
-    assert!(
-        elapsed < Duration::from_millis(340),
-        "expected concurrent execution faster than sequential sum (360ms), took {elapsed:?}"
-    );
 
     let persisted = handle
         .state
