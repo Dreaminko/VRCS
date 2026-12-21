@@ -16,6 +16,7 @@ import {
   isConversationRequestCurrent,
   MAX_SUBTITLE_HISTORY_ITEMS,
   mergeSubtitleHistory,
+  reconcileSubtitleHistory,
   replaceSubtitleTranslations,
   SUBTITLE_HISTORY_PAGE_SIZE,
   upsertSubtitleHistory,
@@ -221,7 +222,7 @@ export function useConversationHistory({
         });
         if (!requestIsCurrent(request)) return;
         const page = conversationSubtitlePage(response);
-        const merged = updateSubtitleItems((current) => mergeSubtitleHistory(current, page.items));
+        const merged = updateSubtitleItems((current) => reconcileSubtitleHistory(page.items, current));
         const hasOlder = page.hasOlder || nextBeforeIdRef.current !== null;
         const nextBeforeId = nextBeforeIdRef.current ?? page.nextBeforeId;
         hasOlderSubtitlesRef.current = hasOlder;
@@ -384,7 +385,7 @@ export function useConversationHistory({
         nextBeforeIdRef.current = nextBeforeId;
         paginationInitializedRef.current = true;
       }
-      const merged = updateSubtitleItems((current) => mergeSubtitleHistory(current, page.items));
+      const merged = updateSubtitleItems((current) => reconcileSubtitleHistory(page.items, current));
       setCachedConversationPage(cacheRef.current, conversationId, {
         items: merged,
         hasOlder: nextHasOlder,
@@ -436,7 +437,7 @@ export function useConversationHistory({
       hasOlderSubtitlesRef.current = page.hasOlder;
       setHasOlderSubtitles(page.hasOlder);
       nextBeforeIdRef.current = page.nextBeforeId;
-      const merged = updateSubtitleItems((current) => mergeSubtitleHistory(current, page.items));
+      const merged = updateSubtitleItems((current) => reconcileSubtitleHistory(page.items, current));
       if (focusedSubtitleIdRef.current === null) {
         setCachedConversationPage(cacheRef.current, conversationId, {
           items: merged,
@@ -517,16 +518,16 @@ export function useConversationHistory({
   ) => {
     const next = updateSubtitleItems((current) => replaceSubtitleTranslations(current, subtitleId, translations));
     const conversationId = openedConversationIdRef.current;
-    if (conversationId !== null) {
-      if (focusedSubtitleIdRef.current === null) {
-        replaceCachedConversationItems(cacheRef.current, conversationId, next);
-      } else {
-        updateCachedConversationPage(
-          cacheRef.current,
-          conversationId,
-          (items) => replaceSubtitleTranslations(items, subtitleId, translations),
-        );
-      }
+    if (conversationId !== null && focusedSubtitleIdRef.current === null) {
+      replaceCachedConversationItems(cacheRef.current, conversationId, next);
+    }
+    for (const cachedId of cacheRef.current.keys()) {
+      if (cachedId === conversationId && focusedSubtitleIdRef.current === null) continue;
+      updateCachedConversationPage(
+        cacheRef.current,
+        cachedId,
+        (items) => replaceSubtitleTranslations(items, subtitleId, translations),
+      );
     }
     updateTranslatingSubtitleIds((current) => removeTranslatingId(current, subtitleId));
   }, []);
@@ -546,16 +547,16 @@ export function useConversationHistory({
       clearTranslationPartial(subtitleId);
       const next = updateSubtitleItems((current) => replaceSubtitleTranslations(current, subtitleId, translations));
       const conversationId = openedConversationIdRef.current;
-      if (conversationId !== null) {
-        if (focusedSubtitleIdRef.current === null) {
-          replaceCachedConversationItems(cacheRef.current, conversationId, next);
-        } else {
-          updateCachedConversationPage(
-            cacheRef.current,
-            conversationId,
-            (items) => replaceSubtitleTranslations(items, subtitleId, translations),
-          );
-        }
+      if (conversationId !== null && focusedSubtitleIdRef.current === null) {
+        replaceCachedConversationItems(cacheRef.current, conversationId, next);
+      }
+      for (const cachedId of cacheRef.current.keys()) {
+        if (cachedId === conversationId && focusedSubtitleIdRef.current === null) continue;
+        updateCachedConversationPage(
+          cacheRef.current,
+          cachedId,
+          (items) => replaceSubtitleTranslations(items, subtitleId, translations),
+        );
       }
     } catch (reason) {
       clearTranslationPartial(subtitleId);

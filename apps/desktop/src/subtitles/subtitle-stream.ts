@@ -433,6 +433,39 @@ export function mergeSubtitleHistory(
   return limitSubtitleHistory([...merged.values()].sort(newestFirst));
 }
 
+export function reconcileSubtitleHistory(
+  serverItems: Subtitle[],
+  localItems: Subtitle[],
+): Subtitle[] {
+  const merged = new Map<string, Subtitle>();
+  for (const subtitle of localItems) {
+    merged.set(subtitleKey(subtitle), subtitle);
+  }
+  for (const serverItem of serverItems) {
+    const key = subtitleKey(serverItem);
+    const localItem = merged.get(key);
+    if (!localItem) {
+      merged.set(key, serverItem);
+      continue;
+    }
+    const translations = serverItem.translations;
+    const partial = serverItem.translation_partial ?? localItem.translation_partial;
+    merged.set(key, {
+      ...localItem,
+      ...serverItem,
+      translations,
+      translation_partial:
+        partial
+        && !translations.some(
+          (translation) => translation.target_language === partial.target_language,
+        )
+          ? partial
+          : undefined,
+    });
+  }
+  return limitSubtitleHistory([...merged.values()].sort(newestFirst));
+}
+
 export function upsertSubtitleHistory(
   current: Subtitle[],
   subtitle: Subtitle,

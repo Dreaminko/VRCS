@@ -9,6 +9,7 @@ import {
   MAX_SUBTITLE_HISTORY_TEXT_CHARS,
   mergeSubtitleHistory,
   parseSubtitleStreamMessage,
+  reconcileSubtitleHistory,
   replaceSubtitleTranslations,
   upsertSubtitleHistory,
 } from "../src/subtitles/subtitle-stream.ts";
@@ -570,6 +571,56 @@ test("translations_replaced replaces existing translations across languages and 
   assert.deepEqual(updated[0]?.translations, [replacement]);
   assert.equal(updated[0]?.translation_partial, undefined);
   assert.equal(updated[1], existing[1]);
+});
+
+test("reconcileSubtitleHistory replaces stale local translations with server truth", () => {
+  const staleLocal = [
+    {
+      ...subtitle(2, "Hello world"),
+      translations: [{
+        text: "こんにちは世界",
+        source_language: "en",
+        target_language: "ja",
+        provider: "deepl" as const,
+        model: null,
+        created_at: "2026-08-11T00:01:00Z",
+      }],
+      translation_partial: { text: "partial-zh", target_language: "zh-Hans" },
+    },
+    {
+      ...subtitle(3, "New live line"),
+      translations: [{
+        text: "实时新句",
+        source_language: "en",
+        target_language: "zh-Hans",
+        provider: "openai" as const,
+        model: "gpt",
+        created_at: "2026-08-11T00:03:00Z",
+      }],
+    },
+  ];
+  const serverItems = [
+    {
+      ...subtitle(2, "Hello world"),
+      translations: [{
+        text: "你好世界",
+        source_language: "en",
+        target_language: "zh-Hans",
+        provider: "openai" as const,
+        model: "gpt",
+        created_at: "2026-08-11T00:02:00Z",
+      }],
+    },
+    {
+      ...subtitle(1, "Older line"),
+      translations: [],
+    },
+  ];
+
+  const reconciled = reconcileSubtitleHistory(serverItems, staleLocal);
+  assert.deepEqual(reconciled.map((item) => item.id), [3, 2, 1]);
+  assert.deepEqual(reconciled[1]?.translations, serverItems[0]?.translations);
+  assert.equal(reconciled[1]?.translation_partial, undefined);
 });
 
 test("conversation_updated and conversation_deleted frames validate strictly", () => {
