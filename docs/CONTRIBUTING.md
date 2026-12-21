@@ -28,7 +28,7 @@ By contributing, you agree that your contributions are licensed under the
 | `crates/player-audio-scan/` | Rust crate for experimental VRChat network-capture key scanning and packet authentication. |
 | `packaging/` | Linux polkit policy, macOS `Info.plist` / `Entitlements.plist`, and distribution packaging files. |
 | `scripts/` | Build, CI change-detection, localization, release metadata, and verification scripts. |
-| `docs/` | Tracked contributor guides, localization guide, changelog, and third-party notices. |
+| `docs/` | Tracked contributor guides, configuration reference ([CONFIGURATION.md](CONFIGURATION.md)), localization guide, changelog, and third-party notices. |
 
 ## Contribution workflow
 
@@ -241,10 +241,14 @@ Run the checks relevant to your change from the repository root before opening a
 ```powershell
 npm run check:i18n
 npm run check:boundaries
+npm run check:styles
+node --test scripts/test-check-styles.mjs
 npm --workspace apps/desktop test
 node --test scripts/dev-vr.test.mjs
 npm run build:frontend
 ```
+
+Desktop stylesheets under `apps/desktop/src/` are validated by `scripts/check-styles.mjs`: define semantic color and shadow/ring tokens in `:root` / `:root[data-theme="dark"]` blocks inside `apps/desktop/src/styles/base.css` instead of raw color literals or literal-color `box-shadow` values elsewhere (outside the tightly scoped theme-invariant allowlist), and use `--z-*` tokens from `base.css` or local stacking integers (`-1` to `6`) for `z-index`. Open [`apps/desktop/style-review.html`](../apps/desktop/style-review.html) to inspect live desktop stylesheets in the interactive style review handbook.
 
 ### Rust (Windows)
 
@@ -368,7 +372,7 @@ At runtime, `/health` exposes `player_audio` counters (`authenticated packets`, 
 
 - **`changes`**: Classifies changed paths via `scripts/ci-changes.mjs` (including `packaging/linux/`, `packaging/macos/`, and release scripts) to select required jobs.
 - **`ci-scripts`**: Always runs CI/release script tests and verifies manifest version consistency.
-- **`frontend`**: Runs `npm run check:i18n`, `npm run check:boundaries`, desktop tests, `scripts/dev-vr.test.mjs`, and `npm run build:frontend`.
+- **`frontend`**: Runs `npm run check:i18n`, `npm run check:boundaries`, `npm run check:styles`, `node --test scripts/test-check-styles.mjs`, desktop tests, `scripts/dev-vr.test.mjs`, and `npm run build:frontend`.
 - **`rustfmt`**: Checks Rust formatting on Linux.
 - **`rust`**: Runs `test-check-rust.ps1`, Clippy, and tests on Windows for both CPU and Vulkan builds.
 - **`linux (x86_64)`**: Runs on `ubuntu-24.04` (`glibc 2.39`), checking CPU/Vulkan Clippy, workspace and Vulkan runtime tests, and preview package verification.

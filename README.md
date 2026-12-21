@@ -110,6 +110,7 @@ Run the checks relevant to your changes:
 ```powershell
 npm run check:i18n
 npm run check:boundaries
+npm run check:styles
 npm --workspace apps/desktop test
 npm run build:frontend
 .\scripts\check-rust.ps1

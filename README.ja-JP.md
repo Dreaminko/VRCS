@@ -110,6 +110,7 @@ macOS（`Apple Silicon / arm64`、macOS 14.2+）で開発する場合は、Xcode
 ```powershell
 npm run check:i18n
 npm run check:boundaries
+npm run check:styles
 npm --workspace apps/desktop test
 npm run build:frontend
 .\scripts\check-rust.ps1
@@ -123,7 +124,7 @@ CPU と Vulkan の両方に対応した Windows インストーラーをビル�
 npm run build
 ```
 
-コントリビュートの詳細は [CONTRIBUTING.md](docs/CONTRIBUTING.md)、UI の翻訳については [LOCALIZATION.md](docs/LOCALIZATION.md) を参照してください。
+`config.json`・環境変数・CLI モードについては [CONFIGURATION.md](docs/CONFIGURATION.md)、コントリビュートの詳細は [CONTRIBUTING.md](docs/CONTRIBUTING.md)、UI の翻訳については [LOCALIZATION.md](docs/LOCALIZATION.md) を参照してください。
 
 ## ライセンス
 
