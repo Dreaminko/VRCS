@@ -83,7 +83,39 @@ export function apiProfileFromEditorDraft(draft: ApiProfileEditorDraft): ApiProf
       .filter((header) => header.name),
     region: typeof draft.fields.region === "string" ? draft.fields.region.trim() : undefined,
     workspace_id: typeof draft.fields.workspace_id === "string" ? draft.fields.workspace_id.trim() : undefined,
+    ...(typeof draft.fields.tls_cert_sha256 === "string" && draft.fields.tls_cert_sha256.trim()
+      ? { tls_cert_sha256: draft.fields.tls_cert_sha256.trim().replaceAll(/[:\s-]/g, "").toLowerCase() }
+      : {}),
   };
+}
+
+export interface ParsedVrcsLanPairingCode {
+  name?: string;
+  base_url: string;
+  tls_cert_sha256: string;
+  api_key?: string;
+}
+
+export function parseVrcsLanPairingCode(raw: string): ParsedVrcsLanPairingCode | null {
+  const trimmed = raw.trim();
+  if (!trimmed.toLowerCase().startsWith("vrcs-lan://")) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (!parsed.hostname || !parsed.port) return null;
+    const fp = (parsed.searchParams.get("fp") ?? "").replaceAll(/[:\s-]/g, "").toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(fp)) return null;
+    const name = parsed.searchParams.get("name")?.trim() || undefined;
+    const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ""));
+    const api_key = hashParams.get("token")?.trim() || undefined;
+    return {
+      name,
+      base_url: `https://${parsed.hostname}:${parsed.port}`,
+      tls_cert_sha256: fp,
+      api_key,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function apiProfileDraftErrors(
@@ -105,6 +137,8 @@ export function apiProfileDraftErrors(
         errors.base_url = "baseUrl";
       } else if (draft.auth_mode === "bearer" && url.protocol === "http:" && !loopback) {
         errors.base_url = "httpsRequired";
+      } else if (draft.provider === "vrcs_lan" && url.protocol !== "https:") {
+        errors.base_url = "httpsRequired";
       }
     } catch {
       errors.base_url = "baseUrl";
@@ -121,6 +155,11 @@ export function apiProfileDraftErrors(
     const value = draft.fields[field.id];
     if (!(typeof value === "boolean" ? value : String(value ?? "").trim().length > 0)) {
       errors[field.id] = "required";
+    } else if (field.id === "tls_cert_sha256") {
+      const normalized = String(value).replaceAll(/[:\s-]/g, "").toLowerCase();
+      if (!/^[0-9a-f]{64}$/.test(normalized)) {
+        errors[field.id] = "invalidFingerprint";
+      }
     }
   }
   if (definition?.category === "custom_protocol") {

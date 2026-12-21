@@ -50,6 +50,41 @@ export interface McpRuntimeStatus {
   error: string | null;
 }
 
+export interface LanServerExportsSettings {
+  asr_qwen: boolean;
+  translation_plamo: boolean;
+  llm_llama: boolean;
+}
+
+export interface LanServerSettings {
+  enabled: boolean;
+  host: string;
+  port: number;
+  node_name: string;
+  mdns_enabled: boolean;
+  allow_private_networks_only: boolean;
+  exports: LanServerExportsSettings;
+}
+
+export interface LanServerRuntimeStatus {
+  state: "disabled" | "running" | "failed";
+  address: string | null;
+  lan_addresses: string[];
+  cert_fingerprint: string | null;
+  mdns_active: boolean;
+  active_requests: number;
+  error: string | null;
+}
+
+export interface DiscoveredLanServer {
+  name: string;
+  host: string;
+  port: number;
+  base_url: string;
+  tls_cert_sha256: string;
+  caps: string[];
+}
+
 export interface VrcxSettings {
   enabled: boolean;
   port: number;

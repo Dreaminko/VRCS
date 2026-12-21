@@ -1,6 +1,12 @@
 import { request } from "../core-client/transport";
 import type { CredentialStatus } from "../shared/protocol/credentials";
-import type { ExternalApiRuntimeStatus, McpRuntimeStatus, VrcxRuntimeStatus } from "./types";
+import type {
+  DiscoveredLanServer,
+  ExternalApiRuntimeStatus,
+  LanServerRuntimeStatus,
+  McpRuntimeStatus,
+  VrcxRuntimeStatus,
+} from "./types";
 
 export const integrationsApi = {
   externalApiTokenStatus: () => request<CredentialStatus>("/api/external-api/token"),
@@ -23,6 +29,17 @@ export const integrationsApi = {
     "/api/mcp/token",
     { method: "DELETE" },
   ),
+  lanServerTokenStatus: () => request<CredentialStatus>("/api/lan-server/token"),
+  lanServerRuntimeStatus: () => request<LanServerRuntimeStatus>("/api/lan-server/status"),
+  saveLanServerToken: (token: string) => request<CredentialStatus>(
+    "/api/lan-server/token",
+    { method: "PUT", body: JSON.stringify({ token }) },
+  ),
+  deleteLanServerToken: () => request<CredentialStatus>(
+    "/api/lan-server/token",
+    { method: "DELETE" },
+  ),
+  discoverLanServers: () => request<DiscoveredLanServer[]>("/api/lan-client/discover"),
   vrcxTokenStatus: () => request<CredentialStatus>("/api/vrcx/token"),
   vrcxRuntimeStatus: () => request<VrcxRuntimeStatus>("/api/vrcx/status"),
   saveVrcxToken: (token: string) => request<CredentialStatus>(

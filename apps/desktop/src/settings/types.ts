@@ -3,6 +3,7 @@ import type { AudioOutputSettings, MicrophoneSettings, VadSettings } from "../ca
 import type { ChatboxMessageFormat } from "../chatbox/types";
 import type {
   ExternalApiSettings,
+  LanServerSettings,
   McpSettings,
   OscInboundSettings,
   UniTextSettings,
@@ -39,7 +40,7 @@ export type {
 export type ModelDownloadSource = "auto" | "official" | "mirror";
 
 export interface Settings {
-  schema_version: 53;
+  schema_version: 54;
   model_defaults: ModelDefaults;
   learning_ai: LearningAiSettings;
   vrchat_chatbox: VrchatChatboxConfig;
@@ -93,6 +94,7 @@ export interface Settings {
   anki: AnkiSettings;
   external_api: ExternalApiSettings;
   mcp?: McpSettings;
+  lan_server?: LanServerSettings;
   vrcx: VrcxSettings;
   vr_overlay: VrOverlaySettings;
   ocr: VrOcrSettings;
@@ -129,6 +131,7 @@ export interface FeatureSettings {
   vr_overlay: boolean;
   external_api: boolean;
   mcp: boolean;
+  lan_server: boolean;
 }
 
 export type FeatureKey = keyof FeatureSettings;

@@ -1,10 +1,13 @@
-import { Plus, Trash2 } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { Plus, RefreshCw, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { integrationsApi } from "../../integrations/api";
+import type { DiscoveredLanServer } from "../../integrations/types";
 import {
   apiProfileDraftErrors,
   createApiProfileDraft,
+  parseVrcsLanPairingCode,
   toggleDraftCapability,
   type ApiProfileEditorDraft,
 } from "../../providers/api-profile-draft";
@@ -63,6 +66,11 @@ export function ApiProfileEditor({
   const { t } = useTranslation();
   const { core } = usePlatformCapabilities();
   const formRef = useRef<HTMLFormElement>(null);
+  const [pairingInput, setPairingInput] = useState("");
+  const [pairingError, setPairingError] = useState("");
+  const [scanningLan, setScanningLan] = useState(false);
+  const [discoveredLan, setDiscoveredLan] = useState<DiscoveredLanServer[]>([]);
+  const [scanLanDone, setScanLanDone] = useState(false);
   useEffect(() => {
     if (!errorField || saving) return;
     const field = [...(formRef.current?.querySelectorAll<HTMLElement>("[data-profile-field]") ?? [])]
@@ -142,6 +150,95 @@ export function ApiProfileEditor({
             >
               {capabilityFeedback}
             </ApiCapabilitySelector>
+          )}
+
+          {draft.provider === "vrcs_lan" && (
+            <div className="api-profile-headers-field">
+              <div className="api-profile-headers-heading">
+                <span>{t("settings.apiManagement.lanPairingTitle")}</span>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  disabled={saving || scanningLan}
+                  onClick={() => {
+                    setScanningLan(true);
+                    setScanLanDone(false);
+                    setPairingError("");
+                    void integrationsApi.discoverLanServers().then(
+                      (servers) => {
+                        setDiscoveredLan(servers);
+                        setScanLanDone(true);
+                      },
+                      () => {
+                        setDiscoveredLan([]);
+                        setScanLanDone(true);
+                      },
+                    ).finally(() => setScanningLan(false));
+                  }}
+                >
+                  <RefreshCw size={14} className={scanningLan ? "spinning" : undefined} aria-hidden="true" />
+                  {t("settings.apiManagement.lanScan")}
+                </button>
+              </div>
+              <div className="external-api-token-input">
+                <input
+                  value={pairingInput}
+                  disabled={saving}
+                  placeholder="vrcs-lan://192.168.1.10:8769?fp=...#token=..."
+                  aria-label={t("settings.apiManagement.lanPairingTitle")}
+                  onChange={(event) => {
+                    setPairingInput(event.target.value);
+                    setPairingError("");
+                  }}
+                />
+                <button
+                  className="secondary-button"
+                  type="button"
+                  disabled={saving || !pairingInput.trim()}
+                  onClick={() => {
+                    const parsed = parseVrcsLanPairingCode(pairingInput);
+                    if (!parsed) {
+                      setPairingError(t("settings.apiManagement.lanPairingInvalid"));
+                      return;
+                    }
+                    setPairingError("");
+                    onChange({
+                      ...draft,
+                      name: draft.name.trim() ? draft.name : (parsed.name ?? "VRCS LAN Server"),
+                      base_url: parsed.base_url,
+                      fields: { ...draft.fields, tls_cert_sha256: parsed.tls_cert_sha256 },
+                      ...(parsed.api_key ? { api_key: parsed.api_key } : {}),
+                    });
+                    setPairingInput("");
+                  }}
+                >
+                  {t("settings.apiManagement.lanPairingApply")}
+                </button>
+              </div>
+              {pairingError && <small className="error">{pairingError}</small>}
+              {scanLanDone && discoveredLan.length === 0 && (
+                <small>{t("settings.apiManagement.lanScanEmpty")}</small>
+              )}
+              {discoveredLan.length > 0 && (
+                <div className="api-profile-header-list">
+                  {discoveredLan.map((server) => (
+                    <button
+                      key={server.tls_cert_sha256}
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => onChange({
+                        ...draft,
+                        name: draft.name.trim() ? draft.name : server.name,
+                        base_url: server.base_url,
+                        fields: { ...draft.fields, tls_cert_sha256: server.tls_cert_sha256 },
+                      })}
+                    >
+                      {server.name} ({server.base_url})
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
           {definition?.connection.base_url.mode === "editable" && (

@@ -12,6 +12,7 @@ import { playerAudioTrackEnabled } from "../../capture/vrchat-network";
 import { NumericStepperInput, PreferenceToggle, Select } from "../SettingsControls";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import { ExternalApiSettingsCard } from "../system/ExternalApiSettingsCard";
+import { DEFAULT_LAN_SERVER_SETTINGS, LanServerSettingsCard } from "../system/LanServerSettingsCard";
 import { DEFAULT_MCP_SETTINGS, McpSettingsCard } from "../system/McpSettingsCard";
 import { VrcxIntegrationSettingsCard } from "../system/VrcxIntegrationSettingsCard";
 import { AnkiSettingsSection } from "./AnkiSettingsSection";
@@ -155,6 +156,21 @@ export function ConnectionSettingsSection({
           ...DEFAULT_MCP_SETTINGS.permissions,
           ...current.mcp?.permissions,
           ...patch.permissions,
+        },
+      },
+    }));
+  };
+  const updateLanServer = (patch: Partial<NonNullable<Settings["lan_server"]>>) => {
+    applySettings((current) => ({
+      ...current,
+      lan_server: {
+        ...DEFAULT_LAN_SERVER_SETTINGS,
+        ...current.lan_server,
+        ...patch,
+        exports: {
+          ...DEFAULT_LAN_SERVER_SETTINGS.exports,
+          ...current.lan_server?.exports,
+          ...patch.exports,
         },
       },
     }));
@@ -448,6 +464,16 @@ export function ConnectionSettingsSection({
           externalApiPort={draft.external_api.port}
           saveState={saveState}
           onChange={updateMcp}
+        />}
+        {features.lan_server && <LanServerSettingsCard
+          config={draft.lan_server}
+          serverPort={draft.server?.port ?? 8766}
+          externalApiEnabled={Boolean(features.external_api && draft.external_api.enabled)}
+          externalApiPort={draft.external_api.port}
+          mcpEnabled={Boolean(features.mcp && draft.mcp?.enabled)}
+          mcpPort={draft.mcp?.port ?? 8768}
+          saveState={saveState}
+          onChange={updateLanServer}
         />}
       </div>
     </div>

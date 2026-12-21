@@ -12,6 +12,7 @@ export const FEATURE_KEYS: readonly FeatureKey[] = [
   "vr_overlay",
   "external_api",
   "mcp",
+  "lan_server",
   "vrcx",
 ];
 
@@ -32,6 +33,7 @@ const TRANSLATION_ONLY_VALUES: Record<TranslationOnlyManagedKey, boolean> = {
   visual_question_answering: false,
   external_api: false,
   mcp: false,
+  lan_server: false,
 };
 
 const TRANSLATION_ONLY_KEYS = Object.keys(TRANSLATION_ONLY_VALUES) as TranslationOnlyManagedKey[];
@@ -46,6 +48,7 @@ const FULL_FEATURE_VALUES: FeatureSettings = {
   vr_overlay: true,
   external_api: true,
   mcp: true,
+  lan_server: true,
 };
 
 export function applyFeaturePreset(
