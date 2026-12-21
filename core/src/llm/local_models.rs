@@ -10,8 +10,8 @@ use crate::providers::{
     CAPABILITY_IMAGE_UNDERSTANDING, CAPABILITY_TEXT_GENERATION, CAPABILITY_TEXT_TRANSLATION,
 };
 
-use super::gguf::{self, GgufInspection, GgufMetadata};
 pub use super::gguf::LocalTranslationProtocol;
+use super::gguf::{self, GgufInspection, GgufMetadata};
 use super::model_catalog::{ModelCatalog, ModelDetails, ReasoningControl, ReasoningOptions};
 
 const ALLOWED_CAPABILITIES: [&str; 3] = [
@@ -994,7 +994,10 @@ mod tests {
             imported.effective_translation_protocol,
             LocalTranslationProtocol::PlamoPfml3
         );
-        assert_eq!(imported.record.capabilities, vec![CAPABILITY_TEXT_TRANSLATION]);
+        assert_eq!(
+            imported.record.capabilities,
+            vec![CAPABILITY_TEXT_TRANSLATION]
+        );
 
         // Manual override takes precedence over auto-detection.
         let overridden = store

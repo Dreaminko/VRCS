@@ -211,7 +211,10 @@ async fn resolve_ready_learning_translation_target(
 
     let selection = &config.translation.model_selection;
     let candidate = if selection.backend == TranslationBackend::PlamoLocal
-        || selection.profile_id.as_deref().is_some_and(|id| !id.is_empty())
+        || selection
+            .profile_id
+            .as_deref()
+            .is_some_and(|id| !id.is_empty())
     {
         TranslationTargetConfig {
             target_language: target_language.to_owned(),
@@ -244,7 +247,11 @@ async fn resolve_ready_learning_translation_target(
     match candidate.backend {
         TranslationBackend::PlamoLocal => {
             if crate::translation::plamo_supports_language(target_language)
-                && state.content.translation_service.has_verified_local_model().await
+                && state
+                    .content
+                    .translation_service
+                    .has_verified_local_model()
+                    .await
             {
                 Some(candidate)
             } else {

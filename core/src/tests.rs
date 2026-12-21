@@ -4332,7 +4332,10 @@ async fn subtitle_translate_resets_session_override_and_skips_same_language_shor
         .unwrap();
     assert_eq!(persisted.translations.len(), 1);
     assert_eq!(persisted.translations[0].target_language, "zh-Hans");
-    assert_eq!(persisted.translations[0].text, "forced-new-lang-translation");
+    assert_eq!(
+        persisted.translations[0].text,
+        "forced-new-lang-translation"
+    );
 
     handle.shutdown().await.unwrap();
     worker.abort();

@@ -362,10 +362,9 @@ impl VrOcrService {
                 let can_batch = dispatched >= 4
                     && requests[first].context.is_empty()
                     && requests[first].text.chars().count() <= 160
-                    && self.translation.supports_ocr_batch(
-                        &requests[first].target,
-                        &config.asr.api_profiles,
-                    );
+                    && self
+                        .translation
+                        .supports_ocr_batch(&requests[first].target, &config.asr.api_profiles);
                 if can_batch {
                     let target_index = requests[first].target_index;
                     let matching: Vec<usize> = queued

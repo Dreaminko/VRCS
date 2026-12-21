@@ -6,7 +6,9 @@ use crate::glossary::ResolvedGlossaryRule;
 use crate::language_detect;
 use crate::providers;
 
-use super::{LlmProgress, RoomTranslationContext, TranslationContextEntry, TranslationError, plamo};
+use super::{
+    LlmProgress, RoomTranslationContext, TranslationContextEntry, TranslationError, plamo,
+};
 
 const TRANSLATEGEMMA_MAX_OUTPUT_TOKENS: u32 = 1_024;
 const TRANSLATEGEMMA_STOP_MARKERS: [&str; 2] = ["<end_of_turn>", "<eos>"];
@@ -155,7 +157,12 @@ fn format_context_lines(
 ) -> Vec<String> {
     let mut lines = Vec::new();
     if let Some(room) = room_context {
-        if let Some(world) = room.world_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(world) = room
+            .world_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             lines.push(format!("World: {world}"));
         }
         if let Some(speaker) = room.current_speaker.as_ref() {
@@ -189,7 +196,9 @@ fn format_context_lines(
         if text.is_empty() {
             continue;
         }
-        let formatted = if let Some(label) = room_context.and_then(|room| room.label_for(entry.speaker.as_ref())) {
+        let formatted = if let Some(label) =
+            room_context.and_then(|room| room.label_for(entry.speaker.as_ref()))
+        {
             format!("[{label}] {text}")
         } else {
             text.to_owned()
@@ -234,6 +243,7 @@ Please translate the following text into {tgt_name}:"
     format!("<start_of_turn>user\n{instruction}\n\n\n{text}<end_of_turn>\n<start_of_turn>model\n")
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn translate_gemma(
     http: &reqwest::Client,
     origin: &str,
@@ -343,10 +353,8 @@ pub(crate) fn build_hunyuan_mt_prompt(
 ) -> String {
     let text = text.trim();
     let effective_source = resolved_source_or_detected(source, text);
-    let involves_chinese = is_chinese_code(target)
-        || effective_source
-            .as_deref()
-            .is_some_and(is_chinese_code);
+    let involves_chinese =
+        is_chinese_code(target) || effective_source.as_deref().is_some_and(is_chinese_code);
     let matched_glossary = filter_glossary(glossary, text);
     let context_lines = format_context_lines(context, room_context, max_context_chars);
 
@@ -428,7 +436,9 @@ mod tests {
     #[test]
     fn translategemma_uses_explicit_source_detected_source_and_fallback() {
         let explicit = build_translategemma_prompt("Hello world", Some("en"), "ko");
-        assert!(explicit.starts_with("<start_of_turn>user\nYou are a professional English (en) to Korean (ko) translator."));
+        assert!(explicit.starts_with(
+            "<start_of_turn>user\nYou are a professional English (en) to Korean (ko) translator."
+        ));
         assert!(explicit.ends_with("\n\n\nHello world<end_of_turn>\n<start_of_turn>model\n"));
         assert!(!explicit.contains("<bos>"));
 
@@ -436,7 +446,10 @@ mod tests {
         assert!(detected.contains("Japanese (ja) to English (en)"));
 
         let fallback = build_translategemma_prompt("Hi", None, "zh-Hans");
-        assert!(fallback.contains("You are a professional translator into Chinese (Simplified) (zh-Hans)."));
+        assert!(
+            fallback
+                .contains("You are a professional translator into Chinese (Simplified) (zh-Hans).")
+        );
     }
 
     #[test]
@@ -447,7 +460,8 @@ mod tests {
             "请将以下文本翻译为韩语，直接输出翻译结果，不要进行任何解释。\nHello"
         );
 
-        let plain_src = build_index_translate_prompt("Hello", Some("en"), "ja", &[], &[], None, 500);
+        let plain_src =
+            build_index_translate_prompt("Hello", Some("en"), "ja", &[], &[], None, 500);
         assert_eq!(
             plain_src,
             "请将以下英语文本翻译为日语，直接输出翻译结果，不要进行任何解释。\nHello"
@@ -485,7 +499,8 @@ mod tests {
 
     #[test]
     fn hunyuan_mt_switches_between_chinese_and_english_templates() {
-        let zh_plain = build_hunyuan_mt_prompt("Hello world", Some("en"), "zh-Hans", &[], &[], None, 500);
+        let zh_plain =
+            build_hunyuan_mt_prompt("Hello world", Some("en"), "zh-Hans", &[], &[], None, 500);
         assert_eq!(
             zh_plain,
             "将以下文本翻译为简体中文，注意只需要输出翻译后的结果，不要额外解释：\nHello world"
@@ -505,15 +520,7 @@ mod tests {
         assert!(zh_full.contains("参考上面的信息，把下面的文本翻译成繁体中文"));
         assert!(zh_full.contains("不要使用粤语"));
 
-        let non_zh = build_hunyuan_mt_prompt(
-            "Good morning",
-            Some("en"),
-            "ko",
-            &[],
-            &[],
-            None,
-            500,
-        );
+        let non_zh = build_hunyuan_mt_prompt("Good morning", Some("en"), "ko", &[], &[], None, 500);
         assert_eq!(
             non_zh,
             "Translate the following segment into Korean, without additional explanation.\nGood morning"

@@ -1444,7 +1444,11 @@ mod tests {
             std::fs::write(&path, out).unwrap();
             path
         };
-        let plamo = write_gguf("plamo-3-translate-2b.gguf", "plamo3", "PLaMo 3 Translate 2B");
+        let plamo = write_gguf(
+            "plamo-3-translate-2b.gguf",
+            "plamo3",
+            "PLaMo 3 Translate 2B",
+        );
         let gemma = write_gguf("translategemma-4b.gguf", "gemma3", "TranslateGemma 4B");
         let idx = write_gguf("Index-Translate-2B.gguf", "qwen3", "Index-Translate-2B");
         let hymt = write_gguf("HY-MT1.5-1.8B.gguf", "hunyuan", "HY-MT1.5-1.8B");
@@ -1565,10 +1569,26 @@ mod tests {
 
         let reqs = captured.lock().unwrap();
         assert_eq!(reqs.len(), 2);
-        assert_eq!(reqs[0]["stop"], serde_json::json!(["<|plamo:tag|>", "<|plamo:bos|>"]));
-        assert!(reqs[0]["prompt"].as_str().unwrap().contains("<|plamo:tag|>dataset"));
-        assert_eq!(reqs[1]["stop"], serde_json::json!(["<end_of_turn>", "<eos>"]));
-        assert!(reqs[1]["prompt"].as_str().unwrap().starts_with("<start_of_turn>user\n"));
+        assert_eq!(
+            reqs[0]["stop"],
+            serde_json::json!(["<|plamo:tag|>", "<|plamo:bos|>"])
+        );
+        assert!(
+            reqs[0]["prompt"]
+                .as_str()
+                .unwrap()
+                .contains("<|plamo:tag|>dataset")
+        );
+        assert_eq!(
+            reqs[1]["stop"],
+            serde_json::json!(["<end_of_turn>", "<eos>"])
+        );
+        assert!(
+            reqs[1]["prompt"]
+                .as_str()
+                .unwrap()
+                .starts_with("<start_of_turn>user\n")
+        );
         assert!(!reqs[1]["prompt"].as_str().unwrap().contains("<bos>"));
     }
 }

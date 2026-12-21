@@ -392,9 +392,7 @@ fn validation_op_error(error: crate::config::SettingsValidationError) -> AppOpEr
 
 fn translation_routing_changed(current: &AppConfig, candidate: &AppConfig) -> bool {
     fn langs(targets: &[crate::config::TranslationTargetConfig]) -> impl Iterator<Item = &str> {
-        targets
-            .iter()
-            .map(|target| target.target_language.as_str())
+        targets.iter().map(|target| target.target_language.as_str())
     }
     current.translation.mode != candidate.translation.mode
         || !langs(&current.translation.speaker_targets)
