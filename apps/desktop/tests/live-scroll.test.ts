@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  easeOutCubic,
+  easeReturnToBottom,
   LIVE_SCROLL_RETURN_MAX_DURATION_MS,
   LIVE_SCROLL_RETURN_MIN_DURATION_MS,
   planReturnToBottomScroll,
@@ -118,11 +118,21 @@ test("return-to-bottom jumps near the bottom for long conversations", () => {
   assert.equal(plan.durationMs, LIVE_SCROLL_RETURN_MAX_DURATION_MS);
 });
 
-test("easeOutCubic starts fast and settles cleanly", () => {
-  assert.equal(easeOutCubic(-0.2), 0);
-  assert.equal(easeOutCubic(0), 0);
-  assert.equal(easeOutCubic(1), 1);
-  assert.equal(easeOutCubic(1.5), 1);
-  assert.ok(easeOutCubic(0.5) > 0.5);
-  assert.ok(easeOutCubic(0.25) < easeOutCubic(0.75));
+test("easeReturnToBottom applies nonlinear cubic-bezier curves", () => {
+  for (const jumped of [false, true]) {
+    assert.equal(easeReturnToBottom(-0.2, jumped), 0);
+    assert.equal(easeReturnToBottom(0, jumped), 0);
+    assert.equal(easeReturnToBottom(1, jumped), 1);
+    assert.equal(easeReturnToBottom(1.5, jumped), 1);
+  }
+
+  // Short scroll: gentle ease-in, brisk middle, smooth ease-out.
+  assert.ok(easeReturnToBottom(0.1, false) < 0.1);
+  assert.ok(easeReturnToBottom(0.5, false) > 0.7);
+  assert.ok(easeReturnToBottom(0.25, false) < easeReturnToBottom(0.75, false));
+
+  // Long jump: fast momentum entry with long silky deceleration.
+  assert.ok(easeReturnToBottom(0.1, true) > 0.3);
+  assert.ok(easeReturnToBottom(0.5, true) > 0.9);
+  assert.ok(easeReturnToBottom(0.25, true) < easeReturnToBottom(0.75, true));
 });

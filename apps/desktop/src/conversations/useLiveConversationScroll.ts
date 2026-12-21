@@ -4,7 +4,7 @@ import type { UIEvent } from "react";
 import type { Page } from "../shared/protocol/lookup";
 import { prefersReducedMotion } from "../shared/app-motion";
 import {
-  easeOutCubic,
+  easeReturnToBottom,
   planReturnToBottomScroll,
   shouldFollowLiveScroll,
 } from "../shared/lib/live-scroll";
@@ -97,7 +97,7 @@ export function useLiveConversationScroll({
           return;
         }
         const liveMax = Math.max(0, region.scrollHeight - region.clientHeight);
-        const nextTop = startScrollTop + (liveMax - startScrollTop) * easeOutCubic(progress);
+        const nextTop = startScrollTop + (liveMax - startScrollTop) * easeReturnToBottom(progress, plan.jumped);
         region.scrollTop = liveMax <= region.scrollTop
           ? liveMax
           : Math.max(region.scrollTop, nextTop);
