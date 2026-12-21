@@ -218,3 +218,32 @@ test("every locale translates all vrPreview strings and preserves placeholders",
     }
   }
 });
+
+test("every locale provides LAN pairing PIN notice copy and error keys while keeping pinCopied", async () => {
+  const i18n = createInstance();
+  await i18n.init({
+    resources: Object.fromEntries(localeNames.map((name) => [name, {
+      translation: loadLocale(name).translation as JsonObject,
+    }])),
+    lng: "en-US",
+    fallbackLng: "en-US",
+    interpolation: { escapeValue: false },
+  });
+
+  const requiredKeys = [
+    "settings.system.lanServer.pinCopied",
+    "settings.system.lanServer.pinCopiedButton",
+    "settings.system.lanServer.pinCancelFailed",
+    "settings.system.lanServer.pinCopyFailed",
+  ];
+
+  for (const locale of localeNames) {
+    await i18n.changeLanguage(locale);
+    const resource = leaves(loadLocale(locale).translation);
+    for (const key of requiredKeys) {
+      const value = resource.get(key);
+      assert.ok(value?.trim(), `${locale}:${key} must not be empty`);
+      assert.equal(i18n.t(key), value, `${locale}:${key} must resolve in ${locale}`);
+    }
+  }
+});

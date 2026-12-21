@@ -14,6 +14,71 @@ export const MIN_FILL_BLANK_CHOICES = 1;
 export const MAX_FILL_BLANK_CHOICES = 8;
 export const DEFAULT_FILL_BLANK_CHOICE_COUNT = 4;
 export const MAX_FILL_BLANK_BLANKS = 12;
+export const FILL_BLANK_PREPARE_DEBOUNCE_MS = 250;
+
+export interface ManualNativeState {
+  draft: string;
+  committed: string;
+  editing: boolean;
+}
+
+export function createInitialManualNativeState(): ManualNativeState {
+  return { draft: "", committed: "", editing: false };
+}
+
+export function updateManualNativeDraft(
+  state: ManualNativeState,
+  draft: string,
+): ManualNativeState {
+  return {
+    ...state,
+    draft,
+    editing: true,
+  };
+}
+
+export function beginEditingManualNative(
+  state: ManualNativeState,
+  currentNativeSentence: string,
+): ManualNativeState {
+  return {
+    ...state,
+    draft: state.committed || currentNativeSentence,
+    editing: true,
+  };
+}
+
+export function commitManualNativeDraft(
+  state: ManualNativeState,
+): { next: ManualNativeState; committedChanged: boolean } {
+  const trimmed = state.draft.trim();
+  const committedChanged = trimmed !== state.committed;
+  return {
+    next: {
+      draft: trimmed,
+      committed: trimmed,
+      editing: false,
+    },
+    committedChanged,
+  };
+}
+
+export function cancelManualNativeEdit(
+  state: ManualNativeState,
+): ManualNativeState {
+  return {
+    ...state,
+    draft: state.committed,
+    editing: false,
+  };
+}
+
+export function shouldShowManualNativeInput(
+  state: ManualNativeState,
+  nativeTokenCount: number,
+): boolean {
+  return state.editing || nativeTokenCount === 0;
+}
 
 const CARD_TERM_MAX_LENGTH = 5_000;
 

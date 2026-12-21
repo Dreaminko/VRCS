@@ -25,7 +25,12 @@ import {
   useLocalLlamaModels,
   type CustomLocalModelView,
 } from "../local-llama-api";
-import { defaultBindingNeedsModel, profileDropdownOption, resolveModelSelection } from "../model-selection";
+import {
+  defaultBindingNeedsModel,
+  isModelSelectionDirty,
+  profileDropdownOption,
+  resolveModelSelection,
+} from "../model-selection";
 import { ReasoningControlField } from "../ReasoningControlField";
 import type { ModelBinding, ModelSelection, TranslationTargetSettings } from "../types";
 import { visionModels } from "../vision-settings";
@@ -591,6 +596,7 @@ export function ModelSelectionField({ label, dialogLabel, icon, code, value, fal
       && (!modelRequired || draftResolved.model.trim())));
 
   const changeSource = (useDefaultModel: boolean) => setDraft({ ...draft, ...draftResolved, use_default_model: useDefaultModel });
+  const dirty = isModelSelectionDirty(value, draft, fallback);
   const targetTitle = dialogLabel ?? label;
   return <div className="model-selection-field">
     <div className="model-selection-copy">
@@ -616,34 +622,36 @@ export function ModelSelectionField({ label, dialogLabel, icon, code, value, fal
     <button ref={triggerRef} className="secondary-button model-selection-change" type="button" disabled={disabled}
       aria-label={`${t("common.edit")} · ${targetTitle}`} data-tooltip={t("settings.modelAssignments.changeModel")}
       onClick={() => { setDraft(value); setOpen(true); }}><Pencil size={14} /><span>{t("common.edit")}</span></button>
-    <SettingsDialog open={open} label={targetTitle} saving={false} returnFocusRef={triggerRef} autoFocus
+    <SettingsDialog open={open} label={targetTitle} saving={false} dirty={dirty} returnFocusRef={triggerRef} autoFocus
       className="model-selection-dialog" onClose={() => setOpen(false)}>
-      <div className="model-selection-dialog-shell">
-        <div className="model-selection-dialog-heading">
-          <strong>{targetTitle}</strong>
-        </div>
-        <div className="model-selection-dialog-body" data-floating-boundary>
-          <div className="model-source-row">
-            <h3 className="model-source-heading">{t("settings.modelAssignments.source")}</h3>
-            <ModelSourceToggle useDefaultModel={Boolean(draft.use_default_model)}
-              label={t("settings.modelAssignments.source")} onChange={changeSource} />
+      {({ requestClose }) => (
+        <div className="model-selection-dialog-shell">
+          <div className="model-selection-dialog-heading">
+            <strong>{targetTitle}</strong>
           </div>
-          {draft.use_default_model && <div className="model-selection-inherited-card">
-            <span>{t("settings.modelAssignments.followingDefault")}</span>
-            <strong>{modelBindingLabel(fallback, profiles, t("settings.apiManagement.notConfigured"), localCatalog.models)}</strong>
-          </div>}
-          {(!draft.use_default_model || "thinking_enabled" in draft) && <ModelBindingEditor value={draftResolved}
-            profiles={profiles} localModels={localCatalog.models} localLoading={localCatalog.loading}
-            capability={capability} hideBinding={draft.use_default_model}
-            floatingLayer="dialog" onChange={setDraft} />}
+          <div className="model-selection-dialog-body" data-floating-boundary>
+            <div className="model-source-row">
+              <h3 className="model-source-heading">{t("settings.modelAssignments.source")}</h3>
+              <ModelSourceToggle useDefaultModel={Boolean(draft.use_default_model)}
+                label={t("settings.modelAssignments.source")} onChange={changeSource} />
+            </div>
+            {draft.use_default_model && <div className="model-selection-inherited-card">
+              <span>{t("settings.modelAssignments.followingDefault")}</span>
+              <strong>{modelBindingLabel(fallback, profiles, t("settings.apiManagement.notConfigured"), localCatalog.models)}</strong>
+            </div>}
+            {(!draft.use_default_model || "thinking_enabled" in draft) && <ModelBindingEditor value={draftResolved}
+              profiles={profiles} localModels={localCatalog.models} localLoading={localCatalog.loading}
+              capability={capability} hideBinding={draft.use_default_model}
+              floatingLayer="dialog" onChange={setDraft} />}
+          </div>
+          <div className="model-default-actions model-selection-dialog-actions">
+            <button className="secondary-button" type="button" onClick={requestClose}>{t("common.cancel")}</button>
+            <button className="primary-button" type="button"
+              disabled={!canSave}
+              onClick={() => { onChange(draftResolved); setOpen(false); }}>{t("common.save")}</button>
+          </div>
         </div>
-        <div className="model-default-actions model-selection-dialog-actions">
-          <button className="secondary-button" type="button" onClick={() => setOpen(false)}>{t("common.cancel")}</button>
-          <button className="primary-button" type="button"
-            disabled={!canSave}
-            onClick={() => { onChange(draftResolved); setOpen(false); }}>{t("common.save")}</button>
-        </div>
-      </div>
+      )}
     </SettingsDialog>
   </div>;
 }

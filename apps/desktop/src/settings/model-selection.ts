@@ -7,6 +7,7 @@ import {
   PLAMO_TRANSLATION_LANGUAGE_CODES,
   supportsPlamoTranslationLanguage,
 } from "../translation/translation-languages.ts";
+import type { ReasoningSetting } from "../shared/protocol/models";
 import type { LearningAiSettings, ModelBinding, ModelSelection, Settings } from "./types";
 
 export const MANAGED_LLAMA_PROFILE_ID = "managed_llama_local";
@@ -15,6 +16,30 @@ export const DEFAULT_MODEL_SELECTION: ModelSelection = { ...EMPTY_MODEL_BINDING,
 export const DEFAULT_LEARNING_AI: LearningAiSettings = {
   ...DEFAULT_MODEL_SELECTION, thinking_enabled: false, reasoning_control: null,
 };
+
+function sameReasoningControl(
+  a: ReasoningSetting | null | undefined,
+  b: ReasoningSetting | null | undefined,
+): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return a.type === b.type && a.value === b.value;
+}
+
+export function isModelSelectionDirty<
+  T extends ModelSelection & { thinking_enabled?: boolean; reasoning_control?: ReasoningSetting | null },
+>(initialValue: T, draft: T, fallback: ModelBinding): boolean {
+  if (Boolean(draft.use_default_model) !== Boolean(initialValue.use_default_model)) {
+    return true;
+  }
+  const initialResolved = resolveModelSelection(initialValue, fallback);
+  const draftResolved = resolveModelSelection(draft, fallback);
+  if ((draftResolved.backend ?? "api") !== (initialResolved.backend ?? "api")) return true;
+  if ((draftResolved.profile_id ?? null) !== (initialResolved.profile_id ?? null)) return true;
+  if (draftResolved.model !== initialResolved.model) return true;
+  if (Boolean(draftResolved.thinking_enabled) !== Boolean(initialResolved.thinking_enabled)) return true;
+  return !sameReasoningControl(draftResolved.reasoning_control, initialResolved.reasoning_control);
+}
 
 export function resolveModelSelection<T extends ModelSelection>(selection: T, fallback: ModelBinding): T {
   if (!selection.use_default_model) return selection;

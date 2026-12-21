@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyModelDefaults, defaultBindingNeedsModel, learningModelSelection, profileProviderDescription } from "../src/settings/model-selection.ts";
+import {
+  applyModelDefaults,
+  defaultBindingNeedsModel,
+  isModelSelectionDirty,
+  learningModelSelection,
+  profileProviderDescription,
+} from "../src/settings/model-selection.ts";
 import type { ApiProfileView } from "../src/providers/types.ts";
 import type { Settings } from "../src/settings/types.ts";
 
@@ -179,5 +185,75 @@ test("profileProviderDescription omits duplicate provider preset names", () => {
   assert.equal(
     profileProviderDescription({ name: "Work Account", provider_display_name: " OpenAI " }),
     "OpenAI",
+  );
+});
+
+test("isModelSelectionDirty detects source, binding, thinking, and reasoning edits", () => {
+  const fallback = { backend: "api" as const, profile_id: "p1", model: "gpt-4o" };
+  const inherited: {
+    backend: "api" | "plamo_local";
+    profile_id: string | null;
+    model: string;
+    use_default_model: boolean;
+    thinking_enabled: boolean;
+    reasoning_control: { type: "effort"; value: string } | { type: "budget_tokens"; value: number } | null;
+  } = {
+    backend: "api",
+    profile_id: null,
+    model: "",
+    use_default_model: true,
+    thinking_enabled: false,
+    reasoning_control: null,
+  };
+
+  assert.equal(isModelSelectionDirty(inherited, { ...inherited }, fallback), false);
+  assert.equal(
+    isModelSelectionDirty(inherited, { ...inherited, use_default_model: false, profile_id: "p1", model: "gpt-4o" }, fallback),
+    true,
+  );
+  assert.equal(
+    isModelSelectionDirty(inherited, { ...inherited, thinking_enabled: true }, fallback),
+    true,
+  );
+  assert.equal(
+    isModelSelectionDirty(
+      inherited,
+      { ...inherited, profile_id: fallback.profile_id, model: fallback.model, reasoning_control: { type: "effort", value: "high" } },
+      fallback,
+    ),
+    true,
+  );
+
+  const independent = {
+    backend: "api" as const,
+    profile_id: "p1",
+    model: "gpt-4o",
+    use_default_model: false,
+    thinking_enabled: true,
+    reasoning_control: { type: "effort" as const, value: "medium" },
+  };
+  assert.equal(
+    isModelSelectionDirty(
+      independent,
+      { ...independent, reasoning_control: { type: "effort", value: "medium" } },
+      fallback,
+    ),
+    false,
+  );
+  assert.equal(
+    isModelSelectionDirty(independent, { ...independent, model: "gpt-4.1" }, fallback),
+    true,
+  );
+  assert.equal(
+    isModelSelectionDirty(independent, { ...independent, profile_id: "p2" }, fallback),
+    true,
+  );
+  assert.equal(
+    isModelSelectionDirty(
+      independent,
+      { ...independent, reasoning_control: { type: "effort", value: "high" } },
+      fallback,
+    ),
+    true,
   );
 });

@@ -708,6 +708,7 @@
         "defaultSelected": "{{language}}（預設）",
         "setDefault": "將 {{language}} 設為預設",
         "addLanguage": "新增語言",
+        "languageRemovedToast": "已移除 {{language}}。",
         "swap": "互換",
         "swapLanguages": "互換學習語言與解釋語言",
         "swapLanguagesTooltip": "互換 {{speaking}} 與 {{explainIn}}",
@@ -1429,6 +1430,7 @@
         "showSample": "顯示範例",
         "hideSample": "隱藏範例",
         "restoreDefaults": "還原預設",
+        "wristMenuRestoreDefaultsConfirm": "要將手腕選單還原為預設項目版面嗎？",
         "wristMenuEnable": "手腕快速選單",
         "menuHand": "選單綁定手",
         "wristMenuItems": "快速操作",
@@ -1599,10 +1601,13 @@
           "cancelPin": "取消配對碼",
           "copyPin": "複製配對碼",
           "pinCopied": "已複製配對碼。",
+          "pinCopiedButton": "已複製",
           "pinTitle": "6 位配對 PIN",
           "pinHint": "在區域網路內另一台用戶端選擇本機並輸入此一次性 PIN。",
           "pinExpires": "{{time}} 後失效",
           "pinCreateFailed": "產生配對碼失敗。",
+          "pinCancelFailed": "取消配對碼失敗。",
+          "pinCopyFailed": "複製配對碼失敗。",
           "pinNoticeTitle": "區域網路配對請求",
           "pinNoticeFrom": "來自 {{requester}}",
           "pinNoticePairedTitle": "配對成功",
@@ -1757,6 +1762,7 @@
         "systemPrompt": "系統提示詞",
         "promptVariables": "可用變數：{source_language}、{target_language}、{glossary}、{context}",
         "restorePrompt": "還原預設",
+        "restorePromptConfirm": "要將系統提示詞還原為預設值嗎？目前的自訂提示詞內容將會被取代。",
         "previewPrompt": "本機預覽",
         "promptPreviewTitle": "下一次 LLM 請求的系統指令",
         "contextPreview": "最近 {{count}} 則原文，共 {{chars}} 個字元",
@@ -1896,6 +1902,8 @@
           "applyBulkAction": "套用",
           "deleteSelected": "刪除所選條目",
           "confirmDeleteEntries": "要刪除所選的 {{count}} 個術語條目嗎？",
+          "entryDeletedToast": "已刪除術語「{{term}}」。",
+          "entryDeletedGenericToast": "已刪除術語條目。",
           "confirmDiscardChanges": "放棄尚未儲存的術語表修改嗎？",
           "discardChanges": "放棄變更"
         },
@@ -3286,7 +3294,8 @@
       "sections": {
         "recentOpened": "最近開啟",
         "discover": "找點什麼",
-        "clearRecent": "清除"
+        "clearRecent": "清除",
+        "recentClearedToast": "已清除最近開啟的項目。"
       },
       "discoverHints": {
         "subtitles": "全文、說話者、音源與語言篩選",

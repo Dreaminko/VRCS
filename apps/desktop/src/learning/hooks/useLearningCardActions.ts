@@ -6,6 +6,7 @@ import {
   applyAnalysisLayoutToDraft,
   type resolveCardTemplateSelection,
 } from "../analysis-format";
+import { executeGenerateBreakdownWithAi } from "../card-actions";
 import { normalizeLearningCardDraft } from "../learning";
 import type { LearningCardDraft, LearningItem } from "../types";
 import type { EditingBlockState } from "../components/EditableStructuredBlocks";
@@ -177,18 +178,21 @@ export function useLearningCardActions({
   };
 
   const generateBreakdownWithAi = async () => {
-    clearAutoSaveTimer();
-    if (!canUseAi || !await prepareWorkingText()) return;
-    onAppendFeedbackChange(null);
-    setEditingBlock(null);
-    setBack(true);
-    const analyzed = await workspace.analyze(item.id, "word_for_word_breakdown");
-    if (!analyzed) return;
-    const generated = await workspace.generateDraft(item.id, "word_for_word_breakdown");
-    if (generated) {
-      editor.acceptItem(generated);
-      onGenerated();
-    }
+    await executeGenerateBreakdownWithAi({
+      itemId: item.id,
+      canUseAi,
+      speakingLanguage,
+      explanationLanguage,
+      clearAutoSaveTimer,
+      prepareWorkingText,
+      clearAppendFeedback: () => onAppendFeedbackChange(null),
+      clearEditingBlock: () => setEditingBlock(null),
+      showBack: () => setBack(true),
+      analyze: workspace.analyze,
+      generateDraft: workspace.generateDraft,
+      acceptItem: editor.acceptItem,
+      onGenerated,
+    });
   };
 
   const flushSave = async () => {
