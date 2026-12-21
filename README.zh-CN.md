@@ -110,6 +110,7 @@ npm run dev
 ```powershell
 npm run check:i18n
 npm run check:boundaries
+npm run check:styles
 npm --workspace apps/desktop test
 npm run build:frontend
 .\scripts\check-rust.ps1
@@ -123,7 +124,7 @@ Rust 脚本会在 Windows 上对工作区所有 crate 执行格式检查、Clipp
 npm run build
 ```
 
-贡献规范见 [CONTRIBUTING.md](docs/CONTRIBUTING.md)，界面翻译指南见 [LOCALIZATION.md](docs/LOCALIZATION.md)。
+配置说明（`config.json`、环境变量与 CLI 模式）见 [CONFIGURATION.md](docs/CONFIGURATION.md)，贡献规范见 [CONTRIBUTING.md](docs/CONTRIBUTING.md)，界面翻译指南见 [LOCALIZATION.md](docs/LOCALIZATION.md)。
 
 ## 许可证
 
