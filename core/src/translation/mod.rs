@@ -19,7 +19,7 @@ mod dispatcher;
 mod local_adapters;
 mod local_models;
 mod microsoft;
-mod plamo;
+pub(crate) mod plamo;
 mod plamo_runtime;
 mod prompt;
 
@@ -33,7 +33,7 @@ pub(crate) use plamo::{
     supports_language as plamo_supports_language,
 };
 pub(crate) use plamo_runtime::PlamoRuntime;
-pub(crate) use prompt::{RoomTranslationContext, traditional_chinese_guidance};
+pub(crate) use prompt::{RoomSpeakerRef, RoomTranslationContext, traditional_chinese_guidance};
 pub use prompt::{TranslationContextEntry, TranslationPromptBuilder};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -367,6 +367,58 @@ impl TranslationService {
                 )
                 .await
             }
+            ServiceAdapter::VrcsLanChatCompletions => {
+                if target_config.model == providers::VRCS_LAN_PLAMO_MODEL_ID {
+                    if !plamo_supports_language(target) {
+                        return Err(error(
+                            "translation.invalid_target_language",
+                            format!("PLaMo does not support target language: {target}"),
+                            false,
+                        ));
+                    }
+                    let glossary = self
+                        .glossary
+                        .as_ref()
+                        .map(|store| store.rules_for_translation(source_language, target))
+                        .unwrap_or_default();
+                    let translated = crate::lan_server::client::translate_plamo(
+                        profile.as_ref(),
+                        &api_key,
+                        text,
+                        source_language,
+                        target,
+                        context,
+                        &glossary,
+                        prompt.max_chars as usize,
+                        room_context,
+                        on_progress,
+                    )
+                    .await?;
+                    Ok(TranslationResult {
+                        text: translated,
+                        source_language: source_language.map(str::to_owned),
+                        target_language: target.to_owned(),
+                        provider: profile.provider.clone(),
+                        model: Some(providers::VRCS_LAN_PLAMO_MODEL_ID.to_owned()),
+                    })
+                } else {
+                    self.llm(
+                        profile.as_ref(),
+                        &api_key,
+                        &target_config.model,
+                        target_config.thinking_enabled,
+                        target_config.reasoning_control.as_ref(),
+                        text,
+                        source_language,
+                        target,
+                        prompt,
+                        context,
+                        room_context,
+                        on_progress,
+                    )
+                    .await
+                }
+            }
             ServiceAdapter::OpenAiResponses
             | ServiceAdapter::OpenAiChatCompletions { .. }
             | ServiceAdapter::AlibabaChatCompletions
@@ -441,11 +493,17 @@ impl TranslationService {
         {
             return false;
         }
+        if resolved.service.adapter == ServiceAdapter::VrcsLanChatCompletions
+            && target_config.model == providers::VRCS_LAN_PLAMO_MODEL_ID
+        {
+            return false;
+        }
         matches!(
             resolved.service.adapter,
             ServiceAdapter::OpenAiResponses
                 | ServiceAdapter::OpenAiChatCompletions { .. }
                 | ServiceAdapter::ManagedLlamaChatCompletions
+                | ServiceAdapter::VrcsLanChatCompletions
                 | ServiceAdapter::AlibabaChatCompletions
                 | ServiceAdapter::GeminiGenerateContent
         )
@@ -741,8 +799,8 @@ Return ONLY a valid JSON array of translated strings in the exact same order and
                         false,
                     )
                 })?;
-                let (conn, record) = runtime
-                    .ensure_ready(model, CAPABILITY_TEXT_TRANSLATION, false)
+                let (conn, record, _lease) = runtime
+                    .ensure_ready_leased(model, CAPABILITY_TEXT_TRANSLATION, false)
                     .await
                     .map_err(|err| TranslationError {
                         code: err.code,
@@ -803,8 +861,8 @@ Return ONLY a valid JSON array of translated strings in the exact same order and
                         false,
                     )
                 })?;
-                let (conn, record) = runtime
-                    .ensure_ready(model, CAPABILITY_TEXT_TRANSLATION, false)
+                let (conn, record, _lease) = runtime
+                    .ensure_ready_leased(model, CAPABILITY_TEXT_TRANSLATION, false)
                     .await
                     .map_err(|err| TranslationError {
                         code: err.code,

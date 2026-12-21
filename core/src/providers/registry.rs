@@ -25,6 +25,7 @@ pub(crate) const ALL_ENDPOINTS: &[&EndpointSpec] = &[
     &endpoints::local::LM_STUDIO_ENDPOINT,
     &endpoints::local::OLLAMA_ENDPOINT,
     &endpoints::local::QWEN_LOCAL_ENDPOINT,
+    &endpoints::local::VRCS_LAN_ENDPOINT,
     &endpoints::openai_compatible::ENDPOINT,
     &endpoints::local::LOCAL_LLAMA_ENDPOINT,
 ];

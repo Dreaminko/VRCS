@@ -131,6 +131,8 @@ const EXTERNAL_API_TARGET: &str = "VRCS/ExternalAPI/token";
 const EXTERNAL_API_ENV: &str = "VRCS_EXTERNAL_API_TOKEN";
 const MCP_TARGET: &str = "VRCS/MCP/token";
 const MCP_ENV: &str = "VRCS_MCP_TOKEN";
+const LAN_SERVER_TARGET: &str = "VRCS/LanServer/token";
+const LAN_SERVER_ENV: &str = "VRCS_LAN_SERVER_TOKEN";
 const VRCX_TARGET: &str = "VRCS/VRCXIntegration/token";
 const VRCX_ENV: &str = "VRCS_VRCX_INTEGRATION_TOKEN";
 
@@ -217,6 +219,26 @@ pub fn write_mcp_token(value: &str) -> Result<(), String> {
 
 pub fn delete_mcp_token() -> Result<(), String> {
     delete_integration_token(MCP_TARGET)
+}
+
+pub fn lan_server_token_status() -> Result<CredentialStatus, String> {
+    integration_token_status(LAN_SERVER_TARGET, LAN_SERVER_ENV)
+}
+
+pub fn read_lan_server_token() -> Result<Option<String>, String> {
+    read_integration_token(LAN_SERVER_TARGET, LAN_SERVER_ENV)
+}
+
+pub(crate) fn read_stored_lan_server_token_for_use() -> Result<Option<String>, String> {
+    read_stored_for_use(LAN_SERVER_TARGET)
+}
+
+pub fn write_lan_server_token(value: &str) -> Result<(), String> {
+    write_integration_token(LAN_SERVER_TARGET, "LAN Server", value)
+}
+
+pub fn delete_lan_server_token() -> Result<(), String> {
+    delete_integration_token(LAN_SERVER_TARGET)
 }
 
 pub fn vrcx_token_status() -> Result<CredentialStatus, String> {

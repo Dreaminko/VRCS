@@ -4,13 +4,14 @@ use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Child;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedRwLockReadGuard, RwLock};
 
 use crate::gpu::{GpuCatalog, GpuDevice};
 use crate::providers::CAPABILITY_IMAGE_UNDERSTANDING;
@@ -32,6 +33,17 @@ pub struct LocalLlamaConnection {
     pub origin: String,
     pub token: String,
     pub generation: u64,
+}
+
+pub struct LocalLlamaLease {
+    _guard: OwnedRwLockReadGuard<()>,
+    active_leases: Arc<AtomicUsize>,
+}
+
+impl Drop for LocalLlamaLease {
+    fn drop(&mut self) {
+        self.active_leases.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -89,6 +101,8 @@ pub struct LocalLlamaRuntime {
     gpu_catalog: Arc<GpuCatalog>,
     models: Arc<CustomLocalModels>,
     state: Arc<Mutex<RuntimeState>>,
+    model_switch: Arc<RwLock<()>>,
+    active_leases: Arc<AtomicUsize>,
     startup: Mutex<()>,
     slots: StdMutex<(u8, Arc<Gate>)>,
     idle_unload: StdMutex<Option<tokio::task::JoinHandle<()>>>,
@@ -111,6 +125,8 @@ impl LocalLlamaRuntime {
             runtime_directory,
             models,
             state: Arc::new(Mutex::new(RuntimeState::default())),
+            model_switch: Arc::new(RwLock::new(())),
+            active_leases: Arc::new(AtomicUsize::new(0)),
             startup: Mutex::new(()),
             slots: StdMutex::new((2, Arc::new(Gate::new(2, MAX_WAITING_REQUESTS)))),
             idle_unload: StdMutex::new(None),
@@ -152,10 +168,17 @@ impl LocalLlamaRuntime {
             return;
         };
         let state = Arc::clone(&self.state);
+        let active_leases = Arc::clone(&self.active_leases);
         let delay = Duration::from_secs(u64::from(idle_unload_seconds));
         let task = handle.spawn(async move {
             tokio::time::sleep(delay).await;
+            if active_leases.load(Ordering::Acquire) > 0 {
+                return;
+            }
             let mut state = state.lock().await;
+            if active_leases.load(Ordering::Acquire) > 0 {
+                return;
+            }
             if state.generation == expected_generation && state.child.is_some() {
                 state.selection = None;
                 state.status = "not_loaded";
@@ -191,6 +214,25 @@ impl LocalLlamaRuntime {
         capability: &str,
         require_vision: bool,
     ) -> Result<(LocalLlamaConnection, CustomLocalModelRecord), LlmError> {
+        let (conn, record, _lease) = self
+            .ensure_ready_leased(model_id, capability, require_vision)
+            .await?;
+        Ok((conn, record))
+    }
+
+    pub async fn ensure_ready_leased(
+        &self,
+        model_id: &str,
+        capability: &str,
+        require_vision: bool,
+    ) -> Result<
+        (
+            LocalLlamaConnection,
+            CustomLocalModelRecord,
+            LocalLlamaLease,
+        ),
+        LlmError,
+    > {
         if !crate::platform_capabilities::managed_inference_supported() {
             return Err(llm_error(
                 "llm.unsupported_provider",
@@ -270,6 +312,44 @@ impl LocalLlamaRuntime {
         };
 
         self.cancel_idle_unload();
+        let wait_timeout =
+            Duration::from_millis(record.options.request_timeout_ms.clamp(5_000, 60_000));
+        let read_guard =
+            tokio::time::timeout(wait_timeout, Arc::clone(&self.model_switch).read_owned())
+                .await
+                .map_err(|_| {
+                    llm_error(
+                        "llm.rate_limited",
+                        "Local llama.cpp runtime is busy switching models",
+                        true,
+                    )
+                })?;
+        {
+            let mut state = self.state.lock().await;
+            let _ = check_child(&mut state);
+            if state.selection.as_ref() == Some(&selection)
+                && let Some(connection) = &state.connection
+            {
+                self.active_leases.fetch_add(1, Ordering::AcqRel);
+                let lease = LocalLlamaLease {
+                    _guard: read_guard,
+                    active_leases: Arc::clone(&self.active_leases),
+                };
+                return Ok((connection.clone(), record, lease));
+            }
+        }
+        drop(read_guard);
+
+        let write_guard =
+            tokio::time::timeout(wait_timeout, Arc::clone(&self.model_switch).write_owned())
+                .await
+                .map_err(|_| {
+                    llm_error(
+                        "llm.rate_limited",
+                        "Local llama.cpp runtime is busy serving another model",
+                        true,
+                    )
+                })?;
         let _startup = self.startup.lock().await;
         let generation = {
             let mut state = self.state.lock().await;
@@ -277,7 +357,15 @@ impl LocalLlamaRuntime {
             if state.selection.as_ref() == Some(&selection)
                 && let Some(connection) = &state.connection
             {
-                return Ok((connection.clone(), record));
+                let connection = connection.clone();
+                drop(state);
+                let read_guard = write_guard.downgrade();
+                self.active_leases.fetch_add(1, Ordering::AcqRel);
+                let lease = LocalLlamaLease {
+                    _guard: read_guard,
+                    active_leases: Arc::clone(&self.active_leases),
+                };
+                return Ok((connection, record, lease));
             }
             stop_child(&mut state)
                 .await
@@ -296,7 +384,15 @@ impl LocalLlamaRuntime {
         let result = self.start_selection(&selection, generation).await;
         std::mem::DropGuard::dismiss(guard);
         match result {
-            Ok(connection) => Ok((connection, record)),
+            Ok(connection) => {
+                let read_guard = write_guard.downgrade();
+                self.active_leases.fetch_add(1, Ordering::AcqRel);
+                let lease = LocalLlamaLease {
+                    _guard: read_guard,
+                    active_leases: Arc::clone(&self.active_leases),
+                };
+                Ok((connection, record, lease))
+            }
             Err(error) => {
                 self.fail_startup(generation, &error.detail).await;
                 Err(error)

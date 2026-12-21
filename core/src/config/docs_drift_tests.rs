@@ -100,6 +100,7 @@ fn configuration_doc_covers_core_and_integration_env_vars() {
         "VRCS_ASR_MODEL_DIR",
         "VRCS_EXTERNAL_API_TOKEN",
         "VRCS_MCP_TOKEN",
+        "VRCS_LAN_SERVER_TOKEN",
         "VRCS_VRCX_INTEGRATION_TOKEN",
     ];
     let missing: Vec<&str> = required

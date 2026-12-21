@@ -12,6 +12,7 @@ mod external;
 mod feature_gate;
 mod glossaries;
 mod health;
+mod lan;
 mod learning;
 mod local_llama;
 mod local_translation;

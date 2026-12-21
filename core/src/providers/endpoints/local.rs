@@ -3,8 +3,9 @@ use serde_json::{Value, json};
 use crate::config::{ApiAuthMode, ApiProfile};
 
 use super::super::spec::{
-    ASR_PURPOSES, EndpointSpec, LLM_PURPOSES, LlmHooks, RecognitionServiceSpec, ThinkingControl,
-    connection, multimodal_service, recognition_service_definition,
+    ConnectionFieldSpec, EndpointSpec, LLM_PURPOSES, LlmHooks, RecognitionServiceSpec,
+    SHARED_PURPOSES, ThinkingControl, connection, multimodal_service,
+    recognition_service_definition,
 };
 use super::super::validation::{
     ProfileValidationError, is_loopback_url, validate_editable_base_url,
@@ -14,7 +15,8 @@ use super::super::{
     CAPABILITY_TEXT_TRANSLATION, LM_STUDIO_PROVIDER, LOCAL_LLAMA_PROVIDER,
     MANAGED_LLAMA_PROFILE_ID, OLLAMA_PROVIDER, OpenAiProtocolBehavior, ProviderCategory,
     ProviderServiceDefinition, QWEN_LOCAL_PROVIDER, RecognitionLanguageSupport,
-    RecognitionTransport, SERVICE_QWEN_LOCAL_TRANSCRIPTION, ServiceAdapter, SupportLevel,
+    RecognitionTransport, SERVICE_QWEN_LOCAL_TRANSCRIPTION, SERVICE_VRCS_LAN_ASR,
+    SERVICE_VRCS_LAN_LLM, ServiceAdapter, SupportLevel, VRCS_LAN_PROVIDER,
 };
 
 const QWEN_LOCAL_ASR_MODELS: &[&str] = &["Qwen/Qwen3-ASR-0.6B", "Qwen/Qwen3-ASR-1.7B"];
@@ -123,6 +125,61 @@ const LOCAL_LLAMA_HOOKS: LlmHooks = LlmHooks {
     ..LlmHooks::DEFAULT
 };
 
+use super::super::spec::ASR_PURPOSES;
+
+const VRCS_LAN_CONNECTION_FIELDS: &[ConnectionFieldSpec] = &[ConnectionFieldSpec {
+    id: "tls_cert_sha256",
+    label_key: "settings.apiManagement.tlsCertFingerprint",
+    field_type: "text",
+    required: true,
+    default: None,
+    options: &[],
+}];
+
+const VRCS_LAN_SERVICES: &[ProviderServiceDefinition] = &[
+    recognition_service_definition(
+        SERVICE_VRCS_LAN_ASR,
+        "VRCS LAN Qwen3 ASR",
+        ServiceAdapter::VrcsLanTranscription,
+        RecognitionServiceSpec {
+            transport: RecognitionTransport::SegmentedUpload,
+            language_mode: RecognitionLanguageSupport::Single,
+            partial_results: false,
+            models: &["qwen3-asr-0.6b-q8_0", "qwen3-asr-1.7b-q8_0"],
+            context_max_chars: None,
+            support: SupportLevel::Native,
+            min_silence_seconds: 0.1,
+        },
+    ),
+    multimodal_service(
+        SERVICE_VRCS_LAN_LLM,
+        "VRCS LAN Models",
+        ServiceAdapter::VrcsLanChatCompletions,
+        SupportLevel::Native,
+    ),
+];
+
+pub(crate) const VRCS_LAN_ENDPOINT: EndpointSpec = EndpointSpec {
+    connection_fields: VRCS_LAN_CONNECTION_FIELDS,
+    default_timeout_ms: 60_000,
+    validate_profile: Some(validate_vrcs_lan_profile),
+    llm: &LOCAL_LLAMA_HOOKS,
+    ..EndpointSpec::base(
+        VRCS_LAN_PROVIDER,
+        "VRCS LAN Server",
+        ProviderCategory::LocalService,
+        connection(
+            ApiAuthMode::Bearer,
+            BaseUrlPolicy::Editable("https://192.168.1.10:8769"),
+            &[],
+            &[],
+            false,
+        ),
+        VRCS_LAN_SERVICES,
+        SHARED_PURPOSES,
+    )
+};
+
 pub(crate) const LOCAL_LLAMA_ENDPOINT: EndpointSpec = EndpointSpec {
     in_catalog: false,
     llm: &LOCAL_LLAMA_HOOKS,
@@ -189,6 +246,62 @@ fn validate_qwen_local_profile(profile: &ApiProfile) -> Result<(), ProfileValida
     if profile.auth_mode != ApiAuthMode::None || !profile.is_local {
         return Err(ProfileValidationError::new(
             if profile.auth_mode != ApiAuthMode::None {
+                "auth_mode"
+            } else {
+                "is_local"
+            },
+            format!(
+                "API profile {} connection metadata is inconsistent",
+                profile.provider
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_vrcs_lan_profile(profile: &ApiProfile) -> Result<(), ProfileValidationError> {
+    if profile.region.is_some() || profile.workspace_id.is_some() {
+        return Err(ProfileValidationError::new(
+            if profile.region.is_some() {
+                "region"
+            } else {
+                "workspace_id"
+            },
+            format!(
+                "API profile {} contains unsupported connection fields",
+                profile.provider
+            ),
+        ));
+    }
+    let base_url = profile
+        .base_url
+        .as_deref()
+        .unwrap_or("https://192.168.1.10:8769");
+    validate_editable_base_url(base_url, true)
+        .map_err(|detail| ProfileValidationError::new("base_url", detail))?;
+    let url = reqwest::Url::parse(base_url).map_err(|_| {
+        ProfileValidationError::new("base_url", "The LAN server Base URL is invalid")
+    })?;
+    if url.scheme() != "https" {
+        return Err(ProfileValidationError::new(
+            "base_url",
+            "VRCS LAN Server requires an HTTPS Base URL with pinned certificate fingerprint",
+        ));
+    }
+    let fp = profile.tls_cert_sha256.as_deref().unwrap_or("");
+    let normalized: String = fp
+        .chars()
+        .filter(|c| !matches!(c, ':' | ' ' | '\t' | '\n' | '\r' | '-'))
+        .collect();
+    if normalized.len() != 64 || !normalized.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(ProfileValidationError::new(
+            "tls_cert_sha256",
+            "TLS certificate SHA-256 fingerprint must be 64 hex characters",
+        ));
+    }
+    if profile.auth_mode != ApiAuthMode::Bearer || !profile.is_local {
+        return Err(ProfileValidationError::new(
+            if profile.auth_mode != ApiAuthMode::Bearer {
                 "auth_mode"
             } else {
                 "is_local"

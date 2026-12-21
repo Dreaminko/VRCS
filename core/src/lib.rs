@@ -16,6 +16,7 @@ mod error;
 mod external_api;
 mod glossary;
 pub(crate) mod gpu;
+pub(crate) mod lan_server;
 mod language_detect;
 mod language_session;
 mod learning;
@@ -248,6 +249,9 @@ impl CoreHandle {
         if let Some(server) = self.state.integrations.mcp_server.lock().await.take() {
             server.stop().await;
         }
+        if let Some(server) = self.state.integrations.lan_server.lock().await.take() {
+            server.stop().await;
+        }
         if let Some(server) = self
             .state
             .integrations
@@ -428,6 +432,9 @@ where
                     server.stop().await;
                 }
                 if let Some(server) = state.integrations.mcp_server.lock().await.take() {
+                    server.stop().await;
+                }
+                if let Some(server) = state.integrations.lan_server.lock().await.take() {
                     server.stop().await;
                 }
                 if let Some(server) = state.integrations.osc_inbound_server.lock().await.take() {

@@ -128,6 +128,7 @@ pub(super) async fn credential_test(
                 service.adapter,
                 ServiceAdapter::OpenAiChatCompletions { .. }
                     | ServiceAdapter::ManagedLlamaChatCompletions
+                    | ServiceAdapter::VrcsLanChatCompletions
             ) {
                 return compatible_diagnostic(&state, profile.as_ref(), text_model.as_deref())
                     .await;
@@ -239,7 +240,9 @@ async fn test_recognition_service(
                     )
                 })?;
         }
-        ServiceAdapter::OpenAiAudioTranscriptions | ServiceAdapter::MimoTranscription => {
+        ServiceAdapter::OpenAiAudioTranscriptions
+        | ServiceAdapter::MimoTranscription
+        | ServiceAdapter::VrcsLanTranscription => {
             asr::test_cloud_service(config, &profile.id, service.id)
                 .await
                 .map_err(|error| {
@@ -321,6 +324,7 @@ async fn test_translation(
             | ServiceAdapter::OpenAiResponses
             | ServiceAdapter::OpenAiChatCompletions { .. }
             | ServiceAdapter::ManagedLlamaChatCompletions
+            | ServiceAdapter::VrcsLanChatCompletions
             | ServiceAdapter::GeminiGenerateContent
             | ServiceAdapter::DeepLTextTranslation
             | ServiceAdapter::MicrosoftTextTranslation

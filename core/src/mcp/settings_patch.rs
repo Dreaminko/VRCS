@@ -276,6 +276,7 @@ fn build_candidate_config(
         local_inference: update.local_inference,
         local_translation: update.local_translation,
         mcp: update.mcp,
+        lan_server: update.lan_server,
         language_presets: update.language_presets,
         osc: update.osc,
         unitext: update.unitext,

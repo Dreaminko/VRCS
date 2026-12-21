@@ -127,6 +127,8 @@ fn adapter_id(adapter: ServiceAdapter) -> &'static str {
         ServiceAdapter::OpenAiRealtimeTranslate => "openai_realtime_translate",
         ServiceAdapter::OpenAiAudioTranscriptions => "openai_audio_transcriptions",
         ServiceAdapter::MimoTranscription => "mimo_transcription",
+        ServiceAdapter::VrcsLanChatCompletions => "vrcs_lan_chat_completions",
+        ServiceAdapter::VrcsLanTranscription => "vrcs_lan_transcription",
     }
 }
 
@@ -180,6 +182,7 @@ fn profile_value_with_status(
         "region": profile.region,
         "workspace_id": profile.workspace_id,
         "base_url": profile.base_url,
+        "tls_cert_sha256": profile.tls_cert_sha256,
         "enabled_capabilities": profile.enabled_capabilities,
         "preset_id": profile.preset_id,
         "auth_mode": profile.auth_mode,
@@ -397,6 +400,14 @@ async fn fetch_service_models(
     service: &ProviderServiceDefinition,
     api_key: &str,
 ) -> ApiResult<Json<Value>> {
+    if service.id == providers::SERVICE_VRCS_LAN_ASR {
+        let lan = crate::lan_server::client::fetch_catalog(profile, api_key)
+            .await
+            .map_err(|error| api_error(StatusCode::BAD_GATEWAY, error.code, error.detail))?;
+        return Ok(Json(
+            json!({ "models": lan.asr.models, "model_details": {} }),
+        ));
+    }
     if service.id == providers::SERVICE_OPENROUTER_TRANSCRIPTION {
         let catalog = crate::llm::openrouter::fetch_transcription_catalog(
             &state.integrations.http,

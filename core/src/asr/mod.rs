@@ -25,9 +25,11 @@ mod qwen_runtime_download_tests;
 pub use crate::credentials::read_credential;
 pub use manager::ModelManager;
 pub(crate) use migration::paths_equivalent;
+pub(crate) use openai_audio_transcriptions::encode_wav;
 pub(crate) use question::{
     QuestionDraft, recognize_live_question, validate_backend as validate_question_backend,
 };
+pub(crate) use qwen_local_asr::transcribe_managed_qwen;
 pub(crate) use qwen_models::is_supported as is_supported_qwen_package;
 pub(crate) use qwen_models::{
     AssetSpec as ModelAssetSpec, download_file_from_sources as download_model_file_from_sources,
@@ -42,6 +44,7 @@ pub use session::{
 pub(crate) use session::{
     prepare_managed_qwen, spawn_cloud_recognition_session_with_context, spawn_managed_qwen_session,
 };
+pub(crate) use transcription::Transcription;
 pub(crate) fn quota_error_code(detail: &str) -> Option<&'static str> {
     alibaba_quota::exhausted(detail).then_some(alibaba_quota::ERROR_CODE)
 }

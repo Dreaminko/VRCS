@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
 use std::time::{Duration, Instant};
 
@@ -79,6 +80,7 @@ pub(crate) struct PlamoRuntime {
     gpu_catalog: Arc<GpuCatalog>,
     config: StdRwLock<LocalTranslationConfig>,
     state: Arc<Mutex<RuntimeState>>,
+    active_leases: Arc<AtomicUsize>,
     startup: Mutex<()>,
     slots: Gate,
     idle_unload: StdMutex<Option<tokio::task::JoinHandle<()>>>,
@@ -101,6 +103,7 @@ impl PlamoRuntime {
             config: StdRwLock::new(LocalTranslationConfig::default()),
             runtime_directory,
             state: Arc::new(Mutex::new(RuntimeState::default())),
+            active_leases: Arc::new(AtomicUsize::new(0)),
             startup: Mutex::new(()),
             slots: Gate::new(2, MAX_WAITING_REQUESTS),
             idle_unload: StdMutex::new(None),
@@ -141,9 +144,16 @@ impl PlamoRuntime {
             return;
         };
         let state = Arc::clone(&self.state);
+        let active_leases = Arc::clone(&self.active_leases);
         let task = handle.spawn(async move {
             tokio::time::sleep(IDLE_UNLOAD_TTL).await;
+            if active_leases.load(Ordering::Acquire) > 0 {
+                return;
+            }
             let mut state = state.lock().await;
+            if active_leases.load(Ordering::Acquire) > 0 {
+                return;
+            }
             if state.generation == expected_generation && state.child.is_some() {
                 state.model = None;
                 state.selection_key = None;
@@ -336,6 +346,14 @@ impl PlamoRuntime {
         // Wait at most two request windows for an active inference slot instead
         // of multiplying by the full queue depth.
         let _permit = self.acquire_slot(REQUEST_TIMEOUT * 2).await?;
+        struct LeaseGuard(Arc<AtomicUsize>);
+        impl Drop for LeaseGuard {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
+        self.active_leases.fetch_add(1, Ordering::AcqRel);
+        let _lease = LeaseGuard(Arc::clone(&self.active_leases));
         let result = tokio::time::timeout(REQUEST_TIMEOUT, {
             plamo::translate(
                 &self.http,

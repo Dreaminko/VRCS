@@ -2,15 +2,15 @@
 
 This document is the primary reference for configuring VRCS Core (`vrcs-core`) and the VRCS desktop application (`vrcs-desktop`), including `config.json` settings, environment variable overrides, credential precedence, and command-line modes.
 
-- **Current `config.json` schema version**: `53`
-- **Automatic migration**: VRCS Core automatically migrates older `config.json` files (v1 → v53) on load.
+- **Current `config.json` schema version**: `54`
+- **Automatic migration**: VRCS Core automatically migrates older `config.json` files (v1 → v54) on load.
 - **Credential security**: API keys and integration tokens are never stored in `config.json`. They are resolved from environment variables first, then from the operating system keyring (Windows Credential Manager, Linux Secret Service, or macOS Keychain).
 
 ---
 
 ## Table of Contents
 
-1. [`config.json` Reference (Schema v53)](#configjson-reference-schema-v53)
+1. [`config.json` Reference (Schema v54)](#configjson-reference-schema-v54)
    - [Top-Level Sections Summary](#top-level-sections-summary)
    - [Detailed Section Reference](#detailed-section-reference)
 2. [`custom-local-models.json` Sidecar Reference](#custom-local-modelsjson-sidecar-reference)
@@ -26,7 +26,7 @@ This document is the primary reference for configuring VRCS Core (`vrcs-core`) a
 
 ---
 
-## `config.json` Reference (Schema v53)
+## `config.json` Reference (Schema v54)
 
 By default, standalone `vrcs-core` reads and writes `config.json` in the current working directory (override with `VRCS_CONFIG`). The desktop application stores `config.json` in its platform application data directory.
 
@@ -34,12 +34,12 @@ Relative paths inside `config.json` (such as `storage.database_path` and `storag
 
 ### Top-Level Sections Summary
 
-Schema version: `53` defines 28 top-level keys in `AppConfig`:
+Schema version: `54` defines 29 top-level keys in `AppConfig`:
 
 | Key | Type | Default / Summary |
 |---|---|---|
-| `schema_version` | integer | `53` — configuration schema version used for automatic migrations. |
-| `features` | object | Top-level module enable/disable gates (`glossary`, `learning`, `anki`, `vrcx`, `ocr`, `vr_overlay`, `external_api`, `mcp` default `true`; `visual_question_answering` defaults `false`). |
+| `schema_version` | integer | `54` — configuration schema version used for automatic migrations. |
+| `features` | object | Top-level module enable/disable gates (`glossary`, `learning`, `anki`, `vrcx`, `ocr`, `vr_overlay`, `external_api`, `mcp`, `lan_server` default `true`; `visual_question_answering` defaults `false`). |
 | `model_defaults` | object | Shared default model bindings for `text`, `translation`, and `vision` tasks. |
 | `learning_ai` | object | Model and reasoning settings for Ask AI, word breakdown, and sentence analysis. |
 | `server` | object | Core HTTP/WebSocket bind address (`127.0.0.1:8766`). |
@@ -57,6 +57,7 @@ Schema version: `53` defines 28 top-level keys in `AppConfig`:
 | `local_inference` | object | Shared local inference GPU preference (`gpu_preference`: `"auto"`). |
 | `local_translation` | object | Local PLaMo translation device (`"cpu"` or Vulkan GPU) and optional GPU device selector. |
 | `mcp` | object | Built-in MCP server bind address (`127.0.0.1:8768`), token requirement, and granular tool permissions. |
+| `lan_server` | object | Optional TLS-pinned LAN inference server (`0.0.0.0:8769`, disabled by default) sharing local Qwen3 ASR, PLaMo, and custom GGUF models. |
 | `language_presets` | array | `[]` — saved one-click language/translation/OSC presets. |
 | `osc` | object | VRChat OSC Chatbox output, formatting, overflow chunking, mute sync, and inbound OSC relay. |
 | `unitext` | object | UniText avatar prop OSC output settings. |
@@ -72,11 +73,11 @@ Schema version: `53` defines 28 top-level keys in `AppConfig`:
 ### Detailed Section Reference
 
 #### `schema_version`
-- **Default**: `53`
-- Integer version marker for `config.json`. When loading an older file, Core applies sequential migrations up to `53`.
+- **Default**: `54`
+- Integer version marker for `config.json`. When loading an older file, Core applies sequential migrations up to `54`.
 
 #### `features`
-- **Defaults**: `glossary: true`, `learning: true`, `anki: true`, `vrcx: true`, `ocr: true`, `visual_question_answering: false`, `vr_overlay: true`, `external_api: true`, `mcp: true`.
+- **Defaults**: `glossary: true`, `learning: true`, `anki: true`, `vrcx: true`, `ocr: true`, `visual_question_answering: false`, `vr_overlay: true`, `external_api: true`, `mcp: true`, `lan_server: true`.
 - Acts as master module availability switches. Disabling a feature gates its effective runtime behavior without deleting or overwriting your saved nested preferences (for example, disabling `features.vr_overlay` also gates VR OCR and VR Vision at runtime while preserving their stored settings).
 
 #### `model_defaults`
@@ -169,6 +170,16 @@ Schema version: `53` defines 28 top-level keys in `AppConfig`:
   - `require_token`: `true` (token resolved from `VRCS_MCP_TOKEN` or OS keyring)
   - `permissions`: `allow_read: true`, `allow_learning_write: true`, `allow_chatbox_send: false`, `allow_runtime_control: false`, `allow_settings_write: false`.
 - Exposes the built-in Streamable HTTP/SSE MCP server used by external AI clients and the `--mcp-stdio` bridge.
+
+#### `lan_server`
+- **Defaults**:
+  - `enabled`: `false`
+  - `host`: `"0.0.0.0"`, `port`: `8769`
+  - `node_name`: `""`
+  - `mdns_enabled`: `true`
+  - `allow_private_networks_only`: `true` (allows loopback, RFC 1918, link-local, IPv6 ULA, and `100.64.0.0/10` CGNAT/Tailscale/ZeroTier)
+  - `exports`: `{ "asr_qwen": true, "translation_plamo": true, "llm_llama": true }`
+- Exposes the TLS-pinned HTTPS LAN inference server (token resolved from `VRCS_LAN_SERVER_TOKEN` or OS keyring).
 
 #### `language_presets`
 - **Default**: `[]`
@@ -299,6 +310,7 @@ When a matching environment variable is set to a non-empty value, it takes prece
 |---|---|---|
 | `VRCS_EXTERNAL_API_TOKEN` | `VRCS/ExternalAPI/token` | Bearer token for the External API (`external_api.require_token`). |
 | `VRCS_MCP_TOKEN` | `VRCS/MCP/token` | Bearer token for the built-in MCP server (`mcp.require_token`) and the `--mcp-stdio` bridge. |
+| `VRCS_LAN_SERVER_TOKEN` | `VRCS/LanServer/token` | Mandatory Bearer token for the LAN inference server (`lan_server.enabled`). |
 | `VRCS_VRCX_INTEGRATION_TOKEN` | `VRCS/VRCXIntegration/token` | Shared authentication token for the VRCX-0 integration. |
 
 ### Provider API Key Overrides
@@ -325,6 +337,7 @@ All endpoints registered in `core/src/providers/registry.rs` (`ALL_ENDPOINTS`) r
 | `index_translate` | Index-Translate | — *(no API key required)* | — |
 | `qwen_local` | Local Qwen ASR (HTTP) | — *(no API key required)* | — |
 | `llama_local` | Local Models (llama.cpp) | — *(no API key required)* | — |
+| `vrcs_lan` | VRCS LAN Server | *(profile bearer token in keyring)* | — |
 
 ---
 

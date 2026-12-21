@@ -285,6 +285,17 @@ impl LlmClient {
                 )
                 .await
             }
+            ServiceAdapter::VrcsLanChatCompletions => {
+                crate::lan_server::client::chat_completion(
+                    profile,
+                    api_key,
+                    CAPABILITY_IMAGE_UNDERSTANDING,
+                    request,
+                    Some(image),
+                    on_progress,
+                )
+                .await
+            }
             adapter => Err(unsupported_adapter(adapter)),
         };
         tracing::info!(
@@ -346,6 +357,17 @@ impl LlmClient {
                     self.generate_managed_llama(capability, request, None, on_progress)
                         .await
                 }
+                ServiceAdapter::VrcsLanChatCompletions => {
+                    crate::lan_server::client::chat_completion(
+                        profile,
+                        api_key,
+                        capability,
+                        request,
+                        None,
+                        on_progress,
+                    )
+                    .await
+                }
                 adapter => Err(unsupported_adapter(adapter)),
             },
             Err(detail) => Err(LlmError {
@@ -400,6 +422,7 @@ impl LlmClient {
                             | ServiceAdapter::OpenAiResponses
                             | ServiceAdapter::OpenAiChatCompletions { .. }
                             | ServiceAdapter::ManagedLlamaChatCompletions
+                            | ServiceAdapter::VrcsLanChatCompletions
                             | ServiceAdapter::GeminiGenerateContent
                     )
             })
@@ -435,6 +458,9 @@ impl LlmClient {
                     retryable: false,
                     retry_after: None,
                 });
+        }
+        if profile.provider == providers::VRCS_LAN_PROVIDER {
+            return crate::lan_server::client::fetch_model_catalog(profile, api_key).await;
         }
         if profile.provider == providers::OPENROUTER_PROVIDER {
             return self
@@ -476,6 +502,11 @@ impl LlmClient {
                 .as_ref()
                 .map(|runtime| runtime.models().model_ids())
                 .unwrap_or_default());
+        }
+        if profile.provider == providers::VRCS_LAN_PROVIDER {
+            return crate::lan_server::client::fetch_model_catalog(profile, api_key)
+                .await
+                .map(|catalog| catalog.models);
         }
         if profile.provider == providers::OPENROUTER_PROVIDER {
             return self
@@ -519,8 +550,8 @@ impl LlmClient {
                 .local_llama
                 .as_ref()
                 .ok_or_else(|| unsupported_adapter(ServiceAdapter::ManagedLlamaChatCompletions))?;
-            let (conn, record) = runtime
-                .ensure_ready(request.model, CAPABILITY_TEXT_GENERATION, false)
+            let (conn, record, _lease) = runtime
+                .ensure_ready_leased(request.model, CAPABILITY_TEXT_GENERATION, false)
                 .await?;
             let _permit = runtime
                 .acquire_slot(
@@ -546,6 +577,17 @@ impl LlmClient {
             .await;
             runtime.schedule_idle_unload(record.options.idle_unload_seconds, conn.generation);
             return result;
+        }
+        if resolved.service.adapter == ServiceAdapter::VrcsLanChatCompletions {
+            return crate::lan_server::client::chat_completion(
+                profile,
+                api_key,
+                CAPABILITY_TEXT_GENERATION,
+                request,
+                None,
+                Some(on_progress),
+            )
+            .await;
         }
         let ServiceAdapter::OpenAiChatCompletions { behavior } = resolved.service.adapter else {
             return Err(LlmError {
@@ -596,8 +638,8 @@ impl LlmClient {
             retryable: false,
             retry_after: None,
         })?;
-        let (conn, record) = runtime
-            .ensure_ready(request.model, capability, image.is_some())
+        let (conn, record, _lease) = runtime
+            .ensure_ready_leased(request.model, capability, image.is_some())
             .await?;
         let _permit = runtime
             .acquire_slot(

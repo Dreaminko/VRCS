@@ -1,0 +1,205 @@
+use std::time::Duration;
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use serde::Deserialize;
+
+use crate::credentials;
+use crate::lan_server::{DiscoveredLanServer, LanServerRuntimeStatus};
+
+use super::{ApiResult, SettingsContext, api_error};
+
+#[derive(Deserialize)]
+pub(super) struct TokenInput {
+    token: String,
+}
+
+pub(super) async fn token_status() -> ApiResult<Json<credentials::CredentialStatus>> {
+    credentials::blocking(credentials::lan_server_token_status)
+        .await
+        .map(Json)
+        .map_err(|error| {
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                credentials::error_reason_code(&error).unwrap_or("lan_server.token_status_failed"),
+                error,
+            )
+        })
+}
+
+pub(super) async fn runtime_status(
+    State(state): State<SettingsContext>,
+) -> Json<LanServerRuntimeStatus> {
+    let mut status = state
+        .integrations
+        .lan_server_status
+        .read()
+        .expect("LAN server status lock")
+        .clone();
+    if status.state == "running" {
+        let server = state.integrations.lan_server.lock().await;
+        if let Some(server) = server.as_ref() {
+            status = server.status();
+        }
+    } else if status.cert_fingerprint.is_none() {
+        status.cert_fingerprint =
+            crate::lan_server::load_status_fingerprint(&state.config.config_path);
+        status.lan_addresses = crate::lan_server::net::detect_lan_ipv4_addresses();
+    }
+    Json(status)
+}
+
+pub(super) async fn token_write(
+    State(state): State<SettingsContext>,
+    Json(input): Json<TokenInput>,
+) -> ApiResult<Json<credentials::CredentialStatus>> {
+    credentials::finish_mutation(async move {
+        let _config_control = state.config.config_control.lock().await;
+        let current = credentials::blocking(credentials::lan_server_token_status)
+            .await
+            .map_err(|error| {
+                api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    credentials::error_reason_code(&error)
+                        .unwrap_or("lan_server.token_status_failed"),
+                    error,
+                )
+            })?;
+        if current.environment_override {
+            return Err(api_error(
+                StatusCode::CONFLICT,
+                "lan_server.token_environment_override",
+                "VRCS_LAN_SERVER_TOKEN overrides stored credentials",
+            ));
+        }
+        let previous = credentials::blocking(credentials::read_stored_lan_server_token_for_use)
+            .await
+            .map_err(|error| {
+                api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    credentials::error_reason_code(&error)
+                        .unwrap_or("lan_server.token_status_failed"),
+                    error,
+                )
+            })?;
+        let token = input.token.trim().to_string();
+        let stored_token = token.clone();
+        credentials::blocking(move || credentials::write_lan_server_token(&stored_token))
+            .await
+            .map_err(|error| {
+                api_error(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    credentials::error_reason_code(&error).unwrap_or("lan_server.token_invalid"),
+                    error,
+                )
+            })?;
+
+        let config =
+            crate::config::apply_feature_gates(&state.config.config.read().expect("config lock"))
+                .lan_server;
+        if config.enabled
+            && let Err(error) =
+                crate::app_ops::settings::reload_lan_server_runtime(&state, &config, Some(token))
+                    .await
+        {
+            if let Err(recovery) = restore_token(previous).await {
+                return Err(api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "settings.rollback_failed",
+                    format!("{error}; token rollback failed: {recovery}"),
+                ));
+            }
+            return Err(api_error(
+                StatusCode::CONFLICT,
+                "lan_server.token_reload_failed",
+                error,
+            ));
+        }
+        token_status().await
+    })
+    .await
+    .map_err(|error| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "credentials.task_failed",
+            error,
+        )
+    })?
+}
+
+pub(super) async fn token_delete(
+    State(state): State<SettingsContext>,
+) -> ApiResult<Json<credentials::CredentialStatus>> {
+    credentials::finish_mutation(async move {
+        let _config_control = state.config.config_control.lock().await;
+        let enabled = {
+            let config = state.config.config.read().expect("config lock");
+            config.features.lan_server && config.lan_server.enabled
+        };
+        if enabled {
+            return Err(api_error(
+                StatusCode::CONFLICT,
+                "lan_server.token_required",
+                "Disable the LAN inference server before deleting its token",
+            ));
+        }
+        let current = credentials::blocking(credentials::lan_server_token_status)
+            .await
+            .map_err(|error| {
+                api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    credentials::error_reason_code(&error)
+                        .unwrap_or("lan_server.token_status_failed"),
+                    error,
+                )
+            })?;
+        if current.environment_override {
+            return Err(api_error(
+                StatusCode::CONFLICT,
+                "lan_server.token_environment_override",
+                "VRCS_LAN_SERVER_TOKEN overrides stored credentials",
+            ));
+        }
+        credentials::blocking(credentials::delete_lan_server_token)
+            .await
+            .map_err(|error| {
+                api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    credentials::error_reason_code(&error)
+                        .unwrap_or("lan_server.token_delete_failed"),
+                    error,
+                )
+            })?;
+        token_status().await
+    })
+    .await
+    .map_err(|error| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "credentials.task_failed",
+            error,
+        )
+    })?
+}
+
+pub(super) async fn discover() -> ApiResult<Json<Vec<DiscoveredLanServer>>> {
+    crate::lan_server::discover_lan_servers(Duration::from_millis(1500))
+        .await
+        .map(Json)
+        .map_err(|error| {
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "lan_client.discover_failed",
+                error,
+            )
+        })
+}
+
+async fn restore_token(previous: Option<String>) -> Result<(), String> {
+    credentials::blocking(move || match previous {
+        Some(token) => credentials::write_lan_server_token(&token),
+        None => credentials::delete_lan_server_token(),
+    })
+    .await
+}

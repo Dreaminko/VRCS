@@ -100,6 +100,50 @@ impl Default for McpConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LanServerExportsConfig {
+    pub asr_qwen: bool,
+    pub translation_plamo: bool,
+    pub llm_llama: bool,
+}
+
+impl Default for LanServerExportsConfig {
+    fn default() -> Self {
+        Self {
+            asr_qwen: true,
+            translation_plamo: true,
+            llm_llama: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LanServerConfig {
+    pub enabled: bool,
+    pub host: String,
+    pub port: u16,
+    pub node_name: String,
+    pub mdns_enabled: bool,
+    pub allow_private_networks_only: bool,
+    pub exports: LanServerExportsConfig,
+}
+
+impl Default for LanServerConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            host: default_lan_server_host(),
+            port: default_lan_server_port(),
+            node_name: String::new(),
+            mdns_enabled: true,
+            allow_private_networks_only: true,
+            exports: LanServerExportsConfig::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VrcxConfig {
     #[serde(default)]
@@ -130,6 +174,14 @@ fn default_external_api_port() -> u16 {
 
 fn default_mcp_port() -> u16 {
     8768
+}
+
+fn default_lan_server_host() -> String {
+    "0.0.0.0".into()
+}
+
+fn default_lan_server_port() -> u16 {
+    8769
 }
 
 fn default_vrcx_port() -> u16 {

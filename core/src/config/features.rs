@@ -14,6 +14,7 @@ pub struct FeatureConfig {
     pub vr_overlay: bool,
     pub external_api: bool,
     pub mcp: bool,
+    pub lan_server: bool,
 }
 
 impl Default for FeatureConfig {
@@ -28,6 +29,7 @@ impl Default for FeatureConfig {
             vr_overlay: true,
             external_api: true,
             mcp: true,
+            lan_server: true,
         }
     }
 }
@@ -43,6 +45,7 @@ pub enum FeatureKey {
     VrOverlay,
     ExternalApi,
     Mcp,
+    LanServer,
 }
 
 impl FeatureKey {
@@ -57,6 +60,7 @@ impl FeatureKey {
             Self::VrOverlay => "vr_overlay",
             Self::ExternalApi => "external_api",
             Self::Mcp => "mcp",
+            Self::LanServer => "lan_server",
         }
     }
 
@@ -71,6 +75,7 @@ impl FeatureKey {
             Self::VrOverlay => features.vr_overlay,
             Self::ExternalApi => features.external_api,
             Self::Mcp => features.mcp,
+            Self::LanServer => features.lan_server,
         }
     }
 }
@@ -102,6 +107,7 @@ pub fn apply_feature_gates(config: &AppConfig) -> AppConfig {
     effective.vrcx.enabled &= features.vrcx;
     effective.external_api.enabled &= features.external_api;
     effective.mcp.enabled &= features.mcp;
+    effective.lan_server.enabled &= features.lan_server;
     effective.vr_overlay.enabled &= features.vr_overlay;
     effective.ocr.enabled &= features.ocr && features.vr_overlay && config.ocr.master_enabled;
     effective.ocr.desktop_enabled &= features.ocr && config.ocr.master_enabled;

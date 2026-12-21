@@ -233,6 +233,10 @@ pub(super) fn normalize_profile_fields(
     profile.region = trimmed_option(profile.region.take());
     profile.workspace_id = trimmed_option(profile.workspace_id.take());
     profile.base_url = trimmed_option(profile.base_url.take());
+    profile.tls_cert_sha256 = trimmed_option(profile.tls_cert_sha256.take()).map(|fp| {
+        crate::lan_server::tls::normalize_fingerprint(&fp)
+            .unwrap_or_else(|_| fp.to_ascii_lowercase())
+    });
     for capability in &mut profile.enabled_capabilities {
         *capability = capability.trim().to_string();
     }

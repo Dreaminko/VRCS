@@ -6,7 +6,7 @@ use crate::providers::{
     SERVICE_FUN_ASR_REALTIME, SERVICE_GEMINI_TRANSCRIBE, SERVICE_GROQ_TRANSCRIPTION,
     SERVICE_MIMO_TRANSCRIPTION, SERVICE_OPENAI_COMPATIBLE_TRANSCRIPTION, SERVICE_OPENAI_REALTIME,
     SERVICE_OPENROUTER_TRANSCRIPTION, SERVICE_QWEN_LOCAL_TRANSCRIPTION, SERVICE_QWEN_REALTIME,
-    SERVICE_TOKEN_PLAN_REALTIME,
+    SERVICE_TOKEN_PLAN_REALTIME, SERVICE_VRCS_LAN_ASR,
 };
 
 use super::ApiProfile;
@@ -220,6 +220,13 @@ pub fn default_service_settings() -> BTreeMap<String, RecognitionServiceSettings
             SERVICE_QWEN_LOCAL_TRANSCRIPTION,
             RecognitionServiceSettings {
                 model: "Qwen/Qwen3-ASR-0.6B".into(),
+                context: String::new(),
+            },
+        ),
+        (
+            SERVICE_VRCS_LAN_ASR,
+            RecognitionServiceSettings {
+                model: "qwen3-asr-0.6b-q8_0".into(),
                 context: String::new(),
             },
         ),

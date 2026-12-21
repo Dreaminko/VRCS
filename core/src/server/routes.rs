@@ -9,7 +9,7 @@ use crate::yomitan;
 
 use super::{
     AppState, anki, capabilities, capture, chatbox, cloud, conversations, dictionary, external,
-    glossaries, health, learning, local_llama, local_translation, mcp, ocr, osc,
+    glossaries, health, lan, learning, local_llama, local_translation, mcp, ocr, osc,
     provider_diagnostics, qwen_models, search, settings, storage, translation, update_ui_language,
     vision, vrcx, ws,
 };
@@ -323,6 +323,14 @@ pub(super) fn integrations_routes() -> Router<Arc<AppState>> {
                 .delete(mcp::token_delete),
         )
         .route("/api/mcp/status", get(mcp::runtime_status))
+        .route(
+            "/api/lan-server/token",
+            get(lan::token_status)
+                .put(lan::token_write)
+                .delete(lan::token_delete),
+        )
+        .route("/api/lan-server/status", get(lan::runtime_status))
+        .route("/api/lan-client/discover", get(lan::discover))
         .route(
             "/api/vrcx/token",
             get(vrcx::token_status)

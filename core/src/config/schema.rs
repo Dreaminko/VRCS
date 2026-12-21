@@ -2,12 +2,12 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AnkiConfig, AsrConfig, AudioConfig, DictionaryConfig, ExternalApiConfig, FeatureConfig,
-    GlossaryConfig, LanguagePreset, LocalInferenceConfig, McpConfig, OscConfig, ServerConfig,
-    StorageConfig, TranslationConfig, UniTextConfig, VadConfig, VrOcrConfig, VrOverlayConfig,
-    VrchatChatboxConfig, VrchatContextConfig, VrcxConfig,
+    GlossaryConfig, LanServerConfig, LanguagePreset, LocalInferenceConfig, McpConfig, OscConfig,
+    ServerConfig, StorageConfig, TranslationConfig, UniTextConfig, VadConfig, VrOcrConfig,
+    VrOverlayConfig, VrchatChatboxConfig, VrchatContextConfig, VrcxConfig,
 };
 
-pub const SCHEMA_VERSION: u32 = 53;
+pub const SCHEMA_VERSION: u32 = 54;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -49,6 +49,8 @@ pub struct AppConfig {
     pub local_translation: super::LocalTranslationConfig,
     #[serde(default)]
     pub mcp: McpConfig,
+    #[serde(default)]
+    pub lan_server: LanServerConfig,
     #[serde(default)]
     pub language_presets: Vec<LanguagePreset>,
     #[serde(default)]
@@ -95,6 +97,7 @@ impl Default for AppConfig {
             local_inference: LocalInferenceConfig::default(),
             local_translation: super::LocalTranslationConfig::default(),
             mcp: McpConfig::default(),
+            lan_server: LanServerConfig::default(),
             language_presets: Vec::new(),
             osc: OscConfig::default(),
             unitext: UniTextConfig::default(),
@@ -167,6 +170,7 @@ mod tests {
                 "external_api",
                 "features",
                 "glossary",
+                "lan_server",
                 "language_presets",
                 "learning_ai",
                 "local_inference",
@@ -376,6 +380,22 @@ mod tests {
         assert_keys(
             &value["mcp"],
             ["enabled", "host", "permissions", "port", "require_token"],
+        );
+        assert_keys(
+            &value["lan_server"],
+            [
+                "allow_private_networks_only",
+                "enabled",
+                "exports",
+                "host",
+                "mdns_enabled",
+                "node_name",
+                "port",
+            ],
+        );
+        assert_keys(
+            &value["lan_server"]["exports"],
+            ["asr_qwen", "llm_llama", "translation_plamo"],
         );
         assert_keys(
             &value["mcp"]["permissions"],

@@ -41,6 +41,8 @@ pub(super) struct CreateProfileInput {
     #[serde(default)]
     base_url: Option<String>,
     #[serde(default)]
+    tls_cert_sha256: Option<String>,
+    #[serde(default)]
     preset_id: Option<String>,
     #[serde(default)]
     auth_mode: Option<ApiAuthMode>,
@@ -67,6 +69,8 @@ pub(super) struct UpdateProfileInput {
     workspace_id: Option<Option<String>>,
     #[serde(default, deserialize_with = "nullable_field")]
     base_url: Option<Option<String>>,
+    #[serde(default, deserialize_with = "nullable_field")]
+    tls_cert_sha256: Option<Option<String>>,
     #[serde(default, deserialize_with = "nullable_field")]
     preset_id: Option<Option<String>>,
     #[serde(default)]
@@ -161,6 +165,7 @@ pub(super) async fn profile_create(
             region: input.region,
             workspace_id: input.workspace_id,
             base_url: input.base_url,
+            tls_cert_sha256: input.tls_cert_sha256,
             enabled_capabilities,
             preset_id: input.preset_id,
             auth_mode: input.auth_mode.unwrap_or_default(),
@@ -246,6 +251,9 @@ pub(super) async fn profile_update(
             }
             if let Some(base_url) = input.base_url {
                 profile.base_url = base_url;
+            }
+            if let Some(tls_cert_sha256) = input.tls_cert_sha256 {
+                profile.tls_cert_sha256 = tls_cert_sha256;
             }
             if let Some(preset_id) = input.preset_id {
                 profile.preset_id = preset_id;

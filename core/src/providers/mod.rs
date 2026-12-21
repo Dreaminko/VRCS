@@ -75,6 +75,8 @@ pub const LM_STUDIO_PROVIDER: &str = "lm_studio";
 pub const OLLAMA_PROVIDER: &str = "ollama";
 pub const QWEN_LOCAL_PROVIDER: &str = "qwen_local";
 pub const LOCAL_LLAMA_PROVIDER: &str = "llama_local";
+pub const VRCS_LAN_PROVIDER: &str = "vrcs_lan";
+pub const VRCS_LAN_PLAMO_MODEL_ID: &str = "vrcs-local/plamo-3-translate-0.8b";
 pub const MANAGED_LLAMA_PROFILE_ID: &str = "managed_llama_local";
 pub const MANAGED_INDEX_TRANSLATE_PROFILE_ID: &str = "managed_index_translate";
 
@@ -107,6 +109,8 @@ pub const SERVICE_OPENAI_COMPATIBLE_TRANSCRIPTION: &str = "openai_compatible_tra
 pub const SERVICE_GEMINI_TRANSCRIBE: &str = "gemini_transcribe";
 pub const SERVICE_GEMINI_LIVE_TRANSLATE: &str = "gemini_live_translate";
 pub const SERVICE_QWEN_LOCAL_TRANSCRIPTION: &str = "qwen_local_transcription";
+pub const SERVICE_VRCS_LAN_ASR: &str = "vrcs_lan_transcription";
+pub const SERVICE_VRCS_LAN_LLM: &str = "vrcs_lan_chat_completions";
 
 pub use endpoints::alibaba::qwen_translation_language;
 
@@ -257,6 +261,8 @@ pub enum ServiceAdapter {
     GeminiLiveTranslate,
     OpenAiAudioTranscriptions,
     MimoTranscription,
+    VrcsLanChatCompletions,
+    VrcsLanTranscription,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

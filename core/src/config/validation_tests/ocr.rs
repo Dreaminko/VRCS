@@ -108,6 +108,8 @@ fn vision_accepts_all_registered_image_providers() {
             },
             base_url: (provider.id == crate::providers::OPENAI_COMPATIBLE_PROVIDER)
                 .then(|| "https://example.com/v1".into()),
+            tls_cert_sha256: (provider.id == crate::providers::VRCS_LAN_PROVIDER)
+                .then(|| "a".repeat(64)),
             ..ApiProfile::default()
         });
         config.vision.profile_id = Some("images".into());

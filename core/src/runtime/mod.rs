@@ -339,6 +339,8 @@ pub(crate) struct IntegrationRuntime {
     pub(crate) external_api_status: RwLock<crate::external_api::ExternalApiRuntimeStatus>,
     pub(crate) mcp_server: AsyncMutex<Option<Box<dyn McpServerHandle>>>,
     pub(crate) mcp_status: RwLock<McpRuntimeStatus>,
+    pub(crate) lan_server: AsyncMutex<Option<crate::lan_server::LanInferenceServer>>,
+    pub(crate) lan_server_status: RwLock<crate::lan_server::LanServerRuntimeStatus>,
     mcp_reconfigure: OnceLock<McpReconfigureFn>,
     app_state: OnceLock<Weak<AppState>>,
     pub(crate) shutdown: watch::Receiver<bool>,
@@ -378,6 +380,8 @@ impl IntegrationRuntime {
             external_api_status: RwLock::new(input.external_api_status),
             mcp_server: AsyncMutex::new(None),
             mcp_status: RwLock::new(McpRuntimeStatus::disabled()),
+            lan_server: AsyncMutex::new(None),
+            lan_server_status: RwLock::new(crate::lan_server::LanServerRuntimeStatus::disabled()),
             mcp_reconfigure: OnceLock::new(),
             app_state: OnceLock::new(),
             shutdown: input.shutdown,
@@ -483,6 +487,20 @@ impl CaptureContext {
             capture: Arc::clone(&state.capture),
             content: Arc::clone(&state.content),
             integrations: Arc::clone(&state.integrations),
+        }
+    }
+}
+
+impl AppState {
+    pub(crate) fn lan_server_deps(&self) -> crate::lan_server::LanServerDeps {
+        crate::lan_server::LanServerDeps {
+            config_path: self.config.config_path.clone(),
+            config: Arc::clone(&self.config.config),
+            model_manager: Arc::clone(&self.capture.model_manager),
+            qwen_runtime: Arc::clone(&self.capture.qwen_runtime),
+            local_translation_models: Arc::clone(&self.content.local_translation_models),
+            plamo_runtime: Arc::clone(&self.content.plamo_runtime),
+            local_llama_runtime: Arc::clone(&self.content.local_llama_runtime),
         }
     }
 }

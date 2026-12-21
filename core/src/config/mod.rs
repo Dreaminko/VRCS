@@ -50,9 +50,11 @@ pub use recognition::{
     AsrConfig, ManagedQwenConfig, QWEN_MANAGED_BACKEND, RecognitionServiceSettings,
     default_service_settings,
 };
+#[cfg(test)]
+pub use runtime::LanServerExportsConfig;
 pub use runtime::{
-    ExternalApiConfig, LocalInferenceConfig, McpConfig, McpPermissionsConfig, ModelDownloadSource,
-    ServerConfig, StorageConfig, VrcxConfig,
+    ExternalApiConfig, LanServerConfig, LocalInferenceConfig, McpConfig, McpPermissionsConfig,
+    ModelDownloadSource, ServerConfig, StorageConfig, VrcxConfig,
 };
 pub use schema::{AppConfig, SCHEMA_VERSION};
 #[cfg(test)]

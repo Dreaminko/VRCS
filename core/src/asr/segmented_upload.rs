@@ -24,6 +24,7 @@ enum SegmentedDriver {
     OpenAiMultipart,
     LocalQwen,
     Mimo,
+    VrcsLan,
 }
 
 struct TranscriptionTarget<'a> {
@@ -38,6 +39,7 @@ impl SegmentedDriver {
         match profile.provider.as_str() {
             crate::providers::MIMO_PROVIDER => Self::Mimo,
             crate::providers::QWEN_LOCAL_PROVIDER => Self::LocalQwen,
+            crate::providers::VRCS_LAN_PROVIDER => Self::VrcsLan,
             _ => Self::OpenAiMultipart,
         }
     }
@@ -45,14 +47,14 @@ impl SegmentedDriver {
     fn max_audio_samples(self) -> usize {
         match self {
             Self::Mimo => mimo::MAX_AUDIO_SAMPLES,
-            Self::OpenAiMultipart | Self::LocalQwen => MAX_AUDIO_SAMPLES,
+            Self::OpenAiMultipart | Self::LocalQwen | Self::VrcsLan => MAX_AUDIO_SAMPLES,
         }
     }
 
     fn http_client(self) -> reqwest::Client {
         match self {
             Self::LocalQwen => qwen_local_asr::http_client().clone(),
-            Self::OpenAiMultipart | Self::Mimo => crate::http_client(),
+            Self::OpenAiMultipart | Self::Mimo | Self::VrcsLan => crate::http_client(),
         }
     }
 
@@ -85,6 +87,9 @@ impl SegmentedDriver {
             Self::LocalQwen => {
                 qwen_local_asr::transcribe(http, profile, api_key, settings, language, samples)
                     .await
+            }
+            Self::VrcsLan => {
+                crate::lan_server::client::transcribe(profile, api_key, language, samples).await
             }
             Self::OpenAiMultipart => {
                 openai_audio_transcriptions::transcribe_result_with_empty(
@@ -342,7 +347,7 @@ enum WorkerTarget {
     Profile {
         driver: SegmentedDriver,
         http: reqwest::Client,
-        profile: ApiProfile,
+        profile: Box<ApiProfile>,
         api_key: String,
         admission: crate::work_priority::Gate,
     },
@@ -475,7 +480,7 @@ async fn run_worker(
                 Arc::new(WorkerTarget::Profile {
                     driver,
                     http,
-                    profile: *profile,
+                    profile,
                     api_key,
                     admission,
                 }),

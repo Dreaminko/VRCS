@@ -348,6 +348,7 @@ pub(crate) const fn recognition_service_definition(
                 | ServiceAdapter::QwenLiveTranslate
                 | ServiceAdapter::AlibabaTokenPlanRealtime
                 | ServiceAdapter::FunAsrRealtime
+                | ServiceAdapter::VrcsLanTranscription
         ),
         supports_context: spec.context_max_chars.is_some(),
         models: spec.models,

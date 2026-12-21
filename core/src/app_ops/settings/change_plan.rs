@@ -4,6 +4,7 @@ use crate::runtime::SettingsContext;
 
 mod capture;
 mod external_api;
+mod lan_server;
 mod mcp;
 mod model_directory;
 mod osc_inbound;
@@ -14,6 +15,7 @@ mod validation;
 
 use capture::CaptureChange;
 use external_api::ExternalApiChange;
+use lan_server::LanServerChange;
 use mcp::McpChange;
 use model_directory::ModelDirectoryChange;
 use osc_inbound::OscInboundChange;
@@ -37,6 +39,7 @@ pub(crate) struct SettingsChangePlan {
     persisted_config: PersistedConfigChange,
     external_api: ExternalApiChange,
     mcp: McpChange,
+    lan_server: LanServerChange,
     osc_inbound: OscInboundChange,
     post_commit: PostCommitUpdates,
     previous_language_session: Option<crate::language_session::ActiveLanguageSession>,
@@ -166,6 +169,7 @@ impl SettingsChangePlan {
         );
         let external_api = ExternalApiChange::between(&effective_current, &effective_candidate);
         let mcp = McpChange::between(&effective_current, &effective_candidate);
+        let lan_server = LanServerChange::between(&effective_current, &effective_candidate);
         let osc_inbound = OscInboundChange::between(&effective_current, &effective_candidate);
         let post_commit = PostCommitUpdates::between(&effective_current, &effective_candidate);
 
@@ -180,6 +184,7 @@ impl SettingsChangePlan {
             persisted_config: PersistedConfigChange::default(),
             external_api,
             mcp,
+            lan_server,
             osc_inbound,
             post_commit,
             previous_language_session,
@@ -257,6 +262,14 @@ impl SettingsChangePlan {
         }
 
         if let Err(error) = self
+            .lan_server
+            .apply(state, &self.effective_candidate)
+            .await
+        {
+            return Err(self.rollback_or(state, error).await);
+        }
+
+        if let Err(error) = self
             .osc_inbound
             .apply(state, &self.effective_candidate)
             .await
@@ -292,6 +305,13 @@ impl SettingsChangePlan {
         self.capture.stop_for_rollback(state).await;
         if let Err(error) = self
             .osc_inbound
+            .rollback(state, &self.effective_current)
+            .await
+        {
+            errors.push(error);
+        }
+        if let Err(error) = self
+            .lan_server
             .rollback(state, &self.effective_current)
             .await
         {
@@ -360,6 +380,14 @@ pub(crate) async fn reload_mcp_runtime(
     token: Option<String>,
 ) -> Result<(), String> {
     mcp::reload_mcp_runtime(state, config, token).await
+}
+
+pub(crate) async fn reload_lan_server_runtime(
+    state: &SettingsContext,
+    config: &crate::config::LanServerConfig,
+    token: Option<String>,
+) -> Result<(), String> {
+    lan_server::reload_lan_server_runtime(state, config, token).await
 }
 
 async fn restore_credential(

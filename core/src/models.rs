@@ -136,6 +136,8 @@ pub struct SettingsUpdate {
     #[serde(default)]
     pub mcp: McpConfig,
     #[serde(default)]
+    pub lan_server: crate::config::LanServerConfig,
+    #[serde(default)]
     pub vrcx: crate::config::VrcxConfig,
     #[serde(default)]
     pub vr_overlay: VrOverlayConfig,

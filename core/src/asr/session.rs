@@ -93,7 +93,9 @@ pub fn validate_cloud_connection(config: &AsrConfig) -> Result<(), String> {
         Some(RecognitionTransport::SegmentedUpload) => {
             if !matches!(
                 service.adapter,
-                ServiceAdapter::OpenAiAudioTranscriptions | ServiceAdapter::MimoTranscription
+                ServiceAdapter::OpenAiAudioTranscriptions
+                    | ServiceAdapter::MimoTranscription
+                    | ServiceAdapter::VrcsLanTranscription
             ) {
                 return Err(format!(
                     "Unsupported segmented recognition adapter: {:?}",
@@ -145,7 +147,9 @@ pub(crate) async fn spawn_cloud_recognition_session_with_context(
             let (profile, service) = active_profile_service(active_config)?;
             if !matches!(
                 service.adapter,
-                ServiceAdapter::OpenAiAudioTranscriptions | ServiceAdapter::MimoTranscription
+                ServiceAdapter::OpenAiAudioTranscriptions
+                    | ServiceAdapter::MimoTranscription
+                    | ServiceAdapter::VrcsLanTranscription
             ) {
                 return Err(format!(
                     "Unsupported segmented recognition adapter: {:?}",
@@ -257,7 +261,9 @@ pub async fn test_cloud_service(
         Some(RecognitionTransport::SegmentedUpload) => {
             if !matches!(
                 resolved.service.adapter,
-                ServiceAdapter::OpenAiAudioTranscriptions | ServiceAdapter::MimoTranscription
+                ServiceAdapter::OpenAiAudioTranscriptions
+                    | ServiceAdapter::MimoTranscription
+                    | ServiceAdapter::VrcsLanTranscription
             ) {
                 return Err(format!(
                     "Unsupported segmented recognition adapter: {:?}",
@@ -267,6 +273,11 @@ pub async fn test_cloud_service(
             let key = credential_async(profile).await?;
             let settings = service_settings(&test_config, service_id)?;
             let samples = connection_test_audio();
+            if resolved.service.adapter == ServiceAdapter::VrcsLanTranscription {
+                return crate::lan_server::client::transcribe(profile, &key, language, &samples)
+                    .await
+                    .map(|_| ());
+            }
             if resolved.service.adapter == ServiceAdapter::MimoTranscription {
                 return mimo::transcribe(
                     &crate::http_client(),

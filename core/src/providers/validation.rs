@@ -293,6 +293,7 @@ mod tests {
             OLLAMA_PROVIDER,
             QWEN_AI_PROVIDER,
             QWEN_CLOUD_PROVIDER,
+            super::super::VRCS_LAN_PROVIDER,
         ];
         for provider in catalog() {
             let expected = supported.contains(&provider.id);
@@ -316,6 +317,9 @@ mod tests {
                 profile.region = Some("singapore".into());
             } else if provider.id == QWEN_CLOUD_PROVIDER {
                 profile.region = Some("ap-southeast-1".into());
+            } else if provider.id == super::super::VRCS_LAN_PROVIDER {
+                profile.base_url = Some("https://192.168.1.10:8769".into());
+                profile.tls_cert_sha256 = Some("a".repeat(64));
             }
             assert_eq!(
                 validate_capabilities(&profile).is_ok(),

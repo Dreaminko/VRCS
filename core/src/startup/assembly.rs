@@ -265,6 +265,7 @@ impl RuntimeAssembly {
             .integrations
             .set_mcp_reconfigure(Arc::new(crate::mcp::reconfigure_handle));
         start_mcp(&state, &effective.mcp, shutdown_rx.clone()).await;
+        start_lan_server(&state, &effective.lan_server, shutdown_rx.clone()).await;
         start_osc_inbound(&state, &effective.osc, shutdown_rx.clone()).await;
 
         Ok(Self {
@@ -411,6 +412,46 @@ async fn start_mcp(
         .mcp_status
         .write()
         .expect("MCP status lock") = status;
+}
+
+async fn start_lan_server(
+    state: &Arc<AppState>,
+    config: &crate::config::LanServerConfig,
+    shutdown: watch::Receiver<bool>,
+) {
+    let result = if config.enabled {
+        let token = credentials::blocking(credentials::read_lan_server_token)
+            .await
+            .map_err(|error| format!("Failed to read the LAN server token: {error}"));
+        match token {
+            Ok(token) => {
+                crate::lan_server::start(config, state.lan_server_deps(), token, shutdown).await
+            }
+            Err(error) => Err(error),
+        }
+    } else {
+        Ok(None)
+    };
+    let (server, status) = match result {
+        Ok(Some(server)) => {
+            let status = server.status();
+            (Some(server), status)
+        }
+        Ok(None) => (None, crate::lan_server::LanServerRuntimeStatus::disabled()),
+        Err(error) => {
+            tracing::error!(%error, "LAN inference server could not start");
+            (
+                None,
+                crate::lan_server::LanServerRuntimeStatus::failed(error),
+            )
+        }
+    };
+    *state.integrations.lan_server.lock().await = server;
+    *state
+        .integrations
+        .lan_server_status
+        .write()
+        .expect("LAN server status lock") = status;
 }
 
 async fn start_osc_inbound(
