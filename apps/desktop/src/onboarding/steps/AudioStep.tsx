@@ -16,6 +16,7 @@ export function AudioStep({
   deviceErrors,
   hasAudioSource,
   audioBusy,
+  refreshingDevices = false,
   onRefreshDevices,
   onUpdateSettings,
   onSetMicrophoneReviewed,
@@ -28,6 +29,7 @@ export function AudioStep({
   deviceErrors: string[];
   hasAudioSource: boolean;
   audioBusy: boolean;
+  refreshingDevices?: boolean;
   onRefreshDevices: () => void;
   onUpdateSettings: (update: (current: Settings) => Settings) => void;
   onSetMicrophoneReviewed: (reviewed: boolean) => void;
@@ -39,7 +41,16 @@ export function AudioStep({
     <div className="onboarding-step-content">
       <div className="onboarding-section-heading">
         <div><p>{t("onboarding.audio.description")}</p></div>
-        <button className="secondary-button" type="button" disabled={audioBusy} onClick={onRefreshDevices}><RefreshCw size={15} />{t("settings.audio.rescan")}</button>
+        <button
+          className="secondary-button"
+          type="button"
+          disabled={audioBusy || refreshingDevices}
+          aria-busy={refreshingDevices}
+          onClick={onRefreshDevices}
+        >
+          <RefreshCw className={refreshingDevices ? "spin" : undefined} size={15} />
+          {t("settings.audio.rescan")}
+        </button>
       </div>
       {devicesError && (
         <InlineAlert tone="error" className="settings-validation-error">
