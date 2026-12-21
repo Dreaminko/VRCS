@@ -3423,6 +3423,117 @@
         "toggleChatbox": "send, message",
         "enterCompact": "compact, floating, overlay"
       }
+    },
+    "vrPreview": {
+      "title": "VR Feature Preview",
+      "subtitle": "Rust GPU · Synthetic Pose",
+      "modeLive": "LIVE · Real config & services",
+      "modeMock": "MOCK · In-memory simulation",
+      "panelLabel": "Panel",
+      "sceneLabel": "Scene",
+      "advanceState": "Advance state",
+      "surfaceAriaLabel": "Rust GPU VR panel preview. Left-click to trigger, right-drag the handle to move, scroll to read.",
+      "hint": "Left-click = Trigger; scroll to read conversation / OCR / Q&A / audio confirmation; right-drag subtitle or Vision Q&A handle and scroll to adjust depth, release to anchor; Esc to cancel. Hover before pressing.",
+      "connecting": "Connecting to preview window…",
+      "headsetVerificationNote": "Screenshots, device binding, real tracking, and game input coexistence require headset verification.",
+      "errors": {
+        "failed": "Could not connect to or update the VR preview. Try again."
+      },
+      "panels": {
+        "wristMenu": "Wrist Menu",
+        "steamvrDashboard": "SteamVR Dashboard",
+        "wristDialogue": "Wrist Conversation",
+        "headsetSubtitles": "Headset Subtitles",
+        "ocrReader": "OCR Reader",
+        "visionQa": "Vision Q&A",
+        "ocrSelection": "OCR Selection",
+        "spatialOcrResult": "Spatial OCR Result",
+        "ocrProgress": "OCR Progress",
+        "visionRecordingConfirm": "Q&A Recording / Confirm",
+        "dashboardThumbnail": "Dashboard Thumbnail",
+        "keyFetchProgress": "Key Fetch Progress",
+        "visionDraftCapsule": "Vision Draft Capsule",
+        "layoutEditToolbar": "Layout Edit Toolbar",
+        "playerAudioConfirm": "Player Audio Confirm"
+      },
+      "scenes": {
+        "normal": "Normal",
+        "empty": "Empty",
+        "long": "Long text",
+        "partial": "Streaming / Partial",
+        "expired": "Expired",
+        "busy": "Processing",
+        "unavailable": "Unavailable",
+        "error": "Error",
+        "timeout": "Timed out"
+      },
+      "display": {
+        "title": "Display",
+        "background": "Background",
+        "backgroundChecker": "Checkerboard",
+        "backgroundPlain": "Solid background",
+        "darkPanel": "Dark panel",
+        "layoutEditMode": "Layout edit mode"
+      },
+      "wristMenu": {
+        "title": "Wrist Menu",
+        "opacity": "Opacity {{percent}}%",
+        "editModeOpacityNote": "Temporarily shown at 100% opacity in layout edit mode.",
+        "showOpenXrSettings": "Show OpenXR settings button",
+        "menuButtonsCount": "Menu buttons ({{count}} / {{max}})",
+        "liveSyncNote": "Menu items and opacity sync live from the current app settings.",
+        "presets": {
+          "default": "Default (8)",
+          "extended": "Extended (10)",
+          "compact": "Compact (4)"
+        },
+        "items": {
+          "wrist": "Wrist Conversation",
+          "headset": "Headset Subtitles",
+          "osc": "OSC",
+          "ocr_gesture": "Box Gesture",
+          "players": "Capture Manager",
+          "network_capture": "Network Capture",
+          "capture": "Transcription",
+          "settings": "VR Settings",
+          "unitext": "UniText",
+          "osc_mute_sync": "Mute Sync",
+          "translation": "Auto-translate",
+          "ocr": "VR OCR",
+          "vision": "Vision Q&A",
+          "layout_edit": "Edit Layout"
+        }
+      },
+      "position": {
+        "cardTitle": "Card Position",
+        "subtitleTitle": "Subtitle Position",
+        "returnToWrist": "Return to wrist",
+        "moveToFront": "Move in front",
+        "stateDragging": "Dragging",
+        "stateSaving": "Saving anchor mode",
+        "stateWorldFollow": "Anchored in space (follow view)",
+        "stateWorld": "Anchored in space",
+        "stateWrist": "Anchored to wrist",
+        "depth": "Depth {{meters}} m",
+        "pitch": "Pitch {{degrees}}°",
+        "yaw": "Yaw {{degrees}}°",
+        "roll": "Roll {{degrees}}°",
+        "trackingValid": "Controller tracking active",
+        "simulateOriginChanged": "Simulate tracking origin change",
+        "poseNote": "Position uses a synthetic pose; LIVE only saves anchor mode."
+      },
+      "subtitleContent": {
+        "title": "Subtitle Content",
+        "source": "Source",
+        "translation": "Translation",
+        "inject": "Inject subtitle",
+        "defaultTranslation": "You can still move in-game while interacting with panels."
+      },
+      "simulation": {
+        "title": "Simulation",
+        "failSave": "Simulate save failure",
+        "reset": "Reset simulation"
+      }
     }
   }
 }
