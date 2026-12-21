@@ -751,3 +751,47 @@ test("LAN pairing PIN events parse strictly for active and inactive states", () 
     null,
   );
 });
+
+test("LAN active requests events parse strictly as non-negative safe integers", () => {
+  assert.deepEqual(
+    parseSubtitleStreamMessage(JSON.stringify({
+      type: "lan_active_requests_updated",
+      active_requests: 0,
+    })),
+    { type: "lan_active_requests_updated", active_requests: 0 },
+  );
+  assert.deepEqual(
+    parseSubtitleStreamMessage(JSON.stringify({
+      type: "lan_active_requests_updated",
+      active_requests: 3,
+    })),
+    { type: "lan_active_requests_updated", active_requests: 3 },
+  );
+  assert.equal(
+    parseSubtitleStreamMessage(JSON.stringify({
+      type: "lan_active_requests_updated",
+      active_requests: -1,
+    })),
+    null,
+  );
+  assert.equal(
+    parseSubtitleStreamMessage(JSON.stringify({
+      type: "lan_active_requests_updated",
+      active_requests: 1.5,
+    })),
+    null,
+  );
+  assert.equal(
+    parseSubtitleStreamMessage(JSON.stringify({
+      type: "lan_active_requests_updated",
+      active_requests: "1",
+    })),
+    null,
+  );
+  assert.equal(
+    parseSubtitleStreamMessage(JSON.stringify({
+      type: "lan_active_requests_updated",
+    })),
+    null,
+  );
+});

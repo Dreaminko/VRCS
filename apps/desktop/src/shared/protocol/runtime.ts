@@ -171,6 +171,7 @@ export type SubtitleStreamMessage =
   | { type: "settings_updated"; revision: string }
   | { type: "glossary_status_updated"; statuses: GlossarySourceStatus[] }
   | { type: "lan_pairing_pin_updated"; status: LanPairingPinStatus; reason: LanPairingPinEventReason }
+  | { type: "lan_active_requests_updated"; active_requests: number }
   | { type: "speaker_updated"; speaker: SpeakerIdentity }
   | { type: "subtitle"; subtitle: Subtitle; utterance_id?: string }
   | { type: "conversation_catalog"; catalog: ConversationCatalog }

@@ -50,6 +50,7 @@ const resyncListeners = new Set<() => void>();
 const settingsUpdatedListeners = new Set<(revision: string) => void>();
 const glossaryStatusesUpdatedListeners = new Set<(statuses: GlossarySourceStatus[]) => void>();
 const lanPairingPinUpdatedListeners = new Set<(event: LanPairingPinEvent) => void>();
+const lanActiveRequestsUpdatedListeners = new Set<(activeRequests: number) => void>();
 const catalogEventListeners = new Set<(event: ConversationCatalogEvent) => void>();
 let latestCatalogEventSequence = 0;
 
@@ -98,6 +99,15 @@ export function subscribeCoreLanPairingPinUpdated(
   };
 }
 
+export function subscribeCoreLanActiveRequestsUpdated(
+  listener: (activeRequests: number) => void,
+): () => void {
+  lanActiveRequestsUpdatedListeners.add(listener);
+  return () => {
+    lanActiveRequestsUpdatedListeners.delete(listener);
+  };
+}
+
 function notifyCoreStreamResync(): void {
   resyncListeners.forEach((listener) => listener());
 }
@@ -112,6 +122,10 @@ function notifyGlossaryStatusesUpdated(statuses: GlossarySourceStatus[]): void {
 
 function notifyLanPairingPinUpdated(event: LanPairingPinEvent): void {
   lanPairingPinUpdatedListeners.forEach((listener) => listener(event));
+}
+
+function notifyLanActiveRequestsUpdated(activeRequests: number): void {
+  lanActiveRequestsUpdatedListeners.forEach((listener) => listener(activeRequests));
 }
 
 function notifyCoreCatalogEvent(event: ConversationCatalogEvent): void {
@@ -243,6 +257,9 @@ export function useCoreEventStream({
               status: message.status,
               reason: message.reason,
             });
+            break;
+          case "lan_active_requests_updated":
+            notifyLanActiveRequestsUpdated(message.active_requests);
             break;
           case "speaker_updated":
             onSpeakerUpdated(message.speaker);

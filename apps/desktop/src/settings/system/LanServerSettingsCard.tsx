@@ -1,8 +1,12 @@
 import { Check, Copy, Hash, KeyRound, Link2, RefreshCw, Save, Server, ShieldCheck, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { subscribeCoreLanPairingPinUpdated } from "../../core-client/useCoreEventStream";
+import {
+  subscribeCoreLanActiveRequestsUpdated,
+  subscribeCoreLanPairingPinUpdated,
+  subscribeCoreStreamResync,
+} from "../../core-client/useCoreEventStream";
 import { integrationsApi } from "../../integrations/api";
 import type {
   LanPairingPinStatus,
@@ -101,6 +105,9 @@ export function LanServerSettingsCard({
   const [pairPinBusy, setPairPinBusy] = useState(false);
   const [pairPinError, setPairPinError] = useState("");
   const copyTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+  const wsActiveRequestsSeqRef = useRef(0);
+  const latestWsActiveRequestsRef = useRef(0);
 
   const formatCountdown = (seconds: number): string => {
     const clamped = Math.max(0, Math.floor(seconds));
@@ -114,19 +121,31 @@ export function LanServerSettingsCard({
     setPortError("");
   }, [effective.port]);
 
-  useEffect(() => () => {
-    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
   }, []);
 
-  const refreshStatus = () => {
+  const refreshStatus = useCallback(() => {
+    const seqAtStart = wsActiveRequestsSeqRef.current;
     void integrationsApi.lanServerRuntimeStatus().then(
       (status) => {
-        setRuntimeStatus(status);
+        if (!mountedRef.current) return;
+        const nextStatus = status.state === "running" && wsActiveRequestsSeqRef.current > seqAtStart
+          ? { ...status, active_requests: latestWsActiveRequestsRef.current }
+          : status;
+        setRuntimeStatus(nextStatus);
         setRuntimeStatusError(false);
       },
-      () => setRuntimeStatusError(true),
+      () => {
+        if (!mountedRef.current) return;
+        setRuntimeStatusError(true);
+      },
     );
-  };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -139,25 +158,44 @@ export function LanServerSettingsCard({
       },
       () => { if (!cancelled) setTokenStatusError(true); },
     );
-    void integrationsApi.lanServerRuntimeStatus().then(
-      (status) => {
-        if (!cancelled) {
-          setRuntimeStatus(status);
-          setRuntimeStatusError(false);
-        }
-      },
-      () => { if (!cancelled) setRuntimeStatusError(true); },
-    );
+    refreshStatus();
     void integrationsApi.lanServerPairPinStatus().then(
       (status) => { if (!cancelled) setPairPin(status); },
       () => { /* non-fatal */ },
     );
     return () => { cancelled = true; };
-  }, []);
+  }, [refreshStatus]);
 
   useEffect(() => subscribeCoreLanPairingPinUpdated(({ status }) => {
     setPairPin(status);
   }), []);
+
+  useEffect(() => subscribeCoreLanActiveRequestsUpdated((activeRequests) => {
+    wsActiveRequestsSeqRef.current += 1;
+    latestWsActiveRequestsRef.current = activeRequests;
+    setRuntimeStatus((current) => (
+      current && current.state === "running"
+        ? { ...current, active_requests: activeRequests }
+        : current
+    ));
+  }), []);
+
+  useEffect(() => subscribeCoreStreamResync(() => {
+    refreshStatus();
+  }), [refreshStatus]);
+
+  useEffect(() => {
+    if (!effective.enabled || typeof document === "undefined") return;
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        refreshStatus();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [effective.enabled, refreshStatus]);
 
   useEffect(() => {
     if (saveState === "saved") {
@@ -167,7 +205,7 @@ export function LanServerSettingsCard({
         () => { /* non-fatal */ },
       );
     }
-  }, [saveState]);
+  }, [saveState, refreshStatus]);
 
   useEffect(() => {
     if (!pairPin?.active) return;
