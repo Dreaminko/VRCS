@@ -1,4 +1,4 @@
-import { Check, Copy, Hash, KeyRound, Link2, RefreshCw, Save, Server, ShieldCheck, Trash2, X } from "lucide-react";
+import { Check, Copy, Hash, KeyRound, Layers, Link2, RefreshCw, Save, Server, ShieldCheck, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -534,8 +534,11 @@ export function LanServerSettingsCard({
             disabled={false}
             onChange={(allow_private_networks_only) => onChange({ allow_private_networks_only })}
           />
-          <fieldset className="api-profile-capabilities">
-            <legend>{t("settings.system.lanServer.exportsTitle")}</legend>
+          <div className="external-api-token-section" role="group" aria-labelledby="lan-server-exports-title">
+            <span className="external-api-token-title" id="lan-server-exports-title">
+              <Layers size={15} aria-hidden="true" />
+              <strong>{t("settings.system.lanServer.exportsTitle")}</strong>
+            </span>
             <div className="api-profile-capability-list">
               {EXPORT_KEYS.map((key) => {
                 const Icon = EXPORT_ICONS[key];
@@ -565,7 +568,7 @@ export function LanServerSettingsCard({
                 );
               })}
             </div>
-          </fieldset>
+          </div>
           <div className="external-api-token-section">
             <div className="external-api-token-row">
               <span className="external-api-token-copy">

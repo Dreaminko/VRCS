@@ -14,6 +14,7 @@ const CLAIMED_DISMISS_MS = 2200;
 interface ActivePinNotice {
   pin: string;
   expiresAtMs: number;
+  totalSeconds: number;
   requesterLabel: string;
   requestEpoch: number;
   mode: "active" | "claimed";
@@ -74,6 +75,7 @@ export function LanPairPinNotice({
     setNotice({
       pin: status.pin,
       expiresAtMs: Date.now() + expiresIn * 1000,
+      totalSeconds: expiresIn,
       requesterLabel: formatRequester(status),
       requestEpoch: epochRef.current,
       mode: "active",
@@ -182,6 +184,10 @@ export function LanPairPinNotice({
   const current = presence.value;
   const claimed = current.mode === "claimed";
   const formattedPin = `${current.pin.slice(0, 3)} ${current.pin.slice(3)}`;
+  const expiring = remainingSeconds <= 15;
+  const progressPercent = current.totalSeconds > 0
+    ? Math.max(0, Math.min(100, (remainingSeconds / current.totalSeconds) * 100))
+    : 0;
 
   return createPortal(
     <aside
@@ -192,16 +198,23 @@ export function LanPairPinNotice({
       aria-hidden={presence.closing || undefined}
       inert={presence.closing || undefined}
     >
-      <div className="lan-pair-pin-notice-icon" aria-hidden="true">
-        {claimed ? <Check size={18} /> : <KeyRound size={18} />}
-      </div>
-      <div className="lan-pair-pin-notice-body">
+      <div className="lan-pair-pin-notice-top">
+        <div className="lan-pair-pin-notice-icon" aria-hidden="true">
+          {claimed ? <Check size={17} /> : <KeyRound size={17} />}
+        </div>
         <div className="lan-pair-pin-notice-header">
-          <strong id="lan-pair-pin-notice-title">
-            {t(claimed ? "settings.system.lanServer.pinNoticePairedTitle" : "settings.system.lanServer.pinNoticeTitle")}
-          </strong>
+          <div className="lan-pair-pin-notice-title-row">
+            <strong id="lan-pair-pin-notice-title">
+              {t(claimed ? "settings.system.lanServer.pinNoticePairedTitle" : "settings.system.lanServer.pinNoticeTitle")}
+            </strong>
+            {!claimed && (
+              <span className={`lan-pair-pin-notice-countdown${expiring ? " is-expiring" : ""}`}>
+                {t("settings.system.lanServer.pinExpires", { time: formatCountdown(remainingSeconds) })}
+              </span>
+            )}
+          </div>
           {current.requesterLabel && (
-            <small>
+            <small className="lan-pair-pin-notice-meta">
               {t(
                 claimed ? "settings.system.lanServer.pinNoticePairedDetail" : "settings.system.lanServer.pinNoticeFrom",
                 { requester: current.requesterLabel },
@@ -209,53 +222,53 @@ export function LanPairPinNotice({
             </small>
           )}
           {!current.requesterLabel && claimed && (
-            <small>{t("settings.system.lanServer.pinNoticePairedFallback")}</small>
+            <small className="lan-pair-pin-notice-meta">{t("settings.system.lanServer.pinNoticePairedFallback")}</small>
           )}
         </div>
-
-        {!claimed && (
-          <>
-            <div className="lan-pair-pin-notice-code-box">
-              <code key={current.requestEpoch} className="lan-pair-pin-notice-code">
-                {formattedPin}
-              </code>
-              <span className="lan-pair-pin-notice-countdown">
-                {t("settings.system.lanServer.pinExpires", { time: formatCountdown(remainingSeconds) })}
-              </span>
-            </div>
-            <p className="lan-pair-pin-notice-hint">
-              {t("settings.system.lanServer.pinNoticeHint")}
-            </p>
-            <div className="lan-pair-pin-notice-actions">
-              <button
-                className="primary-button"
-                type="button"
-                onClick={() => void copyPin(current.pin)}
-              >
-                {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-                {t(copied ? "settings.system.lanServer.pinCopied" : "settings.system.lanServer.copyPin")}
-              </button>
-              <button
-                className="secondary-button"
-                type="button"
-                disabled={cancelling}
-                onClick={() => void dismiss()}
-              >
-                {t("settings.system.lanServer.cancelPin")}
-              </button>
-            </div>
-          </>
-        )}
+        <button
+          className="lan-pair-pin-notice-close"
+          type="button"
+          aria-label={t("common.close")}
+          disabled={cancelling}
+          onClick={() => void dismiss()}
+        >
+          <X size={15} aria-hidden="true" />
+        </button>
       </div>
-      <button
-        className="lan-pair-pin-notice-close"
-        type="button"
-        aria-label={t("common.close")}
-        disabled={cancelling}
-        onClick={() => void dismiss()}
-      >
-        <X size={16} aria-hidden="true" />
-      </button>
+
+      {!claimed && (
+        <>
+          <div className="lan-pair-pin-notice-code-box">
+            <code key={current.requestEpoch} className="lan-pair-pin-notice-code">
+              {formattedPin}
+            </code>
+            <div className="lan-pair-pin-notice-track" aria-hidden="true">
+              <i
+                className={expiring ? "is-expiring" : undefined}
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+          </div>
+          <div className="lan-pair-pin-notice-actions">
+            <button
+              className="primary-button"
+              type="button"
+              onClick={() => void copyPin(current.pin)}
+            >
+              {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+              {t(copied ? "settings.system.lanServer.pinCopied" : "settings.system.lanServer.copyPin")}
+            </button>
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={cancelling}
+              onClick={() => void dismiss()}
+            >
+              {t("settings.system.lanServer.cancelPin")}
+            </button>
+          </div>
+        </>
+      )}
     </aside>,
     document.body,
   );

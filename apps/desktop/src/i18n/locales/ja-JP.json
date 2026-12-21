@@ -1605,7 +1605,6 @@
           "pinCreateFailed": "ペアリング PIN の発行に失敗しました。",
           "pinNoticeTitle": "LAN ペアリング要求",
           "pinNoticeFrom": "要求元: {{requester}}",
-          "pinNoticeHint": "要求元のクライアントにこの 6 桁の PIN を入力してください。",
           "pinNoticePairedTitle": "ペアリング完了",
           "pinNoticePairedDetail": "{{requester}} とのペアリングが完了しました。",
           "pinNoticePairedFallback": "クライアントとのペアリングが完了しました。",

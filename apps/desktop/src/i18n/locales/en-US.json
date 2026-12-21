@@ -1605,7 +1605,6 @@
           "pinCreateFailed": "Failed to generate pairing PIN.",
           "pinNoticeTitle": "LAN pairing request",
           "pinNoticeFrom": "Requested by {{requester}}",
-          "pinNoticeHint": "Enter this 6-digit PIN on the requesting device.",
           "pinNoticePairedTitle": "Device paired",
           "pinNoticePairedDetail": "{{requester}} is now paired.",
           "pinNoticePairedFallback": "Client is now paired.",
