@@ -1,6 +1,6 @@
 //! TLS-pinned HTTPS LAN inference server for sharing local VRCS models.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
@@ -9,7 +9,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Extension, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -31,6 +31,7 @@ use tower::Service as _;
 
 use crate::asr::{self, ModelManager, QwenRuntime};
 use crate::config::{AppConfig, LanServerConfig, ReasoningSetting};
+use crate::domain_events::DomainEventHub;
 use crate::glossary::ResolvedGlossaryRule;
 use crate::llm::local_runtime::LocalLlamaRuntime;
 use crate::llm::{LlmClient, LlmRequest};
@@ -54,6 +55,43 @@ const MAX_PLAMO_BYTES: usize = 256 * 1024;
 const MAX_PAIR_BYTES: usize = 4 * 1024;
 const PAIR_PIN_TTL: Duration = Duration::from_secs(120);
 const PAIR_PIN_MAX_ATTEMPTS: u8 = 5;
+const PAIR_REQUEST_REUSE_WINDOW: Duration = Duration::from_secs(15);
+const PAIR_REQUEST_RATE_WINDOW: Duration = Duration::from_secs(60);
+const PAIR_REQUEST_MAX_PER_WINDOW: usize = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LanPairingPinSource {
+    Local,
+    Remote,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LanPairingPinEventReason {
+    Requested,
+    Created,
+    Claimed,
+    Cancelled,
+    Exhausted,
+    Stopped,
+}
+
+impl LanPairingPinEventReason {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Requested => "requested",
+            Self::Created => "created",
+            Self::Claimed => "claimed",
+            Self::Cancelled => "cancelled",
+            Self::Exhausted => "exhausted",
+            Self::Stopped => "stopped",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PeerAddr(SocketAddr);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct LanServerRuntimeStatus {
@@ -94,8 +132,12 @@ impl LanServerRuntimeStatus {
 
 struct ActivePairingPin {
     pin: String,
+    created_at: std::time::Instant,
     expires_at: std::time::Instant,
     failed_attempts: u8,
+    source: LanPairingPinSource,
+    requester_name: Option<String>,
+    requester_addr: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -103,6 +145,9 @@ pub struct LanPairingPinStatus {
     pub active: bool,
     pub pin: Option<String>,
     pub expires_in_seconds: u64,
+    pub source: Option<LanPairingPinSource>,
+    pub requester_name: Option<String>,
+    pub requester_addr: Option<String>,
 }
 
 impl LanPairingPinStatus {
@@ -111,8 +156,69 @@ impl LanPairingPinStatus {
             active: false,
             pin: None,
             expires_in_seconds: 0,
+            source: None,
+            requester_name: None,
+            requester_addr: None,
         }
     }
+}
+
+fn status_from_active(active: &ActivePairingPin, now: std::time::Instant) -> LanPairingPinStatus {
+    let remaining = active.expires_at.saturating_duration_since(now);
+    let secs = remaining
+        .as_secs()
+        .saturating_add(u64::from(remaining.subsec_nanos() > 0))
+        .max(1);
+    LanPairingPinStatus {
+        active: true,
+        pin: Some(active.pin.clone()),
+        expires_in_seconds: secs,
+        source: Some(active.source),
+        requester_name: active.requester_name.clone(),
+        requester_addr: active.requester_addr.clone(),
+    }
+}
+
+fn emit_pairing_pin_event(
+    events: &DomainEventHub,
+    status: &LanPairingPinStatus,
+    reason: LanPairingPinEventReason,
+) {
+    events.lan_pairing_pin_updated(json!(status), reason.as_str());
+}
+
+fn normalize_peer_ip(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V6(v6) => v6
+            .to_ipv4_mapped()
+            .map(|v4| v4.to_string())
+            .unwrap_or_else(|| v6.to_string()),
+        IpAddr::V4(v4) => v4.to_string(),
+    }
+}
+
+fn sanitize_client_name(raw: Option<&str>) -> Option<String> {
+    let cleaned: String = raw?
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(64)
+        .collect();
+    let trimmed = cleaned.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct LanPairRequestBody {
+    #[serde(default)]
+    pub(crate) client_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanPairRequestResponse {
+    pub expires_in_seconds: u64,
+    pub node_name: String,
+    pub api_version: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -133,6 +239,7 @@ pub struct LanInferenceServer {
     pub mdns_active: bool,
     pub active_requests: Arc<AtomicUsize>,
     pairing_pin: Arc<std::sync::Mutex<Option<ActivePairingPin>>>,
+    domain_events: DomainEventHub,
     config: LanServerConfig,
     token: Option<String>,
     mdns: Option<net::MdnsAdvertiser>,
@@ -155,17 +262,24 @@ impl LanInferenceServer {
 
     pub(crate) fn create_pairing_pin(&self) -> Result<LanPairingPinStatus, String> {
         let pin = generate_pairing_pin()?;
-        let expires_at = std::time::Instant::now() + PAIR_PIN_TTL;
-        *self.pairing_pin.lock().expect("pairing pin lock") = Some(ActivePairingPin {
-            pin: pin.clone(),
-            expires_at,
+        let now = std::time::Instant::now();
+        let active = ActivePairingPin {
+            pin,
+            created_at: now,
+            expires_at: now + PAIR_PIN_TTL,
             failed_attempts: 0,
-        });
-        Ok(LanPairingPinStatus {
-            active: true,
-            pin: Some(pin),
-            expires_in_seconds: PAIR_PIN_TTL.as_secs(),
-        })
+            source: LanPairingPinSource::Local,
+            requester_name: None,
+            requester_addr: None,
+        };
+        let status = status_from_active(&active, now);
+        *self.pairing_pin.lock().expect("pairing pin lock") = Some(active);
+        emit_pairing_pin_event(
+            &self.domain_events,
+            &status,
+            LanPairingPinEventReason::Created,
+        );
+        Ok(status)
     }
 
     pub(crate) fn pairing_pin_status(&self) -> LanPairingPinStatus {
@@ -178,24 +292,27 @@ impl LanInferenceServer {
             *guard = None;
             return LanPairingPinStatus::inactive();
         }
-        let remaining = active.expires_at.saturating_duration_since(now);
-        let secs = remaining
-            .as_secs()
-            .saturating_add(u64::from(remaining.subsec_nanos() > 0))
-            .max(1);
-        LanPairingPinStatus {
-            active: true,
-            pin: Some(active.pin.clone()),
-            expires_in_seconds: secs,
-        }
+        status_from_active(active, now)
     }
 
     pub(crate) fn cancel_pairing_pin(&self) {
         *self.pairing_pin.lock().expect("pairing pin lock") = None;
+        emit_pairing_pin_event(
+            &self.domain_events,
+            &LanPairingPinStatus::inactive(),
+            LanPairingPinEventReason::Cancelled,
+        );
     }
 
     pub(crate) async fn stop(mut self) {
         let _ = self.stop.send(true);
+        if self.pairing_pin.lock().expect("pairing pin lock").take().is_some() {
+            emit_pairing_pin_event(
+                &self.domain_events,
+                &LanPairingPinStatus::inactive(),
+                LanPairingPinEventReason::Stopped,
+            );
+        }
         if let Some(mdns) = self.mdns.take() {
             mdns.stop();
         }
@@ -212,6 +329,7 @@ pub(crate) struct LanServerDeps {
     pub(crate) local_translation_models: Arc<LocalTranslationModels>,
     pub(crate) plamo_runtime: Arc<PlamoRuntime>,
     pub(crate) local_llama_runtime: Arc<LocalLlamaRuntime>,
+    pub(crate) domain_events: DomainEventHub,
 }
 
 #[derive(Clone)]
@@ -220,6 +338,7 @@ struct LanHandlerState {
     token: String,
     active_requests: Arc<AtomicUsize>,
     pairing_pin: Arc<std::sync::Mutex<Option<ActivePairingPin>>>,
+    pair_request_timestamps: Arc<std::sync::Mutex<VecDeque<std::time::Instant>>>,
 }
 
 struct ActiveRequestGuard(Arc<AtomicUsize>);
@@ -392,11 +511,13 @@ pub(crate) async fn start(
 
     let active_requests = Arc::new(AtomicUsize::new(0));
     let pairing_pin = Arc::new(std::sync::Mutex::new(None));
+    let domain_events = deps.domain_events.clone();
     let state = LanHandlerState {
         deps: deps.clone(),
         token: token.clone(),
         active_requests: Arc::clone(&active_requests),
         pairing_pin: Arc::clone(&pairing_pin),
+        pair_request_timestamps: Arc::new(std::sync::Mutex::new(VecDeque::new())),
     };
     let router = build_router(state);
     let acceptor = TlsAcceptor::from(identity.server_config);
@@ -453,6 +574,7 @@ pub(crate) async fn start(
         mdns_active,
         active_requests,
         pairing_pin,
+        domain_events,
         config: config.clone(),
         token: Some(token),
         mdns,
@@ -532,6 +654,10 @@ fn build_router(state: LanHandlerState) -> Router {
     Router::new()
         .route("/v1/lan/health", get(health_handler))
         .route(
+            "/v1/lan/pair/request",
+            post(pair_request_handler).layer(DefaultBodyLimit::max(MAX_PAIR_BYTES)),
+        )
+        .route(
             "/v1/lan/pair/claim",
             post(pair_claim_handler).layer(DefaultBodyLimit::max(MAX_PAIR_BYTES)),
         )
@@ -578,7 +704,8 @@ async fn serve_loop(
             let service = hyper::service::service_fn(move |req: hyper::Request<Incoming>| {
                 let mut svc = router.clone();
                 async move {
-                    let req = req.map(axum::body::Body::new);
+                    let mut req = req.map(axum::body::Body::new);
+                    req.extensions_mut().insert(PeerAddr(peer));
                     svc.call(req).await
                 }
             });
@@ -660,6 +787,112 @@ fn generate_pairing_pin() -> Result<String, String> {
     }
 }
 
+fn resolved_node_name(config: &RwLock<AppConfig>) -> String {
+    let name = config
+        .read()
+        .expect("config lock")
+        .lan_server
+        .node_name
+        .trim()
+        .to_owned();
+    if name.is_empty() {
+        "LAN Server".to_owned()
+    } else {
+        name
+    }
+}
+
+async fn pair_request_handler(
+    State(state): State<LanHandlerState>,
+    peer: Option<Extension<PeerAddr>>,
+    body: Option<Json<LanPairRequestBody>>,
+) -> Response {
+    let now = std::time::Instant::now();
+    {
+        let mut timestamps = state
+            .pair_request_timestamps
+            .lock()
+            .expect("pair request rate lock");
+        while timestamps
+            .front()
+            .is_some_and(|ts| now.saturating_duration_since(*ts) >= PAIR_REQUEST_RATE_WINDOW)
+        {
+            timestamps.pop_front();
+        }
+        if timestamps.len() >= PAIR_REQUEST_MAX_PER_WINDOW {
+            return json_error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "lan_pair.rate_limited",
+                "Too many pairing requests; please wait a moment and try again",
+                true,
+            );
+        }
+        timestamps.push_back(now);
+    }
+
+    let requester_name = body
+        .as_ref()
+        .and_then(|Json(input)| sanitize_client_name(input.client_name.as_deref()));
+    let requester_addr = peer.map(|Extension(PeerAddr(addr))| normalize_peer_ip(addr.ip()));
+
+    let status = {
+        let mut guard = state.pairing_pin.lock().expect("pairing pin lock");
+        let reusable = guard.as_ref().is_some_and(|active| {
+            now < active.expires_at
+                && active.failed_attempts == 0
+                && now.saturating_duration_since(active.created_at) < PAIR_REQUEST_REUSE_WINDOW
+        });
+        if reusable {
+            let active = guard.as_mut().expect("reusable pairing pin");
+            active.source = LanPairingPinSource::Remote;
+            if requester_name.is_some() {
+                active.requester_name = requester_name;
+            }
+            if requester_addr.is_some() {
+                active.requester_addr = requester_addr;
+            }
+            status_from_active(active, now)
+        } else {
+            let pin = match generate_pairing_pin() {
+                Ok(pin) => pin,
+                Err(detail) => {
+                    return json_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "lan_pair.pin_failed",
+                        &detail,
+                        true,
+                    );
+                }
+            };
+            let active = ActivePairingPin {
+                pin,
+                created_at: now,
+                expires_at: now + PAIR_PIN_TTL,
+                failed_attempts: 0,
+                source: LanPairingPinSource::Remote,
+                requester_name,
+                requester_addr,
+            };
+            let status = status_from_active(&active, now);
+            *guard = Some(active);
+            status
+        }
+    };
+
+    emit_pairing_pin_event(
+        &state.deps.domain_events,
+        &status,
+        LanPairingPinEventReason::Requested,
+    );
+
+    Json(LanPairRequestResponse {
+        expires_in_seconds: status.expires_in_seconds,
+        node_name: resolved_node_name(&state.deps.config),
+        api_version: API_VERSION,
+    })
+    .into_response()
+}
+
 async fn pair_claim_handler(
     State(state): State<LanHandlerState>,
     Json(input): Json<LanPairClaimRequest>,
@@ -679,7 +912,13 @@ async fn pair_claim_handler(
     }
 
     let now = std::time::Instant::now();
-    let matched = {
+    enum ClaimOutcome {
+        Matched,
+        NotActive,
+        WrongPin,
+        Exhausted,
+    }
+    let outcome = {
         let mut guard = state.pairing_pin.lock().expect("pairing pin lock");
         let Some(active) = guard.as_mut() else {
             return json_error(
@@ -691,62 +930,61 @@ async fn pair_claim_handler(
         };
         if now >= active.expires_at {
             *guard = None;
-            return json_error(
-                StatusCode::GONE,
-                "lan_pair.not_active",
-                "No active pairing PIN on the server",
-                false,
-            );
-        }
-        if token_eq(&pin, &active.pin) {
+            ClaimOutcome::NotActive
+        } else if token_eq(&pin, &active.pin) {
             *guard = None;
-            true
+            ClaimOutcome::Matched
         } else {
             active.failed_attempts = active.failed_attempts.saturating_add(1);
             if active.failed_attempts >= PAIR_PIN_MAX_ATTEMPTS {
                 *guard = None;
-                return json_error(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    "lan_pair.too_many_attempts",
-                    "Too many incorrect PIN attempts; generate a new PIN on the server",
-                    false,
-                );
+                ClaimOutcome::Exhausted
+            } else {
+                ClaimOutcome::WrongPin
             }
-            false
         }
     };
 
-    if !matched {
-        return json_error(
+    match outcome {
+        ClaimOutcome::NotActive => json_error(
+            StatusCode::GONE,
+            "lan_pair.not_active",
+            "No active pairing PIN on the server",
+            false,
+        ),
+        ClaimOutcome::Exhausted => {
+            emit_pairing_pin_event(
+                &state.deps.domain_events,
+                &LanPairingPinStatus::inactive(),
+                LanPairingPinEventReason::Exhausted,
+            );
+            json_error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "lan_pair.too_many_attempts",
+                "Too many incorrect PIN attempts; generate a new PIN on the server",
+                false,
+            )
+        }
+        ClaimOutcome::WrongPin => json_error(
             StatusCode::UNAUTHORIZED,
             "lan_pair.wrong_pin",
             "Incorrect pairing PIN",
             false,
-        );
-    }
-
-    let node_name = {
-        let name = state
-            .deps
-            .config
-            .read()
-            .expect("config lock")
-            .lan_server
-            .node_name
-            .trim()
-            .to_owned();
-        if name.is_empty() {
-            "LAN Server".to_owned()
-        } else {
-            name
+        ),
+        ClaimOutcome::Matched => {
+            emit_pairing_pin_event(
+                &state.deps.domain_events,
+                &LanPairingPinStatus::inactive(),
+                LanPairingPinEventReason::Claimed,
+            );
+            Json(LanPairClaimResponse {
+                token: state.token.clone(),
+                node_name: resolved_node_name(&state.deps.config),
+                api_version: API_VERSION,
+            })
+            .into_response()
         }
-    };
-    Json(LanPairClaimResponse {
-        token: state.token.clone(),
-        node_name,
-        api_version: API_VERSION,
-    })
-    .into_response()
+    }
 }
 
 async fn health_handler(State(state): State<LanHandlerState>) -> Json<Value> {
@@ -1296,6 +1534,7 @@ mod tests {
             },
             ..AppConfig::default()
         };
+        let domain_events = DomainEventHub::new();
         let deps = LanServerDeps {
             config_path: config_path.clone(),
             config: Arc::new(RwLock::new(app_cfg.clone())),
@@ -1316,6 +1555,7 @@ mod tests {
                         .unwrap(),
                 ),
             )),
+            domain_events,
         };
         let (_stop_tx, stop_rx) = watch::channel(false);
         let server = start(
@@ -1416,6 +1656,123 @@ mod tests {
             assert_eq!(err.0, expected);
         }
         assert!(!server.pairing_pin_status().active);
+
+        server.stop().await;
+    }
+
+    #[tokio::test]
+    async fn remote_pair_request_emits_ui_only_events_reuses_pin_and_rate_limits() {
+        let dir = tempfile::tempdir().unwrap();
+        let config_path = dir.path().join("config.json");
+        let app_cfg = AppConfig {
+            lan_server: LanServerConfig {
+                enabled: true,
+                host: "127.0.0.1".into(),
+                port: 0,
+                node_name: "Host PC".into(),
+                mdns_enabled: false,
+                allow_private_networks_only: true,
+                exports: LanServerExportsConfig::default(),
+            },
+            ..AppConfig::default()
+        };
+        let domain_events = DomainEventHub::new();
+        let mut ui_rx = domain_events.subscribe_ui();
+        let mut external_rx = domain_events.subscribe();
+        let deps = LanServerDeps {
+            config_path,
+            config: Arc::new(RwLock::new(app_cfg.clone())),
+            model_manager: Arc::new(ModelManager::new(dir.path().join("models")).unwrap()),
+            qwen_runtime: Arc::new(QwenRuntime::new(dir.path().join("runtime"))),
+            local_translation_models: Arc::new(
+                LocalTranslationModels::new(
+                    dir.path().join("models"),
+                    Arc::new(crate::downloads::DownloadSources::new(Default::default())),
+                )
+                .unwrap(),
+            ),
+            plamo_runtime: Arc::new(PlamoRuntime::new(dir.path().join("runtime"))),
+            local_llama_runtime: Arc::new(LocalLlamaRuntime::new(
+                dir.path().join("runtime"),
+                Arc::new(
+                    crate::llm::local_models::CustomLocalModels::load(dir.path().join("llms.json"))
+                        .unwrap(),
+                ),
+            )),
+            domain_events,
+        };
+        let (_stop_tx, stop_rx) = watch::channel(false);
+        let server = start(
+            &app_cfg.lan_server,
+            deps,
+            Some("secret-token".into()),
+            stop_rx,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let origin = format!("https://{}", server.address);
+
+        // Remote request creates PIN, returns metadata only, emits UI event.
+        let req1 = client::request_pairing_pin(&origin, &server.cert_fingerprint, Some("VR Laptop"))
+            .await
+            .unwrap();
+        assert_eq!(req1.node_name, "Host PC");
+        assert_eq!(req1.api_version, API_VERSION);
+        assert!(req1.expires_in_seconds > 0);
+        let ev1 = ui_rx.try_recv().unwrap();
+        assert_eq!(ev1.event_type, "lan_server.pairing_pin_updated");
+        assert_eq!(ev1.payload["reason"], "requested");
+        assert_eq!(ev1.payload["status"]["source"], "remote");
+        assert_eq!(ev1.payload["status"]["requester_name"], "VR Laptop");
+        assert_eq!(ev1.payload["status"]["requester_addr"], "127.0.0.1");
+        let pin1 = ev1.payload["status"]["pin"].as_str().unwrap().to_owned();
+        assert_eq!(pin1.len(), 6);
+        assert!(external_rx.try_recv().is_err());
+
+        // Second request within reuse window keeps the same PIN and updates requester.
+        let _req2 = client::request_pairing_pin(&origin, &server.cert_fingerprint, Some("Deck"))
+            .await
+            .unwrap();
+        let ev2 = ui_rx.try_recv().unwrap();
+        assert_eq!(ev2.payload["reason"], "requested");
+        assert_eq!(ev2.payload["status"]["pin"], pin1);
+        assert_eq!(ev2.payload["status"]["requester_name"], "Deck");
+
+        // Claim clears PIN and emits "claimed".
+        let claimed = client::claim_pairing_pin(&origin, &server.cert_fingerprint, &pin1)
+            .await
+            .unwrap();
+        assert_eq!(claimed.token, "secret-token");
+        let ev_claimed = ui_rx.try_recv().unwrap();
+        assert_eq!(ev_claimed.payload["reason"], "claimed");
+        assert_eq!(ev_claimed.payload["status"]["active"], false);
+
+        // Local create & cancel emit "created" and "cancelled".
+        let local_pin = server.create_pairing_pin().unwrap();
+        assert_eq!(local_pin.source, Some(LanPairingPinSource::Local));
+        let ev_created = ui_rx.try_recv().unwrap();
+        assert_eq!(ev_created.payload["reason"], "created");
+        assert_eq!(ev_created.payload["status"]["source"], "local");
+
+        server.cancel_pairing_pin();
+        let ev_cancelled = ui_rx.try_recv().unwrap();
+        assert_eq!(ev_cancelled.payload["reason"], "cancelled");
+        assert_eq!(ev_cancelled.payload["status"]["active"], false);
+
+        // Rate limit after PAIR_REQUEST_MAX_PER_WINDOW requests within window (2 already sent).
+        for _ in 2..PAIR_REQUEST_MAX_PER_WINDOW {
+            client::request_pairing_pin(&origin, &server.cert_fingerprint, None)
+                .await
+                .unwrap();
+            let _ = ui_rx.try_recv();
+        }
+        let rate_limited = client::request_pairing_pin(&origin, &server.cert_fingerprint, None)
+            .await
+            .unwrap_err();
+        assert_eq!(rate_limited.0, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(rate_limited.1, "lan_pair.rate_limited");
+        assert!(external_rx.try_recv().is_err());
 
         server.stop().await;
     }

@@ -337,6 +337,7 @@ pub(super) fn integrations_routes() -> Router<Arc<AppState>> {
                 .delete(lan::pair_pin_cancel),
         )
         .route("/api/lan-client/discover", get(lan::discover))
+        .route("/api/lan-client/pair/request", post(lan::pair_request))
         .route("/api/lan-client/pair", post(lan::pair_with_pin))
         .route(
             "/api/vrcx/token",

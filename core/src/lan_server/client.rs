@@ -524,11 +524,10 @@ impl From<LanRoomContext> for RoomTranslationContext {
     }
 }
 
-pub(crate) async fn claim_pairing_pin(
+fn prepare_pairing_client(
     base_url: &str,
     tls_cert_sha256: &str,
-    pin: &str,
-) -> Result<super::LanPairClaimResponse, (axum::http::StatusCode, String, String)> {
+) -> Result<(String, reqwest::Client), (axum::http::StatusCode, String, String)> {
     use axum::http::StatusCode;
     let raw = base_url.trim();
     let url = reqwest::Url::parse(raw)
@@ -550,6 +549,78 @@ pub(crate) async fn claim_pairing_pin(
                 detail,
             )
         })?;
+    Ok((origin, client))
+}
+
+async fn parse_pairing_error(
+    response: reqwest::Response,
+) -> (axum::http::StatusCode, String, String) {
+    use axum::http::StatusCode;
+    let status = response.status();
+    let http_status = StatusCode::from_u16(status.as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let body: serde_json::Value = response.json().await.unwrap_or_default();
+    let code = body
+        .get("code")
+        .and_then(|v| v.as_str())
+        .or_else(|| body.pointer("/error/code").and_then(|v| v.as_str()))
+        .unwrap_or("lan_pair.failed")
+        .to_owned();
+    let message = body
+        .get("detail")
+        .and_then(|v| v.as_str())
+        .or_else(|| body.pointer("/error/message").and_then(|v| v.as_str()))
+        .unwrap_or("Pairing failed")
+        .to_owned();
+    (http_status, code, message)
+}
+
+pub(crate) async fn request_pairing_pin(
+    base_url: &str,
+    tls_cert_sha256: &str,
+    client_name: Option<&str>,
+) -> Result<super::LanPairRequestResponse, (axum::http::StatusCode, String, String)> {
+    use axum::http::StatusCode;
+    let (origin, client) = prepare_pairing_client(base_url, tls_cert_sha256)?;
+    let response = client
+        .post(format!("{origin}/v1/lan/pair/request"))
+        .json(&super::LanPairRequestBody {
+            client_name: client_name.map(str::to_owned),
+        })
+        .send()
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::BAD_GATEWAY,
+                "lan_pair.unreachable".to_string(),
+                format!("Failed to reach LAN server: {}", format_reqwest_error(&e)),
+            )
+        })?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err((
+            StatusCode::NOT_IMPLEMENTED,
+            "lan_pair.request_unsupported".to_string(),
+            "The LAN server does not support remote PIN requests; generate a PIN manually on the server".to_string(),
+        ));
+    }
+    if !response.status().is_success() {
+        return Err(parse_pairing_error(response).await);
+    }
+    response.json().await.map_err(|e| {
+        (
+            StatusCode::BAD_GATEWAY,
+            "lan_pair.invalid_response".to_string(),
+            format!("Invalid pairing request response from LAN server: {e}"),
+        )
+    })
+}
+
+pub(crate) async fn claim_pairing_pin(
+    base_url: &str,
+    tls_cert_sha256: &str,
+    pin: &str,
+) -> Result<super::LanPairClaimResponse, (axum::http::StatusCode, String, String)> {
+    use axum::http::StatusCode;
+    let (origin, client) = prepare_pairing_client(base_url, tls_cert_sha256)?;
     let response = client
         .post(format!("{origin}/v1/lan/pair/claim"))
         .json(&super::LanPairClaimRequest {
@@ -564,23 +635,8 @@ pub(crate) async fn claim_pairing_pin(
                 format!("Failed to reach LAN server: {}", format_reqwest_error(&e)),
             )
         })?;
-    let status = response.status();
-    if !status.is_success() {
-        let http_status = StatusCode::from_u16(status.as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
-        let body: serde_json::Value = response.json().await.unwrap_or_default();
-        let code = body
-            .get("code")
-            .and_then(|v| v.as_str())
-            .or_else(|| body.pointer("/error/code").and_then(|v| v.as_str()))
-            .unwrap_or("lan_pair.failed")
-            .to_owned();
-        let message = body
-            .get("detail")
-            .and_then(|v| v.as_str())
-            .or_else(|| body.pointer("/error/message").and_then(|v| v.as_str()))
-            .unwrap_or("Pairing failed")
-            .to_owned();
-        return Err((http_status, code, message));
+    if !response.status().is_success() {
+        return Err(parse_pairing_error(response).await);
     }
     response.json().await.map_err(|e| {
         (

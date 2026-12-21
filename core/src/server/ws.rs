@@ -404,6 +404,11 @@ fn recognition_payload(event: DomainEvent) -> Option<Value> {
             "type": "glossary_status_updated",
             "statuses": event.payload.get("statuses")?,
         })),
+        "lan_server.pairing_pin_updated" => Some(json!({
+            "type": "lan_pairing_pin_updated",
+            "status": event.payload.get("status")?,
+            "reason": event.payload.get("reason")?,
+        })),
         _ => None,
     }
 }
@@ -540,5 +545,29 @@ mod tests {
         assert_eq!(final_event["type"], "subtitle");
         assert_eq!(final_event["utterance_id"], "utterance-7");
         assert_eq!(final_event["subtitle"]["id"], 7);
+    }
+
+    #[tokio::test]
+    async fn lan_pairing_pin_events_are_ui_only_and_mapped_for_websocket() {
+        let events = DomainEventHub::new();
+        let mut ui_rx = events.subscribe_ui();
+        let mut external_rx = events.subscribe();
+        let status = json!({
+            "active": true,
+            "pin": "123456",
+            "expires_in_seconds": 120,
+            "source": "remote",
+            "requester_name": "VR Rig",
+            "requester_addr": "192.168.1.25",
+        });
+
+        events.lan_pairing_pin_updated(status.clone(), "requested");
+
+        let ui_event = ui_rx.recv().await.unwrap();
+        let payload = recognition_payload(ui_event).unwrap();
+        assert_eq!(payload["type"], "lan_pairing_pin_updated");
+        assert_eq!(payload["status"], status);
+        assert_eq!(payload["reason"], "requested");
+        assert!(external_rx.try_recv().is_err());
     }
 }

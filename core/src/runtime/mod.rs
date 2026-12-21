@@ -501,6 +501,7 @@ impl AppState {
             local_translation_models: Arc::clone(&self.content.local_translation_models),
             plamo_runtime: Arc::clone(&self.content.plamo_runtime),
             local_llama_runtime: Arc::clone(&self.content.local_llama_runtime),
+            domain_events: self.integrations.domain_events.clone(),
         }
     }
 }

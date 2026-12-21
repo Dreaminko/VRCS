@@ -7,7 +7,8 @@ use serde::Deserialize;
 
 use crate::credentials;
 use crate::lan_server::{
-    DiscoveredLanServer, LanPairClaimResponse, LanPairingPinStatus, LanServerRuntimeStatus,
+    DiscoveredLanServer, LanPairClaimResponse, LanPairRequestResponse, LanPairingPinStatus,
+    LanServerRuntimeStatus,
 };
 
 use super::{ApiResult, SettingsContext, api_error};
@@ -15,6 +16,14 @@ use super::{ApiResult, SettingsContext, api_error};
 #[derive(Deserialize)]
 pub(super) struct TokenInput {
     token: String,
+}
+
+#[derive(Deserialize)]
+pub(super) struct PairRequestInput {
+    base_url: String,
+    tls_cert_sha256: String,
+    #[serde(default)]
+    client_name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -247,6 +256,21 @@ pub(super) async fn pair_pin_cancel(
     Json(LanPairingPinStatus::inactive())
 }
 
+pub(super) async fn pair_request(
+    State(state): State<SettingsContext>,
+    Json(input): Json<PairRequestInput>,
+) -> ApiResult<Json<LanPairRequestResponse>> {
+    let client_name = local_client_name(&state, input.client_name.as_deref());
+    crate::lan_server::client::request_pairing_pin(
+        &input.base_url,
+        &input.tls_cert_sha256,
+        client_name.as_deref(),
+    )
+    .await
+    .map(Json)
+    .map_err(|(status, code, detail)| api_error(status, &code, detail))
+}
+
 pub(super) async fn pair_with_pin(
     Json(input): Json<PairWithPinInput>,
 ) -> ApiResult<Json<LanPairClaimResponse>> {
@@ -258,6 +282,57 @@ pub(super) async fn pair_with_pin(
     .await
     .map(Json)
     .map_err(|(status, code, detail)| api_error(status, &code, detail))
+}
+
+fn local_client_name(state: &SettingsContext, override_name: Option<&str>) -> Option<String> {
+    if let Some(name) = override_name.map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(name.to_owned());
+    }
+    let configured = state
+        .config
+        .config
+        .read()
+        .expect("config lock")
+        .lan_server
+        .node_name
+        .trim()
+        .to_owned();
+    if !configured.is_empty() {
+        return Some(configured);
+    }
+    os_hostname()
+}
+
+fn os_hostname() -> Option<String> {
+    #[cfg(unix)]
+    {
+        let mut buf = [0u8; 256];
+        let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) };
+        if rc == 0 {
+            let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+            if let Ok(raw) = std::str::from_utf8(&buf[..len]) {
+                let trimmed = raw.trim().trim_end_matches(".local");
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_owned());
+                }
+            }
+        }
+        std::env::var("HOSTNAME")
+            .ok()
+            .map(|s| s.trim().trim_end_matches(".local").to_owned())
+            .filter(|s| !s.is_empty())
+    }
+    #[cfg(windows)]
+    {
+        std::env::var("COMPUTERNAME")
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        None
+    }
 }
 
 async fn restore_token(previous: Option<String>) -> Result<(), String> {
