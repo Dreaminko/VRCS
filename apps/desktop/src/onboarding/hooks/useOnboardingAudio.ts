@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -7,11 +7,13 @@ import {
 } from "../../settings/settings-validation";
 import type { AudioDevice } from "../../capture/types";
 import type { Settings } from "../../settings/types";
+import { runGuardedDeviceRefresh } from "../onboarding-helpers";
 
 export function useOnboardingAudio({
   settings,
   devices,
   devicesReady,
+  onRefreshDevices,
   onSave,
   onUpdateSettings,
   clearMessage,
@@ -20,6 +22,7 @@ export function useOnboardingAudio({
   settings: Settings;
   devices: AudioDevice[];
   devicesReady: boolean;
+  onRefreshDevices: () => Promise<void>;
   onSave: (settings: Settings) => Promise<Settings>;
   onUpdateSettings?: (update: (current: Settings) => Settings) => Promise<Settings>;
   clearMessage: () => void;
@@ -27,6 +30,8 @@ export function useOnboardingAudio({
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
+  const [refreshingDevices, setRefreshingDevices] = useState(false);
+  const refreshPendingRef = useRef(false);
   const outputDevices = devices.filter((device) => device.is_loopback);
   const microphoneDevices = devices.filter((device) => !device.is_loopback);
   const deviceErrors = devicesReady
@@ -47,13 +52,22 @@ export function useOnboardingAudio({
     }
   };
 
+  const refreshDevices = () => runGuardedDeviceRefresh(refreshPendingRef, {
+    onRefreshDevices,
+    setRefreshingDevices,
+    clearMessage,
+    showError,
+  });
+
   return {
     busy,
+    refreshingDevices,
     outputDevices,
     microphoneDevices,
     deviceErrors,
     hasAudioSource,
     ready,
+    refreshDevices,
     updateSettings,
   };
 }
