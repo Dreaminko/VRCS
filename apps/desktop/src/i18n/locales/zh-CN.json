@@ -97,7 +97,9 @@
       "update": "更新",
       "clearFilters": "清除筛选",
       "backToLive": "返回实时字幕",
-      "undo": "撤销"
+      "undo": "撤销",
+      "dropdownSearchPlaceholder": "搜索选项…",
+      "dropdownEmpty": "没有匹配的选项"
     },
     "diagnostics": {
       "fatalTitle": "VRCS 遇到意外错误",
@@ -2114,6 +2116,8 @@
       "recognition": {
         "title": "语音识别",
         "source": "识别来源",
+        "sourceSearchPlaceholder": "搜索识别来源…",
+        "sourceEmpty": "没有匹配的识别来源",
         "changeSource": "切换识别来源",
         "quotaGuide": "查看额度说明",
         "managedQwenSource": "本地 Qwen ASR",
@@ -2535,6 +2539,8 @@
         "independent": "独立设置",
         "source": "模型来源",
         "selectProfile": "选择 API 配置",
+        "profileSearchPlaceholder": "搜索 API 配置…",
+        "profileEmpty": "没有匹配的 API 配置",
         "unavailable": "该 API 配置不存在或不支持此用途。",
         "changeModel": "更改模型",
         "translation": "字幕翻译",
@@ -3258,8 +3264,10 @@
         "allSources": "全部音源",
         "speaker": "说话人",
         "allSpeakers": "全部说话人",
+        "speakerEmpty": "没有匹配的说话人",
         "language": "语言",
         "allLanguages": "全部语言",
+        "languageEmpty": "没有匹配的语言",
         "matchIn": "匹配字段",
         "dateRange": "时间范围",
         "sort": "排序",

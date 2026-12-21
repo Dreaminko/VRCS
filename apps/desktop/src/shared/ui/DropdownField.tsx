@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 import { useDismissibleLayer } from "../hooks/use-dismissible-layer";
 import { useDropdownMenu } from "../hooks/use-dropdown-menu";
@@ -44,6 +45,7 @@ export function DropdownField({ label, value, options, disabled = false, compact
   onOpenChange?: (open: boolean) => void;
   onChange: (value: string) => void;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [scrollTop, setScrollTop] = useState(0);
@@ -64,6 +66,12 @@ export function DropdownField({ label, value, options, disabled = false, compact
   const menuId = useId();
   const matched = options.find((option) => option.value === value);
   // With a placeholder, an unmatched value shows placeholder text instead of the first option.
+  const resolvedSearchPlaceholder = searchPlaceholder?.trim()
+    ? searchPlaceholder
+    : t("common.dropdownSearchPlaceholder");
+  const resolvedEmptyLabel = emptyLabel?.trim()
+    ? emptyLabel
+    : t("common.dropdownEmpty");
   const selected = placeholder ? matched : matched ?? options[0];
   const triggerIcon = icon ?? selected?.icon;
   const shouldRenderMenu = menuMounted && (!floating || floatingPosition !== null);
@@ -320,7 +328,7 @@ export function DropdownField({ label, value, options, disabled = false, compact
       {virtualMetrics.bottomSpacer > 0 && (
         <div className="dropdown-virtual-spacer" aria-hidden="true" style={{ height: virtualMetrics.bottomSpacer }} />
       )}
-      {!visibleOptions.length && <p className="dropdown-empty">{emptyLabel}</p>}
+      {!visibleOptions.length && <p className="dropdown-empty">{resolvedEmptyLabel}</p>}
     </>
   ) : null;
 
@@ -346,8 +354,8 @@ export function DropdownField({ label, value, options, disabled = false, compact
             className="dropdown-search"
             type="search"
             value={query}
-            aria-label={searchPlaceholder ?? label}
-            placeholder={searchPlaceholder}
+            aria-label={resolvedSearchPlaceholder.trim() || label}
+            placeholder={resolvedSearchPlaceholder}
             autoComplete="off"
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {

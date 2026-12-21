@@ -218,6 +218,7 @@ export function GlobalSearchFilters({
               menuClassName="global-search-dropdown-menu"
               searchable={facets.speakers.length > 6}
               searchPlaceholder={t("globalSearch.filters.speaker")}
+              emptyLabel={t("globalSearch.filters.speakerEmpty")}
               icon={<Users size={14} />}
               label={t("globalSearch.filters.speaker")}
               value={filters.speakerId}
@@ -234,6 +235,7 @@ export function GlobalSearchFilters({
               menuClassName="global-search-dropdown-menu"
               searchable={facets.languages.length > 6}
               searchPlaceholder={t("globalSearch.filters.language")}
+              emptyLabel={t("globalSearch.filters.languageEmpty")}
               icon={<Languages size={14} />}
               label={t("globalSearch.filters.language")}
               value={filters.language}
