@@ -308,7 +308,13 @@ impl LanInferenceServer {
     pub(crate) async fn stop(mut self) {
         let _ = self.stop.send(true);
         self.active_requests_tracker.stop();
-        if self.pairing_pin.lock().expect("pairing pin lock").take().is_some() {
+        if self
+            .pairing_pin
+            .lock()
+            .expect("pairing pin lock")
+            .take()
+            .is_some()
+        {
             emit_pairing_pin_event(
                 &self.domain_events,
                 &LanPairingPinStatus::inactive(),
@@ -384,7 +390,11 @@ struct ActiveRequestGuard(ActiveRequestTracker);
 impl Drop for ActiveRequestGuard {
     fn drop(&mut self) {
         let stopped = self.0.stopped.lock().unwrap_or_else(|e| e.into_inner());
-        let active = self.0.count.fetch_sub(1, Ordering::AcqRel).saturating_sub(1);
+        let active = self
+            .0
+            .count
+            .fetch_sub(1, Ordering::AcqRel)
+            .saturating_sub(1);
         if !*stopped {
             self.0.events.lan_active_requests_updated(active);
         }
@@ -1751,9 +1761,10 @@ mod tests {
         let origin = format!("https://{}", server.address);
 
         // Remote request creates PIN, returns metadata only, emits UI event.
-        let req1 = client::request_pairing_pin(&origin, &server.cert_fingerprint, Some("VR Laptop"))
-            .await
-            .unwrap();
+        let req1 =
+            client::request_pairing_pin(&origin, &server.cert_fingerprint, Some("VR Laptop"))
+                .await
+                .unwrap();
         assert_eq!(req1.node_name, "Host PC");
         assert_eq!(req1.api_version, API_VERSION);
         assert!(req1.expires_in_seconds > 0);
