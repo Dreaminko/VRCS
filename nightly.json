@@ -1,13 +1,13 @@
 {
-  "version": "0.5.6-nightly.20261219",
-  "notes": "VRCS 0.5.6-nightly.20261219 Nightly (2026-12-19, `2d1c860`)\n\n### Improvements\n- **core**: precompute alignment span weights and numeric tokens (`0f2fc75`)\n- **vr-overlay**: add indexed lookup maps and time-based caption eviction (`64b5d0c`)\n- **catalog**: emit incremental catalog delta events with structural sharing (`d46cfcf`)\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/8f791dfcbf6ac0f1a0128c1eac661bccf74d5e54...2d1c860a4f484d7f1736e78373327708eea0c787)",
-  "pub_date": "2026-12-19T20:05:33.6605165Z",
+  "version": "0.6.2-nightly.20261221",
+  "notes": "VRCS 0.6.2-nightly.20261221 Nightly (2026-12-21, `8fe4f71`)\n\n### Features\n- **core**: add macOS log directory, privacy guards, and thread QoS (`14979b6`)\n- **core,desktop**: add macOS Keychain credential storage (`cae5bf1`)\n- **core**: add macOS Core Audio capture and enable platform audio (`5eb8d59`)\n- **core**: add macOS VRChat process discovery and log watching (`eac01d2`)\n- **core**: support Metal runtimes and orphan guard on macOS (`c1ed6f7`)\n- **desktop**: add macOS menu, reopen handling, log dir, and icon (`7289f54`)\n- **desktop**: add macOS window chrome and Metal GPU labels (`311eff6`)\n- **core**: detect Obelisk fexdarwin VRChat processes on macOS (`e2e8de7`)\n- **core**: enable macOS VRChat player audio and chatbox capture (`e814d81`)\n- **desktop**: add macOS app icon, Liquid Glass assets, and tray icon (`48d24a4`)\n- **desktop**: add macOS capture, shortcuts, compact lock, and tray (`4df31b3`)\n- **desktop**: detect macOS bundle channels and gate in-app updates (`2774e2f`)\n- **desktop**: enable macOS Cmd shortcuts, compact lock, and player audio UI (`eb98dce`)\n- **desktop**: add localized native menu bar, tray actions, and macOS app naming (`4260405`)\n\n### Fixes\n- **mcp**: enforce protected settings on ancestor resets and after deserialization (`9557416`)\n- **glossary**: block remote subscription redirects to loopback addresses (`b9ca38f`)\n- **mcp**: enforce allow_read across resources, subscriptions, prompts, and notifications (`a2ad30c`)\n- **core**: gate refresh_committed_snapshot_for_test to linux tests (`5e7572e`)\n- **desktop**: reject meta modifier in Linux shortcut bindings (`d0e0637`)\n- **core**: shorten macOS network helper socket path and log startup errors (`1f32886`)\n\n- ...and 32 more changes.\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/2d1c860a4f484d7f1736e78373327708eea0c787...8fe4f719540bb416953abe0065eb7684dc7d003f)",
+  "pub_date": "2026-12-21T23:19:20.0059491Z",
   "platforms": {
     "windows-x86_64-standard": {
-      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261219/VRCS-0.5.6-nightly.20261219-windows-x64.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL1JiUXNWeEFjT0Vnb1JFY1NoM0pvTWpleFovNmNRUHNjaGhlZnQ1OG1JbExMTjNBRlkzdi9UekkvbkVmdjh4bzFQeUNzSTNEbWdqd1FKM2NUSVJLQlFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzEwNzMwCWZpbGU6VlJDU18wLjUuNi1uaWdodGx5LjIwMjYxMjE5X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjUuNi1uaWdodGx5LjIwMjYxMjE5CkgvMkRTQmN3RDN5Q2VlbFFXS1ZPYnByRjhFUkc3bnk5RSt5d3NnN3MzR09CeitsdDNxQkVscXBNOHpvNDNpYWhZNjA0am9yMnJmZG1KSHBad1hvakFBPT0K"
+      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261221/VRCS-0.6.2-nightly.20261221-windows-x64.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL2IzTFIwWUNOaHExaHMyMitFbWR3VDVDOW1UbWhuamU3eFJOcXdRc294U2I3NUF5YmFEMVhxNzllY2tiNTNWWHZHSm91UEdlNHNDZjMvQmx0WlkwTFFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODk1MTU3CWZpbGU6VlJDU18wLjYuMi1uaWdodGx5LjIwMjYxMjIxX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjYuMi1uaWdodGx5LjIwMjYxMjIxCjZmYUE4bEx0eDdGNjlWUlVIMDJLOUFLK0gyMzhtMm0rOUpTWno3TDhnZm1uMEcycUdLMy9BeVRsSUhuNnJud0d0ak40RTZ0Z2tPTUNKT1ZGUlk5VEJ3PT0K"
     }
   },
-  "build_date": "2026-12-19",
-  "source_sha": "2d1c860a4f484d7f1736e78373327708eea0c787"
+  "build_date": "2026-12-21",
+  "source_sha": "8fe4f719540bb416953abe0065eb7684dc7d003f"
 }
