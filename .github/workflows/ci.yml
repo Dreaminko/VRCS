@@ -161,6 +161,7 @@ jobs:
         run: ./scripts/check-rust.ps1 -Check clippy -Ci
 
       - name: Test Rust
+        timeout-minutes: 15
         shell: pwsh
         run: ./scripts/check-rust.ps1 -Check test -Ci
 
@@ -201,6 +202,7 @@ jobs:
       - run: npm ci
       - run: npm run build:frontend
       - name: Check native CPU and Vulkan backends and test CPU
+        timeout-minutes: 25
         run: |
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo clippy -p vrcs-core -p vrcs-desktop --no-deps --all-targets --locked --features vulkan,vrcs-desktop/vr-preview -- -D warnings
@@ -251,6 +253,7 @@ jobs:
       - run: npm ci
       - run: npm run build:frontend
       - name: Check Clippy and test workspace
+        timeout-minutes: 25
         run: |
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked
