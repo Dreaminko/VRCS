@@ -48,6 +48,19 @@ fn client_for(
     pinned_http_client(fp, timeout)
 }
 
+fn format_reqwest_error(err: &reqwest::Error) -> String {
+    let mut parts = vec![err.to_string()];
+    let mut current = std::error::Error::source(err);
+    while let Some(source) = current {
+        let text = source.to_string();
+        if !text.is_empty() && parts.last().is_none_or(|prev| prev != &text) {
+            parts.push(text);
+        }
+        current = source.source();
+    }
+    parts.join(": ")
+}
+
 pub(crate) async fn fetch_catalog(
     profile: &ApiProfile,
     api_key: &str,
@@ -61,7 +74,7 @@ pub(crate) async fn fetch_catalog(
         .bearer_auth(api_key)
         .send()
         .await
-        .map_err(|e| llm_err("llm.network_error", e.without_url().to_string(), true))?;
+        .map_err(|e| llm_err("llm.network_error", format_reqwest_error(&e), true))?;
     if !response.status().is_success() {
         return Err(parse_http_llm_error(response).await);
     }
@@ -152,7 +165,7 @@ pub(crate) async fn transcribe(
         .body(wav)
         .send()
         .await
-        .map_err(|e| format!("LAN ASR request failed: {}", e.without_url()))?;
+        .map_err(|e| format!("LAN ASR request failed: {}", format_reqwest_error(&e)))?;
     if !response.status().is_success() {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
@@ -207,7 +220,7 @@ pub(crate) async fn translate_plamo(
         .map_err(|e| {
             trans_err(
                 "translation.provider_unavailable",
-                e.without_url().to_string(),
+                format_reqwest_error(&e),
                 true,
             )
         })?;
@@ -260,7 +273,7 @@ pub(crate) async fn chat_completion(
         .json(&payload)
         .send()
         .await
-        .map_err(|e| llm_err("llm.network_error", e.without_url().to_string(), true))?;
+        .map_err(|e| llm_err("llm.network_error", format_reqwest_error(&e), true))?;
     if !response.status().is_success() {
         return Err(parse_http_llm_error(response).await);
     }
@@ -306,7 +319,7 @@ async fn read_sse_result(
     let mut completed = false;
     while let Some(chunk) = stream.next().await {
         let chunk =
-            chunk.map_err(|e| llm_err("llm.network_error", e.without_url().to_string(), true))?;
+            chunk.map_err(|e| llm_err("llm.network_error", format_reqwest_error(&e), true))?;
         buf.extend_from_slice(&chunk);
         while let Some(pos) = buf.iter().position(|b| *b == b'\n') {
             let line = buf.drain(..=pos).collect::<Vec<_>>();
@@ -548,7 +561,7 @@ pub(crate) async fn claim_pairing_pin(
             (
                 StatusCode::BAD_GATEWAY,
                 "lan_pair.unreachable".to_string(),
-                format!("Failed to reach LAN server: {e}"),
+                format!("Failed to reach LAN server: {}", format_reqwest_error(&e)),
             )
         })?;
     let status = response.status();

@@ -45,24 +45,78 @@ fn is_allowed_lan_ipv4(v4: Ipv4Addr) -> bool {
         || (o[0] == 100 && (64..=127).contains(&o[1]))
 }
 
-pub(crate) fn detect_lan_ipv4_addresses() -> Vec<String> {
+fn is_benchmark_or_fake_ip(v4: Ipv4Addr) -> bool {
+    let o = v4.octets();
+    // 198.18.0.0/15 (RFC 2544 benchmark / common TUN Fake-IP pool)
+    o[0] == 198 && (o[1] == 18 || o[1] == 19)
+}
+
+fn lan_ipv4_priority(v4: Ipv4Addr) -> Option<u8> {
+    if v4.is_loopback()
+        || v4.is_unspecified()
+        || v4.is_link_local()
+        || v4.is_multicast()
+        || v4.is_broadcast()
+        || is_benchmark_or_fake_ip(v4)
+    {
+        return None;
+    }
+    let o = v4.octets();
+    if o[0] == 192 && o[1] == 168 {
+        Some(0)
+    } else if o[0] == 10 {
+        Some(1)
+    } else if o[0] == 172 && (16..=31).contains(&o[1]) {
+        Some(2)
+    } else if o[0] == 100 && (64..=127).contains(&o[1]) {
+        Some(3)
+    } else {
+        Some(4)
+    }
+}
+
+pub(crate) fn select_lan_ipv4_addresses(
+    candidates: impl IntoIterator<Item = Ipv4Addr>,
+) -> Vec<Ipv4Addr> {
     let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for probe in ["192.0.2.1:80", "10.255.255.255:80"] {
-        if let Ok(socket) = UdpSocket::bind("0.0.0.0:0")
-            && socket.connect(probe).is_ok()
-            && let Ok(local) = socket.local_addr()
-            && let IpAddr::V4(v4) = local.ip()
-            && !v4.is_loopback()
-            && !v4.is_unspecified()
-        {
-            let s = v4.to_string();
-            if seen.insert(s.clone()) {
-                out.push(s);
+    let mut ranked: Vec<(u8, Ipv4Addr)> = candidates
+        .into_iter()
+        .filter_map(|ip| {
+            let priority = lan_ipv4_priority(ip)?;
+            seen.insert(ip).then_some((priority, ip))
+        })
+        .collect();
+    ranked.sort_by_key(|(priority, ip)| (*priority, ip.octets()));
+    ranked.into_iter().map(|(_, ip)| ip).collect()
+}
+
+pub(crate) fn detect_lan_ipv4_addresses() -> Vec<String> {
+    let mut candidates = Vec::new();
+    if let Ok(ifaces) = if_addrs::get_if_addrs() {
+        for iface in ifaces {
+            if iface.is_loopback() {
+                continue;
+            }
+            if let IpAddr::V4(v4) = iface.ip() {
+                candidates.push(v4);
             }
         }
     }
-    out
+    if candidates.is_empty() {
+        for probe in ["192.168.1.1:80", "10.255.255.255:80", "172.16.0.1:80"] {
+            if let Ok(socket) = UdpSocket::bind("0.0.0.0:0")
+                && socket.connect(probe).is_ok()
+                && let Ok(local) = socket.local_addr()
+                && let IpAddr::V4(v4) = local.ip()
+            {
+                candidates.push(v4);
+            }
+        }
+    }
+    select_lan_ipv4_addresses(candidates)
+        .into_iter()
+        .map(|ip| ip.to_string())
+        .collect()
 }
 
 pub(crate) struct MdnsAdvertiser {
@@ -79,17 +133,19 @@ impl MdnsAdvertiser {
     ) -> Result<Self, String> {
         let daemon = ServiceDaemon::new().map_err(|e| format!("mDNS daemon failed: {e}"))?;
         let display = if node_name.trim().is_empty() {
-            "VRCS LAN Server"
+            "LAN Server"
         } else {
             node_name.trim()
         };
         let suffix = &cert_fingerprint[..cert_fingerprint.len().min(8)];
         let instance = format!("vrcs-{suffix}");
         let host = format!("{instance}.local.");
-        let ip = detect_lan_ipv4_addresses()
-            .into_iter()
-            .next()
-            .unwrap_or_else(|| "127.0.0.1".into());
+        let ips = detect_lan_ipv4_addresses();
+        let ip_arg = if ips.is_empty() {
+            "127.0.0.1".to_owned()
+        } else {
+            ips.join(",")
+        };
         let caps_value = caps.join(",");
         let properties = [
             ("v", "1"),
@@ -101,7 +157,7 @@ impl MdnsAdvertiser {
             MDNS_SERVICE_TYPE,
             &instance,
             &host,
-            &ip,
+            ip_arg.as_str(),
             port,
             &properties[..],
         )
@@ -159,12 +215,16 @@ pub(crate) async fn discover_lan_servers(
                             .collect()
                     })
                     .unwrap_or_default();
-                let addr = info
-                    .get_addresses_v4()
-                    .iter()
+                let addr = select_lan_ipv4_addresses(info.get_addresses_v4())
+                    .into_iter()
                     .next()
                     .map(|ip| ip.to_string())
-                    .or_else(|| info.get_addresses().iter().next().map(|ip| ip.to_string()));
+                    .or_else(|| {
+                        info.get_addresses()
+                            .iter()
+                            .find(|ip| !ip.is_loopback())
+                            .map(|ip| ip.to_string())
+                    });
                 let Some(host) = addr else { continue };
                 let port = info.get_port();
                 let url_host = if host.contains(':') {

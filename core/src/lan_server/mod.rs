@@ -736,7 +736,7 @@ async fn pair_claim_handler(
             .trim()
             .to_owned();
         if name.is_empty() {
-            "VRCS LAN Server".to_owned()
+            "LAN Server".to_owned()
         } else {
             name
         }
@@ -1418,5 +1418,29 @@ mod tests {
         assert!(!server.pairing_pin_status().active);
 
         server.stop().await;
+    }
+
+    #[test]
+    fn lan_ipv4_selection_excludes_tun_fake_ip_and_prioritizes_private_lan() {
+        let input = [
+            "127.0.0.1",
+            "169.254.1.2",
+            "198.18.0.1",
+            "198.19.10.1",
+            "100.64.0.5",
+            "172.24.0.1",
+            "10.0.0.2",
+            "192.168.1.208",
+        ]
+        .into_iter()
+        .map(|s| s.parse().unwrap());
+        let selected: Vec<String> = net::select_lan_ipv4_addresses(input)
+            .into_iter()
+            .map(|ip| ip.to_string())
+            .collect();
+        assert_eq!(
+            selected,
+            vec!["192.168.1.208", "10.0.0.2", "172.24.0.1", "100.64.0.5"]
+        );
     }
 }
