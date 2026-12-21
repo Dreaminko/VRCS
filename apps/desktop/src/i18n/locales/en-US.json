@@ -708,6 +708,7 @@
         "defaultSelected": "{{language}} (default)",
         "setDefault": "Set {{language}} as default",
         "addLanguage": "Add language",
+        "languageRemovedToast": "Removed {{language}}.",
         "swap": "Swap",
         "swapLanguages": "Swap study and explanation languages",
         "swapLanguagesTooltip": "Swap {{speaking}} and {{explainIn}}",
@@ -1429,6 +1430,7 @@
         "showSample": "Show sample",
         "hideSample": "Hide sample",
         "restoreDefaults": "Restore defaults",
+        "wristMenuRestoreDefaultsConfirm": "Restore the wrist menu layout to its default items?",
         "wristMenuEnable": "Wrist quick menu",
         "menuHand": "Menu hand",
         "wristMenuItems": "Quick actions",
@@ -1757,6 +1759,7 @@
         "systemPrompt": "System prompt",
         "promptVariables": "Variables: {source_language}, {target_language}, {glossary}, {context}",
         "restorePrompt": "Restore default",
+        "restorePromptConfirm": "Restore the default system prompt? Your current custom prompt text will be replaced.",
         "previewPrompt": "Local preview",
         "promptPreviewTitle": "System instructions for the next LLM request",
         "contextPreview": "{{count}} recent source messages, {{chars}} characters",
@@ -1896,6 +1899,8 @@
           "applyBulkAction": "Apply",
           "deleteSelected": "Delete selected entries",
           "confirmDeleteEntries": "Delete the selected {{count}} entries?",
+          "entryDeletedToast": "Deleted glossary entry “{{term}}”.",
+          "entryDeletedGenericToast": "Deleted glossary entry.",
           "confirmDiscardChanges": "Discard the unsaved glossary changes?",
           "discardChanges": "Discard changes"
         },
@@ -3286,7 +3291,8 @@
       "sections": {
         "recentOpened": "Recently opened",
         "discover": "What to search",
-        "clearRecent": "Clear"
+        "clearRecent": "Clear",
+        "recentClearedToast": "Cleared recent items."
       },
       "discoverHints": {
         "subtitles": "Keywords, speaker, source, language filters",

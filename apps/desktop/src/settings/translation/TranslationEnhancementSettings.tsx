@@ -20,6 +20,7 @@ import type {
   TranslationBackend,
 } from "../types";
 import { PreferenceToggle } from "../SettingsControls";
+import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { translationPromptVariableError } from "./translation-prompt-validation";
 
@@ -87,6 +88,7 @@ export function TranslationEnhancementSettings({
   onChange: (patch: Partial<TranslationSettings["prompt"]>) => void;
 }) {
   const { t } = useTranslation();
+  const confirmAction = useConfirmAction();
   const local = backend === "plamo_local";
   const [preview, setPreview] = useState<TranslationPromptPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -225,7 +227,13 @@ export function TranslationEnhancementSettings({
             className="secondary-button"
             type="button"
             disabled={disabled || systemPromptDraft === DEFAULT_TRANSLATION_PROMPT}
-            onClick={() => setSystemPrompt(DEFAULT_TRANSLATION_PROMPT, true)}
+            onClick={() => confirmAction.confirm({
+              title: t("settings.translation.restorePrompt"),
+              message: t("settings.translation.restorePromptConfirm"),
+              confirmLabel: t("settings.translation.restorePrompt"),
+              icon: <RotateCcw size={15} aria-hidden="true" />,
+              onConfirm: () => setSystemPrompt(DEFAULT_TRANSLATION_PROMPT, true),
+            })}
           >
             <RotateCcw size={14} />
             {t("settings.translation.restorePrompt")}
@@ -342,6 +350,7 @@ export function TranslationEnhancementSettings({
         </div>
 
       </div>
+      {confirmAction.dialog}
     </div>
   );
 }

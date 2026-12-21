@@ -26,6 +26,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { prefersReducedMotion } from "../../shared/app-motion";
+import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { networkCaptureFeatureEnabled } from "../../capture/vrchat-network";
 import type { VrOverlayWristMenuItemId } from "../../integrations/types";
 import { UniTextIcon } from "../../shared/ui/UniTextIcon";
@@ -107,6 +108,7 @@ export function WristMenuCustomizer({
   onChange: (items: VrOverlayWristMenuItemId[]) => void;
 }) {
   const { t } = useTranslation();
+  const confirmAction = useConfirmAction();
   const supportsSettingsItem = os === "linux";
   const defaultItems: VrOverlayWristMenuItemId[] = supportsSettingsItem
     ? [...DEFAULT_WRIST_MENU_ITEMS]
@@ -473,7 +475,13 @@ export function WristMenuCustomizer({
             className="secondary-button wrist-menu-compact-btn"
             type="button"
             disabled={isDefault}
-            onClick={() => commitItems([...defaultItems])}
+            onClick={() => confirmAction.confirm({
+              title: t("settings.vrOverlay.restoreDefaults"),
+              message: t("settings.vrOverlay.wristMenuRestoreDefaultsConfirm"),
+              confirmLabel: t("settings.vrOverlay.restoreDefaults"),
+              icon: <RotateCcw size={15} aria-hidden="true" />,
+              onConfirm: () => commitItems([...defaultItems]),
+            })}
           >
             <RotateCcw size={14} aria-hidden="true" />
             {t("settings.vrOverlay.restoreDefaults")}
@@ -597,6 +605,7 @@ export function WristMenuCustomizer({
           <ghostMeta.icon size={22} strokeWidth={1.8} />
         </div>
       )}
+      {confirmAction.dialog}
     </div>
   );
 }

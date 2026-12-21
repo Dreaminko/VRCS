@@ -708,6 +708,7 @@
         "defaultSelected": "{{language}}（默认）",
         "setDefault": "将 {{language}} 设为默认",
         "addLanguage": "添加语言",
+        "languageRemovedToast": "已移除 {{language}}。",
         "swap": "互换",
         "swapLanguages": "互换学习语言和解释语言",
         "swapLanguagesTooltip": "互换 {{speaking}} 与 {{explainIn}}",
@@ -1429,6 +1430,7 @@
         "showSample": "显示预览",
         "hideSample": "隐藏预览",
         "restoreDefaults": "恢复默认",
+        "wristMenuRestoreDefaultsConfirm": "将手腕菜单恢复为默认项目布局？",
         "wristMenuEnable": "手腕快捷菜单",
         "menuHand": "菜单绑定手",
         "wristMenuItems": "快捷操作",
@@ -1757,6 +1759,7 @@
         "systemPrompt": "系统提示词",
         "promptVariables": "可用变量：{source_language}、{target_language}、{glossary}、{context}",
         "restorePrompt": "恢复默认",
+        "restorePromptConfirm": "将系统提示词恢复为默认值？当前自定义提示词内容将被替换。",
         "previewPrompt": "本地预览",
         "promptPreviewTitle": "下一次 LLM 请求的系统指令",
         "contextPreview": "附带最近 {{count}} 条原文，共 {{chars}} 个字符",
@@ -1896,6 +1899,8 @@
           "applyBulkAction": "应用",
           "deleteSelected": "删除所选条目",
           "confirmDeleteEntries": "确定删除所选的 {{count}} 条术语吗？",
+          "entryDeletedToast": "已删除术语“{{term}}”。",
+          "entryDeletedGenericToast": "已删除术语条目。",
           "confirmDiscardChanges": "放弃尚未保存的术语表修改吗？",
           "discardChanges": "放弃更改"
         },
@@ -3286,7 +3291,8 @@
       "sections": {
         "recentOpened": "最近打开",
         "discover": "搜点什么",
-        "clearRecent": "清除"
+        "clearRecent": "清除",
+        "recentClearedToast": "已清除最近打开的项目。"
       },
       "discoverHints": {
         "subtitles": "全文、说话人、音源、语言筛选",

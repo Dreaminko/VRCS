@@ -94,3 +94,23 @@ export function clearRecentSearchItems(): RecentSearchItem[] {
   }
   return [];
 }
+
+export function restoreRecentSearchItems(
+  current: readonly RecentSearchItem[],
+  restored: readonly RecentSearchItem[],
+): RecentSearchItem[] {
+  const seen = new Set<string>();
+  const merged: RecentSearchItem[] = [];
+  for (const entry of [...current, ...restored]) {
+    if (seen.has(entry.key)) continue;
+    seen.add(entry.key);
+    merged.push(entry);
+    if (merged.length >= MAX_RECENT_ITEMS) break;
+  }
+  try {
+    window.localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(merged));
+  } catch {
+    // Ignore storage write errors in restricted webviews.
+  }
+  return merged;
+}
