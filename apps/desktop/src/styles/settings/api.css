@@ -110,8 +110,20 @@
 .api-credential-message.inline-alert {
   margin-top: 10px;
 }
+.api-section-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.api-section-heading-actions .api-add-button { margin-left: 0; }
 .api-profile-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; }
 .api-profile-actions .secondary-button { min-height: var(--settings-control-compact-height); padding: 0 10px; font-size: var(--settings-text-caption); white-space: nowrap; }
+.api-profile-actions .primary-button { min-height: var(--settings-control-compact-height); padding: 0 12px; font-size: var(--settings-text-caption); white-space: nowrap; }
+.api-lan-discovered-row { background: var(--surface-elevated); }
+.api-lan-discovered-row.is-pairing { background: var(--surface); }
+.api-lan-row-pin-panel { grid-column: 1 / -1; }
 .api-profile-tests { display: grid; gap: 8px; margin-top: 8px; }
 .api-profile-capability-actions { display: flex; align-items: center; gap: 8px; }
 .api-profile-editor input[aria-invalid="true"],
@@ -280,6 +292,7 @@
   .api-profile-dialog,
   .api-profile-dialog-backdrop.closing,
   .api-profile-dialog-backdrop.closing .api-profile-dialog,
+  .api-section .spin,
   .api-profile-editor .spin { animation: none; }
 }
 .api-profile-editor-heading { display: grid; gap: 4px; }
@@ -357,6 +370,7 @@
 .api-compatible-url-field { grid-column: 1 / -1; }
 .api-lan-pairing-field { display: grid; grid-column: 1 / -1; gap: 8px; }
 .api-profile-mono-input { font: 13px var(--font-mono); }
+.api-section .spin,
 .api-profile-editor .spin { animation: vrcs-spin var(--motion-spin-duration) linear infinite; }
 .api-lan-server-option {
   width: 100%;

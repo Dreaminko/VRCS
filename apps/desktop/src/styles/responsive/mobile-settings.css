@@ -48,6 +48,7 @@
 
   .api-profile-row { grid-template-columns: 1fr; align-items: start; }
   .api-profile-actions { grid-column: 1; flex-wrap: wrap; }
+  .api-lan-row-pin-panel { grid-column: 1; }
   .api-profile-form-grid { grid-template-columns: 1fr; }
   .api-profile-key-field { grid-column: 1; }
   .api-compatible-url-field { grid-column: 1; }

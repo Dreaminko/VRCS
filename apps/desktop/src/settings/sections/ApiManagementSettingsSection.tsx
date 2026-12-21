@@ -1,7 +1,9 @@
-import { Check, Cloud, FlaskConical, Pencil, Plus, RefreshCw, Server, Square, Trash2 } from "lucide-react";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { Check, Cloud, FlaskConical, KeyRound, Pencil, Plus, RefreshCw, Server, Square, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
+import { integrationsApi } from "../../integrations/api";
+import type { DiscoveredLanServer } from "../../integrations/types";
 import { supportsLlmModels } from "../../providers/api-profile-purpose";
 import { ALIBABA_FREE_TIER_ERROR, AlibabaQuotaHelp } from "../../providers/AlibabaQuotaHelp";
 import {
@@ -10,7 +12,7 @@ import {
   createApiProfileDraft,
   type ApiProfileEditorDraft,
 } from "../../providers/api-profile-draft";
-import { profileEnabledCapabilities, providerDefinition } from "../../providers/provider-catalog";
+import { profileEnabledCapabilities, providerCapabilities, providerDefinition } from "../../providers/provider-catalog";
 import { providerIcon } from "../../providers/provider-icon";
 import { recognitionServicesForProfile, selectRecognitionProfile } from "../../providers/recognition-services";
 import { localizedLanguageName } from "../../translation/translation-languages";
@@ -30,6 +32,26 @@ import { SettingsDialog } from "../components/SettingsDialog";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { isLocalLlamaProfile } from "../local-llama-api";
 import { useApiProfiles } from "../useApiProfiles";
+
+function normalizeLanFingerprint(value?: string | null): string {
+  return (value ?? "").replace(/[:\s-]/g, "").toLowerCase();
+}
+
+function capabilitiesFromLanCaps(caps: string[], fallback: ApiCapability[]): ApiCapability[] {
+  const mapped = new Set<ApiCapability>();
+  for (const raw of caps) {
+    const cap = raw.trim().toLowerCase();
+    if (cap === "asr") mapped.add("speech_to_text");
+    else if (cap === "plamo") mapped.add("text_translation");
+    else if (cap === "llama") {
+      mapped.add("text_generation");
+      mapped.add("text_translation");
+      mapped.add("image_understanding");
+    }
+  }
+  const filtered = fallback.filter((cap) => mapped.has(cap));
+  return filtered.length > 0 ? filtered : fallback;
+}
 
 function apiProfileDraftSnapshot(draft: ApiProfileEditorDraft): string {
   return JSON.stringify({
@@ -142,10 +164,119 @@ export function ApiManagementSettingsSection({
   } | null>(null);
   const [pendingUpdate, setPendingUpdate] = useState<{ draft: ApiProfileEditorDraft; message: string } | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [discoveredLan, setDiscoveredLan] = useState<DiscoveredLanServer[]>([]);
+  const [scanningLan, setScanningLan] = useState(false);
+  const [localLanFingerprint, setLocalLanFingerprint] = useState("");
+  const [pairingFp, setPairingFp] = useState<string | null>(null);
+  const [pinInput, setPinInput] = useState("");
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinError, setPinError] = useState("");
   const editorTriggerRef = useRef<HTMLButtonElement>(null);
   const removalTriggerRef = useRef<HTMLButtonElement>(null);
+  const scanRequestIdRef = useRef(0);
   const locked = profiles.isBusy("create");
   const visibleProfiles = profiles.profiles.filter((profile) => !isLocalLlamaProfile(profile));
+  const vrcsLanDefinition = providerDefinition(profiles.providerDefinitions, "vrcs_lan");
+  const vrcsLanCapabilities = providerCapabilities(vrcsLanDefinition);
+  const addedLanFingerprints = new Set(
+    visibleProfiles
+      .filter((profile) => profile.provider === "vrcs_lan")
+      .map((profile) => normalizeLanFingerprint(profile.tls_cert_sha256))
+      .filter(Boolean),
+  );
+  const unaddedLanServers = discoveredLan.filter((server) => {
+    const fp = normalizeLanFingerprint(server.tls_cert_sha256);
+    return Boolean(fp) && !addedLanFingerprints.has(fp) && fp !== localLanFingerprint;
+  });
+
+  const scanLanServers = useCallback(async () => {
+    const requestId = ++scanRequestIdRef.current;
+    setScanningLan(true);
+    try {
+      const servers = await integrationsApi.discoverLanServers();
+      if (scanRequestIdRef.current === requestId) {
+        setDiscoveredLan(servers);
+      }
+    } catch {
+      // Keep existing list on transient scan failures.
+    } finally {
+      if (scanRequestIdRef.current === requestId) {
+        setScanningLan(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void scanLanServers();
+  }, [scanLanServers]);
+
+  useEffect(() => {
+    if (!settings.lan_server?.enabled) {
+      setLocalLanFingerprint("");
+      return;
+    }
+    let cancelled = false;
+    void integrationsApi.lanServerRuntimeStatus().then(
+      (status) => {
+        if (!cancelled) {
+          setLocalLanFingerprint(normalizeLanFingerprint(status.cert_fingerprint));
+        }
+      },
+      () => {
+        if (!cancelled) setLocalLanFingerprint("");
+      },
+    );
+    return () => { cancelled = true; };
+  }, [settings.lan_server?.enabled]);
+
+  const pinDigits = pinInput.replace(/\D/g, "").slice(0, 6);
+
+  const pairDiscoveredServer = async (server: DiscoveredLanServer) => {
+    if (pinDigits.length !== 6 || pinBusy || locked) return;
+    setPinBusy(true);
+    setPinError("");
+    profiles.clearEditorError();
+    try {
+      const result = await integrationsApi.pairLanServerWithPin({
+        base_url: server.base_url,
+        tls_cert_sha256: server.tls_cert_sha256,
+        pin: pinDigits,
+      });
+      const draft = createApiProfileDraft(profiles.providerDefinitions, "vrcs_lan");
+      const enabledCaps = capabilitiesFromLanCaps(server.caps, vrcsLanCapabilities);
+      const profileInput = apiProfileFromEditorDraft({
+        ...draft,
+        name: result.node_name || server.name || "LAN Server",
+        base_url: server.base_url,
+        enabled_capabilities: enabledCaps,
+        fields: { ...draft.fields, tls_cert_sha256: server.tls_cert_sha256 },
+      });
+      const created = await profiles.create(profileInput, result.token);
+      if (created) {
+        setPairingFp(null);
+        setPinInput("");
+        setPinError("");
+      }
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code;
+      const key = code === "lan_pair.wrong_pin"
+        ? "wrong_pin"
+        : code === "lan_pair.not_active"
+          ? "not_active"
+          : code === "lan_pair.too_many_attempts"
+            ? "too_many_attempts"
+            : code === "lan_pair.invalid_pin"
+              ? "invalid_pin"
+              : code === "lan_pair.unreachable"
+                ? "unreachable"
+                : "failed";
+      const base = t(`settings.apiManagement.lanPinErrors.${key}`);
+      const detail = (err as { detail?: string } | null)?.detail?.trim();
+      setPinError((key === "unreachable" || key === "failed") && detail ? `${base} (${detail})` : base);
+    } finally {
+      setPinBusy(false);
+    }
+  };
   const editingProfile = editor?.id
     ? visibleProfiles.find((profile) => profile.id === editor.id && !profile.managed)
     : undefined;
@@ -266,24 +397,37 @@ export function ApiManagementSettingsSection({
   return (
     <div className="settings-section settings-section-active api-section" id={embedded ? undefined : "settings-panel-api"} role={embedded ? undefined : "tabpanel"} aria-labelledby={embedded ? undefined : "settings-tab-api"}>
       <div className="section-heading">
-        <button
-          className="primary-button api-add-button"
-          type="button"
-          disabled={locked || Boolean(editor)}
-          onClick={(event) => {
-            editorTriggerRef.current = event.currentTarget;
-            profiles.clearEditorError();
-            setEditor(createApiProfileDraft(profiles.providerDefinitions));
-          }}
-        >
-          <Plus size={18} aria-hidden="true" />
-          {t("settings.apiManagement.addProfile")}
-        </button>
+        <div className="api-section-heading-actions">
+          <button
+            className="secondary-button"
+            type="button"
+            disabled={scanningLan || pinBusy}
+            onClick={() => void scanLanServers()}
+          >
+            <RefreshCw className={scanningLan ? "spin" : undefined} size={15} aria-hidden="true" />
+            {t("settings.apiManagement.lanScan")}
+          </button>
+          <button
+            className="primary-button api-add-button"
+            type="button"
+            disabled={locked || Boolean(editor)}
+            onClick={(event) => {
+              editorTriggerRef.current = event.currentTarget;
+              profiles.clearEditorError();
+              setPairingFp(null);
+              setPinError("");
+              setEditor(createApiProfileDraft(profiles.providerDefinitions));
+            }}
+          >
+            <Plus size={18} aria-hidden="true" />
+            {t("settings.apiManagement.addProfile")}
+          </button>
+        </div>
       </div>
 
       <div className="api-profile-list" aria-busy={profiles.loading || undefined}>
         {profiles.loading && <p className="api-profile-empty">{t("settings.apiManagement.checking")}</p>}
-        {!profiles.loading && !visibleProfiles.length && (
+        {!profiles.loading && !visibleProfiles.length && !unaddedLanServers.length && (
           <div className="api-profile-empty">
             <Cloud size={20} aria-hidden="true" />
             <strong>{t("settings.apiManagement.emptyTitle")}</strong>
@@ -414,6 +558,133 @@ export function ApiManagementSettingsSection({
                     <button className="api-row-icon-button danger" type="button" aria-label={t("common.delete")} disabled={locked} onClick={(event) => void requestRemoval(profile, event.currentTarget)}><Trash2 size={15} /></button>
                   )}
                 </div>
+            </section>
+          );
+        })}
+        {unaddedLanServers.map((server) => {
+          const fp = normalizeLanFingerprint(server.tls_cert_sha256);
+          const isPairing = pairingFp === fp;
+          const serverCaps = capabilitiesFromLanCaps(server.caps, vrcsLanCapabilities);
+          const activePinError = isPairing ? (pinError || profiles.editorError) : "";
+          return (
+            <section
+              className={`api-profile-row api-lan-discovered-row${isPairing ? " is-pairing" : ""}`}
+              aria-label={server.name}
+              key={fp}
+            >
+              <div className="api-profile-identity">
+                <span className="api-profile-icon">
+                  <Server size={16} aria-hidden="true" />
+                </span>
+                <span>
+                  <span className="api-profile-heading">
+                    <strong>{server.name}</strong>
+                    <span className="api-builtin-badge">{t("settings.apiManagement.lanDiscoveredBadge")}</span>
+                    {serverCaps.length > 0 && (
+                      <span className="api-profile-capability-pills" aria-label={t("settings.apiManagement.capabilities.label")}>
+                        {serverCaps.map((capability) => {
+                          const Icon = API_CAPABILITY_ICONS[capability];
+                          if (!Icon) return null;
+                          const label = t(`settings.apiManagement.capabilities.${capability}`);
+                          return (
+                            <span
+                              className="api-capability-pill"
+                              key={capability}
+                              data-capability={capability}
+                              role="img"
+                              aria-label={label}
+                              data-tooltip={label}
+                            >
+                              <Icon size={12} aria-hidden="true" />
+                            </span>
+                          );
+                        })}
+                      </span>
+                    )}
+                  </span>
+                  <small>{server.base_url}</small>
+                </span>
+              </div>
+              <div className="api-profile-actions">
+                {isPairing ? (
+                  <button
+                    className="secondary-button"
+                    type="button"
+                    disabled={pinBusy}
+                    onClick={() => {
+                      setPairingFp(null);
+                      setPinInput("");
+                      setPinError("");
+                      profiles.clearEditorError();
+                    }}
+                  >
+                    {t("common.cancel")}
+                  </button>
+                ) : (
+                  <button
+                    className="primary-button"
+                    type="button"
+                    disabled={locked || pinBusy || Boolean(editor)}
+                    onClick={() => {
+                      setPairingFp(fp);
+                      setPinInput("");
+                      setPinError("");
+                      profiles.clearEditorError();
+                    }}
+                  >
+                    <KeyRound size={14} aria-hidden="true" />
+                    {t("settings.apiManagement.lanPinPair")}
+                  </button>
+                )}
+              </div>
+              {isPairing && (
+                <div className="api-lan-pin-panel api-lan-row-pin-panel">
+                  <span className="api-lan-pin-label">
+                    <KeyRound size={14} aria-hidden="true" />
+                    <span>{t("settings.apiManagement.lanPinLabel", { name: server.name })}</span>
+                  </span>
+                  <div className="external-api-token-input">
+                    <input
+                      className="api-lan-pin-input"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={7}
+                      autoFocus
+                      value={pinInput}
+                      disabled={locked || pinBusy}
+                      placeholder={t("settings.apiManagement.lanPinPlaceholder")}
+                      aria-label={t("settings.apiManagement.lanPinLabel", { name: server.name })}
+                      onChange={(event) => {
+                        setPinInput(event.target.value.replace(/\D/g, "").slice(0, 6));
+                        setPinError("");
+                        profiles.clearEditorError();
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          if (pinDigits.length === 6 && !pinBusy && !locked) {
+                            void pairDiscoveredServer(server);
+                          }
+                        }
+                      }}
+                    />
+                    <button
+                      className="primary-button"
+                      type="button"
+                      disabled={locked || pinBusy || pinDigits.length !== 6}
+                      onClick={() => void pairDiscoveredServer(server)}
+                    >
+                      {pinBusy && <RefreshCw size={14} className="spin" aria-hidden="true" />}
+                      {pinBusy ? t("settings.apiManagement.lanPinPairing") : t("settings.apiManagement.lanPinPair")}
+                    </button>
+                  </div>
+                  {activePinError && (
+                    <InlineAlert tone="error" compact className="api-model-catalog-error">
+                      {activePinError}
+                    </InlineAlert>
+                  )}
+                </div>
+              )}
             </section>
           );
         })}

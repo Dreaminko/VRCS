@@ -115,7 +115,7 @@ export function ApiProfileEditor({
     setPairingError("");
     onChange({
       ...draft,
-      name: draft.name.trim() ? draft.name : (parsed.name ?? "VRCS LAN Server"),
+      name: draft.name.trim() ? draft.name : (parsed.name ?? "LAN Server"),
       base_url: parsed.base_url,
       fields: { ...draft.fields, tls_cert_sha256: parsed.tls_cert_sha256 },
       ...(parsed.api_key ? { api_key: parsed.api_key } : {}),
@@ -192,7 +192,9 @@ export function ApiProfileEditor({
               : code === "lan_pair.unreachable"
                 ? "unreachable"
                 : "failed";
-      setPinError(t(`settings.apiManagement.lanPinErrors.${key}`));
+      const base = t(`settings.apiManagement.lanPinErrors.${key}`);
+      const detail = (err as { detail?: string } | null)?.detail?.trim();
+      setPinError((key === "unreachable" || key === "failed") && detail ? `${base} (${detail})` : base);
     } finally {
       setPinBusy(false);
     }

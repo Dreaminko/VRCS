@@ -444,7 +444,7 @@ export function LanServerSettingsCard({
                 key={effective.node_name}
                 maxLength={64}
                 defaultValue={effective.node_name}
-                placeholder="VRCS LAN Server"
+                placeholder="LAN Server"
                 onBlur={(event) => {
                   const node_name = event.currentTarget.value.trim();
                   if (node_name !== effective.node_name) onChange({ node_name });
