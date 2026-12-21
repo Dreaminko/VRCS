@@ -97,7 +97,9 @@
       "update": "Update",
       "clearFilters": "Clear filters",
       "backToLive": "Back to live subtitles",
-      "undo": "Undo"
+      "undo": "Undo",
+      "dropdownSearchPlaceholder": "Search options…",
+      "dropdownEmpty": "No matching options"
     },
     "diagnostics": {
       "fatalTitle": "VRCS encountered an unexpected error",
@@ -2099,6 +2101,8 @@
       "recognition": {
         "title": "Speech recognition",
         "source": "Recognition source",
+        "sourceSearchPlaceholder": "Search recognition sources…",
+        "sourceEmpty": "No matching recognition sources",
         "changeSource": "Switch recognition source",
         "quotaGuide": "View quota guide",
         "managedQwenSource": "Local Qwen ASR",
@@ -2520,6 +2524,8 @@
         "independent": "Independent",
         "source": "Model source",
         "selectProfile": "Select API profile",
+        "profileSearchPlaceholder": "Search API profiles…",
+        "profileEmpty": "No matching API profiles",
         "unavailable": "The profile is missing or does not support this task.",
         "changeModel": "Change model",
         "translation": "Subtitle translation",
@@ -3243,8 +3249,10 @@
         "allSources": "All sources",
         "speaker": "Speaker",
         "allSpeakers": "All speakers",
+        "speakerEmpty": "No matching speakers",
         "language": "Language",
         "allLanguages": "All languages",
+        "languageEmpty": "No matching languages",
         "matchIn": "Match field",
         "dateRange": "Time range",
         "sort": "Sort",

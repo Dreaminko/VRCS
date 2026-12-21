@@ -97,7 +97,9 @@
       "update": "更新",
       "clearFilters": "フィルターをクリア",
       "backToLive": "リアルタイム字幕に戻る",
-      "undo": "元に戻す"
+      "undo": "元に戻す",
+      "dropdownSearchPlaceholder": "オプションを検索…",
+      "dropdownEmpty": "一致するオプションがありません"
     },
     "diagnostics": {
       "fatalTitle": "VRCS で予期しないエラーが発生しました",
@@ -2099,6 +2101,8 @@
       "recognition": {
         "title": "音声認識",
         "source": "認識ソース",
+        "sourceSearchPlaceholder": "認識ソースを検索…",
+        "sourceEmpty": "一致する認識ソースがありません",
         "changeSource": "認識ソースを切り替える",
         "quotaGuide": "無料枠の案内を見る",
         "managedQwenSource": "ローカル Qwen ASR",
@@ -2520,6 +2524,8 @@
         "independent": "個別設定",
         "source": "モデルの設定元",
         "selectProfile": "API プロファイルを選択",
+        "profileSearchPlaceholder": "API プロファイルを検索…",
+        "profileEmpty": "一致する API プロファイルがありません",
         "unavailable": "プロファイルが存在しないか、この用途に対応していません。",
         "changeModel": "モデルを変更",
         "translation": "字幕翻訳",
@@ -3243,8 +3249,10 @@
         "allSources": "すべての音源",
         "speaker": "話者",
         "allSpeakers": "すべての話者",
+        "speakerEmpty": "一致する話者がありません",
         "language": "言語",
         "allLanguages": "すべての言語",
+        "languageEmpty": "一致する言語がありません",
         "matchIn": "検索対象",
         "dateRange": "期間",
         "sort": "並び順",

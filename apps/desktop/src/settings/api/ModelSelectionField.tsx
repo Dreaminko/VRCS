@@ -471,6 +471,8 @@ export function ModelBindingEditor({
         <span>{t("settings.translation.profile")}</span>
         <DropdownField label={t("settings.translation.profile")} value={value.profile_id ?? ""}
           floating floatingLayer={floatingLayer} searchable disabled={disabled}
+          searchPlaceholder={t("settings.modelAssignments.profileSearchPlaceholder")}
+          emptyLabel={t("settings.modelAssignments.profileEmpty")}
           options={[
             { value: "", label: t("settings.modelAssignments.selectProfile") },
             ...cloudProfiles.map((profile) => ({

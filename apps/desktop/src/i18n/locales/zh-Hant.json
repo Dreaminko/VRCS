@@ -97,7 +97,9 @@
       "update": "更新",
       "clearFilters": "清除篩選",
       "backToLive": "返回即時字幕",
-      "undo": "復原"
+      "undo": "復原",
+      "dropdownSearchPlaceholder": "搜尋選項…",
+      "dropdownEmpty": "找不到相符的選項"
     },
     "diagnostics": {
       "fatalTitle": "VRCS 遇到意外錯誤",
@@ -2099,6 +2101,8 @@
       "recognition": {
         "title": "語音辨識",
         "source": "辨識來源",
+        "sourceSearchPlaceholder": "搜尋辨識來源…",
+        "sourceEmpty": "找不到相符的辨識來源",
         "changeSource": "切換辨識來源",
         "quotaGuide": "查看額度說明",
         "managedQwenSource": "本機 Qwen ASR",
@@ -2520,6 +2524,8 @@
         "independent": "獨立設定",
         "source": "模型來源",
         "selectProfile": "選擇 API 設定檔",
+        "profileSearchPlaceholder": "搜尋 API 設定檔…",
+        "profileEmpty": "找不到相符的 API 設定檔",
         "unavailable": "設定檔不存在或不支援此用途。",
         "changeModel": "變更模型",
         "translation": "字幕翻譯",
@@ -3243,8 +3249,10 @@
         "allSources": "全部來源",
         "speaker": "說話者",
         "allSpeakers": "全部說話者",
+        "speakerEmpty": "找不到相符的說話者",
         "language": "語言",
         "allLanguages": "全部語言",
+        "languageEmpty": "找不到相符的語言",
         "matchIn": "比對欄位",
         "dateRange": "時間範圍",
         "sort": "排序",
