@@ -3,7 +3,11 @@ import type { UIEvent } from "react";
 
 import type { Page } from "../shared/protocol/lookup";
 import { prefersReducedMotion } from "../shared/app-motion";
-import { shouldFollowLiveScroll } from "../shared/lib/live-scroll";
+import {
+  easeOutCubic,
+  planReturnToBottomScroll,
+  shouldFollowLiveScroll,
+} from "../shared/lib/live-scroll";
 import { catalogConversation } from "./conversation-state";
 import { getConversationCatalog, subscribeConversationCatalog } from "./conversation-store";
 
@@ -27,7 +31,7 @@ export function useLiveConversationScroll({
   const liveScrollRef = useRef<HTMLDivElement>(null);
   const previousLiveScrollTopRef = useRef(0);
   const followingLiveSubtitlesRef = useRef(true);
-  const smoothLiveScrollRef = useRef(false);
+  const returnAnimationFrameRef = useRef<number | null>(null);
   const [followingLiveSubtitles, setFollowingLiveSubtitles] = useState(true);
   const liveViewportReady = page === "live"
     && focusedSubtitleId === null
@@ -37,52 +41,99 @@ export function useLiveConversationScroll({
   const liveAutoScrollActive = liveViewportReady
     && selectedConversationId === activeConversationId;
 
+  const cancelReturnAnimation = useCallback(() => {
+    if (returnAnimationFrameRef.current !== null) {
+      window.cancelAnimationFrame(returnAnimationFrameRef.current);
+      returnAnimationFrameRef.current = null;
+    }
+  }, []);
+
   const setFollowingLive = useCallback((following: boolean) => {
     followingLiveSubtitlesRef.current = following;
-    if (!following) smoothLiveScrollRef.current = false;
+    if (!following) cancelReturnAnimation();
     setFollowingLiveSubtitles(following);
-  }, []);
+  }, [cancelReturnAnimation]);
 
   const scrollLiveViewToBottom = useCallback(
     (behavior: ScrollBehavior = "smooth") => {
       const scrollRegion = liveScrollRef.current;
       if (!scrollRegion) return;
-      const scrollBehavior = behavior === "smooth" && prefersReducedMotion() ? "auto" : behavior;
-      smoothLiveScrollRef.current = scrollBehavior === "smooth"
-        && scrollRegion.scrollHeight - scrollRegion.clientHeight - scrollRegion.scrollTop > 1;
+      cancelReturnAnimation();
       setFollowingLive(true);
-      scrollRegion.scrollTo({ top: scrollRegion.scrollHeight, behavior: scrollBehavior });
-      previousLiveScrollTopRef.current = scrollRegion.scrollTop;
+      const scrollBehavior = behavior === "smooth" && prefersReducedMotion() ? "auto" : behavior;
+      const maxScrollTop = Math.max(0, scrollRegion.scrollHeight - scrollRegion.clientHeight);
+      if (scrollBehavior !== "smooth" || maxScrollTop - scrollRegion.scrollTop <= 1) {
+        scrollRegion.scrollTop = scrollRegion.scrollHeight;
+        previousLiveScrollTopRef.current = scrollRegion.scrollTop;
+        return;
+      }
+
+      const plan = planReturnToBottomScroll({
+        scrollTop: scrollRegion.scrollTop,
+        scrollHeight: scrollRegion.scrollHeight,
+        clientHeight: scrollRegion.clientHeight,
+      });
+      if (plan.jumped) {
+        scrollRegion.scrollTop = plan.startScrollTop;
+        previousLiveScrollTopRef.current = scrollRegion.scrollTop;
+      }
+
+      const startScrollTop = scrollRegion.scrollTop;
+      let startTime: number | null = null;
+      const step = (timestamp: number) => {
+        const region = liveScrollRef.current;
+        if (!region || !followingLiveSubtitlesRef.current) {
+          returnAnimationFrameRef.current = null;
+          return;
+        }
+        if (startTime === null) startTime = timestamp;
+        const progress = plan.durationMs > 0
+          ? Math.min(1, (timestamp - startTime) / plan.durationMs)
+          : 1;
+        if (progress >= 1) {
+          returnAnimationFrameRef.current = null;
+          region.scrollTop = region.scrollHeight;
+          previousLiveScrollTopRef.current = region.scrollTop;
+          return;
+        }
+        const liveMax = Math.max(0, region.scrollHeight - region.clientHeight);
+        const nextTop = startScrollTop + (liveMax - startScrollTop) * easeOutCubic(progress);
+        region.scrollTop = liveMax <= region.scrollTop
+          ? liveMax
+          : Math.max(region.scrollTop, nextTop);
+        previousLiveScrollTopRef.current = region.scrollTop;
+        returnAnimationFrameRef.current = window.requestAnimationFrame(step);
+      };
+      returnAnimationFrameRef.current = window.requestAnimationFrame(step);
     },
-    [setFollowingLive],
+    [cancelReturnAnimation, setFollowingLive],
   );
 
   const autoScrollLiveViewToBottom = useCallback(() => {
-    if (!followingLiveSubtitlesRef.current) return;
+    if (!followingLiveSubtitlesRef.current || returnAnimationFrameRef.current !== null) return;
     const scrollRegion = liveScrollRef.current;
     if (!scrollRegion) return;
-    // Resize updates must not replace an active smooth return with an instant jump.
-    scrollRegion.scrollTo({
-      top: scrollRegion.scrollHeight,
-      behavior: smoothLiveScrollRef.current ? "smooth" : "auto",
-    });
+    scrollRegion.scrollTo({ top: scrollRegion.scrollHeight, behavior: "auto" });
     previousLiveScrollTopRef.current = scrollRegion.scrollTop;
   }, []);
 
+  useEffect(() => cancelReturnAnimation, [cancelReturnAnimation]);
+
   useLayoutEffect(() => {
-    smoothLiveScrollRef.current = false;
+    cancelReturnAnimation();
     previousLiveScrollTopRef.current = 0;
     if (page === "live") return;
     const scrollRegion = liveScrollRef.current;
     if (scrollRegion) scrollRegion.scrollTop = 0;
-  }, [page]);
+  }, [cancelReturnAnimation, page]);
 
   useLayoutEffect(() => {
     if (!liveViewportReady) return;
-    smoothLiveScrollRef.current = false;
+    cancelReturnAnimation();
     setFollowingLive(true);
     autoScrollLiveViewToBottom();
   }, [
+    cancelReturnAnimation,
     liveViewportReady,
     openedConversationId,
     selectedConversationId,
@@ -213,9 +264,6 @@ export function useLiveConversationScroll({
   const onLiveScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     if (page !== "live") return;
     const scrollRegion = event.currentTarget;
-    if (scrollRegion.scrollHeight - scrollRegion.clientHeight - scrollRegion.scrollTop <= 1) {
-      smoothLiveScrollRef.current = false;
-    }
     // Layout can clamp the offset before another translation grows the content.
     // Input pauses following; only movement back toward the bottom resumes it.
     if (!followingLiveSubtitlesRef.current && scrollRegion.scrollTop > previousLiveScrollTopRef.current) {

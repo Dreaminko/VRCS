@@ -85,11 +85,11 @@
   flex-direction: column;
   align-items: flex-start;
 }
-.conversation > .message-group:not(:nth-last-child(-n+20)):not(.subtitle-search-focused):not(.subtitle-selected):not(:focus-within):not([data-popover-open]) {
+.conversation:not([data-virtualized="true"]) > .message-group:not(:nth-last-child(-n+20)):not(.subtitle-search-focused):not(.subtitle-selected):not(:focus-within):not([data-popover-open]) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 72px;
 }
-.conversation > .world-marker:not(:nth-last-child(-n+20)):not(.subtitle-search-focused) {
+.conversation:not([data-virtualized="true"]) > .world-marker:not(:nth-last-child(-n+20)):not(.subtitle-search-focused) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 24px;
 }

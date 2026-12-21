@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { shouldFollowLiveScroll } from "../src/shared/lib/live-scroll.ts";
+import {
+  easeOutCubic,
+  LIVE_SCROLL_RETURN_MAX_DURATION_MS,
+  LIVE_SCROLL_RETURN_MIN_DURATION_MS,
+  planReturnToBottomScroll,
+  shouldFollowLiveScroll,
+} from "../src/shared/lib/live-scroll.ts";
 
 test("stops following as soon as the user scrolls upward", () => {
   assert.equal(shouldFollowLiveScroll(true, {
@@ -85,4 +91,38 @@ test("resumes following only after the user returns to the bottom", () => {
     scrollHeight: 1000,
     clientHeight: 480,
   }), true);
+});
+
+test("return-to-bottom animates directly for short distances", () => {
+  const plan = planReturnToBottomScroll({
+    scrollTop: 2000,
+    scrollHeight: 3000,
+    clientHeight: 600,
+  });
+  assert.equal(plan.jumped, false);
+  assert.equal(plan.startScrollTop, 2000);
+  assert.equal(plan.maxScrollTop, 2400);
+  assert.ok(plan.durationMs >= LIVE_SCROLL_RETURN_MIN_DURATION_MS);
+  assert.ok(plan.durationMs <= LIVE_SCROLL_RETURN_MAX_DURATION_MS);
+});
+
+test("return-to-bottom jumps near the bottom for long conversations", () => {
+  const plan = planReturnToBottomScroll({
+    scrollTop: 500,
+    scrollHeight: 40_000,
+    clientHeight: 800,
+  });
+  assert.equal(plan.jumped, true);
+  assert.equal(plan.maxScrollTop, 39_200);
+  assert.equal(plan.maxScrollTop - plan.startScrollTop, 1200);
+  assert.equal(plan.durationMs, LIVE_SCROLL_RETURN_MAX_DURATION_MS);
+});
+
+test("easeOutCubic starts fast and settles cleanly", () => {
+  assert.equal(easeOutCubic(-0.2), 0);
+  assert.equal(easeOutCubic(0), 0);
+  assert.equal(easeOutCubic(1), 1);
+  assert.equal(easeOutCubic(1.5), 1);
+  assert.ok(easeOutCubic(0.5) > 0.5);
+  assert.ok(easeOutCubic(0.25) < easeOutCubic(0.75));
 });

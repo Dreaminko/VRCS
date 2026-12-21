@@ -260,6 +260,7 @@ export const LiveView = memo(function LiveView({
     <section
       ref={containerRef}
       className={`conversation ${selecting ? "box-selecting" : ""} ${multiSelectionActive ? "multi-selection-active" : ""}`}
+      data-virtualized={virtualWindow.virtualized ? "true" : undefined}
       aria-label={t("live.title")}
       {...pointerHandlers}
     >
