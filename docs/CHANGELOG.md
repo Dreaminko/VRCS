@@ -8,6 +8,50 @@
 
 # Changelog
 
+## [0.6.1] - 2026-12-21
+
+#### Features & Improvements
+
+- **Secondary window error recovery, localization & responsive layout**: Added inline error recovery, responsive layouts, and full localization across secondary desktop windows (Desktop OCR, VR Preview, and Runtime Update Notice).
+- **Confirmation, discard & undo guards**: Wired unsaved-change discard prompts, destructive action confirmations, and undo support into six additional desktop flows (learning language presets, global search recents, model selection, glossary entries, wrist menu customization, and translation enhancement settings).
+- **Stacked desktop notices & localized dropdown copy**: Stacked concurrent desktop notifications (such as update alerts and LAN pairing PIN prompts) cleanly without overlap, localized `DropdownField` default placeholders and caller labels, and synced LAN inference documentation with expanded config drift checks.
+
+#### Bug Fixes & Reliability
+
+- **LAN pairing, validation & token management**: Hardened LAN pairing PIN actions, fixed PIN pairing race conditions, resolved missing LAN validation message keys, and fixed error states and paired token deletion in LAN Server and API Profile settings.
+- **Desktop settings & onboarding reliability**: Fixed error states, input validation, and busy-state guards across desktop settings panels (API management, capture, connection, external API, MCP, LAN server, and local ASR/OCR/translation model panels); unblocked onboarding continuation for keyless cloud ASR providers and guarded audio device rescanning.
+- **Learning authoring & live subtitle stability**: Fixed manual input in the fill-in-the-blank card builder, improved card template drag-and-drop hit-testing, fixed AI breakdown language handling, and prevented live subtitle list flicker when returning from other pages.
+
+---
+
+#### 新功能与体验优化
+
+- **辅助窗口错误恢复、本地化与响应式布局**：为桌面 OCR、VR 预览与运行时更新提示等辅助窗口补齐错误恢复机制、多语言本地化与响应式布局适配。
+- **操作确认、未保存放弃与撤销保护扩展**：在学习语言预设、全局搜索最近记录、模型选择、术语表条目、手腕菜单自定义与翻译增强设置六个桌面端流程中接入未保存离开提示、危险操作确认及撤销保护。
+- **桌面通知堆叠与下拉文案本地化**：支持多个桌面提示（如更新提示与局域网配对 PIN 弹窗）有序堆叠显示且互不遮挡，补齐 `DropdownField` 默认占位与调用方文案本地化，并同步更新局域网推理文档与配置漂移检测。
+
+#### 问题修复与稳定性
+
+- **局域网配对、校验与令牌管理修复**：加固局域网配对 PIN 审批操作，修复 PIN 配对竞态问题、校验提示键缺失，以及局域网服务与 API 配置中的错误态显示和已配对令牌删除流程。
+- **桌面设置与引导流程可靠性**：完善设置各面板（API 管理、音频采集、连接、外部 API、MCP、局域网服务及本地 ASR/OCR/翻译模型管理）的错误态、表单校验与忙碌状态防重入保护；修复免密钥云端 ASR 无法继续完成新手引导的问题，并保护音频设备重新扫描流程。
+- **学习制卡与实时字幕稳定性**：修复填空题卡片构建器的手动输入问题、卡片模板拖拽命中判定与 AI 解析语言处理，并消除从其他页面切回实时字幕视图时的画面闪烁。
+
+---
+
+#### 新機能と改善
+
+- **サブウィンドウのエラー復旧・多言語化・レスポンシブ対応**: デスクトップ OCR、VR プレビュー、ランタイム更新通知などのサブウィンドウにエラー復旧機能、完全な多言語ローカライズ、およびレスポンシブレイアウトを追加しました。
+- **確認・未保存破棄・元に戻すガードの拡充**: 学習言語プリセット、グローバル検索の履歴、モデル選択、用語集エントリー、リストメニューカスタマイズ、翻訳強化設定の 6 つのデスクトップフローに未保存破棄確認・破壊的操作確認・元に戻すガードを組み込みました。
+- **デスクトップ通知のスタック表示とドロップダウン文言のローカライズ**: 更新通知や LAN ペアリング PIN プロンプトなど複数のデスクトップ通知が重ならず縦に積み重なるように改善し、`DropdownField` の既定プレースホルダーと呼び出し元の文言をローカライズしました。あわせて LAN 推論ドキュメントと設定ドリフトテストを同期しました。
+
+#### 不具合修正と安定性
+
+- **LAN ペアリング・バリデーション・トークン管理の修正**: LAN ペアリング PIN の承認／拒否操作を堅牢化し、PIN ペアリングの競合状態、未解決のバリデーションキー、LAN サーバーおよび API プロファイル設定でのエラー状態とトークン削除フローを修正しました。
+- **デスクトップ設定とオンボーディングの信頼性向上**: API 管理・キャプチャ・接続・外部 API・MCP・LAN サーバー・ローカル ASR/OCR/翻訳モデルパネル全体のエラー表示、入力検証、ビジーガードを修正しました。また、API キー不要のクラウド ASR でオンボーディングを続行できない不具合を解消し、オーディオデバイス再スキャンを保護しました。
+- **学習カード作成とライブ字幕の安定性改善**: 穴埋めカードビルダーの手動入力、カードテンプレートのドラッグ＆ドロップ判定、AI 解説の言語処理を修正し、他ページからライブ字幕画面へ戻った際のちらつきを防止しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.6.0...0.6.1](https://github.com/Dreaminko/VRCS/compare/0.6.0...0.6.1)
+
 ## [0.6.0] - 2026-12-21
 
 #### Features & Improvements
