@@ -1023,7 +1023,10 @@ mod tests {
             tokio::time::timeout(std::time::Duration::from_secs(2), session.stop_and_drain())
                 .await
                 .unwrap();
-        server.await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), server)
+            .await
+            .unwrap()
+            .unwrap();
 
         assert_eq!(
             events,
@@ -1046,8 +1049,7 @@ mod tests {
     async fn burst_of_four_commits_succeeds_while_first_request_is_in_flight() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let arrived = Arc::new(tokio::sync::Barrier::new(4));
-        let (all_arrived_tx, all_arrived_rx) = tokio::sync::oneshot::channel();
+        let (arrived_tx, mut arrived_rx) = tokio::sync::mpsc::channel::<()>(4);
         let (release_tx, _) = tokio::sync::broadcast::channel::<usize>(8);
         let release_tx_server = release_tx.clone();
 
@@ -1055,11 +1057,11 @@ mod tests {
             let mut handlers = Vec::with_capacity(4);
             for index in 0..4usize {
                 let (mut stream, _) = listener.accept().await.unwrap();
-                let arrived = Arc::clone(&arrived);
+                let arrived_tx = arrived_tx.clone();
                 let mut release_rx = release_tx_server.subscribe();
                 handlers.push(tokio::spawn(async move {
                     read_request(&mut stream).await;
-                    arrived.wait().await;
+                    let _ = arrived_tx.send(()).await;
                     // Release responses in reverse order (3, 2, 1, 0) once signaled.
                     while let Ok(target_index) = release_rx.recv().await {
                         if target_index == index {
@@ -1072,7 +1074,7 @@ mod tests {
                         .unwrap();
                 }));
             }
-            let _ = all_arrived_tx.send(());
+            drop(arrived_tx);
             for handler in handlers {
                 handler.await.unwrap();
             }
@@ -1104,10 +1106,16 @@ mod tests {
         }
 
         // Wait until all 4 uploads are simultaneously in flight at the mock server.
-        tokio::time::timeout(std::time::Duration::from_secs(2), all_arrived_rx)
-            .await
-            .unwrap()
-            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            for _ in 0..4 {
+                arrived_rx
+                    .recv()
+                    .await
+                    .expect("all four requests should arrive");
+            }
+        })
+        .await
+        .unwrap();
 
         // Complete requests in reverse order (3 -> 2 -> 1 -> 0).
         for index in (0..4usize).rev() {
@@ -1119,7 +1127,10 @@ mod tests {
             tokio::time::timeout(std::time::Duration::from_secs(2), session.stop_and_drain())
                 .await
                 .unwrap();
-        server.await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), server)
+            .await
+            .unwrap()
+            .unwrap();
 
         assert_eq!(events.len(), 4);
         let texts: Vec<_> = events
@@ -1140,8 +1151,7 @@ mod tests {
     async fn stop_cancels_in_flight_uploads_and_releases_permits() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let arrived = Arc::new(tokio::sync::Barrier::new(2));
-        let (both_arrived_tx, both_arrived_rx) = tokio::sync::oneshot::channel();
+        let (arrived_tx, mut arrived_rx) = tokio::sync::mpsc::channel::<()>(2);
         let (shutdown_tx, _) = tokio::sync::broadcast::channel::<()>(1);
         let shutdown_tx_server = shutdown_tx.clone();
 
@@ -1149,15 +1159,15 @@ mod tests {
             let mut handlers = Vec::with_capacity(2);
             for _ in 0..2 {
                 let (mut stream, _) = listener.accept().await.unwrap();
-                let arrived = Arc::clone(&arrived);
+                let arrived_tx = arrived_tx.clone();
                 let mut shutdown_rx = shutdown_tx_server.subscribe();
                 handlers.push(tokio::spawn(async move {
                     read_request(&mut stream).await;
-                    arrived.wait().await;
+                    let _ = arrived_tx.send(()).await;
                     let _ = shutdown_rx.recv().await;
                 }));
             }
-            let _ = both_arrived_tx.send(());
+            drop(arrived_tx);
             for handler in handlers {
                 let _ = handler.await;
             }
@@ -1181,10 +1191,16 @@ mod tests {
                 .unwrap();
             session.commit().await.unwrap();
         }
-        tokio::time::timeout(std::time::Duration::from_secs(2), both_arrived_rx)
-            .await
-            .unwrap()
-            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            for _ in 0..2 {
+                arrived_rx
+                    .recv()
+                    .await
+                    .expect("both requests should arrive before stop()");
+            }
+        })
+        .await
+        .unwrap();
 
         tokio::time::timeout(std::time::Duration::from_secs(2), session.stop())
             .await
@@ -1203,7 +1219,10 @@ mod tests {
         drop(permits);
 
         let _ = shutdown_tx.send(());
-        server.await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), server)
+            .await
+            .unwrap()
+            .unwrap();
     }
 
     #[tokio::test]
@@ -1276,7 +1295,10 @@ mod tests {
             tokio::time::timeout(std::time::Duration::from_secs(2), session.stop_and_drain())
                 .await
                 .unwrap();
-        server.await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), server)
+            .await
+            .unwrap()
+            .unwrap();
 
         assert_eq!(events.len(), 2);
         assert_eq!(
