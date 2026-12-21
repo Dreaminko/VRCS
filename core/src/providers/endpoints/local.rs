@@ -139,7 +139,7 @@ const VRCS_LAN_CONNECTION_FIELDS: &[ConnectionFieldSpec] = &[ConnectionFieldSpec
 const VRCS_LAN_SERVICES: &[ProviderServiceDefinition] = &[
     recognition_service_definition(
         SERVICE_VRCS_LAN_ASR,
-        "VRCS LAN Qwen3 ASR",
+        "LAN Qwen3 ASR",
         ServiceAdapter::VrcsLanTranscription,
         RecognitionServiceSpec {
             transport: RecognitionTransport::SegmentedUpload,
@@ -153,7 +153,7 @@ const VRCS_LAN_SERVICES: &[ProviderServiceDefinition] = &[
     ),
     multimodal_service(
         SERVICE_VRCS_LAN_LLM,
-        "VRCS LAN Models",
+        "LAN Models",
         ServiceAdapter::VrcsLanChatCompletions,
         SupportLevel::Native,
     ),
@@ -166,7 +166,7 @@ pub(crate) const VRCS_LAN_ENDPOINT: EndpointSpec = EndpointSpec {
     llm: &LOCAL_LLAMA_HOOKS,
     ..EndpointSpec::base(
         VRCS_LAN_PROVIDER,
-        "VRCS LAN Server",
+        "LAN Server",
         ProviderCategory::LocalService,
         connection(
             ApiAuthMode::Bearer,
@@ -285,7 +285,7 @@ fn validate_vrcs_lan_profile(profile: &ApiProfile) -> Result<(), ProfileValidati
     if url.scheme() != "https" {
         return Err(ProfileValidationError::new(
             "base_url",
-            "VRCS LAN Server requires an HTTPS Base URL with pinned certificate fingerprint",
+            "LAN Server requires an HTTPS Base URL with pinned certificate fingerprint",
         ));
     }
     let fp = profile.tls_cert_sha256.as_deref().unwrap_or("");

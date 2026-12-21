@@ -337,7 +337,7 @@ All endpoints registered in `core/src/providers/registry.rs` (`ALL_ENDPOINTS`) r
 | `index_translate` | Index-Translate | — *(no API key required)* | — |
 | `qwen_local` | Local Qwen ASR (HTTP) | — *(no API key required)* | — |
 | `llama_local` | Local Models (llama.cpp) | — *(no API key required)* | — |
-| `vrcs_lan` | VRCS LAN Server | *(profile bearer token in keyring)* | — |
+| `vrcs_lan` | LAN Server | *(profile bearer token in keyring)* | — |
 
 ---
 
