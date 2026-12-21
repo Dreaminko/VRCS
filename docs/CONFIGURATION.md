@@ -134,7 +134,7 @@ Schema version: `54` defines 29 top-level keys in `AppConfig`:
   - `backend`: `"qwen_realtime"` (other options include `"qwen_local_managed"` and cloud/local provider service IDs)
   - `speaker_languages`: `[]`, `microphone_languages`: `[]`
   - `managed_qwen`: `{ "package_id": "qwen3-asr-0.6b-q8_0", "device": "auto" }` (optional `gpu_device`, `keep_loaded: false`)
-  - `api_profiles`: `[]` — configured provider profiles (URL, provider ID, region, workspace, custom headers; secrets stay in keyring/env)
+  - `api_profiles`: `[]` — configured provider profiles (URL, provider ID, region, workspace, custom headers, and optional `tls_cert_sha256`; for HTTPS `vrcs_lan` profiles, `tls_cert_sha256` is required as a 64-hex SHA-256 certificate fingerprint; secrets stay in keyring/env)
   - `active_profile_id`: `null`
   - `service_settings`: per-service map of `{ "model", "context" }` defaults for streaming and segmented ASR/live-translate services.
 
@@ -178,8 +178,11 @@ Schema version: `54` defines 29 top-level keys in `AppConfig`:
   - `node_name`: `""`
   - `mdns_enabled`: `true`
   - `allow_private_networks_only`: `true` (allows loopback, RFC 1918, link-local, IPv6 ULA, and `100.64.0.0/10` CGNAT/Tailscale/ZeroTier)
-  - `exports`: `{ "asr_qwen": true, "translation_plamo": true, "llm_llama": true }`
+  - `exports`: `asr_qwen`: `true`, `translation_plamo`: `true`, `llm_llama`: `true`
 - Exposes the TLS-pinned HTTPS LAN inference server (token resolved from `VRCS_LAN_SERVER_TOKEN` or OS keyring).
+- **TLS identity**: Automatically generates and stores an ECDSA P-256 self-signed certificate and PKCS#8 private key in `lan_tls/cert.der` and `lan_tls/key.pk8` beside `config.json`.
+- **mDNS discovery**: Advertises and discovers peers using service type `_vrcs-infer._tcp.local.` when `mdns_enabled` is `true`.
+- **HTTPS endpoints**: Exposes `/v1/lan/health`, `/v1/lan/pair/request`, and `/v1/lan/pair/claim` (unauthenticated health/pairing routes), plus Bearer-authenticated `/v1/lan/catalog`, `/v1/lan/asr/transcriptions`, `/v1/lan/plamo/translate`, and `/v1/lan/llm/chat/completions`.
 
 #### `language_presets`
 - **Default**: `[]`

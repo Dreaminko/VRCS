@@ -24,7 +24,7 @@
   <key>NSScreenCaptureUsageDescription</key>
   <string>VRCS needs screen recording access to capture user-selected regions for Desktop OCR and Visual Q&amp;A.</string>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>VRCS needs local network access to discover VRChat via OSCQuery (Bonjour/mDNS) for mute synchronization and local OSC communication.</string>
+  <string>VRCS needs local network access to discover VRChat via OSCQuery (Bonjour/mDNS) for mute synchronization and local OSC communication, and to discover and connect to VRCS LAN inference servers on your local network.</string>
   <key>NSBonjourServices</key>
   <array>
     <string>_oscjson._tcp</string>

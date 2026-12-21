@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use crate::config::{AppConfig, SCHEMA_VERSION};
+use crate::config::{
+    ApiProfile, AppConfig, LanServerConfig, LanServerExportsConfig, SCHEMA_VERSION,
+};
 use crate::llm::local_models::{LocalLlamaOptions, LocalTranslationProtocolSetting};
 use crate::providers::ALL_ENDPOINTS;
 
@@ -20,6 +22,16 @@ fn read_configuration_doc() -> String {
             path.display()
         )
     })
+}
+
+fn core_readme_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md")
+}
+
+fn read_core_readme() -> String {
+    let path = core_readme_path();
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("Failed to read core README at {}: {error}", path.display()))
 }
 
 #[test]
@@ -203,5 +215,80 @@ fn configuration_doc_covers_all_provider_ids_and_display_names() {
         missing.is_empty(),
         "docs/CONFIGURATION.md is missing ALL_ENDPOINTS provider documentation for: {}",
         missing.join(", ")
+    );
+}
+
+#[test]
+fn core_readme_matches_current_schema_version() {
+    let readme = read_core_readme();
+    let expected_marker = format!("schema v1→v{SCHEMA_VERSION}");
+    assert!(
+        readme.contains(&expected_marker),
+        "core/README.md is out of date with core/src/config/schema.rs: expected to find `{expected_marker}` for SCHEMA_VERSION = {SCHEMA_VERSION}. Update core/README.md when bumping SCHEMA_VERSION."
+    );
+}
+
+#[test]
+fn configuration_doc_covers_lan_server_config_keys() {
+    let doc = read_configuration_doc();
+
+    let lan_server = serde_json::to_value(LanServerConfig::default())
+        .expect("LanServerConfig::default() must serialize to JSON");
+    let lan_server_object = lan_server
+        .as_object()
+        .expect("LanServerConfig must serialize as a JSON object");
+
+    let missing_lan_keys: Vec<&str> = lan_server_object
+        .keys()
+        .map(String::as_str)
+        .filter(|key| !doc.contains(&format!("`{key}`")))
+        .collect();
+
+    assert!(
+        missing_lan_keys.is_empty(),
+        "docs/CONFIGURATION.md is missing LanServerConfig field documentation for: {}",
+        missing_lan_keys.join(", ")
+    );
+
+    let exports = serde_json::to_value(LanServerExportsConfig::default())
+        .expect("LanServerExportsConfig::default() must serialize to JSON");
+    let exports_object = exports
+        .as_object()
+        .expect("LanServerExportsConfig must serialize as a JSON object");
+
+    let missing_export_keys: Vec<&str> = exports_object
+        .keys()
+        .map(String::as_str)
+        .filter(|key| !doc.contains(&format!("`{key}`")))
+        .collect();
+
+    assert!(
+        missing_export_keys.is_empty(),
+        "docs/CONFIGURATION.md is missing LanServerExportsConfig field documentation for: {}",
+        missing_export_keys.join(", ")
+    );
+}
+
+#[test]
+fn configuration_doc_covers_api_profile_tls_cert_sha256() {
+    let doc = read_configuration_doc();
+    let profile = ApiProfile {
+        tls_cert_sha256: Some("0".repeat(64)),
+        ..ApiProfile::default()
+    };
+    let serialized = serde_json::to_value(profile).expect("ApiProfile must serialize to JSON");
+    let object = serialized
+        .as_object()
+        .expect("ApiProfile must serialize as a JSON object");
+
+    let key = object
+        .keys()
+        .map(String::as_str)
+        .find(|key| *key == "tls_cert_sha256")
+        .expect("ApiProfile with tls_cert_sha256 = Some(...) must serialize `tls_cert_sha256`");
+
+    assert!(
+        doc.contains(&format!("`{key}`")),
+        "docs/CONFIGURATION.md is missing ApiProfile field documentation for `{key}`"
     );
 }

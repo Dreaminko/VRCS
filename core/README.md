@@ -36,7 +36,7 @@ schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升�
 
 | 能力 | 状态 |
 |---|---|
-| 配置读写、schema v1→v53 迁移 | 已实现（`src/config/`，完整配置与环境变量参考见 [CONFIGURATION.md](../docs/CONFIGURATION.md)） |
+| 配置读写、schema v1→v54 迁移 | 已实现（`src/config/`，完整配置与环境变量参考见 [CONFIGURATION.md](../docs/CONFIGURATION.md)） |
 | 字幕历史存储与裁剪（SQLite） | 已实现（`src/db/`） |
 | 词典查询、Yomitan 词典包导入/删除 | 已实现（`src/db/dictionary.rs`、`src/yomitan.rs`） |
 | AnkiConnect 状态探测与制卡 | 已实现（`src/anki/`） |
@@ -49,6 +49,7 @@ schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升�
 | 本地推理与自定义 GGUF | 已实现本地 PLaMo 翻译、自定义本地 GGUF 文本/视觉模型（`llama-server`，含 PLaMo 3 / TranslateGemma / Index-Translate / HY-MT 专用翻译协议）、内置免密钥 Index-Translate 翻译提供方及统一 GPU 发现与设备选择（`src/gpu.rs`、`src/llm/`、`src/translation/`、`src/providers/endpoints/index_translate.rs`） |
 | 本地 OCR 与视觉问答 | 已实现 PP-OCRv6（CPU / DirectML）、视觉模型 OCR 及多模态视觉问答 SSE 流式输出（`src/ocr/`、`src/vision/`） |
 | 内置 MCP 服务 | 已实现 Streamable HTTP/SSE 与 `--mcp-stdio` 传输，提供上下文、字幕、词典/翻译工具及受保护设置修改（`src/mcp/`、`src/server/mcp.rs`） |
+| 局域网推理服务 | 已实现 TLS 证书固定 HTTPS 局域网推理共享、mDNS 自动发现与 6 位 PIN 配对，提供 `/api/lan-server/*`、`/api/lan-client/*` 控制路由及 `lan_pairing_pin_updated`、`lan_active_requests_updated` WebSocket 事件（`src/lan_server/`、`src/server/lan.rs`） |
 | OSC Chatbox / UniText / Mute Sync | 已实现麦克风字幕与译文的本机 UDP 输出、限长、限速、静音发送门、UniText 道具输出（`src/unitext/`）、OSC 输入接管中继（`src/osc/inbound.rs`），以及通过 OSCQuery 发现并同步 VRChat 麦克风静音状态（`src/osc/`、`src/vrchat_mute_sync.rs`） |
 
 SQLite DDL 与 Python 版完全一致，可直接打开已有的 `vrcs.db`。配置文件格式、环境变量（`VRCS_CONFIG` / `VRCS_HOST` / `VRCS_PORT` / `VRCS_SESSION_TOKEN`）与 Python 版一致，另支持 `VRCS_LOG_DIR` 覆盖默认的日志目录。回环监听未设置 token 时会自动生成临时 token；监听非回环地址时必须显式设置非空的 `VRCS_SESSION_TOKEN`。Yomitan 压缩包上限为 128 MiB，并额外限制解压大小、压缩比、单文件大小和词条文本总量。
@@ -101,7 +102,7 @@ API 管理使用 `/api/profile`。旧路径 `/api/asr/profiles` 已移除，调�
 | GET | `/api/profile/{profile_id}/services/{service_id}/models` | 获取服务模型列表 |
 | PUT | `/api/asr/active` | 设置默认语音识别配置 |
 
-更新时，省略的字段保持原值，`region`、`workspace_id`、`base_url` 和 `preset_id` 可用 `null` 清空。更新请求可包含 `api_key`，配置与密钥在同一次操作中保存，失败时回滚。列表中的 `usages` 列出关联功能；翻译关联包含 `scope`、`index` 和 `target_language`，语言预设还包含 `preset_id` 和 `preset_name`。单个配置不可用时只标记该项，不影响其他配置加载。
+更新时，省略的字段保持原值，`region`、`workspace_id`、`base_url`、`tls_cert_sha256` 和 `preset_id` 可用 `null` 清空。更新请求可包含 `api_key`，配置与密钥在同一次操作中保存，失败时回滚。列表中的 `usages` 列出关联功能；翻译关联包含 `scope`、`index` 和 `target_language`，语言预设还包含 `preset_id` 和 `preset_name`。单个配置不可用时只标记该项，不影响其他配置加载。
 
 更新和删除支持 `?dry_run=true`，仅校验并返回 `side_effects`，不修改配置、凭据或运行管线。正式提交会重新计算影响。诊断请求断开时，上游请求随处理任务释放。
 
