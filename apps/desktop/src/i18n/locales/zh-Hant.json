@@ -3399,6 +3399,117 @@
         "toggleChatbox": "訊息, 傳送, 聊天框",
         "enterCompact": "懸浮, 精簡, 懸浮字幕"
       }
+    },
+    "vrPreview": {
+      "title": "VR 功能預覽",
+      "subtitle": "Rust GPU · 合成姿態",
+      "modeLive": "LIVE · 操作真實設定與服務",
+      "modeMock": "MOCK · 僅記憶體模擬",
+      "panelLabel": "面板",
+      "sceneLabel": "場景",
+      "advanceState": "推進狀態",
+      "surfaceAriaLabel": "Rust GPU VR 面板預覽，左鍵點擊，右鍵抓取字幕把手，滾輪捲動閱讀內容",
+      "hint": "左鍵 = Trigger；滾輪捲動對話 / OCR / 問答 / 音訊確認內容；右鍵抓取字幕或視覺問答把手，滾輪調整深度，放開後固定；Esc 取消。請先移入再按下。",
+      "connecting": "正在連線至預覽視窗…",
+      "headsetVerificationNote": "截圖、裝置綁定、真實追蹤與遊戲輸入共存需要頭戴裝置驗證。",
+      "errors": {
+        "failed": "無法連線或更新 VR 預覽，請重試。"
+      },
+      "panels": {
+        "wristMenu": "手腕選單",
+        "steamvrDashboard": "SteamVR Dashboard",
+        "wristDialogue": "手腕對話",
+        "headsetSubtitles": "面前字幕",
+        "ocrReader": "OCR 閱讀器",
+        "visionQa": "視覺問答",
+        "ocrSelection": "OCR 選區",
+        "spatialOcrResult": "空間 OCR 結果",
+        "ocrProgress": "OCR 進度",
+        "visionRecordingConfirm": "問答錄音 / 確認",
+        "dashboardThumbnail": "Dashboard 縮圖",
+        "keyFetchProgress": "Key 取得進度",
+        "visionDraftCapsule": "視覺問答草稿膠囊",
+        "layoutEditToolbar": "版面編輯工具列",
+        "playerAudioConfirm": "玩家音訊確認"
+      },
+      "scenes": {
+        "normal": "正常",
+        "empty": "空內容",
+        "long": "長文字",
+        "partial": "串流 / 部分結果",
+        "expired": "內容過期",
+        "busy": "處理中",
+        "unavailable": "無法使用",
+        "error": "錯誤",
+        "timeout": "逾時"
+      },
+      "display": {
+        "title": "顯示",
+        "background": "背景",
+        "backgroundChecker": "透明棋盤格",
+        "backgroundPlain": "純色背景",
+        "darkPanel": "深色面板",
+        "layoutEditMode": "版面編輯模式"
+      },
+      "wristMenu": {
+        "title": "手腕選單",
+        "opacity": "不透明度 {{percent}}%",
+        "editModeOpacityNote": "版面編輯模式下暫時以 100% 不透明度顯示。",
+        "showOpenXrSettings": "顯示 OpenXR 設定按鈕",
+        "menuButtonsCount": "選單按鈕 ({{count}} / {{max}})",
+        "liveSyncNote": "選單項目與不透明度由目前應用程式設定即時同步。",
+        "presets": {
+          "default": "預設 (8)",
+          "extended": "新增項目 (10)",
+          "compact": "精簡 (4)"
+        },
+        "items": {
+          "wrist": "手腕對話",
+          "headset": "面前字幕",
+          "osc": "OSC",
+          "ocr_gesture": "框選手勢",
+          "players": "擷取管理",
+          "network_capture": "網路擷取",
+          "capture": "轉錄",
+          "settings": "VR 設定",
+          "unitext": "UniText",
+          "osc_mute_sync": "靜音同步",
+          "translation": "自動翻譯",
+          "ocr": "VR OCR",
+          "vision": "視覺問答",
+          "layout_edit": "編輯版面"
+        }
+      },
+      "position": {
+        "cardTitle": "卡片位置",
+        "subtitleTitle": "字幕位置",
+        "returnToWrist": "回到手腕",
+        "moveToFront": "移到面前",
+        "stateDragging": "抓取中",
+        "stateSaving": "正在儲存錨定模式",
+        "stateWorldFollow": "固定在空間（跟隨視角）",
+        "stateWorld": "固定在空間",
+        "stateWrist": "固定在手腕",
+        "depth": "深度 {{meters}} m",
+        "pitch": "俯仰 {{degrees}}°",
+        "yaw": "偏航 {{degrees}}°",
+        "roll": "滾轉 {{degrees}}°",
+        "trackingValid": "控制器追蹤有效",
+        "simulateOriginChanged": "模擬追蹤原點變化",
+        "poseNote": "位置為合成 pose；LIVE 僅儲存錨定模式。"
+      },
+      "subtitleContent": {
+        "title": "字幕內容",
+        "source": "原文",
+        "translation": "譯文",
+        "inject": "注入字幕",
+        "defaultTranslation": "操作面板時仍可在遊戲中移動。"
+      },
+      "simulation": {
+        "title": "模擬執行",
+        "failSave": "模擬儲存失敗",
+        "reset": "重設模擬"
+      }
     }
   }
 }

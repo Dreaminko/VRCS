@@ -182,3 +182,39 @@ test("every locale provides standalone Windows and Linux network capture disclai
     assert.doesNotMatch(linuxText, /windows|pagefile|分页文件|分頁檔|ページファイル/i);
   }
 });
+
+test("every locale translates all vrPreview strings and preserves placeholders", async () => {
+  const i18n = createInstance();
+  await i18n.init({
+    resources: Object.fromEntries(localeNames.map((name) => [name, {
+      translation: loadLocale(name).translation as JsonObject,
+    }])),
+    lng: "en-US",
+    fallbackLng: "en-US",
+    interpolation: { escapeValue: false },
+  });
+
+  const englishVrPreview = leaves((loadLocale("en-US").translation as JsonObject).vrPreview, "vrPreview");
+  assert.ok(englishVrPreview.size > 0, "en-US must define vrPreview translations");
+
+  for (const locale of localeNames) {
+    await i18n.changeLanguage(locale);
+    const localized = leaves((loadLocale(locale).translation as JsonObject).vrPreview, "vrPreview");
+    assert.deepEqual(
+      [...localized.keys()].sort(),
+      [...englishVrPreview.keys()].sort(),
+      `${locale} vrPreview keys must match en-US`,
+    );
+    for (const [key, value] of localized.entries()) {
+      assert.ok(value.trim(), `${locale}:${key} must not be empty`);
+      assert.notEqual(i18n.t(key), key, `${locale}:${key} must resolve`);
+    }
+    assert.ok(localized.get("vrPreview.wristMenu.opacity")?.includes("{{percent}}"), `${locale} opacity placeholder`);
+    assert.ok(localized.get("vrPreview.wristMenu.menuButtonsCount")?.includes("{{count}}"), `${locale} count placeholder`);
+    assert.ok(localized.get("vrPreview.wristMenu.menuButtonsCount")?.includes("{{max}}"), `${locale} max placeholder`);
+    assert.ok(localized.get("vrPreview.position.depth")?.includes("{{meters}}"), `${locale} depth placeholder`);
+    for (const axis of ["pitch", "yaw", "roll"]) {
+      assert.ok(localized.get(`vrPreview.position.${axis}`)?.includes("{{degrees}}"), `${locale} ${axis} placeholder`);
+    }
+  }
+});

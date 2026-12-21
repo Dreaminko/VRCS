@@ -22,32 +22,43 @@ export function OcrWindow() {
       .catch(() => undefined);
   }, [title]);
   const [status, setStatus] = useState<DesktopOcrStatus | null>(null);
+  const [statusError, setStatusError] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [scanning, setScanning] = useState(false);
   const scanningRef = useRef(false);
+  const retry = useCallback(() => {
+    setStatusError(false);
+    setError("");
+    setReloadCount((count) => count + 1);
+  }, []);
   const close = useCallback(() => {
     void closeDesktopOcr().catch(() => setError(t("ocrWindow.errors.failed")));
   }, [t]);
   useEffect(() => {
     let disposed = false;
     let unlisten: () => void = () => undefined;
-    const load = async () => {
-      const stop = await listenDesktopOcrStatus((next) => {
-        if (!disposed) {
-          setStatus((current) => applyDesktopOcrStatus(current, next));
+    const receive = (next: DesktopOcrStatus, resetCopied: boolean) => {
+      if (!disposed) {
+        setStatus((current) => applyDesktopOcrStatus(current, next));
+        setStatusError(false);
+        if (resetCopied) {
           setCopied(false);
           setError("");
         }
-      });
+      }
+    };
+    const load = async () => {
+      const stop = await listenDesktopOcrStatus((next) => receive(next, true));
       if (disposed) { stop(); return; }
       unlisten = stop;
       const next = await getDesktopOcrStatus();
-      if (!disposed) setStatus((current) => applyDesktopOcrStatus(current, next));
+      receive(next, false);
     };
-    void load().catch(() => { if (!disposed) setError(t("ocrWindow.errors.failed")); });
+    void load().catch(() => { if (!disposed) setStatusError(true); });
     return () => { disposed = true; unlisten(); };
-  }, [t]);
+  }, [reloadCount]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
     window.addEventListener("keydown", onKey);
@@ -73,6 +84,17 @@ export function OcrWindow() {
     catch { setError(t("ocrWindow.copyFailed")); }
   };
   const nativeError = status?.error ?? status?.shortcut_error;
+  const nativeErrorMessage = nativeError
+    ? t(
+        nativeError.startsWith("platform.")
+          ? nativeError
+          : nativeError.startsWith("capture.")
+            ? `errors.${nativeError}`
+            : `ocrWindow.errors.${nativeError.replace("desktop_ocr.", "")}`,
+        { defaultValue: t("ocrWindow.errors.failed") },
+      )
+    : "";
+  const errorMessage = error || nativeErrorMessage || (statusError ? t("ocrWindow.errors.failed") : "");
   const state = status?.state ?? "idle";
   const stateLabel = status ? t(`ocrWindow.states.${state}`) : t("common.loading");
   return <main className="ocr-window">
@@ -82,13 +104,18 @@ export function OcrWindow() {
         <button className="window-close" type="button" aria-label={t("ocrWindow.close")} data-tooltip={t("ocrWindow.close")} onClick={close}><X size={15} strokeWidth={1.8} /></button>
       </div>
     </header>
-    <div className="ocr-window-content" aria-busy={!status || rescanning}>
-      {(error || nativeError) && <p className="error-banner ocr-window-error" role="alert">
-        <TriangleAlert size={15} aria-hidden="true" />
-        <span>{error || t(nativeError?.startsWith("platform.") ? nativeError : nativeError?.startsWith("capture.") ? `errors.${nativeError}` : `ocrWindow.errors.${nativeError?.replace("desktop_ocr.", "")}`, { defaultValue: t("ocrWindow.errors.failed") })}</span>
-      </p>}
+    <div className="ocr-window-content" aria-busy={(!status && !statusError) || rescanning}>
+      {errorMessage && <div className="error-banner ocr-window-error" role="alert">
+        <div className="error-banner-body">
+          <span className="error-banner-icon" aria-hidden="true"><TriangleAlert size={15} /></span>
+          <span className="error-banner-message">{errorMessage}</span>
+        </div>
+        {statusError && <div className="error-banner-actions">
+          <button className="error-banner-action" type="button" onClick={retry}>{t("common.retry")}</button>
+        </div>}
+      </div>}
       {status?.timed_out && <p className="ocr-window-notice" role="status"><TriangleAlert size={15} aria-hidden="true" />{t("ocrWindow.timedOut")}</p>}
-      {!status?.blocks.length && !error && !nativeError && !status?.timed_out && <div className="empty-state ocr-window-empty">
+      {!status?.blocks.length && !errorMessage && !status?.timed_out && <div className="empty-state ocr-window-empty">
         <p role="status" aria-live="polite">
           {(!status || processing) && <LoaderCircle className="spinning" size={16} aria-hidden="true" />}
           <span>{state === "disabled" ? t("ocrWindow.errors.disabled") : stateLabel}</span>
