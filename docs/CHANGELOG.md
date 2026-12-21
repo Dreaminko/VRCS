@@ -8,6 +8,53 @@
 
 # Changelog
 
+## [0.5.9] - 2026-12-21
+
+#### Features & Improvements
+
+- **Dedicated local GGUF translation protocols & Index-Translate**: Added automatic protocol detection and native prompt adapters for dedicated local GGUF translation models (`PLaMo 3 / PFML3`, `TranslateGemma`, `Index-Translate`, and `HY-MT / Hunyuan-MT`), skipping generic chat system prompts and adding protocol selection and detection notices in custom local model settings.
+- **Learning item retranslation & multi-translation source rows**: Added a dedicated retranslation endpoint (`POST /api/learning/items/{id}/translate`) with an in-detail retranslate action for learning items, and updated the Learning Source Browser to render all active streaming and completed target-language translations per subtitle row.
+- **Smooth live return-to-bottom scrolling**: Added animated return-to-bottom scrolling in the live conversation view with viewport-capped jump planning, tuned cubic-bezier easing and duration, and virtualized layout guards.
+- **Core runtime & transport-neutral architecture**: Extracted shared runtime state and transport-neutral `app_ops` from the HTTP server layer with automated module-boundary tests.
+
+#### Bug Fixes & Reliability
+
+- **Translation routing & forced subtitle retranslation**: Reset active override language sessions back to global settings (with rollback restoration) when translation routing mode or target languages change, and forced manual subtitle retranslation to run without skipping based on stored source language.
+- **Subtitle history reconciliation & cache sync**: Reconciled fetched subtitle history pages against server truth so stale local translations cannot overwrite server updates, and propagated subtitle translation updates across all cached conversation pages.
+- **NTFS MFT scanning & cross-platform fixes**: Hardened Windows NTFS MFT fixup validation (512-byte USA stride), cluster size decoding, and extension record handling for player audio scanning, and fixed a non-Linux build qualification issue in `profile_delete`.
+
+---
+
+#### 新功能与体验优化
+
+- **本地 GGUF 专用翻译协议与 Index-Translate 支持**：为专用本地 GGUF 翻译模型新增自动协议识别与原生提示词适配（支持 `PLaMo 3 / PFML3`、`TranslateGemma`、`Index-Translate`、`HY-MT / Hunyuan-MT`），自动跳过通用对话系统提示词，并在自定义本地模型设置中提供协议选择与识别提示。
+- **学习条目重译与来源列表多语种译文展示**：新增学习条目重译接口（`POST /api/learning/items/{id}/translate`）及详情页重译操作；同时更新学习来源浏览器，在每条字幕行中同时展示所有正在流式生成与已完成的目标语言译文。
+- **实时字幕平滑回到底部滚动**：为实时会话视图的「回到底部」操作加入平滑滚动动画，结合视口上限跳转规划、调优后的贝塞尔缓动与时长以及虚拟滚动布局保护。
+- **核心运行时与传输无关架构重构**：从 HTTP 服务层抽离共享运行时状态与传输无关的 `app_ops` 操作层，并补充模块边界自动化测试。
+
+#### 问题修复与稳定性
+
+- **翻译路由变更重置语言会话与强制重译**：当翻译路由模式或目标语言发生变更时自动将活跃的临时语言会话重置为全局配置（并在失败回滚时恢复原会话），同时使手动字幕重译跳过源语言过滤以强制重新翻译。
+- **字幕历史服务端对账与缓存页同步**：以服务端返回结果对账合并拉取的字幕历史分页，避免陈旧的本地缓存译文覆盖最新结果，并将字幕译文更新同步到所有已缓存会话页。
+- **NTFS MFT 扫描加固与跨平台构建修复**：加固 Windows 玩家音频扫描中的 NTFS MFT fixup 校验（512 字节 USA 步长）、簇大小解码与扩展记录处理，并修复非 Linux 平台下 `profile_delete` 的路径限定编译问题。
+
+---
+
+#### 新機能と改善
+
+- **専用ローカル GGUF 翻訳プロトコルと Index-Translate 対応**: 翻訳専用ローカル GGUF モデル（`PLaMo 3 / PFML3`、`TranslateGemma`、`Index-Translate`、`HY-MT / Hunyuan-MT`）の自動検出とネイティブプロンプトアダプターを追加し、汎用チャットのシステムプロンプトをスキップする仕組みとカスタムローカルモデル設定でのプロトコル選択・検出通知を実装しました。
+- **学習アイテムの再翻訳とソース一覧の複数訳文表示**: 学習アイテム専用の再翻訳エンドポイント（`POST /api/learning/items/{id}/translate`）と詳細画面からの再翻訳操作を追加し、学習ソースブラウザーで各字幕行のストリーミング中および完了済みの複数ターゲット言語訳文をすべて表示するようにしました。
+- **ライブ字幕の滑らかな最下部復帰スクロール**: ライブ会話ビューの最下部へ戻る操作にアニメーションを導入し、ビューポート上限に基づくジャンプ計画、調整済みの三次ベジェイージング・再生時間、および仮想化レイアウトガードを追加しました。
+- **コアランタイムとトランスポート非依存アーキテクチャ整理**: HTTP サーバー層から共有ランタイム状態とトランスポート非依存の `app_ops` を抽出し、モジュール境界を検証する自動テストを追加しました。
+
+#### 不具合修正と安定性
+
+- **翻訳ルーティング変更時の言語セッションリセットと強制再翻訳**: 翻訳ルーティングモードまたはターゲット言語の変更時にアクティブな上書き言語セッションをグローバル設定へリセット（ロールバック時は復元）するようにし、手動字幕再翻訳で保存済みソース言語によるスキップを行わず強制再翻訳するように修正しました。
+- **字幕履歴のサーバー基準リコンサイルとキャッシュ同期**: 取得した字幕履歴ページをサーバー側の最新データ基準で統合し、古いローカル訳文による上書きを防ぐとともに、字幕の訳文更新をキャッシュ済みの全会話ページへ反映するようにしました。
+- **NTFS MFT スキャン堅牢化とクロスプラットフォーム修正**: Windows プレイヤー音声スキャンにおける NTFS MFT の fixup 検証（512 バイト USA ストライド）、クラスタサイズデコード、拡張レコード処理を堅牢化し、非 Linux 環境での `profile_delete` におけるパス修飾のビルド不具合を修正しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.5.8...0.5.9](https://github.com/Dreaminko/VRCS/compare/0.5.8...0.5.9)
+
 ## [0.5.8] - 2026-12-21
 
 #### Features & Improvements
