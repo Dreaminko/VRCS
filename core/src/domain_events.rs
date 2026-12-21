@@ -287,6 +287,17 @@ impl DomainEventHub {
         });
     }
 
+    pub fn lan_active_requests_updated(&self, active_requests: usize) {
+        self.publish_ui(|| {
+            DomainEvent::new(
+                "lan_server.active_requests_updated",
+                "lan_server",
+                "lan_server",
+                json!({ "active_requests": active_requests }),
+            )
+        });
+    }
+
     fn publish_external(&self, build: impl FnOnce() -> DomainEvent) {
         if self.sender.receiver_count() > 0 {
             let _ = self.sender.send(build());

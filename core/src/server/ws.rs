@@ -409,6 +409,10 @@ fn recognition_payload(event: DomainEvent) -> Option<Value> {
             "status": event.payload.get("status")?,
             "reason": event.payload.get("reason")?,
         })),
+        "lan_server.active_requests_updated" => Some(json!({
+            "type": "lan_active_requests_updated",
+            "active_requests": event.payload.get("active_requests")?,
+        })),
         _ => None,
     }
 }
@@ -568,6 +572,21 @@ mod tests {
         assert_eq!(payload["type"], "lan_pairing_pin_updated");
         assert_eq!(payload["status"], status);
         assert_eq!(payload["reason"], "requested");
+        assert!(external_rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn lan_active_requests_events_are_ui_only_and_mapped_for_websocket() {
+        let events = DomainEventHub::new();
+        let mut ui_rx = events.subscribe_ui();
+        let mut external_rx = events.subscribe();
+
+        events.lan_active_requests_updated(3);
+
+        let ui_event = ui_rx.recv().await.unwrap();
+        let payload = recognition_payload(ui_event).unwrap();
+        assert_eq!(payload["type"], "lan_active_requests_updated");
+        assert_eq!(payload["active_requests"], 3);
         assert!(external_rx.try_recv().is_err());
     }
 }

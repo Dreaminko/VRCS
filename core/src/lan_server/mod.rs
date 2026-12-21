@@ -238,6 +238,7 @@ pub struct LanInferenceServer {
     pub cert_fingerprint: String,
     pub mdns_active: bool,
     pub active_requests: Arc<AtomicUsize>,
+    active_requests_tracker: ActiveRequestTracker,
     pairing_pin: Arc<std::sync::Mutex<Option<ActivePairingPin>>>,
     domain_events: DomainEventHub,
     config: LanServerConfig,
@@ -306,6 +307,7 @@ impl LanInferenceServer {
 
     pub(crate) async fn stop(mut self) {
         let _ = self.stop.send(true);
+        self.active_requests_tracker.stop();
         if self.pairing_pin.lock().expect("pairing pin lock").take().is_some() {
             emit_pairing_pin_event(
                 &self.domain_events,
@@ -336,23 +338,56 @@ pub(crate) struct LanServerDeps {
 struct LanHandlerState {
     deps: LanServerDeps,
     token: String,
-    active_requests: Arc<AtomicUsize>,
+    active_requests: ActiveRequestTracker,
     pairing_pin: Arc<std::sync::Mutex<Option<ActivePairingPin>>>,
     pair_request_timestamps: Arc<std::sync::Mutex<VecDeque<std::time::Instant>>>,
 }
 
-struct ActiveRequestGuard(Arc<AtomicUsize>);
+#[derive(Clone)]
+struct ActiveRequestTracker {
+    count: Arc<AtomicUsize>,
+    stopped: Arc<std::sync::Mutex<bool>>,
+    events: DomainEventHub,
+}
 
-impl ActiveRequestGuard {
-    fn enter(counter: &Arc<AtomicUsize>) -> Self {
-        counter.fetch_add(1, Ordering::AcqRel);
-        Self(Arc::clone(counter))
+impl ActiveRequestTracker {
+    fn new(events: DomainEventHub) -> Self {
+        Self {
+            count: Arc::new(AtomicUsize::new(0)),
+            stopped: Arc::new(std::sync::Mutex::new(false)),
+            events,
+        }
+    }
+
+    fn enter(&self) -> ActiveRequestGuard {
+        let stopped = self.stopped.lock().unwrap_or_else(|e| e.into_inner());
+        let active = self.count.fetch_add(1, Ordering::AcqRel) + 1;
+        if !*stopped {
+            self.events.lan_active_requests_updated(active);
+        }
+        ActiveRequestGuard(self.clone())
+    }
+
+    fn stop(&self) {
+        let mut stopped = self.stopped.lock().unwrap_or_else(|e| e.into_inner());
+        if !*stopped {
+            *stopped = true;
+            if self.count.load(Ordering::Acquire) > 0 {
+                self.events.lan_active_requests_updated(0);
+            }
+        }
     }
 }
 
+struct ActiveRequestGuard(ActiveRequestTracker);
+
 impl Drop for ActiveRequestGuard {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        let stopped = self.0.stopped.lock().unwrap_or_else(|e| e.into_inner());
+        let active = self.0.count.fetch_sub(1, Ordering::AcqRel).saturating_sub(1);
+        if !*stopped {
+            self.0.events.lan_active_requests_updated(active);
+        }
     }
 }
 
@@ -509,13 +544,14 @@ pub(crate) async fn start(
         .local_addr()
         .map_err(|e| format!("Failed to read LAN server listen address: {e}"))?;
 
-    let active_requests = Arc::new(AtomicUsize::new(0));
+    let active_requests_tracker = ActiveRequestTracker::new(deps.domain_events.clone());
+    let active_requests = Arc::clone(&active_requests_tracker.count);
     let pairing_pin = Arc::new(std::sync::Mutex::new(None));
     let domain_events = deps.domain_events.clone();
     let state = LanHandlerState {
         deps: deps.clone(),
         token: token.clone(),
-        active_requests: Arc::clone(&active_requests),
+        active_requests: active_requests_tracker.clone(),
         pairing_pin: Arc::clone(&pairing_pin),
         pair_request_timestamps: Arc::new(std::sync::Mutex::new(VecDeque::new())),
     };
@@ -573,6 +609,7 @@ pub(crate) async fn start(
         cert_fingerprint: identity.fingerprint_hex,
         mdns_active,
         active_requests,
+        active_requests_tracker,
         pairing_pin,
         domain_events,
         config: config.clone(),
@@ -1094,7 +1131,6 @@ async fn asr_handler(
     Query(query): Query<AsrQuery>,
     body: Bytes,
 ) -> Response {
-    let _guard = ActiveRequestGuard::enter(&state.active_requests);
     let mut asr_cfg = state.deps.config.read().expect("config lock").asr.clone();
     let exports = state
         .deps
@@ -1123,6 +1159,7 @@ async fn asr_handler(
             );
         }
     };
+    let _guard = state.active_requests.enter();
     asr_cfg.backend = crate::config::QWEN_MANAGED_BACKEND.into();
     let _lease = state.deps.qwen_runtime.acquire_lease();
     let connection = match asr::prepare_managed_qwen(
@@ -1208,6 +1245,7 @@ async fn plamo_handler(
             );
         }
     };
+    let guard = state.active_requests.enter();
     if let Err(err) = state.deps.plamo_runtime.ensure_started(&model_path).await {
         return json_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -1220,13 +1258,12 @@ async fn plamo_handler(
     let context: Vec<TranslationContextEntry> = req.context.into_iter().map(Into::into).collect();
     let glossary: Vec<ResolvedGlossaryRule> = req.glossary.into_iter().map(Into::into).collect();
     let room_context: Option<RoomTranslationContext> = req.room_context.map(Into::into);
-    let active_counter = Arc::clone(&state.active_requests);
     let plamo_runtime = Arc::clone(&state.deps.plamo_runtime);
 
     if req.stream {
         let (tx, rx) = mpsc::channel::<Value>(32);
         tokio::spawn(async move {
-            let _guard = ActiveRequestGuard::enter(&active_counter);
+            let _guard = guard;
             let progress_tx = tx.clone();
             let on_progress = move |text: &str| {
                 let _ = progress_tx.try_send(json!({ "text": text, "done": false }));
@@ -1256,7 +1293,7 @@ async fn plamo_handler(
         });
         sse_response(rx)
     } else {
-        let _guard = ActiveRequestGuard::enter(&active_counter);
+        let _guard = guard;
         match plamo_runtime
             .translate(
                 crate::translation::plamo::CompletionRequest {
@@ -1324,12 +1361,12 @@ async fn llm_handler(
         crate::http_client(),
         Arc::clone(&state.deps.local_llama_runtime),
     );
-    let active_counter = Arc::clone(&state.active_requests);
+    let guard = state.active_requests.enter();
 
     if req.stream {
         let (tx, rx) = mpsc::channel::<Value>(32);
         tokio::spawn(async move {
-            let _guard = ActiveRequestGuard::enter(&active_counter);
+            let _guard = guard;
             let progress_tx = tx.clone();
             let on_progress = move |text: &str| {
                 let _ = progress_tx.try_send(json!({ "text": text, "done": false }));
@@ -1377,7 +1414,7 @@ async fn llm_handler(
         });
         sse_response(rx)
     } else {
-        let _guard = ActiveRequestGuard::enter(&active_counter);
+        let _guard = guard;
         let llm_req = LlmRequest {
             model: &req.model,
             instructions: &req.instructions,
@@ -1799,5 +1836,52 @@ mod tests {
             selected,
             vec!["192.168.1.208", "10.0.0.2", "172.24.0.1", "100.64.0.5"]
         );
+    }
+
+    #[test]
+    fn active_request_tracker_emits_ordered_ui_only_events() {
+        let events = DomainEventHub::new();
+        let mut ui_rx = events.subscribe_ui();
+        let mut external_rx = events.subscribe();
+        let tracker = ActiveRequestTracker::new(events);
+
+        let guard1 = tracker.enter();
+        assert_eq!(tracker.count.load(Ordering::Acquire), 1);
+        let guard2 = tracker.enter();
+        assert_eq!(tracker.count.load(Ordering::Acquire), 2);
+        drop(guard2);
+        assert_eq!(tracker.count.load(Ordering::Acquire), 1);
+        drop(guard1);
+        assert_eq!(tracker.count.load(Ordering::Acquire), 0);
+
+        let mut received = Vec::new();
+        while let Ok(event) = ui_rx.try_recv() {
+            assert_eq!(event.event_type, "lan_server.active_requests_updated");
+            received.push(event.payload["active_requests"].as_u64().unwrap());
+        }
+        assert_eq!(received, vec![1, 2, 1, 0]);
+        assert!(external_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn active_request_tracker_stop_emits_zero_and_suppresses_late_drops() {
+        let events = DomainEventHub::new();
+        let mut ui_rx = events.subscribe_ui();
+        let tracker = ActiveRequestTracker::new(events);
+
+        let guard = tracker.enter();
+        assert_eq!(ui_rx.try_recv().unwrap().payload["active_requests"], 1);
+
+        tracker.stop();
+        assert_eq!(ui_rx.try_recv().unwrap().payload["active_requests"], 0);
+
+        // Calling stop again does not emit duplicate 0 events.
+        tracker.stop();
+        assert!(ui_rx.try_recv().is_err());
+
+        // Dropping a lingering guard updates the counter but suppresses stale UI events.
+        drop(guard);
+        assert_eq!(tracker.count.load(Ordering::Acquire), 0);
+        assert!(ui_rx.try_recv().is_err());
     }
 }
