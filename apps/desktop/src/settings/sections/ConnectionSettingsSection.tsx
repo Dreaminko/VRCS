@@ -243,9 +243,7 @@ export function ConnectionSettingsSection({
               </div>
               <code>{runtime?.target || `127.0.0.1:${draft.osc.port}`}</code>
             </div>
-          </SettingsDisclosure>
 
-          <SettingsDisclosure open={draft.osc.enabled}>
             <div className="osc-panel enabled">
               <div className="settings-toggle-list settings-feature-toggle">
                 <div className="osc-strategy-setting">

@@ -130,6 +130,8 @@ export function UniTextSettingsCard({
     || activeSummary
     || t("settings.unitext.statusHint");
 
+  const showRuntimeStatus = config.enabled || !portError;
+
   return (
     <section className="connections-settings-group osc-section" aria-labelledby="connections-unitext-title">
       <div className="section-heading connections-feature-heading">
@@ -192,18 +194,18 @@ export function UniTextSettingsCard({
 
       {!config.enabled && portError && <small className="error">{portError}</small>}
 
-      <SettingsDisclosure open={config.enabled}>
-        <div className={`osc-connection ${statusClass}`} aria-live="polite">
-          <span className="osc-connection-dot" aria-hidden="true" />
-          <div>
-            <strong>{t(`settings.unitext.status.${statusKey}`)}</strong>
-            <p>{statusDetail}</p>
-          </div>
-          <code>{runtime?.target || `127.0.0.1:${config.port}`}</code>
-        </div>
-      </SettingsDisclosure>
-
       <SettingsDisclosure open={config.enabled || Boolean(portError)}>
+        {showRuntimeStatus && (
+          <div className={`osc-connection ${statusClass}`} aria-live="polite">
+            <span className="osc-connection-dot" aria-hidden="true" />
+            <div>
+              <strong>{t(`settings.unitext.status.${statusKey}`)}</strong>
+              <p>{statusDetail}</p>
+            </div>
+            <code>{runtime?.target || `127.0.0.1:${config.port}`}</code>
+          </div>
+        )}
+
         <div className="osc-panel enabled">
           <div className="settings-toggle-list settings-feature-toggle">
             <div className="osc-strategy-setting">

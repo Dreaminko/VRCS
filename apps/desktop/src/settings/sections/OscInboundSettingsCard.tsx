@@ -96,6 +96,8 @@ export function OscInboundSettingsCard({
         ? t("settings.oscInbound.statusHint", { port: oscPort })
         : null);
 
+  const showRuntimeStatus = inbound.enabled || !portError;
+
   return (
     <section className="connections-settings-group osc-section" aria-labelledby="connections-osc-inbound-title">
       <div className="section-heading connections-feature-heading">
@@ -126,18 +128,18 @@ export function OscInboundSettingsCard({
 
       {!inbound.enabled && portError && <small className="error">{portError}</small>}
 
-      <SettingsDisclosure open={inbound.enabled}>
-        <div className={`osc-connection ${state}`} aria-live="polite">
-          <span className="osc-connection-dot" aria-hidden="true" />
-          <div>
-            <strong>{t(`settings.oscInbound.status.${statusKey}`)}</strong>
-            {statusDetail && <p>{statusDetail}</p>}
-          </div>
-          <code>{liveRuntime?.listen_address || `127.0.0.1:${inbound.port}`}</code>
-        </div>
-      </SettingsDisclosure>
-
       <SettingsDisclosure open={inbound.enabled || Boolean(portError)}>
+        {showRuntimeStatus && (
+          <div className={`osc-connection ${state}`} aria-live="polite">
+            <span className="osc-connection-dot" aria-hidden="true" />
+            <div>
+              <strong>{t(`settings.oscInbound.status.${statusKey}`)}</strong>
+              {statusDetail && <p>{statusDetail}</p>}
+            </div>
+            <code>{liveRuntime?.listen_address || `127.0.0.1:${inbound.port}`}</code>
+          </div>
+        )}
+
         <div className="osc-panel enabled">
           <div className="settings-toggle-list settings-feature-toggle">
             <PreferenceToggle

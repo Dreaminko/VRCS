@@ -252,7 +252,11 @@ export function McpSettingsCard({
     }
   };
 
-  const runtimeState = runtimeStatusError ? "failed" : runtimeStatus?.state ?? "checking";
+  const runtimeState = runtimeStatusError
+    ? "failed"
+    : effective.enabled && runtimeStatus?.state === "disabled"
+      ? "checking"
+      : runtimeStatus?.state ?? "checking";
   const connectionState = runtimeState === "running"
     ? "ready"
     : runtimeState === "failed"
@@ -296,6 +300,8 @@ export function McpSettingsCard({
 
   const writeRiskEnabled = effective.permissions.allow_chatbox_send || effective.permissions.allow_settings_write;
 
+  const showRuntimeStatus = effective.enabled || !tokenMessageError;
+
   return (
     <section className="connections-settings-group external-api-settings mcp-settings" aria-labelledby="connections-mcp-title">
       <div className="section-heading connections-feature-heading">
@@ -311,17 +317,17 @@ export function McpSettingsCard({
           onChange={(enabled) => void handleEnabledChange(enabled)}
         />
       </div>
-      <SettingsDisclosure open={effective.enabled}>
-        <div className={`osc-connection ${connectionState}`} role="status" aria-live="polite">
-          <span className="osc-connection-dot" aria-hidden="true" />
-          <div>
-            <strong>{runtimeTitle}</strong>
-            {runtimeDetail && <p>{runtimeDetail}</p>}
-          </div>
-          <code>{runtimeAddress}</code>
-        </div>
-      </SettingsDisclosure>
       <SettingsDisclosure open={effective.enabled || tokenMessageError}>
+        {showRuntimeStatus && (
+          <div className={`osc-connection ${connectionState}`} role="status" aria-live="polite">
+            <span className="osc-connection-dot" aria-hidden="true" />
+            <div>
+              <strong>{runtimeTitle}</strong>
+              {runtimeDetail && <p>{runtimeDetail}</p>}
+            </div>
+            <code>{runtimeAddress}</code>
+          </div>
+        )}
         <div className="external-api-panel">
           <div className="external-api-address-row">
             <div className="external-api-address-grid">

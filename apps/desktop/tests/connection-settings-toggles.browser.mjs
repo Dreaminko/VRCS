@@ -22,6 +22,7 @@ test(`connection heading switches hide dependent controls and retain configurati
       resolveDir: join(testDirectory, ".."), loader: "tsx", contents: `
         import React, { useState } from 'react';
         import { createRoot } from 'react-dom/client';
+        import { flushSync } from 'react-dom';
         import i18next from 'i18next';
         import { initReactI18next } from 'react-i18next';
         import './src/styles.css';
@@ -103,7 +104,29 @@ test(`connection heading switches hide dependent controls and retain configurati
             };
             collapsed();
             for (let cycle = 0; cycle < 2; cycle++) {
-              master.click();
+              check(getComputedStyle(section).display === 'flex', item.key + ': container starts as flex');
+              flushSync(() => master.click());
+              const disclosures = [...section.querySelectorAll(':scope > .settings-disclosure')];
+              check(disclosures.length === 1, item.key + ': uses a single disclosure wrapper for indicator and panel');
+              check(getComputedStyle(section).display === 'flex', item.key + ': container stays flex after opening');
+              const indicator = disclosures[0].querySelector('.osc-connection, .anki-connection, .external-api-runtime-status');
+              check(indicator, item.key + ': status indicator is inside the single disclosure');
+              const openAnimation = disclosures[0].getAnimations()[0];
+              if (cycle === 0 && openAnimation) {
+                const duration = Number(openAnimation.effect.getTiming().duration);
+                openAnimation.pause();
+                const sampledHeights = [];
+                for (const frac of [0, 0.05, 0.1, 0.5, 1]) {
+                  openAnimation.currentTime = duration * frac;
+                  sampledHeights.push(indicator.getBoundingClientRect().height);
+                }
+                const expandedIndicatorHeight = sampledHeights[sampledHeights.length - 1];
+                for (let i = 0; i < sampledHeights.length - 1; i++) {
+                  check(Math.abs(sampledHeights[i] - expandedIndicatorHeight) <= 1,
+                    item.key + ': indicator keeps natural height during open animation (' + sampledHeights[i] + ' vs ' + expandedIndicatorHeight + ')');
+                }
+                openAnimation.play();
+              }
               await wait(() => section.querySelector('input'));
               check(master.getAttribute('aria-checked') === 'true', item.key + ': master is enabled');
               checkHeading();

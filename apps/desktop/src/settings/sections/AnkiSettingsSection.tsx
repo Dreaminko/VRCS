@@ -90,9 +90,7 @@ export function AnkiSettingsSection({
             {ankiStatus?.version ? `API v${ankiStatus.version}` : `127.0.0.1:${draft.anki.port}`}
           </code>
         </div>
-      </SettingsDisclosure>
 
-      <SettingsDisclosure open={draft.anki.enabled}>
         <div className="anki-panel enabled">
           <div className="anki-endpoint-row">
             <div className="anki-endpoint-field">

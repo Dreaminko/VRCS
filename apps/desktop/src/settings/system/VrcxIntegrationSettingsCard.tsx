@@ -225,7 +225,11 @@ export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
     }
   };
 
-  const runtimeState = runtimeStatusError ? "load_failed" : runtimeStatus?.state ?? "checking";
+  const runtimeState = runtimeStatusError
+    ? "load_failed"
+    : config.enabled && runtimeStatus?.state === "disabled"
+      ? "checking"
+      : runtimeStatus?.state ?? "checking";
   const runtimeClass = runtimeState === "connected"
     ? "running"
     : testFailed || runtimeState === "error" || runtimeState === "load_failed"
@@ -303,9 +307,7 @@ export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
             {runtimeDetail && <small>{runtimeDetail}</small>}
           </span>
         </div>
-      </SettingsDisclosure>
 
-      <SettingsDisclosure open={config.enabled}>
         <div className="external-api-panel">
           <div className="external-api-address-row">
             <div className="external-api-address-grid vrcx-port-grid">

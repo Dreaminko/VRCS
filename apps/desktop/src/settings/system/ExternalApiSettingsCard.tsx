@@ -144,7 +144,11 @@ export function ExternalApiSettingsCard({ config, saveState, onChange }: {
     }
   };
 
-  const runtimeState = runtimeStatusError ? "failed" : runtimeStatus?.state ?? "checking";
+  const runtimeState = runtimeStatusError
+    ? "failed"
+    : config.enabled && runtimeStatus?.state === "disabled"
+      ? "checking"
+      : runtimeStatus?.state ?? "checking";
   const runtimeMessage = runtimeStatusError
     ? t("settings.system.externalApi.statusLoadFailed")
     : t(`settings.system.externalApi.runtime.${runtimeState}`, {
@@ -185,8 +189,6 @@ export function ExternalApiSettingsCard({ config, saveState, onChange }: {
           <span className="external-api-status-dot" aria-hidden="true" />
           <span>{runtimeMessage}</span>
         </p>
-      </SettingsDisclosure>
-      <SettingsDisclosure open={config.enabled}>
         <div className="external-api-panel">
           <div className="external-api-address-row">
             <div className="external-api-address-grid">
