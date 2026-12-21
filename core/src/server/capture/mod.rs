@@ -1,24 +1,16 @@
-mod lifecycle;
-mod plan;
-
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
 
+use crate::app_ops::capture::{self as ops, CaptureError, CaptureErrorKind, CaptureStartOutcome};
 use crate::audio;
 use crate::config::AppConfig;
 use crate::error::AppError;
-use crate::player_audio::{AudioEvent, session::NetworkConsumers};
 
 use super::{ApiResult, CaptureContext, api_domain_error, api_error};
 
-pub(crate) use lifecycle::{
-    CaptureError, CaptureErrorKind, CaptureStartOutcome, resume_microphone, start_capture,
-    stop_capture, stop_pipelines,
-};
-pub(crate) use plan::{CaptureReloadPlan, has_audio_sources, uses_asr_profile};
+pub(crate) use ops::{CaptureReloadPlan, stop_pipelines, uses_asr_profile};
 
 fn capture_api_error(error: CaptureError) -> (StatusCode, Json<Value>) {
     let status = match error.kind {
@@ -31,30 +23,19 @@ fn capture_api_error(error: CaptureError) -> (StatusCode, Json<Value>) {
 }
 
 pub(crate) fn platform_error(code: &'static str) -> (StatusCode, Json<Value>) {
-    capture_api_error(lifecycle::platform_capture_error(code))
+    capture_api_error(ops::platform_capture_error(code))
 }
 
 #[cfg(test)]
 fn validate_platform_capture(config: &AppConfig) -> ApiResult<()> {
-    lifecycle::validate_platform_capture_domain(config).map_err(capture_api_error)
+    ops::lifecycle::validate_platform_capture_domain(config).map_err(capture_api_error)
 }
 
 pub(crate) async fn validate_capture_config(
     state: &CaptureContext,
     config: &AppConfig,
 ) -> ApiResult<()> {
-    lifecycle::validate_capture_config_domain(state, config)
-        .await
-        .map_err(capture_api_error)
-}
-
-pub(crate) async fn reconcile_network_with(
-    state: &CaptureContext,
-    config: &AppConfig,
-    keep_alive: bool,
-    consumers: NetworkConsumers,
-) -> ApiResult<Option<mpsc::Receiver<AudioEvent>>> {
-    lifecycle::reconcile_network_with_domain(state, config, keep_alive, consumers)
+    ops::validate_capture_config_domain(state, config)
         .await
         .map_err(capture_api_error)
 }
@@ -64,7 +45,7 @@ pub(crate) async fn start_pipelines(
     config: &AppConfig,
     plan: CaptureReloadPlan,
 ) -> ApiResult<()> {
-    lifecycle::start_pipelines_domain(state, config, plan)
+    ops::start_pipelines_domain(state, config, plan)
         .await
         .map_err(capture_api_error)
 }
@@ -89,21 +70,21 @@ pub(super) async fn audio_devices() -> ApiResult<Json<Value>> {
 pub(super) async fn microphone_test_start(
     State(state): State<CaptureContext>,
 ) -> ApiResult<Json<Value>> {
-    let device = lifecycle::start_microphone_test(&state)
+    let device = ops::start_microphone_test(&state)
         .await
         .map_err(capture_api_error)?;
     Ok(Json(json!({ "running": true, "device": device })))
 }
 
 pub(super) async fn microphone_test_stop(State(state): State<CaptureContext>) -> Json<Value> {
-    lifecycle::stop_microphone_test(&state).await;
+    ops::stop_microphone_test(&state).await;
     Json(json!({ "running": false }))
 }
 
 pub(super) async fn network_capture_start(
     State(state): State<CaptureContext>,
 ) -> ApiResult<Json<Value>> {
-    lifecycle::start_network_capture(&state)
+    ops::start_network_capture(&state)
         .await
         .map_err(capture_api_error)?;
     Ok(Json(json!({
@@ -113,7 +94,7 @@ pub(super) async fn network_capture_start(
 }
 
 pub(super) async fn network_capture_stop(State(state): State<CaptureContext>) -> Json<Value> {
-    let capture_requested = lifecycle::stop_network_capture(&state).await;
+    let capture_requested = ops::stop_network_capture(&state).await;
     Json(json!({
         "running": false,
         "network_capture_requested": false,
@@ -129,7 +110,7 @@ pub(super) async fn capture_start(
     let CaptureStartOutcome {
         device,
         microphone_device,
-    } = start_capture(&state, input)
+    } = ops::start_capture(&state, input)
         .await
         .map_err(capture_api_error)?;
     Ok(Json(json!({
@@ -140,15 +121,17 @@ pub(super) async fn capture_start(
 }
 
 pub(super) async fn capture_stop(State(state): State<CaptureContext>) -> Json<Value> {
-    stop_capture(&state).await;
+    ops::stop_capture(&state).await;
     Json(json!({ "running": false }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::CaptureReloadPlan;
-    use super::lifecycle::{CaptureError, isolate_audio_failure, validate_capture_sources};
-    use super::plan::effective_asr_config;
+    use crate::app_ops::capture::lifecycle::{
+        CaptureError, isolate_audio_failure, validate_capture_sources,
+    };
+    use crate::app_ops::capture::plan::effective_asr_config;
     use crate::config::{AppConfig, GlossarySource};
     use crate::providers::{
         CAPABILITY_SPEECH_TO_TEXT, SERVICE_GROQ_TRANSCRIPTION, SERVICE_QWEN_REALTIME,

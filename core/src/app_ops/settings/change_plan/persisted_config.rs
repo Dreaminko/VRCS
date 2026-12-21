@@ -1,8 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::config::{AppConfig, save_config};
-
-use super::super::super::SettingsContext;
+use crate::runtime::SettingsContext;
 
 #[derive(Default)]
 pub(super) struct PersistedConfigChange {

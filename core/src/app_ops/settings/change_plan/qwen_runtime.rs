@@ -1,6 +1,6 @@
+use crate::app_ops::capture::{CaptureReloadPlan, has_audio_sources};
 use crate::config::{AppConfig, QWEN_MANAGED_BACKEND};
-
-use super::super::super::SettingsContext;
+use crate::runtime::SettingsContext;
 
 pub(super) struct QwenRuntimeChange {
     preload: bool,
@@ -17,10 +17,9 @@ impl QwenRuntimeChange {
     ) -> Self {
         Self {
             preload: reload_capture
-                && crate::server::capture::has_audio_sources(candidate)
+                && has_audio_sources(candidate)
                 && (model_directory_changed
-                    || crate::server::capture::CaptureReloadPlan::between(current, candidate)
-                        .audio_changed())
+                    || CaptureReloadPlan::between(current, candidate).audio_changed())
                 && candidate.asr.backend == QWEN_MANAGED_BACKEND,
             stop: current.asr.backend == QWEN_MANAGED_BACKEND
                 && (model_directory_changed
@@ -116,8 +115,6 @@ mod tests {
         let change = QwenRuntimeChange::between(&current, &candidate, false, true);
         assert!(!change.stop);
         assert!(!change.preload);
-        assert!(
-            crate::server::capture::CaptureReloadPlan::between(&current, &candidate).is_empty()
-        );
+        assert!(CaptureReloadPlan::between(&current, &candidate).is_empty());
     }
 }

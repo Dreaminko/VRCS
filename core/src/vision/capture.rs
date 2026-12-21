@@ -4,10 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use crate::audio::{AudioCapture, CaptureSource};
+use crate::audio::{AudioCapture, AudioReader, AudioWindow, CaptureSource, MicrophoneTap};
 use crate::config::AppConfig;
-
-use super::audio::{AudioReader, AudioWindow, MicrophoneTap};
 
 pub(super) fn device_id(config: &AppConfig) -> Option<i64> {
     let microphone = &config.audio.microphone;

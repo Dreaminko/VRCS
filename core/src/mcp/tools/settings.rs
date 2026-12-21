@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::server::AppState;
+use crate::runtime::AppState;
 
 use super::super::settings_patch::{
     McpToolError, get_settings_catalog_payload, get_settings_payload, update_settings_with_patch,

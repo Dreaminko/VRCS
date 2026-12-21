@@ -2,8 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::config::AppConfig;
-
-use super::super::super::SettingsContext;
+use crate::runtime::SettingsContext;
 
 pub(super) struct ModelDirectoryChange {
     pub(super) changed: bool,

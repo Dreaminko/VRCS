@@ -15,12 +15,12 @@ use spa::param::audio::{AudioFormat, AudioInfoRaw};
 use spa::pod::Pod;
 use tokio::sync::mpsc;
 
+use super::super::MicrophoneTap;
 use super::super::tap::{TAP_RATE, TapResampler};
 use super::super::{AudioError, CHUNK_FRAMES};
 use super::devices::{Node, Session, error};
 use super::{CaptureTarget, DeviceDirection};
 use crate::models::AudioDevice;
-use crate::vision::MicrophoneTap;
 
 const QUEUED_CHUNKS: usize = 16;
 const WAKE_INTERVAL: Duration = Duration::from_millis(50);

@@ -27,8 +27,6 @@ use lifecycle::{
     api_detail, bump_config_revision, commit_profile_config, reload_after_credential_change,
 };
 
-pub(crate) use lifecycle::restore_credential;
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CreateProfileInput {
@@ -392,7 +390,9 @@ pub(super) async fn profile_delete(
             } else {
                 let mut recovery_errors = Vec::new();
                 #[cfg(not(target_os = "linux"))]
-                if let Err(recovery) = restore_credential(&profile, previous_credential).await {
+                if let Err(recovery) =
+                    lifecycle::restore_credential(&profile, previous_credential).await
+                {
                     recovery_errors.push(format!("credential rollback failed: {recovery}"));
                 }
                 if let Err(recovery) = Box::pin(commit_profile_config(&state, current)).await {

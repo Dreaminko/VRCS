@@ -3,9 +3,10 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::app_ops::capture::{CaptureStartOutcome, start_capture, stop_capture};
+use crate::app_ops::conversations::archive_active_conversation;
 use crate::language_session::CaptureStartInput;
-use crate::server::capture::{CaptureStartOutcome, start_capture, stop_capture};
-use crate::server::{AppState, CaptureContext, ServiceContext, archive_active_conversation};
+use crate::runtime::{AppState, CaptureContext, ServiceContext};
 
 use super::super::settings_patch::{McpToolError, update_settings_with_patch};
 use super::{PermissionGroup, ToolSpec, empty_schema, parse_args};

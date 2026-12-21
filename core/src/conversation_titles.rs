@@ -1,14 +1,28 @@
 //! Bounded, asynchronous titles for completed conversations.
 
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+use tokio::sync::{Semaphore, broadcast};
+
 use crate::config::{ApiProfile, AppConfig, TITLE_OUTPUT_LANGUAGES};
-use crate::conversation_catalog::publish_conversation_delta;
+use crate::conversation_catalog::{CatalogBroadcast, publish_conversation_delta};
 use crate::db::conversations::{SummaryJob, TitleJob, canonical_conversation_icon};
+use crate::db::{Database, db_call};
 use crate::error::AppResult;
+use crate::llm::local_runtime::LocalLlamaRuntime;
 use crate::llm::{LlmClient, LlmRequest};
 use crate::providers::{CAPABILITY_TEXT_GENERATION, resolve_profile_capability};
-use crate::server::{ServiceContext, db_call};
+
+#[derive(Clone)]
+pub(crate) struct TitleServiceContext {
+    pub(crate) config: Arc<RwLock<AppConfig>>,
+    pub(crate) db: Arc<Mutex<Database>>,
+    pub(crate) conversation_catalog_tx: broadcast::Sender<CatalogBroadcast>,
+    pub(crate) conversation_title_slots: Arc<Semaphore>,
+    pub(crate) local_llama_runtime: Arc<LocalLlamaRuntime>,
+    pub(crate) http: reqwest::Client,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct GeneratedTitle {
@@ -65,12 +79,12 @@ pub(crate) fn configuration(config: &AppConfig) -> Option<TitleConfiguration> {
     })
 }
 
-pub(crate) fn spawn(state: ServiceContext, job: TitleJob, automatic: bool) {
+pub(crate) fn spawn(ctx: TitleServiceContext, job: TitleJob, automatic: bool) {
     tokio::spawn(async move {
         // A nested task lets a panic still release the pending or running state.
         let task = tokio::spawn({
-            let (state, job) = (state.clone(), job.clone());
-            async move { run(&state, job, automatic).await }
+            let (ctx, job) = (ctx.clone(), job.clone());
+            async move { run(&ctx, job, automatic).await }
         });
         let error = match task.await {
             Ok(Ok(())) => return,
@@ -78,9 +92,9 @@ pub(crate) fn spawn(state: ServiceContext, job: TitleJob, automatic: bool) {
             Err(error) => error.to_string(),
         };
         tracing::warn!(conversation_id = job.conversation_id, %error, "Conversation title task failed");
-        let sender = state.content.conversation_catalog_tx.clone();
+        let sender = ctx.conversation_catalog_tx.clone();
         let conversation_id = job.conversation_id.clone();
-        if let Err(cleanup_error) = db_call(state.content.db.clone(), move |db| {
+        if let Err(cleanup_error) = db_call(ctx.db.clone(), move |db| {
             if db.finish_conversation_title(&job, Err("conversations.title_service_failed"))? {
                 publish_conversation_delta(db, &sender, &job.conversation_id);
             }
@@ -97,16 +111,15 @@ pub(crate) fn spawn(state: ServiceContext, job: TitleJob, automatic: bool) {
     });
 }
 
-async fn run(state: &ServiceContext, job: TitleJob, automatic: bool) -> AppResult<()> {
-    let _permit = state
-        .content
+async fn run(ctx: &TitleServiceContext, job: TitleJob, automatic: bool) -> AppResult<()> {
+    let _permit = ctx
         .conversation_title_slots
         .acquire()
         .await
         .map_err(|_| crate::error::AppError::internal("Title task queue is closed"))?;
     // Settings may change while queued, so read them only once the slot is ours.
     let (enabled, config) = {
-        let config = state.config.config.read().expect("config lock");
+        let config = ctx.config.read().expect("config lock");
         let enabled = !automatic || config.conversation_titles.auto_generate;
         (enabled, enabled.then(|| configuration(&config)).flatten())
     };
@@ -114,9 +127,9 @@ async fn run(state: &ServiceContext, job: TitleJob, automatic: bool) -> AppResul
     let include_player_names = config
         .as_ref()
         .is_some_and(|item| item.include_player_names);
-    let sender = state.content.conversation_catalog_tx.clone();
+    let sender = ctx.conversation_catalog_tx.clone();
     let task = job.clone();
-    let input = db_call(state.content.db.clone(), move |db| {
+    let input = db_call(ctx.db.clone(), move |db| {
         if !enabled {
             db.cancel_conversation_title(&task)?;
             publish_conversation_delta(db, &sender, &task.conversation_id);
@@ -153,8 +166,8 @@ async fn run(state: &ServiceContext, job: TitleJob, automatic: bool) -> AppResul
             Ok(key) => {
                 generate(
                     &LlmClient::with_local_llama(
-                        state.integrations.http.clone(),
-                        std::sync::Arc::clone(&state.content.local_llama_runtime),
+                        ctx.http.clone(),
+                        Arc::clone(&ctx.local_llama_runtime),
                     ),
                     &config,
                     &key,
@@ -178,8 +191,8 @@ async fn run(state: &ServiceContext, job: TitleJob, automatic: bool) -> AppResul
         error_code = result.as_ref().err(),
         "Conversation title request completed"
     );
-    let sender = state.content.conversation_catalog_tx.clone();
-    db_call(state.content.db.clone(), move |db| {
+    let sender = ctx.conversation_catalog_tx.clone();
+    db_call(ctx.db.clone(), move |db| {
         if db.finish_conversation_title(
             &job,
             result
@@ -200,11 +213,11 @@ async fn run(state: &ServiceContext, job: TitleJob, automatic: bool) -> AppResul
     .await
 }
 
-pub(crate) fn spawn_summary(state: ServiceContext, job: SummaryJob, automatic: bool) {
+pub(crate) fn spawn_summary(ctx: TitleServiceContext, job: SummaryJob, automatic: bool) {
     tokio::spawn(async move {
         let task = tokio::spawn({
-            let (state, job) = (state.clone(), job.clone());
-            async move { run_summary(&state, job, automatic).await }
+            let (ctx, job) = (ctx.clone(), job.clone());
+            async move { run_summary(&ctx, job, automatic).await }
         });
         let error = match task.await {
             Ok(Ok(())) => return,
@@ -212,9 +225,9 @@ pub(crate) fn spawn_summary(state: ServiceContext, job: SummaryJob, automatic: b
             Err(error) => error.to_string(),
         };
         tracing::warn!(conversation_id = job.conversation_id, %error, "Conversation summary task failed");
-        let sender = state.content.conversation_catalog_tx.clone();
+        let sender = ctx.conversation_catalog_tx.clone();
         let conversation_id = job.conversation_id.clone();
-        if let Err(cleanup_error) = db_call(state.content.db.clone(), move |db| {
+        if let Err(cleanup_error) = db_call(ctx.db.clone(), move |db| {
             if db.finish_conversation_summary(&job, Err("conversations.summary_service_failed"))? {
                 publish_conversation_delta(db, &sender, &job.conversation_id);
             }
@@ -231,15 +244,14 @@ pub(crate) fn spawn_summary(state: ServiceContext, job: SummaryJob, automatic: b
     });
 }
 
-async fn run_summary(state: &ServiceContext, job: SummaryJob, automatic: bool) -> AppResult<()> {
-    let _permit = state
-        .content
+async fn run_summary(ctx: &TitleServiceContext, job: SummaryJob, automatic: bool) -> AppResult<()> {
+    let _permit = ctx
         .conversation_title_slots
         .acquire()
         .await
         .map_err(|_| crate::error::AppError::internal("Title task queue is closed"))?;
     let (enabled, config) = {
-        let config = state.config.config.read().expect("config lock");
+        let config = ctx.config.read().expect("config lock");
         let enabled = !automatic || config.conversation_titles.auto_generate_summary;
         (enabled, enabled.then(|| configuration(&config)).flatten())
     };
@@ -247,9 +259,9 @@ async fn run_summary(state: &ServiceContext, job: SummaryJob, automatic: bool) -
     let include_player_names = config
         .as_ref()
         .is_some_and(|item| item.include_player_names);
-    let sender = state.content.conversation_catalog_tx.clone();
+    let sender = ctx.conversation_catalog_tx.clone();
     let task = job.clone();
-    let input = db_call(state.content.db.clone(), move |db| {
+    let input = db_call(ctx.db.clone(), move |db| {
         if !enabled {
             db.cancel_conversation_summary(&task)?;
             publish_conversation_delta(db, &sender, &task.conversation_id);
@@ -286,8 +298,8 @@ async fn run_summary(state: &ServiceContext, job: SummaryJob, automatic: bool) -
             Ok(key) => {
                 generate_summary(
                     &LlmClient::with_local_llama(
-                        state.integrations.http.clone(),
-                        std::sync::Arc::clone(&state.content.local_llama_runtime),
+                        ctx.http.clone(),
+                        Arc::clone(&ctx.local_llama_runtime),
                     ),
                     &config,
                     &key,
@@ -306,8 +318,8 @@ async fn run_summary(state: &ServiceContext, job: SummaryJob, automatic: bool) -
         error_code = result.as_ref().err(),
         "Conversation summary request completed"
     );
-    let sender = state.content.conversation_catalog_tx.clone();
-    db_call(state.content.db.clone(), move |db| {
+    let sender = ctx.conversation_catalog_tx.clone();
+    db_call(ctx.db.clone(), move |db| {
         if db.finish_conversation_summary(&job, result.as_deref().map_err(|code| *code))? {
             publish_conversation_delta(db, &sender, &job.conversation_id);
         }

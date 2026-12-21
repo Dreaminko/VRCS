@@ -433,7 +433,7 @@ fn run_stream(
     stop: &AtomicBool,
     tx: &mpsc::Sender<Vec<f32>>,
     process_loopback: bool,
-    microphone_tap: Option<&crate::vision::MicrophoneTap>,
+    microphone_tap: Option<&super::super::MicrophoneTap>,
 ) -> Result<(), StreamFailure> {
     let frames_per_chunk = ((stream.native.sample_rate as u64 * CHUNK_FRAMES as u64
         + output_rate as u64 / 2)
@@ -539,7 +539,7 @@ fn publish_chunk(
     start: std::time::Instant,
     end: std::time::Instant,
     tx: &mpsc::Sender<Vec<f32>>,
-    microphone_tap: Option<(&crate::vision::MicrophoneTap, &mut TapResampler)>,
+    microphone_tap: Option<(&super::super::MicrophoneTap, &mut TapResampler)>,
 ) {
     let chunk = output_resampler.resample(frame);
     if let Some((tap, tap_resampler)) = microphone_tap {
@@ -590,7 +590,7 @@ pub(crate) fn capture_main(
     stop: Arc<AtomicBool>,
     tx: mpsc::Sender<Vec<f32>>,
     ready: std::sync::mpsc::Sender<Result<AudioDevice, AudioError>>,
-    microphone_tap: Option<crate::vision::MicrophoneTap>,
+    microphone_tap: Option<super::super::MicrophoneTap>,
 ) {
     // This guard also clears running state if the producer unwinds.
     let _tap_lifetime = std::mem::DropGuard::new(microphone_tap.as_ref(), |tap| {
@@ -725,7 +725,7 @@ mod tests {
                 if closed {
                     rx.close();
                 }
-                let tap = crate::vision::MicrophoneTap::default();
+                let tap = crate::audio::MicrophoneTap::default();
                 tap.started();
                 let mut output_resampler =
                     super::TapResampler::with_output_rate(48_000, output_rate);

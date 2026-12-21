@@ -1,6 +1,7 @@
 //! VRCS Rust Core, runnable either as a standalone binary or embedded in the Tauri host process.
 
 mod anki;
+mod app_ops;
 mod asr;
 mod audio;
 mod chatbox;
@@ -30,6 +31,7 @@ pub mod platform_capabilities;
 mod player_audio;
 mod providers;
 mod room_context;
+mod runtime;
 mod server;
 mod smart_turn;
 mod startup;
@@ -54,7 +56,7 @@ use std::time::Instant;
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
-use crate::server::AppState;
+use crate::runtime::AppState;
 use crate::startup::{RuntimeAssembly, RuntimeTasks, StartupPlan};
 
 pub use crate::config::{
@@ -195,7 +197,14 @@ impl CoreHandle {
     }
 
     pub fn vision_service(&self) -> vision::VisionService {
-        vision::VisionService::new(Arc::clone(&self.state))
+        vision::VisionService::new(vision::VisionDeps {
+            config: Arc::clone(&self.state.config.config),
+            question_microphone: Arc::clone(&self.state.config.question_microphone),
+            qwen_runtime: Arc::clone(&self.state.capture.qwen_runtime),
+            model_manager: Arc::clone(&self.state.capture.model_manager),
+            local_llama_runtime: Arc::clone(&self.state.content.local_llama_runtime),
+            shutdown: self.state.integrations.shutdown.clone(),
+        })
     }
 
     pub fn vad_backend(&self) -> &'static str {

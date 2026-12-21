@@ -1,17 +1,14 @@
-use axum::http::StatusCode;
-
+use crate::app_ops::{AppOpError, AppOpErrorKind, AppOpResult};
 use crate::config::AppConfig;
+use crate::runtime::SettingsContext;
 use crate::{audio, credentials};
-
-use super::super::super::{ApiResult, SettingsContext, api_error};
 
 pub(super) async fn validate_candidate(
     state: &SettingsContext,
     candidate: &mut AppConfig,
     current: &AppConfig,
-) -> ApiResult<()> {
-    let invalid =
-        |detail: String| api_error(StatusCode::UNPROCESSABLE_ENTITY, "settings.invalid", detail);
+) -> AppOpResult<()> {
+    let invalid = |detail: String| AppOpError::unprocessable("settings.invalid", detail);
     if candidate.server != current.server {
         return Err(invalid(
             "The Core address is a startup setting and cannot be changed at runtime".into(),
@@ -40,7 +37,7 @@ pub(super) async fn validate_candidate(
     candidate.vrchat_player_id = candidate.vrchat_player_id.trim().to_owned();
     candidate
         .validate_settings_detailed()
-        .map_err(super::validation_api_error)?;
+        .map_err(super::validation_op_error)?;
     if candidate.features.external_api
         && candidate.external_api.enabled
         && candidate.external_api.require_token
@@ -53,16 +50,14 @@ pub(super) async fn validate_candidate(
             credentials::blocking(credentials::read_external_api_token).await
         }
         .map_err(|error| {
-            api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
+            AppOpError::internal(
                 credentials::error_reason_code(&error)
                     .unwrap_or("external_api.token_status_failed"),
                 error,
             )
         })?;
         if token.is_none() {
-            return Err(api_error(
-                StatusCode::CONFLICT,
+            return Err(AppOpError::conflict(
                 "external_api.token_required",
                 "Save an External API token before enabling token authentication",
             ));
@@ -76,15 +71,13 @@ pub(super) async fn validate_candidate(
                 credentials::blocking(credentials::read_mcp_token).await
             }
             .map_err(|error| {
-                api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
+                AppOpError::internal(
                     credentials::error_reason_code(&error).unwrap_or("mcp.token_status_failed"),
                     error,
                 )
             })?;
         if token.is_none() {
-            return Err(api_error(
-                StatusCode::CONFLICT,
+            return Err(AppOpError::conflict(
                 "mcp.token_required",
                 "Save an MCP token before enabling token authentication",
             ));
@@ -95,7 +88,7 @@ pub(super) async fn validate_candidate(
         && candidate.vrchat_chatbox != current.vrchat_chatbox
     {
         crate::platform_capabilities::require_network_capture_supported()
-            .map_err(super::super::super::capture::platform_error)?;
+            .map_err(crate::app_ops::capture::platform_error)?;
     }
     if candidate.audio != current.audio {
         validate_audio_devices(current.audio.clone(), candidate.audio.clone()).await?;
@@ -106,25 +99,25 @@ pub(super) async fn validate_candidate(
 async fn validate_audio_devices(
     current: crate::config::AudioConfig,
     config: crate::config::AudioConfig,
-) -> ApiResult<()> {
+) -> AppOpResult<()> {
     if config.output.player_audio.enabled
         && config.output.mode == "vrchat_players"
         && config.output.mode != current.output.mode
     {
         crate::platform_capabilities::require_network_capture_supported()
-            .map_err(super::super::super::capture::platform_error)?;
+            .map_err(crate::app_ops::capture::platform_error)?;
     }
     if config.output.player_audio.enabled
         && config.output.player_audio != current.output.player_audio
     {
         crate::platform_capabilities::require_network_capture_supported()
-            .map_err(super::super::super::capture::platform_error)?;
+            .map_err(crate::app_ops::capture::platform_error)?;
     }
     if config.output.mode == "vrchat"
         && config.output.mode != current.output.mode
         && !cfg!(any(windows, target_os = "linux", target_os = "macos"))
     {
-        return Err(super::super::super::capture::platform_error(
+        return Err(crate::app_ops::capture::platform_error(
             "platform.application_audio_unavailable",
         ));
     }
@@ -177,19 +170,18 @@ async fn validate_audio_devices(
     })
     .await
     .map_err(|error| {
-        api_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
+        AppOpError::internal(
             "audio.device_validation_task_failed",
             format!("Audio device validation task failed: {error}"),
         )
     })?
     .map_err(|error| {
-        let status = if error.code() == crate::platform_capabilities::AUDIO_UNAVAILABLE {
-            StatusCode::SERVICE_UNAVAILABLE
+        let kind = if error.code() == crate::platform_capabilities::AUDIO_UNAVAILABLE {
+            AppOpErrorKind::ServiceUnavailable
         } else {
-            StatusCode::UNPROCESSABLE_ENTITY
+            AppOpErrorKind::UnprocessableEntity
         };
-        api_error(status, error.code(), error.to_string())
+        AppOpError::new(kind, error.code(), error.to_string())
     })
 }
 
@@ -228,9 +220,9 @@ mod tests {
         if cfg!(any(windows, target_os = "linux", target_os = "macos")) {
             assert!(result.is_ok(), "{result:?}");
         } else {
-            let (status, axum::Json(error)) = result.unwrap_err();
-            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-            assert_eq!(error["code"], "platform.application_audio_unavailable");
+            let error = result.unwrap_err();
+            assert_eq!(error.kind, AppOpErrorKind::ServiceUnavailable);
+            assert_eq!(error.code, "platform.application_audio_unavailable");
         }
     }
 
@@ -246,29 +238,23 @@ mod tests {
                 candidate.microphone.device_id = Some(-2);
             }
 
-            let (status, axum::Json(error)) = validate_audio_devices(current, candidate)
+            let error = validate_audio_devices(current, candidate)
                 .await
                 .unwrap_err();
             if cfg!(windows) {
-                assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-                assert!(
-                    error["code"].as_str().unwrap().starts_with("audio."),
-                    "{error}"
-                );
+                assert_eq!(error.kind, AppOpErrorKind::UnprocessableEntity);
+                assert!(error.code.starts_with("audio."), "{error:?}");
             } else if cfg!(any(target_os = "linux", target_os = "macos")) {
-                assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+                assert_eq!(error.kind, AppOpErrorKind::UnprocessableEntity);
                 assert_eq!(
-                    error["code"],
+                    error.code,
                     crate::platform_capabilities::DEVICE_KEY_UNSUPPORTED
                 );
             } else {
-                assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-                assert_eq!(
-                    error["code"],
-                    crate::platform_capabilities::AUDIO_UNAVAILABLE
-                );
+                assert_eq!(error.kind, AppOpErrorKind::ServiceUnavailable);
+                assert_eq!(error.code, crate::platform_capabilities::AUDIO_UNAVAILABLE);
             }
-            assert!(!error["detail"].as_str().unwrap().is_empty());
+            assert!(!error.detail.is_empty());
         }
     }
 

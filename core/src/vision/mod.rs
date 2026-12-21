@@ -1,18 +1,18 @@
 //! User-triggered image questions with an isolated microphone audio window.
 
-mod audio;
 mod capture;
 #[cfg(test)]
 mod desktop_tests;
-pub(crate) use audio::{AudioReader as QuestionAudioReader, MicrophoneTap};
 
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
+use crate::asr::{ModelManager, QwenRuntime};
 use crate::config::{ApiProfile, AppConfig, VisionConfig, apply_feature_gates};
+use crate::llm::local_runtime::LocalLlamaRuntime;
 use crate::llm::{LlmClient, LlmProgress, LlmRequest};
 use crate::providers::{self, CAPABILITY_IMAGE_UNDERSTANDING};
-use crate::server::AppState;
 
 /// The caller's capture and display mode. Platform availability is checked by adapters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,8 +25,18 @@ pub enum VisionMode {
 pub const MAX_QUESTION_CHARACTERS: usize = 4096;
 
 #[derive(Clone)]
+pub(crate) struct VisionDeps {
+    pub(crate) config: Arc<RwLock<AppConfig>>,
+    pub(crate) question_microphone: Arc<AtomicBool>,
+    pub(crate) qwen_runtime: Arc<QwenRuntime>,
+    pub(crate) model_manager: Arc<ModelManager>,
+    pub(crate) local_llama_runtime: Arc<LocalLlamaRuntime>,
+    pub(crate) shutdown: tokio::sync::watch::Receiver<bool>,
+}
+
+#[derive(Clone)]
 pub struct VisionService {
-    state: Arc<AppState>,
+    deps: VisionDeps,
     llm: LlmClient,
     runtime: Option<tokio::runtime::Handle>,
 }
@@ -55,21 +65,21 @@ pub struct VisionAnswer {
 }
 
 impl VisionService {
-    pub(crate) fn new(state: Arc<AppState>) -> Self {
-        let local_llama = Arc::clone(&state.content.local_llama_runtime);
+    pub(crate) fn new(deps: VisionDeps) -> Self {
+        let local_llama = Arc::clone(&deps.local_llama_runtime);
         Self {
-            state,
+            deps,
             llm: LlmClient::with_local_llama(crate::http_client(), local_llama),
             runtime: tokio::runtime::Handle::try_current().ok(),
         }
     }
 
     fn snapshot(&self) -> AppConfig {
-        apply_feature_gates(&self.state.config.config.read().expect("config lock"))
+        apply_feature_gates(&self.deps.config.read().expect("config lock"))
     }
 
     pub fn is_enabled_for(&self, mode: VisionMode) -> bool {
-        let config = self.state.config.config.read().expect("config lock");
+        let config = self.deps.config.read().expect("config lock");
         effective_vision_enabled(&config, mode)
     }
 
@@ -78,12 +88,12 @@ impl VisionService {
     }
 
     pub fn configuration_for(&self, mode: VisionMode) -> VisionConfig {
-        let config = self.state.config.config.read().expect("config lock");
+        let config = self.deps.config.read().expect("config lock");
         effective_vision_config(&config, mode)
     }
 
     pub fn profile_name(&self) -> String {
-        let config = self.state.config.config.read().expect("config lock");
+        let config = self.deps.config.read().expect("config lock");
         config
             .vision
             .profile_id
@@ -147,7 +157,7 @@ impl VisionService {
         ) -> Result<capture::QuestionCapture, String>,
     ) -> Result<VisionSession, String> {
         let snapshot = self.snapshot_for(mode);
-        if !snapshot.vision.enabled || *self.state.integrations.shutdown.borrow() {
+        if !snapshot.vision.enabled || *self.deps.shutdown.borrow() {
             return Err("Visual questions are disabled".into());
         }
         let profile = vision_profile(&snapshot)?;
@@ -163,9 +173,8 @@ impl VisionService {
         } else {
             snapshot.vad.silence_seconds
         };
-        let microphone = capture::QuestionMicrophoneGuard::acquire(
-            self.state.config.question_microphone.clone(),
-        )?;
+        let microphone =
+            capture::QuestionMicrophoneGuard::acquire(self.deps.question_microphone.clone())?;
         let audio = start_capture(
             capture::device_id(&snapshot),
             snapshot.audio.microphone.device_key.clone(),
@@ -184,7 +193,7 @@ impl VisionService {
         let task_error = error.clone();
         // Share the Core QwenRuntime instance with a lease so stopping live
         // capture cannot terminate an active visual question mid-utterance.
-        let question_runtime = Arc::clone(&self.state.capture.qwen_runtime);
+        let question_runtime = Arc::clone(&self.deps.qwen_runtime);
         let qwen_lease = (question_asr.backend == crate::config::QWEN_MANAGED_BACKEND)
             .then(|| question_runtime.acquire_lease());
 
@@ -194,7 +203,7 @@ impl VisionService {
             let work = crate::asr::recognize_live_question(
                 question_asr, reader, silence_seconds,
                 question_runtime,
-                Arc::clone(&service.state.capture.model_manager), task_draft,
+                Arc::clone(&service.deps.model_manager), task_draft,
             );
             tokio::pin!(work);
             let started = std::time::Instant::now();
@@ -244,10 +253,10 @@ impl VisionService {
     }
 
     fn matches_session_for(&self, mode: VisionMode, snapshot: &AppConfig) -> bool {
-        if *self.state.integrations.shutdown.borrow() {
+        if *self.deps.shutdown.borrow() {
             return false;
         }
-        let current = self.state.config.config.read().expect("config lock");
+        let current = self.deps.config.read().expect("config lock");
         Self::matches_request_locked(&current, mode, snapshot)
             && current.asr == snapshot.asr
             && current.vad.silence_seconds == snapshot.vad.silence_seconds
@@ -271,10 +280,10 @@ impl VisionService {
     }
 
     fn matches_request(&self, mode: VisionMode, snapshot: &AppConfig) -> bool {
-        if *self.state.integrations.shutdown.borrow() {
+        if *self.deps.shutdown.borrow() {
             return false;
         }
-        let current = self.state.config.config.read().expect("config lock");
+        let current = self.deps.config.read().expect("config lock");
         Self::matches_request_locked(&current, mode, snapshot)
     }
 
@@ -329,7 +338,7 @@ impl VisionService {
     ) -> Result<VisionAnswer, String> {
         let question = validate_question(&question)?.to_owned();
         let snapshot = self.snapshot_for(mode);
-        if !snapshot.vision.enabled || *self.state.integrations.shutdown.borrow() {
+        if !snapshot.vision.enabled || *self.deps.shutdown.borrow() {
             return Err("Visual questions are disabled".into());
         }
         let api_key = credential_async(vision_profile(&snapshot)?.as_ref()).await?;
@@ -706,6 +715,7 @@ pub(crate) fn test_png() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::MicrophoneTap;
 
     fn begin_with_test_capture(
         service: &VisionService,

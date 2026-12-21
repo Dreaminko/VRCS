@@ -670,7 +670,7 @@ mod tests {
             profile.provider = provider.into();
             let session =
                 SegmentedUploadSession::spawn(profile, String::new(), settings(), "auto".into());
-            let tap = crate::vision::MicrophoneTap::default();
+            let tap = crate::audio::MicrophoneTap::default();
             tap.started();
             let start = std::time::Instant::now();
             let mut window = tap.begin(2).unwrap();
@@ -723,7 +723,7 @@ mod tests {
             mock_profile_with_bodies(vec![r#"{"text":"final question"}"#.into()]).await;
         let session =
             SegmentedUploadSession::spawn(profile, String::new(), settings(), "auto".into());
-        let tap = crate::vision::MicrophoneTap::default();
+        let tap = crate::audio::MicrophoneTap::default();
         tap.started();
         let start = std::time::Instant::now();
         let mut window = tap.begin(2).unwrap();
@@ -754,7 +754,7 @@ mod tests {
         profile.provider = crate::providers::QWEN_LOCAL_PROVIDER.into();
         let session =
             SegmentedUploadSession::spawn(profile, String::new(), settings(), "auto".into());
-        let tap = crate::vision::MicrophoneTap::default();
+        let tap = crate::audio::MicrophoneTap::default();
         tap.started();
         let start = std::time::Instant::now();
         let mut window = tap.begin(1).unwrap();

@@ -8,8 +8,8 @@ use crate::models::AudioDevice;
 use crate::pipeline::PipelineDependencies;
 use crate::player_audio::{AudioEvent, session::NetworkConsumers};
 
-use super::super::CaptureContext;
 use super::plan::{CaptureReloadPlan, active_asr_profile, effective_asr_config, has_audio_sources};
+use crate::runtime::CaptureContext;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CaptureErrorKind {
@@ -91,7 +91,7 @@ pub(crate) fn validate_platform_capture_domain(config: &AppConfig) -> CaptureRes
 }
 
 // Return whether audio resources must be validated and loaded.
-pub(super) fn validate_capture_sources(config: &AppConfig) -> CaptureResult<bool> {
+pub(crate) fn validate_capture_sources(config: &AppConfig) -> CaptureResult<bool> {
     if !has_audio_sources(config) {
         return if config.vrchat_chatbox.enabled {
             Ok(false)
@@ -425,7 +425,7 @@ async fn start_planned_pipelines(
     }
 }
 
-pub(super) fn isolate_audio_failure<T>(
+pub(crate) fn isolate_audio_failure<T>(
     result: CaptureResult<Option<T>>,
     text_active: bool,
     record_error: impl FnOnce(&str, String),

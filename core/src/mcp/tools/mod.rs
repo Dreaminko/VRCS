@@ -10,7 +10,7 @@ use std::sync::{Arc, LazyLock};
 use serde_json::{Value, json};
 
 use crate::config::{AppConfig, FeatureConfig, FeatureKey, McpPermissionsConfig};
-use crate::server::AppState;
+use crate::runtime::AppState;
 
 use super::settings_patch::McpToolError;
 

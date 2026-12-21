@@ -60,38 +60,10 @@ pub(super) async fn create(
     State(state): State<ServiceContext>,
     Json(_input): Json<EmptyRequest>,
 ) -> ApiResult<Json<crate::db::conversations::ConversationCatalog>> {
-    let catalog = archive_active_conversation(state)
+    let catalog = crate::app_ops::conversations::archive_active_conversation(state)
         .await
         .map_err(conversation_error("conversations.create_failed"))?;
     Ok(Json(catalog))
-}
-
-pub(crate) async fn archive_active_conversation(
-    state: ServiceContext,
-) -> crate::error::AppResult<crate::db::conversations::ConversationCatalog> {
-    let (auto_title, auto_summary) = {
-        let config = state.config.config.read().expect("config lock");
-        let configured = conversation_titles::configuration(&config).is_some();
-        (
-            configured && config.conversation_titles.auto_generate,
-            configured && config.conversation_titles.auto_generate_summary,
-        )
-    };
-    let conversation_catalog = state.content.conversation_catalog_tx.clone();
-    let (catalog, title_job, summary_job) = db_call(Arc::clone(&state.content.db), move |db| {
-        let (catalog, title_job, summary_job) =
-            db.create_conversation_with_title(auto_title, auto_summary)?;
-        publish_catalog(&conversation_catalog, &catalog);
-        Ok((catalog, title_job, summary_job))
-    })
-    .await?;
-    if let Some(job) = title_job {
-        conversation_titles::spawn(state.clone(), job, true);
-    }
-    if let Some(job) = summary_job {
-        conversation_titles::spawn_summary(state, job, true);
-    }
-    Ok(catalog)
 }
 
 pub(super) async fn generate_title(
@@ -147,7 +119,8 @@ pub(super) async fn generate_title(
                 && matches!(item.title_generation_status.as_str(), "pending" | "running")
         });
     if let Some(job) = job {
-        conversation_titles::spawn(state, job, false);
+        let title_ctx = crate::app_ops::conversations::title_service_context(&state);
+        conversation_titles::spawn(title_ctx, job, false);
     }
     Ok((
         if pending {
@@ -209,7 +182,8 @@ pub(super) async fn generate_summary(
                 )
         });
     if let Some(job) = job {
-        conversation_titles::spawn_summary(state, job, false);
+        let title_ctx = crate::app_ops::conversations::title_service_context(&state);
+        conversation_titles::spawn_summary(title_ctx, job, false);
     }
     Ok((
         if pending {

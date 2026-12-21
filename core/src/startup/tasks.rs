@@ -5,7 +5,8 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::models::{Subtitle, now_iso8601};
-use crate::server::{self, AppState, CORE_VERSION, CaptureContext};
+use crate::runtime::{AppState, CORE_VERSION, CaptureContext, ServiceContext};
+use crate::server;
 
 pub(crate) struct RuntimeTasks {
     address: SocketAddr,
@@ -264,7 +265,7 @@ fn spawn_mute_coordinator(
                     .await;
             } else if snapshot.muted == Some(false) || !snapshot.enabled {
                 let _control = capture.capture.capture_control.lock().await;
-                if let Err(error) = server::capture::resume_microphone(&capture).await {
+                if let Err(error) = crate::app_ops::capture::resume_microphone(&capture).await {
                     tracing::warn!(%error, "failed to resume microphone after VRChat unmuted");
                 }
             }
@@ -321,7 +322,11 @@ async fn sync_log_snapshot(
     state.capture.room_context.sync_log(snapshot);
     if snapshot.quit_seq > *last_quit_seq {
         *last_quit_seq = snapshot.quit_seq;
-        match server::archive_active_conversation(server::ServiceContext::from_app(state)).await {
+        match crate::app_ops::conversations::archive_active_conversation(ServiceContext::from_app(
+            state,
+        ))
+        .await
+        {
             Ok(_) => tracing::info!("Archived active conversation after VRChat quit"),
             Err(error) => {
                 tracing::warn!(%error, "Failed to archive active conversation on VRChat quit")
@@ -388,7 +393,7 @@ async fn record_room_marker(state: &AppState, name: &str) -> crate::error::AppRe
         translations: Vec::new(),
     };
     let catalog = state.content.conversation_catalog_tx.clone();
-    let saved = server::db_call(Arc::clone(&state.content.db), move |db| {
+    let saved = crate::db::db_call(Arc::clone(&state.content.db), move |db| {
         let saved = db.add_subtitle(&subtitle)?;
         if db.take_history_trimmed() {
             crate::conversation_catalog::publish_latest_catalog(db, &catalog);

@@ -70,13 +70,15 @@ async fn test_handle_with_mcp(
         .unwrap()
         .unwrap();
         let addr = server.address;
-        *handle.state.integrations.mcp_server.lock().await = Some(server);
+        let active_tools = super::active_tool_count(&config);
+        *handle.state.integrations.mcp_server.lock().await =
+            Some(Box::new(server) as Box<dyn crate::runtime::McpServerHandle>);
         *handle
             .state
             .integrations
             .mcp_status
             .write()
-            .expect("status lock") = super::McpRuntimeStatus::running(addr, &mcp_cfg);
+            .expect("status lock") = super::McpRuntimeStatus::running(addr, active_tools);
         format!("http://{addr}/mcp")
     } else {
         format!("http://{}/mcp", handle.mcp_address().unwrap())

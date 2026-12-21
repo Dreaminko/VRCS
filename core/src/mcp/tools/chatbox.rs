@@ -3,14 +3,14 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::app_ops::chatbox::send_input as send_chatbox_input;
+use crate::app_ops::osc::clear_unitext;
+use crate::app_ops::translation::translate_chatbox_text;
 use crate::chatbox::{
     ChatboxComposeInput, ChatboxMessageFormat, ChatboxOutputTarget, ChatboxOverflowPolicy,
     ChatboxSendMode, ChatboxTranslationOrigin, preview_chatbox_with_limit,
 };
-use crate::server::{
-    AppState, IntegrationState, OutputContext, ServiceContext, clear_unitext, send_chatbox_input,
-    translate_chatbox_text,
-};
+use crate::runtime::{AppState, IntegrationState, OutputContext, ServiceContext};
 
 use super::super::settings_patch::McpToolError;
 use super::{PermissionGroup, ToolSpec, empty_schema, parse_args};
@@ -111,7 +111,7 @@ pub(super) async fn call(
                 };
                 send_chatbox_input(&out_ctx, compose, "mcp")
                     .await
-                    .map_err(McpToolError::from_api)
+                    .map_err(McpToolError::from_op)
             }
         }
         "vrcs_clear_unitext" => {

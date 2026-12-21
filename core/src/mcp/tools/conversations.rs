@@ -3,11 +3,12 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::config::FeatureKey;
-use crate::server::search::{
+use crate::app_ops::search::{
     DEFAULT_LIMIT, MAX_LIMIT, MAX_OFFSET, SubtitleSearchInput, validate_subtitle_search_request,
 };
-use crate::server::{AppState, ServiceContext, translate_chatbox_text};
+use crate::app_ops::translation::translate_chatbox_text;
+use crate::config::FeatureKey;
+use crate::runtime::{AppState, ServiceContext};
 
 use super::super::settings_patch::McpToolError;
 use super::{PermissionGroup, ToolSpec, parse_args};
