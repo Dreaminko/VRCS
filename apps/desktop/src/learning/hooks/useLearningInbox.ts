@@ -32,11 +32,12 @@ import type {
   LearningItemPatchInput,
   LearningItemStatus,
   LearningItemSummary,
+  LearningTranslateInput,
 } from "../types";
 
 export type LearningStatusFilter = LearningItemStatus | "all";
 export type LearningKindFilter = LearningItemKind | "all";
-export type LearningBusyAction = "save" | "analysis" | "draft" | "export" | "status" | "delete";
+export type LearningBusyAction = "save" | "analysis" | "translate" | "draft" | "export" | "status" | "delete";
 
 const MAX_LOADED_LEARNING_ITEMS = 500;
 const MAX_CACHED_LEARNING_DETAILS = 64;
@@ -449,6 +450,16 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     clearStreamingLearningAnalysis(itemId);
   }, []);
 
+  const translateItem = useCallback((
+    itemId: number,
+    input: LearningTranslateInput,
+  ) => runItemAction(
+    itemId,
+    "translate",
+    () => learningApi.translateLearningItem(itemId, input),
+    "errors.translation.failed",
+  ), [runItemAction]);
+
   const generateDraft = useCallback((
     itemId: number,
     cardType: LearningCardType,
@@ -604,6 +615,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     updateWorkingText,
     analyze,
     cancelAnalysis,
+    translateItem,
     generateDraft,
     generateFillBlank,
     saveDraft,
@@ -645,6 +657,7 @@ export function useLearningInbox(ready: boolean, enabled = ready) {
     setKindFilter,
     setStatusFilter,
     statusFilter,
+    translateItem,
     updateWorkingText,
   ]);
 }

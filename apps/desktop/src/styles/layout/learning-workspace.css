@@ -310,7 +310,8 @@
 .learning-source-translation { display: grid; grid-column: 1 / -1; gap: 6px; padding: 10px 12px; border-radius: 9px; background: var(--surface); }
 .learning-source-translation-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .learning-source-translation-header > span { color: var(--text-secondary); font-size: 10px; font-weight: 650; }
-.learning-workspace .learning-swap-translation-button { min-height: 24px; gap: 5px; padding: 0 8px; font-size: 11px; }
+.learning-source-translation-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.learning-workspace :is(.learning-swap-translation-button, .learning-retranslate-button) { min-height: 24px; gap: 5px; padding: 0 8px; font-size: 11px; }
 .learning-source-translation p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.6; white-space: pre-line; user-select: text; }
 .learning-dictionary-snapshot { min-width: 0; grid-column: 1 / -1; overflow: hidden; border-radius: 9px; background: var(--surface); }
 .learning-dictionary-snapshot > summary {

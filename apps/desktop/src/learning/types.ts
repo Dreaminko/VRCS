@@ -284,6 +284,11 @@ export interface LearningItemPatchInput {
   draft?: LearningCardDraft | null;
 }
 
+export interface LearningTranslateInput {
+  target_language: string;
+  speaking_language?: string | null;
+}
+
 export interface LearningAnalysisInput {
   task_type: LearningTaskType;
   focus?: LearningAnalysisFocus;

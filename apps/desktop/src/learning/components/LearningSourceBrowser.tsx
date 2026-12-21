@@ -550,8 +550,17 @@ const LearningMaterialRow = memo(function LearningMaterialRow({
   onCollected: (item: LearningItem) => void;
 }) {
   const { t } = useTranslation();
-  const translationPartial = useTranslationPartials(subtitle.id)[0];
-  const visibleTranslation = translationPartial ?? subtitle.translation_partial ?? subtitle.translations[0];
+  const translationPartials = useTranslationPartials(subtitle.id);
+  const fallbackPartial = subtitle.translation_partial ? [subtitle.translation_partial] : [];
+  const activePartials = translationPartials.length ? translationPartials : fallbackPartial;
+  const partialLanguages = new Set(activePartials.map((partial) => partial.target_language));
+  const visibleTranslations = [
+    ...activePartials,
+    ...subtitle.translations.filter(
+      (translation) => !partialLanguages.has(translation.target_language),
+    ),
+  ];
+  const visibleTranslation = visibleTranslations[0];
   const key = subtitleLearningKey(subtitle);
   const collecting = isCollecting(key);
   const captured = isCaptured(key);
@@ -596,12 +605,19 @@ const LearningMaterialRow = memo(function LearningMaterialRow({
       </div>
       <div className="learning-material-copy">
         <p lang={contentLanguageTag(subtitle.language)} onMouseUp={() => void onSelect(subtitle.text, origin)}>{subtitle.text}</p>
-        {visibleTranslation && (
-          <p className={translationPartial || subtitle.translation_partial ? "history-translation streaming-translation" : "history-translation"}>
-            {visibleTranslation.text}
-            {(translationPartial || subtitle.translation_partial) && <span className="streaming-ellipsis" aria-hidden="true">…</span>}
-          </p>
-        )}
+        {visibleTranslations.map((translation) => {
+          const streaming = partialLanguages.has(translation.target_language);
+          return (
+            <p
+              key={translation.target_language}
+              className={streaming ? "history-translation streaming-translation" : "history-translation"}
+              lang={contentLanguageTag(translation.target_language)}
+            >
+              {translation.text}
+              {streaming && <span className="streaming-ellipsis" aria-hidden="true">…</span>}
+            </p>
+          );
+        })}
       </div>
       <div className="learning-material-actions">
         {onTranslate && subtitle.id !== null && (

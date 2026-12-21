@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject, type UIEventHandler } from "react";
 import { useTranslation } from "react-i18next";
-import { Archive, ArrowLeft, ArrowLeftRight, BookOpenText, ChevronDown, CreditCard, MoreHorizontal, Pencil, RefreshCw, RotateCcw, Save, Sparkles, Trash2, TriangleAlert } from "lucide-react";
+import { Archive, ArrowLeft, ArrowLeftRight, BookOpenText, ChevronDown, CreditCard, Languages, MoreHorizontal, Pencil, RefreshCw, RotateCcw, Save, Sparkles, Trash2, TriangleAlert } from "lucide-react";
 
 import { prefersReducedMotion } from "../../shared/app-motion";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
@@ -158,6 +158,7 @@ export function LearningItemDetail({
   const aiIsPrimary = canUseAi && !item.analysis;
   const analysisDisabled = busy || archived || !canUseAi || !workingText.trim();
   const analyzing = workspace.busyByItem[item.id] === "analysis";
+  const translating = workspace.busyByItem[item.id] === "translate";
   const generating = workspace.busyByItem[item.id] === "draft";
   const streamingAnalysis = useStreamingLearningAnalysis(analyzing ? item.id : null);
   const hasStreamingContent = hasPartialLearningAnalysisContent(streamingAnalysis?.partial);
@@ -197,6 +198,15 @@ export function LearningItemDetail({
     await workspace.analyze(item.id, taskType, focus, {
       speakingLanguage: languages.effectiveSpeakingLanguage,
       explanationLanguage: languages.explainInLanguage,
+    });
+  };
+  const retranslateItem = async () => {
+    if (busy || archived || !workingText.trim()) return;
+    if (!await prepareWorkingText()) return;
+    setEditing(false);
+    await workspace.translateItem(item.id, {
+      targetLanguage: languages.explainInLanguage,
+      speakingLanguage: languages.effectiveSpeakingLanguage,
     });
   };
   const openCard = async () => {
@@ -337,36 +347,52 @@ export function LearningItemDetail({
                 ? renderHighlightedText(workingText, item.selected_text)
                 : workingText}
             </p>}
-            {item.source_translation && (
+            {(item.source_translation || item.kind !== "word") && (
               <div className="learning-source-translation">
                 <div className="learning-source-translation-header">
                   <span>{t("learning.detail.sourceTranslation")}</span>
-                  {swapWithTranslationPatch && (
-                    <button
-                      className="secondary-button learning-swap-translation-button"
-                      type="button"
-                      disabled={busy || archived}
-                      onClick={() => {
-                        void workspace.patchItem(item.id, swapWithTranslationPatch).then((saved) => {
-                          if (!saved) return;
-                          workspace.editItem(item.id, {
-                            workingText: undefined,
-                            speakingLanguage: undefined,
-                            explanationLanguage: undefined,
+                  <div className="learning-source-translation-actions">
+                    {item.kind !== "word" && (
+                      <button
+                        className="secondary-button learning-retranslate-button"
+                        type="button"
+                        aria-busy={translating}
+                        disabled={busy || archived || !workingText.trim()}
+                        onClick={() => void retranslateItem()}
+                      >
+                        {translating
+                          ? <RefreshCw className="learning-spin" size={13} aria-hidden="true" />
+                          : <Languages size={13} aria-hidden="true" />}
+                        {t(translating ? "translation.translating" : item.source_translation ? "translation.retry" : "translation.action")}
+                      </button>
+                    )}
+                    {swapWithTranslationPatch && (
+                      <button
+                        className="secondary-button learning-swap-translation-button"
+                        type="button"
+                        disabled={busy || archived}
+                        onClick={() => {
+                          void workspace.patchItem(item.id, swapWithTranslationPatch).then((saved) => {
+                            if (!saved) return;
+                            workspace.editItem(item.id, {
+                              workingText: undefined,
+                              speakingLanguage: undefined,
+                              explanationLanguage: undefined,
+                            });
+                            setEditing(false);
                           });
-                          setEditing(false);
-                        });
-                      }}
-                    >
-                      <ArrowLeftRight size={13} aria-hidden="true" />
-                      {t("learning.detail.swapWithTranslation")}
-                    </button>
-                  )}
+                        }}
+                      >
+                        <ArrowLeftRight size={13} aria-hidden="true" />
+                        {t("learning.detail.swapWithTranslation")}
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <p>{item.source_translation}</p>
+                {item.source_translation && <p>{item.source_translation}</p>}
               </div>
             )}
-            {workspace.preferences.showOriginalSource !== false && workingText !== item.source_text && item.source_text !== item.source_translation && <details className="learning-disclosure">
+            {workspace.preferences.showOriginalSource !== false && workingText !== item.source_text && <details className="learning-disclosure">
               <summary>{t("learning.detail.viewSource")}<ChevronDown size={15} aria-hidden="true" /></summary>
               <div className="learning-disclosure-body">
                 <span className="learning-inline-hint">{t("learning.detail.sourceText")}</span>

@@ -88,6 +88,22 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     });
   }, [ai.cardTemplates, ai.customCardBlocks, ai.customCardTemplates, ai.preferences, inbox.analyze]);
 
+  const translateItem = useCallback((
+    itemId: number,
+    options?: { targetLanguage?: string; speakingLanguage?: string | null },
+  ) => {
+    const speakingLanguage = options && "speakingLanguage" in options
+      ? options.speakingLanguage ?? null
+      : ai.preferences.defaultSpeakingLanguage !== "auto"
+        ? ai.preferences.defaultSpeakingLanguage
+        : null;
+    const targetLanguage = options?.targetLanguage || ai.preferences.explanationLanguage;
+    return inbox.translateItem(itemId, {
+      target_language: targetLanguage,
+      ...(speakingLanguage ? { speaking_language: speakingLanguage } : {}),
+    });
+  }, [ai.preferences.defaultSpeakingLanguage, ai.preferences.explanationLanguage, inbox.translateItem]);
+
   const generateDraft = useCallback((
     itemId: number,
     cardType: LearningCardType,
@@ -275,6 +291,7 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     updateWorkingText: inbox.updateWorkingText,
     analyze,
     cancelAnalysis: inbox.cancelAnalysis,
+    translateItem,
     generateDraft,
     prepareFillBlank,
     generateFillBlank,
@@ -305,6 +322,7 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     inbox,
     locale,
     prepareFillBlank,
+    translateItem,
   ]);
 }
 

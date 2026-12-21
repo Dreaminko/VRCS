@@ -442,6 +442,63 @@ impl LearningService {
         }
     }
 
+    pub async fn translate_text(
+        &self,
+        profiles: &[ApiProfile],
+        profile_id: &str,
+        model: &str,
+        text: &str,
+        source_language: Option<&str>,
+        target_language: &str,
+    ) -> Result<String, LearningError> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(learning_error(
+                "learning.invalid_request",
+                "Learning text cannot be empty",
+                false,
+            ));
+        }
+        if !providers::is_valid_translation_language(target_language) {
+            return Err(learning_error(
+                "learning.invalid_request",
+                format!("Invalid translation target language: {target_language}"),
+                false,
+            ));
+        }
+        let (profile, api_key) = resolve_generation_profile(profiles, profile_id).await?;
+        let deadline = self.request_deadline(profile.as_ref(), model);
+        let prompt = crate::translation::TranslationPromptBuilder::new(
+            &crate::config::TranslationPromptConfig::default(),
+        )
+        .build(source_language, target_language, &[], text);
+        let output = self
+            .generate(
+                profile.as_ref(),
+                &api_key,
+                LlmRequest {
+                    model,
+                    instructions: &prompt.instructions,
+                    input: &prompt.input,
+                    max_output_tokens: None,
+                    thinking_enabled: false,
+                    reasoning_control: None,
+                },
+                deadline,
+                None,
+            )
+            .await?;
+        let translated = output.trim();
+        if translated.is_empty() {
+            return Err(learning_error(
+                "learning.invalid_response",
+                "The AI service returned an empty translation",
+                false,
+            ));
+        }
+        Ok(translated.to_owned())
+    }
+
     async fn generate(
         &self,
         profile: &ApiProfile,

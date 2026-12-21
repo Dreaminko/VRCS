@@ -14,6 +14,7 @@ import type {
   LearningItemPatchInput,
   LearningItemStatus,
   LearningItemSummary,
+  LearningTranslateInput,
   PartialLearningAnalysis,
   SelectionQueryInput,
   SelectionQueryResponse,
@@ -98,6 +99,14 @@ export const learningApi = {
       method: "POST",
       body: JSON.stringify(input),
       signal,
+      timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    },
+  ),
+  translateLearningItem: (itemId: number, input: LearningTranslateInput) => request<LearningItem>(
+    `/api/learning/items/${itemId}/translate`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
       timeoutMs: AI_REQUEST_TIMEOUT_MS,
     },
   ),

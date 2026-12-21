@@ -101,6 +101,13 @@ for (const scenario of scenarios) {
             updateWorkingText: async (id, working_text) => {
               window.calls.push('text'); return patch(id, { working_text, draft_stale: true, analysis_stale: true });
             },
+            translateItem: async (id, options) => {
+              window.calls.push('translate');
+              return patch(id, {
+                source_translation: 'translated:' + (options?.targetLanguage ?? 'en'),
+                source_translation_language: options?.targetLanguage ?? 'en',
+              });
+            },
             saveDraft: async (id, draft) => {
               window.calls.push('save'); return patch(id, { draft, draft_stale: false, status: 'card_draft' });
             },

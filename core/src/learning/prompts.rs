@@ -47,7 +47,7 @@ pub(super) fn analysis_prompt(
             "Explain the selected expression in its sentence context, including base form, reading, part of speech, register, and key grammar."
         }
         AnalysisTaskType::SentenceAnalysis => {
-            "Analyze sentence meaning, structural segments, and key grammar points."
+            "Analyze sentence meaning, structural segments, and key grammar points, and populate sentence_translation with a natural full-sentence translation in the explanation language."
         }
         AnalysisTaskType::SessionReview => {
             "Summarize the conversation excerpt, key expressions, and notable grammar or register patterns."
@@ -94,13 +94,18 @@ pub(super) fn analysis_prompt(
         model = request.model,
         prompt_version = PROMPT_VERSION,
     );
+    let reference_source_translation = if item.working_text.trim() == item.source_text.trim() {
+        usable_source_translation(item, effective_speaking, &request.explanation_language)
+    } else {
+        None
+    };
     let mut input = json!({
         "USER_DATA": {
             "kind": item.kind,
             "source_text": item.source_text,
             "working_text": item.working_text,
             "selected_text": item.selected_text,
-            "source_translation": item.source_translation,
+            "source_translation": reference_source_translation,
             "source_language": item.source_language,
             "speaking_language": effective_speaking,
             "source_subtitle_ids": item.source_subtitle_ids,
@@ -457,5 +462,28 @@ mod tests {
             usable_source_translation(&current, Some("en"), "en"),
             Some("The cat eats fish")
         );
+    }
+
+    #[test]
+    fn sentence_analysis_requests_translation_and_omits_stale_source_translation() {
+        let mut current = item();
+        let (instructions, input) = analysis_prompt(&current, &request(), &profile());
+        assert!(instructions.contains("populate sentence_translation"));
+        let parsed: serde_json::Value = serde_json::from_str(&input).unwrap();
+        assert_eq!(
+            parsed["USER_DATA"]["source_translation"],
+            "The cat eats fish"
+        );
+
+        current.working_text = "犬が魚を食べる".into();
+        let (_, edited_input) = analysis_prompt(&current, &request(), &profile());
+        let edited: serde_json::Value = serde_json::from_str(&edited_input).unwrap();
+        assert!(edited["USER_DATA"]["source_translation"].is_null());
+
+        current.working_text = current.source_text.clone();
+        current.source_translation_language = Some("ko".into());
+        let (_, mismatched_input) = analysis_prompt(&current, &request(), &profile());
+        let mismatched: serde_json::Value = serde_json::from_str(&mismatched_input).unwrap();
+        assert!(mismatched["USER_DATA"]["source_translation"].is_null());
     }
 }

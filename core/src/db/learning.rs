@@ -240,6 +240,39 @@ impl Database {
         Ok(Some(item))
     }
 
+    pub fn save_learning_translation(
+        &self,
+        expected: &LearningItem,
+        source_translation: String,
+        source_translation_language: String,
+    ) -> AppResult<Option<LearningItem>> {
+        let trimmed_translation = source_translation.trim().to_owned();
+        if trimmed_translation.is_empty() {
+            return Err(AppError::validation("source_translation cannot be empty"));
+        }
+        let trimmed_language = source_translation_language.trim().to_owned();
+        if trimmed_language.is_empty() {
+            return Err(AppError::validation(
+                "source_translation_language cannot be empty",
+            ));
+        }
+        let Some(mut item) = self.learning_item(expected.id)? else {
+            return Ok(None);
+        };
+        ensure_learning_item_editable(&item)?;
+        if item.working_text != expected.working_text {
+            return Err(AppError::Conflict(
+                "Learning text changed during translation; translate it again".into(),
+            ));
+        }
+        item.source_translation = Some(trimmed_translation);
+        item.source_translation_language = Some(trimmed_language);
+        item.updated_at = now_iso8601();
+        item.validate().map_err(AppError::validation)?;
+        self.persist_learning_item(&item)?;
+        Ok(Some(item))
+    }
+
     pub fn save_learning_analysis(
         &self,
         expected: &LearningItem,

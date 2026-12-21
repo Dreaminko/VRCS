@@ -278,6 +278,10 @@ pub(super) fn dictionary_and_learning_routes() -> Router<Arc<AppState>> {
             post(learning::learning_item_analysis_stream),
         )
         .route(
+            "/api/learning/items/{id}/translate",
+            post(learning::learning_item_translate),
+        )
+        .route(
             "/api/learning/selection-query",
             post(learning::selection_query),
         )
