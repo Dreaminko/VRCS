@@ -8,6 +8,32 @@
 
 # Changelog
 
+## [0.6.0] - 2026-12-21
+
+#### Features & Improvements
+
+- **LAN Inference Sharing**: Added a built-in LAN inference server to share local speech recognition, translation, and AI models with other VRCS devices on the same network, supporting automatic device discovery, 6-digit PIN quick pairing, and real-time active request status.
+- **Provider & Model Icons**: Added brand icons to API profile, recognition source, and model selection dropdowns for easier identification.
+- **UI & Stability Polish**: Improved input typography, top status bar styling, and settings expand animations, and improved LAN connection reliability.
+
+---
+
+#### 新功能与体验优化
+
+- **局域网推理共享**：新增局域网推理服务，可将本机的语音识别、翻译与本地 AI 模型共享给同一局域网内的其他 VRCS 设备使用，支持自动发现设备、6 位 PIN 码快速配对以及实时请求状态显示。
+- **提供商与模型图标**：为 API 配置、语音识别源及模型选择下拉菜单新增品牌图标，方便快速区分。
+- **界面与稳定性优化**：优化输入框排版、顶部状态栏样式与设置展开动画，并提升局域网连接稳定性。
+
+---
+
+#### 新機能と改善
+
+- **LAN 推論共有**: 同一 LAN 内の他の VRCS 端末とローカル音声認識・翻訳・AI モデルを共有できる LAN 推論サーバー機能を追加しました。端末の自動検出、6 桁 PIN によるクイックペアリング、リアルタイムの処理状況表示に対応しています。
+- **プロバイダー・モデルアイコン**: API プロファイル・音声認識ソース・モデル選択のドロップダウンにブランドアイコンを追加し、見分けやすくしました。
+- **UI と安定性の改善**: 入力欄の視認性、上部ステータスバーの見た目、設定展開時のアニメーションを調整し、LAN 接続の安定性を向上しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.5.9...0.6.0](https://github.com/Dreaminko/VRCS/compare/0.5.9...0.6.0)
+
 ## [0.5.9] - 2026-12-21
 
 #### Features & Improvements
