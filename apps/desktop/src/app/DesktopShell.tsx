@@ -29,6 +29,7 @@ import type { GlobalSearchOpenOptions } from "../search/types";
 import { TopStatus } from "../subtitles/components/SubtitleViews";
 import { RuntimeUpdateNotice } from "../updates/RuntimeUpdateNotice";
 import { UpdateNotice } from "../updates/UpdateNotice";
+import { LanPairPinNotice } from "../integrations/LanPairPinNotice";
 import { SelectionToolOverlays } from "./SelectionToolOverlays";
 import type { AppWorkspace } from "./useAppWorkspace";
 import { PlayerHistoryControls } from "../subtitles/components/PlayerHistoryControls";
@@ -539,6 +540,10 @@ export function DesktopShell({
           <RuntimeUpdateNotice
             enabled={runtime.ready && onboarding.status === "complete" && !appUpdateNoticeVisible}
             onOpenLocalModels={actions.openLocalModels}
+          />
+          <LanPairPinNotice
+            enabled={runtime.ready && onboarding.status === "complete"}
+            lanServerEnabled={Boolean(settings.value?.lan_server?.enabled)}
           />
           {integrations.updater.detailsOpen && integrations.updater.update && (
             <Suspense fallback={<DialogLoadingFallback />}>

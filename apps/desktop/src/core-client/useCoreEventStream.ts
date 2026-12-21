@@ -19,6 +19,7 @@ import type { ConnectionState } from "./types";
 import type { GlossarySourceStatus } from "../shared/protocol/models";
 import type {
   ConversationCatalogEvent,
+  LanPairingPinEvent,
   SpeakerIdentity,
   Subtitle,
   SubtitleStreamMessage,
@@ -48,6 +49,7 @@ type EventHandlers = {
 const resyncListeners = new Set<() => void>();
 const settingsUpdatedListeners = new Set<(revision: string) => void>();
 const glossaryStatusesUpdatedListeners = new Set<(statuses: GlossarySourceStatus[]) => void>();
+const lanPairingPinUpdatedListeners = new Set<(event: LanPairingPinEvent) => void>();
 const catalogEventListeners = new Set<(event: ConversationCatalogEvent) => void>();
 let latestCatalogEventSequence = 0;
 
@@ -87,6 +89,15 @@ export function subscribeCoreGlossaryStatusesUpdated(
   };
 }
 
+export function subscribeCoreLanPairingPinUpdated(
+  listener: (event: LanPairingPinEvent) => void,
+): () => void {
+  lanPairingPinUpdatedListeners.add(listener);
+  return () => {
+    lanPairingPinUpdatedListeners.delete(listener);
+  };
+}
+
 function notifyCoreStreamResync(): void {
   resyncListeners.forEach((listener) => listener());
 }
@@ -97,6 +108,10 @@ function notifyCoreSettingsUpdated(revision: string): void {
 
 function notifyGlossaryStatusesUpdated(statuses: GlossarySourceStatus[]): void {
   glossaryStatusesUpdatedListeners.forEach((listener) => listener(statuses));
+}
+
+function notifyLanPairingPinUpdated(event: LanPairingPinEvent): void {
+  lanPairingPinUpdatedListeners.forEach((listener) => listener(event));
 }
 
 function notifyCoreCatalogEvent(event: ConversationCatalogEvent): void {
@@ -222,6 +237,12 @@ export function useCoreEventStream({
             break;
           case "glossary_status_updated":
             notifyGlossaryStatusesUpdated(message.statuses);
+            break;
+          case "lan_pairing_pin_updated":
+            notifyLanPairingPinUpdated({
+              status: message.status,
+              reason: message.reason,
+            });
             break;
           case "speaker_updated":
             onSpeakerUpdated(message.speaker);

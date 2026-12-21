@@ -1,6 +1,8 @@
 import type {
   ConversationCatalog,
   CoreConversation,
+  LanPairingPinEventReason,
+  LanPairingPinStatus,
   LiveTranscription,
   SpeakerIdentity,
   Subtitle,
@@ -91,6 +93,27 @@ function isGlossarySourceStatus(value: unknown): value is GlossarySourceStatus {
     && Number.isSafeInteger(value.entry_count)
     && Number.isSafeInteger(value.effective_entry_count)
     && Number.isSafeInteger(value.omitted_entry_count);
+}
+
+function isLanPairingPinEventReason(value: unknown): value is LanPairingPinEventReason {
+  return value === "requested"
+    || value === "created"
+    || value === "claimed"
+    || value === "cancelled"
+    || value === "exhausted"
+    || value === "stopped";
+}
+
+function isLanPairingPinStatus(value: unknown): value is LanPairingPinStatus {
+  return isObject(value)
+    && typeof value.active === "boolean"
+    && isNullableText(value.pin)
+    && typeof value.expires_in_seconds === "number"
+    && Number.isFinite(value.expires_in_seconds)
+    && value.expires_in_seconds >= 0
+    && (value.source === undefined || value.source === null || value.source === "local" || value.source === "remote")
+    && (value.requester_name === undefined || isNullableText(value.requester_name))
+    && (value.requester_addr === undefined || isNullableText(value.requester_addr));
 }
 
 function isCoreConversation(value: unknown): value is CoreConversation {
@@ -195,6 +218,14 @@ export function parseSubtitleStreamMessage(
     case "glossary_status_updated":
       return Array.isArray(value.statuses) && value.statuses.every(isGlossarySourceStatus)
         ? { type: "glossary_status_updated", statuses: value.statuses }
+        : null;
+    case "lan_pairing_pin_updated":
+      return isLanPairingPinStatus(value.status) && isLanPairingPinEventReason(value.reason)
+        ? {
+            type: "lan_pairing_pin_updated",
+            status: value.status,
+            reason: value.reason,
+          }
         : null;
     case "speaker_updated":
       return isObject(value.speaker) && isSpeaker(value.speaker)

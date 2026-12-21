@@ -118,12 +118,20 @@
   margin-left: auto;
 }
 .api-section-heading-actions .api-add-button { margin-left: 0; }
+.api-section-heading-actions .secondary-button {
+  transition: transform var(--motion-duration-fast) ease-out, background-color 140ms ease-out, border-color 140ms ease-out;
+}
+.api-section-heading-actions .secondary-button:active:not(:disabled) { transform: scale(0.96); }
 .api-profile-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; }
 .api-profile-actions .secondary-button { min-height: var(--settings-control-compact-height); padding: 0 10px; font-size: var(--settings-text-caption); white-space: nowrap; }
 .api-profile-actions .primary-button { min-height: var(--settings-control-compact-height); padding: 0 12px; font-size: var(--settings-text-caption); white-space: nowrap; }
-.api-lan-discovered-row { background: var(--surface-elevated); }
+.api-lan-discovered-row {
+  background: var(--surface-elevated);
+  animation: vrcs-fade-in var(--motion-duration-normal) var(--motion-ease-enter) both;
+  transition: background-color var(--motion-duration-normal) var(--motion-ease-standard);
+}
 .api-lan-discovered-row.is-pairing { background: var(--surface); }
-.api-lan-row-pin-panel { grid-column: 1 / -1; }
+.api-lan-row-pin-disclosure { grid-column: 1 / -1; }
 .api-profile-tests { display: grid; gap: 8px; margin-top: 8px; }
 .api-profile-capability-actions { display: flex; align-items: center; gap: 8px; }
 .api-profile-editor input[aria-invalid="true"],
@@ -293,7 +301,14 @@
   .api-profile-dialog-backdrop.closing,
   .api-profile-dialog-backdrop.closing .api-profile-dialog,
   .api-section .spin,
-  .api-profile-editor .spin { animation: none; }
+  .api-profile-editor .spin,
+  .api-lan-discovered-row,
+  .api-lan-server-option,
+  .api-lan-server-check,
+  .api-lan-pairing-field > .api-environment-note,
+  .api-lan-pin-panel > .api-credential-message,
+  .api-lan-pin-panel > .inline-alert,
+  .api-section-heading-actions .secondary-button { animation: none; transition: none; }
 }
 .api-profile-editor-heading { display: grid; gap: 4px; }
 .api-profile-editor-heading strong { color: var(--text); font-size: var(--settings-text-label); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-label); }
@@ -380,12 +395,21 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color 140ms ease-out;
+  transition: background-color var(--motion-duration-normal) var(--motion-ease-standard), transform var(--motion-duration-fast) ease-out;
 }
 .api-lan-server-option:hover:not(:disabled) { background: var(--surface-elevated); }
+.api-lan-server-option:active:not(:disabled) { transform: scale(0.99); }
 .api-lan-server-option.is-selected { background: var(--primary-softer); }
 .api-lan-server-option:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-.api-lan-server-check { color: var(--primary-ink); }
+.api-lan-server-check {
+  color: var(--primary-ink);
+  animation: vrcs-chip-in var(--motion-duration-normal) var(--motion-ease-enter);
+}
+.api-lan-pairing-field > .api-environment-note,
+.api-lan-pin-panel > .api-credential-message,
+.api-lan-pin-panel > .inline-alert {
+  animation: vrcs-fade-in var(--motion-duration-fast) var(--motion-ease-enter);
+}
 .api-lan-pin-panel {
   display: grid;
   gap: 8px;
@@ -394,13 +418,31 @@
   border-radius: var(--radius-sm);
   background: var(--primary-softer);
 }
+.api-lan-pin-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .api-lan-pin-label {
   display: inline-flex;
+  min-width: 0;
+  flex: 1 1 200px;
   align-items: center;
   gap: 6px;
   color: var(--primary-ink);
   font-size: var(--settings-text-caption);
   font-weight: var(--settings-weight-label);
+}
+.secondary-button.api-lan-pin-resend {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: var(--settings-text-micro);
 }
 .api-lan-pin-input {
   font: 600 16px/1.2 var(--font-mono);

@@ -555,7 +555,7 @@ test("DesktopShell renders loading and retryable error EmptyStates on Learning a
       name: "desktop-shell-stubs",
       setup(builder) {
         builder.onResolve({
-          filter: /^(react|react\/jsx-runtime|react-i18next)$|\/EmptyState$|\/AppErrorBoundary$|\/AlibabaQuotaHelp$|\/use-animated-presence$|\/ErrorBanner$|\/LiveConversationStage$|\/WorkspaceFrame$|\/ConversationSidebar$|\/useConversationTransition$|\/useLiveConversationScroll$|\/translation-readiness$|\/BottomDock$|\/WindowChrome$|\/GlobalSearch$|\/SubtitleViews$|\/RuntimeUpdateNotice$|\/UpdateNotice$|\/SelectionToolOverlays$|\/PlayerHistoryControls$|\/player-controls$|\/desktop-shell-pages$|\/LazyFallbacks$|\/useDesktopShellActions$/,
+          filter: /^(react|react\/jsx-runtime|react-i18next)$|\/EmptyState$|\/AppErrorBoundary$|\/AlibabaQuotaHelp$|\/use-animated-presence$|\/ErrorBanner$|\/LiveConversationStage$|\/WorkspaceFrame$|\/ConversationSidebar$|\/useConversationTransition$|\/useLiveConversationScroll$|\/translation-readiness$|\/BottomDock$|\/WindowChrome$|\/GlobalSearch$|\/SubtitleViews$|\/RuntimeUpdateNotice$|\/UpdateNotice$|\/LanPairPinNotice$|\/SelectionToolOverlays$|\/PlayerHistoryControls$|\/player-controls$|\/desktop-shell-pages$|\/LazyFallbacks$|\/useDesktopShellActions$/,
         }, (args) => ({ path: args.path, namespace: "test" }));
         builder.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
           if (args.path === "react") {
@@ -600,6 +600,7 @@ test("DesktopShell renders loading and retryable error EmptyStates on Learning a
               "export const TopStatus = () => null;",
               "export const RuntimeUpdateNotice = () => null;",
               "export const UpdateNotice = () => null;",
+              "export const LanPairPinNotice = () => null;",
               "export const SelectionToolOverlays = () => null;",
               "export const PlayerHistoryControls = () => null;",
               'export const sourceMode = () => "everyone";',

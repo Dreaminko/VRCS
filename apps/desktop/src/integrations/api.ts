@@ -4,6 +4,7 @@ import type {
   DiscoveredLanServer,
   ExternalApiRuntimeStatus,
   LanPairClaimResult,
+  LanPairRequestResult,
   LanPairingPinStatus,
   LanServerRuntimeStatus,
   McpRuntimeStatus,
@@ -51,6 +52,14 @@ export const integrationsApi = {
     { method: "DELETE" },
   ),
   discoverLanServers: () => request<DiscoveredLanServer[]>("/api/lan-client/discover"),
+  requestLanServerPairPin: (input: {
+    base_url: string;
+    tls_cert_sha256: string;
+    client_name?: string;
+  }) => request<LanPairRequestResult>(
+    "/api/lan-client/pair/request",
+    { method: "POST", body: JSON.stringify(input) },
+  ),
   pairLanServerWithPin: (input: {
     base_url: string;
     tls_cert_sha256: string;

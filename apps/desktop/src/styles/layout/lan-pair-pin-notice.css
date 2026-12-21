@@ -1,0 +1,159 @@
+.lan-pair-pin-notice {
+  position: fixed;
+  z-index: calc(var(--z-modal-menu) + 15);
+  top: calc(var(--window-chrome-height, 54px) + 16px);
+  right: 20px;
+  display: grid;
+  width: min(380px, calc(100vw - 40px));
+  grid-template-columns: 36px minmax(0, 1fr) 28px;
+  gap: 11px;
+  padding: 15px;
+  border: 1px solid var(--primary-border-subtle);
+  border-radius: var(--radius-lg);
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--overlay-shadow);
+  animation: lan-pair-pin-notice-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.lan-pair-pin-notice.closing {
+  pointer-events: none;
+  animation: lan-pair-pin-notice-out 160ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes lan-pair-pin-notice-in {
+  from { opacity: 0; transform: translateY(-10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes lan-pair-pin-notice-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-6px) scale(0.98); }
+}
+
+.lan-pair-pin-notice-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 11px;
+  color: var(--primary-ink);
+  background: var(--primary-softer);
+}
+
+.lan-pair-pin-notice.is-claimed .lan-pair-pin-notice-icon {
+  background: var(--primary-soft);
+}
+
+.lan-pair-pin-notice-body {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+
+.lan-pair-pin-notice-header {
+  display: grid;
+  gap: 3px;
+}
+
+.lan-pair-pin-notice-header strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.lan-pair-pin-notice-header small {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.lan-pair-pin-notice-code-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--primary-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--primary-softer);
+}
+
+.lan-pair-pin-notice-code {
+  color: var(--primary-ink);
+  font: 700 28px/1.15 var(--font-mono);
+  letter-spacing: 0.2em;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+}
+
+.lan-pair-pin-notice-countdown {
+  color: var(--primary-ink);
+  font-size: 12px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lan-pair-pin-notice-hint {
+  margin: 0;
+  color: var(--text-quiet);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.lan-pair-pin-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lan-pair-pin-notice-actions :is(.primary-button, .secondary-button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding-inline: 11px;
+  font-size: 12px;
+}
+
+.lan-pair-pin-notice-close {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-quiet);
+  background: transparent;
+  cursor: pointer;
+}
+
+.lan-pair-pin-notice-close:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-subtle);
+}
+
+.lan-pair-pin-notice-close:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 680px) {
+  .lan-pair-pin-notice {
+    top: calc(var(--window-chrome-height, 54px) + 12px);
+    right: 14px;
+    width: calc(100vw - 28px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lan-pair-pin-notice,
+  .lan-pair-pin-notice.closing {
+    animation: none;
+  }
+}

@@ -6,6 +6,10 @@ import type {
 import type { UniTextTier } from "../shared/protocol/runtime";
 
 export type {
+  LanPairingPinEvent,
+  LanPairingPinEventReason,
+  LanPairingPinSource,
+  LanPairingPinStatus,
   OscInboundRuntimeStatus,
   OscRuntimeStatus,
   UniTextRuntimeStatus,
@@ -85,10 +89,10 @@ export interface DiscoveredLanServer {
   caps: string[];
 }
 
-export interface LanPairingPinStatus {
-  active: boolean;
-  pin: string | null;
+export interface LanPairRequestResult {
   expires_in_seconds: number;
+  node_name: string;
+  api_version: number;
 }
 
 export interface LanPairClaimResult {

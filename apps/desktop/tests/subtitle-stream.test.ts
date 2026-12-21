@@ -699,3 +699,55 @@ test("conversation_updated and conversation_deleted frames validate strictly", (
     null,
   );
 });
+
+test("LAN pairing PIN events parse strictly for active and inactive states", () => {
+  const activeEvent = {
+    type: "lan_pairing_pin_updated",
+    reason: "requested",
+    status: {
+      active: true,
+      pin: "482910",
+      expires_in_seconds: 120,
+      source: "remote",
+      requester_name: "VR Laptop",
+      requester_addr: "192.168.1.42",
+    },
+  };
+  assert.deepEqual(parseSubtitleStreamMessage(JSON.stringify(activeEvent)), activeEvent);
+
+  const inactiveEvent = {
+    type: "lan_pairing_pin_updated",
+    reason: "claimed",
+    status: {
+      active: false,
+      pin: null,
+      expires_in_seconds: 0,
+      source: null,
+      requester_name: null,
+      requester_addr: null,
+    },
+  };
+  assert.deepEqual(parseSubtitleStreamMessage(JSON.stringify(inactiveEvent)), inactiveEvent);
+
+  assert.equal(
+    parseSubtitleStreamMessage(JSON.stringify({
+      ...activeEvent,
+      reason: "invalid",
+    })),
+    null,
+  );
+  assert.equal(
+    parseSubtitleStreamMessage(JSON.stringify({
+      ...activeEvent,
+      status: { ...activeEvent.status, expires_in_seconds: -1 },
+    })),
+    null,
+  );
+  assert.equal(
+    parseSubtitleStreamMessage(JSON.stringify({
+      ...activeEvent,
+      status: { ...activeEvent.status, source: "unknown" },
+    })),
+    null,
+  );
+});

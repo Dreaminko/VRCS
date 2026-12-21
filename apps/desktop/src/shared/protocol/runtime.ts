@@ -142,10 +142,35 @@ export type ConversationCatalogEvent =
   | { type: "conversation_updated"; sequence: number; conversation: CoreConversation }
   | { type: "conversation_deleted"; sequence: number; id: string };
 
+export type LanPairingPinSource = "local" | "remote";
+
+export type LanPairingPinEventReason =
+  | "requested"
+  | "created"
+  | "claimed"
+  | "cancelled"
+  | "exhausted"
+  | "stopped";
+
+export interface LanPairingPinStatus {
+  active: boolean;
+  pin: string | null;
+  expires_in_seconds: number;
+  source?: LanPairingPinSource | null;
+  requester_name?: string | null;
+  requester_addr?: string | null;
+}
+
+export interface LanPairingPinEvent {
+  status: LanPairingPinStatus;
+  reason: LanPairingPinEventReason;
+}
+
 export type SubtitleStreamMessage =
   | { type: "resync_required" }
   | { type: "settings_updated"; revision: string }
   | { type: "glossary_status_updated"; statuses: GlossarySourceStatus[] }
+  | { type: "lan_pairing_pin_updated"; status: LanPairingPinStatus; reason: LanPairingPinEventReason }
   | { type: "speaker_updated"; speaker: SpeakerIdentity }
   | { type: "subtitle"; subtitle: Subtitle; utterance_id?: string }
   | { type: "conversation_catalog"; catalog: ConversationCatalog }

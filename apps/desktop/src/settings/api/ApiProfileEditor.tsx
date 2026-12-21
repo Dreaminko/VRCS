@@ -24,6 +24,7 @@ import type {
   ProviderDefinition,
 } from "../../providers/types";
 import { Select } from "../SettingsControls";
+import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import { ApiCapabilitySelector, type ApiCapabilityTests } from "./ApiCapabilitySelector";
 import { CapabilityNotice, usePlatformCapabilities } from "../../core-client/capabilities";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
@@ -73,9 +74,11 @@ export function ApiProfileEditor({
   const [scanLanDone, setScanLanDone] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinBusy, setPinBusy] = useState(false);
+  const [pinRequestState, setPinRequestState] = useState<"idle" | "requesting" | "sent" | "unsupported">("idle");
   const [pinError, setPinError] = useState("");
   const [pinPairedNotice, setPinPairedNotice] = useState("");
   const autoScannedLanRef = useRef(false);
+  const pinRequestIdRef = useRef(0);
   useEffect(() => {
     if (!errorField || saving) return;
     const field = [...(formRef.current?.querySelectorAll<HTMLElement>("[data-profile-field]") ?? [])]
@@ -126,6 +129,16 @@ export function ApiProfileEditor({
   const selectedDiscoveredServer = discoveredLan.find(
     (server) => server.tls_cert_sha256.replace(/[:\s-]/g, "").toLowerCase() === selectedFingerprint,
   ) ?? null;
+  const lastDiscoveredListRef = useRef<DiscoveredLanServer[]>([]);
+  if (discoveredLan.length > 0) {
+    lastDiscoveredListRef.current = discoveredLan;
+  }
+  const lastDiscoveredServerRef = useRef<DiscoveredLanServer | null>(null);
+  if (selectedDiscoveredServer) {
+    lastDiscoveredServerRef.current = selectedDiscoveredServer;
+  }
+  const displayDiscoveredList = discoveredLan.length > 0 ? discoveredLan : lastDiscoveredListRef.current;
+  const displayDiscoveredServer = selectedDiscoveredServer ?? lastDiscoveredServerRef.current;
 
   const runLanScan = () => {
     setScanningLan(true);
@@ -146,7 +159,9 @@ export function ApiProfileEditor({
   useEffect(() => {
     if (draft.provider !== "vrcs_lan") {
       autoScannedLanRef.current = false;
+      pinRequestIdRef.current += 1;
       setPinInput("");
+      setPinRequestState("idle");
       setPinError("");
       setPinPairedNotice("");
       return;
@@ -156,6 +171,38 @@ export function ApiProfileEditor({
       runLanScan();
     }
   }, [draft.provider, editing]);
+
+  const requestServerPin = async (server: DiscoveredLanServer) => {
+    const requestId = ++pinRequestIdRef.current;
+    setPinRequestState("requesting");
+    setPinError("");
+    setPinPairedNotice("");
+    try {
+      await integrationsApi.requestLanServerPairPin({
+        base_url: server.base_url,
+        tls_cert_sha256: server.tls_cert_sha256,
+      });
+      if (pinRequestIdRef.current === requestId) {
+        setPinRequestState("sent");
+      }
+    } catch (err) {
+      if (pinRequestIdRef.current !== requestId) return;
+      const code = (err as { code?: string } | null)?.code;
+      if (code === "lan_pair.request_unsupported") {
+        setPinRequestState("unsupported");
+        return;
+      }
+      setPinRequestState("idle");
+      const key = code === "lan_pair.rate_limited"
+        ? "rate_limited"
+        : code === "lan_pair.unreachable"
+          ? "unreachable"
+          : "failed";
+      const base = t(`settings.apiManagement.lanPinErrors.${key}`);
+      const detail = (err as { detail?: string } | null)?.detail?.trim();
+      setPinError((key === "unreachable" || key === "failed") && detail ? `${base} (${detail})` : base);
+    }
+  };
 
   const pinDigits = pinInput.replace(/\D/g, "").slice(0, 6);
   const pairWithPin = async () => {
@@ -267,9 +314,9 @@ export function ApiProfileEditor({
               {scanLanDone && discoveredLan.length === 0 && (
                 <p className="api-environment-note" role="status">{t("settings.apiManagement.lanScanEmpty")}</p>
               )}
-              {discoveredLan.length > 0 && (
+              <SettingsDisclosure open={discoveredLan.length > 0}>
                 <div className="api-profile-capability-list">
-                  {discoveredLan.map((server) => {
+                  {displayDiscoveredList.map((server) => {
                     const selected = selectedFingerprint === server.tls_cert_sha256.replace(/[:\s-]/g, "").toLowerCase();
                     return (
                       <button
@@ -287,6 +334,9 @@ export function ApiProfileEditor({
                             base_url: server.base_url,
                             fields: { ...draft.fields, tls_cert_sha256: server.tls_cert_sha256 },
                           });
+                          if (!selected) {
+                            void requestServerPin(server);
+                          }
                         }}
                       >
                         <span className="api-profile-capability-icon" aria-hidden="true">
@@ -301,55 +351,77 @@ export function ApiProfileEditor({
                     );
                   })}
                 </div>
-              )}
-              {selectedDiscoveredServer && (
-                <div className="api-lan-pin-panel">
-                  <span className="api-lan-pin-label">
-                    <KeyRound size={14} aria-hidden="true" />
-                    <span>{t("settings.apiManagement.lanPinLabel", { name: selectedDiscoveredServer.name })}</span>
-                  </span>
-                  <div className="external-api-token-input">
-                    <input
-                      className="api-lan-pin-input"
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={7}
-                      value={pinInput}
-                      disabled={saving || pinBusy}
-                      placeholder={t("settings.apiManagement.lanPinPlaceholder")}
-                      aria-label={t("settings.apiManagement.lanPinLabel", { name: selectedDiscoveredServer.name })}
-                      onChange={(event) => {
-                        setPinInput(event.target.value.replace(/\D/g, "").slice(0, 6));
-                        setPinError("");
-                        setPinPairedNotice("");
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          if (pinDigits.length === 6 && !pinBusy) void pairWithPin();
-                        }
-                      }}
-                    />
-                    <button
-                      className="primary-button"
-                      type="button"
-                      disabled={saving || pinBusy || pinDigits.length !== 6}
-                      onClick={() => void pairWithPin()}
-                    >
-                      {pinBusy && <RefreshCw size={14} className="spin" aria-hidden="true" />}
-                      {pinBusy ? t("settings.apiManagement.lanPinPairing") : t("settings.apiManagement.lanPinPair")}
-                    </button>
+              </SettingsDisclosure>
+              <SettingsDisclosure open={Boolean(selectedDiscoveredServer)}>
+                {displayDiscoveredServer && (
+                  <div className="api-lan-pin-panel">
+                    <div className="api-lan-pin-header">
+                      <span className="api-lan-pin-label">
+                        <KeyRound size={14} aria-hidden="true" />
+                        <span>
+                          {t(
+                            pinRequestState === "requesting"
+                              ? "settings.apiManagement.lanPinRequesting"
+                              : pinRequestState === "sent"
+                                ? "settings.apiManagement.lanPinRequested"
+                                : "settings.apiManagement.lanPinLabel",
+                            { name: displayDiscoveredServer.name },
+                          )}
+                        </span>
+                      </span>
+                      <button
+                        className="secondary-button api-lan-pin-resend"
+                        type="button"
+                        disabled={saving || pinBusy || pinRequestState === "requesting"}
+                        onClick={() => void requestServerPin(displayDiscoveredServer)}
+                      >
+                        <RefreshCw size={13} className={pinRequestState === "requesting" ? "spin" : undefined} aria-hidden="true" />
+                        {t("settings.apiManagement.lanPinResend")}
+                      </button>
+                    </div>
+                    <div className="external-api-token-input">
+                      <input
+                        className="api-lan-pin-input"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={7}
+                        value={pinInput}
+                        disabled={saving || pinBusy}
+                        placeholder={t("settings.apiManagement.lanPinPlaceholder")}
+                        aria-label={t("settings.apiManagement.lanPinLabel", { name: displayDiscoveredServer.name })}
+                        onChange={(event) => {
+                          setPinInput(event.target.value.replace(/\D/g, "").slice(0, 6));
+                          setPinError("");
+                          setPinPairedNotice("");
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            if (pinDigits.length === 6 && !pinBusy) void pairWithPin();
+                          }
+                        }}
+                      />
+                      <button
+                        className="primary-button"
+                        type="button"
+                        disabled={saving || pinBusy || pinDigits.length !== 6}
+                        onClick={() => void pairWithPin()}
+                      >
+                        {pinBusy && <RefreshCw size={14} className="spin" aria-hidden="true" />}
+                        {pinBusy ? t("settings.apiManagement.lanPinPairing") : t("settings.apiManagement.lanPinPair")}
+                      </button>
+                    </div>
+                    {pinError && (
+                      <InlineAlert tone="error" compact className="api-model-catalog-error">
+                        {pinError}
+                      </InlineAlert>
+                    )}
+                    {pinPairedNotice && (
+                      <p className="api-credential-message" role="status">{pinPairedNotice}</p>
+                    )}
                   </div>
-                  {pinError && (
-                    <InlineAlert tone="error" compact className="api-model-catalog-error">
-                      {pinError}
-                    </InlineAlert>
-                  )}
-                  {pinPairedNotice && (
-                    <p className="api-credential-message" role="status">{pinPairedNotice}</p>
-                  )}
-                </div>
-              )}
+                )}
+              </SettingsDisclosure>
               <small className="api-environment-note">{t("settings.apiManagement.lanManualPairingLabel")}</small>
               <div className="external-api-token-input">
                 <input

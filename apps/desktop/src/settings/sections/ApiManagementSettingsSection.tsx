@@ -1,5 +1,5 @@
 import { Check, Cloud, FlaskConical, KeyRound, Pencil, Plus, RefreshCw, Server, Square, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
 import { integrationsApi } from "../../integrations/api";
@@ -29,6 +29,7 @@ import { formatLocalizedList } from "../../i18n/format-list";
 import { ApiProfileEditor } from "../api/ApiProfileEditor";
 import { API_CAPABILITY_ICONS, type ApiCapabilityTests } from "../api/ApiCapabilitySelector";
 import { SettingsDialog } from "../components/SettingsDialog";
+import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { isLocalLlamaProfile } from "../local-llama-api";
 import { useApiProfiles } from "../useApiProfiles";
@@ -170,10 +171,19 @@ export function ApiManagementSettingsSection({
   const [pairingFp, setPairingFp] = useState<string | null>(null);
   const [pinInput, setPinInput] = useState("");
   const [pinBusy, setPinBusy] = useState(false);
+  const [pinRequestState, setPinRequestState] = useState<"idle" | "requesting" | "sent" | "unsupported">("idle");
   const [pinError, setPinError] = useState("");
   const editorTriggerRef = useRef<HTMLButtonElement>(null);
   const removalTriggerRef = useRef<HTMLButtonElement>(null);
+  const pinInputRef = useRef<HTMLInputElement>(null);
   const scanRequestIdRef = useRef(0);
+  const pinRequestIdRef = useRef(0);
+
+  useEffect(() => {
+    if (pairingFp) {
+      pinInputRef.current?.focus({ preventScroll: true });
+    }
+  }, [pairingFp]);
   const locked = profiles.isBusy("create");
   const visibleProfiles = profiles.profiles.filter((profile) => !isLocalLlamaProfile(profile));
   const vrcsLanDefinition = providerDefinition(profiles.providerDefinitions, "vrcs_lan");
@@ -189,7 +199,7 @@ export function ApiManagementSettingsSection({
     return Boolean(fp) && !addedLanFingerprints.has(fp) && fp !== localLanFingerprint;
   });
 
-  const scanLanServers = useCallback(async () => {
+  const scanLanServers = async () => {
     const requestId = ++scanRequestIdRef.current;
     setScanningLan(true);
     try {
@@ -204,11 +214,7 @@ export function ApiManagementSettingsSection({
         setScanningLan(false);
       }
     }
-  }, []);
-
-  useEffect(() => {
-    void scanLanServers();
-  }, [scanLanServers]);
+  };
 
   useEffect(() => {
     if (!settings.lan_server?.enabled) {
@@ -230,6 +236,38 @@ export function ApiManagementSettingsSection({
   }, [settings.lan_server?.enabled]);
 
   const pinDigits = pinInput.replace(/\D/g, "").slice(0, 6);
+
+  const requestServerPin = async (server: DiscoveredLanServer) => {
+    const requestId = ++pinRequestIdRef.current;
+    setPinRequestState("requesting");
+    setPinError("");
+    profiles.clearEditorError();
+    try {
+      await integrationsApi.requestLanServerPairPin({
+        base_url: server.base_url,
+        tls_cert_sha256: server.tls_cert_sha256,
+      });
+      if (pinRequestIdRef.current === requestId) {
+        setPinRequestState("sent");
+      }
+    } catch (err) {
+      if (pinRequestIdRef.current !== requestId) return;
+      const code = (err as { code?: string } | null)?.code;
+      if (code === "lan_pair.request_unsupported") {
+        setPinRequestState("unsupported");
+        return;
+      }
+      setPinRequestState("idle");
+      const key = code === "lan_pair.rate_limited"
+        ? "rate_limited"
+        : code === "lan_pair.unreachable"
+          ? "unreachable"
+          : "failed";
+      const base = t(`settings.apiManagement.lanPinErrors.${key}`);
+      const detail = (err as { detail?: string } | null)?.detail?.trim();
+      setPinError((key === "unreachable" || key === "failed") && detail ? `${base} (${detail})` : base);
+    }
+  };
 
   const pairDiscoveredServer = async (server: DiscoveredLanServer) => {
     if (pinDigits.length !== 6 || pinBusy || locked) return;
@@ -253,8 +291,10 @@ export function ApiManagementSettingsSection({
       });
       const created = await profiles.create(profileInput, result.token);
       if (created) {
+        pinRequestIdRef.current += 1;
         setPairingFp(null);
         setPinInput("");
+        setPinRequestState("idle");
         setPinError("");
       }
     } catch (err) {
@@ -414,7 +454,9 @@ export function ApiManagementSettingsSection({
             onClick={(event) => {
               editorTriggerRef.current = event.currentTarget;
               profiles.clearEditorError();
+              pinRequestIdRef.current += 1;
               setPairingFp(null);
+              setPinRequestState("idle");
               setPinError("");
               setEditor(createApiProfileDraft(profiles.providerDefinitions));
             }}
@@ -612,8 +654,10 @@ export function ApiManagementSettingsSection({
                     type="button"
                     disabled={pinBusy}
                     onClick={() => {
+                      pinRequestIdRef.current += 1;
                       setPairingFp(null);
                       setPinInput("");
+                      setPinRequestState("idle");
                       setPinError("");
                       profiles.clearEditorError();
                     }}
@@ -630,6 +674,7 @@ export function ApiManagementSettingsSection({
                       setPinInput("");
                       setPinError("");
                       profiles.clearEditorError();
+                      void requestServerPin(server);
                     }}
                   >
                     <KeyRound size={14} aria-hidden="true" />
@@ -637,19 +682,39 @@ export function ApiManagementSettingsSection({
                   </button>
                 )}
               </div>
-              {isPairing && (
-                <div className="api-lan-pin-panel api-lan-row-pin-panel">
-                  <span className="api-lan-pin-label">
-                    <KeyRound size={14} aria-hidden="true" />
-                    <span>{t("settings.apiManagement.lanPinLabel", { name: server.name })}</span>
-                  </span>
+              <SettingsDisclosure open={isPairing} className="api-lan-row-pin-disclosure">
+                <div className="api-lan-pin-panel">
+                  <div className="api-lan-pin-header">
+                    <span className="api-lan-pin-label">
+                      <KeyRound size={14} aria-hidden="true" />
+                      <span>
+                        {t(
+                          pinRequestState === "requesting"
+                            ? "settings.apiManagement.lanPinRequesting"
+                            : pinRequestState === "sent"
+                              ? "settings.apiManagement.lanPinRequested"
+                              : "settings.apiManagement.lanPinLabel",
+                          { name: server.name },
+                        )}
+                      </span>
+                    </span>
+                    <button
+                      className="secondary-button api-lan-pin-resend"
+                      type="button"
+                      disabled={locked || pinBusy || pinRequestState === "requesting"}
+                      onClick={() => void requestServerPin(server)}
+                    >
+                      <RefreshCw size={13} className={pinRequestState === "requesting" ? "spin" : undefined} aria-hidden="true" />
+                      {t("settings.apiManagement.lanPinResend")}
+                    </button>
+                  </div>
                   <div className="external-api-token-input">
                     <input
+                      ref={isPairing ? pinInputRef : undefined}
                       className="api-lan-pin-input"
                       type="text"
                       inputMode="numeric"
                       maxLength={7}
-                      autoFocus
                       value={pinInput}
                       disabled={locked || pinBusy}
                       placeholder={t("settings.apiManagement.lanPinPlaceholder")}
@@ -684,7 +749,7 @@ export function ApiManagementSettingsSection({
                     </InlineAlert>
                   )}
                 </div>
-              )}
+              </SettingsDisclosure>
             </section>
           );
         })}

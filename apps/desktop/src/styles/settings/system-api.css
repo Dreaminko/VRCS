@@ -91,6 +91,28 @@
   letter-spacing: 0.16em;
   font-variant-numeric: tabular-nums;
   user-select: all;
+  animation: vrcs-chip-in var(--motion-duration-normal) var(--motion-ease-enter);
+}
+.lan-server-addresses .osc-address-value {
+  animation: vrcs-fade-in var(--motion-duration-normal) var(--motion-ease-enter);
+}
+.lan-server-settings .api-profile-capability-row {
+  transition: background-color var(--motion-duration-fast) ease-out;
+}
+.lan-server-settings .api-profile-capability-row:hover {
+  background: var(--surface-elevated);
+}
+.lan-server-settings .external-api-feedback {
+  animation: vrcs-fade-in var(--motion-duration-fast) var(--motion-ease-enter);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lan-pair-pin-code,
+  .lan-server-addresses .osc-address-value,
+  .lan-server-settings .api-profile-capability-row,
+  .lan-server-settings .external-api-feedback {
+    animation: none;
+    transition: none;
+  }
 }
 .vrcx-title-link { display: inline-flex; align-items: center; gap: 5px; color: inherit; text-decoration: none; }
 .vrcx-title-link:hover { color: var(--primary-ink); text-decoration: underline; text-underline-offset: 3px; }

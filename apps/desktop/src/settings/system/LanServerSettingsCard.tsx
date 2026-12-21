@@ -2,6 +2,7 @@ import { Check, Copy, Hash, KeyRound, Link2, RefreshCw, Save, Server, ShieldChec
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { subscribeCoreLanPairingPinUpdated } from "../../core-client/useCoreEventStream";
 import { integrationsApi } from "../../integrations/api";
 import type {
   LanPairingPinStatus,
@@ -153,6 +154,10 @@ export function LanServerSettingsCard({
     );
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => subscribeCoreLanPairingPinUpdated(({ status }) => {
+    setPairPin(status);
+  }), []);
 
   useEffect(() => {
     if (saveState === "saved") {
@@ -333,7 +338,11 @@ export function LanServerSettingsCard({
     }
   };
 
-  const runtimeState = runtimeStatusError ? "failed" : runtimeStatus?.state ?? "checking";
+  const runtimeState = runtimeStatusError
+    ? "failed"
+    : effective.enabled && runtimeStatus?.state === "disabled"
+      ? "checking"
+      : runtimeStatus?.state ?? "checking";
   const connectionState = runtimeState === "running"
     ? "ready"
     : runtimeState === "failed"
@@ -349,11 +358,26 @@ export function LanServerSettingsCard({
       })
       : runtimeState === "failed"
         ? runtimeStatus?.error || t("settings.system.lanServer.statusLoadFailed")
-        : "";
+        : t("settings.system.lanServer.runtime.checkingDetail");
+  const showRuntimeStatus = effective.enabled || !tokenMessageError;
   const primaryLanIp = runtimeStatus?.lan_addresses?.[0]
     ?? (effective.host === "0.0.0.0" || effective.host === "::" ? "127.0.0.1" : effective.host);
   const runtimeAddress = runtimeStatus?.address || `${effective.host}:${effective.port}`;
   const fingerprint = runtimeStatus?.cert_fingerprint ?? "";
+  const lastGeneratedTokenRef = useRef("");
+  if (generatedToken) lastGeneratedTokenRef.current = generatedToken;
+  const lastFingerprintRef = useRef("");
+  if (fingerprint) lastFingerprintRef.current = fingerprint;
+  const lastPairPinRef = useRef<{ pin: string; expires_in_seconds: number } | null>(null);
+  const pinOpen = Boolean(runtimeState === "running" && pairPin?.active && pairPin.pin);
+  if (pinOpen && pairPin?.pin) {
+    lastPairPinRef.current = { pin: pairPin.pin, expires_in_seconds: pairPin.expires_in_seconds };
+  }
+  const displayGeneratedToken = generatedToken || lastGeneratedTokenRef.current;
+  const displayFingerprint = fingerprint || lastFingerprintRef.current;
+  const displayPin = pinOpen && pairPin?.pin
+    ? { pin: pairPin.pin, expires_in_seconds: pairPin.expires_in_seconds }
+    : lastPairPinRef.current;
   const tokenState = tokenStatusError
     ? "failed"
     : tokenStatus === null
@@ -388,17 +412,17 @@ export function LanServerSettingsCard({
           onChange={(enabled) => void handleEnabledChange(enabled)}
         />
       </div>
-      <SettingsDisclosure open={effective.enabled}>
-        <div className={`osc-connection ${connectionState}`} role="status" aria-live="polite">
-          <span className="osc-connection-dot" aria-hidden="true" />
-          <div>
-            <strong>{t(`settings.system.lanServer.runtime.${runtimeState}`)}</strong>
-            {runtimeDetail && <p>{runtimeDetail}</p>}
-          </div>
-          <code>{runtimeAddress}</code>
-        </div>
-      </SettingsDisclosure>
       <SettingsDisclosure open={effective.enabled || tokenMessageError}>
+        {showRuntimeStatus && (
+          <div className={`osc-connection ${connectionState}`} role="status" aria-live="polite">
+            <span className="osc-connection-dot" aria-hidden="true" />
+            <div>
+              <strong>{t(`settings.system.lanServer.runtime.${runtimeState}`)}</strong>
+              <p>{runtimeDetail}</p>
+            </div>
+            <code>{runtimeAddress}</code>
+          </div>
+        )}
         <div className="external-api-panel">
           <div className="external-api-address-row">
             <div className="external-api-address-grid">
@@ -548,15 +572,15 @@ export function LanServerSettingsCard({
                 {t("settings.system.lanServer.saveToken")}
               </button>
             </div>
-            {generatedToken && (
+            <SettingsDisclosure open={Boolean(generatedToken)}>
               <div className="external-api-generated-token">
-                <code>{generatedToken}</code>
-                <button className="secondary-button" type="button" onClick={() => void copyText(generatedToken, "settings.system.lanServer.copied", "token")}>
+                <code>{displayGeneratedToken}</code>
+                <button className="secondary-button" type="button" onClick={() => void copyText(displayGeneratedToken, "settings.system.lanServer.copied", "token")}>
                   {copiedKey === "token" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
                   {t("settings.system.lanServer.copyToken")}
                 </button>
               </div>
-            )}
+            </SettingsDisclosure>
             {tokenMessage && (
               tokenMessageError ? (
                 <InlineAlert tone="error" compact className="external-api-feedback is-error">
@@ -567,7 +591,7 @@ export function LanServerSettingsCard({
               )
             )}
           </div>
-          {fingerprint && (
+          <SettingsDisclosure open={Boolean(fingerprint)}>
             <div className="external-api-token-section">
               <div className="external-api-token-row">
                 <span className="external-api-token-copy">
@@ -590,7 +614,7 @@ export function LanServerSettingsCard({
                     className="secondary-button"
                     type="button"
                     onClick={() => void copyText(
-                      buildPairingCode(primaryLanIp, effective.port, fingerprint, effective.node_name, generatedToken || tokenInput.trim()),
+                      buildPairingCode(primaryLanIp, effective.port, displayFingerprint, effective.node_name, generatedToken || tokenInput.trim()),
                       "settings.system.lanServer.pairingCodeCopied",
                       "pairing",
                     )}
@@ -605,43 +629,45 @@ export function LanServerSettingsCard({
                   {pairPinError}
                 </InlineAlert>
               )}
-              {runtimeState === "running" && pairPin?.active && pairPin.pin && (
-                <div className="lan-pair-pin-box" role="status" aria-live="polite">
-                  <div className="lan-pair-pin-copy">
-                    <span className="lan-pair-pin-meta">
-                      <strong>{t("settings.system.lanServer.pinTitle")}</strong>
-                      <small>{t("settings.system.lanServer.pinExpires", { time: formatCountdown(pairPin.expires_in_seconds) })}</small>
-                    </span>
-                    <small>{t("settings.system.lanServer.pinHint")}</small>
+              <SettingsDisclosure open={pinOpen}>
+                {displayPin && (
+                  <div className="lan-pair-pin-box" role="status" aria-live="polite">
+                    <div className="lan-pair-pin-copy">
+                      <span className="lan-pair-pin-meta">
+                        <strong>{t("settings.system.lanServer.pinTitle")}</strong>
+                        <small>{t("settings.system.lanServer.pinExpires", { time: formatCountdown(displayPin.expires_in_seconds) })}</small>
+                      </span>
+                      <small>{t("settings.system.lanServer.pinHint")}</small>
+                    </div>
+                    <code key={displayPin.pin} className="lan-pair-pin-code">{`${displayPin.pin.slice(0, 3)} ${displayPin.pin.slice(3)}`}</code>
+                    <div className="external-api-token-actions">
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        onClick={() => void copyText(displayPin.pin, "settings.system.lanServer.pinCopied", "pin")}
+                      >
+                        {copiedKey === "pin" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                        {t("settings.system.lanServer.copyPin")}
+                      </button>
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        disabled={pairPinBusy}
+                        aria-label={t("settings.system.lanServer.cancelPin")}
+                        onClick={() => void cancelPairPin()}
+                      >
+                        <X size={14} aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
-                  <code className="lan-pair-pin-code">{`${pairPin.pin.slice(0, 3)} ${pairPin.pin.slice(3)}`}</code>
-                  <div className="external-api-token-actions">
-                    <button
-                      className="secondary-button"
-                      type="button"
-                      onClick={() => void copyText(pairPin.pin!, "settings.system.lanServer.pinCopied", "pin")}
-                    >
-                      {copiedKey === "pin" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-                      {t("settings.system.lanServer.copyPin")}
-                    </button>
-                    <button
-                      className="secondary-button"
-                      type="button"
-                      disabled={pairPinBusy}
-                      aria-label={t("settings.system.lanServer.cancelPin")}
-                      onClick={() => void cancelPairPin()}
-                    >
-                      <X size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              )}
+                )}
+              </SettingsDisclosure>
               <div className="external-api-generated-token">
-                <code>{fingerprint}</code>
+                <code>{displayFingerprint}</code>
                 <button
                   className="secondary-button"
                   type="button"
-                  onClick={() => void copyText(fingerprint, "settings.system.lanServer.copied", "fingerprint")}
+                  onClick={() => void copyText(displayFingerprint, "settings.system.lanServer.copied", "fingerprint")}
                 >
                   {copiedKey === "fingerprint" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
                   {t("settings.system.lanServer.copyFingerprint")}
@@ -658,7 +684,7 @@ export function LanServerSettingsCard({
                 </div>
               )}
             </div>
-          )}
+          </SettingsDisclosure>
           {copyFeedback && (
             <p className="external-api-feedback" role="status" aria-live="polite">{copyFeedback}</p>
           )}
