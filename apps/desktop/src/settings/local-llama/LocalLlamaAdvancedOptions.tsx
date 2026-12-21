@@ -9,7 +9,7 @@ import {
   localGpuBackendLabel,
   useLocalGpuInventory,
 } from "../local-gpu";
-import type { LocalLlamaOptions } from "../local-llama-api";
+import type { LocalLlamaOptions, LocalTranslationProtocolSetting } from "../local-llama-api";
 import { PreferenceToggle, Select } from "../SettingsControls";
 import { NumericStepperField, NumericTextField } from "./LocalLlamaNumericFields";
 
@@ -111,6 +111,25 @@ export function LocalLlamaAdvancedOptions({
             fallback={1}
             disabled={disabled}
             onChange={(parallel) => onChange({ ...options, parallel })}
+          />
+
+          <Select
+            label={t("settings.localLlama.options.translationProtocol")}
+            value={options.translation_protocol ?? "auto"}
+            disabled={disabled}
+            floating="dialog"
+            options={[
+              { value: "auto", label: t("settings.localLlama.translationProtocols.auto") },
+              { value: "standard_chat", label: t("settings.localLlama.translationProtocols.standard_chat") },
+              { value: "plamo_pfml3", label: t("settings.localLlama.translationProtocols.plamo_pfml3") },
+              { value: "translategemma", label: t("settings.localLlama.translationProtocols.translategemma") },
+              { value: "index_translate", label: t("settings.localLlama.translationProtocols.index_translate") },
+              { value: "hunyuan_mt", label: t("settings.localLlama.translationProtocols.hunyuan_mt") },
+            ]}
+            onChange={(translation_protocol) => onChange({
+              ...options,
+              translation_protocol: translation_protocol as LocalTranslationProtocolSetting,
+            })}
           />
 
           <Select

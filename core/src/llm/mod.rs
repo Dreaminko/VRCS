@@ -20,6 +20,7 @@ pub mod model_catalog;
 pub mod models_dev;
 mod openai;
 mod openai_compatible;
+pub(crate) use openai_compatible::SamplingOverrides;
 pub mod openrouter;
 mod reasoning;
 
@@ -75,6 +76,30 @@ impl LlmClient {
             .as_ref()
             .and_then(|runtime| runtime.models().get(model_id))
             .map(|record| record.options.request_timeout_ms)
+    }
+
+    pub(crate) fn local_llama_runtime(&self) -> Option<&Arc<local_runtime::LocalLlamaRuntime>> {
+        self.local_llama.as_ref()
+    }
+
+    pub(crate) fn local_llama_model(
+        &self,
+        model_id: &str,
+    ) -> Option<local_models::CustomLocalModelRecord> {
+        self.local_llama
+            .as_ref()
+            .and_then(|runtime| runtime.models().get(model_id))
+    }
+
+    pub(crate) async fn generate_managed_llama_with_sampling(
+        &self,
+        capability: &str,
+        request: LlmRequest<'_>,
+        sampling: Option<SamplingOverrides>,
+        on_progress: Option<&LlmProgress>,
+    ) -> Result<String, LlmError> {
+        self.generate_managed_llama_inner(capability, request, None, sampling, on_progress)
+            .await
     }
 
     pub async fn openrouter_models(
@@ -553,6 +578,18 @@ impl LlmClient {
         image: Option<&[u8]>,
         on_progress: Option<&LlmProgress>,
     ) -> Result<String, LlmError> {
+        self.generate_managed_llama_inner(capability, request, image, None, on_progress)
+            .await
+    }
+
+    async fn generate_managed_llama_inner(
+        &self,
+        capability: &str,
+        request: LlmRequest<'_>,
+        image: Option<&[u8]>,
+        sampling: Option<SamplingOverrides>,
+        on_progress: Option<&LlmProgress>,
+    ) -> Result<String, LlmError> {
         let runtime = self.local_llama.as_ref().ok_or_else(|| LlmError {
             code: "llm.unsupported_provider",
             detail: "Local llama.cpp runtime is unavailable in this context".into(),
@@ -586,7 +623,7 @@ impl LlmClient {
                 .await
             }
             None => {
-                openai_compatible::generate(
+                openai_compatible::generate_with_sampling(
                     runtime.http(),
                     &ephemeral,
                     &conn.token,
@@ -594,6 +631,7 @@ impl LlmClient {
                     "Local llama.cpp",
                     OpenAiProtocolBehavior::LlamaCpp,
                     None,
+                    sampling,
                     on_progress,
                 )
                 .await

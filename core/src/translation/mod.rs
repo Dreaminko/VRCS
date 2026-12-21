@@ -16,6 +16,7 @@ use crate::providers::{self, CAPABILITY_TEXT_TRANSLATION, ServiceAdapter};
 pub(crate) mod context;
 mod deepl;
 mod dispatcher;
+mod local_adapters;
 mod local_models;
 mod microsoft;
 mod plamo;
@@ -181,7 +182,7 @@ impl TranslationService {
         source_language: Option<&str>,
         context: &[TranslationContextEntry],
     ) -> Result<TranslationResult, TranslationError> {
-        self.translate_with_progress_and_room_context(
+        self.translate_inner(
             target_config,
             prompt,
             profiles,
@@ -190,8 +191,36 @@ impl TranslationService {
             context,
             None,
             None,
+            false,
         )
         .await
+    }
+
+    pub async fn translate_forced(
+        &self,
+        target_config: &TranslationTargetConfig,
+        prompt: &TranslationPromptConfig,
+        profiles: &[ApiProfile],
+        text: &str,
+        source_language: Option<&str>,
+        context: &[TranslationContextEntry],
+    ) -> Result<TranslationResult, TranslationError> {
+        self.translate_inner(
+            target_config,
+            prompt,
+            profiles,
+            text,
+            source_language,
+            context,
+            None,
+            None,
+            true,
+        )
+        .await
+    }
+
+    pub(crate) async fn has_verified_local_model(&self) -> bool {
+        self.checked_local_model().await.is_ok()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -230,6 +259,33 @@ impl TranslationService {
         room_context: Option<&RoomTranslationContext>,
         on_progress: Option<&LlmProgress>,
     ) -> Result<TranslationResult, TranslationError> {
+        self.translate_inner(
+            target_config,
+            prompt,
+            profiles,
+            text,
+            source_language,
+            context,
+            room_context,
+            on_progress,
+            false,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn translate_inner(
+        &self,
+        target_config: &TranslationTargetConfig,
+        prompt: &TranslationPromptConfig,
+        profiles: &[ApiProfile],
+        text: &str,
+        source_language: Option<&str>,
+        context: &[TranslationContextEntry],
+        room_context: Option<&RoomTranslationContext>,
+        on_progress: Option<&LlmProgress>,
+        skip_same_language_check: bool,
+    ) -> Result<TranslationResult, TranslationError> {
         let text = text.trim();
         if text.is_empty() || text.chars().count() > 5_000 {
             return Err(error(
@@ -246,7 +302,9 @@ impl TranslationService {
                 false,
             ));
         }
-        if source_language.is_some_and(|source| same_translation_language(source, target)) {
+        if !skip_same_language_check
+            && source_language.is_some_and(|source| same_translation_language(source, target))
+        {
             return Ok(TranslationResult {
                 text: text.to_owned(),
                 source_language: source_language.map(str::to_owned),
@@ -293,14 +351,9 @@ impl TranslationService {
                 )
                 .await
             }
-            ServiceAdapter::OpenAiResponses
-            | ServiceAdapter::OpenAiChatCompletions { .. }
-            | ServiceAdapter::ManagedLlamaChatCompletions
-            | ServiceAdapter::AlibabaChatCompletions
-            | ServiceAdapter::GeminiGenerateContent => {
-                self.llm(
+            ServiceAdapter::ManagedLlamaChatCompletions => {
+                self.translate_managed_llama(
                     profile.as_ref(),
-                    &api_key,
                     &target_config.model,
                     target_config.thinking_enabled,
                     target_config.reasoning_control.as_ref(),
@@ -314,6 +367,42 @@ impl TranslationService {
                 )
                 .await
             }
+            ServiceAdapter::OpenAiResponses
+            | ServiceAdapter::OpenAiChatCompletions { .. }
+            | ServiceAdapter::AlibabaChatCompletions
+            | ServiceAdapter::GeminiGenerateContent => {
+                if profile.provider == providers::INDEX_TRANSLATE_PROVIDER {
+                    self.translate_index_cloud(
+                        profile.as_ref(),
+                        &api_key,
+                        &target_config.model,
+                        text,
+                        source_language,
+                        target,
+                        prompt,
+                        context,
+                        room_context,
+                        on_progress,
+                    )
+                    .await
+                } else {
+                    self.llm(
+                        profile.as_ref(),
+                        &api_key,
+                        &target_config.model,
+                        target_config.thinking_enabled,
+                        target_config.reasoning_control.as_ref(),
+                        text,
+                        source_language,
+                        target,
+                        prompt,
+                        context,
+                        room_context,
+                        on_progress,
+                    )
+                    .await
+                }
+            }
             adapter => Err(error(
                 "translation.unsupported_provider",
                 format!("Unsupported translation service adapter: {adapter:?}"),
@@ -323,6 +412,7 @@ impl TranslationService {
     }
 
     pub(crate) fn supports_ocr_batch(
+        &self,
         target_config: &TranslationTargetConfig,
         profiles: &[ApiProfile],
     ) -> bool {
@@ -335,11 +425,22 @@ impl TranslationService {
         let Some(profile) = providers::find_profile(profiles, profile_id) else {
             return false;
         };
+        if profile.provider == providers::INDEX_TRANSLATE_PROVIDER {
+            return false;
+        }
         let Ok(resolved) =
             providers::resolve_profile_capability(profile.as_ref(), CAPABILITY_TEXT_TRANSLATION)
         else {
             return false;
         };
+        if resolved.service.adapter == ServiceAdapter::ManagedLlamaChatCompletions
+            && self
+                .llm
+                .local_llama_model(&target_config.model)
+                .is_some_and(|record| record.resolved_translation_protocol().is_dedicated())
+        {
+            return false;
+        }
         matches!(
             resolved.service.adapter,
             ServiceAdapter::OpenAiResponses
@@ -584,6 +685,314 @@ Return ONLY a valid JSON array of translated strings in the exact same order and
             })?
             .map_err(|detail| error("translation.local_model_missing", detail, false))?;
         Ok((local, model_path, lifecycle))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn translate_managed_llama(
+        &self,
+        profile: &ApiProfile,
+        model: &str,
+        thinking_enabled: bool,
+        reasoning_control: Option<&crate::config::ReasoningSetting>,
+        text: &str,
+        source: Option<&str>,
+        target: &str,
+        prompt_config: &TranslationPromptConfig,
+        context: &[TranslationContextEntry],
+        room_context: Option<&RoomTranslationContext>,
+        on_progress: Option<&LlmProgress>,
+    ) -> Result<TranslationResult, TranslationError> {
+        use crate::llm::local_models::LocalTranslationProtocol;
+        let protocol = self
+            .llm
+            .local_llama_model(model)
+            .map(|record| record.resolved_translation_protocol())
+            .unwrap_or(LocalTranslationProtocol::StandardChat);
+        match protocol {
+            LocalTranslationProtocol::StandardChat => {
+                self.llm(
+                    profile,
+                    "",
+                    model,
+                    thinking_enabled,
+                    reasoning_control,
+                    text,
+                    source,
+                    target,
+                    prompt_config,
+                    context,
+                    room_context,
+                    on_progress,
+                )
+                .await
+            }
+            LocalTranslationProtocol::PlamoPfml3 => {
+                if !plamo_supports_language(target) {
+                    return Err(error(
+                        "translation.invalid_target_language",
+                        format!("PLaMo does not support target language: {target}"),
+                        false,
+                    ));
+                }
+                let runtime = self.llm.local_llama_runtime().ok_or_else(|| {
+                    error(
+                        "translation.local_runtime_unavailable",
+                        "Local llama.cpp runtime is unavailable in this context",
+                        false,
+                    )
+                })?;
+                let (conn, record) = runtime
+                    .ensure_ready(model, CAPABILITY_TEXT_TRANSLATION, false)
+                    .await
+                    .map_err(|err| TranslationError {
+                        code: err.code,
+                        detail: err.detail,
+                        retryable: err.retryable,
+                        retry_after: err.retry_after,
+                    })?;
+                let timeout = Duration::from_millis(record.options.request_timeout_ms);
+                let _permit = runtime
+                    .acquire_slot(record.options.parallel, timeout)
+                    .await
+                    .map_err(|err| TranslationError {
+                        code: err.code,
+                        detail: err.detail,
+                        retryable: err.retryable,
+                        retry_after: err.retry_after,
+                    })?;
+                let glossary = self
+                    .glossary
+                    .as_ref()
+                    .map(|store| store.rules_for_translation(source, target))
+                    .unwrap_or_default();
+                let max_prompt_tokens = (record.options.ctx_size as usize)
+                    .saturating_sub(1_024)
+                    .max(512);
+                let result = plamo::translate_with_limits(
+                    runtime.http(),
+                    &conn.origin,
+                    &conn.token,
+                    plamo::CompletionRequest {
+                        text,
+                        source,
+                        target,
+                        context,
+                        glossary: &glossary,
+                        max_chars: prompt_config.max_chars as usize,
+                        room_context,
+                    },
+                    max_prompt_tokens,
+                    timeout,
+                    on_progress,
+                )
+                .await;
+                runtime.schedule_idle_unload(record.options.idle_unload_seconds, conn.generation);
+                Ok(TranslationResult {
+                    text: result?,
+                    source_language: source.map(str::to_owned),
+                    target_language: target.to_owned(),
+                    provider: profile.provider.clone(),
+                    model: Some(model.to_owned()),
+                })
+            }
+            LocalTranslationProtocol::TranslateGemma => {
+                let runtime = self.llm.local_llama_runtime().ok_or_else(|| {
+                    error(
+                        "translation.local_runtime_unavailable",
+                        "Local llama.cpp runtime is unavailable in this context",
+                        false,
+                    )
+                })?;
+                let (conn, record) = runtime
+                    .ensure_ready(model, CAPABILITY_TEXT_TRANSLATION, false)
+                    .await
+                    .map_err(|err| TranslationError {
+                        code: err.code,
+                        detail: err.detail,
+                        retryable: err.retryable,
+                        retry_after: err.retry_after,
+                    })?;
+                let timeout = Duration::from_millis(record.options.request_timeout_ms);
+                let _permit = runtime
+                    .acquire_slot(record.options.parallel, timeout)
+                    .await
+                    .map_err(|err| TranslationError {
+                        code: err.code,
+                        detail: err.detail,
+                        retryable: err.retryable,
+                        retry_after: err.retry_after,
+                    })?;
+                let result = local_adapters::translate_gemma(
+                    runtime.http(),
+                    &conn.origin,
+                    &conn.token,
+                    text,
+                    source,
+                    target,
+                    timeout,
+                    on_progress,
+                )
+                .await;
+                runtime.schedule_idle_unload(record.options.idle_unload_seconds, conn.generation);
+                Ok(TranslationResult {
+                    text: result?,
+                    source_language: source.map(str::to_owned),
+                    target_language: target.to_owned(),
+                    provider: profile.provider.clone(),
+                    model: Some(model.to_owned()),
+                })
+            }
+            LocalTranslationProtocol::IndexTranslate => {
+                let glossary = self
+                    .glossary
+                    .as_ref()
+                    .map(|store| store.rules_for_translation(source, target))
+                    .unwrap_or_default();
+                let input = local_adapters::build_index_translate_prompt(
+                    text,
+                    source,
+                    target,
+                    context,
+                    &glossary,
+                    room_context,
+                    prompt_config.max_chars as usize,
+                );
+                let translated = self
+                    .llm
+                    .generate_managed_llama_with_sampling(
+                        CAPABILITY_TEXT_TRANSLATION,
+                        LlmRequest {
+                            model,
+                            instructions: "",
+                            input: &input,
+                            max_output_tokens: None,
+                            thinking_enabled: false,
+                            reasoning_control: None,
+                        },
+                        Some(crate::llm::SamplingOverrides::greedy()),
+                        on_progress,
+                    )
+                    .await
+                    .map_err(|err| TranslationError {
+                        code: err.code,
+                        detail: err.detail,
+                        retryable: err.retryable,
+                        retry_after: err.retry_after,
+                    })?;
+                Ok(TranslationResult {
+                    text: translated,
+                    source_language: source.map(str::to_owned),
+                    target_language: target.to_owned(),
+                    provider: profile.provider.clone(),
+                    model: Some(model.to_owned()),
+                })
+            }
+            LocalTranslationProtocol::HunyuanMt => {
+                let glossary = self
+                    .glossary
+                    .as_ref()
+                    .map(|store| store.rules_for_translation(source, target))
+                    .unwrap_or_default();
+                let input = local_adapters::build_hunyuan_mt_prompt(
+                    text,
+                    source,
+                    target,
+                    context,
+                    &glossary,
+                    room_context,
+                    prompt_config.max_chars as usize,
+                );
+                let translated = self
+                    .llm
+                    .generate_managed_llama_with_sampling(
+                        CAPABILITY_TEXT_TRANSLATION,
+                        LlmRequest {
+                            model,
+                            instructions: "",
+                            input: &input,
+                            max_output_tokens: None,
+                            thinking_enabled: false,
+                            reasoning_control: None,
+                        },
+                        Some(crate::llm::SamplingOverrides::hunyuan_mt()),
+                        on_progress,
+                    )
+                    .await
+                    .map_err(|err| TranslationError {
+                        code: err.code,
+                        detail: err.detail,
+                        retryable: err.retryable,
+                        retry_after: err.retry_after,
+                    })?;
+                Ok(TranslationResult {
+                    text: translated,
+                    source_language: source.map(str::to_owned),
+                    target_language: target.to_owned(),
+                    provider: profile.provider.clone(),
+                    model: Some(model.to_owned()),
+                })
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn translate_index_cloud(
+        &self,
+        profile: &ApiProfile,
+        api_key: &str,
+        model: &str,
+        text: &str,
+        source: Option<&str>,
+        target: &str,
+        prompt_config: &TranslationPromptConfig,
+        context: &[TranslationContextEntry],
+        room_context: Option<&RoomTranslationContext>,
+        on_progress: Option<&LlmProgress>,
+    ) -> Result<TranslationResult, TranslationError> {
+        let glossary = self
+            .glossary
+            .as_ref()
+            .map(|store| store.rules_for_translation(source, target))
+            .unwrap_or_default();
+        let input = local_adapters::build_index_translate_prompt(
+            text,
+            source,
+            target,
+            context,
+            &glossary,
+            room_context,
+            prompt_config.max_chars as usize,
+        );
+        let translated = self
+            .llm
+            .generate_for_capability(
+                profile,
+                api_key,
+                CAPABILITY_TEXT_TRANSLATION,
+                LlmRequest {
+                    model,
+                    instructions: "",
+                    input: &input,
+                    max_output_tokens: None,
+                    thinking_enabled: false,
+                    reasoning_control: None,
+                },
+                on_progress,
+            )
+            .await
+            .map_err(|err| TranslationError {
+                code: err.code,
+                detail: err.detail,
+                retryable: err.retryable,
+                retry_after: err.retry_after,
+            })?;
+        Ok(TranslationResult {
+            text: translated,
+            source_language: source.map(str::to_owned),
+            target_language: target.to_owned(),
+            provider: profile.provider.clone(),
+            model: Some(model.to_owned()),
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -935,5 +1344,231 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(error.code, "translation.not_configured");
+    }
+
+    #[tokio::test]
+    async fn cloud_index_translate_uses_single_user_official_prompt_and_disables_ocr_batch() {
+        use axum::{Json, Router, routing::post};
+        let captured = Arc::new(std::sync::Mutex::new(None::<serde_json::Value>));
+        let captured_post = Arc::clone(&captured);
+        let app = Router::new().route(
+            "/chat/completions",
+            post(move |Json(body): Json<serde_json::Value>| {
+                let captured_post = Arc::clone(&captured_post);
+                async move {
+                    *captured_post.lock().unwrap() = Some(body);
+                    Json(serde_json::json!({
+                        "choices": [{
+                            "finish_reason": "stop",
+                            "message": { "content": "안녕하세요" }
+                        }]
+                    }))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let index_profile = ApiProfile {
+            id: "index-test".into(),
+            provider: providers::INDEX_TRANSLATE_PROVIDER.into(),
+            enabled_capabilities: vec![CAPABILITY_TEXT_TRANSLATION.into()],
+            auth_mode: crate::config::ApiAuthMode::None,
+            ..ApiProfile::default()
+        };
+        let mut target = TranslationTargetConfig::new("ko");
+        target.profile_id = Some(index_profile.id.clone());
+        target.model = "Index-Translate-2B".into();
+
+        let service = TranslationService::new().unwrap();
+        assert!(!service.supports_ocr_batch(&target, &[index_profile]));
+
+        // Because INDEX_TRANSLATE_PROVIDER enforces a fixed base URL, route the
+        // cloud Index-Translate helper against a loopback mock profile.
+        let mock_profile = ApiProfile {
+            id: "index-mock".into(),
+            provider: providers::OPENAI_COMPATIBLE_PROVIDER.into(),
+            base_url: Some(origin),
+            enabled_capabilities: vec![CAPABILITY_TEXT_TRANSLATION.into()],
+            auth_mode: crate::config::ApiAuthMode::None,
+            is_local: true,
+            ..ApiProfile::default()
+        };
+        let result = service
+            .translate_index_cloud(
+                &mock_profile,
+                "",
+                "Index-Translate-2B",
+                "Hello",
+                Some("en"),
+                "ko",
+                &TranslationPromptConfig::default(),
+                &[],
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        server.abort();
+        assert_eq!(result.text, "안녕하세요");
+        let body = captured.lock().unwrap().take().unwrap();
+        let messages = body["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["role"], "user");
+        assert_eq!(
+            messages[0]["content"],
+            "请将以下英语文本翻译为韩语，直接输出翻译结果，不要进行任何解释。\nHello"
+        );
+    }
+
+    #[test]
+    fn ocr_batch_disabled_for_dedicated_local_gguf_and_enabled_for_standard_chat() {
+        use crate::llm::local_models::{CustomLocalModels, ImportLocalModelInput};
+        let dir = tempfile::tempdir().unwrap();
+        let write_gguf = |name: &str, arch: &str, model_name: &str| {
+            let path = dir.path().join(name);
+            let mut out = Vec::new();
+            out.extend_from_slice(b"GGUF");
+            out.extend_from_slice(&3u32.to_le_bytes());
+            out.extend_from_slice(&0u64.to_le_bytes());
+            out.extend_from_slice(&2u64.to_le_bytes());
+            for (k, v) in [("general.architecture", arch), ("general.name", model_name)] {
+                out.extend_from_slice(&(k.len() as u64).to_le_bytes());
+                out.extend_from_slice(k.as_bytes());
+                out.extend_from_slice(&8u32.to_le_bytes());
+                out.extend_from_slice(&(v.len() as u64).to_le_bytes());
+                out.extend_from_slice(v.as_bytes());
+            }
+            std::fs::write(&path, out).unwrap();
+            path
+        };
+        let plamo = write_gguf("plamo-3-translate-2b.gguf", "plamo3", "PLaMo 3 Translate 2B");
+        let gemma = write_gguf("translategemma-4b.gguf", "gemma3", "TranslateGemma 4B");
+        let idx = write_gguf("Index-Translate-2B.gguf", "qwen3", "Index-Translate-2B");
+        let hymt = write_gguf("HY-MT1.5-1.8B.gguf", "hunyuan", "HY-MT1.5-1.8B");
+        let qwen = write_gguf("qwen3-4b.gguf", "qwen3", "Qwen3 4B");
+
+        let models = Arc::new(CustomLocalModels::load(dir.path().join("reg.json")).unwrap());
+        let import = |path: std::path::PathBuf| {
+            models
+                .import(ImportLocalModelInput {
+                    model_path: path.to_string_lossy().into_owned(),
+                    mmproj_path: None,
+                    name: None,
+                    capabilities: None,
+                    options: None,
+                })
+                .unwrap()
+                .record
+                .id
+        };
+        let dedicated_ids = [import(plamo), import(gemma), import(idx), import(hymt)];
+        let standard_id = import(qwen);
+        let runtime = Arc::new(crate::llm::local_runtime::LocalLlamaRuntime::new(
+            dir.path().to_path_buf(),
+            models,
+        ));
+        let service = TranslationService::new().unwrap().with_local_llama(runtime);
+
+        for id in dedicated_ids {
+            let mut target = TranslationTargetConfig::new("ja");
+            target.profile_id = Some(providers::MANAGED_LLAMA_PROFILE_ID.into());
+            target.model = id;
+            assert!(!service.supports_ocr_batch(&target, &[]));
+        }
+        let mut standard = TranslationTargetConfig::new("ja");
+        standard.profile_id = Some(providers::MANAGED_LLAMA_PROFILE_ID.into());
+        standard.model = standard_id;
+        assert!(service.supports_ocr_batch(&standard, &[]));
+    }
+
+    #[tokio::test]
+    async fn raw_completion_runner_supports_translategemma_and_plamo_limits() {
+        use axum::{
+            Json, Router,
+            body::Body,
+            http::{StatusCode, header},
+            response::Response,
+            routing::post,
+        };
+        use futures_util::stream;
+        use std::convert::Infallible;
+
+        let captured = Arc::new(std::sync::Mutex::new(Vec::<serde_json::Value>::new()));
+        let captured_post = Arc::clone(&captured);
+        let app = Router::new()
+            .route(
+                "/tokenize",
+                post(|| async { Json(serde_json::json!({ "tokens": [1, 2, 3] })) }),
+            )
+            .route(
+                "/v1/completions",
+                post(move |Json(body): Json<serde_json::Value>| {
+                    let captured_post = Arc::clone(&captured_post);
+                    async move {
+                        captured_post.lock().unwrap().push(body);
+                        let sse = "data: {\"choices\":[{\"text\":\"こんにちは\",\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .header(header::CONTENT_TYPE, "text/event-stream")
+                            .body(Body::from_stream(stream::iter([Ok::<_, Infallible>(
+                                axum::body::Bytes::from_static(sse.as_bytes()),
+                            )])))
+                            .unwrap()
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let http = crate::http_client_builder().no_proxy().build().unwrap();
+
+        let plamo_out = plamo::translate_with_limits(
+            &http,
+            &origin,
+            "tok",
+            plamo::CompletionRequest {
+                text: "Hello",
+                source: Some("en"),
+                target: "ja",
+                context: &[],
+                glossary: &[],
+                max_chars: 1_000,
+                room_context: None,
+            },
+            2_048,
+            Duration::from_secs(15),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(plamo_out, "こんにちは");
+
+        let gemma_out = local_adapters::translate_gemma(
+            &http,
+            &origin,
+            "tok",
+            "Hello",
+            Some("en"),
+            "ja",
+            Duration::from_secs(15),
+            None,
+        )
+        .await
+        .unwrap();
+        server.abort();
+        assert_eq!(gemma_out, "こんにちは");
+
+        let reqs = captured.lock().unwrap();
+        assert_eq!(reqs.len(), 2);
+        assert_eq!(reqs[0]["stop"], serde_json::json!(["<|plamo:tag|>", "<|plamo:bos|>"]));
+        assert!(reqs[0]["prompt"].as_str().unwrap().contains("<|plamo:tag|>dataset"));
+        assert_eq!(reqs[1]["stop"], serde_json::json!(["<end_of_turn>", "<eos>"]));
+        assert!(reqs[1]["prompt"].as_str().unwrap().starts_with("<start_of_turn>user\n"));
+        assert!(!reqs[1]["prompt"].as_str().unwrap().contains("<bos>"));
     }
 }

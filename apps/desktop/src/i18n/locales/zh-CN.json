@@ -2478,6 +2478,15 @@
         "shardCount": "{{count}} 个分片",
         "maxContext": "最大上下文 {{tokens}}",
         "missingChatTemplate": "GGUF 元信息中未找到 chat_template，模型输出效果可能受默认模板影响。",
+        "dedicatedTranslationNotice": "已识别为专用翻译模型（{{protocol}}）。VRCS 将自动使用其原生提示词协议并跳过通用聊天系统提示词，不建议将其用于通用文本生成。",
+        "translationProtocols": {
+          "auto": "自动检测（推荐）",
+          "standard_chat": "通用对话模型",
+          "plamo_pfml3": "PLaMo 3 (PFML3)",
+          "translategemma": "TranslateGemma",
+          "index_translate": "Index-Translate",
+          "hunyuan_mt": "HY-MT / Hunyuan-MT"
+        },
         "displayName": "显示名称",
         "displayNamePlaceholder": "在模型分配中显示的名称",
         "mmprojFile": "视觉投影文件（mmproj，可选）",
@@ -2497,6 +2506,7 @@
           "ctxSize": "上下文长度",
           "parallel": "并发槽位",
           "reasoningFormat": "推理标签格式",
+          "translationProtocol": "翻译协议",
           "reasoningNone": "关闭",
           "timeoutSeconds": "请求超时（秒）",
           "idleUnloadSeconds": "空闲自动卸载（秒，0 = 不卸载）",

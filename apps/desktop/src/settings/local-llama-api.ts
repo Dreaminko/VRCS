@@ -16,6 +16,21 @@ export function isLocalLlamaProfile(
   );
 }
 
+export type LocalTranslationProtocol =
+  | "standard_chat"
+  | "plamo_pfml3"
+  | "translategemma"
+  | "index_translate"
+  | "hunyuan_mt";
+
+export type LocalTranslationProtocolSetting = "auto" | LocalTranslationProtocol;
+
+export function isDedicatedTranslationProtocol(
+  protocol: LocalTranslationProtocol | null | undefined,
+): boolean {
+  return Boolean(protocol && protocol !== "standard_chat");
+}
+
 export interface GgufMetadata {
   name: string | null;
   architecture: string | null;
@@ -23,6 +38,7 @@ export interface GgufMetadata {
   quantization: string | null;
   context_length: number | null;
   has_chat_template: boolean;
+  detected_translation_protocol?: LocalTranslationProtocol | null;
   split_no: number | null;
   split_count: number | null;
   is_mmproj: boolean;
@@ -51,6 +67,7 @@ export interface LocalLlamaOptions {
   reasoning_format: "auto" | "deepseek" | "none";
   request_timeout_ms: number;
   idle_unload_seconds: number;
+  translation_protocol?: LocalTranslationProtocolSetting;
 }
 
 export interface CustomLocalModelView {
@@ -65,6 +82,7 @@ export interface CustomLocalModelView {
   options: LocalLlamaOptions;
   imported_at: string;
   status: "ready" | "missing";
+  effective_translation_protocol?: LocalTranslationProtocol;
 }
 
 export interface LocalLlamaRuntimeState {

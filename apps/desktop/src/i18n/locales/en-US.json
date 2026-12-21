@@ -2478,6 +2478,15 @@
         "shardCount": "{{count}} shards",
         "maxContext": "Max context {{tokens}}",
         "missingChatTemplate": "No chat_template found in GGUF metadata. Responses may vary unless the model supports default formatting.",
+        "dedicatedTranslationNotice": "Detected dedicated translation model ({{protocol}}). VRCS will use its native prompt protocol instead of the generic chat system prompt. It is not recommended for general text generation.",
+        "translationProtocols": {
+          "auto": "Auto-detect (recommended)",
+          "standard_chat": "Standard chat LLM",
+          "plamo_pfml3": "PLaMo 3 (PFML3)",
+          "translategemma": "TranslateGemma",
+          "index_translate": "Index-Translate",
+          "hunyuan_mt": "HY-MT / Hunyuan-MT"
+        },
         "displayName": "Display name",
         "displayNamePlaceholder": "Shown in Model assignments",
         "mmprojFile": "Vision projector (mmproj, optional)",
@@ -2497,6 +2506,7 @@
           "ctxSize": "Context size",
           "parallel": "Parallel slots",
           "reasoningFormat": "Reasoning format",
+          "translationProtocol": "Translation protocol",
           "reasoningNone": "Disabled",
           "timeoutSeconds": "Request timeout (s)",
           "idleUnloadSeconds": "Idle unload (s, 0 = off)",

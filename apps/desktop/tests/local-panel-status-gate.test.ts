@@ -311,6 +311,7 @@ async function bundleWithMocks<T>(
                 export const localLlamaApi = globalThis.${key}.localLlamaApi ?? {};
                 export const refreshLocalLlamaModels = async () => undefined;
                 export const splitLocalPath = (full) => ({ full, dir: "", file: full });
+                export const isDedicatedTranslationProtocol = (protocol) => Boolean(protocol && protocol !== "standard_chat");
               `,
             };
           }

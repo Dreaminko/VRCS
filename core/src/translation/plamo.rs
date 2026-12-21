@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use crate::glossary::ResolvedGlossaryRule;
 use futures_util::StreamExt;
 use serde::Deserialize;
@@ -160,110 +162,167 @@ pub(crate) async fn translate(
     request: CompletionRequest<'_>,
     on_progress: Option<&super::LlmProgress>,
 ) -> Result<String, TranslationError> {
-    let prompt = fit_prompt(http, origin, token, &request).await?;
-    let body = serde_json::json!({
-        "prompt": prompt,
-        "temperature": 0,
-        "max_tokens": MAX_OUTPUT_TOKENS,
-        "stream": true,
-        "stop": STOP_MARKERS,
-    });
-    let response = http
-        .post(format!("{origin}/v1/completions"))
-        .bearer_auth(token)
-        .json(&body)
-        .send()
-        .await
-        .map_err(super::network_error)?;
-    if !response.status().is_success() {
-        let status = response.status();
-        let value = response.json::<Value>().await.unwrap_or(Value::Null);
-        return Err(super::http_error(status, &value));
-    }
-    let mut stream = response.bytes_stream();
-    let mut buffer = Vec::new();
-    let mut output = String::new();
-    let mut finish_reason = None;
-    let mut done = false;
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|error| {
-            super::error(
-                "translation.local_stream_interrupted",
-                format!(
-                    "Local PLaMo stream was interrupted: {}",
-                    error.without_url()
-                ),
-                true,
-            )
-        })?;
-        buffer.extend_from_slice(&chunk);
-        let mut cursor = 0;
-        while let Some(rel) = buffer[cursor..].iter().position(|byte| *byte == b'\n') {
-            let end = cursor + rel + 1;
-            process_line(
-                &buffer[cursor..end],
-                &mut output,
-                &mut finish_reason,
-                &mut done,
-                on_progress,
-            )?;
-            cursor = end;
-            if done {
-                break;
-            }
-        }
-        if cursor > 0 {
-            buffer.drain(..cursor);
-        }
-        if done {
-            break;
-        }
-    }
-    if !done && !buffer.is_empty() {
-        process_line(
-            &buffer,
-            &mut output,
-            &mut finish_reason,
-            &mut done,
-            on_progress,
-        )?;
-    }
-    if finish_reason.as_deref() == Some("length") {
-        return Err(super::error(
-            "translation.local_output_truncated",
-            "Local PLaMo reached its output token limit",
-            false,
-        ));
-    }
-    if !done && finish_reason.as_deref() != Some("stop") {
-        return Err(super::error(
-            "translation.local_stream_interrupted",
-            "Local PLaMo response ended before a completion marker",
-            true,
-        ));
-    }
-    let output = output.trim();
-    if output.is_empty() {
-        return Err(super::error(
-            "translation.empty_result",
-            "Local PLaMo returned an empty translation",
-            false,
-        ));
-    }
+    translate_with_limits(
+        http,
+        origin,
+        token,
+        request,
+        MAX_PROMPT_TOKENS,
+        Duration::from_secs(8),
+        on_progress,
+    )
+    .await
+}
+
+pub(crate) async fn translate_with_limits(
+    http: &reqwest::Client,
+    origin: &str,
+    token: &str,
+    request: CompletionRequest<'_>,
+    max_prompt_tokens: usize,
+    timeout: Duration,
+    on_progress: Option<&super::LlmProgress>,
+) -> Result<String, TranslationError> {
+    let prompt = fit_prompt(http, origin, token, &request, max_prompt_tokens, timeout).await?;
+    let output = stream_raw_completion(
+        http,
+        origin,
+        token,
+        &prompt,
+        0.0,
+        MAX_OUTPUT_TOKENS,
+        &STOP_MARKERS,
+        timeout,
+        "Local PLaMo",
+        on_progress,
+    )
+    .await?;
     if output.contains("<|plamo:") {
         return Err(super::invalid(
             "Local PLaMo returned a reserved control marker",
         ));
     }
-    Ok(output.to_owned())
+    Ok(output)
 }
 
-fn fits_without_tokenize(prompt: &str) -> bool {
-    if prompt.len() < MAX_PROMPT_TOKENS {
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn stream_raw_completion(
+    http: &reqwest::Client,
+    origin: &str,
+    token: &str,
+    prompt: &str,
+    temperature: f64,
+    max_tokens: u32,
+    stop: &[&str],
+    timeout: Duration,
+    label: &str,
+    on_progress: Option<&super::LlmProgress>,
+) -> Result<String, TranslationError> {
+    let future = async {
+        let body = serde_json::json!({
+            "prompt": prompt,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": true,
+            "stop": stop,
+        });
+        let response = http
+            .post(format!("{origin}/v1/completions"))
+            .bearer_auth(token)
+            .timeout(timeout)
+            .json(&body)
+            .send()
+            .await
+            .map_err(super::network_error)?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let value = response.json::<Value>().await.unwrap_or(Value::Null);
+            return Err(super::http_error(status, &value));
+        }
+        let mut stream = response.bytes_stream();
+        let mut buffer = Vec::new();
+        let mut output = String::new();
+        let mut finish_reason = None;
+        let mut done = false;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|error| {
+                super::error(
+                    "translation.local_stream_interrupted",
+                    format!("{label} stream was interrupted: {}", error.without_url()),
+                    true,
+                )
+            })?;
+            buffer.extend_from_slice(&chunk);
+            let mut cursor = 0;
+            while let Some(rel) = buffer[cursor..].iter().position(|byte| *byte == b'\n') {
+                let end = cursor + rel + 1;
+                process_line(
+                    &buffer[cursor..end],
+                    &mut output,
+                    &mut finish_reason,
+                    &mut done,
+                    on_progress,
+                )?;
+                cursor = end;
+                if done {
+                    break;
+                }
+            }
+            if cursor > 0 {
+                buffer.drain(..cursor);
+            }
+            if done {
+                break;
+            }
+        }
+        if !done && !buffer.is_empty() {
+            process_line(
+                &buffer,
+                &mut output,
+                &mut finish_reason,
+                &mut done,
+                on_progress,
+            )?;
+        }
+        if finish_reason.as_deref() == Some("length") {
+            return Err(super::error(
+                "translation.local_output_truncated",
+                format!("{label} reached its output token limit"),
+                false,
+            ));
+        }
+        if !done && finish_reason.as_deref() != Some("stop") {
+            return Err(super::error(
+                "translation.local_stream_interrupted",
+                format!("{label} response ended before a completion marker"),
+                true,
+            ));
+        }
+        let output = output.trim();
+        if output.is_empty() {
+            return Err(super::error(
+                "translation.empty_result",
+                format!("{label} returned an empty translation"),
+                false,
+            ));
+        }
+        Ok(output.to_owned())
+    };
+    tokio::time::timeout(timeout, future).await.map_err(|_| {
+        super::error(
+            "translation.timeout",
+            format!("{label} translation timed out"),
+            true,
+        )
+    })?
+}
+
+fn fits_without_tokenize(prompt: &str, max_prompt_tokens: usize) -> bool {
+    if prompt.len() < max_prompt_tokens {
         return true;
     }
     // Conservative CJK/multilingual upper bound (< ~1.5 tokens/char) skips HTTP /tokenize.
-    prompt.chars().count().saturating_mul(3) / 2 < MAX_PROMPT_TOKENS
+    prompt.chars().count().saturating_mul(3) / 2 < max_prompt_tokens
 }
 
 async fn fit_prompt(
@@ -271,6 +330,8 @@ async fn fit_prompt(
     origin: &str,
     token: &str,
     request: &CompletionRequest<'_>,
+    max_prompt_tokens: usize,
+    timeout: Duration,
 ) -> Result<String, TranslationError> {
     let min_start = context_start_within_budget(request.context, request.max_chars);
     let build_context = |start: usize| {
@@ -284,21 +345,22 @@ async fn fit_prompt(
         )
     };
     let full = build_context(min_start)?;
-    if fits_without_tokenize(&full)
-        || token_count(http, origin, token, &full).await? <= MAX_PROMPT_TOKENS
+    if fits_without_tokenize(&full, max_prompt_tokens)
+        || token_count(http, origin, token, &full, timeout).await? <= max_prompt_tokens
     {
         return Ok(full);
     }
     if min_start < request.context.len() {
         let bare = build_context(request.context.len())?;
-        if token_count(http, origin, token, &bare).await? <= MAX_PROMPT_TOKENS {
+        if token_count(http, origin, token, &bare, timeout).await? <= max_prompt_tokens {
             let mut lo = min_start + 1;
             let mut hi = request.context.len();
             let mut best = bare;
             while lo < hi {
                 let mid = lo + (hi - lo) / 2;
                 let candidate = build_context(mid)?;
-                if token_count(http, origin, token, &candidate).await? <= MAX_PROMPT_TOKENS {
+                if token_count(http, origin, token, &candidate, timeout).await? <= max_prompt_tokens
+                {
                     best = candidate;
                     hi = mid;
                 } else {
@@ -327,14 +389,16 @@ async fn fit_prompt(
         };
         if !room.participants.is_empty() {
             let zero = build_participants(0)?;
-            if token_count(http, origin, token, &zero).await? <= MAX_PROMPT_TOKENS {
+            if token_count(http, origin, token, &zero, timeout).await? <= max_prompt_tokens {
                 let mut lo = 1usize;
                 let mut hi = room.participants.len();
                 let mut best = zero;
                 while lo < hi {
                     let mid = lo + (hi - lo) / 2;
                     let candidate = build_participants(mid)?;
-                    if token_count(http, origin, token, &candidate).await? <= MAX_PROMPT_TOKENS {
+                    if token_count(http, origin, token, &candidate, timeout).await?
+                        <= max_prompt_tokens
+                    {
                         best = candidate;
                         lo = mid + 1;
                     } else {
@@ -359,7 +423,7 @@ async fn fit_prompt(
                 request.glossary,
                 Some(&speaker_only),
             )?;
-            if token_count(http, origin, token, &prompt).await? <= MAX_PROMPT_TOKENS {
+            if token_count(http, origin, token, &prompt, timeout).await? <= max_prompt_tokens {
                 return Ok(prompt);
             }
         }
@@ -375,14 +439,14 @@ async fn fit_prompt(
         )
     };
     let empty_glossary = build_glossary(0)?;
-    if token_count(http, origin, token, &empty_glossary).await? <= MAX_PROMPT_TOKENS {
+    if token_count(http, origin, token, &empty_glossary, timeout).await? <= max_prompt_tokens {
         let mut lo = 1usize;
         let mut hi = request.glossary.len() + 1;
         let mut best = empty_glossary;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let candidate = build_glossary(mid)?;
-            if token_count(http, origin, token, &candidate).await? <= MAX_PROMPT_TOKENS {
+            if token_count(http, origin, token, &candidate, timeout).await? <= max_prompt_tokens {
                 best = candidate;
                 lo = mid + 1;
             } else {
@@ -455,6 +519,7 @@ async fn token_count(
     origin: &str,
     token: &str,
     prompt: &str,
+    timeout: Duration,
 ) -> Result<usize, TranslationError> {
     #[derive(Deserialize)]
     struct Tokens {
@@ -463,6 +528,7 @@ async fn token_count(
     let response = http
         .post(format!("{origin}/tokenize"))
         .bearer_auth(token)
+        .timeout(timeout)
         .json(&serde_json::json!({ "content": prompt }))
         .send()
         .await

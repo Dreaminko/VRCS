@@ -190,55 +190,80 @@ pub(super) async fn test_model(
             "Custom local model not found",
         )
     })?;
-    let capability = [
-        CAPABILITY_TEXT_GENERATION,
-        CAPABILITY_TEXT_TRANSLATION,
-        CAPABILITY_IMAGE_UNDERSTANDING,
-    ]
-    .into_iter()
-    .find(|cap| record.capabilities.iter().any(|c| c == cap))
-    .unwrap_or(CAPABILITY_TEXT_GENERATION);
+    let protocol = record.resolved_translation_protocol();
+    let has_generation = record
+        .capabilities
+        .iter()
+        .any(|c| c == CAPABILITY_TEXT_GENERATION);
+    let has_translation = record
+        .capabilities
+        .iter()
+        .any(|c| c == CAPABILITY_TEXT_TRANSLATION);
+    let has_image = record
+        .capabilities
+        .iter()
+        .any(|c| c == CAPABILITY_IMAGE_UNDERSTANDING);
 
     let profile = managed_llama_profile();
-    let client = LlmClient::with_local_llama(
-        state.integrations.http.clone(),
-        Arc::clone(&state.content.local_llama_runtime),
-    );
     let started = Instant::now();
-    let output = if capability == CAPABILITY_IMAGE_UNDERSTANDING {
-        client
-            .generate_with_image(
-                &profile,
-                "",
-                LlmRequest {
-                    model: &id,
-                    instructions: "Reply briefly.",
-                    input: "Describe the color of this image.",
-                    max_output_tokens: Some(256),
-                    thinking_enabled: false,
-                    reasoning_control: None,
-                },
-                &crate::vision::test_png(),
+    let output = if protocol.is_dedicated() || (!has_generation && has_translation) {
+        let mut target = crate::config::TranslationTargetConfig::new("ja");
+        target.profile_id = Some(crate::providers::MANAGED_LLAMA_PROFILE_ID.into());
+        target.model = id.clone();
+        state
+            .content
+            .translation_service
+            .translate(
+                &target,
+                &crate::config::TranslationPromptConfig::default(),
+                &[],
+                "Hello, world.",
+                Some("en"),
+                &[],
             )
             .await
+            .map(|result| result.text)
+            .map_err(|error| api_error(StatusCode::SERVICE_UNAVAILABLE, error.code, error.detail))?
     } else {
-        client
-            .generate(
-                &profile,
-                "",
-                LlmRequest {
-                    model: &id,
-                    instructions: "Reply with OK only.",
-                    input: "Connection test",
-                    max_output_tokens: Some(256),
-                    thinking_enabled: false,
-                    reasoning_control: None,
-                },
-                None,
-            )
-            .await
-    }
-    .map_err(|error| api_error(StatusCode::SERVICE_UNAVAILABLE, error.code, error.detail))?;
+        let client = LlmClient::with_local_llama(
+            state.integrations.http.clone(),
+            Arc::clone(&state.content.local_llama_runtime),
+        );
+        if !has_generation && has_image {
+            client
+                .generate_with_image(
+                    &profile,
+                    "",
+                    LlmRequest {
+                        model: &id,
+                        instructions: "Reply briefly.",
+                        input: "Describe the color of this image.",
+                        max_output_tokens: Some(256),
+                        thinking_enabled: false,
+                        reasoning_control: None,
+                    },
+                    &crate::vision::test_png(),
+                )
+                .await
+        } else {
+            client
+                .generate(
+                    &profile,
+                    "",
+                    LlmRequest {
+                        model: &id,
+                        instructions: "Reply with OK only.",
+                        input: "Connection test",
+                        max_output_tokens: Some(256),
+                        thinking_enabled: false,
+                        reasoning_control: None,
+                    },
+                    None,
+                )
+                .await
+        }
+        .map_err(|error| api_error(StatusCode::SERVICE_UNAVAILABLE, error.code, error.detail))?
+    };
 
     let snapshot = state.content.local_llama_runtime.snapshot().await;
     Ok(Json(json!({

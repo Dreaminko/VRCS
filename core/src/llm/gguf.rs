@@ -14,6 +14,23 @@ const MAX_ARRAY_LEN: usize = 2_000_000;
 const MAX_ARRAY_DEPTH: u8 = 4;
 const MAX_HEADER_BYTES: u64 = 128 * 1024 * 1024;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalTranslationProtocol {
+    #[default]
+    StandardChat,
+    PlamoPfml3,
+    TranslateGemma,
+    IndexTranslate,
+    HunyuanMt,
+}
+
+impl LocalTranslationProtocol {
+    pub fn is_dedicated(self) -> bool {
+        self != Self::StandardChat
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GgufMetadata {
     pub name: Option<String>,
@@ -22,6 +39,8 @@ pub struct GgufMetadata {
     pub quantization: Option<String>,
     pub context_length: Option<u32>,
     pub has_chat_template: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_translation_protocol: Option<LocalTranslationProtocol>,
     pub split_no: Option<u16>,
     pub split_count: Option<u16>,
     pub is_mmproj: bool,
@@ -148,6 +167,7 @@ pub fn read_gguf_metadata(path: &Path) -> Result<GgufMetadata, String> {
     let mut name = None;
     let mut architecture = None;
     let mut file_type = None;
+    let mut chat_template: Option<String> = None;
     let mut has_chat_template = false;
     let mut split_no = None;
     let mut split_count = None;
@@ -181,6 +201,7 @@ pub fn read_gguf_metadata(path: &Path) -> Result<GgufMetadata, String> {
                     && !value.trim().is_empty()
                 {
                     has_chat_template = true;
+                    chat_template = Some(value);
                 }
             }
             "split.no" => {
@@ -221,6 +242,14 @@ pub fn read_gguf_metadata(path: &Path) -> Result<GgufMetadata, String> {
         .is_some_and(|name| name.to_ascii_lowercase().contains("mmproj"));
     let is_mmproj = architecture.as_deref() == Some("clip") || has_clip_key || filename_mmproj;
     let quantization = file_type.and_then(file_type_label).map(str::to_owned);
+    let detected_translation_protocol = (!is_mmproj).then(|| {
+        detect_translation_protocol(
+            architecture.as_deref(),
+            name.as_deref(),
+            path,
+            chat_template.as_deref(),
+        )
+    });
 
     Ok(GgufMetadata {
         name,
@@ -229,10 +258,71 @@ pub fn read_gguf_metadata(path: &Path) -> Result<GgufMetadata, String> {
         quantization,
         context_length,
         has_chat_template,
+        detected_translation_protocol,
         split_no,
         split_count,
         is_mmproj,
     })
+}
+
+pub fn infer_translation_protocol_from_identity(
+    architecture: Option<&str>,
+    name: Option<&str>,
+    path: &Path,
+) -> LocalTranslationProtocol {
+    detect_translation_protocol(architecture, name, path, None)
+}
+
+fn detect_translation_protocol(
+    architecture: Option<&str>,
+    name: Option<&str>,
+    path: &Path,
+    chat_template: Option<&str>,
+) -> LocalTranslationProtocol {
+    let arch_lower = architecture
+        .map(|s| s.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    let name_lower = name
+        .map(|s| s.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    let file_lower = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    if let Some(template) = chat_template {
+        let template_lower = template.to_ascii_lowercase();
+        if template.contains("<|plamo:tag|>")
+            && (template_lower.contains("translation")
+                || template_lower.contains("[plamo-translate]"))
+        {
+            return LocalTranslationProtocol::PlamoPfml3;
+        }
+        if template.contains("source_lang_code") && template.contains("target_lang_code") {
+            return LocalTranslationProtocol::TranslateGemma;
+        }
+    }
+
+    let identity_contains =
+        |needle: &str| name_lower.contains(needle) || file_lower.contains(needle);
+
+    if matches!(arch_lower.as_str(), "plamo3" | "plamo2") && identity_contains("translate") {
+        return LocalTranslationProtocol::PlamoPfml3;
+    }
+    if identity_contains("translategemma") || identity_contains("translate-gemma") {
+        return LocalTranslationProtocol::TranslateGemma;
+    }
+    if identity_contains("index-translate") || identity_contains("indextranslate") {
+        return LocalTranslationProtocol::IndexTranslate;
+    }
+    if identity_contains("hy-mt")
+        || identity_contains("hunyuan-mt")
+        || identity_contains("hunyuan_mt")
+    {
+        return LocalTranslationProtocol::HunyuanMt;
+    }
+    LocalTranslationProtocol::StandardChat
 }
 
 pub fn clean_display_path(path: PathBuf) -> PathBuf {
@@ -795,5 +885,93 @@ mod tests {
             Some(r"\\nas\models\model.gguf")
         );
         assert_eq!(strip_verbatim_prefix(r"F:\Models\model.gguf"), None);
+    }
+
+    #[test]
+    fn detects_dedicated_translation_protocols_without_false_positives() {
+        let dir = tempfile::tempdir().unwrap();
+        let cases = [
+            (
+                "plamo-3-translate-2b-Q4_K_M.gguf",
+                "plamo3",
+                "PLaMo 3 Translate 2B",
+                Some("<|plamo:tag|>dataset<|plamo:msg|>translation"),
+                LocalTranslationProtocol::PlamoPfml3,
+            ),
+            (
+                "custom-name.gguf",
+                "plamo3",
+                "PLaMo 3 2B Translate",
+                None,
+                LocalTranslationProtocol::PlamoPfml3,
+            ),
+            (
+                "plamo-3-nict-8b-Q4_K_M.gguf",
+                "plamo3",
+                "PLaMo 3 NICT 8B",
+                Some("{% for m in messages %}{{ m.content }}{% endfor %}"),
+                LocalTranslationProtocol::StandardChat,
+            ),
+            (
+                "my-model.gguf",
+                "gemma3",
+                "Custom Model",
+                Some("{% set s = item.source_lang_code %}{% set t = item.target_lang_code %}"),
+                LocalTranslationProtocol::TranslateGemma,
+            ),
+            (
+                "translategemma-4b-it-Q4_K_M.gguf",
+                "gemma3",
+                "Gemma",
+                None,
+                LocalTranslationProtocol::TranslateGemma,
+            ),
+            (
+                "gemma-3-4b-it-Q4_K_M.gguf",
+                "gemma3",
+                "Gemma 3 4B IT",
+                Some("{% for m in messages %}{{ m.content }}{% endfor %}"),
+                LocalTranslationProtocol::StandardChat,
+            ),
+            (
+                "Index-Translate-2B-Q4_K_M.gguf",
+                "qwen3",
+                "Index Translate 2B",
+                Some("{% for m in messages %}{{ m.content }}{% endfor %}"),
+                LocalTranslationProtocol::IndexTranslate,
+            ),
+            (
+                "HY-MT1.5-1.8B-Q4_K_M.gguf",
+                "hunyuan",
+                "HY-MT 1.5 1.8B",
+                Some("{% for m in messages %}{{ m.content }}{% endfor %}"),
+                LocalTranslationProtocol::HunyuanMt,
+            ),
+            (
+                "qwen3-4b-instruct.gguf",
+                "qwen3",
+                "Qwen3 4B Instruct",
+                Some("{% for m in messages %}{{ m.content }}{% endfor %}"),
+                LocalTranslationProtocol::StandardChat,
+            ),
+        ];
+
+        for (filename, arch, name, template, expected) in cases {
+            let path = dir.path().join(filename);
+            let mut entries = vec![
+                ("general.architecture", TestVal::Str(arch)),
+                ("general.name", TestVal::Str(name)),
+            ];
+            if let Some(tpl) = template {
+                entries.push(("tokenizer.chat_template", TestVal::Str(tpl)));
+            }
+            std::fs::write(&path, build_gguf(3, &entries)).unwrap();
+            let inspected = inspect_model_files(&path, None).unwrap();
+            assert_eq!(
+                inspected.metadata.detected_translation_protocol,
+                Some(expected),
+                "unexpected protocol for {filename}"
+            );
+        }
     }
 }

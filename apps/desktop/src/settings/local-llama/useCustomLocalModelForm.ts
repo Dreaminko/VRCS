@@ -7,6 +7,7 @@ import { localizedError } from "../../shared/app-utils";
 import type { ApiCapability } from "../../providers/types";
 import {
   formatLocalPath,
+  isDedicatedTranslationProtocol,
   localLlamaApi,
   type CustomLocalModelView,
   type GgufInspection,
@@ -24,6 +25,7 @@ export const DEFAULT_OPTIONS: LocalLlamaOptions = {
   reasoning_format: "auto",
   request_timeout_ms: 60_000,
   idle_unload_seconds: 300,
+  translation_protocol: "auto",
 };
 
 export const TEXT_CAPABILITIES: ApiCapability[] = [
@@ -150,8 +152,23 @@ export function useCustomLocalModelForm({
       if (applyDefaults) {
         setName((current) => (current.trim() ? current : result.display_name));
         setOptions((current) => ({ ...current, ctx_size: result.recommended_ctx_size }));
-      }
-      if (result.mmproj_path) {
+        const dedicated = isDedicatedTranslationProtocol(
+          result.metadata.detected_translation_protocol,
+        );
+        if (dedicated) {
+          setCapabilities(
+            result.mmproj_path
+              ? ["text_translation", "image_understanding"]
+              : ["text_translation"],
+          );
+        } else {
+          setCapabilities(
+            result.mmproj_path
+              ? [...DEFAULT_CAPABILITIES, "image_understanding"]
+              : DEFAULT_CAPABILITIES,
+          );
+        }
+      } else if (result.mmproj_path) {
         setCapabilities((current) => (
           current.includes("image_understanding")
             ? current
@@ -224,7 +241,14 @@ export function useCustomLocalModelForm({
       const filteredCaps = normalizedMmproj
         ? capabilities
         : capabilities.filter((cap) => cap !== "image_understanding");
-      const finalCaps: ApiCapability[] = filteredCaps.length ? filteredCaps : ["text_generation"];
+      const effectiveDedicated = options.translation_protocol && options.translation_protocol !== "auto"
+        ? isDedicatedTranslationProtocol(options.translation_protocol)
+        : isDedicatedTranslationProtocol(
+          inspection?.metadata.detected_translation_protocol ?? initial?.effective_translation_protocol,
+        );
+      const finalCaps: ApiCapability[] = filteredCaps.length
+        ? filteredCaps
+        : [effectiveDedicated ? "text_translation" : "text_generation"];
       if (initial) {
         await localLlamaApi.updateModel(initial.id, {
           name: name.trim() || initial.name,

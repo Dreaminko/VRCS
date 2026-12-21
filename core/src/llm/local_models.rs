@@ -11,6 +11,7 @@ use crate::providers::{
 };
 
 use super::gguf::{self, GgufInspection, GgufMetadata};
+pub use super::gguf::LocalTranslationProtocol;
 use super::model_catalog::{ModelCatalog, ModelDetails, ReasoningControl, ReasoningOptions};
 
 const ALLOWED_CAPABILITIES: [&str; 3] = [
@@ -18,6 +19,31 @@ const ALLOWED_CAPABILITIES: [&str; 3] = [
     CAPABILITY_TEXT_TRANSLATION,
     CAPABILITY_IMAGE_UNDERSTANDING,
 ];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalTranslationProtocolSetting {
+    #[default]
+    Auto,
+    StandardChat,
+    PlamoPfml3,
+    TranslateGemma,
+    IndexTranslate,
+    HunyuanMt,
+}
+
+impl LocalTranslationProtocolSetting {
+    pub fn explicit(self) -> Option<LocalTranslationProtocol> {
+        match self {
+            Self::Auto => None,
+            Self::StandardChat => Some(LocalTranslationProtocol::StandardChat),
+            Self::PlamoPfml3 => Some(LocalTranslationProtocol::PlamoPfml3),
+            Self::TranslateGemma => Some(LocalTranslationProtocol::TranslateGemma),
+            Self::IndexTranslate => Some(LocalTranslationProtocol::IndexTranslate),
+            Self::HunyuanMt => Some(LocalTranslationProtocol::HunyuanMt),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -33,6 +59,8 @@ pub struct LocalLlamaOptions {
     pub reasoning_format: String,
     pub request_timeout_ms: u64,
     pub idle_unload_seconds: u32,
+    #[serde(default)]
+    pub translation_protocol: LocalTranslationProtocolSetting,
 }
 
 impl Default for LocalLlamaOptions {
@@ -48,6 +76,7 @@ impl Default for LocalLlamaOptions {
             reasoning_format: "auto".into(),
             request_timeout_ms: 60_000,
             idle_unload_seconds: 300,
+            translation_protocol: LocalTranslationProtocolSetting::Auto,
         }
     }
 }
@@ -107,11 +136,29 @@ pub struct CustomLocalModelRecord {
     pub imported_at: String,
 }
 
+impl CustomLocalModelRecord {
+    pub fn resolved_translation_protocol(&self) -> LocalTranslationProtocol {
+        if let Some(explicit) = self.options.translation_protocol.explicit() {
+            return explicit;
+        }
+        self.metadata
+            .detected_translation_protocol
+            .unwrap_or_else(|| {
+                gguf::infer_translation_protocol_from_identity(
+                    self.metadata.architecture.as_deref(),
+                    self.metadata.name.as_deref(),
+                    &self.model_path,
+                )
+            })
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct CustomLocalModelView {
     #[serde(flatten)]
     pub record: CustomLocalModelRecord,
     pub status: &'static str,
+    pub effective_translation_protocol: LocalTranslationProtocol,
 }
 
 #[derive(Debug, Deserialize)]
@@ -271,8 +318,23 @@ impl CustomLocalModels {
             options.ctx_size = options.ctx_size.min(max_ctx).max(512);
         }
 
-        let capabilities =
-            normalize_capabilities(input.capabilities, inspected.mmproj_path.is_some())?;
+        let resolved_protocol = options.translation_protocol.explicit().unwrap_or_else(|| {
+            inspected
+                .metadata
+                .detected_translation_protocol
+                .unwrap_or_else(|| {
+                    gguf::infer_translation_protocol_from_identity(
+                        inspected.metadata.architecture.as_deref(),
+                        inspected.metadata.name.as_deref(),
+                        &inspected.model_path,
+                    )
+                })
+        });
+        let capabilities = normalize_capabilities(
+            input.capabilities,
+            inspected.mmproj_path.is_some(),
+            resolved_protocol.is_dedicated(),
+        )?;
 
         let record = {
             let _write_guard = self
@@ -365,13 +427,21 @@ impl CustomLocalModels {
                 next.options = options;
             }
             if let Some(capabilities) = patch.capabilities {
-                next.capabilities =
-                    normalize_capabilities(Some(capabilities), next.mmproj_path.is_some())?;
+                next.capabilities = normalize_capabilities(
+                    Some(capabilities),
+                    next.mmproj_path.is_some(),
+                    next.resolved_translation_protocol().is_dedicated(),
+                )?;
             } else if next.mmproj_path.is_none() {
                 next.capabilities
                     .retain(|cap| cap != CAPABILITY_IMAGE_UNDERSTANDING);
                 if next.capabilities.is_empty() {
-                    next.capabilities.push(CAPABILITY_TEXT_GENERATION.into());
+                    let fallback = if next.resolved_translation_protocol().is_dedicated() {
+                        CAPABILITY_TEXT_TRANSLATION
+                    } else {
+                        CAPABILITY_TEXT_GENERATION
+                    };
+                    next.capabilities.push(fallback.into());
                 }
             } else if patch.mmproj_path.is_some()
                 && next.mmproj_path.is_some()
@@ -465,7 +535,12 @@ fn record_to_view(record: CustomLocalModelRecord) -> CustomLocalModelView {
     } else {
         "missing"
     };
-    CustomLocalModelView { record, status }
+    let effective_translation_protocol = record.resolved_translation_protocol();
+    CustomLocalModelView {
+        record,
+        status,
+        effective_translation_protocol,
+    }
 }
 
 fn trimmed_path(raw: &str, empty_error: &str) -> Result<PathBuf, String> {
@@ -494,14 +569,19 @@ fn normalize_name(requested: Option<&str>, fallback: &str) -> Result<String, Str
 fn normalize_capabilities(
     requested: Option<Vec<String>>,
     has_mmproj: bool,
+    is_dedicated_translation: bool,
 ) -> Result<Vec<String>, String> {
     let items = match requested {
         Some(list) => list,
         None => {
-            let mut defaults = vec![
-                CAPABILITY_TEXT_GENERATION.to_owned(),
-                CAPABILITY_TEXT_TRANSLATION.to_owned(),
-            ];
+            let mut defaults = if is_dedicated_translation {
+                vec![CAPABILITY_TEXT_TRANSLATION.to_owned()]
+            } else {
+                vec![
+                    CAPABILITY_TEXT_GENERATION.to_owned(),
+                    CAPABILITY_TEXT_TRANSLATION.to_owned(),
+                ]
+            };
             if has_mmproj {
                 defaults.push(CAPABILITY_IMAGE_UNDERSTANDING.to_owned());
             }
@@ -892,6 +972,94 @@ mod tests {
         assert_eq!(
             store.get(&imported.record.id).unwrap().name,
             "Original Name"
+        );
+    }
+
+    #[test]
+    fn dedicated_translation_models_default_to_translation_only_and_legacy_records_resolve() {
+        let dir = tempfile::tempdir().unwrap();
+        let plamo = dir.path().join("plamo-3-translate-2b-Q4_K_M.gguf");
+        write_test_gguf(&plamo, "plamo3", "PLaMo 3 Translate 2B");
+        let store = CustomLocalModels::load(dir.path().join("custom-local-models.json")).unwrap();
+        let imported = store
+            .import(ImportLocalModelInput {
+                model_path: plamo.to_string_lossy().into_owned(),
+                mmproj_path: None,
+                name: None,
+                capabilities: None,
+                options: None,
+            })
+            .unwrap();
+        assert_eq!(
+            imported.effective_translation_protocol,
+            LocalTranslationProtocol::PlamoPfml3
+        );
+        assert_eq!(imported.record.capabilities, vec![CAPABILITY_TEXT_TRANSLATION]);
+
+        // Manual override takes precedence over auto-detection.
+        let overridden = store
+            .update(
+                &imported.record.id,
+                UpdateLocalModelInput {
+                    options: Some(LocalLlamaOptions {
+                        translation_protocol: LocalTranslationProtocolSetting::StandardChat,
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            overridden.effective_translation_protocol,
+            LocalTranslationProtocol::StandardChat
+        );
+
+        // Legacy registry file lacking translation_protocol and detected_translation_protocol still loads & infers.
+        let legacy_path = dir.path().join("legacy-models.json");
+        let legacy = serde_json::json!({
+            "version": 1,
+            "models": [{
+                "id": "local-plamo-legacy",
+                "name": "plamo-3-translate-2b-q4_k_m",
+                "model_path": plamo,
+                "shard_files": ["plamo-3-translate-2b-Q4_K_M.gguf"],
+                "total_bytes": 123,
+                "metadata": {
+                    "name": "plamo-3-translate-2b",
+                    "architecture": "plamo3",
+                    "file_type": 15,
+                    "quantization": "Q4_K_M",
+                    "context_length": 8192,
+                    "has_chat_template": true,
+                    "split_no": null,
+                    "split_count": null,
+                    "is_mmproj": false
+                },
+                "capabilities": ["text_generation", "text_translation"],
+                "options": {
+                    "device": "auto",
+                    "gpu_layers": -1,
+                    "ctx_size": 4096,
+                    "parallel": 1,
+                    "threads": null,
+                    "jinja": true,
+                    "reasoning_format": "auto",
+                    "request_timeout_ms": 60000,
+                    "idle_unload_seconds": 300
+                },
+                "imported_at": "2026-12-01T00:00:00Z"
+            }]
+        });
+        std::fs::write(&legacy_path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let reloaded = CustomLocalModels::load(legacy_path).unwrap();
+        let record = reloaded.get("local-plamo-legacy").unwrap();
+        assert_eq!(
+            record.options.translation_protocol,
+            LocalTranslationProtocolSetting::Auto
+        );
+        assert_eq!(
+            record.resolved_translation_protocol(),
+            LocalTranslationProtocol::PlamoPfml3
         );
     }
 }

@@ -8,6 +8,7 @@ import { providersApi } from "../../providers/api";
 import { refreshApiProfileCatalog } from "../../providers/useApiProfileCatalog";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import {
+  isDedicatedTranslationProtocol,
   localLlamaApi,
   refreshLocalLlamaModels,
   splitLocalPath,
@@ -312,6 +313,9 @@ export function CustomLocalModelsPanel({
               const badgeItems = [
                 model.metadata.architecture,
                 model.metadata.quantization,
+                isDedicatedTranslationProtocol(model.effective_translation_protocol)
+                  ? t(`settings.localLlama.translationProtocols.${model.effective_translation_protocol}`)
+                  : null,
                 model.shard_files.length > 1
                   ? t("settings.localLlama.shardCount", { count: model.shard_files.length })
                   : null,

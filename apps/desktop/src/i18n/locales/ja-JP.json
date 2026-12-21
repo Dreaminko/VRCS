@@ -2478,6 +2478,15 @@
         "shardCount": "{{count}} 分割",
         "maxContext": "最大コンテキスト {{tokens}}",
         "missingChatTemplate": "GGUF メタデータに chat_template が見つかりません。デフォルト形式で動作する場合があります。",
+        "dedicatedTranslationNotice": "翻訳専用モデル（{{protocol}}）として検出されました。汎用チャットのシステムプロンプトをスキップし、専用プロトコルを使用します。通常の文章生成には非推奨です。",
+        "translationProtocols": {
+          "auto": "自動検出（推奨）",
+          "standard_chat": "汎用チャット LLM",
+          "plamo_pfml3": "PLaMo 3 (PFML3)",
+          "translategemma": "TranslateGemma",
+          "index_translate": "Index-Translate",
+          "hunyuan_mt": "HY-MT / Hunyuan-MT"
+        },
         "displayName": "表示名",
         "displayNamePlaceholder": "モデル割り当てに表示される名前",
         "mmprojFile": "ビジョンプロジェクター (mmproj、任意)",
@@ -2497,6 +2506,7 @@
           "ctxSize": "コンテキスト長",
           "parallel": "並列スロット数",
           "reasoningFormat": "推論フォーマット",
+          "translationProtocol": "翻訳プロトコル",
           "reasoningNone": "無効",
           "timeoutSeconds": "リクエストタイムアウト（秒）",
           "idleUnloadSeconds": "アイドル時自動アンロード（秒、0 = 無効）",

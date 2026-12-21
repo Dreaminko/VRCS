@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import { InlineAlert } from "../../shared/ui/InlineAlert";
-import type { GgufInspection } from "../local-llama-api";
+import { isDedicatedTranslationProtocol, type GgufInspection } from "../local-llama-api";
 import { formatBytes } from "../settings-derived";
 
 export function GgufInspectionCard({
@@ -12,6 +12,9 @@ export function GgufInspectionCard({
   locale: string;
 }) {
   const { t } = useTranslation();
+  const protocol = inspection.metadata.detected_translation_protocol ?? "standard_chat";
+  const isDedicated = isDedicatedTranslationProtocol(protocol);
+  const usesRawCompletion = protocol === "plamo_pfml3" || protocol === "translategemma";
 
   return (
     <div className="custom-llama-meta-card" role="status">
@@ -26,6 +29,11 @@ export function GgufInspectionCard({
         {inspection.metadata.quantization && (
           <span className="model-selection-badge">{inspection.metadata.quantization}</span>
         )}
+        {isDedicated && (
+          <span className="model-selection-badge">
+            {t(`settings.localLlama.translationProtocols.${protocol}`)}
+          </span>
+        )}
         {inspection.shard_files.length > 1 && (
           <span className="model-selection-badge">
             {t("settings.localLlama.shardCount", { count: inspection.shard_files.length })}
@@ -37,7 +45,14 @@ export function GgufInspectionCard({
           </span>
         )}
       </div>
-      {!inspection.metadata.has_chat_template && (
+      {isDedicated && (
+        <InlineAlert tone="info" compact>
+          {t("settings.localLlama.dedicatedTranslationNotice", {
+            protocol: t(`settings.localLlama.translationProtocols.${protocol}`),
+          })}
+        </InlineAlert>
+      )}
+      {!inspection.metadata.has_chat_template && !usesRawCompletion && (
         <InlineAlert tone="warning" compact>
           {t("settings.localLlama.missingChatTemplate")}
         </InlineAlert>

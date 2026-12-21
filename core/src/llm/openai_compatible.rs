@@ -14,6 +14,77 @@ use super::http::{
 use super::reasoning::{self, InlineReasoningFilter};
 use super::{LlmError, LlmProgress, LlmRequest};
 
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct SamplingOverrides {
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub top_k: Option<u32>,
+    pub repeat_penalty: Option<f64>,
+}
+
+impl SamplingOverrides {
+    pub(crate) const fn greedy() -> Self {
+        Self {
+            temperature: Some(0.0),
+            top_p: None,
+            top_k: None,
+            repeat_penalty: None,
+        }
+    }
+
+    pub(crate) const fn hunyuan_mt() -> Self {
+        Self {
+            temperature: Some(0.7),
+            top_p: Some(0.6),
+            top_k: Some(20),
+            repeat_penalty: Some(1.05),
+        }
+    }
+
+    fn apply(self, body: &mut Value) {
+        if let Some(temperature) = self.temperature {
+            body["temperature"] = json!(temperature);
+        }
+        if let Some(top_p) = self.top_p {
+            body["top_p"] = json!(top_p);
+        }
+        if let Some(top_k) = self.top_k {
+            body["top_k"] = json!(top_k);
+        }
+        if let Some(repeat_penalty) = self.repeat_penalty {
+            body["repeat_penalty"] = json!(repeat_penalty);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn generate_with_sampling(
+    http: &reqwest::Client,
+    profile: &ApiProfile,
+    api_key: &str,
+    request: LlmRequest<'_>,
+    provider_name: &str,
+    behavior: OpenAiProtocolBehavior,
+    model_details: Option<&super::openrouter::ModelDetails>,
+    sampling: Option<SamplingOverrides>,
+    on_progress: Option<&LlmProgress>,
+) -> Result<String, LlmError> {
+    generate_chat_completion_with_sampling(
+        http,
+        chat_completions_url(profile)?,
+        api_key,
+        request,
+        provider_name,
+        behavior,
+        profile,
+        on_progress,
+        None,
+        model_details,
+        sampling,
+    )
+    .await
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn generate(
     http: &reqwest::Client,
@@ -183,6 +254,36 @@ async fn generate_chat_completion(
     image: Option<&[u8]>,
     model_details: Option<&super::openrouter::ModelDetails>,
 ) -> Result<String, LlmError> {
+    generate_chat_completion_with_sampling(
+        http,
+        endpoint,
+        api_key,
+        request,
+        provider_name,
+        behavior,
+        profile,
+        on_progress,
+        image,
+        model_details,
+        None,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn generate_chat_completion_with_sampling(
+    http: &reqwest::Client,
+    endpoint: String,
+    api_key: &str,
+    request: LlmRequest<'_>,
+    provider_name: &str,
+    behavior: OpenAiProtocolBehavior,
+    profile: &ApiProfile,
+    on_progress: Option<&LlmProgress>,
+    image: Option<&[u8]>,
+    model_details: Option<&super::openrouter::ModelDetails>,
+    sampling: Option<SamplingOverrides>,
+) -> Result<String, LlmError> {
     let mut body = chat_completion_body(&request, behavior, on_progress.is_some());
     if profile.provider == OPENROUTER_PROVIDER {
         super::openrouter::apply_reasoning(&mut body, model_details, request.thinking_enabled);
@@ -200,8 +301,13 @@ async fn generate_chat_completion(
         &request,
         model_details.or(fallback_details.as_ref()),
     )?;
-    if let Some(image) = image {
-        body["messages"][1]["content"] = json!([
+    if let Some(sampling) = sampling {
+        sampling.apply(&mut body);
+    }
+    if let Some(image) = image
+        && let Some(user_message) = body["messages"].as_array_mut().and_then(|m| m.last_mut())
+    {
+        user_message["content"] = json!([
             { "type": "text", "text": request.input },
             {
                 "type": "image_url",
@@ -252,12 +358,19 @@ fn chat_completion_body(
     behavior: OpenAiProtocolBehavior,
     stream: bool,
 ) -> Value {
-    let mut body = json!({
-        "model": request.model,
-        "messages": [
+    let messages = if request.instructions.trim().is_empty() {
+        json!([
+            { "role": "user", "content": request.input }
+        ])
+    } else {
+        json!([
             { "role": "system", "content": request.instructions },
             { "role": "user", "content": request.input }
-        ],
+        ])
+    };
+    let mut body = json!({
+        "model": request.model,
+        "messages": messages,
         "stream": stream
     });
     if let Some(limit) = request.max_output_tokens {
@@ -1878,5 +1991,71 @@ mod tests {
             assert_eq!(body["chat_template_kwargs"]["enable_thinking"], false);
             assert_eq!(body["temperature"], 0.0);
         }
+    }
+
+    #[tokio::test]
+    async fn empty_instructions_omit_system_message_and_apply_sampling_overrides() {
+        use axum::{Json, Router, routing::post};
+        let captured = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let captured_post = Arc::clone(&captured);
+        let app = Router::new().route(
+            "/chat/completions",
+            post(move |Json(body): Json<Value>| {
+                let captured_post = Arc::clone(&captured_post);
+                async move {
+                    captured_post.lock().unwrap().push(body);
+                    Json(json!({
+                        "choices": [{
+                            "finish_reason": "stop",
+                            "message": {"content": "안녕하세요"}
+                        }]
+                    }))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let http = crate::http_client_builder().no_proxy().build().unwrap();
+        let profile = ApiProfile {
+            provider: providers::OPENAI_COMPATIBLE_PROVIDER.into(),
+            base_url: Some(origin),
+            auth_mode: ApiAuthMode::None,
+            is_local: true,
+            ..ApiProfile::default()
+        };
+        let request = LlmRequest {
+            model: "hy-mt",
+            instructions: "   ",
+            input: "Translate the following segment into Korean, without additional explanation.\nHello",
+            max_output_tokens: None,
+            thinking_enabled: false,
+            reasoning_control: None,
+        };
+        let out = generate_with_sampling(
+            &http,
+            &profile,
+            "",
+            request,
+            "Local llama.cpp",
+            OpenAiProtocolBehavior::LlamaCpp,
+            None,
+            Some(SamplingOverrides::hunyuan_mt()),
+            None,
+        )
+        .await
+        .unwrap();
+        server.abort();
+        assert_eq!(out, "안녕하세요");
+        let body = captured.lock().unwrap().pop().unwrap();
+        let messages = body["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["role"], "user");
+        assert_eq!(body["temperature"], 0.7);
+        assert_eq!(body["top_p"], 0.6);
+        assert_eq!(body["top_k"], 20);
+        assert_eq!(body["repeat_penalty"], 1.05);
     }
 }

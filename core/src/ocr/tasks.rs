@@ -362,7 +362,7 @@ impl VrOcrService {
                 let can_batch = dispatched >= 4
                     && requests[first].context.is_empty()
                     && requests[first].text.chars().count() <= 160
-                    && crate::translation::TranslationService::supports_ocr_batch(
+                    && self.translation.supports_ocr_batch(
                         &requests[first].target,
                         &config.asr.api_profiles,
                     );

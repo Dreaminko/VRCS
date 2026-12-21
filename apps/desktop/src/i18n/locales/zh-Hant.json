@@ -2478,6 +2478,15 @@
         "shardCount": "{{count}} 個分片",
         "maxContext": "最大上下文 {{tokens}}",
         "missingChatTemplate": "GGUF 中繼資料中找不到 chat_template，輸出效果可能受預設範本影響。",
+        "dedicatedTranslationNotice": "已識別為專用翻譯模型（{{protocol}}）。VRCS 將自動使用其原生提示詞協定並跳過通用聊天系統提示詞，不建議用於通用文字生成。",
+        "translationProtocols": {
+          "auto": "自動偵測（建議）",
+          "standard_chat": "通用對話模型",
+          "plamo_pfml3": "PLaMo 3 (PFML3)",
+          "translategemma": "TranslateGemma",
+          "index_translate": "Index-Translate",
+          "hunyuan_mt": "HY-MT / Hunyuan-MT"
+        },
         "displayName": "顯示名稱",
         "displayNamePlaceholder": "顯示於模型分配清單",
         "mmprojFile": "視覺投影檔案（mmproj，可選）",
@@ -2497,6 +2506,7 @@
           "ctxSize": "上下文長度",
           "parallel": "並行插槽",
           "reasoningFormat": "推理標籤格式",
+          "translationProtocol": "翻譯協定",
           "reasoningNone": "停用",
           "timeoutSeconds": "請求逾時（秒）",
           "idleUnloadSeconds": "閒置自動釋放秒數，設為 0 則不釋放",
