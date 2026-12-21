@@ -3833,11 +3833,16 @@ async fn subtitle_translate_runs_targets_concurrently_and_preserves_order() {
     }];
     config::save_config(&config_path, &config).unwrap();
 
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let handle = start_inner_with_vad_preparation(
         CoreOptions {
             config_path,
             host: Some("127.0.0.1".into()),
-            port: Some(0),
+            port: Some(port),
             session_token: Some("test-token".into()),
             vad_model_path: None,
             asr_model_dir: None,
@@ -4017,11 +4022,16 @@ async fn subtitle_translate_handles_partial_failure_duplicates_and_all_failure()
     ];
     config::save_config(&config_path, &config).unwrap();
 
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let handle = start_inner_with_vad_preparation(
         CoreOptions {
             config_path,
             host: Some("127.0.0.1".into()),
-            port: Some(0),
+            port: Some(port),
             session_token: Some("test-token".into()),
             vad_model_path: None,
             asr_model_dir: None,
@@ -4128,6 +4138,201 @@ async fn subtitle_translate_handles_partial_failure_duplicates_and_all_failure()
     assert_eq!(failed_resp.status(), reqwest::StatusCode::TOO_MANY_REQUESTS);
     let failed_body: serde_json::Value = failed_resp.json().await.unwrap();
     assert_eq!(failed_body["code"], "llm.rate_limited");
+
+    handle.shutdown().await.unwrap();
+    worker.abort();
+}
+
+#[tokio::test]
+async fn subtitle_translate_resets_session_override_and_skips_same_language_short_circuit() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let upstream_calls = Arc::new(AtomicUsize::new(0));
+    let calls_handler = Arc::clone(&upstream_calls);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream_address = listener.local_addr().unwrap();
+    let upstream = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move |axum::Json(body): axum::Json<serde_json::Value>| {
+            let calls = Arc::clone(&calls_handler);
+            async move {
+                calls.fetch_add(1, Ordering::SeqCst);
+                let user_text = body["messages"][1]["content"].as_str().unwrap_or_default();
+                assert!(
+                    user_text.contains("Source language: auto"),
+                    "manual retranslate must use auto source detection, got: {user_text}"
+                );
+                axum::Json(serde_json::json!({
+                    "choices": [{ "message": { "content": "forced-new-lang-translation" } }]
+                }))
+            }
+        }),
+    );
+    let worker = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+
+    let directory = tempfile::tempdir().unwrap();
+    let config_path = directory.path().join("config.json");
+    let mut config = config::AppConfig::default();
+    config.audio.output.mode = "disabled".into();
+    config.audio.microphone.mode = "disabled".into();
+    config.translation.mode = "manual".into();
+    config.asr.api_profiles.push(config::ApiProfile {
+        id: "mock-translate".into(),
+        name: "Mock translate".into(),
+        provider: providers::OPENAI_COMPATIBLE_PROVIDER.into(),
+        base_url: Some(format!("http://{upstream_address}/v1")),
+        auth_mode: config::ApiAuthMode::None,
+        enabled_capabilities: vec![providers::CAPABILITY_TEXT_TRANSLATION.into()],
+        timeout_ms: 5_000,
+        ..Default::default()
+    });
+    let make_target = |lang: &str| config::TranslationTargetConfig {
+        target_language: lang.into(),
+        use_default_model: false,
+        backend: config::TranslationBackend::Api,
+        profile_id: Some("mock-translate".into()),
+        model: "retranslate-model".into(),
+        model_by_profile: Default::default(),
+        thinking_enabled: false,
+        reasoning_control: None,
+    };
+    config.translation.speaker_targets = vec![make_target("ja")];
+    config.translation.microphone_targets = vec![make_target("en")];
+    config::save_config(&config_path, &config).unwrap();
+
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let handle = start_inner_with_vad_preparation(
+        CoreOptions {
+            config_path,
+            host: Some("127.0.0.1".into()),
+            port: Some(port),
+            session_token: Some("test-token".into()),
+            vad_model_path: None,
+            asr_model_dir: None,
+        },
+        false,
+        |_, _| async { Ok(()) },
+    )
+    .await
+    .unwrap();
+
+    // Freeze an Override language session pointing to "ja" and store a speaker subtitle
+    // with an initial "ja" translation and a misdetected language tag matching the new target "zh-Hans".
+    {
+        let mut override_translation = config.translation.clone();
+        override_translation.speaker_targets = vec![make_target("ja")];
+        *handle.state.config.language_session.write().unwrap() =
+            language_session::ActiveLanguageSession::Override {
+                snapshot: language_session::LanguageRuntimeConfig {
+                    speaker_recognition_languages: Vec::new(),
+                    microphone_recognition_languages: Vec::new(),
+                    translation: override_translation,
+                    osc_translation_strategy: "preferred_only".into(),
+                },
+            };
+    }
+    let subtitle_id = {
+        let db = handle.state.content.db.lock().unwrap();
+        let saved = db
+            .add_subtitle(&Subtitle {
+                id: None,
+                conversation_id: None,
+                text: "Hello world".into(),
+                speaker: None,
+                language: Some("zh-Hans".into()),
+                started_at: None,
+                ended_at: None,
+                source: "speaker".into(),
+                created_at: models::now_iso8601(),
+                translations: Vec::new(),
+            })
+            .unwrap();
+        let id = saved.id.unwrap();
+        db.save_translation(
+            id,
+            &models::SubtitleTranslation {
+                text: "old-ja-translation".into(),
+                source_language: Some("en".into()),
+                target_language: "ja".into(),
+                provider: "openai_compatible".into(),
+                model: Some("retranslate-model".into()),
+                created_at: models::now_iso8601(),
+                source_group: None,
+            },
+        )
+        .unwrap();
+        id
+    };
+
+    // Update global speaker_targets to "zh-Hans" via PUT /api/settings.
+    let client = crate::http_client_builder().no_proxy().build().unwrap();
+    let get_resp = client
+        .get(format!("http://{}/api/settings", handle.address()))
+        .bearer_auth("test-token")
+        .send()
+        .await
+        .unwrap();
+    let revision = get_resp.headers()["x-vrcs-config-revision"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let current_settings: serde_json::Value = get_resp.json().await.unwrap();
+    let mut updated = current_settings.clone();
+    updated["translation"]["speaker_targets"] = serde_json::json!([make_target("zh-Hans")]);
+    let put_resp = client
+        .put(format!("http://{}/api/settings", handle.address()))
+        .bearer_auth("test-token")
+        .header("x-vrcs-config-revision", &revision)
+        .json(&updated)
+        .send()
+        .await
+        .unwrap();
+    let put_status = put_resp.status();
+    let put_body = put_resp.text().await.unwrap();
+    assert_eq!(
+        put_status,
+        reqwest::StatusCode::OK,
+        "PUT /api/settings failed: {put_body}"
+    );
+    assert_eq!(
+        *handle.state.config.language_session.read().unwrap(),
+        language_session::ActiveLanguageSession::Global
+    );
+
+    // Retranslate: must invoke upstream (no same-language short-circuit) and replace old "ja" translation.
+    let resp = client
+        .post(format!(
+            "http://{}/api/subtitles/{subtitle_id}/translation",
+            handle.address()
+        ))
+        .bearer_auth("test-token")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), reqwest::StatusCode::OK);
+    assert_eq!(upstream_calls.load(Ordering::SeqCst), 1);
+    let body: serde_json::Value = resp.json().await.unwrap();
+    let translations = body["translations"].as_array().unwrap();
+    assert_eq!(translations.len(), 1);
+    assert_eq!(translations[0]["target_language"], "zh-Hans");
+    assert_eq!(translations[0]["text"], "forced-new-lang-translation");
+
+    let persisted = handle
+        .state
+        .content
+        .db
+        .lock()
+        .unwrap()
+        .subtitle(subtitle_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(persisted.translations.len(), 1);
+    assert_eq!(persisted.translations[0].target_language, "zh-Hans");
+    assert_eq!(persisted.translations[0].text, "forced-new-lang-translation");
 
     handle.shutdown().await.unwrap();
     worker.abort();

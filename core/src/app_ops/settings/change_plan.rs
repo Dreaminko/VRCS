@@ -39,6 +39,8 @@ pub(crate) struct SettingsChangePlan {
     mcp: McpChange,
     osc_inbound: OscInboundChange,
     post_commit: PostCommitUpdates,
+    previous_language_session: Option<crate::language_session::ActiveLanguageSession>,
+    language_session_applied: bool,
     in_memory_config_applied: bool,
     credential: Option<(crate::config::ApiProfile, Option<String>)>,
 }
@@ -132,8 +134,21 @@ impl SettingsChangePlan {
             .expect("language session lock")
             .clone();
         let effective_current = language_session.apply_to(&current);
+        let reset_language_session = translation_routing_changed(&current, &candidate)
+            && !matches!(
+                language_session,
+                crate::language_session::ActiveLanguageSession::Global
+            );
+        let (previous_language_session, next_language_session) = if reset_language_session {
+            (
+                Some(language_session),
+                crate::language_session::ActiveLanguageSession::Global,
+            )
+        } else {
+            (None, language_session)
+        };
         let effective_candidate =
-            validate_effective_candidate(&language_session, &candidate, already_validated)?;
+            validate_effective_candidate(&next_language_session, &candidate, already_validated)?;
         let mut capture = CaptureChange::between(state, &effective_current, &effective_candidate);
         if credential_profile
             .is_some_and(|id| crate::app_ops::capture::uses_asr_profile(&effective_candidate, id))
@@ -167,6 +182,8 @@ impl SettingsChangePlan {
             mcp,
             osc_inbound,
             post_commit,
+            previous_language_session,
+            language_session_applied: false,
             in_memory_config_applied: false,
             credential: None,
         }))
@@ -208,6 +225,15 @@ impl SettingsChangePlan {
         // Publish in-memory candidate before runtime components inspect `state.config.config`.
         *state.config.config.write().expect("config lock") = self.candidate.clone();
         self.in_memory_config_applied = true;
+        if self.previous_language_session.is_some() {
+            *state
+                .config
+                .language_session
+                .write()
+                .expect("language session lock") =
+                crate::language_session::ActiveLanguageSession::Global;
+            self.language_session_applied = true;
+        }
 
         if let Err(error) = Box::pin(
             self.capture
@@ -296,6 +322,16 @@ impl SettingsChangePlan {
             *state.config.config.write().expect("config lock") = self.current.clone();
             self.in_memory_config_applied = false;
         }
+        if self.language_session_applied
+            && let Some(previous) = self.previous_language_session.as_ref()
+        {
+            *state
+                .config
+                .language_session
+                .write()
+                .expect("language session lock") = previous.clone();
+            self.language_session_applied = false;
+        }
         if let Err(error) = self.asr_runtime.rollback(state).await {
             errors.push(error);
         }
@@ -352,6 +388,19 @@ fn validation_op_error(error: crate::config::SettingsValidationError) -> AppOpEr
             error.detail,
         ),
     }
+}
+
+fn translation_routing_changed(current: &AppConfig, candidate: &AppConfig) -> bool {
+    fn langs(targets: &[crate::config::TranslationTargetConfig]) -> impl Iterator<Item = &str> {
+        targets
+            .iter()
+            .map(|target| target.target_language.as_str())
+    }
+    current.translation.mode != candidate.translation.mode
+        || !langs(&current.translation.speaker_targets)
+            .eq(langs(&candidate.translation.speaker_targets))
+        || !langs(&current.translation.microphone_targets)
+            .eq(langs(&candidate.translation.microphone_targets))
 }
 
 fn validate_effective_candidate(
@@ -429,5 +478,82 @@ mod tests {
                 .detail
                 .contains("PLaMo does not support target language: pt-BR")
         );
+    }
+
+    #[test]
+    fn translation_routing_changed_tracks_mode_and_target_languages_only() {
+        let current = AppConfig::default();
+        assert!(!translation_routing_changed(&current, &current));
+
+        let mut model_only = current.clone();
+        model_only.translation.model_selection.model = "other-model".into();
+        assert!(!translation_routing_changed(&current, &model_only));
+
+        let mut mode_changed = current.clone();
+        mode_changed.translation.mode = "automatic".into();
+        assert!(translation_routing_changed(&current, &mode_changed));
+
+        let mut speaker_changed = current.clone();
+        speaker_changed.translation.speaker_targets[0].target_language = "ja".into();
+        assert!(translation_routing_changed(&current, &speaker_changed));
+
+        let mut mic_changed = current.clone();
+        mic_changed.translation.microphone_targets[0].target_language = "ko".into();
+        assert!(translation_routing_changed(&current, &mic_changed));
+    }
+
+    #[tokio::test]
+    async fn routing_change_resets_active_language_session_and_rollback_restores_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let handle = crate::start(crate::CoreOptions {
+            config_path: directory.path().join("config.json"),
+            host: Some("127.0.0.1".into()),
+            port: Some(0),
+            session_token: Some("session-reset-test".into()),
+            vad_model_path: Some(directory.path().join("missing.onnx")),
+            asr_model_dir: None,
+        })
+        .await
+        .unwrap();
+        let state = crate::runtime::SettingsContext::from_app(&handle.state);
+        let original = state.config.config.read().unwrap().clone();
+        let override_session = ActiveLanguageSession::Override {
+            snapshot: LanguageRuntimeConfig {
+                speaker_recognition_languages: vec!["ja".into()],
+                microphone_recognition_languages: vec!["en".into()],
+                translation: original.translation.clone(),
+                osc_translation_strategy: "preferred_only".into(),
+            },
+        };
+        *state.config.language_session.write().unwrap() = override_session.clone();
+
+        let mut candidate = original.clone();
+        candidate.server.port = handle.address().port();
+        candidate.translation.speaker_targets[0].target_language = "ja".into();
+
+        let plan = SettingsChangePlan::prepare(&state, candidate.clone())
+            .await
+            .unwrap();
+        assert!(plan.previous_language_session.is_some());
+        plan.apply(&state).await.unwrap();
+        assert_eq!(
+            *state.config.language_session.read().unwrap(),
+            ActiveLanguageSession::Global
+        );
+
+        // Prepare another plan from a restored Override session and verify rollback restores it.
+        *state.config.language_session.write().unwrap() = override_session.clone();
+        let mut revert = candidate.clone();
+        revert.translation.speaker_targets[0].target_language = "en".into();
+        let mut rollback_plan = SettingsChangePlan::prepare(&state, revert).await.unwrap();
+        *state.config.language_session.write().unwrap() = ActiveLanguageSession::Global;
+        rollback_plan.language_session_applied = true;
+        rollback_plan.rollback(&state).await.unwrap();
+        assert_eq!(
+            *state.config.language_session.read().unwrap(),
+            override_session
+        );
+
+        handle.shutdown().await.unwrap();
     }
 }

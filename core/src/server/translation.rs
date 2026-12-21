@@ -240,18 +240,17 @@ pub(super) async fn subtitle_translate(
     let prompt = &config.translation.prompt;
     let api_profiles = &config.asr.api_profiles;
     let subtitle_text = subtitle.text.as_str();
-    let subtitle_language = subtitle.language.as_deref();
     let context_slice = context.as_slice();
     let results = futures_util::future::join_all(targets.iter().map(|target| async move {
         state_ref
             .content
             .translation_service
-            .translate(
+            .translate_forced(
                 target,
                 prompt,
                 api_profiles,
                 subtitle_text,
-                subtitle_language,
+                None,
                 context_slice,
             )
             .await
@@ -344,7 +343,7 @@ pub(super) async fn subtitle_translate(
     Ok(Json(json!({ "translations": records })))
 }
 
-fn translation_error(error: TranslationError) -> (StatusCode, Json<Value>) {
+pub(super) fn translation_error(error: TranslationError) -> (StatusCode, Json<Value>) {
     let status = match error.code {
         "translation.invalid_text"
         | "llm.reasoning_unsupported"
