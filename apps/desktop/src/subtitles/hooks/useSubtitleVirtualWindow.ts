@@ -291,6 +291,25 @@ export function buildRenderSegments({
   return segments;
 }
 
+export function bottomAnchorScrollTop({
+  itemCount,
+  offsets,
+  viewportHeight,
+  listOffsetTop = 0,
+  gap = SUBTITLE_LIST_GAP,
+}: {
+  itemCount: number;
+  offsets: ArrayLike<number>;
+  viewportHeight: number;
+  listOffsetTop?: number;
+  gap?: number;
+}): number {
+  if (itemCount <= 0) return listOffsetTop;
+  const totalHeight = Math.max(0, offsets[itemCount] - gap);
+  const effectiveViewportHeight = viewportHeight > 0 ? viewportHeight : DEFAULT_FALLBACK_VIEWPORT_HEIGHT;
+  return listOffsetTop + Math.max(0, totalHeight - effectiveViewportHeight);
+}
+
 export interface UseSubtitleVirtualWindowOptions {
   items: readonly Subtitle[];
   scrollContainerRef: RefObject<HTMLDivElement | null>;
@@ -301,6 +320,8 @@ export interface UseSubtitleVirtualWindowOptions {
   rowSelector?: string;
   estimateRowHeight?: (item: Subtitle) => number;
   disabled?: boolean;
+  anchorBottom?: boolean;
+  onStickToBottom?: () => void;
 }
 
 export interface SubtitleVirtualWindowResult {
@@ -339,12 +360,18 @@ export function useSubtitleVirtualWindow({
   rowSelector = DEFAULT_ROW_SELECTOR,
   estimateRowHeight = estimateSubtitleRowHeight,
   disabled = false,
+  anchorBottom = false,
+  onStickToBottom,
 }: UseSubtitleVirtualWindowOptions): SubtitleVirtualWindowResult {
   const measuredHeightsRef = useRef<Map<number, number>>(new Map());
   const committedKeysRef = useRef<string[]>([]);
   const scrollTopRef = useRef(0);
   const viewportHeightRef = useRef(0);
   const listOffsetTopRef = useRef(0);
+  const hasSyncedScrollRef = useRef(false);
+  const needsBottomPinRef = useRef(false);
+  const anchorBottomRef = useRef(anchorBottom);
+  anchorBottomRef.current = anchorBottom;
   const rangeRef = useRef<{ startIndex: number; endIndex: number }>({ startIndex: 0, endIndex: -1 });
   const [, setVersion] = useState(0);
 
@@ -358,11 +385,13 @@ export function useSubtitleVirtualWindow({
   const previousKeys = committedKeysRef.current;
   const prependDelta = detectPrependDelta(previousKeys, keys);
   const frontEvictionDelta = prependDelta === 0 ? detectFrontEvictionDelta(previousKeys, keys) : 0;
+  const listPopulated = previousKeys.length === 0 && keys.length > 0;
   const resetCache = previousKeys.length > 0
-    && keys.length > 0
-    && prependDelta === 0
-    && frontEvictionDelta === 0
-    && !listsShareIdentity(previousKeys, keys);
+    && (
+      keys.length === 0
+      || (prependDelta === 0 && frontEvictionDelta === 0 && !listsShareIdentity(previousKeys, keys))
+    );
+  const shouldAnchorBottom = anchorBottom && keys.length > 0 && (!hasSyncedScrollRef.current || resetCache || listPopulated);
 
   const heights = new Float64Array(items.length);
   const currentHeights = measuredHeightsRef.current;
@@ -382,7 +411,15 @@ export function useSubtitleVirtualWindow({
   const offsets = computePrefixOffsets(heights, gap);
 
   let effectiveScrollTop = scrollTopRef.current;
-  if (prependDelta > 0) {
+  if (shouldAnchorBottom) {
+    effectiveScrollTop = bottomAnchorScrollTop({
+      itemCount: items.length,
+      offsets,
+      viewportHeight: viewportHeightRef.current,
+      listOffsetTop: listOffsetTopRef.current,
+      gap,
+    });
+  } else if (prependDelta > 0) {
     effectiveScrollTop += offsets[prependDelta];
   } else if (frontEvictionDelta > 0) {
     const fallbackHeight = estimateRowHeight({ source: "speaker" } as Subtitle);
@@ -507,6 +544,10 @@ export function useSubtitleVirtualWindow({
   useLayoutEffect(() => {
     if (resetCache) {
       measuredHeightsRef.current = new Map();
+      if (keys.length === 0) {
+        hasSyncedScrollRef.current = false;
+        needsBottomPinRef.current = false;
+      }
     } else if (prependDelta > 0) {
       measuredHeightsRef.current = shiftMeasuredHeights(measuredHeightsRef.current, prependDelta, items.length);
       scrollTopRef.current = effectiveScrollTop;
@@ -519,6 +560,13 @@ export function useSubtitleVirtualWindow({
     const scrollRegion = scrollContainerRef.current;
     const list = listRef.current;
     if (scrollRegion && list) {
+      if (anchorBottom && keys.length > 0 && (shouldAnchorBottom || needsBottomPinRef.current)) {
+        needsBottomPinRef.current = false;
+        onStickToBottom?.();
+      }
+      if (keys.length > 0) {
+        hasSyncedScrollRef.current = true;
+      }
       listOffsetTopRef.current = measureListOffsetTop(scrollRegion, list, rowSelector);
       if (viewportHeightRef.current === 0 && scrollRegion.clientHeight > 0) {
         viewportHeightRef.current = scrollRegion.clientHeight;
@@ -603,7 +651,10 @@ export function useSubtitleVirtualWindow({
       observer.observe(element);
     }
 
-    if (changed) bumpVersion();
+    if (changed) {
+      if (anchorBottomRef.current) needsBottomPinRef.current = true;
+      bumpVersion();
+    }
 
     return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mountedRangeKey captures the exact mounted indices

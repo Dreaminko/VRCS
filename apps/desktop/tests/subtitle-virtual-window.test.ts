@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  bottomAnchorScrollTop,
   buildRenderSegments,
   computePrefixOffsets,
   computeVirtualWindow,
@@ -332,5 +333,40 @@ test("computes exact zero-gap offsets, custom 76px row estimates, and bounded mo
   });
   assert.equal(bottomSegments[bottomSegments.length - 1]?.type, "item");
   assert.equal(totalSegmentHeight(bottomSegments, heights, 0), expectedTotal);
+});
+
+test("bottomAnchorScrollTop initializes virtualized lists directly at the bottom window", () => {
+  assert.equal(bottomAnchorScrollTop({
+    itemCount: 0,
+    offsets: new Float64Array([0]),
+    viewportHeight: 760,
+    listOffsetTop: 80,
+  }), 80);
+
+  const itemCount = 120;
+  const heights = Array.from({ length: itemCount }, () => ESTIMATED_BUBBLE_HEIGHT);
+  const offsets = computePrefixOffsets(heights, SUBTITLE_LIST_GAP);
+  const initialScrollTop = bottomAnchorScrollTop({
+    itemCount,
+    offsets,
+    viewportHeight: 760,
+    listOffsetTop: 70,
+    gap: SUBTITLE_LIST_GAP,
+  });
+  const bottomRange = computeVirtualWindow({
+    itemCount,
+    offsets,
+    heights,
+    scrollTop: initialScrollTop,
+    viewportHeight: 760,
+    listOffsetTop: 70,
+    overscan: DEFAULT_OVERSCAN_ITEMS,
+    gap: SUBTITLE_LIST_GAP,
+  });
+
+  assert.equal(bottomRange.virtualized, true);
+  assert.equal(bottomRange.endIndex, itemCount - 1);
+  assert.equal(bottomRange.bottomSpacerHeight, 0);
+  assert.ok(bottomRange.startIndex > 90 && bottomRange.startIndex < itemCount);
 });
 

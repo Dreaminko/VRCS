@@ -67,6 +67,7 @@ export const LiveView = memo(function LiveView({
   translatingSubtitleIds = EMPTY_TRANSLATING_IDS,
   focusedSubtitleId = null,
   transitionPhase,
+  onStickToBottom,
 }: {
   subtitles: Subtitle[];
   playerName?: string;
@@ -104,6 +105,7 @@ export const LiveView = memo(function LiveView({
   translatingSubtitleIds?: number[];
   focusedSubtitleId?: number | null;
   transitionPhase?: ConversationTransitionPhase;
+  onStickToBottom?: () => void;
 }) {
   const { t } = useTranslation();
   const chronological = useMemo(() => {
@@ -145,12 +147,15 @@ export const LiveView = memo(function LiveView({
     }
     return pinned.length ? pinned : EMPTY_NUMBER_ARRAY;
   }, [chronological, openQuickAnalysisKey, quickAnalyses]);
+  const stickToBottom = focusedSubtitleId === null && Boolean(onStickToBottom);
   const virtualWindow = useSubtitleVirtualWindow({
     items: chronological,
     scrollContainerRef,
     listRef: containerRef,
     pinnedIndices,
     disabled: transitionPhase === "waiting" || transitionPhase === "skeleton",
+    anchorBottom: stickToBottom,
+    onStickToBottom: stickToBottom ? onStickToBottom : undefined,
   });
   const prependWithScrollAnchor = usePrependScrollAnchor(
     loadingOlder,

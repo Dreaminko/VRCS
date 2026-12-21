@@ -123,9 +123,10 @@ export function useLiveConversationScroll({
     cancelReturnAnimation();
     previousLiveScrollTopRef.current = 0;
     if (page === "live") return;
+    if (focusedSubtitleId === null) setFollowingLive(true);
     const scrollRegion = liveScrollRef.current;
     if (scrollRegion) scrollRegion.scrollTop = 0;
-  }, [cancelReturnAnimation, page]);
+  }, [cancelReturnAnimation, focusedSubtitleId, page, setFollowingLive]);
 
   useLayoutEffect(() => {
     if (!liveViewportReady) return;
@@ -281,6 +282,7 @@ export function useLiveConversationScroll({
     liveScrollRef,
     followingLiveSubtitles,
     scrollLiveViewToBottom,
+    autoScrollLiveViewToBottom,
     onLiveScroll,
   };
 }
