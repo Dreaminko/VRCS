@@ -42,6 +42,16 @@ export function ExternalApiSettingsCard({ config, saveState, onChange }: {
   const [tokenMessageError, setTokenMessageError] = useState(false);
   const [generatedToken, setGeneratedToken] = useState("");
   const [tokenInput, setTokenInput] = useState("");
+  const [hostError, setHostError] = useState("");
+  const [portError, setPortError] = useState("");
+
+  useEffect(() => {
+    setHostError("");
+  }, [config.host]);
+
+  useEffect(() => {
+    setPortError("");
+  }, [config.port]);
 
   useEffect(() => {
     let cancelled = false;
@@ -143,6 +153,17 @@ export function ExternalApiSettingsCard({ config, saveState, onChange }: {
       setTokenBusy(false);
     }
   };
+  const copyGeneratedToken = async () => {
+    if (!generatedToken) return;
+    try {
+      await navigator.clipboard.writeText(generatedToken);
+      setTokenMessageError(false);
+      setTokenMessage(t("settings.system.externalApi.tokenCopied"));
+    } catch {
+      setTokenMessageError(true);
+      setTokenMessage(t("settings.system.externalApi.tokenCopyFailed"));
+    }
+  };
 
   const runtimeState = runtimeStatusError
     ? "failed"
@@ -197,9 +218,18 @@ export function ExternalApiSettingsCard({ config, saveState, onChange }: {
                 <input
                   key={config.host}
                   defaultValue={config.host}
+                  aria-invalid={Boolean(hostError)}
+                  onChange={() => {
+                    if (hostError) setHostError("");
+                  }}
                   onBlur={(event) => {
                     const host = event.currentTarget.value.trim();
-                    if (!host || host === config.host) return;
+                    if (!host) {
+                      setHostError(t("settings.system.externalApi.invalidHost"));
+                      return;
+                    }
+                    setHostError("");
+                    if (host === config.host) return;
                     const loopback = isLoopbackAddress(host);
                     onChange({ host, require_token: loopback ? config.require_token : true });
                   }}
@@ -213,13 +243,25 @@ export function ExternalApiSettingsCard({ config, saveState, onChange }: {
                   min={1}
                   max={65535}
                   defaultValue={config.port}
+                  aria-invalid={Boolean(portError)}
+                  onChange={() => {
+                    if (portError) setPortError("");
+                  }}
                   onBlur={(event) => {
-                    const port = Number.parseInt(event.currentTarget.value, 10);
-                    if (port >= 1 && port <= 65535 && port !== config.port) onChange({ port });
+                    const raw = event.currentTarget.value.trim();
+                    const port = Number(raw);
+                    if (!raw || !Number.isInteger(port) || port < 1 || port > 65535) {
+                      setPortError(t("settings.osc.invalidPort"));
+                      return;
+                    }
+                    setPortError("");
+                    if (port !== config.port) onChange({ port });
                   }}
                 />
               </label>
             </div>
+            {hostError && <small className="error" role="alert">{hostError}</small>}
+            {portError && <small className="error" role="alert">{portError}</small>}
           </div>
           <PreferenceToggle
             title={t("settings.system.externalApi.requireToken")}
@@ -274,7 +316,7 @@ export function ExternalApiSettingsCard({ config, saveState, onChange }: {
             {generatedToken && (
               <div className="external-api-generated-token">
                 <code>{generatedToken}</code>
-                <button className="secondary-button" type="button" onClick={() => void navigator.clipboard.writeText(generatedToken)}>
+                <button className="secondary-button" type="button" onClick={() => void copyGeneratedToken()}>
                   <Copy size={14} aria-hidden="true" />
                   {t("settings.system.externalApi.copyToken")}
                 </button>

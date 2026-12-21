@@ -87,12 +87,27 @@ export function GlossaryEditor({
   const [previewState, setPreviewState] = useState<SubscriptionPreviewState | null>(null);
   const [editorSaving, setEditorSaving] = useState(false);
   const [editorError, setEditorError] = useState("");
+  const [removing, setRemoving] = useState(false);
+  const [busyActions, setBusyActions] = useState<Set<string>>(() => new Set());
+  const busyActionsRef = useRef(new Set<string>());
   const returnFocusRef = useRef<HTMLButtonElement>(null);
   const [pendingRemoval, setPendingRemoval] = useState<{
     source: GlossarySource;
     name: string;
   } | null>(null);
   const removalTriggerRef = useRef<HTMLButtonElement>(null);
+  const isActionBusy = (key: string) => busyActions.has(key);
+  const runCardAction = async (key: string, action: () => Promise<void>) => {
+    if (busyActionsRef.current.has(key)) return;
+    busyActionsRef.current.add(key);
+    setBusyActions(new Set(busyActionsRef.current));
+    try {
+      await action();
+    } finally {
+      busyActionsRef.current.delete(key);
+      setBusyActions(new Set(busyActionsRef.current));
+    }
+  };
   const statusById = useMemo(
     () => new Map(statuses.map((status) => [status.id, status])),
     [statuses],
@@ -143,9 +158,9 @@ export function GlossaryEditor({
   };
 
   const openLocalEditor = async (trigger: HTMLButtonElement, source?: GlossaryLocalSource) => {
-    returnFocusRef.current = trigger;
-    setEditorError("");
     if (!source) {
+      returnFocusRef.current = trigger;
+      setEditorError("");
       setLocalDraft({
         id: null,
         name: "",
@@ -153,16 +168,20 @@ export function GlossaryEditor({
       });
       return;
     }
-    try {
-      const { entries } = await glossaryApi.glossaryEntries(source.id);
-      setLocalDraft({
-        id: source.id,
-        name: source.name,
-        entries: entries.map(glossaryEntryDraft),
-      });
-    } catch (reason) {
-      setStatusError(localizedError(reason, t, "errors.translation.failed"));
-    }
+    await runCardAction(`edit:${source.id}`, async () => {
+      returnFocusRef.current = trigger;
+      setEditorError("");
+      try {
+        const { entries } = await glossaryApi.glossaryEntries(source.id);
+        setLocalDraft({
+          id: source.id,
+          name: source.name,
+          entries: entries.map(glossaryEntryDraft),
+        });
+      } catch (reason) {
+        setStatusError(localizedError(reason, t, "errors.translation.failed"));
+      }
+    });
   };
 
   const openSubscriptionEditor = (trigger: HTMLButtonElement, source?: GlossarySubscriptionSource) => {
@@ -180,20 +199,22 @@ export function GlossaryEditor({
   };
 
   const openSubscriptionPreview = async (trigger: HTMLButtonElement, source: GlossarySubscriptionSource) => {
-    returnFocusRef.current = trigger;
-    const status = statusById.get(source.id);
-    const name = source.display_name || status?.name || source.url;
-    try {
-      const { entries, omitted = [] } = await glossaryApi.glossaryEntries(source.id);
-      setPreviewState({
-        name,
-        url: source.url,
-        entries,
-        omitted,
-      });
-    } catch (reason) {
-      setStatusError(localizedError(reason, t, "errors.translation.failed"));
-    }
+    await runCardAction(`preview:${source.id}`, async () => {
+      returnFocusRef.current = trigger;
+      const status = statusById.get(source.id);
+      const name = source.display_name || status?.name || source.url;
+      try {
+        const { entries, omitted = [] } = await glossaryApi.glossaryEntries(source.id);
+        setPreviewState({
+          name,
+          url: source.url,
+          entries,
+          omitted,
+        });
+      } catch (reason) {
+        setStatusError(localizedError(reason, t, "errors.translation.failed"));
+      }
+    });
   };
 
   const saveLocalDraft = async () => {
@@ -292,10 +313,22 @@ export function GlossaryEditor({
     setPendingRemoval({ source, name });
   };
 
-  const confirmRemoval = () => {
-    if (!pendingRemoval) return;
-    persistSources(sources.filter((item) => item.id !== pendingRemoval.source.id));
-    setPendingRemoval(null);
+  const confirmRemoval = async () => {
+    if (!pendingRemoval || removing) return;
+    const removalId = pendingRemoval.source.id;
+    setRemoving(true);
+    try {
+      await new Promise<void>((resolve) => {
+        persistSources(
+          sources.filter((item) => item.id !== removalId),
+          () => resolve(),
+          () => resolve(),
+        );
+      });
+    } finally {
+      setRemoving(false);
+      setPendingRemoval(null);
+    }
   };
 
   const refreshSource = async (id: string) => {
@@ -313,31 +346,33 @@ export function GlossaryEditor({
   };
 
   const exportSource = async (source: GlossaryLocalSource) => {
-    try {
-      const { entries } = await glossaryApi.glossaryEntries(source.id);
-      const payload = `${JSON.stringify({
-        version: 2,
-        name: source.name,
-        entries: entries.map((entry) => glossaryEntryValue(glossaryEntryDraft(entry))),
-      }, null, 2)}\n`;
-      if (isTauri()) {
-        await invoke<boolean>("write_glossary_file", {
-          defaultName: exportFileName(source.name),
-          contents: payload,
-        });
-        return;
+    await runCardAction(`export:${source.id}`, async () => {
+      try {
+        const { entries } = await glossaryApi.glossaryEntries(source.id);
+        const payload = `${JSON.stringify({
+          version: 2,
+          name: source.name,
+          entries: entries.map((entry) => glossaryEntryValue(glossaryEntryDraft(entry))),
+        }, null, 2)}\n`;
+        if (isTauri()) {
+          await invoke<boolean>("write_glossary_file", {
+            defaultName: exportFileName(source.name),
+            contents: payload,
+          });
+          return;
+        }
+        const url = URL.createObjectURL(new Blob([payload], { type: "application/json;charset=utf-8" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = exportFileName(source.name);
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+      } catch (reason) {
+        setStatusError(localizedError(reason, t, "settings.glossary.glossaryExportFailed"));
       }
-      const url = URL.createObjectURL(new Blob([payload], { type: "application/json;charset=utf-8" }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = exportFileName(source.name);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-    } catch (reason) {
-      setStatusError(localizedError(reason, t, "settings.glossary.glossaryExportFailed"));
-    }
+    });
   };
 
   return (
@@ -468,7 +503,7 @@ export function GlossaryEditor({
                     <button
                       className="secondary-button"
                       type="button"
-                      disabled={disabled}
+                      disabled={disabled || isActionBusy(`edit:${source.id}`)}
                       onClick={(event) => void openLocalEditor(event.currentTarget, source)}
                     >
                       <Pencil size={14} aria-hidden="true" />
@@ -477,7 +512,7 @@ export function GlossaryEditor({
                     <button
                       className="secondary-button"
                       type="button"
-                      disabled={disabled}
+                      disabled={disabled || isActionBusy(`export:${source.id}`)}
                       onClick={() => void exportSource(source)}
                     >
                       <Download size={14} aria-hidden="true" />
@@ -489,7 +524,7 @@ export function GlossaryEditor({
                     <button
                       className="secondary-button"
                       type="button"
-                      disabled={disabled}
+                      disabled={disabled || isActionBusy(`preview:${source.id}`)}
                       onClick={(event) => void openSubscriptionPreview(event.currentTarget, source)}
                     >
                       <Eye size={14} aria-hidden="true" />
@@ -575,9 +610,12 @@ export function GlossaryEditor({
         title={t("common.delete")}
         message={t("settings.glossary.confirmDeleteGlossary", { name: pendingRemoval?.name ?? "" })}
         confirmLabel={t("common.delete")}
+        busy={removing}
         icon={<Trash2 size={16} />}
         returnFocusRef={removalTriggerRef}
-        onClose={() => setPendingRemoval(null)}
+        onClose={() => {
+          if (!removing) setPendingRemoval(null);
+        }}
         onConfirm={confirmRemoval}
       />
     </div>

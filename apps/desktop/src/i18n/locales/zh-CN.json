@@ -1553,7 +1553,10 @@
           "deleteTokenConfirm": "删除已保存的 External API 令牌？使用此令牌的已连接客户端将立即失去访问权限。",
           "regenerateTokenTitle": "重新生成令牌",
           "regenerateTokenConfirm": "使用新令牌替换当前的 External API 令牌？使用旧令牌的已连接客户端在更新前将无法继续连接。",
-          "regenerateTokenConfirmButton": "重新生成"
+          "regenerateTokenConfirmButton": "重新生成",
+          "invalidHost": "请输入有效的监听地址。",
+          "tokenCopied": "Token 已复制到剪贴板。",
+          "tokenCopyFailed": "无法将 Token 复制到剪贴板。"
         },
         "lanServer": {
           "title": "局域网推理服务",
@@ -1618,7 +1621,8 @@
             "running": "运行中（TLS）",
             "failed": "启动失败",
             "metrics": "当前 {{requests}} 个活跃请求"
-          }
+          },
+          "invalidHost": "请输入有效的监听地址。"
         },
         "mcp": {
           "title": "MCP 服务",
@@ -1679,7 +1683,10 @@
           "deleteTokenConfirm": "删除已保存的 MCP 令牌？使用此令牌的已连接 MCP 客户端将立即失去访问权限。",
           "regenerateTokenTitle": "重新生成令牌",
           "regenerateTokenConfirm": "使用新令牌替换当前的 MCP 令牌？使用旧令牌的已连接 MCP 客户端在更新前将无法继续连接。",
-          "regenerateTokenConfirmButton": "重新生成"
+          "regenerateTokenConfirmButton": "重新生成",
+          "invalidHost": "请输入有效的监听地址。",
+          "tokenCopied": "Token 已复制到剪贴板。",
+          "tokenCopyFailed": "无法将 Token 复制到剪贴板。"
         }
       },
       "storage": {

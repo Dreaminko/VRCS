@@ -1553,7 +1553,10 @@
           "deleteTokenConfirm": "刪除已儲存的 External API 權杖？使用此權杖的已連線用戶端將立即失去存取權限。",
           "regenerateTokenTitle": "重新產生權杖",
           "regenerateTokenConfirm": "以新權杖取代目前的 External API 權杖？使用舊權杖的已連線用戶端在更新前將無法繼續連線。",
-          "regenerateTokenConfirmButton": "重新產生"
+          "regenerateTokenConfirmButton": "重新產生",
+          "invalidHost": "請輸入有效的監聽位址。",
+          "tokenCopied": "權杖已複製到剪貼簿。",
+          "tokenCopyFailed": "無法將權杖複製到剪貼簿。"
         },
         "lanServer": {
           "title": "區域網路推理服務",
@@ -1618,7 +1621,8 @@
             "running": "執行中（TLS）",
             "failed": "啟動失敗",
             "metrics": "目前 {{requests}} 個活躍請求"
-          }
+          },
+          "invalidHost": "請輸入有效的監聽位址。"
         },
         "mcp": {
           "title": "MCP 服務",
@@ -1679,7 +1683,10 @@
           "deleteTokenConfirm": "刪除已儲存的 MCP 權杖？使用此權杖的已連線 MCP 用戶端將立即失去存取權限。",
           "regenerateTokenTitle": "重新產生權杖",
           "regenerateTokenConfirm": "以新權杖取代目前的 MCP 權杖？使用舊權杖的已連線 MCP 用戶端在更新前將無法繼續連線。",
-          "regenerateTokenConfirmButton": "重新產生"
+          "regenerateTokenConfirmButton": "重新產生",
+          "invalidHost": "請輸入有效的監聽位址。",
+          "tokenCopied": "權杖已複製到剪貼簿。",
+          "tokenCopyFailed": "無法將權杖複製到剪貼簿。"
         }
       },
       "storage": {

@@ -159,15 +159,20 @@ export function useApiProfiles(onRefreshSettings: () => Promise<void>) {
     }
   };
 
+  const catalogError = catalog.error ? localizedError(catalog.error, t, "errors.apiProfiles.operation") : "";
+  const retryCatalog = useCallback(() => refreshApiProfileCatalog(true).catch(() => undefined), []);
+
   return {
     profiles: catalog.profiles,
     providerDefinitions: catalog.providerDefinitions,
     loading: catalog.loading,
+    catalogError,
+    retryCatalog,
     busy: busyKeys.values().next().value ?? null,
     isBusy: (profileId: string) => busyKeys.has(profileId),
     isTesting: (profileId: string) => testing.has(profileId),
     cancelTest: (profileId: string) => testControllers.current.get(profileId)?.abort(),
-    message: message || (catalog.error ? localizedError(catalog.error, t, "errors.apiProfiles.operation") : ""),
+    message: message || catalogError,
     messageIsError: !message && Boolean(catalog.error),
     editorError,
     editorErrorField,

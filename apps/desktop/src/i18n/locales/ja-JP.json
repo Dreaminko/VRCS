@@ -1553,7 +1553,10 @@
           "deleteTokenConfirm": "保存されている External API トークンを削除しますか？このトークンを使用している接続中のクライアントはすぐにアクセスできなくなります。",
           "regenerateTokenTitle": "トークンを再生成",
           "regenerateTokenConfirm": "現在の External API トークンを新しいトークンに置き換えますか？古いトークンを使用している接続中のクライアントは更新するまで動作しなくなります。",
-          "regenerateTokenConfirmButton": "再生成"
+          "regenerateTokenConfirmButton": "再生成",
+          "invalidHost": "有効なリッスンアドレスを入力してください。",
+          "tokenCopied": "トークンをクリップボードにコピーしました。",
+          "tokenCopyFailed": "トークンをクリップボードにコピーできませんでした。"
         },
         "lanServer": {
           "title": "LAN 推論サーバー",
@@ -1618,7 +1621,8 @@
             "running": "実行中（TLS）",
             "failed": "起動失敗",
             "metrics": "処理中のリクエスト: {{requests}}"
-          }
+          },
+          "invalidHost": "有効なリッスンアドレスを入力してください。"
         },
         "mcp": {
           "title": "MCP サーバー",
@@ -1679,7 +1683,10 @@
           "deleteTokenConfirm": "保存されている MCP トークンを削除しますか？このトークンを使用している接続中の MCP クライアントはすぐにアクセスできなくなります。",
           "regenerateTokenTitle": "トークンを再生成",
           "regenerateTokenConfirm": "現在の MCP トークンを新しいトークンに置き換えますか？古いトークンを使用している接続中の MCP クライアントは更新するまで動作しなくなります。",
-          "regenerateTokenConfirmButton": "再生成"
+          "regenerateTokenConfirmButton": "再生成",
+          "invalidHost": "有効なリッスンアドレスを入力してください。",
+          "tokenCopied": "トークンをクリップボードにコピーしました。",
+          "tokenCopyFailed": "トークンをクリップボードにコピーできませんでした。"
         }
       },
       "storage": {

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { formatBytes } from "../settings-derived";
+import { LocalPanelStatusGate } from "../shared/LocalPanelStatusGate";
 import { useOcrModels } from "./useOcrModels";
 
 export function OcrModelManagerPanel({ locale, disabled }: {
@@ -12,7 +13,7 @@ export function OcrModelManagerPanel({ locale, disabled }: {
   disabled: boolean;
 }) {
   const { t } = useTranslation();
-  const { models, busy, removing, error, download, remove } = useOcrModels();
+  const { models, loading, busy, removing, error, retry, download, remove } = useOcrModels();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const state = models?.state ?? "missing";
@@ -27,49 +28,56 @@ export function OcrModelManagerPanel({ locale, disabled }: {
         <h3 id="local-ocr-heading">{t("settings.vrOcr.localModel")}</h3>
       </div>
     </div>
-    <div className="model-list">
-      <article className={`model-row model-status-${state}`}>
-        <div className="model-row-body">
-          <div className="model-row-title">
-            <strong>PP-OCRv6 small</strong>
-            {models && <span className="model-size">
-              {formatBytes(models.total_bytes, locale)}
-            </span>}
-          </div>
-          <p role="status">{models
-            ? t(`settings.vrOcr.modelStates.${state}`)
-            : t("common.loading")}</p>
-          {state === "downloading" && <div className="model-progress-wrap">
-            <div className="model-progress-track" role="progressbar"
-              aria-label={t("settings.recognition.downloadProgress", { name: "PP-OCRv6" })}
-              aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
-              <span style={{ width: `${Math.max(0.02, progress) * 100}%` }} />
+    <LocalPanelStatusGate
+      ready={Boolean(models)}
+      loading={loading}
+      error={error}
+      checkingLabel={t("common.loading")}
+      disabled={disabled}
+      onRetry={retry}
+    >
+      {models ? <div className="model-list">
+        <article className={`model-row model-status-${state}`}>
+          <div className="model-row-body">
+            <div className="model-row-title">
+              <strong>PP-OCRv6 small</strong>
+              <span className="model-size">
+                {formatBytes(models.total_bytes, locale)}
+              </span>
             </div>
-            <span>{Math.round(progress * 100)}%</span>
-          </div>}
-          {(error || models?.error) && (
-            <InlineAlert tone="error" compact className="model-error">
-              {error || models?.error}
-            </InlineAlert>
-          )}
-        </div>
-        <div className="model-row-action">
-          {state === "ready"
-            ? <button ref={deleteButtonRef} className="model-delete-button" type="button"
-              disabled={disabled || busy || removing}
-              aria-label={t("settings.recognition.deleteModel", { name: "PP-OCRv6 small" })}
-              onClick={() => setConfirmDelete(true)}>
-              <Trash2 size={16} />{t("common.delete")}
-            </button>
-            : state === "downloading"
-              ? <span className="model-download-state"><RefreshCw size={15} />{t("common.downloading")}</span>
-              : <button className="model-download-button" type="button" disabled={disabled || busy}
-                onClick={() => void download()}>
-                <Download size={16} />{t(error || models?.error || state === "error" ? "common.retry" : "common.download")}
-              </button>}
-        </div>
-      </article>
-    </div>
+            <p role="status">{t(`settings.vrOcr.modelStates.${state}`)}</p>
+            {state === "downloading" && <div className="model-progress-wrap">
+              <div className="model-progress-track" role="progressbar"
+                aria-label={t("settings.recognition.downloadProgress", { name: "PP-OCRv6" })}
+                aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
+                <span style={{ width: `${Math.max(0.02, progress) * 100}%` }} />
+              </div>
+              <span>{Math.round(progress * 100)}%</span>
+            </div>}
+            {(error || models.error) && (
+              <InlineAlert tone="error" compact className="model-error">
+                {error || models.error}
+              </InlineAlert>
+            )}
+          </div>
+          <div className="model-row-action">
+            {state === "ready"
+              ? <button ref={deleteButtonRef} className="model-delete-button" type="button"
+                disabled={disabled || busy || removing}
+                aria-label={t("settings.recognition.deleteModel", { name: "PP-OCRv6 small" })}
+                onClick={() => setConfirmDelete(true)}>
+                <Trash2 size={16} />{t("common.delete")}
+              </button>
+              : state === "downloading"
+                ? <span className="model-download-state"><RefreshCw size={15} />{t("common.downloading")}</span>
+                : <button className="model-download-button" type="button" disabled={disabled || busy}
+                  onClick={() => void download()}>
+                  <Download size={16} />{t(error || models.error || state === "error" ? "common.retry" : "common.download")}
+                </button>}
+          </div>
+        </article>
+      </div> : null}
+    </LocalPanelStatusGate>
     <ConfirmDialog
       open={confirmDelete}
       title={t("common.delete")}

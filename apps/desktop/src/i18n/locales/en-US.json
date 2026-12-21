@@ -1553,7 +1553,10 @@
           "deleteTokenConfirm": "Delete the stored External API token? Connected clients using this token will lose access immediately.",
           "regenerateTokenTitle": "Regenerate token",
           "regenerateTokenConfirm": "Replace the current External API token with a new one? Connected clients using the old token will stop working until updated.",
-          "regenerateTokenConfirmButton": "Regenerate"
+          "regenerateTokenConfirmButton": "Regenerate",
+          "invalidHost": "Enter a valid listen address.",
+          "tokenCopied": "Token copied to clipboard.",
+          "tokenCopyFailed": "Could not copy the token to the clipboard."
         },
         "lanServer": {
           "title": "LAN inference server",
@@ -1618,7 +1621,8 @@
             "running": "Running (TLS)",
             "failed": "Failed to start",
             "metrics": "{{requests}} active request(s)"
-          }
+          },
+          "invalidHost": "Enter a valid listen address."
         },
         "mcp": {
           "title": "MCP server",
@@ -1679,7 +1683,10 @@
           "deleteTokenConfirm": "Delete the stored MCP token? Connected MCP clients using this token will lose access immediately.",
           "regenerateTokenTitle": "Regenerate token",
           "regenerateTokenConfirm": "Replace the current MCP token with a new one? Connected MCP clients using the old token will stop working until updated.",
-          "regenerateTokenConfirmButton": "Regenerate"
+          "regenerateTokenConfirmButton": "Regenerate",
+          "invalidHost": "Enter a valid listen address.",
+          "tokenCopied": "Token copied to clipboard.",
+          "tokenCopyFailed": "Could not copy the token to the clipboard."
         }
       },
       "storage": {
