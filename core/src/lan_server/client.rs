@@ -510,3 +510,70 @@ impl From<LanRoomContext> for RoomTranslationContext {
         }
     }
 }
+
+pub(crate) async fn claim_pairing_pin(
+    base_url: &str,
+    tls_cert_sha256: &str,
+    pin: &str,
+) -> Result<super::LanPairClaimResponse, (axum::http::StatusCode, String, String)> {
+    use axum::http::StatusCode;
+    let raw = base_url.trim();
+    let url = reqwest::Url::parse(raw)
+        .ok()
+        .filter(|u| u.scheme() == "https")
+        .ok_or_else(|| {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "lan_pair.invalid_url".to_string(),
+                "LAN server Base URL must use HTTPS".to_string(),
+            )
+        })?;
+    let origin = url.as_str().trim_end_matches('/').to_owned();
+    let client =
+        pinned_http_client(tls_cert_sha256, Duration::from_secs(10)).map_err(|detail| {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "lan_pair.invalid_fingerprint".to_string(),
+                detail,
+            )
+        })?;
+    let response = client
+        .post(format!("{origin}/v1/lan/pair/claim"))
+        .json(&super::LanPairClaimRequest {
+            pin: pin.to_owned(),
+        })
+        .send()
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::BAD_GATEWAY,
+                "lan_pair.unreachable".to_string(),
+                format!("Failed to reach LAN server: {e}"),
+            )
+        })?;
+    let status = response.status();
+    if !status.is_success() {
+        let http_status = StatusCode::from_u16(status.as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+        let body: serde_json::Value = response.json().await.unwrap_or_default();
+        let code = body
+            .get("code")
+            .and_then(|v| v.as_str())
+            .or_else(|| body.pointer("/error/code").and_then(|v| v.as_str()))
+            .unwrap_or("lan_pair.failed")
+            .to_owned();
+        let message = body
+            .get("detail")
+            .and_then(|v| v.as_str())
+            .or_else(|| body.pointer("/error/message").and_then(|v| v.as_str()))
+            .unwrap_or("Pairing failed")
+            .to_owned();
+        return Err((http_status, code, message));
+    }
+    response.json().await.map_err(|e| {
+        (
+            StatusCode::BAD_GATEWAY,
+            "lan_pair.invalid_response".to_string(),
+            format!("Invalid pairing response from LAN server: {e}"),
+        )
+    })
+}

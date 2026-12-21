@@ -6,13 +6,22 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 
 use crate::credentials;
-use crate::lan_server::{DiscoveredLanServer, LanServerRuntimeStatus};
+use crate::lan_server::{
+    DiscoveredLanServer, LanPairClaimResponse, LanPairingPinStatus, LanServerRuntimeStatus,
+};
 
 use super::{ApiResult, SettingsContext, api_error};
 
 #[derive(Deserialize)]
 pub(super) struct TokenInput {
     token: String,
+}
+
+#[derive(Deserialize)]
+pub(super) struct PairWithPinInput {
+    base_url: String,
+    tls_cert_sha256: String,
+    pin: String,
 }
 
 pub(super) async fn token_status() -> ApiResult<Json<credentials::CredentialStatus>> {
@@ -194,6 +203,61 @@ pub(super) async fn discover() -> ApiResult<Json<Vec<DiscoveredLanServer>>> {
                 error,
             )
         })
+}
+
+pub(super) async fn pair_pin_status(
+    State(state): State<SettingsContext>,
+) -> Json<LanPairingPinStatus> {
+    let server = state.integrations.lan_server.lock().await;
+    Json(
+        server
+            .as_ref()
+            .map(crate::lan_server::LanInferenceServer::pairing_pin_status)
+            .unwrap_or_else(LanPairingPinStatus::inactive),
+    )
+}
+
+pub(super) async fn pair_pin_create(
+    State(state): State<SettingsContext>,
+) -> ApiResult<Json<LanPairingPinStatus>> {
+    let server = state.integrations.lan_server.lock().await;
+    let Some(server) = server.as_ref() else {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "lan_server.not_running",
+            "Start the LAN inference server before generating a pairing PIN",
+        ));
+    };
+    server.create_pairing_pin().map(Json).map_err(|error| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "lan_pair.pin_failed",
+            error,
+        )
+    })
+}
+
+pub(super) async fn pair_pin_cancel(
+    State(state): State<SettingsContext>,
+) -> Json<LanPairingPinStatus> {
+    let server = state.integrations.lan_server.lock().await;
+    if let Some(server) = server.as_ref() {
+        server.cancel_pairing_pin();
+    }
+    Json(LanPairingPinStatus::inactive())
+}
+
+pub(super) async fn pair_with_pin(
+    Json(input): Json<PairWithPinInput>,
+) -> ApiResult<Json<LanPairClaimResponse>> {
+    crate::lan_server::client::claim_pairing_pin(
+        &input.base_url,
+        &input.tls_cert_sha256,
+        &input.pin,
+    )
+    .await
+    .map(Json)
+    .map_err(|(status, code, detail)| api_error(status, &code, detail))
 }
 
 async fn restore_token(previous: Option<String>) -> Result<(), String> {

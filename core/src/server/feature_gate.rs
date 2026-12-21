@@ -60,7 +60,9 @@ fn required_features(path: &str, method: &Method) -> &'static [FeatureKey] {
     if path == "/api/mcp/token" && method != Method::GET {
         return &[Mcp];
     }
-    if path == "/api/lan-server/token" && method != Method::GET {
+    if (path == "/api/lan-server/token" || path == "/api/lan-server/pair-pin")
+        && method != Method::GET
+    {
         return &[LanServer];
     }
     &[]

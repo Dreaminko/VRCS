@@ -51,6 +51,9 @@ pub(crate) const API_VERSION: u32 = 1;
 const MAX_AUDIO_BYTES: usize = 16 * 1024 * 1024;
 const MAX_LLM_BYTES: usize = 16 * 1024 * 1024;
 const MAX_PLAMO_BYTES: usize = 256 * 1024;
+const MAX_PAIR_BYTES: usize = 4 * 1024;
+const PAIR_PIN_TTL: Duration = Duration::from_secs(120);
+const PAIR_PIN_MAX_ATTEMPTS: u8 = 5;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct LanServerRuntimeStatus {
@@ -89,11 +92,47 @@ impl LanServerRuntimeStatus {
     }
 }
 
+struct ActivePairingPin {
+    pin: String,
+    expires_at: std::time::Instant,
+    failed_attempts: u8,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LanPairingPinStatus {
+    pub active: bool,
+    pub pin: Option<String>,
+    pub expires_in_seconds: u64,
+}
+
+impl LanPairingPinStatus {
+    pub fn inactive() -> Self {
+        Self {
+            active: false,
+            pin: None,
+            expires_in_seconds: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct LanPairClaimRequest {
+    pub(crate) pin: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanPairClaimResponse {
+    pub token: String,
+    pub node_name: String,
+    pub api_version: u32,
+}
+
 pub struct LanInferenceServer {
     pub address: SocketAddr,
     pub cert_fingerprint: String,
     pub mdns_active: bool,
     pub active_requests: Arc<AtomicUsize>,
+    pairing_pin: Arc<std::sync::Mutex<Option<ActivePairingPin>>>,
     config: LanServerConfig,
     token: Option<String>,
     mdns: Option<net::MdnsAdvertiser>,
@@ -112,6 +151,47 @@ impl LanInferenceServer {
             active_requests: self.active_requests.load(Ordering::Acquire),
             error: None,
         }
+    }
+
+    pub(crate) fn create_pairing_pin(&self) -> Result<LanPairingPinStatus, String> {
+        let pin = generate_pairing_pin()?;
+        let expires_at = std::time::Instant::now() + PAIR_PIN_TTL;
+        *self.pairing_pin.lock().expect("pairing pin lock") = Some(ActivePairingPin {
+            pin: pin.clone(),
+            expires_at,
+            failed_attempts: 0,
+        });
+        Ok(LanPairingPinStatus {
+            active: true,
+            pin: Some(pin),
+            expires_in_seconds: PAIR_PIN_TTL.as_secs(),
+        })
+    }
+
+    pub(crate) fn pairing_pin_status(&self) -> LanPairingPinStatus {
+        let mut guard = self.pairing_pin.lock().expect("pairing pin lock");
+        let now = std::time::Instant::now();
+        let Some(active) = guard.as_ref() else {
+            return LanPairingPinStatus::inactive();
+        };
+        if now >= active.expires_at {
+            *guard = None;
+            return LanPairingPinStatus::inactive();
+        }
+        let remaining = active.expires_at.saturating_duration_since(now);
+        let secs = remaining
+            .as_secs()
+            .saturating_add(u64::from(remaining.subsec_nanos() > 0))
+            .max(1);
+        LanPairingPinStatus {
+            active: true,
+            pin: Some(active.pin.clone()),
+            expires_in_seconds: secs,
+        }
+    }
+
+    pub(crate) fn cancel_pairing_pin(&self) {
+        *self.pairing_pin.lock().expect("pairing pin lock") = None;
     }
 
     pub(crate) async fn stop(mut self) {
@@ -139,6 +219,7 @@ struct LanHandlerState {
     deps: LanServerDeps,
     token: String,
     active_requests: Arc<AtomicUsize>,
+    pairing_pin: Arc<std::sync::Mutex<Option<ActivePairingPin>>>,
 }
 
 struct ActiveRequestGuard(Arc<AtomicUsize>);
@@ -310,10 +391,12 @@ pub(crate) async fn start(
         .map_err(|e| format!("Failed to read LAN server listen address: {e}"))?;
 
     let active_requests = Arc::new(AtomicUsize::new(0));
+    let pairing_pin = Arc::new(std::sync::Mutex::new(None));
     let state = LanHandlerState {
         deps: deps.clone(),
         token: token.clone(),
         active_requests: Arc::clone(&active_requests),
+        pairing_pin: Arc::clone(&pairing_pin),
     };
     let router = build_router(state);
     let acceptor = TlsAcceptor::from(identity.server_config);
@@ -369,6 +452,7 @@ pub(crate) async fn start(
         cert_fingerprint: identity.fingerprint_hex,
         mdns_active,
         active_requests,
+        pairing_pin,
         config: config.clone(),
         token: Some(token),
         mdns,
@@ -447,6 +531,10 @@ fn build_router(state: LanHandlerState) -> Router {
 
     Router::new()
         .route("/v1/lan/health", get(health_handler))
+        .route(
+            "/v1/lan/pair/claim",
+            post(pair_claim_handler).layer(DefaultBodyLimit::max(MAX_PAIR_BYTES)),
+        )
         .merge(protected)
         .with_state(state)
 }
@@ -555,6 +643,110 @@ fn sse_response(rx: mpsc::Receiver<Value>) -> Response {
     Sse::new(s)
         .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
         .into_response()
+}
+
+fn generate_pairing_pin() -> Result<String, String> {
+    use ring::rand::SecureRandom as _;
+    let rng = ring::rand::SystemRandom::new();
+    const LIMIT: u32 = 4_294_000_000; // Largest multiple of 1_000_000 <= u32::MAX
+    let mut bytes = [0u8; 4];
+    loop {
+        rng.fill(&mut bytes)
+            .map_err(|_| "Failed to generate random pairing PIN".to_string())?;
+        let value = u32::from_ne_bytes(bytes);
+        if value < LIMIT {
+            return Ok(format!("{:06}", value % 1_000_000));
+        }
+    }
+}
+
+async fn pair_claim_handler(
+    State(state): State<LanHandlerState>,
+    Json(input): Json<LanPairClaimRequest>,
+) -> Response {
+    let pin: String = input
+        .pin
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '-'))
+        .collect();
+    if pin.len() != 6 || !pin.bytes().all(|b| b.is_ascii_digit()) {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "lan_pair.invalid_pin",
+            "Pairing PIN must be 6 digits",
+            false,
+        );
+    }
+
+    let now = std::time::Instant::now();
+    let matched = {
+        let mut guard = state.pairing_pin.lock().expect("pairing pin lock");
+        let Some(active) = guard.as_mut() else {
+            return json_error(
+                StatusCode::GONE,
+                "lan_pair.not_active",
+                "No active pairing PIN on the server",
+                false,
+            );
+        };
+        if now >= active.expires_at {
+            *guard = None;
+            return json_error(
+                StatusCode::GONE,
+                "lan_pair.not_active",
+                "No active pairing PIN on the server",
+                false,
+            );
+        }
+        if token_eq(&pin, &active.pin) {
+            *guard = None;
+            true
+        } else {
+            active.failed_attempts = active.failed_attempts.saturating_add(1);
+            if active.failed_attempts >= PAIR_PIN_MAX_ATTEMPTS {
+                *guard = None;
+                return json_error(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "lan_pair.too_many_attempts",
+                    "Too many incorrect PIN attempts; generate a new PIN on the server",
+                    false,
+                );
+            }
+            false
+        }
+    };
+
+    if !matched {
+        return json_error(
+            StatusCode::UNAUTHORIZED,
+            "lan_pair.wrong_pin",
+            "Incorrect pairing PIN",
+            false,
+        );
+    }
+
+    let node_name = {
+        let name = state
+            .deps
+            .config
+            .read()
+            .expect("config lock")
+            .lan_server
+            .node_name
+            .trim()
+            .to_owned();
+        if name.is_empty() {
+            "VRCS LAN Server".to_owned()
+        } else {
+            name
+        }
+    };
+    Json(LanPairClaimResponse {
+        token: state.token.clone(),
+        node_name,
+        api_version: API_VERSION,
+    })
+    .into_response()
 }
 
 async fn health_handler(State(state): State<LanHandlerState>) -> Json<Value> {
@@ -1167,7 +1359,7 @@ mod tests {
 
         let profile = crate::config::ApiProfile {
             provider: crate::providers::VRCS_LAN_PROVIDER.into(),
-            base_url: Some(origin),
+            base_url: Some(origin.clone()),
             tls_cert_sha256: Some(server.cert_fingerprint.clone()),
             enabled_capabilities: vec![crate::providers::CAPABILITY_TEXT_GENERATION.into()],
             is_local: true,
@@ -1180,6 +1372,50 @@ mod tests {
         assert!(!catalog.asr.available);
         assert!(!catalog.plamo.available);
         assert!(catalog.llama_models.is_empty());
+
+        // Ephemeral 6-digit PIN pairing: inactive -> 410, wrong -> 401, right -> 200 (single-use),
+        // replay -> 410, 5 wrong attempts -> 429 and clears PIN.
+        let inactive = client::claim_pairing_pin(&origin, &server.cert_fingerprint, "123456")
+            .await
+            .unwrap_err();
+        assert_eq!(inactive.0, StatusCode::GONE);
+
+        let pin_status = server.create_pairing_pin().unwrap();
+        assert!(pin_status.active);
+        let pin = pin_status.pin.unwrap();
+        assert_eq!(pin.len(), 6);
+        let wrong_pin = if pin == "000000" { "111111" } else { "000000" };
+        let wrong = client::claim_pairing_pin(&origin, &server.cert_fingerprint, wrong_pin)
+            .await
+            .unwrap_err();
+        assert_eq!(wrong.0, StatusCode::UNAUTHORIZED);
+
+        let claimed = client::claim_pairing_pin(&origin, &server.cert_fingerprint, &pin)
+            .await
+            .unwrap();
+        assert_eq!(claimed.token, "secret-token");
+        assert_eq!(claimed.node_name, "Test Node");
+        assert_eq!(claimed.api_version, API_VERSION);
+
+        let replay = client::claim_pairing_pin(&origin, &server.cert_fingerprint, &pin)
+            .await
+            .unwrap_err();
+        assert_eq!(replay.0, StatusCode::GONE);
+
+        let pin2 = server.create_pairing_pin().unwrap().pin.unwrap();
+        let bad2 = if pin2 == "000000" { "111111" } else { "000000" };
+        for attempt in 1..=PAIR_PIN_MAX_ATTEMPTS {
+            let err = client::claim_pairing_pin(&origin, &server.cert_fingerprint, bad2)
+                .await
+                .unwrap_err();
+            let expected = if attempt == PAIR_PIN_MAX_ATTEMPTS {
+                StatusCode::TOO_MANY_REQUESTS
+            } else {
+                StatusCode::UNAUTHORIZED
+            };
+            assert_eq!(err.0, expected);
+        }
+        assert!(!server.pairing_pin_status().active);
 
         server.stop().await;
     }
