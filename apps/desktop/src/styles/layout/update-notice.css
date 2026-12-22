@@ -1,6 +1,6 @@
 .desktop-notice-stack {
   position: fixed;
-  z-index: var(--z-toast);
+  z-index: var(--z-notice);
   top: calc(var(--window-chrome-height, 54px) + 24px);
   right: 20px;
   display: flex;

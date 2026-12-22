@@ -148,8 +148,12 @@ export function useDesktopShellActions({
   }, [conversations.createConversation, selection.clear]);
 
   const toggleConversationSidebar = useCallback(() => {
-    conversations.setSidebarOpen((current) => !current);
-  }, [conversations.setSidebarOpen]);
+    const nextOpen = !conversations.sidebarOpen;
+    if (nextOpen && typeof window !== "undefined" && window.innerWidth <= 680) {
+      chatbox.close();
+    }
+    conversations.setSidebarOpen(nextOpen);
+  }, [chatbox.close, conversations.setSidebarOpen, conversations.sidebarOpen]);
 
   const openChatbox = useCallback(() => {
     selection.clear();
