@@ -2,6 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import projectLinks from "../about/project-links.json";
+import { isAlibabaChinaMainland } from "./provider-catalog";
 
 export const ALIBABA_FREE_TIER_ERROR = "asr.alibaba_free_tier_exhausted";
 
@@ -15,9 +16,7 @@ export function AlibabaQuotaHelp({ detail, region, provider, onChangeSource }: {
   const [openFailed, setOpenFailed] = useState(false);
   const chinese = (i18n.resolvedLanguage ?? i18n.language).startsWith("zh");
   const internationalGuide = chinese ? "alibabaQuotaGuideZh" : "alibabaQuotaGuide";
-  const isChinaMainland = region === "china_beijing"
-    || region === "cn-beijing"
-    || provider === "alibaba_token_plan";
+  const isChinaMainland = isAlibabaChinaMainland(provider, region);
   const target = isChinaMainland ? "alibabaChinaQuotaGuide" : internationalGuide;
 
   return <div className="alibaba-quota-help">

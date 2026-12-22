@@ -156,9 +156,29 @@ async fn actual_speech_translation_and_speakers() {
         Err(_) => panic!("WebSocket connection failed"),
     };
     let (mut writer, mut reader) = socket.split();
+    while let Some(message) = tokio::time::timeout(Duration::from_secs(15), reader.next())
+        .await
+        .expect("session.created timeout")
+    {
+        let Message::Text(message) = message.expect("receive failed") else {
+            continue;
+        };
+        let value: Value = serde_json::from_str(&message).unwrap();
+        let kind = value["type"].as_str().unwrap_or_default();
+        if kind == "error" {
+            let detail = value
+                .pointer("/error/message")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
+            panic!("Server error: {}", detail.replace(&key, "[redacted]"));
+        }
+        if kind == "session.created" {
+            break;
+        }
+    }
     writer
         .send(Message::Text(
-            session_update(&config).unwrap().to_string().into(),
+            session_update(&config, 0.4).unwrap().to_string().into(),
         ))
         .await
         .unwrap();

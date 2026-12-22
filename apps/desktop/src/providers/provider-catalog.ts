@@ -98,3 +98,9 @@ export function groupedProviderOptions(
       group: categoryLabels[definition.category],
     }));
 }
+
+export function isAlibabaChinaMainland(provider?: string, region?: string): boolean {
+  return region === "china_beijing"
+    || region === "cn-beijing"
+    || (provider === "alibaba_token_plan" && region !== "singapore");
+}

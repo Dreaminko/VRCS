@@ -260,6 +260,18 @@ impl Provider {
         )
     }
 
+    pub(super) fn waits_for_session_created(self) -> bool {
+        self == Self::QwenLiveTranslate
+    }
+
+    pub(super) fn is_expected_idle_disconnect(self, detail: &str) -> bool {
+        if self != Self::QwenLiveTranslate {
+            return false;
+        }
+        let lower = detail.to_ascii_lowercase();
+        lower.contains("no semantic result") || lower.contains("merged audio exceeded 60s")
+    }
+
     pub(super) fn quota_error_code(self, detail: &str) -> Option<&'static str> {
         matches!(
             self,
@@ -391,7 +403,7 @@ impl Provider {
     ) -> Result<Request<()>, String> {
         match self {
             Self::Qwen | Self::QwenLiveTranslate => qwen::build_request(config, profile, key),
-            Self::TokenPlan => qwen::build_token_plan_request(config, key),
+            Self::TokenPlan => qwen::build_token_plan_request(config, profile, key),
             Self::FunAsr => fun_asr::build_request(profile, key),
             Self::OpenAi => openai::build_request(key),
             Self::OpenAiLiveTranslate => openai_live_translate::build_request(config, key),
@@ -434,7 +446,7 @@ impl Provider {
     ) -> Result<Value, String> {
         match self {
             Self::Qwen => qwen::session_update(config),
-            Self::QwenLiveTranslate => qwen_live_translate::session_update(config),
+            Self::QwenLiveTranslate => qwen_live_translate::session_update(config, silence_seconds),
             Self::TokenPlan => Ok(qwen::token_plan_session_update()),
             Self::FunAsr => fun_asr::run_task(
                 config,
@@ -573,6 +585,28 @@ impl Provider {
                     .to_string()
                     .into(),
             )),
+        }
+    }
+
+    pub(super) fn in_session_context_update_message(
+        self,
+        current: &AsrConfig,
+        next: &AsrConfig,
+        task_id: Option<&str>,
+    ) -> Result<Option<Message>, String> {
+        match self {
+            Self::FunAsr => {
+                let Some(task_id) = task_id else {
+                    return Ok(None);
+                };
+                if current.asr_hotwords != next.asr_hotwords
+                    || !fun_asr::supports_continue_task(current)
+                {
+                    return Ok(None);
+                }
+                fun_asr::continue_task(next, task_id)
+            }
+            _ => Ok(None),
         }
     }
 

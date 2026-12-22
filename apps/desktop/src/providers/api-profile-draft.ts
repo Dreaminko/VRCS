@@ -166,7 +166,10 @@ export function apiProfileDraftErrors(
       }
       continue;
     }
-    if (!field.required) continue;
+    const conditionallyRequired = field.id === "workspace_id"
+      && draft.provider === "alibaba_cloud"
+      && draft.fields.region === "germany_frankfurt";
+    if (!field.required && !conditionallyRequired) continue;
     if (!(typeof value === "boolean" ? value : String(value ?? "").trim().length > 0)) {
       errors[field.id] = "required";
     } else if (field.id === "tls_cert_sha256") {

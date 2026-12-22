@@ -118,12 +118,30 @@ pub(super) fn finish(provider: Provider, state: &mut State) -> Result<Vec<CloudE
             }])
         }
         Provider::QwenLiveTranslate => {
-            if state.utterances.iter().any(|utterance| !utterance.done) {
+            let mut finals = Vec::new();
+            let mut has_completed = false;
+            for utterance in &mut state.utterances {
+                if utterance.done {
+                    has_completed = true;
+                    continue;
+                }
+                if utterance.text.trim().is_empty() {
+                    continue;
+                }
+                utterance.done = true;
+                has_completed = true;
+                finals.push(CloudEvent::Final {
+                    utterance_id: utterance.id.clone(),
+                    text: utterance.text.clone(),
+                    language: utterance.language.clone(),
+                });
+            }
+            if !has_completed {
                 return Err(
                     "Question recognition finished with an incomplete source utterance".into(),
                 );
             }
-            Ok(Vec::new())
+            Ok(finals)
         }
         _ => Err("Question source completion is not available for this service".into()),
     }
@@ -235,6 +253,34 @@ mod tests {
         );
         assert_eq!(state.utterances[0].text, "What");
         assert_eq!(state.utterances[1].text, "is this?");
+    }
+
+    #[test]
+    fn qwen_finish_finalizes_non_empty_trailing_delta_and_rejects_empty_only() {
+        let config = config(SERVICE_QWEN_LIVE_TRANSLATE);
+        let mut state = State::default();
+        normalize_event(
+            Provider::QwenLiveTranslate,
+            &config,
+            &json!({"type":"conversation.item.input_audio_transcription.delta","item_id":"tail","delta":"Can you hear me?"}),
+            &mut state,
+        )
+        .unwrap();
+        let finals = finish(Provider::QwenLiveTranslate, &mut state).unwrap();
+        assert_eq!(finals.len(), 1);
+        assert!(
+            matches!(&finals[0], CloudEvent::Final { utterance_id, text, .. } if utterance_id == "tail" && text == "Can you hear me?")
+        );
+
+        let mut empty_state = State::default();
+        normalize_event(
+            Provider::QwenLiveTranslate,
+            &config,
+            &json!({"type":"conversation.item.input_audio_transcription.delta","item_id":"blank","delta":"   "}),
+            &mut empty_state,
+        )
+        .unwrap();
+        assert!(finish(Provider::QwenLiveTranslate, &mut empty_state).is_err());
     }
 
     #[test]

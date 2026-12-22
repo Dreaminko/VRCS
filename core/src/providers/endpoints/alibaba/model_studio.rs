@@ -16,6 +16,10 @@ const REGION_OPTIONS: &[ConnectionFieldOption] = &[
         value: "china_beijing",
         label: "China (Beijing)",
     },
+    ConnectionFieldOption {
+        value: "germany_frankfurt",
+        label: "Germany (Frankfurt)",
+    },
 ];
 
 const FIELDS: &[ConnectionFieldSpec] = &[
@@ -76,13 +80,19 @@ fn validate_profile(profile: &ApiProfile) -> Result<(), ProfileValidationError> 
         ));
     }
     let region = profile.region.as_deref().unwrap_or("");
-    if !["singapore", "china_beijing"].contains(&region) {
+    if !["singapore", "china_beijing", "germany_frankfurt"].contains(&region) {
         return Err(ProfileValidationError::new(
             "region",
             format!("Unsupported Alibaba Cloud region: {region}"),
         ));
     }
     let workspace = profile.workspace_id.as_deref().unwrap_or("").trim();
+    if region == "germany_frankfurt" && workspace.is_empty() {
+        return Err(ProfileValidationError::new(
+            "workspace_id",
+            "Alibaba Cloud Germany (Frankfurt) requires a Workspace ID",
+        ));
+    }
     let valid_workspace = workspace
         .bytes()
         .all(|value| value.is_ascii_alphanumeric() || value == b'-');
@@ -121,7 +131,7 @@ fn ensure_asr_ready(profile: &ApiProfile) -> Result<(), (&'static str, &'static 
 
 fn models_dev_provider(profile: &ApiProfile) -> Option<&'static str> {
     match profile.region.as_deref() {
-        Some("singapore") => Some("alibaba"),
+        Some("singapore") | Some("germany_frankfurt") => Some("alibaba"),
         Some("china_beijing") => Some("alibaba-cn"),
         _ => None,
     }

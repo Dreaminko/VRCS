@@ -548,16 +548,14 @@ async fn run_with_reconnect_context(
     loop {
         let context_state = context_source
             .as_ref()
-            .zip(active.as_ref())
+            .zip(active.as_mut())
             .zip(context_rx.as_mut())
             .map(|((source, prepared), rx)| SessionContextState {
                 source,
                 base_config: &base_config,
                 rx,
-                conn_scope: &prepared.scope_id,
-                conn_fingerprint: prepared.fingerprint,
-                echo_guard: &prepared.echo_guard,
-                last_intra_refresh,
+                active: prepared,
+                last_intra_refresh: &mut last_intra_refresh,
             });
         let outcome = run_session_buffered(
             provider,
@@ -572,6 +570,9 @@ async fn run_with_reconnect_context(
             Some(&mut gemini_resumption_handle),
         )
         .await;
+        if let Some(prepared) = active.as_ref() {
+            config = prepared.asr_config.clone();
+        }
         let (is_refresh, outcome) = match outcome {
             Ok(SessionEnd::RefreshContext) => {
                 if let Some(source) = &context_source {
@@ -664,11 +665,18 @@ async fn run_with_reconnect_context(
                 Ok(_) => "Cloud recognition connection was closed".to_string(),
                 Err(error) => error,
             };
-            if let Some(quota) = &quota {
-                quota.failed(&detail);
-            }
-            if report_failure("asr.cloud_disconnected", detail).await {
-                break;
+            if provider.is_expected_idle_disconnect(&detail) {
+                tracing::info!(
+                    %detail,
+                    "Cloud recognition reached server idle window; reconnecting silently"
+                );
+            } else {
+                if let Some(quota) = &quota {
+                    quota.failed(&detail);
+                }
+                if report_failure("asr.cloud_disconnected", detail).await {
+                    break;
+                }
             }
             if let Some(source) = &context_source {
                 let next = source.prepare(&base_config);
@@ -758,10 +766,8 @@ struct SessionContextState<'a> {
     source: &'a super::runtime_context::AsrContextSource,
     base_config: &'a AsrConfig,
     rx: &'a mut super::runtime_context::AsrContextWatcher,
-    conn_scope: &'a Option<String>,
-    conn_fingerprint: u64,
-    echo_guard: &'a super::runtime_context::AsrEchoGuard,
-    last_intra_refresh: Option<Instant>,
+    active: &'a mut super::runtime_context::PreparedAsrContext,
+    last_intra_refresh: &'a mut Option<Instant>,
 }
 
 const CONTEXT_REFRESH_DEBOUNCE: Duration = Duration::from_secs(2);
@@ -920,7 +926,7 @@ async fn run_session_inner(
             _ = translation_tick.tick(), if provider.segmentation_mode() == SegmentationMode::Continuous => {
                 if let Some(event) = provider.poll_translation(config, normalization) {
                     event_updates_transcript_state(&event, &mut in_transcript);
-                    if let Some(event) = filter_echo_event(event, context_state.as_ref().map(|c| c.echo_guard))
+                    if let Some(event) = filter_echo_event(event, context_state.as_ref().map(|c| &c.active.echo_guard))
                         && events.send(event).await.is_err() { return Ok(SessionEnd::Closed); }
                 }
             }
@@ -951,10 +957,10 @@ async fn run_session_inner(
                     intra_change_since = None;
                 } else if let Some(ctx) = context_state.as_mut() {
                     let next = ctx.source.prepare(ctx.base_config);
-                    if next.fingerprint == ctx.conn_fingerprint {
+                    if next.fingerprint == ctx.active.fingerprint {
                         pending_room_switch = false;
                         intra_change_since = None;
-                    } else if &next.scope_id != ctx.conn_scope {
+                    } else if next.scope_id != ctx.active.scope_id {
                         pending_room_switch = true;
                         intra_change_since = None;
                     } else if intra_change_since.is_none() {
@@ -982,12 +988,34 @@ async fn run_session_inner(
                     since.elapsed() >= CONTEXT_REFRESH_DEBOUNCE
                         && context_state
                             .as_ref()
-                            .and_then(|ctx| ctx.last_intra_refresh)
+                            .and_then(|ctx| *ctx.last_intra_refresh)
                             .is_none_or(|at| at.elapsed() >= CONTEXT_REFRESH_THROTTLE)
                 } else {
                     false
                 };
                 if safe_boundary && timing_ready {
+                    if let Some(ctx) = context_state.as_mut() {
+                        let next = ctx.source.prepare(ctx.base_config);
+                        if let Some(message) = provider.in_session_context_update_message(
+                            &ctx.active.asr_config,
+                            &next.asr_config,
+                            task_id,
+                        )? {
+                            send_ws_message(
+                                socket,
+                                message,
+                                "Failed to update cloud recognition context",
+                            )
+                            .await?;
+                            if ctx.active.scope_id == next.scope_id {
+                                *ctx.last_intra_refresh = Some(Instant::now());
+                            }
+                            *ctx.active = next;
+                            pending_room_switch = false;
+                            intra_change_since = None;
+                            continue;
+                        }
+                    }
                     let _ = socket.close(None).await;
                     return Ok(SessionEnd::RefreshContext);
                 }
@@ -1167,7 +1195,7 @@ async fn run_session_inner(
                         last_active_audio_at = Instant::now();
                     }
                     event_updates_transcript_state(&event, &mut in_transcript);
-                    if let Some(event) = filter_echo_event(event, context_state.as_ref().map(|c| c.echo_guard))
+                    if let Some(event) = filter_echo_event(event, context_state.as_ref().map(|c| &c.active.echo_guard))
                         && events.send(event).await.is_err() {
                             return Ok(SessionEnd::Closed);
                         }
@@ -1334,13 +1362,29 @@ async fn initialize_socket(
     socket: &mut Socket,
     update: Value,
 ) -> Result<(), String> {
-    send_ws_message(
-        socket,
-        Message::Text(update.to_string().into()),
-        "Failed to initialize cloud recognition session",
-    )
-    .await?;
     tokio::time::timeout(Duration::from_secs(10), async {
+        if provider.waits_for_session_created() {
+            loop {
+                let event = receive_event(provider, socket).await?;
+                match event.get("type").and_then(Value::as_str) {
+                    Some("session.created") => break,
+                    Some("error") => {
+                        return Err(event
+                            .pointer("/error/message")
+                            .and_then(Value::as_str)
+                            .unwrap_or("Cloud recognition session creation failed")
+                            .to_string());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        send_ws_message(
+            socket,
+            Message::Text(update.to_string().into()),
+            "Failed to initialize cloud recognition session",
+        )
+        .await?;
         loop {
             match provider.initialization_event(&receive_event(provider, socket).await?, &update) {
                 InitializationEvent::Ready => return Ok(()),
@@ -3882,5 +3926,223 @@ mod tests {
             multi_final,
             Some(CloudEvent::Final { language: None, .. })
         ));
+    }
+
+    #[test]
+    fn qwen_audio_31_run_task_continue_task_and_finish_task_payloads() {
+        let mut config = AsrConfig {
+            backend: SERVICE_FUN_ASR_REALTIME.into(),
+            single_speaker: true,
+            preferred_languages: vec!["zh".into(), "ja".into()],
+            ..AsrConfig::default()
+        };
+        config
+            .service_settings
+            .get_mut(SERVICE_FUN_ASR_REALTIME)
+            .unwrap()
+            .context = "VRChat".into();
+        config.asr_hotwords.insert("Alice".into(), 5);
+        config.asr_hotwords.insert("Bob".into(), 4);
+
+        let streaming = fun_run_task(&config, 0.7, "task-31");
+        assert_eq!(
+            streaming["payload"]["model"],
+            "qwen-audio-3.1-asr-flash-streaming"
+        );
+        assert_eq!(
+            streaming["payload"]["parameters"]["vad_model"],
+            "near_meeting_16k"
+        );
+        assert_eq!(streaming["payload"]["parameters"]["heartbeat"], true);
+        assert!(
+            streaming["payload"]["parameters"]
+                .get("semantic_punctuation_enabled")
+                .is_none()
+        );
+        assert!(
+            streaming["payload"]["parameters"]
+                .get("intermediate_result_enabled")
+                .is_none()
+        );
+        assert_eq!(
+            streaming["payload"]["parameters"]["vocabulary"],
+            serde_json::json!({"Alice": 5, "Bob": 4})
+        );
+
+        let mut next = config.clone();
+        next.service_settings
+            .get_mut(SERVICE_FUN_ASR_REALTIME)
+            .unwrap()
+            .context = "VRChat, Starlight".into();
+        let continue_msg = Provider::FunAsr
+            .in_session_context_update_message(&config, &next, Some("task-31"))
+            .unwrap()
+            .expect("qwen-audio-3.1 streaming should support continue-task");
+        let continue_json = message_json(continue_msg);
+        assert_eq!(continue_json["header"]["action"], "continue-task");
+        assert_eq!(continue_json["header"]["task_id"], "task-31");
+        assert_eq!(continue_json["header"]["streaming"], "duplex");
+        assert_eq!(
+            continue_json["payload"]["input"]["context"][0]["content"][0]["text"],
+            "VRChat, Starlight"
+        );
+
+        let mut next_hotwords = next.clone();
+        next_hotwords.asr_hotwords.insert("Charlie".into(), 4);
+        assert!(
+            Provider::FunAsr
+                .in_session_context_update_message(&config, &next_hotwords, Some("task-31"))
+                .unwrap()
+                .is_none(),
+            "hotword vocabulary changes require a fresh run-task session"
+        );
+
+        let finish_json = message_json(
+            Provider::FunAsr
+                .finish_message(Some("task-31"))
+                .expect("finish-task message"),
+        );
+        assert_eq!(finish_json["header"]["action"], "finish-task");
+        assert_eq!(finish_json["header"]["streaming"], "duplex");
+
+        config.single_speaker = false;
+        config
+            .service_settings
+            .get_mut(SERVICE_FUN_ASR_REALTIME)
+            .unwrap()
+            .model = "qwen-audio-3.1-asr-flash-message".into();
+        let message_task = fun_run_task(&config, 0.1, "task-msg");
+        assert_eq!(
+            message_task["payload"]["parameters"]["vad_model"],
+            "far_field_meeting_16k"
+        );
+        assert_eq!(
+            message_task["payload"]["parameters"]["max_sentence_silence"],
+            200
+        );
+        assert_eq!(
+            message_task["payload"]["parameters"]["intermediate_result_enabled"],
+            true
+        );
+        assert!(
+            Provider::FunAsr
+                .in_session_context_update_message(&config, &next, Some("task-msg"))
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn token_plan_singapore_and_alibaba_frankfurt_ws_requests() {
+        let token_config = AsrConfig {
+            backend: SERVICE_TOKEN_PLAN_REALTIME.into(),
+            ..AsrConfig::default()
+        };
+        let sg_profile = ApiProfile {
+            id: "token-plan-sg".into(),
+            name: "Token Plan SG".into(),
+            provider: ALIBABA_TOKEN_PLAN_PROVIDER.into(),
+            region: Some("singapore".into()),
+            ..ApiProfile::default()
+        };
+        let sg_request = build_request(&token_config, &sg_profile, "sk-sp-sg").unwrap();
+        assert_eq!(
+            sg_request.uri().to_string(),
+            "wss://token-plan.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen-audio-3.0-realtime-plus"
+        );
+
+        let fun_config = AsrConfig {
+            backend: SERVICE_FUN_ASR_REALTIME.into(),
+            ..AsrConfig::default()
+        };
+        let mut eu_profile = ApiProfile {
+            id: "alibaba-eu".into(),
+            name: "Alibaba EU".into(),
+            provider: ALIBABA_PROVIDER.into(),
+            region: Some("germany_frankfurt".into()),
+            workspace_id: None,
+            ..ApiProfile::default()
+        };
+        assert!(build_request(&fun_config, &eu_profile, "sk-eu").is_err());
+
+        eu_profile.workspace_id = Some("ws-eu".into());
+        let eu_fun = build_request(&fun_config, &eu_profile, "sk-eu").unwrap();
+        assert_eq!(
+            eu_fun.uri().to_string(),
+            "wss://ws-eu.eu-central-1.maas.aliyuncs.com/api-ws/v1/inference"
+        );
+
+        let qwen_config = AsrConfig {
+            backend: SERVICE_QWEN_REALTIME.into(),
+            ..AsrConfig::default()
+        };
+        let eu_qwen = build_request(&qwen_config, &eu_profile, "sk-eu").unwrap();
+        assert_eq!(
+            eu_qwen.uri().to_string(),
+            "wss://ws-eu.eu-central-1.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen3-asr-flash-realtime"
+        );
+    }
+
+    #[tokio::test]
+    async fn qwen_live_translate_waits_for_session_created_before_session_update() {
+        let (mut client, mut server) = socket_pair().await;
+        let mut config = translation_config();
+        config.backend = crate::providers::SERVICE_QWEN_LIVE_TRANSLATE.into();
+        let (result, ()) = tokio::join!(
+            initialize_socket(
+                Provider::QwenLiveTranslate,
+                &mut client,
+                session_update(&config, 0.5),
+            ),
+            async {
+                // Client must wait for session.created instead of immediately sending session.update.
+                let premature =
+                    tokio::time::timeout(Duration::from_millis(80), server.next()).await;
+                assert!(
+                    premature.is_err(),
+                    "client sent frame before session.created: {premature:?}"
+                );
+                server
+                    .send(json_frame(
+                        serde_json::json!({"type": "session.created"}),
+                        false,
+                    ))
+                    .await
+                    .unwrap();
+                let Message::Text(raw) = server.next().await.unwrap().unwrap() else {
+                    panic!("expected session.update frame");
+                };
+                let value: Value = serde_json::from_str(&raw).unwrap();
+                assert_eq!(value["type"], "session.update");
+                assert_eq!(
+                    value["session"]["input_modalities"],
+                    serde_json::json!(["audio"])
+                );
+                server
+                    .send(json_frame(
+                        serde_json::json!({"type": "session.updated"}),
+                        false,
+                    ))
+                    .await
+                    .unwrap();
+            }
+        );
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn qwen_live_translate_expected_60s_idle_disconnect_is_detected() {
+        assert!(Provider::QwenLiveTranslate.is_expected_idle_disconnect(
+            "Qwen Live Translate failed: no semantic result after merged audio exceeded 60s"
+        ));
+        assert!(
+            Provider::QwenLiveTranslate
+                .is_expected_idle_disconnect("session closed: merged audio exceeded 60s")
+        );
+        assert!(!Provider::QwenLiveTranslate.is_expected_idle_disconnect("authentication failed"));
+        assert!(
+            !Provider::FunAsr
+                .is_expected_idle_disconnect("no semantic result after merged audio exceeded 60s")
+        );
     }
 }

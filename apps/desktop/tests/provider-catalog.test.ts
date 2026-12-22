@@ -146,3 +146,56 @@ test("provider options are grouped and sorted by category", () => {
     { value: "custom", group: "Custom" },
   ]);
 });
+
+test("alibaba_cloud Germany (Frankfurt) requires workspace_id while other regions do not", async () => {
+  const { apiProfileDraftErrors, createApiProfileDraft } = await import("../src/providers/api-profile-draft.ts");
+  const alibaba: ProviderDefinition = {
+    ...definition("alibaba_cloud", "cloud_provider", ["speech_to_text"]),
+    connection: {
+      base_url: { mode: "fixed", default: null },
+      auth_modes: ["bearer"],
+      default_auth_mode: "bearer",
+      fields: [
+        {
+          id: "region",
+          label: "Service region",
+          type: "select",
+          required: true,
+          default: "singapore",
+          options: [
+            { value: "singapore", label: "Singapore" },
+            { value: "china_beijing", label: "China (Beijing)" },
+            { value: "germany_frankfurt", label: "Germany (Frankfurt)" },
+          ],
+        },
+        {
+          id: "workspace_id",
+          label: "Workspace ID",
+          type: "text",
+          required: false,
+        },
+      ],
+    },
+  };
+
+  const draft = createApiProfileDraft([alibaba], "alibaba_cloud");
+  draft.name = "Alibaba EU";
+  draft.api_key = "sk-test";
+  assert.deepEqual(apiProfileDraftErrors(draft, alibaba, false, true), {});
+
+  draft.fields.region = "germany_frankfurt";
+  assert.equal(apiProfileDraftErrors(draft, alibaba, false, true).workspace_id, "required");
+
+  draft.fields.workspace_id = "ws-eu";
+  assert.deepEqual(apiProfileDraftErrors(draft, alibaba, false, true), {});
+});
+
+test("isAlibabaChinaMainland distinguishes Token Plan Singapore from China Mainland", async () => {
+  const { isAlibabaChinaMainland } = await import("../src/providers/provider-catalog.ts");
+  assert.equal(isAlibabaChinaMainland("alibaba_token_plan", undefined), true);
+  assert.equal(isAlibabaChinaMainland("alibaba_token_plan", "china_beijing"), true);
+  assert.equal(isAlibabaChinaMainland("alibaba_token_plan", "singapore"), false);
+  assert.equal(isAlibabaChinaMainland("alibaba_cloud", "china_beijing"), true);
+  assert.equal(isAlibabaChinaMainland("alibaba_cloud", "singapore"), false);
+  assert.equal(isAlibabaChinaMainland("alibaba_cloud", "germany_frankfurt"), false);
+});

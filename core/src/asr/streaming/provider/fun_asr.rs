@@ -12,23 +12,9 @@ pub(super) fn build_request(profile: &ApiProfile, key: &str) -> Result<Request<(
     authenticated_request(format!("wss://{host}/api-ws/v1/inference"), key, false)
 }
 
-pub(super) fn run_task(
-    config: &AsrConfig,
-    silence_seconds: f64,
-    task_id: &str,
-) -> Result<Value, String> {
-    let settings = service_settings(config, SERVICE_FUN_ASR_REALTIME)?;
-    let mut parameters = json!({
-        "format": "pcm",
-        "sample_rate": 16000,
-        "semantic_punctuation_enabled": false,
-        "max_sentence_silence": (silence_seconds * 1000.0).round() as u64,
-    });
-    if !config.preferred_languages.is_empty() {
-        parameters["language_hints"] = json!(config.preferred_languages);
-    }
-    let context = settings.context.trim();
-    let input = if context.is_empty() {
+fn build_input(context: &str) -> Value {
+    let context = context.trim();
+    if context.is_empty() {
         json!({})
     } else {
         json!({
@@ -37,7 +23,45 @@ pub(super) fn run_task(
                 "content": [{ "type": "input_text", "text": context }]
             }]
         })
-    };
+    }
+}
+
+pub(super) fn run_task(
+    config: &AsrConfig,
+    silence_seconds: f64,
+    task_id: &str,
+) -> Result<Value, String> {
+    let settings = service_settings(config, SERVICE_FUN_ASR_REALTIME)?;
+    let is_3x = crate::providers::endpoints::alibaba::is_qwen_audio_3x(&settings.model);
+    let is_31 = crate::providers::endpoints::alibaba::is_qwen_audio_31(&settings.model);
+    let is_31_message =
+        crate::providers::endpoints::alibaba::is_qwen_audio_31_message(&settings.model);
+    let mut parameters = json!({
+        "format": "pcm",
+        "sample_rate": 16000,
+        "max_sentence_silence": (silence_seconds * 1000.0).round().clamp(200.0, 6000.0) as u64,
+    });
+    if !is_3x {
+        parameters["semantic_punctuation_enabled"] = json!(false);
+    }
+    if is_31 {
+        parameters["vad_model"] = json!(if config.single_speaker {
+            "near_meeting_16k"
+        } else {
+            "far_field_meeting_16k"
+        });
+        parameters["heartbeat"] = json!(true);
+        if !config.asr_hotwords.is_empty() {
+            parameters["vocabulary"] = json!(config.asr_hotwords);
+        }
+    }
+    if is_31_message {
+        parameters["intermediate_result_enabled"] = json!(true);
+    }
+    if !config.preferred_languages.is_empty() {
+        parameters["language_hints"] = json!(config.preferred_languages);
+    }
+    let input = build_input(&settings.context);
     Ok(json!({
         "header": {
             "action": "run-task",
@@ -53,6 +77,37 @@ pub(super) fn run_task(
             "input": input
         }
     }))
+}
+
+pub(super) fn supports_continue_task(config: &AsrConfig) -> bool {
+    config
+        .service_settings
+        .get(SERVICE_FUN_ASR_REALTIME)
+        .is_some_and(|settings| {
+            crate::providers::endpoints::alibaba::is_qwen_audio_31_streaming(&settings.model)
+        })
+}
+
+pub(super) fn continue_task(config: &AsrConfig, task_id: &str) -> Result<Option<Message>, String> {
+    if !supports_continue_task(config) {
+        return Ok(None);
+    }
+    let settings = service_settings(config, SERVICE_FUN_ASR_REALTIME)?;
+    let input = build_input(&settings.context);
+    Ok(Some(Message::Text(
+        json!({
+            "header": {
+                "action": "continue-task",
+                "task_id": task_id,
+                "streaming": "duplex"
+            },
+            "payload": {
+                "input": input
+            }
+        })
+        .to_string()
+        .into(),
+    )))
 }
 
 pub(super) fn normalize_event(
@@ -138,7 +193,11 @@ pub(super) fn audio_message(samples: &[f32]) -> Message {
 pub(super) fn finish_message(task_id: &str) -> Message {
     Message::Text(
         json!({
-            "header": { "action": "finish-task", "task_id": task_id },
+            "header": {
+                "action": "finish-task",
+                "task_id": task_id,
+                "streaming": "duplex"
+            },
             "payload": { "input": {} }
         })
         .to_string()

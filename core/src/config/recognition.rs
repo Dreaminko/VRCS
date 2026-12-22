@@ -38,6 +38,9 @@ pub struct AsrConfig {
     /// Native translation glossary resolved from enabled sources; never persisted.
     #[serde(skip)]
     pub live_translation_phrases: BTreeMap<String, String>,
+    /// Instant ASR hotwords with weights resolved from enabled sources; never persisted.
+    #[serde(skip)]
+    pub asr_hotwords: BTreeMap<String, u8>,
     /// A separated audio track already has an authoritative identity.
     #[serde(skip)]
     pub single_speaker: bool,
@@ -170,7 +173,7 @@ pub fn default_service_settings() -> BTreeMap<String, RecognitionServiceSettings
         (
             SERVICE_FUN_ASR_REALTIME,
             RecognitionServiceSettings {
-                model: "fun-asr-realtime".into(),
+                model: "qwen-audio-3.1-asr-flash-streaming".into(),
                 context: String::new(),
             },
         ),
@@ -256,6 +259,7 @@ impl Default for AsrConfig {
             preferred_languages: Vec::new(),
             live_translation_target: None,
             live_translation_phrases: BTreeMap::new(),
+            asr_hotwords: BTreeMap::new(),
             single_speaker: false,
             question_source: false,
             prefer_traditional_chinese: false,

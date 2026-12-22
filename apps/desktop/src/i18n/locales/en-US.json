@@ -2180,7 +2180,7 @@
         "prioritizeLanguage": "Make {{language}} primary",
         "removeLanguage": "Remove {{language}}",
         "singleLanguageHint": "This service only accepts a single language and will use {{language}} first; other preferred languages are preserved.",
-        "funAsrLegacyHint": "fun-asr-realtime only applies the primary language ({{language}}); switch to qwen-audio-3.0-asr-flash-streaming for multi-language hints.",
+        "funAsrLegacyHint": "fun-asr-realtime only applies the primary language ({{language}}); switch to qwen-audio-3.1-asr-flash-streaming for multi-language hints.",
         "autoOnlyHint": "This service only supports auto-detection.",
         "autoOnlyPreservedHint": "This service only supports auto-detection; your preferred languages are preserved: {{languages}}.",
         "unsupportedPrimaryLanguageHint": "This service does not support {{language}} as the primary language (supported: {{supported}}).",

@@ -14,7 +14,10 @@ use crate::room_context::{
 use crate::vrcx::VrcxIntegration;
 
 const MAX_ASR_ROOM_TERMS: usize = 24;
-const MAX_QWEN_LIVE_PHRASES: usize = 500;
+const MAX_QWEN_LIVE_PHRASES: usize = 1_000;
+const MAX_QWEN_AUDIO_HOTWORDS: usize = 2_000;
+const GLOSSARY_HOTWORD_WEIGHT: u8 = 5;
+const ROOM_PLAYER_HOTWORD_WEIGHT: u8 = 4;
 
 #[derive(Clone, Default)]
 pub(crate) struct AsrEchoGuard {
@@ -165,6 +168,13 @@ impl AsrContextSource {
         let mut glossary_appended = String::new();
 
         let capability = capability_for_backend(&asr.backend);
+        let qwen_audio_31_hotwords = asr.backend == providers::SERVICE_FUN_ASR_REALTIME
+            && asr
+                .service_settings
+                .get(providers::SERVICE_FUN_ASR_REALTIME)
+                .is_some_and(|settings| {
+                    providers::endpoints::alibaba::is_qwen_audio_31(&settings.model)
+                });
         if capability == AsrContextCapability::LivePhrases {
             asr.live_translation_phrases = self
                 .glossary
@@ -179,11 +189,22 @@ impl AsrContextSource {
                 signatures.extend(crate::vrcx::asr_echo_signatures(&terms));
             }
         } else if capability == AsrContextCapability::PromptText {
-            let glossary_terms = self
-                .glossary
-                .terms_for_asr(&asr.preferred_languages)
-                .join("\n");
-            glossary_appended = crate::glossary::append_asr_context(&mut asr, &glossary_terms);
+            let glossary_terms = self.glossary.terms_for_asr(&asr.preferred_languages);
+            if qwen_audio_31_hotwords {
+                for term in &glossary_terms {
+                    if asr.asr_hotwords.len() >= MAX_QWEN_AUDIO_HOTWORDS {
+                        break;
+                    }
+                    let trimmed = term.trim();
+                    if !trimmed.is_empty() {
+                        asr.asr_hotwords
+                            .entry(trimmed.to_owned())
+                            .or_insert(GLOSSARY_HOTWORD_WEIGHT);
+                    }
+                }
+            }
+            let glossary_joined = glossary_terms.join("\n");
+            glossary_appended = crate::glossary::append_asr_context(&mut asr, &glossary_joined);
             if !glossary_appended.is_empty() {
                 signatures.extend(crate::vrcx::asr_echo_signatures(&glossary_appended));
             }
@@ -199,6 +220,16 @@ impl AsrContextSource {
                         vrchat_context.include_world_name,
                         MAX_ASR_ROOM_TERMS,
                     );
+                    if qwen_audio_31_hotwords {
+                        for name in self.prioritized_player_names(&snapshot, MAX_ASR_ROOM_TERMS) {
+                            if asr.asr_hotwords.len() >= MAX_QWEN_AUDIO_HOTWORDS {
+                                break;
+                            }
+                            asr.asr_hotwords
+                                .entry(name)
+                                .or_insert(ROOM_PLAYER_HOTWORD_WEIGHT);
+                        }
+                    }
                     if !terms.is_empty() {
                         let appended =
                             crate::glossary::append_asr_context(&mut asr, &terms.join("\n"));
@@ -243,6 +274,7 @@ impl AsrContextSource {
             .map(|settings| settings.context.as_str())
             .hash(&mut hasher);
         asr.live_translation_phrases.hash(&mut hasher);
+        asr.asr_hotwords.hash(&mut hasher);
 
         PreparedAsrContext {
             fingerprint: hasher.finish(),
@@ -547,5 +579,56 @@ mod tests {
         assert!(!guard.is_echo("Club_GoH2.0 is a nice world"));
         assert!(!guard.is_echo("Club_GoH2.0 Club_GoH2.0"));
         assert!(!guard.suppresses_partial("Club_GoH2.0"));
+    }
+
+    #[test]
+    fn qwen_audio_31_populates_weighted_hotwords_from_glossary_and_room_players() {
+        assert_eq!(MAX_QWEN_LIVE_PHRASES, 1_000);
+        let store = RoomContextStore::default();
+        populate_room(&store);
+        let (base_source, _dir) = test_source(true, true, &store);
+        let source = base_source.for_player(SpeakerIdentity {
+            id: "track-charlie".into(),
+            index: 2,
+            display_name: Some("Charlie".into()),
+            user_id: Some("usr_c".into()),
+        });
+
+        let asr_31 = AsrConfig {
+            backend: providers::SERVICE_FUN_ASR_REALTIME.into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            asr_31.service_settings[providers::SERVICE_FUN_ASR_REALTIME].model,
+            "qwen-audio-3.1-asr-flash-streaming"
+        );
+        let prepared_31 = source.prepare(&asr_31);
+        assert_eq!(
+            prepared_31.asr_config.asr_hotwords.get("Alice"),
+            Some(&GLOSSARY_HOTWORD_WEIGHT)
+        );
+        assert_eq!(
+            prepared_31.asr_config.asr_hotwords.get("Charlie"),
+            Some(&ROOM_PLAYER_HOTWORD_WEIGHT)
+        );
+        assert_eq!(
+            prepared_31.asr_config.asr_hotwords.get("Bob"),
+            Some(&ROOM_PLAYER_HOTWORD_WEIGHT)
+        );
+        assert!(
+            !prepared_31
+                .asr_config
+                .asr_hotwords
+                .contains_key("Starlight Bar")
+        );
+
+        let mut asr_legacy = asr_31;
+        asr_legacy
+            .service_settings
+            .get_mut(providers::SERVICE_FUN_ASR_REALTIME)
+            .unwrap()
+            .model = "qwen-audio-3.0-asr-flash-streaming".into();
+        let prepared_legacy = source.prepare(&asr_legacy);
+        assert!(prepared_legacy.asr_config.asr_hotwords.is_empty());
     }
 }
