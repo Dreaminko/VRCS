@@ -43,6 +43,74 @@ export function timestamp(
 
 const ERROR_CODE_PATTERN = /^[a-z0-9_]+(?:\.[a-zA-Z0-9_]+)+$/;
 
+const ADDRESS_IN_USE_PATTERN = /address already in use|\bos error (?:48|98|10048)\b|EADDRINUSE/i;
+
+export function matchBackendErrorKey(message: string): string | null {
+  const trimmed = message.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith("External API token is required")) {
+    return "errors.externalApi.tokenRequired";
+  }
+  if (trimmed.startsWith("LAN server token is required")) {
+    return "errors.lanServer.tokenRequired";
+  }
+  if (trimmed.startsWith("MCP token is required")) {
+    return "errors.mcp.token_required";
+  }
+
+  if (
+    trimmed.startsWith("Invalid External API listen address:")
+    || trimmed.startsWith("Invalid LAN server listen address:")
+    || trimmed.startsWith("Invalid MCP listen address:")
+  ) {
+    return "errors.backend.invalidListenAddress";
+  }
+
+  if (
+    trimmed.startsWith("Failed to listen for External API on ")
+    || trimmed.startsWith("Failed to listen for LAN server on ")
+    || trimmed.startsWith("Failed to listen for MCP on ")
+    || trimmed.startsWith("Failed to read the External API listen address:")
+    || trimmed.startsWith("Failed to read LAN server listen address:")
+    || trimmed.startsWith("Failed to read the MCP listen address:")
+  ) {
+    return ADDRESS_IN_USE_PATTERN.test(trimmed)
+      ? "errors.backend.portInUse"
+      : "errors.backend.listenFailed";
+  }
+
+  if (ADDRESS_IN_USE_PATTERN.test(trimmed)) {
+    return "errors.backend.portInUse";
+  }
+
+  if (trimmed.startsWith("Local llama-server exited:")) {
+    return "errors.localLlama.serverExited";
+  }
+  if (trimmed.startsWith("Qwen ASR runtime exited:")) {
+    return "errors.asr.runtimeExited";
+  }
+
+  if (trimmed === "OCR download task terminated unexpectedly") {
+    return "errors.ocr.downloadInterrupted";
+  }
+  if (trimmed === "Download task terminated unexpectedly") {
+    return "errors.backend.downloadInterrupted";
+  }
+
+  if (trimmed === "VRCX-0 heartbeat timed out") {
+    return "errors.vrcx.heartbeatTimeout";
+  }
+  if (trimmed === "VRCX-0 connection closed") {
+    return "errors.vrcx.connectionClosed";
+  }
+  if (trimmed === "VRCX-0 integration became unavailable") {
+    return "errors.vrcx.unavailable";
+  }
+
+  return null;
+}
+
 export function localizedError(
   reason: unknown,
   t: TFunction,
@@ -112,6 +180,11 @@ export function localizedError(
   if (typeof reason === "string") {
     if (ERROR_CODE_PATTERN.test(reason)) {
       const localized = resolveCode(reason);
+      if (localized !== missing) return localized;
+    }
+    const matchedKey = matchBackendErrorKey(reason);
+    if (matchedKey) {
+      const localized = t(matchedKey, { defaultValue: missing });
       if (localized !== missing) return localized;
     }
     return t(fallbackKey);

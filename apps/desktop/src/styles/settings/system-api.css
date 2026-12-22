@@ -16,7 +16,10 @@
 .external-api-runtime-status.failed { color: var(--error); background: var(--error-soft); }
 .external-api-runtime-status.failed .external-api-status-dot { background: var(--error); }
 .external-api-runtime-status.failed .vrcx-runtime-copy strong,
-.external-api-runtime-status.failed .vrcx-runtime-copy small { color: var(--error); }
+.external-api-runtime-status.failed .vrcx-runtime-copy small,
+.external-api-runtime-status.failed .external-api-runtime-copy strong,
+.external-api-runtime-status.failed .external-api-runtime-copy small { color: var(--error); }
+.external-api-runtime-copy { display: grid; min-width: 0; gap: 2px; }
 .external-api-runtime-status.checking .external-api-status-dot { animation: external-api-pulse 1.3s ease-in-out infinite; }
 .external-api-panel {
   display: grid;

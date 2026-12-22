@@ -2,7 +2,9 @@ import { AudioLines, Download, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { localizedError } from "../../shared/app-utils";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import type { QwenModelRecord, QwenRuntimeStatus } from "../../providers/types";
 import { managedQwenModelLabel } from "../../providers/recognition-services";
@@ -150,7 +152,8 @@ export function ModelManagerPanel({
                 </div>}
                 {model.error && (
                   <InlineAlert tone="error" compact className="model-error">
-                    {model.error}
+                    {localizedError(model.error, t, "errors.asr.modelDownloadFailed")}
+                    <ErrorDetailDisclosure detail={model.error} />
                   </InlineAlert>
                 )}
               </div>

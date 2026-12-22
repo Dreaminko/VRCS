@@ -1561,7 +1561,7 @@
             "checking": "正在檢查外部 API 狀態",
             "disabled": "外部 API 已關閉",
             "running": "正在監聽 {{address}}",
-            "failed": "外部 API 無法使用：{{error}}"
+            "failed": "外部 API 無法使用"
           },
           "deleteTokenConfirm": "刪除已儲存的 External API 權杖？使用此權杖的已連線用戶端將立即失去存取權限。",
           "regenerateTokenTitle": "重新產生權杖",
@@ -2842,7 +2842,9 @@
         "inspectFailed": "無法解析所選 GGUF 檔案。",
         "saveFailed": "無法儲存自訂本機模型設定。",
         "runtimeFailed": "本機 llama.cpp 模型操作失敗。",
-        "deleteFailed": "無法移除自訂本機模型。"
+        "deleteFailed": "無法移除自訂本機模型。",
+        "runtimeDownloadFailed": "無法下載或安裝本機 llama.cpp 執行階段。",
+        "serverExited": "本機 llama.cpp 伺服器意外結束，請重新載入模型或查看錯誤詳細資訊。"
       },
       "translation": {
         "failed": "翻譯失敗。",
@@ -3039,7 +3041,11 @@
           "delete_failed": "無法刪除模型 {{model}}。"
         },
         "cloud_test_failed": "語音辨識連線測試未通過，請檢查 API 金鑰、服務區域及設定參數。",
-        "cloud_transcription_failed": "雲端語音辨識請求失敗，請檢查網路連線與服務設定。"
+        "cloud_transcription_failed": "雲端語音辨識請求失敗，請檢查網路連線與服務設定。",
+        "runtimeDownloadFailed": "無法下載或安裝本機語音辨識執行階段。",
+        "runtimeFailed": "本機語音辨識執行階段發生錯誤。",
+        "runtimeExited": "本機語音辨識執行階段意外結束，請重試。",
+        "modelDownloadFailed": "無法下載或驗證本機語音辨識模型。"
       },
       "settings": {
         "apply": "無法套用設定。",
@@ -3070,7 +3076,8 @@
         "token_environment_override": "VRCS_MCP_TOKEN 環境變數會覆寫已儲存的權杖。",
         "token_invalid": "MCP 權杖無效。",
         "token_reload_failed": "已儲存 MCP 權杖，但 MCP 服務無法重新載入。",
-        "token_delete_failed": "無法刪除 MCP 權杖。"
+        "token_delete_failed": "無法刪除 MCP 權杖。",
+        "startFailed": "無法啟動 MCP 伺服器，請檢查監聽位址、連接埠與權杖設定。"
       },
       "window": {
         "compactToggle": "無法切換懸浮字幕。",
@@ -3176,7 +3183,31 @@
         "not_found": "找不到該術語表，可能已被刪除。",
         "read_only_source": "訂閱術語表為唯讀內容，無法直接編輯或覆寫。"
       },
-      "settingsUnavailable": "暫時無法載入設定。"
+      "settingsUnavailable": "暫時無法載入設定。",
+      "backend": {
+        "portInUse": "所選連接埠已被其他程式佔用，請更換連接埠後重試。",
+        "listenFailed": "無法在所設定的監聽位址與連接埠上啟動服務，請檢查主機與連接埠設定。",
+        "invalidListenAddress": "所設定的監聽位址無效，請輸入有效的 IP 位址後重試。",
+        "downloadInterrupted": "下載工作意外中止，請重試。"
+      },
+      "ocr": {
+        "assetDownloadFailed": "無法下載或準備本機 OCR 模型。",
+        "downloadInterrupted": "本機 OCR 模型下載意外中止，請重試。"
+      },
+      "externalApi": {
+        "startFailed": "無法啟動外部 API 監聽服務，請檢查監聽位址、連接埠與權杖設定。",
+        "tokenRequired": "啟動此監聽服務前，請先產生或儲存外部 API 權杖。"
+      },
+      "lanServer": {
+        "startFailed": "無法啟動區域網路推論伺服器，請檢查監聽位址、連接埠與權杖設定。",
+        "tokenRequired": "啟動監聽服務前，請先產生或儲存區域網路伺服器權杖。"
+      },
+      "vrcx": {
+        "connectionFailed": "無法連線至 VRCX-0，請確認 VRCX-0 正在執行並檢查連接埠與權杖設定。",
+        "heartbeatTimeout": "與 VRCX-0 的連線逾時，請確認 VRCX-0 仍在執行。",
+        "connectionClosed": "與 VRCX-0 的連線已中斷。",
+        "unavailable": "VRCX-0 整合目前已無法使用。"
+      }
     },
     "visionWindow": {
       "title": "視覺問答",

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { localizedError } from "../../shared/app-utils";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { providersApi } from "../../providers/api";
 import { refreshApiProfileCatalog } from "../../providers/useApiProfileCatalog";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
@@ -260,7 +261,8 @@ export function CustomLocalModelsPanel({
                 )}
                 {runtime.error && (
                   <InlineAlert tone="error" compact className="model-error">
-                    {runtime.error}
+                    {localizedError(runtime.error, t, "errors.localLlama.runtimeFailed")}
+                    <ErrorDetailDisclosure detail={runtime.error} />
                   </InlineAlert>
                 )}
               </div>
@@ -457,11 +459,16 @@ export function CustomLocalModelsPanel({
         </div>
       </LocalPanelStatusGate>
 
-      {((Boolean(state) && statusError) || actionError || (hideRuntimeRow && runtime?.error)) && (
-        <InlineAlert tone="error" compact className="model-manager-feedback is-error">
-          {(Boolean(state) ? statusError : "") || actionError || runtime?.error}
-        </InlineAlert>
-      )}
+      {((Boolean(state) && statusError) || actionError || (hideRuntimeRow && runtime?.error)) && (() => {
+        const primaryError = (Boolean(state) ? statusError : "") || actionError;
+        const rawRuntimeError = !primaryError && hideRuntimeRow ? runtime?.error ?? "" : "";
+        return (
+          <InlineAlert tone="error" compact className="model-manager-feedback is-error">
+            {primaryError || localizedError(rawRuntimeError, t, "errors.localLlama.runtimeFailed")}
+            <ErrorDetailDisclosure detail={rawRuntimeError} />
+          </InlineAlert>
+        );
+      })()}
 
       <CustomLocalModelDialog
         open={dialogOpen}

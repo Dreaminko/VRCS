@@ -232,6 +232,28 @@
 .alibaba-quota-help summary { margin-top: 4px; cursor: pointer; }
 .alibaba-quota-help code { user-select: text; }
 
+.error-detail-disclosure {
+  margin-top: 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.error-detail-disclosure > summary {
+  cursor: pointer;
+  user-select: none;
+}
+.error-detail-disclosure > code,
+.osc-connection .error-detail-disclosure > code {
+  display: block;
+  margin-top: 4px;
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
 .fatal-error-screen {
   display: grid;
   min-height: 100vh;

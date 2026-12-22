@@ -24,6 +24,7 @@ import { DEFAULT_MODEL_SELECTION, EMPTY_MODEL_BINDING, resolveModelSelection } f
 import type { ModelBinding } from "../types";
 import { useOcrModels } from "../ocr/useOcrModels";
 import { usePlatformCapabilities } from "../../core-client/capabilities";
+import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { LanguagePicker } from "../../shared/ui/LanguagePicker";
 import { useUndoToast } from "../../shared/ui/UndoToast";
@@ -87,7 +88,11 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
               ? t("settings.vrOcr.readiness.visionModelMissing")
               : undefined;
   const showModelAlert = !useVision && ((!modelsLoading && Boolean(modelsError)) || models?.state === "error");
-  const modelAlertMessage = modelsError || models?.error?.trim() || t("settings.vrOcr.modelFailed");
+  const rawModelError = !modelsError ? models?.error?.trim() ?? "" : "";
+  const modelAlertMessage = modelsError
+    || (rawModelError
+      ? localizedError(rawModelError, t, "errors.ocr.assetDownloadFailed")
+      : t("settings.vrOcr.modelFailed"));
   const readinessAction = (readinessIssue === "local_model_missing" || readinessIssue === "local_model_error") && onManageLocalModels
     ? { label: t("settings.modelAssignments.manageLocalModels"), onClick: onManageLocalModels }
     : readinessIssue === "vision_model_missing" && onOpenModelAssignments
@@ -328,6 +333,7 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
               onAction={() => { void retryModels(); }}
             >
               {modelAlertMessage}
+              <ErrorDetailDisclosure detail={rawModelError} />
             </InlineAlert>
           )}
         </section>
@@ -402,7 +408,8 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
             )}
             {runtime?.wrist_error && (
               <InlineAlert tone="error" compact className="vr-overlay-native-error">
-                {runtime.wrist_error}
+                {localizedError(runtime.wrist_error, t, "settings.vrOcr.errors.unavailable")}
+                <ErrorDetailDisclosure detail={runtime.wrist_error} />
               </InlineAlert>
             )}
             {runtime && (runtime.completed_translations > 0 || runtime.failed_translations > 0) && <p className="field-description" role="status">
