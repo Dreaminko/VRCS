@@ -3320,7 +3320,9 @@
       "retry": "再試行",
       "errors": {
         "learningFailed": "学習項目の検索結果を読み込めませんでした。もう一度お試しください。",
-        "dictionaryFailed": "辞書の検索結果を読み込めませんでした。もう一度お試しください。"
+        "dictionaryFailed": "辞書の検索結果を読み込めませんでした。もう一度お試しください。",
+        "subtitleLoadMoreFailed": "字幕の検索結果をさらに読み込めませんでした。もう一度お試しください。",
+        "copyFailed": "クリップボードにコピーできませんでした。"
       },
       "sections": {
         "recentOpened": "最近開いた項目",

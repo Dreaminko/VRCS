@@ -1,4 +1,4 @@
-import { memo, useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { memo, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AudioLines,
@@ -86,6 +86,7 @@ export function GlobalSearchResults({
   showDictionary,
   showSettings,
   subtitleFailed,
+  subtitleLoadMoreFailed,
   subtitlePending,
   subtitleLoading,
   subtitleLoadingMore,
@@ -134,6 +135,7 @@ export function GlobalSearchResults({
   showDictionary: boolean;
   showSettings: boolean;
   subtitleFailed: boolean;
+  subtitleLoadMoreFailed: boolean;
   subtitlePending: boolean;
   subtitleLoading: boolean;
   subtitleLoadingMore: boolean;
@@ -168,13 +170,75 @@ export function GlobalSearchResults({
 }) {
   const { t } = useTranslation();
   const [copiedDictKey, setCopiedDictKey] = useState<string | null>(null);
+  const [dictCopyErrors, setDictCopyErrors] = useState<Record<string, string>>({});
   const [addedDictKeys, setAddedDictKeys] = useState<Record<string, boolean>>({});
   const [addingDictKey, setAddingDictKey] = useState<string | null>(null);
   const [dictCollectErrors, setDictCollectErrors] = useState<Record<string, string>>({});
+  const copiedTimerRef = useRef<number | null>(null);
+  const copyRequestIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setDictCollectErrors({});
+    setDictCopyErrors({});
+    setCopiedDictKey(null);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
   }, [trimmedQuery]);
+
+  const handleCopyDictionaryEntry = async (key: string, entry: DictionaryEntry) => {
+    const requestId = ++copyRequestIdRef.current;
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
+    setDictCopyErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+
+    const writeText = navigator.clipboard?.writeText?.bind(navigator.clipboard);
+    if (!writeText) {
+      setCopiedDictKey((c) => (c === key ? null : c));
+      setDictCopyErrors((prev) => ({
+        ...prev,
+        [key]: t("globalSearch.errors.copyFailed"),
+      }));
+      return;
+    }
+
+    try {
+      await writeText(`${entry.term}: ${entry.definition}`);
+      if (!mountedRef.current || copyRequestIdRef.current !== requestId) return;
+      setCopiedDictKey(key);
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedDictKey((c) => (c === key ? null : c));
+      }, 1400);
+    } catch {
+      if (!mountedRef.current || copyRequestIdRef.current !== requestId) return;
+      setCopiedDictKey((c) => (c === key ? null : c));
+      setDictCopyErrors((prev) => ({
+        ...prev,
+        [key]: t("globalSearch.errors.copyFailed"),
+      }));
+    }
+  };
 
   const hasVisibleAsyncFailure = (showSubtitles && subtitleFailed)
     || (showLearning && learningFailed)
@@ -233,15 +297,27 @@ export function GlobalSearchResults({
             </p>
           )}
           {tab === "subtitles" && subtitleHasMore && !subtitleLoading && !subtitlePending && (
-            <button
-              type="button"
-              className="global-search-load-more"
-              disabled={subtitleLoadingMore}
-              onClick={() => void onLoadMoreSubtitles()}
-            >
-              {subtitleLoadingMore && <LoaderCircle className="spinning" size={13} />}
-              {t(subtitleLoadingMore ? "conversations.searching" : "conversations.searchMore")}
-            </button>
+            subtitleLoadMoreFailed ? (
+              <InlineAlert
+                tone="error"
+                compact
+                className="global-search-load-more-alert"
+                actionLabel={t("globalSearch.retry")}
+                onAction={() => void onLoadMoreSubtitles()}
+              >
+                {t("globalSearch.errors.subtitleLoadMoreFailed")}
+              </InlineAlert>
+            ) : (
+              <button
+                type="button"
+                className="global-search-load-more"
+                disabled={subtitleLoadingMore}
+                onClick={() => void onLoadMoreSubtitles()}
+              >
+                {subtitleLoadingMore && <LoaderCircle className="spinning" size={13} />}
+                {t(subtitleLoadingMore ? "conversations.searching" : "conversations.searchMore")}
+              </button>
+            )
           )}
         </section>
       )}
@@ -375,6 +451,7 @@ export function GlobalSearchResults({
                 const expanded = expandedDictKey === key;
                 const added = Boolean(addedDictKeys[key]);
                 const adding = addingDictKey === key;
+                const copyError = dictCopyErrors[key];
                 const collectError = dictCollectErrors[key];
                 return (
                   <div
@@ -409,11 +486,7 @@ export function GlobalSearchResults({
                             type="button"
                             className="secondary-button"
                             tabIndex={expanded ? 0 : -1}
-                            onClick={() => {
-                              void navigator.clipboard?.writeText(`${entry.term}: ${entry.definition}`);
-                              setCopiedDictKey(key);
-                              window.setTimeout(() => setCopiedDictKey((c) => (c === key ? null : c)), 1400);
-                            }}
+                            onClick={() => void handleCopyDictionaryEntry(key, entry)}
                           >
                             {copiedDictKey === key ? <Check size={12} /> : <Copy size={12} />}
                             <span>{t(copiedDictKey === key ? "globalSearch.copied" : "globalSearch.copy")}</span>
@@ -448,6 +521,11 @@ export function GlobalSearchResults({
                             </button>
                           )}
                         </div>
+                        {copyError && (
+                          <InlineAlert tone="error" compact className="global-search-dict-alert">
+                            {copyError}
+                          </InlineAlert>
+                        )}
                         {collectError && (
                           <InlineAlert tone="error" compact className="global-search-dict-alert">
                             {collectError}

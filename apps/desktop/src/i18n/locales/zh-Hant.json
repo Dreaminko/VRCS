@@ -3320,7 +3320,9 @@
       "retry": "重試",
       "errors": {
         "learningFailed": "無法載入學習搜尋結果，請重試。",
-        "dictionaryFailed": "無法載入詞典搜尋結果，請重試。"
+        "dictionaryFailed": "無法載入詞典搜尋結果，請重試。",
+        "subtitleLoadMoreFailed": "無法載入更多字幕搜尋結果，請重試。",
+        "copyFailed": "無法複製到剪貼簿。"
       },
       "sections": {
         "recentOpened": "最近開啟",

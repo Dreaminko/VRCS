@@ -3320,7 +3320,9 @@
       "retry": "重试",
       "errors": {
         "learningFailed": "无法加载学习搜索结果，请重试。",
-        "dictionaryFailed": "无法加载词典搜索结果，请重试。"
+        "dictionaryFailed": "无法加载词典搜索结果，请重试。",
+        "subtitleLoadMoreFailed": "无法加载更多字幕搜索结果，请重试。",
+        "copyFailed": "无法复制到剪贴板。"
       },
       "sections": {
         "recentOpened": "最近打开",
