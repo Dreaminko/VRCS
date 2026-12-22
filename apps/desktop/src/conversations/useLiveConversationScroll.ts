@@ -123,10 +123,13 @@ export function useLiveConversationScroll({
     cancelReturnAnimation();
     previousLiveScrollTopRef.current = 0;
     if (page === "live") return;
-    if (focusedSubtitleId === null) setFollowingLive(true);
     const scrollRegion = liveScrollRef.current;
     if (scrollRegion) scrollRegion.scrollTop = 0;
-  }, [cancelReturnAnimation, focusedSubtitleId, page, setFollowingLive]);
+  }, [cancelReturnAnimation, page]);
+
+  useLayoutEffect(() => {
+    if (page !== "live" && focusedSubtitleId === null) setFollowingLive(true);
+  }, [focusedSubtitleId, page, setFollowingLive]);
 
   useLayoutEffect(() => {
     if (!liveViewportReady) return;

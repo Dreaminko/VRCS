@@ -35,6 +35,7 @@ test("virtualized LiveView bounds mounted rows for 400 subtitles and preserves p
         import { initReactI18next } from 'react-i18next';
         import en from './src/i18n/locales/en-US.json';
         import { LiveView } from './src/subtitles/components/SubtitleViews';
+        import { useLiveConversationScroll } from './src/conversations/useLiveConversationScroll';
         import { subtitleLearningKey } from './src/learning/learning';
         import './src/styles.css';
         import './src/styles/app-shell.css';
@@ -67,7 +68,7 @@ test("virtualized LiveView bounds mounted rows for 400 subtitles and preserves p
         });
 
         const renderDurations = [];
-        let appendLiveSubtitle, setFocused, setOpenKey, triggerLoadOlder;
+        let appendLiveSubtitle, setFocused, setOpenKey, triggerLoadOlder, setSubsList, setStickHandler;
 
         function Harness() {
           const scrollRef = useRef(null);
@@ -75,6 +76,7 @@ test("virtualized LiveView bounds mounted rows for 400 subtitles and preserves p
           const [loadingOlder, setLoadingOlder] = useState(false);
           const [focusedSubtitleId, setFocusedSubtitleId] = useState(null);
           const [openQuickAnalysisKey, setOpenQuickAnalysisKey] = useState(null);
+          const [stickHandler, setStickHandlerState] = useState(undefined);
 
           const quickAnalyses = openQuickAnalysisKey ? {
             [openQuickAnalysisKey]: {
@@ -88,6 +90,8 @@ test("virtualized LiveView bounds mounted rows for 400 subtitles and preserves p
           } : undefined;
 
           appendLiveSubtitle = () => flushSync(() => setSubs((cur) => [makeSub(cur[0].id + 1), ...cur.slice(0, 399)]));
+          setSubsList = (next) => flushSync(() => setSubs(next));
+          setStickHandler = (fn) => flushSync(() => setStickHandlerState(() => fn));
           setFocused = (id) => flushSync(() => setFocusedSubtitleId(id));
           setOpenKey = (key) => flushSync(() => setOpenQuickAnalysisKey(key));
 
@@ -123,8 +127,51 @@ test("virtualized LiveView bounds mounted rows for 400 subtitles and preserves p
                   quickAnalyses={quickAnalyses}
                   openQuickAnalysisKey={openQuickAnalysisKey}
                   focusedSubtitleId={focusedSubtitleId}
+                  onStickToBottom={stickHandler}
                 />
               </Profiler>
+            </div>
+          );
+        }
+
+        let liveScrollApi, setLiveScrollFocus, setLiveScrollPage;
+        function LiveScrollFocusHarness() {
+          const [page, setPage] = useState('live');
+          const [focusedId, setFocusedId] = useState(null);
+          const [subs] = useState(() => Array.from({ length: 60 }, (_, i) => makeSub(60 - i)));
+          setLiveScrollFocus = (id) => flushSync(() => setFocusedId(id));
+          setLiveScrollPage = (next) => flushSync(() => setPage(next));
+          liveScrollApi = useLiveConversationScroll({
+            page,
+            activeConversationId: 'virtual-test',
+            selectedConversationId: 'virtual-test',
+            openedConversationId: 'virtual-test',
+            loadingConversationSubtitles: false,
+            focusedSubtitleId: focusedId,
+          });
+          return (
+            <div
+              ref={liveScrollApi.liveScrollRef}
+              onScroll={liveScrollApi.onLiveScroll}
+              className="app-scroll-region live-scroll-focus-harness"
+              style={{ height: 520, overflowY: 'auto', padding: 24 }}
+            >
+              {page === 'live' ? (
+                <LiveView
+                  subtitles={subs}
+                  scrollContainerRef={liveScrollApi.liveScrollRef}
+                  running={true}
+                  hasOlder={false}
+                  loading={false}
+                  loadingOlder={false}
+                  onLoadOlder={noop}
+                  onSelect={noop}
+                  focusedSubtitleId={focusedId}
+                  onStickToBottom={liveScrollApi.followingLiveSubtitles ? liveScrollApi.autoScrollLiveViewToBottom : undefined}
+                />
+              ) : (
+                <div style={{ height: 1800 }} />
+              )}
             </div>
           );
         }
@@ -232,6 +279,34 @@ test("virtualized LiveView bounds mounted rows for 400 subtitles and preserves p
             const el = document.querySelector('[data-subtitle-id="' + sid + '"]');
             check(el && el.classList.contains('subtitle-selected'), 'Selection persisted across scroll for subtitle ' + sid);
           }
+
+          // 7. When onStickToBottom no-ops during empty -> populated reset, resync virtual window to actual scrollTop
+          setStickHandler(() => {});
+          region.scrollTop = 0;
+          setSubsList([]);
+          await wait(() => document.querySelectorAll('[data-subtitle-id]').length === 0, 'list emptied');
+          setSubsList(Array.from({ length: 400 }, (_, i) => makeSub(1000 - i)));
+          await wait(() => Boolean(document.querySelector('[data-subtitle-id="601"]')), 'top item 601 mounted after no-op stickToBottom');
+          check(region.scrollTop === 0, 'Expected scrollTop to remain at 0 when onStickToBottom no-ops');
+
+          // 8. Focusing a near-bottom subtitle keeps live scroll paused and clearing focus off-live preserves non-live scroll
+          const focusMount = document.createElement('div');
+          document.body.appendChild(focusMount);
+          flushSync(() => createRoot(focusMount).render(<StrictMode><LiveScrollFocusHarness /></StrictMode>));
+          const focusRegion = () => document.querySelector('.live-scroll-focus-harness');
+          await wait(() => Boolean(focusRegion().querySelector('[data-subtitle-id="60"]')) && liveScrollApi.followingLiveSubtitles, 'focus harness initialized at bottom');
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          setLiveScrollFocus(59);
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
+          check(liveScrollApi.followingLiveSubtitles === false, 'Focusing a near-bottom subtitle must keep following paused');
+          setLiveScrollPage('settings');
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          focusRegion().scrollTop = 300;
+          setLiveScrollFocus(null);
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          check(focusRegion().scrollTop === 300, 'Clearing focusedSubtitleId off-live must not reset non-live scrollTop');
+          setLiveScrollPage('live');
+          await wait(() => Boolean(focusRegion().querySelector('[data-subtitle-id="60"]')) && liveScrollApi.followingLiveSubtitles, 'returning to live re-anchors at bottom');
 
           document.getElementById('result').textContent = JSON.stringify({
             status: 'PASS',
