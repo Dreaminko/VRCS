@@ -7,7 +7,14 @@ import { localizedError } from "../../shared/app-utils";
 import type { ApiProfileView } from "../../providers/types";
 import type { OcrExecutionStatus, VrOcrSettings, VrOcrStatus, VrOcrWristSettings } from "../../integrations/types";
 import { PreferenceToggle, RangeField, Select } from "../SettingsControls";
-import { DEFAULT_OCR_VISION_MODEL, DEFAULT_OCR_WRIST_SETTINGS, isOcrModeReady, isOcrReady } from "../vr-overlay-settings";
+import {
+  DEFAULT_OCR_VISION_MODEL,
+  DEFAULT_OCR_WRIST_SETTINGS,
+  diagnoseOcrReadiness,
+  isOcrModeReady,
+  isOcrReady,
+  ocrModelDownloadProgressPercent,
+} from "../vr-overlay-settings";
 import { TranslationRouteList } from "../translation/TranslationRouteList";
 import type { DesktopOcrStatus } from "../../ocr/status";
 import { ShortcutField } from "../../shared/ui/ShortcutField";
@@ -28,7 +35,7 @@ import {
   useLocalGpuInventory,
 } from "../local-gpu";
 
-export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = EMPTY_MODEL_BINDING, defaultVisionModel = EMPTY_MODEL_BINDING, globalGpuPreference = "auto", disabled: saving, runtime, desktopStatus, onChange }: {
+export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = EMPTY_MODEL_BINDING, defaultVisionModel = EMPTY_MODEL_BINDING, globalGpuPreference = "auto", disabled: saving, runtime, desktopStatus, onManageLocalModels, onOpenModelAssignments, onChange }: {
   vrAvailable: boolean;
   config: VrOcrSettings;
   profiles: ApiProfileView[];
@@ -38,6 +45,8 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
   disabled: boolean;
   runtime?: VrOcrStatus;
   desktopStatus: DesktopOcrStatus | null;
+  onManageLocalModels?: () => void;
+  onOpenModelAssignments?: () => void;
   onChange: (patch: Partial<VrOcrSettings>) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -49,12 +58,58 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
   const { core, desktop } = usePlatformCapabilities();
   const { inventory: gpuInventory } = useLocalGpuInventory();
   const disabled = saving || !config.master_enabled;
-  const { models } = useOcrModels();
+  const { models, loading: modelsLoading, error: modelsError, retry: retryModels } = useOcrModels();
   const [execution, setExecution] = useState<OcrExecutionStatus | null>(null);
   const [captureError, setCaptureError] = useState("");
   const useVision = Boolean(config.use_vision_model);
   const localReady = isOcrReady(models?.state);
   const ocrReady = isOcrModeReady(config, models?.state, profiles, defaultVisionModel);
+  const readinessIssue = diagnoseOcrReadiness({
+    config,
+    models,
+    loading: modelsLoading,
+    error: modelsError,
+    profiles,
+    visionDefault: defaultVisionModel,
+  });
+  const downloadPercent = ocrModelDownloadProgressPercent(models);
+  const readinessMessage = readinessIssue === "loading"
+    ? t("settings.vrOcr.readiness.loading")
+    : readinessIssue === "model_status_error"
+      ? t("settings.vrOcr.readiness.modelStatusError")
+      : readinessIssue === "local_model_missing"
+        ? t("settings.vrOcr.readiness.localModelMissing")
+        : readinessIssue === "local_model_downloading"
+          ? t("settings.vrOcr.readiness.localModelDownloading", { progress: downloadPercent })
+          : readinessIssue === "local_model_error"
+            ? t("settings.vrOcr.readiness.localModelError")
+            : readinessIssue === "vision_model_missing"
+              ? t("settings.vrOcr.readiness.visionModelMissing")
+              : undefined;
+  const showModelAlert = !useVision && ((!modelsLoading && Boolean(modelsError)) || models?.state === "error");
+  const modelAlertMessage = modelsError || models?.error?.trim() || t("settings.vrOcr.modelFailed");
+  const readinessAction = (readinessIssue === "local_model_missing" || readinessIssue === "local_model_error") && onManageLocalModels
+    ? { label: t("settings.modelAssignments.manageLocalModels"), onClick: onManageLocalModels }
+    : readinessIssue === "vision_model_missing" && onOpenModelAssignments
+      ? { label: t("settings.translation.goToModelAssignments"), onClick: onOpenModelAssignments }
+      : null;
+  const renderReadinessHint = () => {
+    if (ocrReady || !readinessMessage) return null;
+    return (
+      <div className="ocr-readiness-hint" role="status" aria-live="polite">
+        <small>{readinessMessage}</small>
+        {readinessAction && (
+          <button
+            className="secondary-button ocr-readiness-hint-action"
+            type="button"
+            onClick={readinessAction.onClick}
+          >
+            {readinessAction.label}
+          </button>
+        )}
+      </div>
+    );
+  };
   const needsLocalRuntime = !useVision || (vrAvailable && config.enabled && config.display_mode === "stereo" && localReady);
 
   useEffect(() => {
@@ -264,14 +319,27 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
             profiles={profiles} disabled={disabled} onChange={(targets) => onChange({ targets })} />}
           {!useVision && <RangeField label={t("settings.vrOcr.confidence")} value={config.minimum_confidence} min={0} max={1} step={0.05}
             disabled={disabled} formatValue={(value) => `${Math.round(value * 100)}%`} onCommit={(minimum_confidence) => onChange({ minimum_confidence })} />}
+          {showModelAlert && (
+            <InlineAlert
+              tone="error"
+              compact
+              className="vr-overlay-native-error"
+              actionLabel={t("common.retry")}
+              onAction={() => { void retryModels(); }}
+            >
+              {modelAlertMessage}
+            </InlineAlert>
+          )}
         </section>
         <section className="ocr-settings-group" aria-labelledby="ocr-desktop-heading">
           <header className="vr-overlay-card-heading vr-overlay-feature-heading">
             <div><Monitor size={18} /><span><strong id="ocr-desktop-heading">{t("settings.ocr.desktop")}</strong></span></div>
             <PreferenceToggle title={t("settings.ocr.desktopEnabled")} hideLabel checked={config.desktop_enabled}
               disabled={disabled || (!config.desktop_enabled && !ocrReady)}
+              tooltip={!config.desktop_enabled && !ocrReady ? readinessMessage : undefined}
               onChange={(desktop_enabled) => onChange({ desktop_enabled })} />
           </header>
+          {renderReadinessHint()}
           <SettingsDisclosure open={config.desktop_enabled}>
             <ShortcutField label={t("settings.ocr.shortcut")} value={config.shortcut} disabled={disabled}
               onChange={(shortcut) => onChange({ shortcut })} />
@@ -299,8 +367,10 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
             <div><RectangleGoggles size={18} /><span><strong id="ocr-vr-heading">{t("settings.ocr.vr")}</strong></span></div>
             <PreferenceToggle title={t("settings.vrOcr.enable")} hideLabel checked={config.enabled}
               disabled={disabled || (!config.enabled && !ocrReady)}
+              tooltip={!config.enabled && !ocrReady ? readinessMessage : undefined}
               onChange={(enabled) => onChange({ enabled })} />
           </header>
+          {renderReadinessHint()}
           <SettingsDisclosure open={config.enabled}>
             <Select label={t("settings.vrOcr.displayMode")} value={config.display_mode}
               options={[

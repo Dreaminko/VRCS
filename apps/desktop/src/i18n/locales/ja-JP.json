@@ -1271,6 +1271,15 @@
         },
         "modelFailed": "OCR モデルを準備できません。接続を確認して再試行してください。",
         "modelDeleteFailed": "OCR モデルを削除できません。ダウンロードや文字認識が完了してから再試行してください。",
+        "statusFailed": "OCR の状態を取得できませんでした。接続を確認して再試行してください。",
+        "readiness": {
+          "loading": "ローカル OCR モデルの状態を確認しています…",
+          "modelStatusError": "ローカル OCR モデルの状態を確認できませんでした。再試行して OCR を有効にしてください。",
+          "localModelMissing": "OCR を有効にするには、ローカルモデル PP-OCRv6 small をダウンロードしてください。",
+          "localModelDownloading": "PP-OCRv6 small をダウンロード中（{{progress}}%）…",
+          "localModelError": "ローカルモデル PP-OCRv6 small のダウンロードに失敗しました。ローカルモデルを開くか再試行してください。",
+          "visionModelMissing": "OCR を有効にするには、画像理解に対応したプロファイルとビジョンモデルを選択してください。"
+        },
         "states": {
           "disabled": "無効",
           "waiting_vr": "SteamVR を待機中",

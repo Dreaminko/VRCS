@@ -271,6 +271,15 @@ export const DEFAULT_VR_OVERLAY_SETTINGS: VrOverlaySettings = {
   wrist: { ...DEFAULT_VR_OVERLAY_WRIST_SETTINGS },
 };
 
+export type OcrReadinessIssue =
+  | "loading"
+  | "model_status_error"
+  | "local_model_missing"
+  | "local_model_downloading"
+  | "local_model_error"
+  | "vision_model_missing"
+  | null;
+
 export function isOcrReady(
   modelState?: VrOcrModelStatus["state"],
 ): boolean {
@@ -292,6 +301,51 @@ export function isOcrModeReady(
   );
   const profile = profiles.find((item) => item.id === resolved.profile_id);
   return Boolean(profile && profileSupportsCapability(profile, "image_understanding") && resolved.model.trim());
+}
+
+export function diagnoseOcrReadiness({
+  config,
+  models,
+  loading,
+  error,
+  profiles,
+  visionDefault = EMPTY_MODEL_BINDING,
+}: {
+  config: VrOcrSettings;
+  models: VrOcrModelStatus | null;
+  loading: boolean;
+  error: string;
+  profiles: ApiProfileView[];
+  visionDefault?: ModelBinding;
+}): OcrReadinessIssue {
+  if (config.use_vision_model) {
+    return isOcrModeReady(config, models?.state, profiles, visionDefault)
+      ? null
+      : "vision_model_missing";
+  }
+  if (models?.state === "ready") {
+    return null;
+  }
+  if (!models) {
+    if (loading) return "loading";
+    if (error.trim()) return "model_status_error";
+    return "local_model_missing";
+  }
+  if (models.state === "downloading") {
+    return "local_model_downloading";
+  }
+  if (models.state === "error") {
+    return "local_model_error";
+  }
+  return "local_model_missing";
+}
+
+export function ocrModelDownloadProgressPercent(models: VrOcrModelStatus | null): number {
+  if (!models || !models.total_bytes || models.total_bytes <= 0) {
+    return 0;
+  }
+  const ratio = Math.min(1, Math.max(0, models.downloaded_bytes / models.total_bytes));
+  return Math.round(ratio * 100);
 }
 
 export function patchVrOverlay(

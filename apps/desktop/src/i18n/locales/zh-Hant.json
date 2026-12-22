@@ -1271,6 +1271,15 @@
         },
         "modelFailed": "無法準備 OCR 模型，請檢查連線後重試。",
         "modelDeleteFailed": "無法刪除 OCR 模型。請等待目前的下載或辨識完成後重試。",
+        "statusFailed": "無法取得 OCR 狀態。請檢查連線後重試。",
+        "readiness": {
+          "loading": "正在檢查本機 OCR 模型狀態…",
+          "modelStatusError": "無法檢查本機 OCR 模型狀態。請重試以啟用 OCR。",
+          "localModelMissing": "請先下載本機 PP-OCRv6 small 模型以啟用 OCR。",
+          "localModelDownloading": "正在下載 PP-OCRv6 small（{{progress}}%）…",
+          "localModelError": "本機 PP-OCRv6 small 模型下載失敗。請開啟本機模型或重試。",
+          "visionModelMissing": "請選擇支援影像理解的設定檔與視覺模型以啟用 OCR。"
+        },
         "states": {
           "disabled": "已關閉",
           "waiting_vr": "等待 SteamVR",

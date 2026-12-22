@@ -1271,6 +1271,15 @@
         },
         "modelFailed": "无法准备 OCR 模型，请检查连接后重试。",
         "modelDeleteFailed": "无法删除 OCR 模型。请等待当前下载或识别完成后重试。",
+        "statusFailed": "无法获取 OCR 状态。请检查连接后重试。",
+        "readiness": {
+          "loading": "正在检查本地 OCR 模型状态…",
+          "modelStatusError": "无法检查本地 OCR 模型状态。请重试以启用 OCR。",
+          "localModelMissing": "请先下载本地 PP-OCRv6 small 模型以启用 OCR。",
+          "localModelDownloading": "正在下载 PP-OCRv6 small（{{progress}}%）…",
+          "localModelError": "本地 PP-OCRv6 small 模型下载失败。请打开本地模型或重试。",
+          "visionModelMissing": "请选择支持图像理解的配置和视觉模型以启用 OCR。"
+        },
         "states": {
           "disabled": "已关闭",
           "waiting_vr": "等待 SteamVR",
