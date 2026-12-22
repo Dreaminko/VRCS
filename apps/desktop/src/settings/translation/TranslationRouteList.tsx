@@ -15,7 +15,7 @@ import {
 } from "../../translation/translation-languages";
 import { EMPTY_MODEL_BINDING, resolveModelSelection } from "../model-selection";
 import type { ModelBinding, TranslationTargetSettings } from "../types";
-import { targetLanguageCodes } from "./language-settings";
+import { buildTargetRouteKeys, targetLanguageCodes, updateTargetLanguageAtIndex } from "./language-settings";
 
 export function TranslationRouteList({ title, liveService, targets, profiles, modelSelection = EMPTY_MODEL_BINDING, disabled, onChange }: {
   title: string;
@@ -32,7 +32,8 @@ export function TranslationRouteList({ title, liveService, targets, profiles, mo
   const onChangeRef = useRef(onChange);
   targetsRef.current = targets;
   onChangeRef.current = onChange;
-  const animatedList = useAnimatedList(targets.map((item) => item.target_language));
+  const rowKeys = buildTargetRouteKeys(targets);
+  const animatedList = useAnimatedList(rowKeys);
 
   const addTarget = () => {
     if (targets.length >= 3) return;
@@ -50,14 +51,15 @@ export function TranslationRouteList({ title, liveService, targets, profiles, mo
     [next[index], next[index + offset]] = [next[index + offset], next[index]];
     onChange(next);
   };
-  const removeTarget = (language: string) => {
-    animatedList.scheduleRemove(language, () => {
+  const removeTarget = (index: number) => {
+    const rowKey = rowKeys[index];
+    if (!rowKey) return;
+    animatedList.scheduleRemove(rowKey, () => {
       const latest = targetsRef.current;
       if (latest.length <= 1) return;
-      const removedIndex = latest.findIndex((item) => item.target_language === language);
-      if (removedIndex === -1) return;
-      const removedTarget = structuredClone(latest[removedIndex]);
-      onChangeRef.current(latest.filter((item) => item.target_language !== language));
+      if (index < 0 || index >= latest.length) return;
+      const removedTarget = structuredClone(latest[index]);
+      onChangeRef.current(latest.filter((_, i) => i !== index));
       showUndoToast({
         message: t("settings.translation.routeDeletedToast", {
           language: localizedLanguageName(removedTarget.target_language, i18n.language),
@@ -67,7 +69,7 @@ export function TranslationRouteList({ title, liveService, targets, profiles, mo
           const nextTargets = restoreListItemAtIndex(
             current,
             removedTarget,
-            removedIndex,
+            index,
             (item) => item.target_language === removedTarget.target_language,
             3,
           );
@@ -82,28 +84,33 @@ export function TranslationRouteList({ title, liveService, targets, profiles, mo
     <header className="translation-route-group-header"><div><strong>{title}</strong></div></header>
     <div className="translation-route-list">
       {targets.map((target, index) => {
+        const rowKey = rowKeys[index];
         const service = index === 0 ? liveService : undefined;
         const native = liveTranslationServiceName(service);
         const resolved = { ...target, ...resolveModelSelection(target, modelSelection) };
         const profile = profiles.find((item) => item.id === resolved.profile_id);
-        const removing = animatedList.isRemoving(target.target_language);
+        const removing = animatedList.isRemoving(rowKey);
         return <div
           className={removing ? "translation-route-row is-removing" : "translation-route-row"}
-          key={target.target_language}
-          ref={animatedList.bindItemRef(target.target_language)}
+          key={rowKey}
+          ref={animatedList.bindItemRef(rowKey)}
         >
           <div className="translation-route-rank">{index + 1}</div>
           <LanguagePicker compact label={t("settings.translation.targetLanguageSettings")} value={target.target_language}
             languageCodes={targetLanguageCodes(resolved, targets.map((item) => item.target_language), profiles, service)}
+            excludedLanguageCodes={targets.filter((_, i) => i !== index).map((item) => item.target_language)}
             allowCustom={!native && (profile?.capabilities.supports_custom_translation_language ?? false)} disabled={disabled || removing}
-            onChange={(target_language) => onChange(targets.map((item, i) => i === index ? { ...item, target_language } : item))} />
+            onChange={(target_language) => {
+              const nextTargets = updateTargetLanguageAtIndex(targets, index, target_language);
+              if (nextTargets !== targets) onChange(nextTargets);
+            }} />
           <div className="translation-route-actions">
             <button type="button" aria-label={t("settings.translation.moveUp")} data-tooltip={t("settings.translation.moveUp")}
               disabled={disabled || removing || index === 0} onClick={() => move(index, -1)}><ArrowUp size={14} /></button>
             <button type="button" aria-label={t("settings.translation.moveDown")} data-tooltip={t("settings.translation.moveDown")}
               disabled={disabled || removing || index === targets.length - 1} onClick={() => move(index, 1)}><ArrowDown size={14} /></button>
             <button type="button" aria-label={t("common.delete")} data-tooltip={t("common.delete")}
-              disabled={disabled || removing || targets.length <= 1} onClick={() => removeTarget(target.target_language)}><Trash2 size={14} /></button>
+              disabled={disabled || removing || targets.length <= 1} onClick={() => removeTarget(index)}><Trash2 size={14} /></button>
           </div>
         </div>;
       })}

@@ -1,10 +1,40 @@
 import type { ApiProfileView } from "../../providers/types";
 import { liveTranslationServiceName } from "../../providers/recognition-services.ts";
 import {
+  canonicalLanguageTag,
   PLAMO_TRANSLATION_LANGUAGE_CODES,
   TRANSLATION_LANGUAGE_CODES,
 } from "../../translation/translation-languages.ts";
 import type { Settings, TranslationTargetSettings } from "../types";
+
+function normalizedTargetLanguage(code: string): string {
+  const trimmed = code.trim();
+  return canonicalLanguageTag(trimmed) ?? trimmed.toLowerCase();
+}
+
+export function buildTargetRouteKeys(
+  targets: readonly Pick<TranslationTargetSettings, "target_language">[],
+): string[] {
+  const seen = new Map<string, number>();
+  return targets.map((target) => {
+    const occurrence = seen.get(target.target_language) ?? 0;
+    seen.set(target.target_language, occurrence + 1);
+    return `${target.target_language}#${occurrence}`;
+  });
+}
+
+export function updateTargetLanguageAtIndex(
+  targets: TranslationTargetSettings[],
+  index: number,
+  targetLanguage: string,
+): TranslationTargetSettings[] {
+  if (index < 0 || index >= targets.length) return targets;
+  const nextNormalized = normalizedTargetLanguage(targetLanguage);
+  if (targets.some((item, i) => i !== index && normalizedTargetLanguage(item.target_language) === nextNormalized)) {
+    return targets;
+  }
+  return targets.map((item, i) => (i === index ? { ...item, target_language: targetLanguage } : item));
+}
 
 export function targetLanguageCodes(target: TranslationTargetSettings, usedLanguages: string[], profiles: ApiProfileView[], liveService?: string): string[] {
   const native = liveTranslationServiceName(liveService);
