@@ -350,7 +350,7 @@ test("DesktopShell mounts all notices inside a shared .desktop-notice-stack with
 
   assert.match(
     updateNoticeCss,
-    /\.desktop-notice-stack\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?z-index:\s*var\(--z-toast\);[\s\S]*?pointer-events:\s*none;/,
+    /\.desktop-notice-stack\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?z-index:\s*var\(--z-notice\);[\s\S]*?pointer-events:\s*none;/,
   );
   assert.match(updateNoticeCss, /\.update-notice\s*\{[\s\S]*?pointer-events:\s*auto;/);
   assert.doesNotMatch(updateNoticeCss, /\.update-notice\s*\{[^}]*position:\s*fixed;/);
