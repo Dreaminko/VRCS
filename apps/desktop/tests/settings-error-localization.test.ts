@@ -195,10 +195,24 @@ function assertLocalizedWithCollapsedDetails(
 
   const summaries = findNodes(matchingDetails, (n) => n.type === "summary");
   assert.equal(summaries.length, 1, `${contextLabel}: expected <summary> inside <details>`);
+  assert.equal(summaries[0].props.className, "error-detail-summary");
   assert.equal(textContent(summaries[0]), expectedSummary);
 
-  const codes = findNodes(matchingDetails, (n) => n.type === "code");
-  assert.equal(codes.length, 1, `${contextLabel}: expected <code> inside <details>`);
+  const chevrons = findNodes(
+    summaries[0],
+    (n) => n.type === "svg" && n.props.className === "error-detail-chevron",
+  );
+  assert.equal(chevrons.length, 1, `${contextLabel}: expected chevron SVG inside <summary>`);
+  assert.equal(chevrons[0].props["aria-hidden"], "true");
+
+  const bodies = findNodes(
+    matchingDetails,
+    (n) => n.type === "div" && n.props.className === "error-detail-body",
+  );
+  assert.equal(bodies.length, 1, `${contextLabel}: expected .error-detail-body wrapper inside <details>`);
+
+  const codes = findNodes(bodies[0], (n) => n.type === "code");
+  assert.equal(codes.length, 1, `${contextLabel}: expected <code> inside .error-detail-body`);
   assert.equal(textContent(codes[0]), rawError);
 }
 
