@@ -83,8 +83,19 @@
 .api-profile-dialog.glossary-local-dialog { width: min(1120px, 100%); }
 .glossary-dialog-form .api-profile-editor-content { gap: 14px; }
 .glossary-local-dialog .api-profile-editor-content {
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.glossary-local-dialog .api-profile-editor-content > * {
+  flex: 0 0 auto;
+}
+.glossary-local-dialog .api-profile-editor-content > .glossary-entry-workspace {
+  flex: 1 1 auto;
+  min-height: min-content;
+}
+.glossary-local-dialog .api-profile-editor-content > .glossary-entry-table-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .glossary-subscription-dialog-form .api-profile-editor-content { align-content: start; }
 .glossary-file-input { display: none; }
@@ -321,6 +332,12 @@
   border-radius: var(--radius-sm);
   background: var(--surface-subtle);
   font-size: var(--settings-text-micro);
+}
+
+@media (max-height: 719.98px), (max-width: 680px) {
+  .glossary-entry-table-scroll {
+    min-height: 120px;
+  }
 }
 
 @media (hover: hover) {
