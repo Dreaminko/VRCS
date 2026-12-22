@@ -13,13 +13,33 @@
 }
 .external-api-status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-quiet); }
 .external-api-runtime-status.running .external-api-status-dot { background: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
-.external-api-runtime-status.failed { color: var(--error); background: var(--error-soft); }
-.external-api-runtime-status.failed .external-api-status-dot { background: var(--error); }
+.external-api-runtime-status.failed {
+  align-items: start;
+  padding: 10px 12px;
+  border: 1px solid var(--error-border);
+  color: var(--error);
+  background: var(--error-soft);
+}
+.external-api-runtime-status.failed .external-api-status-dot {
+  margin-top: 5px;
+  background: var(--error);
+  box-shadow: 0 0 0 3px var(--error-ring);
+}
 .external-api-runtime-status.failed .vrcx-runtime-copy strong,
 .external-api-runtime-status.failed .vrcx-runtime-copy small,
 .external-api-runtime-status.failed .external-api-runtime-copy strong,
 .external-api-runtime-status.failed .external-api-runtime-copy small { color: var(--error); }
-.external-api-runtime-copy { display: grid; min-width: 0; gap: 2px; }
+.external-api-runtime-status.failed .vrcx-runtime-copy small,
+.external-api-runtime-status.failed .external-api-runtime-copy small {
+  font-size: var(--settings-text-caption);
+  line-height: var(--settings-leading-copy);
+}
+.external-api-runtime-copy { display: grid; min-width: 0; gap: 3px; }
+.external-api-runtime-copy strong {
+  font-size: var(--settings-text-label);
+  font-weight: var(--settings-weight-heading);
+  line-height: var(--settings-leading-label);
+}
 .external-api-runtime-status.checking .external-api-status-dot { animation: external-api-pulse 1.3s ease-in-out infinite; }
 .external-api-panel {
   display: grid;

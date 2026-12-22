@@ -233,25 +233,92 @@
 .alibaba-quota-help code { user-select: text; }
 
 .error-detail-disclosure {
-  margin-top: 4px;
-  font-size: 12px;
+  min-width: 0;
+  margin-top: 6px;
+  font-size: var(--settings-text-caption);
+  line-height: var(--settings-leading-label);
+  white-space: normal;
   overflow-wrap: anywhere;
+  interpolate-size: allow-keywords;
 }
-.error-detail-disclosure > summary {
+.error-detail-summary {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--error-border);
+  border-radius: 6px;
+  color: inherit;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  font-size: var(--settings-text-caption);
+  font-weight: var(--settings-weight-label);
+  line-height: var(--settings-leading-label);
+  list-style: none;
   cursor: pointer;
   user-select: none;
+  transition:
+    background-color var(--motion-duration-fast) ease-out,
+    border-color var(--motion-duration-fast) ease-out;
 }
-.error-detail-disclosure > code,
-.osc-connection .error-detail-disclosure > code {
+.error-detail-summary::-webkit-details-marker { display: none; }
+.error-detail-summary:hover {
+  border-color: color-mix(in srgb, currentColor 42%, var(--error-border));
+  background: var(--surface);
+}
+.error-detail-summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.error-detail-chevron {
+  flex: 0 0 auto;
+  opacity: 0.78;
+  transition: transform 180ms var(--motion-ease-enter);
+}
+.error-detail-disclosure[open] > .error-detail-summary > .error-detail-chevron {
+  transform: rotate(180deg);
+}
+.error-detail-disclosure::details-content {
+  display: flow-root;
+  block-size: 0;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+  opacity: 0;
+  transition:
+    block-size 200ms var(--motion-ease-enter),
+    opacity 150ms var(--motion-ease-enter),
+    content-visibility 200ms allow-discrete;
+}
+.error-detail-disclosure[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+}
+.error-detail-body {
+  margin-top: 6px;
+  padding: 8px 10px;
+  max-height: 160px;
+  overflow-y: auto;
+  border: 1px solid var(--error-border);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--surface) 82%, var(--error-soft));
+}
+.error-detail-body > code {
   display: block;
-  margin-top: 4px;
-  color: inherit;
+  color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.45;
+  font-size: var(--settings-text-caption);
+  line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
   user-select: text;
+}
+@media (prefers-reduced-motion: reduce) {
+  .error-detail-summary,
+  .error-detail-chevron,
+  .error-detail-disclosure::details-content {
+    transition: none;
+  }
 }
 
 .fatal-error-screen {

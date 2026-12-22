@@ -216,7 +216,7 @@ export function ExternalApiSettingsCard({ config, saveState, onChange }: {
         <div className={`external-api-runtime-status ${runtimeState}`} role="status" aria-live="polite">
           <span className="external-api-status-dot" aria-hidden="true" />
           <div className="external-api-runtime-copy">
-            <span>{runtimeMessage}</span>
+            {runtimeState === "failed" ? <strong>{runtimeMessage}</strong> : <span>{runtimeMessage}</span>}
             {runtimeErrorDetail && <small>{runtimeErrorDetail}</small>}
             <ErrorDetailDisclosure detail={rawRuntimeError} />
           </div>
