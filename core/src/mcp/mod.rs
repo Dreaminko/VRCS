@@ -4,12 +4,14 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
+use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
@@ -37,6 +39,11 @@ const MAX_SESSIONS: usize = 16;
 const SESSION_CHANNEL_CAPACITY: usize = 64;
 const SUBTITLE_NOTIFY_DEBOUNCE: Duration = Duration::from_millis(500);
 const SESSION_HEADER: &str = "mcp-session-id";
+/// How long in-flight requests may keep running once the server is stopping.
+const STOP_GRACE: Duration = Duration::from_secs(2);
+/// How long `McpServer::stop` waits for connections to close. Longer than `STOP_GRACE`, so only
+/// connections without a complete request can outlast it.
+const STOP_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub(crate) fn active_tool_count(config: &AppConfig) -> usize {
     tools::active_tool_count(config)
@@ -176,6 +183,7 @@ struct McpHttpState {
     sessions: Arc<SessionStore>,
     token: Option<String>,
     loopback_only: bool,
+    stop: watch::Receiver<bool>,
 }
 
 pub struct McpServer {
@@ -197,10 +205,16 @@ impl McpServer {
         let _ = self.stop.send(true);
         self.notifier_task.abort();
         let _ = self.notifier_task.await;
-        match self.task.await {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => tracing::warn!(%error, "MCP listener stopped with an error"),
-            Err(error) => tracing::warn!(%error, "MCP listener task exited unexpectedly"),
+        let mut task = self.task;
+        match tokio::time::timeout(STOP_TIMEOUT, &mut task).await {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(error))) => tracing::warn!(%error, "MCP listener stopped with an error"),
+            Ok(Err(error)) => tracing::warn!(%error, "MCP listener task exited unexpectedly"),
+            Err(_) => {
+                tracing::warn!("MCP connections were still open when the listener stopped");
+                task.abort();
+                let _ = task.await;
+            }
         }
     }
 }
@@ -281,6 +295,7 @@ pub async fn start(
         sessions: Arc::clone(&sessions),
         token: active_token,
         loopback_only: host.is_loopback(),
+        stop: stop_rx.clone(),
     };
     let router = Router::new()
         .route(
@@ -290,6 +305,10 @@ pub async fn start(
                 .delete(handle_delete)
                 .layer(DefaultBodyLimit::max(MAX_BODY_BYTES)),
         )
+        .layer(middleware::from_fn_with_state(
+            http_state.clone(),
+            end_requests_on_stop,
+        ))
         .with_state(http_state);
 
     let mut core_shutdown = shutdown.clone();
@@ -478,6 +497,34 @@ fn resource_updated_json(uri: &str) -> String {
     .to_string()
 }
 
+/// Keeps a stopped server from acting on requests: the caller of `McpServer::stop` may be revoking
+/// a token or permission, and may hold the locks that an in-flight tool call is waiting for.
+async fn end_requests_on_stop(
+    State(state): State<McpHttpState>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let mut stop = state.stop;
+    let stopping = || {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": "MCP server is stopping" })),
+        )
+            .into_response()
+    };
+    if *stop.borrow() {
+        return stopping();
+    }
+    let grace_elapsed = async move {
+        let _ = stop.wait_for(|stopped| *stopped).await;
+        tokio::time::sleep(STOP_GRACE).await;
+    };
+    tokio::select! {
+        response = next.run(request) => response,
+        () = grace_elapsed => stopping(),
+    }
+}
+
 fn verify_request_security(state: &McpHttpState, headers: &HeaderMap) -> Option<Response> {
     if headers.contains_key(header::ORIGIN) {
         return Some(
@@ -615,6 +662,11 @@ async fn handle_sse(State(state): State<McpHttpState>, headers: HeaderMap) -> Re
                 rx,
             )
         })
+    });
+    // Clients keep this stream open indefinitely, so graceful shutdown has to end it.
+    let mut stop = state.stop.clone();
+    let mapped = mapped.take_until(async move {
+        let _ = stop.wait_for(|stopped| *stopped).await;
     });
     Sse::new(mapped)
         .keep_alive(KeepAlive::default())
