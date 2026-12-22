@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
 import type { SelectionTarget } from "../shared/protocol/lookup";
-import {
-  isLookupAnchorVisible,
-  placeLookupPopover,
-} from "../shared/lib/popover-placement";
+import { placeAnchoredPopover } from "../shared/lib/popover-placement";
+import { useAnchoredPopover } from "../shared/hooks/use-anchored-popover";
 import { useDismissibleLayer } from "../shared/hooks/use-dismissible-layer";
 
 export function SelectionPopoverSurface({
@@ -30,73 +28,29 @@ export function SelectionPopoverSurface({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [anchor, setAnchor] = useState(target.anchor);
-  const viewportWidth = window.innerWidth;
-  const viewportHeight = window.innerHeight;
-  const panelWidth = Math.min(width, viewportWidth - 24);
-  const placement = placeLookupPopover({
+  const { anchor, viewport } = useAnchoredPopover({
+    enabled: !compact && !closing,
+    anchorSource: target.range,
+    initialAnchor: target.anchor,
+    popoverRef: ref,
+    viewportTop: 40,
+    onClose,
+  });
+  const placement = placeAnchoredPopover({
     anchor,
+    popoverWidth: width,
     popoverHeight: height,
-    viewportHeight,
+    viewportWidth: viewport.width,
+    viewportHeight: viewport.height,
     viewportTop: 40,
   });
-  const left = Math.min(
-    Math.max(12, anchor.centerX - panelWidth / 2),
-    viewportWidth - panelWidth - 12,
-  );
-  const arrowLeft = Math.min(
-    Math.max(22, anchor.centerX - left - 8),
-    panelWidth - 38,
-  );
   const style = compact ? undefined : {
-    left,
+    left: placement.left,
     top: placement.top,
-    width: panelWidth,
+    width: placement.width,
     height: placement.height,
-    "--arrow-left": `${arrowLeft}px`,
+    "--arrow-left": `${placement.arrowLeft}px`,
   };
-
-  useEffect(() => {
-    setAnchor(target.anchor);
-  }, [target]);
-
-  useEffect(() => {
-    if (compact || closing) return;
-    let frameId = 0;
-    const syncAnchor = () => {
-      const rect = target.range.getBoundingClientRect();
-      if (!isLookupAnchorVisible(rect, window.innerWidth, window.innerHeight, 40)) {
-        onClose();
-        return;
-      }
-      const nextTop = rect.top;
-      const nextBottom = rect.bottom;
-      const nextCenterX = rect.left + rect.width / 2;
-      setAnchor((current) => (
-        current.top === nextTop && current.bottom === nextBottom && current.centerX === nextCenterX
-          ? current
-          : { top: nextTop, bottom: nextBottom, centerX: nextCenterX }
-      ));
-    };
-    const scheduleSync = (event?: Event) => {
-      if (event?.type === "scroll" && event.target instanceof Node && ref.current?.contains(event.target)) {
-        return;
-      }
-      if (frameId) return;
-      frameId = window.requestAnimationFrame(() => {
-        frameId = 0;
-        syncAnchor();
-      });
-    };
-    syncAnchor();
-    window.addEventListener("scroll", scheduleSync, true);
-    window.addEventListener("resize", scheduleSync);
-    return () => {
-      if (frameId) window.cancelAnimationFrame(frameId);
-      window.removeEventListener("scroll", scheduleSync, true);
-      window.removeEventListener("resize", scheduleSync);
-    };
-  }, [closing, compact, onClose, target.range]);
 
   useDismissibleLayer(!compact && !closing, ref, onClose);
 
