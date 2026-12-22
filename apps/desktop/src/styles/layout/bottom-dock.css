@@ -1,12 +1,12 @@
 .bottom-dock {
   position: fixed;
   z-index: var(--z-dock);
-  bottom: 24px;
+  bottom: var(--bottom-dock-inset);
   left: 50%;
   display: flex;
   width: max-content;
   max-width: calc(100vw - 24px);
-  height: 60px;
+  height: var(--bottom-dock-height);
   align-items: center;
   gap: 4px;
   padding: 8px;
@@ -27,7 +27,7 @@
 .live-scroll-to-bottom {
   position: fixed;
   z-index: calc(var(--z-dock) - 1);
-  bottom: 96px;
+  bottom: var(--bottom-dock-clearance);
   left: 50%;
   display: grid;
   width: 40px;
