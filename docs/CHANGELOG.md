@@ -12,6 +12,7 @@
 
 #### Features & Improvements
 
+- **Qwen-Audio 3.1 ASR, Qwen 3.8 LiveTranslate & expanded Alibaba regions**: Added `qwen-audio-3.1-asr-flash-streaming` and `qwen-audio-3.1-asr-flash-message` ASR support (with duplex `continue-task` context updates, VAD/heartbeat/hotword parameters, and intermediate results), hardened `qwen3.8-livetranslate-flash-realtime` session setup (explicit PCM audio format, clamped VAD silence duration, and legacy model rejection), and expanded Alibaba Cloud regions with Germany (Frankfurt) for Model Studio and Singapore for Token Plan.
 - **Localized Settings error banners & collapsible technical details**: Routed desktop Settings panel errors (Local Llama, OCR, local ASR, External API, LAN Server, MCP, and VRCX-0 integration) through localized error mapping with redesigned collapsible technical details (`ErrorDetailDisclosure`) aligned with the VRCS design system.
 - **Inline OCR readiness diagnostics & setup links**: Added inline readiness checks in OCR settings that diagnose missing, downloading, or failed local PP-OCRv6 small models and unconfigured vision profiles/models, with download progress and direct links to setup.
 - **Responsive anchored popover positioning**: Unified resize-tracking popover placement across selection and subtitle analysis popovers via a shared `useAnchoredPopover` hook.
@@ -20,12 +21,14 @@
 
 - **MCP server stop hang with connected clients**: Stopped the MCP server without waiting indefinitely for connected clients to disconnect by closing active SSE streams on stop, bounding in-flight request cancellation, and holding the capture lock during MCP token updates so settings saves, capture toggles, and Core shutdown no longer block.
 - **Global Search filters, pagination retry & clipboard feedback**: Scoped Global Search subtitle filters properly, added inline retry when loading more subtitle results fails, and awaited clipboard copy operations with localized error feedback.
+- **Desktop overlay layering, glossary dialog scrolling & language picker guards**: Reordered shared z-index tokens and dismissed the mobile chatbox when opening the conversation drawer, switched the local glossary dialog body to a scrollable flex column for compact viewports, and added duplicate-language exclusions to `LanguagePicker` with index-safe translation route updates.
 - **Undo toast clearance & live subtitle scroll stability**: Offset the `UndoToast` viewport above the floating bottom dock to prevent overlap, and eliminated unintended scroll focus resets and virtual subtitle window bottom-anchor side effects.
 
 ---
 
 #### 新功能与体验优化
 
+- **Qwen-Audio 3.1 ASR、Qwen 3.8 同声传译加固与阿里云区域扩展**：新增 `qwen-audio-3.1-asr-flash-streaming` 与 `qwen-audio-3.1-asr-flash-message` 语音识别支持（支持 `continue-task` 上下文更新、VAD/心跳/热词参数与中间结果）；加固 `qwen3.8-livetranslate-flash-realtime` 会话配置（显式 PCM 音频格式、VAD 静音时长约束及旧版模型拦截）；为阿里云 Model Studio 新增德国（法兰克福）区域支持（含 Workspace ID 校验），并为阿里云 Token Plan 新增新加坡区域。
 - **设置面板错误本地化与可折叠技术详情**：将桌面端设置面板（本地 Llama、OCR、本地语音识别、外部 API、局域网服务、MCP 与 VRCX-0 集成）的错误提示统一接入本地化错误映射，并提供契合 VRCS 设计系统的可折叠技术详情（`ErrorDetailDisclosure`）。
 - **OCR 就绪状态内联诊断与快捷配置入口**：在 OCR 设置中新增内联就绪诊断，可识别本地 PP-OCRv6 小模型缺失、下载中或下载失败以及视觉模型/配置未完成等问题，并展示下载进度与快捷跳转入口。
 - **锚定浮层尺寸响应定位**：通过共享的 `useAnchoredPopover` Hook 统一划词与字幕解析浮层的窗口缩放追踪与定位逻辑。
@@ -34,12 +37,14 @@
 
 - **修复 MCP 客户端连接时停止服务卡死**：停止 MCP 服务时主动结束已打开的 SSE 流，对超时未完成的请求限时取消，并在替换 MCP 令牌期间持有采集锁，避免在客户端在线时修改 MCP 设置、启停采集或退出 Core 发生阻塞。
 - **全局搜索筛选、分页重试与剪贴板反馈**：修正全局搜索的字幕筛选作用域，为加载更多字幕失败提供内联重试，并等待剪贴板复制结果以展示本地化失败提示。
+- **桌面浮层层级、术语表弹窗滚动与语言选择器防护**：重新整理共享 z-index 层级并在窄屏打开会话抽屉时自动关闭移动端输入框，将本地术语表编辑弹窗改为可滚动弹性列布局以适配紧凑视口，并为 `LanguagePicker` 新增重复语言排除及按索引安全的翻译路由更新。
 - **撤销提示避让底部工具栏与实时字幕滚动稳定性**：将 `UndoToast` 显示位置上移以避让悬浮底部工具栏，并修复切换页面或未跟随底部时虚拟字幕窗口的意外滚动聚焦与吸底副作用。
 
 ---
 
 #### 新機能と改善
 
+- **Qwen-Audio 3.1 ASR・Qwen 3.8 LiveTranslate の強化と Alibaba リージョン拡張**: `qwen-audio-3.1-asr-flash-streaming` および `qwen-audio-3.1-asr-flash-message` に対応（`continue-task` によるコンテキスト更新、VAD・ハートビート・ホットワード設定、中間結果出力をサポート）し、`qwen3.8-livetranslate-flash-realtime` のセッション設定を堅牢化（PCM オーディオ形式の明示、VAD 無音時間のクランプ、旧モデルの拒否）しました。あわせて Alibaba Model Studio にドイツ（フランクフルト）リージョン、Alibaba Cloud Token Plan にシンガポールリージョンを追加しました。
 - **設定パネルのエラー多言語化と折りたたみ式技術詳細**: デスクトップ設定パネル（ローカル Llama、OCR、ローカル音声認識、外部 API、LAN サーバー、MCP、VRCX-0 連携）のエラー表示をローカライズされたエラーマッピングに統一し、VRCS デザインシステムに沿った折りたたみ式の技術詳細（`ErrorDetailDisclosure`）を追加しました。
 - **OCR 準備状況のインライン診断と設定リンク**: OCR 設定にインラインの準備状況診断を追加し、ローカル PP-OCRv6 small モデルの未取得・ダウンロード中・失敗や、ビジョンプロファイル／モデル未設定を検知して進捗表示や設定画面への直接リンクを提供するようにしました。
 - **アンカー付きポップオーバーのリサイズ追従改善**: 選択ポップオーバーおよび字幕解析ポップオーバーの配置・リサイズ追従ロジックを共通の `useAnchoredPopover` フックへ統合しました。
@@ -48,6 +53,7 @@
 
 - **クライアント接続中の MCP サーバー停止ハングを修正**: MCP サーバー停止時に開いている SSE ストリームを終了し、実行中リクエストのキャンセル時間を上限内に収め、MCP トークン更新時にキャプチャロックを保持するようにすることで、クライアント接続中に設定保存・キャプチャ切替・Core 終了がブロックされる問題を解消しました。
 - **グローバル検索のフィルター・ページネーション再試行・クリップボード処理**: グローバル検索の字幕フィルター適用範囲を修正し、字幕の追加読み込み失敗時のインライン再試行と、クリップボードコピー待機およびエラー時のローカライズ通知を追加しました。
+- **デスクトップの重なり順・用語集ダイアログのスクロール・言語ピッカー重複防止**: 共通 z-index トークンを再整理してモバイル幅で会話ドロワーを開く際にチャットボックスを自動で閉じるようにし、ローカル用語集ダイアログをスクロール可能なフレックス列レイアウトへ変更しました。また、`LanguagePicker` に重複言語の除外機能を追加し、翻訳ルートの更新・削除をインデックス安全化しました。
 - **Undo トーストのドック重なり解消とライブ字幕スクロールの安定化**: `UndoToast` の表示位置をフローティングボトムドックの上へオフセットして重なりを防ぎ、仮想字幕ウィンドウにおける意図しないスクロールフォーカスや最下部固定の副作用を修正しました。
 
 **Full Changelog / 完整变更 / 変更履歴** · [0.6.1...0.6.2](https://github.com/Dreaminko/VRCS/compare/0.6.1...0.6.2)
