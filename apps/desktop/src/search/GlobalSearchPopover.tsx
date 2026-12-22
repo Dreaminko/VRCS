@@ -349,6 +349,7 @@ export function GlobalSearchPopover({
       showHomeView ? "home" : "results",
       hasTabSearchInput ? "input" : "empty",
       search.subtitleFailed ? "sub-err" : "",
+      search.subtitleLoadMoreFailed ? "sub-more-err" : "",
       search.learningFailed ? "learn-err" : "",
       search.dictionaryFailed ? "dict-err" : "",
       search.subtitleHasMore ? "sub-more" : "",
@@ -370,6 +371,7 @@ export function GlobalSearchPopover({
     search.learningFailed,
     search.subtitleFailed,
     search.subtitleHasMore,
+    search.subtitleLoadMoreFailed,
     search.tab,
     showHomeView,
     visibleRecents,
@@ -541,6 +543,7 @@ export function GlobalSearchPopover({
                     showDictionary={showDictionary}
                     showSettings={showSettings}
                     subtitleFailed={search.subtitleFailed}
+                    subtitleLoadMoreFailed={search.subtitleLoadMoreFailed}
                     subtitlePending={search.subtitlePending}
                     subtitleLoading={search.subtitleLoading}
                     subtitleLoadingMore={search.subtitleLoadingMore}

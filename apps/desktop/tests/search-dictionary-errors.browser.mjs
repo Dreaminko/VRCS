@@ -491,3 +491,254 @@ test("DictionaryPopover shows inline error with Retry instead of noDefinitions a
     }
   `, "dictionary-popover");
 });
+
+test("GlobalSearch allows dictionary lookup with active subtitle filters, retries pagination inline, and awaits clipboard copy", {
+  timeout: 45000,
+  skip: !browser && "No installed Chrome or Edge executable was found.",
+}, async () => {
+  await runBrowserHarness(`
+    import React from 'react';
+    import { createRoot } from 'react-dom/client';
+    import { flushSync } from 'react-dom';
+    import i18next from 'i18next';
+    import { initReactI18next } from 'react-i18next';
+    import en from './src/i18n/locales/en-US.json';
+    import { GlobalSearchPopover } from './src/search/GlobalSearchPopover';
+    import { initializeMotionPreference } from './src/shared/app-motion';
+    import './src/styles.css';
+    import './src/styles/app-shell.css';
+
+    await i18next.use(initReactI18next).init({
+      lng: 'en-US',
+      resources: { 'en-US': { translation: en.translation } },
+    });
+    initializeMotionPreference();
+
+    const makeSubtitleHit = (index) => ({
+      subtitle: {
+        id: 1000 + index,
+        conversation_id: 'conv-1',
+        text: 'sakura line ' + index,
+        language: 'en',
+        source: 'speaker',
+        created_at: new Date(Date.UTC(2026, 11, 20, 8, 0, index)).toISOString(),
+        translations: [],
+      },
+      matched_field: 'original',
+      matched_text: 'sakura line ' + index,
+    });
+
+    const state = {
+      subtitleRequests: [],
+      dictionaryRequests: [],
+      failLoadMore: true,
+    };
+
+    window.fetch = (input) => {
+      const url = String(input);
+      if (url.includes('/api/subtitles/search/facets')) {
+        return Promise.resolve(new Response(JSON.stringify({ speakers: [], languages: ['en'] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }));
+      }
+      if (url.includes('/api/subtitles/search?')) {
+        const parsed = new URL(url, 'http://localhost');
+        const offset = Number(parsed.searchParams.get('offset') ?? '0');
+        const conversationId = parsed.searchParams.get('conversation_id') ?? '';
+        const q = parsed.searchParams.get('q') ?? '';
+        state.subtitleRequests.push({ q, offset, conversationId });
+        if (offset === 30) {
+          if (state.failLoadMore) {
+            return Promise.resolve(new Response(JSON.stringify({ code: 'subtitles.search_failed', detail: 'Transient error' }), {
+              status: 500,
+              headers: { 'Content-Type': 'application/json' },
+            }));
+          }
+          return Promise.resolve(new Response(JSON.stringify({
+            items: [makeSubtitleHit(31), makeSubtitleHit(32)],
+            has_more: false,
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        const items = Array.from({ length: 30 }, (_, i) => makeSubtitleHit(i + 1));
+        return Promise.resolve(new Response(JSON.stringify({
+          items,
+          has_more: true,
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+      if (url.includes('/api/dictionary?')) {
+        const parsed = new URL(url, 'http://localhost');
+        const q = parsed.searchParams.get('q') ?? '';
+        state.dictionaryRequests.push(q);
+        return Promise.resolve(new Response(JSON.stringify([{
+          term: 'sakura',
+          reading: 'さくら',
+          language: 'ja',
+          dictionary: 'JMdict',
+          definition: 'cherry blossom',
+        }]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+      return Promise.resolve(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    };
+
+    const setClipboard = (clipboardValue) => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        writable: true,
+        value: clipboardValue,
+      });
+    };
+
+    const noop = () => {};
+    const root = createRoot(document.getElementById('root'));
+    flushSync(() => {
+      root.render(
+        <div style={{ padding: '24px 32px' }}>
+          <GlobalSearchPopover
+            enabled={true}
+            coreReady={true}
+            page="live"
+            conversations={[{ id: 'conv-1', title: 'Daily Chat', startedAt: '2026-12-20T07:00:00.000Z', subtitleCount: 32 }]}
+            selectedConversationId="conv-1"
+            learningAvailable={true}
+            onSelectConversation={noop}
+            onSelectSubtitle={noop}
+            onSelectLearningItem={noop}
+            onSelectSettings={noop}
+            onQuickAction={noop}
+          />
+        </div>,
+      );
+    });
+
+    const check = (cond, msg) => { if (!cond) throw new Error(msg); };
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const wait = async (pred, label, maxTries = 150) => {
+      for (let i = 0; i < maxTries; i++) {
+        if (pred()) return;
+        await sleep(20);
+      }
+      throw new Error('Timed out: ' + label);
+    };
+    const capture = async (stage) => {
+      if (!${JSON.stringify(process.env.CAPTURE_SCREENSHOTS === "1")}) return;
+      window.__screenshotStage = stage;
+      await wait(() => window.__screenshotDone === stage, 'screenshot ' + stage);
+    };
+
+    const setInputValue = (input, value) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      flushSync(() => {
+        setter.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+
+    const findTab = (label) => [...document.querySelectorAll('[role="tab"]')].find((el) => el.textContent.includes(label));
+
+    try {
+      // 1. Open search from Live using Ctrl+F -> sets currentConversationOnly: true on Subtitles tab.
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+      await wait(() => Boolean(document.getElementById('global-search-popover')), 'popover opened via Ctrl+F');
+      await wait(() => document.querySelectorAll('.global-search-chip').length > 0, 'current conversation filter chip visible on Subtitles tab');
+      check(document.querySelector('.global-search-filters')?.classList.contains('has-content'), 'subtitle filter bar visible on Subtitles tab');
+
+      // 2. Switch to Dictionary tab and type 'sakura' -> filters hidden, dictionary lookup succeeds.
+      findTab('Dictionary').click();
+      await wait(() => !document.querySelector('.global-search-filters')?.classList.contains('has-content'), 'subtitle filters hidden on Dictionary tab');
+
+      const input = document.querySelector('.global-search-bar input');
+      setInputValue(input, 'sakura');
+      await wait(() => Boolean(document.querySelector('.global-search-dict-trigger')), 'dictionary entry rendered despite active subtitle filter');
+      check(state.dictionaryRequests.includes('sakura'), 'dictionary API called for sakura');
+      check(!document.querySelector('.global-search-empty'), 'no empty state shown on Dictionary tab');
+
+      // 3. Expand dictionary card and test clipboard rejection, missing clipboard, and awaited resolution.
+      document.querySelector('.global-search-dict-trigger').click();
+      await wait(() => document.querySelector('.global-search-dict-reveal')?.getAttribute('data-open') === 'true', 'dictionary card expanded');
+
+      const copyBtn = document.querySelector('.global-search-dict-actions button');
+      check(Boolean(copyBtn), 'Copy button present');
+
+      // 3a. Clipboard writeText rejects -> button stays Copy and inline error alert renders.
+      setClipboard({
+        writeText: () => Promise.reject(new Error('Permission denied')),
+      });
+      copyBtn.click();
+      await wait(() => Boolean(document.querySelector('.global-search-dict-alert')), 'copy rejection inline alert shown');
+      check(document.querySelector('.global-search-dict-alert').textContent.includes('Could not copy to clipboard.'), 'copy error message rendered');
+      check(!copyBtn.textContent.includes('Copied'), 'Copy button does not show Copied on rejection');
+
+      await capture('dict-copy-error');
+
+      // 3b. navigator.clipboard omitted -> button stays Copy and inline error alert renders.
+      setClipboard(undefined);
+      copyBtn.click();
+      await sleep(30);
+      check(Boolean(document.querySelector('.global-search-dict-alert')), 'copy alert shown when navigator.clipboard is undefined');
+      check(!copyBtn.textContent.includes('Copied'), 'Copy button does not show Copied when clipboard unavailable');
+
+      // 3c. Clipboard writeText resolves asynchronously -> waits before showing Copied and clears error.
+      let resolveCopy;
+      let copiedText = '';
+      setClipboard({
+        writeText: (text) => {
+          copiedText = text;
+          return new Promise((resolve) => { resolveCopy = resolve; });
+        },
+      });
+      copyBtn.click();
+      await wait(() => typeof resolveCopy === 'function', 'clipboard writeText invoked');
+      check(!copyBtn.textContent.includes('Copied'), 'Copy button waits for writeText promise before showing Copied');
+      check(!document.querySelector('.global-search-dict-alert'), 'copy error cleared when retrying copy');
+      resolveCopy();
+      await wait(() => copyBtn.textContent.includes('Copied'), 'Copy button shows Copied after writeText resolves');
+      check(copiedText === 'sakura: cherry blossom', 'copied expected term and definition');
+
+      // 4. Return to Subtitles tab -> active currentConversationOnly filter is preserved.
+      findTab('Subtitles').click();
+      await wait(() => document.querySelector('.global-search-filters')?.classList.contains('has-content'), 'subtitle filters visible again on Subtitles tab');
+      check(
+        [...document.querySelectorAll('.global-search-chip')].some((el) => el.textContent.includes('This conversation')),
+        'currentConversationOnly filter preserved after returning from Dictionary tab',
+      );
+      await wait(() => document.querySelectorAll('[data-result-id^="sub:"]').length === 30, '30 initial subtitle rows loaded');
+      check(
+        state.subtitleRequests.some((req) => req.q === 'sakura' && req.offset === 0 && req.conversationId === 'conv-1'),
+        'subtitle search used preserved conversationId filter',
+      );
+
+      // 5. Scroll to bottom, click Load more -> offset 30 fails -> inline pagination alert shown, 30 rows intact, no top alert.
+      const body = document.querySelector('.global-search-body');
+      const loadMoreBtn = document.querySelector('.global-search-load-more');
+      check(Boolean(loadMoreBtn), 'Load more button rendered');
+      body.scrollTop = body.scrollHeight;
+      loadMoreBtn.click();
+
+      await wait(() => Boolean(document.querySelector('.global-search-load-more-alert')), 'inline pagination alert rendered at bottom');
+      check(!document.querySelector('.global-search-alert'), 'top initial-search alert must not render for pagination failure');
+      check(document.querySelectorAll('[data-result-id^="sub:"]').length === 30, 'all 30 loaded rows remain rendered');
+      const loadMoreAlert = document.querySelector('.global-search-load-more-alert');
+      check(loadMoreAlert.textContent.includes("We couldn't load more subtitle results."), 'pagination error text rendered');
+      body.scrollTop = body.scrollHeight;
+      const bodyRect = body.getBoundingClientRect();
+      const alertRect = loadMoreAlert.getBoundingClientRect();
+      check(alertRect.top >= bodyRect.top && alertRect.bottom <= bodyRect.bottom + 2, 'pagination alert is visible in viewport at bottom of list');
+
+      await capture('pagination-error-inline');
+
+      // 6. Click Retry on inline pagination alert -> retries from offset 30 (not offset 0) and appends rows.
+      const requestsBeforeRetry = state.subtitleRequests.length;
+      state.failLoadMore = false;
+      loadMoreAlert.querySelector('.inline-alert-action').click();
+      await wait(() => document.querySelectorAll('[data-result-id^="sub:"]').length === 32, 'next page appended to existing 30 rows');
+      check(!document.querySelector('.global-search-load-more-alert'), 'pagination alert cleared after retry');
+      const retryReq = state.subtitleRequests[requestsBeforeRetry];
+      check(retryReq && retryReq.offset === 30, 'pagination retry requested offset 30 instead of offset 0');
+
+      document.getElementById('result').textContent = 'PASS';
+    } catch (err) {
+      document.getElementById('result').textContent = 'FAIL: ' + (err?.stack || err);
+    }
+  `, "global-search-filters-pagination-clipboard");
+});

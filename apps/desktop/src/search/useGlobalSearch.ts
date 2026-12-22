@@ -144,6 +144,7 @@ export function useGlobalSearch({
   const [subtitleLoading, setSubtitleLoading] = useState(false);
   const [subtitleLoadingMore, setSubtitleLoadingMore] = useState(false);
   const [subtitleFailed, setSubtitleFailed] = useState(false);
+  const [subtitleLoadMoreFailed, setSubtitleLoadMoreFailed] = useState(false);
 
   const [learningItems, setLearningItems] = useState<LearningItemSummary[]>([]);
   const [learningSettledKey, setLearningSettledKey] = useState<string | null>(null);
@@ -193,7 +194,7 @@ export function useGlobalSearch({
   const canDictionary = open && coreReady && learningAvailable
     && Boolean(trimmedQuery)
     && trimmedQuery.length <= MAX_DICTIONARY_QUERY_CHARS
-    && !hasSubtitleFilter;
+    && (effectiveTab === "dictionary" || !hasSubtitleFilter);
 
   const subtitleScopeKey = useMemo(() => (
     canSubtitles
@@ -231,6 +232,7 @@ export function useGlobalSearch({
     const domainVersion = ++domainVersionRef.current.subtitles;
     setSubtitleLoading(true);
     setSubtitleFailed(false);
+    setSubtitleLoadMoreFailed(false);
     const apiFilters = buildApiSubtitleFilters(filters, selectedConversationId);
     void subtitlesApi.search(trimmedQuery, { limit: SUBTITLE_PAGE_SIZE, filters: apiFilters, signal: controller.signal })
       .then((result) => {
@@ -472,8 +474,10 @@ export function useGlobalSearch({
       setSubtitleLoading(false);
       setSubtitleLoadingMore(false);
       setSubtitleFailed(false);
+      setSubtitleLoadMoreFailed(false);
     } else if (subtitleFetchKeyRef.current !== subtitleScopeKey) {
       subtitleFetchKeyRef.current = null;
+      setSubtitleLoadMoreFailed(false);
     }
 
     if (!canLearning) {
@@ -549,6 +553,7 @@ export function useGlobalSearch({
     domainControllersRef.current.subtitles = controller;
     const domainVersion = ++domainVersionRef.current.subtitles;
     setSubtitleLoadingMore(true);
+    setSubtitleLoadMoreFailed(false);
     try {
       const apiFilters = buildApiSubtitleFilters(filters, selectedConversationId);
       const result = await subtitlesApi.search(trimmedQuery, {
@@ -569,14 +574,14 @@ export function useGlobalSearch({
       setSubtitleHasMore(
         result.has_more && subtitleItems.length + result.items.length < MAX_SUBTITLE_ITEMS,
       );
-      setSubtitleFailed(false);
+      setSubtitleLoadMoreFailed(false);
     } catch {
       if (
         !controller.signal.aborted
         && version === requestVersionRef.current
         && domainVersion === domainVersionRef.current.subtitles
       ) {
-        setSubtitleFailed(true);
+        setSubtitleLoadMoreFailed(true);
       }
     } finally {
       if (
@@ -642,6 +647,7 @@ export function useGlobalSearch({
     subtitleLoading,
     subtitleLoadingMore,
     subtitleFailed,
+    subtitleLoadMoreFailed,
     loadMoreSubtitles,
     retryDomain,
     conversationResults,

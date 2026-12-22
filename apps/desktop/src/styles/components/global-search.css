@@ -663,6 +663,7 @@
 }
 .global-search-load-more:hover { background: var(--primary-soft); }
 .global-search-load-more:active { transform: scale(0.985); }
+.global-search-load-more-alert { margin-top: 6px; }
 
 .global-search-status,
 .global-search-empty {

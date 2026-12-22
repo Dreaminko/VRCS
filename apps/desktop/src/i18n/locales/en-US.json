@@ -3320,7 +3320,9 @@
       "retry": "Retry",
       "errors": {
         "learningFailed": "We couldn't load learning results. Try again.",
-        "dictionaryFailed": "We couldn't load dictionary results. Try again."
+        "dictionaryFailed": "We couldn't load dictionary results. Try again.",
+        "subtitleLoadMoreFailed": "We couldn't load more subtitle results. Try again.",
+        "copyFailed": "Could not copy to clipboard."
       },
       "sections": {
         "recentOpened": "Recently opened",
