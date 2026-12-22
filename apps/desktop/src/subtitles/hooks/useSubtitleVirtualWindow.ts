@@ -391,7 +391,7 @@ export function useSubtitleVirtualWindow({
       keys.length === 0
       || (prependDelta === 0 && frontEvictionDelta === 0 && !listsShareIdentity(previousKeys, keys))
     );
-  const shouldAnchorBottom = anchorBottom && keys.length > 0 && (!hasSyncedScrollRef.current || resetCache || listPopulated);
+  const shouldAnchorBottom = anchorBottom && !disabled && keys.length > 0 && (!hasSyncedScrollRef.current || resetCache || listPopulated);
 
   const heights = new Float64Array(items.length);
   const currentHeights = measuredHeightsRef.current;
@@ -560,18 +560,26 @@ export function useSubtitleVirtualWindow({
     const scrollRegion = scrollContainerRef.current;
     const list = listRef.current;
     if (scrollRegion && list) {
-      if (anchorBottom && keys.length > 0 && (shouldAnchorBottom || needsBottomPinRef.current)) {
+      if (!anchorBottom) {
+        needsBottomPinRef.current = false;
+      } else if (!disabled && keys.length > 0 && (shouldAnchorBottom || needsBottomPinRef.current)) {
         needsBottomPinRef.current = false;
         onStickToBottom?.();
       }
-      if (keys.length > 0) {
+      if (!disabled && keys.length > 0) {
         hasSyncedScrollRef.current = true;
       }
       listOffsetTopRef.current = measureListOffsetTop(scrollRegion, list, rowSelector);
       if (viewportHeightRef.current === 0 && scrollRegion.clientHeight > 0) {
         viewportHeightRef.current = scrollRegion.clientHeight;
       }
-      if (prependDelta === 0 && Math.abs(scrollRegion.scrollTop - scrollTopRef.current) > HEIGHT_CHANGE_EPSILON) {
+      if (
+        prependDelta === 0
+        && (
+          Math.abs(scrollRegion.scrollTop - scrollTopRef.current) > HEIGHT_CHANGE_EPSILON
+          || Math.abs(scrollRegion.scrollTop - effectiveScrollTop) > HEIGHT_CHANGE_EPSILON
+        )
+      ) {
         syncScroll(scrollRegion.scrollTop);
       }
     }

@@ -405,7 +405,9 @@ export function DesktopShell({
                 isLearningSelectionBusy: learning.actions.isSubtitleSelectionLearningBusy,
                 isLearningSelectionCaptured: learning.actions.isSubtitleSelectionLearningCaptured,
                 focusedSubtitleId: liveStage.displayedData.focusedSubtitleId,
-                onStickToBottom: liveScroll.autoScrollLiveViewToBottom,
+                onStickToBottom: liveScroll.followingLiveSubtitles
+                  ? liveScroll.autoScrollLiveViewToBottom
+                  : undefined,
               }}
             />
           )}
