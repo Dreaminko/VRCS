@@ -58,14 +58,16 @@ pub(crate) async fn translate_chatbox_text(
     state
         .content
         .translation_service
-        .translate_with_room_context(
-            &target,
-            &config.translation.prompt,
-            &config.asr.api_profiles,
+        .translate_request(crate::translation::TranslationRequest {
+            target_config: &target,
+            prompt: &config.translation.prompt,
+            profiles: &config.asr.api_profiles,
             text,
             source_language,
-            &context,
-            room_context.as_ref(),
-        )
+            context: &context,
+            room_context: room_context.as_ref(),
+            on_progress: None,
+            skip_same_language_check: false,
+        })
         .await
 }

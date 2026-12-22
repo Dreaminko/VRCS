@@ -726,36 +726,25 @@ async fn process_job(
         return;
     }
     let translation = async {
-        let first = service
-            .translate_with_progress_and_room_context(
-                &target,
-                &job.prompt,
-                &job.profiles,
-                &job.subtitle.text,
-                job.subtitle.language.as_deref(),
-                &context,
-                room_context.as_ref(),
-                Some(&progress),
-            )
-            .await;
+        let request = super::TranslationRequest {
+            target_config: &target,
+            prompt: &job.prompt,
+            profiles: &job.profiles,
+            text: &job.subtitle.text,
+            source_language: job.subtitle.language.as_deref(),
+            context: &context,
+            room_context: room_context.as_ref(),
+            on_progress: Some(&progress),
+            skip_same_language_check: false,
+        };
+        let first = service.translate_request(request).await;
         let result = match first {
             Err(error) if retry_delay(&error).is_some() => {
                 tokio::time::sleep(retry_delay(&error).unwrap()).await;
                 if !job.is_valid() {
                     return None;
                 }
-                service
-                    .translate_with_progress_and_room_context(
-                        &target,
-                        &job.prompt,
-                        &job.profiles,
-                        &job.subtitle.text,
-                        job.subtitle.language.as_deref(),
-                        &context,
-                        room_context.as_ref(),
-                        Some(&progress),
-                    )
-                    .await
+                service.translate_request(request).await
             }
             other => other,
         };
