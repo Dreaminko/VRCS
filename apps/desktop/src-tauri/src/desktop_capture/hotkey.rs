@@ -13,54 +13,7 @@ use windows_sys::Win32::{
     },
 };
 
-#[derive(Clone, Copy, Debug)]
-pub enum Action {
-    Ocr,
-    Vision(u64),
-    CompactLock,
-}
-
-impl Action {
-    fn error(self, code: &str) -> String {
-        let prefix = match self {
-            Self::Ocr => "desktop_ocr",
-            Self::Vision(_) => "desktop_vision",
-            Self::CompactLock => "compact_lock",
-        };
-        format!("{prefix}.{code}")
-    }
-
-    fn report(self, app: &AppHandle, error: Option<String>) {
-        match self {
-            Self::Ocr => app
-                .state::<crate::desktop_ocr::Manager>()
-                .shortcut_error(error),
-            Self::Vision(lifecycle) => app
-                .state::<crate::desktop_vision::Manager>()
-                .shortcut_error_for(lifecycle, error),
-            Self::CompactLock => {}
-        }
-    }
-
-    fn trigger(self, app: &AppHandle) {
-        match self {
-            Self::Ocr => {
-                if let Err(error) = app.state::<crate::desktop_ocr::Manager>().scan() {
-                    tracing::warn!(%error, "Desktop OCR shortcut trigger failed");
-                }
-            }
-            Self::Vision(lifecycle) => {
-                if let Err(error) = app
-                    .state::<crate::desktop_vision::Manager>()
-                    .capture_for(lifecycle)
-                {
-                    tracing::warn!(%error, "Desktop vision shortcut trigger failed");
-                }
-            }
-            Self::CompactLock => crate::compact_lock::toggle(app),
-        }
-    }
-}
+pub use super::Action;
 
 enum Command {
     Update(
@@ -88,7 +41,7 @@ impl Binding {
         })
     }
 
-    fn apply(&self, app: &AppHandle, action: Action, registered: &mut bool) -> Result<(), String> {
+    fn apply(&self, app: &AppHandle, action: &Action, registered: &mut bool) -> Result<(), String> {
         let Some(binding) = self.registration() else {
             return Err(action.error("shortcut_paused"));
         };
@@ -157,7 +110,7 @@ impl Hotkey {
                                 Command::Update(shortcut, preflight_error, acknowledged) => {
                                     binding.shortcut = shortcut;
                                     binding.preflight_error = preflight_error;
-                                    let result = binding.apply(&app, action, &mut registered);
+                                    let result = binding.apply(&app, &action, &mut registered);
                                     if let Some(acknowledged) = acknowledged {
                                         let _ = acknowledged.send(result);
                                     }
@@ -189,7 +142,7 @@ impl Hotkey {
                                     };
                                     if result.is_ok() && binding.paused != paused {
                                         binding.paused = paused;
-                                        let _ = binding.apply(&app, action, &mut registered);
+                                        let _ = binding.apply(&app, &action, &mut registered);
                                     }
                                     let _ = acknowledged.send(result);
                                 }
@@ -201,6 +154,7 @@ impl Hotkey {
                     {
                         let app = app.clone();
                         let dispatcher = app.clone();
+                        let action = action.clone();
                         let _ = dispatcher.run_on_main_thread(move || {
                             if !app.state::<super::ShortcutRecording>().is_active() {
                                 action.trigger(&app);

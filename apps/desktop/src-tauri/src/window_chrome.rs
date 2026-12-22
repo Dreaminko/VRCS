@@ -3,11 +3,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State, WindowEvent};
 
-use crate::tray::{NativeUiState, minimize_to_tray_enabled};
+use crate::tray::minimize_to_tray_enabled;
 use crate::{
     compact_lock, desktop_capture, desktop_ocr, desktop_vision, platform_capabilities, vr_overlay,
     webview_memory,
 };
+
+#[derive(Default)]
+pub(crate) struct CompactWindowState {
+    pub(crate) compact_topmost: AtomicBool,
+}
 
 #[cfg(windows)]
 fn apply_native_topmost(window: &tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
@@ -276,20 +281,22 @@ pub(crate) fn resize_compact_window(
 pub(crate) fn set_compact_window_topmost(
     window: tauri::WebviewWindow,
     enabled: bool,
-    native_ui: State<'_, NativeUiState>,
+    compact_window: State<'_, CompactWindowState>,
 ) -> Result<(), String> {
     if enabled && cfg!(target_os = "linux") && platform_capabilities::session_type() != "x11" {
         return Err("platform.window_stacking_unavailable".into());
     }
     apply_compact_topmost(&window, enabled, "mode_change")?;
-    native_ui.compact_topmost.store(enabled, Ordering::Release);
+    compact_window
+        .compact_topmost
+        .store(enabled, Ordering::Release);
     Ok(())
 }
 
 fn reassert_compact_topmost(window: &tauri::WebviewWindow, reason: &'static str) {
     if !window
         .app_handle()
-        .state::<NativeUiState>()
+        .state::<CompactWindowState>()
         .compact_topmost
         .load(Ordering::Acquire)
     {

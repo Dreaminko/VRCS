@@ -5,12 +5,14 @@
 
 use std::ffi::{c_int, c_uint, c_void};
 use std::ptr;
-use std::sync::OnceLock;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager as _};
+
+use super::portal_shortcuts::ShortcutAction;
 
 const XCB_KEY_PRESS: u8 = 2;
 const XCB_MAPPING_NOTIFY: u8 = 34;
@@ -254,15 +256,11 @@ impl KeyboardMap {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Action {
-    Ocr,
-    Vision,
-}
+type ActionTrigger = Arc<dyn Fn(&AppHandle, ShortcutAction) + Send + Sync>;
 
 #[derive(Clone, Copy)]
 struct Grab {
-    action: Action,
+    action: ShortcutAction,
     modifiers: u16,
     keycode: u8,
 }
@@ -284,9 +282,10 @@ struct X11Worker {
     min_keycode: u8,
     max_keycode: u8,
     keymap: KeyboardMap,
-    desired: Vec<(Action, super::shortcut::Shortcut, String)>,
+    desired: Vec<(ShortcutAction, super::shortcut::Shortcut, String)>,
     grabbed: Vec<Grab>,
     paused: bool,
+    on_trigger: ActionTrigger,
 }
 
 impl X11Worker {
@@ -330,8 +329,8 @@ impl X11Worker {
             let Some((modifiers, keysym)) = shortcut.x11_binding() else {
                 ungrab(&applied);
                 return Err(match action {
-                    Action::Ocr => "desktop_ocr.invalid_shortcut",
-                    Action::Vision => "desktop_vision.invalid_shortcut",
+                    ShortcutAction::Ocr => "desktop_ocr.invalid_shortcut",
+                    ShortcutAction::Vision => "desktop_vision.invalid_shortcut",
                 }
                 .into());
             };
@@ -400,28 +399,14 @@ impl X11Worker {
                     .find(|grab| grab.keycode == kp.detail && grab.modifiers == state)
                 {
                     let action = grab.action;
+                    let on_trigger = Arc::clone(&self.on_trigger);
                     let dispatch_app = app.clone();
                     let run_app = app.clone();
                     let _ = dispatch_app.run_on_main_thread(move || {
                         if run_app.state::<super::ShortcutRecording>().is_active() {
                             return;
                         }
-                        match action {
-                            Action::Ocr => {
-                                if let Err(error) =
-                                    run_app.state::<crate::desktop_ocr::Manager>().scan()
-                                {
-                                    tracing::warn!(%error, "Desktop OCR X11 shortcut trigger failed");
-                                }
-                            }
-                            Action::Vision => {
-                                if let Err(error) =
-                                    run_app.state::<crate::desktop_vision::Manager>().capture()
-                                {
-                                    tracing::warn!(%error, "Desktop vision X11 shortcut trigger failed");
-                                }
-                            }
-                        }
+                        on_trigger(&run_app, action);
                     });
                 }
             } else if event_type == XCB_MAPPING_NOTIFY {
@@ -473,10 +458,10 @@ impl X11Worker {
             return Err("desktop_vision.shortcut_conflict".into());
         }
         if let Some((shortcut, raw)) = ocr_parsed {
-            desired.push((Action::Ocr, shortcut, raw));
+            desired.push((ShortcutAction::Ocr, shortcut, raw));
         }
         if let Some((shortcut, raw)) = vision_parsed {
-            desired.push((Action::Vision, shortcut, raw));
+            desired.push((ShortcutAction::Vision, shortcut, raw));
         }
         self.desired = desired;
         unsafe { self.apply_grabs() }
@@ -505,7 +490,7 @@ pub struct X11Session {
 }
 
 impl X11Session {
-    pub fn start(app: AppHandle) -> Result<Self, String> {
+    pub fn start(app: AppHandle, on_trigger: ActionTrigger) -> Result<Self, String> {
         let api = XcbApi::load().ok_or_else(|| "capture.shortcuts_unavailable".to_string())?;
         let mut fds = [-1; 2];
         if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC) } != 0 {
@@ -517,7 +502,7 @@ impl X11Session {
         let worker = std::thread::Builder::new()
             .name("vrcs-x11-shortcuts".into())
             .spawn(move || unsafe {
-                run_worker(api, app, receiver, wake_read, ready_tx);
+                run_worker(api, app, on_trigger, receiver, wake_read, ready_tx);
                 libc::close(wake_read);
             })
             .map_err(|_| {
@@ -592,6 +577,7 @@ impl Drop for X11Session {
 unsafe fn run_worker(
     api: &'static XcbApi,
     app: AppHandle,
+    on_trigger: ActionTrigger,
     receiver: Receiver<Command>,
     wake_read: c_int,
     ready: SyncSender<Result<(), String>>,
@@ -650,6 +636,7 @@ unsafe fn run_worker(
         desired: Vec::new(),
         grabbed: Vec::new(),
         paused: app.state::<super::ShortcutRecording>().is_active(),
+        on_trigger,
     };
     let _ = ready.send(Ok(()));
 

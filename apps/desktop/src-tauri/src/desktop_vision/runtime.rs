@@ -154,7 +154,15 @@ impl Manager {
             let mut worker = self.hotkey.lock().unwrap();
             match crate::desktop_capture::hotkey::Hotkey::new(
                 self.app.clone(),
-                crate::desktop_capture::hotkey::Action::Vision(lifecycle),
+                crate::desktop_capture::hotkey::Action::new(
+                    "desktop_vision",
+                    move |app| {
+                        if let Err(error) = app.state::<Self>().capture_for(lifecycle) {
+                            tracing::warn!(%error, "Desktop vision shortcut trigger failed");
+                        }
+                    },
+                    move |app, error| app.state::<Self>().shortcut_error_for(lifecycle, error),
+                ),
             ) {
                 Ok(hotkey) => *worker = Some(hotkey),
                 Err(_) => {

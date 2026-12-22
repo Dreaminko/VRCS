@@ -10,13 +10,10 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri_plugin_store::StoreExt;
 
 use crate::native_menu;
-#[cfg(not(target_os = "macos"))]
-use crate::window_chrome::show_main_window;
 
 #[derive(Default)]
-pub(crate) struct NativeUiState {
+pub(crate) struct TrayState {
     pub(crate) tray_available: AtomicBool,
-    pub(crate) compact_topmost: AtomicBool,
 }
 
 #[cfg(target_os = "linux")]
@@ -45,7 +42,7 @@ async fn tray_host_registered() -> bool {
 
 pub(crate) fn minimize_to_tray_enabled(app: &tauri::AppHandle) -> bool {
     if !app
-        .state::<NativeUiState>()
+        .state::<TrayState>()
         .tray_available
         .load(Ordering::Acquire)
     {
@@ -58,10 +55,13 @@ pub(crate) fn minimize_to_tray_enabled(app: &tauri::AppHandle) -> bool {
         .unwrap_or(true)
 }
 
-pub(crate) fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+pub(crate) fn setup_tray(
+    app: &tauri::App,
+    on_show_main: impl Fn(&tauri::AppHandle) + Send + Sync + 'static,
+) -> tauri::Result<()> {
     let tray_menu = native_menu::build_tray_menu(app.handle())?;
     #[cfg(not(target_os = "linux"))]
-    let native_ui = app.state::<NativeUiState>();
+    let tray_state = app.state::<TrayState>();
     let mut tray = TrayIconBuilder::new()
         .tooltip("VRCS")
         .menu(&tray_menu)
@@ -70,6 +70,7 @@ pub(crate) fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         });
     #[cfg(target_os = "macos")]
     {
+        let _ = on_show_main;
         tray = tray
             .show_menu_on_left_click(true)
             .autosave_name("app.vrcs.desktop.tray")
@@ -79,14 +80,14 @@ pub(crate) fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     {
         tray = tray
             .show_menu_on_left_click(false)
-            .on_tray_icon_event(|tray, event| {
+            .on_tray_icon_event(move |tray, event| {
                 if let TrayIconEvent::Click {
                     button: MouseButton::Left,
                     button_state: MouseButtonState::Up,
                     ..
                 } = event
                 {
-                    show_main_window(tray.app_handle());
+                    on_show_main(tray.app_handle());
                 }
             });
         if let Some(icon) = app.default_window_icon() {
@@ -96,14 +97,14 @@ pub(crate) fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     match tray.build(app) {
         Ok(_) => {
             #[cfg(not(target_os = "linux"))]
-            native_ui.tray_available.store(true, Ordering::Release);
+            tray_state.tray_available.store(true, Ordering::Release);
             #[cfg(target_os = "linux")]
             {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     if tray_host_registered().await {
                         handle
-                            .state::<NativeUiState>()
+                            .state::<TrayState>()
                             .tray_available
                             .store(true, Ordering::Release);
                     } else {
