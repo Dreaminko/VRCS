@@ -17,6 +17,7 @@ export function LanguagePicker({
   value,
   placeholder,
   languageCodes,
+  excludedLanguageCodes,
   leadingOptions,
   allowCustom = false,
   disabled = false,
@@ -32,6 +33,7 @@ export function LanguagePicker({
   value: string;
   placeholder?: string;
   languageCodes: readonly string[];
+  excludedLanguageCodes?: readonly string[];
   leadingOptions?: readonly DropdownOption[];
   allowCustom?: boolean;
   disabled?: boolean;
@@ -53,6 +55,20 @@ export function LanguagePicker({
     ].filter(Boolean)));
     return [...leading, ...codes.map((code) => languageOption(code, locale))];
   }, [languageCodes, leadingOptions, locale, value]);
+  const blockedCustomCodes = useMemo(() => {
+    const blocked = new Set<string>();
+    const addCode = (raw: string) => {
+      const trimmed = raw.trim();
+      if (!trimmed) return;
+      blocked.add(trimmed);
+      const canonical = canonicalLanguageTag(trimmed);
+      if (canonical) blocked.add(canonical);
+    };
+    addCode(value);
+    for (const code of languageCodes) addCode(code);
+    for (const code of excludedLanguageCodes ?? []) addCode(code);
+    return blocked;
+  }, [excludedLanguageCodes, languageCodes, value]);
 
   const picker = (
     <DropdownField
@@ -71,7 +87,7 @@ export function LanguagePicker({
       emptyLabel={t("translation.languagePicker.empty")}
       createOption={allowCustom ? (query) => {
         const code = canonicalLanguageTag(query);
-        if (!code || languageCodes.includes(code)) return null;
+        if (!code || blockedCustomCodes.has(code)) return null;
         return {
           value: code,
           label: localizedLanguageName(code, locale),

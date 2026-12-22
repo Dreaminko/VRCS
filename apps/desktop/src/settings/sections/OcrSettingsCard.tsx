@@ -16,6 +16,7 @@ import {
   ocrModelDownloadProgressPercent,
 } from "../vr-overlay-settings";
 import { TranslationRouteList } from "../translation/TranslationRouteList";
+import { updateTargetLanguageAtIndex } from "../translation/language-settings";
 import type { DesktopOcrStatus } from "../../ocr/status";
 import { ShortcutField } from "../../shared/ui/ShortcutField";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
@@ -247,8 +248,12 @@ export function OcrSettingsCard({ vrAvailable, config, profiles, defaultModel = 
                     <LanguagePicker compact label={t("settings.translation.targetLanguageSettings")}
                       value={target.target_language}
                       languageCodes={TRANSLATION_LANGUAGE_CODES.filter((code) => code === target.target_language || !config.targets.some((item) => item.target_language === code))}
+                      excludedLanguageCodes={config.targets.filter((_, i) => i !== index).map((item) => item.target_language)}
                       allowCustom={true} disabled={disabled}
-                      onChange={(target_language) => onChange({ targets: config.targets.map((item, i) => i === index ? { ...item, target_language } : item) })} />
+                      onChange={(target_language) => {
+                        const nextTargets = updateTargetLanguageAtIndex(config.targets, index, target_language);
+                        if (nextTargets !== config.targets) onChange({ targets: nextTargets });
+                      }} />
                     <div className="translation-route-actions">
                       <button type="button" aria-label={t("common.delete")} data-tooltip={t("common.delete")}
                         disabled={disabled}
