@@ -2,11 +2,15 @@
   position: fixed;
   z-index: calc(var(--z-modal-menu) + 10);
   right: 16px;
-  bottom: 24px;
+  bottom: var(--bottom-dock-inset);
   left: 16px;
   display: flex;
   justify-content: center;
   pointer-events: none;
+}
+
+body:has(.app-shell:not([hidden]) .bottom-dock):not(:has(.api-profile-dialog-backdrop, .warning-dialog-backdrop)) > .undo-toast-viewport {
+  bottom: var(--bottom-dock-clearance);
 }
 
 .undo-toast {

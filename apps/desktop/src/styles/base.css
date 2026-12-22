@@ -76,6 +76,10 @@
   --radius-md: 12px;
   --radius-lg: 20px;
   --radius-pill: 999px;
+  --bottom-dock-inset: 24px;
+  --bottom-dock-height: 60px;
+  --bottom-dock-gap: 12px;
+  --bottom-dock-clearance: calc(var(--bottom-dock-inset) + var(--bottom-dock-height) + var(--bottom-dock-gap));
   --settings-control-height: 40px;
   --settings-control-compact-height: 36px;
   --settings-card-padding: 16px;
