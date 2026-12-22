@@ -20,11 +20,17 @@ pub mod shortcut;
 pub mod x11_shortcuts;
 
 #[cfg(any(windows, target_os = "macos"))]
+type TriggerHook = std::sync::Arc<dyn Fn(&tauri::AppHandle) + Send + Sync>;
+
+#[cfg(any(windows, target_os = "macos"))]
+type ErrorHook = std::sync::Arc<dyn Fn(&tauri::AppHandle, Option<String>) + Send + Sync>;
+
+#[cfg(any(windows, target_os = "macos"))]
 #[derive(Clone)]
 pub struct Action {
     error_prefix: &'static str,
-    on_trigger: std::sync::Arc<dyn Fn(&tauri::AppHandle) + Send + Sync>,
-    on_error: std::sync::Arc<dyn Fn(&tauri::AppHandle, Option<String>) + Send + Sync>,
+    on_trigger: TriggerHook,
+    on_error: ErrorHook,
 }
 
 #[cfg(any(windows, target_os = "macos"))]
