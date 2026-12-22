@@ -149,7 +149,7 @@ fn feature_switches_cancel_dictionary_replacement_without_losing_existing_entrie
     let archive = dictionary_archive(INSERT_BATCH_SIZE + 1);
     let original = import_yomitan(&db, &archive);
     let cancelled = std::cell::Cell::new(false);
-    let result = Database::import_yomitan_with_progress(
+    let result = crate::yomitan::import_yomitan_with_progress(
         &db,
         &archive,
         |progress| {
@@ -180,7 +180,7 @@ fn subtitles_can_be_saved_while_a_dictionary_imports() {
     let (_path, database) = open_temp_db("import-concurrency");
     let db = std::sync::Mutex::new(database);
     let archive = dictionary_archive(INSERT_BATCH_SIZE * 3);
-    Database::import_yomitan_with_progress(
+    crate::yomitan::import_yomitan_with_progress(
         &db,
         &archive,
         |progress| {
@@ -207,7 +207,7 @@ fn dictionary_import_flushes_full_and_partial_batches() {
     let archive = dictionary_archive(INSERT_BATCH_SIZE + 1);
 
     let mut progress = Vec::new();
-    let imported = Database::import_yomitan_with_progress(
+    let imported = crate::yomitan::import_yomitan_with_progress(
         &db,
         &archive,
         |value| progress.push(value),

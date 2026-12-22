@@ -4,7 +4,7 @@
 pub(crate) mod packet;
 
 #[cfg(target_os = "linux")]
-pub(crate) mod procfs;
+pub(crate) use crate::procfs;
 
 #[cfg(target_os = "linux")]
 mod capture;
@@ -29,7 +29,7 @@ mod wire {
     use std::io::{self, Read, Write};
     use zeroize::{Zeroize, Zeroizing};
 
-    pub(crate) const VERSION: u16 = 1;
+    pub(crate) const VERSION: u16 = crate::platform_capabilities::NETWORK_HELPER_PROTOCOL_VERSION;
     const MAX_FRAME: usize = 1024 * 1024;
 
     #[derive(Clone, Debug, PartialEq, Eq)]

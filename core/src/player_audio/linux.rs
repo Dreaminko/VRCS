@@ -1,7 +1,7 @@
 //! Linux network capture through a session-scoped pkexec helper. Core never
 //! receives raw packet sockets, game memory, or unauthenticated key candidates.
 use std::fs;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -16,95 +16,10 @@ use super::helper::{
 
 use super::SharedStatus;
 use super::connection::{Connection, Datagram};
+use crate::platform_capabilities::{clean_helper_command, helper_path, probe_helper};
 use crate::vrchat_process::ProcessIdentity;
 
-const HELPER_PATHS: [&str; 2] = ["/usr/bin/vrcs-desktop", "/usr/local/bin/vrcs-desktop"];
-const AVAILABILITY_CACHE_TTL: Duration = Duration::from_secs(5);
-
 static PKEXEC_ACTIVE: AtomicBool = AtomicBool::new(false);
-static AVAILABILITY_CACHE: Mutex<Option<(Instant, PathBuf, bool)>> = Mutex::new(None);
-
-fn clean_helper_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
-    let mut command = Command::new(program);
-    command
-        .env_remove("LD_LIBRARY_PATH")
-        .env_remove("LD_PRELOAD")
-        .env_remove("APPIMAGE");
-    command
-}
-
-fn parse_helper_version(stdout: &str) -> Result<(), String> {
-    let expected_protocol = format!("(protocol {VERSION})");
-    if stdout.contains(&expected_protocol) {
-        Ok(())
-    } else {
-        Err("The installed network helper is incompatible with this VRCS build".into())
-    }
-}
-
-fn current_executable() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| fs::canonicalize(exe).ok())
-}
-
-fn probe_helper(path: &Path) -> Result<(), String> {
-    if current_executable().is_some_and(|exe| exe == path) {
-        return Ok(());
-    }
-    let version = clean_helper_command(path)
-        .args(["--network-helper", "--version"])
-        .output()
-        .map_err(|error| format!("Cannot run the network helper: {error}"))?;
-    if !version.status.success() {
-        return Err("The installed network helper is incompatible with this VRCS build".into());
-    }
-    parse_helper_version(&String::from_utf8_lossy(&version.stdout))
-}
-
-pub(crate) fn network_available() -> bool {
-    if !Path::new("/usr/bin/pkexec").is_file() {
-        return false;
-    }
-    let Some(helper) = helper_path() else {
-        return false;
-    };
-    if let Ok(guard) = AVAILABILITY_CACHE.lock()
-        && let Some((checked_at, cached_path, available)) = &*guard
-        && checked_at.elapsed() < AVAILABILITY_CACHE_TTL
-        && cached_path == &helper
-    {
-        return *available;
-    }
-    let available = probe_helper(&helper).is_ok();
-    if let Ok(mut guard) = AVAILABILITY_CACHE.lock() {
-        *guard = Some((Instant::now(), helper, available));
-    }
-    available
-}
-
-fn helper_path() -> Option<PathBuf> {
-    current_executable()
-        .into_iter()
-        .chain(HELPER_PATHS.iter().map(PathBuf::from))
-        .find(|path| trusted_helper(path))
-}
-
-fn trusted_helper(path: &Path) -> bool {
-    let Ok(metadata) = fs::metadata(path) else {
-        return false;
-    };
-    let Some(parent) = path.parent().and_then(|parent| fs::metadata(parent).ok()) else {
-        return false;
-    };
-    metadata.is_file()
-        && metadata.uid() == 0
-        && metadata.mode() & 0o111 != 0
-        && metadata.mode() & 0o022 == 0
-        && parent.is_dir()
-        && parent.uid() == 0
-        && parent.mode() & 0o022 == 0
-}
 
 struct Waiter {
     request: u64,
@@ -751,9 +666,16 @@ mod tests {
     #[test]
     fn parses_helper_version_for_matching_and_mismatched_protocols() {
         assert_eq!(
-            parse_helper_version(&format!("vrcs-network-helper 0.1.0 (protocol {VERSION})\n")),
+            crate::platform_capabilities::parse_helper_version(&format!(
+                "vrcs-network-helper 0.1.0 (protocol {VERSION})\n"
+            )),
             Ok(())
         );
-        assert!(parse_helper_version("vrcs-network-helper 0.1.0 (protocol 9999)\n").is_err());
+        assert!(
+            crate::platform_capabilities::parse_helper_version(
+                "vrcs-network-helper 0.1.0 (protocol 9999)\n"
+            )
+            .is_err()
+        );
     }
 }

@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
-use crate::config::{ApiAuthMode, ApiProfile};
-use crate::llm::model_catalog::{ModelDetails, modalities, positive_limit};
+use super::super::model_catalog::{ModelDetails, modalities, positive_limit};
+use crate::providers::{ApiAuthMode, ApiProfile};
 
 use super::super::spec::{
     EndpointSpec, LLM_PURPOSES, LlmHooks, TRANSLATION_CAPABILITY, connection,

@@ -1,6 +1,6 @@
 //! Read-only discovery of the running VRChat process.
 #[cfg(target_os = "linux")]
-use crate::player_audio::helper::procfs;
+use crate::procfs;
 #[cfg(target_os = "linux")]
 use std::fs;
 #[cfg(target_os = "macos")]

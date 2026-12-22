@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use super::{ConversationCatalog, canonical_conversation_icon, catalog, new_public_id};
 use crate::db::Database;
 use crate::error::{AppError, AppResult};
-use crate::room_context::sanitize_display_name;
+use crate::models::sanitize_display_name;
 
 #[derive(Debug, Clone)]
 pub(crate) struct TitleJob {

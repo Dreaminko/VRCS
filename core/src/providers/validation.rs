@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::config::{ApiAuthMode, ApiProfile};
+use crate::providers::{ApiAuthMode, ApiProfile};
 
 use super::{BaseUrlPolicy, ProviderCategory, definition, provider_capability_ids};
 

@@ -1,12 +1,55 @@
 //! Bounded admission at shared model slots and connection-rate limits.
 //! Priority changes affect waiting work only; permits never preempt running work.
 
+use std::collections::HashSet;
 use std::future::Future;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant as StdInstant};
 
 use tokio::sync::Notify;
 use tokio::time::Instant;
+
+#[derive(Default)]
+struct ViewPriorityState {
+    enabled: bool,
+    visible: HashSet<String>,
+    valid_until: Option<StdInstant>,
+}
+
+impl ViewPriorityState {
+    fn is_visible_at(&self, id: &str, now: StdInstant) -> bool {
+        self.enabled
+            && self.valid_until.is_some_and(|until| now < until)
+            && self.visible.contains(id)
+    }
+}
+
+fn view_priority_state() -> &'static Mutex<ViewPriorityState> {
+    static STATE: LazyLock<Mutex<ViewPriorityState>> = LazyLock::new(Default::default);
+    &STATE
+}
+
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
+pub(crate) fn publish_view_priority(
+    enabled: bool,
+    visible: HashSet<String>,
+    valid_until: Option<StdInstant>,
+) {
+    *view_priority_state().lock().expect("view priority") = ViewPriorityState {
+        enabled,
+        visible,
+        valid_until,
+    };
+}
+
+pub(crate) fn clear_view_priority() {
+    *view_priority_state().lock().expect("view priority") = ViewPriorityState::default();
+}
+
+pub(crate) fn is_view_priority(id: &str) -> bool {
+    let state = view_priority_state().lock().expect("view priority");
+    state.is_visible_at(id, StdInstant::now())
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct Context {
@@ -29,9 +72,7 @@ impl Context {
     }
 
     pub(crate) fn is_priority(&self) -> bool {
-        self.player
-            .as_deref()
-            .is_some_and(crate::player_audio::is_view_priority)
+        self.player.as_deref().is_some_and(is_view_priority)
     }
 
     pub(crate) async fn scope<F: Future>(&self, future: F) -> F::Output {
@@ -399,6 +440,21 @@ pub(crate) fn enter_background_thread() -> BackgroundThreadGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn view_priority_snapshot_expires_without_worker_refresh() {
+        let now = StdInstant::now();
+        let until = now + Duration::from_secs(1);
+        let mut state = ViewPriorityState {
+            enabled: true,
+            visible: HashSet::from(["speaker".into()]),
+            valid_until: Some(until),
+        };
+        assert!(state.is_visible_at("speaker", now));
+        assert!(!state.is_visible_at("speaker", until));
+        state.valid_until = None;
+        assert!(!state.is_visible_at("speaker", now));
+    }
 
     #[tokio::test]
     async fn cancelled_waiters_release_the_queue_and_permits_wake_after_capacity_returns() {

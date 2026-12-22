@@ -30,6 +30,8 @@ mod osc;
 mod pipeline;
 pub mod platform_capabilities;
 mod player_audio;
+#[cfg(target_os = "linux")]
+mod procfs;
 mod providers;
 mod room_context;
 mod runtime;

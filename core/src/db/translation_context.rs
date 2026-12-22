@@ -3,7 +3,7 @@ use rusqlite::params;
 use super::Database;
 use crate::config::TranslationPromptConfig;
 use crate::error::AppResult;
-use crate::translation::TranslationContextEntry;
+use crate::models::TranslationContextEntry;
 
 impl Database {
     pub fn recent_translation_context(

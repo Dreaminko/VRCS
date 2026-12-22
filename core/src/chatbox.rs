@@ -129,48 +129,7 @@ pub struct ChatboxValidationError {
     pub detail: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct ChatboxMessage {
-    pub id: i64,
-    pub source: String,
-    pub original: String,
-    pub translation: Option<String>,
-    pub source_language: Option<String>,
-    pub target_language: Option<String>,
-    pub send_mode: String,
-    pub message_format: String,
-    pub custom_format: Option<String>,
-    pub rendered_text: String,
-    pub char_count: usize,
-    pub truncated: bool,
-    pub status: String,
-    pub error_code: Option<String>,
-    pub error_detail: Option<String>,
-    pub resent_from_id: Option<i64>,
-    pub created_at: String,
-    pub sent_at: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct NewChatboxMessage {
-    pub source: String,
-    pub original: String,
-    pub translation: Option<String>,
-    pub source_language: Option<String>,
-    pub target_language: Option<String>,
-    pub send_mode: String,
-    pub message_format: String,
-    pub custom_format: Option<String>,
-    pub rendered_text: String,
-    pub char_count: usize,
-    pub truncated: bool,
-    pub status: String,
-    pub error_code: Option<String>,
-    pub error_detail: Option<String>,
-    pub resent_from_id: Option<i64>,
-    pub created_at: String,
-    pub sent_at: Option<String>,
-}
+pub use crate::models::{ChatboxMessage, NewChatboxMessage};
 
 pub fn preview_chatbox(
     input: &ChatboxComposeInput,

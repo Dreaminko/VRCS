@@ -171,7 +171,7 @@ impl ModelDetails {
     }
 
     pub fn from_native(entry: &Value, provider: &str) -> Self {
-        let hooks = crate::providers::llm_hooks(provider);
+        let hooks = super::llm_hooks(provider);
         let mut details = hooks
             .parse_native_model_details
             .map_or_else(Self::default, |parse| parse(entry));
@@ -194,7 +194,7 @@ impl ModelDetails {
 
     /// Apply public metadata only to protocols implemented by VRCS.
     pub fn apply_request(&self, body: &mut Value, provider: &str, enabled: bool) {
-        let hooks = crate::providers::llm_hooks(provider);
+        let hooks = super::llm_hooks(provider);
         if (!self.stale
             || self
                 .field_sources

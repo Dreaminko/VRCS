@@ -6,9 +6,8 @@ use serde_json::{Value, json};
 use super::cards::{LearningCardDraft, LearningCardType, select_dictionary_entry};
 use super::models::{
     AnalysisTaskType, FillBlankGenerateRequest, FillBlankPrepareRequest, FillBlankPrepareResponse,
-    LearningItem, MAX_FILL_BLANK_CHOICES, MAX_FILL_BLANK_GRAMMAR_PARTS, MAX_FILL_BLANK_SPANS,
-    MAX_FILL_BLANK_TOKENS, MAX_ITEM_TEXT_CHARS, MAX_LLM_RESPONSE_CHARS, MAX_SHORT_TEXT_CHARS,
-    MIN_FILL_BLANK_CHOICES, non_empty, validate_array_len, validate_optional_text, validate_text,
+    LearningItem, MAX_FILL_BLANK_SPANS, MAX_FILL_BLANK_TOKENS, MAX_LLM_RESPONSE_CHARS,
+    MAX_SHORT_TEXT_CHARS, non_empty, validate_text,
 };
 use super::prompts::{
     FILL_BLANK_PREPARE_JSON_SHAPE, FILL_BLANK_PROMPT_VERSION, language_output_instruction,
@@ -16,13 +15,10 @@ use super::prompts::{
 };
 use super::service::{LearningError, learning_error};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct FillBlankSpan {
-    pub start: usize,
-    pub end: usize,
-    pub text: String,
-}
+pub use crate::models::learning::{
+    FillBlankCardData, FillBlankGrammarEntry, FillBlankGrammarPart, FillBlankSpan,
+    FillBlankVocabEntry, apply_blank_spans,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FillBlankToken {
@@ -38,157 +34,6 @@ pub struct FillBlankToken {
 pub struct FillBlankAlignment {
     pub learning_ids: Vec<usize>,
     pub native_ids: Vec<usize>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct FillBlankVocabEntry {
-    pub text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reading: Option<String>,
-    pub meaning: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct FillBlankGrammarPart {
-    pub segment: String,
-    pub explanation: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct FillBlankGrammarEntry {
-    pub target: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub base_form: Option<String>,
-    #[serde(default)]
-    pub parts: Vec<FillBlankGrammarPart>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub summary: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct FillBlankCardData {
-    pub learning_sentence: String,
-    #[serde(default)]
-    pub native_sentence: String,
-    #[serde(default)]
-    pub blanks: Vec<FillBlankSpan>,
-    #[serde(default)]
-    pub include_native_on_front: bool,
-    #[serde(default)]
-    pub choices: Vec<Vec<String>>,
-    #[serde(default)]
-    pub correct_choice_index: usize,
-    #[serde(default)]
-    pub vocabulary_breakdown: Vec<FillBlankVocabEntry>,
-    #[serde(default)]
-    pub grammar_notes: Vec<FillBlankGrammarEntry>,
-}
-
-impl FillBlankCardData {
-    pub fn validate(&self) -> Result<(), String> {
-        validate_text(
-            "fill_blank.learning_sentence",
-            &self.learning_sentence,
-            1,
-            MAX_ITEM_TEXT_CHARS,
-        )?;
-        validate_text(
-            "fill_blank.native_sentence",
-            &self.native_sentence,
-            0,
-            MAX_ITEM_TEXT_CHARS,
-        )?;
-        apply_blank_spans(&self.learning_sentence, &self.blanks)?;
-        if !self.choices.is_empty() {
-            if !(MIN_FILL_BLANK_CHOICES..=MAX_FILL_BLANK_CHOICES).contains(&self.choices.len()) {
-                return Err(format!(
-                    "fill_blank.choices must contain between {MIN_FILL_BLANK_CHOICES} and {MAX_FILL_BLANK_CHOICES} options"
-                ));
-            }
-            if self.correct_choice_index >= self.choices.len() {
-                return Err("fill_blank.correct_choice_index is out of bounds".into());
-            }
-            for choice in &self.choices {
-                if choice.len() != self.blanks.len() {
-                    return Err("Each fill_blank choice must match the number of blanks".into());
-                }
-                for item in choice {
-                    validate_text("fill_blank.choice_item", item, 1, MAX_SHORT_TEXT_CHARS)?;
-                }
-            }
-        }
-        validate_array_len(
-            "fill_blank.vocabulary_breakdown",
-            self.vocabulary_breakdown.len(),
-            MAX_FILL_BLANK_SPANS,
-        )?;
-        for entry in &self.vocabulary_breakdown {
-            validate_text(
-                "fill_blank.vocab.text",
-                &entry.text,
-                1,
-                MAX_SHORT_TEXT_CHARS,
-            )?;
-            validate_optional_text(
-                "fill_blank.vocab.reading",
-                entry.reading.as_deref(),
-                MAX_SHORT_TEXT_CHARS,
-            )?;
-            validate_text(
-                "fill_blank.vocab.meaning",
-                &entry.meaning,
-                1,
-                MAX_ITEM_TEXT_CHARS,
-            )?;
-        }
-        validate_array_len(
-            "fill_blank.grammar_notes",
-            self.grammar_notes.len(),
-            MAX_FILL_BLANK_SPANS,
-        )?;
-        for entry in &self.grammar_notes {
-            validate_text(
-                "fill_blank.grammar.target",
-                &entry.target,
-                1,
-                MAX_SHORT_TEXT_CHARS,
-            )?;
-            validate_optional_text(
-                "fill_blank.grammar.base_form",
-                entry.base_form.as_deref(),
-                MAX_SHORT_TEXT_CHARS,
-            )?;
-            validate_array_len(
-                "fill_blank.grammar.parts",
-                entry.parts.len(),
-                MAX_FILL_BLANK_GRAMMAR_PARTS,
-            )?;
-            for part in &entry.parts {
-                validate_text(
-                    "fill_blank.grammar.part.segment",
-                    &part.segment,
-                    1,
-                    MAX_SHORT_TEXT_CHARS,
-                )?;
-                validate_text(
-                    "fill_blank.grammar.part.explanation",
-                    &part.explanation,
-                    1,
-                    MAX_ITEM_TEXT_CHARS,
-                )?;
-            }
-            validate_optional_text(
-                "fill_blank.grammar.summary",
-                entry.summary.as_deref(),
-                MAX_ITEM_TEXT_CHARS,
-            )?;
-        }
-        Ok(())
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -247,46 +92,6 @@ impl FillBlankSectionLabels {
         )?;
         Ok(())
     }
-}
-
-pub fn apply_blank_spans(
-    sentence: &str,
-    spans: &[FillBlankSpan],
-) -> Result<(String, Vec<FillBlankSpan>), String> {
-    if spans.is_empty() {
-        return Err("Select at least one word to blank".into());
-    }
-    if spans.len() > MAX_FILL_BLANK_SPANS {
-        return Err(format!(
-            "Cannot select more than {MAX_FILL_BLANK_SPANS} blanks"
-        ));
-    }
-    let chars: Vec<char> = sentence.chars().collect();
-    let mut sorted = spans.to_vec();
-    sorted.sort_by_key(|span| (span.start, span.end));
-    let mut blanked = String::with_capacity(sentence.len() + sorted.len() * 4);
-    let mut cursor = 0usize;
-    for span in &sorted {
-        if span.start >= span.end || span.end > chars.len() {
-            return Err("Blank span is out of bounds".into());
-        }
-        if span.start < cursor {
-            return Err("Blank spans cannot overlap".into());
-        }
-        let actual: String = chars[span.start..span.end].iter().collect();
-        if actual != span.text {
-            return Err("Blank span text does not match the sentence".into());
-        }
-        for &ch in &chars[cursor..span.start] {
-            blanked.push(ch);
-        }
-        blanked.push_str("____");
-        cursor = span.end;
-    }
-    for &ch in &chars[cursor..] {
-        blanked.push(ch);
-    }
-    Ok((blanked, sorted))
 }
 
 fn extract_alignment_group_tag(value: Value) -> Option<String> {

@@ -13,7 +13,12 @@ use serde::de::{
 use serde_json::Value;
 use zip::ZipArchive;
 
+use std::sync::Mutex;
+
+use crate::db::{Database, DictionaryArchiveImporter};
+pub use crate::db::{DictionaryMetadata, DictionaryRecord};
 use crate::error::{AppError, AppResult};
+use crate::models::DictionarySource;
 
 pub const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
 const MAX_UNCOMPRESSED_BYTES: u64 = 512 * 1024 * 1024;
@@ -29,28 +34,38 @@ const MAX_DEFINITION_CHARS: usize = 32_000;
 const MAX_METADATA_CHARS: usize = 200;
 const MAX_LANGUAGE_CHARS: usize = 32;
 
-#[derive(Debug, Clone)]
-pub struct DictionaryMetadata {
-    pub title: String,
-    pub revision: String,
-    pub source_language: String,
-    pub target_language: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct DictionaryRecord {
-    pub term: String,
-    pub reading: String,
-    pub language: String,
-    pub definition: String,
-    pub score: f64,
-}
-
 pub struct YomitanImporter<'a> {
     archive: &'a [u8],
     prefix: String,
     term_files: Vec<(String, u64)>,
     pub metadata: DictionaryMetadata,
+}
+
+impl DictionaryArchiveImporter for YomitanImporter<'_> {
+    fn metadata(&self) -> &DictionaryMetadata {
+        &self.metadata
+    }
+
+    fn for_each_entry_with_progress(
+        &self,
+        process: impl FnMut(DictionaryRecord) -> AppResult<()>,
+        report_progress: impl FnMut(f64),
+    ) -> AppResult<u64> {
+        YomitanImporter::for_each_entry_with_progress(self, process, report_progress)
+    }
+}
+
+pub fn import_yomitan_with_progress(
+    db: &Mutex<Database>,
+    archive: &[u8],
+    report_progress: impl FnMut(f64),
+    should_cancel: impl Fn() -> bool,
+) -> AppResult<DictionarySource> {
+    if should_cancel() {
+        return Err(AppError::Conflict("Dictionary import was cancelled".into()));
+    }
+    let importer = YomitanImporter::new(archive).map_err(AppError::validation)?;
+    Database::import_dictionary_with_progress(db, &importer, report_progress, should_cancel)
 }
 
 fn base_name(name: &str) -> &str {

@@ -131,8 +131,14 @@ pub(super) async fn response_status_error_for_provider(
     error.retry_after = retry_after;
     if let Some(classify) =
         provider.and_then(|id| crate::providers::llm_hooks(id).classify_http_error)
+        && let Some(classification) = classify(status, &value, retry_after)
     {
-        classify(status, &value, retry_after, &mut error);
+        match classification {
+            crate::providers::HttpErrorClassification::ProviderUnavailable => {
+                error.code = "llm.provider_unavailable";
+                error.retryable = true;
+            }
+        }
     }
     error
 }

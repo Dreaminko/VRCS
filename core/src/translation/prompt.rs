@@ -34,13 +34,7 @@ impl RoomTranslationContext {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TranslationContextEntry {
-    pub source: String,
-    pub text: String,
-    pub created_at: String,
-    pub speaker: Option<SpeakerIdentity>,
-}
+pub use crate::models::TranslationContextEntry;
 
 pub(crate) fn traditional_chinese_guidance(target_language: &str) -> Option<&'static str> {
     crate::language_detect::is_traditional_chinese_locale(target_language).then_some(

@@ -35,7 +35,7 @@ fn subtitle(text: &str) -> Subtitle {
 }
 
 fn import_yomitan(db: &std::sync::Mutex<Database>, archive: &[u8]) -> DictionarySource {
-    Database::import_yomitan_with_progress(db, archive, |_| {}, || false).unwrap()
+    crate::yomitan::import_yomitan_with_progress(db, archive, |_| {}, || false).unwrap()
 }
 
 fn dictionary_archive(count: usize) -> Vec<u8> {

@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
-use crate::config::{ApiAuthMode, ApiProfile};
-use crate::llm::model_catalog::{ModelDetails, ReasoningOptions};
+use super::super::model_catalog::{ModelDetails, ReasoningOptions};
+use crate::providers::{ApiAuthMode, ApiProfile};
 
 use super::super::spec::{
     BudgetWireStyle, EffortWireStyle, LlmHooks, ReasoningProtocol, RecognitionServiceSpec,

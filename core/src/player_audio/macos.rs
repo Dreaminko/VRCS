@@ -17,19 +17,10 @@ use super::helper::{
     Command as HelperCommand, Event, ScanResult, VERSION, read_event, read_event_with_buf,
     write_command,
 };
+use crate::platform_capabilities::current_executable;
 use crate::vrchat_process::{self, ProcessIdentity};
 
 static AUTH_ACTIVE: AtomicBool = AtomicBool::new(false);
-
-fn current_executable() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| fs::canonicalize(exe).ok())
-}
-
-pub(crate) fn network_available() -> bool {
-    Path::new("/usr/bin/osascript").is_file() && current_executable().is_some()
-}
 
 fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))

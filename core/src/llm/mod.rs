@@ -16,7 +16,7 @@ mod http;
 pub(crate) mod llama_server;
 pub mod local_models;
 pub mod local_runtime;
-pub mod model_catalog;
+pub use crate::providers::model_catalog;
 pub mod models_dev;
 mod openai;
 mod openai_compatible;
