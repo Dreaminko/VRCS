@@ -1561,7 +1561,7 @@
             "checking": "Checking external API status",
             "disabled": "External API is off",
             "running": "Listening on {{address}}",
-            "failed": "External API unavailable: {{error}}"
+            "failed": "External API unavailable"
           },
           "deleteTokenConfirm": "Delete the stored External API token? Connected clients using this token will lose access immediately.",
           "regenerateTokenTitle": "Regenerate token",
@@ -2842,7 +2842,9 @@
         "inspectFailed": "Could not inspect the selected GGUF file.",
         "saveFailed": "Could not save the custom local model.",
         "runtimeFailed": "The local llama.cpp model action failed.",
-        "deleteFailed": "Could not remove the custom local model."
+        "deleteFailed": "Could not remove the custom local model.",
+        "runtimeDownloadFailed": "Could not download or install the local llama.cpp runtime.",
+        "serverExited": "The local llama.cpp server stopped unexpectedly. Reload the model or check the technical details."
       },
       "translation": {
         "failed": "Translation failed.",
@@ -3039,7 +3041,11 @@
           "delete_failed": "Could not delete model {{model}}."
         },
         "cloud_test_failed": "Speech recognition connection test failed. Check your API key, region, and profile settings.",
-        "cloud_transcription_failed": "Cloud speech recognition request failed. Check your internet connection and API profile."
+        "cloud_transcription_failed": "Cloud speech recognition request failed. Check your internet connection and API profile.",
+        "runtimeDownloadFailed": "Could not download or install the local speech recognition runtime.",
+        "runtimeFailed": "The local speech recognition runtime encountered an error.",
+        "runtimeExited": "The local speech recognition runtime stopped unexpectedly. Please try again.",
+        "modelDownloadFailed": "Could not download or verify the local speech recognition model."
       },
       "settings": {
         "apply": "Could not apply settings.",
@@ -3070,7 +3076,8 @@
         "token_environment_override": "VRCS_MCP_TOKEN overrides the stored token.",
         "token_invalid": "The MCP token is invalid.",
         "token_reload_failed": "Saved the MCP token, but the MCP server could not reload.",
-        "token_delete_failed": "Could not delete the MCP token."
+        "token_delete_failed": "Could not delete the MCP token.",
+        "startFailed": "Could not start the MCP server. Check the address, port, and token settings."
       },
       "window": {
         "compactToggle": "Could not switch to or from floating subtitles.",
@@ -3176,7 +3183,31 @@
         "not_found": "The glossary was not found. It may have been deleted.",
         "read_only_source": "Subscribed glossaries are read-only and cannot be edited directly."
       },
-      "settingsUnavailable": "Unable to load settings right now."
+      "settingsUnavailable": "Unable to load settings right now.",
+      "backend": {
+        "portInUse": "The configured port is already in use by another application. Choose a different port and try again.",
+        "listenFailed": "Could not start listening on the configured address and port. Check your host and port settings.",
+        "invalidListenAddress": "The configured listen address is invalid. Enter a valid IP address and try again.",
+        "downloadInterrupted": "The download task stopped unexpectedly. Please try again."
+      },
+      "ocr": {
+        "assetDownloadFailed": "Could not download or prepare the local OCR model.",
+        "downloadInterrupted": "The local OCR model download stopped unexpectedly. Please try again."
+      },
+      "externalApi": {
+        "startFailed": "Could not start the External API listener. Check the address, port, and token settings.",
+        "tokenRequired": "Generate or save an External API token before starting this listener."
+      },
+      "lanServer": {
+        "startFailed": "Could not start the LAN inference server. Check the address, port, and token settings.",
+        "tokenRequired": "Generate or save a LAN server token before starting the listener."
+      },
+      "vrcx": {
+        "connectionFailed": "Could not connect to VRCX-0. Check that VRCX-0 is running and verify the port and token.",
+        "heartbeatTimeout": "The connection to VRCX-0 timed out. Check that VRCX-0 is still running.",
+        "connectionClosed": "The connection to VRCX-0 was closed.",
+        "unavailable": "The VRCX-0 integration became unavailable."
+      }
     },
     "visionWindow": {
       "title": "Visual Q&A",

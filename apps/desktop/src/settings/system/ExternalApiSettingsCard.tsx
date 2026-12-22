@@ -9,6 +9,8 @@ import type { CredentialStatus } from "../../shared/protocol/credentials";
 import type { SaveState } from "../settings-types";
 import { PreferenceToggle } from "../SettingsControls";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
+import { localizedError } from "../../shared/app-utils";
+import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 
@@ -170,12 +172,17 @@ export function ExternalApiSettingsCard({ config, saveState, onChange }: {
     : config.enabled && runtimeStatus?.state === "disabled"
       ? "checking"
       : runtimeStatus?.state ?? "checking";
+  const rawRuntimeError = !runtimeStatusError && runtimeState === "failed"
+    ? runtimeStatus?.error?.trim() ?? ""
+    : "";
   const runtimeMessage = runtimeStatusError
     ? t("settings.system.externalApi.statusLoadFailed")
     : t(`settings.system.externalApi.runtime.${runtimeState}`, {
       address: runtimeStatus?.address ?? "",
-      error: runtimeStatus?.error ?? "",
     });
+  const runtimeErrorDetail = rawRuntimeError
+    ? localizedError(rawRuntimeError, t, "errors.externalApi.startFailed")
+    : "";
   const tokenState = tokenStatusError
     ? "failed"
     : tokenStatus === null
@@ -206,10 +213,14 @@ export function ExternalApiSettingsCard({ config, saveState, onChange }: {
           disabled={false} onChange={(enabled) => onChange({ enabled })} />
       </div>
       <SettingsDisclosure open={config.enabled}>
-        <p className={`external-api-runtime-status ${runtimeState}`} role="status" aria-live="polite">
+        <div className={`external-api-runtime-status ${runtimeState}`} role="status" aria-live="polite">
           <span className="external-api-status-dot" aria-hidden="true" />
-          <span>{runtimeMessage}</span>
-        </p>
+          <div className="external-api-runtime-copy">
+            {runtimeState === "failed" ? <strong>{runtimeMessage}</strong> : <span>{runtimeMessage}</span>}
+            {runtimeErrorDetail && <small>{runtimeErrorDetail}</small>}
+            <ErrorDetailDisclosure detail={rawRuntimeError} />
+          </div>
+        </div>
         <div className="external-api-panel">
           <div className="external-api-address-row">
             <div className="external-api-address-grid">

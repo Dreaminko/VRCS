@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next";
 import { integrationsApi } from "../../integrations/api";
 import type { McpPermissionsSettings, McpRuntimeStatus, McpSettings } from "../../integrations/types";
 import type { CredentialStatus } from "../../shared/protocol/credentials";
+import { localizedError } from "../../shared/app-utils";
+import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { PreferenceToggle } from "../SettingsControls";
@@ -282,6 +284,9 @@ export function McpSettingsCard({
         ? "checking"
         : "disabled";
   const runtimeTitle = t(`settings.system.mcp.runtime.${runtimeState}`);
+  const rawRuntimeError = !runtimeStatusError && runtimeState === "failed"
+    ? runtimeStatus?.error?.trim() ?? ""
+    : "";
   const runtimeDetail = runtimeStatusError
     ? t("settings.system.mcp.statusLoadFailed")
     : runtimeState === "running"
@@ -290,7 +295,9 @@ export function McpSettingsCard({
         tools: runtimeStatus?.active_tools ?? 0,
       })
       : runtimeState === "failed"
-        ? runtimeStatus?.error || t("settings.system.mcp.statusLoadFailed")
+        ? rawRuntimeError
+          ? localizedError(rawRuntimeError, t, "errors.mcp.startFailed")
+          : t("settings.system.mcp.statusLoadFailed")
         : "";
   const fallbackHost = effective.host.includes(":") && !effective.host.startsWith("[")
     ? `[${effective.host}]`
@@ -341,6 +348,7 @@ export function McpSettingsCard({
             <div>
               <strong>{runtimeTitle}</strong>
               {runtimeDetail && <p>{runtimeDetail}</p>}
+              <ErrorDetailDisclosure detail={rawRuntimeError} />
             </div>
             <code>{runtimeAddress}</code>
           </div>

@@ -1561,7 +1561,7 @@
             "checking": "外部 API の状態を確認中",
             "disabled": "外部 API はオフ",
             "running": "{{address}} で待機中",
-            "failed": "外部 API を利用できません：{{error}}"
+            "failed": "外部 API を利用できません"
           },
           "deleteTokenConfirm": "保存されている External API トークンを削除しますか？このトークンを使用している接続中のクライアントはすぐにアクセスできなくなります。",
           "regenerateTokenTitle": "トークンを再生成",
@@ -2842,7 +2842,9 @@
         "inspectFailed": "選択した GGUF ファイルを解析できませんでした。",
         "saveFailed": "カスタムローカルモデル設定を保存できませんでした。",
         "runtimeFailed": "ローカル llama.cpp モデルの操作に失敗しました。",
-        "deleteFailed": "カスタムローカルモデルを削除できませんでした。"
+        "deleteFailed": "カスタムローカルモデルを削除できませんでした。",
+        "runtimeDownloadFailed": "ローカル llama.cpp ランタイムのダウンロードまたはインストールに失敗しました。",
+        "serverExited": "ローカル llama.cpp サーバーが予期せず終了しました。モデルを再読み込みするか、エラーの詳細を確認してください。"
       },
       "translation": {
         "failed": "翻訳に失敗しました。",
@@ -3039,7 +3041,11 @@
           "delete_failed": "モデル {{model}} を削除できませんでした。"
         },
         "cloud_test_failed": "音声認識の接続テストに失敗しました。API キー、リージョン、プロファイル設定を確認してください。",
-        "cloud_transcription_failed": "クラウド音声認識リクエストに失敗しました。ネットワーク接続と API プロファイルを確認してください。"
+        "cloud_transcription_failed": "クラウド音声認識リクエストに失敗しました。ネットワーク接続と API プロファイルを確認してください。",
+        "runtimeDownloadFailed": "ローカル音声認識ランタイムのダウンロードまたはインストールに失敗しました。",
+        "runtimeFailed": "ローカル音声認識ランタイムでエラーが発生しました。",
+        "runtimeExited": "ローカル音声認識ランタイムが予期せず終了しました。もう一度お試しください。",
+        "modelDownloadFailed": "ローカル音声認識モデルのダウンロードまたは検証に失敗しました。"
       },
       "settings": {
         "apply": "設定を適用できませんでした。",
@@ -3070,7 +3076,8 @@
         "token_environment_override": "VRCS_MCP_TOKEN が保存済み トークン を上書きしています。",
         "token_invalid": "MCP トークン が無効です。",
         "token_reload_failed": "MCP トークン を保存しましたが、MCP サーバーを再読み込みできませんでした。",
-        "token_delete_failed": "MCP トークン を削除できませんでした。"
+        "token_delete_failed": "MCP トークン を削除できませんでした。",
+        "startFailed": "MCP サーバーを開始できませんでした。アドレス、ポート、トークン設定を確認してください。"
       },
       "window": {
         "compactToggle": "フローティング字幕を切り替えられませんでした。",
@@ -3176,7 +3183,31 @@
         "not_found": "用語集が見つかりません。削除された可能性があります。",
         "read_only_source": "購読した用語集は読み取り専用のため直接編集できません。"
       },
-      "settingsUnavailable": "現在設定を読み込めません。"
+      "settingsUnavailable": "現在設定を読み込めません。",
+      "backend": {
+        "portInUse": "指定されたポートは別のアプリケーションで使用中です。別のポートを設定してやり直してください。",
+        "listenFailed": "指定されたアドレスとポートで待ち受けを開始できませんでした。ホストとポート設定を確認してください。",
+        "invalidListenAddress": "指定された待ち受けアドレスが無効です。有効な IP アドレスを入力してください。",
+        "downloadInterrupted": "ダウンロード処理が予期せず終了しました。もう一度お試しください。"
+      },
+      "ocr": {
+        "assetDownloadFailed": "ローカル OCR モデルのダウンロードまたは準備に失敗しました。",
+        "downloadInterrupted": "ローカル OCR モデルのダウンロードが予期せず終了しました。もう一度お試しください。"
+      },
+      "externalApi": {
+        "startFailed": "外部 API の待ち受けを開始できませんでした。アドレス、ポート、トークン設定を確認してください。",
+        "tokenRequired": "このリスナーを開始する前に、外部 API トークンを生成または保存してください。"
+      },
+      "lanServer": {
+        "startFailed": "LAN 推論サーバーを開始できませんでした。アドレス、ポート、トークン設定を確認してください。",
+        "tokenRequired": "リスナーを開始する前に、LAN サーバートークンを生成または保存してください。"
+      },
+      "vrcx": {
+        "connectionFailed": "VRCX-0 に接続できませんでした。VRCX-0 が起動していること、およびポートとトークンを確認してください。",
+        "heartbeatTimeout": "VRCX-0 との接続がタイムアウトしました。VRCX-0 が起動しているか確認してください。",
+        "connectionClosed": "VRCX-0 との接続が切断されました。",
+        "unavailable": "VRCX-0 連携が利用できなくなりました。"
+      }
     },
     "visionWindow": {
       "title": "画像質問応答",

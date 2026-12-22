@@ -8,6 +8,8 @@ import type { Settings } from "../types";
 import { PreferenceToggle, Select } from "../SettingsControls";
 import { formatBytes } from "../settings-derived";
 import { IS_MACOS } from "../../shared/app-environment";
+import { localizedError } from "../../shared/app-utils";
+import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import {
   buildGpuSelectOptions,
@@ -87,7 +89,8 @@ export function QwenRuntimePanel({
       </div>}
       {installation.error && (
         <InlineAlert tone="error" compact className="model-error">
-          {installation.error}
+          {localizedError(installation.error, t, "errors.asr.runtimeDownloadFailed")}
+          <ErrorDetailDisclosure detail={installation.error} />
         </InlineAlert>
       )}
     </div>
@@ -226,7 +229,8 @@ export function ManagedQwenSettings({
     {runtime?.fallback && <p className="model-manager-feedback" role="status">{t("settings.recognition.qwenCpuFallback")}</p>}
     {runtime?.error && (
       <InlineAlert tone="error" compact className="model-error">
-        {runtime.error}
+        {localizedError(runtime.error, t, "errors.asr.runtimeFailed")}
+        <ErrorDetailDisclosure detail={runtime.error} />
       </InlineAlert>
     )}
   </>;

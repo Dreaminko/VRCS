@@ -78,8 +78,8 @@
   .dictionary-section .section-heading > div > span { grid-column: 2; line-height: 1.4; }
   .anki-connection,
   .osc-connection { grid-template-columns: 10px minmax(0, 1fr); }
-  .anki-connection code,
-  .osc-connection code { grid-column: 2; }
+  .anki-connection > code,
+  .osc-connection > code { grid-column: 2; }
   .anki-endpoint-row,
   .osc-endpoint-row { grid-template-columns: 1fr; }
   .anki-section .section-heading,

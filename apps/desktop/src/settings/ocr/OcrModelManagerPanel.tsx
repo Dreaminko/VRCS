@@ -2,7 +2,9 @@ import { Download, RefreshCw, ScanText, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { localizedError } from "../../shared/app-utils";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { formatBytes } from "../settings-derived";
 import { LocalPanelStatusGate } from "../shared/LocalPanelStatusGate";
@@ -56,7 +58,8 @@ export function OcrModelManagerPanel({ locale, disabled }: {
             </div>}
             {(error || models.error) && (
               <InlineAlert tone="error" compact className="model-error">
-                {error || models.error}
+                {error || localizedError(models.error, t, "errors.ocr.assetDownloadFailed")}
+                {!error && <ErrorDetailDisclosure detail={models.error} />}
               </InlineAlert>
             )}
           </div>

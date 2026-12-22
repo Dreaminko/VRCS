@@ -136,7 +136,9 @@
 .mcp-settings .osc-connection,
 .lan-server-settings .osc-connection { min-height: auto; margin-bottom: 12px; padding: 10px 14px; border-radius: var(--radius-sm); }
 .osc-connection.checking .osc-connection-dot { animation: external-api-pulse 1.3s ease-in-out infinite; }
-.osc-connection.error { border: 1px solid var(--error-border); background: var(--error-soft); }
+.osc-connection.error { align-items: start; border: 1px solid var(--error-border); background: var(--error-soft); }
+.osc-connection.error .osc-connection-dot { margin-top: 6px; }
+.osc-connection.error > code { margin-top: 2px; }
 .osc-connection.error strong,
 .osc-connection.error p { color: var(--error); }
 .anki-panel,
@@ -194,8 +196,8 @@
 .osc-custom-format-setting input:focus { border-color: var(--primary); box-shadow: var(--control-focus-shadow); }
 .osc-custom-format-setting input[aria-invalid="true"] { border-color: var(--error); }
 .osc-custom-format-setting > small.error { color: var(--error); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
-.anki-connection code,
-.osc-connection code {
+.anki-connection > code,
+.osc-connection > code {
   color: var(--text-quiet);
   font: 10px/1.5 var(--font-mono);
   white-space: nowrap;

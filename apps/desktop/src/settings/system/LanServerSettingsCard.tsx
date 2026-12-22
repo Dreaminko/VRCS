@@ -15,7 +15,9 @@ import type {
   LanServerSettings,
 } from "../../integrations/types";
 import type { CredentialStatus } from "../../shared/protocol/credentials";
+import { localizedError } from "../../shared/app-utils";
 import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
+import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { API_CAPABILITY_ICONS } from "../api/ApiCapabilitySelector";
 import { PreferenceToggle } from "../SettingsControls";
@@ -409,6 +411,9 @@ export function LanServerSettingsCard({
       : runtimeState === "checking"
         ? "checking"
         : "disabled";
+  const rawRuntimeError = !runtimeStatusError && runtimeState === "failed"
+    ? runtimeStatus?.error?.trim() ?? ""
+    : "";
   const runtimeDetail = runtimeStatusError
     ? t("settings.system.lanServer.statusLoadFailed")
     : runtimeState === "running"
@@ -416,7 +421,9 @@ export function LanServerSettingsCard({
         requests: runtimeStatus?.active_requests ?? 0,
       })
       : runtimeState === "failed"
-        ? runtimeStatus?.error || t("settings.system.lanServer.statusLoadFailed")
+        ? rawRuntimeError
+          ? localizedError(rawRuntimeError, t, "errors.lanServer.startFailed")
+          : t("settings.system.lanServer.statusLoadFailed")
         : t("settings.system.lanServer.runtime.checkingDetail");
   const showRuntimeStatus = effective.enabled || !tokenMessageError;
   const primaryLanIp = runtimeStatus?.lan_addresses?.[0]
@@ -483,6 +490,7 @@ export function LanServerSettingsCard({
             <div>
               <strong>{t(`settings.system.lanServer.runtime.${runtimeState}`)}</strong>
               <p>{runtimeDetail}</p>
+              <ErrorDetailDisclosure detail={rawRuntimeError} />
             </div>
             <code>{runtimeAddress}</code>
           </div>

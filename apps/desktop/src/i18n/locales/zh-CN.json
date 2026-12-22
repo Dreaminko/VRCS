@@ -1561,7 +1561,7 @@
             "checking": "正在检查外部 API 状态",
             "disabled": "外部 API 已关闭",
             "running": "正在监听 {{address}}",
-            "failed": "外部 API 不可用：{{error}}"
+            "failed": "外部 API 不可用"
           },
           "deleteTokenConfirm": "删除已保存的 External API 令牌？使用此令牌的已连接客户端将立即失去访问权限。",
           "regenerateTokenTitle": "重新生成令牌",
@@ -2842,7 +2842,9 @@
         "inspectFailed": "无法解析所选 GGUF 文件。",
         "saveFailed": "无法保存自定义本地模型配置。",
         "runtimeFailed": "本地 llama.cpp 模型操作失败。",
-        "deleteFailed": "无法移除自定义本地模型。"
+        "deleteFailed": "无法移除自定义本地模型。",
+        "runtimeDownloadFailed": "无法下载或安装本地 llama.cpp 运行时。",
+        "serverExited": "本地 llama.cpp 服务意外退出，请重新加载模型或查看错误详情。"
       },
       "translation": {
         "failed": "翻译失败。",
@@ -3039,7 +3041,11 @@
           "delete_failed": "无法删除模型 {{model}}。"
         },
         "cloud_test_failed": "语音识别连接测试未通过，请检查 API Key、服务区域及配置参数。",
-        "cloud_transcription_failed": "云端语音识别请求失败，请检查网络连接与服务配置。"
+        "cloud_transcription_failed": "云端语音识别请求失败，请检查网络连接与服务配置。",
+        "runtimeDownloadFailed": "无法下载或安装本地语音识别运行时。",
+        "runtimeFailed": "本地语音识别运行时发生错误。",
+        "runtimeExited": "本地语音识别运行时意外退出，请重试。",
+        "modelDownloadFailed": "无法下载或校验本地语音识别模型。"
       },
       "settings": {
         "apply": "无法应用设置。",
@@ -3070,7 +3076,8 @@
         "token_environment_override": "VRCS_MCP_TOKEN 环境变量覆盖了已保存的 Token。",
         "token_invalid": "MCP Token 无效。",
         "token_reload_failed": "已保存 MCP Token，但 MCP 服务重载失败。",
-        "token_delete_failed": "无法删除 MCP Token。"
+        "token_delete_failed": "无法删除 MCP Token。",
+        "startFailed": "无法启动 MCP 服务，请检查监听地址、端口和令牌设置。"
       },
       "window": {
         "compactToggle": "无法切换悬浮字幕。",
@@ -3176,7 +3183,31 @@
         "not_found": "找不到该术语表，可能已被删除。",
         "read_only_source": "订阅术语表为只读内容，无法直接编辑或覆盖。"
       },
-      "settingsUnavailable": "暂时无法加载设置。"
+      "settingsUnavailable": "暂时无法加载设置。",
+      "backend": {
+        "portInUse": "所选端口已被其他程序占用，请更换端口后重试。",
+        "listenFailed": "无法在所配置的监听地址和端口上启动服务，请检查主机和端口设置。",
+        "invalidListenAddress": "所配置的监听地址无效，请输入有效的 IP 地址后重试。",
+        "downloadInterrupted": "下载任务意外中止，请重试。"
+      },
+      "ocr": {
+        "assetDownloadFailed": "无法下载或准备本地 OCR 模型。",
+        "downloadInterrupted": "本地 OCR 模型下载意外中止，请重试。"
+      },
+      "externalApi": {
+        "startFailed": "无法启动外部 API 监听服务，请检查监听地址、端口和令牌设置。",
+        "tokenRequired": "启动该监听服务前，请先生成或保存外部 API 令牌。"
+      },
+      "lanServer": {
+        "startFailed": "无法启动局域网推理服务，请检查监听地址、端口和令牌设置。",
+        "tokenRequired": "启动监听服务前，请先生成或保存局域网服务令牌。"
+      },
+      "vrcx": {
+        "connectionFailed": "无法连接到 VRCX-0，请确认 VRCX-0 正在运行并检查端口和令牌设置。",
+        "heartbeatTimeout": "与 VRCX-0 的连接超时，请确认 VRCX-0 仍在运行。",
+        "connectionClosed": "与 VRCX-0 的连接已断开。",
+        "unavailable": "VRCX-0 集成当前不可用。"
+      }
     },
     "visionWindow": {
       "title": "视觉问答",

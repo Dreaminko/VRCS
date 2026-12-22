@@ -10,6 +10,8 @@ import type { CredentialStatus } from "../../shared/protocol/credentials";
 import type { SaveState } from "../settings-types";
 import { PreferenceToggle } from "../SettingsControls";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
+import { localizedError } from "../../shared/app-utils";
+import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 
@@ -237,12 +239,15 @@ export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
       : runtimeState === "connecting" || runtimeState === "checking"
         ? "checking"
         : runtimeState;
+  const rawRuntimeError = !runtimeStatusError && runtimeStatus?.state === "error"
+    ? runtimeStatus.error?.trim() ?? ""
+    : "";
   const runtimeDetail = runtimeStatus?.state === "connected"
     ? runtimeStatus.world_name
       ? t("settings.vrcx.worldSummary", { world: runtimeStatus.world_name, count: runtimeStatus.member_count })
       : t("settings.vrcx.noWorldSummary", { count: runtimeStatus.member_count })
-    : runtimeStatus?.state === "error" && runtimeStatus.error
-      ? runtimeStatus.error
+    : rawRuntimeError
+      ? localizedError(rawRuntimeError, t, "errors.vrcx.connectionFailed")
       : testMessage;
   const tokenState = tokenStatusError
     ? "failed"
@@ -302,10 +307,11 @@ export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
       <SettingsDisclosure open={config.enabled}>
         <div className={`external-api-runtime-status ${runtimeClass}`} role="status" aria-live="polite">
           <span className="external-api-status-dot" aria-hidden="true" />
-          <span className="vrcx-runtime-copy">
+          <div className="vrcx-runtime-copy">
             <strong>{t(`settings.vrcx.runtime.${runtimeState}`)}</strong>
             {runtimeDetail && <small>{runtimeDetail}</small>}
-          </span>
+            <ErrorDetailDisclosure detail={rawRuntimeError} />
+          </div>
         </div>
 
         <div className="external-api-panel">

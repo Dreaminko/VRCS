@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { QwenRuntimeStatus } from "../../providers/types";
+import { localizedError } from "../../shared/app-utils";
+import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { formatBytes } from "../settings-derived";
 import { LocalPanelStatusGate } from "../shared/LocalPanelStatusGate";
@@ -124,7 +126,8 @@ export function LlamaRuntimePanel({
               )}
               {installation.error && (
                 <InlineAlert tone="error" compact className="model-error">
-                  {installation.error}
+                  {localizedError(installation.error, t, "errors.localLlama.runtimeDownloadFailed")}
+                  <ErrorDetailDisclosure detail={installation.error} />
                 </InlineAlert>
               )}
             </div>
