@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import type { CSSProperties, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { BookOpenText, LoaderCircle, RefreshCw, Sparkles, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { isLookupAnchorVisible, placeLookupPopover } from "../../shared/lib/popover-placement";
+import { placeAnchoredPopover } from "../../shared/lib/popover-placement";
+import { useAnchoredPopover } from "../../shared/hooks/use-anchored-popover";
 import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { hasPartialLearningAnalysisContent } from "../../learning/analysis-format";
@@ -40,15 +41,18 @@ export function SubtitleAnalysisPopover({
   );
   const streaming = streamingProp ?? storeStreaming;
   const popoverRef = useRef<HTMLDivElement>(null);
-  const [anchor, setAnchor] = useState(() => anchorForElement(anchorRef.current));
-  const [viewport, setViewport] = useState(() => ({
-    width: window.innerWidth,
-    height: window.innerHeight,
-  }));
-  const width = Math.min(440, viewport.width - 24);
-  const placement = placeLookupPopover({
+  const { anchor, viewport } = useAnchoredPopover({
+    enabled: !closing,
+    anchorSource: anchorRef,
+    popoverRef,
+    viewportTop: 40,
+    onClose,
+  });
+  const placement = placeAnchoredPopover({
     anchor,
+    popoverWidth: 440,
     popoverHeight: ANALYSIS_POPOVER_HEIGHT,
+    viewportWidth: viewport.width,
     viewportHeight: viewport.height,
     viewportTop: 40,
   });
@@ -56,78 +60,28 @@ export function SubtitleAnalysisPopover({
   const maxHeight = detached
     ? Math.min(ANALYSIS_POPOVER_HEIGHT, Math.max(200, viewport.height - 64))
     : placement.height;
-  const left = Math.min(
-    Math.max(12, anchor.centerX - width / 2),
-    viewport.width - width - 12,
-  );
-  const arrowLeft = Math.min(Math.max(22, anchor.centerX - left - 8), width - 38);
   const positionStyle: CSSProperties = detached
     ? {
         top: Math.max(48, Math.round((viewport.height - maxHeight) / 2)),
-        left,
-        width,
+        left: placement.left,
+        width: placement.width,
         maxHeight,
       }
     : placement.side === "below"
       ? {
           top: anchor.bottom + 10,
-          left,
-          width,
+          left: placement.left,
+          width: placement.width,
           maxHeight,
-          "--arrow-left": `${arrowLeft}px`,
+          "--arrow-left": `${placement.arrowLeft}px`,
         } as CSSProperties
       : {
           bottom: viewport.height - (anchor.top - 10),
-          left,
-          width,
+          left: placement.left,
+          width: placement.width,
           maxHeight,
-          "--arrow-left": `${arrowLeft}px`,
+          "--arrow-left": `${placement.arrowLeft}px`,
         } as CSSProperties;
-
-  useEffect(() => {
-    if (closing) return;
-    let frameId = 0;
-    const syncAnchor = () => {
-      const nextWidth = window.innerWidth;
-      const nextHeight = window.innerHeight;
-      setViewport((current) => (
-        current.width === nextWidth && current.height === nextHeight
-          ? current
-          : { width: nextWidth, height: nextHeight }
-      ));
-      const rect = anchorRef.current?.getBoundingClientRect();
-      if (!rect || !isLookupAnchorVisible(rect, nextWidth, nextHeight, 40)) {
-        onClose();
-        return;
-      }
-      const nextTop = rect.top;
-      const nextBottom = rect.bottom;
-      const nextCenterX = rect.left + rect.width / 2;
-      setAnchor((current) => (
-        current.top === nextTop && current.bottom === nextBottom && current.centerX === nextCenterX
-          ? current
-          : { top: nextTop, bottom: nextBottom, centerX: nextCenterX }
-      ));
-    };
-    const scheduleSync = (event?: Event) => {
-      if (event?.type === "scroll" && event.target instanceof Node && popoverRef.current?.contains(event.target)) {
-        return;
-      }
-      if (frameId) return;
-      frameId = window.requestAnimationFrame(() => {
-        frameId = 0;
-        syncAnchor();
-      });
-    };
-    syncAnchor();
-    window.addEventListener("scroll", scheduleSync, true);
-    window.addEventListener("resize", scheduleSync);
-    return () => {
-      if (frameId) window.cancelAnimationFrame(frameId);
-      window.removeEventListener("scroll", scheduleSync, true);
-      window.removeEventListener("resize", scheduleSync);
-    };
-  }, [anchorRef, closing, onClose]);
 
   useDismissibleLayer(!closing, popoverRef, onClose);
 
@@ -211,10 +165,4 @@ export function SubtitleAnalysisPopover({
     </div>,
     document.body,
   );
-}
-
-function anchorForElement(element: HTMLElement | null) {
-  const rect = element?.getBoundingClientRect();
-  if (!rect) return { top: 80, bottom: 80, centerX: window.innerWidth / 2 };
-  return { top: rect.top, bottom: rect.bottom, centerX: rect.left + rect.width / 2 };
 }
