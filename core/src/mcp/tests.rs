@@ -1075,3 +1075,186 @@ async fn dynamic_allow_read_toggle_updates_discovery_and_stops_sse_resource_upda
     drop(stream);
     handle.shutdown().await.unwrap();
 }
+
+async fn open_sse(url: &str) -> reqwest::Response {
+    let (_, sid, _) = mcp_post(
+        url,
+        None,
+        None,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }),
+    )
+    .await;
+    let response = crate::http_client()
+        .get(url)
+        .header(reqwest::header::ACCEPT, "text/event-stream")
+        .header("mcp-session-id", sid.expect("session id"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    response
+}
+
+#[tokio::test]
+async fn mcp_settings_changes_and_shutdown_end_connected_sse_streams() {
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, url) = test_handle_with_mcp(&dir, None, McpPermissionsConfig::default()).await;
+    let settings_url = format!("http://{}/api/settings", handle.address());
+    let client = crate::http_client();
+
+    // The client keeps its stream open throughout, as a real MCP client does.
+    let stream = open_sse(&url).await;
+    let mut settings: Value = client
+        .get(&settings_url)
+        .bearer_auth("core-test-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    settings["mcp"]["permissions"]["allow_runtime_control"] = json!(true);
+    let saved = tokio::time::timeout(
+        Duration::from_secs(10),
+        client
+            .put(&settings_url)
+            .bearer_auth("core-test-token")
+            .json(&settings)
+            .send(),
+    )
+    .await
+    .expect("saving MCP settings must not wait for the client to disconnect")
+    .unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+    tokio::time::timeout(Duration::from_secs(5), stream.bytes())
+        .await
+        .expect("the replaced server must end its SSE streams")
+        .unwrap();
+
+    let stream = open_sse(&url).await;
+    tokio::time::timeout(Duration::from_secs(10), handle.shutdown())
+        .await
+        .expect("shutdown must not wait for the client to disconnect")
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), stream.bytes())
+        .await
+        .expect("shutdown must end SSE streams")
+        .unwrap();
+}
+
+#[tokio::test]
+async fn stop_is_bounded_and_stalled_connections_are_not_served_afterwards() {
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (handle, url) = test_handle_with_mcp(&dir, None, McpPermissionsConfig::default()).await;
+    let address = handle.mcp_address().unwrap();
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }).to_string();
+
+    // A request whose headers never finish keeps its connection busy without reaching a handler.
+    let mut stalled = tokio::net::TcpStream::connect(address).await.unwrap();
+    let head = format!(
+        "POST /mcp HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n",
+        body.len()
+    );
+    stalled.write_all(head.as_bytes()).await.unwrap();
+    // A round trip on another connection lets the server accept the stalled one first.
+    mcp_post(
+        &url,
+        None,
+        None,
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" }),
+    )
+    .await;
+
+    let server = handle
+        .state
+        .integrations
+        .mcp_server
+        .lock()
+        .await
+        .take()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), server.stop())
+        .await
+        .expect("stop must not wait for stalled connections");
+
+    // The peer may see a reset instead of a response; it must never be served.
+    let _ = stalled.write_all(format!("\r\n{body}").as_bytes()).await;
+    let mut response = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(5), stalled.read_to_end(&mut response))
+        .await
+        .expect("the stalled connection must close once its request completes");
+    let response = String::from_utf8_lossy(&response);
+    assert!(
+        !response.starts_with("HTTP/1.1 200"),
+        "a stopped server served a request: {response}"
+    );
+
+    handle.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn stop_cancels_tool_calls_waiting_for_locks_held_by_the_caller() {
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let permissions = McpPermissionsConfig {
+        allow_runtime_control: true,
+        ..Default::default()
+    };
+    let (handle, url) = test_handle_with_mcp(&dir, None, permissions).await;
+    handle.state.capture.set_capture_requested(true);
+
+    // A settings save holds this lock while it stops the server.
+    let capture_control = handle.state.capture.capture_control.lock().await;
+    let call = tokio::spawn(async move {
+        mcp_post(
+            &url,
+            None,
+            None,
+            json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": { "name": "vrcs_set_capture", "arguments": { "action": "stop" } }
+            }),
+        )
+        .await
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!call.is_finished(), "the tool call must be waiting");
+
+    let server = handle
+        .state
+        .integrations
+        .mcp_server
+        .lock()
+        .await
+        .take()
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), server.stop())
+        .await
+        .expect("stop must not wait for a tool call that needs the caller's lock");
+    drop(capture_control);
+
+    let (status, _, body) = tokio::time::timeout(Duration::from_secs(10), call)
+        .await
+        .expect("the cancelled call must be answered")
+        .unwrap();
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "body={body}");
+    assert!(
+        handle
+            .state
+            .capture
+            .capture_requested
+            .load(Ordering::SeqCst),
+        "a tool call ran after its server had stopped"
+    );
+
+    handle.shutdown().await.unwrap();
+}

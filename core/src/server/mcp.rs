@@ -52,6 +52,8 @@ pub(super) async fn token_write(
 ) -> ApiResult<Json<credentials::CredentialStatus>> {
     credentials::finish_mutation(async move {
         let _config_control = state.config.config_control.lock().await;
+        // Restarting the MCP server cancels its running tool calls; wait out a capture change.
+        let _capture_control = state.capture.capture_control.lock().await;
         let current = credentials::blocking(credentials::mcp_token_status)
             .await
             .map_err(|error| {
