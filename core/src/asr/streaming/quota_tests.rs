@@ -197,6 +197,14 @@ async fn qwen_rate_close_is_shared_with_new_tracks_and_stop_cancels_reconnect_wa
             let server = async {
                 let (stream, _) = listener.accept().await.unwrap();
                 let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+                socket
+                    .send(Message::Text(
+                        serde_json::json!({"type":"session.created"})
+                            .to_string()
+                            .into(),
+                    ))
+                    .await
+                    .unwrap();
                 socket.next().await.unwrap().unwrap();
                 socket
                     .send(Message::Text(

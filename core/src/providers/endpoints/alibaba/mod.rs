@@ -16,8 +16,12 @@ use super::super::{
 };
 
 pub(crate) const QWEN_MODELS: &[&str] = &["qwen3-asr-flash-realtime"];
-pub(crate) const FUN_ASR_MODELS: &[&str] =
-    &["qwen-audio-3.0-asr-flash-streaming", "fun-asr-realtime"];
+pub(crate) const FUN_ASR_MODELS: &[&str] = &[
+    "qwen-audio-3.1-asr-flash-streaming",
+    "qwen-audio-3.1-asr-flash-message",
+    "qwen-audio-3.0-asr-flash-streaming",
+    "fun-asr-realtime",
+];
 pub(crate) const ALIBABA_DIAGNOSTIC_MODELS: &[&str] =
     &["qwen3.6-flash", "qwen3.7-plus", "qwen3.7-max"];
 
@@ -92,6 +96,33 @@ pub(crate) fn versioned_model(model: &str, base: &str) -> bool {
             .all(|(index, byte)| matches!(index, 4 | 7) || byte.is_ascii_digit())
 }
 
+pub(crate) fn is_legacy_qwen_live_translate_model(model: &str) -> bool {
+    let normalized = model.trim().to_ascii_lowercase();
+    normalized.starts_with("qwen3.5-livetranslate") || normalized.starts_with("qwen3-livetranslate")
+}
+
+pub(crate) fn legacy_qwen_live_translate_error(model: &str) -> String {
+    format!(
+        "Legacy Qwen Live Translate model {model} is not supported; upgrade to qwen3.8-livetranslate-flash-realtime"
+    )
+}
+
+pub(crate) fn is_qwen_audio_31_streaming(model: &str) -> bool {
+    versioned_model(model.trim(), "qwen-audio-3.1-asr-flash-streaming")
+}
+
+pub(crate) fn is_qwen_audio_31_message(model: &str) -> bool {
+    versioned_model(model.trim(), "qwen-audio-3.1-asr-flash-message")
+}
+
+pub(crate) fn is_qwen_audio_31(model: &str) -> bool {
+    is_qwen_audio_31_streaming(model) || is_qwen_audio_31_message(model)
+}
+
+pub(crate) fn is_qwen_audio_3x(model: &str) -> bool {
+    is_qwen_audio_31(model) || versioned_model(model.trim(), "qwen-audio-3.0-asr-flash-streaming")
+}
+
 pub fn qwen_translation_language(language: &str) -> Result<&str, String> {
     let wire = match language {
         "zh-Hans" | "zh-Hant" => "zh",
@@ -121,6 +152,7 @@ pub(crate) fn resolve_ws_host(profile: &ApiProfile) -> Result<String, String> {
             let region = match profile.region.as_deref().unwrap_or("") {
                 "singapore" => "ap-southeast-1",
                 "china_beijing" => "cn-beijing",
+                "germany_frankfurt" => "eu-central-1",
                 other => return Err(format!("Unsupported Alibaba Cloud region: {other}")),
             };
             Ok(format!("{workspace}.{region}.maas.aliyuncs.com"))
@@ -144,6 +176,12 @@ pub(crate) fn resolve_http_base_url(profile: &ApiProfile) -> Result<String, Stri
         (Some("singapore"), false) => Ok(format!(
             "https://{workspace}.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
         )),
+        (Some("germany_frankfurt"), false) => Ok(format!(
+            "https://{workspace}.eu-central-1.maas.aliyuncs.com/compatible-mode/v1"
+        )),
+        (Some("germany_frankfurt"), true) => {
+            Err("Alibaba Cloud Germany (Frankfurt) requires a Workspace ID".into())
+        }
         (Some("china_beijing"), true) => {
             Ok("https://dashscope.aliyuncs.com/compatible-mode/v1".into())
         }

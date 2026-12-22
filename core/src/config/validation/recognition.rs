@@ -73,6 +73,13 @@ pub(super) fn validate_recognition_models(asr: &AsrConfig, vad: &VadConfig) -> R
                 settings.model
             ));
         }
+        if service_id == providers::SERVICE_QWEN_LIVE_TRANSLATE
+            && providers::endpoints::alibaba::is_legacy_qwen_live_translate_model(&settings.model)
+        {
+            return Err(
+                providers::endpoints::alibaba::legacy_qwen_live_translate_error(&settings.model),
+            );
+        }
         if let Some(max_chars) = service.context_max_chars {
             if settings.context.chars().count() > max_chars {
                 return Err(format!(

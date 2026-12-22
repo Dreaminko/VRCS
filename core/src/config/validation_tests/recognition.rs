@@ -460,3 +460,72 @@ fn accepts_custom_recognition_model_names() {
         "Unsupported model for recognition service qwen_realtime: custom-asr-model "
     );
 }
+
+#[test]
+fn qwen_live_translate_rejects_legacy_35_and_30_models_with_upgrade_message() {
+    for legacy in [
+        "qwen3.5-livetranslate-flash-realtime",
+        "qwen3.5-livetranslate-flash-realtime-2026-03-01",
+        "qwen3-livetranslate-flash-realtime",
+    ] {
+        let mut config = AppConfig::default();
+        config
+            .asr
+            .service_settings
+            .get_mut(providers::SERVICE_QWEN_LIVE_TRANSLATE)
+            .unwrap()
+            .model = legacy.into();
+        let error = config.validate_settings().unwrap_err();
+        assert!(
+            error.contains("qwen3.8-livetranslate-flash-realtime"),
+            "expected upgrade guidance for {legacy}, got: {error}"
+        );
+    }
+
+    let mut config = AppConfig::default();
+    config
+        .asr
+        .service_settings
+        .get_mut(providers::SERVICE_QWEN_LIVE_TRANSLATE)
+        .unwrap()
+        .model = "qwen3.8-livetranslate-flash-realtime".into();
+    assert!(config.validate_settings().is_ok());
+}
+
+#[test]
+fn alibaba_frankfurt_and_token_plan_regions_validate_as_documented() {
+    let mut config = AppConfig::default();
+    config.asr.api_profiles.push(ApiProfile {
+        id: "alibaba-eu".into(),
+        name: "Alibaba EU".into(),
+        provider: ALIBABA_PROVIDER.into(),
+        region: Some("germany_frankfurt".into()),
+        workspace_id: None,
+        enabled_capabilities: vec![CAPABILITY_SPEECH_TO_TEXT.into()],
+        ..ApiProfile::default()
+    });
+    assert!(
+        config
+            .validate_settings()
+            .unwrap_err()
+            .contains("Workspace ID")
+    );
+    config.asr.api_profiles[0].workspace_id = Some("ws-eu".into());
+    assert!(config.validate_settings().is_ok());
+
+    config.asr.api_profiles.push(ApiProfile {
+        id: "token-plan-sg".into(),
+        name: "Token Plan SG".into(),
+        provider: providers::ALIBABA_TOKEN_PLAN_PROVIDER.into(),
+        region: Some("singapore".into()),
+        enabled_capabilities: vec![CAPABILITY_SPEECH_TO_TEXT.into()],
+        ..ApiProfile::default()
+    });
+    assert!(config.validate_settings().is_ok());
+
+    config.asr.api_profiles[1].region = None;
+    assert!(config.validate_settings().is_ok());
+
+    config.asr.api_profiles[1].region = Some("invalid_region".into());
+    assert!(config.validate_settings().is_err());
+}

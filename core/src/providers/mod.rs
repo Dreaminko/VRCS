@@ -406,7 +406,9 @@ fn recognition_catalog_model_supported(service: &ProviderServiceDefinition, mode
         }
         ServiceAdapter::AlibabaTokenPlanRealtime => service.models.contains(&model),
         ServiceAdapter::FunAsrRealtime => {
-            endpoints::alibaba::versioned_model(model, "qwen-audio-3.0-asr-flash-streaming")
+            endpoints::alibaba::versioned_model(model, "qwen-audio-3.1-asr-flash-streaming")
+                || endpoints::alibaba::versioned_model(model, "qwen-audio-3.1-asr-flash-message")
+                || endpoints::alibaba::versioned_model(model, "qwen-audio-3.0-asr-flash-streaming")
                 || endpoints::alibaba::versioned_model(model, "fun-asr-realtime")
         }
         _ => service.models.contains(&model),
@@ -1128,11 +1130,17 @@ mod tests {
             compatible_service_models(
                 fun_asr,
                 vec![
+                    "qwen-audio-3.1-asr-flash-streaming".into(),
+                    "qwen-audio-3.1-asr-flash-message-2026-10-01".into(),
                     "qwen-audio-3.0-asr-flash-streaming".into(),
                     "qwen3-asr-flash".into(),
                 ],
             ),
-            ["qwen-audio-3.0-asr-flash-streaming"]
+            [
+                "qwen-audio-3.1-asr-flash-streaming",
+                "qwen-audio-3.1-asr-flash-message-2026-10-01",
+                "qwen-audio-3.0-asr-flash-streaming",
+            ]
         );
     }
 
@@ -1153,12 +1161,26 @@ mod tests {
     fn token_plan_catalog_exposes_text_and_realtime_asr_services() {
         let provider = definition("alibaba_token_plan").unwrap();
         assert_eq!(provider.category, ProviderCategory::CloudProvider);
+        assert_eq!(provider.connection.base_url, BaseUrlPolicy::Regional);
+        let endpoint = registry::endpoint("alibaba_token_plan").unwrap();
+        assert_eq!(endpoint.connection_fields.len(), 1);
+        assert_eq!(endpoint.connection_fields[0].id, "region");
+        assert_eq!(endpoint.connection_fields[0].default, Some("china_beijing"));
+
+        let default_profile = profile(ALIBABA_TOKEN_PLAN_PROVIDER, &[CAPABILITY_TEXT_GENERATION]);
         assert_eq!(
-            provider.connection.base_url,
-            BaseUrlPolicy::Fixed(
-                "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
-            )
+            effective_base_url(&default_profile).unwrap(),
+            "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
         );
+        let mut sg_profile = default_profile.clone();
+        sg_profile.region = Some("singapore".into());
+        assert_eq!(
+            effective_base_url(&sg_profile).unwrap(),
+            "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
+        );
+        let mut invalid_profile = default_profile.clone();
+        invalid_profile.region = Some("germany_frankfurt".into());
+        assert!(effective_base_url(&invalid_profile).is_err());
 
         assert_eq!(provider.services.len(), 2);
         assert!(provider.capabilities.supports_image_understanding);
@@ -1202,6 +1224,30 @@ mod tests {
             ),
             ["qwen-audio-3.0-realtime-plus"]
         );
+    }
+
+    #[test]
+    fn alibaba_model_studio_frankfurt_requires_workspace_and_resolves_eu_endpoints() {
+        let mut eu_profile = profile(
+            ALIBABA_PROVIDER,
+            &[CAPABILITY_TEXT_GENERATION, CAPABILITY_SPEECH_TO_TEXT],
+        );
+        eu_profile.region = Some("germany_frankfurt".into());
+        assert!(validation::validate_profile(&eu_profile).is_err());
+        assert!(endpoints::alibaba::resolve_http_base_url(&eu_profile).is_err());
+        assert!(endpoints::alibaba::resolve_ws_host(&eu_profile).is_err());
+
+        eu_profile.workspace_id = Some("ws-eu".into());
+        validation::validate_profile(&eu_profile).unwrap();
+        assert_eq!(
+            endpoints::alibaba::resolve_http_base_url(&eu_profile).unwrap(),
+            "https://ws-eu.eu-central-1.maas.aliyuncs.com/compatible-mode/v1"
+        );
+        assert_eq!(
+            endpoints::alibaba::resolve_ws_host(&eu_profile).unwrap(),
+            "ws-eu.eu-central-1.maas.aliyuncs.com"
+        );
+        assert_eq!(models_dev_provider(&eu_profile), Some("alibaba"));
     }
 
     #[test]

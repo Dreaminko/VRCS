@@ -28,13 +28,12 @@ pub(super) fn build_request(
 
 pub(super) fn build_token_plan_request(
     config: &AsrConfig,
+    profile: &ApiProfile,
     key: &str,
 ) -> Result<Request<()>, String> {
     let settings = service_settings(config, SERVICE_TOKEN_PLAN_REALTIME)?;
-    let url = format!(
-        "wss://token-plan.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model={}",
-        settings.model
-    );
+    let host = crate::providers::endpoints::alibaba::token_plan::token_plan_host(profile)?;
+    let url = format!("wss://{host}/api-ws/v1/realtime?model={}", settings.model);
     authenticated_request(url, key, false)
 }
 

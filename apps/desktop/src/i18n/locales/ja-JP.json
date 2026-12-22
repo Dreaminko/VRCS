@@ -2180,7 +2180,7 @@
         "prioritizeLanguage": "{{language}} を最優先にする",
         "removeLanguage": "{{language}} を削除",
         "singleLanguageHint": "このサービスは単一言語のみ対応のため、実行時は最優先の {{language}} のみ使用されます（他の優先言語も保持されます）。",
-        "funAsrLegacyHint": "fun-asr-realtime は最優先言語（{{language}}）のみ有効です。複数言語の優先ヒントには qwen-audio-3.0-asr-flash-streaming を使用してください。",
+        "funAsrLegacyHint": "fun-asr-realtime は最優先言語（{{language}}）のみ有効です。複数言語の優先ヒントには qwen-audio-3.1-asr-flash-streaming を使用してください。",
         "autoOnlyHint": "このサービスは自動検出のみ対応です。",
         "autoOnlyPreservedHint": "このサービスは自動検出のみ対応です。設定済みの優先言語（{{languages}}）は保持されます。",
         "unsupportedPrimaryLanguageHint": "このサービスは第1優先言語 {{language}} に未対応です。対応言語：{{supported}}",

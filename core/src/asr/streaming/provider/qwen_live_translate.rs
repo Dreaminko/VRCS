@@ -7,7 +7,16 @@ use crate::providers::SERVICE_QWEN_LIVE_TRANSLATE;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 
-pub(super) fn session_update(config: &AsrConfig) -> Result<Value, String> {
+pub(super) fn session_update(config: &AsrConfig, silence_seconds: f64) -> Result<Value, String> {
+    if let Some(settings) = config.service_settings.get(SERVICE_QWEN_LIVE_TRANSLATE)
+        && crate::providers::endpoints::alibaba::is_legacy_qwen_live_translate_model(
+            &settings.model,
+        )
+    {
+        return Err(
+            crate::providers::endpoints::alibaba::legacy_qwen_live_translate_error(&settings.model),
+        );
+    }
     let target = config
         .live_translation_target
         .as_deref()
@@ -17,11 +26,30 @@ pub(super) fn session_update(config: &AsrConfig) -> Result<Value, String> {
     if !config.live_translation_phrases.is_empty() {
         translation["corpus"] = json!({"phrases":config.live_translation_phrases});
     }
+    let turn_detection = if config.single_speaker {
+        let silence_ms = (silence_seconds * 1000.0).round().clamp(200.0, 6000.0) as u64;
+        json!({
+            "type": "server_vad",
+            "threshold": 0.5,
+            "silence_duration_ms": silence_ms
+        })
+    } else {
+        json!({
+            "type": "speaker_detection",
+            "threshold": 0.5
+        })
+    };
     Ok(
         json!({"event_id": uuid::Uuid::new_v4().to_string(), "type":"session.update", "session": {
+            "input_modalities":["audio"],
             "output_modalities":["text"],
             "translation":translation,
-            "audio":{"input":{"turn_detection":{"type":if config.single_speaker { "server_vad" } else { "speaker_detection" },"threshold":0.5}}}
+            "audio":{
+                "input":{
+                    "format":{"type":"pcm","sample_rate":16000},
+                    "turn_detection":turn_detection
+                }
+            }
         }}),
     )
 }
@@ -738,7 +766,7 @@ mod tests {
     fn glossary_mapping_is_native_runtime_only_and_keeps_text_only_output() {
         let mut config = config();
         assert!(
-            session_update(&config)
+            session_update(&config, 0.4)
                 .unwrap()
                 .pointer("/session/translation/corpus")
                 .is_none()
@@ -747,11 +775,12 @@ mod tests {
             ("VRChat".into(), "VRChat".into()),
             ("report".into(), "星河档案".into()),
         ]);
-        let value = session_update(&config).unwrap();
+        let value = session_update(&config, 0.4).unwrap();
         assert_eq!(
             value.pointer("/session/translation/corpus/phrases"),
             Some(&json!({"VRChat":"VRChat","report":"星河档案"}))
         );
+        assert_eq!(value["session"]["input_modalities"], json!(["audio"]));
         assert_eq!(value["session"]["output_modalities"], json!(["text"]));
         let serialized = serde_json::to_value(&config).unwrap();
         assert!(serialized.get("live_translation_phrases").is_none());
@@ -761,12 +790,22 @@ mod tests {
 
     #[test]
     fn setup_uses_38_modalities_diarization_and_wire_language() {
-        let value = session_update(&config()).unwrap();
+        let value = session_update(&config(), 0.4).unwrap();
+        assert_eq!(value["session"]["input_modalities"], json!(["audio"]));
         assert_eq!(value["session"]["output_modalities"], json!(["text"]));
+        assert_eq!(
+            value.pointer("/session/audio/input/format"),
+            Some(&json!({"type": "pcm", "sample_rate": 16000}))
+        );
         assert_eq!(value["session"]["translation"]["language"], "zh");
         assert_eq!(
             value.pointer("/session/audio/input/turn_detection/type"),
             Some(&json!("speaker_detection"))
+        );
+        assert!(
+            value
+                .pointer("/session/audio/input/turn_detection/silence_duration_ms")
+                .is_none()
         );
         assert!(value["session"].get("input_audio_transcription").is_none());
         assert!(value["session"].get("same_language_skip_options").is_none());
@@ -779,21 +818,58 @@ mod tests {
             let mut config = config();
             config.live_translation_target = Some(preset.into());
             assert_eq!(
-                session_update(&config).unwrap()["session"]["translation"]["language"],
+                session_update(&config, 0.4).unwrap()["session"]["translation"]["language"],
                 wire
             );
         }
-        assert!(session_update(&AsrConfig::default()).is_err());
+        assert!(session_update(&AsrConfig::default(), 0.4).is_err());
+    }
+
+    #[test]
+    fn legacy_live_translate_models_are_rejected_with_upgrade_message() {
+        for legacy in [
+            "qwen3.5-livetranslate-flash-realtime",
+            "qwen3.5-livetranslate-flash-realtime-2026-05-19",
+            "qwen3-livetranslate-flash-realtime",
+        ] {
+            let mut config = config();
+            config
+                .service_settings
+                .get_mut(SERVICE_QWEN_LIVE_TRANSLATE)
+                .unwrap()
+                .model = legacy.into();
+            let err = session_update(&config, 0.4).unwrap_err();
+            assert!(
+                err.contains("qwen3.8-livetranslate-flash-realtime"),
+                "expected upgrade hint for {legacy}, got: {err}"
+            );
+        }
     }
 
     #[test]
     fn separated_track_uses_vad_and_ignores_provider_speaker_changes() {
         let mut config = config();
         config.single_speaker = true;
-        let update = session_update(&config).unwrap();
+        let update = session_update(&config, 0.8).unwrap();
         assert_eq!(
             update.pointer("/session/audio/input/turn_detection/type"),
             Some(&json!("server_vad"))
+        );
+        assert_eq!(
+            update.pointer("/session/audio/input/turn_detection/silence_duration_ms"),
+            Some(&json!(800))
+        );
+        assert_eq!(
+            session_update(&config, 0.1)
+                .unwrap()
+                .pointer("/session/audio/input/turn_detection/silence_duration_ms"),
+            Some(&json!(200))
+        );
+        assert_eq!(
+            session_update(&config, 9.0)
+                .unwrap()
+                .pointer("/session/audio/input/turn_detection/silence_duration_ms"),
+            Some(&json!(6000))
         );
         assert!(
             serde_json::to_value(&config)
