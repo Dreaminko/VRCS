@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { DEFAULT_OCR_SETTINGS, DEFAULT_VR_OVERLAY_SETTINGS, isOcrReady, patchOcr } from "../src/settings/vr-overlay-settings.ts";
+import {
+  DEFAULT_OCR_SETTINGS,
+  DEFAULT_VR_OVERLAY_SETTINGS,
+  diagnoseOcrReadiness,
+  isOcrReady,
+  ocrModelDownloadProgressPercent,
+  patchOcr,
+} from "../src/settings/vr-overlay-settings.ts";
+import type { ApiProfileView } from "../src/providers/types.ts";
 import type { Settings } from "../src/settings/types.ts";
 
 test("OCR defaults use original-position display while allowing independent desktop and wrist choices", () => {
@@ -54,4 +62,111 @@ test("OCR wrist defaults have their own readable appearance and position", () =>
   assert.equal(patched.ocr.wrist?.width_m, 0.48);
   assert.equal(settings.ocr.wrist?.width_m, 0.32);
   assert.equal(patched.vr_overlay.wrist.width_m, 0.32);
+});
+
+test("diagnoseOcrReadiness classifies local and vision OCR unavailability reasons", () => {
+  const visionProfile = {
+    id: "vision-profile",
+    name: "Vision",
+    provider: "openai",
+    enabled_capabilities: ["image_understanding"],
+    capabilities: { supports_image_understanding: true },
+  } as unknown as ApiProfileView;
+  const textOnlyProfile = {
+    id: "text-profile",
+    name: "Text",
+    provider: "openai",
+    enabled_capabilities: ["text_translation"],
+    capabilities: { supports_image_understanding: false },
+  } as unknown as ApiProfileView;
+
+  assert.equal(
+    diagnoseOcrReadiness({
+      config: DEFAULT_OCR_SETTINGS,
+      models: null,
+      loading: true,
+      error: "",
+      profiles: [],
+    }),
+    "loading",
+  );
+  assert.equal(
+    diagnoseOcrReadiness({
+      config: DEFAULT_OCR_SETTINGS,
+      models: null,
+      loading: false,
+      error: "Request failed",
+      profiles: [],
+    }),
+    "model_status_error",
+  );
+  assert.equal(
+    diagnoseOcrReadiness({
+      config: DEFAULT_OCR_SETTINGS,
+      models: { state: "missing", downloaded_bytes: 0, total_bytes: 100, error: null },
+      loading: false,
+      error: "",
+      profiles: [],
+    }),
+    "local_model_missing",
+  );
+  assert.equal(
+    diagnoseOcrReadiness({
+      config: DEFAULT_OCR_SETTINGS,
+      models: { state: "downloading", downloaded_bytes: 25, total_bytes: 100, error: null },
+      loading: false,
+      error: "",
+      profiles: [],
+    }),
+    "local_model_downloading",
+  );
+  assert.equal(
+    diagnoseOcrReadiness({
+      config: DEFAULT_OCR_SETTINGS,
+      models: { state: "error", downloaded_bytes: 0, total_bytes: 100, error: "Corrupt" },
+      loading: false,
+      error: "",
+      profiles: [],
+    }),
+    "local_model_error",
+  );
+  assert.equal(
+    diagnoseOcrReadiness({
+      config: DEFAULT_OCR_SETTINGS,
+      models: { state: "ready", downloaded_bytes: 100, total_bytes: 100, error: null },
+      loading: false,
+      error: "",
+      profiles: [],
+    }),
+    null,
+  );
+  assert.equal(
+    diagnoseOcrReadiness({
+      config: { ...DEFAULT_OCR_SETTINGS, use_vision_model: true },
+      models: null,
+      loading: true,
+      error: "",
+      profiles: [textOnlyProfile],
+      visionDefault: { profile_id: "text-profile", model: "gpt-5-mini" },
+    }),
+    "vision_model_missing",
+  );
+  assert.equal(
+    diagnoseOcrReadiness({
+      config: { ...DEFAULT_OCR_SETTINGS, use_vision_model: true },
+      models: null,
+      loading: true,
+      error: "",
+      profiles: [visionProfile],
+      visionDefault: { profile_id: "vision-profile", model: "gpt-5-mini" },
+    }),
+    null,
+  );
+});
+
+test("ocrModelDownloadProgressPercent clamps and rounds download progress safely", () => {
+  assert.equal(ocrModelDownloadProgressPercent(null), 0);
+  assert.equal(ocrModelDownloadProgressPercent({ state: "downloading", downloaded_bytes: 0, total_bytes: 0, error: null }), 0);
+  assert.equal(ocrModelDownloadProgressPercent({ state: "downloading", downloaded_bytes: 33, total_bytes: 100, error: null }), 33);
+  assert.equal(ocrModelDownloadProgressPercent({ state: "downloading", downloaded_bytes: 150, total_bytes: 100, error: null }), 100);
 });

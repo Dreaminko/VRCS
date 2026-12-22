@@ -1271,6 +1271,15 @@
         },
         "modelFailed": "Could not prepare the OCR models. Check the connection and try again.",
         "modelDeleteFailed": "Could not delete the OCR models. Wait for any download or recognition to finish, then try again.",
+        "statusFailed": "Could not load OCR status. Check the connection and try again.",
+        "readiness": {
+          "loading": "Checking local OCR model status…",
+          "modelStatusError": "Could not check local OCR model status. Retry to enable OCR.",
+          "localModelMissing": "Download the local PP-OCRv6 small model to enable OCR.",
+          "localModelDownloading": "Downloading PP-OCRv6 small ({{progress}}%)…",
+          "localModelError": "Local PP-OCRv6 small model download failed. Open Local Models or retry.",
+          "visionModelMissing": "Select an image-understanding profile and vision model to enable OCR."
+        },
         "states": {
           "disabled": "Disabled",
           "waiting_vr": "Waiting for SteamVR",

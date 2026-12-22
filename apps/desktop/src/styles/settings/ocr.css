@@ -29,6 +29,26 @@
   font-size: var(--settings-text-caption);
   line-height: var(--settings-leading-copy);
 }
+.ocr-readiness-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+}
+.ocr-readiness-hint small {
+  flex: 1 1 200px;
+  min-width: 0;
+  color: var(--text-quiet);
+  font-size: var(--settings-text-caption);
+  line-height: var(--settings-leading-copy);
+}
+.ocr-readiness-hint-action {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: var(--settings-text-caption);
+  white-space: nowrap;
+}
 
 @media (max-width: 680px) {
   .ocr-settings-section .model-row { grid-template-columns: minmax(0, 1fr); }

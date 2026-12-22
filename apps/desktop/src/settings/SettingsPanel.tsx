@@ -364,6 +364,7 @@ export function SettingsPanel({
           profiles={apiProfileCatalog.profiles}
           applySettings={applySettings}
           onManageLocalModels={openLocalModels}
+          onOpenModelAssignments={openModelAssignments}
         />
       )}
 
