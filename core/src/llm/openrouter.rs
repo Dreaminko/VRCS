@@ -580,13 +580,24 @@ mod tests {
         })
     }
 
+    fn test_http_client() -> reqwest::Client {
+        crate::http_client_builder().build().unwrap()
+    }
+
+    async fn advance_clock(duration: Duration) {
+        // Keep TCP exchanges on real time so reqwest's per-request timeout cannot fire
+        // via Tokio's paused-clock auto-advance while waiting on loopback I/O.
+        tokio::time::pause();
+        tokio::time::advance(duration).await;
+        tokio::time::resume();
+    }
+
     async fn wait_for_in_flight_clear(cache: &CatalogCache, profile_id: &str) {
-        for _ in 0..200 {
+        for _ in 0..1000 {
             if !cache.state.lock().await.in_flight.contains_key(profile_id) {
                 return;
             }
-            tokio::task::yield_now().await;
-            std::thread::sleep(Duration::from_millis(5));
+            tokio::time::sleep(Duration::from_millis(5)).await;
         }
         panic!("timed out waiting for in-flight catalog refresh to finish");
     }
@@ -625,7 +636,7 @@ mod tests {
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
         let cache = CatalogCache::default();
-        let http = crate::http_client();
+        let http = test_http_client();
         let profile = test_profile("openrouter-cold", format!("http://{address}/api/v1"));
 
         const CALLERS: usize = 8;
@@ -663,8 +674,6 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use tokio::sync::Notify;
 
-        tokio::time::pause();
-
         let requests = Arc::new(AtomicUsize::new(0));
         let refresh_started = Arc::new(Notify::new());
         let release_refresh = Arc::new(Notify::new());
@@ -697,7 +706,7 @@ mod tests {
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
         let cache = CatalogCache::default();
-        let http = crate::http_client();
+        let http = test_http_client();
         let profile = test_profile("openrouter-swr", format!("http://{address}/api/v1"));
 
         let initial = cache.get(&http, &profile, "test-key").await.unwrap();
@@ -705,7 +714,7 @@ mod tests {
         assert_eq!(requests.load(Ordering::SeqCst), 1);
 
         // Advance past the 300-second fresh TTL while staying within the bounded stale window.
-        tokio::time::advance(Duration::from_secs(301)).await;
+        advance_clock(Duration::from_secs(301)).await;
 
         let mut stale_results = Vec::new();
         for _ in 0..4 {
@@ -735,8 +744,6 @@ mod tests {
         use axum::{Json, Router, http::StatusCode, response::IntoResponse, routing::get};
         use std::sync::atomic::{AtomicUsize, Ordering};
 
-        tokio::time::pause();
-
         let requests = Arc::new(AtomicUsize::new(0));
         let app = {
             let requests = Arc::clone(&requests);
@@ -765,7 +772,7 @@ mod tests {
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
         let cache = CatalogCache::default();
-        let http = crate::http_client();
+        let http = test_http_client();
         let profile = test_profile("openrouter-backoff", format!("http://{address}/api/v1"));
 
         let v1 = cache.get(&http, &profile, "test-key").await.unwrap();
@@ -773,20 +780,20 @@ mod tests {
         assert_eq!(requests.load(Ordering::SeqCst), 1);
 
         // Enter stale window; background refresh #2 fails with HTTP 500.
-        tokio::time::advance(Duration::from_secs(301)).await;
+        advance_clock(Duration::from_secs(301)).await;
         let stale = cache.get(&http, &profile, "test-key").await.unwrap();
         assert_eq!(stale.models, ["openrouter/v1"]);
         wait_for_in_flight_clear(&cache, &profile.id).await;
         assert_eq!(requests.load(Ordering::SeqCst), 2);
 
         // During the 60-second error backoff, stale Ok catalog is still served with no new fetch.
-        tokio::time::advance(Duration::from_secs(30)).await;
+        advance_clock(Duration::from_secs(30)).await;
         let still_stale = cache.get(&http, &profile, "test-key").await.unwrap();
         assert_eq!(still_stale.models, ["openrouter/v1"]);
         assert_eq!(requests.load(Ordering::SeqCst), 2);
 
         // Once error backoff expires (30 + 31 = 61s), a new background refresh succeeds with v2.
-        tokio::time::advance(Duration::from_secs(31)).await;
+        advance_clock(Duration::from_secs(31)).await;
         let triggering_retry = cache.get(&http, &profile, "test-key").await.unwrap();
         assert_eq!(triggering_retry.models, ["openrouter/v1"]);
         wait_for_in_flight_clear(&cache, &profile.id).await;
@@ -796,7 +803,7 @@ mod tests {
         assert_eq!(v2.models, ["openrouter/v2"]);
 
         // Once the hard stale limit expires, callers coalesce onto a foreground fetch for v3.
-        tokio::time::advance(MAX_STALE_AGE + Duration::from_secs(1)).await;
+        advance_clock(MAX_STALE_AGE + Duration::from_secs(1)).await;
         let v3 = cache.get(&http, &profile, "test-key").await.unwrap();
         server.abort();
         assert_eq!(v3.models, ["openrouter/v3"]);
@@ -837,7 +844,7 @@ mod tests {
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
         let cache = CatalogCache::default();
-        let http = crate::http_client();
+        let http = test_http_client();
         let profile = test_profile("openrouter-cancel", format!("http://{address}/api/v1"));
 
         // Caller 1 initiates the cold fetch but times out (simulating VisionService timeout).
@@ -937,7 +944,7 @@ mod tests {
             Duration::from_secs(60),
             Duration::from_secs(60),
         );
-        let http = crate::http_client();
+        let http = test_http_client();
         let profile_v1 = test_profile("shared-profile", format!("http://{address}/v1"));
         let profile_v2 = test_profile("shared-profile", format!("http://{address}/v2"));
 
@@ -1037,7 +1044,7 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
-        let http = crate::http_client();
+        let http = test_http_client();
         let profile = test_profile("openrouter-bench", format!("http://{address}/api/v1"));
 
         // 1. Cold-start concurrent fan-out: baseline vs post-fix.
