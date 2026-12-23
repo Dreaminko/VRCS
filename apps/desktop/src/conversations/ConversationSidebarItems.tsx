@@ -23,6 +23,7 @@ import type { LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { conversationTime } from "../shared/app-utils";
+import { isImeComposingEvent } from "../shared/lib/ime";
 import { useTimeFormat } from "../shared/useTimeFormat";
 import type { ConversationIcon, ConversationSummary } from "./conversations";
 
@@ -112,6 +113,7 @@ export const ConversationRow = memo(function ConversationRow({
               else onCancelRename();
             }}
             onKeyDown={(event) => {
+              if (isImeComposingEvent(event)) return;
               if (event.key === "Enter" && editDraft.trim()) {
                 event.preventDefault();
                 onCommitRename(conversation.id);

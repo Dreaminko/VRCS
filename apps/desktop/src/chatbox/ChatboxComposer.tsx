@@ -17,6 +17,7 @@ import {
 import { useChatboxComposerState } from "./chatbox-store";
 import { LanguagePicker } from "../shared/ui/LanguagePicker";
 import { InlineAlert } from "../shared/ui/InlineAlert";
+import { isImeComposingEvent } from "../shared/lib/ime";
 import type { DropdownOption } from "../shared/ui/DropdownField";
 import {
   languageSearchText,
@@ -273,7 +274,7 @@ export function ChatboxComposer({
       aria-busy={busy === "translate" || busy === "send"}
       inert={closing}
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+        if (isImeComposingEvent(event)) return;
         if (event.key === "Escape" && (expanded || onClose)) {
           event.preventDefault();
           event.stopPropagation();
@@ -318,7 +319,7 @@ export function ChatboxComposer({
             disabled={controlsDisabled}
             onChange={(event) => update({ original: event.target.value })}
             onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+              if (event.key !== "Enter" || event.shiftKey || isImeComposingEvent(event)) return;
               event.preventDefault();
               event.stopPropagation();
               submit();

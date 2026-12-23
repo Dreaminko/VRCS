@@ -15,6 +15,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import type { SelectionTarget } from "../shared/protocol/lookup";
+import { isImeComposingEvent } from "../shared/lib/ime";
 import type { LearningPreferences } from "../learning/hooks/useLearningWorkspace";
 import { VisionAnswerMarkdown } from "../vision/VisionAnswerMarkdown";
 import { SelectionPopoverSurface } from "./SelectionPopoverSurface";
@@ -251,7 +252,7 @@ export function SelectionAiPopover({
                 aria-label={t("selection.ai.questionLabel")}
                 onChange={(event) => setQuestion(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  if (event.key === "Enter" && !event.shiftKey && !isImeComposingEvent(event)) {
                     event.preventDefault();
                     ask();
                   }

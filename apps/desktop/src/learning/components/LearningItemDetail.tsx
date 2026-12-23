@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Archive, ArrowLeft, ArrowLeftRight, BookOpenText, ChevronDown, CreditCard, Languages, MoreHorizontal, Pencil, RefreshCw, RotateCcw, Save, Sparkles, Trash2, TriangleAlert } from "lucide-react";
 
 import { prefersReducedMotion } from "../../shared/app-motion";
+import { isImeComposingEvent } from "../../shared/lib/ime";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
 import { useDropdownMenuMotion } from "../../shared/hooks/use-dropdown-menu-motion";
@@ -319,6 +320,7 @@ export function LearningItemDetail({
                     disabled={busy || archived}
                     onChange={(event) => workspace.editItem(item.id, { workingText: event.target.value })}
                     onKeyDown={(event) => {
+                      if (isImeComposingEvent(event)) return;
                       if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
                         event.preventDefault();
                         if (!busy && !archived && workingText.trim()) {

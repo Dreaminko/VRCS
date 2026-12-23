@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import { conversationTime, timestamp } from "../../shared/app-utils";
+import { isImeComposingEvent } from "../../shared/lib/ime";
 import type { LookupOrigin } from "../../shared/protocol/lookup";
 import type { TimeFormatPreference } from "../../shared/time-format";
 import { useTimeFormat } from "../../shared/useTimeFormat";
@@ -275,6 +276,7 @@ export const LearningSourceBrowser = memo(function LearningSourceBrowser({
             aria-label={t("learning.materials.search")}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
+              if (isImeComposingEvent(event)) return;
               if (event.key !== "Escape" || !query) return;
               event.preventDefault();
               setQuery("");

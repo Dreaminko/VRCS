@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
 import { useAnimatedPresence } from "../hooks/use-animated-presence";
+import { isImeComposingEvent } from "../lib/ime";
 
 export const DIALOG_CLOSE_MS = 160;
 
@@ -90,6 +91,7 @@ export function ModalDialog({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (dialogStack[dialogStack.length - 1] !== dialogRef.current) return;
+      if (isImeComposingEvent(event)) return;
       if (event.key === "Escape") {
         event.preventDefault();
         if (!savingRef.current) closeRef.current();

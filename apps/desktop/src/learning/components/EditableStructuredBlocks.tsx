@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 
+import { isImeComposingEvent } from "../../shared/lib/ime";
 import {
   type PreviewTextBlock,
   serializePreviewBlock,
@@ -92,6 +93,7 @@ export function InlineAutoTextArea({
       onChange={(event) => onChange(event.target.value)}
       onBlur={onBlur}
       onKeyDown={(event) => {
+        if (isImeComposingEvent(event)) return;
         if (event.key === "Escape") {
           event.preventDefault();
           event.currentTarget.blur();

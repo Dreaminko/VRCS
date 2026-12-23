@@ -23,6 +23,7 @@ import type { ApplySettings, DebugRow } from "../settings-types";
 import { PreferenceToggle, Select } from "../SettingsControls";
 import { StorageSettingsSection } from "./StorageSettingsSection";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { isImeComposingEvent } from "../../shared/lib/ime";
 import { FeatureSettingsCard } from "../system/FeatureSettingsCard";
 import { DownloadSourceSettings } from "../system/DownloadSourceSettings";
 import { FontSettings } from "../system/FontSettings";
@@ -172,6 +173,7 @@ export function SystemSettingsSection({
               onChange={(event) => setPlayerIdText(event.target.value)}
               onBlur={commitPlayerId}
               onKeyDown={(event) => {
+                if (isImeComposingEvent(event)) return;
                 if (event.key === "Enter") {
                   event.preventDefault();
                   event.currentTarget.blur();

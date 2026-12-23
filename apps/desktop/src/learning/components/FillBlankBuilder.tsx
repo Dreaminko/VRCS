@@ -4,6 +4,7 @@ import { ArrowLeftRight, Check, Dices, Pencil, RefreshCw, RotateCcw, Shuffle, Sp
 
 import { localizedLanguageName } from "../../translation/translation-languages";
 import { localizedError } from "../../shared/app-utils";
+import { isImeComposingEvent } from "../../shared/lib/ime";
 import { buildSwapItemTextPatch } from "../language-control";
 import {
   DEFAULT_FILL_BLANK_CHOICE_COUNT,
@@ -528,6 +529,7 @@ export function FillBlankBuilder({
                 placeholder={t("learning.card.fillBlank.nativePlaceholder")}
                 onChange={(event) => setManualNative((current) => updateManualNativeDraft(current, event.target.value))}
                 onKeyDown={(event) => {
+                  if (isImeComposingEvent(event)) return;
                   if (event.key === "Enter") {
                     event.preventDefault();
                     handleCommitManualNative();

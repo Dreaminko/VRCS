@@ -9,6 +9,7 @@ import {
 import { canAskDesktopVision, DESKTOP_VISION_QUESTION_LIMIT, desktopVisionBusy, desktopVisionEmptyState, desktopVisionSendKey } from "./status";
 import { useDesktopVisionSession } from "./useDesktopVisionSession";
 import { localizedError } from "../shared/app-utils";
+import { isImeComposingEvent } from "../shared/lib/ime";
 import { useAppTheme } from "../shared/useAppTheme";
 import { useDocumentHidden } from "../shared/hooks/use-document-hidden";
 import { VisionAnswerMarkdown } from "./VisionAnswerMarkdown";
@@ -99,7 +100,7 @@ export function VisionWindow() {
   }, [run]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229 && !composing.current) {
+      if (event.key === "Escape" && !isImeComposingEvent(event) && !composing.current) {
         event.preventDefault();
         close();
       }

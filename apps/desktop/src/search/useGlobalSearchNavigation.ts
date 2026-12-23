@@ -4,6 +4,7 @@ import type { ConversationSummary } from "../conversations/conversations";
 import type { DictionaryEntry } from "../dictionary/types";
 import type { LearningItemSummary } from "../learning/types";
 import type { SubtitleSearchHit } from "../subtitles/types";
+import { isImeComposingEvent } from "../shared/lib/ime.ts";
 import type { RecentSearchItem } from "./recent-items";
 import type { GlobalSearchController } from "./useGlobalSearch";
 import type {
@@ -331,7 +332,7 @@ export function useGlobalSearchNavigation({
   }, [activeActionId]);
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || isImeComposingEvent(event)) return;
     if (event.key === "Escape") {
       event.preventDefault();
       search.closeSearch(true);

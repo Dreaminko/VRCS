@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 
+import { isImeComposingEvent } from "../lib/ime";
+
 export function useDismissibleLayer(
   open: boolean,
   rootRef: RefObject<HTMLElement | null>,
@@ -23,6 +25,7 @@ export function useDismissibleLayer(
       ) onCloseRef.current();
     };
     const closeOnEscape = (event: KeyboardEvent) => {
+      if (isImeComposingEvent(event)) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onCloseRef.current();
