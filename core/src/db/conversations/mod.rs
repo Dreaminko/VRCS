@@ -267,7 +267,10 @@ fn conversation_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Conversati
     })
 }
 
-pub(super) fn conversation_by_id_in(conn: &Connection, id: &str) -> AppResult<Option<Conversation>> {
+pub(super) fn conversation_by_id_in(
+    conn: &Connection,
+    id: &str,
+) -> AppResult<Option<Conversation>> {
     conversation_by_id(conn, id)
 }
 

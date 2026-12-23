@@ -1039,7 +1039,9 @@ fn conversation_export_returns_chronological_subtitles_and_translations() {
         .unwrap();
     // Create another conversation to ensure export is strictly scoped.
     database.create_conversation().unwrap();
-    database.add_subtitle(&subtitle("other conversation")).unwrap();
+    database
+        .add_subtitle(&subtitle("other conversation"))
+        .unwrap();
 
     let exported = database.conversation_export(&exported_id).unwrap().unwrap();
     assert_eq!(exported.conversation.id, exported_id);

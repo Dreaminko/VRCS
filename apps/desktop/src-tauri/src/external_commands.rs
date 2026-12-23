@@ -48,7 +48,9 @@ pub(crate) fn sanitize_default_filename(name: &str, fallback: &str) -> String {
     }
 }
 
-fn conversation_export_spec(format: &str) -> Result<(&'static str, &'static str, &'static str), String> {
+fn conversation_export_spec(
+    format: &str,
+) -> Result<(&'static str, &'static str, &'static str), String> {
     match format {
         "txt" => Ok(("Text", "txt", "conversation.txt")),
         "json" => Ok(("JSON", "json", "conversation.json")),
@@ -58,11 +60,7 @@ fn conversation_export_spec(format: &str) -> Result<(&'static str, &'static str,
 
 fn sanitize_export_filename(name: &str, ext: &str, fallback: &str) -> String {
     let suffix = format!(".{ext}");
-    let stripped = name
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or("")
-        .trim();
+    let stripped = name.rsplit(['/', '\\']).next().unwrap_or("").trim();
     let without_ext = if stripped.len() > suffix.len()
         && stripped[stripped.len() - suffix.len()..].eq_ignore_ascii_case(&suffix)
     {
@@ -217,8 +215,7 @@ fn open_browser(url: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        conversation_export_spec, project_link, sanitize_default_filename,
-        sanitize_export_filename,
+        conversation_export_spec, project_link, sanitize_default_filename, sanitize_export_filename,
     };
 
     #[test]

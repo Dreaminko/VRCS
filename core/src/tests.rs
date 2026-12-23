@@ -1399,7 +1399,9 @@ async fn conversation_http_catalog_and_pagination_are_stable() {
     assert!(active["icon"].is_null());
 
     let exported: serde_json::Value = client
-        .get(format!("{base_url}/api/conversations/{conversation_id}/export"))
+        .get(format!(
+            "{base_url}/api/conversations/{conversation_id}/export"
+        ))
         .bearer_auth("conversation-token")
         .send()
         .await
