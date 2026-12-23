@@ -39,7 +39,11 @@ pub use features::{FeatureConfig, FeatureKey, apply_feature_gates};
 pub use glossary::{
     GlossaryCategory, GlossaryConfig, GlossaryEntry, GlossarySource, normalize_v1_glossary_entry,
 };
-pub use integrations::{AnkiConfig, DictionaryConfig, OscConfig, UniTextConfig};
+pub use integrations::{
+    AnkiConfig, ChatboxMessageFormat, ChatboxOverflowPolicy, DictionaryConfig, OscConfig,
+    UniTextConfig,
+};
+pub(crate) use integrations::{MAX_CUSTOM_FORMAT_LENGTH, validate_custom_format};
 pub use io::{load_config, save_config};
 pub use language::LanguagePreset;
 #[cfg(test)]
@@ -63,11 +67,13 @@ pub use translation::{
     LocalTranslationConfig, ReasoningSetting, TranslationBackend, TranslationConfig,
     TranslationPromptConfig, TranslationTargetConfig,
 };
+pub(crate) use validation::is_vrchat_user_id;
 pub use validation::{
     ASR_LANGUAGES, MAX_EFFECTIVE_GLOSSARY_ENTRIES, MAX_STORED_GLOSSARY_ENTRIES,
     SettingsValidationError, canonical_glossary_language_tag, contains_glossary_control_marker,
     is_glossary_loopback_url, is_safe_glossary_id, is_safe_glossary_ip, validate_glossary_entries,
-    validate_glossary_source_url, validate_glossary_target_url, validate_translation_prompt,
+    validate_glossary_source_url, validate_glossary_target_url, validate_gpu_preference,
+    validate_translation_prompt,
 };
 pub use vr_overlay::{
     DEFAULT_WRIST_MENU_ITEMS, MAX_WRIST_MENU_ITEMS, VrOverlayConfig, VrOverlayHeadsetConfig,

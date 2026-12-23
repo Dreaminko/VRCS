@@ -25,6 +25,8 @@ pub use glossary_url::{
     validate_glossary_target_url,
 };
 pub use recognition::ASR_LANGUAGES;
+pub(crate) use shared::is_vrchat_user_id;
+pub use shared::validate_gpu_preference;
 pub use translation::validate_translation_prompt;
 
 use super::AppConfig;

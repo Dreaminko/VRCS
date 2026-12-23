@@ -1,4 +1,7 @@
-use crate::config::{AnkiConfig, FeatureConfig, OscConfig, UniTextConfig};
+use crate::config::{
+    AnkiConfig, ChatboxMessageFormat, ChatboxOverflowPolicy, FeatureConfig,
+    MAX_CUSTOM_FORMAT_LENGTH, OscConfig, UniTextConfig, validate_custom_format,
+};
 
 pub(super) fn validate_osc(
     osc: &OscConfig,
@@ -32,18 +35,17 @@ pub(super) fn validate_osc(
             osc.translation_strategy
         ));
     }
-    if osc.message_format == crate::chatbox::ChatboxMessageFormat::Custom {
-        crate::chatbox::validate_custom_format(osc.custom_format.as_deref().unwrap_or_default())
-            .map_err(|error| error.detail)?;
+    if osc.message_format == ChatboxMessageFormat::Custom {
+        validate_custom_format(osc.custom_format.as_deref().unwrap_or_default())?;
     } else if let Some(custom) = osc.custom_format.as_deref()
-        && custom.chars().count() > crate::chatbox::MAX_CUSTOM_FORMAT_LENGTH
+        && custom.chars().count() > MAX_CUSTOM_FORMAT_LENGTH
     {
         return Err(format!(
             "OSC custom format cannot exceed {} characters",
-            crate::chatbox::MAX_CUSTOM_FORMAT_LENGTH
+            MAX_CUSTOM_FORMAT_LENGTH
         ));
     }
-    if osc.overflow_policy == crate::chatbox::ChatboxOverflowPolicy::Block {
+    if osc.overflow_policy == ChatboxOverflowPolicy::Block {
         return Err("OSC overflow_policy must be smart_truncate or split".into());
     }
     if !(2..=60).contains(&osc.chunk_interval_seconds) {

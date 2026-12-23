@@ -20,8 +20,6 @@ pub(super) use manifest::{PACKAGES, package_spec};
 pub(super) use migration::prepare_migration;
 pub(super) use package::{activate_staging, is_installed, package_dir, staging_dir};
 
+pub(crate) use crate::providers::is_supported_qwen_package as is_supported;
 #[cfg(test)]
 pub(super) use download::download_into_staging;
-pub(crate) fn is_supported(id: &str) -> bool {
-    manifest::PACKAGES.iter().any(|spec| spec.id == id)
-}

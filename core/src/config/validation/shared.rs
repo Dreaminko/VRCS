@@ -16,6 +16,31 @@ pub(super) fn contains_control(value: &str) -> bool {
     value.chars().any(char::is_control)
 }
 
+pub(crate) fn is_vrchat_user_id(value: &str) -> bool {
+    value.strip_prefix("usr_").is_some_and(|id| {
+        id.len() == 36
+            && uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.hyphenated().to_string() == id)
+    })
+}
+
+pub fn validate_gpu_preference(value: &str) -> Result<(), String> {
+    if value == "auto" {
+        return Ok(());
+    }
+    if let Some(name) = value.strip_prefix("gpu:") {
+        let trimmed = name.trim();
+        if trimmed.is_empty()
+            || trimmed != name
+            || trimmed.len() > 160
+            || trimmed.chars().any(char::is_control)
+        {
+            return Err("Invalid GPU device selector".into());
+        }
+        return Ok(());
+    }
+    Err(format!("Unsupported GPU preference: {value}"))
+}
+
 pub(super) struct WristGeometry<'a> {
     pub hand: &'a str,
     pub dominant_hand: &'a str,
