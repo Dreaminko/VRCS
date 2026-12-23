@@ -9,7 +9,7 @@ import { contextExcerpt, localizedError } from "../shared/app-utils";
 import type { Lookup } from "../shared/protocol/lookup";
 import { ankiDictionaryContent, definitionGlosses, groupDictionaryEntries } from "./dictionary";
 import { LOOKUP_POPOVER_HEIGHT } from "../shared/lib/popover-placement";
-import { SelectionPopoverSurface } from "../selection/SelectionPopoverSurface";
+import { SelectionPopoverSurface } from "../shared/ui/SelectionPopoverSurface";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 
 export function DictionaryPopover({

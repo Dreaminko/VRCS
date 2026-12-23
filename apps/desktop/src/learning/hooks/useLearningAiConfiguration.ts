@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 
 import { DEFAULT_CARD_TEMPLATES, cloneCardTemplateMap } from "../analysis-format";
 import { normalizeLearningLanguage } from "../language-control";
-import { learningModelSelection } from "../../settings/model-selection";
-import type { Settings } from "../../settings/types";
+import { learningModelSelection } from "../../shared/protocol/model-selection";
+import type { Settings } from "../../shared/protocol/settings";
 import type { CardTemplateLayout, CustomCardBlock, CustomCardTemplate, LearningCardType } from "../types";
 import {
   learningPreferencesSnapshot, normalizeLearningLevel, readCardTemplatePreferences,

@@ -16,7 +16,7 @@ import {
 } from "../../translation/translation-model-selection";
 import { normalizeReasoningControlForModel } from "../../translation/translation-thinking";
 import type { ReasoningSetting } from "../../translation/translation-thinking";
-import { SettingsDialog } from "../components/SettingsDialog";
+import { SettingsDialog } from "../../shared/ui/SettingsDialog";
 import { useProfileModels } from "../hooks/useProfileModels";
 import {
   isLocalLlamaProfile,

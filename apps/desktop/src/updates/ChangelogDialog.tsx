@@ -2,7 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
-import { SettingsDialog } from "../settings/components/SettingsDialog";
+import { ModalDialog } from "../shared/ui/ModalDialog";
 import { DropdownField, type DropdownOption } from "../shared/ui/DropdownField";
 import { fetchGitHubReleases, openReleasePage } from "./app-updater";
 import { BUNDLED_CHANGELOG_ENTRIES } from "./bundled-changelog";
@@ -136,7 +136,7 @@ export function ChangelogDialog({
   const isCurrentEntry = Boolean(activeEntry && currentVersion && activeEntry.version === currentVersion);
 
   return (
-    <SettingsDialog
+    <ModalDialog
       open={open}
       label={t("updates.changelog")}
       saving={false}
@@ -210,6 +210,6 @@ export function ChangelogDialog({
           )}
         </div>
       </div>
-    </SettingsDialog>
+    </ModalDialog>
   );
 }

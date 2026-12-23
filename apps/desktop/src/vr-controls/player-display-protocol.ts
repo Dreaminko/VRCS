@@ -1,4 +1,4 @@
-import type { Settings } from "../settings/types";
+import type { Settings } from "../shared/protocol/settings";
 import type { SpeakerIdentity } from "../subtitles/types";
 import type { PlayerSourceMode } from "../capture/types";
 import { playerUserId } from "../capture/player-selection.ts";

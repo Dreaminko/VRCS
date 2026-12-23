@@ -9,6 +9,12 @@ const TIER_0_MODULES = new Set(["shared", "i18n"]);
 const TIER_1_MODULES = new Set(["core-client"]);
 const TIER_3_MODULES = new Set(["app", "(root)"]);
 const PROTECTED_LAYERS = new Set(["shared", "i18n", "core-client", "app"]);
+export const ALLOWED_TIER_2_CYCLE_MODULES = Object.freeze([
+  "capture",
+  "conversations",
+  "learning",
+  "subtitles",
+]);
 
 function toPosix(filePath) {
   return filePath.replaceAll("\\", "/");
@@ -126,7 +132,10 @@ function findStronglyConnectedComponents(graph) {
   return components;
 }
 
-export function validateFrontendBoundaries(repositoryRoot = defaultRepositoryRoot) {
+export function validateFrontendBoundaries(
+  repositoryRoot = defaultRepositoryRoot,
+  { allowedTier2CycleModules = ALLOWED_TIER_2_CYCLE_MODULES } = {},
+) {
   const srcDirectory = join(repositoryRoot, "apps", "desktop", "src");
   const files = collectTypeScriptFiles(srcDirectory).sort();
   const fileGraph = new Map();
@@ -175,13 +184,51 @@ export function validateFrontendBoundaries(repositoryRoot = defaultRepositoryRoo
     [...moduleGraph.entries()].map(([mod, neighbors]) => [mod, [...neighbors].sort()]),
   );
   const moduleSccs = findStronglyConnectedComponents(moduleGraphArrays);
+  const allowedTier2Set = new Set(allowedTier2CycleModules);
+  const cyclicAllowedMembers = new Set();
+  const matchedAllowedSccs = [];
+
   for (const scc of moduleSccs) {
     const protectedMembers = scc.filter((mod) => PROTECTED_LAYERS.has(mod));
     if (protectedMembers.length > 0) {
       errors.push(
         `Protected layer module cycle involving [${protectedMembers.join(", ")}]: ${scc.join(", ")}`,
       );
+      continue;
     }
+
+    const allowedMembers = scc.filter((mod) => allowedTier2Set.has(mod));
+    const disallowedMembers = scc.filter((mod) => !allowedTier2Set.has(mod));
+    for (const mod of allowedMembers) {
+      cyclicAllowedMembers.add(mod);
+    }
+
+    if (allowedMembers.length === 0) {
+      errors.push(
+        `Disallowed Tier-2 module cycle (${scc.length} modules): ${scc.join(", ")}. Move shared contracts to apps/desktop/src/shared/ to break the cycle.`,
+      );
+    } else if (disallowedMembers.length > 0) {
+      errors.push(
+        `Tier-2 module cycle expanded beyond allowlist (extra: ${disallowedMembers.join(", ")}): ${scc.join(", ")}. Move shared contracts to apps/desktop/src/shared/ instead of expanding ALLOWED_TIER_2_CYCLE_MODULES.`,
+      );
+    } else {
+      matchedAllowedSccs.push(scc);
+    }
+  }
+
+  if (matchedAllowedSccs.length > 1) {
+    errors.push(
+      `Allowlisted Tier-2 baseline cycle split into ${matchedAllowedSccs.length} smaller cycles (${matchedAllowedSccs.map((scc) => `[${scc.join(", ")}]`).join("; ")}). Update ALLOWED_TIER_2_CYCLE_MODULES in scripts/check-frontend-boundaries.mjs to tighten the ratchet.`,
+    );
+  }
+
+  const staleAllowlistMembers = [...allowedTier2Set]
+    .filter((mod) => !cyclicAllowedMembers.has(mod))
+    .sort();
+  if (staleAllowlistMembers.length > 0) {
+    errors.push(
+      `Stale Tier-2 cycle allowlist entries no longer in a cycle: ${staleAllowlistMembers.join(", ")}. Remove them from ALLOWED_TIER_2_CYCLE_MODULES in scripts/check-frontend-boundaries.mjs to tighten the ratchet.`,
+    );
   }
 
   return {

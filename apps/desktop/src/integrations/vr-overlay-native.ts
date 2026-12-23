@@ -2,8 +2,11 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import type { VrOverlayStatus } from "./types";
-import type { VrDashboardAction } from "../vr-dashboard/settings-actions";
-import type { VrOverlayAppearanceField, VrOverlayPositionField } from "../settings/vr-overlay-settings";
+import type {
+  VrDashboardAction,
+  VrOverlayAppearanceField,
+  VrOverlayPositionField,
+} from "../shared/protocol/vr-dashboard";
 
 export type VrOverlayKind = "headset" | "wrist";
 

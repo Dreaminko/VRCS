@@ -33,7 +33,7 @@ test("SettingsDialog discard guard protects all five editor modals and keeps cle
         import i18next from "i18next";
         import { initReactI18next } from "react-i18next";
         import en from "./src/i18n/locales/en-US.json";
-        import { SettingsDialog, useSettingsDialogClose } from "./src/settings/components/SettingsDialog";
+        import { SettingsDialog, useSettingsDialogClose } from "./src/shared/ui/SettingsDialog";
         import { LocalGlossaryDialog, SubscriptionGlossaryDialog } from "./src/settings/glossary/GlossaryDialogs";
         import { ApiProfileEditorDialog } from "./src/settings/sections/ApiManagementSettingsSection";
         import { CustomLocalModelDialog } from "./src/settings/local-llama/CustomLocalModelDialog";

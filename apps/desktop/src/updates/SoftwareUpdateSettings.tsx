@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { useTimeFormat } from "../shared/useTimeFormat";
 import { createLazyModuleLoader } from "../shared/lazy-module";
-import { PreferenceToggle } from "../settings/SettingsControls";
+import { PreferenceToggle } from "../shared/ui/FormControls";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 import {
   isDevelopmentBuild,

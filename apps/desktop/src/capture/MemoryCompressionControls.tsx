@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { MemoryStick, RefreshCw } from "lucide-react";
-import { SettingsDialog } from "../settings/components/SettingsDialog";
+import { ModalDialog } from "../shared/ui/ModalDialog";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 import type { PlayerAudioStart } from "./usePlayerAudioStart";
 
@@ -47,7 +47,7 @@ export function MemoryCompressionDialog({ memory }: { memory: Memory }) {
   const confirming = memory.dialog === "enable" || memory.dialog === "disable";
   const enable = memory.dialog === "enable";
   const title = t(confirming ? `settings.audio.memory.${enable ? "enableTitle" : "disableTitle"}` : "settings.audio.memory.title");
-  return <SettingsDialog open={open} label={title} saving={memory.changing} returnFocusRef={focus} autoFocus
+  return <ModalDialog open={open} label={title} saving={memory.changing} returnFocusRef={focus} autoFocus
     className="player-audio-start-dialog memory-compression-dialog" onClose={memory.close}>
     <div className="api-profile-editor">
       <div className="api-profile-editor-heading"><MemoryStick size={20} /><strong>{title}</strong></div>
@@ -78,5 +78,5 @@ export function MemoryCompressionDialog({ memory }: { memory: Memory }) {
         </>}
       </div>
     </div>
-  </SettingsDialog>;
+  </ModalDialog>;
 }

@@ -31,7 +31,7 @@ import { API_CAPABILITY_ICONS, type ApiCapabilityTests } from "../api/ApiCapabil
 import { LanPinPairingPanel } from "../api/LanPinPairingPanel";
 import { capabilitiesFromLanCaps, normalizeLanFingerprint } from "../api/lan-pairing-helpers";
 import { useLanServerPairing } from "../api/useLanServerPairing";
-import { SettingsDialog } from "../components/SettingsDialog";
+import { SettingsDialog } from "../../shared/ui/SettingsDialog";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { isLocalLlamaProfile } from "../local-llama-api";

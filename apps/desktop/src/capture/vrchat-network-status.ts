@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 
 import type { Health } from "../core-client/types";
-import type { Settings } from "../settings/types";
+import type { Settings } from "../shared/protocol/settings";
 import { networkCaptureFeatureEnabled, usesVrchatNetwork } from "./vrchat-network.ts";
 
 export type VrchatNetworkTone = "active" | "waiting" | "idle" | "error";

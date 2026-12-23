@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FlaskConical } from "lucide-react";
 import { usePlatformCapabilities } from "../core-client/capabilities";
-import { SettingsDialog } from "../settings/components/SettingsDialog";
+import { ModalDialog } from "../shared/ui/ModalDialog";
 import { playerAudioDisclaimer } from "./player-audio-disclaimer";
 import { PLAYER_AUDIO_READING_MS } from "./usePlayerAudioStart";
 
@@ -52,7 +52,7 @@ export function PlayerAudioStartDialog({
     if (accepted && !readOnly && remaining > 0) return;
     onDecision(accepted);
   };
-  return <SettingsDialog open={open} label={disclaimer.title} saving={false} returnFocusRef={focus}
+  return <ModalDialog open={open} label={disclaimer.title} saving={false} returnFocusRef={focus}
     className="player-audio-start-dialog" onClose={() => finish(false)}>
     <div className="api-profile-editor">
       <div className="api-profile-editor-heading"><FlaskConical size={20} /><strong>{disclaimer.title}</strong></div>
@@ -77,5 +77,5 @@ export function PlayerAudioStartDialog({
         </div>
       </div>
     </div>
-  </SettingsDialog>;
+  </ModalDialog>;
 }
