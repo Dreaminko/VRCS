@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { aggregateRelease, checkProjectVersion, publishAssetNames, releaseTargets, resolveReleaseNotes, stagePublishAssets, validateMachOArchitecture, validatePackage, verifyUpdaterSignature, writeTargetManifest } from "./release-metadata.mjs";
 import { extractChangelogSection, formatCommitChangelog } from "./changelog-utils.mjs";
 import { buildNightlyNotes } from "./nightly-release.mjs";
+import { createDmgWithFallback, detachMountWithRetry, isTransientHdiutilError } from "./build-macos-release.mjs";
 
 const version = "1.2.3";
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -476,4 +477,139 @@ test("buildNightlyNotes includes build date, commit list, and compare link", () 
   assert.match(notes, /VRCS 0\.4\.1-nightly\.20261125 Nightly \(2026-11-25, `0123456`\)/);
   assert.match(notes, /\*\*updates\*\*: show real notes/);
   assert.match(notes, /0\.4\.0\.\.\.0123456789abcdef0123456789abcdef01234567/);
+});
+
+test("createDmgWithFallback retries transient Resource busy errors and detaches stale volumes", (t) => {
+  const root = fixture(t);
+  const srcFolder = join(root, "dmg-root");
+  const outputDmg = join(root, "VRCS.dmg");
+  mkdirSync(srcFolder, { recursive: true });
+
+  const calls = [];
+  const sleeps = [];
+  let createCalls = 0;
+  let volumes = ["Macintosh HD", "VRCS 0.6.3", "VRCS 0.6.3 1", "VRCS 0.6.30"];
+  const result = createDmgWithFallback({
+    volname: "VRCS 0.6.3",
+    srcFolder,
+    outputDmg,
+    workDir: root,
+    readdir: () => volumes,
+    sleep: (ms) => sleeps.push(ms),
+    exec: (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === "hdiutil" && args[0] === "detach") {
+        volumes = volumes.filter((v) => join("/Volumes", v) !== args[2]);
+        return "";
+      }
+      if (cmd === "hdiutil" && args[0] === "create") {
+        createCalls += 1;
+        if (createCalls < 3) {
+          const err = new Error("Command failed: hdiutil create");
+          err.stderr = "hdiutil: create failed - Resource busy\n";
+          throw err;
+        }
+        return "";
+      }
+      return "";
+    },
+  });
+
+  assert.deepEqual(result, { method: "direct", attempts: 3 });
+  assert.deepEqual(sleeps, [2000, 4000]);
+  const detached = calls.filter(([cmd, args]) => cmd === "hdiutil" && args[0] === "detach").map(([, args]) => args[2]);
+  assert.deepEqual(detached, ["/Volumes/VRCS 0.6.3", "/Volumes/VRCS 0.6.3 1"]);
+  assert.ok(volumes.includes("VRCS 0.6.30"), "should not detach unrelated volume with similar prefix");
+});
+
+test("createDmgWithFallback falls back to blank UDRW -> ditto -> detach -> convert UDZO when direct create stays busy", (t) => {
+  const root = fixture(t);
+  const srcFolder = join(root, "dmg-root");
+  const outputDmg = join(root, "VRCS.dmg");
+  mkdirSync(srcFolder, { recursive: true });
+
+  const calls = [];
+  const sleeps = [];
+  let detachAttempts = 0;
+  const result = createDmgWithFallback({
+    volname: "VRCS 0.6.3",
+    srcFolder,
+    outputDmg,
+    workDir: root,
+    maxDirectAttempts: 2,
+    readdir: () => [],
+    getDirSizeKiB: () => 200 * 1024,
+    sleep: (ms) => sleeps.push(ms),
+    exec: (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === "hdiutil" && args[0] === "create" && args.includes("-srcfolder")) {
+        const err = new Error("Command failed: hdiutil create");
+        err.stderr = "hdiutil: create failed - Resource busy\n";
+        throw err;
+      }
+      if (cmd === "hdiutil" && args[0] === "detach") {
+        detachAttempts += 1;
+        if (detachAttempts < 3) {
+          const err = new Error("Command failed: hdiutil detach");
+          err.stderr = "hdiutil: couldn't unmount \"disk4\" - Resource busy\n";
+          throw err;
+        }
+      }
+      return "";
+    },
+  });
+
+  assert.deepEqual(result, { method: "rw-fallback", attempts: 2 });
+  assert.ok(calls.some(([cmd, args]) => cmd === "hdiutil" && args[0] === "create" && args.includes("-type") && args.includes("UDIF")));
+  assert.ok(calls.some(([cmd, args]) => cmd === "hdiutil" && args[0] === "attach" && args.includes("-nobrowse") && args.includes("-noautoopen")));
+  assert.ok(calls.some(([cmd]) => cmd === "ditto"));
+  assert.ok(calls.some(([cmd, args]) => cmd === "hdiutil" && args[0] === "detach" && args.includes("-force")));
+  assert.ok(calls.some(([cmd, args]) => cmd === "hdiutil" && args[0] === "convert" && args.includes("UDZO")));
+  assert.deepEqual(sleeps, [2000, 1500, 2000]);
+});
+
+test("createDmgWithFallback fails fast on non-transient hdiutil errors and classifies busy errors", (t) => {
+  const root = fixture(t);
+  const srcFolder = join(root, "dmg-root");
+  const outputDmg = join(root, "VRCS.dmg");
+  mkdirSync(srcFolder, { recursive: true });
+
+  assert.equal(isTransientHdiutilError({ stderr: "hdiutil: create failed - Resource busy" }), true);
+  assert.equal(isTransientHdiutilError({ stderr: "hdiutil: create failed - No space left on device" }), false);
+
+  let createCalls = 0;
+  assert.throws(() => {
+    createDmgWithFallback({
+      volname: "VRCS 0.6.3",
+      srcFolder,
+      outputDmg,
+      workDir: root,
+      readdir: () => [],
+      sleep: () => {
+        throw new Error("should not sleep on non-transient error");
+      },
+      exec: (cmd, args) => {
+        if (cmd === "hdiutil" && args[0] === "create") {
+          createCalls += 1;
+          const err = new Error("Command failed: hdiutil create");
+          err.stderr = "hdiutil: create failed - No space left on device\n";
+          throw err;
+        }
+        return "";
+      },
+    });
+  }, /Command failed: hdiutil create/);
+  assert.equal(createCalls, 1);
+
+  let detachCalls = 0;
+  detachMountWithRetry("/tmp/fake-mnt", {
+    sleep: () => {},
+    exec: () => {
+      detachCalls += 1;
+      const err = new Error("Command failed: hdiutil detach");
+      err.stderr = "hdiutil: detach failed - No such file or directory\n";
+      throw err;
+    },
+  });
+  assert.equal(detachCalls, 1);
 });

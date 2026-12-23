@@ -257,6 +257,8 @@ jobs:
         run: |
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked
+      - name: Disable Spotlight indexing for DMG packaging
+        run: sudo mdutil -a -i off || true
       - name: Build and verify ad-hoc preview DMG
         run: node scripts/build-macos-release.mjs --preview --skip-frontend-build
       - uses: actions/upload-artifact@v7

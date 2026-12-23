@@ -269,6 +269,9 @@ jobs:
           mkdir -p apps/desktop/dist
           printf '<!doctype html>\n' > apps/desktop/dist/index.html
           cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml --target ${{ matrix.arch }}-apple-darwin --lib --release --locked
+      - name: Disable Spotlight indexing for DMG packaging
+        if: startsWith(github.ref, 'refs/tags/')
+        run: sudo mdutil -a -i off || true
       - name: Build ad-hoc signed macOS DMG, updater archive, and target manifests
         if: startsWith(github.ref, 'refs/tags/')
         env:

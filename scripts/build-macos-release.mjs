@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -11,6 +11,223 @@ import {
 } from "./release-metadata.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+const TRANSIENT_HDIUTIL_PATTERN = /resource busy|temporarily unavailable|couldn['’]t unmount|unable to unmount|disk arbitration|busy/i;
+const ALREADY_DETACHED_PATTERN = /no such file|not mounted|doesn['’]t exist|no mountable/i;
+
+export function isTransientHdiutilError(error) {
+  const details = [error?.message, error?.stderr, error?.stdout]
+    .map((part) => (Buffer.isBuffer(part) ? part.toString("utf8") : String(part ?? "")))
+    .join("\n");
+  return TRANSIENT_HDIUTIL_PATTERN.test(details);
+}
+
+function isAlreadyDetachedError(error) {
+  const details = [error?.message, error?.stderr, error?.stdout]
+    .map((part) => (Buffer.isBuffer(part) ? part.toString("utf8") : String(part ?? "")))
+    .join("\n");
+  return ALREADY_DETACHED_PATTERN.test(details);
+}
+
+function sleepMs(ms) {
+  if (ms <= 0) return;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function runCaptured(command, args, options = {}) {
+  try {
+    const stdout = execFileSync(command, args, {
+      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
+      ...options,
+    });
+    if (stdout) process.stdout.write(stdout);
+    return stdout;
+  } catch (error) {
+    if (error?.stdout) process.stdout.write(error.stdout);
+    if (error?.stderr) process.stderr.write(error.stderr);
+    throw error;
+  }
+}
+
+export function detachStaleVolumes(
+  volname,
+  { exec = runCaptured, readdir = readdirSync, volumesRoot = "/Volumes" } = {},
+) {
+  if (!volname) return;
+  let entries = [];
+  try {
+    entries = readdir(volumesRoot);
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const isDuplicateMount =
+      entry.startsWith(`${volname} `) && /^\d+$/.test(entry.slice(volname.length + 1));
+    if (entry !== volname && !isDuplicateMount) continue;
+    const mountPath = join(volumesRoot, entry);
+    try {
+      exec("hdiutil", ["detach", "-force", mountPath]);
+    } catch {
+      /* best-effort cleanup for leftover mounts */
+    }
+  }
+}
+
+export function detachMountWithRetry(
+  target,
+  { exec = runCaptured, sleep = sleepMs, maxAttempts = 5 } = {},
+) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const args = attempt >= 3 ? ["detach", "-force", target] : ["detach", target];
+    try {
+      exec("hdiutil", args);
+      return;
+    } catch (error) {
+      if (isAlreadyDetachedError(error)) return;
+      if (attempt >= maxAttempts) throw error;
+      const delayMs = attempt === 1 ? 1500 : 2000 * (attempt - 1);
+      console.warn(
+        `Warning: hdiutil ${args.join(" ")} failed (attempt ${attempt}/${maxAttempts}), retrying in ${delayMs}ms...`,
+      );
+      sleep(delayMs);
+    }
+  }
+}
+
+export function attachDmgWithRetry(
+  args,
+  { exec = runCaptured, sleep = sleepMs, maxAttempts = 5 } = {},
+) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return exec("hdiutil", ["attach", ...args]);
+    } catch (error) {
+      if (!isTransientHdiutilError(error) || attempt >= maxAttempts) throw error;
+      const delayMs = 2000 * attempt;
+      console.warn(
+        `Warning: hdiutil attach hit transient busy error (attempt ${attempt}/${maxAttempts}), retrying in ${delayMs}ms...`,
+      );
+      sleep(delayMs);
+    }
+  }
+}
+
+function defaultDirSizeKiB(srcFolder, exec) {
+  const output = exec("du", ["-sk", srcFolder]);
+  const kib = Number.parseInt(String(output ?? "").trim().split(/\s+/)[0], 10);
+  if (!Number.isFinite(kib) || kib <= 0) {
+    throw new Error(`Unable to determine staged DMG folder size from du -sk output: ${output}`);
+  }
+  return kib;
+}
+
+export function createDmgWithFallback({
+  volname,
+  srcFolder,
+  outputDmg,
+  workDir,
+  exec = runCaptured,
+  sleep = sleepMs,
+  rm = rmSync,
+  mkdir = mkdirSync,
+  readdir = readdirSync,
+  getDirSizeKiB = (dir) => defaultDirSizeKiB(dir, exec),
+  maxDirectAttempts = 4,
+}) {
+  let lastBusyError = null;
+  for (let attempt = 1; attempt <= maxDirectAttempts; attempt += 1) {
+    rm(outputDmg, { force: true });
+    detachStaleVolumes(volname, { exec, readdir });
+    try {
+      exec("hdiutil", [
+        "create",
+        "-volname",
+        volname,
+        "-fs",
+        "HFS+",
+        "-nospotlight",
+        "-srcfolder",
+        srcFolder,
+        "-ov",
+        "-format",
+        "UDZO",
+        outputDmg,
+      ]);
+      return { method: "direct", attempts: attempt };
+    } catch (error) {
+      rm(outputDmg, { force: true });
+      detachStaleVolumes(volname, { exec, readdir });
+      if (!isTransientHdiutilError(error)) throw error;
+      lastBusyError = error;
+      if (attempt < maxDirectAttempts) {
+        const delayMs = 2000 * attempt;
+        console.warn(
+          `Warning: hdiutil create failed with transient busy error (attempt ${attempt}/${maxDirectAttempts}), retrying in ${delayMs}ms...`,
+        );
+        sleep(delayMs);
+      }
+    }
+  }
+
+  console.warn(
+    `Warning: direct hdiutil create -srcfolder remained busy after ${maxDirectAttempts} attempts (${lastBusyError?.message ?? "Resource busy"}); falling back to blank UDRW -> ditto -> detach -> convert UDZO.`,
+  );
+
+  const sizeKiB = getDirSizeKiB(srcFolder);
+  const sizeMb = Math.max(Math.ceil((sizeKiB * 1.25) / 1024) + 32, 64);
+  const rawDmg = join(workDir, "rw-fallback.dmg");
+  const rwMountDir = join(workDir, "rw-mnt");
+  rm(rawDmg, { force: true });
+  rm(rwMountDir, { recursive: true, force: true });
+  mkdir(rwMountDir, { recursive: true });
+
+  let mounted = false;
+  try {
+    exec("hdiutil", [
+      "create",
+      "-megabytes",
+      String(sizeMb),
+      "-fs",
+      "HFS+",
+      "-volname",
+      volname,
+      "-nospotlight",
+      "-type",
+      "UDIF",
+      "-ov",
+      rawDmg,
+    ]);
+    attachDmgWithRetry(["-nobrowse", "-noverify", "-noautoopen", "-mountpoint", rwMountDir, rawDmg], {
+      exec,
+      sleep,
+    });
+    mounted = true;
+    exec("ditto", [srcFolder, rwMountDir]);
+    try {
+      exec("sync", []);
+    } catch {
+      /* best-effort flush before detach */
+    }
+    detachMountWithRetry(rwMountDir, { exec, sleep });
+    mounted = false;
+    rm(outputDmg, { force: true });
+    exec("hdiutil", ["convert", rawDmg, "-format", "UDZO", "-ov", "-o", outputDmg]);
+    return { method: "rw-fallback", attempts: maxDirectAttempts };
+  } finally {
+    if (mounted) {
+      try {
+        detachMountWithRetry(rwMountDir, { exec, sleep });
+      } catch (error) {
+        console.warn(`Warning: failed to detach fallback mount ${rwMountDir}: ${error.message}`);
+      }
+    }
+    rm(rawDmg, { force: true });
+    rm(rwMountDir, { recursive: true, force: true });
+  }
+}
+
+function main() {
 process.chdir(root);
 
 const arch = { arm64: "aarch64" }[process.arch];
@@ -286,18 +503,16 @@ try {
 
   const dmgName = preview ? "VRCS-preview-macos-arm64.dmg" : `VRCS-${version}-macos-arm64.dmg`;
   const outputDmg = join(artifactRoot, dmgName);
-  rmSync(outputDmg, { force: true });
-  run("hdiutil", [
-    "create",
-    "-volname",
-    preview ? `VRCS Preview ${version}` : `VRCS ${version}`,
-    "-srcfolder",
-    dmgRoot,
-    "-ov",
-    "-format",
-    "UDZO",
+  const volname = preview ? `VRCS Preview ${version}` : `VRCS ${version}`;
+  const execWithEnv = (command, args, options = {}) =>
+    runCaptured(command, args, { cwd: root, env, ...options });
+  createDmgWithFallback({
+    volname,
+    srcFolder: dmgRoot,
     outputDmg,
-  ]);
+    workDir: work,
+    exec: execWithEnv,
+  });
 
   notarizeAndStapleDmg(outputDmg);
 
@@ -305,7 +520,9 @@ try {
   mkdirSync(mountDir, { recursive: true });
   let mounted = false;
   try {
-    run("hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", mountDir, outputDmg]);
+    attachDmgWithRetry(["-nobrowse", "-noautoopen", "-readonly", "-mountpoint", mountDir, outputDmg], {
+      exec: execWithEnv,
+    });
     mounted = true;
     const mountedApp = join(mountDir, "VRCS.app");
     const { executablePath: mountedExecutable } = verifyAppBundle(mountedApp);
@@ -316,7 +533,7 @@ try {
   } finally {
     if (mounted) {
       try {
-        execFileSync("hdiutil", ["detach", "-force", mountDir], { stdio: "inherit", env });
+        detachMountWithRetry(mountDir, { exec: execWithEnv });
       } catch (error) {
         console.warn(`Warning: failed to detach ${mountDir}: ${error.message}`);
       }
@@ -353,4 +570,9 @@ try {
 } finally {
   for (const configPath of generatedConfigs) rmSync(configPath, { force: true });
   rmSync(work, { recursive: true, force: true });
+}
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
 }
