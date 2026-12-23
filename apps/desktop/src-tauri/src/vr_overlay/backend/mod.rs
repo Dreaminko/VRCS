@@ -1,6 +1,8 @@
 mod dispatch;
 #[cfg(any(windows, linux_vr))]
 mod openvr;
+#[cfg(all(linux_vr, target_arch = "x86_64"))]
+mod openxr;
 #[cfg(all(not(windows), not(linux_vr)))]
 mod stub;
 mod types;

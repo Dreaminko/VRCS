@@ -9,16 +9,16 @@ use std::time::{Duration, Instant};
 use openxr as xr;
 use vrcs_core::{VrOverlayHeadsetConfig, VrOverlayWristConfig};
 
-use super::backend::{
+use super::{
     ControllerBinding, CursorTarget, OverlayKind, RayHit, menu_panel_wrist_config,
     menu_wrist_config,
 };
-use super::dashboard::{DASHBOARD_HEIGHT, DASHBOARD_WIDTH, DashboardPointerEvent};
-use super::pose::{
+use crate::vr_overlay::dashboard::{DASHBOARD_HEIGHT, DASHBOARD_WIDTH, DashboardPointerEvent};
+use crate::vr_overlay::pose::{
     DeviceId, PointerId, PointerInput, Pose, SpaceId, TrackedPose, pose_from_quaternion,
 };
-use super::transform;
-use super::xr::{PanelId, PanelInfo, PanelSpace, XrRuntime};
+use crate::vr_overlay::transform;
+use crate::vr_overlay::xr::{PanelId, PanelInfo, PanelSpace, XrRuntime};
 
 const CURSOR_PX: u32 = 64;
 const CURSOR_OFFSET_M: f32 = 0.003;
@@ -523,7 +523,7 @@ impl OpenXrBackend {
             return Ok(());
         }
         if !self.cursor_ready {
-            let mut pixels = super::cursor::texture();
+            let mut pixels = crate::vr_overlay::cursor::texture();
             premultiply(&mut pixels);
             self.runtime
                 .upload(PanelId::Cursor, &pixels, CURSOR_PX, CURSOR_PX)?;
@@ -604,7 +604,7 @@ impl OpenXrBackend {
         if self.dashboard_placeholder.as_deref() == Some(message.as_str()) {
             return Ok(());
         }
-        let texture = super::renderer::dashboard_placeholder(&message)?;
+        let texture = crate::vr_overlay::renderer::dashboard_placeholder(&message)?;
         self.runtime.upload(
             PanelId::Dashboard,
             &texture.pixels,
@@ -751,18 +751,18 @@ impl OpenXrBackend {
     pub fn upload_surface(
         &mut self,
         kind: OverlayKind,
-        frame: &crate::vr_overlay::surface::frame::Captured,
-        _capture: std::rc::Rc<std::cell::RefCell<crate::vr_overlay::surface::frame::Capture>>,
+        frame: &crate::vr_overlay::surface_frame::Captured,
+        _capture: std::rc::Rc<std::cell::RefCell<crate::vr_overlay::surface_frame::Capture>>,
     ) -> Result<(), String> {
         match frame {
-            crate::vr_overlay::surface::frame::Captured::Gpu(draw) => {
+            crate::vr_overlay::surface_frame::Captured::Gpu(draw) => {
                 let draw = draw
                     .borrow_mut()
                     .take()
                     .ok_or("OpenXR GPU draw list already consumed")?;
                 self.runtime.queue_draw(panel(kind), draw)?;
             }
-            crate::vr_overlay::surface::frame::Captured::Cpu(texture) => {
+            crate::vr_overlay::surface_frame::Captured::Cpu(texture) => {
                 self.runtime
                     .upload(panel(kind), &texture.pixels, texture.width, texture.height)?;
             }

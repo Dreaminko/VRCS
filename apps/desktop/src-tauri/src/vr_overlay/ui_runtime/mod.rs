@@ -46,7 +46,7 @@ pub fn dispatch_placement(
         .map(|e| e.to_string())
     };
     if error.is_some() {
-        super::runtime::lock_unpoisoned(placement).resolve(request.id, false, error);
+        super::sync::lock_unpoisoned(placement).resolve(request.id, false, error);
     }
 }
 
@@ -111,13 +111,13 @@ impl UiRuntime {
             || self.dialogue.fade.animating()
             || self.pointer.router.active()
             || self.pointer.active.is_some()
-            || super::runtime::lock_unpoisoned(&self.layout.layout_edit).is_active()
+            || super::sync::lock_unpoisoned(&self.layout.layout_edit).is_active()
     }
 
     pub fn pointer_fast_tick(&self) -> bool {
         self.pointer.active.is_some()
             || self.pointer.router.active()
-            || super::runtime::lock_unpoisoned(&self.layout.layout_edit).is_active()
+            || super::sync::lock_unpoisoned(&self.layout.layout_edit).is_active()
     }
 
     pub fn reset_dialogue_visibility(&mut self) {
@@ -149,8 +149,8 @@ impl UiRuntime {
         self.layout.headset_pressed = None;
         self.layout.toolbar_hover = None;
         self.layout.toolbar_pressed = None;
-        super::runtime::lock_unpoisoned(&self.layout.placement).cancel_drag();
-        super::runtime::lock_unpoisoned(&self.layout.layout_edit).cancel_grab();
+        super::sync::lock_unpoisoned(&self.layout.placement).cancel_drag();
+        super::sync::lock_unpoisoned(&self.layout.layout_edit).cancel_grab();
     }
 
     pub(super) fn apply_context(
@@ -185,7 +185,7 @@ impl UiRuntime {
             let _ = self.pointer.router.cancel_surface(Surface::Dialogue);
             self.reset_dialogue_visibility();
             self.dialogue.lift = Default::default();
-            super::runtime::lock_unpoisoned(&self.layout.placement).cancel();
+            super::sync::lock_unpoisoned(&self.layout.placement).cancel();
             self.dialogue.generation += 1;
         }
         self.snapshot
@@ -227,7 +227,7 @@ impl UiRuntime {
         self.reset_dialogue_visibility();
         self.menu.pressed = None;
         self.menu.panel_pressed = None;
-        super::runtime::lock_unpoisoned(&self.layout.placement).reset_tracking();
+        super::sync::lock_unpoisoned(&self.layout.placement).reset_tracking();
     }
 
     pub fn place(
@@ -238,7 +238,7 @@ impl UiRuntime {
         mode: Mode,
     ) {
         let epoch = {
-            let hub = super::runtime::lock_unpoisoned(controls);
+            let hub = super::sync::lock_unpoisoned(controls);
             if hub.active() {
                 hub.snapshot().owner_epoch
             } else {
@@ -248,7 +248,7 @@ impl UiRuntime {
         if epoch == 0 {
             return;
         }
-        let mut p = super::runtime::lock_unpoisoned(&self.layout.placement);
+        let mut p = super::sync::lock_unpoisoned(&self.layout.placement);
         let pose = if mode == Mode::World {
             match backend.ocr_tracking() {
                 Ok((head, _, _)) => {

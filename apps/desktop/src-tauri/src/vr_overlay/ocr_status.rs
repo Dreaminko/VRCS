@@ -1,4 +1,52 @@
-use serde::Serialize;
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ProgressLabels(pub(super) BTreeMap<String, String>);
+
+#[cfg(any(windows, test))]
+impl ProgressLabels {
+    pub(super) fn text<'a>(&'a self, key: &str, fallback: &'a str) -> &'a str {
+        self.0
+            .get(key)
+            .filter(|text| !text.is_empty())
+            .map(String::as_str)
+            .unwrap_or(fallback)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    Pending,
+    Active,
+    Complete,
+    Skipped,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressTask {
+    #[default]
+    Ocr,
+    Key,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgressView {
+    #[serde(default)]
+    pub task: ProgressTask,
+    pub scan_id: u64,
+    pub status: String,
+    pub detail: String,
+    pub elapsed_seconds: u64,
+    pub stages: [Stage; 4],
+    pub stage_labels: [String; 4],
+    pub translation_fraction: Option<(usize, usize)>,
+}
 
 #[cfg(windows)]
 pub fn failure_code(error: &str) -> &'static str {
@@ -84,7 +132,7 @@ pub struct OcrStatus {
     pub last_error: Option<String>,
     pub wrist_state: OcrWristState,
     pub wrist_error: Option<String>,
-    pub progress: Option<super::ocr_progress::ProgressView>,
+    pub progress: Option<ProgressView>,
     pub progress_error: Option<String>,
 }
 

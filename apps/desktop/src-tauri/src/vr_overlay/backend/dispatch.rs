@@ -1,8 +1,8 @@
+#[cfg(all(linux_vr, target_arch = "x86_64"))]
+use super::openxr::OpenXrBackend;
 use super::{BackendKind, OpenXrProbe, OverlayKind, VrBackend};
 #[cfg(any(windows, linux_vr))]
 use super::{ControllerBinding, CursorTarget, RayHit};
-#[cfg(all(linux_vr, target_arch = "x86_64"))]
-use crate::vr_overlay::openxr::OpenXrBackend;
 #[cfg(any(windows, linux_vr))]
 use crate::vr_overlay::pose::{DeviceId, PointerId, PointerInput, Pose, SpaceId, TrackedPose};
 
@@ -483,8 +483,8 @@ impl Backend {
     pub fn upload_surface(
         &mut self,
         kind: OverlayKind,
-        frame: &crate::vr_overlay::surface::frame::Captured,
-        capture: std::rc::Rc<std::cell::RefCell<crate::vr_overlay::surface::frame::Capture>>,
+        frame: &crate::vr_overlay::surface_frame::Captured,
+        capture: std::rc::Rc<std::cell::RefCell<crate::vr_overlay::surface_frame::Capture>>,
     ) -> Result<(), String> {
         backend_mut!(self, upload_surface(kind, frame, capture))
     }
@@ -587,8 +587,8 @@ impl Backend {
     pub fn upload_ocr_result_plane(
         &mut self,
         slot: usize,
-        frame: &crate::vr_overlay::surface::frame::Captured,
-        capture: std::rc::Rc<std::cell::RefCell<crate::vr_overlay::surface::frame::Capture>>,
+        frame: &crate::vr_overlay::surface_frame::Captured,
+        capture: std::rc::Rc<std::cell::RefCell<crate::vr_overlay::surface_frame::Capture>>,
     ) -> Result<(), String> {
         self.vr().upload_ocr_result_plane(slot, frame, capture)
     }

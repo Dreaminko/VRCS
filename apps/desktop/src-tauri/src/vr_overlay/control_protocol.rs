@@ -77,13 +77,7 @@ impl ControlAction {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ControlSource {
-    Dashboard,
-    WristMenu,
-    DevPreview,
-}
+pub use super::control_types::ControlSource;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ControlRequest {

@@ -387,12 +387,14 @@ fn tick_ui_and_ocr(
                     .progress
                     .clone();
             }
+            let dark = lock_unpoisoned(&state.controls).dark();
             state.ocr.tick_with_cadence(
                 app,
                 backend,
                 &state.ocr_config,
                 &state.config.wrist,
                 state.presentation.player_progress.as_ref(),
+                dark,
                 business,
             );
         }

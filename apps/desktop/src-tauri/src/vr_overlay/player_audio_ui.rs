@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::ocr_progress::ProgressView;
+use super::ocr_status::ProgressView;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Prompt {
@@ -46,52 +46,3 @@ pub enum Action {
     Previous,
     Next,
 }
-
-#[cfg(any(windows, linux_vr))]
-pub fn activate(
-    app: &tauri::AppHandle,
-    controls: &std::sync::Mutex<super::control_protocol::ControlHub>,
-    surface: super::surface_protocol::SurfaceId,
-    request_id: u32,
-    action: Action,
-) {
-    use tauri::{Emitter, Manager};
-    let decision = {
-        let Ok(hub) = controls.lock() else { return };
-        if !hub.active()
-            || hub.player_audio().notice.as_ref().map(|p| p.request_id) != Some(request_id)
-        {
-            return;
-        }
-        match action {
-            Action::Previous | Action::Next => {
-                let delta = if action == Action::Previous {
-                    -0.85
-                } else {
-                    0.85
-                };
-                if let Err(error) = app
-                    .state::<super::surface::SurfaceHub>()
-                    .scroll(app, surface, delta)
-                {
-                    tracing::debug!(%error, "VR consent scroll unavailable");
-                }
-                return;
-            }
-            Action::Cancel | Action::Confirm => {
-                hub.player_audio_decision(request_id, action == Action::Confirm)
-            }
-        }
-    };
-    if let Some(decision) = decision
-        && let Err(error) = app.emit_to("main", "vr-overlay-player-audio-decision", decision)
-    {
-        tracing::warn!(%error, "VR consent decision unavailable");
-    }
-}
-
-#[cfg(any(windows, linux_vr))]
-pub use native::Runtime;
-
-#[cfg(any(windows, linux_vr))]
-mod native;

@@ -9,7 +9,8 @@ use super::{
     ocr_wrist::Button,
     ocr_wrist::{Action, LaserEvent, Pointer, Reader, View},
     pose::{DeviceId, SpaceId},
-    surface::{SurfaceHub, SurfaceRenderer, frame, render_ocr_result_direct},
+    surface::{SurfaceHub, SurfaceRenderer, render_ocr_result_direct},
+    surface_frame as frame,
     surface_protocol::{READER_DRAG_REGION, SurfaceId, SurfaceKey, SurfaceView},
     transform,
     vision_runtime::{VisionAnchor, VisionDrag, compute_vision_anchor, drag_hand_input},
@@ -503,6 +504,7 @@ impl OcrRuntime {
         true
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn tick_with_cadence(
         &mut self,
         app: &AppHandle,
@@ -510,6 +512,7 @@ impl OcrRuntime {
         config: &VrOcrConfig,
         wrist: &vrcs_core::VrOverlayWristConfig,
         player_progress: Option<&super::ocr_progress::ProgressView>,
+        dark: bool,
         business: bool,
     ) {
         if self.pending_capture.is_none() && !self.vision.capturing() {
@@ -527,7 +530,8 @@ impl OcrRuntime {
             backend.reset(OverlayKind::OcrWrist);
             self.unavailable(false);
             backend.cancel_ocr_capture();
-            if let Err(error) = self.update_feedback(app, backend, player_progress, business) {
+            if let Err(error) = self.update_feedback(app, backend, player_progress, dark, business)
+            {
                 backend.reset(OverlayKind::OcrProgress);
                 self.progress_surface.reset();
                 self.status.progress_error = Some(error);
@@ -535,9 +539,9 @@ impl OcrRuntime {
             return;
         }
         let result = self
-            .update(app, backend, config, wrist, business)
+            .update(app, backend, config, wrist, dark, business)
             .and_then(|_| {
-                if self.update_result(app, backend, config, business)? {
+                if self.update_result(app, backend, config, dark, business)? {
                     let blocks = self.reading_blocks(config.display_mode);
                     self.reader.sync(self.status.scan_id, &blocks);
                     self.reader_dirty = true;
@@ -575,7 +579,14 @@ impl OcrRuntime {
         let wrist_result = if self.vision.visible() {
             self.wrist_view = None;
             self.vision
-                .render_with_cadence(app, backend, &mut self.reader_surface, wrist, business)
+                .render_with_cadence(
+                    app,
+                    backend,
+                    &mut self.reader_surface,
+                    wrist,
+                    dark,
+                    business,
+                )
                 .map(|visible| {
                     self.status.wrist_state = if visible {
                         OcrWristState::Visible
@@ -585,7 +596,7 @@ impl OcrRuntime {
                     self.status.wrist_error = None;
                 })
         } else {
-            self.update_wrist(app, backend, config, wrist, business)
+            self.update_wrist(app, backend, config, wrist, dark, business)
         };
         if let Err(error) = wrist_result {
             backend.reset(OverlayKind::OcrWrist);
@@ -609,7 +620,7 @@ impl OcrRuntime {
             };
             feedback.finish(state, std::time::Instant::now());
         }
-        if let Err(error) = self.update_feedback(app, backend, player_progress, business) {
+        if let Err(error) = self.update_feedback(app, backend, player_progress, dark, business) {
             if self.status.progress_error.as_deref() != Some(error.as_str()) {
                 tracing::warn!(error, "OCR progress overlay unavailable");
             }
@@ -637,6 +648,7 @@ impl OcrRuntime {
         app: &AppHandle,
         backend: &mut Backend,
         player_progress: Option<&super::ocr_progress::ProgressView>,
+        dark: bool,
         business: bool,
     ) -> Result<(), String> {
         if !business {
@@ -666,12 +678,6 @@ impl OcrRuntime {
             self.progress_surface.reset();
             return Err(error);
         }
-        let dark = app
-            .state::<super::runtime::Manager>()
-            .controls
-            .lock()
-            .map(|hub| hub.dark())
-            .unwrap_or(false);
         let visible = self.progress_surface.present(
             app,
             backend,
@@ -841,6 +847,7 @@ impl OcrRuntime {
         backend: &mut Backend,
         config: &VrOcrConfig,
         wrist: &vrcs_core::VrOverlayWristConfig,
+        dark: bool,
         business: bool,
     ) -> Result<(), String> {
         let events = std::mem::take(&mut self.ui_events);
@@ -1035,12 +1042,6 @@ impl OcrRuntime {
                     .ok_or("Invalid OCR frame position")?
                     .preview();
                 backend.ensure_ocr_plane(OverlayKind::OcrFrame, &plane, origin)?;
-                let dark = app
-                    .state::<super::runtime::Manager>()
-                    .controls
-                    .lock()
-                    .map(|hub| hub.dark())
-                    .unwrap_or(false);
                 let ready = self.selection_surface.present(
                     app,
                     backend,
@@ -1257,6 +1258,7 @@ impl OcrRuntime {
         backend: &mut Backend,
         config: &VrOcrConfig,
         subtitle_wrist: &vrcs_core::VrOverlayWristConfig,
+        dark: bool,
         business: bool,
     ) -> Result<(), String> {
         let config_wrist = Self::effective_wrist_config(config, subtitle_wrist);
@@ -1352,12 +1354,6 @@ impl OcrRuntime {
             let pressed = self.reader_drag.is_some().then_some(READER_DRAG_REGION);
             let mut reader = view.clone();
             reader.hovered = None;
-            let dark = app
-                .state::<super::runtime::Manager>()
-                .controls
-                .lock()
-                .map(|hub| hub.dark())
-                .unwrap_or(false);
             let visible = self.reader_surface.present(
                 app,
                 backend,
@@ -1513,6 +1509,7 @@ impl OcrRuntime {
         app: &AppHandle,
         backend: &mut Backend,
         config: &VrOcrConfig,
+        dark: bool,
         business: bool,
     ) -> Result<bool, String> {
         if self.selecting {
@@ -1562,12 +1559,6 @@ impl OcrRuntime {
             .as_ref()
             .ok_or("OCR capture is missing")?
             .origin;
-        let dark = app
-            .state::<super::runtime::Manager>()
-            .controls
-            .lock()
-            .map(|hub| hub.dark())
-            .unwrap_or(false);
         let need_render = (business || changed)
             && (self.result_rendered_rev != self.result_version || self.result_dark != dark);
         let mut layout_changed = false;

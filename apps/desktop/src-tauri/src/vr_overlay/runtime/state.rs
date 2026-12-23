@@ -88,7 +88,7 @@ pub(super) struct SurfaceRuntimeState {
     pub(super) layout_edit: Arc<Mutex<crate::vr_overlay::layout_edit::LayoutEditSession>>,
     pub(super) edit_toolbar: crate::vr_overlay::surface::SurfaceRenderer,
     pub(super) headset: crate::vr_overlay::surface::SurfaceRenderer,
-    pub(super) player_audio: crate::vr_overlay::player_audio_ui::Runtime,
+    pub(super) player_audio: crate::vr_overlay::player_audio_runtime::Runtime,
     pub(super) headset_cache: Option<HeadsetPublishCache>,
     pub(super) dialogue_cache: Option<DialoguePublishCache>,
     pub(super) dormant: bool,

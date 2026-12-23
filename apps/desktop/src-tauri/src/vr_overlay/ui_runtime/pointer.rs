@@ -266,7 +266,7 @@ impl UiRuntime {
         let players_open = !ctx.edit_active && self.menu.ui.page != wrist_menu::Page::Home;
         let (menu_view, menu_panel_view) =
             self.build_menu_views(backend, ctx, tick, active_menu_cfg, players_open);
-        let placement = crate::vr_overlay::runtime::lock_unpoisoned(&self.layout.placement);
+        let placement = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.placement);
         let [
             menu_key,
             menu_panel_key,

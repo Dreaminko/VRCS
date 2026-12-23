@@ -746,6 +746,7 @@ impl VisionRuntime {
         backend: &mut Backend,
         surface: &mut SurfaceRenderer,
         subtitle_wrist: &vrcs_core::VrOverlayWristConfig,
+        dark: bool,
         business: bool,
     ) -> Result<bool, String> {
         let (Some(view), Some(config)) = (&mut self.view, &self.configuration) else {
@@ -832,12 +833,6 @@ impl VisionRuntime {
         }
         let mut reader = view.clone();
         reader.hovered = None;
-        let dark = app
-            .state::<super::runtime::Manager>()
-            .controls
-            .lock()
-            .map(|hub| hub.dark())
-            .unwrap_or(false);
         let visible = surface.present(
             app,
             backend,
