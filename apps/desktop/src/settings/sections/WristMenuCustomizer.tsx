@@ -188,6 +188,9 @@ export function WristMenuCustomizer({
     if (id === "network_capture" && !networkCaptureFeatureEnabled(draft)) {
       return t("settings.vrOverlay.wristMenuFeatureDisabled");
     }
+    if (id === "unitext" && !draft.features.unitext) {
+      return t("settings.vrOverlay.wristMenuFeatureDisabled");
+    }
     if (id === "unitext" && hasUniTextPortConflict(draft)) {
       return t("settings.vrOverlay.wristMenuPortConflict");
     }

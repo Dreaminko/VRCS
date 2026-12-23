@@ -273,6 +273,7 @@ async function bundleComponent<T>(
                 export const AudioLines = icon("AudioLines");
                 export const Box = icon("Box");
                 export const Check = icon("Check");
+                export const ChevronDown = icon("ChevronDown");
                 export const Copy = icon("Copy");
                 export const Cpu = icon("Cpu");
                 export const Download = icon("Download");
@@ -305,6 +306,7 @@ async function bundleComponent<T>(
                 export const Square = icon("Square");
                 export const Trash2 = icon("Trash2");
                 export const TriangleAlert = icon("TriangleAlert");
+                export const Webhook = icon("Webhook");
                 export const X = icon("X");
               `,
             };

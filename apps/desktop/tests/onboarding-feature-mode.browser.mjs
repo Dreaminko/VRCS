@@ -38,6 +38,7 @@ for (const width of [1200, 380]) {
           import { WindowsCapabilities } from './tests/fixtures/platform-capabilities';
           import { updateReducedMotionPreference } from './src/shared/app-motion';
           import './src/styles.css';
+          import './src/styles/onboarding.css';
 
           await i18next.use(initReactI18next).init({
             lng: 'en-US',
@@ -229,7 +230,7 @@ for (const width of [1200, 380]) {
                 check(height < 80, 'feature mode choice stays compact (< 80px), got: ' + height);
               }
             }
-            check(document.querySelector('.onboarding-feature-footnote')?.textContent.includes('Settings › System › Features'), 'footnote points to System settings');
+            check(document.querySelector('.onboarding-feature-footnote')?.textContent.includes('Settings → System → Features'), 'footnote points to System settings');
 
             // 1. Disable VR Overlay manually, then apply Translation only after changing download source.
             stage = 'disable vr_overlay';
@@ -254,6 +255,7 @@ for (const width of [1200, 380]) {
             check(translationOnly.getAttribute('aria-pressed') === 'true', 'Translation only is pressed');
             check(persisted.storage.model_download_source === 'mirror', 'download source change is preserved');
             check(persisted.features.glossary === true, 'glossary remains enabled in Translation only');
+            check(persisted.features.osc_inbound === true && persisted.features.unitext === true, 'osc_inbound and unitext remain enabled in Translation only');
             check(persisted.features.vr_overlay === false, 'vr_overlay stays false when disabled');
             check(persisted.features.learning === false && persisted.features.anki === false && persisted.features.ocr === false, 'optional modules disabled');
             const collapsedSurfaceHeight = surface.getBoundingClientRect().height;
@@ -326,6 +328,7 @@ for (const width of [1200, 380]) {
             await wait(() => persisted.features.learning === false && !findModeButton('Translation only').disabled, 'translation_only saved');
             check(persisted.features.vr_overlay === true, 'vr_overlay stays true when previously enabled');
             check(persisted.features.glossary === true, 'glossary stays true');
+            check(persisted.features.osc_inbound === true && persisted.features.unitext === true, 'osc_inbound and unitext stay true');
             assertFitsViewport(stage);
 
             document.getElementById('result').textContent = 'PASS';

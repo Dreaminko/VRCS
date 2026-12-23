@@ -1,17 +1,13 @@
 import { useEffect, useState } from "react";
-import { createLucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { OscInboundRuntimeStatus, OscInboundSettings } from "../../integrations/types";
 import { useHealthSelector } from "../../core-client/health-store";
+import { OscInboundIcon } from "../../shared/ui/OscInboundIcon";
 import { PreferenceToggle } from "../SettingsControls";
+import { FeatureCollapseButton } from "../components/FeatureCollapseButton";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
-
-const RouteArrowRight = createLucideIcon("route-arrow-right", [
-  ["circle", { cx: "6", cy: "5", r: "3", key: "151irh" }],
-  ["path", { d: "M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H21", key: "q947b3" }],
-  ["path", { d: "m18 22 3-3-3-3", key: "14hia9" }],
-]);
+import { shouldToggleHeadingCollapse } from "../connections-collapse";
 
 const DEFAULT_INBOUND: OscInboundSettings = {
   enabled: false,
@@ -27,6 +23,8 @@ export function OscInboundSettingsCard({
   oscPort,
   unitextEnabled,
   unitextPort,
+  collapsed = false,
+  onToggleCollapse,
   onChange,
 }: {
   config: OscInboundSettings | undefined;
@@ -35,6 +33,8 @@ export function OscInboundSettingsCard({
   oscPort: number;
   unitextEnabled: boolean;
   unitextPort: number;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
   onChange: (patch: Partial<OscInboundSettings>) => void;
 }) {
   const { t } = useTranslation();
@@ -97,15 +97,29 @@ export function OscInboundSettingsCard({
         : null);
 
   const showRuntimeStatus = inbound.enabled || !portError;
+  const canCollapse = inbound.enabled && Boolean(onToggleCollapse);
+  const expanded = inbound.enabled && !collapsed;
 
   return (
     <section className="connections-settings-group osc-section" aria-labelledby="connections-osc-inbound-title">
-      <div className="section-heading connections-feature-heading">
+      <div
+        className={`section-heading connections-feature-heading${canCollapse ? " is-collapsible" : ""}`}
+        onClick={canCollapse ? (event) => {
+          if (shouldToggleHeadingCollapse(event.target)) onToggleCollapse?.();
+        } : undefined}
+      >
         <div>
-          <RouteArrowRight size={18} />
+          <OscInboundIcon size={18} />
           <h3 id="connections-osc-inbound-title">{t("settings.oscInbound.title")}</h3>
         </div>
         <div className="connections-heading-actions">
+          {canCollapse && onToggleCollapse && (
+            <FeatureCollapseButton
+              name={t("settings.oscInbound.title")}
+              expanded={expanded}
+              onToggle={onToggleCollapse}
+            />
+          )}
           <PreferenceToggle
             title={t("settings.oscInbound.enable")}
             hideLabel
@@ -128,7 +142,7 @@ export function OscInboundSettingsCard({
 
       {!inbound.enabled && portError && <small className="error">{portError}</small>}
 
-      <SettingsDisclosure open={inbound.enabled || Boolean(portError)}>
+      <SettingsDisclosure open={expanded || Boolean(portError)}>
         {showRuntimeStatus && (
           <div className={`osc-connection ${state}`} aria-live="polite">
             <span className="osc-connection-dot" aria-hidden="true" />

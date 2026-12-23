@@ -39,6 +39,7 @@ test("feature presets and custom switches commit visibility and roll back on sav
         import { WindowsCapabilities } from './tests/fixtures/platform-capabilities';
         import { updateReducedMotionPreference } from './src/shared/app-motion';
         import './src/styles.css';
+        import './src/styles/app-shell.css';
 
         await i18next.use(initReactI18next).init({
           lng: 'en-US',
@@ -120,6 +121,8 @@ test("feature presets and custom switches commit visibility and roll back on sav
             .find((el) => el.textContent?.trim() === text);
         const findSwitch = (label) =>
           document.querySelector('.system-features-group [role="switch"][aria-label="' + label + '"]');
+        const enabledBucket = () => document.querySelector('.system-features-bucket-enabled');
+        const hiddenBucket = () => document.querySelector('.system-features-bucket-hidden');
         const findTab = (category) =>
           document.querySelector('[role="tab"][data-settings-category="' + category + '"]');
         const completeSave = async (fail) => {
@@ -141,23 +144,28 @@ test("feature presets and custom switches commit visibility and roll back on sav
           check(!findSwitch('Microphone speaker blocking'), 'Microphone speaker blocking is not an optional feature switch');
           check(!('microphone_speaker_filter' in persisted.features), 'microphone_speaker_filter is not present');
 
-          // 1. Failed individual switch rolls back and shows alert.
-          const vqaSwitch = findSwitch('Visual Q&A');
+          // 1. Failed individual capsule toggle rolls back to Hidden bucket and shows alert.
+          const vqaSwitch = findSwitch('Vision');
           check(vqaSwitch.getAttribute('aria-checked') === 'false', 'vqa starts off');
+          check(hiddenBucket().contains(vqaSwitch), 'vqa starts in hidden features bucket');
+          check(enabledBucket().contains(findSwitch('Glossary')), 'glossary starts in enabled features bucket');
           click(vqaSwitch);
-          check(vqaSwitch.getAttribute('aria-checked') === 'true', 'vqa toggles optimistically');
+          check(findSwitch('Vision')?.getAttribute('aria-checked') === 'true', 'vqa toggles optimistically');
+          check(enabledBucket().contains(findSwitch('Vision')), 'vqa moves optimistically to enabled features bucket');
           await completeSave(true);
           await wait(() => Boolean(document.querySelector('[role="alert"]')), 'save failure alert');
-          await wait(() => findSwitch('Visual Q&A')?.getAttribute('aria-checked') === 'false', 'vqa rollback');
+          await wait(() => findSwitch('Vision')?.getAttribute('aria-checked') === 'false', 'vqa rollback');
+          check(hiddenBucket().contains(findSwitch('Vision')), 'vqa rolls back into hidden features bucket');
 
-          // 2. Enabling the last remaining switch persists and keeps Custom expanded rather than collapsing mid-edit.
-          click(findSwitch('Visual Q&A'));
+          // 2. Enabling the last remaining capsule persists, shows empty hidden state, and keeps Custom expanded.
+          click(findSwitch('Vision'));
           await completeSave(false);
           await wait(() => persisted.features.visual_question_answering === true, 'vqa persisted');
           check(!('osc_chatbox' in persisted.features), 'osc_chatbox is not present');
           check(!('microphone_speaker_filter' in persisted.features), 'microphone_speaker_filter is not present');
           check(custom.getAttribute('aria-pressed') === 'true', 'stays in Custom while editing');
-          check(Boolean(findSwitch('Dictionary and learning')), 'switches stay mounted while editing');
+          check(Boolean(findSwitch('Dictionary and learning')), 'capsules stay mounted while editing');
+          check(hiddenBucket().textContent?.includes('No hidden features'), 'hidden bucket shows empty placeholder when all features are enabled');
 
           // 4. Clicking All features when already matching collapses without sending a redundant PUT.
           const putsBeforeRedundantFull = putCount;
@@ -193,8 +201,11 @@ test("feature presets and custom switches commit visibility and roll back on sav
             ocr: false,
             visual_question_answering: false,
             vr_overlay: false,
+            osc_inbound: true,
+            unitext: true,
             external_api: false,
             mcp: false,
+            lan_server: false,
           };
           check(
             Object.entries(expectedTranslationOnly).every(([key, value]) => persisted.features[key] === value)
@@ -229,6 +240,8 @@ test("feature presets and custom switches commit visibility and roll back on sav
           await wait(() => !findTab('learning') && Boolean(findTab('vr_overlay')) && Boolean(findTab('glossary')), 'VR Overlay and Glossary stay visible');
           check(persisted.features.vr_overlay === true, 'vr_overlay stays true when previously enabled');
           check(persisted.features.glossary === true, 'glossary stays true in Translation only');
+          check(persisted.features.osc_inbound === true, 'osc_inbound stays true in Translation only');
+          check(persisted.features.unitext === true, 'unitext stays true in Translation only');
 
           // 11. Layout check: mode toggle buttons do not overflow the card.
           const cardRect = document.querySelector('.system-features-group').getBoundingClientRect();

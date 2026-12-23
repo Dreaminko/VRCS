@@ -340,7 +340,7 @@ async function loadVrcxSettingsCard(
             return { contents: "const t = (k) => k; export const useTranslation = () => ({ t });" };
           }
           if (args.path === "lucide-react") {
-            return { contents: "const Icon = () => null; export { Icon as ExternalLink, Icon as KeyRound, Icon as RadioTower, Icon as RefreshCw, Icon as Save, Icon as Trash2 };" };
+            return { contents: "const Icon = () => null; export { Icon as ChevronDown, Icon as ExternalLink, Icon as KeyRound, Icon as RadioTower, Icon as RefreshCw, Icon as Save, Icon as Trash2 };" };
           }
           if (args.path === "@tauri-apps/api/core") {
             return { contents: "export const invoke = async () => undefined; export const isTauri = () => false;" };

@@ -194,6 +194,10 @@ pub(super) fn build(ui: &mut UiBuilder<'_>, main: NodeId, ctx: &mut DashboardCtx
         text_style(16.0, 400, theme.text_secondary),
     );
 
+    if !view.unitext_available {
+        return;
+    }
+
     // UniText card.
     let ucard = ui.add_box(
         main,
@@ -431,6 +435,36 @@ mod tests {
         }));
         assert!(!layout.regions.iter().any(|r| {
             r.dashboard == Some(DashboardCommand::Action(DashboardAction::ToggleUnitext))
+        }));
+    }
+
+    #[test]
+    fn osc_page_hides_unitext_card_when_unitext_feature_disabled() {
+        let mut view = fixture_dashboard();
+        view.unitext_available = false;
+        view.unitext.enabled = true;
+        let dash_ui = DashboardUi {
+            page: DashboardPage::Osc,
+            ..Default::default()
+        };
+        let (layout, _) = render_with(&view, &dash_ui, true);
+        layout
+            .validate(SurfaceId::Dashboard)
+            .expect("valid osc page without unitext");
+        assert!(layout.regions.iter().any(|r| {
+            r.dashboard == Some(DashboardCommand::Action(DashboardAction::ToggleOsc))
+        }));
+        assert!(!layout.regions.iter().any(|r| {
+            matches!(
+                r.dashboard,
+                Some(DashboardCommand::Action(
+                    DashboardAction::ToggleUnitext
+                        | DashboardAction::ToggleUnitextIncludeMicrophone
+                        | DashboardAction::ToggleUnitextMuteSync
+                        | DashboardAction::ToggleUnitextIncludeSpeaker
+                        | DashboardAction::ToggleUnitextPreserveOriginal
+                ))
+            )
         }));
     }
 }

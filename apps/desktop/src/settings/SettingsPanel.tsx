@@ -339,6 +339,9 @@ export function SettingsPanel({
           saveState={saveState}
           applySettings={applySettings}
           onTest={onTestOsc}
+          highlightRequest={navigationTarget?.category === "connections" && navigationTarget.highlightText
+            ? { text: navigationTarget.highlightText, token: navigationTarget.token }
+            : null}
           anki={{
             status: anki.status,
             busy: anki.busy,

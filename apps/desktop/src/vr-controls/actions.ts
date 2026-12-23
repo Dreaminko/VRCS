@@ -42,6 +42,7 @@ export function applyControlAction(settings: Settings, action: SettingsAction): 
     };
   }
   if ("set_unitext_enabled" in action) {
+    if (!settings.features.unitext) return settings;
     if (action.set_unitext_enabled && hasUniTextPortConflict(settings)) return settings;
     return settings.unitext.enabled === action.set_unitext_enabled ? settings : {
       ...settings, unitext: { ...settings.unitext, enabled: action.set_unitext_enabled },

@@ -110,7 +110,7 @@ impl AppConfig {
             &self.asr.backend,
             self.translation.model_selection.use_default_model,
         )?;
-        integrations::validate_osc(&self.osc, &self.unitext)?;
+        integrations::validate_osc(&self.osc, &self.unitext, &self.features)?;
         integrations::validate_unitext(&self.unitext)?;
         recognition::validate_recognition_models(&self.asr, &self.vad)?;
         integrations::validate_anki(&self.anki)?;

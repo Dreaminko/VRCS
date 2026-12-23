@@ -8,7 +8,9 @@ import type { UniTextRuntimeStatus, UniTextSettings, UniTextTier } from "../../i
 import { UniTextIcon } from "../../shared/ui/UniTextIcon";
 import type { SaveState } from "../settings-types";
 import { PreferenceToggle, Select } from "../SettingsControls";
+import { FeatureCollapseButton } from "../components/FeatureCollapseButton";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
+import { shouldToggleHeadingCollapse } from "../connections-collapse";
 
 const UNITEXT_REPOSITORY_URL = "https://github.com/Dreaminko/UniText";
 
@@ -19,6 +21,8 @@ export function UniTextSettingsCard({
   oscInboundEnabled = false,
   oscInboundPort = 9002,
   playerAudioEnabled = false,
+  collapsed = false,
+  onToggleCollapse,
   onChange,
 }: {
   config: UniTextSettings;
@@ -27,6 +31,8 @@ export function UniTextSettingsCard({
   oscInboundEnabled?: boolean;
   oscInboundPort?: number;
   playerAudioEnabled?: boolean;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
   onChange: (patch: Partial<UniTextSettings>) => void;
 }) {
   const { t } = useTranslation();
@@ -131,10 +137,17 @@ export function UniTextSettingsCard({
     || t("settings.unitext.statusHint");
 
   const showRuntimeStatus = config.enabled || !portError;
+  const canCollapse = config.enabled && Boolean(onToggleCollapse);
+  const expanded = config.enabled && !collapsed;
 
   return (
     <section className="connections-settings-group osc-section" aria-labelledby="connections-unitext-title">
-      <div className="section-heading connections-feature-heading">
+      <div
+        className={`section-heading connections-feature-heading${canCollapse ? " is-collapsible" : ""}`}
+        onClick={canCollapse ? (event) => {
+          if (shouldToggleHeadingCollapse(event.target)) onToggleCollapse?.();
+        } : undefined}
+      >
         <div>
           <UniTextIcon size={18} aria-hidden="true" />
           <div className="connections-heading-title">
@@ -153,7 +166,7 @@ export function UniTextSettingsCard({
           </div>
         </div>
         <div className="connections-heading-actions">
-          {config.enabled && (
+          {expanded && (
             <>
               <button
                 className="secondary-button"
@@ -175,6 +188,13 @@ export function UniTextSettingsCard({
               </button>
             </>
           )}
+          {canCollapse && onToggleCollapse && (
+            <FeatureCollapseButton
+              name={t("settings.unitext.title")}
+              expanded={expanded}
+              onToggle={onToggleCollapse}
+            />
+          )}
           <PreferenceToggle
             title={t("settings.unitext.enable")}
             hideLabel
@@ -194,7 +214,7 @@ export function UniTextSettingsCard({
 
       {!config.enabled && portError && <small className="error">{portError}</small>}
 
-      <SettingsDisclosure open={config.enabled || Boolean(portError)}>
+      <SettingsDisclosure open={expanded || Boolean(portError)}>
         {showRuntimeStatus && (
           <div className={`osc-connection ${statusClass}`} aria-live="polite">
             <span className="osc-connection-dot" aria-hidden="true" />

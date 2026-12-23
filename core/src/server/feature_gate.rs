@@ -48,6 +48,9 @@ fn required_features(path: &str, method: &Method) -> &'static [FeatureKey] {
     if path.starts_with("/api/ocr/") && path != "/api/ocr/runtime" {
         return &[Ocr];
     }
+    if path.starts_with("/api/unitext/") {
+        return &[Unitext];
+    }
     if path.starts_with("/api/vrcx/")
         && path != "/api/vrcx/status"
         && !(path == "/api/vrcx/token" && method == Method::GET)

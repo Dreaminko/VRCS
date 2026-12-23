@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Link, RadioTower, Send } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronsDownUp, ChevronsUpDown, Link, RadioTower, Send } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { AnkiStatus } from "../../anki/types";
@@ -12,7 +12,16 @@ import { localizedError } from "../../shared/app-utils";
 import { isImeComposingEvent } from "../../shared/lib/ime";
 import { playerAudioTrackEnabled } from "../../capture/vrchat-network";
 import { NumericStepperInput, PreferenceToggle, Select } from "../SettingsControls";
+import { FeatureCollapseButton } from "../components/FeatureCollapseButton";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
+import {
+  readCollapsedConnectionCards,
+  saveCollapsedConnectionCards,
+  shouldToggleHeadingCollapse,
+  type ConnectionFeatureId,
+} from "../connections-collapse";
+import type { OrderableFeatureItem } from "../feature-order";
+import { useDynamicFeatureOrder } from "../hooks/useDynamicFeatureOrder";
 import { ExternalApiSettingsCard } from "../system/ExternalApiSettingsCard";
 import { DEFAULT_LAN_SERVER_SETTINGS, LanServerSettingsCard } from "../system/LanServerSettingsCard";
 import { DEFAULT_MCP_SETTINGS, McpSettingsCard } from "../system/McpSettingsCard";
@@ -28,6 +37,7 @@ export function ConnectionSettingsSection({
   saveState,
   applySettings,
   onTest,
+  highlightRequest = null,
   anki,
 }: {
   draft: Settings;
@@ -36,6 +46,7 @@ export function ConnectionSettingsSection({
   saveState: SaveState;
   applySettings: ApplySettings;
   onTest: () => Promise<void>;
+  highlightRequest?: { text: string; token: number } | null;
   anki: {
     status: AnkiStatus | null;
     busy: boolean;
@@ -67,7 +78,7 @@ export function ConnectionSettingsSection({
   useEffect(() => {
     setPortText(String(draft.osc.port));
     setPortError("");
-  }, [draft.osc.port, draft.osc.inbound?.enabled, draft.osc.inbound?.port]);
+  }, [draft.osc.port, features.osc_inbound, draft.osc.inbound?.enabled, draft.osc.inbound?.port]);
   useEffect(() => {
     setCustomFormatText(draft.osc.custom_format ?? "");
     setCustomFormatError("");
@@ -85,7 +96,7 @@ export function ConnectionSettingsSection({
       setPortError(t("settings.osc.invalidPort"));
       return;
     }
-    if (draft.osc.inbound?.enabled && port === draft.osc.inbound.port) {
+    if (features.osc_inbound && draft.osc.inbound?.enabled && port === draft.osc.inbound.port) {
       setPortError(t("settings.oscInbound.portConflictOsc"));
       return;
     }
@@ -207,6 +218,445 @@ export function ConnectionSettingsSection({
     }));
   };
 
+  const oscInboundEnabled = Boolean(features.osc_inbound && draft.osc.inbound?.enabled);
+  const unitextEnabled = Boolean(features.unitext && draft.unitext?.enabled);
+  const ankiEnabled = Boolean(draft.anki?.enabled);
+  const vrcxEnabled = Boolean(draft.vrcx?.enabled);
+  const externalApiEnabled = Boolean(draft.external_api?.enabled);
+  const mcpEnabled = Boolean(draft.mcp?.enabled);
+  const lanServerEnabled = Boolean(draft.lan_server?.enabled);
+
+  const connectionFeatureItems = useMemo<Array<OrderableFeatureItem<ConnectionFeatureId>>>(() => {
+    const items: Array<OrderableFeatureItem<ConnectionFeatureId>> = [
+      { id: "osc", enabled: draft.osc.enabled },
+    ];
+    if (features.osc_inbound) items.push({ id: "osc_inbound", enabled: oscInboundEnabled });
+    if (features.unitext) items.push({ id: "unitext", enabled: unitextEnabled });
+    if (features.anki) items.push({ id: "anki", enabled: ankiEnabled });
+    if (features.vrcx) items.push({ id: "vrcx", enabled: vrcxEnabled });
+    if (features.external_api) items.push({ id: "external_api", enabled: externalApiEnabled });
+    if (features.mcp) items.push({ id: "mcp", enabled: mcpEnabled });
+    if (features.lan_server) items.push({ id: "lan_server", enabled: lanServerEnabled });
+    return items;
+  }, [
+    draft.osc.enabled,
+    features.osc_inbound,
+    oscInboundEnabled,
+    features.unitext,
+    unitextEnabled,
+    features.anki,
+    ankiEnabled,
+    features.vrcx,
+    vrcxEnabled,
+    features.external_api,
+    externalApiEnabled,
+    features.mcp,
+    mcpEnabled,
+    features.lan_server,
+    lanServerEnabled,
+  ]);
+
+  const [collapsedCards, setCollapsedCards] = useState<Set<ConnectionFeatureId>>(readCollapsedConnectionCards);
+  const previousEnabledRef = useRef<Map<ConnectionFeatureId, boolean>>(
+    new Map(connectionFeatureItems.map((item) => [item.id, item.enabled])),
+  );
+
+  const updateCollapsedCards = (
+    updater: (current: Set<ConnectionFeatureId>) => Set<ConnectionFeatureId>,
+    persist = true,
+  ) => {
+    setCollapsedCards((current) => {
+      const next = updater(current);
+      if (next === current) return current;
+      if (persist) saveCollapsedConnectionCards(next);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const previous = previousEnabledRef.current;
+    const changedIds: ConnectionFeatureId[] = [];
+    for (const item of connectionFeatureItems) {
+      const prev = previous.get(item.id);
+      if (prev !== undefined && prev !== item.enabled) {
+        changedIds.push(item.id);
+      }
+    }
+    previousEnabledRef.current = new Map(connectionFeatureItems.map((item) => [item.id, item.enabled]));
+    if (!changedIds.length) return;
+    updateCollapsedCards((current) => {
+      if (!changedIds.some((id) => current.has(id))) return current;
+      const next = new Set(current);
+      for (const id of changedIds) next.delete(id);
+      return next;
+    });
+  }, [connectionFeatureItems]);
+
+  useEffect(() => {
+    const targetText = highlightRequest?.text.trim().toLocaleLowerCase();
+    if (!targetText) return;
+    const panel = typeof document !== "undefined" ? document.getElementById("settings-panel-connections") : null;
+    if (panel) {
+      const headings = Array.from(panel.querySelectorAll("h3"));
+      if (headings.some((heading) => heading.textContent?.trim().toLocaleLowerCase().includes(targetText))) {
+        return;
+      }
+    }
+    updateCollapsedCards((current) => {
+      if (current.size === 0) return current;
+      return new Set();
+    }, false);
+  }, [highlightRequest?.text, highlightRequest?.token]);
+
+  const toggleCardCollapsed = (id: ConnectionFeatureId) => {
+    updateCollapsedCards((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const enabledFeatureIds = useMemo(
+    () => connectionFeatureItems.filter((item) => item.enabled).map((item) => item.id),
+    [connectionFeatureItems],
+  );
+  const allEnabledCollapsed = enabledFeatureIds.length > 0
+    && enabledFeatureIds.every((id) => collapsedCards.has(id));
+  const toggleAllCollapsed = () => {
+    updateCollapsedCards((current) => {
+      const next = new Set(current);
+      if (allEnabledCollapsed) {
+        for (const id of enabledFeatureIds) next.delete(id);
+      } else {
+        for (const id of enabledFeatureIds) next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const featureOrder = useDynamicFeatureOrder(connectionFeatureItems);
+
+  const renderConnectionCard = (id: ConnectionFeatureId): ReactNode => {
+    const isCollapsed = collapsedCards.has(id);
+    switch (id) {
+      case "osc": {
+        const oscCanCollapse = draft.osc.enabled;
+        const oscExpanded = draft.osc.enabled && !isCollapsed;
+        return (
+          <section className="connections-settings-group osc-section" aria-labelledby="connections-osc-title">
+            <div
+              className={`section-heading connections-feature-heading${oscCanCollapse ? " is-collapsible" : ""}`}
+              onClick={oscCanCollapse ? (event) => {
+                if (shouldToggleHeadingCollapse(event.target)) toggleCardCollapsed("osc");
+              } : undefined}
+            >
+              <div>
+                <RadioTower size={18} />
+                <h3 id="connections-osc-title">{t("settings.osc.title")}</h3>
+              </div>
+              <div className="connections-heading-actions">
+                {oscExpanded && (
+                  <button className="secondary-button" type="button" disabled={testing || saveState === "saving"} onClick={() => void test()}>
+                    <Send size={15} />
+                    {testing ? t("settings.osc.testing") : t("settings.osc.test")}
+                  </button>
+                )}
+                {oscCanCollapse && (
+                  <FeatureCollapseButton
+                    name={t("settings.osc.title")}
+                    expanded={oscExpanded}
+                    onToggle={() => toggleCardCollapsed("osc")}
+                  />
+                )}
+                <PreferenceToggle title={t("settings.osc.enable")} hideLabel checked={draft.osc.enabled}
+                  disabled={false} onChange={(enabled) => applySettings((current) => ({
+                    ...current,
+                    osc: { ...current.osc, enabled },
+                  }))} />
+              </div>
+            </div>
+
+            <SettingsDisclosure open={oscExpanded}>
+              <div className={`osc-connection ${state}`} aria-live="polite">
+                <span className="osc-connection-dot" aria-hidden="true" />
+                <div>
+                  <strong>{t(`settings.osc.status.${statusKey}`)}</strong>
+                  <p>{statusDetail}</p>
+                </div>
+                <code>{runtime?.target || `127.0.0.1:${draft.osc.port}`}</code>
+              </div>
+
+              <div className="osc-panel enabled">
+                <div className="settings-toggle-list settings-feature-toggle">
+                  <div className="osc-strategy-setting">
+                    <strong>{t("settings.osc.translationStrategy")}</strong>
+                    <Select
+                      label={t("settings.osc.translationStrategy")}
+                      hideLabel
+                      value={draft.osc.translation_strategy}
+                      disabled={false}
+                      options={[
+                        { value: "preferred_only", label: t("settings.osc.translationStrategies.preferredOnly") },
+                        { value: "round_robin", label: t("settings.osc.translationStrategies.roundRobin") },
+                        { value: "all_languages", label: t("settings.osc.translationStrategies.allLanguages") },
+                      ]}
+                      onChange={(translation_strategy) => applySettings((current) => ({
+                        ...current,
+                        osc: {
+                          ...current.osc,
+                          translation_strategy: translation_strategy as Settings["osc"]["translation_strategy"],
+                        },
+                      }))}
+                    />
+                  </div>
+                  <div className="osc-strategy-setting">
+                    <strong>{t("settings.osc.messageFormat")}</strong>
+                    <Select
+                      label={t("settings.osc.messageFormat")}
+                      hideLabel
+                      value={oscMessageFormat}
+                      disabled={false}
+                      options={[
+                        { value: "original_newline_translation", label: t("chatbox.formats.originalFirst") },
+                        { value: "translation_newline_original", label: t("chatbox.formats.translationFirst") },
+                        { value: "slash_separated", label: t("chatbox.formats.slash") },
+                        { value: "custom", label: t("chatbox.formats.custom") },
+                      ]}
+                      onChange={(next) => {
+                        const message_format = next as ChatboxMessageFormat;
+                        if (message_format === "custom" && !isValidChatboxCustomFormat(customFormatText)) {
+                          const nextCustom = "{original} / {translation}";
+                          setCustomFormatText(nextCustom);
+                          setCustomFormatError("");
+                          applySettings((current) => ({
+                            ...current,
+                            osc: { ...current.osc, message_format, custom_format: nextCustom },
+                          }));
+                          return;
+                        }
+                        setCustomFormatError("");
+                        applySettings((current) => ({
+                          ...current,
+                          osc: { ...current.osc, message_format },
+                        }));
+                      }}
+                    />
+                  </div>
+                  {oscMessageFormat === "custom" && (
+                    <label className="osc-custom-format-setting">
+                      <span>{t("settings.osc.customFormat")}</span>
+                      <input
+                        type="text"
+                        maxLength={200}
+                        placeholder="{original} / {translation}"
+                        value={customFormatText}
+                        aria-invalid={Boolean(customFormatError)}
+                        aria-describedby={customFormatError ? "osc-custom-format-help" : undefined}
+                        onChange={(event) => {
+                          const next = event.target.value;
+                          setCustomFormatText(next);
+                          setCustomFormatError(isValidChatboxCustomFormat(next) ? "" : t("chatbox.invalidCustomFormat"));
+                        }}
+                        onBlur={commitCustomFormat}
+                        onKeyDown={(event) => {
+                          if (isImeComposingEvent(event)) return;
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            event.currentTarget.blur();
+                          }
+                        }}
+                      />
+                      {customFormatError && <small id="osc-custom-format-help" className="error">{customFormatError}</small>}
+                    </label>
+                  )}
+                  <div className="osc-strategy-setting">
+                    <strong>{t("settings.osc.overflowPolicy")}</strong>
+                    <Select
+                      label={t("settings.osc.overflowPolicy")}
+                      hideLabel
+                      value={oscOverflowPolicy}
+                      disabled={false}
+                      options={[
+                        { value: "split", label: t("settings.osc.overflowPolicies.split") },
+                        { value: "smart_truncate", label: t("settings.osc.overflowPolicies.smartTruncate") },
+                      ]}
+                      onChange={(overflow_policy) => applySettings((current) => ({
+                        ...current,
+                        osc: {
+                          ...current.osc,
+                          overflow_policy: overflow_policy as "smart_truncate" | "split",
+                        },
+                      }))}
+                    />
+                  </div>
+                  {oscOverflowPolicy === "split" && (
+                    <div className="osc-strategy-setting">
+                      <strong>{t("settings.osc.chunkIntervalSeconds")}</strong>
+                      <NumericStepperInput
+                        label={t("settings.osc.chunkIntervalSeconds")}
+                        value={oscChunkInterval}
+                        min={2}
+                        max={60}
+                        unit="s"
+                        onChange={(chunk_interval_seconds) => applySettings((current) => ({
+                          ...current,
+                          osc: { ...current.osc, chunk_interval_seconds },
+                        }))}
+                      />
+                    </div>
+                  )}
+                  <PreferenceToggle
+                    title={t("settings.osc.preserveOriginal")}
+                    description={t("settings.osc.preserveOriginalDescription")}
+                    checked={draft.osc.preserve_original_text}
+                    disabled={false}
+                    onChange={(preserve_original_text) => applySettings((current) => ({
+                      ...current,
+                      osc: { ...current.osc, preserve_original_text },
+                    }))}
+                  />
+                  <PreferenceToggle
+                    title={t("settings.osc.muteSync")}
+                    checked={draft.osc.mute_sync_enabled}
+                    disabled={false}
+                    onChange={(mute_sync_enabled) => applySettings((current) => ({
+                      ...current,
+                      osc: { ...current.osc, mute_sync_enabled },
+                    }))}
+                  />
+                </div>
+
+                <div className="osc-endpoint-row">
+                  <div className="osc-endpoint-field">
+                    <span>{t("settings.osc.address")}</span>
+                    <code className="osc-address-value">127.0.0.1</code>
+                  </div>
+                  <label className="osc-endpoint-field osc-port-field">
+                    <span>{t("settings.osc.port")}</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={portText}
+                      aria-invalid={Boolean(portError)}
+                      aria-describedby={portError ? "osc-port-help" : undefined}
+                      onChange={(event) => setPortText(event.target.value.replace(/\D/g, "").slice(0, 5))}
+                      onBlur={commitPort}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          event.currentTarget.blur();
+                        }
+                      }}
+                    />
+                    {portError && <small id="osc-port-help" className="error">{portError}</small>}
+                  </label>
+                </div>
+              </div>
+            </SettingsDisclosure>
+          </section>
+        );
+      }
+      case "osc_inbound":
+        return (
+          <OscInboundSettingsCard
+            config={draft.osc.inbound}
+            runtime={health?.osc_inbound}
+            oscEnabled={draft.osc.enabled}
+            oscPort={draft.osc.port}
+            unitextEnabled={unitextEnabled}
+            unitextPort={draft.unitext.port}
+            collapsed={isCollapsed}
+            onToggleCollapse={() => toggleCardCollapsed("osc_inbound")}
+            onChange={updateOscInbound}
+          />
+        );
+      case "unitext":
+        return (
+          <UniTextSettingsCard
+            config={draft.unitext}
+            runtime={health?.unitext}
+            saveState={saveState}
+            oscInboundEnabled={oscInboundEnabled}
+            oscInboundPort={draft.osc.inbound?.port ?? 9002}
+            playerAudioEnabled={playerAudioTrackEnabled(draft)}
+            collapsed={isCollapsed}
+            onToggleCollapse={() => toggleCardCollapsed("unitext")}
+            onChange={updateUniText}
+          />
+        );
+      case "anki":
+        return (
+          <AnkiSettingsSection
+            draft={draft}
+            status={anki.status}
+            busy={anki.busy}
+            message={anki.message}
+            portText={anki.portText}
+            portError={anki.portError}
+            deckNames={anki.deckNames}
+            modelOptions={anki.modelOptions}
+            frontFieldOptions={anki.frontFieldOptions}
+            backFieldOptions={anki.backFieldOptions}
+            onLoadStatus={anki.onLoadStatus}
+            onSetPortText={anki.onSetPortText}
+            onCommitPort={anki.onCommitPort}
+            onUpdate={anki.onUpdate}
+            collapsed={isCollapsed}
+            onToggleCollapse={() => toggleCardCollapsed("anki")}
+          />
+        );
+      case "vrcx":
+        return (
+          <VrcxIntegrationSettingsCard
+            config={draft.vrcx}
+            saveState={saveState}
+            collapsed={isCollapsed}
+            onToggleCollapse={() => toggleCardCollapsed("vrcx")}
+            onChange={updateVrcx}
+          />
+        );
+      case "external_api":
+        return (
+          <ExternalApiSettingsCard
+            config={draft.external_api}
+            saveState={saveState}
+            collapsed={isCollapsed}
+            onToggleCollapse={() => toggleCardCollapsed("external_api")}
+            onChange={updateExternalApi}
+          />
+        );
+      case "mcp":
+        return (
+          <McpSettingsCard
+            config={draft.mcp}
+            serverPort={draft.server?.port ?? 8766}
+            externalApiEnabled={Boolean(features.external_api && draft.external_api.enabled)}
+            externalApiPort={draft.external_api.port}
+            saveState={saveState}
+            collapsed={isCollapsed}
+            onToggleCollapse={() => toggleCardCollapsed("mcp")}
+            onChange={updateMcp}
+          />
+        );
+      case "lan_server":
+        return (
+          <LanServerSettingsCard
+            config={draft.lan_server}
+            serverPort={draft.server?.port ?? 8766}
+            externalApiEnabled={Boolean(features.external_api && draft.external_api.enabled)}
+            externalApiPort={draft.external_api.port}
+            mcpEnabled={Boolean(features.mcp && mcpEnabled)}
+            mcpPort={draft.mcp?.port ?? 8768}
+            saveState={saveState}
+            collapsed={isCollapsed}
+            onToggleCollapse={() => toggleCardCollapsed("lan_server")}
+            onChange={updateLanServer}
+          />
+        );
+    }
+  };
+
   return (
     <div className="settings-section settings-section-active connections-section" id="settings-panel-connections" role="tabpanel" aria-labelledby="settings-tab-connections">
       <div className="section-heading connections-page-heading">
@@ -214,269 +664,31 @@ export function ConnectionSettingsSection({
           <Link size={18} />
           <h2>{t("settings.connections.title")}</h2>
         </div>
+        {enabledFeatureIds.length >= 2 && (
+          <button
+            className="secondary-button connections-bulk-collapse-button"
+            type="button"
+            onClick={toggleAllCollapsed}
+          >
+            {allEnabledCollapsed ? <ChevronsUpDown size={15} aria-hidden="true" /> : <ChevronsDownUp size={15} aria-hidden="true" />}
+            {t(allEnabledCollapsed ? "settings.connections.expandAll" : "settings.connections.collapseAll")}
+          </button>
+        )}
       </div>
-      <div className="connections-settings-list">
-        <section className="connections-settings-group osc-section" aria-labelledby="connections-osc-title">
-          <div className="section-heading connections-feature-heading">
-            <div>
-              <RadioTower size={18} />
-              <h3 id="connections-osc-title">{t("settings.osc.title")}</h3>
-            </div>
-            <div className="connections-heading-actions">
-              {draft.osc.enabled && (
-                <button className="secondary-button" type="button" disabled={testing || saveState === "saving"} onClick={() => void test()}>
-                  <Send size={15} />
-                  {testing ? t("settings.osc.testing") : t("settings.osc.test")}
-                </button>
-              )}
-              <PreferenceToggle title={t("settings.osc.enable")} hideLabel checked={draft.osc.enabled}
-                disabled={false} onChange={(enabled) => applySettings((current) => ({
-                  ...current,
-                  osc: { ...current.osc, enabled },
-                }))} />
-            </div>
+      <div
+        className="connections-settings-list"
+        ref={featureOrder.containerRef}
+        {...featureOrder.containerProps}
+      >
+        {featureOrder.orderedIds.map((id) => (
+          <div
+            key={id}
+            className="connections-feature-item"
+            data-feature-order-id={id}
+          >
+            {renderConnectionCard(id)}
           </div>
-
-          <SettingsDisclosure open={draft.osc.enabled}>
-            <div className={`osc-connection ${state}`} aria-live="polite">
-              <span className="osc-connection-dot" aria-hidden="true" />
-              <div>
-                <strong>{t(`settings.osc.status.${statusKey}`)}</strong>
-                <p>{statusDetail}</p>
-              </div>
-              <code>{runtime?.target || `127.0.0.1:${draft.osc.port}`}</code>
-            </div>
-
-            <div className="osc-panel enabled">
-              <div className="settings-toggle-list settings-feature-toggle">
-                <div className="osc-strategy-setting">
-                  <strong>{t("settings.osc.translationStrategy")}</strong>
-                  <Select
-                    label={t("settings.osc.translationStrategy")}
-                    hideLabel
-                    value={draft.osc.translation_strategy}
-                    disabled={false}
-                    options={[
-                      { value: "preferred_only", label: t("settings.osc.translationStrategies.preferredOnly") },
-                      { value: "round_robin", label: t("settings.osc.translationStrategies.roundRobin") },
-                      { value: "all_languages", label: t("settings.osc.translationStrategies.allLanguages") },
-                    ]}
-                    onChange={(translation_strategy) => applySettings((current) => ({
-                      ...current,
-                      osc: {
-                        ...current.osc,
-                        translation_strategy: translation_strategy as Settings["osc"]["translation_strategy"],
-                      },
-                    }))}
-                  />
-                </div>
-                <div className="osc-strategy-setting">
-                  <strong>{t("settings.osc.messageFormat")}</strong>
-                  <Select
-                    label={t("settings.osc.messageFormat")}
-                    hideLabel
-                    value={oscMessageFormat}
-                    disabled={false}
-                    options={[
-                      { value: "original_newline_translation", label: t("chatbox.formats.originalFirst") },
-                      { value: "translation_newline_original", label: t("chatbox.formats.translationFirst") },
-                      { value: "slash_separated", label: t("chatbox.formats.slash") },
-                      { value: "custom", label: t("chatbox.formats.custom") },
-                    ]}
-                    onChange={(next) => {
-                      const message_format = next as ChatboxMessageFormat;
-                      if (message_format === "custom" && !isValidChatboxCustomFormat(customFormatText)) {
-                        const nextCustom = "{original} / {translation}";
-                        setCustomFormatText(nextCustom);
-                        setCustomFormatError("");
-                        applySettings((current) => ({
-                          ...current,
-                          osc: { ...current.osc, message_format, custom_format: nextCustom },
-                        }));
-                        return;
-                      }
-                      setCustomFormatError("");
-                      applySettings((current) => ({
-                        ...current,
-                        osc: { ...current.osc, message_format },
-                      }));
-                    }}
-                  />
-                </div>
-                {oscMessageFormat === "custom" && (
-                  <label className="osc-custom-format-setting">
-                    <span>{t("settings.osc.customFormat")}</span>
-                    <input
-                      type="text"
-                      maxLength={200}
-                      placeholder="{original} / {translation}"
-                      value={customFormatText}
-                      aria-invalid={Boolean(customFormatError)}
-                      aria-describedby={customFormatError ? "osc-custom-format-help" : undefined}
-                      onChange={(event) => {
-                        const next = event.target.value;
-                        setCustomFormatText(next);
-                        setCustomFormatError(isValidChatboxCustomFormat(next) ? "" : t("chatbox.invalidCustomFormat"));
-                      }}
-                      onBlur={commitCustomFormat}
-                      onKeyDown={(event) => {
-                        if (isImeComposingEvent(event)) return;
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          event.currentTarget.blur();
-                        }
-                      }}
-                    />
-                    {customFormatError && <small id="osc-custom-format-help" className="error">{customFormatError}</small>}
-                  </label>
-                )}
-                <div className="osc-strategy-setting">
-                  <strong>{t("settings.osc.overflowPolicy")}</strong>
-                  <Select
-                    label={t("settings.osc.overflowPolicy")}
-                    hideLabel
-                    value={oscOverflowPolicy}
-                    disabled={false}
-                    options={[
-                      { value: "split", label: t("settings.osc.overflowPolicies.split") },
-                      { value: "smart_truncate", label: t("settings.osc.overflowPolicies.smartTruncate") },
-                    ]}
-                    onChange={(overflow_policy) => applySettings((current) => ({
-                      ...current,
-                      osc: {
-                        ...current.osc,
-                        overflow_policy: overflow_policy as "smart_truncate" | "split",
-                      },
-                    }))}
-                  />
-                </div>
-                {oscOverflowPolicy === "split" && (
-                  <div className="osc-strategy-setting">
-                    <strong>{t("settings.osc.chunkIntervalSeconds")}</strong>
-                    <NumericStepperInput
-                      label={t("settings.osc.chunkIntervalSeconds")}
-                      value={oscChunkInterval}
-                      min={2}
-                      max={60}
-                      unit="s"
-                      onChange={(chunk_interval_seconds) => applySettings((current) => ({
-                        ...current,
-                        osc: { ...current.osc, chunk_interval_seconds },
-                      }))}
-                    />
-                  </div>
-                )}
-                <PreferenceToggle
-                  title={t("settings.osc.preserveOriginal")}
-                  description={t("settings.osc.preserveOriginalDescription")}
-                  checked={draft.osc.preserve_original_text}
-                  disabled={false}
-                  onChange={(preserve_original_text) => applySettings((current) => ({
-                    ...current,
-                    osc: { ...current.osc, preserve_original_text },
-                  }))}
-                />
-                <PreferenceToggle
-                  title={t("settings.osc.muteSync")}
-                  checked={draft.osc.mute_sync_enabled}
-                  disabled={false}
-                  onChange={(mute_sync_enabled) => applySettings((current) => ({
-                    ...current,
-                    osc: { ...current.osc, mute_sync_enabled },
-                  }))}
-                />
-              </div>
-
-              <div className="osc-endpoint-row">
-                <div className="osc-endpoint-field">
-                  <span>{t("settings.osc.address")}</span>
-                  <code className="osc-address-value">127.0.0.1</code>
-                </div>
-                <label className="osc-endpoint-field osc-port-field">
-                  <span>{t("settings.osc.port")}</span>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={portText}
-                    aria-invalid={Boolean(portError)}
-                    aria-describedby={portError ? "osc-port-help" : undefined}
-                    onChange={(event) => setPortText(event.target.value.replace(/\D/g, "").slice(0, 5))}
-                    onBlur={commitPort}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        event.currentTarget.blur();
-                      }
-                    }}
-                  />
-                  {portError && <small id="osc-port-help" className="error">{portError}</small>}
-                </label>
-              </div>
-            </div>
-          </SettingsDisclosure>
-        </section>
-        <OscInboundSettingsCard
-          config={draft.osc.inbound}
-          runtime={health?.osc_inbound}
-          oscEnabled={draft.osc.enabled}
-          oscPort={draft.osc.port}
-          unitextEnabled={draft.unitext.enabled}
-          unitextPort={draft.unitext.port}
-          onChange={updateOscInbound}
-        />
-        <UniTextSettingsCard
-          config={draft.unitext}
-          runtime={health?.unitext}
-          saveState={saveState}
-          oscInboundEnabled={Boolean(draft.osc.inbound?.enabled)}
-          oscInboundPort={draft.osc.inbound?.port ?? 9002}
-          playerAudioEnabled={playerAudioTrackEnabled(draft)}
-          onChange={updateUniText}
-        />
-        {features.anki && <AnkiSettingsSection
-          draft={draft}
-          status={anki.status}
-          busy={anki.busy}
-          message={anki.message}
-          portText={anki.portText}
-          portError={anki.portError}
-          deckNames={anki.deckNames}
-          modelOptions={anki.modelOptions}
-          frontFieldOptions={anki.frontFieldOptions}
-          backFieldOptions={anki.backFieldOptions}
-          onLoadStatus={anki.onLoadStatus}
-          onSetPortText={anki.onSetPortText}
-          onCommitPort={anki.onCommitPort}
-          onUpdate={anki.onUpdate}
-        />}
-        {features.vrcx && <VrcxIntegrationSettingsCard
-          config={draft.vrcx}
-          saveState={saveState}
-          onChange={updateVrcx}
-        />}
-        {features.external_api && <ExternalApiSettingsCard
-          config={draft.external_api}
-          saveState={saveState}
-          onChange={updateExternalApi}
-        />}
-        {features.mcp && <McpSettingsCard
-          config={draft.mcp}
-          serverPort={draft.server?.port ?? 8766}
-          externalApiEnabled={Boolean(features.external_api && draft.external_api.enabled)}
-          externalApiPort={draft.external_api.port}
-          saveState={saveState}
-          onChange={updateMcp}
-        />}
-        {features.lan_server && <LanServerSettingsCard
-          config={draft.lan_server}
-          serverPort={draft.server?.port ?? 8766}
-          externalApiEnabled={Boolean(features.external_api && draft.external_api.enabled)}
-          externalApiPort={draft.external_api.port}
-          mcpEnabled={Boolean(features.mcp && draft.mcp?.enabled)}
-          mcpPort={draft.mcp?.port ?? 8768}
-          saveState={saveState}
-          onChange={updateLanServer}
-        />}
+        ))}
       </div>
     </div>
   );

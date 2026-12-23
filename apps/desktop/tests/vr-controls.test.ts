@@ -275,7 +275,7 @@ test("capture consent completes before creating a conversation or starting any i
 test("expanded wrist quick-action controls toggle UniText, mute sync, translation, OCR, and Vision", () => {
   const base = {
     ...settings(),
-    features: { vr_overlay: true, ocr: true, visual_question_answering: true },
+    features: { vr_overlay: true, ocr: true, visual_question_answering: true, osc_inbound: true, unitext: true },
     osc: { enabled: false, port: 9001, mute_sync_enabled: false, inbound: { enabled: false, port: 9002 } },
     unitext: { enabled: false, port: 9001 },
     translation: { mode: "disabled" },
@@ -288,9 +288,21 @@ test("expanded wrist quick-action controls toggle UniText, mute sync, translatio
   assert.equal(applyControlAction(base, { set_ocr_enabled: true }).ocr.enabled, true);
   assert.equal(applyControlAction(base, { set_vision_enabled: true }).vision.vr_enabled, true);
 
+  const unitextFeatureDisabled = {
+    ...base,
+    features: { ...base.features, unitext: false },
+  } as unknown as Settings;
+  assert.equal(applyControlAction(unitextFeatureDisabled, { set_unitext_enabled: true }), unitextFeatureDisabled);
+
   const conflict = {
     ...base,
     osc: { ...base.osc, inbound: { enabled: true, port: 9001 } },
   } as unknown as Settings;
   assert.equal(applyControlAction(conflict, { set_unitext_enabled: true }), conflict);
+
+  const conflictInboundFeatureDisabled = {
+    ...conflict,
+    features: { ...conflict.features, osc_inbound: false },
+  } as unknown as Settings;
+  assert.equal(applyControlAction(conflictInboundFeatureDisabled, { set_unitext_enabled: true }).unitext.enabled, true);
 });

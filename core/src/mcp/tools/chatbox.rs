@@ -10,6 +10,7 @@ use crate::chatbox::{
     ChatboxComposeInput, ChatboxMessageFormat, ChatboxOutputTarget, ChatboxOverflowPolicy,
     ChatboxSendMode, ChatboxTranslationOrigin, preview_chatbox_with_limit,
 };
+use crate::config::FeatureKey;
 use crate::runtime::{AppState, IntegrationState, OutputContext, ServiceContext};
 
 use super::super::settings_patch::McpToolError;
@@ -39,7 +40,7 @@ pub(super) const SPECS: &[ToolSpec] = &[
     ToolSpec {
         name: "vrcs_clear_unitext",
         group: PermissionGroup::ChatboxSend,
-        feature: None,
+        feature: Some(FeatureKey::Unitext),
         description: "Clear the UniText prop display in VRChat.",
         read_only: false,
         destructive: false,

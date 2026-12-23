@@ -198,6 +198,7 @@ export function useVrDashboardBridge(
   const locale = i18n.resolvedLanguage ?? "en-US";
   const ocrTargetsKey = settings?.ocr.targets.map((target) => target.target_language).join(",") ?? "";
   const playerIdLabel = settings?.vrchat_player_id?.trim() ?? "";
+  const unitextFeatureEnabled = settings?.features.unitext !== false;
   const staticLabels = useMemo(() => {
     const languageName = (code: string) =>
       code === "auto" ? t("languages.auto") : localizedLanguageName(code, locale);
@@ -237,7 +238,7 @@ export function useVrDashboardBridge(
       saved: t("settings.vrDashboard.saved"),
       display_tab: t("settings.vrDashboard.displayTab"),
       language_tab: t("settings.vrDashboard.languageTab"),
-      osc_tab: "OSC / UniText",
+      osc_tab: unitextFeatureEnabled ? "OSC / UniText" : "OSC",
       osc_title: "OSC",
       recognition_language: t("settings.recognition.language"),
       speaker_recognition_language: t("settings.recognition.speakerLanguage"),
@@ -296,7 +297,7 @@ export function useVrDashboardBridge(
       layout_edit_face_head: t("settings.vrDashboard.layoutEditFaceHead"),
       layout_edit_shared_wrist: t("settings.vrDashboard.layoutEditSharedWrist"),
     };
-  }, [i18n, locale, ocrTargetsKey, playerIdLabel, t]);
+  }, [i18n, locale, ocrTargetsKey, playerIdLabel, t, unitextFeatureEnabled]);
 
   useEffect(() => {
     if (!settings?.features.vr_overlay) {
@@ -404,6 +405,7 @@ export function useVrDashboardBridge(
       ocr_available: settings.features.ocr && sceneCapture,
       vision_available: settings.features.visual_question_answering && sceneCapture,
       osc_available: true,
+      unitext_available: Boolean(settings.features.unitext),
       headset: {
         enabled: overlay.headset.enabled,
         preview_visible: headsetSampleVisible,

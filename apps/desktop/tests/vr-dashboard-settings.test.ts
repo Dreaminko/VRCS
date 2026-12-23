@@ -466,6 +466,16 @@ test("dashboard actions cannot reactivate unavailable modules", () => {
   for (const action of ["toggle_ocr", "toggle_ocr_gesture"] as const) {
     assert.equal(applyVrDashboardAction(disabledModules, action), disabledModules);
   }
+  const disabledUnitext = { ...settings, features: { ...settings.features, unitext: false } };
+  for (const action of [
+    "toggle_unitext",
+    "toggle_unitext_include_microphone",
+    "toggle_unitext_mute_sync",
+    "toggle_unitext_include_speaker",
+    "toggle_unitext_preserve_original",
+  ] as const) {
+    assert.equal(applyVrDashboardAction(disabledUnitext, action), disabledUnitext);
+  }
   for (const action of ["toggle_osc", "toggle_osc_mute_sync", { set_osc_strategy: "all_languages" }] as const) {
     assert.notEqual(applyVrDashboardAction(disabledModules, action), disabledModules);
   }

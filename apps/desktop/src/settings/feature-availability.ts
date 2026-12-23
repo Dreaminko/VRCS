@@ -4,7 +4,8 @@ import type { CoreCapabilities } from "../core-client/capabilities";
 
 export const DEFAULT_FEATURE_SETTINGS: FeatureSettings = {
   glossary: true, learning: true, anki: true,
-  vrcx: true, ocr: true, vr_overlay: true, external_api: true, mcp: true, lan_server: true, visual_question_answering: false,
+  vrcx: true, ocr: true, vr_overlay: true, osc_inbound: true, unitext: true,
+  external_api: true, mcp: true, lan_server: true, visual_question_answering: false,
 };
 
 export function visibleSettingsCategories(features: FeatureSettings): SettingsCategory[] {

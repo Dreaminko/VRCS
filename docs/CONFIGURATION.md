@@ -39,7 +39,7 @@ Schema version: `54` defines 29 top-level keys in `AppConfig`:
 | Key | Type | Default / Summary |
 |---|---|---|
 | `schema_version` | integer | `54` — configuration schema version used for automatic migrations. |
-| `features` | object | Top-level module enable/disable gates (`glossary`, `learning`, `anki`, `vrcx`, `ocr`, `vr_overlay`, `external_api`, `mcp`, `lan_server` default `true`; `visual_question_answering` defaults `false`). |
+| `features` | object | Top-level module enable/disable gates (`glossary`, `learning`, `anki`, `vrcx`, `ocr`, `vr_overlay`, `osc_inbound`, `unitext`, `external_api`, `mcp`, `lan_server` default `true`; `visual_question_answering` defaults `false`). |
 | `model_defaults` | object | Shared default model bindings for `text`, `translation`, and `vision` tasks. |
 | `learning_ai` | object | Model and reasoning settings for Ask AI, word breakdown, and sentence analysis. |
 | `server` | object | Core HTTP/WebSocket bind address (`127.0.0.1:8766`). |
@@ -77,7 +77,7 @@ Schema version: `54` defines 29 top-level keys in `AppConfig`:
 - Integer version marker for `config.json`. When loading an older file, Core applies sequential migrations up to `54`.
 
 #### `features`
-- **Defaults**: `glossary: true`, `learning: true`, `anki: true`, `vrcx: true`, `ocr: true`, `visual_question_answering: false`, `vr_overlay: true`, `external_api: true`, `mcp: true`, `lan_server: true`.
+- **Defaults**: `glossary: true`, `learning: true`, `anki: true`, `vrcx: true`, `ocr: true`, `visual_question_answering: false`, `vr_overlay: true`, `osc_inbound: true`, `unitext: true`, `external_api: true`, `mcp: true`, `lan_server: true`.
 - Acts as master module availability switches. Disabling a feature gates its effective runtime behavior without deleting or overwriting your saved nested preferences (for example, disabling `features.vr_overlay` also gates VR OCR and VR Vision at runtime while preserving their stored settings).
 
 #### `model_defaults`
@@ -213,11 +213,11 @@ Regional providers derive their HTTP/WebSocket endpoints from `region` (and `wor
   - `mute_sync_enabled`: `true`, `preserve_original_text`: `true`
   - `translation_strategy`: `"preferred_only"`, `message_format` (default Chatbox format), `custom_format`: `null`
   - `overflow_policy`: `"split"`, `chunk_interval_seconds`: `8`
-  - `inbound`: `{ "enabled": false, "port": 9002, "intercept_chatbox_input": true, "forward_unmatched": true }` (OSC inbound relay).
+  - `inbound`: `{ "enabled": false, "port": 9002, "intercept_chatbox_input": true, "forward_unmatched": true }` (OSC inbound relay, gated by `features.osc_inbound`).
 
 #### `unitext`
 - **Defaults**: `enabled: false`, `port: 9000`, `tier: "auto"`, `interval_ms: 150`, `include_microphone: true`, `include_speaker: true`, `preserve_original_text: true`, `show_player_id: true`, `mute_sync_enabled: true`, `clear_after_seconds: 30`.
-- Sends captions to an avatar-mounted UniText prop over local OSC.
+- Sends captions to an avatar-mounted UniText prop over local OSC (gated by `features.unitext`).
 
 #### `anki`
 - **Defaults**: `enabled: true`, `port: 8765`, `deck: "VRCS"`, `model: "Basic"`, `front_field: "Front"`, `back_field: "Back"`.

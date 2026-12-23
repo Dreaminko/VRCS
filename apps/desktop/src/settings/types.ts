@@ -129,6 +129,8 @@ export interface FeatureSettings {
   ocr: boolean;
   visual_question_answering: boolean;
   vr_overlay: boolean;
+  osc_inbound: boolean;
+  unitext: boolean;
   external_api: boolean;
   mcp: boolean;
   lan_server: boolean;

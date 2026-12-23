@@ -221,6 +221,7 @@ async function bundleComponent<T>(
             return {
               contents: `
                 export const { useState, useRef, useMemo, useCallback, useEffect, useEffectEvent } = globalThis.${key}.hooks;
+                export const useLayoutEffect = useEffect;
                 export const useSyncExternalStore = (_sub, getSnap) => getSnap();
                 export const createElement = (type, props, ...children) => ({ type, props: { ...props, children } });
                 export const memo = (fn) => fn;
@@ -251,6 +252,9 @@ async function bundleComponent<T>(
                 export const ArrowUp = icon("ArrowUp");
                 export const AudioLines = icon("AudioLines");
                 export const Check = icon("Check");
+                export const ChevronDown = icon("ChevronDown");
+                export const ChevronsDownUp = icon("ChevronsDownUp");
+                export const ChevronsUpDown = icon("ChevronsUpDown");
                 export const Cloud = icon("Cloud");
                 export const Copy = icon("Copy");
                 export const Download = icon("Download");
@@ -276,6 +280,7 @@ async function bundleComponent<T>(
                 export const Trash2 = icon("Trash2");
                 export const TriangleAlert = icon("TriangleAlert");
                 export const Volume2 = icon("Volume2");
+                export const Webhook = icon("Webhook");
                 export const X = icon("X");
               `,
             };

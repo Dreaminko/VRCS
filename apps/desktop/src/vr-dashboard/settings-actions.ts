@@ -102,7 +102,11 @@ export function hasPlamoTranslationConfigured(settings: Settings): boolean {
 
 export function hasUniTextPortConflict(settings: Settings): boolean {
   const inbound = settings.osc.inbound;
-  return Boolean(inbound?.enabled && (settings.unitext.port === inbound.port || inbound.port === 9001));
+  return Boolean(
+    settings.features.osc_inbound
+    && inbound?.enabled
+    && (settings.unitext.port === inbound.port || inbound.port === 9001),
+  );
 }
 
 export function dashboardRecognitionConfig(
@@ -177,6 +181,7 @@ export function applyVrDashboardAction(
   if (typeof action === "string") {
     if (action.includes("ocr") && (!settings.features.ocr || !settings.ocr.master_enabled)) return settings;
     if (action === "toggle_vision" && !settings.features.visual_question_answering) return settings;
+    if (action.includes("unitext") && !settings.features.unitext) return settings;
   }
   if (typeof action === "object") {
     if ("set_display_content" in action) {

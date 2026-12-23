@@ -26,6 +26,7 @@ test(`connection heading switches hide dependent controls and retain configurati
         import i18next from 'i18next';
         import { initReactI18next } from 'react-i18next';
         import './src/styles.css';
+        import './src/styles/app-shell.css';
         import en from './src/i18n/locales/en-US.json';
         import { ConnectionSettingsSection } from './src/settings/sections/ConnectionSettingsSection';
         import { WindowsCapabilities } from './tests/fixtures/platform-capabilities';
@@ -36,6 +37,8 @@ test(`connection heading switches hide dependent controls and retain configurati
         const initial = {
           osc: { enabled: false, port: 9001, translation_strategy: 'round_robin',
             preserve_original_text: true, mute_sync_enabled: true },
+          unitext: { enabled: false, port: 9000, tier: 'auto', include_microphone: true, include_speaker: false,
+            mute_sync_enabled: true, preserve_original_text: true, interval_ms: 120, clear_after_seconds: 0 },
           anki: { enabled: false, port: 8766, deck: 'Saved deck', model: 'Basic', front_field: 'Front', back_field: 'Back' },
           vrcx: { enabled: false, port: 9002, include_in_llm_context: true, include_in_asr_context: false },
           external_api: { enabled: false, host: '127.0.0.1', port: 9003, require_token: true },
@@ -46,7 +49,7 @@ test(`connection heading switches hide dependent controls and retain configurati
           const [draft, setDraft] = useState(initial);
           settings = draft;
           return <WindowsCapabilities><ConnectionSettingsSection draft={draft}
-            features={{ anki: true, vrcx: true, external_api: true }}
+            features={{ osc_inbound: true, unitext: true, anki: true, vrcx: true, external_api: true }}
             health={null} saveState="saved" applySettings={setDraft} onTest={async () => {}}
             anki={{ status: null, busy: false, message: '', portText: '8766', portError: '',
               deckNames: [], modelOptions: [], frontFieldOptions: [], backFieldOptions: [],
@@ -71,7 +74,7 @@ test(`connection heading switches hide dependent controls and retain configurati
         try {
           await wait(() => document.querySelector('#connections-external-api-title'));
           const cases = [
-            { key: 'osc', selector: '.osc-section', fields: 1, switches: 3, operations: 1 },
+            { key: 'osc', selector: '.osc-section', fields: 2, switches: 3, operations: 1 },
             { key: 'anki', selector: '.anki-section', fields: 1, switches: 1, operations: 1 },
             { key: 'vrcx', selector: '.vrcx-settings', fields: 2, switches: 3, operations: 1 },
             { key: 'external_api', selector: '.external-api-settings:not(.vrcx-settings)', fields: 3, switches: 2, operations: 0 },
@@ -87,7 +90,7 @@ test(`connection heading switches hide dependent controls and retain configurati
               if (item.key === 'osc') check(master.getAttribute('aria-label') === 'Enable OSC', 'OSC switch identifies the master feature, not only chatbox output');
               const label = heading.querySelector('h3').getBoundingClientRect();
               const control = master.getBoundingClientRect();
-              check(control.left >= label.right && control.right <= heading.getBoundingClientRect().right + 1, item.key + ': switch stays on the right');
+              check(control.left >= label.right && control.right <= heading.getBoundingClientRect().right + 1, item.key + ': switch stays on the right (' + JSON.stringify({ labelRight: label.right, controlLeft: control.left, controlRight: control.right, headingRight: heading.getBoundingClientRect().right }) + ')');
               check(getComputedStyle(section).borderTopWidth === '1px', item.key + ': section uses a single card frame');
               check(getComputedStyle(section).paddingTop === '16px', item.key + ': card padding matches vision settings');
             };
@@ -134,9 +137,18 @@ test(`connection heading switches hide dependent controls and retain configurati
               check(getComputedStyle(panel).borderTopWidth === '0px', item.key + ': no duplicate inner card frame remains');
               check(section.querySelectorAll('input').length === item.fields, item.key + ': fields are restored');
               check(section.querySelectorAll('[role=switch]').length === item.switches, item.key + ': sub-switches are restored');
-              check(section.querySelectorAll('.section-heading button:not([role=switch])').length === item.operations, item.key + ': operations are restored');
+              check(section.querySelectorAll('.section-heading button:not([role=switch]):not(.connections-collapse-button)').length === item.operations, item.key + ': operations are restored');
+              const collapseButton = section.querySelector('.connections-collapse-button');
+              check(collapseButton && collapseButton.getAttribute('aria-expanded') === 'true', item.key + ': collapse button is available and expanded');
+              flushSync(() => collapseButton.click());
+              await wait(() => !section.querySelector('input'));
+              check(collapseButton.getAttribute('aria-expanded') === 'false', item.key + ': enabled card collapses without disabling master switch');
+              check(master.getAttribute('aria-checked') === 'true', item.key + ': master remains enabled when collapsed');
+              flushSync(() => collapseButton.click());
+              await wait(() => section.querySelector('input'));
+              check(collapseButton.getAttribute('aria-expanded') === 'true', item.key + ': collapsed card expands back cleanly');
               check(section.querySelector('[aria-live=polite]'), item.key + ': status is restored');
-              check(section.querySelector('input[inputmode=numeric], input[type=number]').value === String(initial[item.key].port), item.key + ': port is retained');
+              check(section.querySelector('.osc-port-field input, .anki-port-field input, .vrcx-port-grid input, .external-api-address-grid input[type=number]').value === String(initial[item.key].port), item.key + ': port is retained');
               master.click();
               await wait(() => !section.querySelector('input'));
               collapsed();

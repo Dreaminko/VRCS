@@ -1131,13 +1131,19 @@
           "full": "全功能",
           "custom": "自訂"
         },
+        "enabledGroup": "已啟用功能",
+        "hiddenGroup": "隱藏功能",
+        "noEnabled": "尚無已啟用的功能",
+        "noHidden": "尚無隱藏的功能",
         "glossary": "術語表",
         "learning": "辭典與學習",
         "anki": "Anki",
         "vrcx": "VRCX-0 整合",
-        "visual_question_answering": "視覺問答",
+        "visual_question_answering": "視覺",
         "ocr": "OCR",
         "vr_overlay": "VR Overlay",
+        "osc_inbound": "第三方 OSC 接管",
+        "unitext": "UniText",
         "external_api": "外部 API",
         "mcp": "MCP 服務",
         "lan_server": "區域網路推理服務"
@@ -2358,7 +2364,9 @@
         "backField": "背面欄位"
       },
       "connections": {
-        "title": "連線設定"
+        "title": "連線設定",
+        "collapseAll": "全部收起",
+        "expandAll": "全部展開"
       },
       "vrcx": {
         "title": "VRCX-0",

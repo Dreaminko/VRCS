@@ -10,7 +10,9 @@ import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { PreferenceToggle } from "../SettingsControls";
+import { FeatureCollapseButton } from "../components/FeatureCollapseButton";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
+import { shouldToggleHeadingCollapse } from "../connections-collapse";
 import type { SaveState } from "../settings-types";
 
 export const DEFAULT_MCP_SETTINGS: McpSettings = {
@@ -85,6 +87,8 @@ export function McpSettingsCard({
   externalApiEnabled,
   externalApiPort,
   saveState,
+  collapsed = false,
+  onToggleCollapse,
   onChange,
 }: {
   config?: McpSettings;
@@ -92,6 +96,8 @@ export function McpSettingsCard({
   externalApiEnabled: boolean;
   externalApiPort: number;
   saveState: SaveState;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
   onChange: (patch: Partial<McpSettings>) => void;
 }) {
   const { t } = useTranslation();
@@ -325,23 +331,39 @@ export function McpSettingsCard({
   const writeRiskEnabled = effective.permissions.allow_chatbox_send || effective.permissions.allow_settings_write;
 
   const showRuntimeStatus = effective.enabled || !tokenMessageError;
+  const canCollapse = effective.enabled && Boolean(onToggleCollapse);
+  const expanded = effective.enabled && !collapsed;
 
   return (
     <section className="connections-settings-group external-api-settings mcp-settings" aria-labelledby="connections-mcp-title">
-      <div className="section-heading connections-feature-heading">
+      <div
+        className={`section-heading connections-feature-heading${canCollapse ? " is-collapsible" : ""}`}
+        onClick={canCollapse ? (event) => {
+          if (shouldToggleHeadingCollapse(event.target)) onToggleCollapse?.();
+        } : undefined}
+      >
         <div>
           <Plug size={18} />
           <h3 id="connections-mcp-title">{t("settings.system.mcp.title")}</h3>
         </div>
-        <PreferenceToggle
-          title={t("settings.system.mcp.enabled")}
-          hideLabel
-          checked={effective.enabled}
-          disabled={tokenBusy}
-          onChange={(enabled) => void handleEnabledChange(enabled)}
-        />
+        <div className="connections-heading-actions">
+          {canCollapse && onToggleCollapse && (
+            <FeatureCollapseButton
+              name={t("settings.system.mcp.title")}
+              expanded={expanded}
+              onToggle={onToggleCollapse}
+            />
+          )}
+          <PreferenceToggle
+            title={t("settings.system.mcp.enabled")}
+            hideLabel
+            checked={effective.enabled}
+            disabled={tokenBusy}
+            onChange={(enabled) => void handleEnabledChange(enabled)}
+          />
+        </div>
       </div>
-      <SettingsDisclosure open={effective.enabled || tokenMessageError}>
+      <SettingsDisclosure open={expanded || tokenMessageError}>
         {showRuntimeStatus && (
           <div className={`osc-connection ${connectionState}`} role="status" aria-live="polite">
             <span className="osc-connection-dot" aria-hidden="true" />

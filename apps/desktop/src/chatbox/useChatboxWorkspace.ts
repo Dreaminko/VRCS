@@ -77,7 +77,7 @@ export function useChatboxWorkspace(
     : settings?.translation;
   const preferredTarget = effectiveTranslation?.microphone_targets[0]?.target_language ?? "ja";
   const oscEnabled = Boolean(settings?.osc?.enabled);
-  const unitextEnabled = Boolean(settings?.unitext?.enabled);
+  const unitextEnabled = Boolean(settings?.features?.unitext !== false && settings?.unitext?.enabled);
   const oscMessageFormat = settings?.osc?.message_format ?? "original_newline_translation";
   const oscCustomFormat = settings?.osc?.custom_format ?? null;
   const oscOverflowPolicy = settings?.osc?.overflow_policy ?? "split";

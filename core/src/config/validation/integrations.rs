@@ -1,20 +1,26 @@
-use crate::config::{AnkiConfig, OscConfig, UniTextConfig};
+use crate::config::{AnkiConfig, FeatureConfig, OscConfig, UniTextConfig};
 
-pub(super) fn validate_osc(osc: &OscConfig, unitext: &UniTextConfig) -> Result<(), String> {
+pub(super) fn validate_osc(
+    osc: &OscConfig,
+    unitext: &UniTextConfig,
+    features: &FeatureConfig,
+) -> Result<(), String> {
     if osc.port == 0 {
         return Err("OSC port must be between 1 and 65535".into());
     }
     if osc.inbound.port == 0 {
         return Err("OSC inbound port must be between 1 and 65535".into());
     }
-    if osc.inbound.enabled {
+    let inbound_effective = features.osc_inbound && osc.inbound.enabled;
+    let unitext_effective = features.unitext && unitext.enabled;
+    if inbound_effective {
         if osc.inbound.port == osc.port {
             return Err("OSC inbound port cannot match the VRChat OSC output port".into());
         }
-        if unitext.enabled && osc.inbound.port == unitext.port {
+        if unitext_effective && osc.inbound.port == unitext.port {
             return Err("OSC inbound port cannot match the UniText OSC port".into());
         }
-        if unitext.enabled && osc.inbound.port == 9001 {
+        if unitext_effective && osc.inbound.port == 9001 {
             return Err("OSC inbound port 9001 conflicts with the UniText OSC receive port".into());
         }
     }

@@ -1131,13 +1131,19 @@
           "full": "全機能",
           "custom": "カスタム"
         },
+        "enabledGroup": "有効な機能",
+        "hiddenGroup": "非表示の機能",
+        "noEnabled": "有効な機能はありません",
+        "noHidden": "非表示の機能はありません",
         "glossary": "用語集",
         "learning": "辞書と学習",
         "anki": "Anki",
         "vrcx": "VRCX-0 連携",
-        "visual_question_answering": "画像質問応答",
+        "visual_question_answering": "ビジョン",
         "ocr": "OCR",
         "vr_overlay": "VR Overlay",
+        "osc_inbound": "OSC 入力リレー",
+        "unitext": "UniText",
         "external_api": "外部 API",
         "mcp": "MCP サーバー",
         "lan_server": "LAN 推論サーバー"
@@ -2358,7 +2364,9 @@
         "backField": "裏面フィールド"
       },
       "connections": {
-        "title": "接続設定"
+        "title": "接続設定",
+        "collapseAll": "すべて折りたたむ",
+        "expandAll": "すべて展開"
       },
       "vrcx": {
         "title": "VRCX-0",

@@ -1131,13 +1131,19 @@
           "full": "All features",
           "custom": "Custom"
         },
+        "enabledGroup": "Enabled features",
+        "hiddenGroup": "Hidden features",
+        "noEnabled": "No enabled features",
+        "noHidden": "No hidden features",
         "glossary": "Glossary",
         "learning": "Dictionary and learning",
         "anki": "Anki",
         "vrcx": "VRCX-0 integration",
-        "visual_question_answering": "Visual Q&A",
+        "visual_question_answering": "Vision",
         "ocr": "OCR",
         "vr_overlay": "VR Overlay",
+        "osc_inbound": "OSC inbound relay",
+        "unitext": "UniText",
         "external_api": "External API",
         "mcp": "MCP server",
         "lan_server": "LAN inference server"
@@ -2358,7 +2364,9 @@
         "backField": "Back field"
       },
       "connections": {
-        "title": "Connection settings"
+        "title": "Connection settings",
+        "collapseAll": "Collapse all",
+        "expandAll": "Expand all"
       },
       "vrcx": {
         "title": "VRCX-0",

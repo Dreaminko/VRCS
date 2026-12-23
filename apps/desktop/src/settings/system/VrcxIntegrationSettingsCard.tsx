@@ -9,15 +9,19 @@ import type { Settings } from "../types";
 import type { CredentialStatus } from "../../shared/protocol/credentials";
 import type { SaveState } from "../settings-types";
 import { PreferenceToggle } from "../SettingsControls";
+import { FeatureCollapseButton } from "../components/FeatureCollapseButton";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
+import { shouldToggleHeadingCollapse } from "../connections-collapse";
 import { localizedError } from "../../shared/app-utils";
 import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 
-export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
+export function VrcxIntegrationSettingsCard({ config, saveState, collapsed = false, onToggleCollapse, onChange }: {
   config: Settings["vrcx"];
   saveState: SaveState;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
   onChange: (patch: Partial<Settings["vrcx"]>) => void;
 }) {
   const { t } = useTranslation();
@@ -268,9 +272,17 @@ export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
           ? t("settings.vrcx.tokenConfigured")
           : t("settings.vrcx.tokenMissing");
 
+  const canCollapse = config.enabled && Boolean(onToggleCollapse);
+  const expanded = config.enabled && !collapsed;
+
   return (
     <section className="connections-settings-group external-api-settings vrcx-settings" aria-labelledby="connections-vrcx-title">
-      <div className="section-heading connections-feature-heading">
+      <div
+        className={`section-heading connections-feature-heading${canCollapse ? " is-collapsible" : ""}`}
+        onClick={canCollapse ? (event) => {
+          if (shouldToggleHeadingCollapse(event.target)) onToggleCollapse?.();
+        } : undefined}
+      >
         <div>
           <RadioTower size={18} />
           <h3 id="connections-vrcx-title">
@@ -287,11 +299,18 @@ export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
           </h3>
         </div>
         <div className="connections-heading-actions">
-          {config.enabled && (
+          {expanded && (
             <button className="secondary-button" type="button" disabled={testing || tokenBusy || saveState === "saving"} onClick={() => void testConnection()}>
               <RefreshCw className={testing ? "spin" : undefined} size={14} aria-hidden="true" />
               {testing ? t("settings.vrcx.testing") : t("settings.vrcx.test")}
             </button>
+          )}
+          {canCollapse && onToggleCollapse && (
+            <FeatureCollapseButton
+              name={t("settings.vrcx.title")}
+              expanded={expanded}
+              onToggle={onToggleCollapse}
+            />
           )}
           <PreferenceToggle title={t("settings.vrcx.enabled")} hideLabel checked={config.enabled}
             disabled={false} onChange={(enabled) => {
@@ -304,7 +323,7 @@ export function VrcxIntegrationSettingsCard({ config, saveState, onChange }: {
         </div>
       </div>
 
-      <SettingsDisclosure open={config.enabled}>
+      <SettingsDisclosure open={expanded}>
         <div className={`external-api-runtime-status ${runtimeClass}`} role="status" aria-live="polite">
           <span className="external-api-status-dot" aria-hidden="true" />
           <div className="vrcx-runtime-copy">

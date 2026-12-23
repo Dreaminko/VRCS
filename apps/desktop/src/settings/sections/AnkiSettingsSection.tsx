@@ -5,7 +5,9 @@ import type { AnkiStatus } from "../../anki/types";
 import type { Settings } from "../types";
 import type { SettingOption } from "../settings-types";
 import { DeckTreeSelect, PreferenceToggle, Select } from "../SettingsControls";
+import { FeatureCollapseButton } from "../components/FeatureCollapseButton";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
+import { shouldToggleHeadingCollapse } from "../connections-collapse";
 
 export function AnkiSettingsSection({
   draft,
@@ -22,6 +24,8 @@ export function AnkiSettingsSection({
   onSetPortText,
   onCommitPort,
   onUpdate,
+  collapsed = false,
+  onToggleCollapse,
 }: {
   draft: Settings;
   status: AnkiStatus | null;
@@ -37,6 +41,8 @@ export function AnkiSettingsSection({
   onSetPortText: (value: string) => void;
   onCommitPort: () => void;
   onUpdate: <K extends keyof Settings["anki"]>(key: K, value: Settings["anki"][K]) => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }) {
   const { t } = useTranslation();
   const ankiStatus = status;
@@ -52,26 +58,40 @@ export function AnkiSettingsSection({
   const setAnkiPortText = onSetPortText;
   const commitAnkiPort = onCommitPort;
   const updateAnki = onUpdate;
+  const canCollapse = draft.anki.enabled && Boolean(onToggleCollapse);
+  const expanded = draft.anki.enabled && !collapsed;
   return (
     <section className="connections-settings-group anki-section" aria-labelledby="connections-anki-title">
-      <div className="section-heading connections-feature-heading">
+      <div
+        className={`section-heading connections-feature-heading${canCollapse ? " is-collapsible" : ""}`}
+        onClick={canCollapse ? (event) => {
+          if (shouldToggleHeadingCollapse(event.target)) onToggleCollapse?.();
+        } : undefined}
+      >
         <div>
           <PlusCircle size={18} />
           <h3 id="connections-anki-title">{t("settings.anki.title")}</h3>
         </div>
         <div className="connections-heading-actions">
-          {draft.anki.enabled && (
+          {expanded && (
             <button className="secondary-button" type="button" disabled={ankiBusy} onClick={() => void loadAnkiStatus()}>
               <RefreshCw className={ankiBusy ? "spin" : ""} size={15} />
               {ankiBusy ? t("common.checking") : t("common.checkAgain")}
             </button>
+          )}
+          {canCollapse && onToggleCollapse && (
+            <FeatureCollapseButton
+              name={t("settings.anki.title")}
+              expanded={expanded}
+              onToggle={onToggleCollapse}
+            />
           )}
           <PreferenceToggle title={t("settings.anki.enable")} hideLabel checked={draft.anki.enabled}
             disabled={false} onChange={(enabled) => updateAnki("enabled", enabled)} />
         </div>
       </div>
 
-      <SettingsDisclosure open={draft.anki.enabled}>
+      <SettingsDisclosure open={expanded}>
         <div className={`anki-connection ${ankiBusy ? "checking" : ankiStatus?.connected ? (ankiStatus.configuration_valid ? "ready" : "needs-setup") : "offline"}`} role="status" aria-live="polite">
           <span className="anki-connection-dot" aria-hidden="true" />
           <div>

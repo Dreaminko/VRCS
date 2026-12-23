@@ -35,6 +35,8 @@ pub struct DashboardViewModel {
     pub vision_available: bool,
     #[serde(default = "available_by_default")]
     pub osc_available: bool,
+    #[serde(default = "available_by_default")]
+    pub unitext_available: bool,
     pub headset: DashboardHeadset,
     pub wrist: DashboardWrist,
     #[serde(default)]
@@ -923,11 +925,13 @@ impl DashboardState {
             SetDisplayContent(value) => contains(&view.content, value),
             SetWristHand(value) => contains(&view.wrist.hand, value),
             SetOscStrategy(value) => contains(&view.osc.strategy, value),
-            ToggleUnitext => view.unitext.enabled || !view.unitext.port_conflict,
+            ToggleUnitext => {
+                view.unitext_available && (view.unitext.enabled || !view.unitext.port_conflict)
+            }
             ToggleUnitextIncludeMicrophone
             | ToggleUnitextMuteSync
             | ToggleUnitextIncludeSpeaker
-            | ToggleUnitextPreserveOriginal => true,
+            | ToggleUnitextPreserveOriginal => view.unitext_available,
             ToggleRecognitionLanguage { group, value } => {
                 let choice = view.language.recognition(*group);
                 self.ui.recognition_editor == Some(*group)
@@ -1084,6 +1088,7 @@ mod tests {
             ocr_available: true,
             vision_available: true,
             osc_available: true,
+            unitext_available: true,
             headset: DashboardHeadset {
                 enabled: true,
                 preview_visible: false,

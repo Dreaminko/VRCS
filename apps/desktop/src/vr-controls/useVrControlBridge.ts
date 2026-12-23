@@ -67,6 +67,7 @@ function buildControlView(
   const networkRequested = options.getNetworkRequested?.() ?? Boolean(options.networkRequested);
   const gesture = photoGestureControlState(settings);
   const unitextConflict = Boolean(settings && hasUniTextPortConflict(settings));
+  const unitextAvailable = Boolean(options.available && settings?.features.unitext);
   const ocrAvailable = Boolean(options.available && settings?.features.ocr && settings.ocr.master_enabled);
   const visionAvailable = Boolean(options.available && settings?.features.visual_question_answering && settings.vision.enabled);
   return {
@@ -85,7 +86,7 @@ function buildControlView(
       item(settings?.ocr.hand_gesture_enabled ?? false, settings?.ocr.hand_gesture_enabled ?? false,
         options.available && options.sceneCapture && gesture.available, t("settings.vrDashboard.gesture"), false, null, gesture.hidden),
       item(networkRequested, options.networkRunning ?? false, options.available && networkVisible, t(networkRequested ? "capture.networkStop" : "capture.networkStart"), options.networkBusy ?? false, null, !networkVisible),
-      item(settings?.unitext.enabled ?? false, settings?.unitext.enabled ?? false, options.available && Boolean(settings) && (!unitextConflict || Boolean(settings?.unitext.enabled)), t("settings.unitext.title"), false, unitextConflict ? t("settings.vrOverlay.wristMenuPortConflict") : null),
+      item(settings?.unitext.enabled ?? false, settings?.unitext.enabled ?? false, unitextAvailable && (!unitextConflict || Boolean(settings?.unitext.enabled)), t("settings.unitext.title"), false, !settings?.features.unitext ? t("settings.vrOverlay.wristMenuFeatureDisabled") : unitextConflict ? t("settings.vrOverlay.wristMenuPortConflict") : null, !settings?.features.unitext),
       item(settings?.osc.mute_sync_enabled ?? false, settings?.osc.mute_sync_enabled ?? false, options.available && Boolean(settings), t("settings.vrOverlay.wristMenuItemOscMuteSync")),
       item(settings?.translation.mode === "automatic", settings?.translation.mode === "automatic", options.available && Boolean(settings), t("settings.vrOverlay.wristMenuItemTranslation")),
       item(settings?.ocr.enabled ?? false, settings?.ocr.enabled ?? false, ocrAvailable, t("settings.vrDashboard.ocr"), false, ocrAvailable ? null : t("settings.vrOverlay.wristMenuFeatureDisabled"), !settings?.features.ocr),

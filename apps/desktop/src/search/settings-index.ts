@@ -809,6 +809,7 @@ export const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     detail: true,
     keywordsKey: "globalSearch.settingsKeywords.conn-osc-inbound",
     keywords: ["osc"],
+    feature: "osc_inbound",
   },
   {
     id: "conn-unitext",
@@ -818,6 +819,7 @@ export const SETTINGS_TARGETS: SettingsSearchTarget[] = [
     detail: true,
     keywordsKey: "globalSearch.settingsKeywords.conn-unitext",
     keywords: ["unitext"],
+    feature: "unitext",
   },
   {
     id: "conn-anki",

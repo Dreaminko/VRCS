@@ -1,4 +1,4 @@
-import { Copy, KeyRound, RadioTower, RefreshCw, Save, Trash2 } from "lucide-react";
+import { Copy, KeyRound, RefreshCw, Save, Trash2, Webhook } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -8,7 +8,9 @@ import type { Settings } from "../types";
 import type { CredentialStatus } from "../../shared/protocol/credentials";
 import type { SaveState } from "../settings-types";
 import { PreferenceToggle } from "../SettingsControls";
+import { FeatureCollapseButton } from "../components/FeatureCollapseButton";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
+import { shouldToggleHeadingCollapse } from "../connections-collapse";
 import { localizedError } from "../../shared/app-utils";
 import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
@@ -28,9 +30,11 @@ function isLoopbackAddress(host: string): boolean {
     && octets.every((part) => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255);
 }
 
-export function ExternalApiSettingsCard({ config, saveState, onChange }: {
+export function ExternalApiSettingsCard({ config, saveState, collapsed = false, onToggleCollapse, onChange }: {
   config: Settings["external_api"];
   saveState: SaveState;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
   onChange: (patch: Partial<Settings["external_api"]>) => void;
 }) {
   const { t } = useTranslation();
@@ -202,17 +206,34 @@ export function ExternalApiSettingsCard({ config, saveState, onChange }: {
           ? t("settings.system.externalApi.tokenConfigured")
           : t("settings.system.externalApi.tokenMissing");
 
+  const canCollapse = config.enabled && Boolean(onToggleCollapse);
+  const expanded = config.enabled && !collapsed;
+
   return (
     <section className="connections-settings-group external-api-settings" aria-labelledby="connections-external-api-title">
-      <div className="section-heading connections-feature-heading">
+      <div
+        className={`section-heading connections-feature-heading${canCollapse ? " is-collapsible" : ""}`}
+        onClick={canCollapse ? (event) => {
+          if (shouldToggleHeadingCollapse(event.target)) onToggleCollapse?.();
+        } : undefined}
+      >
         <div>
-          <RadioTower size={18} />
+          <Webhook size={18} />
           <h3 id="connections-external-api-title">{t("settings.system.externalApi.title")}</h3>
         </div>
-        <PreferenceToggle title={t("settings.system.externalApi.enabled")} hideLabel checked={config.enabled}
-          disabled={false} onChange={(enabled) => onChange({ enabled })} />
+        <div className="connections-heading-actions">
+          {canCollapse && onToggleCollapse && (
+            <FeatureCollapseButton
+              name={t("settings.system.externalApi.title")}
+              expanded={expanded}
+              onToggle={onToggleCollapse}
+            />
+          )}
+          <PreferenceToggle title={t("settings.system.externalApi.enabled")} hideLabel checked={config.enabled}
+            disabled={false} onChange={(enabled) => onChange({ enabled })} />
+        </div>
       </div>
-      <SettingsDisclosure open={config.enabled}>
+      <SettingsDisclosure open={expanded}>
         <div className={`external-api-runtime-status ${runtimeState}`} role="status" aria-live="polite">
           <span className="external-api-status-dot" aria-hidden="true" />
           <div className="external-api-runtime-copy">

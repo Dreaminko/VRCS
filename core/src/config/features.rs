@@ -12,6 +12,8 @@ pub struct FeatureConfig {
     pub ocr: bool,
     pub visual_question_answering: bool,
     pub vr_overlay: bool,
+    pub osc_inbound: bool,
+    pub unitext: bool,
     pub external_api: bool,
     pub mcp: bool,
     pub lan_server: bool,
@@ -27,6 +29,8 @@ impl Default for FeatureConfig {
             ocr: true,
             visual_question_answering: false,
             vr_overlay: true,
+            osc_inbound: true,
+            unitext: true,
             external_api: true,
             mcp: true,
             lan_server: true,
@@ -43,6 +47,8 @@ pub enum FeatureKey {
     Ocr,
     VisualQuestionAnswering,
     VrOverlay,
+    OscInbound,
+    Unitext,
     ExternalApi,
     Mcp,
     LanServer,
@@ -58,6 +64,8 @@ impl FeatureKey {
             Self::Ocr => "ocr",
             Self::VisualQuestionAnswering => "visual_question_answering",
             Self::VrOverlay => "vr_overlay",
+            Self::OscInbound => "osc_inbound",
+            Self::Unitext => "unitext",
             Self::ExternalApi => "external_api",
             Self::Mcp => "mcp",
             Self::LanServer => "lan_server",
@@ -73,6 +81,8 @@ impl FeatureKey {
             Self::Ocr => features.ocr,
             Self::VisualQuestionAnswering => features.visual_question_answering,
             Self::VrOverlay => features.vr_overlay,
+            Self::OscInbound => features.osc_inbound,
+            Self::Unitext => features.unitext,
             Self::ExternalApi => features.external_api,
             Self::Mcp => features.mcp,
             Self::LanServer => features.lan_server,
@@ -103,6 +113,8 @@ pub fn apply_feature_gates(config: &AppConfig) -> AppConfig {
         effective.audio.output.mode = "disabled".into();
     }
     effective.osc.mute_sync_enabled &= effective.osc.enabled;
+    effective.osc.inbound.enabled &= features.osc_inbound;
+    effective.unitext.enabled &= features.unitext;
     effective.unitext.mute_sync_enabled &= effective.unitext.enabled;
     effective.vrcx.enabled &= features.vrcx;
     effective.external_api.enabled &= features.external_api;
@@ -255,5 +267,33 @@ mod tests {
             "visual_question_answering"
         );
         assert!(FeatureKey::VisualQuestionAnswering.enabled(&config.features));
+    }
+
+    #[test]
+    fn osc_inbound_and_unitext_feature_gates_preserve_preferences() {
+        let mut config = AppConfig::default();
+        config.osc.inbound.enabled = true;
+        config.unitext.enabled = true;
+        config.unitext.mute_sync_enabled = true;
+
+        assert!(FeatureKey::OscInbound.enabled(&config.features));
+        assert!(FeatureKey::Unitext.enabled(&config.features));
+        assert_eq!(FeatureKey::OscInbound.name(), "osc_inbound");
+        assert_eq!(FeatureKey::Unitext.name(), "unitext");
+
+        let effective = apply_feature_gates(&config);
+        assert!(effective.osc.inbound.enabled);
+        assert!(effective.unitext.enabled);
+        assert!(effective.unitext.mute_sync_enabled);
+
+        config.features.osc_inbound = false;
+        config.features.unitext = false;
+        let effective = apply_feature_gates(&config);
+        assert!(!effective.osc.inbound.enabled);
+        assert!(!effective.unitext.enabled);
+        assert!(!effective.unitext.mute_sync_enabled);
+        assert!(config.osc.inbound.enabled);
+        assert!(config.unitext.enabled);
+        assert!(config.unitext.mute_sync_enabled);
     }
 }

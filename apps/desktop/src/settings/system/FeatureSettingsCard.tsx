@@ -1,7 +1,25 @@
-import { Blocks } from "lucide-react";
-import { useState } from "react";
+import {
+  Blocks,
+  BookOpenText,
+  Eye,
+  GraduationCap,
+  Layers3,
+  Plug,
+  Plus,
+  PlusCircle,
+  RadioTower,
+  ScanText,
+  Server,
+  Webhook,
+  X,
+} from "lucide-react";
+import { useMemo, useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 
+import { usePlatformCapabilities } from "../../core-client/capabilities";
+import { useAnimatedList } from "../../shared/hooks/use-animated-list";
+import { OscInboundIcon } from "../../shared/ui/OscInboundIcon";
+import { UniTextIcon } from "../../shared/ui/UniTextIcon";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import {
   applyFeaturePreset,
@@ -11,9 +29,28 @@ import {
   matchFeaturePreset,
   type FeaturePresetMode,
 } from "../feature-presets";
-import { PreferenceToggle } from "../SettingsControls";
 import type { FeatureKey, FeatureSettings } from "../types";
-import { usePlatformCapabilities } from "../../core-client/capabilities";
+
+type FeatureIconComponent = ComponentType<{
+  size?: number | string;
+  className?: string;
+  "aria-hidden"?: boolean | "true" | "false";
+}>;
+
+const FEATURE_ICONS: Record<FeatureKey, FeatureIconComponent> = {
+  glossary: BookOpenText,
+  learning: GraduationCap,
+  anki: PlusCircle,
+  ocr: ScanText,
+  visual_question_answering: Eye,
+  vr_overlay: Layers3,
+  osc_inbound: OscInboundIcon,
+  unitext: UniTextIcon,
+  external_api: Webhook,
+  mcp: Plug,
+  lan_server: Server,
+  vrcx: RadioTower,
+};
 
 export function FeatureSettingsCard({
   features,
@@ -33,9 +70,29 @@ export function FeatureSettingsCard({
   const matchedPreset = matchFeaturePreset(features);
   const activeMode: FeaturePresetMode =
     matchedPreset === null || manualCustom ? "custom" : matchedPreset;
+  const customOpen = activeMode === "custom";
+
+  const enabledKeys = useMemo(
+    () => FEATURE_KEYS.filter((key) => features[key]),
+    [features],
+  );
+  const hiddenKeys = useMemo(
+    () => FEATURE_KEYS.filter((key) => !features[key]),
+    [features],
+  );
+
+  const enabledList = useAnimatedList(enabledKeys, customOpen);
+  const hiddenList = useAnimatedList(hiddenKeys, customOpen);
+
+  const vrOverlayUnsupported = !desktop?.vr.subtitles.supported;
+  const vrOverlayReason = vrOverlayUnsupported && desktop?.vr.subtitles.reason_code
+    ? t(`platform.${desktop.vr.subtitles.reason_code.replace(/^platform\./, "")}`)
+    : undefined;
 
   const selectMode = (mode: FeaturePresetMode) => {
     if (disabled) return;
+    enabledList.clearPendingRemovals();
+    hiddenList.clearPendingRemovals();
     if (mode === "custom") {
       setManualCustom(true);
       return;
@@ -53,6 +110,39 @@ export function FeatureSettingsCard({
   const toggleFeature = (key: FeatureKey, enabled: boolean) => {
     setManualCustom(true);
     onUpdate((current) => ({ ...current, [key]: enabled }));
+  };
+
+  const renderChip = (key: FeatureKey, enabled: boolean) => {
+    const list = enabled ? enabledList : hiddenList;
+    const removing = list.isRemoving(key);
+    const unavailable = key === "vr_overlay" && vrOverlayUnsupported;
+    const chipDisabled = disabled || unavailable || removing;
+    const title = t(`settings.features.${key}`);
+    const tooltip = unavailable ? vrOverlayReason : undefined;
+    const Icon = FEATURE_ICONS[key];
+
+    return (
+      <button
+        key={key}
+        ref={list.bindItemRef(key)}
+        type="button"
+        role="switch"
+        aria-checked={enabled}
+        aria-label={title}
+        aria-description={tooltip}
+        data-feature-key={key}
+        data-tooltip={tooltip}
+        disabled={chipDisabled}
+        className={`language-chip system-feature-chip ${enabled ? "is-enabled" : "is-hidden"}${removing ? " is-removing" : ""}`}
+        onClick={() => list.scheduleRemove(key, () => toggleFeature(key, !enabled))}
+      >
+        <Icon className="system-feature-chip-icon" size={14} aria-hidden="true" />
+        <span>{title}</span>
+        {enabled
+          ? <X className="system-feature-chip-action" size={13} aria-hidden="true" />
+          : <Plus className="system-feature-chip-action" size={13} aria-hidden="true" />}
+      </button>
+    );
   };
 
   return (
@@ -79,20 +169,39 @@ export function FeatureSettingsCard({
           ))}
         </div>
       </div>
-      <SettingsDisclosure open={activeMode === "custom"}>
-        <div className="settings-toggle-list">
-          {FEATURE_KEYS.map((key) => (
-            <PreferenceToggle
-              key={key}
-              title={t(`settings.features.${key}`)}
-              checked={features[key]}
-              disabled={disabled || (key === "vr_overlay" && !desktop?.vr.subtitles.supported)}
-              description={key === "vr_overlay" && !desktop?.vr.subtitles.supported && desktop?.vr.subtitles.reason_code
-                ? t(`platform.${desktop.vr.subtitles.reason_code.replace(/^platform\./, "")}`)
-                : undefined}
-              onChange={(enabled) => toggleFeature(key, enabled)}
-            />
-          ))}
+      <SettingsDisclosure open={customOpen}>
+        <div className="system-features-buckets">
+          <fieldset
+            className="system-features-bucket system-features-bucket-enabled"
+            ref={enabledList.bindContainerRef}
+          >
+            <legend>
+              <span>{t("settings.features.enabledGroup")}</span>
+              <span className="system-features-bucket-count" aria-hidden="true">{enabledKeys.length}</span>
+            </legend>
+            <div className="system-features-chip-list">
+              {enabledKeys.map((key) => renderChip(key, true))}
+              {!enabledKeys.length && <small>{t("settings.features.noEnabled")}</small>}
+            </div>
+          </fieldset>
+
+          <fieldset
+            className="system-features-bucket system-features-bucket-hidden"
+            ref={hiddenList.bindContainerRef}
+          >
+            <legend>
+              <span>{t("settings.features.hiddenGroup")}</span>
+              <span className="system-features-bucket-count" aria-hidden="true">{hiddenKeys.length}</span>
+            </legend>
+            <div className="system-features-chip-list">
+              {hiddenKeys.map((key) => renderChip(key, false))}
+              {!hiddenKeys.length && <small>{t("settings.features.noHidden")}</small>}
+            </div>
+          </fieldset>
+
+          {vrOverlayReason && (
+            <p className="system-features-unavailable-note">{vrOverlayReason}</p>
+          )}
         </div>
       </SettingsDisclosure>
     </section>

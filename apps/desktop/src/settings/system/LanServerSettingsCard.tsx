@@ -22,7 +22,9 @@ import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { API_CAPABILITY_ICONS } from "../api/ApiCapabilitySelector";
 import { PreferenceToggle } from "../SettingsControls";
+import { FeatureCollapseButton } from "../components/FeatureCollapseButton";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
+import { shouldToggleHeadingCollapse } from "../connections-collapse";
 import type { SaveState } from "../settings-types";
 
 export const DEFAULT_LAN_SERVER_SETTINGS: LanServerSettings = {
@@ -77,6 +79,8 @@ export function LanServerSettingsCard({
   mcpEnabled,
   mcpPort,
   saveState,
+  collapsed = false,
+  onToggleCollapse,
   onChange,
 }: {
   config?: LanServerSettings;
@@ -86,6 +90,8 @@ export function LanServerSettingsCard({
   mcpEnabled: boolean;
   mcpPort: number;
   saveState: SaveState;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
   onChange: (patch: Partial<LanServerSettings>) => void;
 }) {
   const { t } = useTranslation();
@@ -468,23 +474,39 @@ export function LanServerSettingsCard({
   const hasStoredDeletableToken = Boolean(tokenStatus?.stored_configured && !tokenStatus.environment_override);
   const showDisabledTokenControl = !effective.enabled && (hasStoredDeletableToken || Boolean(tokenMessage));
   const pairingToken = generatedToken || tokenInput.trim();
+  const canCollapse = effective.enabled && Boolean(onToggleCollapse);
+  const expanded = effective.enabled && !collapsed;
 
   return (
     <section className="connections-settings-group external-api-settings lan-server-settings" aria-labelledby="connections-lan-server-title">
-      <div className="section-heading connections-feature-heading">
+      <div
+        className={`section-heading connections-feature-heading${canCollapse ? " is-collapsible" : ""}`}
+        onClick={canCollapse ? (event) => {
+          if (shouldToggleHeadingCollapse(event.target)) onToggleCollapse?.();
+        } : undefined}
+      >
         <div>
           <Server size={18} />
           <h3 id="connections-lan-server-title">{t("settings.system.lanServer.title")}</h3>
         </div>
-        <PreferenceToggle
-          title={t("settings.system.lanServer.enabled")}
-          hideLabel
-          checked={effective.enabled}
-          disabled={tokenBusy}
-          onChange={(enabled) => void handleEnabledChange(enabled)}
-        />
+        <div className="connections-heading-actions">
+          {canCollapse && onToggleCollapse && (
+            <FeatureCollapseButton
+              name={t("settings.system.lanServer.title")}
+              expanded={expanded}
+              onToggle={onToggleCollapse}
+            />
+          )}
+          <PreferenceToggle
+            title={t("settings.system.lanServer.enabled")}
+            hideLabel
+            checked={effective.enabled}
+            disabled={tokenBusy}
+            onChange={(enabled) => void handleEnabledChange(enabled)}
+          />
+        </div>
       </div>
-      <SettingsDisclosure open={effective.enabled}>
+      <SettingsDisclosure open={expanded}>
         {showRuntimeStatus && (
           <div className={`osc-connection ${connectionState}`} role="status" aria-live="polite">
             <span className="osc-connection-dot" aria-hidden="true" />
