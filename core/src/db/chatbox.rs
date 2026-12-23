@@ -1,8 +1,8 @@
 use rusqlite::{OptionalExtension, params};
 
 use super::Database;
-use crate::chatbox::{ChatboxMessage, NewChatboxMessage};
 use crate::error::AppResult;
+use crate::models::{ChatboxMessage, NewChatboxMessage};
 
 const MESSAGE_HISTORY_LIMIT: i64 = 200;
 

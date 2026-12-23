@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use crate::config::{ApiAuthMode, ApiProfile};
+use crate::providers::{ApiAuthMode, ApiProfile};
 
 use super::super::spec::{
     ConnectionFieldSpec, EndpointSpec, LLM_PURPOSES, LlmHooks, RecognitionServiceSpec,

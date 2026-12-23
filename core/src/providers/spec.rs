@@ -1,7 +1,6 @@
-use crate::config::{ApiAuthMode, ApiProfile, ReasoningSetting};
-use crate::llm::LlmError;
-use crate::llm::model_catalog::{ModelDetails, ReasoningOptions};
+use crate::providers::{ApiAuthMode, ApiProfile, ReasoningSetting};
 
+use super::model_catalog::{ModelDetails, ReasoningControl, ReasoningOptions};
 use super::validation::ProfileValidationError;
 use super::{
     BaseUrlPolicy, CAPABILITY_IMAGE_UNDERSTANDING, CAPABILITY_SPEECH_TO_TEXT,
@@ -56,11 +55,19 @@ impl ReasoningProtocol {
     };
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HttpErrorClassification {
+    ProviderUnavailable,
+}
+
 pub(crate) type CatalogReasoningHook =
     fn(&mut serde_json::Value, &ReasoningOptions, bool, Option<&str>);
 pub(crate) type RequestSizeCheckHook = fn(&str, &serde_json::Value) -> Result<(), String>;
-pub(crate) type HttpErrorClassifierHook =
-    fn(reqwest::StatusCode, &serde_json::Value, Option<std::time::Duration>, &mut LlmError);
+pub(crate) type HttpErrorClassifierHook = fn(
+    reqwest::StatusCode,
+    &serde_json::Value,
+    Option<std::time::Duration>,
+) -> Option<HttpErrorClassification>;
 pub(crate) type ExplicitReasoningHook =
     fn(&mut serde_json::Value, &ReasoningSetting, &ReasoningOptions, bool, bool);
 pub(crate) type ValidateProfileHook = fn(&ApiProfile) -> Result<(), ProfileValidationError>;
@@ -116,7 +123,7 @@ pub(crate) fn effort_reasoning_options(efforts: &[&str], can_disable: bool) -> R
         mandatory: Some(!can_disable),
         can_disable: Some(can_disable),
         supported_efforts: Some(values.clone()),
-        controls: vec![crate::llm::model_catalog::ReasoningControl::Effort { values }],
+        controls: vec![ReasoningControl::Effort { values }],
         ..Default::default()
     }
 }
@@ -210,7 +217,7 @@ impl EndpointSpec {
             in_catalog: true,
             connection,
             connection_fields: &[],
-            default_timeout_ms: crate::config::DEFAULT_PROFILE_TIMEOUT_MS,
+            default_timeout_ms: crate::providers::DEFAULT_PROFILE_TIMEOUT_MS,
             default_enabled_capabilities: None,
             services,
             diagnostic_models: &[],

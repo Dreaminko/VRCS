@@ -28,7 +28,6 @@ mod ntfs;
 mod opus;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod platform;
-mod priority;
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 mod protocol;
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
@@ -36,16 +35,12 @@ mod proximity;
 #[cfg(test)]
 mod replay_tests;
 
+pub(crate) use crate::work_priority::clear_view_priority;
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
-pub(crate) use priority::replace as publish_view_priority;
-pub(crate) use priority::{clear as clear_view_priority, is_visible as is_view_priority};
+pub(crate) use crate::work_priority::publish_view_priority;
 pub(crate) mod session;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use helper::run as run_network_helper;
-#[cfg(target_os = "linux")]
-pub(crate) use linux::network_available;
-#[cfg(target_os = "macos")]
-pub(crate) use macos::network_available;
 #[cfg(windows)]
 mod windows;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]

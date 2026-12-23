@@ -1,13 +1,12 @@
 use reqwest::StatusCode;
 use serde_json::Value;
 
-use crate::config::{ApiAuthMode, ApiProfile, ReasoningSetting};
-use crate::llm::LlmError;
-use crate::llm::model_catalog::ReasoningOptions;
+use crate::providers::{ApiAuthMode, ApiProfile, ReasoningSetting};
 
+use super::super::model_catalog::ReasoningOptions;
 use super::super::spec::{
-    BudgetWireStyle, EffortWireStyle, EndpointSpec, LlmHooks, ReasoningProtocol,
-    RecognitionServiceSpec, SHARED_PURPOSES, connection, multimodal_service,
+    BudgetWireStyle, EffortWireStyle, EndpointSpec, HttpErrorClassification, LlmHooks,
+    ReasoningProtocol, RecognitionServiceSpec, SHARED_PURPOSES, connection, multimodal_service,
     recognition_service_definition,
 };
 use super::super::{
@@ -98,8 +97,7 @@ pub(crate) fn classify_http_error(
     status: StatusCode,
     value: &Value,
     retry_after: Option<std::time::Duration>,
-    error: &mut LlmError,
-) {
+) -> Option<HttpErrorClassification> {
     if status == StatusCode::PAYMENT_REQUIRED
         && retry_after.is_some()
         && value
@@ -107,8 +105,9 @@ pub(crate) fn classify_http_error(
             .and_then(Value::as_str)
             == Some("openrouter_in_flight_budget")
     {
-        error.code = "llm.provider_unavailable";
-        error.retryable = true;
+        Some(HttpErrorClassification::ProviderUnavailable)
+    } else {
+        None
     }
 }
 

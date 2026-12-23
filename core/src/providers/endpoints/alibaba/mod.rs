@@ -4,7 +4,7 @@ pub mod qwen_ai;
 pub mod qwen_cloud;
 pub mod token_plan;
 
-use crate::config::ApiProfile;
+use crate::providers::ApiProfile;
 
 use super::super::spec::{
     RecognitionServiceSpec, multimodal_service, recognition_service_definition,

@@ -8,8 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::Database;
 use crate::error::AppResult;
-use crate::models::is_vrchat_user_id;
-use crate::room_context::{sanitize_display_name, sanitize_world_name};
+use crate::models::{is_vrchat_user_id, sanitize_display_name, sanitize_world_name};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ConversationPreviewPlayer {

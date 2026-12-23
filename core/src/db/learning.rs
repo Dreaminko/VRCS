@@ -4,11 +4,10 @@ use rusqlite::{OptionalExtension, Row, params, types::Type};
 
 use super::Database;
 use crate::error::{AppError, AppResult};
-use crate::learning::{
+use crate::models::{
     CreateLearningItem, LearningAnalysis, LearningCardDraft, LearningItem, LearningItemSummary,
-    LearningKind, LearningStatus, PatchLearningItem,
+    LearningKind, LearningStatus, PatchLearningItem, now_iso8601,
 };
-use crate::models::now_iso8601;
 
 impl Database {
     pub(super) fn initialize_learning_storage(&mut self) -> AppResult<()> {

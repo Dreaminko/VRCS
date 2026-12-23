@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::models::{CardLabels, CardRequest, DictionaryEntry};
+use crate::models::{CardRequest, DictionaryEntry};
 
 use super::fill_blank::{
     FillBlankCardData, FillBlankSectionLabels, FillBlankSpan, apply_blank_spans,
@@ -16,14 +16,7 @@ use super::models::{
 use super::prompts::truncate_card_term;
 use super::service::{LearningError, learning_error};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LearningCardType {
-    Vocabulary,
-    Sentence,
-    FillBlank,
-    WordForWordBreakdown,
-}
+pub use crate::models::learning::{LearningCardDraft, LearningCardType};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -113,74 +106,6 @@ impl CardTemplateLayout {
             }
         }
         Ok(())
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct LearningCardDraft {
-    pub card_type: LearningCardType,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub template_id: Option<String>,
-    pub term: String,
-    #[serde(default)]
-    pub reading: Option<String>,
-    pub definition: String,
-    #[serde(default)]
-    pub context: String,
-    #[serde(default)]
-    pub dictionary: Option<String>,
-    #[serde(default)]
-    pub language: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fill_blank: Option<FillBlankCardData>,
-}
-
-impl LearningCardDraft {
-    pub fn validate(&self) -> Result<(), String> {
-        if let Some(template_id) = &self.template_id {
-            validate_identifier("draft.template_id", template_id, 64)?;
-        }
-        if let Some(fill_blank) = &self.fill_blank {
-            fill_blank.validate()?;
-        }
-        self.card_request().validate_draft()
-    }
-
-    pub fn card_request(&self) -> CardRequest {
-        self.card_request_with_labels(None)
-    }
-
-    pub fn card_request_with_labels(&self, labels: Option<CardLabels>) -> CardRequest {
-        CardRequest {
-            card_type: Some(self.card_type),
-            term: self.term.clone(),
-            reading: self.reading.clone(),
-            definition: self.definition.clone(),
-            context: self.context.clone(),
-            dictionary: self.dictionary.clone(),
-            language: self.language.clone(),
-            labels,
-            fill_blank: self.fill_blank.clone(),
-        }
-    }
-
-    fn from_card(
-        card_type: LearningCardType,
-        template_id: Option<String>,
-        card: CardRequest,
-    ) -> Self {
-        Self {
-            card_type,
-            template_id,
-            term: card.term,
-            reading: card.reading,
-            definition: card.definition,
-            context: card.context,
-            dictionary: card.dictionary,
-            language: card.language,
-            fill_blank: card.fill_blank,
-        }
     }
 }
 

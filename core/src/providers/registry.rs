@@ -1,4 +1,4 @@
-use crate::config::ApiAuthMode;
+use crate::providers::ApiAuthMode;
 
 use super::endpoints;
 use super::spec::EndpointSpec;

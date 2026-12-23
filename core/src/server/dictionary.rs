@@ -238,7 +238,7 @@ pub(super) async fn dictionary_import(
     let db = Arc::clone(&state.db);
     let result = tokio::task::spawn_blocking(move || {
         let _import_permit = import_permit;
-        Database::import_yomitan_with_progress(
+        crate::yomitan::import_yomitan_with_progress(
             &db,
             &body,
             |value| {

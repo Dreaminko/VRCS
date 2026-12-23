@@ -1,7 +1,8 @@
 use serde_json::{Value, json};
 
-use crate::config::ReasoningSetting;
-use crate::llm::model_catalog::ReasoningOptions;
+use crate::providers::ReasoningSetting;
+
+use super::super::super::model_catalog::{ReasoningControl, ReasoningOptions};
 
 use super::super::super::spec::{
     BudgetWireStyle, EffortWireStyle, LlmHooks, ReasoningProtocol, ThinkingControl,
@@ -157,7 +158,7 @@ fn apply_catalog_reasoning(
     } else if options
         .controls
         .iter()
-        .any(|control| matches!(control, crate::llm::model_catalog::ReasoningControl::Toggle))
+        .any(|control| matches!(control, ReasoningControl::Toggle))
     {
         body["enable_thinking"] = json!(enabled);
     }

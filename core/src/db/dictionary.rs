@@ -7,7 +7,32 @@ use std::sync::Mutex;
 use super::Database;
 use crate::error::{AppError, AppResult};
 use crate::models::{DictionaryEntry, DictionarySource};
-use crate::yomitan::{DictionaryMetadata, DictionaryRecord, YomitanImporter};
+
+#[derive(Debug, Clone)]
+pub struct DictionaryMetadata {
+    pub title: String,
+    pub revision: String,
+    pub source_language: String,
+    pub target_language: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct DictionaryRecord {
+    pub term: String,
+    pub reading: String,
+    pub language: String,
+    pub definition: String,
+    pub score: f64,
+}
+
+pub trait DictionaryArchiveImporter {
+    fn metadata(&self) -> &DictionaryMetadata;
+    fn for_each_entry_with_progress(
+        &self,
+        process: impl FnMut(DictionaryRecord) -> AppResult<()>,
+        report_progress: impl FnMut(f64),
+    ) -> AppResult<u64>;
+}
 
 pub(super) const INSERT_BATCH_SIZE: usize = 2000;
 const DELETE_BATCH_SIZE: usize = 5_000;
@@ -396,11 +421,11 @@ impl Database {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
-    /// Imports a Yomitan dictionary archive, replacing any existing dictionary with the same title.
+    /// Imports a dictionary archive via a `db`-owned importer trait, replacing any existing dictionary with the same title.
     /// Entries are written in batches to a hidden staged source, holding the lock briefly per batch to avoid blocking subtitle writes.
-    pub fn import_yomitan_with_progress(
+    pub fn import_dictionary_with_progress(
         db: &Mutex<Database>,
-        archive: &[u8],
+        importer: &impl DictionaryArchiveImporter,
         mut report_progress: impl FnMut(f64),
         should_cancel: impl Fn() -> bool,
     ) -> AppResult<DictionarySource> {
@@ -417,8 +442,8 @@ impl Database {
         };
         check_cancelled()?;
         report_progress(0.0);
-        let importer = YomitanImporter::new(archive).map_err(AppError::validation)?;
-        let staged_id = lock()?.stage_dictionary_source(&importer.metadata)?;
+        let metadata = importer.metadata();
+        let staged_id = lock()?.stage_dictionary_source(metadata)?;
         let result = (|| -> AppResult<(DictionarySource, Option<i64>)> {
             let mut records = Vec::with_capacity(INSERT_BATCH_SIZE);
             let count = importer.for_each_entry_with_progress(
@@ -441,7 +466,7 @@ impl Database {
                 ));
             }
             check_cancelled()?;
-            lock()?.publish_dictionary_source(staged_id, &importer.metadata.title, count)
+            lock()?.publish_dictionary_source(staged_id, &metadata.title, count)
         })();
         match result {
             Ok((source, old_id)) => {

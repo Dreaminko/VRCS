@@ -15,6 +15,7 @@ use crate::error::AppResult;
 mod chatbox;
 pub(crate) mod conversations;
 mod dictionary;
+pub use dictionary::{DictionaryArchiveImporter, DictionaryMetadata, DictionaryRecord};
 mod learning;
 mod migrations;
 mod storage;

@@ -2,7 +2,6 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
-use crate::chatbox::ChatboxMessage;
 use crate::models::{Subtitle, SubtitleTranslation, now_iso8601};
 
 pub const API_VERSION: &str = "1.0";
@@ -254,7 +253,7 @@ impl DomainEventHub {
         });
     }
 
-    pub fn chatbox_sent(&self, message_id: &str, message: &ChatboxMessage) {
+    pub fn chatbox_sent(&self, message_id: &str, message: &impl Serialize) {
         self.publish_external(|| {
             DomainEvent::new(
                 "chatbox.sent",
@@ -265,7 +264,7 @@ impl DomainEventHub {
         });
     }
 
-    pub fn glossary_statuses_updated(&self, statuses: &[crate::glossary::GlossaryStatus]) {
+    pub fn glossary_statuses_updated(&self, statuses: &[impl Serialize]) {
         self.publish_ui(|| {
             DomainEvent::new(
                 "glossary.status_updated",

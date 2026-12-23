@@ -1,4 +1,4 @@
-use crate::config::{ApiAuthMode, ApiProfile};
+use crate::providers::{ApiAuthMode, ApiProfile};
 
 use super::super::spec::{
     ConnectionFieldSpec, EndpointSpec, LLM_PURPOSES, connection, translation_service,

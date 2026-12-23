@@ -11,41 +11,7 @@ use crate::player_audio::session::NetworkConsumers;
 use crate::vrchat_chatbox::TaskValidity;
 use crate::vrchat_log;
 
-const MAX_WORLD_NAME_CHARS: usize = 128;
-const MAX_DISPLAY_NAME_CHARS: usize = 128;
-
-pub(crate) fn sanitize_world_name(raw: &str) -> Option<String> {
-    sanitize_label(raw, MAX_WORLD_NAME_CHARS)
-}
-
-pub(crate) fn sanitize_display_name(raw: &str) -> Option<String> {
-    sanitize_label(raw, MAX_DISPLAY_NAME_CHARS)
-}
-
-fn sanitize_label(raw: &str, max_chars: usize) -> Option<String> {
-    let cleaned: String = raw
-        .chars()
-        .map(|c| {
-            if c.is_control()
-                || matches!(
-                    c,
-                    '\u{200B}'..='\u{200F}'
-                        | '\u{202A}'..='\u{202E}'
-                        | '\u{2066}'..='\u{2069}'
-                        | '\u{FEFF}'
-                )
-            {
-                ' '
-            } else {
-                c
-            }
-        })
-        .collect();
-    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-    let truncated: String = collapsed.chars().take(max_chars).collect();
-    let trimmed = truncated.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_owned())
-}
+pub(crate) use crate::models::{sanitize_display_name, sanitize_world_name};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

@@ -217,6 +217,17 @@ fn module_boundaries_and_scc_stay_within_architecture_limits() {
     let mut vision_violations = Vec::new();
     let mut runtime_violations = Vec::new();
     let mut app_ops_violations = Vec::new();
+    let mut foundation_violations = Vec::new();
+
+    const FOUNDATION_ALLOWED_DEPS: &[(&str, &[&str])] = &[
+        ("models", &["config"]),
+        ("db", &["config", "error", "models"]),
+        ("providers", &[]),
+        ("domain_events", &["models"]),
+        ("work_priority", &[]),
+        ("vrchat_process", &["procfs"]),
+        ("platform_capabilities", &[]),
+    ];
 
     for path in &files {
         let rel = path
@@ -249,6 +260,16 @@ fn module_boundaries_and_scc_stay_within_architecture_limits() {
         if module == "app_ops" && (refs.contains("server") || refs.contains("mcp")) {
             app_ops_violations.push(rel.clone());
         }
+        if let Some((_, allowed)) = FOUNDATION_ALLOWED_DEPS
+            .iter()
+            .find(|(name, _)| *name == module)
+        {
+            for target in &refs {
+                if target != module && !allowed.contains(&target.as_str()) {
+                    foundation_violations.push(format!("{rel} -> crate::{target}"));
+                }
+            }
+        }
 
         let entry = graph.entry(module.to_owned()).or_default();
         for target in refs {
@@ -262,6 +283,13 @@ fn module_boundaries_and_scc_stay_within_architecture_limits() {
     for targets in graph.values_mut() {
         targets.retain(|target| modules.contains(target));
     }
+
+    // Keep only foundation violations that target known top-level modules.
+    foundation_violations.retain(|entry| {
+        entry
+            .split_once(" -> crate::")
+            .is_some_and(|(_, target)| modules.contains(target))
+    });
 
     assert!(
         server_violations.is_empty(),
@@ -279,11 +307,19 @@ fn module_boundaries_and_scc_stay_within_architecture_limits() {
         app_ops_violations.is_empty(),
         "app_ops/ must not import server or mcp: {app_ops_violations:?}"
     );
+    assert!(
+        foundation_violations.is_empty(),
+        "Foundation modules must not import higher-level modules: {foundation_violations:?}"
+    );
 
     let largest = largest_scc(&graph);
     assert!(
-        largest.len() <= 29,
-        "Largest top-level module SCC ({}) exceeds 29 modules: {largest:?}",
+        !largest.iter().any(|module| module == "credentials"),
+        "credentials must not be part of the largest SCC: {largest:?}"
+    );
+    assert!(
+        largest.len() <= 23,
+        "Largest top-level module SCC ({}) exceeds 23 modules: {largest:?}",
         largest.len()
     );
 }

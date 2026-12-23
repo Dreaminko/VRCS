@@ -1,11 +1,15 @@
 use serde::Serialize;
 
-use crate::config::{ApiAuthMode, ApiProfile};
-
 pub(crate) mod endpoints;
+pub mod model_catalog;
+mod profile;
 mod registry;
 mod spec;
 mod validation;
+
+pub use profile::{
+    ApiAuthMode, ApiProfile, DEFAULT_PROFILE_TIMEOUT_MS, HttpHeaderConfig, ReasoningSetting,
+};
 
 #[cfg(test)]
 pub(crate) use endpoints::alibaba::qwen_cloud::QWEN_CLOUD_REGIONS;
@@ -20,7 +24,8 @@ pub(crate) use registry::ALL_ENDPOINTS;
 pub(crate) use registry::endpoint;
 pub use registry::{catalog, definition};
 pub(crate) use spec::{
-    BudgetWireStyle, EffortWireStyle, LlmHooks, ThinkingControl, check_max_serialized_body,
+    BudgetWireStyle, EffortWireStyle, HttpErrorClassification, LlmHooks, ThinkingControl,
+    check_max_serialized_body,
 };
 pub(crate) use validation::{ProfileValidationError, validate_profile, validate_profile_fields};
 

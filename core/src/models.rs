@@ -2,6 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod learning;
+pub use learning::{
+    CreateLearningItem, FillBlankCardData, LearningAnalysis, LearningCardDraft, LearningCardType,
+    LearningItem, LearningItemSummary, LearningKind, LearningStatus, PatchLearningItem,
+};
+
 use crate::config::{
     AnkiConfig, AsrConfig, AudioConfig, DictionaryConfig, ExternalApiConfig, GlossaryConfig,
     McpConfig, OscConfig, ServerConfig, StorageConfig, TranslationConfig, UniTextConfig, VadConfig,
@@ -183,7 +189,7 @@ pub enum LiveTranscription {
 #[serde(deny_unknown_fields)]
 pub struct CardRequest {
     #[serde(default)]
-    pub card_type: Option<crate::learning::LearningCardType>,
+    pub card_type: Option<LearningCardType>,
     pub term: String,
     pub definition: String,
     #[serde(default)]
@@ -197,7 +203,7 @@ pub struct CardRequest {
     #[serde(default)]
     pub labels: Option<CardLabels>,
     #[serde(default)]
-    pub fill_blank: Option<crate::learning::FillBlankCardData>,
+    pub fill_blank: Option<FillBlankCardData>,
 }
 
 impl CardRequest {
@@ -288,6 +294,93 @@ pub struct LiveTranslationPreview {
 
 pub fn now_iso8601() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ChatboxMessage {
+    pub id: i64,
+    pub source: String,
+    pub original: String,
+    pub translation: Option<String>,
+    pub source_language: Option<String>,
+    pub target_language: Option<String>,
+    pub send_mode: String,
+    pub message_format: String,
+    pub custom_format: Option<String>,
+    pub rendered_text: String,
+    pub char_count: usize,
+    pub truncated: bool,
+    pub status: String,
+    pub error_code: Option<String>,
+    pub error_detail: Option<String>,
+    pub resent_from_id: Option<i64>,
+    pub created_at: String,
+    pub sent_at: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewChatboxMessage {
+    pub source: String,
+    pub original: String,
+    pub translation: Option<String>,
+    pub source_language: Option<String>,
+    pub target_language: Option<String>,
+    pub send_mode: String,
+    pub message_format: String,
+    pub custom_format: Option<String>,
+    pub rendered_text: String,
+    pub char_count: usize,
+    pub truncated: bool,
+    pub status: String,
+    pub error_code: Option<String>,
+    pub error_detail: Option<String>,
+    pub resent_from_id: Option<i64>,
+    pub created_at: String,
+    pub sent_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranslationContextEntry {
+    pub source: String,
+    pub text: String,
+    pub created_at: String,
+    pub speaker: Option<SpeakerIdentity>,
+}
+
+const MAX_WORLD_NAME_CHARS: usize = 128;
+const MAX_DISPLAY_NAME_CHARS: usize = 128;
+
+pub(crate) fn sanitize_world_name(raw: &str) -> Option<String> {
+    sanitize_label(raw, MAX_WORLD_NAME_CHARS)
+}
+
+pub(crate) fn sanitize_display_name(raw: &str) -> Option<String> {
+    sanitize_label(raw, MAX_DISPLAY_NAME_CHARS)
+}
+
+fn sanitize_label(raw: &str, max_chars: usize) -> Option<String> {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_control()
+                || matches!(
+                    c,
+                    '\u{200B}'..='\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2066}'..='\u{2069}'
+                        | '\u{FEFF}'
+                )
+            {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let truncated: String = collapsed.chars().take(max_chars).collect();
+    let trimmed = truncated.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
 #[cfg(test)]
