@@ -417,7 +417,7 @@ async fn check_channel(
             })
             .timeout(UPDATE_TIMEOUT)
             .configure_client(|builder| {
-                builder
+                vrcs_core::configure_http_proxy(builder)
                     .connect_timeout(DOWNLOAD_CONNECT_TIMEOUT)
                     .read_timeout(DOWNLOAD_READ_TIMEOUT)
             })
