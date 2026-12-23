@@ -13,7 +13,7 @@
 #### Features & Improvements
 
 - **Connection & feature settings UX**: Added dynamic bottom ordering and collapsible cards for Connection settings, redesigned custom feature selection into icon-badged enabled/hidden capsules, and added OSC inbound relay and UniText to optional feature toggles.
-- **Proxy & VPN support**: Added cross-platform system and environment HTTP proxy support (including app updates), improved player audio capture reliability under proxies and VPNs, and added proxy/accelerator diagnostic hints.
+- **Proxy & network support**: Added cross-platform system and environment HTTP proxy support (including app updates), improved player audio capture reliability under proxies and complex network environments, and added proxy/accelerator diagnostic hints.
 
 #### Bug Fixes & Reliability
 
@@ -24,7 +24,7 @@
 #### 新功能与体验优化
 
 - **连接与功能设置体验优化**：连接设置新增未启用功能动态置底与卡片折叠功能；自定义功能模式升级为带图标的“已启用 / 隐藏”双区胶囊选择，并将第三方 OSC 接管与 UniText 纳入功能开关。
-- **代理与 VPN 支持增强**：新增跨平台系统与环境变量代理支持（含应用更新请求），增强代理与 VPN 环境下的玩家音频采集兼容性，并补充代理与加速器诊断提示。
+- **代理与网络支持增强**：新增跨平台系统与环境变量代理支持（含应用更新请求），增强代理与复杂网络环境下的玩家音频采集兼容性，并补充代理与加速器诊断提示。
 
 #### 问题修复与稳定性
 
@@ -35,7 +35,7 @@
 #### 新機能と改善
 
 - **接続・機能設定の使い勝手向上**: 接続設定に無効項目の自動下部移動とカード折りたたみ機能を追加し、カスタム機能モードをアイコン付きの「有効 / 非表示」カプセル選択へ刷新するとともに、OSC 入力リレーと UniText を機能スイッチに追加しました。
-- **プロキシ・VPN 対応の強化**: クロスプラットフォームのシステム／環境変数プロキシ対応（アプリ更新を含む）を追加し、プロキシや VPN 環境下でのプレイヤー音声キャプチャの互換性と診断ヒントを強化しました。
+- **プロキシ・ネットワーク対応の強化**: クロスプラットフォームのシステム／環境変数プロキシ対応（アプリ更新を含む）を追加し、プロキシや複雑なネットワーク環境下でのプレイヤー音声キャプチャの互換性と診断ヒントを強化しました。
 
 #### 不具合修正と安定性
 
