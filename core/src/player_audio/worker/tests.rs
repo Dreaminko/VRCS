@@ -1595,7 +1595,8 @@ fn asymmetric_nat_or_virtual_nic_ips_share_flow_for_positions_and_dedup() {
     let in_bytes = photon_datagram(&event_12_at(Some(7), 10, [6.0, 0.0, 0.0]));
     let in_packet = super::super::crypto::seal(&[3; 32], 2, &in_bytes);
 
-    engine.reconcile_and_begin_batch(std::path::Path::new("unused.dll"));
+    engine.batch.cached_outputs = (true, false, false);
+    engine.batch.batching = true;
     engine.note_captured_packet(false);
     engine.receive_packet(
         outbound_conn.clone(),
