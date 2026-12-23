@@ -162,7 +162,11 @@ async fn discover_and_follow(
         }
     };
 
-    let client = crate::http_client();
+    let client = crate::http_client_builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .expect("vrchat mute sync reqwest client");
     let muted = match query_mute(&client, port).await {
         Ok(muted) => muted,
         Err(error) => {

@@ -217,21 +217,26 @@ struct LocalGlossaryFile {
 
 struct SafeDnsResolver {
     allow_loopback: bool,
+    allow_active_proxy_host: bool,
 }
 
 impl reqwest::dns::Resolve for SafeDnsResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         let allow_loopback = self.allow_loopback;
+        let allow_active_proxy_host = self.allow_active_proxy_host;
         Box::pin(async move {
             let host = name.as_str().to_owned();
             let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
                 .await
                 .map_err(|error| Box::new(error) as Box<dyn std::error::Error + Send + Sync>)?
                 .collect();
+            let bypass_for_proxy =
+                allow_active_proxy_host && crate::proxy::is_active_proxy_host(&host);
             if addrs.is_empty()
-                || addrs
-                    .iter()
-                    .any(|addr| !is_safe_glossary_ip(addr.ip(), allow_loopback))
+                || (!bypass_for_proxy
+                    && addrs
+                        .iter()
+                        .any(|addr| !is_safe_glossary_ip(addr.ip(), allow_loopback)))
             {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::PermissionDenied,
@@ -262,10 +267,17 @@ fn glossary_redirect_policy(allow_loopback: bool) -> reqwest::redirect::Policy {
 }
 
 fn build_glossary_http_client(allow_loopback: bool) -> Result<reqwest::Client, String> {
-    crate::http_client_builder()
+    let mut builder = crate::http_client_builder()
         .timeout(Duration::from_secs(10))
-        .dns_resolver(Arc::new(SafeDnsResolver { allow_loopback }))
-        .redirect(glossary_redirect_policy(allow_loopback))
+        .dns_resolver(Arc::new(SafeDnsResolver {
+            allow_loopback,
+            allow_active_proxy_host: !allow_loopback,
+        }))
+        .redirect(glossary_redirect_policy(allow_loopback));
+    if allow_loopback {
+        builder = builder.no_proxy();
+    }
+    builder
         .build()
         .map_err(|error| format!("Failed to create glossary HTTP client: {error}"))
 }
@@ -2689,9 +2701,11 @@ mod tests {
 
         let remote_resolver = SafeDnsResolver {
             allow_loopback: false,
+            allow_active_proxy_host: false,
         };
         let loopback_resolver = SafeDnsResolver {
             allow_loopback: true,
+            allow_active_proxy_host: false,
         };
 
         let localhost: reqwest::dns::Name = "localhost".parse().unwrap();
@@ -2942,6 +2956,7 @@ Ida3ng8jyc/daQltRmYWEnDHo0HS+2g5rfiajw2N7fksATF9cTmANABp\n\
                 tls_addr,
                 fallback: SafeDnsResolver {
                     allow_loopback: false,
+                    allow_active_proxy_host: false,
                 },
             }))
             .redirect(glossary_redirect_policy(false))

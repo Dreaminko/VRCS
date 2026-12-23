@@ -1218,6 +1218,7 @@ async fn discover_and_poll(
     };
 
     let client = crate::http_client_builder()
+        .no_proxy()
         .timeout(Duration::from_secs(2))
         .build()
         .map_err(|error| error.to_string())?;

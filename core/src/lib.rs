@@ -33,6 +33,7 @@ mod player_audio;
 #[cfg(target_os = "linux")]
 mod procfs;
 mod providers;
+mod proxy;
 mod room_context;
 mod runtime;
 mod server;
@@ -465,11 +466,15 @@ where
     })
 }
 
+pub fn configure_http_proxy(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    builder.proxy(reqwest::Proxy::custom(proxy::resolve_http_proxy))
+}
+
 pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
     // Keep ring as the TLS crypto provider to avoid CMake/NASM build toolchain requirements.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
-    reqwest::Client::builder()
+    configure_http_proxy(reqwest::Client::builder())
 }
 
 pub(crate) fn http_client() -> reqwest::Client {

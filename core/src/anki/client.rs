@@ -213,6 +213,7 @@ pub(super) async fn discover(
 
 pub(super) fn http_client() -> reqwest::Client {
     crate::http_client_builder()
+        .no_proxy()
         .timeout(Duration::from_secs(5))
         .build()
         .expect("reqwest client")

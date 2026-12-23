@@ -5,11 +5,15 @@ use std::{
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
+#[cfg(test)]
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
+#[cfg(test)]
+use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+#[cfg(test)]
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 use crate::config::{ApiProfile, AsrConfig};
 use crate::providers::{self, RecognitionTransport};
@@ -39,7 +43,7 @@ use provider::{InitializationEvent, NormalizationState, Provider};
 #[cfg(test)]
 use tokio_tungstenite::tungstenite::http::Request;
 
-type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+type Socket = crate::proxy::ProxyWebSocket;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LiveTranslationResult {
@@ -1261,15 +1265,16 @@ async fn connect(
 ) -> Result<Socket, String> {
     #[cfg(test)]
     if let Ok(url) = TEST_CONNECT_URL.try_with(Clone::clone) {
-        return tokio_tungstenite::connect_async(url)
+        let request = url
+            .into_client_request()
+            .map_err(|error| error.to_string())?;
+        return crate::proxy::connect_websocket(request)
             .await
-            .map(|(socket, _)| socket)
             .map_err(|error| error.to_string());
     }
     let request = provider.build_request(config, profile, key)?;
-    tokio_tungstenite::connect_async(request)
+    crate::proxy::connect_websocket(request)
         .await
-        .map(|(socket, _)| socket)
         .map_err(|error| provider.connection_error(error))
 }
 
@@ -2385,11 +2390,12 @@ mod tests {
     pub(super) async fn socket_pair() -> (Socket, WebSocketStream<TcpStream>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://{}", listener.local_addr().unwrap());
-        let (client, server) = tokio::join!(tokio_tungstenite::connect_async(url), async {
+        let request = url.into_client_request().unwrap();
+        let (client, server) = tokio::join!(crate::proxy::connect_websocket(request), async {
             let (stream, _) = listener.accept().await.unwrap();
             tokio_tungstenite::accept_async(stream).await.unwrap()
         });
-        (client.unwrap().0, server)
+        (client.unwrap(), server)
     }
 
     pub(super) fn json_frame(value: Value, binary: bool) -> Message {
