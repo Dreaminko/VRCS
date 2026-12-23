@@ -690,34 +690,6 @@ pub fn is_valid_translation_language(language: &str) -> bool {
         })
 }
 
-pub(crate) fn canonical_translation_language(language: &str) -> (String, Option<String>) {
-    let normalized = language.trim().replace('_', "-").to_ascii_lowercase();
-    let mut parts = normalized.split('-').filter(|part| !part.is_empty());
-    let Some(raw_base) = parts.next() else {
-        return (String::new(), None);
-    };
-    let base = match raw_base {
-        "cmn" => "zh",
-        "tl" => "fil",
-        "in" => "id",
-        "iw" => "he",
-        other => other,
-    };
-    let subtags: Vec<&str> = parts.collect();
-    let variant = if base == "zh" {
-        subtags.iter().find_map(|tag| match *tag {
-            "hans" | "cn" | "sg" => Some("hans".to_owned()),
-            "hant" | "tw" | "hk" | "mo" => Some("hant".to_owned()),
-            _ => None,
-        })
-    } else if subtags.is_empty() {
-        None
-    } else {
-        Some(subtags.join("-"))
-    };
-    (base.to_owned(), variant)
-}
-
 pub fn translation_language_name(language: &str) -> Option<&'static str> {
     Some(match language {
         "zh-Hans" => "Chinese (Simplified)",

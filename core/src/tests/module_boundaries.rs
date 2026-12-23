@@ -219,10 +219,11 @@ fn module_boundaries_and_scc_stay_within_architecture_limits() {
     let mut vision_violations = Vec::new();
     let mut runtime_violations = Vec::new();
     let mut app_ops_violations = Vec::new();
+    let mut glossary_violations = Vec::new();
     let mut foundation_violations = Vec::new();
 
     const FOUNDATION_ALLOWED_DEPS: &[(&str, &[&str])] = &[
-        ("config", &["providers"]),
+        ("config", &["language_tags", "providers"]),
         ("models", &["config"]),
         ("db", &["config", "error", "models"]),
         ("providers", &[]),
@@ -230,6 +231,7 @@ fn module_boundaries_and_scc_stay_within_architecture_limits() {
         ("work_priority", &[]),
         ("vrchat_process", &["procfs"]),
         ("platform_capabilities", &[]),
+        ("language_tags", &[]),
     ];
 
     for path in &files {
@@ -262,6 +264,9 @@ fn module_boundaries_and_scc_stay_within_architecture_limits() {
         }
         if module == "app_ops" && (refs.contains("server") || refs.contains("mcp")) {
             app_ops_violations.push(rel.clone());
+        }
+        if module == "glossary" && refs.contains("translation") {
+            glossary_violations.push(rel.clone());
         }
         if let Some((_, allowed)) = FOUNDATION_ALLOWED_DEPS
             .iter()
@@ -309,6 +314,10 @@ fn module_boundaries_and_scc_stay_within_architecture_limits() {
     assert!(
         app_ops_violations.is_empty(),
         "app_ops/ must not import server or mcp: {app_ops_violations:?}"
+    );
+    assert!(
+        glossary_violations.is_empty(),
+        "glossary/ must not import crate::translation: {glossary_violations:?}"
     );
     assert!(
         foundation_violations.is_empty(),

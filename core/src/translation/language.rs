@@ -1,4 +1,4 @@
-//! Language normalization, same-language comparison, and translation request validation.
+//! Translation request text and target-language validation.
 
 use crate::providers;
 
@@ -27,43 +27,9 @@ pub(super) fn validate_target_language(target: &str) -> Result<(), TranslationEr
     Ok(())
 }
 
-pub fn same_translation_language(source: &str, target: &str) -> bool {
-    let (source_base, source_variant) = canonical_translation_language(source);
-    let (target_base, target_variant) = canonical_translation_language(target);
-    if source_base.is_empty() || source_base != target_base {
-        return false;
-    }
-    match (source_variant, target_variant) {
-        (Some(source), Some(target)) => source == target,
-        _ => true,
-    }
-}
-
-pub(crate) use crate::providers::canonical_translation_language;
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn compares_language_codes_by_script_and_base_language() {
-        assert!(same_translation_language("zh", "zh"));
-        assert!(same_translation_language("zh", "zh-Hans"));
-        assert!(same_translation_language("zh", "zh-Hant"));
-        assert!(same_translation_language("cmn-Hans-CN", "zh-Hans"));
-        assert!(same_translation_language("zh_SG", "zh-Hans"));
-        assert!(same_translation_language("zh-CN", "zh-Hans"));
-        assert!(same_translation_language("zh-HK", "zh-Hant"));
-        assert!(same_translation_language("yue", "yue-Hant"));
-        assert!(same_translation_language("pt", "pt-BR"));
-        assert!(same_translation_language("tl", "fil"));
-        assert!(same_translation_language("en-US", "en"));
-        assert!(!same_translation_language("zh-Hans", "zh-Hant"));
-        assert!(!same_translation_language("zh-CN", "zh-Hant"));
-        assert!(!same_translation_language("ja", "en"));
-        assert!(!same_translation_language("en-US", "en-GB"));
-        assert!(!same_translation_language("pt-BR", "pt-PT"));
-    }
 
     #[test]
     fn validates_text_length_and_target_language() {

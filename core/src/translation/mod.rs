@@ -26,9 +26,10 @@ mod plamo_runtime;
 mod prompt;
 mod remote;
 
+#[allow(unused_imports)]
+pub(crate) use crate::language_tags::canonical_translation_language;
+pub use crate::language_tags::same_translation_language;
 pub use dispatcher::TranslationDispatcher;
-pub(crate) use language::canonical_translation_language;
-pub use language::same_translation_language;
 pub(crate) use local_models::LocalTranslationModels;
 #[cfg(test)]
 pub(crate) use local_models::official_asset_urls as plamo_official_asset_urls;
