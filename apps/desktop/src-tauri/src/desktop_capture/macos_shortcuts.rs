@@ -7,54 +7,7 @@ use std::sync::{Mutex, OnceLock};
 
 use tauri::{AppHandle, Manager as _};
 
-#[derive(Clone, Copy, Debug)]
-pub enum Action {
-    Ocr,
-    Vision(u64),
-    CompactLock,
-}
-
-impl Action {
-    fn error(self, code: &str) -> String {
-        let prefix = match self {
-            Self::Ocr => "desktop_ocr",
-            Self::Vision(_) => "desktop_vision",
-            Self::CompactLock => "compact_lock",
-        };
-        format!("{prefix}.{code}")
-    }
-
-    fn report(self, app: &AppHandle, error: Option<String>) {
-        match self {
-            Self::Ocr => app
-                .state::<crate::desktop_ocr::Manager>()
-                .shortcut_error(error),
-            Self::Vision(lifecycle) => app
-                .state::<crate::desktop_vision::Manager>()
-                .shortcut_error_for(lifecycle, error),
-            Self::CompactLock => {}
-        }
-    }
-
-    fn trigger(self, app: &AppHandle) {
-        match self {
-            Self::Ocr => {
-                if let Err(error) = app.state::<crate::desktop_ocr::Manager>().scan() {
-                    tracing::warn!(%error, "Desktop OCR shortcut trigger failed");
-                }
-            }
-            Self::Vision(lifecycle) => {
-                if let Err(error) = app
-                    .state::<crate::desktop_vision::Manager>()
-                    .capture_for(lifecycle)
-                {
-                    tracing::warn!(%error, "Desktop vision shortcut trigger failed");
-                }
-            }
-            Self::CompactLock => crate::compact_lock::toggle(app),
-        }
-    }
-}
+pub use super::Action;
 
 #[derive(Default)]
 struct Binding {
@@ -183,7 +136,7 @@ unsafe extern "C" fn hotkey_callback(
         reg.entries
             .get(&hot_key_id.id)
             .filter(|entry| entry.hotkey_ref != 0 && !entry.binding.paused)
-            .map(|entry| (entry.app.clone(), entry.action))
+            .map(|entry| (entry.app.clone(), entry.action.clone()))
     };
     let Some((app, action)) = dispatched else {
         return EVENT_NOT_HANDLED_ERR;
@@ -244,7 +197,7 @@ fn apply_on_main_thread(id: u32) -> Result<(), String> {
         let prev_ref = std::mem::take(&mut entry.hotkey_ref);
         entry.registered_binding = None;
         let app = entry.app.clone();
-        let action = entry.action;
+        let action = entry.action.clone();
         let preflight_error = entry.binding.preflight_error.clone();
         let Some(parsed) = entry.binding.registration() else {
             drop(reg);

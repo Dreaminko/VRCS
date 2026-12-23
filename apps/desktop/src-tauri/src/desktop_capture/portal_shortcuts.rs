@@ -13,9 +13,19 @@ use tokio::sync::Notify;
 
 const SHORTCUTS_CHANGED_EVENT: &str = "desktop-shortcuts-changed";
 
-#[derive(Default)]
+#[derive(Clone, Copy)]
+pub enum ShortcutAction {
+    Ocr,
+    Vision,
+}
+
+type BindingsReader = Arc<dyn Fn(&AppHandle) -> (Option<String>, Option<String>) + Send + Sync>;
+type ActionTrigger = Arc<dyn Fn(&AppHandle, ShortcutAction) + Send + Sync>;
+
 pub struct Manager {
     state: Mutex<State>,
+    read_bindings: BindingsReader,
+    trigger_action: ActionTrigger,
 }
 
 #[derive(Default)]
@@ -32,9 +42,20 @@ fn lock_state(mutex: &Mutex<State>) -> std::sync::MutexGuard<'_, State> {
 }
 
 impl Manager {
+    pub fn new(
+        read_bindings: impl Fn(&AppHandle) -> (Option<String>, Option<String>) + Send + Sync + 'static,
+        trigger_action: impl Fn(&AppHandle, ShortcutAction) + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            state: Mutex::new(State::default()),
+            read_bindings: Arc::new(read_bindings),
+            trigger_action: Arc::new(trigger_action),
+        }
+    }
+
     pub fn bindings(&self, app: &AppHandle) -> Option<Vec<String>> {
         let mut state = lock_state(&self.state);
-        if crate::platform_capabilities::is_native_x11() {
+        if crate::display_session::is_native_x11() {
             return (!state.x11_bindings.is_empty()).then(|| state.x11_bindings.clone());
         }
         let registration = state.task.as_ref()?;
@@ -93,7 +114,7 @@ impl Drop for SessionGuard {
 }
 
 pub async fn available() -> bool {
-    if crate::platform_capabilities::is_native_x11() {
+    if crate::display_session::is_native_x11() {
         return tauri::async_runtime::spawn_blocking(super::x11_shortcuts::available)
             .await
             .unwrap_or(false);
@@ -132,7 +153,10 @@ fn sync_x11(
         return Ok(Vec::new());
     }
     if state.x11.is_none() {
-        match super::x11_shortcuts::X11Session::start(app.clone()) {
+        match super::x11_shortcuts::X11Session::start(
+            app.clone(),
+            Arc::clone(&manager.trigger_action),
+        ) {
             Ok(session) => state.x11 = Some(session),
             Err(error) => {
                 state.x11_bindings.clear();
@@ -169,12 +193,11 @@ fn trigger(shortcut: &str) -> Result<String, String> {
 }
 
 fn configured_bindings(app: &AppHandle) -> (Option<String>, Option<String>) {
-    (
-        app.state::<crate::desktop_ocr::Manager>()
-            .shortcut_binding(),
-        app.state::<crate::desktop_vision::Manager>()
-            .shortcut_binding(),
-    )
+    (app.state::<Manager>().read_bindings)(app)
+}
+
+fn trigger_action(app: &AppHandle, action: ShortcutAction) {
+    (app.state::<Manager>().trigger_action)(app, action);
 }
 
 fn extract_bindings(shortcuts: &[Shortcut]) -> Vec<String> {
@@ -246,20 +269,8 @@ async fn start_registration(
                     if event_app.state::<super::ShortcutRecording>().is_active() { continue; }
                     if configured_bindings(&event_app) != event_config { break; }
                     match event.shortcut_id() {
-                        "ocr" => {
-                            if let Err(error) = event_app.state::<crate::desktop_ocr::Manager>().scan()
-                            {
-                                tracing::warn!(%error, "Desktop OCR portal shortcut trigger failed");
-                            }
-                        }
-                        "vision" => {
-                            if let Err(error) = event_app
-                                .state::<crate::desktop_vision::Manager>()
-                                .capture()
-                            {
-                                tracing::warn!(%error, "Desktop vision portal shortcut trigger failed");
-                            }
-                        }
+                        "ocr" => trigger_action(&event_app, ShortcutAction::Ocr),
+                        "vision" => trigger_action(&event_app, ShortcutAction::Vision),
                         _ => {}
                     }
                 }
@@ -306,7 +317,7 @@ async fn install_registration(app: &AppHandle, registration: Registration) {
 
 pub fn sync(app: AppHandle) {
     let config = configured_bindings(&app);
-    if crate::platform_capabilities::is_native_x11() {
+    if crate::display_session::is_native_x11() {
         let (ocr, mut vision) = config;
         if let (Some(ocr_sc), Some(vision_sc)) = (ocr.as_deref(), vision.as_deref())
             && let (Ok(parsed_ocr), Ok(parsed_vision)) = (
@@ -411,7 +422,7 @@ pub async fn desktop_capture_register_shortcuts(
         return Err("Unsupported shortcuts window".into());
     }
     let config = configured_bindings(&app);
-    if crate::platform_capabilities::is_native_x11() {
+    if crate::display_session::is_native_x11() {
         let (ocr, vision) = config;
         if ocr.is_none() && vision.is_none() {
             let _ = sync_x11(&app, None, None);

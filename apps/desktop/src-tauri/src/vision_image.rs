@@ -16,22 +16,6 @@ impl ImageSource for Image {
         self
     }
 }
-#[cfg(windows)]
-impl ImageSource for crate::vr_overlay::renderer::Texture {
-    fn dimensions(&self) -> (u32, u32) {
-        (self.width, self.height)
-    }
-    fn pixels(&self) -> &[u8] {
-        &self.pixels
-    }
-    fn into_image(self) -> Image {
-        Image {
-            width: self.width,
-            height: self.height,
-            pixels: self.pixels,
-        }
-    }
-}
 use vrcs_core::VisionConfig;
 
 pub(crate) fn resize(source: &impl ImageSource, max_edge: u32) -> Image {

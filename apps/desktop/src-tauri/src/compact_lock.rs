@@ -35,7 +35,10 @@ pub fn configure_compact_lock(
             if hotkey.is_some() {
                 return Err("Compact subtitle shortcut is already registered".into());
             }
-            let worker = Hotkey::new(window.app_handle().clone(), Action::CompactLock)?;
+            let worker = Hotkey::new(
+                window.app_handle().clone(),
+                Action::new("compact_lock", toggle, |_, _| {}),
+            )?;
             worker.register(shortcut)?;
             *hotkey = Some(worker);
         } else {

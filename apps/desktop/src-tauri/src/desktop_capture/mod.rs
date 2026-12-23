@@ -19,13 +19,80 @@ pub mod shortcut;
 #[cfg(target_os = "linux")]
 pub mod x11_shortcuts;
 
+#[cfg(any(windows, target_os = "macos"))]
+type TriggerHook = std::sync::Arc<dyn Fn(&tauri::AppHandle) + Send + Sync>;
+
+#[cfg(any(windows, target_os = "macos"))]
+type ErrorHook = std::sync::Arc<dyn Fn(&tauri::AppHandle, Option<String>) + Send + Sync>;
+
+#[cfg(any(windows, target_os = "macos"))]
+#[derive(Clone)]
+pub struct Action {
+    error_prefix: &'static str,
+    on_trigger: TriggerHook,
+    on_error: ErrorHook,
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+impl std::fmt::Debug for Action {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Action")
+            .field("error_prefix", &self.error_prefix)
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+impl Action {
+    pub fn new(
+        error_prefix: &'static str,
+        on_trigger: impl Fn(&tauri::AppHandle) + Send + Sync + 'static,
+        on_error: impl Fn(&tauri::AppHandle, Option<String>) + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            error_prefix,
+            on_trigger: std::sync::Arc::new(on_trigger),
+            on_error: std::sync::Arc::new(on_error),
+        }
+    }
+
+    pub(crate) fn error(&self, code: &str) -> String {
+        format!("{}.{code}", self.error_prefix)
+    }
+
+    pub(crate) fn report(&self, app: &tauri::AppHandle, error: Option<String>) {
+        (self.on_error)(app, error);
+    }
+
+    pub(crate) fn trigger(&self, app: &tauri::AppHandle) {
+        (self.on_trigger)(app);
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+type PauseHook =
+    std::sync::Arc<dyn Fn(&tauri::AppHandle, bool) -> Result<(), String> + Send + Sync>;
+
 #[derive(Default)]
 pub struct ShortcutRecording {
     active: std::sync::atomic::AtomicBool,
     transition: std::sync::Mutex<()>,
+    #[cfg(any(windows, target_os = "macos"))]
+    pause_hooks: std::sync::Mutex<Vec<PauseHook>>,
 }
 
 impl ShortcutRecording {
+    #[cfg(any(windows, target_os = "macos"))]
+    pub fn register_pause_hook(
+        &self,
+        hook: impl Fn(&tauri::AppHandle, bool) -> Result<(), String> + Send + Sync + 'static,
+    ) {
+        self.pause_hooks
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push(std::sync::Arc::new(hook));
+    }
+
     pub fn is_active(&self) -> bool {
         self.active.load(std::sync::atomic::Ordering::Acquire)
     }
@@ -39,17 +106,26 @@ impl ShortcutRecording {
             .store(recording, std::sync::atomic::Ordering::Release);
         #[cfg(any(windows, target_os = "macos"))]
         {
-            use tauri::Manager as _;
-            // Attempt both workers even if one cannot acknowledge the transition.
-            let ocr = app.state::<crate::desktop_ocr::Manager>();
-            let vision = app.state::<crate::desktop_vision::Manager>();
-            let ocr_result = ocr.set_hotkey_paused(recording);
-            let vision_result = vision.set_hotkey_paused(recording);
-            if let Err(error) = ocr_result.and(vision_result) {
+            // Attempt all workers even if one cannot acknowledge the transition.
+            let hooks = self
+                .pause_hooks
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .clone();
+            let mut first_error = None;
+            for hook in &hooks {
+                if let Err(error) = hook(app, recording)
+                    && first_error.is_none()
+                {
+                    first_error = Some(error);
+                }
+            }
+            if let Some(error) = first_error {
                 self.active
                     .store(false, std::sync::atomic::Ordering::Release);
-                let _ = ocr.set_hotkey_paused(false);
-                let _ = vision.set_hotkey_paused(false);
+                for hook in &hooks {
+                    let _ = hook(app, false);
+                }
                 return Err(error);
             }
         }

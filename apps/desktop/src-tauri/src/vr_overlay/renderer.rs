@@ -7,6 +7,23 @@ pub struct Texture {
 }
 
 #[cfg(windows)]
+impl crate::vision_image::ImageSource for Texture {
+    fn dimensions(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+    fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+    fn into_image(self) -> crate::desktop_capture::image::Image {
+        crate::desktop_capture::image::Image {
+            width: self.width,
+            height: self.height,
+            pixels: self.pixels,
+        }
+    }
+}
+
+#[cfg(windows)]
 pub fn dashboard_placeholder(message: &str) -> Result<Texture, String> {
     use std::{mem::zeroed, ptr::null_mut};
     use windows_sys::Win32::{Foundation::RECT, Graphics::Gdi::*};

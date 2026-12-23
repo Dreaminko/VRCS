@@ -150,7 +150,18 @@ impl Manager {
         {
             // Serialize installation with recording transitions, including worker startup.
             let mut worker = self.hotkey.lock().unwrap();
-            match super::hotkey::Hotkey::new(self.app.clone(), super::hotkey::Action::Ocr) {
+            match super::hotkey::Hotkey::new(
+                self.app.clone(),
+                super::hotkey::Action::new(
+                    "desktop_ocr",
+                    |app| {
+                        if let Err(error) = app.state::<Self>().scan() {
+                            tracing::warn!(%error, "Desktop OCR shortcut trigger failed");
+                        }
+                    },
+                    |app, error| app.state::<Self>().shortcut_error(error),
+                ),
+            ) {
                 Ok(hotkey) => *worker = Some(hotkey),
                 Err(error) => {
                     tracing::warn!(%error, "Desktop OCR shortcut thread failed");
