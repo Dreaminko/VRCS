@@ -138,6 +138,25 @@ Schema version: `54` defines 29 top-level keys in `AppConfig`:
   - `active_profile_id`: `null`
   - `service_settings`: per-service map of `{ "model", "context" }` defaults for streaming and segmented ASR/live-translate services.
 
+##### Regional Alibaba / Qwen `api_profiles` Rules
+
+Regional providers derive their HTTP/WebSocket endpoints from `region` (and `workspace_id` where supported) and enforce strict profile field restrictions:
+
+| Provider ID | Valid `region` Wire Values (Default) | `base_url` | `workspace_id` |
+|---|---|---|---|
+| `alibaba_cloud` | `singapore` *(default)*, `china_beijing`, `germany_frankfurt` | Rejected | Required for `germany_frankfurt` and for all speech recognition (`asr`); optional for `singapore` / `china_beijing` chat/translation (max 128 ASCII alphanumeric or `-` chars when set). |
+| `alibaba_token_plan` | `china_beijing` *(default)*, `singapore` | Rejected | Rejected |
+| `qwen_cloud` | `ap-southeast-1` *(default)*, `cn-beijing`, `eu-central-1`, `cn-hongkong`, `ap-northeast-1`, `us-east-1` | Rejected | Rejected |
+
+##### Alibaba & Qwen `asr.service_settings` Models and Validation
+
+| Service ID | Default Model | Supported Models | Validation / Constraints |
+|---|---|---|---|
+| `qwen_realtime` | `qwen3-asr-flash-realtime` | `qwen3-asr-flash-realtime` | Single preferred language; optional `context` up to 2,000 chars; min `vad.silence_seconds`: `0.1`. |
+| `qwen_live_translate` | `qwen3.8-livetranslate-flash-realtime` | `qwen3.8-livetranslate-flash-realtime` | Auto-detect source language only; `context` not supported; rejects legacy `qwen3.5-livetranslate*` and `qwen3-livetranslate*` model names (upgrade to `qwen3.8-livetranslate-flash-realtime`). |
+| `fun_asr_realtime` | `qwen-audio-3.1-asr-flash-streaming` | `qwen-audio-3.1-asr-flash-streaming`, `qwen-audio-3.1-asr-flash-message`, `qwen-audio-3.0-asr-flash-streaming`, `fun-asr-realtime` | Preferred language list; optional `context` up to 400 chars; requires `vad.silence_seconds >= 0.2`. |
+| `token_plan_realtime` | `qwen-audio-3.0-realtime-plus` | `qwen-audio-3.0-realtime-plus` | Auto-detect source language only; `context` not supported; min `vad.silence_seconds`: `0.1`. |
+
 #### `dictionary`
 - **Defaults**: `selection_lookup_enabled: true`.
 - Enables instant Yomitan dictionary lookup when selecting words in subtitles (gated by `features.learning`).
