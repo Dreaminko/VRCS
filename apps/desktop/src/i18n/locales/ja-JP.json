@@ -531,6 +531,7 @@
         "viewAngle": "水平視野角",
         "viewAngleShort": "角度",
         "viewWaiting": "視界データを待機中です。現在は通常の優先度で処理しています。",
+        "positionOutboundMissing": "ローカル送信の位置パケットを取得できません（プロキシやゲームブースターの干渉の可能性があります）。TUN/仮想アダプターモードに切り替えるか、VRChat の UDP 27002 をバイパスしてください。",
         "sourceMode": "文字起こしの対象",
         "sourceModeShort": "範囲",
         "sourceModeEveryone": "全員",
@@ -2275,6 +2276,8 @@
             "verified": "音声キーを取得しました"
           },
           "keyTime": "所要時間：{{seconds}} 秒",
+          "outboundMissingHint": "受信パケットのみ取得されており、自身の位置と距離フィルターが利用できません。プロキシやゲームブースターを使用している場合は、TUN/仮想アダプターモードに切り替えるか、VRChat の UDP 27002 をバイパスしてください。",
+          "waitingTrafficHint": "ワールド入室後もこの状態が続く場合、プロセスフック型のプロキシやゲームブースターが VRChat の UDP 27002 を横取りしている可能性があります。TUN/仮想アダプターモードに切り替えるか、UDP 27002 をバイパスしてください。",
           "unlimited": "無制限",
           "visibleLimit": "同時に表示する最大プレイヤー数"
         },

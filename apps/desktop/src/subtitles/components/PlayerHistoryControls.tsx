@@ -194,6 +194,16 @@ export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth
               min={0} max={10} step={0.5} disabled={!distanceEnabled || !onProximityChange}
               formatValue={(radius) => radius > 0 ? `${radius.toFixed(1)} m` : t("live.players.proximityOff")}
               onCommit={(radius_m) => void Promise.resolve(onProximityChange?.(radius_m)).catch(() => undefined)} />
+            {displayedRadius > 0
+              && effectiveStatus?.phase === "streaming"
+              && !effectiveStatus.proximity?.local_position
+              && (effectiveStatus.decrypted_inbound_packets ?? 0) > 0
+              && (effectiveStatus.decrypted_outbound_packets ?? 0) === 0 && (
+              <div className="player-history-note" role="status">
+                <Info size={13} aria-hidden="true" />
+                <span>{t("live.players.positionOutboundMissing")}</span>
+              </div>
+            )}
           </div>}
           {viewPriority && <div className="player-history-proximity" role="group" aria-label={t("live.players.viewPriority")}>
             <PreferenceToggle title={t("live.players.viewPriority")}

@@ -90,6 +90,14 @@ export function PlayerAudioSettings({ value, status, memory, disabled, showUnsup
           seconds: (keyScan.elapsed_ms / 1000).toFixed(1),
         })}</>}
       </p>}
+      {phase === "streaming"
+        && (status?.decrypted_inbound_packets ?? 0) > 0
+        && (status?.decrypted_outbound_packets ?? 0) === 0 && (
+        <p>{t("settings.audio.players.outboundMissingHint")}</p>
+      )}
+      {phase === "waiting_traffic" && (status?.captured_packets ?? 0) === 0 && (
+        <p>{t("settings.audio.players.waitingTrafficHint")}</p>
+      )}
       {status?.detail && <p className="settings-validation-error">{status.detail}</p>}
     </div>
     <PlayerAudioStartDialog open={disclaimerOpen} readOnly os={os} onDecision={() => setDisclaimerOpen(false)} />

@@ -66,7 +66,11 @@ export interface PlayerAudioStatus {
   players?: { speaker: SpeakerIdentity; selected: boolean; active: boolean; distance_m?: number }[];
   phase: "waiting_game" | "waiting_world" | "authorizing" | "waiting_traffic" | "waiting_key" | "acquiring_key" | "retrying_key" | "streaming" | "failed" | "stopped";
   captured_packets: number;
+  captured_inbound_packets?: number;
+  captured_outbound_packets?: number;
   decrypted_packets: number;
+  decrypted_inbound_packets?: number;
+  decrypted_outbound_packets?: number;
   pcm_frames: number;
   active_players: number;
   dropped_frames: number;
