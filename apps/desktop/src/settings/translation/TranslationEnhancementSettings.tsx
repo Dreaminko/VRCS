@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 
 import { translationSettingsApi } from "../translation-api";
 import { localizedError } from "../../shared/app-utils";
+import { isImeComposingEvent } from "../../shared/lib/ime";
 import type {
   TranslationPromptPreview,
   TranslationSettings,
@@ -63,7 +64,7 @@ function ContextLimitInput({ value, min, max, step, disabled, onCommit }: {
         if (next !== value) onCommit(next);
       }}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+        if (event.key === "Enter" && !isImeComposingEvent(event)) {
           event.preventDefault();
           event.currentTarget.blur();
         }

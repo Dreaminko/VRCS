@@ -2,6 +2,7 @@ import { FolderOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { NATIVE_APP } from "../../shared/app-environment";
+import { isImeComposingEvent } from "../../shared/lib/ime";
 import type { SaveState } from "../settings-types";
 
 export function ModelDirectorySetting({
@@ -41,6 +42,7 @@ export function ModelDirectorySetting({
         onChange={(event) => onSetDirectoryText(event.target.value)}
         onBlur={() => onUpdateDirectory(directoryText)}
         onKeyDown={(event) => {
+          if (isImeComposingEvent(event)) return;
           if (event.key === "Enter") {
             event.preventDefault();
             event.currentTarget.blur();

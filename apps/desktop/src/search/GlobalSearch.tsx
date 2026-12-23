@@ -9,6 +9,7 @@ import type { SettingsCategory } from "../settings/settings-types";
 import type { ApiSettingsTab } from "../settings/sections/ApiSettingsSection";
 import type { FeatureSettings } from "../settings/types";
 import { createLazyModuleLoader } from "../shared/lazy-module";
+import { isImeComposingEvent } from "../shared/lib/ime";
 import { mergePendingGlobalSearchOptions, resolveGlobalSearchShortcut } from "./global-search-activation";
 import type { GlobalSearchOpenOptions, QuickActionId } from "./types";
 
@@ -122,7 +123,7 @@ export function GlobalSearch(props: GlobalSearchProps) {
     <div
       className={`global-search-bar${draftQuery.trim().length > 0 ? " has-state" : ""}`}
       onKeyDown={(event) => {
-        if (event.defaultPrevented) return;
+        if (event.defaultPrevented || isImeComposingEvent(event)) return;
         if (event.key === "Escape") {
           event.preventDefault();
           cancelledRef.current = true;

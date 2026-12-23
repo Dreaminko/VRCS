@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import { useDismissibleLayer } from "../hooks/use-dismissible-layer";
 import { useDropdownMenu } from "../hooks/use-dropdown-menu";
+import { isImeComposingEvent } from "../lib/ime";
 
 export interface DropdownOption {
   value: string;
@@ -211,6 +212,7 @@ export function DropdownField({ label, value, options, disabled = false, compact
   };
 
   const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (isImeComposingEvent(event)) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -359,6 +361,7 @@ export function DropdownField({ label, value, options, disabled = false, compact
             autoComplete="off"
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
+              if (isImeComposingEvent(event)) return;
               if (event.key === "Enter") {
                 const first = visibleOptions.find((option) => !option.disabled);
                 if (!first) return;
@@ -405,8 +408,9 @@ export function DropdownField({ label, value, options, disabled = false, compact
       }}
       onKeyDownCapture={(event) => {
         if (event.key !== "Escape" || !open) return;
-        event.preventDefault();
         event.stopPropagation();
+        if (isImeComposingEvent(event)) return;
+        event.preventDefault();
         closeMenu();
       }}
     >
@@ -611,7 +615,7 @@ export function EditableDropdownField({
       onKeyDownCapture={(event) => {
         if (event.key !== "Escape" || !open) return;
         event.stopPropagation();
-        if (event.nativeEvent.isComposing) return;
+        if (isImeComposingEvent(event)) return;
         event.preventDefault();
         closeMenu();
       }}
@@ -639,7 +643,7 @@ export function EditableDropdownField({
             if (!commitOnBlur) onChange(next);
           }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (isImeComposingEvent(event)) return;
             if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !listDisabled && visibleOptions.length) {
               event.preventDefault();
               const current = open ? activeIndex : -1;

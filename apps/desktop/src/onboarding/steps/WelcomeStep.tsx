@@ -3,6 +3,7 @@ import { AudioLines, Languages, ShieldCheck, UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { UiLanguagePreference } from "../../shared/ui-language";
+import { isImeComposingEvent } from "../../shared/lib/ime";
 import { localeCatalog } from "../../i18n/catalog";
 import { Select } from "../../settings/SettingsControls";
 import { DownloadSourceSettings } from "../../settings/system/DownloadSourceSettings";
@@ -78,6 +79,7 @@ export function WelcomeStep({
             onChange={(event) => onChangePlayerId(event.target.value)}
             onBlur={() => onCommitPlayerId?.()}
             onKeyDown={(event) => {
+              if (isImeComposingEvent(event)) return;
               if (event.key === "Enter") {
                 event.preventDefault();
                 event.currentTarget.blur();

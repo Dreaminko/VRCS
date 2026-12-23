@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 
 import type { SelectionTarget } from "../shared/protocol/lookup";
 import { placeAnchoredPopover } from "../shared/lib/popover-placement";
+import { isImeComposingEvent } from "../shared/lib/ime";
 import { useAnchoredPopover } from "../shared/hooks/use-anchored-popover";
 import { useDismissibleLayer } from "../shared/hooks/use-dismissible-layer";
 
@@ -57,6 +58,7 @@ export function SelectionPopoverSurface({
   useEffect(() => {
     if (!compact || closing) return;
     const closeOnEscape = (event: KeyboardEvent) => {
+      if (isImeComposingEvent(event)) return;
       if (event.key === "Escape") onClose();
     };
     document.addEventListener("keydown", closeOnEscape);

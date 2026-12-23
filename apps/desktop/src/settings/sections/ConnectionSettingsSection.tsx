@@ -9,6 +9,7 @@ import type { ApplySettings, SaveState, SettingOption } from "../settings-types"
 import type { ChatboxMessageFormat } from "../../chatbox/types";
 import { isValidChatboxCustomFormat } from "../../chatbox/chatbox";
 import { localizedError } from "../../shared/app-utils";
+import { isImeComposingEvent } from "../../shared/lib/ime";
 import { playerAudioTrackEnabled } from "../../capture/vrchat-network";
 import { NumericStepperInput, PreferenceToggle, Select } from "../SettingsControls";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
@@ -319,6 +320,7 @@ export function ConnectionSettingsSection({
                       }}
                       onBlur={commitCustomFormat}
                       onKeyDown={(event) => {
+                        if (isImeComposingEvent(event)) return;
                         if (event.key === "Enter") {
                           event.preventDefault();
                           event.currentTarget.blur();

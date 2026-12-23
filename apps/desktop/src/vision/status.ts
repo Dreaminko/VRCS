@@ -1,3 +1,5 @@
+import { isImeComposingEvent } from "../shared/lib/ime.ts";
+
 export interface DesktopVisionStatus {
   available: boolean;
   state: "disabled" | "idle" | "capturing" | "selecting" | "editing" | "recording" | "finalizing_asr" | "requesting" | "streaming" | "complete" | "error";
@@ -60,5 +62,5 @@ export function canAskDesktopVision(status: DesktopVisionStatus | null, draft: s
 }
 
 export function desktopVisionSendKey(event: { key: string; shiftKey: boolean; isComposing: boolean; keyCode: number }): boolean {
-  return event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229;
+  return event.key === "Enter" && !event.shiftKey && !isImeComposingEvent(event);
 }

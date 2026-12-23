@@ -16,6 +16,7 @@ import type {
 } from "../../integrations/types";
 import type { CredentialStatus } from "../../shared/protocol/credentials";
 import { localizedError } from "../../shared/app-utils";
+import { isImeComposingEvent } from "../../shared/lib/ime";
 import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
@@ -559,6 +560,7 @@ export function LanServerSettingsCard({
                   if (node_name !== effective.node_name) onChange({ node_name });
                 }}
                 onKeyDown={(event) => {
+                  if (isImeComposingEvent(event)) return;
                   if (event.key === "Enter") {
                     event.preventDefault();
                     event.currentTarget.blur();

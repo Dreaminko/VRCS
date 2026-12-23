@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { BookOpenText, RefreshCw, Search, Settings, X } from "lucide-react";
 
 import { timestamp } from "../../shared/app-utils";
+import { isImeComposingEvent } from "../../shared/lib/ime";
 import { useTimeFormat } from "../../shared/useTimeFormat";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { EmptyState } from "../../shared/ui/EmptyState";
@@ -205,6 +206,7 @@ export function LearningInbox({
                   aria-label={t("learning.inbox.search")}
                   onChange={(event) => updateFilters(event.target.value, kindFilter)}
                   onKeyDown={(event) => {
+                    if (isImeComposingEvent(event)) return;
                     if (event.key !== "Escape" || !query) return;
                     event.preventDefault();
                     updateFilters("", kindFilter);
