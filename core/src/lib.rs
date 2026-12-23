@@ -19,6 +19,7 @@ pub(crate) mod gpu;
 pub(crate) mod lan_server;
 mod language_detect;
 mod language_session;
+mod language_tags;
 mod learning;
 mod llm;
 mod mcp;
