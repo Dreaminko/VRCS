@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ActiveLanguageSession } from "../core-client/types";
-import type { TranslationSettings } from "../settings/types";
+import type { TranslationSettings } from "../shared/protocol/models";
 import {
   defaultHiddenSourceLanguages,
   parsePlayerHistory,

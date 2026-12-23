@@ -21,7 +21,7 @@ import {
   clearLearningItemEdits,
   patchLearningItemEdits,
 } from "../learning-store-core";
-import type { Settings } from "../../settings/types";
+import type { Settings } from "../../shared/protocol/settings";
 
 export type { LearningPreferences } from "./useLearningAiConfiguration";
 export type { FillBlankPreferences } from "../preferences";

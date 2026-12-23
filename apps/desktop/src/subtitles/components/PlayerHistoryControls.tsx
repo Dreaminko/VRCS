@@ -16,7 +16,7 @@ import { LanguagePicker } from "../../shared/ui/LanguagePicker";
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
 import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
 import { useDropdownMenuMotion } from "../../shared/hooks/use-dropdown-menu-motion";
-import { PreferenceToggle, RangeField } from "../../settings/SettingsControls";
+import { PreferenceToggle, RangeField } from "../../shared/ui/FormControls";
 
 export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth = false, useLiveSubtitles = false, enabled, proximityEnabled, selectedUserNames = {}, sourceOverrides = {}, sourceMode = "allowlist", proximity, viewPriority, defaultLanguages, preferences, onPreferences, onSource, onSourceMode, onProximityChange, onViewPriorityChange }: {
   subtitles?: Subtitle[];

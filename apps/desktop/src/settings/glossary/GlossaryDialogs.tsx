@@ -6,7 +6,7 @@ import { DropdownField, type DropdownOption } from "../../shared/ui/DropdownFiel
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { localizedLanguageName } from "../../translation/translation-languages";
 import type { GlossaryEntry, GlossaryEntryOmission } from "../types";
-import { SettingsDialog } from "../components/SettingsDialog";
+import { SettingsDialog } from "../../shared/ui/SettingsDialog";
 import { GlossaryEntryTable } from "./GlossaryEntryTable";
 import { isKeepOriginalEntry } from "./glossary-entry-table";
 import {

@@ -4,7 +4,7 @@ import type { PlayerAudioStatus } from "../core-client/types";
 import { playerAudioNotice } from "../capture/player-audio-notice";
 
 import type { VrOverlayStatus } from "../integrations/types";
-import type { Settings } from "../settings/types";
+import type { Settings } from "../shared/protocol/settings";
 import type { ApiProfileView, ProviderDefinition } from "../providers/types";
 import { MAX_ASR_PREFERRED_LANGUAGES } from "../providers/recognition-services";
 import { localizedLanguageName } from "../translation/translation-languages";

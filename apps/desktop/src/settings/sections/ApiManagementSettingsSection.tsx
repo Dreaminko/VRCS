@@ -28,7 +28,7 @@ import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { formatLocalizedList } from "../../i18n/format-list";
 import { ApiProfileEditor } from "../api/ApiProfileEditor";
 import { API_CAPABILITY_ICONS, type ApiCapabilityTests } from "../api/ApiCapabilitySelector";
-import { SettingsDialog } from "../components/SettingsDialog";
+import { SettingsDialog } from "../../shared/ui/SettingsDialog";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { isLocalLlamaProfile } from "../local-llama-api";

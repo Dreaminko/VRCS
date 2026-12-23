@@ -1,4 +1,4 @@
-import type { Settings } from "../settings/types";
+import type { Settings } from "../shared/protocol/settings";
 import type { SpeakerIdentity } from "../subtitles/types";
 
 export function isPlayerUserId(value: string | null | undefined): value is string {

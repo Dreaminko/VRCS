@@ -1,23 +1,9 @@
 import type { CredentialStatus } from "../shared/protocol/credentials";
 
-export interface RecognitionServiceSettings {
-  model: string;
-  context: string;
-}
-
-export interface AsrSettings {
-  backend: string;
-  speaker_languages: string[];
-  microphone_languages: string[];
-  managed_qwen: {
-    package_id: string;
-    device: "auto" | "cpu" | "gpu";
-    gpu_device?: string | null;
-    keep_loaded?: boolean;
-  };
-  active_profile_id: string | null;
-  service_settings: Record<string, RecognitionServiceSettings>;
-}
+export type {
+  AsrSettings,
+  RecognitionServiceSettings,
+} from "../shared/protocol/settings";
 
 import type { ApiProvider } from "../shared/protocol/models";
 export type { ApiProvider } from "../shared/protocol/models";

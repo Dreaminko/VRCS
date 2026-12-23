@@ -13,7 +13,8 @@ import { useSpeakerIdentities } from "../subtitles/speaker-state";
 import { getSubtitleItems, useSubtitleItems } from "../subtitles/subtitle-store";
 import type { SpeakerIdentity, Subtitle } from "../subtitles/types";
 import { localizedLanguageName } from "../translation/translation-languages";
-import type { Settings, TranslationTargetSettings } from "../settings/types";
+import type { TranslationTargetSettings } from "../shared/protocol/models";
+import type { Settings } from "../shared/protocol/settings";
 import { createPlayerDisplayExecutor, createPlayerDisplayPublisher, createPlayerDisplayReceiver, type PlayerDisplayRequest, type PlayerDisplayView } from "./player-display-protocol";
 import { vrBridgeErrorMessage } from "./error-messages";
 

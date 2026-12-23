@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { GripVertical, Lock, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
-import { SettingsDialog } from "../../settings/components/SettingsDialog";
+import { SettingsDialog } from "../../shared/ui/SettingsDialog";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
 import { useConfirmAction } from "../../shared/hooks/use-confirm-action";

@@ -1,10 +1,8 @@
+import type { ChatboxMessageFormat } from "../shared/protocol/settings";
+export type { ChatboxMessageFormat } from "../shared/protocol/settings";
+
 export type ChatboxSendMode = "original" | "translation" | "bilingual";
 export type ChatboxOutputTarget = "osc" | "unitext" | "both";
-export type ChatboxMessageFormat =
-  | "original_newline_translation"
-  | "translation_newline_original"
-  | "slash_separated"
-  | "custom";
 export type ChatboxOverflowPolicy = "block" | "smart_truncate" | "split";
 
 export interface ChatboxTranslationOrigin {

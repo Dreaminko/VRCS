@@ -30,7 +30,7 @@ import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { networkCaptureFeatureEnabled } from "../../capture/vrchat-network";
 import type { VrOverlayWristMenuItemId } from "../../integrations/types";
 import { UniTextIcon } from "../../shared/ui/UniTextIcon";
-import { hasUniTextPortConflict } from "../../vr-dashboard/settings-actions";
+import { hasUniTextPortConflict } from "../../shared/protocol/vr-dashboard";
 import type { Settings } from "../types";
 import {
   ALL_WRIST_MENU_ITEMS,

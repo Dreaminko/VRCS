@@ -2,14 +2,14 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
-import type { Settings } from "../settings/types";
+import type { Settings } from "../shared/protocol/settings";
 import { createControlExecutor, photoGestureControlState } from "./actions";
 import type { ControlRequest, ControlSnapshot, LayoutEditCommitRequest, PlacementRequest } from "./protocol";
 import type { PlayerAudioStart } from "../capture/usePlayerAudioStart";
 import type { ChatboxStatus, PlayerAudioStatus } from "../core-client/types";
 import { playerAudioProgress, playerAudioPrompt, type PlayerAudioDecision } from "../capture/player-audio-vr";
 import { networkCaptureFeatureEnabled, usesVrchatNetwork } from "../capture/vrchat-network";
-import { hasUniTextPortConflict } from "../vr-dashboard/settings-actions";
+import { hasUniTextPortConflict } from "../shared/protocol/vr-dashboard";
 import { vrBridgeErrorMessage } from "./error-messages";
 
 const CONTROL_LABEL_KEYS = [

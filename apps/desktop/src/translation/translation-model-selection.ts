@@ -1,5 +1,5 @@
 import type { ApiModelDetails, ApiProfileView } from "../providers/types";
-import type { ModelSelection, TranslationTargetSettings } from "../settings/types";
+import type { ModelSelection, TranslationTargetSettings } from "../shared/protocol/models";
 import { PLAMO_LOCAL_MODEL_ID } from "./translation-languages.ts";
 
 const PREFERRED_MODELS: Record<string, readonly string[]> = {
