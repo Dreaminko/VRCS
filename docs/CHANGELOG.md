@@ -8,6 +8,41 @@
 
 # Changelog
 
+## [0.6.3] - 2026-12-23
+
+#### Features & Improvements
+
+- **Conversation export (TXT & JSON)**: Added support for exporting non-empty conversations from the sidebar conversation menu as plain text (`.txt`) or structured JSON (`.json`).
+- **Core & translation architecture cleanup**: Refactored core modules, desktop backend dependencies, and translation service structure to improve maintainability and enforce stricter module boundaries.
+
+#### Bug Fixes & Reliability
+
+- **Virtual list scroll & measurement stability**: Improved row height measurement and scroll synchronization across the Learning Inbox, Learning Materials, and live subtitle lists to prevent layout jitter and scroll oscillation.
+
+---
+
+#### 新功能与体验优化
+
+- **会话导出（TXT 与 JSON）**：支持从侧边栏会话操作菜单将非空会话导出为纯文本（`.txt`）或结构化 JSON（`.json`）文件。
+- **核心与翻译架构整理**：重构核心模块、桌面端后端依赖及翻译服务结构，进一步理顺模块边界并提升可维护性。
+
+#### 问题修复与稳定性
+
+- **虚拟列表滚动与测量稳定性**：优化学习收件箱、学习素材及实时字幕列表的行高测量与滚动同步机制，减少布局抖动与滚动异常。
+
+---
+
+#### 新機能と改善
+
+- **会話エクスポート（TXT / JSON）**: サイドバーの会話メニューから、履歴のある会話をプレーンテキスト（`.txt`）または構造化 JSON（`.json`）として保存できるようになりました。
+- **コアおよび翻訳サービスの構成整理**: コアモジュール、デスクトップバックエンドの依存関係、および翻訳サービスの構造を整理し、モジュール境界の明確化と保守性を向上させました。
+
+#### 不具合修正と安定性
+
+- **仮想リストのスクロールと計測の安定化**: 学習受信トレイ・学習素材・ライブ字幕リストの行高計測とスクロール同期を改善し、レイアウトの揺れやスクロールの振動を抑えました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.6.2...0.6.3](https://github.com/Dreaminko/VRCS/compare/0.6.2...0.6.3)
+
 ## [0.6.2] - 2026-12-22
 
 #### Features & Improvements
