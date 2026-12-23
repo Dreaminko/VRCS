@@ -44,7 +44,7 @@ impl UiRuntime {
         tick: &UiTick,
     ) -> TickContext {
         if tick.business {
-            let hub = crate::vr_overlay::runtime::lock_unpoisoned(controls);
+            let hub = crate::vr_overlay::sync::lock_unpoisoned(controls);
             let version = hub.ui_version();
             if self.snapshot.snapshot_version != Some(version) {
                 self.snapshot.snapshot = Arc::new((
@@ -59,7 +59,7 @@ impl UiRuntime {
         let snapshot = self.snapshot.snapshot.clone();
         let (view, _, _, owner_active) = snapshot.as_ref();
         let owner_active = *owner_active
-            && crate::vr_overlay::runtime::lock_unpoisoned(controls).owns_epoch(view.owner_epoch);
+            && crate::vr_overlay::sync::lock_unpoisoned(controls).owns_epoch(view.owner_epoch);
         let tracking = backend.ocr_tracking().ok();
         let origin = tracking.as_ref().map(|t| t.2);
         if backend.tracking_reset()
@@ -75,7 +75,7 @@ impl UiRuntime {
             self.suspend_input();
         }
         {
-            let mut placement = crate::vr_overlay::runtime::lock_unpoisoned(&self.layout.placement);
+            let mut placement = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.placement);
             if let Some((head, _, _)) = tracking {
                 placement.update_head(head);
             }
@@ -94,7 +94,7 @@ impl UiRuntime {
             edit_grabbing_device,
             edit_grabbing_target,
         ) = {
-            let mut edit = crate::vr_overlay::runtime::lock_unpoisoned(&self.layout.layout_edit);
+            let mut edit = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.layout_edit);
             if edit.is_active() {
                 edit.ensure_toolbar_pose(head);
             }
@@ -170,7 +170,7 @@ impl UiRuntime {
         let (dialogue_device, dialogue_angle) =
             backend.wrist_device_and_angle(active_wrist_cfg, ctx.head);
         let dialogue_angle = dialogue_angle.filter(|angle| angle.is_finite());
-        let placement = crate::vr_overlay::runtime::lock_unpoisoned(&self.layout.placement);
+        let placement = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.placement);
         self.dialogue.available = if ctx.edit_active {
             dialogue_device.is_some()
         } else {

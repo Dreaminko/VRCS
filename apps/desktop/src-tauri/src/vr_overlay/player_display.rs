@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::control_protocol::ControlSource;
+use super::control_types::ControlSource;
 
 #[cfg(any(windows, linux_vr))]
 pub const REQUEST_EVENT: &str = "vr-overlay-player-display-request";
@@ -287,10 +287,7 @@ mod tests {
         assert_eq!(request.owner_epoch, 3);
         assert_eq!(request.request_id, 8);
         assert_eq!(request.base_revision, 5);
-        assert_eq!(
-            request.source,
-            super::super::control_protocol::ControlSource::WristMenu
-        );
+        assert_eq!(request.source, ControlSource::WristMenu);
         assert_eq!(serde_json::to_value(request).unwrap(), wire);
     }
 }

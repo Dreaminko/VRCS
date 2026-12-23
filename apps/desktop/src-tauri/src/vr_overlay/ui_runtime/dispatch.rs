@@ -42,7 +42,7 @@ impl UiRuntime {
         let mut commit_req = None;
         {
             let layout_edit = self.layout.layout_edit.clone();
-            let mut edit = crate::vr_overlay::runtime::lock_unpoisoned(&layout_edit);
+            let mut edit = crate::vr_overlay::sync::lock_unpoisoned(&layout_edit);
             if let Some(grab_dev) = ctx.edit_grabbing_device {
                 if let Some(ctrl) = backend.controller_pose(DeviceId(grab_dev)) {
                     let input = inputs.iter().find(|i| i.device.0 == grab_dev);
@@ -86,7 +86,7 @@ impl UiRuntime {
         if let Some(req) = commit_req {
             let req_id = req.id;
             if let Err(error) = app.emit_to("main", EDIT_TOOLBAR_COMMIT_EVENT, req) {
-                crate::vr_overlay::runtime::lock_unpoisoned(&self.layout.layout_edit)
+                crate::vr_overlay::sync::lock_unpoisoned(&self.layout.layout_edit)
                     .resolve_commit(req_id, Some(error.to_string()));
             }
         }
@@ -255,7 +255,7 @@ impl UiRuntime {
         let mut save = None;
         let mut action = None;
         {
-            let mut placement = crate::vr_overlay::runtime::lock_unpoisoned(&self.layout.placement);
+            let mut placement = crate::vr_overlay::sync::lock_unpoisoned(&self.layout.placement);
             if let Some(device) = placement.dragging() {
                 if let Some(controller) = backend.controller_pose(DeviceId(device)) {
                     let input = inputs.iter().find(|i| i.device.0 == device);
@@ -382,7 +382,7 @@ impl UiRuntime {
         };
         match action {
             wrist_menu::Command::Control(action) => {
-                crate::vr_overlay::runtime::dispatch_control(
+                crate::vr_overlay::control_dispatch::dispatch_control(
                     app,
                     controls,
                     ControlSource::WristMenu,
@@ -391,7 +391,7 @@ impl UiRuntime {
                 false
             }
             wrist_menu::Command::Display(action) => {
-                crate::vr_overlay::runtime::dispatch_player_display(
+                crate::vr_overlay::control_dispatch::dispatch_player_display(
                     app,
                     controls,
                     ControlSource::WristMenu,
@@ -408,7 +408,7 @@ impl UiRuntime {
             }
             wrist_menu::Command::LayoutEdit => {
                 self.menu.ui.page = wrist_menu::Page::Home;
-                crate::vr_overlay::runtime::lock_unpoisoned(&self.layout.layout_edit).enter(
+                crate::vr_overlay::sync::lock_unpoisoned(&self.layout.layout_edit).enter(
                     config,
                     ctx.dashboard,
                     ctx.head,

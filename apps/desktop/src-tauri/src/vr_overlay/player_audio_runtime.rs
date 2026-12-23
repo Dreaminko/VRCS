@@ -1,14 +1,53 @@
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use tauri::{AppHandle, Manager};
 
-use super::{Action, Prompt, activate};
-use crate::vr_overlay::backend::{Backend, CursorTarget, OverlayKind};
-use crate::vr_overlay::control_protocol::ControlHub;
-use crate::vr_overlay::interaction::{Hit, Key, Kind, Router, Sample, Surface};
-use crate::vr_overlay::pose::SpaceId;
-use crate::vr_overlay::surface::{SurfaceHub, SurfaceRenderer};
-use crate::vr_overlay::surface_protocol::{SurfaceId, SurfaceView};
+use tauri::{AppHandle, Emitter, Manager};
+
+use super::backend::{Backend, CursorTarget, OverlayKind};
+use super::control_protocol::ControlHub;
+use super::interaction::{Hit, Key, Kind, Router, Sample, Surface};
+use super::player_audio_ui::{Action, Prompt};
+use super::pose::SpaceId;
+use super::surface::{SurfaceHub, SurfaceRenderer};
+use super::surface_protocol::{SurfaceId, SurfaceView};
+
+pub fn activate(
+    app: &AppHandle,
+    controls: &Mutex<ControlHub>,
+    surface: SurfaceId,
+    request_id: u32,
+    action: Action,
+) {
+    let decision = {
+        let Ok(hub) = controls.lock() else { return };
+        if !hub.active()
+            || hub.player_audio().notice.as_ref().map(|p| p.request_id) != Some(request_id)
+        {
+            return;
+        }
+        match action {
+            Action::Previous | Action::Next => {
+                let delta = if action == Action::Previous {
+                    -0.85
+                } else {
+                    0.85
+                };
+                if let Err(error) = app.state::<SurfaceHub>().scroll(app, surface, delta) {
+                    tracing::debug!(%error, "VR consent scroll unavailable");
+                }
+                return;
+            }
+            Action::Cancel | Action::Confirm => {
+                hub.player_audio_decision(request_id, action == Action::Confirm)
+            }
+        }
+    };
+    if let Some(decision) = decision
+        && let Err(error) = app.emit_to("main", "vr-overlay-player-audio-decision", decision)
+    {
+        tracing::warn!(%error, "VR consent decision unavailable");
+    }
+}
 
 pub struct Runtime {
     renderer: SurfaceRenderer,

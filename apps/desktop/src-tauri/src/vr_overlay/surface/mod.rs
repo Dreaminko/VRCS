@@ -9,70 +9,8 @@ use tauri::{AppHandle, Manager};
 
 use super::backend::{Backend, OverlayKind};
 use super::gpu_ui::{GpuUiEngine, SurfaceRuntimeState};
+use super::surface_frame as frame;
 use super::surface_protocol::{SurfaceId, SurfaceKey, SurfaceLayout, SurfaceState, SurfaceView};
-
-#[cfg(windows)]
-pub(crate) mod frame {
-    use crate::vr_overlay::gpu_ui::painter_d3d11::D3d11SurfaceTarget;
-
-    pub struct Capture {
-        pub(super) target: D3d11SurfaceTarget,
-    }
-
-    pub(crate) struct Captured {
-        pub shared_handle: usize,
-    }
-
-    impl Capture {
-        pub(crate) fn new(width: u32, height: u32) -> Self {
-            Self {
-                target: D3d11SurfaceTarget::new(width, height),
-            }
-        }
-
-        pub(crate) fn submitted(&mut self, frame: &Captured) -> Result<(), String> {
-            self.target.submitted_handle(frame.shared_handle)
-        }
-    }
-}
-
-#[cfg(linux_vr)]
-pub(crate) mod frame {
-    #[cfg(target_arch = "x86_64")]
-    use std::cell::RefCell;
-
-    #[cfg(target_arch = "x86_64")]
-    use crate::vr_overlay::gpu_ui::draw::DrawList;
-    use crate::vr_overlay::renderer::Texture;
-
-    pub struct Capture;
-
-    pub(crate) enum Captured {
-        Cpu(Texture),
-        #[cfg(target_arch = "x86_64")]
-        Gpu(RefCell<Option<DrawList>>),
-    }
-
-    impl Captured {
-        pub(crate) fn cpu_texture(&self) -> Result<&Texture, String> {
-            match self {
-                Self::Cpu(texture) => Ok(texture),
-                #[cfg(target_arch = "x86_64")]
-                Self::Gpu(_) => Err("Expected CPU texture for OpenVR overlay upload".into()),
-            }
-        }
-    }
-
-    impl Capture {
-        pub(super) fn new(_width: u32, _height: u32) -> Self {
-            Self
-        }
-
-        pub(crate) fn submitted(&mut self, _frame: &Captured) -> Result<(), String> {
-            Ok(())
-        }
-    }
-}
 
 #[cfg(windows)]
 thread_local! {
@@ -91,7 +29,7 @@ pub(super) fn release_gpu(app: &AppHandle) {
     D3D11_PAINTER.with(|cell| {
         *cell.borrow_mut() = None;
     });
-    crate::vr_overlay::runtime::lock_unpoisoned(&app.state::<SurfaceHub>().0).engine = None;
+    crate::vr_overlay::sync::lock_unpoisoned(&app.state::<SurfaceHub>().0).engine = None;
 }
 
 #[cfg(all(linux_vr, target_arch = "x86_64"))]
@@ -99,12 +37,12 @@ pub(super) fn release_gpu(app: &AppHandle) {
     VULKAN_PAINTER.with(|cell| {
         *cell.borrow_mut() = None;
     });
-    crate::vr_overlay::runtime::lock_unpoisoned(&app.state::<SurfaceHub>().0).engine = None;
+    crate::vr_overlay::sync::lock_unpoisoned(&app.state::<SurfaceHub>().0).engine = None;
 }
 
 #[cfg(not(any(windows, all(linux_vr, target_arch = "x86_64"))))]
 pub(super) fn release_gpu(app: &AppHandle) {
-    crate::vr_overlay::runtime::lock_unpoisoned(&app.state::<SurfaceHub>().0).engine = None;
+    crate::vr_overlay::sync::lock_unpoisoned(&app.state::<SurfaceHub>().0).engine = None;
 }
 
 struct Entry {
@@ -287,7 +225,7 @@ pub struct SurfaceHub(Mutex<HubInner>);
 impl SurfaceHub {
     pub(super) fn needs_fast_tick(&self) -> bool {
         let now = Instant::now();
-        let inner = crate::vr_overlay::runtime::lock_unpoisoned(&self.0);
+        let inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
         inner
             .entries
             .iter()
@@ -295,11 +233,11 @@ impl SurfaceHub {
     }
 
     pub fn generation(&self, surface: SurfaceId) -> u32 {
-        crate::vr_overlay::runtime::lock_unpoisoned(&self.0).entries[surface.index()].generation
+        crate::vr_overlay::sync::lock_unpoisoned(&self.0).entries[surface.index()].generation
     }
 
     pub fn layout(&self, surface: SurfaceId) -> Option<Arc<SurfaceLayout>> {
-        let inner = crate::vr_overlay::runtime::lock_unpoisoned(&self.0);
+        let inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
         let entry = &inner.entries[surface.index()];
         entry.active.then(|| entry.layout.clone()).flatten()
     }
@@ -314,7 +252,7 @@ impl SurfaceHub {
         surface: SurfaceId,
         point: Option<[f32; 2]>,
     ) -> Result<(), String> {
-        let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&self.0);
+        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
         let entry = &mut inner.entries[surface.index()];
         let point = point.filter(|p| {
             entry.layout.is_some() && p.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v))
@@ -333,7 +271,7 @@ impl SurfaceHub {
         if !delta.is_finite() || delta == 0.0 {
             return Ok(());
         }
-        let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&self.0);
+        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
         let entry = &mut inner.entries[surface.index()];
         if GpuUiEngine::apply_scroll(
             surface,
@@ -351,7 +289,7 @@ impl SurfaceHub {
         if trimmed.is_empty() {
             return;
         }
-        let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&self.0);
+        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
         if inner.locale == trimmed {
             return;
         }
@@ -368,7 +306,7 @@ impl SurfaceHub {
     }
 
     pub(crate) fn set_custom_font(&self, custom_font: Option<String>) {
-        let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&self.0);
+        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
         if inner.custom_font == custom_font {
             return;
         }
@@ -393,14 +331,14 @@ impl SurfaceHub {
         hovered: Option<u8>,
         pressed: Option<u8>,
     ) -> Result<Option<SurfaceKey>, String> {
-        let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&self.0);
+        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
         let entry = &mut inner.entries[surface.index()];
         let key = entry.set_state(view, hovered, pressed);
         Ok(Some(key))
     }
 
     fn set_active(&self, surface: SurfaceId, active: bool) {
-        let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&self.0);
+        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&self.0);
         let entry = &mut inner.entries[surface.index()];
         if entry.active != active {
             entry.active = active;
@@ -539,7 +477,7 @@ impl SurfaceRenderer {
     ) -> Result<bool, String> {
         let hub = app.state::<SurfaceHub>();
         {
-            let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&hub.0);
+            let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&hub.0);
             let entry = &mut inner.entries[self.surface.index()];
             if !entry.active {
                 return Ok(false);
@@ -572,7 +510,7 @@ impl SurfaceRenderer {
         let now = Instant::now();
         let hub = app.state::<SurfaceHub>();
         let needs_render = {
-            let inner = crate::vr_overlay::runtime::lock_unpoisoned(&hub.0);
+            let inner = crate::vr_overlay::sync::lock_unpoisoned(&hub.0);
             let entry = &inner.entries[self.surface.index()];
             entry.active
                 && entry.state.is_some()
@@ -593,7 +531,7 @@ impl SurfaceRenderer {
 
         #[cfg(windows)]
         let (key, draw) = {
-            let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&hub.0);
+            let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&hub.0);
             let inner = &mut *inner;
             let locale = &inner.locale;
             let custom_font = inner.custom_font.as_deref();
@@ -649,7 +587,7 @@ impl SurfaceRenderer {
 
         #[cfg(all(linux_vr, target_arch = "x86_64"))]
         let (key, draw) = {
-            let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&hub.0);
+            let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&hub.0);
             let inner = &mut *inner;
             let locale = &inner.locale;
             let custom_font = inner.custom_font.as_deref();
@@ -724,7 +662,7 @@ impl SurfaceRenderer {
 
     pub fn current_frame(&self, app: &AppHandle) -> bool {
         let hub = app.state::<SurfaceHub>();
-        let inner = crate::vr_overlay::runtime::lock_unpoisoned(&hub.0);
+        let inner = crate::vr_overlay::sync::lock_unpoisoned(&hub.0);
         let entry = &inner.entries[self.surface.index()];
         entry.active
             && self.visible_frame
@@ -783,7 +721,7 @@ pub(crate) fn render_ocr_result_direct(
 ) -> Result<(SurfaceLayout, frame::Captured), String> {
     let (layout, draw) = {
         let hub = app.state::<SurfaceHub>();
-        let mut inner = crate::vr_overlay::runtime::lock_unpoisoned(&hub.0);
+        let mut inner = crate::vr_overlay::sync::lock_unpoisoned(&hub.0);
         let engine = inner.engine_mut();
         let (layout, draw) = crate::vr_overlay::gpu_ui::views::passive::render_ocr_result(
             &mut engine.text,

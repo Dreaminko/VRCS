@@ -3123,14 +3123,14 @@ pub fn vr_preview_update(
     drop(p);
     for effect in dispatch {
         match effect {
-            Effect::PlayerDisplay(action) => super::runtime::dispatch_player_display(
+            Effect::PlayerDisplay(action) => super::control_dispatch::dispatch_player_display(
                 window.app_handle(),
                 &manager.controls,
                 ControlSource::DevPreview,
                 expected_players,
                 action,
             ),
-            Effect::Control(action) => super::runtime::dispatch_control(
+            Effect::Control(action) => super::control_dispatch::dispatch_control(
                 window.app_handle(),
                 &manager.controls,
                 ControlSource::DevPreview,

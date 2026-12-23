@@ -174,7 +174,7 @@ impl VrBackend {
     pub fn upload_ocr_result_plane(
         &mut self,
         slot_idx: usize,
-        frame: &crate::vr_overlay::surface::frame::Captured,
+        frame: &crate::vr_overlay::surface_frame::Captured,
         capture: Rc<RefCell<SurfaceCapture>>,
     ) -> Result<(), String> {
         let entry = self

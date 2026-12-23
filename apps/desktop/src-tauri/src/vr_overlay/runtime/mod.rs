@@ -21,11 +21,10 @@ use vrcs_core::{PresentationEvent, VrOcrConfig, VrOverlayConfig};
 
 use super::backend::BackendKind;
 use super::control_protocol::ControlHub;
-#[cfg(any(windows, linux_vr))]
-use super::control_protocol::{ControlAction, ControlSource};
 use super::dashboard::DashboardViewModel;
 use super::ocr_status::OcrStatus;
 use super::placement::{Mode, Placement};
+use super::sync::lock_unpoisoned;
 
 pub const STATUS_EVENT: &str = "vr-overlay-status-changed";
 pub(super) const UPDATE_INTERVAL: Duration = Duration::from_millis(50);
@@ -46,43 +45,6 @@ impl BusinessClock {
         }
         self.0 = now + UPDATE_INTERVAL;
         true
-    }
-}
-
-pub(super) fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-#[cfg(any(windows, linux_vr))]
-pub(super) fn dispatch_control(
-    app: &AppHandle,
-    controls: &Mutex<ControlHub>,
-    source: ControlSource,
-    action: ControlAction,
-) {
-    let request = lock_unpoisoned(controls).begin(source, action);
-    if let Some(request) = request
-        && let Err(error) = app.emit_to("main", super::control_protocol::REQUEST_EVENT, &request)
-    {
-        lock_unpoisoned(controls).finish(&request, Some(error.to_string()));
-    }
-}
-
-#[cfg(any(windows, linux_vr))]
-pub(super) fn dispatch_player_display(
-    app: &AppHandle,
-    controls: &Mutex<ControlHub>,
-    source: ControlSource,
-    expected: (u32, u32),
-    action: super::player_display::Action,
-) {
-    let request = lock_unpoisoned(controls).begin_player_display(source, expected, action);
-    if let Some(request) = request
-        && let Err(error) = app.emit_to("main", super::player_display::REQUEST_EVENT, &request)
-    {
-        lock_unpoisoned(controls).finish_player_display(&request, Some(error.to_string()));
     }
 }
 

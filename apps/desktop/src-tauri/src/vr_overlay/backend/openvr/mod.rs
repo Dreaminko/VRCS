@@ -18,7 +18,7 @@ use crate::vr_overlay::{cursor, ocr_input};
 use capture::CaptureResources;
 use dashboard::DashboardOverlay;
 
-pub(super) type SurfaceCapture = crate::vr_overlay::surface::frame::Capture;
+pub(super) type SurfaceCapture = crate::vr_overlay::surface_frame::Capture;
 type TipPoseMap = HashMap<(u32, u64), Option<[[f32; 4]; 3]>>;
 
 #[allow(clippy::unnecessary_cast)]

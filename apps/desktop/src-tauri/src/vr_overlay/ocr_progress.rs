@@ -1,57 +1,11 @@
 #[cfg(any(windows, test))]
 use super::ocr_status::OcrState;
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+#[allow(unused_imports)]
+pub use super::ocr_status::{ProgressLabels, ProgressTask, ProgressView, Stage};
 #[cfg(any(windows, test))]
 use std::time::{Duration, Instant};
 #[cfg(any(windows, test))]
 use vrcs_core::ocr::{Phase, PipelineProgress};
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct ProgressLabels(BTreeMap<String, String>);
-
-#[cfg(any(windows, test))]
-impl ProgressLabels {
-    fn text<'a>(&'a self, key: &str, fallback: &'a str) -> &'a str {
-        self.0
-            .get(key)
-            .filter(|text| !text.is_empty())
-            .map(String::as_str)
-            .unwrap_or(fallback)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Stage {
-    Pending,
-    Active,
-    Complete,
-    Skipped,
-    Failed,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgressTask {
-    #[default]
-    Ocr,
-    Key,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProgressView {
-    #[serde(default)]
-    pub task: ProgressTask,
-    pub scan_id: u64,
-    pub status: String,
-    pub detail: String,
-    pub elapsed_seconds: u64,
-    pub stages: [Stage; 4],
-    pub stage_labels: [String; 4],
-    pub translation_fraction: Option<(usize, usize)>,
-}
 
 #[cfg(any(windows, test))]
 pub(super) struct Feedback {

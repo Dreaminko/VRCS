@@ -12,11 +12,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[cfg(any(windows, linux_vr))]
+use super::lock_unpoisoned;
+#[cfg(any(windows, linux_vr))]
 use super::state::DashboardRepeat;
 #[cfg(any(windows, linux_vr))]
-use super::{dispatch_control, lock_unpoisoned};
-#[cfg(any(windows, linux_vr))]
 use crate::vr_overlay::backend::{BackendKind, OverlayKind};
+#[cfg(any(windows, linux_vr))]
+use crate::vr_overlay::control_dispatch::dispatch_control;
 #[cfg(any(windows, linux_vr))]
 use crate::vr_overlay::control_protocol::{ControlAction, ControlSource};
 #[cfg(any(windows, linux_vr))]
@@ -256,7 +258,7 @@ fn process_dashboard_pointer_events(
                         && state.dashboard.state.ui.picker.is_none()
                         && state.dashboard.state.ui.display_editor.is_none();
                     if let DashboardCommand::PlayerAudio { request_id, action } = command {
-                        crate::vr_overlay::player_audio_ui::activate(
+                        crate::vr_overlay::player_audio_runtime::activate(
                             app,
                             &state.controls,
                             SurfaceId::Dashboard,

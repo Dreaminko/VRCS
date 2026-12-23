@@ -499,7 +499,7 @@ impl VrBackend {
     pub fn upload_surface(
         &mut self,
         kind: OverlayKind,
-        frame: &crate::vr_overlay::surface::frame::Captured,
+        frame: &crate::vr_overlay::surface_frame::Captured,
         capture: Rc<RefCell<SurfaceCapture>>,
     ) -> Result<(), String> {
         if self.surface_captures[kind as usize]
@@ -527,7 +527,7 @@ impl VrBackend {
     pub fn upload_surface(
         &mut self,
         kind: OverlayKind,
-        frame: &crate::vr_overlay::surface::frame::Captured,
+        frame: &crate::vr_overlay::surface_frame::Captured,
         capture: Rc<RefCell<SurfaceCapture>>,
     ) -> Result<(), String> {
         if self.surface_captures[kind as usize]
