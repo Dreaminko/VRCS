@@ -3,9 +3,16 @@ use std::path::{Path, PathBuf};
 
 use crate::config::{
     ApiProfile, AppConfig, LanServerConfig, LanServerExportsConfig, SCHEMA_VERSION,
+    default_service_settings,
 };
 use crate::llm::local_models::{LocalLlamaOptions, LocalTranslationProtocolSetting};
-use crate::providers::ALL_ENDPOINTS;
+use crate::providers::endpoints::alibaba::{
+    FUN_ASR_MODELS, QWEN_MODELS, is_legacy_qwen_live_translate_model,
+};
+use crate::providers::{
+    ALL_ENDPOINTS, SERVICE_FUN_ASR_REALTIME, SERVICE_QWEN_LIVE_TRANSLATE, SERVICE_QWEN_REALTIME,
+    SERVICE_TOKEN_PLAN_REALTIME,
+};
 
 fn configuration_doc_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -290,5 +297,101 @@ fn configuration_doc_covers_api_profile_tls_cert_sha256() {
     assert!(
         doc.contains(&format!("`{key}`")),
         "docs/CONFIGURATION.md is missing ApiProfile field documentation for `{key}`"
+    );
+}
+
+#[test]
+fn configuration_doc_covers_all_provider_connection_field_options() {
+    let doc = read_configuration_doc();
+    let mut missing = Vec::new();
+
+    for spec in ALL_ENDPOINTS {
+        for field in spec.connection_fields {
+            if field.options.is_empty() {
+                continue;
+            }
+            for option in field.options {
+                let token = format!("`{}`", option.value);
+                if !doc.contains(&token) {
+                    missing.push(format!(
+                        "{} (provider: {}, field: {})",
+                        option.value, spec.id, field.id
+                    ));
+                }
+            }
+            if let Some(default_value) = field.default {
+                let token = format!("`{default_value}`");
+                if !doc.contains(&token) {
+                    missing.push(format!(
+                        "default {default_value} (provider: {}, field: {})",
+                        spec.id, field.id
+                    ));
+                }
+            }
+        }
+    }
+
+    assert!(
+        missing.is_empty(),
+        "docs/CONFIGURATION.md is missing provider connection field option documentation for: {}",
+        missing.join(", ")
+    );
+}
+
+#[test]
+fn configuration_doc_covers_alibaba_and_qwen_asr_model_rules() {
+    let doc = read_configuration_doc();
+    let defaults = default_service_settings();
+    let mut missing = Vec::new();
+
+    let alibaba_services = [
+        SERVICE_QWEN_REALTIME,
+        SERVICE_QWEN_LIVE_TRANSLATE,
+        SERVICE_FUN_ASR_REALTIME,
+        SERVICE_TOKEN_PLAN_REALTIME,
+    ];
+
+    for service_id in alibaba_services {
+        if !doc.contains(&format!("`{service_id}`")) {
+            missing.push(format!("service `{service_id}`"));
+        }
+        let default_model = defaults
+            .get(service_id)
+            .map(|settings| settings.model.as_str())
+            .unwrap_or_else(|| {
+                panic!("default_service_settings() must define a default for `{service_id}`")
+            });
+        if !doc.contains(&format!("`{default_model}`")) {
+            missing.push(format!(
+                "default model `{default_model}` (service: {service_id})"
+            ));
+        }
+    }
+
+    for &model in QWEN_MODELS.iter().chain(FUN_ASR_MODELS.iter()) {
+        if !doc.contains(&format!("`{model}`")) {
+            missing.push(format!("supported model `{model}`"));
+        }
+    }
+
+    let legacy_live_translate_prefixes = ["qwen3.5-livetranslate", "qwen3-livetranslate"];
+    for prefix in legacy_live_translate_prefixes {
+        assert!(
+            is_legacy_qwen_live_translate_model(prefix),
+            "expected `{prefix}` to be recognized as a legacy qwen_live_translate model prefix"
+        );
+        if !doc.contains(&format!("`{prefix}")) {
+            missing.push(format!("legacy qwen_live_translate prefix `{prefix}`"));
+        }
+    }
+
+    if !doc.contains("vad.silence_seconds >= 0.2") {
+        missing.push("fun_asr_realtime minimum silence rule (`vad.silence_seconds >= 0.2`)".into());
+    }
+
+    assert!(
+        missing.is_empty(),
+        "docs/CONFIGURATION.md is missing Alibaba/Qwen ASR model documentation for: {}",
+        missing.join(", ")
     );
 }
