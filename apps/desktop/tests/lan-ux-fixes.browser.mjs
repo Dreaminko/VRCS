@@ -176,6 +176,7 @@ test("LAN settings card, API profile editor, and API management section handle v
 
           const state = {
             tokenDeletedCalls: 0,
+            profileCreateCalls: 0,
             discoverMode: 'error', // 'error' | 'empty' | 'servers'
             cancelPinShouldFail: true,
             clipboardShouldFail: false,
@@ -260,6 +261,10 @@ test("LAN settings card, API profile editor, and API management section handle v
                   node_name: 'Living Room GPU',
                 }), { status: 200 }));
               });
+            }
+            if (url.includes('/api/profile') && method === 'POST') {
+              state.profileCreateCalls += 1;
+              return new Response(JSON.stringify({ id: 'created-lan-profile' }), { status: 200 });
             }
             if (url.includes('/api/profile')) {
               return new Response(JSON.stringify({ profiles: [] }), { status: 200 });
@@ -550,21 +555,30 @@ test("LAN settings card, API profile editor, and API management section handle v
         `Expected Token deleted feedback, got: ${JSON.stringify(disabledDeleteCheck.feedback)}`,
       );
 
-      // 4. ApiManagementSettingsSection: Scan LAN failure shows inline error alert, empty scan shows empty status
+      // 4. ApiManagementSettingsSection: Scan LAN failure clears stale discovered servers
+      //    and shows inline error alert; empty scan shows empty status
       const apiSectionScanCheck = await evalAsync(`
         const section = document.querySelector('#scenario-api-section');
         const scanBtn = [...section.querySelectorAll('button')].find(b => b.textContent.includes('Scan LAN'));
+        window.__lanTestState.discoverMode = 'servers';
+        scanBtn.click();
+        await new Promise(r => setTimeout(r, 80));
+        const discoveredBeforeError = section.querySelectorAll('.api-lan-discovered-row').length;
+
         window.__lanTestState.discoverMode = 'error';
         scanBtn.click();
         await new Promise(r => setTimeout(r, 80));
+        const discoveredAfterError = section.querySelectorAll('.api-lan-discovered-row').length;
         const errorAlerts = [...section.querySelectorAll('[role=alert]')].map(el => el.textContent.trim());
 
         window.__lanTestState.discoverMode = 'empty';
         scanBtn.click();
         await new Promise(r => setTimeout(r, 80));
         const emptyNotices = [...section.querySelectorAll('[role=status]')].map(el => el.textContent.trim());
-        return { errorAlerts, emptyNotices };
+        return { discoveredBeforeError, discoveredAfterError, errorAlerts, emptyNotices };
       `);
+      assert.equal(apiSectionScanCheck.discoveredBeforeError, 2);
+      assert.equal(apiSectionScanCheck.discoveredAfterError, 0);
       assert.ok(
         apiSectionScanCheck.errorAlerts.some((t) => t.includes("Could not scan the local network")),
         `Expected scan error alert in ApiManagementSettingsSection, got: ${JSON.stringify(apiSectionScanCheck.errorAlerts)}`,
@@ -621,7 +635,70 @@ test("LAN settings card, API profile editor, and API management section handle v
       assert.equal(pinRaceCheck.finalDraft.api_key, "manual-token");
       assert.equal(pinRaceCheck.finalDraft.fields.tls_cert_sha256, "c".repeat(64));
 
-      // Screenshot 2: Disabled LAN card with compact token deleted notice + ApiManagementSettingsSection empty notice
+      // 6. ApiManagementSettingsSection: canceling inline PIN pairing or clicking Add Profile
+      //    while pairLanServerWithPin() is pending prevents profiles.create when stale promise resolves
+      const sectionPinRaceCheck = await evalAsync(`
+        window.__lanTestState.discoverMode = 'servers';
+        window.__lanTestState.profileCreateCalls = 0;
+        const section = document.querySelector('#scenario-api-section');
+        const scanBtn = [...section.querySelectorAll('button')].find(b => b.textContent.includes('Scan LAN'));
+        scanBtn.click();
+        await new Promise(r => setTimeout(r, 80));
+
+        const setVal = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        const startInlinePair = async () => {
+          const row = section.querySelector('.api-lan-discovered-row');
+          const rowPairBtn = [...row.querySelectorAll('.api-profile-actions button')].find(b => b.textContent.includes('Pair'));
+          rowPairBtn.click();
+          await new Promise(r => setTimeout(r, 60));
+          const pinInput = row.querySelector('.api-lan-pin-input');
+          setVal.call(pinInput, '654321');
+          pinInput.dispatchEvent(new Event('input', { bubbles: true }));
+          await new Promise(r => setTimeout(r, 40));
+          const submitBtn = [...row.querySelectorAll('.api-lan-pin-panel button')].find(b => b.textContent.trim() === 'Pair');
+          submitBtn.click();
+          await new Promise(r => setTimeout(r, 40));
+          return row;
+        };
+
+        // Case A: Cancel while pairLanServerWithPin is pending
+        const rowA = await startInlinePair();
+        const cancelBtn = [...rowA.querySelectorAll('.api-profile-actions button')].find(b => b.textContent.trim() === 'Cancel');
+        if (!cancelBtn || cancelBtn.disabled) throw new Error('Expected enabled Cancel button while PIN pairing is pending');
+        cancelBtn.click();
+        await new Promise(r => setTimeout(r, 40));
+        window.__lanTestState.pendingPairResolve();
+        await new Promise(r => setTimeout(r, 80));
+        const createCallsAfterCancel = window.__lanTestState.profileCreateCalls;
+        const pairingOpenAfterCancel = Boolean(section.querySelector('.api-lan-discovered-row.is-pairing'));
+
+        // Case B: Open Add Profile while pairLanServerWithPin is pending
+        await startInlinePair();
+        const addProfileBtn = section.querySelector('.api-add-button');
+        addProfileBtn.click();
+        await new Promise(r => setTimeout(r, 60));
+        window.__lanTestState.pendingPairResolve();
+        await new Promise(r => setTimeout(r, 80));
+        const createCallsAfterAddProfile = window.__lanTestState.profileCreateCalls;
+        const pairingOpenAfterAddProfile = Boolean(section.querySelector('.api-lan-discovered-row.is-pairing'));
+        const dialogOpen = Boolean(document.querySelector('dialog[open], [role="dialog"]'));
+
+        return {
+          createCallsAfterCancel,
+          pairingOpenAfterCancel,
+          createCallsAfterAddProfile,
+          pairingOpenAfterAddProfile,
+          dialogOpen,
+        };
+      `);
+
+      assert.equal(sectionPinRaceCheck.createCallsAfterCancel, 0);
+      assert.equal(sectionPinRaceCheck.pairingOpenAfterCancel, false);
+      assert.equal(sectionPinRaceCheck.createCallsAfterAddProfile, 0);
+      assert.equal(sectionPinRaceCheck.pairingOpenAfterAddProfile, false);
+      assert.equal(sectionPinRaceCheck.dialogOpen, true);
+
+      // Screenshot 2: Disabled LAN card + ApiProfileEditor + ApiManagementSettingsSection with Add Profile dialog
       if (screenshotDir) {
         const { data } = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
         writeFileSync(join(screenshotDir, "lan-ux-disabled-and-section.png"), Buffer.from(data, "base64"));
