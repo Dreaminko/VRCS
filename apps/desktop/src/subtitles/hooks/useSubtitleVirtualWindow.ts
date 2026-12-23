@@ -11,6 +11,13 @@ export const DEFAULT_OVERSCAN_ITEMS = 6;
 const DEFAULT_ROW_SELECTOR = ":scope > .message-group:not(.streaming-message), :scope > .world-marker";
 const DEFAULT_FALLBACK_VIEWPORT_HEIGHT = 760;
 const HEIGHT_CHANGE_EPSILON = 0.5;
+const MAX_SYNC_LAYOUT_RESYNCS = 3;
+
+function measureRowHeight(element: HTMLElement): number {
+  return element.offsetHeight > 0
+    ? element.offsetHeight
+    : element.getBoundingClientRect().height;
+}
 
 export interface VirtualWindowRange {
   virtualized: boolean;
@@ -368,6 +375,7 @@ export function useSubtitleVirtualWindow({
   const scrollTopRef = useRef(0);
   const viewportHeightRef = useRef(0);
   const listOffsetTopRef = useRef(0);
+  const layoutSyncCountRef = useRef(0);
   const hasSyncedScrollRef = useRef(false);
   const needsBottomPinRef = useRef(false);
   const anchorBottomRef = useRef(anchorBottom);
@@ -537,6 +545,7 @@ export function useSubtitleVirtualWindow({
     listOffsetTopRef.current = listOffsetTop;
     viewportHeightRef.current = viewportHeight;
     scrollTopRef.current = scrollRegion.scrollTop;
+    layoutSyncCountRef.current = 0;
     bumpVersion();
   }, [bumpVersion, listRef, rowSelector, scrollContainerRef]);
 
@@ -580,9 +589,20 @@ export function useSubtitleVirtualWindow({
           || Math.abs(scrollRegion.scrollTop - effectiveScrollTop) > HEIGHT_CHANGE_EPSILON
         )
       ) {
-        syncScroll(scrollRegion.scrollTop);
+        if (layoutSyncCountRef.current < MAX_SYNC_LAYOUT_RESYNCS) {
+          layoutSyncCountRef.current += 1;
+          syncScroll(scrollRegion.scrollTop);
+        } else {
+          scrollTopRef.current = scrollRegion.scrollTop;
+        }
+      } else {
+        layoutSyncCountRef.current = 0;
       }
     }
+  });
+
+  useEffect(() => {
+    layoutSyncCountRef.current = 0;
   });
 
   // Track scrollTop and clientHeight of scrollContainerRef.
@@ -590,7 +610,10 @@ export function useSubtitleVirtualWindow({
     const scrollRegion = scrollContainerRef.current;
     if (!scrollRegion) return;
 
-    const onScroll = () => syncScroll();
+    const onScroll = () => {
+      layoutSyncCountRef.current = 0;
+      syncScroll();
+    };
     scrollRegion.addEventListener("scroll", onScroll, { passive: true });
 
     const resizeObserver = typeof ResizeObserver !== "undefined"
@@ -627,7 +650,7 @@ export function useSubtitleVirtualWindow({
     const recordHeight = (index: number, measuredHeight: number) => {
       if (!(measuredHeight > 0)) return false;
       const previous = measuredHeightsRef.current.get(index);
-      if (previous !== undefined && Math.abs(previous - measuredHeight) < HEIGHT_CHANGE_EPSILON) {
+      if (previous !== undefined && Math.abs(previous - measuredHeight) <= HEIGHT_CHANGE_EPSILON) {
         return false;
       }
       measuredHeightsRef.current.set(index, measuredHeight);
@@ -640,7 +663,7 @@ export function useSubtitleVirtualWindow({
         const index = elementToIndex.get(entry.target);
         if (index === undefined) continue;
         const height = entry.borderBoxSize?.[0]?.blockSize
-          ?? (entry.target as HTMLElement).getBoundingClientRect().height;
+          ?? measureRowHeight(entry.target as HTMLElement);
         if (recordHeight(index, height)) {
           updated = true;
         }
@@ -652,7 +675,7 @@ export function useSubtitleVirtualWindow({
       const element = rowElements[position];
       const index = mountedIndices[position];
       elementToIndex.set(element, index);
-      const rectHeight = element.getBoundingClientRect().height;
+      const rectHeight = measureRowHeight(element);
       if (recordHeight(index, rectHeight)) {
         changed = true;
       }

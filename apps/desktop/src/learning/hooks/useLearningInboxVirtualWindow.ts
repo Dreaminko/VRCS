@@ -17,7 +17,14 @@ export const INBOX_LIST_GAP = 0;
 const DEFAULT_FALLBACK_VIEWPORT_HEIGHT = 640;
 const HEIGHT_CHANGE_EPSILON = 0.5;
 const MAX_CACHED_ROW_HEIGHTS = 1000;
+const MAX_SYNC_LAYOUT_RESYNCS = 3;
 const ROW_SELECTOR = ":scope > .learning-item-row";
+
+function measureRowHeight(element: HTMLElement): number {
+  return element.offsetHeight > 0
+    ? element.offsetHeight
+    : element.getBoundingClientRect().height;
+}
 
 export interface UseLearningInboxVirtualWindowOptions {
   items: readonly LearningItemSummary[];
@@ -47,6 +54,7 @@ export function useLearningInboxVirtualWindow({
   const measuredHeightsRef = useRef<Map<number, number>>(new Map());
   const scrollTopRef = useRef(0);
   const viewportHeightRef = useRef(0);
+  const layoutSyncCountRef = useRef(0);
   const rangeRef = useRef<{ startIndex: number; endIndex: number }>({ startIndex: 0, endIndex: -1 });
   const [, setVersion] = useState(0);
 
@@ -172,6 +180,7 @@ export function useLearningInboxVirtualWindow({
 
     viewportHeightRef.current = viewportHeight;
     scrollTopRef.current = list.scrollTop;
+    layoutSyncCountRef.current = 0;
 
     const outsideMountedRange = index < rangeRef.current.startIndex || index > rangeRef.current.endIndex;
     if (scrollChanged || outsideMountedRange) {
@@ -195,15 +204,29 @@ export function useLearningInboxVirtualWindow({
       viewportHeightRef.current = list.clientHeight;
     }
     if (Math.abs(list.scrollTop - scrollTopRef.current) > HEIGHT_CHANGE_EPSILON) {
-      syncScroll(list.scrollTop);
+      if (layoutSyncCountRef.current < MAX_SYNC_LAYOUT_RESYNCS) {
+        layoutSyncCountRef.current += 1;
+        syncScroll(list.scrollTop);
+      } else {
+        scrollTopRef.current = list.scrollTop;
+      }
+    } else {
+      layoutSyncCountRef.current = 0;
     }
+  });
+
+  useEffect(() => {
+    layoutSyncCountRef.current = 0;
   });
 
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
 
-    const onScroll = () => syncScroll();
+    const onScroll = () => {
+      layoutSyncCountRef.current = 0;
+      syncScroll();
+    };
     list.addEventListener("scroll", onScroll, { passive: true });
 
     const resizeObserver = typeof ResizeObserver !== "undefined"
@@ -242,7 +265,7 @@ export function useLearningInboxVirtualWindow({
     const recordHeight = (itemId: number, measuredHeight: number) => {
       if (!(measuredHeight > 0)) return false;
       const previous = measuredHeightsRef.current.get(itemId);
-      if (previous !== undefined && Math.abs(previous - measuredHeight) < HEIGHT_CHANGE_EPSILON) {
+      if (previous !== undefined && Math.abs(previous - measuredHeight) <= HEIGHT_CHANGE_EPSILON) {
         return false;
       }
       measuredHeightsRef.current.set(itemId, measuredHeight);
@@ -255,7 +278,7 @@ export function useLearningInboxVirtualWindow({
         const itemId = elementToId.get(entry.target);
         if (itemId === undefined) continue;
         const height = entry.borderBoxSize?.[0]?.blockSize
-          ?? (entry.target as HTMLElement).getBoundingClientRect().height;
+          ?? measureRowHeight(entry.target as HTMLElement);
         if (recordHeight(itemId, height)) {
           updated = true;
         }
@@ -267,7 +290,7 @@ export function useLearningInboxVirtualWindow({
       const element = rowElements[position];
       const itemId = mountedItemIds[position];
       elementToId.set(element, itemId);
-      const rectHeight = element.getBoundingClientRect().height;
+      const rectHeight = measureRowHeight(element);
       if (recordHeight(itemId, rectHeight)) {
         changed = true;
       }

@@ -455,18 +455,27 @@ async function virtualWindowHarness() {
 
   let current!: ReturnType<typeof mod.useLearningInboxVirtualWindow>;
   function flush(options: Parameters<typeof mod.useLearningInboxVirtualWindow>[0]) {
-    for (let pass = 0; pass < 20; pass++) {
-      changed = false;
-      index = 0;
-      layoutSlot = 0;
-      passiveSlot = 0;
-      current = mod.useLearningInboxVirtualWindow(options);
-      while (pendingLayout.length) {
-        const slot = pendingLayout.shift()!;
-        layoutEffects[slot].cleanup?.();
-        const cleanup = layoutEffects[slot].callback();
-        layoutEffects[slot].cleanup = typeof cleanup === "function" ? cleanup : undefined;
+    for (let cycle = 0; cycle < 20; cycle++) {
+      let settled = false;
+      for (let syncPass = 0; syncPass < 20; syncPass++) {
+        changed = false;
+        index = 0;
+        layoutSlot = 0;
+        passiveSlot = 0;
+        current = mod.useLearningInboxVirtualWindow(options);
+        while (pendingLayout.length) {
+          const slot = pendingLayout.shift()!;
+          layoutEffects[slot].cleanup?.();
+          const cleanup = layoutEffects[slot].callback();
+          layoutEffects[slot].cleanup = typeof cleanup === "function" ? cleanup : undefined;
+        }
+        if (!changed) {
+          settled = true;
+          break;
+        }
       }
+      if (!settled) throw new Error("Virtual window layout effects did not settle");
+      changed = false;
       while (pendingPassive.length) {
         const slot = pendingPassive.shift()!;
         passiveEffects[slot].cleanup?.();
@@ -587,6 +596,84 @@ test("useLearningInboxVirtualWindow updates cached heights via ResizeObserver fo
     );
     const updated = harness.flush({ items, listRef });
     assert.equal(updated.totalHeight, measured.totalHeight - (76 - 52));
+  } finally {
+    harness.unmount();
+    globalThis.ResizeObserver = originalResizeObserver;
+  }
+});
+
+test("useLearningInboxVirtualWindow prefers offsetHeight over transformed bounding rects and bounds oscillating scrollTop resyncs", async () => {
+  const originalResizeObserver = globalThis.ResizeObserver;
+  class NoopResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  globalThis.ResizeObserver = NoopResizeObserver as unknown as typeof ResizeObserver;
+
+  const harness = await virtualWindowHarness();
+  try {
+    const items = Array.from({ length: 80 }, (_, i) => summary(i + 1));
+    const listeners = new Map<string, () => void>();
+    // Simulate a scale(0.992) ancestor transform where getBoundingClientRect().height is shrunken
+    // relative to the true CSS layout offsetHeight.
+    const rowElements = Array.from({ length: 24 }, () => ({
+      offsetHeight: 92,
+      getBoundingClientRect: () => ({ height: 91.26 }),
+    }));
+
+    let maxMeasuredCount = 0;
+    let oscillating = false;
+    let currentScrollTop = 0;
+    const listEl = {
+      get scrollTop() {
+        if (oscillating) {
+          // Flip back and forth across a row boundary on every layout read to mimic scroll anchoring oscillation.
+          currentScrollTop = currentScrollTop === 920 ? 930 : 920;
+        }
+        return currentScrollTop;
+      },
+      set scrollTop(value: number) {
+        currentScrollTop = value;
+      },
+      clientHeight: 500,
+      addEventListener(type: string, handler: () => void) {
+        listeners.set(type, handler);
+      },
+      removeEventListener(type: string) {
+        listeners.delete(type);
+      },
+      querySelectorAll() {
+        const mountedCount = harness.current
+          ? harness.current.segments.filter((segment) => segment.type === "item").length
+          : 15;
+        maxMeasuredCount = Math.max(maxMeasuredCount, mountedCount);
+        return rowElements.slice(0, mountedCount);
+      },
+    };
+    const listRef = { current: listEl as unknown as HTMLDivElement };
+
+    const initial = harness.flush({ items, listRef });
+    assert.ok(maxMeasuredCount > 0);
+    assert.equal(
+      initial.totalHeight,
+      maxMeasuredCount * 92 + (items.length - maxMeasuredCount) * harness.mod.ESTIMATED_INBOX_ROW_HEIGHT,
+      "initial measurement should use untransformed offsetHeight rather than scaled bounding rect",
+    );
+
+    // Trigger pathological synchronous scrollTop oscillation and verify layout effects settle cleanly.
+    oscillating = true;
+    currentScrollTop = 920;
+    assert.doesNotThrow(() => {
+      harness.flush({ items, listRef });
+    });
+
+    // After yielding, real scroll events should still resync normally.
+    oscillating = false;
+    currentScrollTop = 2400;
+    listeners.get("scroll")?.();
+    const afterScroll = harness.flush({ items, listRef });
+    assert.ok(afterScroll.startIndex > 15, `expected window to advance after real scroll, got startIndex=${afterScroll.startIndex}`);
   } finally {
     harness.unmount();
     globalThis.ResizeObserver = originalResizeObserver;

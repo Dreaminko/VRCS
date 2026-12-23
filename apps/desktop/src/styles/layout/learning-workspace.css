@@ -211,6 +211,7 @@
   align-content: start;
   padding-bottom: 88px;
   overflow-y: auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   scroll-padding-block: 8px 88px;
@@ -231,8 +232,6 @@
   background: transparent;
   cursor: pointer;
   text-align: left;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 76px;
   transition: background-color 120ms ease-out, transform 120ms ease-out;
 }
 .learning-item-row:hover { background: var(--surface-elevated); }
@@ -955,6 +954,7 @@
   flex-direction: column;
   padding-bottom: 88px;
   overflow-y: auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   scroll-padding-bottom: 88px;
@@ -1021,8 +1021,8 @@
 .learning-material-list article {
   grid-template-columns: 20px minmax(80px, max-content) minmax(0, 1fr) auto;
   gap: 12px;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 76px;
+  content-visibility: visible;
+  contain-intrinsic-size: none;
 }
 .learning-material-list article.selected { background: var(--primary-softer); }
 .learning-material-checkbox {
