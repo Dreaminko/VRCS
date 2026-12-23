@@ -7,6 +7,7 @@ mod models;
 mod prompts;
 mod service;
 mod streaming;
+mod translation_target;
 
 #[allow(unused_imports)]
 pub use cards::{
@@ -42,6 +43,8 @@ pub use streaming::{
     PartialLearningExample, PartialLearningGrammarPoint, PartialLearningSegment,
     extract_partial_analysis,
 };
+#[allow(unused_imports)]
+pub use translation_target::resolve_ready_learning_translation_target;
 
 #[cfg(test)]
 pub(super) mod test_support {
