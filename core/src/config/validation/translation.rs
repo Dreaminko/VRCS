@@ -94,17 +94,17 @@ pub(super) fn validate_translation_targets(
                 )
                 .into());
             }
-            if target.model != crate::translation::MODEL_ID {
+            if target.model != providers::PLAMO_MODEL_ID {
                 return Err(format!(
                     "The local PLaMo translation model must be {}",
-                    crate::translation::MODEL_ID
+                    providers::PLAMO_MODEL_ID
                 )
                 .into());
             }
             if target.thinking_enabled || target.reasoning_control.is_some() {
                 return Err("Local PLaMo translation does not support reasoning controls".into());
             }
-            if !crate::translation::plamo_supports_language(&target.target_language) {
+            if !providers::plamo_supports_language(&target.target_language) {
                 return Err(SettingsValidationError::with_params(
                     "settings.translation_language_unsupported",
                     serde_json::json!({ "language": target.target_language }),

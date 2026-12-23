@@ -95,7 +95,7 @@ pub fn canonical_glossary_language_tag(value: &str) -> Option<String> {
             return None;
         }
     }
-    let (base, variant) = crate::translation::canonical_translation_language(&trimmed);
+    let (base, variant) = crate::providers::canonical_translation_language(&trimmed);
     if base.is_empty() {
         return None;
     }

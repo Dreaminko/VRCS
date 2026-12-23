@@ -39,33 +39,7 @@ pub fn same_translation_language(source: &str, target: &str) -> bool {
     }
 }
 
-pub(crate) fn canonical_translation_language(language: &str) -> (String, Option<String>) {
-    let normalized = language.trim().replace('_', "-").to_ascii_lowercase();
-    let mut parts = normalized.split('-').filter(|part| !part.is_empty());
-    let Some(raw_base) = parts.next() else {
-        return (String::new(), None);
-    };
-    let base = match raw_base {
-        "cmn" => "zh",
-        "tl" => "fil",
-        "in" => "id",
-        "iw" => "he",
-        other => other,
-    };
-    let subtags: Vec<&str> = parts.collect();
-    let variant = if base == "zh" {
-        subtags.iter().find_map(|tag| match *tag {
-            "hans" | "cn" | "sg" => Some("hans".to_owned()),
-            "hant" | "tw" | "hk" | "mo" => Some("hant".to_owned()),
-            _ => None,
-        })
-    } else if subtags.is_empty() {
-        None
-    } else {
-        Some(subtags.join("-"))
-    };
-    (base.to_owned(), variant)
-}
+pub(crate) use crate::providers::canonical_translation_language;
 
 #[cfg(test)]
 mod tests {

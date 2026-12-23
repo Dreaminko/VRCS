@@ -1,5 +1,6 @@
-use super::shared::contains_control;
+use super::shared::{contains_control, validate_gpu_preference};
 use crate::config::{AppConfig, ModelSelection, TranslationBackend};
+use crate::providers::PLAMO_MODEL_ID;
 
 pub(super) fn validate_model_assignments(config: &AppConfig) -> Result<(), String> {
     for (name, backend, profile_id, model) in [
@@ -65,17 +66,16 @@ pub(super) fn validate_model_assignments(config: &AppConfig) -> Result<(), Strin
                     .into(),
             );
         }
-        if config.model_defaults.translation.model != crate::translation::MODEL_ID {
+        if config.model_defaults.translation.model != PLAMO_MODEL_ID {
             return Err(format!(
-                "model_defaults.translation.model must be {}",
-                crate::translation::MODEL_ID
+                "model_defaults.translation.model must be {PLAMO_MODEL_ID}"
             ));
         }
     }
     if let Some(control) = &config.learning_ai.reasoning_control {
         control.validate()?;
     }
-    crate::gpu::validate_gpu_preference(&config.local_inference.gpu_preference)?;
+    validate_gpu_preference(&config.local_inference.gpu_preference)?;
     if !matches!(
         config.local_translation.device.as_str(),
         "cpu" | "auto" | "gpu"
@@ -83,10 +83,10 @@ pub(super) fn validate_model_assignments(config: &AppConfig) -> Result<(), Strin
         return Err("Local translation device must be cpu, auto, or gpu".into());
     }
     if let Some(gpu_device) = &config.local_translation.gpu_device {
-        crate::gpu::validate_gpu_preference(gpu_device)?;
+        validate_gpu_preference(gpu_device)?;
     }
     if let Some(gpu_device) = &config.ocr.gpu_device {
-        crate::gpu::validate_gpu_preference(gpu_device)?;
+        validate_gpu_preference(gpu_device)?;
     }
     validate_translation_selection(
         "translation.model_selection",
@@ -105,11 +105,8 @@ fn validate_translation_selection(name: &str, selection: &ModelSelection) -> Res
             "{name} cannot select an API profile for local PLaMo translation"
         ));
     }
-    if selection.model != crate::translation::MODEL_ID {
-        return Err(format!(
-            "{name}.model must be {}",
-            crate::translation::MODEL_ID
-        ));
+    if selection.model != PLAMO_MODEL_ID {
+        return Err(format!("{name}.model must be {PLAMO_MODEL_ID}"));
     }
     Ok(())
 }

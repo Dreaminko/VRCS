@@ -79,6 +79,8 @@ fn is_test_file(rel: &str) -> bool {
         || rel.starts_with("tests/")
         || rel.ends_with("/tests.rs")
         || rel.contains("/tests/")
+        || rel.ends_with("_tests.rs")
+        || rel.contains("_tests/")
 }
 
 fn top_level_module(rel: &str) -> Option<&str> {
@@ -220,6 +222,7 @@ fn module_boundaries_and_scc_stay_within_architecture_limits() {
     let mut foundation_violations = Vec::new();
 
     const FOUNDATION_ALLOWED_DEPS: &[(&str, &[&str])] = &[
+        ("config", &["providers"]),
         ("models", &["config"]),
         ("db", &["config", "error", "models"]),
         ("providers", &[]),
@@ -318,8 +321,8 @@ fn module_boundaries_and_scc_stay_within_architecture_limits() {
         "credentials must not be part of the largest SCC: {largest:?}"
     );
     assert!(
-        largest.len() <= 23,
-        "Largest top-level module SCC ({}) exceeds 23 modules: {largest:?}",
+        largest.len() <= 12,
+        "Largest top-level module SCC ({}) exceeds 12 modules: {largest:?}",
         largest.len()
     );
 }

@@ -1,5 +1,56 @@
 use serde::{Deserialize, Serialize};
 
+pub(crate) const MAX_CUSTOM_FORMAT_LENGTH: usize = 200;
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatboxMessageFormat {
+    #[default]
+    OriginalNewlineTranslation,
+    TranslationNewlineOriginal,
+    SlashSeparated,
+    Custom,
+}
+
+impl ChatboxMessageFormat {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::OriginalNewlineTranslation => "original_newline_translation",
+            Self::TranslationNewlineOriginal => "translation_newline_original",
+            Self::SlashSeparated => "slash_separated",
+            Self::Custom => "custom",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatboxOverflowPolicy {
+    Block,
+    SmartTruncate,
+    #[default]
+    Split,
+}
+
+pub(crate) fn validate_custom_format(value: &str) -> Result<String, String> {
+    let length = value.chars().count();
+    let original_count = value.matches("{original}").count();
+    let translation_count = value.matches("{translation}").count();
+    if length == 0
+        || length > MAX_CUSTOM_FORMAT_LENGTH
+        || original_count != 1
+        || translation_count != 1
+    {
+        return Err("Custom format must contain {original} and {translation} exactly once".into());
+    }
+    let remainder = value.replace("{original}", "").replace("{translation}", "");
+    if remainder.contains('{') || remainder.contains('}') || remainder.chars().any(char::is_control)
+    {
+        return Err("Custom format contains unsupported placeholders or control characters".into());
+    }
+    Ok(value.into())
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AnkiConfig {
     #[serde(default = "default_enabled")]
@@ -55,11 +106,11 @@ pub struct OscConfig {
     #[serde(default = "super::language::default_translation_strategy")]
     pub translation_strategy: String,
     #[serde(default)]
-    pub message_format: crate::chatbox::ChatboxMessageFormat,
+    pub message_format: ChatboxMessageFormat,
     #[serde(default)]
     pub custom_format: Option<String>,
     #[serde(default = "default_osc_overflow_policy")]
-    pub overflow_policy: crate::chatbox::ChatboxOverflowPolicy,
+    pub overflow_policy: ChatboxOverflowPolicy,
     #[serde(default = "default_chunk_interval_seconds")]
     pub chunk_interval_seconds: u8,
     #[serde(default)]
@@ -151,8 +202,8 @@ impl Default for DictionaryConfig {
     }
 }
 
-fn default_osc_overflow_policy() -> crate::chatbox::ChatboxOverflowPolicy {
-    crate::chatbox::ChatboxOverflowPolicy::Split
+fn default_osc_overflow_policy() -> ChatboxOverflowPolicy {
+    ChatboxOverflowPolicy::Split
 }
 
 fn default_chunk_interval_seconds() -> u8 {
@@ -167,7 +218,7 @@ impl Default for OscConfig {
             mute_sync_enabled: default_enabled(),
             preserve_original_text: default_enabled(),
             translation_strategy: super::language::default_translation_strategy(),
-            message_format: crate::chatbox::ChatboxMessageFormat::default(),
+            message_format: ChatboxMessageFormat::default(),
             custom_format: None,
             overflow_policy: default_osc_overflow_policy(),
             chunk_interval_seconds: default_chunk_interval_seconds(),

@@ -7,7 +7,10 @@ use serde_json::Value;
 
 use super::{RoomTranslationContext, TranslationContextEntry, TranslationError};
 
-pub(crate) const MODEL_ID: &str = "plamo-3-translate-0.8b-q4_k_m";
+pub(crate) use crate::providers::{
+    PLAMO_MODEL_ID as MODEL_ID, PLAMO_SUPPORTED_LANGUAGE_CODES as SUPPORTED_LANGUAGE_CODES,
+    plamo_canonical_language as canonical_language, plamo_supports_language as supports_language,
+};
 pub(crate) const MODEL_FILENAME: &str = "plamo-3-translate-0.8b-Q4_K_M.gguf";
 pub(crate) const MODEL_REPOSITORY: &str = "pfnet/plamo-3-translate-0.8b-GGUF";
 pub(crate) const MODEL_REVISION: &str = "7de4409f84a9d70e3a5e87b81e84883d49f77b58";
@@ -18,17 +21,6 @@ pub(crate) const PROMPT_VERSION: &str = "pfml3-v1";
 const MAX_PROMPT_TOKENS: usize = 3_008;
 const MAX_OUTPUT_TOKENS: u32 = 1_024;
 const STOP_MARKERS: [&str; 2] = ["<|plamo:tag|>", "<|plamo:bos|>"];
-pub(crate) const SUPPORTED_LANGUAGE_CODES: [&str; 53] = [
-    "ja", "en", "zh-hans", "zh-hant", "ko", "ar", "az", "be", "bg", "bn", "ca", "ceb", "de", "es",
-    "et", "eu", "fa", "fr", "gu", "he", "hi", "hr", "hu", "hy", "id", "it", "jv", "ka", "kk", "km",
-    "lt", "lv", "ml", "mr", "ms", "my", "ne", "nl", "pa", "pl", "ru", "si", "sk", "sl", "sr", "sw",
-    "ta", "te", "th", "tl", "ur", "uz", "vi",
-];
-
-pub(crate) fn supports_language(language: &str) -> bool {
-    canonical_language(language)
-        .is_some_and(|language| SUPPORTED_LANGUAGE_CODES.contains(&language.as_str()))
-}
 
 #[cfg(test)]
 pub(crate) fn build_prompt(
@@ -609,19 +601,6 @@ fn process_line(
         }
     }
     Ok(())
-}
-
-fn canonical_language(language: &str) -> Option<String> {
-    let language = language.replace('_', "-").to_ascii_lowercase();
-    let language = match language.as_str() {
-        "zh-cn" | "zh-sg" => "zh-hans",
-        "zh-tw" | "zh-hk" | "zh-mo" => "zh-hant",
-        "zh" | "auto" | "und" | "" => return None,
-        language => language,
-    };
-    SUPPORTED_LANGUAGE_CODES
-        .contains(&language)
-        .then(|| language.to_owned())
 }
 
 fn validate_content(label: &str, value: &str) -> Result<(), TranslationError> {
