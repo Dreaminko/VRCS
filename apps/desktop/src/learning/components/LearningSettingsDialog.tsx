@@ -1,8 +1,8 @@
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
-import { SettingsDialog } from "../../settings/components/SettingsDialog";
-import { PreferenceToggle } from "../../settings/SettingsControls";
+import { ModalDialog } from "../../shared/ui/ModalDialog";
+import { PreferenceToggle } from "../../shared/ui/FormControls";
 import { DropdownField } from "../../shared/ui/DropdownField";
 import { useLearningAiConfiguration } from "../hooks/useLearningAiConfiguration";
 import { CardTemplateLayoutEditor } from "./CardTemplateLayoutEditor";
@@ -27,7 +27,7 @@ export function LearningSettingsDialog({
   const title = t(isTemplates ? "learning.card.templates.title" : "learning.settings.title");
 
   return (
-    <SettingsDialog
+    <ModalDialog
       open={open}
       label={title}
       saving={false}
@@ -101,6 +101,6 @@ export function LearningSettingsDialog({
           </button>
         </div>
       </div>
-    </SettingsDialog>
+    </ModalDialog>
   );
 }

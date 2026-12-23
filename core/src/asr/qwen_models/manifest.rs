@@ -41,13 +41,13 @@ const QWEN_17B_Q8_FILES: [AssetSpec; 2] = [
 
 pub(crate) const PACKAGES: [PackageSpec; 2] = [
     PackageSpec {
-        id: "qwen3-asr-0.6b-q8_0",
+        id: crate::providers::QWEN_ASR_PACKAGE_IDS[0],
         repository: "ggml-org/Qwen3-ASR-0.6B-GGUF",
         revision: "928ab958557df9aa2ef1c93e0e83c7ad0933fae2",
         files: &QWEN_06B_Q8_FILES,
     },
     PackageSpec {
-        id: "qwen3-asr-1.7b-q8_0",
+        id: crate::providers::QWEN_ASR_PACKAGE_IDS[1],
         repository: "ggml-org/Qwen3-ASR-1.7B-GGUF",
         revision: "36a678687ba7d07a74ca70ccb0e36902e005fb80",
         files: &QWEN_17B_Q8_FILES,

@@ -259,12 +259,7 @@ pub struct SpeakerIdentity {
     pub user_id: Option<String>,
 }
 
-pub(crate) fn is_vrchat_user_id(value: &str) -> bool {
-    value.strip_prefix("usr_").is_some_and(|id| {
-        id.len() == 36
-            && uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.hyphenated().to_string() == id)
-    })
-}
+pub(crate) use crate::config::is_vrchat_user_id;
 
 /// A display snapshot. It is not evidence of sentence alignment.
 #[derive(Debug, Clone, serde::Serialize, PartialEq)]

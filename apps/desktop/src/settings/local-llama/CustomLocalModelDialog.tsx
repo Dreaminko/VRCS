@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { ApiCapabilitySelector } from "../api/ApiCapabilitySelector";
-import { SettingsDialog } from "../components/SettingsDialog";
+import { SettingsDialog } from "../../shared/ui/SettingsDialog";
 import { formatLocalPath, type CustomLocalModelView } from "../local-llama-api";
 import { GgufInspectionCard } from "./GgufInspectionCard";
 import { LocalLlamaAdvancedOptions } from "./LocalLlamaAdvancedOptions";

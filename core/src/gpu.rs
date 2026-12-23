@@ -42,23 +42,7 @@ pub(crate) struct DirectmlTarget {
     pub gpu_name: Option<String>,
 }
 
-pub fn validate_gpu_preference(value: &str) -> Result<(), String> {
-    if value == "auto" {
-        return Ok(());
-    }
-    if let Some(name) = value.strip_prefix("gpu:") {
-        let trimmed = name.trim();
-        if trimmed.is_empty()
-            || trimmed != name
-            || trimmed.len() > 160
-            || trimmed.chars().any(char::is_control)
-        {
-            return Err("Invalid GPU device selector".into());
-        }
-        return Ok(());
-    }
-    Err(format!("Unsupported GPU preference: {value}"))
-}
+pub use crate::config::validate_gpu_preference;
 
 pub(crate) struct GpuCatalog {
     runtime_directory: PathBuf,

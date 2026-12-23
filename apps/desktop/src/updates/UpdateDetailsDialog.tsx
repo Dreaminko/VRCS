@@ -2,7 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { SettingsDialog } from "../settings/components/SettingsDialog";
+import { ModalDialog } from "../shared/ui/ModalDialog";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 import { openReleasePage } from "./app-updater";
 import { UpdateDownloadProgress } from "./UpdateDownloadProgress";
@@ -55,7 +55,7 @@ export function UpdateDetailsDialog({
   const isSkipped = update ? updater.skippedVersion === update.version : false;
 
   return (
-    <SettingsDialog
+    <ModalDialog
       open={open}
       label={update ? t("updates.availableTitle", { version: update.version }) : ""}
       saving={busy}
@@ -181,6 +181,6 @@ export function UpdateDetailsDialog({
         </div>
         </div>
       )}
-    </SettingsDialog>
+    </ModalDialog>
   );
 }

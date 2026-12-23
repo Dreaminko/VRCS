@@ -12,7 +12,7 @@ import type {
   ApiProfileView,
   ProviderDefinition,
 } from "../../providers/types";
-import type { Settings } from "../../settings/types";
+import type { Settings } from "../../shared/protocol/settings";
 import { useTopStatusMotion } from "./useTopStatusMotion";
 
 const STATUS_EXPANDED_KEY = "vrcs.status-expanded";

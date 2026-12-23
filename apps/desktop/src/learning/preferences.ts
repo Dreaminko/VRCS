@@ -14,7 +14,7 @@ import {
 import { normalizeLanguageList, normalizeLearningLanguage } from "./language-helpers.ts";
 import type { CardTemplateMap, CustomCardBlock, CustomCardTemplate, LearningLevel } from "./types";
 import type { ReasoningSetting } from "../translation/translation-thinking";
-import type { LearningAiSettings } from "../settings/types";
+import type { LearningAiSettings } from "../shared/protocol/settings";
 
 const LEARNING_PREFERENCES_KEY = "vrcs.learning.preferences.v1";
 const PREFERENCES_CHANGED = "vrcs:learning-preferences-changed";

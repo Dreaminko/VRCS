@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use super::shared::validate_gpu_preference;
 use crate::config::{AsrConfig, QWEN_MANAGED_BACKEND, VadConfig};
 use crate::providers::{self, CAPABILITY_SPEECH_TO_TEXT, SERVICE_FUN_ASR_REALTIME};
 
@@ -38,7 +39,7 @@ pub(super) fn validate_recognition_options(asr: &AsrConfig) -> Result<(), String
         providers::validate_recognition_languages(service, &asr.microphone_languages)?;
     }
     if !asr.managed_qwen.package_id.is_empty()
-        && !crate::asr::is_supported_qwen_package(&asr.managed_qwen.package_id)
+        && !providers::is_supported_qwen_package(&asr.managed_qwen.package_id)
     {
         return Err(format!(
             "Unsupported managed Qwen ASR package: {}",
@@ -52,7 +53,7 @@ pub(super) fn validate_recognition_options(asr: &AsrConfig) -> Result<(), String
         ));
     }
     if let Some(gpu_device) = &asr.managed_qwen.gpu_device {
-        crate::gpu::validate_gpu_preference(gpu_device)?;
+        validate_gpu_preference(gpu_device)?;
     }
     if asr.backend != QWEN_MANAGED_BACKEND && !asr.service_settings.contains_key(&asr.backend) {
         return Err(format!(

@@ -1,11 +1,4 @@
-export interface AnkiSettings {
-  enabled: boolean;
-  port: number;
-  deck: string;
-  model: string;
-  front_field: string;
-  back_field: string;
-}
+export type { AnkiSettings } from "../shared/protocol/settings";
 
 export interface AnkiStatus {
   connected: boolean;

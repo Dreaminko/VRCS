@@ -9,8 +9,8 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
-import { DIALOG_CLOSE_MS, ModalDialog } from "../../shared/ui/ModalDialog";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { DIALOG_CLOSE_MS, ModalDialog } from "./ModalDialog";
 
 export { DIALOG_CLOSE_MS };
 

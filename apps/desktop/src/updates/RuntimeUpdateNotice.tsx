@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { localizedError } from "../shared/app-utils";
 import { providersApi } from "../providers/api";
 import type { QwenRuntimeStatus } from "../providers/types";
-import { formatBytes } from "../settings/settings-derived";
+import { formatBytes } from "../shared/lib/format-bytes";
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 

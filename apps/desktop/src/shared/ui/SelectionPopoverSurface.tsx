@@ -1,11 +1,11 @@
 import { useEffect, useRef } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
-import type { SelectionTarget } from "../shared/protocol/lookup";
-import { placeAnchoredPopover } from "../shared/lib/popover-placement";
-import { isImeComposingEvent } from "../shared/lib/ime";
-import { useAnchoredPopover } from "../shared/hooks/use-anchored-popover";
-import { useDismissibleLayer } from "../shared/hooks/use-dismissible-layer";
+import type { SelectionTarget } from "../protocol/lookup";
+import { placeAnchoredPopover } from "../lib/popover-placement";
+import { isImeComposingEvent } from "../lib/ime";
+import { useAnchoredPopover } from "../hooks/use-anchored-popover";
+import { useDismissibleLayer } from "../hooks/use-dismissible-layer";
 
 export function SelectionPopoverSurface({
   target,

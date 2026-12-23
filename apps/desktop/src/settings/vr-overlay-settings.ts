@@ -12,11 +12,18 @@ import type {
 import { profileSupportsCapability } from "../providers/provider-catalog.ts";
 import type { ApiProfileView } from "../providers/types";
 import { EMPTY_MODEL_BINDING, resolveModelSelection } from "./model-selection.ts";
+import type {
+  VrOverlayAppearanceField,
+  VrOverlayDisplayKind,
+  VrOverlayPositionField,
+} from "../shared/protocol/vr-dashboard";
 import type { ModelBinding, Settings } from "./types";
 
-export type VrOverlayDisplayKind = "headset" | "wrist";
-export type VrOverlayPositionField = "offset_x_m" | "offset_y_m" | "offset_z_m" | "distance_m" | "pitch_deg" | "yaw_deg" | "roll_deg";
-export type VrOverlayAppearanceField = "width_m" | "opacity" | "font_size_px";
+export type {
+  VrOverlayAppearanceField,
+  VrOverlayDisplayKind,
+  VrOverlayPositionField,
+} from "../shared/protocol/vr-dashboard";
 
 export const VR_OVERLAY_POSITION_RANGES = {
   headset: {

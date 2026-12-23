@@ -18,7 +18,7 @@ import type { SelectionTarget } from "../shared/protocol/lookup";
 import { isImeComposingEvent } from "../shared/lib/ime";
 import type { LearningPreferences } from "../learning/hooks/useLearningWorkspace";
 import { VisionAnswerMarkdown } from "../vision/VisionAnswerMarkdown";
-import { SelectionPopoverSurface } from "./SelectionPopoverSurface";
+import { SelectionPopoverSurface } from "../shared/ui/SelectionPopoverSurface";
 import { InlineAlert } from "../shared/ui/InlineAlert";
 import { selectionAiConfigured } from "./selection-ai";
 import { useSelectionAiQuery, type SelectionAiQueryController } from "./useSelectionAiQuery";

@@ -28,7 +28,7 @@ import { LatestWriteQueue } from "../shared/lib/latest-write-queue";
 import type { ChatboxPreferences } from "./chatbox";
 import type { ActiveLanguageSession } from "../core-client/types";
 import type { ChatboxComposeInput } from "./types";
-import type { Settings } from "../settings/types";
+import type { Settings } from "../shared/protocol/settings";
 
 function samePreferences(a: ChatboxPreferences, b: ChatboxPreferences): boolean {
   return a.follow_translation_settings === b.follow_translation_settings

@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use super::shared::is_vrchat_user_id;
 use crate::config::{AudioConfig, VadConfig};
 
 impl VadConfig {
@@ -80,7 +81,7 @@ pub(in crate::config) fn validate_audio(
     }
     if players.selected_user_names.len() > 512
         || players.selected_user_names.iter().any(|(id, name)| {
-            !crate::models::is_vrchat_user_id(id)
+            !is_vrchat_user_id(id)
                 || name.is_empty()
                 || name.chars().count() > 128
                 || name.chars().any(char::is_control)
@@ -95,7 +96,7 @@ pub(in crate::config) fn validate_audio(
         || players
             .source_overrides
             .keys()
-            .any(|id| !crate::models::is_vrchat_user_id(id))
+            .any(|id| !is_vrchat_user_id(id))
     {
         return Err(
             "Player source overrides must use valid user IDs for at most 512 players".into(),

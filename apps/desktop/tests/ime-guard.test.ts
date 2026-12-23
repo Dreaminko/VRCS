@@ -75,7 +75,7 @@ test("all guarded text-input and overlay handlers use isImeComposingEvent", () =
     { path: "shared/ui/DropdownField.tsx", minCalls: 5 },
     { path: "shared/ui/ModalDialog.tsx", minCalls: 1 },
     { path: "shared/hooks/use-dismissible-layer.ts", minCalls: 1 },
-    { path: "selection/SelectionPopoverSurface.tsx", minCalls: 1 },
+    { path: "shared/ui/SelectionPopoverSurface.tsx", minCalls: 1 },
     { path: "conversations/ConversationSidebarItems.tsx", minCalls: 1 },
     { path: "learning/components/FillBlankBuilder.tsx", minCalls: 1 },
     { path: "learning/components/LearningItemDetail.tsx", minCalls: 1 },

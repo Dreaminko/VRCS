@@ -1,11 +1,17 @@
 use serde::Serialize;
 
 pub(crate) mod endpoints;
+mod local_models;
 pub mod model_catalog;
 mod profile;
 mod registry;
 mod spec;
 mod validation;
+
+pub(crate) use local_models::{
+    PLAMO_MODEL_ID, PLAMO_SUPPORTED_LANGUAGE_CODES, QWEN_ASR_PACKAGE_IDS,
+    is_supported_qwen_package, plamo_canonical_language, plamo_supports_language,
+};
 
 pub use profile::{
     ApiAuthMode, ApiProfile, DEFAULT_PROFILE_TIMEOUT_MS, HttpHeaderConfig, ReasoningSetting,

@@ -9,7 +9,10 @@ import type {
   QwenRuntimeStatus,
 } from "../providers/types";
 import type { Settings } from "./types";
+import { formatBytes } from "../shared/lib/format-bytes.ts";
 import type { DropdownOption } from "../shared/ui/DropdownField";
+
+export { formatBytes };
 import { profileDropdownOption } from "./model-selection.ts";
 import {
   MANAGED_QWEN_RECOGNITION_SOURCE,
@@ -88,18 +91,6 @@ export function managedQwenReady(
   return modelsReady
     && Boolean(runtime?.available)
     && models.some((model) => model.id === selected.package_id && model.status === "installed");
-}
-
-export function formatBytes(bytes: number, locale: string): string {
-  if (bytes < 1_000_000) {
-    return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.max(0, bytes / 1_000))} KB`;
-  }
-  if (bytes < 1_000_000_000) {
-    return `${new Intl.NumberFormat(locale, {
-      maximumFractionDigits: bytes < 100_000_000 ? 1 : 0,
-    }).format(bytes / 1_000_000)} MB`;
-  }
-  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(bytes / 1_000_000_000)} GB`;
 }
 
 export function createAnkiOptions(

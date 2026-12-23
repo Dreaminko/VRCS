@@ -1,5 +1,5 @@
-import type { Settings } from "../settings/types";
-import { hasUniTextPortConflict } from "../vr-dashboard/settings-actions.ts";
+import type { Settings } from "../shared/protocol/settings";
+import { hasUniTextPortConflict } from "../shared/protocol/vr-dashboard.ts";
 import type { ControlAction } from "./protocol";
 
 type SettingsAction = ControlAction | { set_anchor_mode: "wrist" | "world" }

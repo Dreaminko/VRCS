@@ -1,8 +1,11 @@
 use serde::{Deserialize, Serialize};
 
+pub use crate::config::{ChatboxMessageFormat, ChatboxOverflowPolicy};
+#[allow(unused_imports)]
+pub(crate) use crate::config::{MAX_CUSTOM_FORMAT_LENGTH, validate_custom_format};
+
 pub const CHATBOX_LIMIT: usize = 144;
 pub(crate) const MAX_TEXT_LENGTH: usize = 5_000;
-pub(crate) const MAX_CUSTOM_FORMAT_LENGTH: usize = 200;
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -29,36 +32,6 @@ impl ChatboxSendMode {
             Self::Bilingual => "bilingual",
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum ChatboxMessageFormat {
-    #[default]
-    OriginalNewlineTranslation,
-    TranslationNewlineOriginal,
-    SlashSeparated,
-    Custom,
-}
-
-impl ChatboxMessageFormat {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::OriginalNewlineTranslation => "original_newline_translation",
-            Self::TranslationNewlineOriginal => "translation_newline_original",
-            Self::SlashSeparated => "slash_separated",
-            Self::Custom => "custom",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum ChatboxOverflowPolicy {
-    Block,
-    SmartTruncate,
-    #[default]
-    Split,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -360,34 +333,10 @@ fn format_template(
             ChatboxMessageFormat::SlashSeparated => Ok("{original} / {translation}".into()),
             ChatboxMessageFormat::Custom => {
                 validate_custom_format(input.custom_format.as_deref().unwrap_or_default())
+                    .map_err(|detail| validation("chatbox.invalid_format", detail))
             }
         },
     }
-}
-
-pub(crate) fn validate_custom_format(value: &str) -> Result<String, ChatboxValidationError> {
-    let length = value.chars().count();
-    let original_count = value.matches("{original}").count();
-    let translation_count = value.matches("{translation}").count();
-    if length == 0
-        || length > MAX_CUSTOM_FORMAT_LENGTH
-        || original_count != 1
-        || translation_count != 1
-    {
-        return Err(validation(
-            "chatbox.invalid_format",
-            "Custom format must contain {original} and {translation} exactly once",
-        ));
-    }
-    let remainder = value.replace("{original}", "").replace("{translation}", "");
-    if remainder.contains('{') || remainder.contains('}') || remainder.chars().any(char::is_control)
-    {
-        return Err(validation(
-            "chatbox.invalid_format",
-            "Custom format contains unsupported placeholders or control characters",
-        ));
-    }
-    Ok(value.into())
 }
 
 fn split_chatbox(
