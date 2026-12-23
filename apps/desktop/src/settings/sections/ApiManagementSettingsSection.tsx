@@ -501,10 +501,10 @@ export function ApiManagementSettingsSection({
               <button
                 className="secondary-button"
                 type="button"
-                disabled={profiles.loading}
+                disabled={profiles.loading || profiles.retryingCatalog}
                 onClick={() => void profiles.retryCatalog()}
               >
-                <RefreshCw size={14} aria-hidden="true" />
+                <RefreshCw className={profiles.retryingCatalog ? "spin" : undefined} size={14} aria-hidden="true" />
                 {t("common.retry")}
               </button>
             </div>
@@ -521,7 +521,9 @@ export function ApiManagementSettingsSection({
           const readOnly = Boolean(profile.managed);
           const definition = providerDefinition(profiles.providerDefinitions, profile.provider);
           const locked = profiles.isBusy(profile.id);
-          const unavailable = Boolean(profile.status && profile.status !== "ready");
+          const isCredentialError = profile.status === "credential_error";
+          const isUnsupported = profile.status === "unsupported";
+          const isReady = !profile.status || profile.status === "ready";
           const supportsModels = supportsLlmModels(profile);
           const modelCatalog = profiles.modelCatalogs[profile.id];
           const credentialReady = !profile.capabilities.requires_api_key
@@ -573,7 +575,7 @@ export function ApiManagementSettingsSection({
                         </span>
                       )}
                     </span>
-                    {unavailable && (
+                    {(isCredentialError || isUnsupported) && (
                       <InlineAlert tone="error" compact role="status" className="api-model-catalog-error">
                         {t(`settings.apiManagement.profileStatus.${profile.status}`)}
                       </InlineAlert>
@@ -603,25 +605,39 @@ export function ApiManagementSettingsSection({
                   </span>
                 </div>
                 <div className="api-profile-actions">
-                  {!unavailable && <>
-                  {readOnly && <span className="api-builtin-badge">{t("settings.apiManagement.builtIn")}</span>}
-                  {transcriptionActive && (
-                    <span className="api-active-badge"><Check size={13} aria-hidden="true" />{t("settings.apiManagement.transcriptionActive")}</span>
+                  {isReady && (
+                    <>
+                      {readOnly && <span className="api-builtin-badge">{t("settings.apiManagement.builtIn")}</span>}
+                      {transcriptionActive && (
+                        <span className="api-active-badge"><Check size={13} aria-hidden="true" />{t("settings.apiManagement.transcriptionActive")}</span>
+                      )}
+                      {translationActive && <span className="api-active-badge"><Check size={13} aria-hidden="true" />{t("settings.apiManagement.translationActive")}</span>}
+                      {supportsModels && (
+                        <button
+                          className="api-row-icon-button"
+                          type="button"
+                          aria-label={t("settings.apiManagement.refreshModels")}
+                          data-tooltip={t("settings.apiManagement.refreshModels")}
+                          disabled={locked || !credentialReady || modelCatalog?.loading}
+                          onClick={() => void profiles.refreshModels(profile.id)}
+                        >
+                          <RefreshCw className={modelCatalog?.loading ? "spin" : ""} size={15} aria-hidden="true" />
+                        </button>
+                      )}
+                    </>
                   )}
-                  {translationActive && <span className="api-active-badge"><Check size={13} aria-hidden="true" />{t("settings.apiManagement.translationActive")}</span>}
-                  {supportsModels && (
+                  {isCredentialError && (
                     <button
-                      className="api-row-icon-button"
+                      className="secondary-button"
                       type="button"
-                      aria-label={t("settings.apiManagement.refreshModels")}
-                      data-tooltip={t("settings.apiManagement.refreshModels")}
-                      disabled={locked || !credentialReady || modelCatalog?.loading}
-                      onClick={() => void profiles.refreshModels(profile.id)}
+                      disabled={locked || profiles.loading || profiles.retryingCatalog}
+                      onClick={() => void profiles.retryCatalog()}
                     >
-                      <RefreshCw className={modelCatalog?.loading ? "spin" : ""} size={15} aria-hidden="true" />
+                      <RefreshCw className={profiles.retryingCatalog ? "spin" : undefined} size={14} aria-hidden="true" />
+                      {t("common.retry")}
                     </button>
                   )}
-                  {!readOnly && (
+                  {(isReady || isCredentialError) && !readOnly && (
                     <button
                       className="api-row-icon-button"
                       type="button"
@@ -636,7 +652,6 @@ export function ApiManagementSettingsSection({
                       <Pencil size={15} />
                     </button>
                   )}
-                  </>}
                   {!readOnly && (
                     <button className="api-row-icon-button danger" type="button" aria-label={t("common.delete")} disabled={locked} onClick={(event) => void requestRemoval(profile, event.currentTarget)}><Trash2 size={15} /></button>
                   )}

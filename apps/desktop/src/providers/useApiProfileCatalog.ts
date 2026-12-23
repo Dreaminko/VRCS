@@ -29,7 +29,8 @@ function subscribe(listener: () => void) {
 
 export function refreshApiProfileCatalog(force = false): Promise<void> {
   if (!force && pending) return pending;
-  if (!force && loaded && !catalog.error) return Promise.resolve();
+  const hasCredentialError = catalog.profiles.some((profile) => profile.status === "credential_error");
+  if (!force && loaded && !catalog.error && !hasCredentialError) return Promise.resolve();
   const version = ++requestVersion;
   definitions ??= providersApi.providers().then((response) => response.providers).catch((reason) => {
     definitions = undefined;

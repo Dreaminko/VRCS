@@ -41,9 +41,16 @@ export function useApiProfiles(onRefreshSettings: () => Promise<void>) {
   const profileVersions = useRef(new Map<string, number>());
   const testControllers = useRef(new Map<string, AbortController>());
   const [testing, setTesting] = useState(new Set<string>());
+  const [retryingCatalog, setRetryingCatalog] = useState(false);
+  const retryingCatalogRef = useRef(false);
+  const mountedRef = useRef(true);
 
-  useEffect(() => () => {
-    testControllers.current.forEach((controller) => controller.abort());
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      testControllers.current.forEach((controller) => controller.abort());
+    };
   }, []);
 
   const refreshModels = useCallback(async (profileId: string, cachedOnly = false) => {
@@ -160,13 +167,26 @@ export function useApiProfiles(onRefreshSettings: () => Promise<void>) {
   };
 
   const catalogError = catalog.error ? localizedError(catalog.error, t, "errors.apiProfiles.operation") : "";
-  const retryCatalog = useCallback(() => refreshApiProfileCatalog(true).catch(() => undefined), []);
+  const retryCatalog = useCallback(async () => {
+    if (retryingCatalogRef.current) return;
+    retryingCatalogRef.current = true;
+    setRetryingCatalog(true);
+    try {
+      await refreshApiProfileCatalog(true);
+    } catch {
+      // Catalog errors are exposed via catalog.error.
+    } finally {
+      retryingCatalogRef.current = false;
+      if (mountedRef.current) setRetryingCatalog(false);
+    }
+  }, []);
 
   return {
     profiles: catalog.profiles,
     providerDefinitions: catalog.providerDefinitions,
     loading: catalog.loading,
     catalogError,
+    retryingCatalog,
     retryCatalog,
     busy: busyKeys.values().next().value ?? null,
     isBusy: (profileId: string) => busyKeys.has(profileId),
