@@ -27,6 +27,7 @@ import { GlobalSearchFilters } from "./GlobalSearchFilters";
 import { GlobalSearchHomeView, type DiscoverEntry } from "./GlobalSearchHomeView";
 import { GlobalSearchResults } from "./GlobalSearchResults";
 import type { RecentSearchItem } from "./recent-items";
+import { isAsyncDomainBusy, isEmptyAsyncDomainLoading } from "./useAsyncSearchDomain";
 import { useGlobalSearch } from "./useGlobalSearch";
 import { useGlobalSearchBodyMotion } from "./useGlobalSearchBodyMotion";
 import { useGlobalSearchNavigation } from "./useGlobalSearchNavigation";
@@ -325,17 +326,146 @@ export function GlobalSearchPopover({
   }, [onQuickAction, search]);
 
   const trimmedQuery = search.query.trim();
-  const hasAnyAsyncPending = (showSubtitles && (search.subtitlePending || search.subtitleLoading))
-    || (showLearning && (search.learningPending || search.learningLoading))
-    || (showDictionary && (search.dictionaryPending || search.dictionaryLoading));
+  const subtitleDomainView = useMemo(() => ({
+    visibleItems: visibleSubtitles,
+    totalCount: search.subtitleItems.length,
+    pending: search.subtitlePending,
+    loading: search.subtitleLoading,
+    failed: search.subtitleFailed,
+    hasMore: search.subtitleHasMore,
+    loadingMore: search.subtitleLoadingMore,
+    loadMoreFailed: search.subtitleLoadMoreFailed,
+  }), [
+    search.subtitleFailed,
+    search.subtitleHasMore,
+    search.subtitleItems.length,
+    search.subtitleLoadMoreFailed,
+    search.subtitleLoading,
+    search.subtitleLoadingMore,
+    search.subtitlePending,
+    visibleSubtitles,
+  ]);
+  const learningDomainView = useMemo(() => ({
+    visibleItems: visibleLearning,
+    totalCount: search.learningItems.length,
+    pending: search.learningPending,
+    loading: search.learningLoading,
+    failed: search.learningFailed,
+  }), [
+    search.learningFailed,
+    search.learningItems.length,
+    search.learningLoading,
+    search.learningPending,
+    visibleLearning,
+  ]);
+  const dictionaryDomainView = useMemo(() => ({
+    visibleItems: visibleDictionary,
+    totalCount: search.dictionaryItems.length,
+    pending: search.dictionaryPending,
+    loading: search.dictionaryLoading,
+    failed: search.dictionaryFailed,
+  }), [
+    search.dictionaryFailed,
+    search.dictionaryItems.length,
+    search.dictionaryLoading,
+    search.dictionaryPending,
+    visibleDictionary,
+  ]);
+
+  const asyncDomainStates = [
+    { visible: showSubtitles, domain: subtitleDomainView },
+    { visible: showLearning, domain: learningDomainView },
+    { visible: showDictionary, domain: dictionaryDomainView },
+  ];
+  const hasAnyAsyncPending = asyncDomainStates.some(
+    ({ visible, domain }) => visible && isAsyncDomainBusy(domain),
+  );
   const hasAnyResults = navigation.flatActions.length > 0;
 
-  const emptySubtitleLoading = showSubtitles && visibleSubtitles.length === 0
-    && (search.subtitlePending || search.subtitleLoading);
-  const emptyLearningLoading = showLearning && visibleLearning.length === 0
-    && (search.learningPending || search.learningLoading);
-  const emptyDictionaryLoading = showDictionary && visibleDictionary.length === 0
-    && (search.dictionaryPending || search.dictionaryLoading);
+  const [emptySubtitleLoading, emptyLearningLoading, emptyDictionaryLoading] = asyncDomainStates.map(
+    ({ visible, domain }) => isEmptyAsyncDomainLoading(visible, domain.visibleItems.length, domain),
+  );
+
+  const resultsViewContext = useMemo(() => ({
+    tab: search.tab,
+    showAll,
+    hasTabSearchInput,
+    trimmedQuery,
+    locale,
+    timeFormatPreference,
+    conversationMap,
+    activeActionId: navigation.activeActionId,
+    hasAnyAsyncPending,
+    hasAnyResults,
+  }), [
+    conversationMap,
+    hasAnyAsyncPending,
+    hasAnyResults,
+    hasTabSearchInput,
+    locale,
+    navigation.activeActionId,
+    search.tab,
+    showAll,
+    timeFormatPreference,
+    trimmedQuery,
+  ]);
+
+  const resultsVisibility = useMemo(() => ({
+    subtitles: showSubtitles,
+    conversations: showConversations,
+    learning: showLearning,
+    dictionary: showDictionary,
+    settings: showSettings,
+  }), [showConversations, showDictionary, showLearning, showSettings, showSubtitles]);
+
+  const resultsDomains = useMemo(() => ({
+    subtitles: subtitleDomainView,
+    conversations: {
+      visibleItems: visibleConversations,
+      totalCount: search.conversationResults.length,
+    },
+    learning: learningDomainView,
+    dictionary: dictionaryDomainView,
+    settings: {
+      visibleItems: visibleSettings,
+      quickActions: visibleQuickActions,
+    },
+  }), [
+    dictionaryDomainView,
+    learningDomainView,
+    search.conversationResults.length,
+    subtitleDomainView,
+    visibleConversations,
+    visibleQuickActions,
+    visibleSettings,
+  ]);
+
+  const resultsDictionaryUi = useMemo(() => ({
+    expandedKey: expandedDictKey,
+    setExpandedKey: setExpandedDictKey,
+  }), [expandedDictKey]);
+
+  const resultsActions = useMemo(() => ({
+    onSelectTab: search.setTab,
+    onRetryDomain: search.retryDomain,
+    onLoadMoreSubtitles: search.loadMoreSubtitles,
+    onActivateSubtitle: activateSubtitle,
+    onActivateConversation: activateConversation,
+    onActivateLearning: activateLearning,
+    onActivateSetting: activateSetting,
+    onActivateQuickAction: handleActivateQuickAction,
+    onCollectDictionaryEntry,
+  }), [
+    activateConversation,
+    activateLearning,
+    activateSetting,
+    activateSubtitle,
+    handleActivateQuickAction,
+    onCollectDictionaryEntry,
+    search.loadMoreSubtitles,
+    search.retryDomain,
+    search.setTab,
+  ]);
 
   const bodyContentSignature = useMemo(() => {
     const visibleIds = showHomeView
@@ -527,54 +657,11 @@ export function GlobalSearchPopover({
                   />
                 ) : (
                   <GlobalSearchResults
-                    tab={search.tab}
-                    showAll={showAll}
-                    hasTabSearchInput={hasTabSearchInput}
-                    trimmedQuery={trimmedQuery}
-                    locale={locale}
-                    timeFormatPreference={timeFormatPreference}
-                    conversationMap={conversationMap}
-                    activeActionId={navigation.activeActionId}
-                    hasAnyAsyncPending={hasAnyAsyncPending}
-                    hasAnyResults={hasAnyResults}
-                    showSubtitles={showSubtitles}
-                    showConversations={showConversations}
-                    showLearning={showLearning}
-                    showDictionary={showDictionary}
-                    showSettings={showSettings}
-                    subtitleFailed={search.subtitleFailed}
-                    subtitleLoadMoreFailed={search.subtitleLoadMoreFailed}
-                    subtitlePending={search.subtitlePending}
-                    subtitleLoading={search.subtitleLoading}
-                    subtitleLoadingMore={search.subtitleLoadingMore}
-                    subtitleHasMore={search.subtitleHasMore}
-                    totalSubtitleCount={search.subtitleItems.length}
-                    visibleSubtitles={visibleSubtitles}
-                    totalConversationCount={search.conversationResults.length}
-                    visibleConversations={visibleConversations}
-                    learningFailed={search.learningFailed}
-                    learningPending={search.learningPending}
-                    learningLoading={search.learningLoading}
-                    totalLearningCount={search.learningItems.length}
-                    visibleLearning={visibleLearning}
-                    dictionaryFailed={search.dictionaryFailed}
-                    dictionaryPending={search.dictionaryPending}
-                    dictionaryLoading={search.dictionaryLoading}
-                    totalDictionaryCount={search.dictionaryItems.length}
-                    visibleDictionary={visibleDictionary}
-                    visibleSettings={visibleSettings}
-                    visibleQuickActions={visibleQuickActions}
-                    expandedDictKey={expandedDictKey}
-                    setExpandedDictKey={setExpandedDictKey}
-                    onSelectTab={search.setTab}
-                    onRetryDomain={search.retryDomain}
-                    onLoadMoreSubtitles={search.loadMoreSubtitles}
-                    onActivateSubtitle={activateSubtitle}
-                    onActivateConversation={activateConversation}
-                    onActivateLearning={activateLearning}
-                    onActivateSetting={activateSetting}
-                    onActivateQuickAction={handleActivateQuickAction}
-                    onCollectDictionaryEntry={onCollectDictionaryEntry}
+                    viewContext={resultsViewContext}
+                    visibility={resultsVisibility}
+                    domains={resultsDomains}
+                    dictionaryUi={resultsDictionaryUi}
+                    actions={resultsActions}
                   />
                 )}
               </div>

@@ -69,56 +69,7 @@ const QUICK_ACTION_ICONS: Record<QuickActionId, LucideIcon> = {
   enterCompact: Shrink,
 };
 
-export function GlobalSearchResults({
-  tab,
-  showAll,
-  hasTabSearchInput,
-  trimmedQuery,
-  locale,
-  timeFormatPreference,
-  conversationMap,
-  activeActionId,
-  hasAnyAsyncPending,
-  hasAnyResults,
-  showSubtitles,
-  showConversations,
-  showLearning,
-  showDictionary,
-  showSettings,
-  subtitleFailed,
-  subtitleLoadMoreFailed,
-  subtitlePending,
-  subtitleLoading,
-  subtitleLoadingMore,
-  subtitleHasMore,
-  totalSubtitleCount,
-  visibleSubtitles,
-  totalConversationCount,
-  visibleConversations,
-  learningFailed,
-  learningPending,
-  learningLoading,
-  totalLearningCount,
-  visibleLearning,
-  dictionaryFailed,
-  dictionaryPending,
-  dictionaryLoading,
-  totalDictionaryCount,
-  visibleDictionary,
-  visibleSettings,
-  visibleQuickActions,
-  expandedDictKey,
-  setExpandedDictKey,
-  onSelectTab,
-  onRetryDomain,
-  onLoadMoreSubtitles,
-  onActivateSubtitle,
-  onActivateConversation,
-  onActivateLearning,
-  onActivateSetting,
-  onActivateQuickAction,
-  onCollectDictionaryEntry,
-}: {
+export type GlobalSearchResultsViewContext = {
   tab: GlobalSearchTab;
   showAll: boolean;
   hasTabSearchInput: boolean;
@@ -129,35 +80,50 @@ export function GlobalSearchResults({
   activeActionId: string | null;
   hasAnyAsyncPending: boolean;
   hasAnyResults: boolean;
-  showSubtitles: boolean;
-  showConversations: boolean;
-  showLearning: boolean;
-  showDictionary: boolean;
-  showSettings: boolean;
-  subtitleFailed: boolean;
-  subtitleLoadMoreFailed: boolean;
-  subtitlePending: boolean;
-  subtitleLoading: boolean;
-  subtitleLoadingMore: boolean;
-  subtitleHasMore: boolean;
-  totalSubtitleCount: number;
-  visibleSubtitles: SubtitleSearchHit[];
-  totalConversationCount: number;
-  visibleConversations: ConversationSummary[];
-  learningFailed: boolean;
-  learningPending: boolean;
-  learningLoading: boolean;
-  totalLearningCount: number;
-  visibleLearning: LearningItemSummary[];
-  dictionaryFailed: boolean;
-  dictionaryPending: boolean;
-  dictionaryLoading: boolean;
-  totalDictionaryCount: number;
-  visibleDictionary: DictionaryEntry[];
-  visibleSettings: SettingsSearchTarget[];
-  visibleQuickActions: QuickActionItem[];
-  expandedDictKey: string | null;
-  setExpandedDictKey: Dispatch<SetStateAction<string | null>>;
+};
+
+export type GlobalSearchResultsVisibility = {
+  subtitles: boolean;
+  conversations: boolean;
+  learning: boolean;
+  dictionary: boolean;
+  settings: boolean;
+};
+
+export type GlobalSearchAsyncDomainView<TItem> = {
+  visibleItems: TItem[];
+  totalCount: number;
+  pending: boolean;
+  loading: boolean;
+  failed: boolean;
+};
+
+export type GlobalSearchSubtitleDomainView = GlobalSearchAsyncDomainView<SubtitleSearchHit> & {
+  hasMore: boolean;
+  loadingMore: boolean;
+  loadMoreFailed: boolean;
+};
+
+export type GlobalSearchResultsDomains = {
+  subtitles: GlobalSearchSubtitleDomainView;
+  conversations: {
+    visibleItems: ConversationSummary[];
+    totalCount: number;
+  };
+  learning: GlobalSearchAsyncDomainView<LearningItemSummary>;
+  dictionary: GlobalSearchAsyncDomainView<DictionaryEntry>;
+  settings: {
+    visibleItems: SettingsSearchTarget[];
+    quickActions: QuickActionItem[];
+  };
+};
+
+export type GlobalSearchDictionaryUiState = {
+  expandedKey: string | null;
+  setExpandedKey: Dispatch<SetStateAction<string | null>>;
+};
+
+export type GlobalSearchResultsActions = {
   onSelectTab: (tab: GlobalSearchTab) => void;
   onRetryDomain: (domain: GlobalSearchAsyncDomain) => void;
   onLoadMoreSubtitles: () => Promise<void>;
@@ -167,7 +133,89 @@ export function GlobalSearchResults({
   onActivateSetting: (setting: SettingsSearchTarget) => void;
   onActivateQuickAction: (actionId: QuickActionId) => void;
   onCollectDictionaryEntry?: (entry: DictionaryEntry) => Promise<void>;
-}) {
+};
+
+export type GlobalSearchResultsProps = {
+  viewContext: GlobalSearchResultsViewContext;
+  visibility: GlobalSearchResultsVisibility;
+  domains: GlobalSearchResultsDomains;
+  dictionaryUi: GlobalSearchDictionaryUiState;
+  actions: GlobalSearchResultsActions;
+};
+
+export function GlobalSearchResults({
+  viewContext,
+  visibility,
+  domains,
+  dictionaryUi,
+  actions,
+}: GlobalSearchResultsProps) {
+  const {
+    tab,
+    showAll,
+    hasTabSearchInput,
+    trimmedQuery,
+    locale,
+    timeFormatPreference,
+    conversationMap,
+    activeActionId,
+    hasAnyAsyncPending,
+    hasAnyResults,
+  } = viewContext;
+  const {
+    subtitles: showSubtitles,
+    conversations: showConversations,
+    learning: showLearning,
+    dictionary: showDictionary,
+    settings: showSettings,
+  } = visibility;
+  const {
+    failed: subtitleFailed,
+    loadMoreFailed: subtitleLoadMoreFailed,
+    pending: subtitlePending,
+    loading: subtitleLoading,
+    loadingMore: subtitleLoadingMore,
+    hasMore: subtitleHasMore,
+    totalCount: totalSubtitleCount,
+    visibleItems: visibleSubtitles,
+  } = domains.subtitles;
+  const {
+    totalCount: totalConversationCount,
+    visibleItems: visibleConversations,
+  } = domains.conversations;
+  const {
+    failed: learningFailed,
+    pending: learningPending,
+    loading: learningLoading,
+    totalCount: totalLearningCount,
+    visibleItems: visibleLearning,
+  } = domains.learning;
+  const {
+    failed: dictionaryFailed,
+    pending: dictionaryPending,
+    loading: dictionaryLoading,
+    totalCount: totalDictionaryCount,
+    visibleItems: visibleDictionary,
+  } = domains.dictionary;
+  const {
+    visibleItems: visibleSettings,
+    quickActions: visibleQuickActions,
+  } = domains.settings;
+  const {
+    expandedKey: expandedDictKey,
+    setExpandedKey: setExpandedDictKey,
+  } = dictionaryUi;
+  const {
+    onSelectTab,
+    onRetryDomain,
+    onLoadMoreSubtitles,
+    onActivateSubtitle,
+    onActivateConversation,
+    onActivateLearning,
+    onActivateSetting,
+    onActivateQuickAction,
+    onCollectDictionaryEntry,
+  } = actions;
   const { t } = useTranslation();
   const [copiedDictKey, setCopiedDictKey] = useState<string | null>(null);
   const [dictCopyErrors, setDictCopyErrors] = useState<Record<string, string>>({});
