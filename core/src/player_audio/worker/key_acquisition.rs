@@ -87,12 +87,14 @@ pub(super) fn acquisition_samples(
     let Some((connection, ..)) = pending.back() else {
         return Vec::new();
     };
+    let flow_key = connection.flow_key();
     let mut seen = HashSet::new();
     let mut samples: Vec<Vec<u8>> = pending
         .iter()
         .rev()
         .filter(|p| {
-            &p.0 == connection && now.saturating_duration_since(p.3) < Duration::from_secs(2)
+            p.0.flow_key() == flow_key
+                && now.saturating_duration_since(p.3) < Duration::from_secs(2)
         })
         .filter(|p| last_success.is_none_or(|at| p.3 > at) && super::super::crypto::encrypted(&p.2))
         .filter(|p| seen.insert(<[u8; 12]>::try_from(&p.2[7..19]).unwrap()))

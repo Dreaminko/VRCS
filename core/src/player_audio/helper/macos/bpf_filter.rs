@@ -48,7 +48,9 @@ const fn bpf_insn(code: u16, jt: u8, jf: u8, k: u32) -> BpfInsn {
     BpfInsn { code, jt, jf, k }
 }
 
-/// 12-instruction IPv4 + UDP + unfragmented + `PHOTON_PORT` check starting at `ip_off`.
+/// 12-instruction IPv4 + UDP + `PHOTON_PORT` check starting at `ip_off`.
+/// Non-first IPv4 UDP fragments (`offset > 0`) are passed to the helper's
+/// bounded reassembler; offset-0 fragments still enforce `PHOTON_PORT`.
 ///
 /// Expects `RET 0` at `end_to_reject` instructions past the end of this block,
 /// immediately followed by `RET BPF_SNAP_LEN`.
@@ -61,7 +63,7 @@ fn ipv4_udp_photon_checks(ip_off: u32, end_to_reject: u8) -> [BpfInsn; 12] {
         bpf_insn(BPF_LD | BPF_B | BPF_ABS, 0, 0, ip_off + 9),
         bpf_insn(BPF_JMP | BPF_JEQ | BPF_K, 0, 7 + end_to_reject, 17), // UDP
         bpf_insn(BPF_LD | BPF_H | BPF_ABS, 0, 0, ip_off + 6),
-        bpf_insn(BPF_JMP | BPF_JSET | BPF_K, 5 + end_to_reject, 0, 0x3fff), // reject fragments
+        bpf_insn(BPF_JMP | BPF_JSET | BPF_K, 6 + end_to_reject, 0, 0x1fff), // pass non-first fragments
         bpf_insn(BPF_LDX | BPF_B | BPF_MSH, 0, 0, ip_off),                  // X = 4 * IHL
         bpf_insn(BPF_LD | BPF_H | BPF_IND, 0, 0, ip_off + 2),               // UDP destination port
         bpf_insn(BPF_JMP | BPF_JEQ | BPF_K, 3 + end_to_reject, 0, photon_port),
@@ -310,17 +312,22 @@ pub(super) mod tests {
         df[7] = 0x00;
         assert_ne!(eval_bpf(insns, &wrap(&df)), 0);
 
-        // Non-zero fragment offset must be rejected.
+        // Non-zero fragment offset passes BPF for user-space UDP reassembly.
         let mut frag_off = ipv4_udp_packet(5, packet::PHOTON_PORT, 53000);
         frag_off[6] = 0x00;
         frag_off[7] = 0x01;
-        assert_eq!(eval_bpf(insns, &wrap(&frag_off)), 0);
+        assert_ne!(eval_bpf(insns, &wrap(&frag_off)), 0);
 
-        // More-Fragments (MF, 0x2000) at offset 0 must be rejected.
+        // More-Fragments (MF, 0x2000) at offset 0 still enforces the Photon port check.
         let mut frag_mf = ipv4_udp_packet(5, packet::PHOTON_PORT, 53000);
         frag_mf[6] = 0x20;
         frag_mf[7] = 0x00;
-        assert_eq!(eval_bpf(insns, &wrap(&frag_mf)), 0);
+        assert_ne!(eval_bpf(insns, &wrap(&frag_mf)), 0);
+
+        let mut frag_mf_other = ipv4_udp_packet(5, 443, 53000);
+        frag_mf_other[6] = 0x20;
+        frag_mf_other[7] = 0x00;
+        assert_eq!(eval_bpf(insns, &wrap(&frag_mf_other)), 0);
 
         // Non-UDP (TCP protocol 6) must be rejected.
         let mut tcp = ipv4_udp_packet(5, packet::PHOTON_PORT, 53000);

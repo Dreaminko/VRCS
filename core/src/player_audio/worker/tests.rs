@@ -1554,3 +1554,84 @@ fn self_player_is_excluded_from_published_roster_while_chatbox_self_detection_wo
     engine.tick(now);
     assert_eq!(status.lock().unwrap().players.len(), 2);
 }
+
+#[test]
+fn asymmetric_nat_or_virtual_nic_ips_share_flow_for_positions_and_dedup() {
+    let (voice_tx, _voice_rx) = tokio::sync::mpsc::channel(8);
+    let outputs = Arc::new(std::sync::Mutex::new(
+        super::super::session::Outputs::with_voice(voice_tx),
+    ));
+    let status = Arc::default();
+    let mut engine = Engine::new(
+        None,
+        0,
+        EventSender(Arc::clone(&outputs)),
+        Arc::clone(&status),
+    );
+    engine.set_proximity(crate::config::PlayerProximityConfig {
+        enabled: true,
+        radius_m: 10.0,
+    });
+    engine.set_view_priority(PlayerViewPriorityConfig {
+        enabled: true,
+        horizontal_fov_deg: 60.0,
+    });
+    let outbound_conn = Connection {
+        local: "198.18.0.1:42000".parse().unwrap(),
+        remote: "198.18.0.2:27002".parse().unwrap(),
+        challenge: [9, 8, 7, 6],
+    };
+    let inbound_conn = Connection {
+        local: "192.168.1.5:42000".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [9, 8, 7, 6],
+    };
+    let now = Instant::now();
+    let mut heading = event_12_at(None, 10, [0.0, 0.0, 0.0]);
+    heading[9] += 1;
+    heading.push(0); // east-facing 90-degree yaw
+    let out_bytes = photon_datagram(&heading);
+    let out_packet = super::super::crypto::seal(&[3; 32], 1, &out_bytes);
+    let in_bytes = photon_datagram(&event_12_at(Some(7), 10, [6.0, 0.0, 0.0]));
+    let in_packet = super::super::crypto::seal(&[3; 32], 2, &in_bytes);
+
+    engine.reconcile_and_begin_batch(std::path::Path::new("unused.dll"));
+    engine.note_captured_packet(false);
+    engine.receive_packet(
+        outbound_conn.clone(),
+        false,
+        &out_packet,
+        &out_bytes,
+        now,
+        true,
+        false,
+    );
+    engine.note_captured_packet(true);
+    engine.receive_packet(
+        inbound_conn.clone(),
+        true,
+        &in_packet,
+        &in_bytes,
+        now,
+        true,
+        false,
+    );
+    // Duplicate observation of the exact same inbound packet on another interface IP
+    // must be deduplicated within the shared flow instead of creating a second flow.
+    engine.receive_packet(outbound_conn, true, &in_packet, &in_bytes, now, true, false);
+    engine.end_batch(now);
+    engine.tick(now + Duration::from_millis(250));
+
+    assert_eq!(engine.protocol.flows.len(), 1);
+    let guard = status.lock().unwrap();
+    assert!(guard.proximity.local_position);
+    assert!(guard.proximity.local_view);
+    assert_eq!(guard.proximity.tracked_players, 1);
+    assert_eq!(guard.proximity.in_view_players, 1);
+    assert_eq!(guard.captured_packets, 2);
+    assert_eq!(guard.captured_inbound_packets, 1);
+    assert_eq!(guard.captured_outbound_packets, 1);
+    assert_eq!(guard.decrypted_outbound_packets, 1);
+    assert_eq!(guard.decrypted_inbound_packets, 2);
+    assert_eq!(guard.decrypted_packets, 3);
+}

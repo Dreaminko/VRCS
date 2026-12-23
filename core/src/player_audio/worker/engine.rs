@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::super::buffer::JitterBuffer;
 use super::super::cache::SessionCache;
-use super::super::connection::Connection;
+use super::super::connection::FlowKey;
 use super::super::opus::{Decoder, Opus};
 use super::super::protocol::{Parser, VoicePacket};
 use super::super::{AudioEvent, SharedStatus};
@@ -22,7 +22,7 @@ pub(in crate::player_audio) struct RoomMetadata {
     session: String,
     next_flow: u64,
     next_speaker: u64,
-    flows: HashMap<Connection, Flow>,
+    flows: HashMap<FlowKey, Flow>,
     identities: HashMap<String, SpeakerIdentity>,
     active_world: Option<String>,
 }
@@ -105,11 +105,11 @@ pub(super) struct MediaState {
 pub(super) struct ProtocolState {
     pub(super) session: String,
     pub(super) next_flow: u64,
-    pub(super) flows: HashMap<Connection, Flow>,
+    pub(super) flows: HashMap<FlowKey, Flow>,
     pub(super) active_world: Option<String>,
     pub(super) world_ready: bool,
     pub(super) joined_since_ready: bool,
-    pub(super) departed_connections: HashSet<Connection>,
+    pub(super) departed_connections: HashSet<FlowKey>,
     pub(super) room_context: Option<NetworkCapturePublisher>,
     pub(super) room_context_resync: bool,
 }
@@ -145,8 +145,10 @@ pub(super) struct SpatialState {
 pub(super) struct BatchState {
     pub(super) batching: bool,
     pub(super) cached_outputs: (bool, bool, bool),
-    pub(super) pending_captured: u64,
-    pub(super) pending_decrypted: u64,
+    pub(super) pending_captured_inbound: u64,
+    pub(super) pending_captured_outbound: u64,
+    pub(super) pending_decrypted_inbound: u64,
+    pub(super) pending_decrypted_outbound: u64,
     pub(super) pending_excluded: u64,
     pub(super) pending_unknown: u64,
     pub(super) scratch_voices: Vec<(VoicePacket, Arc<str>)>,
@@ -392,26 +394,48 @@ impl Engine {
         self.apply_text_reconcile(enabled, voice_enabled, standby, generation);
     }
 
-    pub(super) fn note_captured_packet(&mut self) {
+    pub(super) fn note_captured_packet(&mut self, incoming: bool) {
         if self.batch.batching {
-            self.batch.pending_captured += 1;
+            if incoming {
+                self.batch.pending_captured_inbound += 1;
+            } else {
+                self.batch.pending_captured_outbound += 1;
+            }
         } else {
-            self.status.lock().expect("player status").captured_packets += 1;
+            let mut status = self.status.lock().expect("player status");
+            status.captured_packets += 1;
+            if incoming {
+                status.captured_inbound_packets += 1;
+            } else {
+                status.captured_outbound_packets += 1;
+            }
         }
     }
 
     pub(super) fn end_batch(&mut self, now: Instant) {
         self.batch.batching = false;
-        if self.batch.pending_captured != 0
-            || self.batch.pending_decrypted != 0
-            || self.batch.pending_excluded != 0
-            || self.batch.pending_unknown != 0
+        let captured_in = std::mem::take(&mut self.batch.pending_captured_inbound);
+        let captured_out = std::mem::take(&mut self.batch.pending_captured_outbound);
+        let decrypted_in = std::mem::take(&mut self.batch.pending_decrypted_inbound);
+        let decrypted_out = std::mem::take(&mut self.batch.pending_decrypted_outbound);
+        let excluded = std::mem::take(&mut self.batch.pending_excluded);
+        let unknown = std::mem::take(&mut self.batch.pending_unknown);
+        if captured_in != 0
+            || captured_out != 0
+            || decrypted_in != 0
+            || decrypted_out != 0
+            || excluded != 0
+            || unknown != 0
         {
             let mut status = self.status.lock().expect("player status");
-            status.captured_packets += std::mem::take(&mut self.batch.pending_captured);
-            status.decrypted_packets += std::mem::take(&mut self.batch.pending_decrypted);
-            status.proximity.excluded_packets += std::mem::take(&mut self.batch.pending_excluded);
-            status.proximity.unknown_packets += std::mem::take(&mut self.batch.pending_unknown);
+            status.captured_packets += captured_in + captured_out;
+            status.captured_inbound_packets += captured_in;
+            status.captured_outbound_packets += captured_out;
+            status.decrypted_packets += decrypted_in + decrypted_out;
+            status.decrypted_inbound_packets += decrypted_in;
+            status.decrypted_outbound_packets += decrypted_out;
+            status.proximity.excluded_packets += excluded;
+            status.proximity.unknown_packets += unknown;
         }
         if self.spatial.spatial_dirty
             && self.spatial_features_enabled()

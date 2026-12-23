@@ -55,7 +55,11 @@ use std::sync::{Arc, Mutex};
 pub(crate) struct Status {
     pub phase: &'static str,
     pub captured_packets: u64,
+    pub captured_inbound_packets: u64,
+    pub captured_outbound_packets: u64,
     pub decrypted_packets: u64,
+    pub decrypted_inbound_packets: u64,
+    pub decrypted_outbound_packets: u64,
     pub pcm_frames: u64,
     pub active_players: usize,
     pub dropped_frames: u64,
@@ -106,7 +110,11 @@ impl Default for Status {
         Self {
             phase: "waiting_game",
             captured_packets: 0,
+            captured_inbound_packets: 0,
+            captured_outbound_packets: 0,
             decrypted_packets: 0,
+            decrypted_inbound_packets: 0,
+            decrypted_outbound_packets: 0,
             pcm_frames: 0,
             active_players: 0,
             dropped_frames: 0,

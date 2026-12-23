@@ -245,7 +245,10 @@ fn owned_udp_ports(pid: u32) -> HashSet<u16> {
             continue;
         }
         if read_i32_ne(&info, OFF_SOI_PROTOCOL) != libc::IPPROTO_UDP
-            || read_i32_ne(&info, OFF_SOI_FAMILY) != libc::AF_INET
+            || !matches!(
+                read_i32_ne(&info, OFF_SOI_FAMILY),
+                libc::AF_INET | libc::AF_INET6
+            )
             || read_i32_ne(&info, OFF_SOI_KIND) != SOCKINFO_IN
         {
             continue;
@@ -324,10 +327,12 @@ fn drain_bpf_buffer(
     handle: &BpfHandle,
     total: usize,
     ports: &mut PortCache,
+    reassembler: &mut packet::Ipv4Reassembler,
     writer: &Mutex<UnixStream>,
     out_batch: &mut Vec<u8>,
 ) -> Result<(), String> {
     let mut offset = 0usize;
+    let now = Instant::now();
     while offset + std::mem::size_of::<BpfHdr>() <= total {
         let hdr =
             unsafe { std::ptr::read_unaligned(handle.buf.as_ptr().add(offset).cast::<BpfHdr>()) };
@@ -338,7 +343,7 @@ fn drain_bpf_buffer(
         }
         let frame = &handle.buf[offset + hdr_len..offset + hdr_len + cap_len];
         if let Some(ip_bytes) = strip_link_header(handle.dlt, frame)
-            && let Some(dgram) = packet::ipv4_udp(ip_bytes)
+            && let Some(dgram) = reassembler.reassemble(ip_bytes, now)
             && packet::encrypted(dgram.payload)
         {
             let matched = if dgram.source.port() == packet::PHOTON_PORT {
@@ -386,6 +391,7 @@ pub(super) fn capture_loop(
     let mut iface_checked = Instant::now() - Duration::from_secs(5);
     let mut alive_checked = Instant::now();
     let mut ports = PortCache::new(owner.pid);
+    let mut reassembler = packet::Ipv4Reassembler::default();
     let mut out_batch = Vec::with_capacity(16 * 1024);
 
     while !stop.load(Ordering::Relaxed) {
@@ -458,7 +464,14 @@ pub(super) fn capture_loop(
                 failed_ifaces.push(name.clone());
                 continue;
             }
-            drain_bpf_buffer(handle, n as usize, &mut ports, writer, &mut out_batch)?;
+            drain_bpf_buffer(
+                handle,
+                n as usize,
+                &mut ports,
+                &mut reassembler,
+                writer,
+                &mut out_batch,
+            )?;
         }
         for name in failed_ifaces {
             handles.remove(&name);
@@ -557,5 +570,16 @@ mod tests {
             strip_link_header(DLT_RAW, &[0x45, 0x02]),
             Some(&[0x45, 0x02][..])
         );
+    }
+
+    #[test]
+    fn owned_udp_ports_includes_ipv4_and_dual_stack_ipv6_sockets() {
+        let v4 = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let v4_port = v4.local_addr().unwrap().port();
+        let v6 = std::net::UdpSocket::bind("[::1]:0").unwrap();
+        let v6_port = v6.local_addr().unwrap().port();
+        let ports = owned_udp_ports(std::process::id());
+        assert!(ports.contains(&v4_port));
+        assert!(ports.contains(&v6_port));
     }
 }

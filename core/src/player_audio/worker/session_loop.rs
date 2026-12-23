@@ -156,7 +156,7 @@ fn receive_network_packets(
     world_ready: bool,
 ) -> Result<(), String> {
     network.receive(|connection, incoming, packet, now| {
-        engine.note_captured_packet();
+        engine.note_captured_packet(incoming);
         if let Some(plaintext) = keys
             .key
             .as_ref()

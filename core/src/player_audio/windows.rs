@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::net::Ipv4Addr;
 
+use super::connection::InterfaceTracker;
 use super::helper::packet;
 use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_INSUFFICIENT_BUFFER};
 use windows::Win32::NetworkManagement::IpHelper::*;
@@ -12,12 +13,14 @@ pub(super) struct Network {
     socket_ips: Vec<Ipv4Addr>,
     bound_ips: HashSet<Ipv4Addr>,
     active_ip: Option<Ipv4Addr>,
+    tracker: InterfaceTracker,
     pid: u32,
     ports: HashSet<u16>,
     udp_table_buf: Vec<u32>,
+    udp6_table_buf: Vec<u32>,
+    reassembler: packet::Ipv4Reassembler,
     buffer: Vec<u8>,
     last_packet_at: std::time::Instant,
-    last_photon_at: std::time::Instant,
     ready_index: Option<usize>,
     poll_offset: usize,
     scan_all: bool,
@@ -86,8 +89,14 @@ impl Network {
                 return Err("Winsock startup failed".into());
             }
             let mut udp_table_buf = Vec::new();
+            let mut udp6_table_buf = Vec::new();
             let mut ports = HashSet::new();
-            if let Err(error) = game_ports_into(owner.pid, &mut udp_table_buf, &mut ports) {
+            if let Err(error) = game_ports_into(
+                owner.pid,
+                &mut udp_table_buf,
+                &mut udp6_table_buf,
+                &mut ports,
+            ) {
                 WSACleanup();
                 return Err(error);
             }
@@ -98,12 +107,14 @@ impl Network {
                 socket_ips: Vec::new(),
                 bound_ips: HashSet::new(),
                 active_ip: None,
+                tracker: InterfaceTracker::new(std::time::Duration::from_secs(5)),
                 pid: owner.pid,
                 ports,
                 udp_table_buf,
+                udp6_table_buf,
+                reassembler: packet::Ipv4Reassembler::default(),
                 buffer: vec![0u8; 65_535],
                 last_packet_at: now,
-                last_photon_at: now,
                 ready_index: None,
                 poll_offset: 0,
                 scan_all: true,
@@ -124,12 +135,19 @@ impl Network {
         }
     }
     pub(super) fn refresh(&mut self) -> Result<(), String> {
-        game_ports_into(self.pid, &mut self.udp_table_buf, &mut self.ports)?;
-        let photon_stale = self.last_photon_at.elapsed() >= std::time::Duration::from_secs(5);
-        if photon_stale {
+        game_ports_into(
+            self.pid,
+            &mut self.udp_table_buf,
+            &mut self.udp6_table_buf,
+            &mut self.ports,
+        )?;
+        let needs_rescan = self
+            .tracker
+            .needs_interface_rescan(std::time::Instant::now());
+        if needs_rescan {
             self.active_ip = None;
         }
-        if (self.sockets.is_empty() || photon_stale)
+        if (self.sockets.is_empty() || needs_rescan)
             && let Ok(addresses) = interfaces()
         {
             let active: HashSet<Ipv4Addr> = addresses.iter().copied().collect();
@@ -266,7 +284,6 @@ impl Network {
         let mut drained = false;
         let mut matched = 0usize;
         let mut any_received = false;
-        let mut matched_ip = None;
         let mut now = std::time::Instant::now();
         // Bound work per interface so an active adapter cannot starve cancellation.
         for raw in 0..2048 {
@@ -287,14 +304,16 @@ impl Network {
             if raw & 63 == 63 {
                 now = std::time::Instant::now();
             }
-            if count < 28 || self.buffer[9] != 17 {
+            if count < 20 || self.buffer[9] != 17 {
                 continue;
             }
-            if let Some((connection, incoming, packet)) =
-                datagram(&self.buffer[..count as usize], &self.ports)
-            {
-                matched_ip = Some(self.socket_ips[index]);
-                self.last_photon_at = now;
+            if let Some((connection, incoming, packet)) = datagram_reassembled(
+                &self.buffer[..count as usize],
+                &self.ports,
+                &mut self.reassembler,
+                now,
+            ) {
+                self.tracker.record(self.socket_ips[index], incoming, now);
                 callback(connection, incoming, packet, now);
                 matched += 1;
                 if matched >= 64 {
@@ -311,7 +330,7 @@ impl Network {
             }
             let _ = unsafe { WSASetEvent(event) };
         }
-        if let Some(ip) = matched_ip {
+        if let Some(ip) = self.tracker.narrow_target(now) {
             let narrowed = self.sockets.len() > 1 || self.active_ip != Some(ip);
             self.retain_active_interface(ip);
             return Ok(narrowed);
@@ -380,9 +399,75 @@ fn interfaces() -> Result<Vec<Ipv4Addr>, String> {
     Err("Capture interface list changed repeatedly".into())
 }
 
+fn is_dual_stack_ipv6_addr(addr: &[u8; 16]) -> bool {
+    *addr == [0; 16] || addr[..12] == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff]
+}
+
+fn append_ipv6_game_ports(pid: u32, buffer: &mut Vec<u32>, ports: &mut HashSet<u16>) {
+    unsafe {
+        if buffer.is_empty() {
+            let mut length = 0;
+            let result = GetExtendedUdpTable(
+                None,
+                &mut length,
+                false,
+                AF_INET6.0 as u32,
+                UDP_TABLE_OWNER_PID,
+                0,
+            );
+            if result != ERROR_INSUFFICIENT_BUFFER.0 || length == 0 || length > 4 * 1024 * 1024 {
+                return;
+            }
+            buffer.resize((length as usize).div_ceil(4), 0);
+        }
+        for _ in 0..3 {
+            let mut length = (buffer.len() * 4) as u32;
+            let result = GetExtendedUdpTable(
+                Some(buffer.as_mut_ptr().cast()),
+                &mut length,
+                false,
+                AF_INET6.0 as u32,
+                UDP_TABLE_OWNER_PID,
+                0,
+            );
+            if result == ERROR_INSUFFICIENT_BUFFER.0 && length <= 4 * 1024 * 1024 {
+                buffer.resize((length as usize).div_ceil(4), 0);
+                continue;
+            }
+            if result != 0 || buffer.is_empty() {
+                return;
+            }
+            let count = buffer[0] as usize;
+            if count == 0 {
+                return;
+            }
+            let header_size = std::mem::offset_of!(MIB_UDP6TABLE_OWNER_PID, table);
+            if count
+                > (buffer.len() * 4).saturating_sub(header_size)
+                    / std::mem::size_of::<MIB_UDP6ROW_OWNER_PID>()
+            {
+                return;
+            }
+            let rows_ptr = buffer
+                .as_ptr()
+                .cast::<u8>()
+                .add(header_size)
+                .cast::<MIB_UDP6ROW_OWNER_PID>();
+            let rows = std::slice::from_raw_parts(rows_ptr, count);
+            ports.extend(
+                rows.iter()
+                    .filter(|r| r.dwOwningPid == pid && is_dual_stack_ipv6_addr(&r.ucLocalAddr))
+                    .map(|r| u16::from_be(r.dwLocalPort as u16)),
+            );
+            return;
+        }
+    }
+}
+
 fn game_ports_into(
     pid: u32,
     buffer: &mut Vec<u32>,
+    ipv6_buffer: &mut Vec<u32>,
     ports: &mut HashSet<u16>,
 ) -> Result<(), String> {
     unsafe {
@@ -432,6 +517,7 @@ fn game_ports_into(
                     .filter(|r| r.dwOwningPid == pid)
                     .map(|r| u16::from_be(r.dwLocalPort as u16)),
             );
+            append_ipv6_game_ports(pid, ipv6_buffer, ports);
             return Ok(());
         }
     }
@@ -440,11 +526,10 @@ fn game_ports_into(
 
 pub(super) use super::connection::Connection;
 
-pub(super) fn datagram<'a>(
-    bytes: &'a [u8],
+fn match_datagram<'a>(
+    datagram: packet::Datagram<'a>,
     ports: &HashSet<u16>,
 ) -> Option<(Connection, bool, &'a [u8])> {
-    let datagram = packet::ipv4_udp(bytes)?;
     let (source, destination) = (datagram.source, datagram.destination);
     let (local, remote, incoming) =
         if source.port() == packet::PHOTON_PORT && ports.contains(&destination.port()) {
@@ -467,6 +552,23 @@ pub(super) fn datagram<'a>(
         incoming,
         payload,
     ))
+}
+
+fn datagram_reassembled<'a>(
+    bytes: &'a [u8],
+    ports: &HashSet<u16>,
+    reassembler: &'a mut packet::Ipv4Reassembler,
+    now: std::time::Instant,
+) -> Option<(Connection, bool, &'a [u8])> {
+    match_datagram(reassembler.reassemble(bytes, now)?, ports)
+}
+
+#[cfg(test)]
+pub(super) fn datagram<'a>(
+    bytes: &'a [u8],
+    ports: &HashSet<u16>,
+) -> Option<(Connection, bool, &'a [u8])> {
+    match_datagram(packet::ipv4_udp(bytes)?, ports)
 }
 
 #[cfg(test)]

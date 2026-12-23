@@ -126,6 +126,7 @@ impl Capture {
         let mut buffer = vec![0u8; 65_536];
         let mut out_batch = Vec::with_capacity(16 * 1024);
         let mut flow_cache = procfs::FlowCache::default();
+        let mut reassembler = packet::Ipv4Reassembler::default();
         let mut alive_checked = Instant::now() - Duration::from_secs(2);
         let mut draining = true;
         while !self.stop.load(Ordering::Relaxed) {
@@ -153,8 +154,14 @@ impl Capture {
                         if draining {
                             continue;
                         }
-                        let Some(candidate) = parse(bytes, outgoing, &mut flow_cache, self.pid)
-                        else {
+                        let Some(candidate) = parse(
+                            bytes,
+                            outgoing,
+                            &mut reassembler,
+                            &mut flow_cache,
+                            self.pid,
+                            Instant::now(),
+                        ) else {
                             continue;
                         };
                         let flow = &candidate.flow;
@@ -245,7 +252,7 @@ fn instructions() -> [libc::sock_filter; 16] {
         filter(BPF_LD | BPF_B | BPF_ABS, 0, 0, 9),
         filter(BPF_JMP | BPF_JEQ | BPF_K, 0, 7, 17), // UDP
         filter(BPF_LD | BPF_H | BPF_ABS, 0, 0, 6),
-        filter(BPF_JMP | BPF_JSET | BPF_K, 5, 0, 0x3fff), // reject IPv4 fragments (MF or offset)
+        filter(BPF_JMP | BPF_JSET | BPF_K, 6, 0, 0x1fff), // pass non-first UDP fragments to reassembler
         filter(BPF_LDX | BPF_B | BPF_MSH, 0, 0, 0),       // x = 4 * IHL
         filter(BPF_LD | BPF_H | BPF_IND, 0, 0, 2),        // destination port
         filter(BPF_JMP | BPF_JEQ | BPF_K, 3, 0, u32::from(PHOTON_PORT)),
@@ -322,10 +329,12 @@ struct Candidate<'a> {
 fn parse<'a>(
     frame: &'a [u8],
     outgoing: bool,
+    reassembler: &'a mut packet::Ipv4Reassembler,
     flow_cache: &mut procfs::FlowCache,
     pid: u32,
+    now: Instant,
 ) -> Option<Candidate<'a>> {
-    let datagram = packet::ipv4_udp(frame)?;
+    let datagram = reassembler.reassemble(frame, now)?;
     let source_ip = datagram.source.ip().octets();
     let source_port = datagram.source.port();
     let target_ip = datagram.destination.ip().octets();
@@ -442,15 +451,20 @@ mod tests {
         let mut unrelated = ipv4_udp(5, 27002, 53000);
         unrelated[9] = 6;
         assert!(!accepts(&unrelated));
+        // Non-zero fragment offset passes BPF for user-space UDP reassembly.
         let mut fragment = ipv4_udp(5, 27002, 53000);
         fragment[6] = 0x00;
         fragment[7] = 0x01;
-        assert!(!accepts(&fragment));
-        // More-Fragments (MF) bit at offset 0 must also be rejected.
+        assert!(accepts(&fragment));
+        // More-Fragments (MF) bit at offset 0 still enforces the Photon port check.
         let mut mf_first = ipv4_udp(5, 27002, 53000);
         mf_first[6] = 0x20;
         mf_first[7] = 0x00;
-        assert!(!accepts(&mf_first));
+        assert!(accepts(&mf_first));
+        let mut mf_unrelated = ipv4_udp(5, 28000, 41000);
+        mf_unrelated[6] = 0x20;
+        mf_unrelated[7] = 0x00;
+        assert!(!accepts(&mf_unrelated));
         // Don't-Fragment (DF) bit is normal for UDP and must pass.
         let mut df = ipv4_udp(5, 27002, 53000);
         df[6] = 0x40;
@@ -492,18 +506,55 @@ mod parse_tests {
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = socket.local_addr().unwrap().port();
         let mut cache = procfs::FlowCache::default();
+        let mut reassembler = packet::Ipv4Reassembler::default();
         let pid = std::process::id();
+        let now = Instant::now();
         let incoming_packet = packet(true, port);
-        let incoming = parse(&incoming_packet, false, &mut cache, pid).unwrap();
+        let incoming = parse(
+            &incoming_packet,
+            false,
+            &mut reassembler,
+            &mut cache,
+            pid,
+            now,
+        )
+        .unwrap();
         assert!(incoming.incoming);
         assert_eq!(incoming.flow.local_port, port);
         assert_eq!(&incoming.payload[3..7], &[7, 8, 9, 10]);
-        assert!(parse(&packet(true, port), true, &mut cache, pid).is_none());
-        assert!(parse(&packet(false, port.wrapping_add(1)), false, &mut cache, pid).is_none());
         assert!(
-            !parse(&packet(false, port), true, &mut cache, pid)
-                .unwrap()
-                .incoming
+            parse(
+                &packet(true, port),
+                true,
+                &mut reassembler,
+                &mut cache,
+                pid,
+                now
+            )
+            .is_none()
+        );
+        assert!(
+            parse(
+                &packet(false, port.wrapping_add(1)),
+                false,
+                &mut reassembler,
+                &mut cache,
+                pid,
+                now,
+            )
+            .is_none()
+        );
+        assert!(
+            !parse(
+                &packet(false, port),
+                true,
+                &mut reassembler,
+                &mut cache,
+                pid,
+                now
+            )
+            .unwrap()
+            .incoming
         );
     }
 }

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::super::connection::Connection;
+use super::super::connection::{Connection, FlowKey};
 use super::super::protocol::{Parser, VoicePacket};
 use super::decode::{DecodedOutbound, decode_inbound_messages, decode_outbound_messages};
 use super::engine::{Engine, Flow, Participant};
@@ -20,8 +20,8 @@ impl Engine {
         self.receive_packet(connection, incoming, packet, plaintext, now, true, true);
     }
 
-    fn ensure_flow(&mut self, connection: &Connection, now: Instant) -> bool {
-        if self.protocol.flows.contains_key(connection) {
+    fn ensure_flow(&mut self, connection: FlowKey, now: Instant) -> bool {
+        if self.protocol.flows.contains_key(&connection) {
             return true;
         }
         if self.protocol.flows.len() >= 32 {
@@ -34,7 +34,7 @@ impl Engine {
         }
         self.protocol.next_flow += 1;
         self.protocol.flows.insert(
-            connection.clone(),
+            connection,
             Flow {
                 number: self.protocol.next_flow,
                 epoch: 0,
@@ -53,13 +53,13 @@ impl Engine {
 
     fn apply_room_transition(
         &mut self,
-        connection: &Connection,
+        connection: FlowKey,
         flow_number: u64,
         joined_room: Option<String>,
         changed: bool,
     ) {
         if let Some(world) = joined_room {
-            self.protocol.departed_connections.remove(connection);
+            self.protocol.departed_connections.remove(&connection);
             if changed || self.protocol.active_world.as_ref() != Some(&world) {
                 let had_previous_room = self.protocol.active_world.is_some()
                     || !self.policy.identities.is_empty()
@@ -73,7 +73,7 @@ impl Engine {
                     .flows
                     .iter()
                     .filter(|(_, flow)| flow.number != flow_number)
-                    .map(|(conn, _)| conn.clone())
+                    .map(|(conn, _)| *conn)
                     .collect();
                 for conn in other_connections {
                     self.record_departed_connection(conn);
@@ -223,12 +223,23 @@ impl Engine {
         allow_text: bool,
     ) {
         if self.batch.batching {
-            self.batch.pending_decrypted += 1;
+            if incoming {
+                self.batch.pending_decrypted_inbound += 1;
+            } else {
+                self.batch.pending_decrypted_outbound += 1;
+            }
         } else {
-            self.status.lock().expect("player status").decrypted_packets += 1;
+            let mut status = self.status.lock().expect("player status");
+            status.decrypted_packets += 1;
+            if incoming {
+                status.decrypted_inbound_packets += 1;
+            } else {
+                status.decrypted_outbound_packets += 1;
+            }
         }
-        let is_departed = self.protocol.departed_connections.contains(&connection);
-        if (incoming && is_departed) || !self.ensure_flow(&connection, now) {
+        let flow_key = connection.flow_key();
+        let is_departed = self.protocol.departed_connections.contains(&flow_key);
+        if (incoming && is_departed) || !self.ensure_flow(flow_key, now) {
             return;
         }
         let (voice_enabled, chatbox_enabled, standby) = if self.batch.batching {
@@ -250,7 +261,7 @@ impl Engine {
         let opus_loaded = self.media.opus.is_some();
         let view_priority_enabled = self.spatial.view_priority_config.enabled;
 
-        let flow = self.protocol.flows.get_mut(&connection).unwrap();
+        let flow = self.protocol.flows.get_mut(&flow_key).unwrap();
         let nonce: [u8; 12] = packet[7..19].try_into().unwrap();
         if !flow.nonce_set.insert((incoming, nonce)) {
             return;
@@ -312,7 +323,7 @@ impl Engine {
         let epoch = flow.epoch;
 
         self.apply_room_transition(
-            &connection,
+            flow_key,
             flow_number,
             outbound.joined_room.clone(),
             outbound.changed,
@@ -334,7 +345,7 @@ impl Engine {
         self.batch.scratch_departures = departures;
     }
 
-    pub(super) fn record_departed_connection(&mut self, connection: Connection) {
+    pub(super) fn record_departed_connection(&mut self, connection: FlowKey) {
         if self.protocol.departed_connections.len() >= 64
             && !self.protocol.departed_connections.contains(&connection)
         {
@@ -344,7 +355,7 @@ impl Engine {
     }
 
     pub(super) fn leave_world(&mut self) {
-        let departed: Vec<_> = self.protocol.flows.keys().cloned().collect();
+        let departed: Vec<_> = self.protocol.flows.keys().copied().collect();
         self.clear();
         for connection in departed {
             self.record_departed_connection(connection);
