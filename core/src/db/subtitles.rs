@@ -2,7 +2,7 @@ use rusqlite::params;
 use serde::Serialize;
 
 use super::Database;
-use super::conversations::{active_conversation_title_state, automatic_title};
+use super::conversations::{Conversation, active_conversation_title_state, automatic_title};
 use crate::error::AppResult;
 use crate::models::{Subtitle, SubtitleTranslation};
 
@@ -67,6 +67,24 @@ const CONVERSATION_HISTORY_BEFORE_SQL: &str =
      LEFT JOIN subtitle_translations AS translation
        ON translation.subtitle_id = recent.id
      ORDER BY recent.id DESC, translation.id";
+
+const CONVERSATION_EXPORT_SUBTITLES_SQL: &str =
+    "SELECT subtitle.id, subtitle.conversation_id, subtitle.text, subtitle.language,
+            subtitle.started_at, subtitle.ended_at, subtitle.source, subtitle.created_at, subtitle.speaker,
+            translation.id, translation.text, translation.source_language,
+            translation.target_language, translation.provider,
+            translation.model, translation.created_at, translation.source_group
+     FROM subtitles AS subtitle
+     LEFT JOIN subtitle_translations AS translation
+       ON translation.subtitle_id = subtitle.id
+     WHERE subtitle.conversation_id = ?1
+     ORDER BY subtitle.id ASC, translation.id ASC";
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConversationExport {
+    pub conversation: Conversation,
+    pub subtitles: Vec<Subtitle>,
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ConversationSubtitlePage {
@@ -215,6 +233,26 @@ impl Database {
             items,
             has_more,
             next_before_id,
+        }))
+    }
+
+    pub fn conversation_export(
+        &mut self,
+        conversation_id: &str,
+    ) -> AppResult<Option<ConversationExport>> {
+        let transaction = self.conn.transaction()?;
+        let Some(conversation) =
+            super::conversations::conversation_by_id_in(&transaction, conversation_id)?
+        else {
+            return Ok(None);
+        };
+        let subtitles = {
+            let mut statement = transaction.prepare_cached(CONVERSATION_EXPORT_SUBTITLES_SQL)?;
+            collect_subtitles(&mut statement, [conversation_id])?
+        };
+        Ok(Some(ConversationExport {
+            conversation,
+            subtitles,
         }))
     }
 

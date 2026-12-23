@@ -488,7 +488,19 @@
         "coffee": "闲聊",
         "trophy": "活动"
       },
-      "resetCustomizationConfirm": "将“{{title}}”的标题和图标恢复为默认值？"
+      "resetCustomizationConfirm": "将“{{title}}”的标题和图标恢复为默认值？",
+      "export": {
+        "action": "导出对话",
+        "chooseFormat": "选择导出格式",
+        "txt": "纯文本 (.txt)",
+        "json": "JSON (.json)",
+        "exporting": "正在导出…",
+        "empty": "此对话暂无可导出的字幕内容。",
+        "metaStarted": "开始时间",
+        "metaEnded": "结束时间",
+        "metaMessages": "消息数",
+        "metaSummary": "对话总结"
+      }
     },
     "live": {
       "sharedTranslation": "合并译文 · {{count}} 句",
@@ -2803,7 +2815,8 @@
         "summary_not_configured": "请在「API 与模型 → 模型分配」中检查对话总结模型与 API 配置。",
         "summary_timeout": "总结生成超时，请重试。",
         "summary_empty": "此对话没有可用于总结的字幕原文。",
-        "summary_invalid_output": "模型未返回有效的对话总结，请重试。"
+        "summary_invalid_output": "模型未返回有效的对话总结，请重试。",
+        "export_failed": "无法导出此对话，请重试。"
       },
       "unknown": "发生未知错误，请重试；若问题持续，可在「设置 → 系统」导出错误报告。",
       "operation": "操作失败。",

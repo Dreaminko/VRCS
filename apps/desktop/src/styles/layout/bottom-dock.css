@@ -64,7 +64,9 @@
   .sidebar-new-icon:hover, .new-conversation-button:hover { color: var(--on-primary); background: var(--primary); }
   .conversation-item:hover { color: var(--text); background: var(--surface-hover); }
   .conversation-item.selected:hover { background: var(--surface); }
-  .conversation-actions-popover > button:hover,
+  .conversation-actions-popover > button:hover:not(:disabled),
+  .conversation-action-submenu-anchor > button:hover:not(:disabled),
+  .conversation-export-submenu > button:hover:not(:disabled),
   .conversation-icon-picker button:hover { color: var(--primary-ink); background: var(--primary-softer); }
 }
 

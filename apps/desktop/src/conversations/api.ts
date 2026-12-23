@@ -1,6 +1,7 @@
 import { request } from "../core-client/transport";
 import type { ConversationSubtitlePage } from "../subtitles/subtitle-stream";
 import type { ConversationSubtitleContext } from "../subtitles/types";
+import type { ConversationExportPayload } from "./conversation-export";
 import type {
   ConversationCatalog,
   ConversationIcon,
@@ -34,6 +35,10 @@ export const conversationsApi = {
   ),
   conversationPreview: (conversationId: string, signal?: AbortSignal) => request<ConversationPreview>(
     `/api/conversations/${encodeURIComponent(conversationId)}/preview`,
+    { signal },
+  ),
+  exportConversation: (conversationId: string, signal?: AbortSignal) => request<ConversationExportPayload>(
+    `/api/conversations/${encodeURIComponent(conversationId)}/export`,
     { signal },
   ),
   conversationSubtitles: (

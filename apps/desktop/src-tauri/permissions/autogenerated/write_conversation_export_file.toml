@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-write-conversation-export-file"
+description = "Enables the write_conversation_export_file command without any pre-configured scope."
+commands.allow = ["write_conversation_export_file"]
+
+[[permission]]
+identifier = "deny-write-conversation-export-file"
+description = "Denies the write_conversation_export_file command without any pre-configured scope."
+commands.deny = ["write_conversation_export_file"]

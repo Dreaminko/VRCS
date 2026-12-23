@@ -37,6 +37,7 @@
     "allow-player-audio-ensure-privileges",
     "allow-player-audio-memory-status",
     "allow-player-audio-set-memory-compression",
+    "allow-write-conversation-export-file",
     "allow-write-glossary-file",
     "allow-open-vrcx-repository",
     "allow-open-project-link",

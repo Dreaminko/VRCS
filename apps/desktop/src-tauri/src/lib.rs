@@ -127,6 +127,7 @@ pub fn run() {
             player_audio_elevation::player_audio_ensure_privileges,
             memory_compression::player_audio_memory_status,
             memory_compression::player_audio_set_memory_compression,
+            external_commands::write_conversation_export_file,
             external_commands::write_glossary_file,
             external_commands::open_vrcx_repository,
             external_commands::open_project_link,

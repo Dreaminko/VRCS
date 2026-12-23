@@ -11,6 +11,7 @@ const COMMANDS: &[&str] = &[
     "player_audio_ensure_privileges",
     "player_audio_memory_status",
     "player_audio_set_memory_compression",
+    "write_conversation_export_file",
     "write_glossary_file",
     "open_vrcx_repository",
     "open_project_link",

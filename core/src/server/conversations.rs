@@ -208,6 +208,29 @@ pub(super) async fn preview(
     Ok(Json(preview))
 }
 
+pub(super) async fn export(
+    State(state): State<ContentState>,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    validate_path_id(&id)?;
+    let exported = state
+        .db_read_call(move |db| db.conversation_export(&id))
+        .await
+        .map_err(conversation_error("conversations.export_failed"))?
+        .ok_or_else(conversation_not_found)?;
+    let mut value = json!(exported);
+    if let Some(items) = value.get_mut("subtitles").and_then(Value::as_array_mut) {
+        for item in items {
+            if item.get("source").and_then(Value::as_str) != Some("world")
+                && let Some(text) = item.get("text").and_then(Value::as_str).map(str::to_owned)
+            {
+                crate::attach_detected_language_json(item, &text);
+            }
+        }
+    }
+    Ok(Json(value))
+}
+
 pub(super) async fn update(
     State(state): State<ContentState>,
     Path(id): Path<String>,

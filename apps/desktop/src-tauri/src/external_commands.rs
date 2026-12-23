@@ -48,6 +48,72 @@ pub(crate) fn sanitize_default_filename(name: &str, fallback: &str) -> String {
     }
 }
 
+fn conversation_export_spec(format: &str) -> Result<(&'static str, &'static str, &'static str), String> {
+    match format {
+        "txt" => Ok(("Text", "txt", "conversation.txt")),
+        "json" => Ok(("JSON", "json", "conversation.json")),
+        _ => Err("Unsupported conversation export format".into()),
+    }
+}
+
+fn sanitize_export_filename(name: &str, ext: &str, fallback: &str) -> String {
+    let suffix = format!(".{ext}");
+    let stripped = name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .trim();
+    let without_ext = if stripped.len() > suffix.len()
+        && stripped[stripped.len() - suffix.len()..].eq_ignore_ascii_case(&suffix)
+    {
+        &stripped[..stripped.len() - suffix.len()]
+    } else {
+        stripped
+    };
+    let stem = sanitize_default_filename(without_ext, "");
+    if stem.is_empty() {
+        return fallback.to_string();
+    }
+    let max_stem_chars = 128usize.saturating_sub(suffix.len());
+    let truncated: String = stem.chars().take(max_stem_chars).collect();
+    let truncated = truncated.trim_end_matches(['.', ' ']);
+    if truncated.is_empty() || truncated == "." || truncated == ".." {
+        fallback.to_string()
+    } else {
+        format!("{truncated}{suffix}")
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn write_conversation_export_file(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    default_name: String,
+    format: String,
+    contents: String,
+) -> Result<bool, String> {
+    let (filter_name, ext, fallback) = conversation_export_spec(&format)?;
+    let file_name = sanitize_export_filename(&default_name, ext, fallback);
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt as _;
+        let Some(selected) = app
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_file_name(&file_name)
+            .add_filter(filter_name, &[ext])
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+        let path = selected.into_path().map_err(|error| error.to_string())?;
+        std::fs::write(path, contents.as_bytes()).map_err(|error| error.to_string())?;
+        Ok(true)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 pub(crate) async fn write_glossary_file(
     app: tauri::AppHandle,
@@ -150,7 +216,10 @@ fn open_browser(url: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{project_link, sanitize_default_filename};
+    use super::{
+        conversation_export_spec, project_link, sanitize_default_filename,
+        sanitize_export_filename,
+    };
 
     #[test]
     fn project_links_accept_known_destinations_and_github_users_only() {
@@ -188,5 +257,31 @@ mod tests {
             "fallback.json"
         );
         assert_eq!(sanitize_default_filename("COM1", "fallback.txt"), "_COM1");
+    }
+
+    #[test]
+    fn conversation_export_filename_and_format_validation() {
+        assert_eq!(
+            conversation_export_spec("txt").unwrap(),
+            ("Text", "txt", "conversation.txt")
+        );
+        assert_eq!(
+            conversation_export_spec("json").unwrap(),
+            ("JSON", "json", "conversation.json")
+        );
+        assert!(conversation_export_spec("csv").is_err());
+
+        assert_eq!(
+            sanitize_export_filename("../VRChat: Cafe?.txt", "txt", "conversation.txt"),
+            "VRChat_ Cafe_.txt"
+        );
+        assert_eq!(
+            sanitize_export_filename("...", "json", "conversation.json"),
+            "conversation.json"
+        );
+        let long_title = format!("{}.json", "a".repeat(200));
+        let sanitized = sanitize_export_filename(&long_title, "json", "conversation.json");
+        assert!(sanitized.ends_with(".json"));
+        assert!(sanitized.chars().count() <= 128);
     }
 }

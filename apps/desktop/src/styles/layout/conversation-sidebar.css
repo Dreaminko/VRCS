@@ -361,14 +361,16 @@
   animation: vrcs-menu-pop-in 140ms var(--motion-ease-enter);
   transform-origin: top right;
 }
-.conversation-actions-popover { display: grid; width: 176px; gap: 2px; padding: 6px; }
+.conversation-actions-popover { display: grid; width: 186px; gap: 2px; padding: 6px; }
 .conversation-actions-popover.choosing-icon { width: 186px; }
 .conversation-actions-popover.above { transform: translateY(-100%); transform-origin: bottom right; }
 .conversation-actions-popover.closing {
   pointer-events: none;
   animation: vrcs-menu-pop-out var(--motion-duration-fast) var(--motion-ease-exit) forwards;
 }
-.conversation-actions-popover > button {
+.conversation-actions-popover > button,
+.conversation-action-submenu-anchor > button,
+.conversation-export-submenu > button {
   display: flex;
   width: 100%;
   min-height: 38px;
@@ -384,13 +386,76 @@
   text-align: left;
   transition: color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
 }
+.conversation-actions-popover > button svg,
+.conversation-action-submenu-anchor > button svg,
+.conversation-export-submenu > button svg { flex: 0 0 auto; }
+.conversation-actions-popover > button:disabled,
+.conversation-action-submenu-anchor > button:disabled,
+.conversation-export-submenu > button:disabled {
+  color: var(--text-quiet);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 .conversation-actions-popover > button:focus-visible,
+.conversation-action-submenu-anchor > button:focus-visible,
+.conversation-export-submenu > button:focus-visible,
 .conversation-icon-picker button:focus-visible {
   outline: 3px solid var(--focus-ring);
   outline-offset: -1px;
 }
-.conversation-actions-popover > button:active,
+.conversation-actions-popover > button:active:not(:disabled),
+.conversation-action-submenu-anchor > button:active:not(:disabled),
+.conversation-export-submenu > button:active:not(:disabled),
 .conversation-icon-picker button:active { transform: scale(0.97); }
+.conversation-action-submenu-anchor { position: relative; }
+.conversation-action-submenu.submenu-open { color: var(--primary-ink); background: var(--primary-softer); }
+.conversation-action-label { flex: 1 1 auto; min-width: 0; }
+.conversation-action-chevron { margin-left: auto; color: var(--text-quiet); }
+.conversation-action-submenu.submenu-open .conversation-action-chevron { color: var(--primary-ink); }
+.conversation-actions-separator { height: 1px; margin: 3px 6px; background: var(--border); }
+.conversation-export-submenu {
+  position: absolute;
+  top: -6px;
+  left: calc(100% + 10px);
+  z-index: 1;
+  display: grid;
+  width: 172px;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--overlay-shadow), var(--shadow-subtle);
+  animation: vrcs-menu-pop-in 130ms var(--motion-ease-enter);
+  transform-origin: top left;
+}
+.conversation-export-submenu::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  left: -14px;
+  width: 16px;
+}
+.conversation-export-submenu.flip-left {
+  right: calc(100% + 10px);
+  left: auto;
+  transform-origin: top right;
+}
+.conversation-export-submenu.flip-left::before {
+  right: -14px;
+  left: auto;
+}
+.conversation-export-submenu.align-bottom {
+  top: auto;
+  bottom: -6px;
+  transform-origin: bottom left;
+}
+.conversation-export-submenu.flip-left.align-bottom { transform-origin: bottom right; }
+.conversation-export-submenu.closing {
+  pointer-events: none;
+  animation: vrcs-menu-pop-out var(--motion-duration-fast) var(--motion-ease-exit) forwards;
+}
 .conversation-actions-popover > .conversation-action-delete { color: var(--error); }
 .conversation-actions-popover > .conversation-action-delete:hover { color: var(--error); background: var(--error-soft); }
 .conversation-icon-picker-label { padding: 6px 8px 4px; color: var(--text-quiet); font-size: 10px; font-weight: 650; letter-spacing: 0.04em; }

@@ -998,3 +998,64 @@ fn conversation_preview_large_conversation_parity_and_latency() {
         Some("Spoken line 5999")
     );
 }
+
+#[test]
+fn conversation_export_returns_chronological_subtitles_and_translations() {
+    let (_path, mut database) = open_temp_db("conversation-export");
+    assert!(database.conversation_export("missing").unwrap().is_none());
+
+    let mut first = subtitle("first line");
+    first.created_at = "2026-01-01T00:00:01.000000Z".into();
+    let first = database.add_subtitle(&first).unwrap();
+    let first_id = first.id.unwrap();
+    database
+        .save_translation(
+            first_id,
+            &crate::models::SubtitleTranslation {
+                source_group: None,
+                text: "第一行".into(),
+                source_language: Some("en".into()),
+                target_language: "zh-CN".into(),
+                provider: "openai".into(),
+                model: Some("gpt-4o-mini".into()),
+                created_at: "2026-01-01T00:00:02.000000Z".into(),
+            },
+        )
+        .unwrap();
+
+    let mut world = subtitle("Cozy Cafe");
+    world.source = "world".into();
+    world.language = None;
+    world.created_at = "2026-01-01T00:00:03.000000Z".into();
+    database.add_subtitle(&world).unwrap();
+
+    let mut second = subtitle("second line");
+    second.created_at = "2026-01-01T00:00:04.000000Z".into();
+    database.add_subtitle(&second).unwrap();
+
+    let exported_id = first.conversation_id.unwrap();
+    database
+        .update_conversation(&exported_id, Some(Some("Exported Session")), None)
+        .unwrap();
+    // Create another conversation to ensure export is strictly scoped.
+    database.create_conversation().unwrap();
+    database.add_subtitle(&subtitle("other conversation")).unwrap();
+
+    let exported = database.conversation_export(&exported_id).unwrap().unwrap();
+    assert_eq!(exported.conversation.id, exported_id);
+    assert_eq!(
+        exported.conversation.custom_title.as_deref(),
+        Some("Exported Session")
+    );
+    assert_eq!(
+        exported
+            .subtitles
+            .iter()
+            .map(|item| item.text.as_str())
+            .collect::<Vec<_>>(),
+        ["first line", "Cozy Cafe", "second line"]
+    );
+    assert_eq!(exported.subtitles[0].translations.len(), 1);
+    assert_eq!(exported.subtitles[0].translations[0].text, "第一行");
+    assert_eq!(exported.subtitles[1].source, "world");
+}

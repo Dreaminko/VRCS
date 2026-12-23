@@ -91,6 +91,10 @@ pub(super) fn conversations_and_search_routes() -> Router<Arc<AppState>> {
             get(conversations::preview),
         )
         .route(
+            "/api/conversations/{id}/export",
+            get(conversations::export),
+        )
+        .route(
             "/api/conversations/{id}/subtitles",
             get(conversations::subtitles),
         )

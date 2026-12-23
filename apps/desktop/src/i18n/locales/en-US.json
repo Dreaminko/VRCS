@@ -488,7 +488,19 @@
         "coffee": "Casual",
         "trophy": "Event"
       },
-      "resetCustomizationConfirm": "Restore the default title and icon for “{{title}}”?"
+      "resetCustomizationConfirm": "Restore the default title and icon for “{{title}}”?",
+      "export": {
+        "action": "Export",
+        "chooseFormat": "Export format",
+        "txt": "Text (.txt)",
+        "json": "JSON (.json)",
+        "exporting": "Exporting…",
+        "empty": "This conversation has no subtitles to export.",
+        "metaStarted": "Started",
+        "metaEnded": "Ended",
+        "metaMessages": "Messages",
+        "metaSummary": "Summary"
+      }
     },
     "live": {
       "sharedTranslation": "Shared translation · {{count}} sentences",
@@ -2803,7 +2815,8 @@
         "summary_not_configured": "Check the API profile, credentials, and model in Settings → API and models → Model assignments.",
         "summary_timeout": "Summary generation timed out. Try again.",
         "summary_empty": "This conversation has no original transcript to summarize.",
-        "summary_invalid_output": "The model did not return a valid summary. Try again."
+        "summary_invalid_output": "The model did not return a valid summary. Try again.",
+        "export_failed": "Could not export this conversation. Try again."
       },
       "unknown": "Something went wrong. Try again, or export an error report in Settings → System if this keeps happening.",
       "operation": "The operation failed.",

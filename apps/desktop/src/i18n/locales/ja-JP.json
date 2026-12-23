@@ -488,7 +488,19 @@
         "coffee": "雑談",
         "trophy": "イベント"
       },
-      "resetCustomizationConfirm": "「{{title}}」のタイトルとアイコンを既定に戻しますか？"
+      "resetCustomizationConfirm": "「{{title}}」のタイトルとアイコンを既定に戻しますか？",
+      "export": {
+        "action": "エクスポート",
+        "chooseFormat": "出力形式を選択",
+        "txt": "テキスト (.txt)",
+        "json": "JSON (.json)",
+        "exporting": "エクスポート中…",
+        "empty": "エクスポートできる字幕がありません。",
+        "metaStarted": "開始時刻",
+        "metaEnded": "終了時刻",
+        "metaMessages": "メッセージ数",
+        "metaSummary": "要約"
+      }
     },
     "live": {
       "sharedTranslation": "まとめた訳文 · {{count}} 文",
@@ -2803,7 +2815,8 @@
         "summary_not_configured": "「API とモデル → モデルの割り当て」で会話要約用のプロファイル、認証情報、モデルを確認してください。",
         "summary_timeout": "要約生成がタイムアウトしました。再試行してください。",
         "summary_empty": "この会話には要約できる字幕原文がありません。",
-        "summary_invalid_output": "モデルが有効な要約を返しませんでした。再試行してください。"
+        "summary_invalid_output": "モデルが有効な要約を返しませんでした。再試行してください。",
+        "export_failed": "この会話をエクスポートできませんでした。再試行してください。"
       },
       "unknown": "不明なエラーが発生しました。再試行するか、問題が続く場合は「設定 → システム」からエラーレポートを出力してください。",
       "operation": "操作に失敗しました。",

@@ -84,6 +84,7 @@ export function useAppWorkspace({
     openConversation: subtitles.openConversation,
     openConversationAt: subtitles.openConversationAt,
     hasOlderSubtitles: subtitles.hasOlder,
+    playerName: settings.value?.vrchat_player_id?.trim() || undefined,
     reportError: runtime.reportError,
     clearErrorFrom: runtime.clearErrorFrom,
   });

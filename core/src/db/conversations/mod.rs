@@ -267,6 +267,10 @@ fn conversation_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Conversati
     })
 }
 
+pub(super) fn conversation_by_id_in(conn: &Connection, id: &str) -> AppResult<Option<Conversation>> {
+    conversation_by_id(conn, id)
+}
+
 fn conversation_by_id(conn: &Connection, id: &str) -> AppResult<Option<Conversation>> {
     let mut statement = conn.prepare_cached(
         "SELECT id, started_at, ended_at, automatic_title, custom_title,

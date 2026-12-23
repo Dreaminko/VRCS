@@ -252,6 +252,7 @@ export function DesktopShell({
             onIconChange={conversations.setConversationIcon}
             onResetCustomization={conversations.resetConversationCustomization}
             onDelete={conversations.deleteConversation}
+            onExport={conversations.exportConversation}
             onGenerateTitle={conversations.generateTitle}
             onGenerateSummary={conversations.generateSummary}
             onSelectPlayer={actions.handleSelectHoverPlayer}

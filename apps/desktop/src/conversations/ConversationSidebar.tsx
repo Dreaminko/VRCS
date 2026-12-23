@@ -10,6 +10,7 @@ import {
   type ConversationIcon,
   type ConversationSummary,
 } from "./conversations";
+import type { ConversationExportFormat } from "./conversation-export";
 import { useConversationSummaries } from "./conversation-store";
 import {
   DEFAULT_CONVERSATION_SIDEBAR_WIDTH,
@@ -52,6 +53,7 @@ type SidebarProps = {
   onIconChange: (id: string, icon: ConversationIcon | null) => void;
   onResetCustomization: (id: string) => void;
   onDelete: (id: string) => Promise<void>;
+  onExport?: (id: string, format: ConversationExportFormat) => Promise<boolean>;
   onGenerateTitle: (id: string, regenerate: boolean) => Promise<void>;
   onGenerateSummary: (id: string, regenerate: boolean) => Promise<void>;
   onSelectPlayer: (conversationId: string, speakerId: string) => void;
@@ -76,6 +78,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   onIconChange,
   onResetCustomization,
   onDelete,
+  onExport,
   onGenerateTitle,
   onGenerateSummary,
   onSelectPlayer,
@@ -95,6 +98,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   const [actionsId, setActionsId] = useState<string | null>(null);
   const [actionsPopoverPosition, setActionsPopoverPosition] = useState<ConversationActionsPosition | null>(null);
   const [choosingIcon, setChoosingIcon] = useState(false);
+  const [exportingId, setExportingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const editDraftRef = useRef(editDraft);
@@ -280,6 +284,17 @@ export const ConversationSidebar = memo(function ConversationSidebar({
     120,
   );
 
+  const runExport = useCallback(async (id: string, format: ConversationExportFormat) => {
+    if (!onExport || exportingId !== null) return;
+    closeActions();
+    setExportingId(id);
+    try {
+      await onExport(id, format);
+    } finally {
+      setExportingId((current) => (current === id ? null : current));
+    }
+  }, [closeActions, exportingId, onExport]);
+
   const confirmDelete = async () => {
     if (!pendingDelete || deleting) return;
     setDeleting(true);
@@ -383,12 +398,16 @@ export const ConversationSidebar = memo(function ConversationSidebar({
           position={actionsPresence.value.position}
           closing={actionsPresence.closing}
           choosingIcon={actionsPresence.value.choosingIcon}
+          exporting={exportingId === actionsPresence.value.conversation.id}
           onChooseIcon={(icon) => {
             onIconChange(actionsPresence.value!.conversation.id, icon);
             closeActions();
           }}
           onStartRename={() => startRename(actionsPresence.value!.conversation)}
           onShowIconPicker={() => setChoosingIcon(true)}
+          onExport={onExport ? (format) => {
+            void runExport(actionsPresence.value!.conversation.id, format);
+          } : undefined}
           onResetCustomization={() => {
             const target = actionsPresence.value!.conversation;
             closeActions();

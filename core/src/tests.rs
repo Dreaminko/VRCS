@@ -1398,6 +1398,35 @@ async fn conversation_http_catalog_and_pagination_are_stable() {
     assert_eq!(active["custom_title"], "Renamed again");
     assert!(active["icon"].is_null());
 
+    let exported: serde_json::Value = client
+        .get(format!("{base_url}/api/conversations/{conversation_id}/export"))
+        .bearer_auth("conversation-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(exported["conversation"]["id"], conversation_id);
+    assert_eq!(exported["conversation"]["custom_title"], "Renamed again");
+    assert_eq!(
+        exported["subtitles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["text"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["before", "middle", "latest"]
+    );
+
+    let missing_export = client
+        .get(format!("{base_url}/api/conversations/missing-id/export"))
+        .bearer_auth("conversation-token")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing_export.status(), reqwest::StatusCode::NOT_FOUND);
+
     handle.shutdown().await.unwrap();
 }
 

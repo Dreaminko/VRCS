@@ -488,7 +488,19 @@
         "coffee": "閒聊",
         "trophy": "活動"
       },
-      "resetCustomizationConfirm": "將「{{title}}」的標題與圖示還原為預設值？"
+      "resetCustomizationConfirm": "將「{{title}}」的標題與圖示還原為預設值？",
+      "export": {
+        "action": "匯出對話",
+        "chooseFormat": "選擇匯出格式",
+        "txt": "純文字 (.txt)",
+        "json": "JSON (.json)",
+        "exporting": "正在匯出…",
+        "empty": "此對話尚無可匯出的字幕內容。",
+        "metaStarted": "開始時間",
+        "metaEnded": "結束時間",
+        "metaMessages": "訊息數",
+        "metaSummary": "對話總結"
+      }
     },
     "live": {
       "sharedTranslation": "合併譯文 · {{count}} 句",
@@ -2803,7 +2815,8 @@
         "summary_not_configured": "請在「API 與模型 → 模型分配」中檢查對話總結模型與 API 設定。",
         "summary_timeout": "總結產生逾時，請重試。",
         "summary_empty": "此對話沒有可用於摘要的字幕原文。",
-        "summary_invalid_output": "模型未傳回有效的對話總結，請重試。"
+        "summary_invalid_output": "模型未傳回有效的對話總結，請重試。",
+        "export_failed": "無法匯出此對話，請重試。"
       },
       "unknown": "發生未知錯誤，請重試；若問題持續，可在「設定 → 系統」匯出錯誤報告。",
       "operation": "操作失敗。",
