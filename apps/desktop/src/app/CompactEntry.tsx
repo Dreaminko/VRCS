@@ -490,6 +490,7 @@ export function CompactEntry({
             error={runtime.error}
             retryable={runtime.startupFailed}
             onRetry={() => void runtime.retry()}
+            onSuppressForSession={runtime.suppressErrorForSession}
             onClose={runtime.dismissError}
           />
         </div>

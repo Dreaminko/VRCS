@@ -95,6 +95,7 @@ export function useCoreSession(resourcesActive: boolean) {
     retry: runtime.retry,
     reportError: errors.reportError,
     dismissError: errors.dismissError,
+    suppressErrorForSession: errors.suppressErrorForSession,
     clearError: errors.clearError,
     clearErrorFrom: errors.clearErrorFrom,
   }), [
@@ -106,6 +107,7 @@ export function useCoreSession(resourcesActive: boolean) {
     errors.errorCode,
     errors.errorDetail,
     errors.reportError,
+    errors.suppressErrorForSession,
     runtime.capabilities,
     runtime.health.value,
     runtime.ready,

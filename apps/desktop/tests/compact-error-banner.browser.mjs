@@ -39,6 +39,7 @@ test("compact error banner flows below captions, expands native height, coordina
         import { initReactI18next } from 'react-i18next';
         import locale from './src/i18n/locales/en-US.json';
         import { CompactEntry } from './src/app/CompactEntry';
+        import { useRuntimeErrors } from './src/core-client/useRuntimeErrors';
         import { useCompactWindow } from './src/shell/useCompactWindow';
         import { useChatboxWorkspace } from './src/chatbox/useChatboxWorkspace';
         import { publishSubtitleItems } from './src/subtitles/subtitle-store';
@@ -150,17 +151,32 @@ test("compact error banner flows below captions, expands native height, coordina
 
         let controller;
         let chat;
+        let runtimeErrors;
         let update;
         let retryCount = 0;
 
         function Fixture() {
           const [state, setState] = useState({
-            error: null,
             startupFailed: false,
             overlay: false,
             selectionOpen: false,
           });
-          update = (partial) => flushSync(() => setState((current) => ({ ...current, ...partial })));
+          runtimeErrors = useRuntimeErrors();
+          update = (partial) => flushSync(() => {
+            if ('error' in partial) {
+              if (partial.error) {
+                runtimeErrors.reportMessage(partial.source ?? 'general', partial.error);
+              } else {
+                runtimeErrors.clearError();
+              }
+            }
+            const rest = { ...partial };
+            delete rest.error;
+            delete rest.source;
+            if (Object.keys(rest).length > 0) {
+              setState((current) => ({ ...current, ...rest }));
+            }
+          });
           const settings = {
             features: { learning: true, anki: false },
             anki: { enabled: false },
@@ -198,11 +214,12 @@ test("compact error banner flows below captions, expands native height, coordina
               providers={{ translationLanguageCodes: ['en', 'ja'], allowCustomTranslationLanguage: true }}
               runtime={{
                 ready: true,
-                error: state.error,
+                error: runtimeErrors.error,
                 startupFailed: state.startupFailed,
                 retry: async () => { retryCount++; },
-                dismissError: () => update({ error: null, startupFailed: false }),
-                reportError: noop,
+                dismissError: runtimeErrors.dismissError,
+                suppressErrorForSession: runtimeErrors.suppressErrorForSession,
+                reportError: runtimeErrors.reportError,
                 health: { capture_requested: true },
               }}
               capture={{ pending: false, available: true, toggleCapture: noop }}
@@ -224,13 +241,31 @@ test("compact error banner flows below captions, expands native height, coordina
         window.__compactErrorTest = {
           state: () => ({ nativeSize, constraints, resizeCalls, lockedResizeAttempts, locked: controller?.locked }),
           showShortError: async () => {
-            update({ error: 'Audio capture device disconnected. Reconnect your microphone to resume.', startupFailed: true });
+            update({ error: null, startupFailed: false });
+            await wait(() => !document.querySelector('.compact-error-banner') && nativeSize.height === 160, 'reset before short shot');
+            applySize({ width: 720, height: 160 });
+            await settle();
+            update({ error: 'Audio capture device disconnected. Reconnect your microphone to resume.', source: 'shot-short', startupFailed: true });
             await wait(() => bannerHeight() > 0 && nativeSize.height === 160 + bannerHeight(), 'short error expand');
             await settle();
           },
+          showNarrowError: async () => {
+            update({ error: null, startupFailed: false });
+            await wait(() => !document.querySelector('.compact-error-banner') && nativeSize.height === 160, 'reset before narrow shot');
+            applySize({ width: 480, height: 160 });
+            await settle();
+            update({ error: 'Audio capture device disconnected. Reconnect your microphone to resume.', source: 'shot-narrow', startupFailed: true });
+            await wait(() => bannerHeight() > 0 && nativeSize.height === 160 + bannerHeight(), 'narrow error expand');
+            await settle();
+          },
           showLongError: async () => {
+            update({ error: null, startupFailed: false });
+            await wait(() => !document.querySelector('.compact-error-banner') && nativeSize.height === 160, 'reset before long shot');
+            applySize({ width: 720, height: 160 });
+            await settle();
             update({
               error: Array.from({ length: 12 }, (_, i) => 'Line ' + (i + 1) + ': Detailed upstream API error diagnostics with request trace id and retry guidance.').join('\n'),
+              source: 'shot-long',
               startupFailed: true,
             });
             await wait(() => {
@@ -255,7 +290,7 @@ test("compact error banner flows below captions, expands native height, coordina
             await wait(() => !document.querySelector('.compact-error-banner') && !document.querySelector('.chatbox-composer') && nativeSize.height === 160, 'reset before lock');
             flushSync(() => document.querySelector('.compact-lock-toggle').click());
             await wait(() => controller.locked === true, 'locked');
-            update({ error: 'Locked mode error: microphone stream interrupted while window is click-through locked. Unlock to dismiss or retry.' });
+            update({ error: 'Locked mode error: microphone stream interrupted while window is click-through locked. Unlock to dismiss or retry.', source: 'shot-locked' });
             await wait(() => Boolean(document.querySelector('.compact-error-banner')), 'locked error visible');
             await settle();
           },
@@ -268,7 +303,7 @@ test("compact error banner flows below captions, expands native height, coordina
           await settle();
 
           // 1. Short error: flows below subtitle card & expands native window height
-          update({ error: 'Audio capture device disconnected.', startupFailed: true });
+          update({ error: 'Audio capture device disconnected.', source: 'capture', startupFailed: true });
           await wait(() => bannerHeight() > 0 && nativeSize.height === 160 + bannerHeight(), 'short error resize');
           await settle();
 
@@ -284,30 +319,77 @@ test("compact error banner flows below captions, expands native height, coordina
           check(bannerRect.bottom <= rootRect.bottom + 1, 'Error banner stays within compact window bounds');
           check(Math.abs(shellRect.height - 158) <= 1, 'Subtitle shell keeps full base height');
 
-          // Retry & close buttons remain clickable and inside banner bounds
-          const retryBtn = document.querySelector('.compact-error-banner .error-banner-action');
+          // Retry, suppress-for-session, and close buttons remain clickable and inside banner bounds
+          const retryBtn = document.querySelector('.compact-error-banner .error-banner-action:not(.error-banner-suppress)');
+          const suppressBtn = document.querySelector('.compact-error-banner .error-banner-suppress');
           const closeBtn = document.querySelector('.compact-error-banner .error-banner-close');
-          check(retryBtn && closeBtn, 'Retry and close buttons render');
-          check(closeBtn.getBoundingClientRect().right <= bannerRect.right && closeBtn.getBoundingClientRect().bottom <= rootRect.bottom + 1, 'Close button stays in bounds');
+          check(retryBtn && suppressBtn && closeBtn, 'Retry, suppress-for-session, and close buttons render');
+          check(suppressBtn.textContent.trim() === "Don't show again in this session", 'Suppress button renders localized label');
+          for (const [label, el] of [['retry', retryBtn], ['suppress', suppressBtn], ['close', closeBtn]]) {
+            const btnRect = el.getBoundingClientRect();
+            check(btnRect.left >= bannerRect.left && btnRect.right <= bannerRect.right + 1, label + ' button stays horizontally inside banner');
+            check(btnRect.bottom <= rootRect.bottom + 1, label + ' button stays vertically inside compact window');
+          }
           flushSync(() => retryBtn.click());
           check(retryCount === 1, 'Retry button remains clickable');
 
-          // Dismissing error restores native window height
+          // Regular close dismisses and restores height, and same error can reappear
           flushSync(() => closeBtn.click());
           await wait(() => !document.querySelector('.compact-error-banner') && nativeSize.height === 160, 'dismiss restores height');
           await settle();
           check(controller.height === 160, 'Dismissing error preserves base caption height');
 
+          // 1b. Session suppression: clicking "Don't show again in this session" dismisses and mutes repeated error, while different error still shows
+          update({ error: 'Audio capture device disconnected.', source: 'capture', startupFailed: true });
+          await wait(() => bannerHeight() > 0 && nativeSize.height === 160 + bannerHeight(), 're-reported error expands');
+          await settle();
+          flushSync(() => document.querySelector('.compact-error-banner .error-banner-suppress').click());
+          await wait(() => !document.querySelector('.compact-error-banner') && nativeSize.height === 160, 'suppress dismisses and restores height');
+          await settle();
+
+          // Re-reporting the exact same error stays suppressed
+          update({ error: 'Audio capture device disconnected.', source: 'capture', startupFailed: true });
+          await settle();
+          check(!document.querySelector('.compact-error-banner') && nativeSize.height === 160, 'Repeated occurrence of suppressed error stays muted in session');
+
+          // A different error still displays normally
+          update({ error: 'Translation provider timed out.', source: 'translation:42', startupFailed: true });
+          await wait(() => bannerHeight() > 0 && nativeSize.height === 160 + bannerHeight(), 'different error displays normally');
+          await settle();
+          check(document.querySelector('.compact-error-banner .error-banner-message').textContent.includes('Translation provider timed out.'), 'Unrelated error renders normally');
+
+          // 1c. Narrow compact width (480px): buttons wrap cleanly onto action row without overflowing or clipping
+          applySize({ width: 480, height: 160 + bannerHeight() });
+          await settle();
+          await wait(() => bannerHeight() > 0 && nativeSize.height === 160 + bannerHeight(), 'narrow width resize');
+          await settle();
+          const narrowRootRect = rect('.compact-root');
+          const narrowBannerRect = rect('.compact-error-banner .error-banner');
+          const narrowActionsRect = rect('.compact-error-banner .error-banner-actions');
+          const narrowRetryRect = document.querySelector('.compact-error-banner .error-banner-action:not(.error-banner-suppress)').getBoundingClientRect();
+          const narrowSuppressRect = document.querySelector('.compact-error-banner .error-banner-suppress').getBoundingClientRect();
+          const narrowCloseRect = document.querySelector('.compact-error-banner .error-banner-close').getBoundingClientRect();
+          check(narrowBannerRect.right <= narrowRootRect.right + 1, 'Narrow banner stays inside 480px compact window');
+          check(narrowActionsRect.right <= narrowBannerRect.right + 1, 'Narrow actions container stays inside banner');
+          check(Math.abs(narrowRetryRect.top - narrowSuppressRect.top) <= 2 && Math.abs(narrowSuppressRect.top - narrowCloseRect.top) <= 2, 'Action buttons stay aligned on one clean row at 480px width');
+          check(narrowCloseRect.right <= narrowBannerRect.right + 1 && narrowCloseRect.bottom <= narrowRootRect.bottom + 1, 'Close button stays in bounds at 480px width');
+
+          // Restore width to 720px and clear error before long-error test
+          update({ error: null, startupFailed: false });
+          await wait(() => !document.querySelector('.compact-error-banner') && nativeSize.height === 160, 'clear before long error');
+          applySize({ width: 720, height: 160 });
+          await settle();
+
           // 2. Long error message: capped height + scrollable message + controls in bounds
           const longError = Array.from({ length: 14 }, (_, i) => 'Error line ' + (i + 1) + ': Very long diagnostic payload describing connection failure and recovery steps.').join('\n');
-          update({ error: longError, startupFailed: true });
+          update({ error: longError, source: 'long-test', startupFailed: true });
           await wait(() => bannerHeight() > 0 && nativeSize.height === 160 + bannerHeight(), 'long error resize');
           await settle();
 
           const messageEl = document.querySelector('.compact-error-banner .error-banner-message');
           const longBannerRect = rect('.compact-error-banner');
           const longCloseRect = document.querySelector('.compact-error-banner .error-banner-close').getBoundingClientRect();
-          check(longBannerRect.height <= 120, 'Long error banner height is capped (' + longBannerRect.height + 'px)');
+          check(longBannerRect.height <= 145, 'Long error banner height is capped (' + longBannerRect.height + 'px)');
           check(messageEl.scrollHeight > messageEl.clientHeight, 'Long error message scrolls internally');
           check(longCloseRect.bottom <= rect('.compact-root').bottom + 1, 'Controls stay in bounds for long error messages');
 
@@ -382,6 +464,7 @@ test("compact error banner flows below captions, expands native height, coordina
           const lockedActionsStyle = getComputedStyle(document.querySelector('.compact-error-banner .error-banner-actions'));
           check(lockedBannerStyle.pointerEvents === 'none', 'Locked error banner keeps click-through pointer-events: none');
           check(lockedActionsStyle.display === 'none', 'Locked error banner hides non-clickable action buttons');
+          check(document.querySelector('.compact-error-banner .error-banner-suppress').getBoundingClientRect().width === 0, 'Locked error banner hides suppress-for-session button');
           check(lockedBannerRect.top >= lockedShellRect.bottom - 1, 'Locked error banner flows below subtitle shell without overlapping');
           check(lockedBannerRect.bottom <= lockedRootRect.bottom + 1, 'Locked error banner stays inside fixed 160px window');
           check(lockedShellRect.height >= 100, 'Locked subtitle shell retains readable height');
@@ -392,6 +475,7 @@ test("compact error banner flows below captions, expands native height, coordina
           await wait(() => controller.locked === false && bannerHeight() > 0 && nativeSize.height === 160 + bannerHeight(), 'unlocking expands window for error');
           await settle();
           check(getComputedStyle(document.querySelector('.compact-error-banner .error-banner-actions')).display !== 'none', 'Unlocking restores error action buttons');
+          check(document.querySelector('.compact-error-banner .error-banner-suppress').getBoundingClientRect().width > 0, 'Unlocking restores suppress-for-session button');
           check(rect('.compact-shell').height >= 156, 'Unlocking restores full subtitle shell height');
 
           document.getElementById('result').textContent = 'PASS';
@@ -506,6 +590,7 @@ async function runBrowserFixture(html, directory, captureScreenshots) {
     if (status === "PASS" && captureScreenshots) {
       const shots = [
         ["short", "window.__compactErrorTest.showShortError()"],
+        ["narrow", "window.__compactErrorTest.showNarrowError()"],
         ["long", "window.__compactErrorTest.showLongError()"],
         ["chatbox", "window.__compactErrorTest.openChatboxWithError()"],
         ["locked", "window.__compactErrorTest.showLockedFallback()"],

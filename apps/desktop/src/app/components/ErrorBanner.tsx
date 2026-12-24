@@ -8,6 +8,7 @@ export function ErrorBanner({
   onRetry,
   actionLabel,
   onAction,
+  onSuppressForSession,
   onClose,
   children,
 }: {
@@ -16,6 +17,7 @@ export function ErrorBanner({
   onRetry: () => void;
   actionLabel?: string;
   onAction?: () => void;
+  onSuppressForSession?: () => void;
   onClose: () => void;
   children?: ReactNode;
 }) {
@@ -43,6 +45,15 @@ export function ErrorBanner({
         {retryable && (
           <button className="error-banner-action" type="button" onClick={onRetry}>
             {t("common.retry")}
+          </button>
+        )}
+        {onSuppressForSession && (
+          <button
+            className="error-banner-action error-banner-suppress"
+            type="button"
+            onClick={onSuppressForSession}
+          >
+            {t("common.suppressErrorForSession")}
           </button>
         )}
         <button

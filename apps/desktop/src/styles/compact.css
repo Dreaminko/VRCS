@@ -458,15 +458,16 @@ html:has(.compact-root) #root {
   padding: 0 18px 8px;
 }
 .compact-error-banner .error-banner {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: flex-start;
+  gap: 8px 12px;
   margin: 0;
   padding: 8px 12px;
   background: color-mix(in srgb, var(--surface) 92%, var(--error-soft));
   box-shadow: var(--shadow-subtle);
 }
 .compact-error-banner .error-banner-body {
-  flex-basis: auto;
+  flex: 1 1 220px;
   min-height: 0;
   align-items: flex-start;
 }
@@ -478,6 +479,20 @@ html:has(.compact-root) #root {
 }
 .compact-error-banner .error-banner-actions {
   width: auto;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+}
+.compact-error-banner .error-banner button.error-banner-action {
+  min-height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+.compact-error-banner .error-banner button.error-banner-close {
+  width: 26px;
+  height: 26px;
 }
 .compact-root-overlay .compact-error-banner {
   padding-top: 8px;
