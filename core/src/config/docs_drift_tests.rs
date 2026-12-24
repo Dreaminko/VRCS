@@ -13,6 +13,9 @@ use crate::providers::{
     ALL_ENDPOINTS, SERVICE_FUN_ASR_REALTIME, SERVICE_QWEN_LIVE_TRANSLATE, SERVICE_QWEN_REALTIME,
     SERVICE_TOKEN_PLAN_REALTIME,
 };
+use crate::proxy::{
+    ALL_PROXY_ENV_VARS, HTTP_PROXY_ENV_VARS, HTTPS_PROXY_ENV_VARS, NO_PROXY_ENV_VARS,
+};
 
 fn configuration_doc_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -392,6 +395,29 @@ fn configuration_doc_covers_alibaba_and_qwen_asr_model_rules() {
     assert!(
         missing.is_empty(),
         "docs/CONFIGURATION.md is missing Alibaba/Qwen ASR model documentation for: {}",
+        missing.join(", ")
+    );
+}
+
+#[test]
+fn configuration_doc_covers_proxy_env_vars() {
+    let doc = read_configuration_doc();
+    let required_tokens: Vec<&str> = HTTP_PROXY_ENV_VARS
+        .into_iter()
+        .chain(HTTPS_PROXY_ENV_VARS)
+        .chain(ALL_PROXY_ENV_VARS)
+        .chain(NO_PROXY_ENV_VARS)
+        .chain(["socks5h", "<local>"])
+        .collect();
+
+    let missing: Vec<&str> = required_tokens
+        .into_iter()
+        .filter(|token| !doc.contains(&format!("`{token}`")))
+        .collect();
+
+    assert!(
+        missing.is_empty(),
+        "docs/CONFIGURATION.md is missing proxy documentation tokens: {}",
         missing.join(", ")
     );
 }

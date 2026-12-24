@@ -3,6 +3,11 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use percent_encoding::percent_decode_str;
 use reqwest::Url;
 
+pub(crate) const HTTP_PROXY_ENV_VARS: [&str; 2] = ["HTTP_PROXY", "http_proxy"];
+pub(crate) const HTTPS_PROXY_ENV_VARS: [&str; 2] = ["HTTPS_PROXY", "https_proxy"];
+pub(crate) const ALL_PROXY_ENV_VARS: [&str; 2] = ["ALL_PROXY", "all_proxy"];
+pub(crate) const NO_PROXY_ENV_VARS: [&str; 2] = ["NO_PROXY", "no_proxy"];
+
 #[derive(Debug, Default)]
 pub(super) struct ProxyEnv {
     pub(super) http_proxy: Option<String>,
@@ -14,10 +19,10 @@ pub(super) struct ProxyEnv {
 impl ProxyEnv {
     pub(super) fn from_process() -> Self {
         Self {
-            http_proxy: read_non_empty_env(&["HTTP_PROXY", "http_proxy"]),
-            https_proxy: read_non_empty_env(&["HTTPS_PROXY", "https_proxy"]),
-            all_proxy: read_non_empty_env(&["ALL_PROXY", "all_proxy"]),
-            no_proxy: read_non_empty_env(&["NO_PROXY", "no_proxy"]),
+            http_proxy: read_non_empty_env(&HTTP_PROXY_ENV_VARS),
+            https_proxy: read_non_empty_env(&HTTPS_PROXY_ENV_VARS),
+            all_proxy: read_non_empty_env(&ALL_PROXY_ENV_VARS),
+            no_proxy: read_non_empty_env(&NO_PROXY_ENV_VARS),
         }
     }
 
