@@ -1,6 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { localizedError } from "../../shared/app-utils";
@@ -75,7 +75,7 @@ export function useCustomLocalModelForm({
 }) {
   const { t } = useTranslation();
   const editing = Boolean(initial);
-  const [modelPath, setModelPath] = useState("");
+  const [modelPath, setModelPathState] = useState("");
   const [mmprojPath, setMmprojPath] = useState("");
   const [name, setName] = useState("");
   const [capabilities, setCapabilities] = useState<ApiCapability[]>(DEFAULT_CAPABILITIES);
@@ -88,13 +88,45 @@ export function useCustomLocalModelForm({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
 
+  const inspectRequestIdRef = useRef(0);
+  const inspectAbortRef = useRef<AbortController | null>(null);
+  const dialogSessionRef = useRef(0);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const mountedRef = useRef(true);
+
+  const cancelInspection = (resetInspecting = true) => {
+    inspectRequestIdRef.current += 1;
+    if (inspectAbortRef.current) {
+      inspectAbortRef.current.abort();
+      inspectAbortRef.current = null;
+    }
+    if (resetInspecting && mountedRef.current) {
+      setInspecting(false);
+    }
+  };
+
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      inspectRequestIdRef.current += 1;
+      if (inspectAbortRef.current) {
+        inspectAbortRef.current.abort();
+        inspectAbortRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    dialogSessionRef.current += 1;
+    cancelInspection();
     if (!open) return;
     if (initial) {
       const nextOptions = { ...DEFAULT_OPTIONS, ...initial.options };
       const cleanModelPath = formatLocalPath(initial.model_path);
       const cleanMmprojPath = initial.mmproj_path ? formatLocalPath(initial.mmproj_path) : "";
-      setModelPath(cleanModelPath);
+      setModelPathState(cleanModelPath);
       setMmprojPath(cleanMmprojPath);
       setName(initial.name);
       setCapabilities(initial.capabilities);
@@ -118,7 +150,7 @@ export function useCustomLocalModelForm({
         estimated_memory_bytes: initial.total_bytes,
       });
     } else {
-      setModelPath("");
+      setModelPathState("");
       setMmprojPath("");
       setName("");
       setCapabilities(DEFAULT_CAPABILITIES);
@@ -136,18 +168,35 @@ export function useCustomLocalModelForm({
     nextMmprojPath: string,
     applyDefaults: boolean,
   ) => {
+    if (!mountedRef.current || !openRef.current) return;
     const trimmedModel = nextModelPath.trim();
     if (!trimmedModel) {
+      cancelInspection();
       setInspection(null);
       setInspectError("");
       return;
     }
+    cancelInspection(false);
+    const requestId = inspectRequestIdRef.current;
+    const controller = new AbortController();
+    inspectAbortRef.current = controller;
+    const isActive = () => (
+      mountedRef.current
+      && openRef.current
+      && inspectRequestIdRef.current === requestId
+      && !controller.signal.aborted
+    );
     setInspecting(true);
     setInspectError("");
     try {
-      const result = await localLlamaApi.inspect(trimmedModel, nextMmprojPath);
+      const result = await localLlamaApi.inspect(
+        trimmedModel,
+        nextMmprojPath,
+        controller.signal,
+      );
+      if (!isActive()) return;
       setInspection(result);
-      setModelPath(result.model_path);
+      setModelPathState(result.model_path);
       setMmprojPath(result.mmproj_path ?? "");
       if (applyDefaults) {
         setName((current) => (current.trim() ? current : result.display_name));
@@ -178,34 +227,49 @@ export function useCustomLocalModelForm({
         setCapabilities((current) => current.filter((cap) => cap !== "image_understanding"));
       }
     } catch (reason) {
+      if (!isActive()) return;
       setInspection(null);
       setInspectError(localizedError(reason, t, "errors.localLlama.inspectFailed"));
     } finally {
-      setInspecting(false);
+      if (inspectAbortRef.current === controller) {
+        inspectAbortRef.current = null;
+      }
+      if (isActive()) {
+        setInspecting(false);
+      }
     }
   };
 
   const pickFile = async (kind: "model" | "mmproj") => {
-    if (!isTauri()) return;
+    if (!isTauri() || !mountedRef.current || !openRef.current) return;
+    const sessionId = dialogSessionRef.current;
     try {
       const selected = extractPath(await openFileDialog({
         multiple: false,
         filters: [{ name: "GGUF", extensions: ["gguf"] }],
       }));
+      if (!mountedRef.current || !openRef.current || dialogSessionRef.current !== sessionId) return;
       if (!selected) return;
       if (kind === "model") {
-        setModelPath(selected);
+        setModelPathState(selected);
         await runInspect(selected, mmprojPath, !editing);
       } else {
         setMmprojPath(selected);
         await runInspect(modelPath, selected, false);
       }
     } catch (reason) {
+      if (!mountedRef.current || !openRef.current || dialogSessionRef.current !== sessionId) return;
       setSaveError(localizedError(reason, t, "errors.localLlama.inspectFailed"));
     }
   };
 
+  const setModelPath = (next: string) => {
+    cancelInspection();
+    setModelPathState(next);
+  };
+
   const handleMmprojChange = (next: string) => {
+    cancelInspection();
     setMmprojPath(next);
     if (!next.trim()) {
       setCapabilities((current) => current.filter((cap) => cap !== "image_understanding"));
@@ -213,6 +277,7 @@ export function useCustomLocalModelForm({
   };
 
   const clearMmproj = () => {
+    cancelInspection();
     setMmprojPath("");
     setCapabilities((current) => current.filter((cap) => cap !== "image_understanding"));
   };

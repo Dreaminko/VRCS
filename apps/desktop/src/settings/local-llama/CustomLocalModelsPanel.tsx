@@ -26,6 +26,13 @@ interface RowFeedback {
   text: string;
 }
 
+export function isCustomLocalModelsBusy(state: LocalLlamaModelsState | null): boolean {
+  if (!state) return false;
+  return state.runtime.status === "loading"
+    || state.runtime.installation.status === "downloading"
+    || state.runtime.installation.status === "verifying";
+}
+
 export function CustomLocalModelsPanel({
   locale,
   disabled,
@@ -78,14 +85,55 @@ export function CustomLocalModelsPanel({
   const runtime = state?.runtime ?? null;
   const installing = runtime?.installation.status === "downloading"
     || runtime?.installation.status === "verifying";
+  const pollingBusy = isCustomLocalModelsBusy(state);
 
   useEffect(() => {
-    if (!installing && runtime?.status !== "loading") return;
-    const timer = window.setTimeout(() => {
-      void load();
-    }, 900);
-    return () => window.clearTimeout(timer);
-  }, [installing, load, runtime?.status]);
+    if (!pollingBusy) return;
+    let cancelled = false;
+    let inFlight = false;
+    let timer: number | null = null;
+    const schedule = (delay = 900) => {
+      if (cancelled || document.hidden || timer !== null) return;
+      timer = window.setTimeout(() => {
+        timer = null;
+        void tick();
+      }, delay);
+    };
+    const tick = async () => {
+      if (cancelled || document.hidden || inFlight) return;
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      inFlight = true;
+      let next: LocalLlamaModelsState | null;
+      try {
+        next = await load();
+      } finally {
+        inFlight = false;
+      }
+      if (cancelled) return;
+      if (next === null) schedule(3_000);
+      else if (isCustomLocalModelsBusy(next)) schedule(900);
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (timer !== null) {
+          window.clearTimeout(timer);
+          timer = null;
+        }
+        return;
+      }
+      void tick();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [load, pollingBusy]);
 
   const handleSaved = async () => {
     await load();

@@ -129,7 +129,11 @@ export interface LocalLlamaTestResult {
 
 export const localLlamaApi = {
   status: () => request<LocalLlamaModelsState>("/api/local-models/llama"),
-  inspect: (model_path: string, mmproj_path?: string | null) => request<GgufInspection>(
+  inspect: (
+    model_path: string,
+    mmproj_path?: string | null,
+    signal?: AbortSignal,
+  ) => request<GgufInspection>(
     "/api/local-models/llama/inspect",
     {
       method: "POST",
@@ -137,6 +141,7 @@ export const localLlamaApi = {
         model_path,
         ...(mmproj_path?.trim() ? { mmproj_path: mmproj_path.trim() } : {}),
       }),
+      signal,
     },
   ),
   importModel: (input: ImportLocalModelInput) => request<{ model: CustomLocalModelView; state: LocalLlamaModelsState }>(
