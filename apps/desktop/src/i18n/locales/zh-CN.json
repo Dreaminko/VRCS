@@ -532,7 +532,7 @@
         "viewAngle": "水平视野角度",
         "viewAngleShort": "角度",
         "viewWaiting": "等待视角数据，当前按普通优先级处理。",
-        "positionOutboundMissing": "未捕获到本地出站位置数据（可能被代理或游戏加速器接管），暂时无法计算距离。建议切换为 TUN/虚拟网卡模式或对 VRChat UDP 27002 放行直连。",
+        "positionOutboundMissing": "未捕获到本地出站位置数据（可能被代理或游戏加速器的进程模式接管），暂时无法计算距离。请尝试在设置中开启「增强捕获模式」、对 VRChat UDP 27002 放行直连，或关闭进程接管模式。",
         "sourceMode": "识别范围",
         "sourceModeShort": "范围",
         "sourceModeEveryone": "所有人",
@@ -2283,8 +2283,12 @@
             "verified": "语音密钥已获取"
           },
           "keyTime": "耗时 {{seconds}} 秒",
-          "outboundMissingHint": "当前仅捕获到入站数据包，无法获取本地位置与距离过滤。如使用了代理或游戏加速器，建议切换为 TUN/虚拟网卡模式或对 VRChat UDP 27002 放行直连。",
-          "waitingTrafficHint": "若进入世界后长期停留在此状态，可能是代理或游戏加速器的进程接管模式拦截了 VRChat UDP 27002 流量。请尝试切换为 TUN/虚拟网卡模式或对 UDP 27002 放行直连。",
+          "outboundMissingHint": "当前仅捕获到入站数据包，无法获取本地位置与距离过滤。如使用了代理或游戏加速器，请尝试开启「增强捕获模式」、对 VRChat UDP 27002 放行直连，或关闭进程接管模式。",
+          "waitingTrafficHint": "若进入世界后长期停留在此状态，可能是代理或游戏加速器的进程接管模式拦截了 VRChat UDP 27002 流量。请尝试开启「增强捕获模式」、对 UDP 27002 放行直连，或关闭进程接管模式。",
+          "enhancedCaptureMode": "增强捕获模式",
+          "enhancedCaptureModeDescription": "为进程模式游戏加速器启用无驱动回环捕获与基于会话挑战匹配的出站回退。若加速器使用私有或内核隧道封装流量，仍可能需要对 UDP 27002 放行直连或关闭进程接管模式。",
+          "packetCountersCaptured": "已捕获：入站 {{inbound}} / 出站 {{outbound}}",
+          "packetCountersDecrypted": "已解密：入站 {{inbound}} / 出站 {{outbound}}",
           "unlimited": "无限制",
           "visibleLimit": "同时显示的最大玩家数"
         },

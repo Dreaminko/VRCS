@@ -59,6 +59,7 @@
 .player-audio-status-head { display: flex; align-items: center; gap: 8px; color: var(--text); }
 .player-audio-status-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--text-quiet); }
 .player-audio-status.is-active .player-audio-status-dot { background: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.player-audio-packet-counters { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; color: var(--text-quiet); font-variant-numeric: tabular-nums; }
 
 .microphone-level-setting {
   display: grid;

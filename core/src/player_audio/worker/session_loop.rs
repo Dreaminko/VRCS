@@ -215,7 +215,8 @@ pub(super) fn run(
 ) -> Result<(), String> {
     let pid = owner.pid;
     let mut engine = Engine::new(None, config.max_players, tx, Arc::clone(status))
-        .with_room_context(room_context.clone());
+        .with_room_context(room_context.clone())
+        .with_enhanced_capture_mode(config.enhanced_capture_mode);
     let mut queue = PendingQueue::default();
     let started = Instant::now();
     let mut keys = KeyAcquisition::new(started);
@@ -262,6 +263,8 @@ pub(super) fn run(
                 &mut queue,
                 world.ready,
             )?;
+            let (challenges, last_inbound_decrypted) = engine.active_inbound_challenges();
+            network.sync_inbound_challenges(&challenges, last_inbound_decrypted);
             engine.end_batch(Instant::now());
             if keys.poll_scanner(&mut network, stop, status)? {
                 break;

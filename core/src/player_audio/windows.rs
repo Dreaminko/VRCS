@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::net::Ipv4Addr;
 
-use super::connection::InterfaceTracker;
+use super::connection::{InterfaceTracker, OutboundFallback};
 use super::helper::packet;
 use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_INSUFFICIENT_BUFFER};
 use windows::Win32::NetworkManagement::IpHelper::*;
@@ -24,6 +24,9 @@ pub(super) struct Network {
     ready_index: Option<usize>,
     poll_offset: usize,
     scan_all: bool,
+    enhanced_capture_mode: bool,
+    loopback_bind_failed_logged: bool,
+    fallback: OutboundFallback,
 }
 
 unsafe fn open_interface_socket(address: Ipv4Addr) -> Option<(SOCKET, WSAEVENT)> {
@@ -82,6 +85,7 @@ impl Network {
         owner: crate::vrchat_process::ProcessIdentity,
         _status: super::SharedStatus,
         _stop: &std::sync::atomic::AtomicBool,
+        enhanced_capture_mode: bool,
     ) -> Result<Self, String> {
         unsafe {
             let mut data = WSADATA::default();
@@ -118,14 +122,26 @@ impl Network {
                 ready_index: None,
                 poll_offset: 0,
                 scan_all: true,
+                enhanced_capture_mode,
+                loopback_bind_failed_logged: false,
+                fallback: OutboundFallback::new(
+                    enhanced_capture_mode,
+                    std::time::Duration::from_secs(5),
+                ),
             };
-            let addresses = interfaces()?;
+            let addresses = interfaces(enhanced_capture_mode)?;
             for address in addresses {
                 if let Some((socket, event)) = open_interface_socket(address) {
                     network.sockets.push(socket);
                     network.events.push(event);
                     network.socket_ips.push(address);
                     network.bound_ips.insert(address);
+                } else if address.is_loopback() && !network.loopback_bind_failed_logged {
+                    network.loopback_bind_failed_logged = true;
+                    tracing::info!(
+                        %address,
+                        "Enhanced capture mode: loopback raw socket unavailable; continuing on other interfaces"
+                    );
                 }
             }
             if network.sockets.is_empty() {
@@ -148,7 +164,7 @@ impl Network {
             self.active_ip = None;
         }
         if (self.sockets.is_empty() || needs_rescan)
-            && let Ok(addresses) = interfaces()
+            && let Ok(addresses) = interfaces(self.enhanced_capture_mode)
         {
             let active: HashSet<Ipv4Addr> = addresses.iter().copied().collect();
             let mut changed = false;
@@ -169,14 +185,20 @@ impl Network {
                 }
             }
             for address in addresses {
-                if !self.bound_ips.contains(&address)
-                    && let Some((socket, event)) = unsafe { open_interface_socket(address) }
-                {
-                    self.sockets.push(socket);
-                    self.events.push(event);
-                    self.socket_ips.push(address);
-                    self.bound_ips.insert(address);
-                    changed = true;
+                if !self.bound_ips.contains(&address) {
+                    if let Some((socket, event)) = unsafe { open_interface_socket(address) } {
+                        self.sockets.push(socket);
+                        self.events.push(event);
+                        self.socket_ips.push(address);
+                        self.bound_ips.insert(address);
+                        changed = true;
+                    } else if address.is_loopback() && !self.loopback_bind_failed_logged {
+                        self.loopback_bind_failed_logged = true;
+                        tracing::info!(
+                            %address,
+                            "Enhanced capture mode: loopback raw socket unavailable; continuing on other interfaces"
+                        );
+                    }
                 }
             }
             if changed {
@@ -185,6 +207,15 @@ impl Network {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn sync_inbound_challenges(
+        &mut self,
+        challenges: &[[u8; 4]],
+        last_inbound_decrypted: Option<std::time::Instant>,
+    ) {
+        self.fallback
+            .sync_inbound_challenges(challenges, last_inbound_decrypted);
     }
 
     pub(super) fn wait(&mut self, timeout: std::time::Duration) {
@@ -307,12 +338,16 @@ impl Network {
             if count < 20 || self.buffer[9] != 17 {
                 continue;
             }
-            if let Some((connection, incoming, packet)) = datagram_reassembled(
+            if let Some((connection, incoming, is_fallback, packet)) = datagram_reassembled(
                 &self.buffer[..count as usize],
                 &self.ports,
+                &self.fallback,
                 &mut self.reassembler,
                 now,
             ) {
+                if !incoming && !is_fallback {
+                    self.fallback.record_direct_outbound(now);
+                }
                 self.tracker.record(self.socket_ips[index], incoming, now);
                 callback(connection, incoming, packet, now);
                 matched += 1;
@@ -353,7 +388,7 @@ impl Drop for Network {
     }
 }
 
-fn interfaces() -> Result<Vec<Ipv4Addr>, String> {
+fn interfaces(include_loopback: bool) -> Result<Vec<Ipv4Addr>, String> {
     unsafe {
         let mut length = 16_384u32;
         for _ in 0..3 {
@@ -385,13 +420,16 @@ fn interfaces() -> Result<Vec<Ipv4Addr>, String> {
                         let address =
                             std::ptr::read_unaligned(address.lpSockaddr.cast::<SOCKADDR_IN>());
                         let ip = Ipv4Addr::from(address.sin_addr.S_un.S_addr.to_ne_bytes());
-                        if !ip.is_loopback() && !ip.is_unspecified() {
+                        if (include_loopback || !ip.is_loopback()) && !ip.is_unspecified() {
                             result.insert(ip);
                         }
                     }
                     unicast = (*unicast).Next;
                 }
                 adapter = (*adapter).Next;
+            }
+            if include_loopback {
+                result.insert(Ipv4Addr::LOCALHOST);
             }
             return Ok(result.into_iter().collect());
         }
@@ -529,27 +567,36 @@ pub(super) use super::connection::Connection;
 fn match_datagram<'a>(
     datagram: packet::Datagram<'a>,
     ports: &HashSet<u16>,
-) -> Option<(Connection, bool, &'a [u8])> {
+    fallback: &OutboundFallback,
+    now: std::time::Instant,
+) -> Option<(Connection, bool, bool, &'a [u8])> {
     let (source, destination) = (datagram.source, datagram.destination);
-    let (local, remote, incoming) =
-        if source.port() == packet::PHOTON_PORT && ports.contains(&destination.port()) {
-            (destination, source, true)
-        } else if destination.port() == packet::PHOTON_PORT && ports.contains(&source.port()) {
-            (source, destination, false)
-        } else {
-            return None;
-        };
     let payload = datagram.payload;
     if !packet::encrypted(payload) {
         return None;
     }
+    let challenge: [u8; 4] = payload[3..7].try_into().ok()?;
+    let (local, remote, incoming, is_fallback) =
+        if source.port() == packet::PHOTON_PORT && ports.contains(&destination.port()) {
+            (destination, source, true, false)
+        } else if destination.port() == packet::PHOTON_PORT && ports.contains(&source.port()) {
+            (source, destination, false, false)
+        } else if fallback.matches_challenge(&challenge, now)
+            && ((destination.port() == packet::PHOTON_PORT && !ports.contains(&source.port()))
+                || (ports.contains(&source.port()) && destination.ip().is_loopback()))
+        {
+            (source, destination, false, true)
+        } else {
+            return None;
+        };
     Some((
         Connection {
             local,
             remote,
-            challenge: payload[3..7].try_into().ok()?,
+            challenge,
         },
         incoming,
+        is_fallback,
         payload,
     ))
 }
@@ -557,10 +604,11 @@ fn match_datagram<'a>(
 fn datagram_reassembled<'a>(
     bytes: &'a [u8],
     ports: &HashSet<u16>,
+    fallback: &OutboundFallback,
     reassembler: &'a mut packet::Ipv4Reassembler,
     now: std::time::Instant,
-) -> Option<(Connection, bool, &'a [u8])> {
-    match_datagram(reassembler.reassemble(bytes, now)?, ports)
+) -> Option<(Connection, bool, bool, &'a [u8])> {
+    match_datagram(reassembler.reassemble(bytes, now)?, ports, fallback, now)
 }
 
 #[cfg(test)]
@@ -568,30 +616,153 @@ pub(super) fn datagram<'a>(
     bytes: &'a [u8],
     ports: &HashSet<u16>,
 ) -> Option<(Connection, bool, &'a [u8])> {
-    match_datagram(packet::ipv4_udp(bytes)?, ports)
+    let fallback = OutboundFallback::new(false, std::time::Duration::from_secs(5));
+    let (connection, incoming, _, payload) = match_datagram(
+        packet::ipv4_udp(bytes)?,
+        ports,
+        &fallback,
+        std::time::Instant::now(),
+    )?;
+    Some((connection, incoming, payload))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn capture_filter_accepts_only_current_process_voice_endpoints() {
-        let payload = super::super::crypto::seal(&[1; 32], 1, b"synthetic voice");
+    use std::time::{Duration, Instant};
+
+    fn ipv4_udp_packet(
+        src_ip: [u8; 4],
+        dst_ip: [u8; 4],
+        src_port: u16,
+        dst_port: u16,
+        payload: &[u8],
+    ) -> Vec<u8> {
         let mut ip = vec![0; 28];
         ip[0] = 0x45;
         ip[9] = 17;
-        ip[12..16].copy_from_slice(&[1, 2, 3, 4]);
-        ip[16..20].copy_from_slice(&[192, 168, 0, 2]);
-        ip[20..22].copy_from_slice(&27002u16.to_be_bytes());
-        ip[22..24].copy_from_slice(&53000u16.to_be_bytes());
+        ip[12..16].copy_from_slice(&src_ip);
+        ip[16..20].copy_from_slice(&dst_ip);
+        ip[20..22].copy_from_slice(&src_port.to_be_bytes());
+        ip[22..24].copy_from_slice(&dst_port.to_be_bytes());
         ip[24..26].copy_from_slice(&((payload.len() + 8) as u16).to_be_bytes());
-        ip.extend(payload);
+        ip.extend_from_slice(payload);
         let total = ip.len() as u16;
         ip[2..4].copy_from_slice(&total.to_be_bytes());
+        ip
+    }
+
+    #[test]
+    fn capture_filter_accepts_only_current_process_voice_endpoints() {
+        let payload = super::super::crypto::seal(&[1; 32], 1, b"synthetic voice");
+        let mut ip = ipv4_udp_packet([1, 2, 3, 4], [192, 168, 0, 2], 27002, 53000, &payload);
         let ports = HashSet::from([53000]);
         assert!(datagram(&ip, &ports).unwrap().1);
         assert!(datagram(&ip, &HashSet::from([53001])).is_none());
         ip[6] = 0x20;
         assert!(datagram(&ip, &ports).is_none());
+    }
+
+    #[test]
+    fn match_datagram_outbound_fallback_requires_enabled_and_matching_challenge() {
+        let now = Instant::now();
+        let ports = HashSet::from([53000]);
+        let payload = super::super::crypto::seal(&[1; 32], 1, b"synthetic outbound");
+        let challenge: [u8; 4] = payload[3..7].try_into().unwrap();
+        let mut wrong_payload = payload.clone();
+        wrong_payload[3] ^= 0xff;
+
+        let proxy_out = ipv4_udp_packet([192, 168, 0, 2], [34, 120, 1, 2], 61234, 27002, &payload);
+        let proxy_out_wrong = ipv4_udp_packet(
+            [192, 168, 0, 2],
+            [34, 120, 1, 2],
+            61234,
+            27002,
+            &wrong_payload,
+        );
+        let loopback_out = ipv4_udp_packet([127, 0, 0, 1], [127, 0, 0, 1], 53000, 10808, &payload);
+        let non_loopback_other_port =
+            ipv4_udp_packet([192, 168, 0, 2], [34, 120, 1, 2], 53000, 10808, &payload);
+
+        // Disabled by default: rejects non-VRChat outbound ports and loopback proxy ports.
+        let mut disabled = OutboundFallback::new(false, Duration::from_secs(5));
+        disabled.sync_inbound_challenges(&[challenge], Some(now));
+        assert!(
+            match_datagram(
+                packet::ipv4_udp(&proxy_out).unwrap(),
+                &ports,
+                &disabled,
+                now
+            )
+            .is_none()
+        );
+        assert!(
+            match_datagram(
+                packet::ipv4_udp(&loopback_out).unwrap(),
+                &ports,
+                &disabled,
+                now
+            )
+            .is_none()
+        );
+
+        // Enabled with active matching inbound challenge: accepts both proxy->27002 and PID->loopback.
+        let mut enabled = OutboundFallback::new(true, Duration::from_secs(5));
+        enabled.sync_inbound_challenges(&[challenge], Some(now));
+
+        let (conn, incoming, is_fallback, _) =
+            match_datagram(packet::ipv4_udp(&proxy_out).unwrap(), &ports, &enabled, now).unwrap();
+        assert!(!incoming);
+        assert!(is_fallback);
+        assert_eq!(conn.local.port(), 61234);
+        assert_eq!(conn.challenge, challenge);
+
+        let (conn, incoming, is_fallback, _) = match_datagram(
+            packet::ipv4_udp(&loopback_out).unwrap(),
+            &ports,
+            &enabled,
+            now,
+        )
+        .unwrap();
+        assert!(!incoming);
+        assert!(is_fallback);
+        assert_eq!(conn.local.port(), 53000);
+        assert_eq!(conn.remote.port(), 10808);
+        assert_eq!(conn.challenge, challenge);
+
+        // Rejects non-matching challenge and non-loopback non-27002 destinations.
+        assert!(
+            match_datagram(
+                packet::ipv4_udp(&proxy_out_wrong).unwrap(),
+                &ports,
+                &enabled,
+                now
+            )
+            .is_none()
+        );
+        assert!(
+            match_datagram(
+                packet::ipv4_udp(&non_loopback_other_port).unwrap(),
+                &ports,
+                &enabled,
+                now
+            )
+            .is_none()
+        );
+
+        // Direct outbound packets disable fallback immediately.
+        enabled.record_direct_outbound(now);
+        assert!(
+            match_datagram(packet::ipv4_udp(&proxy_out).unwrap(), &ports, &enabled, now).is_none()
+        );
+        assert!(
+            match_datagram(
+                packet::ipv4_udp(&loopback_out).unwrap(),
+                &ports,
+                &enabled,
+                now
+            )
+            .is_none()
+        );
     }
 }

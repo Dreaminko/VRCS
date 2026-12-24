@@ -532,7 +532,7 @@
         "viewAngle": "Horizontal field of view",
         "viewAngleShort": "Angle",
         "viewWaiting": "Waiting for view data. Players currently run at normal priority.",
-        "positionOutboundMissing": "Outbound local position traffic was not captured (often caused by a proxy or game accelerator). Switch it to TUN/virtual adapter mode or bypass VRChat UDP 27002.",
+        "positionOutboundMissing": "Outbound local position traffic was not captured (often caused by a proxy or game accelerator in process-hook mode). Try enabling Enhanced capture mode in Settings, bypassing VRChat UDP 27002, or disabling process-hook mode.",
         "sourceMode": "Transcribe players",
         "sourceModeShort": "Scope",
         "sourceModeEveryone": "Everyone",
@@ -2283,8 +2283,12 @@
             "verified": "Voice key obtained"
           },
           "keyTime": "Took {{seconds}} s",
-          "outboundMissingHint": "Only inbound packets are being captured; local position and distance filtering are unavailable. If you use a proxy or game accelerator, switch it to TUN/virtual adapter mode or bypass VRChat UDP 27002.",
-          "waitingTrafficHint": "If you stay here after joining a world, a proxy or game accelerator in process-hook mode may be intercepting VRChat UDP 27002. Try TUN/virtual adapter mode or bypass UDP 27002.",
+          "outboundMissingHint": "Only inbound packets are being captured; local position and distance filtering are unavailable. If you use a proxy or game accelerator, try enabling Enhanced capture mode, bypassing VRChat UDP 27002, or disabling process-hook mode.",
+          "waitingTrafficHint": "If you stay here after joining a world, a proxy or game accelerator in process-hook mode may be intercepting VRChat UDP 27002. Try enabling Enhanced capture mode, bypassing UDP 27002, or disabling process-hook mode.",
+          "enhancedCaptureMode": "Enhanced capture mode",
+          "enhancedCaptureModeDescription": "Enables driverless loopback capture and challenge-matched outbound fallback for process-mode game accelerators. Accelerators using private or kernel tunnels may still require bypassing UDP 27002 or disabling process-hook mode.",
+          "packetCountersCaptured": "Captured: {{inbound}} in / {{outbound}} out",
+          "packetCountersDecrypted": "Decrypted: {{inbound}} in / {{outbound}} out",
           "unlimited": "Unlimited",
           "visibleLimit": "Max players shown on screen"
         },

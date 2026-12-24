@@ -19,6 +19,10 @@ pub struct OutputConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct PlayerAudioConfig {
     pub enabled: bool,
+    /// Opt-in Windows driverless loopback + challenge-matched outbound fallback
+    /// for process-mode game accelerators.
+    #[serde(default)]
+    pub enhanced_capture_mode: bool,
     pub pagefile_drive: String,
     pub opus_library_path: String,
     /// Zero disables the concurrent-player limit; individual audio queues remain bounded.
@@ -90,6 +94,7 @@ impl Default for PlayerAudioConfig {
     fn default() -> Self {
         Self {
             enabled: false,
+            enhanced_capture_mode: false,
             pagefile_drive: "C:".into(),
             opus_library_path: String::new(),
             max_players: 0,
@@ -218,6 +223,7 @@ mod tests {
     fn network_capture_master_defaults_off_and_accepts_legacy_parameters() {
         let defaults = serde_json::to_value(PlayerAudioConfig::default()).unwrap();
         assert_eq!(defaults["enabled"], false);
+        assert_eq!(defaults["enhanced_capture_mode"], false);
         assert_eq!(
             defaults["proximity"],
             serde_json::json!({"enabled": false, "radius_m": 10.0})
@@ -238,6 +244,13 @@ mod tests {
         let mut saved = serde_json::to_value(config).unwrap();
         assert_eq!(
             saved.as_object_mut().unwrap().remove("enabled"),
+            Some(false.into())
+        );
+        assert_eq!(
+            saved
+                .as_object_mut()
+                .unwrap()
+                .remove("enhanced_capture_mode"),
             Some(false.into())
         );
         assert_eq!(

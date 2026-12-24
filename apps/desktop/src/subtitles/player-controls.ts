@@ -87,6 +87,7 @@ function setMembership(values: readonly string[], key: string, included: boolean
 
 function playerAudioOptions(options: PlayerAudioSettings | undefined): PlayerAudioSettings {
   return options ?? {
+    enhanced_capture_mode: false,
     pagefile_drive: "C:",
     opus_library_path: "",
     max_players: 0,

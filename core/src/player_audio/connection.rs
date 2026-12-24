@@ -1,4 +1,9 @@
+#[cfg(any(windows, test))]
+use std::collections::VecDeque;
 use std::net::SocketAddrV4;
+
+#[cfg(any(windows, test))]
+pub(super) const MAX_FALLBACK_CHALLENGES: usize = 8;
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub(super) struct Connection {
@@ -22,6 +27,108 @@ impl Connection {
             local_port: self.local.port(),
             challenge: self.challenge,
         }
+    }
+}
+
+/// Result of correlating an authenticated outbound packet to an engine flow.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum OutboundFlowResolution {
+    /// Primary exact `(local_port, challenge)` match (or new direct flow).
+    Exact(FlowKey),
+    /// Uniquely bound to an active inbound flow sharing the same `challenge`.
+    ChallengeFallback(FlowKey),
+    /// Multiple active inbound flows share `challenge`; reject to avoid misbinding.
+    Ambiguous,
+}
+
+/// Correlates an authenticated outbound packet to a flow key.
+///
+/// Exact `(local_port, challenge)` matching is always the primary path.
+/// When `enhanced_capture_mode` is enabled and no exact flow exists yet,
+/// binds to the unique active inbound flow sharing `exact.challenge`,
+/// rejecting ambiguous matches if two or more active inbound flows share it.
+pub(super) fn resolve_outbound_flow<'a>(
+    exact: FlowKey,
+    exact_exists: bool,
+    enhanced_capture_mode: bool,
+    active_inbound_keys: impl Iterator<Item = &'a FlowKey>,
+) -> OutboundFlowResolution {
+    if exact_exists || !enhanced_capture_mode {
+        return OutboundFlowResolution::Exact(exact);
+    }
+    let mut matched: Option<FlowKey> = None;
+    for key in active_inbound_keys {
+        if key.challenge == exact.challenge {
+            if matched.is_some() {
+                return OutboundFlowResolution::Ambiguous;
+            }
+            matched = Some(*key);
+        }
+    }
+    match matched {
+        Some(key) => OutboundFlowResolution::ChallengeFallback(key),
+        None => OutboundFlowResolution::Exact(exact),
+    }
+}
+
+/// Tracks a bounded set of recently decrypted inbound session challenges so
+/// Windows Enhanced Capture Mode can accept challenge-matched outbound proxy
+/// packets while direct VRChat PID outbound packets are absent.
+#[cfg(any(windows, test))]
+pub(super) struct OutboundFallback {
+    enabled: bool,
+    stale_after: std::time::Duration,
+    challenges: VecDeque<[u8; 4]>,
+    last_inbound_decrypted: Option<std::time::Instant>,
+    last_direct_outbound: Option<std::time::Instant>,
+}
+
+#[cfg(any(windows, test))]
+impl OutboundFallback {
+    pub(super) fn new(enabled: bool, stale_after: std::time::Duration) -> Self {
+        Self {
+            enabled,
+            stale_after,
+            challenges: VecDeque::with_capacity(MAX_FALLBACK_CHALLENGES),
+            last_inbound_decrypted: None,
+            last_direct_outbound: None,
+        }
+    }
+
+    pub(super) fn record_direct_outbound(&mut self, now: std::time::Instant) {
+        self.last_direct_outbound = Some(now);
+    }
+
+    pub(super) fn sync_inbound_challenges(
+        &mut self,
+        challenges: &[[u8; 4]],
+        last_inbound_decrypted: Option<std::time::Instant>,
+    ) {
+        self.challenges.clear();
+        let start = challenges.len().saturating_sub(MAX_FALLBACK_CHALLENGES);
+        for &challenge in &challenges[start..] {
+            if !self.challenges.contains(&challenge) {
+                self.challenges.push_back(challenge);
+            }
+        }
+        self.last_inbound_decrypted = (!self.challenges.is_empty())
+            .then_some(last_inbound_decrypted)
+            .flatten();
+    }
+
+    fn is_fresh(&self, sample: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+        sample.is_some_and(|at| now.saturating_duration_since(at) < self.stale_after)
+    }
+
+    pub(super) fn is_active(&self, now: std::time::Instant) -> bool {
+        self.enabled
+            && !self.challenges.is_empty()
+            && self.is_fresh(self.last_inbound_decrypted, now)
+            && !self.is_fresh(self.last_direct_outbound, now)
+    }
+
+    pub(super) fn matches_challenge(&self, challenge: &[u8; 4], now: std::time::Instant) -> bool {
+        self.is_active(now) && self.challenges.contains(challenge)
     }
 }
 
@@ -154,5 +261,70 @@ mod tests {
         tracker.record(nic_b, true, t_stale);
         assert!(tracker.needs_interface_rescan(t_stale));
         assert_eq!(tracker.narrow_target(t_stale), None);
+    }
+
+    #[test]
+    fn resolve_outbound_flow_preserves_primary_and_rejects_ambiguous_fallback() {
+        let inbound_a = FlowKey {
+            local_port: 53000,
+            challenge: [1, 2, 3, 4],
+        };
+        let inbound_b = FlowKey {
+            local_port: 53001,
+            challenge: [1, 2, 3, 4],
+        };
+        let proxy_out = FlowKey {
+            local_port: 61234,
+            challenge: [1, 2, 3, 4],
+        };
+
+        // Disabled mode always stays on exact key.
+        assert_eq!(
+            resolve_outbound_flow(proxy_out, false, false, [inbound_a].iter()),
+            OutboundFlowResolution::Exact(proxy_out)
+        );
+        // Primary exact match always wins even when multiple flows share challenge.
+        assert_eq!(
+            resolve_outbound_flow(inbound_a, true, true, [inbound_a, inbound_b].iter()),
+            OutboundFlowResolution::Exact(inbound_a)
+        );
+        // Unique active inbound flow binds via challenge fallback.
+        assert_eq!(
+            resolve_outbound_flow(proxy_out, false, true, [inbound_a].iter()),
+            OutboundFlowResolution::ChallengeFallback(inbound_a)
+        );
+        // Duplicate active inbound flows with same challenge are rejected as ambiguous.
+        assert_eq!(
+            resolve_outbound_flow(proxy_out, false, true, [inbound_a, inbound_b].iter()),
+            OutboundFlowResolution::Ambiguous
+        );
+    }
+
+    #[test]
+    fn outbound_fallback_bounds_challenges_and_disables_when_direct_resumes() {
+        let ttl = Duration::from_secs(5);
+        let t0 = Instant::now();
+        let mut fallback = OutboundFallback::new(true, ttl);
+        assert!(!fallback.is_active(t0));
+
+        // Feed 10 distinct challenges; only the most recent 8 are kept.
+        let challenges: Vec<[u8; 4]> = (0u8..10).map(|i| [i, 0, 0, 1]).collect();
+        fallback.sync_inbound_challenges(&challenges, Some(t0));
+        assert!(fallback.is_active(t0));
+        assert!(!fallback.matches_challenge(&challenges[0], t0));
+        assert!(!fallback.matches_challenge(&challenges[1], t0));
+        assert!(fallback.matches_challenge(&challenges[2], t0));
+        assert!(fallback.matches_challenge(&challenges[9], t0));
+
+        // Direct outbound packet immediately disables fallback.
+        fallback.record_direct_outbound(t0);
+        assert!(!fallback.is_active(t0));
+        assert!(!fallback.matches_challenge(&challenges[9], t0));
+
+        // Once direct outbound goes stale while inbound is still fresh, fallback re-activates.
+        let t1 = t0 + ttl + Duration::from_millis(1);
+        fallback.sync_inbound_challenges(&[challenges[9]], Some(t1));
+        assert!(fallback.is_active(t1));
+        assert!(fallback.matches_challenge(&challenges[9], t1));
     }
 }

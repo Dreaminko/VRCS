@@ -168,7 +168,13 @@ fn supervise(
         {
             status.lock().expect("player status").phase = "authorizing";
         }
-        let result = Network::open(owner, Arc::clone(status), stop).and_then(|network| {
+        let result = Network::open(
+            owner,
+            Arc::clone(status),
+            stop,
+            config.enhanced_capture_mode,
+        )
+        .and_then(|network| {
             status.lock().expect("player status").phase = "waiting_world";
             session_loop::run(
                 owner,
