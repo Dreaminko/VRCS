@@ -59,32 +59,6 @@ export function PlayerAudioSettings({ value, status, memory, disabled, showUnsup
       <PreferenceToggle title={t("settings.capture.networkEnable")} hideLabel
         checked={options.enabled === true} disabled={disabled && !options.enabled} onChange={(enabled) => onChange({ enabled })} />
     </div>
-    {!nonWindows && showUnsupportedNotice && memory?.status?.supported === false && <p className="settings-field-note" role="status">{t("settings.capture.unsupported")}</p>}
-    {!nonWindows && memory && memory.status?.supported !== false && <MemoryCompressionControls memory={memory} />}
-    <div className="form-grid">
-      {!nonWindows && <Select label={t("settings.audio.players.drive")} value={options.pagefile_drive.toUpperCase()}
-        values={Array.from({ length: 26 }, (_, i) => `${String.fromCharCode(65 + i)}:`)}
-        disabled={fieldsDisabled} onChange={(pagefile_drive) => onChange({ pagefile_drive })} />}
-      {!linux && <div className="field">
-        <span>{t("settings.audio.players.opus")}</span>
-        <EditableDropdownField label={t("settings.audio.players.opus")}
-          placeholder={t("settings.audio.players.opusAuto")} value={options.opus_library_path}
-          options={[]} disabled={fieldsDisabled} commitOnBlur
-          onChange={(path) => onChange({ opus_library_path: path.trim() })} />
-      </div>}
-      <RangeField label={t("settings.audio.players.limit")} value={options.max_players}
-        min={0} max={8} step={1} disabled={fieldsDisabled} formatValue={formatPlayerCount}
-        onCommit={(max_players) => onChange({ max_players })} />
-      <RangeField label={t("settings.audio.players.visibleLimit")} value={options.max_visible_players ?? 4}
-        min={0} max={64} step={1} disabled={fieldsDisabled} formatValue={formatPlayerCount}
-        onCommit={(max_visible_players) => onChange({ max_visible_players })} />
-    </div>
-    {!nonWindows && <PreferenceToggle
-      title={t("settings.audio.players.enhancedCaptureMode")}
-      checked={options.enhanced_capture_mode === true}
-      disabled={fieldsDisabled}
-      onChange={(enhanced_capture_mode) => onChange({ enhanced_capture_mode })}
-    />}
     <div className={`settings-field-note player-audio-status${phase === "streaming" ? " is-active" : ""}`} role="status">
       <div className="player-audio-status-head">
         <span className="player-audio-status-dot" aria-hidden="true" />
@@ -137,6 +111,32 @@ export function PlayerAudioSettings({ value, status, memory, disabled, showUnsup
       )}
       {status?.detail && <p className="settings-validation-error">{status.detail}</p>}
     </div>
+    {!nonWindows && showUnsupportedNotice && memory?.status?.supported === false && <p className="settings-field-note" role="status">{t("settings.capture.unsupported")}</p>}
+    {!nonWindows && memory && memory.status?.supported !== false && <MemoryCompressionControls memory={memory} />}
+    <div className="form-grid">
+      {!nonWindows && <Select label={t("settings.audio.players.drive")} value={options.pagefile_drive.toUpperCase()}
+        values={Array.from({ length: 26 }, (_, i) => `${String.fromCharCode(65 + i)}:`)}
+        disabled={fieldsDisabled} onChange={(pagefile_drive) => onChange({ pagefile_drive })} />}
+      {!linux && <div className="field">
+        <span>{t("settings.audio.players.opus")}</span>
+        <EditableDropdownField label={t("settings.audio.players.opus")}
+          placeholder={t("settings.audio.players.opusAuto")} value={options.opus_library_path}
+          options={[]} disabled={fieldsDisabled} commitOnBlur
+          onChange={(path) => onChange({ opus_library_path: path.trim() })} />
+      </div>}
+      <RangeField label={t("settings.audio.players.limit")} value={options.max_players}
+        min={0} max={8} step={1} disabled={fieldsDisabled} formatValue={formatPlayerCount}
+        onCommit={(max_players) => onChange({ max_players })} />
+      <RangeField label={t("settings.audio.players.visibleLimit")} value={options.max_visible_players ?? 4}
+        min={0} max={64} step={1} disabled={fieldsDisabled} formatValue={formatPlayerCount}
+        onCommit={(max_visible_players) => onChange({ max_visible_players })} />
+    </div>
+    {!nonWindows && <PreferenceToggle
+      title={t("settings.audio.players.enhancedCaptureMode")}
+      checked={options.enhanced_capture_mode === true}
+      disabled={fieldsDisabled}
+      onChange={(enhanced_capture_mode) => onChange({ enhanced_capture_mode })}
+    />}
     <PlayerAudioStartDialog open={disclaimerOpen} readOnly os={os} onDecision={() => setDisclaimerOpen(false)} />
   </section>;
 }

@@ -293,6 +293,15 @@ test("PlayerAudioSettings renders Enhanced Capture Mode toggle and directional p
   );
   assert.ok(html.includes("Captured: 180 in / 30 out"), "renders captured directional packet counters");
   assert.ok(html.includes("Decrypted: 175 in / 30 out"), "renders decrypted directional packet counters");
+  const masterToggleLabel = translate("settings.capture.networkEnable");
+  const masterToggleIndex = html.indexOf(`aria-label="${masterToggleLabel}"`);
+  const statusIndex = html.indexOf("player-audio-status");
+  const formGridIndex = html.indexOf('class="form-grid"');
+  const enhancedToggleIndex = html.indexOf(`aria-label="${toggleTitle}"`);
+  assert.ok(
+    masterToggleIndex !== -1 && statusIndex > masterToggleIndex && formGridIndex > statusIndex && enhancedToggleIndex > formGridIndex,
+    "renders network capture status indicator directly below the master toggle and above the settings grid",
+  );
 
   const enhancedSwitch = capturedSwitches.find((sw) => sw["aria-label"] === toggleTitle);
   assert.ok(enhancedSwitch, "Enhanced capture mode switch is rendered");
