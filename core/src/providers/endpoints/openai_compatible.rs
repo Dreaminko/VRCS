@@ -1,11 +1,11 @@
-use serde_json::{Value, json};
-
-use crate::providers::ApiAuthMode;
+use crate::providers::{ApiAuthMode, ApiProfile};
 
 use super::super::spec::{
-    EndpointSpec, LlmHooks, MULTIMODAL_CAPABILITIES, RecognitionServiceSpec, SHARED_PURPOSES,
-    ThinkingControl, connection, multimodal_service, recognition_service_definition,
+    ConnectionFieldOption, ConnectionFieldSpec, EndpointSpec, MULTIMODAL_CAPABILITIES,
+    RecognitionServiceSpec, SHARED_PURPOSES, connection, multimodal_service,
+    recognition_service_definition,
 };
+use super::super::validation::{ProfileValidationError, validate_connection_fields};
 use super::super::{
     BaseUrlPolicy, OPENAI_COMPATIBLE_PROVIDER, OpenAiProtocolBehavior, ProviderCategory,
     ProviderServiceDefinition, RecognitionLanguageSupport, RecognitionTransport,
@@ -15,12 +15,36 @@ use super::super::{
 const OPENAI_COMPATIBLE_ASR_MODELS: &[&str] =
     &["whisper-1", "gpt-4o-mini-transcribe", "gpt-4o-transcribe"];
 
+const THINKING_MODE_OPTIONS: &[ConnectionFieldOption] = &[
+    ConnectionFieldOption {
+        value: "default",
+        label: "Endpoint default",
+    },
+    ConnectionFieldOption {
+        value: "enabled",
+        label: "Enabled",
+    },
+    ConnectionFieldOption {
+        value: "disabled",
+        label: "Disabled",
+    },
+];
+
+const CONNECTION_FIELDS: &[ConnectionFieldSpec] = &[ConnectionFieldSpec {
+    id: "thinking_mode",
+    label_key: "settings.apiManagement.connectionFields.thinking_mode",
+    field_type: "select",
+    required: false,
+    default: Some("default"),
+    options: THINKING_MODE_OPTIONS,
+}];
+
 const CUSTOM_SERVICES: &[ProviderServiceDefinition] = &[
     multimodal_service(
         "custom_openai_chat_completions",
         "OpenAI-compatible Chat Completions",
         ServiceAdapter::OpenAiChatCompletions {
-            behavior: OpenAiProtocolBehavior::OpenAiCompatible,
+            behavior: OpenAiProtocolBehavior::Standard,
         },
         SupportLevel::ProtocolCompatible,
     ),
@@ -43,17 +67,13 @@ const CUSTOM_SERVICES: &[ProviderServiceDefinition] = &[
     },
 ];
 
-const LLM_HOOKS: LlmHooks = LlmHooks {
-    thinking_control: Some(thinking_control),
-    apply_chat_reasoning: Some(apply_chat_reasoning),
-    ..LlmHooks::DEFAULT
-};
-
 pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
+    connection_fields: CONNECTION_FIELDS,
     default_enabled_capabilities: Some(MULTIMODAL_CAPABILITIES),
     allow_unverified_diagnostic_models: true,
+    normalize_profile: Some(normalize_profile),
+    validate_profile: Some(validate_profile),
     filter_service_model: Some(filter_service_model),
-    llm: &LLM_HOOKS,
     ..EndpointSpec::base(
         OPENAI_COMPATIBLE_PROVIDER,
         "Custom OpenAI Compatible",
@@ -70,14 +90,25 @@ pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
     )
 };
 
-fn thinking_control(_model: &str) -> ThinkingControl {
-    ThinkingControl::DisableSupported
+fn normalize_profile(profile: &mut ApiProfile) {
+    profile.thinking_mode = profile
+        .thinking_mode
+        .take()
+        .map(|mode| mode.trim().to_ascii_lowercase())
+        .filter(|mode| !mode.is_empty() && mode != "default");
 }
 
-fn apply_chat_reasoning(body: &mut Value, _model: &str, enabled: bool, _stream: bool) {
-    if !enabled {
-        body["reasoning_effort"] = json!("none");
+fn validate_profile(profile: &ApiProfile) -> Result<(), ProfileValidationError> {
+    validate_connection_fields(profile)?;
+    if let Some(mode) = profile.thinking_mode.as_deref()
+        && !matches!(mode, "default" | "enabled" | "disabled")
+    {
+        return Err(ProfileValidationError::new(
+            "thinking_mode",
+            format!("Unsupported thinking_mode for openai_compatible: {mode}"),
+        ));
     }
+    Ok(())
 }
 
 fn filter_service_model(service: &ProviderServiceDefinition, model: &str) -> bool {

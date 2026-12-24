@@ -893,40 +893,4 @@ mod tests {
             "OK"
         );
     }
-
-    #[test]
-    fn openai_compatible_reasoning_disables_thinking_via_reasoning_effort() {
-        assert_eq!(
-            thinking_control(
-                OpenAiProtocolBehavior::OpenAiCompatible,
-                "workbuddy/fast-model"
-            ),
-            ThinkingControl::DisableSupported
-        );
-
-        let mut disabled = json!({});
-        apply_chat_completion_reasoning(
-            &mut disabled,
-            OpenAiProtocolBehavior::OpenAiCompatible,
-            "workbuddy/fast-model",
-            false,
-            true,
-        );
-        assert_eq!(disabled["reasoning_effort"], "none");
-        assert!(disabled.get("thinking").is_none());
-        assert!(disabled.get("enable_thinking").is_none());
-        assert!(disabled.get("chat_template_kwargs").is_none());
-
-        let mut enabled = json!({});
-        apply_chat_completion_reasoning(
-            &mut enabled,
-            OpenAiProtocolBehavior::OpenAiCompatible,
-            "workbuddy/fast-model",
-            true,
-            true,
-        );
-        assert!(enabled.get("reasoning_effort").is_none());
-        assert!(enabled.get("thinking").is_none());
-        assert!(enabled.get("enable_thinking").is_none());
-    }
 }

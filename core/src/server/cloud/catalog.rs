@@ -182,6 +182,7 @@ fn profile_value_with_status(
         "workspace_id": profile.workspace_id,
         "base_url": profile.base_url,
         "tls_cert_sha256": profile.tls_cert_sha256,
+        "thinking_mode": profile.thinking_mode,
         "enabled_capabilities": profile.enabled_capabilities,
         "auth_mode": profile.auth_mode,
         "is_local": profile.is_local,

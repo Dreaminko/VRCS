@@ -237,6 +237,10 @@ pub(super) fn normalize_profile_fields(
         crate::lan_server::tls::normalize_fingerprint(&fp)
             .unwrap_or_else(|_| fp.to_ascii_lowercase())
     });
+    profile.thinking_mode = trimmed_option(profile.thinking_mode.take());
+    if profile.provider != providers::OPENAI_COMPATIBLE_PROVIDER {
+        profile.thinking_mode = None;
+    }
     for capability in &mut profile.enabled_capabilities {
         *capability = capability.trim().to_string();
     }
@@ -265,6 +269,11 @@ pub(super) fn normalize_profile_fields(
             profile.workspace_id = None;
             if profile.base_url.is_none() && !default.is_empty() {
                 profile.base_url = Some(default.into());
+            }
+            if let Some(normalize) =
+                providers::endpoint(&profile.provider).and_then(|spec| spec.normalize_profile)
+            {
+                normalize(profile);
             }
         }
     }

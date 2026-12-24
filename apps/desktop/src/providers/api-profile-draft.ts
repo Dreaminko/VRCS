@@ -83,6 +83,9 @@ export function apiProfileFromEditorDraft(draft: ApiProfileEditorDraft): ApiProf
     ...(typeof draft.fields.tls_cert_sha256 === "string" && draft.fields.tls_cert_sha256.trim()
       ? { tls_cert_sha256: draft.fields.tls_cert_sha256.trim().replaceAll(/[:\s-]/g, "").toLowerCase() }
       : {}),
+    ...(typeof draft.fields.thinking_mode === "string" && draft.fields.thinking_mode.trim()
+      ? { thinking_mode: draft.fields.thinking_mode.trim() }
+      : {}),
   };
 }
 

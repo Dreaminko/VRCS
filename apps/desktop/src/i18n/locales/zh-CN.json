@@ -2009,7 +2009,15 @@
           "region": "服务区域",
           "workspace_id": "Workspace ID",
           "is_local": "本地服务",
-          "tls_cert_sha256": "TLS 证书 SHA-256 指纹"
+          "tls_cert_sha256": "TLS 证书 SHA-256 指纹",
+          "thinking_mode": "思考模式"
+        },
+        "connectionFieldOptions": {
+          "thinking_mode": {
+            "default": "服务端默认",
+            "enabled": "开启",
+            "disabled": "关闭"
+          }
         },
         "purpose": "服务用途",
         "purposes": {

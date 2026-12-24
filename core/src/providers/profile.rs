@@ -15,6 +15,8 @@ pub struct ApiProfile {
     pub base_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_cert_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_mode: Option<String>,
     #[serde(default)]
     pub enabled_capabilities: Vec<String>,
     #[serde(default)]
@@ -37,6 +39,7 @@ impl Default for ApiProfile {
             workspace_id: None,
             base_url: None,
             tls_cert_sha256: None,
+            thinking_mode: None,
             enabled_capabilities: Vec::new(),
             auth_mode: ApiAuthMode::Bearer,
             is_local: false,

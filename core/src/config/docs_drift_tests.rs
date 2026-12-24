@@ -304,6 +304,30 @@ fn configuration_doc_covers_api_profile_tls_cert_sha256() {
 }
 
 #[test]
+fn configuration_doc_covers_api_profile_thinking_mode() {
+    let doc = read_configuration_doc();
+    let profile = ApiProfile {
+        thinking_mode: Some("disabled".into()),
+        ..ApiProfile::default()
+    };
+    let serialized = serde_json::to_value(profile).expect("ApiProfile must serialize to JSON");
+    let object = serialized
+        .as_object()
+        .expect("ApiProfile must serialize as a JSON object");
+
+    let key = object
+        .keys()
+        .map(String::as_str)
+        .find(|key| *key == "thinking_mode")
+        .expect("ApiProfile with thinking_mode = Some(...) must serialize `thinking_mode`");
+
+    assert!(
+        doc.contains(&format!("`{key}`")),
+        "docs/CONFIGURATION.md is missing ApiProfile field documentation for `{key}`"
+    );
+}
+
+#[test]
 fn configuration_doc_covers_all_provider_connection_field_options() {
     let doc = read_configuration_doc();
     let mut missing = Vec::new();

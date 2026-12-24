@@ -2009,7 +2009,15 @@
           "region": "サービス地域",
           "workspace_id": "Workspace ID",
           "is_local": "ローカルサービス",
-          "tls_cert_sha256": "TLS 証明書 SHA-256 フィンガープリント"
+          "tls_cert_sha256": "TLS 証明書 SHA-256 フィンガープリント",
+          "thinking_mode": "思考モード"
+        },
+        "connectionFieldOptions": {
+          "thinking_mode": {
+            "default": "エンドポイント既定",
+            "enabled": "有効",
+            "disabled": "無効"
+          }
         },
         "purpose": "サービス用途",
         "purposes": {

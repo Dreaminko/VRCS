@@ -2009,7 +2009,15 @@
           "region": "服務區域",
           "workspace_id": "Workspace ID",
           "is_local": "本機服務",
-          "tls_cert_sha256": "TLS 憑證 SHA-256 指紋"
+          "tls_cert_sha256": "TLS 憑證 SHA-256 指紋",
+          "thinking_mode": "思考模式"
+        },
+        "connectionFieldOptions": {
+          "thinking_mode": {
+            "default": "服務端預設",
+            "enabled": "開啟",
+            "disabled": "關閉"
+          }
         },
         "purpose": "服務用途",
         "purposes": {

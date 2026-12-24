@@ -201,6 +201,7 @@ pub(super) async fn test_streaming(
     if profile.provider == OPENROUTER_PROVIDER {
         super::openrouter::apply_reasoning(&mut body, model_details, request.thinking_enabled);
     }
+    apply_profile_thinking_mode(&mut body, profile);
     let fallback_details = super::models_dev::model_details(profile, request.model);
     if let Some(details) = &fallback_details {
         details.apply_request(&mut body, &profile.provider, request.thinking_enabled);
@@ -297,6 +298,7 @@ async fn generate_chat_completion_with_sampling(
     if profile.provider == OPENROUTER_PROVIDER {
         super::openrouter::apply_reasoning(&mut body, model_details, request.thinking_enabled);
     }
+    apply_profile_thinking_mode(&mut body, profile);
     let fallback_details = super::models_dev::model_details(profile, request.model);
     if let Some(details) = &fallback_details {
         details.apply_request(&mut body, &profile.provider, request.thinking_enabled);
@@ -423,6 +425,21 @@ fn chat_completion_body(
         stream,
     );
     body
+}
+
+fn apply_profile_thinking_mode(body: &mut Value, profile: &ApiProfile) {
+    if profile.provider != providers::OPENAI_COMPATIBLE_PROVIDER {
+        return;
+    }
+    match profile.thinking_mode.as_deref() {
+        Some("disabled") => {
+            body["reasoning_effort"] = json!("none");
+        }
+        Some("enabled") => {
+            body["reasoning_effort"] = json!("medium");
+        }
+        _ => {}
+    }
 }
 
 pub(super) fn apply_profile_request(
@@ -2136,25 +2153,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn openai_compatible_profile_applies_thinking_disabled_via_reasoning_effort() {
+    async fn openai_compatible_profile_honors_explicit_thinking_mode_setting() {
         use axum::{Json, Router, routing::post};
 
-        let profile = ApiProfile {
+        let base_profile = ApiProfile {
             provider: OPENAI_COMPATIBLE_PROVIDER.into(),
             enabled_capabilities: vec![providers::CAPABILITY_TEXT_GENERATION.into()],
             auth_mode: ApiAuthMode::None,
             is_local: true,
             ..ApiProfile::default()
         };
-        let resolved =
-            providers::resolve_profile_capability(&profile, providers::CAPABILITY_TEXT_GENERATION)
-                .unwrap();
+        let resolved = providers::resolve_profile_capability(
+            &base_profile,
+            providers::CAPABILITY_TEXT_GENERATION,
+        )
+        .unwrap();
         let providers::ServiceAdapter::OpenAiChatCompletions { behavior } =
             resolved.service.adapter
         else {
             panic!("openai_compatible must use OpenAiChatCompletions");
         };
-        assert_eq!(behavior, OpenAiProtocolBehavior::OpenAiCompatible);
+        assert_eq!(behavior, OpenAiProtocolBehavior::Standard);
 
         let captured = Arc::new(Mutex::new(Vec::<Value>::new()));
         let captured_post = Arc::clone(&captured);
@@ -2179,12 +2198,18 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
-        let profile = ApiProfile {
-            base_url: Some(format!("http://{address}/v1")),
-            ..profile
-        };
         let http = crate::http_client_builder().no_proxy().build().unwrap();
-        for thinking_enabled in [false, true] {
+        for (thinking_mode, thinking_enabled) in [
+            (None, false),
+            (Some("default"), false),
+            (Some("disabled"), true),
+            (Some("enabled"), false),
+        ] {
+            let profile = ApiProfile {
+                base_url: Some(format!("http://{address}/v1")),
+                thinking_mode: thinking_mode.map(str::to_owned),
+                ..base_profile.clone()
+            };
             let output = generate(
                 &http,
                 &profile,
@@ -2209,14 +2234,16 @@ mod tests {
         server.abort();
 
         let requests = captured.lock().unwrap();
-        assert_eq!(requests.len(), 2);
-        assert_eq!(requests[0]["reasoning_effort"], "none");
-        assert!(requests[0].get("thinking").is_none());
-        assert!(requests[0].get("enable_thinking").is_none());
-        assert!(requests[0].get("chat_template_kwargs").is_none());
+        assert_eq!(requests.len(), 4);
+        assert!(requests[0].get("reasoning_effort").is_none());
         assert!(requests[1].get("reasoning_effort").is_none());
-        assert!(requests[1].get("thinking").is_none());
-        assert!(requests[1].get("enable_thinking").is_none());
+        assert_eq!(requests[2]["reasoning_effort"], "none");
+        assert_eq!(requests[3]["reasoning_effort"], "medium");
+        for req in requests.iter() {
+            assert!(req.get("thinking").is_none());
+            assert!(req.get("enable_thinking").is_none());
+            assert!(req.get("chat_template_kwargs").is_none());
+        }
     }
 
     #[tokio::test]
@@ -2286,7 +2313,7 @@ mod tests {
             "",
             request.clone(),
             "Custom OpenAI Compatible",
-            OpenAiProtocolBehavior::OpenAiCompatible,
+            OpenAiProtocolBehavior::Standard,
             None,
             Some(&progress),
         )
@@ -2304,7 +2331,7 @@ mod tests {
             "",
             request,
             "Custom OpenAI Compatible",
-            OpenAiProtocolBehavior::OpenAiCompatible,
+            OpenAiProtocolBehavior::Standard,
             None,
             &|_| {},
         )
@@ -2391,7 +2418,7 @@ mod tests {
                 "",
                 request.clone(),
                 "Custom OpenAI Compatible",
-                OpenAiProtocolBehavior::OpenAiCompatible,
+                OpenAiProtocolBehavior::Standard,
                 None,
                 Some(&progress),
             )
@@ -2406,7 +2433,7 @@ mod tests {
                 "",
                 request.clone(),
                 "Custom OpenAI Compatible",
-                OpenAiProtocolBehavior::OpenAiCompatible,
+                OpenAiProtocolBehavior::Standard,
                 None,
                 &progress,
             )
@@ -2478,7 +2505,7 @@ mod tests {
                 reasoning_control: None,
             },
             "Custom OpenAI Compatible",
-            OpenAiProtocolBehavior::OpenAiCompatible,
+            OpenAiProtocolBehavior::Standard,
             None,
             None,
         )

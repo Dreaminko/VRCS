@@ -790,7 +790,7 @@ mod tests {
             .unwrap();
         assert_eq!(body["model"], "title-model");
         assert!(body.get("max_tokens").is_none());
-        assert_eq!(body["reasoning_effort"], "none");
+        assert!(body.get("reasoning_effort").is_none());
         assert!(body.get("enable_thinking").is_none());
         let input = body["messages"][1]["content"].as_str().unwrap();
         assert!(input.contains("[microphone speaker-1] Japanese interview practice"));

@@ -40,7 +40,7 @@ export interface ProviderSupportLevels {
 }
 
 export interface ProviderConnectionField {
-  id: "region" | "workspace_id" | "tls_cert_sha256";
+  id: "region" | "workspace_id" | "tls_cert_sha256" | "thinking_mode";
   label?: string;
   label_key?: string;
   type?: "text" | "select" | "boolean" | "number";
@@ -101,6 +101,7 @@ export interface ApiProfileInput {
   workspace_id?: string;
   base_url?: string;
   tls_cert_sha256?: string;
+  thinking_mode?: string;
   auth_mode?: ApiAuthMode;
   is_local?: boolean;
   timeout_ms?: number;
