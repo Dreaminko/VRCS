@@ -623,17 +623,14 @@
         --compact-header-height: 32px;
         --compact-header-button-size: 26px;
         --compact-header-button-gap: 4px;
-        --compact-header-padding-left: 12px;
+        --compact-header-padding-left: 8px;
         --compact-header-padding-right: 8px;
         --compact-body-padding-top: 6px;
         --compact-body-padding-bottom: 8px;
         --compact-body-padding-x: 12px;
-        --compact-action-width: 40px;
-        --compact-column-gap: 8px;
         --compact-group-gap: 6px;
         --compact-language-gap: 2px;
         --compact-menu-gap: 4px;
-        --compact-capture-button-size: 36px;
         --compact-resize-grip-size: 20px;
         --compact-resize-grip-inset: 2px;
         --compact-caption-height: 120px;
@@ -2730,7 +2727,13 @@
                 <div class="compact-root">
                   <div class="compact-shell">
                     <header class="compact-header">
-                      <div class="compact-status running"><i></i><span>LISTENING</span></div>
+                      <div class="compact-header-leading">
+                        <div class="compact-actions">
+                          <button type="button" class="compact-capture-button" aria-pressed="true" aria-label="停止识别"><i data-icon="square" data-size="13"></i></button>
+                          <button type="button" class="compact-network-button active" aria-label="网络捕获"><i data-icon="radar" data-size="15"></i></button>
+                        </div>
+                        <div class="compact-status running"><i></i><span>LISTENING</span></div>
+                      </div>
                       <div class="compact-window-actions">
                         <button type="button" class="compact-chatbox-toggle" aria-expanded="false" aria-label="聊天框"><i data-icon="message-square" data-size="14"></i></button>
                         <button type="button" class="compact-display-mode-toggle" aria-pressed="true" aria-label="显示模式"><i data-icon="users" data-size="14"></i></button>
@@ -2740,12 +2743,8 @@
                         <button type="button" class="compact-close-button" aria-label="关闭"><i data-icon="x" data-size="14"></i></button>
                       </div>
                     </header>
-                    <div class="compact-body" style="padding:10px 12px;display:flex;align-items:flex-end;justify-content:space-between;gap:10px">
-                      <div style="font-size:15px;line-height:1.45;color:var(--text)">おはようございます<div style="font-size:13px;color:var(--text-secondary)">早上好</div></div>
-                      <div class="compact-actions" style="display:flex;gap:6px;flex:none">
-                        <button type="button" class="compact-network-button active" aria-label="网络捕获"><i data-icon="radar" data-size="16"></i></button>
-                        <button type="button" class="compact-capture-button" aria-pressed="true" aria-label="停止识别"><i data-icon="square" data-size="14"></i></button>
-                      </div>
+                    <div class="compact-body" style="padding:10px 12px">
+                      <div style="font-size:15px;line-height:1.45;color:var(--text);text-align:center">おはようございます<div style="font-size:13px;color:var(--text-secondary)">早上好</div></div>
                     </div>
                   </div>
                 </div>
@@ -2753,18 +2752,20 @@
                 <div class="compact-root compact-root-transparent">
                   <div class="compact-shell">
                     <header class="compact-header">
-                      <div class="compact-status muted"><i></i><span>MUTED</span></div>
+                      <div class="compact-header-leading">
+                        <div class="compact-actions">
+                          <button type="button" class="compact-capture-button" aria-pressed="false" aria-label="开始"><i data-icon="mic" data-size="14"></i></button>
+                        </div>
+                        <div class="compact-status muted"><i></i><span>MUTED</span></div>
+                      </div>
                       <div class="compact-window-actions">
                         <button type="button" class="compact-font-button">Aa</button>
                         <button type="button" class="compact-lock-toggle" aria-pressed="true"><span class="compact-window-icon"><i data-icon="lock" data-size="14" class="compact-icon-outline"></i><i data-icon="lock" data-size="14" class="compact-icon-foreground"></i></span></button>
                         <button type="button" class="compact-close-button"><span class="compact-window-icon"><i data-icon="x" data-size="14" class="compact-icon-outline"></i><i data-icon="x" data-size="14" class="compact-icon-foreground"></i></span></button>
                       </div>
                     </header>
-                    <div class="compact-body" style="padding:10px 12px;display:flex;align-items:flex-end;justify-content:space-between;gap:10px">
-                      <div style="font-size:15px;line-height:1.45;color:var(--text);font-weight:600">透明背景字幕预览<div style="font-size:13px;color:var(--text-secondary)">检查描边可读性</div></div>
-                      <div class="compact-actions" style="display:flex;gap:6px;flex:none">
-                        <button type="button" class="compact-capture-button" aria-pressed="false" aria-label="开始"><i data-icon="mic" data-size="16"></i></button>
-                      </div>
+                    <div class="compact-body" style="padding:10px 12px">
+                      <div style="font-size:15px;line-height:1.45;color:var(--text);font-weight:600;text-align:center">透明背景字幕预览<div style="font-size:13px;color:var(--text-secondary)">检查描边可读性</div></div>
                     </div>
                   </div>
                 </div>

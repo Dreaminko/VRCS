@@ -17,19 +17,16 @@ export function compactFontMetrics(original: number) {
 
 export const COMPACT_LAYOUT = {
   headerHeight: 32,
-  headerPaddingLeft: 12,
+  headerPaddingLeft: 8,
   headerPaddingRight: 8,
   bodyPaddingTop: 6,
   bodyPaddingBottom: 8,
   bodyPaddingX: 12,
-  actionWidth: 40,
-  columnGap: 8,
   groupGap: 6,
   languageGap: 2,
   headerButtonSize: 26,
   headerButtonGap: 4,
   menuGap: 4,
-  captureButtonSize: 36,
   resizeGripSize: 20,
   resizeGripInset: 2,
 } as const;

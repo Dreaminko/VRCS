@@ -80,3 +80,10 @@ test("line budgets stay within the viewport and natural text heights across font
     }
   }
 });
+
+test("compact layout reserves no right-side action column and uses symmetric header padding", () => {
+  assert.equal(COMPACT_LAYOUT.headerPaddingLeft, COMPACT_LAYOUT.headerPaddingRight);
+  assert.equal("actionWidth" in COMPACT_LAYOUT, false);
+  assert.equal("columnGap" in COMPACT_LAYOUT, false);
+  assert.equal("captureButtonSize" in COMPACT_LAYOUT, false);
+});
