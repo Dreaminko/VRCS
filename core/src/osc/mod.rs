@@ -13,6 +13,7 @@ mod echo;
 pub(crate) mod inbound;
 mod message;
 pub(crate) mod oscquery;
+mod oscquery_fallback;
 mod persistence;
 mod reducer;
 mod transport;
