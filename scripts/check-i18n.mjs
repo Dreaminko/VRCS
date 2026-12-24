@@ -78,6 +78,7 @@ const requiredRuntimeKeys = [
   "errors.settings.capture_must_be_stopped",
   "errors.settings.invalid",
   "errors.settings.model_directory_migration_failed",
+  "errors.settings.recognition_language_unsupported",
   "errors.settings.rollback_failed",
   "errors.subtitles.history_failed",
   "errors.subtitles.invalid_limit",
