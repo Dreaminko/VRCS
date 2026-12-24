@@ -9,45 +9,28 @@ mod service;
 mod streaming;
 mod translation_target;
 
-#[allow(unused_imports)]
-pub use cards::{
-    CardTemplateBlock, CardTemplateBlockKey, CardTemplateLayout, CreateLearningDraftRequest,
-    DraftSectionLabels, LearningCardDraft, LearningCardType, generate_draft_for_request,
-    generate_draft_with_options,
-};
+pub(crate) use cards::{CreateLearningDraftRequest, LearningCardType, generate_draft_for_request};
 #[cfg(test)]
-#[allow(unused_imports)]
-pub use cards::{generate_draft, generate_draft_with_labels};
-#[allow(unused_imports)]
-pub use fill_blank::{
-    FillBlankAlignment, FillBlankCardData, FillBlankGrammarEntry, FillBlankGrammarPart,
-    FillBlankSectionLabels, FillBlankSpan, FillBlankToken, FillBlankVocabEntry, apply_blank_spans,
-    render_fill_blank_draft, shuffle_choices_with_seed, validate_and_dedup_distractors,
+pub(crate) use cards::{LearningCardDraft, generate_draft};
+#[cfg(test)]
+pub(crate) use fill_blank::{FillBlankCardData, FillBlankSpan};
+#[cfg(test)]
+pub(crate) use models::{
+    AnalysisConfidence, AnalysisTaskType, LearningAnalysis, LearningExample, LearningGrammarPoint,
+    LearningSegment,
 };
-#[allow(unused_imports)]
-pub use models::{
-    AnalysisConfidence, AnalysisFocus, AnalysisTaskType, AnalyzeLearningItemRequest,
-    CreateLearningItem, CustomAnalysisBlockSpec, ExportLearningItemRequest,
-    FillBlankGenerateRequest, FillBlankPrepareRequest, FillBlankPrepareResponse, LearningAnalysis,
-    LearningCustomBlockOutput, LearningExample, LearningGrammarPoint, LearningItem,
-    LearningItemSummary, LearningKind, LearningLevel, LearningSegment, LearningStatus,
-    PatchLearningItem, SelectionQueryRequest, SelectionQueryResponse, SelectionQueryTurn,
+pub(crate) use models::{
+    AnalyzeLearningItemRequest, CreateLearningItem, ExportLearningItemRequest,
+    FillBlankGenerateRequest, FillBlankPrepareRequest, LearningItem, LearningItemSummary,
+    LearningKind, LearningStatus, PatchLearningItem, SelectionQueryRequest,
 };
-#[allow(unused_imports)]
-pub use prompts::{FILL_BLANK_PROMPT_VERSION, PROMPT_VERSION, SELECTION_QUERY_PROMPT_VERSION};
-#[allow(unused_imports)]
-pub use service::{LearningError, LearningService};
-#[allow(unused_imports)]
-pub use streaming::{
-    AnalysisStreamEvent, PartialLearningAnalysis, PartialLearningCustomBlockOutput,
-    PartialLearningExample, PartialLearningGrammarPoint, PartialLearningSegment,
-    extract_partial_analysis,
-};
-#[allow(unused_imports)]
-pub use translation_target::resolve_ready_learning_translation_target;
+pub(crate) use service::{LearningError, LearningService};
+pub(crate) use streaming::AnalysisStreamEvent;
+pub(crate) use translation_target::resolve_ready_learning_translation_target;
 
 #[cfg(test)]
 pub(super) mod test_support {
+    use super::models::{AnalysisFocus, LearningLevel};
     use super::*;
     use crate::config::ApiProfile;
     use crate::models::DictionaryEntry;

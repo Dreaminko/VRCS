@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use super::remote::{SafeDnsResolver, glossary_redirect_policy, validate_remote_entries};
 use super::storage::local_glossary_path;
+use super::types::GlossaryEntryOmission;
 use super::*;
 use crate::config::{
     AsrConfig, GlossaryCategory, MAX_EFFECTIVE_GLOSSARY_ENTRIES, is_safe_glossary_ip,

@@ -16,25 +16,21 @@ use crate::config::{
     is_safe_glossary_id, validate_glossary_entries,
 };
 
-#[allow(unused_imports)]
-pub(crate) use rules::{append_asr_context, format_llm_glossary, resolve_rules};
-pub(crate) use types::LlmGlossarySnapshot;
-#[allow(unused_imports)]
-pub use types::{
-    GlossaryEntryOmission, GlossaryRefreshError, GlossarySourceInspection, GlossaryStatus,
-    ResolvedGlossaryRule,
-};
+pub(crate) use rules::append_asr_context;
+#[cfg(test)]
+pub(crate) use rules::format_llm_glossary;
+pub(crate) use types::{GlossaryRefreshError, LlmGlossarySnapshot, ResolvedGlossaryRule};
 
 use inspection::{build_statuses, collect_enabled_entries};
 use remote::build_glossary_http_client;
-use rules::canonicalize_entries;
+use rules::{canonicalize_entries, resolve_rules};
 use storage::{
     load_all_local_entries, load_cache, load_local_entries_file, local_glossary_path,
     serialize_cache_payload, serialize_local_entries, write_bytes_atomic,
 };
 use types::{
-    GlossarySnapshot, StoreState, SubscriptionState, empty_subscription_state,
-    reconcile_subscriptions, subscription_configs,
+    GlossarySnapshot, GlossarySourceInspection, GlossaryStatus, StoreState, SubscriptionState,
+    empty_subscription_state, reconcile_subscriptions, subscription_configs,
 };
 
 pub struct GlossaryStore {

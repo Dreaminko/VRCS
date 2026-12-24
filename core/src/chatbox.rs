@@ -1,8 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::config::validate_custom_format;
 pub use crate::config::{ChatboxMessageFormat, ChatboxOverflowPolicy};
-#[allow(unused_imports)]
-pub(crate) use crate::config::{MAX_CUSTOM_FORMAT_LENGTH, validate_custom_format};
 
 pub const CHATBOX_LIMIT: usize = 144;
 pub(crate) const MAX_TEXT_LENGTH: usize = 5_000;
