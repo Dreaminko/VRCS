@@ -78,6 +78,7 @@
       "checkAgain": "Check again",
       "close": "Close",
       "closeError": "Dismiss error",
+      "suppressErrorForSession": "Don't show again in this session",
       "collapseNamed": "Collapse {{name}}",
       "confirmDiscardChanges": "Discard your unsaved changes?",
       "currentValue": "Current value for {{label}}",

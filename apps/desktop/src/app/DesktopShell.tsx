@@ -344,6 +344,7 @@ export function DesktopShell({
                 : showApiProfilesAction
                   ? actions.openApiProfiles
                   : undefined}
+              onSuppressForSession={runtime.suppressErrorForSession}
               onClose={runtime.dismissError}
             >
               {runtime.errorCode === ALIBABA_FREE_TIER_ERROR && (

@@ -78,6 +78,7 @@
       "checkAgain": "重新检查",
       "close": "关闭",
       "closeError": "关闭错误提示",
+      "suppressErrorForSession": "在本次会话中不再提示",
       "collapseNamed": "收起 {{name}}",
       "confirmDiscardChanges": "放弃尚未保存的修改吗？",
       "currentValue": "{{label}}当前值",

@@ -3,18 +3,21 @@ import { useTranslation } from "react-i18next";
 
 import { localizedError } from "../shared/app-utils";
 import { ApiError } from "./api-error";
+import {
+  clearAllRuntimeErrors,
+  clearRuntimeErrorSource,
+  createRuntimeErrorState,
+  dismissLatestRuntimeError,
+  latestRuntimeError,
+  reportRuntimeErrorEntry,
+  suppressLatestRuntimeError,
+} from "./runtime-errors";
 
 export type ReportRuntimeError = (
   reason: unknown,
   fallbackKey: string,
   source?: string,
 ) => void;
-
-interface RuntimeErrorEntry {
-  message: string;
-  code: string | null;
-  detail?: string;
-}
 
 function extractErrorCode(reason: unknown): string | null {
   if (
@@ -33,8 +36,8 @@ export function useRuntimeErrors() {
   const { t } = useTranslation();
   const tRef = useRef(t);
   tRef.current = t;
-  const [errors, setErrors] = useState<Map<string, RuntimeErrorEntry>>(() => new Map());
-  const latest = [...errors.values()].at(-1) ?? null;
+  const [state, setState] = useState(createRuntimeErrorState);
+  const latest = latestRuntimeError(state);
   const error = latest?.message ?? null;
   const errorCode = latest?.code ?? null;
 
@@ -45,42 +48,28 @@ export function useRuntimeErrors() {
   ) => {
     const message = localizedError(reason, tRef.current, fallbackKey);
     const code = extractErrorCode(reason);
-    setErrors((current) => {
-      const next = new Map(current);
-      next.delete(source);
-      next.set(source, { message, code, detail: reason instanceof ApiError ? reason.detail : undefined });
-      return next;
-    });
+    const detail = reason instanceof ApiError ? reason.detail : undefined;
+    setState((current) => reportRuntimeErrorEntry(current, source, { message, code, detail }));
   }, []);
 
   const reportMessage = useCallback((source: string, message: string) => {
-    setErrors((current) => {
-      const next = new Map(current);
-      next.delete(source);
-      next.set(source, { message, code: null });
-      return next;
-    });
+    setState((current) => reportRuntimeErrorEntry(current, source, { message, code: null }));
   }, []);
 
-  const clearError = useCallback(() => setErrors(new Map()), []);
+  const clearError = useCallback(() => {
+    setState(clearAllRuntimeErrors);
+  }, []);
 
   const dismissError = useCallback(() => {
-    setErrors((current) => {
-      const lastKey = [...current.keys()].at(-1);
-      if (lastKey === undefined) return current;
-      const next = new Map(current);
-      next.delete(lastKey);
-      return next;
-    });
+    setState(dismissLatestRuntimeError);
+  }, []);
+
+  const suppressErrorForSession = useCallback(() => {
+    setState(suppressLatestRuntimeError);
   }, []);
 
   const clearErrorFrom = useCallback((source: string) => {
-    setErrors((current) => {
-      if (!current.has(source)) return current;
-      const next = new Map(current);
-      next.delete(source);
-      return next;
-    });
+    setState((current) => clearRuntimeErrorSource(current, source));
   }, []);
 
   return {
@@ -90,6 +79,7 @@ export function useRuntimeErrors() {
     reportError,
     reportMessage,
     dismissError,
+    suppressErrorForSession,
     clearError,
     clearErrorFrom,
   };

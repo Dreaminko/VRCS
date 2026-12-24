@@ -29,12 +29,21 @@ html:has(.compact-root) #root {
   background: var(--surface);
   opacity: var(--compact-background-opacity, 1);
 }
-.compact-root-overlay { grid-template-rows: 160px minmax(0, 1fr); }
-.compact-root.compact-root-chatbox {
+.compact-root-overlay {
+  grid-template-rows: 160px minmax(0, 1fr);
+  grid-auto-rows: max-content;
+}
+.compact-root.compact-root-locked:not(.compact-root-overlay) {
+  height: 100vh;
+  grid-template-rows: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+}
+.compact-root:is(.compact-root-chatbox, .compact-root-error) {
   /* Size the visible card to its animated content while transparent window pre-expands. */
   height: auto;
   max-height: 100vh;
-  grid-template-rows: calc(var(--compact-caption-height) - 2px) max-content;
+  grid-template-rows: calc(var(--compact-caption-height) - 2px);
+  grid-auto-rows: max-content;
   align-content: start;
 }
 .compact-chatbox-clip {
@@ -443,12 +452,70 @@ html:has(.compact-root) #root {
 .compact-parallel .compact-subtitle-row { padding: 2px 4px; border-left: 2px solid var(--border); }
 .compact-root-transparent .compact-speaker { flex: none; color: white; text-shadow: 0 1px 3px black, 0 0 2px black; }
 .compact-error-banner {
-  position: absolute;
-  inset: 38px 12px auto;
-  z-index: var(--z-banner);
+  min-width: 0;
+  min-height: 0;
+  align-self: start;
+  padding: 0 18px 8px;
 }
 .compact-error-banner .error-banner {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
   margin: 0;
+  padding: 8px 12px;
   background: color-mix(in srgb, var(--surface) 92%, var(--error-soft));
-  box-shadow: var(--shadow-floating);
+  box-shadow: var(--shadow-subtle);
+}
+.compact-error-banner .error-banner-body {
+  flex: 1 1 220px;
+  min-height: 0;
+  align-items: flex-start;
+}
+.compact-error-banner .error-banner-message {
+  max-height: 76px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+.compact-error-banner .error-banner-actions {
+  width: auto;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+}
+.compact-error-banner .error-banner button.error-banner-action {
+  min-height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+.compact-error-banner .error-banner button.error-banner-close {
+  width: 26px;
+  height: 26px;
+}
+.compact-root-overlay .compact-error-banner {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  background: var(--canvas);
+}
+.compact-root-locked .compact-error-banner {
+  padding: 0 12px 6px;
+  pointer-events: none;
+}
+.compact-root-locked .compact-error-banner .error-banner {
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.compact-root-locked .compact-error-banner .error-banner-message {
+  display: -webkit-box;
+  max-height: 34px;
+  overflow: hidden;
+  padding-right: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.compact-root-locked .compact-error-banner .error-banner-actions {
+  display: none;
 }

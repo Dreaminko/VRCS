@@ -78,6 +78,7 @@
       "checkAgain": "再確認",
       "close": "閉じる",
       "closeError": "エラーを閉じる",
+      "suppressErrorForSession": "このセッションでは再表示しない",
       "collapseNamed": "{{name}}を折りたたむ",
       "confirmDiscardChanges": "保存していない変更を破棄しますか？",
       "currentValue": "{{label}}の現在値",

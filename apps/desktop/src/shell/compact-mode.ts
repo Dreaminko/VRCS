@@ -145,13 +145,42 @@ export function compactLivePreview(
   return text === partial.text && language === partial.language ? partial : { ...partial, text, language };
 }
 
-// A number reserves the measured Chatbox height; true opens a selection/dialog panel.
+// A number reserves measured extra height below captions (Chatbox and/or error banner); true opens a selection/dialog panel.
 export type CompactPanelState = boolean | number;
 
-export function compactChatboxHeight(panelState: CompactPanelState): number {
+export function compactPanelExtraHeight(panelState: CompactPanelState): number {
   return typeof panelState === "number"
     ? Math.min(COMPACT_WINDOW_MAX_HEIGHT - COMPACT_WINDOW_SIZE.height, Math.max(0, Math.ceil(panelState)))
     : 0;
+}
+
+export function compactChatboxHeight(panelState: CompactPanelState): number {
+  return compactPanelExtraHeight(panelState);
+}
+
+export function compactPanelState({
+  overlayOpen,
+  chatboxMounted,
+  chatboxHeight,
+  errorVisible,
+  errorBannerHeight,
+}: {
+  overlayOpen: boolean;
+  chatboxMounted: boolean;
+  chatboxHeight: number;
+  errorVisible: boolean;
+  errorBannerHeight: number;
+}): CompactPanelState {
+  if (overlayOpen) return true;
+  const extra = (chatboxMounted ? Math.max(0, Math.ceil(chatboxHeight)) : 0)
+    + (errorVisible ? Math.max(0, Math.ceil(errorBannerHeight)) : 0);
+  if (extra > 0) return compactPanelExtraHeight(extra);
+  return chatboxMounted ? 0 : false;
+}
+
+export function compactCaptionHeight(baseHeight: number, extraHeight: number): number {
+  const reserved = compactPanelExtraHeight(extraHeight);
+  return Math.min(clampCompactWindowHeight(baseHeight), COMPACT_WINDOW_MAX_HEIGHT - reserved);
 }
 
 export function compactWindowSize(

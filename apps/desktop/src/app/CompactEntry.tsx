@@ -3,7 +3,7 @@ import { ChatboxComposer } from "../chatbox/ChatboxComposer";
 import { ErrorBanner } from "./components/ErrorBanner";
 import { CompactView } from "../shell/CompactView";
 import { compactFontMetrics, COMPACT_LAYOUT } from "../shell/compact-layout";
-import { COMPACT_WINDOW_MAX_HEIGHT, subtitlesForCompactView } from "../shell/compact-mode";
+import { compactCaptionHeight, compactPanelState, compactWindowSize, subtitlesForCompactView } from "../shell/compact-mode";
 import { useSubtitleItems } from "../subtitles/subtitle-store";
 import { NATIVE_APP } from "../shared/app-environment";
 import { prefersReducedMotion } from "../shared/app-motion";
@@ -63,12 +63,18 @@ export function CompactEntry({
   const { reportError } = runtime;
   const chatboxButtonRef = useRef<HTMLButtonElement>(null);
   const chatboxRef = useRef<HTMLDivElement>(null);
+  const errorBannerRef = useRef<HTMLDivElement>(null);
   const chatboxVisible = chatbox.open && !overlayOpen;
+  const errorVisible = Boolean(runtime.error) && !overlayOpen && !compact.locked;
   const [chatboxMounted, setChatboxMounted] = useState(chatboxVisible);
   const [chatboxOpen, setChatboxOpen] = useState(chatboxVisible);
   const [heightLocked, setHeightLocked] = useState(chatboxVisible);
   const [expanded, setExpanded] = useState(false);
   const [chatboxHeight, setChatboxHeight] = useState(0);
+  const [errorBannerHeight, setErrorBannerHeight] = useState(0);
+  const [errorHeightLocked, setErrorHeightLocked] = useState(errorVisible);
+  const errorBannerHeightRef = useRef(0);
+  errorBannerHeightRef.current = errorVisible ? errorBannerHeight : 0;
   const expandedIntentRef = useRef(false);
   const animatingRef = useRef(false);
   const closingRef = useRef(false);
@@ -78,9 +84,17 @@ export function CompactEntry({
   compactHeightRef.current = compact.height;
   const openTokenRef = useRef(0);
   const expandTokenRef = useRef(0);
+  const errorUnlockTokenRef = useRef(0);
   const timerRef = useRef<number | null>(null);
   const unlockCleanupRef = useRef<(() => void) | null>(null);
-  const panelState = overlayOpen ? true : chatboxMounted ? chatboxHeight : false;
+  const errorUnlockCleanupRef = useRef<(() => void) | null>(null);
+  const panelState = compactPanelState({
+    overlayOpen,
+    chatboxMounted,
+    chatboxHeight,
+    errorVisible,
+    errorBannerHeight,
+  });
 
   const clearPendingTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -92,6 +106,11 @@ export function CompactEntry({
   const clearUnlockWait = useCallback(() => {
     unlockCleanupRef.current?.();
     unlockCleanupRef.current = null;
+  }, []);
+
+  const clearErrorUnlockWait = useCallback(() => {
+    errorUnlockCleanupRef.current?.();
+    errorUnlockCleanupRef.current = null;
   }, []);
 
   const syncSteadyHeight = useCallback(() => {
@@ -118,18 +137,26 @@ export function CompactEntry({
       return;
     }
     const token = ++openTokenRef.current;
-    void resizeCompactWindow(false).catch(() => undefined).finally(() => {
+    const nextPanelState = compactPanelState({
+      overlayOpen: false,
+      chatboxMounted: false,
+      chatboxHeight: 0,
+      errorVisible,
+      errorBannerHeight: errorBannerHeightRef.current,
+    });
+    const expectedHeight = compactWindowSize(nextPanelState, 0, compactHeightRef.current).height;
+    void resizeCompactWindow(nextPanelState).catch(() => undefined).finally(() => {
       if (openTokenRef.current !== token) return;
       const unlock = () => {
         clearUnlockWait();
         if (openTokenRef.current === token) setHeightLocked(false);
       };
-      if (!NATIVE_APP || window.innerHeight <= compactHeightRef.current + 1) {
+      if (!NATIVE_APP || window.innerHeight <= expectedHeight + 1) {
         unlock();
         return;
       }
       const onResize = () => {
-        if (window.innerHeight <= compactHeightRef.current + 1) unlock();
+        if (window.innerHeight <= expectedHeight + 1) unlock();
       };
       const fallback = window.setTimeout(unlock, SHRINK_VIEWPORT_SYNC_FALLBACK_MS);
       window.addEventListener("resize", onResize);
@@ -138,7 +165,7 @@ export function CompactEntry({
         window.clearTimeout(fallback);
       };
     });
-  }, [chatbox.open, clearPendingTimer, clearUnlockWait, overlayOpen, resizeCompactWindow]);
+  }, [chatbox.open, clearPendingTimer, clearUnlockWait, errorVisible, overlayOpen, resizeCompactWindow]);
 
   useLayoutEffect(() => {
     if (chatboxVisible) {
@@ -181,7 +208,13 @@ export function CompactEntry({
     }
     const token = ++openTokenRef.current;
     animatingRef.current = true;
-    void resizeCompactWindow(target).then(() => {
+    void resizeCompactWindow(compactPanelState({
+      overlayOpen: false,
+      chatboxMounted: true,
+      chatboxHeight: target,
+      errorVisible,
+      errorBannerHeight: errorBannerHeightRef.current,
+    })).then(() => {
       if (openTokenRef.current !== token) return;
       requestAnimationFrame(() => {
         if (openTokenRef.current !== token) return;
@@ -200,7 +233,7 @@ export function CompactEntry({
       setHeightLocked(false);
       setChatboxHeight(0);
     });
-  }, [chatboxVisible, chatboxMounted, chatboxOpen, clearPendingTimer, resizeCompactWindow, syncSteadyHeight]);
+  }, [chatboxVisible, chatboxMounted, chatboxOpen, clearPendingTimer, errorVisible, resizeCompactWindow, syncSteadyHeight]);
 
   useLayoutEffect(() => {
     const element = chatboxRef.current;
@@ -213,6 +246,59 @@ export function CompactEntry({
     return () => observer.disconnect();
   }, [chatboxMounted, chatboxVisible, chatboxOpen, syncSteadyHeight]);
 
+  useLayoutEffect(() => {
+    const element = errorBannerRef.current;
+    if (!errorVisible || !element) {
+      setErrorBannerHeight(0);
+      return;
+    }
+    const measure = () => {
+      const next = Math.ceil(element.getBoundingClientRect().height);
+      setErrorBannerHeight((current) => (current === next ? current : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [errorVisible, runtime.error, runtime.startupFailed]);
+
+  useLayoutEffect(() => {
+    if (errorVisible) {
+      ++errorUnlockTokenRef.current;
+      clearErrorUnlockWait();
+      setErrorHeightLocked(true);
+      return;
+    }
+    if (!errorHeightLocked) return;
+    if (overlayOpen || compact.locked || chatboxMounted) {
+      ++errorUnlockTokenRef.current;
+      clearErrorUnlockWait();
+      setErrorHeightLocked(false);
+      return;
+    }
+    const token = ++errorUnlockTokenRef.current;
+    void resizeCompactWindow(false).catch(() => undefined).finally(() => {
+      if (errorUnlockTokenRef.current !== token) return;
+      const unlock = () => {
+        clearErrorUnlockWait();
+        if (errorUnlockTokenRef.current === token) setErrorHeightLocked(false);
+      };
+      if (!NATIVE_APP || window.innerHeight <= compactHeightRef.current + 1) {
+        unlock();
+        return;
+      }
+      const onResize = () => {
+        if (window.innerHeight <= compactHeightRef.current + 1) unlock();
+      };
+      const fallback = window.setTimeout(unlock, SHRINK_VIEWPORT_SYNC_FALLBACK_MS);
+      window.addEventListener("resize", onResize);
+      errorUnlockCleanupRef.current = () => {
+        window.removeEventListener("resize", onResize);
+        window.clearTimeout(fallback);
+      };
+    });
+  }, [chatboxMounted, clearErrorUnlockWait, compact.locked, errorHeightLocked, errorVisible, overlayOpen, resizeCompactWindow]);
+
   useEffect(() => {
     void resizeCompactWindow(panelState).catch((reason) => {
       reportError(reason, "errors.window.compactResize", "window");
@@ -222,7 +308,8 @@ export function CompactEntry({
   useEffect(() => () => {
     clearPendingTimer();
     clearUnlockWait();
-  }, [clearPendingTimer, clearUnlockWait]);
+    clearErrorUnlockWait();
+  }, [clearErrorUnlockWait, clearPendingTimer, clearUnlockWait]);
 
   const handleExpandedChange = useCallback((next: boolean) => {
     if (next === expandedIntentRef.current) return;
@@ -240,7 +327,13 @@ export function CompactEntry({
       animatingRef.current = true;
       const target = measureTargetChatboxHeight(element, true);
       setChatboxHeight(target);
-      void resizeCompactWindow(target).then(() => {
+      void resizeCompactWindow(compactPanelState({
+        overlayOpen: false,
+        chatboxMounted: true,
+        chatboxHeight: target,
+        errorVisible,
+        errorBannerHeight: errorBannerHeightRef.current,
+      })).then(() => {
         if (expandTokenRef.current !== token || !expandedIntentRef.current) return;
         setExpanded(true);
         timerRef.current = window.setTimeout(() => {
@@ -269,7 +362,7 @@ export function CompactEntry({
       animatingRef.current = false;
       syncSteadyHeight();
     }, REVEAL_TRANSITION_FALLBACK_MS);
-  }, [clearPendingTimer, expanded, resizeCompactWindow, syncSteadyHeight]);
+  }, [clearPendingTimer, errorVisible, expanded, resizeCompactWindow, syncSteadyHeight]);
 
   const handleRevealTransitionEnd = useCallback((event: TransitionEvent<HTMLDivElement>) => {
     if (event.propertyName !== "grid-template-rows") return;
@@ -299,9 +392,10 @@ export function CompactEntry({
   const playerLimit = settings.value?.audio.output.mode === "vrchat_players"
     ? settings.value.audio.output.player_audio?.max_visible_players ?? 4
     : undefined;
+  const activeExtraHeight = typeof panelState === "number" ? panelState : 0;
   const style = {
     ...layoutVariables,
-    "--compact-caption-height": `${Math.min(compact.height, COMPACT_WINDOW_MAX_HEIGHT - chatboxHeight)}px`,
+    "--compact-caption-height": `${compactCaptionHeight(compact.height, activeExtraHeight)}px`,
     "--compact-background-opacity": compact.transparentBackground ? 0 : compact.backgroundOpacity / 100,
     "--compact-original-size": `${preset.original}px`,
     "--compact-original-line": `${preset.originalLine}px`,
@@ -310,7 +404,7 @@ export function CompactEntry({
   } as CSSProperties;
 
   return (
-    <div style={style} className={`compact-root ${compact.transparentBackground ? "compact-root-transparent" : ""} ${overlayOpen ? "compact-root-overlay" : ""} ${selectionPanelOpen ? "compact-root-selection" : ""} ${(chatboxMounted || heightLocked) && !overlayOpen ? "compact-root-chatbox" : ""}`}>
+    <div style={style} className={`compact-root ${compact.transparentBackground ? "compact-root-transparent" : ""} ${compact.locked ? "compact-root-locked" : ""} ${overlayOpen ? "compact-root-overlay" : ""} ${selectionPanelOpen ? "compact-root-selection" : ""} ${(chatboxMounted || heightLocked) && !overlayOpen && !compact.locked ? "compact-root-chatbox" : ""} ${(errorVisible || errorHeightLocked) && !overlayOpen && !compact.locked ? "compact-root-error" : ""}`}>
       <CompactView
         hiddenTracks={playerDisplay.hiddenTracks}
         hiddenSourceLanguages={playerDisplay.hiddenSourceLanguages}
@@ -391,11 +485,12 @@ export function CompactEntry({
         compact
       />
       {runtime.error && (
-        <div className="compact-error-banner">
+        <div ref={errorBannerRef} className="compact-error-banner">
           <ErrorBanner
             error={runtime.error}
             retryable={runtime.startupFailed}
             onRetry={() => void runtime.retry()}
+            onSuppressForSession={runtime.suppressErrorForSession}
             onClose={runtime.dismissError}
           />
         </div>

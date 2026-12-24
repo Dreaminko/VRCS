@@ -78,6 +78,7 @@
       "checkAgain": "重新檢查",
       "close": "關閉",
       "closeError": "關閉錯誤提示",
+      "suppressErrorForSession": "在本次工作階段中不再提示",
       "collapseNamed": "收合 {{name}}",
       "confirmDiscardChanges": "要放棄尚未儲存的變更嗎？",
       "currentValue": "{{label}} 的目前值",
