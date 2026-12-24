@@ -19,7 +19,6 @@ const terminatedLivePartialOrder: string[] = [];
 const MAX_TERMINATED_LIVE_PARTIALS = 1_024;
 const translationPartials = new Map<number, TranslationPartial[]>();
 const translationPartialListeners = new Map<number, Set<Listener>>();
-const nullSnapshot = () => null;
 const emptyLivePartialsSnapshot = () => EMPTY_LIVE_PARTIALS;
 
 function notify(listeners: Set<Listener>) {
@@ -68,20 +67,6 @@ export function subscribeAudioLevel(
   return subscribeKey(audioLevelListeners, source, () => {
     listener(audioLevels.get(source) ?? null);
   });
-}
-
-export function useAudioLevel(source: AudioLevel["source"], enabled = true): AudioLevel | null {
-  const subscribeSource = useCallback(
-    (listener: Listener) => (enabled
-      ? subscribeKey(audioLevelListeners, source, listener)
-      : () => undefined),
-    [enabled, source],
-  );
-  const getSnapshot = useCallback(
-    () => (enabled ? audioLevels.get(source) ?? null : null),
-    [enabled, source],
-  );
-  return useSyncExternalStore(subscribeSource, getSnapshot, nullSnapshot);
 }
 
 function livePartialKey(source: LiveTranscription["source"], utteranceId: string) {

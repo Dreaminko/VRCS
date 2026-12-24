@@ -8,7 +8,6 @@ import type {
 
 export const MAX_GLOSSARY_ENTRIES = 2000;
 export const MAX_GLOSSARY_NAME_LENGTH = 100;
-export const MAX_GLOSSARY_DESCRIPTION_LENGTH = 300;
 export const MAX_GLOSSARY_TERM_LENGTH = 200;
 export const MAX_GLOSSARY_NOTE_LENGTH = 120;
 export const MAX_GLOSSARY_ALIASES = 32;

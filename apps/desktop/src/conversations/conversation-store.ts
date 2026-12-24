@@ -14,7 +14,6 @@ type Listener = () => void;
 const EMPTY_CONVERSATIONS: ConversationSummary[] = [];
 
 const nullCatalogSnapshot = (): ConversationCatalog | null => null;
-const nullIdSnapshot = (): string | null => null;
 const noopSubscribe = () => () => undefined;
 
 let currentCatalog: ConversationCatalog | null = null;
@@ -123,14 +122,6 @@ export function useConversationCatalogSelector<T>(
     enabled ? subscribeConversationCatalog : noopSubscribe,
     getSnapshot,
     getSnapshot,
-  );
-}
-
-export function useSelectedConversationId(enabled = true): string | null {
-  return useSyncExternalStore(
-    enabled ? subscribeSelectedConversationId : noopSubscribe,
-    enabled ? getSelectedConversationId : nullIdSnapshot,
-    nullIdSnapshot,
   );
 }
 
