@@ -84,6 +84,9 @@ impl Engine {
                 self.close_tracks_excluded();
                 self.clear_text();
                 self.clear_proximity();
+                if had_previous_room {
+                    self.reset_packet_counters();
+                }
                 self.policy.identities.clear();
                 self.protocol
                     .flows

@@ -534,10 +534,25 @@ impl Engine {
         self.policy.roster_dirty = true;
     }
 
+    pub(super) fn reset_packet_counters(&mut self) {
+        self.batch.pending_captured_inbound = 0;
+        self.batch.pending_captured_outbound = 0;
+        self.batch.pending_decrypted_inbound = 0;
+        self.batch.pending_decrypted_outbound = 0;
+        let mut status = self.status.lock().expect("player status");
+        status.captured_packets = 0;
+        status.captured_inbound_packets = 0;
+        status.captured_outbound_packets = 0;
+        status.decrypted_packets = 0;
+        status.decrypted_inbound_packets = 0;
+        status.decrypted_outbound_packets = 0;
+    }
+
     pub(super) fn clear(&mut self) {
         self.close_tracks_excluded();
         self.clear_text();
         self.clear_proximity();
+        self.reset_packet_counters();
         self.protocol.flows.clear();
         self.policy.identities.clear();
         self.protocol.active_world = None;

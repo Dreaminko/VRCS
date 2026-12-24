@@ -329,4 +329,28 @@ mod tests {
         assert!(fallback.is_active(t1));
         assert!(fallback.matches_challenge(&challenges[9], t1));
     }
+
+    #[test]
+    fn direct_connection_disables_fallback_and_narrows_interface_tracker() {
+        let ttl = Duration::from_secs(5);
+        let t0 = Instant::now();
+        let nic = Ipv4Addr::new(192, 168, 1, 10);
+        let challenge = [0x11, 0x22, 0x33, 0x44];
+
+        let mut tracker = InterfaceTracker::new(ttl);
+        let mut fallback = OutboundFallback::new(true, ttl);
+
+        // Normal direct inbound + direct outbound on the same NIC.
+        tracker.record(nic, true, t0);
+        fallback.sync_inbound_challenges(&[challenge], Some(t0));
+        assert!(fallback.is_active(t0));
+
+        tracker.record(nic, false, t0 + Duration::from_millis(10));
+        fallback.record_direct_outbound(t0 + Duration::from_millis(10));
+
+        let t1 = t0 + Duration::from_millis(20);
+        assert!(!fallback.is_active(t1));
+        assert!(!tracker.needs_interface_rescan(t1));
+        assert_eq!(tracker.narrow_target(t1), Some(nic));
+    }
 }
