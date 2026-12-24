@@ -41,6 +41,8 @@ pub(crate) use crate::work_priority::publish_view_priority;
 pub(crate) mod session;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use helper::run as run_network_helper;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod unix_network;
 #[cfg(windows)]
 mod windows;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]

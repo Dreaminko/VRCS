@@ -1,9 +1,7 @@
 use std::path::Path;
 
-#[cfg(target_os = "linux")]
-pub(super) use super::linux::{Network, PendingScan};
-#[cfg(target_os = "macos")]
-pub(super) use super::macos::{Network, PendingScan};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) use super::unix_network::{Network, PendingScan};
 #[cfg(windows)]
 pub(super) use super::windows::Network;
 
