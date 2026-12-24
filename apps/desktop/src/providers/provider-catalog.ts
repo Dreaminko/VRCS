@@ -1,9 +1,7 @@
 import type {
   ApiCapability,
-  ApiProfile,
   ApiProfileView,
   ProviderCategory,
-  ProviderConnectionField,
   ProviderDefinition,
   ProviderServiceDefinition,
 } from "./types";
@@ -57,29 +55,6 @@ export function profileSupportsCapability(
   capability: ApiCapability,
 ): boolean {
   return (!profile.status || profile.status === "ready") && profile.enabled_capabilities.includes(capability);
-}
-
-export function connectionFieldValue(
-  profile: ApiProfile,
-  field: ProviderConnectionField,
-): string | number | boolean {
-  const value = profile[field.id];
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-    return value;
-  }
-  return field.default ?? "";
-}
-
-export function providerDetail(profile: ApiProfile, definition: ProviderDefinition | undefined): string {
-  const parts: string[] = [];
-  if (definition?.connection.base_url.mode === "editable" && profile.base_url) parts.push(profile.base_url);
-  for (const field of definition?.connection.fields ?? []) {
-    const value = connectionFieldValue(profile, field);
-    if (value === "" || value === false) continue;
-    const option = field.options?.find((item) => item.value === String(value));
-    parts.push(option?.label ?? String(value));
-  }
-  return parts.join(" · ");
 }
 
 export function groupedProviderOptions(

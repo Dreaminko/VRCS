@@ -1,4 +1,4 @@
-import { useCallback, useRef, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import type { Subtitle } from "./types";
 
 type Listener = () => void;
@@ -84,56 +84,6 @@ export function useSubtitleItems(enabled = true): Subtitle[] {
     enabled ? subscribeSubtitleItems : noopSubscribe,
     enabled ? getSubtitleItems : emptySubtitlesSnapshot,
     emptySubtitlesSnapshot,
-  );
-}
-
-export function useSubtitleItemsSelector<T>(
-  selector: (items: Subtitle[]) => T,
-  isEqual: (previous: T, next: T) => boolean = Object.is,
-  enabled = true,
-): T {
-  const selectorRef = useRef(selector);
-  const isEqualRef = useRef(isEqual);
-  selectorRef.current = selector;
-  isEqualRef.current = isEqual;
-  const cacheRef = useRef<{
-    hasValue: boolean;
-    items: Subtitle[];
-    selector: (items: Subtitle[]) => T;
-    value: T;
-  }>({
-    hasValue: false,
-    items: EMPTY_SUBTITLES,
-    selector,
-    value: undefined as T,
-  });
-
-  const getSnapshot = useCallback(() => {
-    const items = enabled ? getSubtitleItems() : EMPTY_SUBTITLES;
-    const currentSelector = selectorRef.current;
-    const cached = cacheRef.current;
-    if (cached.hasValue && cached.items === items && cached.selector === currentSelector) {
-      return cached.value;
-    }
-    const next = currentSelector(items);
-    if (cached.hasValue && isEqualRef.current(cached.value, next)) {
-      cached.items = items;
-      cached.selector = currentSelector;
-      return cached.value;
-    }
-    cacheRef.current = {
-      hasValue: true,
-      items,
-      selector: currentSelector,
-      value: next,
-    };
-    return next;
-  }, [enabled]);
-
-  return useSyncExternalStore(
-    enabled ? subscribeSubtitleItems : noopSubscribe,
-    getSnapshot,
-    getSnapshot,
   );
 }
 

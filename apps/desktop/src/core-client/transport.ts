@@ -68,13 +68,6 @@ export function timedCoreFetch(path: string, init?: CoreRequestInit): Promise<Re
   return consumeCoreFetch(path, init, (response) => response);
 }
 
-export function rawCoreFetch(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(`${connection.httpUrl}${path}`, {
-    ...init,
-    headers: requestHeaders(init?.headers),
-  });
-}
-
 export async function request<T>(path: string, init?: CoreRequestInit): Promise<T> {
   return consumeCoreFetch(path, init, async (response) => {
     if (!response.ok) throw await apiErrorFromResponse(response);
