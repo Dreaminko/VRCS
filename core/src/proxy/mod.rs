@@ -9,6 +9,10 @@ mod tests;
 
 use reqwest::Url;
 
+#[cfg(test)]
+pub(crate) use resolve::{
+    ALL_PROXY_ENV_VARS, HTTP_PROXY_ENV_VARS, HTTPS_PROXY_ENV_VARS, NO_PROXY_ENV_VARS,
+};
 pub(crate) use tunnel::{ProxyWebSocket, connect_websocket};
 
 /// Dynamic proxy callback for `reqwest::Proxy::custom`.

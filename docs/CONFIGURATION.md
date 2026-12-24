@@ -21,8 +21,13 @@ This document is the primary reference for configuring VRCS Core (`vrcs-core`) a
    - [Precedence Rules](#precedence-rules)
    - [Integration Tokens](#integration-tokens)
    - [Provider API Key Overrides](#provider-api-key-overrides)
-5. [Runtime & Developer Environment Variables](#runtime--developer-environment-variables)
-6. [CLI Flags & Submodes](#cli-flags--submodes)
+5. [Network Proxy Configuration](#network-proxy-configuration)
+   - [Environment Variables & Precedence](#environment-variables--precedence)
+   - [Supported Proxy Schemes & `NO_PROXY` Rules](#supported-proxy-schemes--no_proxy-rules)
+   - [Operating System Proxy Detection](#operating-system-proxy-detection)
+   - [Client Coverage & Loopback Exemptions](#client-coverage--loopback-exemptions)
+6. [Runtime & Developer Environment Variables](#runtime--developer-environment-variables)
+7. [CLI Flags & Submodes](#cli-flags--submodes)
 
 ---
 
@@ -360,6 +365,70 @@ All endpoints registered in `core/src/providers/registry.rs` (`ALL_ENDPOINTS`) r
 | `qwen_local` | Local Qwen ASR (HTTP) | — *(no API key required)* | — |
 | `llama_local` | Local Models (llama.cpp) | — *(no API key required)* | — |
 | `vrcs_lan` | LAN Server | *(profile bearer token in keyring)* | — |
+
+---
+
+## Network Proxy Configuration
+
+VRCS supports outbound HTTP, HTTPS, and SOCKS proxies configured via standard environment variables or operating system proxy settings (`core/src/proxy/`).
+
+### Environment Variables & Precedence
+
+| Variables (Lookup Order) | Applies To | Description |
+|---|---|---|
+| `HTTP_PROXY`, `http_proxy` | `http`, `ws` | Proxy URL for unencrypted HTTP and WebSocket requests. Falls back to `ALL_PROXY` / `all_proxy` when unset. |
+| `HTTPS_PROXY`, `https_proxy` | `https`, `wss` | Proxy URL for TLS-encrypted HTTPS and WebSocket requests. Falls back to `ALL_PROXY` / `all_proxy` when unset. |
+| `ALL_PROXY`, `all_proxy` | `http`, `https`, `ws`, `wss` | Fallback proxy URL used when the scheme-specific variable (`HTTP_PROXY` or `HTTPS_PROXY`) is unset or empty. |
+| `NO_PROXY`, `no_proxy` | All schemes | Comma-separated list of bypass rules. Matching targets connect directly without using environment or OS proxies. |
+
+**Precedence rules** (`core/src/proxy/resolve.rs`):
+
+1. **Uppercase before lowercase**: For each pair, the uppercase variable is checked before the lowercase variable (for example, `HTTPS_PROXY` wins over `https_proxy` if both are set). Whitespace-only values are ignored.
+2. **Loopback always bypasses proxies**: Requests targeting loopback hosts always connect directly regardless of proxy settings.
+3. **`NO_PROXY` / `no_proxy` bypass**: If the target matches any rule in `NO_PROXY` / `no_proxy`, VRCS connects directly (skipping both environment and OS proxies).
+4. **Environment variables over OS settings**: A valid environment proxy variable takes precedence over operating system proxy settings (`HTTPS_PROXY` / `https_proxy` → `ALL_PROXY` / `all_proxy` for `https`/`wss`; `HTTP_PROXY` / `http_proxy` → `ALL_PROXY` / `all_proxy` for `http`/`ws`).
+5. **Operating system proxy fallback**: When no matching environment variable is set (or its value cannot be parsed), VRCS falls back to the OS proxy snapshot on Windows and macOS.
+
+### Supported Proxy Schemes & `NO_PROXY` Rules
+
+- **Supported schemes**: `http`, `https`, `socks4`, `socks4a`, `socks5`, and `socks5h`.
+- **`socks://` normalization**: `socks://` is normalized to `socks5h://` so DNS resolution occurs through the SOCKS5 proxy.
+- **Defaults & credentials**: Proxy values without an explicit scheme default to `http://` for environment variables (and `socks5h://` for OS SOCKS entries). SOCKS URLs without an explicit port default to port `1080`. Percent-encoded `user:pass@` proxy credentials are supported and redacted in debug logs.
+
+**`NO_PROXY` / `no_proxy` matching rules** (comma-separated, case-insensitive, optional scheme prefix stripped):
+
+| Rule Syntax | Example | Behavior |
+|---|---|---|
+| `*` | `*` | Matches all hosts and disables proxying globally. |
+| `<local>` | `<local>` | Matches simple hostnames containing no dots or colons (for example, `intranet`). |
+| Domain / suffix | `example.com`, `.example.com` | Matches the exact domain and any subdomain (for example, `api.example.com`). |
+| Wildcard | `*.local`, `127.*` | Matches hostnames using `*` as a multi-character wildcard. |
+| `host:port` / `[ipv6]:port` | `api.example.com:8443`, `[::1]:8766` | Matches only when both host and target port match. |
+| IPv4 / IPv6 CIDR | `10.0.0.0/8`, `192.168.0.0/16`, `fd00::/8` | Matches target IP addresses within the CIDR range (including IPv4-mapped IPv6 addresses against IPv4 CIDRs). |
+
+### Operating System Proxy Detection
+
+- **Windows** (`core/src/proxy/platform.rs`): Reads `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings` (`ProxyEnable`, `ProxyServer`, and `ProxyOverride`). Supports both single-endpoint `ProxyServer` values (applied to HTTP and HTTPS) and semicolon-separated per-protocol entries (`http=...;https=...;socks=...` or `socks5=...`), as well as semicolon-separated `ProxyOverride` rules (including `<local>`).
+- **macOS** (`core/src/proxy/platform.rs`): Queries SystemConfiguration `SCDynamicStore` (`get_proxies()`) for HTTP, HTTPS, and SOCKS proxy settings, `ExceptionsList` bypass rules, and `ExcludeSimpleHostnames`.
+- **Snapshot caching**: On Windows and macOS, OS proxy snapshots are cached in memory for `1500ms` (`SYSTEM_PROXY_CACHE_TTL`), so system proxy toggles take effect without restarting VRCS.
+- **Linux (and other platforms)**: OS system proxy detection is disabled (`resolve_system_proxy` returns `None`). Proxy configuration on Linux is **environment-variable-only** (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, and their lowercase counterparts).
+
+### Client Coverage & Loopback Exemptions
+
+**Traffic routed through proxy resolution:**
+
+- **Core HTTP clients** (`vrcs_core::configure_http_proxy` / `http_client_builder()` in `core/src/lib.rs`): Cloud ASR, translation, LLM, model downloads, and other outbound HTTP requests.
+- **Streaming ASR WebSockets** (`connect_websocket` in `core/src/proxy/tunnel.rs`): Tunnels `ws://` and `wss://` connections through HTTP `CONNECT` or SOCKS proxies.
+- **Desktop application updater** (`apps/desktop/src-tauri/src/app_updates.rs`): Routes update checks and downloads through `vrcs_core::configure_http_proxy`.
+- **Remote glossary SSRF allowlisting** (`core/src/proxy/mod.rs`, `core/src/glossary/remote.rs`): Remote glossary subscription fetches enforce SSRF IP filtering, but exempt hosts matching `is_active_proxy_host` so routing through a local or LAN proxy is not blocked.
+
+**Loopback bypasses and explicit exemptions:**
+
+- **Automatic loopback bypass** (`core/src/proxy/resolve.rs`): Loopback destinations (`localhost`, `*.localhost`, IPv4 `127.0.0.0/8`, IPv6 `::1`, and IPv4-mapped IPv6 loopback addresses) always connect directly so local services (Core API, managed local models, VRCX, etc.) keep working when a proxy is enabled.
+- **Explicit `.no_proxy()` exemptions**: Local loopback integrations explicitly disable proxying on their HTTP clients via `.no_proxy()`:
+  - **AnkiConnect** (`core/src/anki/client.rs`)
+  - **UniText** OSCQuery discovery (`core/src/unitext/mod.rs`)
+  - **VRChat OSCQuery mute sync** (`core/src/vrchat_mute_sync.rs`)
 
 ---
 
