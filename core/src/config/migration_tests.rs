@@ -685,7 +685,6 @@ fn migrates_v11_profile_transport_defaults() {
     assert_eq!(profile.auth_mode, ApiAuthMode::Bearer);
     assert!(!profile.is_local);
     assert_eq!(profile.timeout_ms, 8_000);
-    assert!(profile.preset_id.is_none());
     assert!(profile.headers.is_empty());
 }
 
@@ -768,6 +767,32 @@ fn migrates_v15_compatible_profiles_to_independent_brands() {
             .iter()
             .any(|capability| capability == CAPABILITY_SPEECH_TO_TEXT)
     );
+}
+
+#[test]
+fn current_schema_profile_ignores_stale_preset_id_field() {
+    let mut raw = serde_json::to_value(AppConfig::default()).unwrap();
+    raw["schema_version"] = serde_json::json!(SCHEMA_VERSION);
+    raw["asr"]["api_profiles"] = serde_json::json!([
+        {
+            "id": "custom-legacy",
+            "name": "Custom Legacy",
+            "provider": OPENAI_COMPATIBLE_PROVIDER,
+            "base_url": "https://example.com/v1",
+            "enabled_capabilities": [CAPABILITY_TEXT_GENERATION],
+            "preset_id": "custom"
+        }
+    ]);
+
+    let config = config_from_value(&raw).unwrap();
+    assert_eq!(config.asr.api_profiles.len(), 1);
+    assert_eq!(config.asr.api_profiles[0].id, "custom-legacy");
+    assert_eq!(
+        config.asr.api_profiles[0].provider,
+        OPENAI_COMPATIBLE_PROVIDER
+    );
+    let serialized = serde_json::to_value(&config.asr.api_profiles[0]).unwrap();
+    assert!(serialized.get("preset_id").is_none());
 }
 
 #[test]

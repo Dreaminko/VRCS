@@ -20,14 +20,6 @@ export interface HttpHeaderConfig {
   value: string;
 }
 
-export interface ProviderPreset {
-  id: string;
-  display_name: string;
-  base_url: string;
-  auth_mode: ApiAuthMode;
-  is_local: boolean;
-}
-
 export interface ProviderCapabilities {
   supports_streaming: boolean;
   supports_model_listing: boolean;
@@ -98,7 +90,6 @@ export interface ProviderDefinition {
   services: ProviderServiceDefinition[];
   support_levels: ProviderSupportLevels;
   capabilities: ProviderCapabilities;
-  presets?: ProviderPreset[];
   diagnostic_models?: string[];
 }
 
@@ -110,7 +101,6 @@ export interface ApiProfileInput {
   workspace_id?: string;
   base_url?: string;
   tls_cert_sha256?: string;
-  preset_id?: string;
   auth_mode?: ApiAuthMode;
   is_local?: boolean;
   timeout_ms?: number;

@@ -43,8 +43,6 @@ pub(super) struct CreateProfileInput {
     #[serde(default)]
     tls_cert_sha256: Option<String>,
     #[serde(default)]
-    preset_id: Option<String>,
-    #[serde(default)]
     auth_mode: Option<ApiAuthMode>,
     #[serde(default)]
     is_local: Option<bool>,
@@ -71,8 +69,6 @@ pub(super) struct UpdateProfileInput {
     base_url: Option<Option<String>>,
     #[serde(default, deserialize_with = "nullable_field")]
     tls_cert_sha256: Option<Option<String>>,
-    #[serde(default, deserialize_with = "nullable_field")]
-    preset_id: Option<Option<String>>,
     #[serde(default)]
     auth_mode: Option<ApiAuthMode>,
     #[serde(default)]
@@ -167,7 +163,6 @@ pub(super) async fn profile_create(
             base_url: input.base_url,
             tls_cert_sha256: input.tls_cert_sha256,
             enabled_capabilities,
-            preset_id: input.preset_id,
             auth_mode: input.auth_mode.unwrap_or_default(),
             is_local: input.is_local.unwrap_or(false),
             timeout_ms: input.timeout_ms.unwrap_or(DEFAULT_PROFILE_TIMEOUT_MS),
@@ -254,9 +249,6 @@ pub(super) async fn profile_update(
             }
             if let Some(tls_cert_sha256) = input.tls_cert_sha256 {
                 profile.tls_cert_sha256 = tls_cert_sha256;
-            }
-            if let Some(preset_id) = input.preset_id {
-                profile.preset_id = preset_id;
             }
             if let Some(auth_mode) = input.auth_mode {
                 profile.auth_mode = auth_mode;
@@ -841,15 +833,32 @@ mod tests {
         assert!(omitted.name.is_none());
         assert!(omitted.region.is_none());
         assert!(omitted.base_url.is_none());
-        assert!(omitted.preset_id.is_none());
         let cleared: UpdateProfileInput = serde_json::from_value(json!({
-            "region": null, "workspace_id": null, "base_url": null, "preset_id": null
+            "region": null, "workspace_id": null, "base_url": null
         }))
         .unwrap();
         assert_eq!(cleared.region, Some(None));
         assert_eq!(cleared.workspace_id, Some(None));
         assert_eq!(cleared.base_url, Some(None));
-        assert_eq!(cleared.preset_id, Some(None));
+    }
+
+    #[test]
+    fn provider_and_profile_responses_omit_legacy_preset_fields() {
+        let provider = providers::definition(OPENAI_COMPATIBLE_PROVIDER).unwrap();
+        let provider_json = provider_value(provider);
+        assert!(provider_json.get("presets").is_none());
+
+        let config = crate::config::AppConfig::default();
+        let profile = ApiProfile {
+            id: "custom".into(),
+            name: "Custom".into(),
+            provider: OPENAI_COMPATIBLE_PROVIDER.into(),
+            base_url: Some("https://example.com/v1".into()),
+            enabled_capabilities: vec![CAPABILITY_TEXT_GENERATION.into()],
+            ..Default::default()
+        };
+        let profile_json = catalog::unavailable_profile_value(&profile, &config);
+        assert!(profile_json.get("preset_id").is_none());
     }
 
     #[test]

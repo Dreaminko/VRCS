@@ -28,7 +28,6 @@ function profileUpdateBody(profile: ApiProfile, apiKey?: string): string {
     workspace_id: profile.workspace_id ?? null,
     base_url: profile.base_url ?? null,
     enabled_capabilities: profile.enabled_capabilities,
-    preset_id: profile.preset_id ?? null,
     auth_mode: profile.auth_mode,
     is_local: profile.is_local,
     timeout_ms: profile.timeout_ms,

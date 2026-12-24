@@ -80,7 +80,6 @@ pub(super) fn provider_value(provider: ProviderDefinition) -> Value {
         "services": services,
         "support_levels": provider.support_levels,
         "capabilities": provider.capabilities,
-        "presets": provider.presets,
         "diagnostic_models": provider.diagnostic_models,
     });
     if let Some(defaults) = spec.and_then(|s| s.default_enabled_capabilities) {
@@ -184,7 +183,6 @@ fn profile_value_with_status(
         "base_url": profile.base_url,
         "tls_cert_sha256": profile.tls_cert_sha256,
         "enabled_capabilities": profile.enabled_capabilities,
-        "preset_id": profile.preset_id,
         "auth_mode": profile.auth_mode,
         "is_local": profile.is_local,
         "timeout_ms": profile.timeout_ms,

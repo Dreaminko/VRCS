@@ -323,16 +323,6 @@ pub struct ProviderDefinition {
     pub purposes: &'static [&'static str],
     pub support_levels: CapabilitySupportLevels,
     pub capabilities: ProviderCapabilities,
-    pub presets: &'static [ProviderPreset],
-}
-
-#[derive(Debug, Clone, Copy, Serialize)]
-pub struct ProviderPreset {
-    pub id: &'static str,
-    pub display_name: &'static str,
-    pub base_url: &'static str,
-    pub auth_mode: ApiAuthMode,
-    pub is_local: bool,
 }
 
 pub fn find_profile<'a>(
@@ -1046,8 +1036,6 @@ mod tests {
 
         let custom = definition(OPENAI_COMPATIBLE_PROVIDER).unwrap();
         assert_eq!(custom.category, ProviderCategory::CustomProtocol);
-        assert_eq!(custom.presets.len(), 1);
-        assert_eq!(custom.presets[0].id, "custom");
     }
 
     #[test]
@@ -1259,22 +1247,6 @@ mod tests {
             "ws-eu.eu-central-1.maas.aliyuncs.com"
         );
         assert_eq!(models_dev_provider(&eu_profile), Some("alibaba"));
-    }
-
-    #[test]
-    fn resolves_adapters_without_using_legacy_presets() {
-        let mut deepseek = profile(
-            DEEPSEEK_PROVIDER,
-            &[CAPABILITY_TEXT_GENERATION, CAPABILITY_TEXT_TRANSLATION],
-        );
-        deepseek.preset_id = Some("ignored-legacy-value".into());
-        let resolved = resolve_profile_capability(&deepseek, CAPABILITY_TEXT_GENERATION).unwrap();
-        assert_eq!(
-            resolved.service.adapter,
-            ServiceAdapter::OpenAiChatCompletions {
-                behavior: OpenAiProtocolBehavior::DeepSeek
-            }
-        );
     }
 
     #[test]

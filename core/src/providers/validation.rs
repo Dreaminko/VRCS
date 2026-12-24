@@ -347,13 +347,6 @@ mod tests {
     }
 
     #[test]
-    fn legacy_preset_does_not_control_brand_validation() {
-        let mut profile = profile(DEEPSEEK_PROVIDER);
-        profile.preset_id = Some("custom-legacy-value".into());
-        assert!(validate_profile(&profile).is_ok());
-    }
-
-    #[test]
     fn editable_profiles_apply_transport_safety_rules() {
         let mut custom = profile(OPENAI_COMPATIBLE_PROVIDER);
         custom.base_url = Some("http://192.0.2.1/v1".into());

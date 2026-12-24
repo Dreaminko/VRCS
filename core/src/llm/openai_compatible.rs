@@ -1283,12 +1283,6 @@ mod tests {
         assert!(generic.get("thinking").is_none());
         assert!(generic.get("temperature").is_none());
 
-        let mut profile = ApiProfile {
-            provider: OPENAI_COMPATIBLE_PROVIDER.into(),
-            base_url: Some("https://api.deepseek.com/v1".into()),
-            ..ApiProfile::default()
-        };
-        profile.preset_id = Some("deepseek".into());
         let generic = chat_completion_body(&request, OpenAiProtocolBehavior::Standard, true);
         assert!(generic.get("thinking").is_none());
     }

@@ -280,10 +280,6 @@ pub(super) fn normalize_profile_fields(
         }
         ProviderCategory::CustomProtocol => {}
     }
-    profile.preset_id = profile
-        .preset_id
-        .take()
-        .filter(|preset_id| provider.presets.iter().any(|preset| preset.id == preset_id));
     if provider.connection.allow_custom_headers {
         for header in &mut profile.headers {
             header.name = header.name.trim().to_string();

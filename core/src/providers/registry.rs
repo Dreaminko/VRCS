@@ -66,7 +66,6 @@ fn to_definition(spec: &'static EndpointSpec) -> ProviderDefinition {
         purposes: spec.purposes,
         support_levels,
         capabilities,
-        presets: spec.presets,
     }
 }
 

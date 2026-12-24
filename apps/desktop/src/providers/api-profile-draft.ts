@@ -16,7 +16,6 @@ export interface ApiProfileEditorDraft {
   enabled_capabilities: ApiCapability[];
   base_url: string;
   api_key: string;
-  preset_id?: string;
   auth_mode: ApiAuthMode;
   timeout_ms: number;
   headers: HttpHeaderConfig[];
@@ -57,7 +56,6 @@ export function apiProfileDraftFromView(
     base_url: profile.base_url ?? definition?.connection.base_url.default ?? "",
     api_key: "",
     auth_mode: profile.auth_mode ?? definition?.connection.default_auth_mode ?? "bearer",
-    preset_id: profile.preset_id,
     timeout_ms: profile.timeout_ms ?? definition?.connection.default_timeout_ms ?? 8000,
     headers: profile.headers ?? [],
     fields: Object.fromEntries(
@@ -74,7 +72,6 @@ export function apiProfileFromEditorDraft(draft: ApiProfileEditorDraft): ApiProf
     name: draft.name.trim(),
     provider: draft.provider,
     enabled_capabilities: draft.enabled_capabilities,
-    preset_id: draft.preset_id,
     ...(draft.base_url.trim() ? { base_url: draft.base_url.trim() } : {}),
     auth_mode: draft.auth_mode,
     timeout_ms: draft.timeout_ms,
