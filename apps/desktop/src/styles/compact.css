@@ -107,6 +107,12 @@ html:has(.compact-root) #root {
   border-bottom: 1px solid var(--border);
   user-select: none;
 }
+.compact-header-leading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
 .compact-status {
   display: flex;
   min-width: 0;
@@ -135,7 +141,8 @@ html:has(.compact-root) #root {
   cursor: pointer;
   transition: color 140ms ease-out, background-color 140ms ease-out, opacity 140ms ease-out, transform 140ms ease-out;
 }
-.compact-window-actions button { width: var(--compact-header-button-size); height: var(--compact-header-button-size); border-radius: var(--radius-sm); }
+.compact-window-actions button,
+.compact-actions button { width: var(--compact-header-button-size); height: var(--compact-header-button-size); border-radius: var(--radius-sm); }
 .compact-font-control,
 .compact-opacity-control { position: relative; }
 .compact-font-button { font-size: 12.5px; font-weight: 650; letter-spacing: -0.02em; line-height: 1; }
@@ -265,7 +272,9 @@ html:has(.compact-root) #root {
 .compact-opacity-heading output { flex: 0 0 auto; color: var(--primary-ink); font-variant-numeric: tabular-nums; }
 .compact-opacity-slider { display: block; margin: 8px 0 4px; }
 .compact-opacity-bounds { display: flex; justify-content: space-between; color: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
-.compact-window-actions button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.compact-window-actions button:focus-visible,
+.compact-actions .compact-network-button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.compact-actions .compact-capture-button:focus-visible { outline: 2px solid var(--primary-ink); outline-offset: -2px; }
 .compact-window-actions button:disabled { opacity: 0.45; pointer-events: none; }
 .compact-window-actions .compact-font-button[aria-expanded="true"],
 .compact-window-actions .compact-opacity-control button[aria-expanded="true"],
@@ -282,10 +291,9 @@ html:has(.compact-root) #root {
 .compact-actions button:active { transform: scale(0.96); }
 .compact-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--compact-action-width);
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
-  gap: var(--compact-column-gap);
   padding: var(--compact-body-padding-top) var(--compact-body-padding-x) var(--compact-body-padding-bottom);
 }
 .compact-content {
@@ -337,10 +345,9 @@ html:has(.compact-root) #root {
 .compact-measurements { position: absolute; top: 0; left: 0; width: 100%; visibility: hidden; pointer-events: none; user-select: none; }
 .compact-measurements .compact-subtitle-row { overflow: visible; }
 .compact-measurements p { height: auto; overflow: visible; user-select: none; }
-.compact-actions { display: flex; flex-direction: column; gap: 6px; align-self: center; align-items: center; justify-content: center; }
-.compact-actions button { width: var(--compact-capture-button-size); height: var(--compact-capture-button-size); border-radius: 50%; }
+.compact-actions { display: flex; flex: 0 0 auto; align-items: center; gap: var(--compact-header-button-gap); }
 .compact-actions button:disabled { opacity: 0.45; pointer-events: none; }
-.compact-actions .compact-network-button { color: var(--text-secondary); background: var(--surface-hover); }
+.compact-actions .compact-network-button { color: var(--text-secondary); background: transparent; }
 .compact-actions .compact-network-button:hover { color: var(--primary-ink); background: var(--primary-softer); }
 .compact-actions .compact-network-button.active { color: var(--primary-ink); background: var(--primary-soft); }
 .compact-actions .compact-capture-button { color: var(--on-primary); background: var(--primary); }
@@ -371,8 +378,7 @@ html:has(.compact-root) #root {
   border-color: transparent;
   background: transparent;
 }
-.compact-root-transparent .compact-header,
-.compact-root-transparent .compact-actions { border-color: transparent; }
+.compact-root-transparent .compact-header { border-color: transparent; }
 
 /* Background changes preserve font geometry. */
 .compact-root-transparent .compact-content p {
@@ -394,15 +400,22 @@ html:has(.compact-root) #root {
 
 /* 15px icons use a 24-unit viewBox: (5.2 - 2) * 15 / 24 / 2 = 1px. */
 .compact-root-transparent .compact-icon-outline { display: block; }
-.compact-root-transparent .compact-window-actions button { color: var(--text); }
+.compact-root-transparent .compact-window-actions button,
+.compact-root-transparent .compact-actions .compact-network-button { color: var(--text); }
 .compact-root-transparent .compact-window-actions .compact-lock-toggle[aria-pressed="true"],
-.compact-root-transparent .compact-window-actions .compact-always-on-top-toggle[aria-pressed="true"] {
+.compact-root-transparent .compact-window-actions .compact-always-on-top-toggle[aria-pressed="true"],
+.compact-root-transparent .compact-actions .compact-network-button.active {
   color: var(--primary-ink);
   background: transparent;
 }
 .compact-root-transparent .compact-font-button { -webkit-text-stroke: 1.5px #ffffff; paint-order: stroke fill; }
-.compact-root-transparent .compact-window-actions button:is(:hover, :focus-visible) {
+.compact-root-transparent .compact-window-actions button:is(:hover, :focus-visible),
+.compact-root-transparent .compact-actions .compact-network-button:is(:hover, :focus-visible) {
   color: var(--text);
+  background: var(--surface);
+}
+.compact-root-transparent .compact-actions .compact-network-button.active:is(:hover, :focus-visible) {
+  color: var(--primary-ink);
   background: var(--surface);
 }
 .compact-root-transparent .compact-window-actions button.compact-font-button:is(:hover, :focus-visible, [aria-expanded="true"]) {

@@ -190,9 +190,37 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
   return (
     <div className="compact-shell">
       <header className="compact-header" data-tauri-drag-region>
-        <div className={`compact-status ${running ? "running" : ""} ${vrchatMuted ? "muted" : ""}`} data-tooltip={statusLabel} data-tauri-drag-region>
-          <i aria-hidden="true" data-tauri-drag-region />
-          <span data-tauri-drag-region>{statusLabel}</span>
+        <div className="compact-header-leading" data-tauri-drag-region>
+          <div className="compact-actions">
+            <button
+              className="compact-capture-button"
+              type="button"
+              aria-label={captureLabel}
+              aria-pressed={running}
+              data-tooltip={!running && captureReason ? t(captureReason) : captureLabel}
+              disabled={captureDisabled}
+              onClick={onCapture}
+            >
+              {running ? <Square size={13} /> : <Mic size={14} />}
+            </button>
+            {networkCaptureVisible && onNetworkCapture && (
+              <button
+                className={`compact-network-button${networkCaptureRunning ? " active" : ""}`}
+                type="button"
+                aria-label={networkLabel}
+                aria-pressed={networkCaptureRunning}
+                data-tooltip={networkLabel}
+                disabled={networkCaptureDisabled}
+                onClick={onNetworkCapture}
+              >
+                <CompactWindowIcon icon={Radar} />
+              </button>
+            )}
+          </div>
+          <div className={`compact-status ${running ? "running" : ""} ${vrchatMuted ? "muted" : ""}`} data-tooltip={statusLabel} data-tauri-drag-region>
+            <i aria-hidden="true" data-tauri-drag-region />
+            <span data-tauri-drag-region>{statusLabel}</span>
+          </div>
         </div>
         <div className="compact-window-actions">
           {onChatbox && <button ref={chatboxButtonRef} className="compact-chatbox-toggle" type="button"
@@ -272,24 +300,6 @@ export function CompactView({ transparentBackground, onToggleBackground, backgro
               ))}
             </div>
           )}
-        </div>
-        <div className="compact-actions">
-          {networkCaptureVisible && onNetworkCapture && (
-            <button
-              className={`compact-network-button${networkCaptureRunning ? " active" : ""}`}
-              type="button"
-              aria-label={networkLabel}
-              aria-pressed={networkCaptureRunning}
-              data-tooltip={networkLabel}
-              disabled={networkCaptureDisabled}
-              onClick={onNetworkCapture}
-            >
-              <Radar size={15} />
-            </button>
-          )}
-          <button className="compact-capture-button" type="button" aria-label={captureLabel} aria-pressed={running} data-tooltip={!running && captureReason ? t(captureReason) : captureLabel} disabled={captureDisabled} onClick={onCapture}>
-            {running ? <Square size={15} /> : <Mic size={16} />}
-          </button>
         </div>
       </div>
       <div hidden={locked} className="compact-resize-grip" data-tooltip={t("window.resize")} onPointerDown={(event) => {
