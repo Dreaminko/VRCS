@@ -4375,3 +4375,14 @@ async fn subtitle_translate_resets_session_override_and_skips_same_language_shor
     handle.shutdown().await.unwrap();
     worker.abort();
 }
+
+#[test]
+fn tls_crypto_provider_is_cached_and_installed_idempotently() {
+    let first = tls_crypto_provider();
+    let second = tls_crypto_provider();
+    assert!(Arc::ptr_eq(&first, &second));
+
+    ensure_tls_crypto_provider();
+    ensure_tls_crypto_provider();
+    assert!(rustls::crypto::CryptoProvider::get_default().is_some());
+}

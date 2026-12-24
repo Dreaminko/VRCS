@@ -471,10 +471,26 @@ pub fn configure_http_proxy(builder: reqwest::ClientBuilder) -> reqwest::ClientB
     builder.proxy(reqwest::Proxy::custom(proxy::resolve_http_proxy))
 }
 
+pub(crate) fn tls_crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    static PROVIDER: std::sync::OnceLock<Arc<rustls::crypto::CryptoProvider>> =
+        std::sync::OnceLock::new();
+    Arc::clone(PROVIDER.get_or_init(|| {
+        // Keep ring as the TLS crypto provider to avoid CMake/NASM build toolchain requirements.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        Arc::new(provider)
+    }))
+}
+
+pub(crate) fn ensure_tls_crypto_provider() {
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        let _ = tls_crypto_provider().as_ref().clone().install_default();
+    });
+}
+
 pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
-    // Keep ring as the TLS crypto provider to avoid CMake/NASM build toolchain requirements.
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    ensure_tls_crypto_provider();
     configure_http_proxy(reqwest::Client::builder())
 }
 

@@ -851,8 +851,7 @@ Ida3ng8jyc/daQltRmYWEnDHo0HS+2g5rfiajw2N7fksATF9cTmANABp\n\
     });
 
     // 2. Start a simulated remote HTTPS server returning 302 redirects to loopback targets.
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crate::tls_crypto_provider();
     let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(TEST_CERT_PEM)
         .map(|c| c.unwrap())
         .collect();
