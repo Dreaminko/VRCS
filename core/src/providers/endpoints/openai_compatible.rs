@@ -6,20 +6,12 @@ use super::super::spec::{
 };
 use super::super::{
     BaseUrlPolicy, OPENAI_COMPATIBLE_PROVIDER, OpenAiProtocolBehavior, ProviderCategory,
-    ProviderPreset, ProviderServiceDefinition, RecognitionLanguageSupport, RecognitionTransport,
+    ProviderServiceDefinition, RecognitionLanguageSupport, RecognitionTransport,
     SERVICE_OPENAI_COMPATIBLE_TRANSCRIPTION, ServiceAdapter, SupportLevel,
 };
 
 const OPENAI_COMPATIBLE_ASR_MODELS: &[&str] =
     &["whisper-1", "gpt-4o-mini-transcribe", "gpt-4o-transcribe"];
-
-pub const OPENAI_COMPATIBLE_PRESETS: &[ProviderPreset] = &[ProviderPreset {
-    id: "custom",
-    display_name: "Custom",
-    base_url: "",
-    auth_mode: ApiAuthMode::Bearer,
-    is_local: false,
-}];
 
 const CUSTOM_SERVICES: &[ProviderServiceDefinition] = &[
     multimodal_service(
@@ -52,7 +44,6 @@ const CUSTOM_SERVICES: &[ProviderServiceDefinition] = &[
 pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
     default_enabled_capabilities: Some(MULTIMODAL_CAPABILITIES),
     allow_unverified_diagnostic_models: true,
-    presets: OPENAI_COMPATIBLE_PRESETS,
     filter_service_model: Some(filter_service_model),
     ..EndpointSpec::base(
         OPENAI_COMPATIBLE_PROVIDER,

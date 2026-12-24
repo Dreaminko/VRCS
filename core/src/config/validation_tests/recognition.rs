@@ -198,7 +198,6 @@ fn validates_compatible_timeout_and_safe_headers() {
         provider: OLLAMA_PROVIDER.into(),
         base_url: None,
         enabled_capabilities: text_capabilities(),
-        preset_id: Some("ollama".into()),
         auth_mode: ApiAuthMode::None,
         is_local: true,
         headers: vec![HttpHeaderConfig {

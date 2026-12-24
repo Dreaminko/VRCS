@@ -17,8 +17,6 @@ pub struct ApiProfile {
     pub tls_cert_sha256: Option<String>,
     #[serde(default)]
     pub enabled_capabilities: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub preset_id: Option<String>,
     #[serde(default)]
     pub auth_mode: ApiAuthMode,
     #[serde(default)]
@@ -40,7 +38,6 @@ impl Default for ApiProfile {
             base_url: None,
             tls_cert_sha256: None,
             enabled_capabilities: Vec::new(),
-            preset_id: None,
             auth_mode: ApiAuthMode::Bearer,
             is_local: false,
             timeout_ms: DEFAULT_PROFILE_TIMEOUT_MS,

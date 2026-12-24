@@ -5,8 +5,8 @@ use super::validation::ProfileValidationError;
 use super::{
     BaseUrlPolicy, CAPABILITY_IMAGE_UNDERSTANDING, CAPABILITY_SPEECH_TO_TEXT,
     CAPABILITY_TEXT_GENERATION, CAPABILITY_TEXT_TRANSLATION, ProviderCategory,
-    ProviderConnectionDefinition, ProviderPreset, ProviderServiceDefinition,
-    RecognitionLanguageSupport, RecognitionTransport, ServiceAdapter, SupportLevel,
+    ProviderConnectionDefinition, ProviderServiceDefinition, RecognitionLanguageSupport,
+    RecognitionTransport, ServiceAdapter, SupportLevel,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,7 +189,6 @@ pub(crate) struct EndpointSpec {
     pub purposes: &'static [&'static str],
     pub supported_languages: &'static [&'static str],
     pub supports_custom_translation_language: bool,
-    pub presets: &'static [ProviderPreset],
     pub normalize_profile: Option<fn(&mut ApiProfile)>,
     pub validate_profile: Option<ValidateProfileHook>,
     pub ensure_asr_ready: Option<AsrReadyCheckHook>,
@@ -225,7 +224,6 @@ impl EndpointSpec {
             purposes,
             supported_languages: super::LLM_TRANSLATION_LANGUAGES,
             supports_custom_translation_language: true,
-            presets: &[],
             normalize_profile: None,
             validate_profile: None,
             ensure_asr_ready: None,

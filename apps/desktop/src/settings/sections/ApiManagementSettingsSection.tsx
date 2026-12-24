@@ -44,7 +44,6 @@ function apiProfileDraftSnapshot(draft: ApiProfileEditorDraft): string {
     enabled_capabilities: draft.enabled_capabilities,
     base_url: draft.base_url,
     api_key: draft.api_key,
-    preset_id: draft.preset_id ?? "",
     auth_mode: draft.auth_mode,
     timeout_ms: draft.timeout_ms,
     headers: draft.headers,
