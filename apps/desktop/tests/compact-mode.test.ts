@@ -8,6 +8,9 @@ import {
   COMPACT_WINDOW_MIN_WIDTH,
   COMPACT_WINDOW_SIZE,
   clampCompactWindowHeight,
+  compactCaptionHeight,
+  compactPanelExtraHeight,
+  compactPanelState,
   compactPartialMatchesSubtitle,
   compactPreviewText,
   compactLivePreview,
@@ -190,6 +193,64 @@ test("compact chatbox adds temporary space without replacing the subtitle height
     assert.deepEqual(compactWindowSize(measured, 960, 680), { width: 960, height: 720 });
     assert.deepEqual(compactWindowSize(false, 960, 240), { width: 960, height: 240 });
   }
+});
+
+test("compact panel state coordinates chatbox, error banner, overlay, and max height", () => {
+  assert.equal(
+    compactPanelState({
+      overlayOpen: false,
+      chatboxMounted: false,
+      chatboxHeight: 0,
+      errorVisible: false,
+      errorBannerHeight: 0,
+    }),
+    false,
+  );
+  assert.equal(
+    compactPanelState({
+      overlayOpen: false,
+      chatboxMounted: false,
+      chatboxHeight: 0,
+      errorVisible: true,
+      errorBannerHeight: 56,
+    }),
+    56,
+  );
+  assert.equal(
+    compactPanelState({
+      overlayOpen: false,
+      chatboxMounted: true,
+      chatboxHeight: 70,
+      errorVisible: true,
+      errorBannerHeight: 56,
+    }),
+    126,
+  );
+  // Clamps combined extra height to COMPACT_WINDOW_MAX_HEIGHT - COMPACT_WINDOW_SIZE.height (560px).
+  assert.equal(
+    compactPanelState({
+      overlayOpen: false,
+      chatboxMounted: true,
+      chatboxHeight: 500,
+      errorVisible: true,
+      errorBannerHeight: 120,
+    }),
+    COMPACT_WINDOW_MAX_HEIGHT - COMPACT_WINDOW_SIZE.height,
+  );
+  assert.equal(
+    compactPanelState({
+      overlayOpen: true,
+      chatboxMounted: true,
+      chatboxHeight: 70,
+      errorVisible: true,
+      errorBannerHeight: 56,
+    }),
+    true,
+  );
+  assert.equal(compactPanelExtraHeight(900), COMPACT_WINDOW_MAX_HEIGHT - COMPACT_WINDOW_SIZE.height);
+  assert.equal(compactCaptionHeight(240, 56), 240);
+  assert.equal(compactCaptionHeight(680, 126), COMPACT_WINDOW_MAX_HEIGHT - 126);
+  assert.equal(compactCaptionHeight(680, 900), COMPACT_WINDOW_SIZE.height);
 });
 
 test("compact height is clamped to the supported range", () => {
