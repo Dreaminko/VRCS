@@ -517,6 +517,72 @@ test("localizedError maps known backend prefixes across all locales and preserve
   }
 });
 
+test("localizedError formats settings.recognition_language_unsupported with localized language names and appends detail for settings.invalid across all locales", async () => {
+  const { localizedLanguageName } = await import("../src/shared/lib/language-catalog.ts");
+
+  for (const locale of LOCALES) {
+    const i18n = await createI18nForLocale(locale);
+    const t = i18n.t.bind(i18n);
+
+    const unsupportedAsrErr = new ApiError({
+      code: "settings.recognition_language_unsupported",
+      params: {
+        channel: "speaker",
+        service_id: "mimo_transcription",
+        language: "ru",
+        supported: ["zh", "en"],
+      },
+      detail: "Unsupported recognition language for mimo_transcription: ru. Use zh, en.",
+      status: 422,
+    });
+    const renderedUnsupported = localizedError(unsupportedAsrErr, t, "errors.settings.apply");
+    const expectedLanguage = localizedLanguageName("ru", locale);
+    const expectedSupported = ["zh", "en"].map((code) => localizedLanguageName(code, locale)).join(" / ");
+    assert.equal(
+      renderedUnsupported,
+      t("errors.settings.recognition_language_unsupported", {
+        language: expectedLanguage,
+        supported: expectedSupported,
+      }),
+    );
+    assert.ok(renderedUnsupported.includes(expectedLanguage), `${locale} should include localized rejected language`);
+    assert.ok(renderedUnsupported.includes(expectedSupported), `${locale} should include localized supported languages`);
+    assert.ok(!renderedUnsupported.includes("\n"), `${locale} should not append raw backend detail for structured recognition_language_unsupported`);
+
+    // Uncoded settings.invalid appends diagnostic detail when non-empty and distinct
+    const invalidSettingsErr = new ApiError({
+      code: "settings.invalid",
+      detail: "Unsupported managed Qwen ASR device: tpu",
+      status: 422,
+    });
+    assert.equal(
+      localizedError(invalidSettingsErr, t, "errors.settings.apply"),
+      `${t("errors.settings.invalid")}\n${t("errors.audio.diagnostic_detail", { detail: "Unsupported managed Qwen ASR device: tpu" })}`,
+    );
+
+    // settings.invalid omits diagnostic detail when empty or identical to localized prefix
+    const emptyDetailErr = new ApiError({
+      code: "settings.invalid",
+      detail: "   ",
+      status: 422,
+    });
+    assert.equal(
+      localizedError(emptyDetailErr, t, "errors.settings.apply"),
+      t("errors.settings.invalid"),
+    );
+
+    const identicalDetailErr = new ApiError({
+      code: "settings.invalid",
+      detail: t("errors.settings.invalid"),
+      status: 422,
+    });
+    assert.equal(
+      localizedError(identicalDetailErr, t, "errors.settings.apply"),
+      t("errors.settings.invalid"),
+    );
+  }
+});
+
 function installDomStubs(t: test.TestContext) {
   const prevWindow = (globalThis as Record<string, unknown>).window;
   const prevDocument = (globalThis as Record<string, unknown>).document;

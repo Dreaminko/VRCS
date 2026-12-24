@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 
+import { localizedLanguageName } from "./lib/language-catalog.ts";
 import { ApiError, formatApiErrorMessage } from "./protocol/api-error.ts";
 import {
   currentTimeFormatPreference,
@@ -111,6 +112,46 @@ export function matchBackendErrorKey(message: string): string | null {
   return null;
 }
 
+function resolveLocaleFromT(t: TFunction, key: string): string {
+  try {
+    const details = t(key, { returnDetails: true } as never) as unknown;
+    if (
+      details
+      && typeof details === "object"
+      && "usedLng" in details
+      && typeof details.usedLng === "string"
+      && details.usedLng.trim()
+    ) {
+      return details.usedLng;
+    }
+  } catch {
+    // Fall back to en-US when a lightweight mock translation function is passed.
+  }
+  return "en-US";
+}
+
+function formatErrorParams(
+  code: string,
+  params: Record<string, unknown> | undefined,
+  t: TFunction,
+): Record<string, unknown> | undefined {
+  if (!params || code !== "settings.recognition_language_unsupported") {
+    return params;
+  }
+  const locale = resolveLocaleFromT(t, `errors.${code}`);
+  const formatted: Record<string, unknown> = { ...params };
+  if (typeof params.language === "string" && params.language.trim()) {
+    formatted.language = localizedLanguageName(params.language, locale);
+  }
+  if (Array.isArray(params.supported)) {
+    const names = params.supported
+      .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      .map((item) => localizedLanguageName(item, locale));
+    formatted.supported = names.join(" / ");
+  }
+  return formatted;
+}
+
 export function localizedError(
   reason: unknown,
   t: TFunction,
@@ -118,26 +159,27 @@ export function localizedError(
 ): string {
   const missing = "__VRCS_UNTRANSLATED_ERROR__";
   const resolveCode = (code: string, params?: Record<string, unknown>) => {
+    const resolvedParams = formatErrorParams(code, params, t);
     if (code.startsWith("platform.")) {
-      return t(code, { ...params, defaultValue: missing });
+      return t(code, { ...resolvedParams, defaultValue: missing });
     }
     if (code.startsWith("desktop_ocr.")) {
       return t(`ocrWindow.errors.${code.slice("desktop_ocr.".length)}`, {
-        ...params,
+        ...resolvedParams,
         defaultValue: missing,
       });
     }
     if (code.startsWith("desktop_vision.")) {
       return t(`visionWindow.errors.${code.slice("desktop_vision.".length)}`, {
-        ...params,
+        ...resolvedParams,
         defaultValue: missing,
       });
     }
-    const direct = t(`errors.${code}`, { ...params, defaultValue: missing });
+    const direct = t(`errors.${code}`, { ...resolvedParams, defaultValue: missing });
     if (direct !== missing) return direct;
     if (code.startsWith("asr.qwen_model.")) {
       return t(`errors.asr.model.${code.slice("asr.qwen_model.".length)}`, {
-        ...params,
+        ...resolvedParams,
         defaultValue: missing,
       });
     }

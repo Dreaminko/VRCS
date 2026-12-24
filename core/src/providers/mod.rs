@@ -373,10 +373,18 @@ pub fn recognition_model_supported(_service: &ProviderServiceDefinition, model: 
     model == trimmed && !model.is_empty() && model.chars().count() <= 200
 }
 
-pub fn validate_recognition_languages(
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsupportedRecognitionLanguage {
+    pub service_id: &'static str,
+    pub language: String,
+    pub supported: &'static [&'static str],
+    pub detail: String,
+}
+
+pub fn validate_recognition_languages_detailed(
     service: &ProviderServiceDefinition,
     languages: &[String],
-) -> Result<(), String> {
+) -> Result<(), UnsupportedRecognitionLanguage> {
     if service.recognition_languages.is_empty() {
         return Ok(());
     }
@@ -386,12 +394,24 @@ pub fn validate_recognition_languages(
     if service.recognition_languages.contains(&primary) {
         Ok(())
     } else {
-        Err(format!(
-            "Unsupported recognition language for {}: {primary}. Use {}.",
-            service.id,
-            service.recognition_languages.join(", ")
-        ))
+        Err(UnsupportedRecognitionLanguage {
+            service_id: service.id,
+            language: primary.to_string(),
+            supported: service.recognition_languages,
+            detail: format!(
+                "Unsupported recognition language for {}: {primary}. Use {}.",
+                service.id,
+                service.recognition_languages.join(", ")
+            ),
+        })
     }
+}
+
+pub fn validate_recognition_languages(
+    service: &ProviderServiceDefinition,
+    languages: &[String],
+) -> Result<(), String> {
+    validate_recognition_languages_detailed(service, languages).map_err(|error| error.detail)
 }
 
 fn recognition_catalog_model_supported(service: &ProviderServiceDefinition, model: &str) -> bool {

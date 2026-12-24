@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use super::SettingsValidationError;
 use super::shared::validate_gpu_preference;
 use crate::config::{AsrConfig, QWEN_MANAGED_BACKEND, VadConfig};
 use crate::providers::{self, CAPABILITY_SPEECH_TO_TEXT, SERVICE_FUN_ASR_REALTIME};
@@ -27,16 +28,33 @@ pub(super) fn validate_asr_language_list(languages: &[String], label: &str) -> R
     Ok(())
 }
 
-pub(super) fn validate_recognition_options(asr: &AsrConfig) -> Result<(), String> {
+pub(super) fn validate_recognition_options(asr: &AsrConfig) -> Result<(), SettingsValidationError> {
     if asr.backend != QWEN_MANAGED_BACKEND && providers::recognition_service(&asr.backend).is_none()
     {
-        return Err(format!("Unsupported recognition backend: {}", asr.backend));
+        return Err(format!("Unsupported recognition backend: {}", asr.backend).into());
     }
     validate_asr_language_list(&asr.speaker_languages, "speaker recognition language")?;
     validate_asr_language_list(&asr.microphone_languages, "microphone recognition language")?;
     if let Some((_, service)) = providers::recognition_service(&asr.backend) {
-        providers::validate_recognition_languages(service, &asr.speaker_languages)?;
-        providers::validate_recognition_languages(service, &asr.microphone_languages)?;
+        for (channel, languages) in [
+            ("speaker", &asr.speaker_languages),
+            ("microphone", &asr.microphone_languages),
+        ] {
+            providers::validate_recognition_languages_detailed(service, languages).map_err(
+                |error| {
+                    SettingsValidationError::with_params(
+                        "settings.recognition_language_unsupported",
+                        serde_json::json!({
+                            "channel": channel,
+                            "service_id": error.service_id,
+                            "language": error.language,
+                            "supported": error.supported,
+                        }),
+                        error.detail,
+                    )
+                },
+            )?;
+        }
     }
     if !asr.managed_qwen.package_id.is_empty()
         && !providers::is_supported_qwen_package(&asr.managed_qwen.package_id)
@@ -44,13 +62,15 @@ pub(super) fn validate_recognition_options(asr: &AsrConfig) -> Result<(), String
         return Err(format!(
             "Unsupported managed Qwen ASR package: {}",
             asr.managed_qwen.package_id
-        ));
+        )
+        .into());
     }
     if !["auto", "cpu", "gpu"].contains(&asr.managed_qwen.device.as_str()) {
         return Err(format!(
             "Unsupported managed Qwen ASR device: {}",
             asr.managed_qwen.device
-        ));
+        )
+        .into());
     }
     if let Some(gpu_device) = &asr.managed_qwen.gpu_device {
         validate_gpu_preference(gpu_device)?;
@@ -59,7 +79,8 @@ pub(super) fn validate_recognition_options(asr: &AsrConfig) -> Result<(), String
         return Err(format!(
             "Recognition service settings are missing for backend: {}",
             asr.backend
-        ));
+        )
+        .into());
     }
     Ok(())
 }

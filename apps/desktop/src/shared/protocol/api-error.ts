@@ -16,6 +16,7 @@ const errorsWithDiagnosticDetail = new Set([
   "audio.unsupported_platform",
   "llm.request_failed",
   "llm.invalid_response",
+  "settings.invalid",
 ]);
 
 export interface ApiErrorPayload {

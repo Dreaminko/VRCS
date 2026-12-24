@@ -31,6 +31,55 @@ fn mimo_recognition_only_accepts_documented_languages_when_selected() {
 }
 
 #[test]
+fn mimo_recognition_language_rejection_returns_structured_error_code_and_params() {
+    let mut config = AppConfig::default();
+    config.asr.backend = crate::providers::SERVICE_MIMO_TRANSCRIPTION.into();
+    config.asr.speaker_languages = vec!["ru".into()];
+
+    let speaker_error = config.validate_settings_detailed().unwrap_err();
+    assert_eq!(
+        speaker_error.code,
+        "settings.recognition_language_unsupported"
+    );
+    assert_eq!(
+        speaker_error.params,
+        Some(serde_json::json!({
+            "channel": "speaker",
+            "service_id": crate::providers::SERVICE_MIMO_TRANSCRIPTION,
+            "language": "ru",
+            "supported": ["zh", "en"],
+        }))
+    );
+    assert_eq!(
+        speaker_error.detail,
+        "Unsupported recognition language for mimo_transcription: ru. Use zh, en."
+    );
+    assert_eq!(
+        config.validate_settings().unwrap_err(),
+        speaker_error.detail
+    );
+
+    config.asr.speaker_languages.clear();
+    config.asr.microphone_languages = vec!["ru".into()];
+
+    let mic_error = config.validate_settings_detailed().unwrap_err();
+    assert_eq!(mic_error.code, "settings.recognition_language_unsupported");
+    assert_eq!(
+        mic_error.params,
+        Some(serde_json::json!({
+            "channel": "microphone",
+            "service_id": crate::providers::SERVICE_MIMO_TRANSCRIPTION,
+            "language": "ru",
+            "supported": ["zh", "en"],
+        }))
+    );
+    assert_eq!(
+        mic_error.detail,
+        "Unsupported recognition language for mimo_transcription: ru. Use zh, en."
+    );
+}
+
+#[test]
 fn preferred_languages_enforce_bounds_uniqueness_and_supported_codes() {
     let mut config = AppConfig::default();
     config.asr.speaker_languages = ["zh", "ja", "en", "yue"].map(str::to_owned).to_vec();
