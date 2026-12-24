@@ -1,34 +1,20 @@
-import { Copy, KeyRound, RefreshCw, Save, Trash2, Webhook } from "lucide-react";
+import { Webhook } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { integrationsApi } from "../../integrations/api";
 import type { ExternalApiRuntimeStatus } from "../../integrations/types";
 import type { Settings } from "../types";
-import type { CredentialStatus } from "../../shared/protocol/credentials";
 import type { SaveState } from "../settings-types";
 import { PreferenceToggle } from "../SettingsControls";
-import { FeatureCollapseButton } from "../components/FeatureCollapseButton";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
-import { shouldToggleHeadingCollapse } from "../connections-collapse";
 import { localizedError } from "../../shared/app-utils";
 import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
-import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
-
-function isLoopbackAddress(host: string): boolean {
-  if (host.includes(":")) {
-    if (!/^[\da-f:]+$/i.test(host)) return false;
-    try {
-      return new URL(`http://[${host}]/`).hostname === "[::1]";
-    } catch {
-      return false;
-    }
-  }
-  const octets = host.split(".");
-  return octets.length === 4 && octets[0] === "127"
-    && octets.every((part) => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255);
-}
+import { CollapsibleServerCardHeader } from "./CollapsibleServerCardHeader";
+import { ServerTokenSection } from "./ServerTokenSection";
+import { deriveRuntimeState, isLoopbackAddress } from "./server-card-utils";
+import { useServerToken } from "./useServerToken";
 
 export function ExternalApiSettingsCard({ config, saveState, collapsed = false, onToggleCollapse, onChange }: {
   config: Settings["external_api"];
@@ -39,17 +25,27 @@ export function ExternalApiSettingsCard({ config, saveState, collapsed = false, 
 }) {
   const { t } = useTranslation();
   const confirmAction = useConfirmAction();
-  const [tokenStatus, setTokenStatus] = useState<CredentialStatus | null>(null);
   const [runtimeStatus, setRuntimeStatus] = useState<ExternalApiRuntimeStatus | null>(null);
-  const [tokenStatusError, setTokenStatusError] = useState(false);
   const [runtimeStatusError, setRuntimeStatusError] = useState(false);
-  const [tokenBusy, setTokenBusy] = useState(false);
-  const [tokenMessage, setTokenMessage] = useState("");
-  const [tokenMessageError, setTokenMessageError] = useState(false);
-  const [generatedToken, setGeneratedToken] = useState("");
-  const [tokenInput, setTokenInput] = useState("");
   const [hostError, setHostError] = useState("");
   const [portError, setPortError] = useState("");
+
+  const token = useServerToken({
+    loadStatus: integrationsApi.externalApiTokenStatus,
+    saveToken: integrationsApi.saveExternalApiToken,
+    deleteToken: integrationsApi.deleteExternalApiToken,
+    translationPrefix: "settings.system.externalApi",
+    confirmAction,
+    onTokenSaved: () => {
+      void integrationsApi.externalApiRuntimeStatus().then(
+        (status) => {
+          setRuntimeStatus(status);
+          setRuntimeStatusError(false);
+        },
+        () => setRuntimeStatusError(true),
+      );
+    },
+  });
 
   useEffect(() => {
     setHostError("");
@@ -61,17 +57,6 @@ export function ExternalApiSettingsCard({ config, saveState, collapsed = false, 
 
   useEffect(() => {
     let cancelled = false;
-    void integrationsApi.externalApiTokenStatus().then(
-      (status) => {
-        if (!cancelled) {
-          setTokenStatus(status);
-          setTokenStatusError(false);
-        }
-      },
-      () => {
-        if (!cancelled) setTokenStatusError(true);
-      },
-    );
     void integrationsApi.externalApiRuntimeStatus().then(
       (status) => {
         if (!cancelled) {
@@ -103,79 +88,7 @@ export function ExternalApiSettingsCard({ config, saveState, collapsed = false, 
     return () => { cancelled = true; };
   }, [saveState]);
 
-  const storeToken = async (token: string, reveal: boolean) => {
-    if (!token.trim()) return;
-    setTokenBusy(true);
-    setTokenMessage("");
-    setTokenMessageError(false);
-    try {
-      setTokenStatus(await integrationsApi.saveExternalApiToken(token));
-      void integrationsApi.externalApiRuntimeStatus().then(
-        (status) => {
-          setRuntimeStatus(status);
-          setRuntimeStatusError(false);
-        },
-        () => setRuntimeStatusError(true),
-      );
-      setGeneratedToken(reveal ? token : "");
-      setTokenInput("");
-      setTokenMessage(t("settings.system.externalApi.tokenSaved"));
-    } catch {
-      setTokenMessageError(true);
-      setTokenMessage(t("settings.system.externalApi.tokenSaveFailed"));
-    } finally {
-      setTokenBusy(false);
-    }
-  };
-  const generateToken = () => {
-    const token = Array.from({ length: 2 }, () => crypto.randomUUID().replaceAll("-", "")).join("");
-    return storeToken(token, true);
-  };
-  const requestGenerateToken = () => {
-    if (tokenStatus?.stored_configured) {
-      confirmAction.confirm({
-        title: t("settings.system.externalApi.regenerateTokenTitle"),
-        message: t("settings.system.externalApi.regenerateTokenConfirm"),
-        confirmLabel: t("settings.system.externalApi.regenerateTokenConfirmButton"),
-        icon: <RefreshCw size={15} aria-hidden="true" />,
-        onConfirm: generateToken,
-      });
-      return;
-    }
-    void generateToken();
-  };
-  const deleteToken = async () => {
-    setTokenBusy(true);
-    setTokenMessage("");
-    setTokenMessageError(false);
-    try {
-      setTokenStatus(await integrationsApi.deleteExternalApiToken());
-      setGeneratedToken("");
-      setTokenMessage(t("settings.system.externalApi.tokenDeleted"));
-    } catch {
-      setTokenMessageError(true);
-      setTokenMessage(t("settings.system.externalApi.tokenDeleteFailed"));
-    } finally {
-      setTokenBusy(false);
-    }
-  };
-  const copyGeneratedToken = async () => {
-    if (!generatedToken) return;
-    try {
-      await navigator.clipboard.writeText(generatedToken);
-      setTokenMessageError(false);
-      setTokenMessage(t("settings.system.externalApi.tokenCopied"));
-    } catch {
-      setTokenMessageError(true);
-      setTokenMessage(t("settings.system.externalApi.tokenCopyFailed"));
-    }
-  };
-
-  const runtimeState = runtimeStatusError
-    ? "failed"
-    : config.enabled && runtimeStatus?.state === "disabled"
-      ? "checking"
-      : runtimeStatus?.state ?? "checking";
+  const runtimeState = deriveRuntimeState(config.enabled, runtimeStatus, runtimeStatusError);
   const rawRuntimeError = !runtimeStatusError && runtimeState === "failed"
     ? runtimeStatus?.error?.trim() ?? ""
     : "";
@@ -187,52 +100,21 @@ export function ExternalApiSettingsCard({ config, saveState, collapsed = false, 
   const runtimeErrorDetail = rawRuntimeError
     ? localizedError(rawRuntimeError, t, "errors.externalApi.startFailed")
     : "";
-  const tokenState = tokenStatusError
-    ? "failed"
-    : tokenStatus === null
-      ? "checking"
-      : tokenStatus.environment_override
-        ? "environment"
-        : tokenStatus.configured
-          ? "configured"
-          : "missing";
-  const tokenStatusMessage = tokenStatusError
-    ? t("settings.system.externalApi.tokenLoadFailed")
-    : tokenStatus === null
-      ? t("settings.system.externalApi.tokenChecking")
-      : tokenStatus.environment_override
-        ? t("settings.system.externalApi.tokenEnvironment")
-        : tokenStatus.configured
-          ? t("settings.system.externalApi.tokenConfigured")
-          : t("settings.system.externalApi.tokenMissing");
 
-  const canCollapse = config.enabled && Boolean(onToggleCollapse);
   const expanded = config.enabled && !collapsed;
 
   return (
     <section className="connections-settings-group external-api-settings" aria-labelledby="connections-external-api-title">
-      <div
-        className={`section-heading connections-feature-heading${canCollapse ? " is-collapsible" : ""}`}
-        onClick={canCollapse ? (event) => {
-          if (shouldToggleHeadingCollapse(event.target)) onToggleCollapse?.();
-        } : undefined}
-      >
-        <div>
-          <Webhook size={18} />
-          <h3 id="connections-external-api-title">{t("settings.system.externalApi.title")}</h3>
-        </div>
-        <div className="connections-heading-actions">
-          {canCollapse && onToggleCollapse && (
-            <FeatureCollapseButton
-              name={t("settings.system.externalApi.title")}
-              expanded={expanded}
-              onToggle={onToggleCollapse}
-            />
-          )}
-          <PreferenceToggle title={t("settings.system.externalApi.enabled")} hideLabel checked={config.enabled}
-            disabled={false} onChange={(enabled) => onChange({ enabled })} />
-        </div>
-      </div>
+      <CollapsibleServerCardHeader
+        icon={<Webhook size={18} />}
+        titleId="connections-external-api-title"
+        title={t("settings.system.externalApi.title")}
+        toggleTitle={t("settings.system.externalApi.enabled")}
+        enabled={config.enabled}
+        collapsed={collapsed}
+        onToggleCollapse={onToggleCollapse}
+        onEnabledChange={(enabled) => onChange({ enabled })}
+      />
       <SettingsDisclosure open={expanded}>
         <div className={`external-api-runtime-status ${runtimeState}`} role="status" aria-live="polite">
           <span className="external-api-status-dot" aria-hidden="true" />
@@ -301,69 +183,11 @@ export function ExternalApiSettingsCard({ config, saveState, collapsed = false, 
             disabled={!isLoopbackAddress(config.host)}
             onChange={(require_token) => onChange({ require_token })}
           />
-          <div className="external-api-token-section">
-            <div className="external-api-token-row">
-              <span className="external-api-token-copy">
-                <span className="external-api-token-title"><KeyRound size={15} aria-hidden="true" /><strong>{t("settings.system.externalApi.token")}</strong></span>
-                <small className={`external-api-token-status ${tokenState}`}>{tokenStatusMessage}</small>
-              </span>
-              <div className="external-api-token-actions">
-                {tokenStatus?.stored_configured && (
-                  <button
-                    className="secondary-button external-api-delete-button"
-                    type="button"
-                    disabled={tokenBusy || tokenStatus.environment_override}
-                    onClick={() => confirmAction.confirm({
-                      title: t("settings.system.externalApi.deleteToken"),
-                      message: t("settings.system.externalApi.deleteTokenConfirm"),
-                      confirmLabel: t("settings.system.externalApi.deleteToken"),
-                      icon: <Trash2 size={15} aria-hidden="true" />,
-                      onConfirm: deleteToken,
-                    })}
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                    {t("settings.system.externalApi.deleteToken")}
-                  </button>
-                )}
-                <button className="secondary-button" type="button" disabled={tokenBusy || tokenStatus?.environment_override} onClick={requestGenerateToken}>
-                  <RefreshCw size={14} aria-hidden="true" />
-                  {t("settings.system.externalApi.generateToken")}
-                </button>
-              </div>
-            </div>
-            <div className="external-api-token-input">
-              <input
-                type="password"
-                value={tokenInput}
-                placeholder={t("settings.system.externalApi.tokenInput")}
-                aria-label={t("settings.system.externalApi.tokenInput")}
-                disabled={tokenBusy || tokenStatus?.environment_override}
-                onChange={(event) => setTokenInput(event.currentTarget.value)}
-              />
-              <button className="secondary-button" type="button" disabled={tokenBusy || tokenStatus?.environment_override || !tokenInput.trim()} onClick={() => void storeToken(tokenInput, false)}>
-                <Save size={14} aria-hidden="true" />
-                {t("settings.system.externalApi.saveToken")}
-              </button>
-            </div>
-            {generatedToken && (
-              <div className="external-api-generated-token">
-                <code>{generatedToken}</code>
-                <button className="secondary-button" type="button" onClick={() => void copyGeneratedToken()}>
-                  <Copy size={14} aria-hidden="true" />
-                  {t("settings.system.externalApi.copyToken")}
-                </button>
-              </div>
-            )}
-            {tokenMessage && (
-              tokenMessageError ? (
-                <InlineAlert tone="error" compact className="external-api-feedback is-error">
-                  {tokenMessage}
-                </InlineAlert>
-              ) : (
-                <p className="external-api-feedback" role="status" aria-live="polite">{tokenMessage}</p>
-              )
-            )}
-          </div>
+          <ServerTokenSection
+            token={token}
+            translationPrefix="settings.system.externalApi"
+            confirmAction={confirmAction}
+          />
         </div>
       </SettingsDisclosure>
       {confirmAction.dialog}

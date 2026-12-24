@@ -1,19 +1,20 @@
-import { Copy, KeyRound, Plug, RefreshCw, Save, Trash2 } from "lucide-react";
+import { Copy, Plug } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { integrationsApi } from "../../integrations/api";
 import type { McpPermissionsSettings, McpRuntimeStatus, McpSettings } from "../../integrations/types";
-import type { CredentialStatus } from "../../shared/protocol/credentials";
 import { localizedError } from "../../shared/app-utils";
 import { ErrorDetailDisclosure } from "../../shared/ui/ErrorDetailDisclosure";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { PreferenceToggle } from "../SettingsControls";
-import { FeatureCollapseButton } from "../components/FeatureCollapseButton";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
-import { shouldToggleHeadingCollapse } from "../connections-collapse";
 import type { SaveState } from "../settings-types";
+import { CollapsibleServerCardHeader } from "./CollapsibleServerCardHeader";
+import { ServerTokenSection } from "./ServerTokenSection";
+import { deriveRuntimeState, isLoopbackAddress } from "./server-card-utils";
+import { useServerToken } from "./useServerToken";
 
 export const DEFAULT_MCP_SETTINGS: McpSettings = {
   enabled: false,
@@ -28,20 +29,6 @@ export const DEFAULT_MCP_SETTINGS: McpSettings = {
     allow_settings_write: false,
   },
 };
-
-function isLoopbackAddress(host: string): boolean {
-  if (host.includes(":")) {
-    if (!/^[\da-f:]+$/i.test(host)) return false;
-    try {
-      return new URL(`http://[${host}]/`).hostname === "[::1]";
-    } catch {
-      return false;
-    }
-  }
-  const octets = host.split(".");
-  return octets.length === 4 && octets[0] === "127"
-    && octets.every((part) => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255);
-}
 
 function buildClientSnippets(config: McpSettings, token: string): { http: string; stdio: string } {
   const tokenValue = token || "<YOUR_VRCS_MCP_TOKEN>";
@@ -67,10 +54,6 @@ function buildClientSnippets(config: McpSettings, token: string): { http: string
     http: JSON.stringify(httpConfig, null, 2),
     stdio: JSON.stringify(stdioConfig, null, 2),
   };
-}
-
-function createRandomToken(): string {
-  return Array.from({ length: 2 }, () => crypto.randomUUID().replaceAll("-", "")).join("");
 }
 
 const PERMISSION_KEYS: readonly (keyof McpPermissionsSettings)[] = [
@@ -103,18 +86,28 @@ export function McpSettingsCard({
   const { t } = useTranslation();
   const confirmAction = useConfirmAction();
   const effective = config ?? DEFAULT_MCP_SETTINGS;
-  const [tokenStatus, setTokenStatus] = useState<CredentialStatus | null>(null);
   const [runtimeStatus, setRuntimeStatus] = useState<McpRuntimeStatus | null>(null);
-  const [tokenStatusError, setTokenStatusError] = useState(false);
   const [runtimeStatusError, setRuntimeStatusError] = useState(false);
-  const [tokenBusy, setTokenBusy] = useState(false);
-  const [tokenMessage, setTokenMessage] = useState("");
-  const [tokenMessageError, setTokenMessageError] = useState(false);
-  const [generatedToken, setGeneratedToken] = useState("");
-  const [tokenInput, setTokenInput] = useState("");
   const [hostError, setHostError] = useState("");
   const [portError, setPortError] = useState("");
   const [snippetFeedback, setSnippetFeedback] = useState("");
+
+  const token = useServerToken({
+    loadStatus: integrationsApi.mcpTokenStatus,
+    saveToken: integrationsApi.saveMcpToken,
+    deleteToken: integrationsApi.deleteMcpToken,
+    translationPrefix: "settings.system.mcp",
+    confirmAction,
+    onTokenSaved: () => {
+      void integrationsApi.mcpRuntimeStatus().then(
+        (status) => {
+          setRuntimeStatus(status);
+          setRuntimeStatusError(false);
+        },
+        () => setRuntimeStatusError(true),
+      );
+    },
+  });
 
   useEffect(() => {
     setHostError("");
@@ -122,15 +115,6 @@ export function McpSettingsCard({
 
   useEffect(() => {
     let cancelled = false;
-    void integrationsApi.mcpTokenStatus().then(
-      (status) => {
-        if (!cancelled) {
-          setTokenStatus(status);
-          setTokenStatusError(false);
-        }
-      },
-      () => { if (!cancelled) setTokenStatusError(true); },
-    );
     void integrationsApi.mcpRuntimeStatus().then(
       (status) => {
         if (!cancelled) {
@@ -158,117 +142,22 @@ export function McpSettingsCard({
     return () => { cancelled = true; };
   }, [saveState]);
 
-  const storeToken = async (token: string, reveal: boolean): Promise<boolean> => {
-    if (!token.trim()) return false;
-    setTokenBusy(true);
-    setTokenMessage("");
-    setTokenMessageError(false);
-    try {
-      setTokenStatus(await integrationsApi.saveMcpToken(token));
-      void integrationsApi.mcpRuntimeStatus().then(
-        (status) => {
-          setRuntimeStatus(status);
-          setRuntimeStatusError(false);
-        },
-        () => setRuntimeStatusError(true),
-      );
-      setGeneratedToken(reveal ? token : "");
-      setTokenInput("");
-      setTokenMessage(t("settings.system.mcp.tokenSaved"));
-      return true;
-    } catch {
-      setTokenMessageError(true);
-      setTokenMessage(t("settings.system.mcp.tokenSaveFailed"));
-      return false;
-    } finally {
-      setTokenBusy(false);
-    }
-  };
-
-  const generateToken = async () => {
-    await storeToken(createRandomToken(), true);
-  };
-  const requestGenerateToken = () => {
-    if (tokenStatus?.stored_configured) {
-      confirmAction.confirm({
-        title: t("settings.system.mcp.regenerateTokenTitle"),
-        message: t("settings.system.mcp.regenerateTokenConfirm"),
-        confirmLabel: t("settings.system.mcp.regenerateTokenConfirmButton"),
-        icon: <RefreshCw size={15} aria-hidden="true" />,
-        onConfirm: generateToken,
-      });
-      return;
-    }
-    void generateToken();
-  };
-
-  const ensureTokenConfigured = async (): Promise<boolean> => {
-    let status = tokenStatus;
-    if (status === null) {
-      try {
-        status = await integrationsApi.mcpTokenStatus();
-        setTokenStatus(status);
-        setTokenStatusError(false);
-      } catch {
-        setTokenStatusError(true);
-        setTokenMessageError(true);
-        setTokenMessage(t("settings.system.mcp.tokenLoadFailed"));
-        return false;
-      }
-    }
-    if (status.configured || status.environment_override) {
-      return true;
-    }
-    const customToken = tokenInput.trim();
-    return customToken
-      ? storeToken(customToken, false)
-      : storeToken(createRandomToken(), true);
-  };
-
   const handleEnabledChange = async (enabled: boolean) => {
-    if (enabled && effective.require_token && !(await ensureTokenConfigured())) {
+    if (enabled && effective.require_token && !(await token.ensureTokenConfigured())) {
       return;
     }
     onChange({ enabled });
   };
 
   const handleRequireTokenChange = async (require_token: boolean) => {
-    if (require_token && effective.enabled && !(await ensureTokenConfigured())) {
+    if (require_token && effective.enabled && !(await token.ensureTokenConfigured())) {
       return;
     }
     onChange({ require_token });
   };
 
-  const deleteToken = async () => {
-    setTokenBusy(true);
-    setTokenMessage("");
-    setTokenMessageError(false);
-    try {
-      setTokenStatus(await integrationsApi.deleteMcpToken());
-      setGeneratedToken("");
-      setTokenMessage(t("settings.system.mcp.tokenDeleted"));
-    } catch {
-      setTokenMessageError(true);
-      setTokenMessage(t("settings.system.mcp.tokenDeleteFailed"));
-    } finally {
-      setTokenBusy(false);
-    }
-  };
-
-  const copyGeneratedToken = async () => {
-    if (!generatedToken) return;
-    try {
-      await navigator.clipboard.writeText(generatedToken);
-      setTokenMessageError(false);
-      setTokenMessage(t("settings.system.mcp.tokenCopied"));
-    } catch {
-      setTokenMessageError(true);
-      setTokenMessage(t("settings.system.mcp.tokenCopyFailed"));
-    }
-  };
-
   const copySnippet = async (kind: "http" | "stdio") => {
-    const snippets = buildClientSnippets(effective, generatedToken);
+    const snippets = buildClientSnippets(effective, token.generatedToken);
     try {
       await navigator.clipboard.writeText(snippets[kind]);
       setSnippetFeedback(t("settings.system.mcp.snippetCopied"));
@@ -277,11 +166,7 @@ export function McpSettingsCard({
     }
   };
 
-  const runtimeState = runtimeStatusError
-    ? "failed"
-    : effective.enabled && runtimeStatus?.state === "disabled"
-      ? "checking"
-      : runtimeStatus?.state ?? "checking";
+  const runtimeState = deriveRuntimeState(effective.enabled, runtimeStatus, runtimeStatusError);
   const connectionState = runtimeState === "running"
     ? "ready"
     : runtimeState === "failed"
@@ -309,61 +194,26 @@ export function McpSettingsCard({
     ? `[${effective.host}]`
     : effective.host;
   const runtimeAddress = runtimeStatus?.address || `${fallbackHost}:${effective.port}`;
-  const tokenState = tokenStatusError
-    ? "failed"
-    : tokenStatus === null
-      ? "checking"
-      : tokenStatus.environment_override
-        ? "environment"
-        : tokenStatus.configured
-          ? "configured"
-          : "missing";
-  const tokenStatusMessage = tokenStatusError
-    ? t("settings.system.mcp.tokenLoadFailed")
-    : tokenStatus === null
-      ? t("settings.system.mcp.tokenChecking")
-      : tokenStatus.environment_override
-        ? t("settings.system.mcp.tokenEnvironment")
-        : tokenStatus.configured
-          ? t("settings.system.mcp.tokenConfigured")
-          : t("settings.system.mcp.tokenMissing");
 
   const writeRiskEnabled = effective.permissions.allow_chatbox_send || effective.permissions.allow_settings_write;
 
-  const showRuntimeStatus = effective.enabled || !tokenMessageError;
-  const canCollapse = effective.enabled && Boolean(onToggleCollapse);
+  const showRuntimeStatus = effective.enabled || !token.tokenMessageError;
   const expanded = effective.enabled && !collapsed;
 
   return (
     <section className="connections-settings-group external-api-settings mcp-settings" aria-labelledby="connections-mcp-title">
-      <div
-        className={`section-heading connections-feature-heading${canCollapse ? " is-collapsible" : ""}`}
-        onClick={canCollapse ? (event) => {
-          if (shouldToggleHeadingCollapse(event.target)) onToggleCollapse?.();
-        } : undefined}
-      >
-        <div>
-          <Plug size={18} />
-          <h3 id="connections-mcp-title">{t("settings.system.mcp.title")}</h3>
-        </div>
-        <div className="connections-heading-actions">
-          {canCollapse && onToggleCollapse && (
-            <FeatureCollapseButton
-              name={t("settings.system.mcp.title")}
-              expanded={expanded}
-              onToggle={onToggleCollapse}
-            />
-          )}
-          <PreferenceToggle
-            title={t("settings.system.mcp.enabled")}
-            hideLabel
-            checked={effective.enabled}
-            disabled={tokenBusy}
-            onChange={(enabled) => void handleEnabledChange(enabled)}
-          />
-        </div>
-      </div>
-      <SettingsDisclosure open={expanded || tokenMessageError}>
+      <CollapsibleServerCardHeader
+        icon={<Plug size={18} />}
+        titleId="connections-mcp-title"
+        title={t("settings.system.mcp.title")}
+        toggleTitle={t("settings.system.mcp.enabled")}
+        enabled={effective.enabled}
+        toggleDisabled={token.tokenBusy}
+        collapsed={collapsed}
+        onToggleCollapse={onToggleCollapse}
+        onEnabledChange={(enabled) => void handleEnabledChange(enabled)}
+      />
+      <SettingsDisclosure open={expanded || token.tokenMessageError}>
         {showRuntimeStatus && (
           <div className={`osc-connection ${connectionState}`} role="status" aria-live="polite">
             <span className="osc-connection-dot" aria-hidden="true" />
@@ -434,72 +284,14 @@ export function McpSettingsCard({
           <PreferenceToggle
             title={t("settings.system.mcp.requireToken")}
             checked={effective.require_token}
-            disabled={tokenBusy || !isLoopbackAddress(effective.host)}
+            disabled={token.tokenBusy || !isLoopbackAddress(effective.host)}
             onChange={(require_token) => void handleRequireTokenChange(require_token)}
           />
-          <div className="external-api-token-section">
-            <div className="external-api-token-row">
-              <span className="external-api-token-copy">
-                <span className="external-api-token-title"><KeyRound size={15} aria-hidden="true" /><strong>{t("settings.system.mcp.token")}</strong></span>
-                <small className={`external-api-token-status ${tokenState}`}>{tokenStatusMessage}</small>
-              </span>
-              <div className="external-api-token-actions">
-                {tokenStatus?.stored_configured && (
-                  <button
-                    className="secondary-button external-api-delete-button"
-                    type="button"
-                    disabled={tokenBusy || tokenStatus.environment_override}
-                    onClick={() => confirmAction.confirm({
-                      title: t("settings.system.mcp.deleteToken"),
-                      message: t("settings.system.mcp.deleteTokenConfirm"),
-                      confirmLabel: t("settings.system.mcp.deleteToken"),
-                      icon: <Trash2 size={15} aria-hidden="true" />,
-                      onConfirm: deleteToken,
-                    })}
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                    {t("settings.system.mcp.deleteToken")}
-                  </button>
-                )}
-                <button className="secondary-button" type="button" disabled={tokenBusy || tokenStatus?.environment_override} onClick={requestGenerateToken}>
-                  <RefreshCw size={14} aria-hidden="true" />
-                  {t("settings.system.mcp.generateToken")}
-                </button>
-              </div>
-            </div>
-            <div className="external-api-token-input">
-              <input
-                type="password"
-                value={tokenInput}
-                placeholder={t("settings.system.mcp.tokenInput")}
-                aria-label={t("settings.system.mcp.tokenInput")}
-                disabled={tokenBusy || tokenStatus?.environment_override}
-                onChange={(event) => setTokenInput(event.currentTarget.value)}
-              />
-              <button className="secondary-button" type="button" disabled={tokenBusy || tokenStatus?.environment_override || !tokenInput.trim()} onClick={() => void storeToken(tokenInput, false)}>
-                <Save size={14} aria-hidden="true" />
-                {t("settings.system.mcp.saveToken")}
-              </button>
-            </div>
-            {generatedToken && (
-              <div className="external-api-generated-token">
-                <code>{generatedToken}</code>
-                <button className="secondary-button" type="button" onClick={() => void copyGeneratedToken()}>
-                  <Copy size={14} aria-hidden="true" />
-                  {t("settings.system.mcp.copyToken")}
-                </button>
-              </div>
-            )}
-            {tokenMessage && (
-              tokenMessageError ? (
-                <InlineAlert tone="error" compact className="external-api-feedback is-error">
-                  {tokenMessage}
-                </InlineAlert>
-              ) : (
-                <p className="external-api-feedback" role="status" aria-live="polite">{tokenMessage}</p>
-              )
-            )}
-          </div>
+          <ServerTokenSection
+            token={token}
+            translationPrefix="settings.system.mcp"
+            confirmAction={confirmAction}
+          />
           <div className="settings-toggle-list">
             {PERMISSION_KEYS.map((key) => (
               <PreferenceToggle

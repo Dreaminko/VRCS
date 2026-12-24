@@ -7,6 +7,7 @@ const systemApiCss = readFileSync(new URL("../src/styles/settings/system-api.css
 const apiCss = readFileSync(new URL("../src/styles/settings/api.css", import.meta.url), "utf8");
 const apiCloudFieldsCss = readFileSync(new URL("../src/styles/settings/api-cloud-fields.css", import.meta.url), "utf8");
 const lanServerCard = readFileSync(new URL("../src/settings/system/LanServerSettingsCard.tsx", import.meta.url), "utf8");
+const serverTokenSection = readFileSync(new URL("../src/settings/system/ServerTokenSection.tsx", import.meta.url), "utf8");
 const apiProfileEditor = readFileSync(new URL("../src/settings/api/ApiProfileEditor.tsx", import.meta.url), "utf8");
 
 test("base.css defines named monospace faces without generic monospace and tracks active UI font per locale", () => {
@@ -60,5 +61,6 @@ test("api-cloud-fields.css unifies placeholder typography for cloud text inputs"
 test("LAN input components apply mono class and spellCheck/autoComplete attributes", () => {
   assert.match(apiProfileEditor, /className=\{draft\.provider === "vrcs_lan" \? "api-profile-mono-input" : undefined\}/);
   assert.match(lanServerCard, /defaultValue=\{effective\.host\}\s+spellCheck=\{false\}/);
-  assert.match(lanServerCard, /value=\{tokenInput\}\s+autoComplete="off"\s+spellCheck=\{false\}/);
+  assert.match(lanServerCard, /inputAutoComplete="off"\s+inputSpellCheck=\{false\}/);
+  assert.match(serverTokenSection, /value=\{tokenInput\}\s+autoComplete=\{inputAutoComplete\}\s+spellCheck=\{inputSpellCheck\}/);
 });
