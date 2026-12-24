@@ -286,9 +286,11 @@ test("PlayerAudioSettings renders Enhanced Capture Mode toggle and directional p
   }));
 
   const toggleTitle = translate("settings.audio.players.enhancedCaptureMode");
-  const toggleDesc = translate("settings.audio.players.enhancedCaptureModeDescription");
   assert.ok(html.includes(toggleTitle), "renders Enhanced capture mode toggle label");
-  assert.ok(html.includes(toggleDesc), "renders Enhanced capture mode description");
+  assert.ok(
+    html.includes(`<span class="settings-toggle-copy"><strong>${toggleTitle}</strong></span>`),
+    "renders Enhanced capture mode toggle without explanatory description text",
+  );
   assert.ok(html.includes("Captured: 180 in / 30 out"), "renders captured directional packet counters");
   assert.ok(html.includes("Decrypted: 175 in / 30 out"), "renders decrypted directional packet counters");
 
@@ -339,7 +341,7 @@ test("all four locales provide Enhanced Capture Mode keys and updated outbound g
     const livePlayers = json.translation.live.players;
 
     assert.ok(players.enhancedCaptureMode, `${locale}: enhancedCaptureMode present`);
-    assert.ok(players.enhancedCaptureModeDescription, `${locale}: enhancedCaptureModeDescription present`);
+    assert.equal(players.enhancedCaptureModeDescription, undefined, `${locale}: enhancedCaptureModeDescription removed`);
     assert.ok(players.captureBackendNpcap, `${locale}: captureBackendNpcap present`);
     assert.ok(players.captureBackendFallback, `${locale}: captureBackendFallback present`);
     assert.ok(players.captureBackendFallbackReason?.includes("{{reason}}"), `${locale}: captureBackendFallbackReason has {{reason}}`);

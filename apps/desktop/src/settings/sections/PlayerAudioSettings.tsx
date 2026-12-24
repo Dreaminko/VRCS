@@ -81,7 +81,6 @@ export function PlayerAudioSettings({ value, status, memory, disabled, showUnsup
     </div>
     {!nonWindows && <PreferenceToggle
       title={t("settings.audio.players.enhancedCaptureMode")}
-      description={t("settings.audio.players.enhancedCaptureModeDescription")}
       checked={options.enhanced_capture_mode === true}
       disabled={fieldsDisabled}
       onChange={(enhanced_capture_mode) => onChange({ enhanced_capture_mode })}

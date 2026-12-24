@@ -2286,7 +2286,6 @@
           "outboundMissingHint": "目前僅擷取到入站封包，無法取得本機位置與距離過濾。若使用了代理或遊戲加速器，請嘗試開啟「增強擷取模式」、對 VRChat UDP 27002 放行直連，或關閉程序接管模式。",
           "waitingTrafficHint": "若進入世界後長時間停留在此狀態，可能是代理或遊戲加速器的程序接管模式攔截了 VRChat UDP 27002 流量。請嘗試開啟「增強擷取模式」、對 UDP 27002 放行直連，或關閉程序接管模式。",
           "enhancedCaptureMode": "增強擷取模式",
-          "enhancedCaptureModeDescription": "開啟後將優先使用已安裝的 Npcap（嚴格唯讀嗅探模式，相容 Easy Anti-Cheat）擷取迴路與代理前 UDP 流量以適配程序模式遊戲加速器；若未安裝 Npcap，則自動退回至無驅動 SIO_RCVALL 與基於工作階段挑戰匹配的出站備援。",
           "captureBackendNpcap": "擷取後端：Npcap（唯讀嗅探模式，EAC 安全）",
           "captureBackendFallback": "未偵測到可用的 Npcap（wpcap.dll），已自動退回至無驅動 SIO_RCVALL 擷取。若在程序模式遊戲加速器下需要完整的迴路/代理前流量擷取，請安裝 Npcap 並勾選 Loopback 迴路配接器支援（必要時以系統管理員身分執行）。VRCS 僅使用嚴格唯讀嗅探模式（相容 EAC）。",
           "captureBackendFallbackReason": "退回原因：{{reason}}",
