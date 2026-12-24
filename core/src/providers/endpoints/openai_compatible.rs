@@ -1,8 +1,10 @@
+use serde_json::{Value, json};
+
 use crate::providers::ApiAuthMode;
 
 use super::super::spec::{
-    EndpointSpec, MULTIMODAL_CAPABILITIES, RecognitionServiceSpec, SHARED_PURPOSES, connection,
-    multimodal_service, recognition_service_definition,
+    EndpointSpec, LlmHooks, MULTIMODAL_CAPABILITIES, RecognitionServiceSpec, SHARED_PURPOSES,
+    ThinkingControl, connection, multimodal_service, recognition_service_definition,
 };
 use super::super::{
     BaseUrlPolicy, OPENAI_COMPATIBLE_PROVIDER, OpenAiProtocolBehavior, ProviderCategory,
@@ -18,7 +20,7 @@ const CUSTOM_SERVICES: &[ProviderServiceDefinition] = &[
         "custom_openai_chat_completions",
         "OpenAI-compatible Chat Completions",
         ServiceAdapter::OpenAiChatCompletions {
-            behavior: OpenAiProtocolBehavior::Standard,
+            behavior: OpenAiProtocolBehavior::OpenAiCompatible,
         },
         SupportLevel::ProtocolCompatible,
     ),
@@ -41,10 +43,17 @@ const CUSTOM_SERVICES: &[ProviderServiceDefinition] = &[
     },
 ];
 
+const LLM_HOOKS: LlmHooks = LlmHooks {
+    thinking_control: Some(thinking_control),
+    apply_chat_reasoning: Some(apply_chat_reasoning),
+    ..LlmHooks::DEFAULT
+};
+
 pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
     default_enabled_capabilities: Some(MULTIMODAL_CAPABILITIES),
     allow_unverified_diagnostic_models: true,
     filter_service_model: Some(filter_service_model),
+    llm: &LLM_HOOKS,
     ..EndpointSpec::base(
         OPENAI_COMPATIBLE_PROVIDER,
         "Custom OpenAI Compatible",
@@ -60,6 +69,16 @@ pub(crate) const ENDPOINT: EndpointSpec = EndpointSpec {
         SHARED_PURPOSES,
     )
 };
+
+fn thinking_control(_model: &str) -> ThinkingControl {
+    ThinkingControl::DisableSupported
+}
+
+fn apply_chat_reasoning(body: &mut Value, _model: &str, enabled: bool, _stream: bool) {
+    if !enabled {
+        body["reasoning_effort"] = json!("none");
+    }
+}
 
 fn filter_service_model(service: &ProviderServiceDefinition, model: &str) -> bool {
     if service.id == SERVICE_OPENAI_COMPATIBLE_TRANSCRIPTION {

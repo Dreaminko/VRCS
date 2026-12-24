@@ -126,7 +126,7 @@ impl TranslationService {
         mut self,
         local_llama: Arc<crate::llm::local_runtime::LocalLlamaRuntime>,
     ) -> Self {
-        self.llm = LlmClient::with_local_llama(self.http.clone(), local_llama);
+        self.llm = LlmClient::with_local_llama(crate::http_client(), local_llama);
         self
     }
 
@@ -160,7 +160,7 @@ impl TranslationService {
             .build()
             .map_err(|error| format!("Failed to create translation HTTP client: {error}"))?;
         Ok(Self {
-            llm: LlmClient::new(http.clone()),
+            llm: LlmClient::new(crate::http_client()),
             http,
             glossary,
             local,

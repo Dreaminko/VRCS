@@ -213,15 +213,23 @@ pub(super) async fn test_streaming(
     )?;
     let endpoint = chat_completions_url(profile)?;
     check_request_size(&profile.provider, &endpoint, &body)?;
-    let response = apply_profile_request(http.post(endpoint).json(&body), profile, api_key)?
-        .send()
-        .await
-        .map_err(network_error)?;
+    let timeout = Duration::from_millis(profile.timeout_ms);
+    let builder = apply_profile_request_with_timeout(
+        http.post(endpoint).json(&body),
+        profile,
+        api_key,
+        None,
+    )?;
+    let response = send_with_timeout(builder, timeout, provider_name).await?;
     let status = response.status();
     if !status.is_success() {
-        return Err(
-            response_status_error_for_provider(response, status, Some(&profile.provider)).await,
-        );
+        let error = tokio::time::timeout(
+            timeout,
+            response_status_error_for_provider(response, status, Some(&profile.provider)),
+        )
+        .await
+        .map_err(|_| timeout_error(provider_name, "reading error response", timeout))?;
+        return Err(error);
     }
     if !is_event_stream(&response) {
         return Err(LlmError {
@@ -237,6 +245,7 @@ pub(super) async fn test_streaming(
         provider_name,
         behavior,
         request.model,
+        timeout,
     )
     .await
 }
@@ -316,20 +325,49 @@ async fn generate_chat_completion_with_sampling(
         ]);
     }
     check_request_size(&profile.provider, &endpoint, &body)?;
+    let timeout = Duration::from_millis(profile.timeout_ms);
+    let streaming = on_progress.is_some();
     let builder = http.post(endpoint).json(&body);
-    let builder = apply_profile_request(builder, profile, api_key)?;
-    let response = builder.send().await.map_err(network_error)?;
+    let response = if streaming {
+        let builder = apply_profile_request_with_timeout(builder, profile, api_key, None)?;
+        send_with_timeout(builder, timeout, provider_name).await?
+    } else {
+        let builder = apply_profile_request(builder, profile, api_key)?;
+        builder.send().await.map_err(network_error)?
+    };
     let status = response.status();
     if !status.is_success() {
-        return Err(
-            response_status_error_for_provider(response, status, Some(&profile.provider)).await,
-        );
+        let error = if streaming {
+            tokio::time::timeout(
+                timeout,
+                response_status_error_for_provider(response, status, Some(&profile.provider)),
+            )
+            .await
+            .map_err(|_| timeout_error(provider_name, "reading error response", timeout))?
+        } else {
+            response_status_error_for_provider(response, status, Some(&profile.provider)).await
+        };
+        return Err(error);
     }
     if let Some(progress) = on_progress.filter(|_| is_event_stream(&response)) {
-        return stream_chat_completion(response, progress, provider_name, behavior, request.model)
-            .await;
+        return stream_chat_completion(
+            response,
+            progress,
+            provider_name,
+            behavior,
+            request.model,
+            timeout,
+        )
+        .await;
     }
-    let value: Value = response.json().await.map_err(invalid_response)?;
+    let value: Value = if streaming {
+        tokio::time::timeout(timeout, response.json())
+            .await
+            .map_err(|_| timeout_error(provider_name, "reading response body", timeout))?
+            .map_err(invalid_response)?
+    } else {
+        response.json().await.map_err(invalid_response)?
+    };
     trace_usage(&value, provider_name, request.model);
     check_completion_status(&value, provider_name)?;
     let text = extract_text(&value).ok_or_else(|| LlmError {
@@ -388,11 +426,27 @@ fn chat_completion_body(
 }
 
 pub(super) fn apply_profile_request(
-    mut builder: reqwest::RequestBuilder,
+    builder: reqwest::RequestBuilder,
     profile: &ApiProfile,
     api_key: &str,
 ) -> Result<reqwest::RequestBuilder, LlmError> {
-    builder = builder.timeout(Duration::from_millis(profile.timeout_ms));
+    apply_profile_request_with_timeout(
+        builder,
+        profile,
+        api_key,
+        Some(Duration::from_millis(profile.timeout_ms)),
+    )
+}
+
+fn apply_profile_request_with_timeout(
+    mut builder: reqwest::RequestBuilder,
+    profile: &ApiProfile,
+    api_key: &str,
+    timeout: Option<Duration>,
+) -> Result<reqwest::RequestBuilder, LlmError> {
+    if let Some(timeout) = timeout {
+        builder = builder.timeout(timeout);
+    }
     if let Some(user_agent) = providers::llm_hooks(&profile.provider).user_agent {
         builder = builder.header(reqwest::header::USER_AGENT, user_agent);
     }
@@ -420,12 +474,36 @@ pub(super) fn apply_profile_request(
     Ok(builder)
 }
 
+async fn send_with_timeout(
+    builder: reqwest::RequestBuilder,
+    timeout: Duration,
+    provider_name: &str,
+) -> Result<reqwest::Response, LlmError> {
+    tokio::time::timeout(timeout, builder.send())
+        .await
+        .map_err(|_| timeout_error(provider_name, "waiting for response headers", timeout))?
+        .map_err(network_error)
+}
+
+fn timeout_error(provider_name: &str, stage: &str, timeout: Duration) -> LlmError {
+    LlmError {
+        code: "llm.timeout",
+        detail: format!(
+            "{provider_name} request timed out after {}ms while {stage}",
+            timeout.as_millis()
+        ),
+        retryable: true,
+        retry_after: None,
+    }
+}
+
 async fn stream_chat_completion(
     response: reqwest::Response,
     on_progress: &LlmProgress,
     provider_name: &str,
     behavior: OpenAiProtocolBehavior,
     model: &str,
+    idle_timeout: Duration,
 ) -> Result<String, LlmError> {
     let mut chunks = response.bytes_stream();
     let mut buffer = Vec::<u8>::new();
@@ -434,7 +512,10 @@ async fn stream_chat_completion(
     let mut finished = false;
     let mut filter = reasoning::should_filter_inline_reasoning(behavior, model)
         .then(InlineReasoningFilter::default);
-    while let Some(chunk) = chunks.next().await {
+    while let Some(chunk) = tokio::time::timeout(idle_timeout, chunks.next())
+        .await
+        .map_err(|_| timeout_error(provider_name, "waiting for next stream chunk", idle_timeout))?
+    {
         buffer.extend_from_slice(&chunk.map_err(network_error)?);
         let mut cursor = 0usize;
         while let Some(rel) = buffer[cursor..].iter().position(|byte| *byte == b'\n') {
@@ -1650,6 +1731,7 @@ mod tests {
             "Test",
             OpenAiProtocolBehavior::Standard,
             "test-model",
+            Duration::from_secs(5),
         )
         .await
         .unwrap_err();
@@ -2051,5 +2133,359 @@ mod tests {
         assert_eq!(body["top_p"], 0.6);
         assert_eq!(body["top_k"], 20);
         assert_eq!(body["repeat_penalty"], 1.05);
+    }
+
+    #[tokio::test]
+    async fn openai_compatible_profile_applies_thinking_disabled_via_reasoning_effort() {
+        use axum::{Json, Router, routing::post};
+
+        let profile = ApiProfile {
+            provider: OPENAI_COMPATIBLE_PROVIDER.into(),
+            enabled_capabilities: vec![providers::CAPABILITY_TEXT_GENERATION.into()],
+            auth_mode: ApiAuthMode::None,
+            is_local: true,
+            ..ApiProfile::default()
+        };
+        let resolved =
+            providers::resolve_profile_capability(&profile, providers::CAPABILITY_TEXT_GENERATION)
+                .unwrap();
+        let providers::ServiceAdapter::OpenAiChatCompletions { behavior } =
+            resolved.service.adapter
+        else {
+            panic!("openai_compatible must use OpenAiChatCompletions");
+        };
+        assert_eq!(behavior, OpenAiProtocolBehavior::OpenAiCompatible);
+
+        let captured = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let captured_post = Arc::clone(&captured);
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(move |Json(body): Json<Value>| {
+                let captured_post = Arc::clone(&captured_post);
+                async move {
+                    captured_post.lock().unwrap().push(body);
+                    Json(json!({
+                        "choices": [{
+                            "finish_reason": "stop",
+                            "message": {"content": "OK"}
+                        }]
+                    }))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let profile = ApiProfile {
+            base_url: Some(format!("http://{address}/v1")),
+            ..profile
+        };
+        let http = crate::http_client_builder().no_proxy().build().unwrap();
+        for thinking_enabled in [false, true] {
+            let output = generate(
+                &http,
+                &profile,
+                "",
+                LlmRequest {
+                    model: "workbuddy/fast-model",
+                    instructions: "Translate",
+                    input: "hello",
+                    max_output_tokens: Some(128),
+                    thinking_enabled,
+                    reasoning_control: None,
+                },
+                "Custom OpenAI Compatible",
+                behavior,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+            assert_eq!(output, "OK");
+        }
+        server.abort();
+
+        let requests = captured.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0]["reasoning_effort"], "none");
+        assert!(requests[0].get("thinking").is_none());
+        assert!(requests[0].get("enable_thinking").is_none());
+        assert!(requests[0].get("chat_template_kwargs").is_none());
+        assert!(requests[1].get("reasoning_effort").is_none());
+        assert!(requests[1].get("thinking").is_none());
+        assert!(requests[1].get("enable_thinking").is_none());
+    }
+
+    #[tokio::test]
+    async fn active_sse_stream_exceeding_total_profile_timeout_completes() {
+        use axum::{Router, body::Body, response::Response, routing::post};
+
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(|| async {
+                let (tx, rx) = tokio::sync::mpsc::channel::<Result<String, std::io::Error>>(8);
+                tokio::spawn(async move {
+                    let chunks = [
+                        "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n",
+                        "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\n",
+                        "data: {\"choices\":[{\"delta\":{\"content\":\" wo\"}}]}\n\n",
+                        "data: {\"choices\":[{\"delta\":{\"content\":\"rld\"}}]}\n\n",
+                        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+                    ];
+                    for chunk in chunks {
+                        tokio::time::sleep(Duration::from_millis(70)).await;
+                        if tx.send(Ok(chunk.to_owned())).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+                let stream = futures_util::stream::unfold(rx, |mut rx| async move {
+                    rx.recv().await.map(|item| (item, rx))
+                });
+                Response::builder()
+                    .header("content-type", "text/event-stream")
+                    .body(Body::from_stream(stream))
+                    .unwrap()
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let profile = ApiProfile {
+            provider: OPENAI_COMPATIBLE_PROVIDER.into(),
+            base_url: Some(format!("http://{address}/v1")),
+            auth_mode: ApiAuthMode::None,
+            is_local: true,
+            timeout_ms: 200,
+            ..ApiProfile::default()
+        };
+        let http = crate::http_client_builder().no_proxy().build().unwrap();
+        let request = LlmRequest {
+            model: "workbuddy/fast-model",
+            instructions: "Reply",
+            input: "hi",
+            max_output_tokens: Some(128),
+            thinking_enabled: false,
+            reasoning_control: None,
+        };
+
+        let snapshots = Arc::new(Mutex::new(Vec::new()));
+        let progress_target = Arc::clone(&snapshots);
+        let progress = move |text: &str| {
+            progress_target.lock().unwrap().push(text.to_owned());
+        };
+        let output = generate(
+            &http,
+            &profile,
+            "",
+            request.clone(),
+            "Custom OpenAI Compatible",
+            OpenAiProtocolBehavior::OpenAiCompatible,
+            None,
+            Some(&progress),
+        )
+        .await
+        .unwrap();
+        assert_eq!(output, "Hello world");
+        assert_eq!(
+            *snapshots.lock().unwrap(),
+            ["Hel", "Hello", "Hello wo", "Hello world"]
+        );
+
+        let streamed = test_streaming(
+            &http,
+            &profile,
+            "",
+            request,
+            "Custom OpenAI Compatible",
+            OpenAiProtocolBehavior::OpenAiCompatible,
+            None,
+            &|_| {},
+        )
+        .await
+        .unwrap();
+        assert_eq!(streamed, "Hello world");
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn streaming_request_times_out_on_stalled_headers_and_stalled_chunks() {
+        use axum::{Router, body::Body, response::Response, routing::post};
+
+        let app = Router::new()
+            .route(
+                "/stall-headers/chat/completions",
+                post(|| async {
+                    tokio::time::sleep(Duration::from_millis(400)).await;
+                    Response::builder()
+                        .header("content-type", "text/event-stream")
+                        .body(Body::from(
+                            "data: {\"choices\":[{\"delta\":{\"content\":\"late\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+                        ))
+                        .unwrap()
+                }),
+            )
+            .route(
+                "/stall-chunk/chat/completions",
+                post(|| async {
+                    let (tx, rx) =
+                        tokio::sync::mpsc::channel::<Result<String, std::io::Error>>(4);
+                    tokio::spawn(async move {
+                        let _ = tx
+                            .send(Ok(
+                                "data: {\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\n"
+                                    .to_owned(),
+                            ))
+                            .await;
+                        tokio::time::sleep(Duration::from_millis(400)).await;
+                        let _ = tx
+                            .send(Ok(
+                                "data: {\"choices\":[{\"delta\":{\"content\":\"second\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                                    .to_owned(),
+                            ))
+                            .await;
+                    });
+                    let stream = futures_util::stream::unfold(rx, |mut rx| async move {
+                        rx.recv().await.map(|item| (item, rx))
+                    });
+                    Response::builder()
+                        .header("content-type", "text/event-stream")
+                        .body(Body::from_stream(stream))
+                        .unwrap()
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let http = crate::http_client_builder().no_proxy().build().unwrap();
+        let request = LlmRequest {
+            model: "workbuddy/fast-model",
+            instructions: "Reply",
+            input: "hi",
+            max_output_tokens: Some(128),
+            thinking_enabled: false,
+            reasoning_control: None,
+        };
+
+        for path in ["stall-headers", "stall-chunk"] {
+            let profile = ApiProfile {
+                provider: OPENAI_COMPATIBLE_PROVIDER.into(),
+                base_url: Some(format!("http://{address}/{path}")),
+                auth_mode: ApiAuthMode::None,
+                is_local: true,
+                timeout_ms: 120,
+                ..ApiProfile::default()
+            };
+            let progress = |_: &str| {};
+            let err = generate(
+                &http,
+                &profile,
+                "",
+                request.clone(),
+                "Custom OpenAI Compatible",
+                OpenAiProtocolBehavior::OpenAiCompatible,
+                None,
+                Some(&progress),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(err.code, "llm.timeout", "{path}");
+            assert!(err.retryable, "{path}");
+
+            let err = test_streaming(
+                &http,
+                &profile,
+                "",
+                request.clone(),
+                "Custom OpenAI Compatible",
+                OpenAiProtocolBehavior::OpenAiCompatible,
+                None,
+                &progress,
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(err.code, "llm.timeout", "{path}");
+            assert!(err.retryable, "{path}");
+        }
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn non_streaming_request_enforces_total_profile_timeout() {
+        use axum::{Router, body::Body, response::Response, routing::post};
+
+        let app = Router::new().route(
+            "/v1/chat/completions",
+            post(|| async {
+                let (tx, rx) = tokio::sync::mpsc::channel::<Result<String, std::io::Error>>(8);
+                tokio::spawn(async move {
+                    let parts = [
+                        "{\"choices\":[{\"finish_reason\":\"stop\",",
+                        "\"message\":{\"content\":\"",
+                        "slow",
+                        " response",
+                        "\"}}]}",
+                    ];
+                    for part in parts {
+                        tokio::time::sleep(Duration::from_millis(70)).await;
+                        if tx.send(Ok(part.to_owned())).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+                let stream = futures_util::stream::unfold(rx, |mut rx| async move {
+                    rx.recv().await.map(|item| (item, rx))
+                });
+                Response::builder()
+                    .header("content-type", "application/json")
+                    .body(Body::from_stream(stream))
+                    .unwrap()
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let profile = ApiProfile {
+            provider: OPENAI_COMPATIBLE_PROVIDER.into(),
+            base_url: Some(format!("http://{address}/v1")),
+            auth_mode: ApiAuthMode::None,
+            is_local: true,
+            timeout_ms: 200,
+            ..ApiProfile::default()
+        };
+        let http = crate::http_client_builder().no_proxy().build().unwrap();
+        let err = generate(
+            &http,
+            &profile,
+            "",
+            LlmRequest {
+                model: "workbuddy/fast-model",
+                instructions: "Reply",
+                input: "hi",
+                max_output_tokens: Some(128),
+                thinking_enabled: false,
+                reasoning_control: None,
+            },
+            "Custom OpenAI Compatible",
+            OpenAiProtocolBehavior::OpenAiCompatible,
+            None,
+            None,
+        )
+        .await
+        .unwrap_err();
+        server.abort();
+        assert_eq!(err.code, "llm.timeout");
+        assert!(err.retryable);
     }
 }

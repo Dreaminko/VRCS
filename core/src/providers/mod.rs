@@ -42,6 +42,7 @@ pub(crate) fn llm_hooks(provider: &str) -> &'static LlmHooks {
 pub(crate) fn llm_hooks_for_behavior(behavior: OpenAiProtocolBehavior) -> &'static LlmHooks {
     match behavior {
         OpenAiProtocolBehavior::Standard => &LlmHooks::DEFAULT,
+        OpenAiProtocolBehavior::OpenAiCompatible => llm_hooks(OPENAI_COMPATIBLE_PROVIDER),
         OpenAiProtocolBehavior::Alibaba => llm_hooks(ALIBABA_PROVIDER),
         OpenAiProtocolBehavior::DeepSeek => llm_hooks(DEEPSEEK_PROVIDER),
         OpenAiProtocolBehavior::Groq => llm_hooks(GROQ_PROVIDER),
@@ -244,6 +245,7 @@ pub struct ProviderConnectionDefinition {
 #[serde(rename_all = "snake_case")]
 pub enum OpenAiProtocolBehavior {
     Standard,
+    OpenAiCompatible,
     Alibaba,
     DeepSeek,
     Groq,
