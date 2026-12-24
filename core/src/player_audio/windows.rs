@@ -20,6 +20,7 @@ pub(super) struct Network {
     udp6_table_buf: Vec<u32>,
     reassembler: packet::Ipv4Reassembler,
     buffer: Vec<u8>,
+    opened_at: std::time::Instant,
     last_packet_at: std::time::Instant,
     ready_index: Option<usize>,
     poll_offset: usize,
@@ -118,6 +119,7 @@ impl Network {
                 udp6_table_buf,
                 reassembler: packet::Ipv4Reassembler::default(),
                 buffer: vec![0u8; 65_535],
+                opened_at: now,
                 last_packet_at: now,
                 ready_index: None,
                 poll_offset: 0,
@@ -129,19 +131,13 @@ impl Network {
                     std::time::Duration::from_secs(5),
                 ),
             };
-            let addresses = interfaces(enhanced_capture_mode)?;
+            let addresses = interfaces(false)?;
             for address in addresses {
                 if let Some((socket, event)) = open_interface_socket(address) {
                     network.sockets.push(socket);
                     network.events.push(event);
                     network.socket_ips.push(address);
                     network.bound_ips.insert(address);
-                } else if address.is_loopback() && !network.loopback_bind_failed_logged {
-                    network.loopback_bind_failed_logged = true;
-                    tracing::info!(
-                        %address,
-                        "Enhanced capture mode: loopback raw socket unavailable; continuing on other interfaces"
-                    );
                 }
             }
             if network.sockets.is_empty() {
@@ -157,14 +153,14 @@ impl Network {
             &mut self.udp6_table_buf,
             &mut self.ports,
         )?;
-        let needs_rescan = self
-            .tracker
-            .needs_interface_rescan(std::time::Instant::now());
+        let now = std::time::Instant::now();
+        let needs_rescan = self.tracker.needs_interface_rescan(now);
         if needs_rescan {
             self.active_ip = None;
         }
+        let include_loopback = self.enhanced_capture_mode && self.fallback.is_active(now);
         if (self.sockets.is_empty() || needs_rescan)
-            && let Ok(addresses) = interfaces(self.enhanced_capture_mode)
+            && let Ok(addresses) = interfaces(include_loopback)
         {
             let active: HashSet<Ipv4Addr> = addresses.iter().copied().collect();
             let mut changed = false;
@@ -216,6 +212,28 @@ impl Network {
     ) {
         self.fallback
             .sync_inbound_challenges(challenges, last_inbound_decrypted);
+        let now = std::time::Instant::now();
+        if self.enhanced_capture_mode
+            && now.saturating_duration_since(self.opened_at) >= std::time::Duration::from_secs(2)
+            && self.fallback.is_active(now)
+            && !self.bound_ips.contains(&Ipv4Addr::LOCALHOST)
+            && !self.loopback_bind_failed_logged
+        {
+            if let Some((socket, event)) = unsafe { open_interface_socket(Ipv4Addr::LOCALHOST) } {
+                self.sockets.push(socket);
+                self.events.push(event);
+                self.socket_ips.push(Ipv4Addr::LOCALHOST);
+                self.bound_ips.insert(Ipv4Addr::LOCALHOST);
+                self.scan_all = true;
+                self.ready_index = None;
+            } else {
+                self.loopback_bind_failed_logged = true;
+                tracing::info!(
+                    address = %Ipv4Addr::LOCALHOST,
+                    "Enhanced capture mode: loopback raw socket unavailable; continuing on other interfaces"
+                );
+            }
+        }
     }
 
     pub(super) fn wait(&mut self, timeout: std::time::Duration) {
@@ -348,7 +366,9 @@ impl Network {
                 if !incoming && !is_fallback {
                     self.fallback.record_direct_outbound(now);
                 }
-                self.tracker.record(self.socket_ips[index], incoming, now);
+                if !is_fallback {
+                    self.tracker.record(self.socket_ips[index], incoming, now);
+                }
                 callback(connection, incoming, packet, now);
                 matched += 1;
                 if matched >= 64 {
@@ -750,7 +770,21 @@ mod tests {
             .is_none()
         );
 
-        // Direct outbound packets disable fallback immediately.
+        // Direct outbound packets match as non-fallback and disable fallback immediately.
+        let direct_out = ipv4_udp_packet([192, 168, 0, 2], [34, 120, 1, 2], 53000, 27002, &payload);
+        let (conn, incoming, is_fallback, _) = match_datagram(
+            packet::ipv4_udp(&direct_out).unwrap(),
+            &ports,
+            &enabled,
+            now,
+        )
+        .unwrap();
+        assert!(!incoming);
+        assert!(!is_fallback);
+        assert_eq!(conn.local.port(), 53000);
+        assert_eq!(conn.remote.port(), 27002);
+        assert_eq!(conn.challenge, challenge);
+
         enabled.record_direct_outbound(now);
         assert!(
             match_datagram(packet::ipv4_udp(&proxy_out).unwrap(), &ports, &enabled, now).is_none()

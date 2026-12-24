@@ -250,7 +250,11 @@ impl Engine {
         let flow_key = if incoming {
             exact_flow_key
         } else {
-            let exact_exists = self.protocol.flows.contains_key(&exact_flow_key);
+            let exact_has_inbound = self
+                .protocol
+                .flows
+                .get(&exact_flow_key)
+                .is_some_and(|flow| flow.last_inbound_at.is_some());
             let active_inbound_keys = self.protocol.flows.iter().filter_map(|(key, flow)| {
                 let inbound_fresh = flow
                     .last_inbound_at
@@ -259,12 +263,23 @@ impl Engine {
             });
             match resolve_outbound_flow(
                 exact_flow_key,
-                exact_exists,
+                exact_has_inbound,
                 self.protocol.enhanced_capture_mode,
                 active_inbound_keys,
             ) {
-                OutboundFlowResolution::Exact(key)
-                | OutboundFlowResolution::ChallengeFallback(key) => key,
+                OutboundFlowResolution::Exact(key) => key,
+                OutboundFlowResolution::ChallengeFallback(key) => {
+                    if key != exact_flow_key
+                        && self
+                            .protocol
+                            .flows
+                            .get(&exact_flow_key)
+                            .is_some_and(|flow| flow.last_inbound_at.is_none())
+                    {
+                        self.protocol.flows.remove(&exact_flow_key);
+                    }
+                    key
+                }
                 OutboundFlowResolution::Ambiguous => return,
             }
         };

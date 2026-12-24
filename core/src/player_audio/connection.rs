@@ -43,17 +43,19 @@ pub(super) enum OutboundFlowResolution {
 
 /// Correlates an authenticated outbound packet to a flow key.
 ///
-/// Exact `(local_port, challenge)` matching is always the primary path.
-/// When `enhanced_capture_mode` is enabled and no exact flow exists yet,
-/// binds to the unique active inbound flow sharing `exact.challenge`,
-/// rejecting ambiguous matches if two or more active inbound flows share it.
+/// Exact `(local_port, challenge)` matching is always the primary path when
+/// that flow has already observed inbound traffic (or when Enhanced Capture
+/// Mode is disabled). When `enhanced_capture_mode` is enabled and no inbound
+/// traffic has been seen on `exact` yet, binds to the unique active inbound
+/// flow sharing `exact.challenge`, rejecting ambiguous matches if two or more
+/// active inbound flows share it.
 pub(super) fn resolve_outbound_flow<'a>(
     exact: FlowKey,
-    exact_exists: bool,
+    exact_has_inbound: bool,
     enhanced_capture_mode: bool,
     active_inbound_keys: impl Iterator<Item = &'a FlowKey>,
 ) -> OutboundFlowResolution {
-    if exact_exists || !enhanced_capture_mode {
+    if exact_has_inbound || !enhanced_capture_mode {
         return OutboundFlowResolution::Exact(exact);
     }
     let mut matched: Option<FlowKey> = None;

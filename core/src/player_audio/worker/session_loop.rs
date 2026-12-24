@@ -280,6 +280,8 @@ pub(super) fn run(
                 &mut world,
                 &mut queue,
             )?;
+            let (challenges, last_inbound_decrypted) = engine.active_inbound_challenges();
+            network.sync_inbound_challenges(&challenges, last_inbound_decrypted);
             if std::mem::take(&mut engine.protocol.room_context_resync) {
                 world.stream_ready_reported = false;
             }

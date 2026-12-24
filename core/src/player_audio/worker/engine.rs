@@ -506,6 +506,29 @@ impl Engine {
         self.protocol.next_flow = room.next_flow;
         self.policy.next_speaker = room.next_speaker;
         self.protocol.flows = room.flows;
+        self.protocol.recent_inbound_challenges.clear();
+        self.protocol.last_inbound_decrypted = None;
+        for (key, flow) in &self.protocol.flows {
+            if let Some(at) = flow.last_inbound_at {
+                if !self
+                    .protocol
+                    .recent_inbound_challenges
+                    .contains(&key.challenge)
+                {
+                    if self.protocol.recent_inbound_challenges.len() >= 8 {
+                        self.protocol.recent_inbound_challenges.pop_front();
+                    }
+                    self.protocol
+                        .recent_inbound_challenges
+                        .push_back(key.challenge);
+                }
+                self.protocol.last_inbound_decrypted = Some(
+                    self.protocol
+                        .last_inbound_decrypted
+                        .map_or(at, |prev| prev.max(at)),
+                );
+            }
+        }
         self.policy.identities = room.identities;
         self.protocol.active_world = room.active_world;
         self.policy.roster_dirty = true;
