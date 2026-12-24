@@ -320,12 +320,6 @@ impl VoiceDetector {
     }
 }
 
-#[allow(dead_code)]
-pub async fn ensure_model(model_path: &Path) -> Result<(), String> {
-    let sources = crate::downloads::DownloadSources::default();
-    ensure_model_with_sources(model_path, &sources).await
-}
-
 pub async fn ensure_model_with_sources(
     model_path: &Path,
     sources: &crate::downloads::DownloadSources,

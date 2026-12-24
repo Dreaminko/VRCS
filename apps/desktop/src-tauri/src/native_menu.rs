@@ -227,8 +227,6 @@ pub(crate) struct NativeMenuState {
     compact_active: bool,
     compact_locked: bool,
     interface_scale: u16,
-    #[allow(dead_code)]
-    updater_available: bool,
 }
 
 impl Default for NativeMenuState {
@@ -248,7 +246,6 @@ impl Default for NativeMenuState {
             compact_active: false,
             compact_locked: false,
             interface_scale: 100,
-            updater_available: false,
         }
     }
 }
