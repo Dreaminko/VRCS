@@ -602,8 +602,7 @@ fn match_datagram<'a>(
         } else if destination.port() == packet::PHOTON_PORT && ports.contains(&source.port()) {
             (source, destination, false, false)
         } else if fallback.matches_challenge(&challenge, now)
-            && ((destination.port() == packet::PHOTON_PORT && !ports.contains(&source.port()))
-                || (ports.contains(&source.port()) && destination.ip().is_loopback()))
+            && (destination.port() == packet::PHOTON_PORT || ports.contains(&source.port()))
         {
             (source, destination, false, true)
         } else {
@@ -701,10 +700,11 @@ mod tests {
             &wrong_payload,
         );
         let loopback_out = ipv4_udp_packet([127, 0, 0, 1], [127, 0, 0, 1], 53000, 10808, &payload);
-        let non_loopback_other_port =
-            ipv4_udp_packet([192, 168, 0, 2], [34, 120, 1, 2], 53000, 10808, &payload);
+        let relay_out = ipv4_udp_packet([192, 168, 0, 2], [34, 120, 1, 2], 53000, 10808, &payload);
+        let unrelated_other_port =
+            ipv4_udp_packet([192, 168, 0, 2], [34, 120, 1, 2], 61234, 10808, &payload);
 
-        // Disabled by default: rejects non-VRChat outbound ports and loopback proxy ports.
+        // Disabled by default: rejects non-VRChat outbound ports, loopback proxy ports, and relay ports.
         let mut disabled = OutboundFallback::new(false, Duration::from_secs(5));
         disabled.sync_inbound_challenges(&[challenge], Some(now));
         assert!(
@@ -725,8 +725,17 @@ mod tests {
             )
             .is_none()
         );
+        assert!(
+            match_datagram(
+                packet::ipv4_udp(&relay_out).unwrap(),
+                &ports,
+                &disabled,
+                now
+            )
+            .is_none()
+        );
 
-        // Enabled with active matching inbound challenge: accepts both proxy->27002 and PID->loopback.
+        // Enabled with active matching inbound challenge: accepts proxy->27002, PID->loopback, and PID->relay.
         let mut enabled = OutboundFallback::new(true, Duration::from_secs(5));
         enabled.sync_inbound_challenges(&[challenge], Some(now));
 
@@ -750,7 +759,15 @@ mod tests {
         assert_eq!(conn.remote.port(), 10808);
         assert_eq!(conn.challenge, challenge);
 
-        // Rejects non-matching challenge and non-loopback non-27002 destinations.
+        let (conn, incoming, is_fallback, _) =
+            match_datagram(packet::ipv4_udp(&relay_out).unwrap(), &ports, &enabled, now).unwrap();
+        assert!(!incoming);
+        assert!(is_fallback);
+        assert_eq!(conn.local.port(), 53000);
+        assert_eq!(conn.remote.port(), 10808);
+        assert_eq!(conn.challenge, challenge);
+
+        // Rejects non-matching challenge and non-VRChat-port non-27002 traffic.
         assert!(
             match_datagram(
                 packet::ipv4_udp(&proxy_out_wrong).unwrap(),
@@ -762,7 +779,7 @@ mod tests {
         );
         assert!(
             match_datagram(
-                packet::ipv4_udp(&non_loopback_other_port).unwrap(),
+                packet::ipv4_udp(&unrelated_other_port).unwrap(),
                 &ports,
                 &enabled,
                 now

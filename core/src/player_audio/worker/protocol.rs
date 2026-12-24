@@ -250,11 +250,16 @@ impl Engine {
         let flow_key = if incoming {
             exact_flow_key
         } else {
-            let exact_has_inbound = self
-                .protocol
-                .flows
-                .get(&exact_flow_key)
-                .is_some_and(|flow| flow.last_inbound_at.is_some());
+            let exact_has_inbound = !self.protocol.departed_connections.contains(&exact_flow_key)
+                && self
+                    .protocol
+                    .flows
+                    .get(&exact_flow_key)
+                    .is_some_and(|flow| {
+                        flow.last_inbound_at.is_some_and(|at| {
+                            now.saturating_duration_since(at) < Duration::from_secs(30)
+                        })
+                    });
             let active_inbound_keys = self.protocol.flows.iter().filter_map(|(key, flow)| {
                 let inbound_fresh = flow
                     .last_inbound_at

@@ -2192,3 +2192,61 @@ fn standby_mode_tracks_player_distances_even_when_proximity_filter_is_disabled()
     engine.tick(t1 + Duration::from_secs(1));
     assert!(!status.lock().unwrap().proximity.local_position);
 }
+
+#[test]
+fn enhanced_capture_mode_rebinds_outbound_when_exact_flow_inbound_is_stale() {
+    let (tx, _rx) = tokio::sync::mpsc::channel(32);
+    let status = SharedStatus::default();
+    let mut engine = Engine::new(None, 0, tx, Arc::clone(&status)).with_enhanced_capture_mode(true);
+    let t0 = Instant::now();
+
+    let old_conn = Connection {
+        local: "192.168.1.5:53000".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [7, 7, 7, 7],
+    };
+    let new_inbound_conn = Connection {
+        local: "192.168.1.5:53001".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [7, 7, 7, 7],
+    };
+
+    // Initial inbound on port 53000.
+    let old_in_bytes = photon_datagram(&event_12_at(Some(2), 1, [1.0, 0.0, 0.0]));
+    let old_in_pkt = super::super::crypto::seal(&[5; 32], 1, &old_in_bytes);
+    engine.receive(old_conn.clone(), true, &old_in_pkt, &old_in_bytes, t0);
+
+    // 31 seconds later, inbound has moved to port 53001 while port 53000 is stale.
+    let t1 = t0 + Duration::from_secs(31);
+    let name_bytes = photon_datagram(&super::super::names::tests::user_fixture(
+        3,
+        Some("Bob"),
+        Some("usr_00000000-0000-4000-8000-000000000002"),
+    ));
+    let name_pkt = super::super::crypto::seal(&[5; 32], 2, &name_bytes);
+    engine.receive(new_inbound_conn.clone(), true, &name_pkt, &name_bytes, t1);
+
+    let new_in_bytes = photon_datagram(&event_12_at(Some(3), 10, [0.0, 0.0, 8.0]));
+    let new_in_pkt = super::super::crypto::seal(&[5; 32], 3, &new_in_bytes);
+    engine.receive(new_inbound_conn, true, &new_in_pkt, &new_in_bytes, t1);
+
+    // Outbound still appears on the old port 53000 with the same challenge.
+    let out_bytes = photon_datagram(&event_12_at(None, 10, [0.0, 0.0, 0.0]));
+    let out_pkt = super::super::crypto::seal(&[5; 32], 4, &out_bytes);
+    engine.receive(old_conn, false, &out_pkt, &out_bytes, t1);
+
+    engine.tick(t1 + Duration::from_secs(1));
+    let guard = status.lock().unwrap();
+    let bob = guard
+        .players
+        .iter()
+        .find(|p| p.speaker.display_name.as_deref() == Some("Bob"))
+        .expect("Bob in roster");
+    let distance = bob
+        .distance_m
+        .expect("outbound on stale exact flow must rebind to fresh active inbound flow");
+    assert!(
+        (distance - 8.0).abs() < 0.05,
+        "expected ~8.0m, got {distance}"
+    );
+}
