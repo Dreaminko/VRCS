@@ -18,9 +18,6 @@ pub struct VisionConfig {
     pub display_mode: VisionDisplayMode,
     pub desktop_enabled: bool,
     pub desktop_shortcut: String,
-    /// Deprecated question-specific ASR retained only to read older config files.
-    #[serde(default, rename = "asr", skip_serializing)]
-    pub legacy_asr: Option<serde_json::Value>,
     #[serde(default)]
     pub use_default_model: bool,
     pub profile_id: Option<String>,
@@ -48,7 +45,6 @@ impl Default for VisionConfig {
             display_mode: VisionDisplayMode::World,
             desktop_enabled: false,
             desktop_shortcut: "Ctrl+Alt+V".into(),
-            legacy_asr: None,
             use_default_model: true,
             profile_id: None,
             model: String::new(),

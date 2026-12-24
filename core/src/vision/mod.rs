@@ -560,7 +560,6 @@ fn request_configuration(config: &VisionConfig) -> VisionConfig {
         vr_enabled: defaults.vr_enabled,
         desktop_enabled: defaults.desktop_enabled,
         desktop_shortcut: defaults.desktop_shortcut,
-        legacy_asr: None,
         max_capture_seconds: defaults.max_capture_seconds,
         asr_finalize_timeout_ms: defaults.asr_finalize_timeout_ms,
         display_seconds: defaults.display_seconds,
