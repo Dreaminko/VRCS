@@ -4,11 +4,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::ReasoningSetting;
 use crate::models::CardLabels;
+#[cfg(test)]
+pub(crate) use crate::models::learning::{
+    AnalysisConfidence, LearningExample, LearningGrammarPoint, LearningSegment,
+};
 pub use crate::models::learning::{
-    AnalysisConfidence, AnalysisFocus, AnalysisTaskType, CreateLearningItem, LearningAnalysis,
-    LearningCustomBlockOutput, LearningExample, LearningGrammarPoint, LearningItem,
-    LearningItemSummary, LearningKind, LearningLevel, LearningSegment, LearningStatus,
-    PatchLearningItem,
+    AnalysisFocus, AnalysisTaskType, CreateLearningItem, LearningAnalysis,
+    LearningCustomBlockOutput, LearningItem, LearningItemSummary, LearningKind, LearningLevel,
+    LearningStatus, PatchLearningItem,
 };
 #[cfg(test)]
 pub(super) use crate::models::learning::{LearningCardDraft, MAX_UNCERTAINTIES};

@@ -15,9 +15,10 @@ use super::prompts::{
 };
 use super::service::{LearningError, learning_error};
 
+#[cfg(test)]
+use crate::models::learning::FillBlankGrammarPart;
 pub use crate::models::learning::{
-    FillBlankCardData, FillBlankGrammarEntry, FillBlankGrammarPart, FillBlankSpan,
-    FillBlankVocabEntry, apply_blank_spans,
+    FillBlankCardData, FillBlankGrammarEntry, FillBlankSpan, FillBlankVocabEntry, apply_blank_spans,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

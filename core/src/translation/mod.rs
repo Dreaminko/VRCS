@@ -26,8 +26,6 @@ mod plamo_runtime;
 mod prompt;
 mod remote;
 
-#[allow(unused_imports)]
-pub(crate) use crate::language_tags::canonical_translation_language;
 pub use crate::language_tags::same_translation_language;
 pub use dispatcher::TranslationDispatcher;
 pub(crate) use local_models::LocalTranslationModels;
