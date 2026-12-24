@@ -72,7 +72,7 @@ export function PlayerHistoryControls({ subtitles, status, roster, useLiveHealth
   const [group, setGroup] = useState<"current" | "history">("current");
   const liveSubtitles = useSubtitleItems((useLiveSubtitles || subtitles === undefined) && panelMounted);
   const effectiveSubtitles = subtitles !== undefined ? subtitles : liveSubtitles;
-  const livePlayerAudio = useHealthSelector((health) => (useLiveHealth && panelMounted ? health?.player_audio ?? null : null));
+  const livePlayerAudio = useHealthSelector((health) => (useLiveHealth && panelMounted ? (health?.player_audio ?? health?.network_capture ?? null) : null));
   const liveRoster = useHealthSelector((health) => (useLiveHealth && panelMounted ? health?.network_players : undefined));
   const effectiveStatus = status !== undefined ? status : livePlayerAudio;
   const effectiveRoster = roster !== undefined ? roster : liveRoster;

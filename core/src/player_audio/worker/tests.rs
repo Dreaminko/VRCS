@@ -2086,3 +2086,109 @@ fn enhanced_capture_mode_normal_direct_connection_and_room_restore_preserves_dis
         "expected ~4.0m, got {distance}"
     );
 }
+
+#[test]
+fn standby_mode_tracks_player_distances_even_when_proximity_filter_is_disabled() {
+    let mut outputs_raw = super::super::session::Outputs::default();
+    outputs_raw.standby_active = true;
+    let outputs = Arc::new(std::sync::Mutex::new(outputs_raw));
+    let status = Arc::default();
+    let mut engine = Engine::new(
+        None,
+        0,
+        EventSender(Arc::clone(&outputs)),
+        Arc::clone(&status),
+    )
+    .with_enhanced_capture_mode(true);
+    // Default proximity_config.enabled is false (radius filtering off).
+    assert!(!engine.spatial.proximity_config.enabled);
+
+    let inbound_conn = Connection {
+        local: "192.168.1.5:53000".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [9, 8, 7, 6],
+    };
+    let rewritten_outbound_conn = Connection {
+        local: "192.168.1.5:61234".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [9, 8, 7, 6],
+    };
+
+    let t0 = Instant::now();
+    let name_bytes = photon_datagram(&super::super::names::tests::user_fixture(
+        7,
+        Some("Alice"),
+        Some("usr_00000000-0000-4000-8000-000000000007"),
+    ));
+    let name_packet = super::super::crypto::seal(&[3; 32], 1, &name_bytes);
+    let in_bytes = photon_datagram(&event_12_at(Some(7), 10, [6.0, 0.0, 0.0]));
+    let in_packet = super::super::crypto::seal(&[3; 32], 2, &in_bytes);
+    let out_bytes = photon_datagram(&event_12_at(None, 10, [0.0, 0.0, 0.0]));
+    let out_packet = super::super::crypto::seal(&[3; 32], 3, &out_bytes);
+
+    // Standby only: voice_enabled = false, chatbox_enabled = false, standby = true.
+    engine.batch.cached_outputs = (false, false, true);
+    engine.batch.batching = true;
+    engine.note_captured_packet(true);
+    engine.receive_packet(
+        inbound_conn.clone(),
+        true,
+        &name_packet,
+        &name_bytes,
+        t0,
+        false,
+        false,
+    );
+    engine.note_captured_packet(true);
+    engine.receive_packet(inbound_conn, true, &in_packet, &in_bytes, t0, false, false);
+    engine.note_captured_packet(false);
+    engine.receive_packet(
+        rewritten_outbound_conn,
+        false,
+        &out_packet,
+        &out_bytes,
+        t0,
+        false,
+        false,
+    );
+    engine.end_batch(t0);
+    // When spatial features (proximity filter / view priority) are off, tick refreshes every 1s.
+    engine.tick(t0 + Duration::from_secs(1));
+
+    {
+        let guard = status.lock().unwrap();
+        assert_eq!(guard.captured_outbound_packets, 1);
+        assert_eq!(guard.decrypted_outbound_packets, 1);
+        assert!(guard.proximity.local_position);
+        assert_eq!(guard.proximity.tracked_players, 1);
+        assert_eq!(guard.players.len(), 1);
+        let distance = guard.players[0].distance_m.expect(
+            "standby mode must display player distance_m even when proximity filter is off",
+        );
+        assert!(
+            (distance - 6.0).abs() < 0.05,
+            "expected ~6.0m, got {distance}"
+        );
+    }
+
+    // Leaving world clears proximity and disables standby spatial decoding while world_ready = false.
+    engine.set_world_ready(false, false);
+    let t1 = t0 + Duration::from_secs(2);
+    let out_bytes_2 = photon_datagram(&event_12_at(None, 11, [1.0, 0.0, 0.0]));
+    let out_packet_2 = super::super::crypto::seal(&[3; 32], 4, &out_bytes_2);
+    engine.receive_packet(
+        Connection {
+            local: "192.168.1.5:61234".parse().unwrap(),
+            remote: "34.120.1.2:27002".parse().unwrap(),
+            challenge: [9, 8, 7, 6],
+        },
+        false,
+        &out_packet_2,
+        &out_bytes_2,
+        t1,
+        false,
+        false,
+    );
+    engine.tick(t1 + Duration::from_secs(1));
+    assert!(!status.lock().unwrap().proximity.local_position);
+}

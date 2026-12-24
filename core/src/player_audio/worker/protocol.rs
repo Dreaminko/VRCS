@@ -317,7 +317,7 @@ impl Engine {
         let voice_spatial = allow_voice && voice_enabled;
         let text_spatial = self.media.text_enabled && allow_text && chatbox_enabled;
         let spatial_enabled =
-            voice_spatial || text_spatial || (standby && self.spatial.proximity_config.enabled);
+            voice_spatial || text_spatial || (standby && self.protocol.world_ready);
         let session = &self.protocol.session;
         let text_enabled = self.media.text_enabled;
         let opus_loaded = self.media.opus.is_some();
