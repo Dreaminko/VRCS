@@ -8,6 +8,44 @@
 
 # Changelog
 
+## [0.6.5] - 2026-12-24
+
+#### Features & Improvements
+
+- **Enhanced capture mode**: Added an opt-in Enhanced Capture Mode (Npcap) for player audio capture, with clearer network diagnostics.
+- **LLM thinking mode**: Added an explicit thinking mode setting for OpenAI-compatible profiles.
+- **Compact mode & OSC**: Moved the transcription button to the header, improved the error banner, and added local OSCQuery fallback discovery.
+
+#### Bug Fixes & Reliability
+
+- **Streaming & capture stability**: Fixed SSE timeouts for OpenAI-compatible profiles and improved player audio capture stability.
+
+---
+
+#### 新功能与体验优化
+
+- **增强捕获模式**：玩家音频新增可选的增强捕获模式（Npcap），并完善网络诊断提示。
+- **LLM 思考模式**：OpenAI 兼容配置新增显式的思考模式设置。
+- **紧凑模式与 OSC**：转录按钮移至顶部，优化错误横幅，并新增本地 OSCQuery 回退发现。
+
+#### 问题修复与稳定性
+
+- **流式与捕获稳定性**：修复 OpenAI 兼容配置的 SSE 超时问题，并提升玩家音频捕获稳定性。
+
+---
+
+#### 新機能と改善
+
+- **拡張キャプチャモード**: プレイヤー音声に任意の拡張キャプチャモード（Npcap）を追加し、ネットワーク診断表示を改善しました。
+- **LLM 思考モード**: OpenAI 互換プロファイルに思考モードの明示設定を追加しました。
+- **コンパクトモードと OSC**: 文字起こしボタンをヘッダーへ移動し、エラーバナーを改善、ローカル OSCQuery のフォールバック検出を追加しました。
+
+#### 不具合修正と安定性
+
+- **ストリーミングとキャプチャの安定性**: OpenAI 互換プロファイルの SSE タイムアウトを修正し、プレイヤー音声キャプチャの安定性を向上しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.6.4...0.6.5](https://github.com/Dreaminko/VRCS/compare/0.6.4...0.6.5)
+
 ## [0.6.4] - 2026-12-23
 
 #### Features & Improvements
