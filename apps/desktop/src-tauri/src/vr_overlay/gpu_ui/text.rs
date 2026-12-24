@@ -276,7 +276,6 @@ pub struct PositionedGlyph {
 pub struct ShapedText {
     pub width: f32,
     pub height: f32,
-    #[allow(dead_code)]
     pub line_count: usize,
     pub glyphs: Vec<PositionedGlyph>,
 }

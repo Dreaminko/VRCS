@@ -439,15 +439,6 @@ impl AppState {
             integrations: Arc::new(integrations),
         }
     }
-
-    #[allow(dead_code)]
-    pub(crate) async fn db_read_call<T, F>(&self, operation: F) -> crate::error::AppResult<T>
-    where
-        T: Send + 'static,
-        F: FnOnce(&mut Database) -> crate::error::AppResult<T> + Send + 'static,
-    {
-        self.content.db_read_call(operation).await
-    }
 }
 
 #[derive(Clone)]

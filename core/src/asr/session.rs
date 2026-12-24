@@ -116,7 +116,6 @@ pub fn validate_cloud_connection(config: &AsrConfig) -> Result<(), String> {
     }
 }
 
-#[allow(dead_code)]
 pub async fn spawn_cloud_recognition_session(
     config: AsrConfig,
     silence_seconds: f64,
