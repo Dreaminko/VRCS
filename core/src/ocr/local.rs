@@ -38,9 +38,118 @@ impl Drop for LocalOcrRuntime {
     }
 }
 
-enum InferenceUpdate {
+#[derive(Clone, Copy)]
+enum InferenceMode {
+    Detect,
+    Recognize,
+}
+
+impl InferenceMode {
+    fn verify_assets(self, assets: &ModelAssets) -> Result<(), String> {
+        match self {
+            Self::Detect => assets.verify_detector(),
+            Self::Recognize => assets.verify(),
+        }
+    }
+
+    fn load_engine(
+        self,
+        directory: &std::path::Path,
+        device: OcrDevice,
+        requested_gpu: Option<String>,
+        target: Result<Option<DirectmlTarget>, String>,
+    ) -> Result<Engine, String> {
+        match self {
+            Self::Detect => Engine::load_detector(directory, device, requested_gpu, target),
+            Self::Recognize => Engine::load(directory, device, requested_gpu, target),
+        }
+    }
+
+    fn needs_recognizer_upgrade(self, engine: &Engine) -> bool {
+        matches!(self, Self::Recognize) && engine.recognizer.is_none()
+    }
+
+    fn image_span(self, index: usize) -> tracing::Span {
+        match self {
+            Self::Detect => tracing::info_span!("ocr_detect", index),
+            Self::Recognize => tracing::info_span!("ocr_image", index),
+        }
+    }
+
+    fn log_loaded(self, elapsed_ms: u64) {
+        match self {
+            Self::Detect => tracing::info!(elapsed_ms, "OCR local detector loaded"),
+            Self::Recognize => tracing::info!(elapsed_ms, "OCR local model loaded"),
+        }
+    }
+
+    fn log_directml_retry(self, reason: &str) {
+        match self {
+            Self::Detect => {
+                tracing::warn!(reason, "OCR DirectML detection failed; retrying on CPU")
+            }
+            Self::Recognize => {
+                tracing::warn!(reason, "OCR DirectML inference failed; retrying on CPU")
+            }
+        }
+    }
+
+    fn worker_error(self) -> &'static str {
+        match self {
+            Self::Detect => "Local OCR detection worker failed",
+            Self::Recognize => "Local OCR inference worker failed",
+        }
+    }
+}
+
+fn run_with_directml_fallback<T>(
+    engine_slot: &mut Option<Engine>,
+    mode: InferenceMode,
+    assets: &ModelAssets,
+    execution: &RwLock<OcrExecutionStatus>,
+    (device, effective_gpu): (OcrDevice, &Option<String>),
+    cancelled: &AtomicBool,
+    mut infer: impl FnMut(&mut Engine) -> Result<T, String>,
+) -> Result<T, String> {
+    let result = infer(
+        engine_slot
+            .as_mut()
+            .ok_or("Local OCR engine is unavailable")?,
+    );
+    match result {
+        Err(error)
+            if engine_slot
+                .as_ref()
+                .is_some_and(|e| e.execution.active_device == Some(OcrDevice::Directml))
+                && !cancelled.load(Ordering::Acquire) =>
+        {
+            mode.log_directml_retry(&error);
+            *engine_slot = None;
+            let mut cpu_engine = mode
+                .load_engine(
+                    &assets.directory(),
+                    OcrDevice::Cpu,
+                    effective_gpu.clone(),
+                    Ok(None),
+                )
+                .map_err(|cpu_error| {
+                    format!("DirectML failed: {error}; CPU loading failed: {cpu_error}")
+                })?;
+            cpu_engine.execution.requested_device = device;
+            cpu_engine.execution.requested_gpu = effective_gpu.clone();
+            cpu_engine.execution.fallback_reason = Some(error);
+            *execution.write().expect("OCR execution status lock") = cpu_engine.execution.clone();
+            *engine_slot = Some(cpu_engine);
+            check_cancelled(cancelled)?;
+            infer(engine_slot.as_mut().unwrap())
+        }
+        result => result,
+    }
+}
+
+enum InferenceUpdate<T> {
     Phase(Phase),
-    Eye(usize, Vec<TextBlock>),
+    Eye(usize, T),
 }
 
 impl LocalOcrRuntime {
@@ -263,16 +372,25 @@ impl LocalOcrRuntime {
             .unwrap_or(false)
     }
 
-    pub(crate) async fn detect_polygons(
+    async fn run_inference<T: Send + 'static>(
         &self,
+        mode: InferenceMode,
         images: Vec<OcrImage>,
         device: OcrDevice,
         gpu_device: Option<&str>,
-        mut progress: impl FnMut(Phase),
-    ) -> Result<(Vec<Vec<[[f32; 2]; 4]>>, Vec<OcrImage>), String> {
+        mut on_update: impl FnMut(InferenceUpdate<T>),
+        mut infer_image: impl FnMut(
+            &mut Engine,
+            &OcrImage,
+            &RunOptions,
+            &AtomicBool,
+        ) -> Result<T, String>
+        + Send
+        + 'static,
+    ) -> Result<Vec<OcrImage>, String> {
         validate_images(&images)?;
         self.cancel_idle_unload();
-        progress(Phase::WaitingWorker);
+        on_update(InferenceUpdate::Phase(Phase::WaitingWorker));
         let permit = self
             .inference_gate
             .clone()
@@ -280,7 +398,7 @@ impl LocalOcrRuntime {
             .await
             .map_err(|_| "Local OCR worker is unavailable")?;
         let verify_assets = self.assets.clone();
-        tokio::task::spawn_blocking(move || verify_assets.verify_detector())
+        tokio::task::spawn_blocking(move || mode.verify_assets(&verify_assets))
             .await
             .map_err(|_| "Local OCR model check failed")??;
         crate::ort_runtime::ensure_installed(self.assets.download_sources()).await?;
@@ -318,150 +436,7 @@ impl LocalOcrRuntime {
             }) {
                 let started = std::time::Instant::now();
                 let _ = sender.try_send(InferenceUpdate::Phase(Phase::LoadingModel));
-                assets.verify_detector()?;
-                *engine = None;
-                *execution.write().expect("OCR execution status lock") = OcrExecutionStatus {
-                    requested_device: device,
-                    requested_gpu: effective_gpu.clone(),
-                    ..Default::default()
-                };
-                *engine = Some(Engine::load_detector(
-                    &assets.directory(),
-                    device,
-                    effective_gpu.clone(),
-                    resolve_directml(&gpu_catalog, device, gpu_device_owned.as_deref()),
-                )?);
-                let status = engine.as_ref().unwrap().execution.clone();
-                if let Some(reason) = &status.fallback_reason {
-                    tracing::warn!(reason, "OCR DirectML loading failed; using CPU");
-                }
-                *execution.write().expect("OCR execution status lock") = status;
-                tracing::info!(
-                    elapsed_ms = started.elapsed().as_millis() as u64,
-                    "OCR local detector loaded"
-                );
-            }
-            check_cancelled(&cancelled)?;
-            let _ = sender.try_send(InferenceUpdate::Phase(Phase::Recognizing));
-            let engine_slot = &mut *engine;
-            let mut all_polygons = Vec::with_capacity(images.len());
-            for (index, image) in images.iter().enumerate() {
-                let _eye = tracing::info_span!("ocr_detect", index).entered();
-                let result = engine_slot
-                    .as_mut()
-                    .ok_or("Local OCR engine is unavailable")?
-                    .detect(image, &options, &cancelled);
-                let polygons = match result {
-                    Err(error)
-                        if engine_slot.as_ref().is_some_and(|e| {
-                            e.execution.active_device == Some(OcrDevice::Directml)
-                        }) && !cancelled.load(Ordering::Acquire) =>
-                    {
-                        tracing::warn!(
-                            reason = error,
-                            "OCR DirectML detection failed; retrying on CPU"
-                        );
-                        *engine_slot = None;
-                        let mut cpu_engine = Engine::load_detector(
-                            &assets.directory(),
-                            OcrDevice::Cpu,
-                            effective_gpu.clone(),
-                            Ok(None),
-                        )
-                        .map_err(|cpu_error| {
-                            format!("DirectML failed: {error}; CPU loading failed: {cpu_error}")
-                        })?;
-                        cpu_engine.execution.requested_device = device;
-                        cpu_engine.execution.requested_gpu = effective_gpu.clone();
-                        cpu_engine.execution.fallback_reason = Some(error);
-                        *execution.write().expect("OCR execution status lock") =
-                            cpu_engine.execution.clone();
-                        *engine_slot = Some(cpu_engine);
-                        check_cancelled(&cancelled)?;
-                        engine_slot
-                            .as_mut()
-                            .unwrap()
-                            .detect(image, &options, &cancelled)?
-                    }
-                    result => result?,
-                };
-                all_polygons.push(polygons);
-            }
-            Ok::<_, String>((all_polygons, images))
-        });
-        loop {
-            tokio::select! {
-                biased;
-                Some(update) = receiver.recv() => {
-                    if let InferenceUpdate::Phase(phase) = update {
-                        progress(phase);
-                    }
-                }
-                result = &mut worker => {
-                    self.schedule_idle_unload();
-                    return result.map_err(|_| "Local OCR detection worker failed")?;
-                }
-            }
-        }
-    }
-
-    pub(super) async fn recognize_each(
-        &self,
-        images: Vec<OcrImage>,
-        device: OcrDevice,
-        gpu_device: Option<&str>,
-        mut progress: impl FnMut(Phase),
-        mut recognized: impl FnMut(usize, Vec<TextBlock>),
-    ) -> Result<(), String> {
-        validate_images(&images)?;
-        self.cancel_idle_unload();
-        progress(Phase::WaitingWorker);
-        let permit = self
-            .inference_gate
-            .clone()
-            .acquire_owned()
-            .await
-            .map_err(|_| "Local OCR worker is unavailable")?;
-        let verify_assets = self.assets.clone();
-        tokio::task::spawn_blocking(move || verify_assets.verify())
-            .await
-            .map_err(|_| "Local OCR model check failed")??;
-        crate::ort_runtime::ensure_installed(self.assets.download_sources()).await?;
-        crate::ort_environment()
-            .map_err(|error| format!("Could not initialize ONNX Runtime: {error}"))?;
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let options = Arc::new(
-            RunOptions::new()
-                .map_err(|error| format!("Could not create OCR inference options: {error}"))?,
-        );
-        let _cancel = std::mem::DropGuard::new(
-            (cancelled.clone(), options.clone()),
-            |(cancelled, options)| {
-                cancelled.store(true, Ordering::Release);
-                let _ = options.terminate();
-            },
-        );
-        let engine = self.engine.clone();
-        let assets = self.assets.clone();
-        let execution = self.execution.clone();
-        let gpu_catalog = self.gpu_catalog.clone();
-        let gpu_device_owned = gpu_device.map(str::to_owned);
-        let effective_gpu =
-            (device == OcrDevice::Directml).then(|| gpu_catalog.effective_preference(gpu_device));
-        let (sender, mut receiver) = tokio::sync::mpsc::channel(4);
-        let span = tracing::Span::current();
-        let mut worker = tokio::task::spawn_blocking(move || {
-            let _span = span.enter();
-            let _permit = permit;
-            let mut engine = engine.lock().map_err(|_| "Local OCR engine lock failed")?;
-            check_cancelled(&cancelled)?;
-            if engine.as_ref().is_none_or(|engine| {
-                engine.execution.requested_device != device
-                    || engine.execution.requested_gpu != effective_gpu
-            }) {
-                let started = std::time::Instant::now();
-                let _ = sender.try_send(InferenceUpdate::Phase(Phase::LoadingModel));
-                assets.verify()?;
+                mode.verify_assets(&assets)?;
                 // Release the previous sessions before loading another GPU backend.
                 *engine = None;
                 *execution.write().expect("OCR execution status lock") = OcrExecutionStatus {
@@ -469,7 +444,7 @@ impl LocalOcrRuntime {
                     requested_gpu: effective_gpu.clone(),
                     ..Default::default()
                 };
-                *engine = Some(Engine::load(
+                *engine = Some(mode.load_engine(
                     &assets.directory(),
                     device,
                     effective_gpu.clone(),
@@ -480,16 +455,13 @@ impl LocalOcrRuntime {
                     tracing::warn!(reason, "OCR DirectML loading failed; using CPU");
                 }
                 *execution.write().expect("OCR execution status lock") = status;
-                tracing::info!(
-                    elapsed_ms = started.elapsed().as_millis() as u64,
-                    "OCR local model loaded"
-                );
+                mode.log_loaded(started.elapsed().as_millis() as u64);
             } else if engine
                 .as_ref()
-                .is_some_and(|engine| engine.recognizer.is_none())
+                .is_some_and(|engine| mode.needs_recognizer_upgrade(engine))
             {
                 let _ = sender.try_send(InferenceUpdate::Phase(Phase::LoadingModel));
-                assets.verify()?;
+                mode.verify_assets(&assets)?;
                 engine
                     .as_mut()
                     .unwrap()
@@ -501,65 +473,80 @@ impl LocalOcrRuntime {
             if engine_slot.is_none() {
                 return Err("Local OCR engine is unavailable".into());
             }
-            for (index, image) in images.into_iter().enumerate() {
-                let _eye = tracing::info_span!("ocr_image", index).entered();
-                let result = engine_slot
-                    .as_mut()
-                    .unwrap()
-                    .recognize(&image, &options, &cancelled);
-                let blocks = match result {
-                    Err(error)
-                        if engine_slot.as_ref().is_some_and(|e| {
-                            e.execution.active_device == Some(OcrDevice::Directml)
-                        }) && !cancelled.load(Ordering::Acquire) =>
-                    {
-                        tracing::warn!(
-                            reason = error,
-                            "OCR DirectML inference failed; retrying on CPU"
-                        );
-                        *engine_slot = None;
-                        let mut cpu_engine = Engine::load(
-                            &assets.directory(),
-                            OcrDevice::Cpu,
-                            effective_gpu.clone(),
-                            Ok(None),
-                        )
-                        .map_err(|cpu_error| {
-                            format!("DirectML failed: {error}; CPU loading failed: {cpu_error}")
-                        })?;
-                        cpu_engine.execution.requested_device = device;
-                        cpu_engine.execution.requested_gpu = effective_gpu.clone();
-                        cpu_engine.execution.fallback_reason = Some(error);
-                        *execution.write().expect("OCR execution status lock") =
-                            cpu_engine.execution.clone();
-                        *engine_slot = Some(cpu_engine);
-                        check_cancelled(&cancelled)?;
-                        engine_slot
-                            .as_mut()
-                            .unwrap()
-                            .recognize(&image, &options, &cancelled)?
-                    }
-                    result => result?,
-                };
+            for (index, image) in images.iter().enumerate() {
+                let _eye = mode.image_span(index).entered();
+                let item = run_with_directml_fallback(
+                    engine_slot,
+                    mode,
+                    &assets,
+                    &execution,
+                    (device, &effective_gpu),
+                    &cancelled,
+                    |engine| infer_image(engine, image, &options, &cancelled),
+                )?;
                 sender
-                    .blocking_send(InferenceUpdate::Eye(index, blocks))
+                    .blocking_send(InferenceUpdate::Eye(index, item))
                     .map_err(|_| "Local OCR was cancelled")?;
             }
-            Ok(())
+            Ok::<_, String>(images)
         });
         loop {
             tokio::select! {
                 biased;
-                Some(update) = receiver.recv() => match update {
-                    InferenceUpdate::Phase(phase) => progress(phase),
-                    InferenceUpdate::Eye(eye, blocks) => recognized(eye, blocks),
-                },
+                Some(update) = receiver.recv() => on_update(update),
                 result = &mut worker => {
                     self.schedule_idle_unload();
-                    return result.map_err(|_| "Local OCR inference worker failed")?;
+                    return result.map_err(|_| mode.worker_error())?;
                 }
             }
         }
+    }
+
+    pub(crate) async fn detect_polygons(
+        &self,
+        images: Vec<OcrImage>,
+        device: OcrDevice,
+        gpu_device: Option<&str>,
+        mut progress: impl FnMut(Phase),
+    ) -> Result<(Vec<Vec<[[f32; 2]; 4]>>, Vec<OcrImage>), String> {
+        let mut all_polygons = Vec::with_capacity(images.len());
+        let images = self
+            .run_inference(
+                InferenceMode::Detect,
+                images,
+                device,
+                gpu_device,
+                |update| match update {
+                    InferenceUpdate::Phase(phase) => progress(phase),
+                    InferenceUpdate::Eye(_, polygons) => all_polygons.push(polygons),
+                },
+                |engine, image, options, cancelled| engine.detect(image, options, cancelled),
+            )
+            .await?;
+        Ok((all_polygons, images))
+    }
+
+    pub(super) async fn recognize_each(
+        &self,
+        images: Vec<OcrImage>,
+        device: OcrDevice,
+        gpu_device: Option<&str>,
+        mut progress: impl FnMut(Phase),
+        mut recognized: impl FnMut(usize, Vec<TextBlock>),
+    ) -> Result<(), String> {
+        self.run_inference(
+            InferenceMode::Recognize,
+            images,
+            device,
+            gpu_device,
+            |update| match update {
+                InferenceUpdate::Phase(phase) => progress(phase),
+                InferenceUpdate::Eye(eye, blocks) => recognized(eye, blocks),
+            },
+            |engine, image, options, cancelled| engine.recognize(image, options, cancelled),
+        )
+        .await?;
+        Ok(())
     }
 }
 
