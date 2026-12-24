@@ -74,8 +74,7 @@ pub(crate) type ProxyWebSocket = WebSocketStream<MaybeTlsStream<ProxyStream>>;
 
 /// Connects a WebSocket request directly or through the active system/environment proxy.
 pub(crate) async fn connect_websocket(request: Request<()>) -> Result<ProxyWebSocket, WsError> {
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::ensure_tls_crypto_provider();
 
     let target_url = Url::parse(&request.uri().to_string())
         .map_err(|error| WsError::Io(io::Error::new(io::ErrorKind::InvalidInput, error)))?;
@@ -192,8 +191,7 @@ fn proxy_tls_config() -> Result<Arc<rustls::ClientConfig>, WsError> {
             if added == 0 {
                 return Err("No native root certificates available for HTTPS proxy".into());
             }
-            #[allow(deprecated)]
-            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let provider = crate::tls_crypto_provider();
             let config = rustls::ClientConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()
                 .map_err(|error| error.to_string())?

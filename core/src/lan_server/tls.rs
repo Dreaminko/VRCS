@@ -97,8 +97,7 @@ fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 fn build_server_config(cert_der: &[u8], key_pk8: &[u8]) -> Result<Arc<ServerConfig>, String> {
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crate::tls_crypto_provider();
     let config = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|e| format!("Invalid TLS protocol versions: {e}"))?
@@ -348,8 +347,7 @@ pub(crate) fn pinned_http_client(
     }
 
     let expected = parse_fingerprint(&fp_hex)?;
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crate::tls_crypto_provider();
     let verifier = Arc::new(PinnedFingerprintVerifier {
         expected_sha256: expected,
         algs: provider.signature_verification_algorithms,
