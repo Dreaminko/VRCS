@@ -60,6 +60,12 @@ pub(super) fn strip_unconditional_legacy_fields(normalized: &mut serde_json::Val
     {
         ocr.remove("backend");
     }
+    if let Some(vision) = normalized
+        .get_mut("vision")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        vision.remove("asr");
+    }
     if let Some(overlay) = normalized.get_mut("vr_overlay") {
         for surface in ["headset", "wrist"] {
             if let Some(settings) = overlay

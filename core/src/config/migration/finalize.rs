@@ -41,7 +41,6 @@ pub(in crate::config) fn finalize_migrated_config(
         config.vision.image_max_edge = 2048;
         config.vision.image_max_bytes = 4_194_304;
     }
-    config.vision.legacy_asr = None;
     if config.ocr.wrist.is_none() {
         config.ocr.wrist = Some(VrOcrWristConfig::from(&config.vr_overlay.wrist));
     }

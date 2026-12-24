@@ -143,8 +143,8 @@ fn legacy_question_asr_is_ignored_and_not_serialized() {
         "language": "invalid",
         "model": ""
     });
+    assert!(serde_json::from_value::<VisionConfig>(raw["vision"].clone()).is_err());
     let config = crate::config::migration::config_from_value(&raw).unwrap();
-    assert!(config.vision.legacy_asr.is_none());
     config.validate_settings().unwrap();
     assert!(
         serde_json::to_value(&config.vision)
