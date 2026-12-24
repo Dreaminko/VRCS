@@ -29,6 +29,7 @@
 .audio-section > .player-audio-settings,
 .audio-section > .platform-capability-section > .player-audio-settings { margin: var(--settings-group-gap) 0 0; }
 .device-group-content > .player-audio-settings { margin: 0; }
+.player-audio-settings > .settings-toggle-row { min-height: 0; padding: 0; }
 .player-audio-settings .settings-field-note,
 .capture-chatbox-settings .settings-field-note { margin: 0; color: var(--text-secondary); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
 .player-audio-settings [role="status"] p,
