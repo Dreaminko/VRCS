@@ -544,13 +544,14 @@ mod tests {
             display_name: None,
             user_id: Some("usr_00000000-0000-4000-8000-000000000002".into()),
         });
-        base.config
-            .write()
-            .unwrap()
-            .audio
-            .output
-            .player_audio
-            .selected_tracks = Some(vec!["usr_00000000-0000-4000-8000-000000000001".into()]);
+        {
+            let mut config = base.config.write().unwrap();
+            config.audio.output.player_audio.source_mode = "allowlist".into();
+            config.audio.output.player_audio.source_overrides.insert(
+                "usr_00000000-0000-4000-8000-000000000001".into(),
+                Default::default(),
+            );
+        }
         second.publish_live(LiveTranscription::Partial {
             utterance_id: "late-b".into(),
             source: "speaker".into(),
@@ -576,14 +577,12 @@ mod tests {
             .unwrap();
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].speaker.as_ref().unwrap().id, "track-a");
-        // Returning to the default accepts new tracks again.
-        base.config
-            .write()
-            .unwrap()
-            .audio
-            .output
-            .player_audio
-            .selected_tracks = None;
+        // Returning to everyone mode accepts new tracks again.
+        {
+            let mut config = base.config.write().unwrap();
+            config.audio.output.player_audio.source_mode = "everyone".into();
+            config.audio.output.player_audio.source_overrides.clear();
+        }
         second
             .publish_text("enabled again".into(), None, "speaker", "new-b".into())
             .await

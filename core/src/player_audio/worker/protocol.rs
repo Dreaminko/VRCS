@@ -194,9 +194,6 @@ impl Engine {
             if let Some(track) = self.media.tracks.get_mut(&*participant.speaker_id) {
                 track.speaker = speaker;
             }
-            if !self.selected(&participant.speaker_id) {
-                self.close(&participant.speaker_id);
-            }
         }
         for (voice, id) in voices.drain(..) {
             self.voice(id, voice, None, now);

@@ -407,7 +407,6 @@ mod tests {
         let mut imported = crate::config::AppConfig::default();
         imported.audio.output.mode = "vrchat_players".into();
         imported.audio.output.player_audio.enabled = true;
-        imported.audio.output.player_audio.selected_tracks = Some(vec!["usr_saved".into()]);
         imported.audio.output.player_audio.proximity.enabled = true;
         imported.vrchat_chatbox.enabled = true;
         imported.model_defaults.translation.backend = crate::config::TranslationBackend::PlamoLocal;

@@ -25,9 +25,6 @@ pub struct PlayerAudioConfig {
     pub max_players: usize,
     /// Visible player lanes only; zero shows all. Does not limit audio processing.
     pub max_visible_players: usize,
-    /// Retired per-player allow list. Configuration loading clears it so an upgrade
-    /// cannot silently restrict processing; use `source_overrides` instead.
-    pub selected_tracks: Option<Vec<String>>,
     /// Last known labels for the saved user-ID selection, for offline display only.
     pub selected_user_names: std::collections::BTreeMap<String, String>,
     #[serde(default)]
@@ -97,7 +94,6 @@ impl Default for PlayerAudioConfig {
             opus_library_path: String::new(),
             max_players: 0,
             max_visible_players: 4,
-            selected_tracks: None,
             selected_user_names: Default::default(),
             proximity: PlayerProximityConfig::default(),
             view_priority: PlayerViewPriorityConfig::default(),
@@ -236,7 +232,6 @@ mod tests {
             "opus_library_path": "custom-opus.dll",
             "max_players": 3,
             "max_visible_players": 2,
-            "selected_tracks": [],
             "selected_user_names": {}
         });
         let config: PlayerAudioConfig = serde_json::from_value(legacy.clone()).unwrap();
