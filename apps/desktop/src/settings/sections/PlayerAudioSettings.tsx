@@ -115,6 +115,19 @@ export function PlayerAudioSettings({ value, status, memory, disabled, showUnsup
           })}</span>
         </div>
       )}
+      {!nonWindows && status?.capture_backend === "npcap" && (
+        <p className="player-audio-backend-status">{t("settings.audio.players.captureBackendNpcap")}</p>
+      )}
+      {!nonWindows && status?.capture_backend === "sio_rcvall_fallback" && (
+        <div className="player-audio-backend-fallback">
+          <p>{t("settings.audio.players.captureBackendFallback")}</p>
+          {status.capture_backend_note && (
+            <p className="player-audio-backend-fallback-reason">
+              {t("settings.audio.players.captureBackendFallbackReason", { reason: status.capture_backend_note })}
+            </p>
+          )}
+        </div>
+      )}
       {phase === "streaming"
         && (status?.decrypted_inbound_packets ?? 0) > 0
         && (status?.decrypted_outbound_packets ?? 0) === 0 && (

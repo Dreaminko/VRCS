@@ -23,6 +23,8 @@ mod macos;
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 mod names;
 #[cfg(any(windows, test))]
+mod npcap;
+#[cfg(any(windows, test))]
 mod ntfs;
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 mod opus;
@@ -45,6 +47,8 @@ pub(crate) use helper::run as run_network_helper;
 mod unix_network;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+mod windows_npcap;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod worker;
 
@@ -68,6 +72,10 @@ pub(crate) struct Status {
     pub decode_errors: u64,
     pub key_scan: Option<KeyScanProgress>,
     pub detail: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capture_backend: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capture_backend_note: Option<String>,
     pub players: Vec<PlayerInfo>,
     pub proximity: ProximityStatus,
 }
@@ -123,6 +131,8 @@ impl Default for Status {
             decode_errors: 0,
             key_scan: None,
             detail: None,
+            capture_backend: None,
+            capture_backend_note: None,
             players: Vec::new(),
             proximity: ProximityStatus::default(),
         }

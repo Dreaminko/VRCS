@@ -298,6 +298,36 @@ test("PlayerAudioSettings renders Enhanced Capture Mode toggle and directional p
   assert.equal(enhancedSwitch.disabled, false);
   enhancedSwitch.onClick?.();
   assert.deepEqual(patches, [{ enhanced_capture_mode: true }]);
+
+  const npcapHtml = renderToStaticMarkup(React.createElement(PlayerAudioSettings, {
+    value: { ...DEFAULT_PLAYER_AUDIO, enabled: true, enhanced_capture_mode: true },
+    status: { ...streamingStatus, capture_backend: "npcap", capture_backend_note: null },
+    disabled: false,
+    onChange: () => {},
+  }));
+  assert.ok(
+    npcapHtml.includes(translate("settings.audio.players.captureBackendNpcap")),
+    "renders Npcap read-only active backend status",
+  );
+
+  const fallbackHtml = renderToStaticMarkup(React.createElement(PlayerAudioSettings, {
+    value: { ...DEFAULT_PLAYER_AUDIO, enabled: true, enhanced_capture_mode: true },
+    status: {
+      ...streamingStatus,
+      capture_backend: "sio_rcvall_fallback",
+      capture_backend_note: "Npcap (wpcap.dll) is not installed",
+    },
+    disabled: false,
+    onChange: () => {},
+  }));
+  assert.ok(
+    fallbackHtml.includes(translate("settings.audio.players.captureBackendFallback")),
+    "renders actionable SIO_RCVALL fallback guidance",
+  );
+  assert.ok(
+    fallbackHtml.includes("Npcap (wpcap.dll) is not installed"),
+    "renders concise fallback reason",
+  );
 });
 
 test("all four locales provide Enhanced Capture Mode keys and updated outbound guidance", () => {
@@ -310,6 +340,9 @@ test("all four locales provide Enhanced Capture Mode keys and updated outbound g
 
     assert.ok(players.enhancedCaptureMode, `${locale}: enhancedCaptureMode present`);
     assert.ok(players.enhancedCaptureModeDescription, `${locale}: enhancedCaptureModeDescription present`);
+    assert.ok(players.captureBackendNpcap, `${locale}: captureBackendNpcap present`);
+    assert.ok(players.captureBackendFallback, `${locale}: captureBackendFallback present`);
+    assert.ok(players.captureBackendFallbackReason?.includes("{{reason}}"), `${locale}: captureBackendFallbackReason has {{reason}}`);
     assert.ok(players.packetCountersCaptured?.includes("{{inbound}}") && players.packetCountersCaptured?.includes("{{outbound}}"), `${locale}: packetCountersCaptured has placeholders`);
     assert.ok(players.packetCountersDecrypted?.includes("{{inbound}}") && players.packetCountersDecrypted?.includes("{{outbound}}"), `${locale}: packetCountersDecrypted has placeholders`);
     assert.ok(!livePlayers.positionOutboundMissing.includes("TUN"), `${locale}: positionOutboundMissing does not assume TUN mode`);

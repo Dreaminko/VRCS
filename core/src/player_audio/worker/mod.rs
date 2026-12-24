@@ -54,6 +54,8 @@ pub(super) fn start(
             let mut state = status.lock().expect("player status");
             state.active_players = 0;
             state.players.clear();
+            state.capture_backend = None;
+            state.capture_backend_note = None;
             if let Err(error) = result {
                 tracing::warn!(%error, "VRChat network capture failed");
                 state.phase = "failed";
@@ -110,6 +112,8 @@ fn wait_for_game(
         state.players.clear();
         state.key_scan = None;
         state.detail = None;
+        state.capture_backend = None;
+        state.capture_backend_note = None;
     }
     while !stop.load(Ordering::Relaxed) {
         if let Some(game) = discover()? {
