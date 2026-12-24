@@ -43,6 +43,8 @@ pub(super) struct CreateProfileInput {
     #[serde(default)]
     tls_cert_sha256: Option<String>,
     #[serde(default)]
+    thinking_mode: Option<String>,
+    #[serde(default)]
     auth_mode: Option<ApiAuthMode>,
     #[serde(default)]
     is_local: Option<bool>,
@@ -69,6 +71,8 @@ pub(super) struct UpdateProfileInput {
     base_url: Option<Option<String>>,
     #[serde(default, deserialize_with = "nullable_field")]
     tls_cert_sha256: Option<Option<String>>,
+    #[serde(default, deserialize_with = "nullable_field")]
+    thinking_mode: Option<Option<String>>,
     #[serde(default)]
     auth_mode: Option<ApiAuthMode>,
     #[serde(default)]
@@ -162,6 +166,7 @@ pub(super) async fn profile_create(
             workspace_id: input.workspace_id,
             base_url: input.base_url,
             tls_cert_sha256: input.tls_cert_sha256,
+            thinking_mode: input.thinking_mode,
             enabled_capabilities,
             auth_mode: input.auth_mode.unwrap_or_default(),
             is_local: input.is_local.unwrap_or(false),
@@ -249,6 +254,9 @@ pub(super) async fn profile_update(
             }
             if let Some(tls_cert_sha256) = input.tls_cert_sha256 {
                 profile.tls_cert_sha256 = tls_cert_sha256;
+            }
+            if let Some(thinking_mode) = input.thinking_mode {
+                profile.thinking_mode = thinking_mode;
             }
             if let Some(auth_mode) = input.auth_mode {
                 profile.auth_mode = auth_mode;

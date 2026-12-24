@@ -35,6 +35,16 @@ pub(crate) fn validate_profile_fields(profile: &ApiProfile) -> Result<(), Profil
     validate_capabilities(profile)
         .map_err(|detail| ProfileValidationError::new("enabled_capabilities", detail))?;
 
+    if profile.provider != super::OPENAI_COMPATIBLE_PROVIDER && profile.thinking_mode.is_some() {
+        return Err(ProfileValidationError::new(
+            "thinking_mode",
+            format!(
+                "API profile {} contains unsupported connection fields",
+                profile.provider
+            ),
+        ));
+    }
+
     if let Some(validate) = endpoint.validate_profile {
         validate(profile)?;
     } else {
@@ -86,7 +96,9 @@ fn validate_capabilities(profile: &ApiProfile) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_connection_fields(profile: &ApiProfile) -> Result<(), ProfileValidationError> {
+pub(super) fn validate_connection_fields(
+    profile: &ApiProfile,
+) -> Result<(), ProfileValidationError> {
     let provider = definition(&profile.provider).expect("provider validated before connection");
     if profile.region.is_some() || profile.workspace_id.is_some() {
         return Err(ProfileValidationError::new(
@@ -358,6 +370,25 @@ mod tests {
         ollama.auth_mode = ApiAuthMode::None;
         ollama.is_local = true;
         assert!(validate_profile(&ollama).is_ok());
+    }
+
+    #[test]
+    fn thinking_mode_is_only_supported_with_valid_values_on_openai_compatible() {
+        let mut custom = profile(OPENAI_COMPATIBLE_PROVIDER);
+        custom.base_url = Some("https://example.com/v1".into());
+        assert!(validate_profile(&custom).is_ok());
+        for mode in ["default", "enabled", "disabled"] {
+            custom.thinking_mode = Some(mode.into());
+            assert!(validate_profile(&custom).is_ok(), "{mode}");
+        }
+        custom.thinking_mode = Some("invalid".into());
+        let err = validate_profile_fields(&custom).unwrap_err();
+        assert_eq!(err.field, "thinking_mode");
+
+        let mut openai = profile(super::super::OPENAI_PROVIDER);
+        openai.thinking_mode = Some("disabled".into());
+        let err = validate_profile_fields(&openai).unwrap_err();
+        assert_eq!(err.field, "thinking_mode");
     }
 
     #[test]

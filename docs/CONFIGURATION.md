@@ -140,7 +140,7 @@ Schema version: `54` defines 29 top-level keys in `AppConfig`:
   - `backend`: `"qwen_realtime"` (other options include `"qwen_local_managed"` and cloud/local provider service IDs)
   - `speaker_languages`: `[]`, `microphone_languages`: `[]`
   - `managed_qwen`: `{ "package_id": "qwen3-asr-0.6b-q8_0", "device": "auto" }` (optional `gpu_device`, `keep_loaded: false`)
-  - `api_profiles`: `[]` — configured provider profiles (URL, provider ID, region, workspace, custom headers, and optional `tls_cert_sha256`; for HTTPS `vrcs_lan` profiles, `tls_cert_sha256` is required as a 64-hex SHA-256 certificate fingerprint; secrets stay in keyring/env)
+  - `api_profiles`: `[]` — configured provider profiles (URL, provider ID, region, workspace, custom headers, optional `tls_cert_sha256`, and optional `thinking_mode`; for HTTPS `vrcs_lan` profiles, `tls_cert_sha256` is required as a 64-hex SHA-256 certificate fingerprint; for `openai_compatible` profiles, `thinking_mode` accepts `default` *(default, omitted — does not send `reasoning_effort`)*, `enabled` *(sends `"reasoning_effort": "medium"`)*, or `disabled` *(sends `"reasoning_effort": "none"`)*; secrets stay in keyring/env)
   - `active_profile_id`: `null`
   - `service_settings`: per-service map of `{ "model", "context" }` defaults for streaming and segmented ASR/live-translate services.
 

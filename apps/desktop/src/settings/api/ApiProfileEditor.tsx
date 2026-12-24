@@ -572,7 +572,12 @@ function ConnectionField({
         <Select
           label={label}
           value={String(value)}
-          options={(field.options ?? []).map((option) => ({ value: option.value, label: option.label }))}
+          options={(field.options ?? []).map((option) => ({
+            value: option.value,
+            label: t(`settings.apiManagement.connectionFieldOptions.${field.id}.${option.value}`, {
+              defaultValue: option.label,
+            }),
+          }))}
           disabled={disabled}
           floating={floating}
           onChange={onChange}

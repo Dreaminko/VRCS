@@ -6,7 +6,12 @@ import {
   supportsLlmModels,
   supportsTranslation,
 } from "../src/providers/api-profile-purpose.ts";
-import { apiProfileDraftErrors, createApiProfileDraft } from "../src/providers/api-profile-draft.ts";
+import {
+  apiProfileDraftErrors,
+  apiProfileDraftFromView,
+  apiProfileFromEditorDraft,
+  createApiProfileDraft,
+} from "../src/providers/api-profile-draft.ts";
 import type { ApiCapability, ApiProfileView, ProviderDefinition } from "../src/providers/types.ts";
 
 function profileView(
@@ -97,4 +102,55 @@ test("profile drafts explain unsafe URLs and invalid custom headers before savin
   assert.equal(errors({ headers: [{ name: "Authorization", value: "secret" }] }).headers, "headerName");
   assert.equal(errors({ headers: [...draft.headers, { name: "x-client", value: "duplicate" }] }).headers, "headerDuplicate");
   assert.equal(errors({ headers: [{ name: "X-Client", value: "injected\r\nheader" }] }).headers, "headerValue");
+});
+
+test("openai_compatible profile drafts default and round-trip thinking_mode", () => {
+  const definition: ProviderDefinition = {
+    id: "openai_compatible", display_name: "Custom OpenAI Compatible", category: "custom_protocol",
+    connection: {
+      base_url: { mode: "editable" },
+      auth_modes: ["bearer", "none"],
+      default_auth_mode: "bearer",
+      fields: [{
+        id: "thinking_mode",
+        label_key: "settings.apiManagement.connectionFields.thinking_mode",
+        type: "select",
+        required: false,
+        default: "default",
+        options: [
+          { value: "default", label: "Endpoint default" },
+          { value: "enabled", label: "Enabled" },
+          { value: "disabled", label: "Disabled" },
+        ],
+      }],
+    },
+    services: [], support_levels: { asr: null, translation: null },
+    capabilities: profileView([]).capabilities,
+  };
+  const created = createApiProfileDraft([definition], "openai_compatible");
+  assert.equal(created.fields.thinking_mode, "default");
+  assert.equal(apiProfileFromEditorDraft({
+    ...created,
+    name: "Magpie",
+    base_url: "http://127.0.0.1:8000/v1",
+    enabled_capabilities: ["text_translation"],
+  }).thinking_mode, "default");
+
+  const disabledInput = apiProfileFromEditorDraft({
+    ...created,
+    name: "Magpie",
+    base_url: "http://127.0.0.1:8000/v1",
+    enabled_capabilities: ["text_translation"],
+    fields: { ...created.fields, thinking_mode: "disabled" },
+  });
+  assert.equal(disabledInput.thinking_mode, "disabled");
+
+  const view: ApiProfileView = {
+    ...profileView(["text_translation"]),
+    provider: "openai_compatible",
+    base_url: "http://127.0.0.1:8000/v1",
+    thinking_mode: "enabled",
+  };
+  assert.equal(apiProfileDraftFromView(view, [definition]).fields.thinking_mode, "enabled");
+  assert.equal(apiProfileDraftFromView({ ...view, thinking_mode: undefined }, [definition]).fields.thinking_mode, "default");
 });

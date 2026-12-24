@@ -2009,7 +2009,15 @@
           "region": "Service region",
           "workspace_id": "Workspace ID",
           "is_local": "Local service",
-          "tls_cert_sha256": "TLS certificate SHA-256 fingerprint"
+          "tls_cert_sha256": "TLS certificate SHA-256 fingerprint",
+          "thinking_mode": "Thinking mode"
+        },
+        "connectionFieldOptions": {
+          "thinking_mode": {
+            "default": "Endpoint default",
+            "enabled": "Enabled",
+            "disabled": "Disabled"
+          }
         },
         "purpose": "Service purpose",
         "purposes": {
