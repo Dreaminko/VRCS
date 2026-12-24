@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use super::shared::is_vrchat_user_id;
 use crate::config::{AudioConfig, VadConfig};
 
@@ -65,19 +63,6 @@ pub(in crate::config) fn validate_audio(
         return Err(
             "Player audio view_priority.horizontal_fov_deg must be between 30 and 180".into(),
         );
-    }
-    if let Some(ids) = &players.selected_tracks {
-        let mut seen = HashSet::new();
-        if ids.len() > 512
-            || ids.iter().any(|id| {
-                id.is_empty()
-                    || id.len() > 256
-                    || id.chars().any(char::is_control)
-                    || !seen.insert(id)
-            })
-        {
-            return Err("Player audio selection must contain at most 512 unique user IDs".into());
-        }
     }
     if players.selected_user_names.len() > 512
         || players.selected_user_names.iter().any(|(id, name)| {

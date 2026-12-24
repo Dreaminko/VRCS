@@ -138,7 +138,6 @@ mod tests {
         config.audio.output.mode = "vrchat_players".into();
         config.audio.output.player_audio.pagefile_drive = "D:".into();
         config.audio.output.player_audio.max_players = 3;
-        config.audio.output.player_audio.selected_tracks = Some(vec![]);
         config.vrchat_chatbox.enabled = true;
         let stored = config.clone();
 

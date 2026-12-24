@@ -231,7 +231,6 @@ mod tests {
                 "opus_library_path",
                 "pagefile_drive",
                 "proximity",
-                "selected_tracks",
                 "selected_user_names",
                 "source_mode",
                 "source_overrides",

@@ -39,10 +39,6 @@ impl PlayerScope {
     ) -> bool {
         let config = config.read().expect("config lock");
         let player_audio = &config.audio.output.player_audio;
-        let selected = player_audio
-            .selected_tracks
-            .as_ref()
-            .is_none_or(|ids| speaker.user_id.as_ref().is_some_and(|id| ids.contains(id)));
         // A revoked voice source must also suppress results from tasks that
         // already left the active map while finishing their last utterance.
         let rule = speaker
@@ -52,7 +48,7 @@ impl PlayerScope {
         let voice_blocked = rule.map_or(player_audio.source_mode != "everyone", |rule| {
             rule.voice_disabled
         });
-        selected && !voice_blocked
+        !voice_blocked
     }
 
     pub(super) fn current_player_selected(&self, config: &RwLock<AppConfig>) -> bool {

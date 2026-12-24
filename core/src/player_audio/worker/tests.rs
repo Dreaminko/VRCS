@@ -250,7 +250,6 @@ fn chatbox_without_audio_preserves_identity_suppresses_refreshes_and_invalidates
     let status = Arc::default();
     let mut engine = Engine::new(None, 1, EventSender(Arc::clone(&outputs)), status);
     engine.set_source_policy(BTreeMap::new(), false);
-    engine.set_selection(Some(Vec::new()));
     engine.reconcile_voice(std::path::Path::new("missing-opus.dll"));
     assert!(voice_rx.try_recv().is_err());
     #[cfg(windows)]
@@ -616,7 +615,7 @@ fn selection_discovers_every_track_without_decoding_unselected_audio() {
         remote: "127.0.0.2:27002".parse().unwrap(),
         challenge: [1; 4],
     };
-    engine.set_selection(Some(Vec::new()));
+    engine.set_source_policy(BTreeMap::new(), true);
     for actor in 1..=2 {
         let bytes = protocol::voice_fixture(actor, 1, &[255; 1275]);
         let packet = super::super::crypto::seal(&[3; 32], u64::from(actor), &bytes);
@@ -628,10 +627,9 @@ fn selection_discovers_every_track_without_decoding_unselected_audio() {
     assert_eq!(status.lock().unwrap().pcm_frames, 0);
     let players = status.lock().unwrap().players.clone();
     assert_eq!(players.len(), 2);
-    assert!(players.iter().all(|player| !player.selected));
+    assert!(players.iter().all(|player| player.selected));
     let first = players[0].speaker.id.clone();
     let user_id = "usr_00000000-0000-4000-8000-000000000001";
-    engine.set_selection(Some(vec![user_id.into()]));
     engine.set_source_policy(
         BTreeMap::from([(user_id.into(), PlayerSourceOverride::default())]),
         true,
@@ -658,7 +656,7 @@ fn selection_discovers_every_track_without_decoding_unselected_audio() {
         }
     }
     assert!(frames > 0);
-    engine.set_selection(Some(Vec::new()));
+    engine.set_source_policy(BTreeMap::new(), true);
     engine.tick(now + Duration::from_millis(200));
     assert!(engine.media.tracks.is_empty());
     assert_eq!(status.lock().unwrap().decode_errors, 0);
@@ -673,7 +671,7 @@ fn saved_user_selection_follows_new_tracks_and_blocks_unknown_or_same_named_acco
     let user = "usr_00000000-0000-4000-8000-000000000007";
     let other = "usr_00000000-0000-4000-8000-000000000008";
     let config = PlayerAudioConfig {
-        selected_tracks: Some(vec![user.into()]),
+        source_overrides: BTreeMap::from([(user.into(), PlayerSourceOverride::default())]),
         ..Default::default()
     };
     let saved = serde_json::to_string(&config).unwrap();
@@ -683,10 +681,9 @@ fn saved_user_selection_follows_new_tracks_and_blocks_unknown_or_same_named_acco
         let (tx, mut rx) = tokio::sync::mpsc::channel(256);
         let status = Arc::new(std::sync::Mutex::new(super::super::Status::default()));
         let mut engine = Engine::new(Arc::clone(&opus), 0, tx, Arc::clone(&status));
-        engine.set_selection(restored.selected_tracks);
         engine.set_source_policy(
-            BTreeMap::from([(user.into(), PlayerSourceOverride::default())]),
-            true,
+            restored.source_overrides,
+            restored.source_mode != "everyone",
         );
         let connection = Connection {
             local: "127.0.0.1:42000".parse().unwrap(),
@@ -797,7 +794,6 @@ fn same_room_restart_preserves_track_identity_and_names_but_membership_change_do
     *cache.room.lock().unwrap() = Some(engine.take_metadata(owner, 100));
     let mut resumed = Engine::new(Arc::clone(&opus), 0, tx.clone(), Arc::clone(&status));
     resumed.restore_room(&cache, owner, 100);
-    resumed.set_selection(Some(vec![user_id.into()]));
     resumed.set_source_policy(
         BTreeMap::from([(user_id.into(), PlayerSourceOverride::default())]),
         true,

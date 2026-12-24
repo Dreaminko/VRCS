@@ -19,8 +19,6 @@ impl CaptureReloadPlan {
         candidate_output.player_audio.enabled = false;
         current_output.player_audio.max_visible_players = 0;
         candidate_output.player_audio.max_visible_players = 0;
-        current_output.player_audio.selected_tracks = None;
-        candidate_output.player_audio.selected_tracks = None;
         current_output.player_audio.selected_user_names.clear();
         candidate_output.player_audio.selected_user_names.clear();
         current_output.player_audio.proximity = Default::default();

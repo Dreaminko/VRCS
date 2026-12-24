@@ -72,9 +72,6 @@ pub(in crate::config) fn finalize_migrated_config(
     }
     normalize_token_plan_recognition(&mut config);
     normalize_proximity_radius(&mut config);
-    // Per-player selection is retired in favor of the source allow list; drop stale lists
-    // so an upgrade cannot silently restrict processing with no interface to change it.
-    config.audio.output.player_audio.selected_tracks = None;
     config.resolve_model_assignments();
     config.validate_settings()?;
     Ok(config)

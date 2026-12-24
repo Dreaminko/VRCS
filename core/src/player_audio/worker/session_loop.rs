@@ -17,11 +17,9 @@ use crate::vrchat_log::VrchatLog;
 use crate::vrchat_process::ProcessIdentity;
 
 fn poll_settings(engine: &mut Engine, settings: &Arc<std::sync::RwLock<crate::config::AppConfig>>) {
-    let (selection_update, proximity, view_priority, overrides_update, allowlist, self_player_id) = {
+    let (proximity, view_priority, overrides_update, allowlist, self_player_id) = {
         let config = settings.read().expect("config lock");
         let player_audio = &config.audio.output.player_audio;
-        let selection_update = (!engine.selection_matches(player_audio.selected_tracks.as_deref()))
-            .then(|| player_audio.selected_tracks.clone());
         let proximity = (engine.spatial.proximity_config != player_audio.proximity)
             .then(|| player_audio.proximity.clone());
         let view_priority = (engine.spatial.view_priority_config != player_audio.view_priority)
@@ -33,7 +31,6 @@ fn poll_settings(engine: &mut Engine, settings: &Arc<std::sync::RwLock<crate::co
         let self_player_id = (!engine.self_player_id_matches(&config.vrchat_player_id))
             .then(|| config.vrchat_player_id.clone());
         (
-            selection_update,
             proximity,
             view_priority,
             overrides_update,
@@ -41,9 +38,6 @@ fn poll_settings(engine: &mut Engine, settings: &Arc<std::sync::RwLock<crate::co
             self_player_id,
         )
     };
-    if let Some(selection) = selection_update {
-        engine.set_selection(selection);
-    }
     if let Some(proximity) = proximity {
         engine.set_proximity(proximity);
     }

@@ -67,6 +67,12 @@ pub fn load_config(path: &Path) -> Result<AppConfig, String> {
                 .iter()
                 .any(|field| wrist_menu.contains_key(*field))
         });
+    let migrate_selected_tracks = raw
+        .get("audio")
+        .and_then(|audio| audio.get("output"))
+        .and_then(|output| output.get("player_audio"))
+        .and_then(serde_json::Value::as_object)
+        .is_some_and(|player_audio| player_audio.contains_key("selected_tracks"));
     if version != SCHEMA_VERSION as u64 {
         let backup = path.with_extension(format!("v{version}.backup.json"));
         if backup.exists() && !backup.is_file() {
@@ -88,6 +94,7 @@ pub fn load_config(path: &Path) -> Result<AppConfig, String> {
         || migrate_ocr_wrist
         || migrate_vision_wrist
         || migrate_wrist_menu_legacy
+        || migrate_selected_tracks
         || extracted_local_glossaries
     {
         save_config(path, &config)?;

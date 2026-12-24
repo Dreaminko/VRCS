@@ -49,7 +49,6 @@ fn v42_source_policy_upgrade_preserves_device_keys_and_saved_player_preferences(
         );
         let players = &config.audio.output.player_audio;
         assert!(players.enabled);
-        assert_eq!(players.selected_tracks, None);
         assert_eq!(players.selected_user_names[user], "Saved player");
         assert_eq!(players.max_visible_players, 8);
         assert!(players.proximity.enabled);
@@ -57,6 +56,11 @@ fn v42_source_policy_upgrade_preserves_device_keys_and_saved_player_preferences(
         assert_eq!(players.source_mode, "allowlist");
         assert!(players.source_overrides.is_empty());
         let saved = serde_json::to_value(&config).unwrap();
+        assert!(
+            saved["audio"]["output"]["player_audio"]
+                .get("selected_tracks")
+                .is_none()
+        );
         assert_eq!(config_from_value(&saved).unwrap(), config);
     }
 }

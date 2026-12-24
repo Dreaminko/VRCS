@@ -43,6 +43,14 @@ pub(super) fn strip_unconditional_legacy_fields(normalized: &mut serde_json::Val
     {
         microphone.remove("speaker_filter_enabled");
     }
+    if let Some(player_audio) = normalized
+        .get_mut("audio")
+        .and_then(|audio| audio.get_mut("output"))
+        .and_then(|output| output.get_mut("player_audio"))
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        player_audio.remove("selected_tracks");
+    }
     let legacy_ocr = normalized
         .get_mut("vr_overlay")
         .and_then(serde_json::Value::as_object_mut)

@@ -117,7 +117,6 @@ pub(super) struct ProtocolState {
 pub(super) struct RosterPolicy {
     pub(super) next_speaker: u64,
     pub(super) identities: HashMap<String, SpeakerIdentity>,
-    pub(super) selection: Option<HashSet<String>>,
     pub(super) source_overrides: BTreeMap<String, PlayerSourceOverride>,
     pub(super) source_allowlist: bool,
     pub(super) self_player_id: Option<String>,
@@ -211,7 +210,6 @@ impl Engine {
             policy: RosterPolicy {
                 next_speaker: 0,
                 identities: HashMap::new(),
-                selection: None,
                 source_overrides: BTreeMap::new(),
                 source_allowlist: true,
                 self_player_id: None,

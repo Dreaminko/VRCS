@@ -6,53 +6,12 @@ use crate::config::PlayerSourceOverride;
 use crate::models::SpeakerIdentity;
 
 impl Engine {
-    pub(super) fn selection_matches(&self, ids: Option<&[String]>) -> bool {
-        match (&self.policy.selection, ids) {
-            (None, None) => true,
-            (Some(set), Some(list)) => {
-                list.iter().all(|id| set.contains(id))
-                    && (set.len() == list.len()
-                        || set.iter().all(|id| list.iter().any(|item| item == id)))
-            }
-            _ => false,
-        }
-    }
-
     pub(super) fn self_player_id_matches(&self, player_id: &str) -> bool {
         let trimmed = player_id.trim();
         match &self.policy.self_player_id {
             None => trimmed.is_empty(),
             Some(current) => current == trimmed,
         }
-    }
-
-    pub(super) fn selected(&self, id: &str) -> bool {
-        self.policy.selection.as_ref().is_none_or(|ids| {
-            self.policy
-                .identities
-                .get(id)
-                .and_then(|speaker| speaker.user_id.as_ref())
-                .is_some_and(|user_id| ids.contains(user_id))
-        })
-    }
-
-    pub(super) fn set_selection(&mut self, ids: Option<Vec<String>>) {
-        let selection = ids.map(|ids| ids.into_iter().collect());
-        if self.policy.selection == selection {
-            return;
-        }
-        self.policy.selection = selection;
-        let closed: Vec<_> = self
-            .media
-            .tracks
-            .keys()
-            .filter(|id| !self.selected(id))
-            .cloned()
-            .collect();
-        for id in closed {
-            self.close(&id);
-        }
-        self.policy.roster_dirty = true;
     }
 
     /// Applies the admission policy. In allowlist mode both sources stay off for
@@ -204,7 +163,7 @@ impl Engine {
                 .filter(|speaker| !self.is_self_speaker(speaker))
                 .map(|speaker| super::super::PlayerInfo {
                     speaker: speaker.clone(),
-                    selected: self.selected(&speaker.id),
+                    selected: true,
                     active: self.media.tracks.contains_key(&speaker.id),
                     distance_m: self.spatial.proximity.distance(&speaker.id, now),
                 })

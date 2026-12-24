@@ -49,7 +49,6 @@ fn v41_audio_device_keys_upgrade_preserves_settings_and_backup() {
     expected.audio.output.player_audio.enabled = true;
     expected.audio.output.player_audio.max_visible_players = 8;
     let user = "usr_00000000-0000-4000-8000-000000000007";
-    expected.audio.output.player_audio.selected_tracks = Some(vec![user.into()]);
     expected
         .audio
         .output
@@ -58,9 +57,9 @@ fn v41_audio_device_keys_upgrade_preserves_settings_and_backup() {
         .insert(user.into(), "Saved player".into());
     let mut raw = serde_json::to_value(&expected).unwrap();
     raw["schema_version"] = 41.into();
+    raw["audio"]["output"]["player_audio"]["selected_tracks"] = serde_json::json!([user]);
     let original = serde_json::to_vec(&raw).unwrap();
     fs::write(&path, &original).unwrap();
-    expected.audio.output.player_audio.selected_tracks = None;
 
     let mut migrated = load_config(&path).unwrap();
 
@@ -75,6 +74,11 @@ fn v41_audio_device_keys_upgrade_preserves_settings_and_backup() {
     assert_eq!(saved["audio"]["microphone"]["device_id"], 20);
     assert!(saved["audio"]["output"].get("device_key").is_none());
     assert!(saved["audio"]["microphone"].get("device_key").is_none());
+    assert!(
+        saved["audio"]["output"]["player_audio"]
+            .get("selected_tracks")
+            .is_none()
+    );
 
     migrated.audio.output.device_key = Some("pipewire:output:saved-device".into());
     migrated.audio.microphone.device_key = Some("pipewire:input:saved-device".into());
@@ -127,7 +131,11 @@ fn v42_upgrade_preserves_stable_audio_devices_and_backs_up_retired_selection() {
         saved["audio"]["output"]["player_audio"]["source_overrides"],
         serde_json::json!({})
     );
-    assert!(saved["audio"]["output"]["player_audio"]["selected_tracks"].is_null());
+    assert!(
+        saved["audio"]["output"]["player_audio"]
+            .get("selected_tracks")
+            .is_none()
+    );
     assert_eq!(load_config(&path).unwrap(), migrated);
     assert_eq!(fs::read(backup).unwrap(), original);
     assert!(
@@ -185,18 +193,28 @@ fn saved_player_labels_survive_config_save_and_reload_and_stale_selections_are_d
         load_config(&path).unwrap().audio.output.player_audio,
         config.audio.output.player_audio
     );
-    // The retired whitelist is cleared so an upgrade cannot silently restrict processing.
-    config.audio.output.player_audio.selected_tracks = Some(vec![user.into()]);
-    super::save_config(&path, &config).unwrap();
-    assert_eq!(
-        load_config(&path)
-            .unwrap()
-            .audio
-            .output
-            .player_audio
-            .selected_tracks,
-        None
-    );
+    // The retired whitelist is stripped from raw JSON and rewritten cleanly on disk.
+    for legacy_value in [
+        serde_json::Value::Null,
+        serde_json::json!([]),
+        serde_json::json!([user]),
+    ] {
+        let mut raw = serde_json::to_value(&config).unwrap();
+        raw["audio"]["output"]["player_audio"]["selected_tracks"] = legacy_value;
+        fs::write(&path, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
+
+        let loaded = load_config(&path).unwrap();
+        assert_eq!(
+            loaded.audio.output.player_audio,
+            config.audio.output.player_audio
+        );
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(
+            saved["audio"]["output"]["player_audio"]
+                .get("selected_tracks")
+                .is_none()
+        );
+    }
 }
 
 #[test]

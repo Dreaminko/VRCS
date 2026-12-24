@@ -162,11 +162,6 @@ impl Engine {
         if self.source_blocked(&id).0 {
             return;
         }
-        // Discover the track and its identity, then discard compressed speech
-        // before allocating an Opus decoder, PCM, VAD or recognition connection.
-        if !self.selected(&id) {
-            return;
-        }
         match self.spatial.proximity.admission(
             &id,
             self.spatial.proximity_config.enabled,
