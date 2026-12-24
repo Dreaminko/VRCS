@@ -95,6 +95,8 @@ export interface PlayerAudioStatus {
     workers: number;
   } | null;
   detail: string | null;
+  capture_backend?: "npcap" | "sio_rcvall" | "sio_rcvall_fallback" | null;
+  capture_backend_note?: string | null;
 }
 
 export type ActiveLanguageSession =

@@ -29,6 +29,7 @@
 .audio-section > .player-audio-settings,
 .audio-section > .platform-capability-section > .player-audio-settings { margin: var(--settings-group-gap) 0 0; }
 .device-group-content > .player-audio-settings { margin: 0; }
+.player-audio-settings > .settings-toggle-row { min-height: 0; padding: 0; }
 .player-audio-settings .settings-field-note,
 .capture-chatbox-settings .settings-field-note { margin: 0; color: var(--text-secondary); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
 .player-audio-settings [role="status"] p,
@@ -59,6 +60,18 @@
 .player-audio-status-head { display: flex; align-items: center; gap: 8px; color: var(--text); }
 .player-audio-status-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--text-quiet); }
 .player-audio-status.is-active .player-audio-status-dot { background: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.player-audio-packet-counters { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; color: var(--text-quiet); font-variant-numeric: tabular-nums; }
+.player-audio-backend-status { color: var(--text-secondary); }
+.player-audio-backend-fallback {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-secondary);
+}
+.player-audio-backend-fallback > p:first-child { margin-top: 0; }
+.player-audio-backend-fallback-reason { color: var(--text-quiet); }
 
 .microphone-level-setting {
   display: grid;

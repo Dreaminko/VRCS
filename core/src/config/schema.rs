@@ -226,6 +226,7 @@ mod tests {
             &value["audio"]["output"]["player_audio"],
             [
                 "enabled",
+                "enhanced_capture_mode",
                 "max_players",
                 "max_visible_players",
                 "opus_library_path",

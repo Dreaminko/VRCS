@@ -31,9 +31,13 @@ impl CaptureReloadPlan {
         current_output.player_audio.source_mode.clear();
         candidate_output.player_audio.source_mode.clear();
         let network_restart = current_output.player_audio.pagefile_drive
-            != candidate_output.player_audio.pagefile_drive;
+            != candidate_output.player_audio.pagefile_drive
+            || current_output.player_audio.enhanced_capture_mode
+                != candidate_output.player_audio.enhanced_capture_mode;
         current_output.player_audio.pagefile_drive.clear();
         candidate_output.player_audio.pagefile_drive.clear();
+        current_output.player_audio.enhanced_capture_mode = false;
+        candidate_output.player_audio.enhanced_capture_mode = false;
         let shared = vad_runtime_changed(current, candidate)
             || (current.vrcx.enabled && current.vrcx.include_in_asr_context)
                 != (candidate.vrcx.enabled && candidate.vrcx.include_in_asr_context)

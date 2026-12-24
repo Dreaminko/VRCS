@@ -1632,3 +1632,851 @@ fn asymmetric_nat_or_virtual_nic_ips_share_flow_for_positions_and_dedup() {
     assert_eq!(guard.decrypted_inbound_packets, 2);
     assert_eq!(guard.decrypted_packets, 3);
 }
+
+#[test]
+fn enhanced_capture_mode_correlates_rewritten_outbound_port_by_challenge() {
+    let (voice_tx, _voice_rx) = tokio::sync::mpsc::channel(8);
+    let outputs = Arc::new(std::sync::Mutex::new(
+        super::super::session::Outputs::with_voice(voice_tx),
+    ));
+    let status = Arc::default();
+    let mut engine = Engine::new(
+        None,
+        0,
+        EventSender(Arc::clone(&outputs)),
+        Arc::clone(&status),
+    )
+    .with_enhanced_capture_mode(true);
+    engine.set_proximity(crate::config::PlayerProximityConfig {
+        enabled: true,
+        radius_m: 10.0,
+    });
+    engine.set_view_priority(PlayerViewPriorityConfig {
+        enabled: true,
+        horizontal_fov_deg: 60.0,
+    });
+
+    let inbound_conn = Connection {
+        local: "192.168.1.5:53000".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [9, 8, 7, 6],
+    };
+    let rewritten_outbound_conn = Connection {
+        local: "192.168.1.5:61234".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [9, 8, 7, 6],
+    };
+
+    let now = Instant::now();
+    let in_bytes = photon_datagram(&event_12_at(Some(7), 10, [6.0, 0.0, 0.0]));
+    let in_packet = super::super::crypto::seal(&[3; 32], 1, &in_bytes);
+    let mut name_event = vec![0xf3, 4, 43, 2, 254, 11, 7, 245, 7, 5];
+    name_event.extend_from_slice(b"hello");
+    let chat_bytes = photon_datagram(&name_event);
+    let chat_packet = super::super::crypto::seal(&[3; 32], 4, &chat_bytes);
+    let mut heading = event_12_at(None, 10, [0.0, 0.0, 0.0]);
+    heading[9] += 1;
+    heading.push(0); // east-facing 90-degree yaw
+    let out_bytes = photon_datagram(&heading);
+    let out_packet = super::super::crypto::seal(&[3; 32], 2, &out_bytes);
+
+    engine.media.text_enabled = true;
+    engine.batch.cached_outputs = (true, true, false);
+    engine.batch.batching = true;
+    engine.note_captured_packet(true);
+    engine.receive_packet(
+        inbound_conn.clone(),
+        true,
+        &in_packet,
+        &in_bytes,
+        now,
+        true,
+        true,
+    );
+    engine.note_captured_packet(true);
+    engine.receive_packet(
+        inbound_conn,
+        true,
+        &chat_packet,
+        &chat_bytes,
+        now,
+        true,
+        true,
+    );
+    engine.note_captured_packet(false);
+    engine.receive_packet(
+        rewritten_outbound_conn,
+        false,
+        &out_packet,
+        &out_bytes,
+        now,
+        true,
+        true,
+    );
+    engine.end_batch(now);
+    engine.tick(now + Duration::from_millis(250));
+
+    assert_eq!(engine.protocol.flows.len(), 1);
+    let guard = status.lock().unwrap();
+    assert!(guard.proximity.local_position);
+    assert!(guard.proximity.local_view);
+    assert_eq!(guard.proximity.tracked_players, 1);
+    assert_eq!(guard.proximity.in_view_players, 1);
+    let distance = guard
+        .players
+        .iter()
+        .find_map(|player| player.distance_m)
+        .expect("remote player distance_m populated via challenge-matched outbound flow");
+    assert!(
+        (distance - 6.0).abs() < 0.05,
+        "expected ~6.0m, got {distance}"
+    );
+}
+
+#[test]
+fn enhanced_capture_mode_rejects_ambiguous_duplicate_challenge_outbound_fallback() {
+    let (voice_tx, _voice_rx) = tokio::sync::mpsc::channel(8);
+    let outputs = Arc::new(std::sync::Mutex::new(
+        super::super::session::Outputs::with_voice(voice_tx),
+    ));
+    let status = Arc::default();
+    let mut engine = Engine::new(
+        None,
+        0,
+        EventSender(Arc::clone(&outputs)),
+        Arc::clone(&status),
+    )
+    .with_enhanced_capture_mode(true);
+    engine.set_proximity(crate::config::PlayerProximityConfig {
+        enabled: true,
+        radius_m: 10.0,
+    });
+    engine.set_view_priority(PlayerViewPriorityConfig {
+        enabled: true,
+        horizontal_fov_deg: 60.0,
+    });
+
+    let inbound_a = Connection {
+        local: "192.168.1.5:53000".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [9, 8, 7, 6],
+    };
+    let inbound_b = Connection {
+        local: "192.168.1.5:53001".parse().unwrap(),
+        remote: "34.120.1.3:27002".parse().unwrap(),
+        challenge: [9, 8, 7, 6],
+    };
+    let rewritten_outbound = Connection {
+        local: "192.168.1.5:61234".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [9, 8, 7, 6],
+    };
+
+    let now = Instant::now();
+    let in_bytes_a = photon_datagram(&event_12_at(Some(7), 10, [6.0, 0.0, 0.0]));
+    let in_packet_a = super::super::crypto::seal(&[3; 32], 1, &in_bytes_a);
+    let in_bytes_b = photon_datagram(&event_12_at(Some(8), 10, [4.0, 0.0, 0.0]));
+    let in_packet_b = super::super::crypto::seal(&[3; 32], 2, &in_bytes_b);
+    let mut heading = event_12_at(None, 10, [0.0, 0.0, 0.0]);
+    heading[9] += 1;
+    heading.push(0);
+    let out_bytes = photon_datagram(&heading);
+    let out_packet = super::super::crypto::seal(&[3; 32], 3, &out_bytes);
+
+    engine.batch.cached_outputs = (true, false, false);
+    engine.batch.batching = true;
+    engine.receive_packet(inbound_a, true, &in_packet_a, &in_bytes_a, now, true, false);
+    engine.receive_packet(inbound_b, true, &in_packet_b, &in_bytes_b, now, true, false);
+    engine.receive_packet(
+        rewritten_outbound,
+        false,
+        &out_packet,
+        &out_bytes,
+        now,
+        true,
+        false,
+    );
+    engine.end_batch(now);
+    engine.tick(now + Duration::from_millis(250));
+
+    assert_eq!(engine.protocol.flows.len(), 2);
+    let guard = status.lock().unwrap();
+    assert!(!guard.proximity.local_position);
+    assert!(!guard.proximity.local_view);
+    assert!(
+        guard
+            .players
+            .iter()
+            .all(|player| player.distance_m.is_none())
+    );
+}
+
+#[test]
+fn enhanced_capture_mode_outbound_before_inbound_still_correlates_to_inbound_flow() {
+    let (voice_tx, _voice_rx) = tokio::sync::mpsc::channel(8);
+    let outputs = Arc::new(std::sync::Mutex::new(
+        super::super::session::Outputs::with_voice(voice_tx),
+    ));
+    let status = Arc::default();
+    let mut engine = Engine::new(
+        None,
+        0,
+        EventSender(Arc::clone(&outputs)),
+        Arc::clone(&status),
+    )
+    .with_enhanced_capture_mode(true);
+    engine.set_proximity(crate::config::PlayerProximityConfig {
+        enabled: true,
+        radius_m: 10.0,
+    });
+    engine.set_view_priority(PlayerViewPriorityConfig {
+        enabled: true,
+        horizontal_fov_deg: 60.0,
+    });
+
+    let inbound_conn = Connection {
+        local: "192.168.1.5:53000".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [9, 8, 7, 6],
+    };
+    let rewritten_outbound_conn = Connection {
+        local: "192.168.1.5:61234".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [9, 8, 7, 6],
+    };
+
+    let now = Instant::now();
+    // First outbound packet arrives BEFORE any inbound packet on the session.
+    let mut heading1 = event_12_at(None, 9, [0.0, 0.0, 0.0]);
+    heading1[9] += 1;
+    heading1.push(0);
+    let out1_bytes = photon_datagram(&heading1);
+    let out1_packet = super::super::crypto::seal(&[3; 32], 1, &out1_bytes);
+
+    let in_bytes = photon_datagram(&event_12_at(Some(7), 10, [6.0, 0.0, 0.0]));
+    let in_packet = super::super::crypto::seal(&[3; 32], 2, &in_bytes);
+    let mut name_event = vec![0xf3, 4, 43, 2, 254, 11, 7, 245, 7, 5];
+    name_event.extend_from_slice(b"hello");
+    let chat_bytes = photon_datagram(&name_event);
+    let chat_packet = super::super::crypto::seal(&[3; 32], 3, &chat_bytes);
+
+    let mut heading2 = event_12_at(None, 11, [0.0, 0.0, 0.0]);
+    heading2[9] += 1;
+    heading2.push(0);
+    let out2_bytes = photon_datagram(&heading2);
+    let out2_packet = super::super::crypto::seal(&[3; 32], 4, &out2_bytes);
+
+    engine.media.text_enabled = true;
+    engine.batch.cached_outputs = (true, true, false);
+    engine.batch.batching = true;
+    engine.receive_packet(
+        rewritten_outbound_conn.clone(),
+        false,
+        &out1_packet,
+        &out1_bytes,
+        now,
+        true,
+        true,
+    );
+    engine.receive_packet(
+        inbound_conn.clone(),
+        true,
+        &in_packet,
+        &in_bytes,
+        now,
+        true,
+        true,
+    );
+    engine.receive_packet(
+        inbound_conn,
+        true,
+        &chat_packet,
+        &chat_bytes,
+        now,
+        true,
+        true,
+    );
+    engine.receive_packet(
+        rewritten_outbound_conn,
+        false,
+        &out2_packet,
+        &out2_bytes,
+        now,
+        true,
+        true,
+    );
+    engine.end_batch(now);
+    engine.tick(now + Duration::from_millis(250));
+
+    // The orphaned outbound-only flow must be cleaned up and re-bound to the inbound flow.
+    assert_eq!(engine.protocol.flows.len(), 1);
+    let guard = status.lock().unwrap();
+    assert!(guard.proximity.local_position);
+    assert!(guard.proximity.local_view);
+    let distance = guard
+        .players
+        .iter()
+        .find_map(|player| player.distance_m)
+        .expect("distance_m must recover once inbound flow arrives");
+    assert!(
+        (distance - 6.0).abs() < 0.05,
+        "expected ~6.0m, got {distance}"
+    );
+}
+
+#[test]
+fn enhanced_capture_mode_normal_direct_connection_and_room_restore_preserves_distances() {
+    let owner = crate::vrchat_process::ProcessIdentity {
+        pid: 4242,
+        created: 99,
+    };
+    let room_token = 7u64;
+    let cache = super::super::cache::SessionCache::default();
+    let direct_conn = Connection {
+        local: "192.168.1.5:53000".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [9, 8, 7, 6],
+    };
+
+    // Phase 1: normal direct connection with enhanced_capture_mode = false.
+    let (voice_tx_1, _voice_rx_1) = tokio::sync::mpsc::channel(8);
+    let outputs_1 = Arc::new(std::sync::Mutex::new(
+        super::super::session::Outputs::with_voice(voice_tx_1),
+    ));
+    let status_1 = Arc::default();
+    let mut engine_1 = Engine::new(
+        None,
+        0,
+        EventSender(Arc::clone(&outputs_1)),
+        Arc::clone(&status_1),
+    )
+    .with_enhanced_capture_mode(false);
+    engine_1.set_proximity(crate::config::PlayerProximityConfig {
+        enabled: true,
+        radius_m: 10.0,
+    });
+    engine_1.set_view_priority(PlayerViewPriorityConfig {
+        enabled: true,
+        horizontal_fov_deg: 60.0,
+    });
+
+    let t0 = Instant::now();
+    let in_bytes_1 = photon_datagram(&event_12_at(Some(7), 10, [5.0, 0.0, 0.0]));
+    let in_packet_1 = super::super::crypto::seal(&[3; 32], 1, &in_bytes_1);
+    let mut name_event = vec![0xf3, 4, 43, 2, 254, 11, 7, 245, 7, 5];
+    name_event.extend_from_slice(b"hello");
+    let chat_bytes = photon_datagram(&name_event);
+    let chat_packet = super::super::crypto::seal(&[3; 32], 2, &chat_bytes);
+    let mut heading_1 = event_12_at(None, 10, [0.0, 0.0, 0.0]);
+    heading_1[9] += 1;
+    heading_1.push(0);
+    let out_bytes_1 = photon_datagram(&heading_1);
+    let out_packet_1 = super::super::crypto::seal(&[3; 32], 3, &out_bytes_1);
+
+    engine_1.media.text_enabled = true;
+    engine_1.batch.cached_outputs = (true, true, false);
+    engine_1.batch.batching = true;
+    engine_1.receive_packet(
+        direct_conn.clone(),
+        true,
+        &in_packet_1,
+        &in_bytes_1,
+        t0,
+        true,
+        true,
+    );
+    engine_1.receive_packet(
+        direct_conn.clone(),
+        true,
+        &chat_packet,
+        &chat_bytes,
+        t0,
+        true,
+        true,
+    );
+    engine_1.receive_packet(
+        direct_conn.clone(),
+        false,
+        &out_packet_1,
+        &out_bytes_1,
+        t0,
+        true,
+        true,
+    );
+    engine_1.end_batch(t0);
+    engine_1.tick(t0 + Duration::from_millis(250));
+    {
+        let guard = status_1.lock().unwrap();
+        assert!(guard.proximity.local_position);
+        assert!(guard.proximity.local_view);
+        let d = guard
+            .players
+            .iter()
+            .find_map(|p| p.distance_m)
+            .expect("distance_m before toggle");
+        assert!((d - 5.0).abs() < 0.05);
+    }
+
+    // Simulate toggling enhanced_capture_mode ON via network_restart (take_metadata -> restore_room).
+    *cache.room.lock().unwrap() = Some(engine_1.take_metadata(owner, room_token));
+
+    // Phase 2: new Engine with enhanced_capture_mode = true on the same direct connection.
+    let (voice_tx_2, _voice_rx_2) = tokio::sync::mpsc::channel(8);
+    let outputs_2 = Arc::new(std::sync::Mutex::new(
+        super::super::session::Outputs::with_voice(voice_tx_2),
+    ));
+    let status_2 = Arc::default();
+    let mut engine_2 = Engine::new(
+        None,
+        0,
+        EventSender(Arc::clone(&outputs_2)),
+        Arc::clone(&status_2),
+    )
+    .with_enhanced_capture_mode(true);
+    engine_2.set_proximity(crate::config::PlayerProximityConfig {
+        enabled: true,
+        radius_m: 10.0,
+    });
+    engine_2.set_view_priority(PlayerViewPriorityConfig {
+        enabled: true,
+        horizontal_fov_deg: 60.0,
+    });
+    engine_2.restore_room(&cache, owner, room_token);
+    let (restored_challenges, restored_at) = engine_2.active_inbound_challenges();
+    assert_eq!(restored_challenges, vec![[9, 8, 7, 6]]);
+    assert!(restored_at.is_some());
+
+    let t1 = t0 + Duration::from_millis(300);
+    let in_bytes_2 = photon_datagram(&event_12_at(Some(7), 20, [4.0, 0.0, 0.0]));
+    let in_packet_2 = super::super::crypto::seal(&[3; 32], 4, &in_bytes_2);
+    let mut heading_2 = event_12_at(None, 20, [0.0, 0.0, 0.0]);
+    heading_2[9] += 1;
+    heading_2.push(0);
+    let out_bytes_2 = photon_datagram(&heading_2);
+    let out_packet_2 = super::super::crypto::seal(&[3; 32], 5, &out_bytes_2);
+
+    engine_2.batch.cached_outputs = (true, true, false);
+    engine_2.batch.batching = true;
+    engine_2.receive_packet(
+        direct_conn.clone(),
+        false,
+        &out_packet_2,
+        &out_bytes_2,
+        t1,
+        true,
+        true,
+    );
+    engine_2.receive_packet(direct_conn, true, &in_packet_2, &in_bytes_2, t1, true, true);
+    engine_2.end_batch(t1);
+    engine_2.tick(t1 + Duration::from_millis(250));
+
+    assert_eq!(engine_2.protocol.flows.len(), 1);
+    let guard = status_2.lock().unwrap();
+    assert!(guard.proximity.local_position);
+    assert!(guard.proximity.local_view);
+    assert_eq!(guard.proximity.tracked_players, 1);
+    assert_eq!(guard.proximity.in_view_players, 1);
+    let distance = guard
+        .players
+        .iter()
+        .find_map(|player| player.distance_m)
+        .expect("distance_m preserved after toggling enhanced_capture_mode ON");
+    assert!(
+        (distance - 4.0).abs() < 0.05,
+        "expected ~4.0m, got {distance}"
+    );
+}
+
+#[test]
+fn standby_mode_tracks_player_distances_even_when_proximity_filter_is_disabled() {
+    let mut outputs_raw = super::super::session::Outputs::default();
+    outputs_raw.standby_active = true;
+    let outputs = Arc::new(std::sync::Mutex::new(outputs_raw));
+    let status = Arc::default();
+    let mut engine = Engine::new(
+        None,
+        0,
+        EventSender(Arc::clone(&outputs)),
+        Arc::clone(&status),
+    )
+    .with_enhanced_capture_mode(true);
+    // Default proximity_config.enabled is false (radius filtering off).
+    assert!(!engine.spatial.proximity_config.enabled);
+
+    let inbound_conn = Connection {
+        local: "192.168.1.5:53000".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [9, 8, 7, 6],
+    };
+    let rewritten_outbound_conn = Connection {
+        local: "192.168.1.5:61234".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [9, 8, 7, 6],
+    };
+
+    let t0 = Instant::now();
+    let name_bytes = photon_datagram(&super::super::names::tests::user_fixture(
+        7,
+        Some("Alice"),
+        Some("usr_00000000-0000-4000-8000-000000000007"),
+    ));
+    let name_packet = super::super::crypto::seal(&[3; 32], 1, &name_bytes);
+    let in_bytes = photon_datagram(&event_12_at(Some(7), 10, [6.0, 0.0, 0.0]));
+    let in_packet = super::super::crypto::seal(&[3; 32], 2, &in_bytes);
+    let out_bytes = photon_datagram(&event_12_at(None, 10, [0.0, 0.0, 0.0]));
+    let out_packet = super::super::crypto::seal(&[3; 32], 3, &out_bytes);
+
+    // Standby only: voice_enabled = false, chatbox_enabled = false, standby = true.
+    engine.batch.cached_outputs = (false, false, true);
+    engine.batch.batching = true;
+    engine.note_captured_packet(true);
+    engine.receive_packet(
+        inbound_conn.clone(),
+        true,
+        &name_packet,
+        &name_bytes,
+        t0,
+        false,
+        false,
+    );
+    engine.note_captured_packet(true);
+    engine.receive_packet(inbound_conn, true, &in_packet, &in_bytes, t0, false, false);
+    engine.note_captured_packet(false);
+    engine.receive_packet(
+        rewritten_outbound_conn,
+        false,
+        &out_packet,
+        &out_bytes,
+        t0,
+        false,
+        false,
+    );
+    engine.end_batch(t0);
+    // When spatial features (proximity filter / view priority) are off, tick refreshes every 1s.
+    engine.tick(t0 + Duration::from_secs(1));
+
+    {
+        let guard = status.lock().unwrap();
+        assert_eq!(guard.captured_outbound_packets, 1);
+        assert_eq!(guard.decrypted_outbound_packets, 1);
+        assert!(guard.proximity.local_position);
+        assert_eq!(guard.proximity.tracked_players, 1);
+        assert_eq!(guard.players.len(), 1);
+        let distance = guard.players[0].distance_m.expect(
+            "standby mode must display player distance_m even when proximity filter is off",
+        );
+        assert!(
+            (distance - 6.0).abs() < 0.05,
+            "expected ~6.0m, got {distance}"
+        );
+    }
+
+    // Leaving world clears proximity and disables standby spatial decoding while world_ready = false.
+    engine.set_world_ready(false, false);
+    let t1 = t0 + Duration::from_secs(2);
+    let out_bytes_2 = photon_datagram(&event_12_at(None, 11, [1.0, 0.0, 0.0]));
+    let out_packet_2 = super::super::crypto::seal(&[3; 32], 4, &out_bytes_2);
+    engine.receive_packet(
+        Connection {
+            local: "192.168.1.5:61234".parse().unwrap(),
+            remote: "34.120.1.2:27002".parse().unwrap(),
+            challenge: [9, 8, 7, 6],
+        },
+        false,
+        &out_packet_2,
+        &out_bytes_2,
+        t1,
+        false,
+        false,
+    );
+    engine.tick(t1 + Duration::from_secs(1));
+    assert!(!status.lock().unwrap().proximity.local_position);
+}
+
+#[test]
+fn enhanced_capture_mode_rebinds_outbound_when_exact_flow_inbound_is_stale() {
+    let (tx, _rx) = tokio::sync::mpsc::channel(32);
+    let status = SharedStatus::default();
+    let mut engine = Engine::new(None, 0, tx, Arc::clone(&status)).with_enhanced_capture_mode(true);
+    let t0 = Instant::now();
+
+    let old_conn = Connection {
+        local: "192.168.1.5:53000".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [7, 7, 7, 7],
+    };
+    let new_inbound_conn = Connection {
+        local: "192.168.1.5:53001".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [7, 7, 7, 7],
+    };
+
+    // Initial inbound on port 53000.
+    let old_in_bytes = photon_datagram(&event_12_at(Some(2), 1, [1.0, 0.0, 0.0]));
+    let old_in_pkt = super::super::crypto::seal(&[5; 32], 1, &old_in_bytes);
+    engine.receive(old_conn.clone(), true, &old_in_pkt, &old_in_bytes, t0);
+
+    // 31 seconds later, inbound has moved to port 53001 while port 53000 is stale.
+    let t1 = t0 + Duration::from_secs(31);
+    let name_bytes = photon_datagram(&super::super::names::tests::user_fixture(
+        3,
+        Some("Bob"),
+        Some("usr_00000000-0000-4000-8000-000000000002"),
+    ));
+    let name_pkt = super::super::crypto::seal(&[5; 32], 2, &name_bytes);
+    engine.receive(new_inbound_conn.clone(), true, &name_pkt, &name_bytes, t1);
+
+    let new_in_bytes = photon_datagram(&event_12_at(Some(3), 10, [0.0, 0.0, 8.0]));
+    let new_in_pkt = super::super::crypto::seal(&[5; 32], 3, &new_in_bytes);
+    engine.receive(new_inbound_conn, true, &new_in_pkt, &new_in_bytes, t1);
+
+    // Outbound still appears on the old port 53000 with the same challenge.
+    let out_bytes = photon_datagram(&event_12_at(None, 10, [0.0, 0.0, 0.0]));
+    let out_pkt = super::super::crypto::seal(&[5; 32], 4, &out_bytes);
+    engine.receive(old_conn, false, &out_pkt, &out_bytes, t1);
+
+    engine.tick(t1 + Duration::from_secs(1));
+    let guard = status.lock().unwrap();
+    let bob = guard
+        .players
+        .iter()
+        .find(|p| p.speaker.display_name.as_deref() == Some("Bob"))
+        .expect("Bob in roster");
+    let distance = bob
+        .distance_m
+        .expect("outbound on stale exact flow must rebind to fresh active inbound flow");
+    assert!(
+        (distance - 8.0).abs() < 0.05,
+        "expected ~8.0m, got {distance}"
+    );
+}
+
+#[test]
+fn enhanced_capture_mode_normal_direct_connection_from_scratch_tracks_distances_and_counters() {
+    let (voice_tx, _voice_rx) = tokio::sync::mpsc::channel(8);
+    let outputs = Arc::new(std::sync::Mutex::new(
+        super::super::session::Outputs::with_voice(voice_tx),
+    ));
+    let status = SharedStatus::default();
+    let mut engine = Engine::new(
+        None,
+        0,
+        EventSender(Arc::clone(&outputs)),
+        Arc::clone(&status),
+    )
+    .with_enhanced_capture_mode(true);
+    engine.set_proximity(crate::config::PlayerProximityConfig {
+        enabled: true,
+        radius_m: 10.0,
+    });
+    engine.set_view_priority(PlayerViewPriorityConfig {
+        enabled: true,
+        horizontal_fov_deg: 60.0,
+    });
+
+    let direct_conn = Connection {
+        local: "192.168.1.5:53000".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [4, 3, 2, 1],
+    };
+    let t0 = Instant::now();
+
+    // Direct outbound arrives first before any inbound packet on the same (port, challenge).
+    let mut heading = event_12_at(None, 10, [0.0, 0.0, 0.0]);
+    heading[9] += 1;
+    heading.push(0); // east-facing 90-degree yaw
+    let out_bytes = photon_datagram(&heading);
+    let out_packet = super::super::crypto::seal(&[3; 32], 1, &out_bytes);
+
+    let name_bytes = photon_datagram(&super::super::names::tests::user_fixture(
+        7,
+        Some("Alice"),
+        Some("usr_00000000-0000-4000-8000-000000000007"),
+    ));
+    let name_packet = super::super::crypto::seal(&[3; 32], 2, &name_bytes);
+    let in_bytes = photon_datagram(&event_12_at(Some(7), 10, [3.0, 0.0, 0.0]));
+    let in_packet = super::super::crypto::seal(&[3; 32], 3, &in_bytes);
+
+    engine.batch.cached_outputs = (true, false, false);
+    engine.batch.batching = true;
+    engine.note_captured_packet(false);
+    engine.receive_packet(
+        direct_conn.clone(),
+        false,
+        &out_packet,
+        &out_bytes,
+        t0,
+        true,
+        false,
+    );
+    engine.note_captured_packet(true);
+    engine.receive_packet(
+        direct_conn.clone(),
+        true,
+        &name_packet,
+        &name_bytes,
+        t0,
+        true,
+        false,
+    );
+    engine.note_captured_packet(true);
+    engine.receive_packet(direct_conn, true, &in_packet, &in_bytes, t0, true, false);
+    engine.end_batch(t0);
+    engine.tick(t0 + Duration::from_millis(250));
+
+    assert_eq!(engine.protocol.flows.len(), 1);
+    let guard = status.lock().unwrap();
+    assert!(guard.proximity.local_position);
+    assert!(guard.proximity.local_view);
+    assert_eq!(guard.proximity.tracked_players, 1);
+    assert_eq!(guard.proximity.in_view_players, 1);
+    assert_eq!(guard.captured_packets, 3);
+    assert_eq!(guard.captured_inbound_packets, 2);
+    assert_eq!(guard.captured_outbound_packets, 1);
+    assert_eq!(guard.decrypted_packets, 3);
+    assert_eq!(guard.decrypted_inbound_packets, 2);
+    assert_eq!(guard.decrypted_outbound_packets, 1);
+    let distance = guard
+        .players
+        .iter()
+        .find_map(|player| player.distance_m)
+        .expect("distance_m on normal direct connection with enhanced_capture_mode = true");
+    assert!(
+        (distance - 3.0).abs() < 0.05,
+        "expected ~3.0m, got {distance}"
+    );
+}
+
+#[test]
+fn world_switch_resets_directional_packet_counters_for_outbound_missing_diagnostics() {
+    let (voice_tx, _voice_rx) = tokio::sync::mpsc::channel(8);
+    let outputs = Arc::new(std::sync::Mutex::new(
+        super::super::session::Outputs::with_voice(voice_tx),
+    ));
+    let status = SharedStatus::default();
+    let mut engine = Engine::new(
+        None,
+        0,
+        EventSender(Arc::clone(&outputs)),
+        Arc::clone(&status),
+    )
+    .with_enhanced_capture_mode(true);
+
+    let world_a_conn = Connection {
+        local: "192.168.1.5:53000".parse().unwrap(),
+        remote: "34.120.1.2:27002".parse().unwrap(),
+        challenge: [1, 1, 1, 1],
+    };
+    let world_b_conn = Connection {
+        local: "192.168.1.5:53001".parse().unwrap(),
+        remote: "34.120.1.3:27002".parse().unwrap(),
+        challenge: [2, 2, 2, 2],
+    };
+    let world_c_conn = Connection {
+        local: "192.168.1.5:53002".parse().unwrap(),
+        remote: "34.120.1.4:27002".parse().unwrap(),
+        challenge: [3, 3, 3, 3],
+    };
+    let t0 = Instant::now();
+
+    // World A: direct inbound and outbound packets arrive normally.
+    let in_a_bytes = photon_datagram(&event_12_at(Some(7), 10, [4.0, 0.0, 0.0]));
+    let in_a_pkt = super::super::crypto::seal(&[3; 32], 1, &in_a_bytes);
+    let out_a_bytes = photon_datagram(&event_12_at(None, 10, [0.0, 0.0, 0.0]));
+    let out_a_pkt = super::super::crypto::seal(&[3; 32], 2, &out_a_bytes);
+    engine.batch.cached_outputs = (true, false, false);
+    engine.batch.batching = true;
+    engine.note_captured_packet(true);
+    engine.receive_packet(
+        world_a_conn.clone(),
+        true,
+        &in_a_pkt,
+        &in_a_bytes,
+        t0,
+        true,
+        false,
+    );
+    engine.note_captured_packet(false);
+    engine.receive_packet(
+        world_a_conn,
+        false,
+        &out_a_pkt,
+        &out_a_bytes,
+        t0,
+        true,
+        false,
+    );
+    engine.end_batch(t0);
+    engine.tick(t0 + Duration::from_secs(1));
+    {
+        let guard = status.lock().unwrap();
+        assert_eq!(guard.captured_inbound_packets, 1);
+        assert_eq!(guard.captured_outbound_packets, 1);
+        assert_eq!(guard.decrypted_inbound_packets, 1);
+        assert_eq!(guard.decrypted_outbound_packets, 1);
+        assert!(guard.proximity.local_position);
+    }
+
+    // Switch to World B via log-driven world leave: counters must reset to 0.
+    engine.set_world_ready(false, false);
+    {
+        let guard = status.lock().unwrap();
+        assert_eq!(guard.captured_packets, 0);
+        assert_eq!(guard.captured_inbound_packets, 0);
+        assert_eq!(guard.captured_outbound_packets, 0);
+        assert_eq!(guard.decrypted_packets, 0);
+        assert_eq!(guard.decrypted_inbound_packets, 0);
+        assert_eq!(guard.decrypted_outbound_packets, 0);
+        assert!(!guard.proximity.local_position);
+    }
+
+    // World B (e.g. under UU process mode): only inbound packets arrive, 0 outbound.
+    engine.set_world_ready(true, false);
+    let t1 = t0 + Duration::from_secs(2);
+    let in_b_bytes = photon_datagram(&event_12_at(Some(8), 20, [5.0, 0.0, 0.0]));
+    let in_b_pkt = super::super::crypto::seal(&[3; 32], 3, &in_b_bytes);
+    engine.batch.cached_outputs = (true, false, false);
+    engine.batch.batching = true;
+    engine.note_captured_packet(true);
+    engine.receive_packet(world_b_conn, true, &in_b_pkt, &in_b_bytes, t1, true, false);
+    engine.end_batch(t1);
+    {
+        let guard = status.lock().unwrap();
+        assert_eq!(guard.captured_packets, 1);
+        assert_eq!(guard.captured_inbound_packets, 1);
+        assert_eq!(guard.captured_outbound_packets, 0);
+        assert_eq!(guard.decrypted_packets, 1);
+        assert_eq!(guard.decrypted_inbound_packets, 1);
+        assert_eq!(guard.decrypted_outbound_packets, 0);
+        assert!(!guard.proximity.local_position);
+    }
+
+    // Packet-driven room transition (World B -> World C via JoinGame) also resets previous counters.
+    let t2 = t1 + Duration::from_secs(2);
+    let join_c_bytes = photon_datagram(&joined_world_message(
+        "wrld_00000000-0000-4000-8000-000000000003:instC",
+    ));
+    let join_c_pkt = super::super::crypto::seal(&[3; 32], 4, &join_c_bytes);
+    engine.batch.cached_outputs = (true, false, false);
+    engine.batch.batching = true;
+    engine.note_captured_packet(false);
+    engine.receive_packet(
+        world_c_conn,
+        false,
+        &join_c_pkt,
+        &join_c_bytes,
+        t2,
+        true,
+        false,
+    );
+    engine.end_batch(t2);
+    {
+        let guard = status.lock().unwrap();
+        assert_eq!(guard.captured_packets, 0);
+        assert_eq!(guard.captured_inbound_packets, 0);
+        assert_eq!(guard.captured_outbound_packets, 0);
+        assert_eq!(guard.decrypted_packets, 0);
+        assert_eq!(guard.decrypted_inbound_packets, 0);
+        assert_eq!(guard.decrypted_outbound_packets, 0);
+    }
+}

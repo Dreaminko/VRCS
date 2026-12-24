@@ -44,6 +44,7 @@ export interface AudioOutputSettings {
 
 export interface PlayerAudioSettings {
   enabled?: boolean;
+  enhanced_capture_mode?: boolean;
   pagefile_drive: string;
   opus_library_path: string;
   max_players: number;

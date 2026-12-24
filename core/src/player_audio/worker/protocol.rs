@@ -2,7 +2,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::super::connection::{Connection, FlowKey};
+use super::super::connection::{
+    Connection, FlowKey, OutboundFlowResolution, resolve_outbound_flow,
+};
 use super::super::protocol::{Parser, VoicePacket};
 use super::decode::{DecodedOutbound, decode_inbound_messages, decode_outbound_messages};
 use super::engine::{Engine, Flow, Participant};
@@ -44,6 +46,7 @@ impl Engine {
                 nonces: VecDeque::with_capacity(513),
                 nonce_set: HashSet::with_capacity(513),
                 last_seen: now,
+                last_inbound_at: None,
                 participants: HashMap::new(),
                 next_participant: 0,
             },
@@ -81,10 +84,22 @@ impl Engine {
                 self.close_tracks_excluded();
                 self.clear_text();
                 self.clear_proximity();
+                if had_previous_room {
+                    self.reset_packet_counters();
+                }
                 self.policy.identities.clear();
                 self.protocol
                     .flows
                     .retain(|_, flow| flow.number == flow_number);
+                self.protocol.recent_inbound_challenges.retain(|challenge| {
+                    self.protocol
+                        .flows
+                        .keys()
+                        .any(|key| key.challenge == *challenge)
+                });
+                if self.protocol.recent_inbound_challenges.is_empty() {
+                    self.protocol.last_inbound_decrypted = None;
+                }
                 self.protocol.active_world = Some(world);
                 if self.protocol.world_ready && had_previous_room {
                     self.protocol.joined_since_ready = true;
@@ -234,10 +249,68 @@ impl Engine {
                 status.decrypted_outbound_packets += 1;
             }
         }
-        let flow_key = connection.flow_key();
+        let exact_flow_key = connection.flow_key();
+        let flow_key = if incoming {
+            exact_flow_key
+        } else {
+            let exact_has_inbound = !self.protocol.departed_connections.contains(&exact_flow_key)
+                && self
+                    .protocol
+                    .flows
+                    .get(&exact_flow_key)
+                    .is_some_and(|flow| {
+                        flow.last_inbound_at.is_some_and(|at| {
+                            now.saturating_duration_since(at) < Duration::from_secs(30)
+                        })
+                    });
+            let active_inbound_keys = self.protocol.flows.iter().filter_map(|(key, flow)| {
+                let inbound_fresh = flow
+                    .last_inbound_at
+                    .is_some_and(|at| now.saturating_duration_since(at) < Duration::from_secs(30));
+                (inbound_fresh && !self.protocol.departed_connections.contains(key)).then_some(key)
+            });
+            match resolve_outbound_flow(
+                exact_flow_key,
+                exact_has_inbound,
+                self.protocol.enhanced_capture_mode,
+                active_inbound_keys,
+            ) {
+                OutboundFlowResolution::Exact(key) => key,
+                OutboundFlowResolution::ChallengeFallback(key) => {
+                    if key != exact_flow_key
+                        && self
+                            .protocol
+                            .flows
+                            .get(&exact_flow_key)
+                            .is_some_and(|flow| flow.last_inbound_at.is_none())
+                    {
+                        self.protocol.flows.remove(&exact_flow_key);
+                    }
+                    key
+                }
+                OutboundFlowResolution::Ambiguous => return,
+            }
+        };
         let is_departed = self.protocol.departed_connections.contains(&flow_key);
         if (incoming && is_departed) || !self.ensure_flow(flow_key, now) {
             return;
+        }
+        if incoming {
+            if let Some(pos) = self
+                .protocol
+                .recent_inbound_challenges
+                .iter()
+                .position(|c| *c == connection.challenge)
+            {
+                self.protocol.recent_inbound_challenges.remove(pos);
+            }
+            if self.protocol.recent_inbound_challenges.len() >= 8 {
+                self.protocol.recent_inbound_challenges.pop_front();
+            }
+            self.protocol
+                .recent_inbound_challenges
+                .push_back(connection.challenge);
+            self.protocol.last_inbound_decrypted = Some(now);
         }
         let (voice_enabled, chatbox_enabled, standby) = if self.batch.batching {
             self.batch.cached_outputs
@@ -252,7 +325,7 @@ impl Engine {
         let voice_spatial = allow_voice && voice_enabled;
         let text_spatial = self.media.text_enabled && allow_text && chatbox_enabled;
         let spatial_enabled =
-            voice_spatial || text_spatial || (standby && self.spatial.proximity_config.enabled);
+            voice_spatial || text_spatial || (standby && self.protocol.world_ready);
         let session = &self.protocol.session;
         let text_enabled = self.media.text_enabled;
         let opus_loaded = self.media.opus.is_some();
@@ -270,6 +343,9 @@ impl Engine {
             flow.nonce_set.remove(&evicted);
         }
         flow.last_seen = now;
+        if incoming {
+            flow.last_inbound_at = Some(now);
+        }
         let flow_number = flow.number;
 
         let mut voices = std::mem::take(&mut self.batch.scratch_voices);

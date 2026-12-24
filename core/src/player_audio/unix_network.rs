@@ -276,12 +276,20 @@ impl Network {
         owner: ProcessIdentity,
         status: SharedStatus,
         stop: &AtomicBool,
+        _enhanced_capture_mode: bool,
     ) -> Result<Self, String> {
         let result = Self::open_inner(owner, status, stop);
         if let Err(ref error) = result {
             PlatformBackend::on_open_error(error);
         }
         result
+    }
+
+    pub(super) fn sync_inbound_challenges(
+        &mut self,
+        _challenges: &[[u8; 4]],
+        _last_inbound_decrypted: Option<Instant>,
+    ) {
     }
 
     fn open_inner(

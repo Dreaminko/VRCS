@@ -13,7 +13,7 @@ import { EditableDropdownField } from "../../shared/ui/DropdownField";
 import { PreferenceToggle, RangeField, Select } from "../SettingsControls";
 
 export const DEFAULT_PLAYER_AUDIO: Options = {
-  enabled: false, pagefile_drive: "C:", opus_library_path: "", max_players: 0, max_visible_players: 4,
+  enabled: false, enhanced_capture_mode: false, pagefile_drive: "C:", opus_library_path: "", max_players: 0, max_visible_players: 4,
   proximity: { enabled: false, radius_m: 10 }, view_priority: { enabled: false, horizontal_fov_deg: 120 },
 };
 
@@ -40,6 +40,12 @@ export function PlayerAudioSettings({ value, status, memory, disabled, showUnsup
   const formatPlayerCount = (count: number) => count === 0 ? t("settings.audio.players.unlimited") : String(count);
   const noVoiceSources = options.source_mode !== "everyone"
     && !Object.values(options.source_overrides ?? {}).some(rule => !rule.voice_disabled);
+  const hasDirectionalCounters = phase === "streaming" && status != null && (
+    status.captured_inbound_packets !== undefined
+    || status.captured_outbound_packets !== undefined
+    || status.decrypted_inbound_packets !== undefined
+    || status.decrypted_outbound_packets !== undefined
+  );
   return <section className="vr-overlay-card player-audio-settings" aria-labelledby="player-audio-title">
     <div className="vr-overlay-card-heading vr-overlay-feature-heading"><div><FlaskConical size={18} />
       <span className="player-audio-title-row">
@@ -52,6 +58,58 @@ export function PlayerAudioSettings({ value, status, memory, disabled, showUnsup
     </div>
       <PreferenceToggle title={t("settings.capture.networkEnable")} hideLabel
         checked={options.enabled === true} disabled={disabled && !options.enabled} onChange={(enabled) => onChange({ enabled })} />
+    </div>
+    <div className={`settings-field-note player-audio-status${phase === "streaming" ? " is-active" : ""}`} role="status">
+      <div className="player-audio-status-head">
+        <span className="player-audio-status-dot" aria-hidden="true" />
+        <strong>{phase === "streaming" && status
+          ? noVoiceSources ? t("settings.audio.players.noVoiceSources")
+            : status.active_players > 0 ? t("settings.audio.players.activeTracks", { players: status.active_players })
+              : t("settings.audio.players.waitingSpeech")
+          : t(`settings.audio.players.phase.${phase}`, { defaultValue: t("status.networkStarting") })}</strong>
+      </div>
+      {phase === "acquiring_key" && keyScan && <p>{t("settings.audio.players.keyElapsed", {
+        seconds: (keyScan.elapsed_ms / 1000).toFixed(1),
+      })}</p>}
+      {phase === "streaming" && keyReady && keyScan && <p>{t(`settings.audio.players.keyStage.${keyScan.stage}`)}
+        {keyScan.stage === "verified" && <> · {t("settings.audio.players.keyTime", {
+          seconds: (keyScan.elapsed_ms / 1000).toFixed(1),
+        })}</>}
+      </p>}
+      {hasDirectionalCounters && status && (
+        <div className="player-audio-packet-counters">
+          <span>{t("settings.audio.players.packetCountersCaptured", {
+            inbound: status.captured_inbound_packets ?? 0,
+            outbound: status.captured_outbound_packets ?? 0,
+          })}</span>
+          <span>{t("settings.audio.players.packetCountersDecrypted", {
+            inbound: status.decrypted_inbound_packets ?? 0,
+            outbound: status.decrypted_outbound_packets ?? 0,
+          })}</span>
+        </div>
+      )}
+      {!nonWindows && status?.capture_backend === "npcap" && (
+        <p className="player-audio-backend-status">{t("settings.audio.players.captureBackendNpcap")}</p>
+      )}
+      {!nonWindows && status?.capture_backend === "sio_rcvall_fallback" && (
+        <div className="player-audio-backend-fallback">
+          <p>{t("settings.audio.players.captureBackendFallback")}</p>
+          {status.capture_backend_note && (
+            <p className="player-audio-backend-fallback-reason">
+              {t("settings.audio.players.captureBackendFallbackReason", { reason: status.capture_backend_note })}
+            </p>
+          )}
+        </div>
+      )}
+      {phase === "streaming"
+        && (status?.decrypted_inbound_packets ?? 0) > 0
+        && (status?.decrypted_outbound_packets ?? 0) === 0 && (
+        <p>{t("settings.audio.players.outboundMissingHint")}</p>
+      )}
+      {phase === "waiting_traffic" && (status?.captured_packets ?? 0) === 0 && (
+        <p>{t("settings.audio.players.waitingTrafficHint")}</p>
+      )}
+      {status?.detail && <p className="settings-validation-error">{status.detail}</p>}
     </div>
     {!nonWindows && showUnsupportedNotice && memory?.status?.supported === false && <p className="settings-field-note" role="status">{t("settings.capture.unsupported")}</p>}
     {!nonWindows && memory && memory.status?.supported !== false && <MemoryCompressionControls memory={memory} />}
@@ -73,33 +131,12 @@ export function PlayerAudioSettings({ value, status, memory, disabled, showUnsup
         min={0} max={64} step={1} disabled={fieldsDisabled} formatValue={formatPlayerCount}
         onCommit={(max_visible_players) => onChange({ max_visible_players })} />
     </div>
-    <div className={`settings-field-note player-audio-status${phase === "streaming" ? " is-active" : ""}`} role="status">
-      <div className="player-audio-status-head">
-        <span className="player-audio-status-dot" aria-hidden="true" />
-        <strong>{phase === "streaming" && status
-          ? noVoiceSources ? t("settings.audio.players.noVoiceSources")
-            : status.active_players > 0 ? t("settings.audio.players.activeTracks", { players: status.active_players })
-              : t("settings.audio.players.waitingSpeech")
-          : t(`settings.audio.players.phase.${phase}`, { defaultValue: t("status.networkStarting") })}</strong>
-      </div>
-      {phase === "acquiring_key" && keyScan && <p>{t("settings.audio.players.keyElapsed", {
-        seconds: (keyScan.elapsed_ms / 1000).toFixed(1),
-      })}</p>}
-      {phase === "streaming" && keyReady && keyScan && <p>{t(`settings.audio.players.keyStage.${keyScan.stage}`)}
-        {keyScan.stage === "verified" && <> · {t("settings.audio.players.keyTime", {
-          seconds: (keyScan.elapsed_ms / 1000).toFixed(1),
-        })}</>}
-      </p>}
-      {phase === "streaming"
-        && (status?.decrypted_inbound_packets ?? 0) > 0
-        && (status?.decrypted_outbound_packets ?? 0) === 0 && (
-        <p>{t("settings.audio.players.outboundMissingHint")}</p>
-      )}
-      {phase === "waiting_traffic" && (status?.captured_packets ?? 0) === 0 && (
-        <p>{t("settings.audio.players.waitingTrafficHint")}</p>
-      )}
-      {status?.detail && <p className="settings-validation-error">{status.detail}</p>}
-    </div>
+    {!nonWindows && <PreferenceToggle
+      title={t("settings.audio.players.enhancedCaptureMode")}
+      checked={options.enhanced_capture_mode === true}
+      disabled={fieldsDisabled}
+      onChange={(enhanced_capture_mode) => onChange({ enhanced_capture_mode })}
+    />}
     <PlayerAudioStartDialog open={disclaimerOpen} readOnly os={os} onDecision={() => setDisclaimerOpen(false)} />
   </section>;
 }

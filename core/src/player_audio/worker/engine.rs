@@ -36,6 +36,7 @@ pub(super) struct Flow {
     pub(super) nonces: VecDeque<(bool, [u8; 12])>,
     pub(super) nonce_set: HashSet<(bool, [u8; 12])>,
     pub(super) last_seen: Instant,
+    pub(super) last_inbound_at: Option<Instant>,
     pub(super) participants: HashMap<u16, Participant>,
     pub(super) next_participant: u64,
 }
@@ -110,6 +111,9 @@ pub(super) struct ProtocolState {
     pub(super) world_ready: bool,
     pub(super) joined_since_ready: bool,
     pub(super) departed_connections: HashSet<FlowKey>,
+    pub(super) enhanced_capture_mode: bool,
+    pub(super) recent_inbound_challenges: VecDeque<[u8; 4]>,
+    pub(super) last_inbound_decrypted: Option<Instant>,
     pub(super) room_context: Option<NetworkCapturePublisher>,
     pub(super) room_context_resync: bool,
 }
@@ -204,6 +208,9 @@ impl Engine {
                 world_ready: true,
                 joined_since_ready: false,
                 departed_connections: HashSet::new(),
+                enhanced_capture_mode: false,
+                recent_inbound_challenges: VecDeque::with_capacity(8),
+                last_inbound_decrypted: None,
                 room_context: None,
                 room_context_resync: false,
             },
@@ -240,6 +247,22 @@ impl Engine {
     pub(super) fn with_room_context(mut self, room_context: NetworkCapturePublisher) -> Self {
         self.protocol.room_context = Some(room_context);
         self
+    }
+
+    pub(super) fn with_enhanced_capture_mode(mut self, enabled: bool) -> Self {
+        self.protocol.enhanced_capture_mode = enabled;
+        self
+    }
+
+    pub(super) fn active_inbound_challenges(&self) -> (Vec<[u8; 4]>, Option<Instant>) {
+        (
+            self.protocol
+                .recent_inbound_challenges
+                .iter()
+                .copied()
+                .collect(),
+            self.protocol.last_inbound_decrypted,
+        )
     }
 
     pub(super) fn invalidate_room_context(&self) {
@@ -483,20 +506,60 @@ impl Engine {
         self.protocol.next_flow = room.next_flow;
         self.policy.next_speaker = room.next_speaker;
         self.protocol.flows = room.flows;
+        self.protocol.recent_inbound_challenges.clear();
+        self.protocol.last_inbound_decrypted = None;
+        for (key, flow) in &self.protocol.flows {
+            if let Some(at) = flow.last_inbound_at {
+                if !self
+                    .protocol
+                    .recent_inbound_challenges
+                    .contains(&key.challenge)
+                {
+                    if self.protocol.recent_inbound_challenges.len() >= 8 {
+                        self.protocol.recent_inbound_challenges.pop_front();
+                    }
+                    self.protocol
+                        .recent_inbound_challenges
+                        .push_back(key.challenge);
+                }
+                self.protocol.last_inbound_decrypted = Some(
+                    self.protocol
+                        .last_inbound_decrypted
+                        .map_or(at, |prev| prev.max(at)),
+                );
+            }
+        }
         self.policy.identities = room.identities;
         self.protocol.active_world = room.active_world;
         self.policy.roster_dirty = true;
+    }
+
+    pub(super) fn reset_packet_counters(&mut self) {
+        self.batch.pending_captured_inbound = 0;
+        self.batch.pending_captured_outbound = 0;
+        self.batch.pending_decrypted_inbound = 0;
+        self.batch.pending_decrypted_outbound = 0;
+        let mut status = self.status.lock().expect("player status");
+        status.captured_packets = 0;
+        status.captured_inbound_packets = 0;
+        status.captured_outbound_packets = 0;
+        status.decrypted_packets = 0;
+        status.decrypted_inbound_packets = 0;
+        status.decrypted_outbound_packets = 0;
     }
 
     pub(super) fn clear(&mut self) {
         self.close_tracks_excluded();
         self.clear_text();
         self.clear_proximity();
+        self.reset_packet_counters();
         self.protocol.flows.clear();
         self.policy.identities.clear();
         self.protocol.active_world = None;
         self.protocol.joined_since_ready = false;
         self.protocol.departed_connections.clear();
+        self.protocol.recent_inbound_challenges.clear();
+        self.protocol.last_inbound_decrypted = None;
         self.policy.roster_dirty = true;
         self.invalidate_room_context();
     }

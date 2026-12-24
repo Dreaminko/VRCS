@@ -113,6 +113,7 @@ Schema version: `54` defines 29 top-level keys in `AppConfig`:
 - Platform audio devices may also persist a stable `device_key` (used on Linux PipeWire).
 - `audio.output.player_audio` configures experimental VRChat network per-player capture:
   - `enabled`: `false` (master gate for both `vrchat_players` audio mode and `vrchat_chatbox`)
+  - `enhanced_capture_mode`: `false` (opt-in Windows enhanced capture for process-mode game accelerators; when enabled, dynamically loads Npcap's `wpcap.dll` in strictly read-only sniff mode — EAC-safe — to capture loopback and pre-proxy UDP traffic, and automatically falls back to driverless `SIO_RCVALL` + challenge-matched outbound fallback if Npcap is unavailable)
   - `pagefile_drive`: `"C:"` (Windows), `opus_library_path`: `""`, `max_players`: `0` (unlimited), `max_visible_players`: `4`
   - `source_mode`: `"allowlist"` (`"allowlist"` or `"everyone"`) and `source_overrides`: map keyed by VRChat `usr_...` IDs (`chatbox_disabled`, `voice_disabled`)
   - `proximity`: `{ "enabled": false, "radius_m": 10.0 }`

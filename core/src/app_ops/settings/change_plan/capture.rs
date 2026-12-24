@@ -37,13 +37,15 @@ impl CaptureChange {
                     }
                     _ => true,
                 });
-        let pagefile_drive_changed = current.audio.output.player_audio.pagefile_drive
-            != candidate.audio.output.player_audio.pagefile_drive;
+        let network_config_changed = current.audio.output.player_audio.pagefile_drive
+            != candidate.audio.output.player_audio.pagefile_drive
+            || current.audio.output.player_audio.enhanced_capture_mode
+                != candidate.audio.output.player_audio.enhanced_capture_mode;
         let plan = if resume {
             capture::CaptureReloadPlan::between(current, candidate)
         } else {
             capture::CaptureReloadPlan {
-                network_restart: !network_requested || pagefile_drive_changed,
+                network_restart: !network_requested || network_config_changed,
                 ..capture::CaptureReloadPlan::all()
             }
         };
@@ -51,7 +53,7 @@ impl CaptureChange {
         let standby_network_restart = network_requested
             && (!capture_requested || !resume)
             && candidate.audio.output.player_audio.enabled
-            && pagefile_drive_changed;
+            && network_config_changed;
         Self {
             plan,
             reload: capture_requested && !plan.is_empty(),
