@@ -40,12 +40,25 @@ mod tests {
             trigger_type: TriggerType::VrchatWorldEntered,
             world_name: world.map(str::to_owned),
             previous_world_name: None,
+            world_region: Some("jp".into()),
+            instance_access: Some("friends_plus".into()),
+            member_names: vec!["Sakura".into(), "Alex".into()],
             muted: Some(false),
             member_count: 6,
+            active_member_count: 2,
+            world_duration_seconds: 180,
+            vrchat_running: true,
             capture_running: true,
             osc_enabled: true,
+            unitext_enabled: true,
+            vr_overlay_headset_visible: true,
+            vr_overlay_wrist_visible: false,
             active_preset_id: None,
-            current_hour: 21,
+            language_session_kind: "global".into(),
+            translation_mode: "automatic".into(),
+            last_detected_language: Some("ja".into()),
+            current_hour: 23,
+            day_of_week: "sat".into(),
         }
     }
 
@@ -57,6 +70,8 @@ mod tests {
                 trigger_type: TriggerType::VrchatWorldEntered,
                 cooldown_ms: 1000,
                 stop_propagation_on_match: false,
+                combinator: ConditionCombinator::All,
+                conditions: vec![],
             },
             blocks: vec![Block::IfElse {
                 id: "b1".into(),
@@ -78,16 +93,17 @@ mod tests {
                     disabled: false,
                 }],
             }],
+            flows: None,
         };
         assert!(validate_definition(&def).is_ok());
 
-        let hit = run_definition(&def, &sample_ctx(Some("jp tutorial")), true, &MockExecutor, None, 0).await;
+        let hit = run_definition(&def, &sample_ctx(Some("jp tutorial")), true, false, None, &MockExecutor, None, 0).await;
         assert_eq!(hit.status, RunStatus::Succeeded);
         assert_eq!(hit.trace.len(), 2);
         assert_eq!(hit.trace[0].status, TraceStatus::Matched);
         assert_eq!(hit.trace[1].block_id, "b2");
 
-        let miss = run_definition(&def, &sample_ctx(Some("Black Cat")), true, &MockExecutor, None, 0).await;
+        let miss = run_definition(&def, &sample_ctx(Some("Black Cat")), true, false, None, &MockExecutor, None, 0).await;
         assert_eq!(miss.status, RunStatus::Succeeded);
         assert_eq!(miss.trace[0].status, TraceStatus::Skipped);
         assert_eq!(miss.trace[1].block_id, "b3");
@@ -101,6 +117,8 @@ mod tests {
                 trigger_type: TriggerType::Manual,
                 cooldown_ms: 0,
                 stop_propagation_on_match: false,
+                combinator: ConditionCombinator::All,
+                conditions: vec![],
             },
             blocks: vec![Block::IfElse {
                 id: "b1".into(),
@@ -115,6 +133,7 @@ mod tests {
                 then_blocks: vec![],
                 else_blocks: vec![],
             }],
+            flows: None,
         };
         assert!(validate_definition(&bad_regex).is_err());
 
@@ -139,5 +158,206 @@ mod tests {
             rosc::OscType::Float(0.5)
         );
         assert!(parse_osc_value(OscValueType::Int, "abc").is_err());
+    }
+
+    #[test]
+    fn evaluates_extended_fields_and_operators() {
+        let ctx = sample_ctx(Some("Black Cat"));
+        let checks = vec![
+            Condition {
+                field: ConditionField::WorldRegion,
+                operator: ConditionOperator::InList,
+                value: ConditionValue::List(vec!["jp".into(), "eu".into()]),
+                case_sensitive: false,
+            },
+            Condition {
+                field: ConditionField::InstanceAccess,
+                operator: ConditionOperator::NotEquals,
+                value: ConditionValue::Text("public".into()),
+                case_sensitive: false,
+            },
+            Condition {
+                field: ConditionField::MemberNames,
+                operator: ConditionOperator::ContainsAny,
+                value: ConditionValue::List(vec!["sakura".into(), "bob".into()]),
+                case_sensitive: false,
+            },
+            Condition {
+                field: ConditionField::WorldName,
+                operator: ConditionOperator::NotContainsAny,
+                value: ConditionValue::List(vec!["CN".into(), "中文".into()]),
+                case_sensitive: false,
+            },
+            Condition {
+                field: ConditionField::WorldName,
+                operator: ConditionOperator::IsNotEmpty,
+                value: ConditionValue::Empty,
+                case_sensitive: false,
+            },
+            Condition {
+                field: ConditionField::CurrentHour,
+                operator: ConditionOperator::Between,
+                value: ConditionValue::Range([22.0, 6.0]),
+                case_sensitive: false,
+            },
+            Condition {
+                field: ConditionField::DayOfWeek,
+                operator: ConditionOperator::InList,
+                value: ConditionValue::List(vec!["sat".into(), "sun".into()]),
+                case_sensitive: false,
+            },
+            Condition {
+                field: ConditionField::UnitextEnabled,
+                operator: ConditionOperator::IsTrue,
+                value: ConditionValue::Empty,
+                case_sensitive: false,
+            },
+            Condition {
+                field: ConditionField::VrOverlayWristVisible,
+                operator: ConditionOperator::IsFalse,
+                value: ConditionValue::Empty,
+                case_sensitive: false,
+            },
+            Condition {
+                field: ConditionField::LastDetectedLanguage,
+                operator: ConditionOperator::Equals,
+                value: ConditionValue::Text("ja".into()),
+                case_sensitive: false,
+            },
+        ];
+        assert!(evaluate_conditions(ConditionCombinator::All, &checks, &ctx).unwrap());
+    }
+
+    #[tokio::test]
+    async fn runs_multi_flow_definition_by_trigger_and_all_flows() {
+        let def = AutomationDefinition {
+            format_version: AUTOMATION_FORMAT_VERSION,
+            trigger: TriggerConfig {
+                trigger_type: TriggerType::VrchatWorldEntered,
+                cooldown_ms: 1500,
+                stop_propagation_on_match: false,
+                combinator: ConditionCombinator::All,
+                conditions: vec![],
+            },
+            blocks: vec![],
+            flows: Some(vec![
+                AutomationFlow {
+                    id: "flow_enter".into(),
+                    trigger: TriggerConfig {
+                        trigger_type: TriggerType::VrchatWorldEntered,
+                        cooldown_ms: 1500,
+                        stop_propagation_on_match: false,
+                        combinator: ConditionCombinator::All,
+                        conditions: vec![],
+                    },
+                    blocks: vec![Block::Notify {
+                        id: "b_enter".into(),
+                        disabled: false,
+                        message: "entered".into(),
+                        tone: NotifyTone::Info,
+                    }],
+                    x: 40.0,
+                    y: 40.0,
+                    disabled: false,
+                },
+                AutomationFlow {
+                    id: "flow_leave".into(),
+                    trigger: TriggerConfig {
+                        trigger_type: TriggerType::VrchatWorldLeft,
+                        cooldown_ms: 1000,
+                        stop_propagation_on_match: false,
+                        combinator: ConditionCombinator::All,
+                        conditions: vec![],
+                    },
+                    blocks: vec![Block::ResetLanguageGlobal {
+                        id: "b_leave".into(),
+                        disabled: false,
+                    }],
+                    x: 480.0,
+                    y: 40.0,
+                    disabled: false,
+                },
+                AutomationFlow {
+                    id: "flow_cond".into(),
+                    trigger: TriggerConfig {
+                        trigger_type: TriggerType::ConditionMatched,
+                        cooldown_ms: 1500,
+                        stop_propagation_on_match: false,
+                        combinator: ConditionCombinator::All,
+                        conditions: vec![Condition {
+                            field: ConditionField::WorldRegion,
+                            operator: ConditionOperator::Equals,
+                            value: ConditionValue::Text("jp".into()),
+                            case_sensitive: false,
+                        }],
+                    },
+                    blocks: vec![Block::Notify {
+                        id: "b_cond".into(),
+                        disabled: false,
+                        message: "jp!".into(),
+                        tone: NotifyTone::Success,
+                    }],
+                    x: 40.0,
+                    y: 360.0,
+                    disabled: false,
+                },
+            ]),
+        };
+        assert!(validate_definition(&def).is_ok());
+        assert!(def.has_enabled_trigger(TriggerType::VrchatWorldEntered));
+        assert!(def.has_enabled_trigger(TriggerType::VrchatWorldLeft));
+        assert!(def.has_enabled_trigger(TriggerType::ConditionMatched));
+        assert!(!def.has_enabled_trigger(TriggerType::VrchatMuteChanged));
+
+        // WorldEntered runs only flow_enter
+        let entered = run_definition(&def, &sample_ctx(Some("JP")), true, false, None, &MockExecutor, None, 0).await;
+        assert_eq!(entered.trace.len(), 1);
+        assert_eq!(entered.trace[0].block_id, "b_enter");
+
+        // WorldLeft runs only flow_leave
+        let mut left_ctx = sample_ctx(None);
+        left_ctx.trigger_type = TriggerType::VrchatWorldLeft;
+        let left = run_definition(&def, &left_ctx, true, false, None, &MockExecutor, None, 0).await;
+        assert_eq!(left.trace.len(), 1);
+        assert_eq!(left.trace[0].block_id, "b_leave");
+
+        // ConditionMatched evaluates Hat conditions and runs flow_cond
+        let mut cond_ctx = sample_ctx(Some("JP"));
+        cond_ctx.trigger_type = TriggerType::ConditionMatched;
+        let cond_hit = run_definition(&def, &cond_ctx, true, false, None, &MockExecutor, None, 0).await;
+        assert_eq!(cond_hit.trace.len(), 2);
+        assert_eq!(cond_hit.trace[0].block_id, "trigger:flow_cond");
+        assert_eq!(cond_hit.trace[0].status, TraceStatus::Matched);
+        assert_eq!(cond_hit.trace[1].block_id, "b_cond");
+
+        cond_ctx.world_region = Some("us".into());
+        let cond_miss = run_definition(&def, &cond_ctx, true, false, None, &MockExecutor, None, 0).await;
+        assert_eq!(cond_miss.trace.len(), 1);
+        assert_eq!(cond_miss.trace[0].status, TraceStatus::Skipped);
+
+        // match_all_flows runs all 3 flows
+        let all = run_definition(&def, &sample_ctx(Some("JP")), true, true, None, &MockExecutor, None, 0).await;
+        assert_eq!(all.trace.len(), 4);
+
+        // Explicit empty canvas (`flows: Some(vec![])`) stays empty and skips cleanly.
+        let empty = AutomationDefinition {
+            format_version: AUTOMATION_FORMAT_VERSION,
+            trigger: TriggerConfig {
+                trigger_type: TriggerType::ConditionMatched,
+                cooldown_ms: 1500,
+                stop_propagation_on_match: false,
+                combinator: ConditionCombinator::All,
+                conditions: vec![],
+            },
+            blocks: vec![],
+            flows: Some(vec![]),
+        };
+        let round_trip: AutomationDefinition =
+            serde_json::from_str(&serde_json::to_string(&empty).unwrap()).unwrap();
+        assert!(validate_definition(&round_trip).is_ok());
+        assert!(round_trip.effective_flows().is_empty());
+        let empty_run = run_definition(&round_trip, &sample_ctx(None), true, true, None, &MockExecutor, None, 0).await;
+        assert_eq!(empty_run.status, RunStatus::Skipped);
+        assert!(empty_run.trace.is_empty());
     }
 }

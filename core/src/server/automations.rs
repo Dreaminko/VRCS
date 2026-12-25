@@ -47,12 +47,26 @@ pub(super) struct TestContextInput {
     pub trigger_type: Option<TriggerType>,
     pub world_name: Option<String>,
     pub previous_world_name: Option<String>,
+    pub world_region: Option<String>,
+    pub instance_access: Option<String>,
+    pub member_names: Option<Vec<String>>,
     pub muted: Option<bool>,
     pub member_count: Option<usize>,
+    pub active_member_count: Option<usize>,
+    pub world_duration_seconds: Option<u64>,
+    pub vrchat_running: Option<bool>,
     pub capture_running: Option<bool>,
     pub osc_enabled: Option<bool>,
+    pub unitext_enabled: Option<bool>,
+    pub vr_overlay_headset_visible: Option<bool>,
+    pub vr_overlay_wrist_visible: Option<bool>,
     pub active_preset_id: Option<String>,
+    pub language_session_kind: Option<String>,
+    pub translation_mode: Option<String>,
+    pub last_detected_language: Option<String>,
     pub current_hour: Option<u32>,
+    pub day_of_week: Option<String>,
+    pub all_flows: Option<bool>,
     /// Optional unsaved draft definition to test before saving.
     pub draft: Option<AutomationInput>,
 }
@@ -186,7 +200,7 @@ pub(super) async fn run_now(
             )
         })?;
     let ctx = live_context(&state, TriggerType::Manual, None);
-    let (record, _) = execute_rule(&state, &rule, ctx, false, None, 0).await;
+    let (record, _) = execute_rule(&state, &rule, ctx, false, false, None, 0).await;
     let undo = state.integrations.automation.undo_info();
     Ok(Json(json!({ "run": record, "undo": undo })))
 }
@@ -226,25 +240,53 @@ pub(super) async fn test_rule(
             })?
     };
 
+    let match_all_flows = input.all_flows.unwrap_or(input.trigger_type.is_none());
     let base = live_context(
         &state,
-        input.trigger_type.unwrap_or(rule.definition.trigger.trigger_type),
+        input
+            .trigger_type
+            .unwrap_or_else(|| rule.definition.primary_trigger_type()),
         input.previous_world_name.clone(),
     );
     let ctx = AutomationContext {
         trigger_type: input
             .trigger_type
-            .unwrap_or(rule.definition.trigger.trigger_type),
+            .unwrap_or_else(|| rule.definition.primary_trigger_type()),
         world_name: input.world_name.or(base.world_name),
         previous_world_name: input.previous_world_name.or(base.previous_world_name),
+        world_region: input.world_region.or(base.world_region),
+        instance_access: input.instance_access.or(base.instance_access),
+        member_names: input.member_names.unwrap_or(base.member_names),
         muted: input.muted.or(base.muted),
         member_count: input.member_count.unwrap_or(base.member_count),
+        active_member_count: input
+            .active_member_count
+            .unwrap_or(base.active_member_count),
+        world_duration_seconds: input
+            .world_duration_seconds
+            .unwrap_or(base.world_duration_seconds),
+        vrchat_running: input.vrchat_running.unwrap_or(base.vrchat_running),
         capture_running: input.capture_running.unwrap_or(base.capture_running),
         osc_enabled: input.osc_enabled.unwrap_or(base.osc_enabled),
+        unitext_enabled: input.unitext_enabled.unwrap_or(base.unitext_enabled),
+        vr_overlay_headset_visible: input
+            .vr_overlay_headset_visible
+            .unwrap_or(base.vr_overlay_headset_visible),
+        vr_overlay_wrist_visible: input
+            .vr_overlay_wrist_visible
+            .unwrap_or(base.vr_overlay_wrist_visible),
         active_preset_id: input.active_preset_id.or(base.active_preset_id),
+        language_session_kind: input
+            .language_session_kind
+            .unwrap_or(base.language_session_kind),
+        translation_mode: input.translation_mode.unwrap_or(base.translation_mode),
+        last_detected_language: input
+            .last_detected_language
+            .or(base.last_detected_language),
         current_hour: input.current_hour.unwrap_or(base.current_hour),
+        day_of_week: input.day_of_week.unwrap_or(base.day_of_week),
     };
-    let (record, _) = execute_rule(&state, &rule, ctx, true, None, 0).await;
+    let (record, _) = execute_rule(&state, &rule, ctx, true, match_all_flows, None, 0).await;
     Ok(Json(json!({ "run": record })))
 }
 

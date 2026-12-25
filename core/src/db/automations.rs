@@ -42,16 +42,22 @@ impl Database {
         &self,
         trigger_type: &str,
     ) -> AppResult<Vec<AutomationRule>> {
+        let target: TriggerType =
+            serde_json::from_value(serde_json::Value::String(trigger_type.to_owned()))
+                .map_err(|err| AppError::validation(err.to_string()))?;
         let mut stmt = self.conn.prepare(
             "SELECT id, name, icon, color, enabled, sort_order, definition_json, created_at, updated_at
              FROM automations
-             WHERE trigger_type = ?1 AND enabled = 1
+             WHERE enabled = 1
              ORDER BY sort_order ASC, created_at ASC",
         )?;
-        let rows = stmt.query_map([trigger_type], map_rule_row)?;
+        let rows = stmt.query_map([], map_rule_row)?;
         let mut rules = Vec::new();
         for row in rows {
-            rules.push(row?);
+            let rule = row?;
+            if rule.definition.has_enabled_trigger(target) {
+                rules.push(rule);
+            }
         }
         Ok(rules)
     }
@@ -66,7 +72,7 @@ impl Database {
         )?;
         let definition_json = serde_json::to_string(&input.definition)
             .map_err(|err| AppError::internal(format!("Failed to serialize automation: {err}")))?;
-        let trigger_type = input.definition.trigger.trigger_type.as_str();
+        let trigger_type = input.definition.primary_trigger_type().as_str();
         let name = input.name.trim().to_owned();
 
         self.conn.execute(
@@ -111,7 +117,7 @@ impl Database {
         let updated_at = now_iso8601();
         let definition_json = serde_json::to_string(&input.definition)
             .map_err(|err| AppError::internal(format!("Failed to serialize automation: {err}")))?;
-        let trigger_type = input.definition.trigger.trigger_type.as_str();
+        let trigger_type = input.definition.primary_trigger_type().as_str();
         let name = input.name.trim().to_owned();
 
         self.conn.execute(

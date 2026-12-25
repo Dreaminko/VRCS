@@ -36,6 +36,9 @@ pub struct EvalOutcome {
 pub fn render_template(template: &str, ctx: &AutomationContext) -> String {
     let world = ctx.world_name.as_deref().unwrap_or("");
     let prev_world = ctx.previous_world_name.as_deref().unwrap_or("");
+    let region = ctx.world_region.as_deref().unwrap_or("");
+    let access = ctx.instance_access.as_deref().unwrap_or("");
+    let last_lang = ctx.last_detected_language.as_deref().unwrap_or("");
     let muted = match ctx.muted {
         Some(true) => "true",
         Some(false) => "false",
@@ -44,7 +47,12 @@ pub fn render_template(template: &str, ctx: &AutomationContext) -> String {
     template
         .replace("{{world_name}}", world)
         .replace("{{previous_world_name}}", prev_world)
+        .replace("{{world_region}}", region)
+        .replace("{{instance_access}}", access)
         .replace("{{member_count}}", &ctx.member_count.to_string())
+        .replace("{{active_member_count}}", &ctx.active_member_count.to_string())
+        .replace("{{world_duration_seconds}}", &ctx.world_duration_seconds.to_string())
+        .replace("{{last_detected_language}}", last_lang)
         .replace("{{muted}}", muted)
 }
 
@@ -77,25 +85,40 @@ pub fn evaluate_conditions(
 }
 
 pub fn evaluate_condition(cond: &Condition, ctx: &AutomationContext) -> Result<bool, String> {
+    if cond.field == ConditionField::MemberNames {
+        return evaluate_list_field(&ctx.member_names, cond);
+    }
     let text_field = || -> Option<&str> {
         match cond.field {
             ConditionField::WorldName => ctx.world_name.as_deref(),
             ConditionField::PreviousWorldName => ctx.previous_world_name.as_deref(),
+            ConditionField::WorldRegion => ctx.world_region.as_deref(),
+            ConditionField::InstanceAccess => ctx.instance_access.as_deref(),
             ConditionField::ActivePresetId => ctx.active_preset_id.as_deref(),
+            ConditionField::LanguageSessionKind => Some(ctx.language_session_kind.as_str()),
+            ConditionField::TranslationMode => Some(ctx.translation_mode.as_str()),
+            ConditionField::LastDetectedLanguage => ctx.last_detected_language.as_deref(),
+            ConditionField::DayOfWeek => Some(ctx.day_of_week.as_str()),
             _ => None,
         }
     };
     let bool_field = || -> Option<bool> {
         match cond.field {
             ConditionField::Muted => ctx.muted,
+            ConditionField::VrchatRunning => Some(ctx.vrchat_running),
             ConditionField::CaptureRunning => Some(ctx.capture_running),
             ConditionField::OscEnabled => Some(ctx.osc_enabled),
+            ConditionField::UnitextEnabled => Some(ctx.unitext_enabled),
+            ConditionField::VrOverlayHeadsetVisible => Some(ctx.vr_overlay_headset_visible),
+            ConditionField::VrOverlayWristVisible => Some(ctx.vr_overlay_wrist_visible),
             _ => None,
         }
     };
     let num_field = || -> Option<f64> {
         match cond.field {
             ConditionField::MemberCount => Some(ctx.member_count as f64),
+            ConditionField::ActiveMemberCount => Some(ctx.active_member_count as f64),
+            ConditionField::WorldDurationSeconds => Some(ctx.world_duration_seconds as f64),
             ConditionField::CurrentHour => Some(ctx.current_hour as f64),
             _ => None,
         }
@@ -105,6 +128,7 @@ pub fn evaluate_condition(cond: &Condition, ctx: &AutomationContext) -> Result<b
         ConditionOperator::IsTrue => Ok(bool_field() == Some(true)),
         ConditionOperator::IsFalse => Ok(bool_field() == Some(false)),
         ConditionOperator::IsEmpty => Ok(text_field().is_none_or(|s| s.trim().is_empty())),
+        ConditionOperator::IsNotEmpty => Ok(text_field().is_some_and(|s| !s.trim().is_empty())),
         ConditionOperator::Contains
         | ConditionOperator::NotContains
         | ConditionOperator::StartsWith
@@ -123,11 +147,7 @@ pub fn evaluate_condition(cond: &Condition, ctx: &AutomationContext) -> Result<b
             }
             let lhs = text_field().unwrap_or("");
             let rhs = value_as_text(&cond.value);
-            let (a, b) = if cond.case_sensitive {
-                (lhs.to_owned(), rhs)
-            } else {
-                (lhs.to_lowercase(), rhs.to_lowercase())
-            };
+            let (a, b) = normalize_pair(lhs, &rhs, cond.case_sensitive);
             Ok(match cond.operator {
                 ConditionOperator::Contains => !b.is_empty() && a.contains(&b),
                 ConditionOperator::NotContains => b.is_empty() || !a.contains(&b),
@@ -138,25 +158,32 @@ pub fn evaluate_condition(cond: &Condition, ctx: &AutomationContext) -> Result<b
                 _ => false,
             })
         }
-        ConditionOperator::ContainsAny => {
+        ConditionOperator::ContainsAny | ConditionOperator::NotContainsAny => {
             let lhs = text_field().unwrap_or("");
-            let hay = if cond.case_sensitive {
-                lhs.to_owned()
-            } else {
-                lhs.to_lowercase()
-            };
+            let hay = normalize_one(lhs, cond.case_sensitive);
             let needles = value_as_list(&cond.value);
-            Ok(needles.into_iter().any(|needle| {
+            let hit = needles.into_iter().any(|needle| {
                 let n = needle.trim();
-                if n.is_empty() {
-                    return false;
-                }
-                if cond.case_sensitive {
-                    hay.contains(n)
-                } else {
-                    hay.contains(&n.to_lowercase())
-                }
-            }))
+                !n.is_empty() && hay.contains(&normalize_one(n, cond.case_sensitive))
+            });
+            Ok(if cond.operator == ConditionOperator::ContainsAny {
+                hit
+            } else {
+                !hit
+            })
+        }
+        ConditionOperator::InList | ConditionOperator::NotInList => {
+            let lhs = normalize_one(text_field().unwrap_or("").trim(), cond.case_sensitive);
+            let items = value_as_list(&cond.value);
+            let hit = !lhs.is_empty()
+                && items
+                    .into_iter()
+                    .any(|item| normalize_one(item.trim(), cond.case_sensitive) == lhs);
+            Ok(if cond.operator == ConditionOperator::InList {
+                hit
+            } else {
+                !hit
+            })
         }
         ConditionOperator::MatchesRegex => {
             let lhs = text_field().unwrap_or("");
@@ -185,7 +212,113 @@ pub fn evaluate_condition(cond: &Condition, ctx: &AutomationContext) -> Result<b
                 _ => false,
             })
         }
+        ConditionOperator::Between => {
+            let Some(lhs) = num_field() else {
+                return Ok(false);
+            };
+            let Some((start, end)) = value_as_range(&cond.value) else {
+                return Ok(false);
+            };
+            if cond.field == ConditionField::CurrentHour && start > end {
+                // Support overnight hour ranges such as 22..6.
+                Ok(lhs >= start || lhs <= end)
+            } else {
+                let (low, high) = if start <= end {
+                    (start, end)
+                } else {
+                    (end, start)
+                };
+                Ok(lhs >= low && lhs <= high)
+            }
+        }
     }
+}
+
+fn evaluate_list_field(values: &[String], cond: &Condition) -> Result<bool, String> {
+    match cond.operator {
+        ConditionOperator::IsEmpty => Ok(values.is_empty()),
+        ConditionOperator::IsNotEmpty => Ok(!values.is_empty()),
+        ConditionOperator::Contains | ConditionOperator::NotContains => {
+            let rhs = normalize_one(value_as_text(&cond.value).trim(), cond.case_sensitive);
+            let hit = !rhs.is_empty()
+                && values
+                    .iter()
+                    .any(|item| normalize_one(item, cond.case_sensitive).contains(&rhs));
+            Ok(if cond.operator == ConditionOperator::Contains {
+                hit
+            } else {
+                !hit
+            })
+        }
+        ConditionOperator::ContainsAny | ConditionOperator::NotContainsAny => {
+            let needles: Vec<String> = value_as_list(&cond.value)
+                .into_iter()
+                .map(|n| normalize_one(n.trim(), cond.case_sensitive))
+                .filter(|n| !n.is_empty())
+                .collect();
+            let hit = values.iter().any(|item| {
+                let hay = normalize_one(item, cond.case_sensitive);
+                needles.iter().any(|n| hay.contains(n))
+            });
+            Ok(if cond.operator == ConditionOperator::ContainsAny {
+                hit
+            } else {
+                !hit
+            })
+        }
+        ConditionOperator::Equals | ConditionOperator::NotEquals => {
+            let rhs = normalize_one(value_as_text(&cond.value).trim(), cond.case_sensitive);
+            let hit = !rhs.is_empty()
+                && values
+                    .iter()
+                    .any(|item| normalize_one(item.trim(), cond.case_sensitive) == rhs);
+            Ok(if cond.operator == ConditionOperator::Equals {
+                hit
+            } else {
+                !hit
+            })
+        }
+        ConditionOperator::InList | ConditionOperator::NotInList => {
+            let needles: Vec<String> = value_as_list(&cond.value)
+                .into_iter()
+                .map(|n| normalize_one(n.trim(), cond.case_sensitive))
+                .filter(|n| !n.is_empty())
+                .collect();
+            let hit = values.iter().any(|item| {
+                let hay = normalize_one(item.trim(), cond.case_sensitive);
+                needles.iter().any(|n| hay == *n)
+            });
+            Ok(if cond.operator == ConditionOperator::InList {
+                hit
+            } else {
+                !hit
+            })
+        }
+        ConditionOperator::MatchesRegex => {
+            let pattern = value_as_text(&cond.value);
+            let regex = RegexBuilder::new(&pattern)
+                .case_insensitive(!cond.case_sensitive)
+                .build()
+                .map_err(|err| format!("Invalid regex pattern: {err}"))?;
+            Ok(values.iter().any(|item| regex.is_match(item)))
+        }
+        _ => Ok(false),
+    }
+}
+
+fn normalize_one(s: &str, case_sensitive: bool) -> String {
+    if case_sensitive {
+        s.to_owned()
+    } else {
+        s.to_lowercase()
+    }
+}
+
+fn normalize_pair(a: &str, b: &str, case_sensitive: bool) -> (String, String) {
+    (
+        normalize_one(a, case_sensitive),
+        normalize_one(b, case_sensitive),
+    )
 }
 
 fn value_as_text(value: &ConditionValue) -> String {
@@ -193,6 +326,7 @@ fn value_as_text(value: &ConditionValue) -> String {
         ConditionValue::Text(s) => s.clone(),
         ConditionValue::Number(n) => n.to_string(),
         ConditionValue::Bool(b) => b.to_string(),
+        ConditionValue::Range([a, b]) => format!("{a},{b}"),
         ConditionValue::List(items) => items.join(","),
         ConditionValue::Empty => String::new(),
     }
@@ -201,6 +335,7 @@ fn value_as_text(value: &ConditionValue) -> String {
 fn value_as_list(value: &ConditionValue) -> Vec<String> {
     match value {
         ConditionValue::List(items) => items.clone(),
+        ConditionValue::Range([a, b]) => vec![a.to_string(), b.to_string()],
         ConditionValue::Text(s) => s
             .split([',', '，', '\n'])
             .map(|part| part.trim().to_owned())
@@ -218,6 +353,32 @@ fn value_as_number(value: &ConditionValue) -> Option<f64> {
     }
 }
 
+fn value_as_range(value: &ConditionValue) -> Option<(f64, f64)> {
+    match value {
+        ConditionValue::Range([a, b]) if a.is_finite() && b.is_finite() => Some((*a, *b)),
+        ConditionValue::List(items) if items.len() >= 2 => {
+            let a = items[0].trim().parse::<f64>().ok()?;
+            let b = items[1].trim().parse::<f64>().ok()?;
+            (a.is_finite() && b.is_finite()).then_some((a, b))
+        }
+        ConditionValue::Text(s) => {
+            let parts: Vec<&str> = s
+                .split([',', '，', '-', '~', ' '])
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .collect();
+            if parts.len() >= 2 {
+                let a = parts[0].parse::<f64>().ok()?;
+                let b = parts[1].parse::<f64>().ok()?;
+                (a.is_finite() && b.is_finite()).then_some((a, b))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 enum ControlFlow {
     Continue,
     Stop { stop_matching: bool },
@@ -228,6 +389,8 @@ pub async fn run_definition(
     definition: &AutomationDefinition,
     ctx: &AutomationContext,
     dry_run: bool,
+    match_all_flows: bool,
+    only_flow_id: Option<&str>,
     executor: &dyn ActionExecutor,
     mut stale_rx: Option<watch::Receiver<u64>>,
     expected_gen: u64,
@@ -239,54 +402,132 @@ pub async fn run_definition(
         executed_any: false,
     };
 
-    match run_blocks(
-        &definition.blocks,
-        ctx,
-        dry_run,
-        executor,
-        &mut stale_rx,
-        expected_gen,
-        &mut state,
-    )
-    .await
-    {
-        Ok(ControlFlow::Continue) => EvalOutcome {
-            status: if state.executed_any || !state.trace.is_empty() {
-                RunStatus::Succeeded
-            } else {
-                RunStatus::Skipped
-            },
-            trace: state.trace,
-            error: None,
-            stop_matching: definition.trigger.stop_propagation_on_match && state.executed_any,
-            mutated_runtime: state.mutated_runtime,
-            notifications: state.notifications,
+    let all_flows = definition.effective_flows();
+    let has_explicit_manual = ctx.trigger_type == super::types::TriggerType::Manual
+        && all_flows
+            .iter()
+            .any(|flow| !flow.disabled && flow.trigger.trigger_type == super::types::TriggerType::Manual);
+
+    let mut stop_matching_any = false;
+
+    for flow in &all_flows {
+        if flow.disabled {
+            continue;
+        }
+        if let Some(target_id) = only_flow_id
+            && flow.id != target_id
+        {
+            continue;
+        }
+        let matches = only_flow_id.is_some()
+            || match_all_flows
+            || flow.trigger.trigger_type == ctx.trigger_type
+            || (ctx.trigger_type == super::types::TriggerType::Manual && !has_explicit_manual);
+        if !matches {
+            continue;
+        }
+
+        if flow.trigger.trigger_type == super::types::TriggerType::ConditionMatched
+            && flow.trigger.conditions.is_empty()
+        {
+            state.trace.push(BlockTrace {
+                block_id: format!("trigger:{}", flow.id),
+                block_type: "trigger".into(),
+                status: TraceStatus::Skipped,
+                detail: Some("empty".into()),
+            });
+            continue;
+        }
+
+        if !flow.trigger.conditions.is_empty() {
+            let cond_matched =
+                match evaluate_conditions(flow.trigger.combinator, &flow.trigger.conditions, ctx) {
+                    Ok(val) => val,
+                    Err(error) => {
+                        return EvalOutcome {
+                            status: RunStatus::Failed,
+                            trace: state.trace,
+                            error: Some(error),
+                            stop_matching: false,
+                            mutated_runtime: state.mutated_runtime,
+                            notifications: state.notifications,
+                        };
+                    }
+                };
+            state.trace.push(BlockTrace {
+                block_id: format!("trigger:{}", flow.id),
+                block_type: "trigger".into(),
+                status: if cond_matched {
+                    TraceStatus::Matched
+                } else {
+                    TraceStatus::Skipped
+                },
+                detail: None,
+            });
+            if !cond_matched {
+                continue;
+            }
+        }
+
+        let before_executed = state.executed_any;
+        match run_blocks(
+            &flow.blocks,
+            ctx,
+            dry_run,
+            executor,
+            &mut stale_rx,
+            expected_gen,
+            &mut state,
+        )
+        .await
+        {
+            Ok(ControlFlow::Continue) => {
+                let flow_executed = state.executed_any && !before_executed || state.executed_any;
+                if flow.trigger.stop_propagation_on_match && flow_executed {
+                    stop_matching_any = true;
+                    break;
+                }
+            }
+            Ok(ControlFlow::Stop { stop_matching }) => {
+                if stop_matching || (flow.trigger.stop_propagation_on_match && state.executed_any) {
+                    stop_matching_any = true;
+                    break;
+                }
+            }
+            Ok(ControlFlow::Cancelled) => {
+                return EvalOutcome {
+                    status: RunStatus::Cancelled,
+                    trace: state.trace,
+                    error: Some("Cancelled by a newer trigger event".into()),
+                    stop_matching: false,
+                    mutated_runtime: state.mutated_runtime,
+                    notifications: state.notifications,
+                };
+            }
+            Err(error) => {
+                return EvalOutcome {
+                    status: RunStatus::Failed,
+                    trace: state.trace,
+                    error: Some(error),
+                    stop_matching: false,
+                    mutated_runtime: state.mutated_runtime,
+                    notifications: state.notifications,
+                };
+            }
+        }
+    }
+
+    EvalOutcome {
+        status: if state.executed_any || !state.trace.is_empty() {
+            RunStatus::Succeeded
+        } else {
+            RunStatus::Skipped
         },
-        Ok(ControlFlow::Stop { stop_matching }) => EvalOutcome {
-            status: RunStatus::Succeeded,
-            trace: state.trace,
-            error: None,
-            stop_matching: stop_matching
-                || (definition.trigger.stop_propagation_on_match && state.executed_any),
-            mutated_runtime: state.mutated_runtime,
-            notifications: state.notifications,
-        },
-        Ok(ControlFlow::Cancelled) => EvalOutcome {
-            status: RunStatus::Cancelled,
-            trace: state.trace,
-            error: Some("Cancelled by a newer trigger event".into()),
-            stop_matching: false,
-            mutated_runtime: state.mutated_runtime,
-            notifications: state.notifications,
-        },
-        Err(error) => EvalOutcome {
-            status: RunStatus::Failed,
-            trace: state.trace,
-            error: Some(error),
-            stop_matching: false,
-            mutated_runtime: state.mutated_runtime,
-            notifications: state.notifications,
-        },
+        trace: state.trace,
+        error: None,
+        stop_matching: stop_matching_any,
+        mutated_runtime: state.mutated_runtime,
+        notifications: state.notifications,
     }
 }
 

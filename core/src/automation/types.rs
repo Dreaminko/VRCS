@@ -4,7 +4,8 @@ use crate::config::{GlossaryConfig, VrOverlayConfig};
 use crate::language_session::ActiveLanguageSession;
 
 pub const AUTOMATION_FORMAT_VERSION: u32 = 1;
-pub const MAX_BLOCKS: usize = 64;
+pub const MAX_FLOWS: usize = 16;
+pub const MAX_BLOCKS: usize = 128;
 pub const MAX_NESTING_DEPTH: usize = 5;
 pub const MAX_REGEX_LEN: usize = 256;
 pub const MAX_COOLDOWN_MS: u64 = 300_000;
@@ -12,6 +13,8 @@ pub const MAX_WAIT_SECONDS: f64 = 60.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TriggerType {
+    #[serde(rename = "condition.matched")]
+    ConditionMatched,
     #[serde(rename = "vrchat.world_entered")]
     VrchatWorldEntered,
     #[serde(rename = "vrchat.world_left")]
@@ -25,6 +28,7 @@ pub enum TriggerType {
 impl TriggerType {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::ConditionMatched => "condition.matched",
             Self::VrchatWorldEntered => "vrchat.world_entered",
             Self::VrchatWorldLeft => "vrchat.world_left",
             Self::VrchatMuteChanged => "vrchat.mute_changed",
@@ -42,10 +46,18 @@ pub struct TriggerConfig {
     pub cooldown_ms: u64,
     #[serde(default)]
     pub stop_propagation_on_match: bool,
+    #[serde(default = "default_trigger_combinator")]
+    pub combinator: ConditionCombinator,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<Condition>,
 }
 
 fn default_cooldown_ms() -> u64 {
     1500
+}
+
+fn default_trigger_combinator() -> ConditionCombinator {
+    ConditionCombinator::All
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,12 +72,25 @@ pub enum ConditionCombinator {
 pub enum ConditionField {
     WorldName,
     PreviousWorldName,
-    Muted,
+    WorldRegion,
+    InstanceAccess,
+    MemberNames,
     MemberCount,
+    ActiveMemberCount,
+    WorldDurationSeconds,
+    Muted,
+    VrchatRunning,
     CaptureRunning,
     OscEnabled,
+    UnitextEnabled,
+    VrOverlayHeadsetVisible,
+    VrOverlayWristVisible,
     ActivePresetId,
+    LanguageSessionKind,
+    TranslationMode,
+    LastDetectedLanguage,
     CurrentHour,
+    DayOfWeek,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,16 +99,21 @@ pub enum ConditionOperator {
     Contains,
     NotContains,
     ContainsAny,
+    NotContainsAny,
     Equals,
     NotEquals,
     StartsWith,
     EndsWith,
     MatchesRegex,
     IsEmpty,
+    IsNotEmpty,
+    InList,
+    NotInList,
     Gt,
     Gte,
     Lt,
     Lte,
+    Between,
     IsTrue,
     IsFalse,
 }
@@ -93,6 +123,7 @@ pub enum ConditionOperator {
 pub enum ConditionValue {
     Bool(bool),
     Number(f64),
+    Range([f64; 2]),
     List(Vec<String>),
     Text(String),
     #[default]
@@ -326,12 +357,59 @@ impl Block {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct AutomationFlow {
+    pub id: String,
+    pub trigger: TriggerConfig,
+    #[serde(default)]
+    pub blocks: Vec<Block>,
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
+    #[serde(default)]
+    pub disabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AutomationDefinition {
     #[serde(default = "default_format_version")]
     pub format_version: u32,
     pub trigger: TriggerConfig,
     #[serde(default)]
     pub blocks: Vec<Block>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flows: Option<Vec<AutomationFlow>>,
+}
+
+impl AutomationDefinition {
+    pub fn effective_flows(&self) -> Vec<AutomationFlow> {
+        if let Some(flows) = &self.flows {
+            return flows.clone();
+        }
+        vec![AutomationFlow {
+            id: "main".into(),
+            trigger: self.trigger.clone(),
+            blocks: self.blocks.clone(),
+            x: 48.0,
+            y: 48.0,
+            disabled: false,
+        }]
+    }
+
+    pub fn has_enabled_trigger(&self, trigger_type: TriggerType) -> bool {
+        self.effective_flows()
+            .into_iter()
+            .any(|flow| !flow.disabled && flow.trigger.trigger_type == trigger_type)
+    }
+
+    pub fn primary_trigger_type(&self) -> TriggerType {
+        self.flows
+            .as_deref()
+            .and_then(|flows| flows.first())
+            .map(|flow| flow.trigger.trigger_type)
+            .unwrap_or(self.trigger.trigger_type)
+    }
 }
 
 fn default_format_version() -> u32 {
@@ -381,12 +459,50 @@ pub struct AutomationContext {
     pub trigger_type: TriggerType,
     pub world_name: Option<String>,
     pub previous_world_name: Option<String>,
+    #[serde(default)]
+    pub world_region: Option<String>,
+    #[serde(default)]
+    pub instance_access: Option<String>,
+    #[serde(default)]
+    pub member_names: Vec<String>,
     pub muted: Option<bool>,
     pub member_count: usize,
+    #[serde(default)]
+    pub active_member_count: usize,
+    #[serde(default)]
+    pub world_duration_seconds: u64,
+    #[serde(default)]
+    pub vrchat_running: bool,
     pub capture_running: bool,
     pub osc_enabled: bool,
+    #[serde(default)]
+    pub unitext_enabled: bool,
+    #[serde(default)]
+    pub vr_overlay_headset_visible: bool,
+    #[serde(default)]
+    pub vr_overlay_wrist_visible: bool,
     pub active_preset_id: Option<String>,
+    #[serde(default = "default_session_kind")]
+    pub language_session_kind: String,
+    #[serde(default = "default_translation_mode")]
+    pub translation_mode: String,
+    #[serde(default)]
+    pub last_detected_language: Option<String>,
     pub current_hour: u32,
+    #[serde(default = "default_day_of_week")]
+    pub day_of_week: String,
+}
+
+fn default_session_kind() -> String {
+    "global".into()
+}
+
+fn default_translation_mode() -> String {
+    "disabled".into()
+}
+
+fn default_day_of_week() -> String {
+    "mon".into()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -489,11 +605,54 @@ pub fn validate_definition(definition: &AutomationDefinition) -> Result<(), Stri
             definition.format_version
         ));
     }
-    if definition.trigger.cooldown_ms > MAX_COOLDOWN_MS {
-        return Err(format!("Cooldown cannot exceed {MAX_COOLDOWN_MS} ms"));
+    let flows = definition.effective_flows();
+    if flows.len() > MAX_FLOWS {
+        return Err(format!("Automation cannot contain more than {MAX_FLOWS} flows"));
     }
+    let mut seen_flow_ids = std::collections::HashSet::new();
     let mut total = 0usize;
-    validate_blocks(&definition.blocks, 1, &mut total)
+    for flow in &flows {
+        let fid = flow.id.trim();
+        if fid.is_empty() {
+            return Err("Every flow must have a non-empty id".into());
+        }
+        if !seen_flow_ids.insert(fid.to_owned()) {
+            return Err(format!("Duplicate flow id `{fid}`"));
+        }
+        if !flow.x.is_finite() || !flow.y.is_finite() {
+            return Err("Flow coordinates must be finite numbers".into());
+        }
+        if flow.trigger.cooldown_ms > MAX_COOLDOWN_MS {
+            return Err(format!("Cooldown cannot exceed {MAX_COOLDOWN_MS} ms"));
+        }
+        validate_conditions(&flow.trigger.conditions)?;
+        validate_blocks(&flow.blocks, 1, &mut total)?;
+    }
+    Ok(())
+}
+
+fn validate_conditions(conditions: &[Condition]) -> Result<(), String> {
+    for cond in conditions {
+        if cond.operator == ConditionOperator::MatchesRegex {
+            let pattern = match &cond.value {
+                ConditionValue::Text(text) => text.as_str(),
+                _ => return Err("Regex condition requires a string pattern".into()),
+            };
+            if pattern.len() > MAX_REGEX_LEN {
+                return Err(format!(
+                    "Regex pattern cannot exceed {MAX_REGEX_LEN} bytes"
+                ));
+            }
+            regex::Regex::new(pattern)
+                .map_err(|err| format!("Invalid regex pattern: {err}"))?;
+        } else if cond.operator == ConditionOperator::Between
+            && let ConditionValue::Range([a, b]) = cond.value
+            && (!a.is_finite() || !b.is_finite())
+        {
+            return Err("Between condition bounds must be finite numbers".into());
+        }
+    }
+    Ok(())
 }
 
 fn validate_blocks(blocks: &[Block], depth: usize, total: &mut usize) -> Result<(), String> {
@@ -517,21 +676,7 @@ fn validate_blocks(blocks: &[Block], depth: usize, total: &mut usize) -> Result<
                 else_blocks,
                 ..
             } => {
-                for cond in conditions {
-                    if cond.operator == ConditionOperator::MatchesRegex {
-                        let pattern = match &cond.value {
-                            ConditionValue::Text(text) => text.as_str(),
-                            _ => return Err("Regex condition requires a string pattern".into()),
-                        };
-                        if pattern.len() > MAX_REGEX_LEN {
-                            return Err(format!(
-                                "Regex pattern cannot exceed {MAX_REGEX_LEN} bytes"
-                            ));
-                        }
-                        regex::Regex::new(pattern)
-                            .map_err(|err| format!("Invalid regex pattern: {err}"))?;
-                    }
-                }
+                validate_conditions(conditions)?;
                 validate_blocks(then_blocks, depth + 1, total)?;
                 validate_blocks(else_blocks, depth + 1, total)?;
             }

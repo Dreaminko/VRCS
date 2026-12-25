@@ -27,6 +27,8 @@ pub(crate) struct Snapshot {
     pub room_token: Option<u64>,
     pub world_session_token: Option<u64>,
     pub world_name: Option<String>,
+    pub world_region: Option<String>,
+    pub instance_access: Option<String>,
     pub quit_seq: u64,
     pub error: Option<String>,
 }
@@ -132,6 +134,8 @@ fn run(tx: Arc<watch::Sender<Snapshot>>, shutdown: watch::Receiver<bool>) {
             let room_token = watcher.room_token();
             let world_session_token = watcher.world_session_token();
             let world_name = watcher.world_name().map(str::to_owned);
+            let world_region = watcher.world_region().map(str::to_owned);
+            let instance_access = watcher.instance_access().map(str::to_owned);
             let error = watcher.error().map(str::to_owned);
             publish(
                 &tx,
@@ -141,6 +145,8 @@ fn run(tx: Arc<watch::Sender<Snapshot>>, shutdown: watch::Receiver<bool>) {
                     room_token,
                     world_session_token,
                     world_name,
+                    world_region,
+                    instance_access,
                     quit_seq,
                     error,
                 },
@@ -187,6 +193,8 @@ mod tests {
             room_token: Some(11),
             world_session_token: Some(22),
             world_name: Some("Test World".into()),
+            world_region: Some("jp".into()),
+            instance_access: Some("public".into()),
             quit_seq: 1,
             error: None,
         };

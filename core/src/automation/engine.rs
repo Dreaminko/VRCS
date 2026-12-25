@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use chrono::Timelike;
+use chrono::{Datelike, Timelike, Weekday};
 use serde_json::json;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -21,7 +21,9 @@ use crate::language_session::ActiveLanguageSession;
 use crate::models::now_iso8601;
 use crate::runtime::{AppState, CaptureContext, ServiceContext};
 
-use super::eval::{ActionExecutor, ActionOutcome, render_template, run_definition};
+use super::eval::{
+    ActionExecutor, ActionOutcome, evaluate_conditions, render_template, run_definition,
+};
 use super::types::{
     AutomationContext, AutomationRule, AutomationRunRecord, AutomationUndoInfo,
     AutomationUndoSnapshot, Block, RunStatus, TriggerType, UnitextAction, VrOverlayTarget,
@@ -31,9 +33,13 @@ use super::types::{
 pub(crate) struct AutomationRuntime {
     paused: AtomicBool,
     cooldowns: Mutex<HashMap<String, Instant>>,
+    condition_states: Mutex<HashMap<String, bool>>,
     last_undo: Mutex<Option<AutomationUndoSnapshot>>,
     trigger_gen: watch::Sender<u64>,
     last_world_name: Mutex<Option<String>>,
+    world_entered_at: Mutex<Option<Instant>>,
+    last_world_duration_secs: Mutex<u64>,
+    last_detected_language: Mutex<Option<String>>,
 }
 
 impl Default for AutomationRuntime {
@@ -42,9 +48,13 @@ impl Default for AutomationRuntime {
         Self {
             paused: AtomicBool::new(false),
             cooldowns: Mutex::new(HashMap::new()),
+            condition_states: Mutex::new(HashMap::new()),
             last_undo: Mutex::new(None),
             trigger_gen,
             last_world_name: Mutex::new(None),
+            world_entered_at: Mutex::new(None),
+            last_world_duration_secs: Mutex::new(0),
+            last_detected_language: Mutex::new(None),
         }
     }
 }
@@ -94,24 +104,45 @@ impl AutomationRuntime {
     }
 }
 
+fn weekday_key(day: Weekday) -> &'static str {
+    match day {
+        Weekday::Mon => "mon",
+        Weekday::Tue => "tue",
+        Weekday::Wed => "wed",
+        Weekday::Thu => "thu",
+        Weekday::Fri => "fri",
+        Weekday::Sat => "sat",
+        Weekday::Sun => "sun",
+    }
+}
+
 pub(crate) fn live_context(
     state: &CaptureContext,
     trigger_type: TriggerType,
     previous_world_name: Option<String>,
 ) -> AutomationContext {
     let room = state.content.room_context.snapshot();
+    let log = state.capture.vrchat_log.snapshot();
     let mute = state.integrations.vrchat_mute_sync.status();
     let capture_running = state.capture.capture_requested.load(Ordering::SeqCst);
     let osc_enabled = state.integrations.osc.is_enabled();
-    let active_preset_id = match &*state
+    let unitext_enabled = state.integrations.unitext.is_enabled();
+    let (vr_overlay, _) = state.integrations.vr_overlay_config_tx.borrow().clone();
+    let global = state.config.config.read().expect("config lock").clone();
+    let session = state
         .config
         .language_session
         .read()
         .expect("language session lock")
-    {
-        ActiveLanguageSession::Preset { preset_id, .. } => Some(preset_id.clone()),
-        _ => None,
+        .clone();
+    let (active_preset_id, language_session_kind) = match &session {
+        ActiveLanguageSession::Global => (None, "global".to_owned()),
+        ActiveLanguageSession::Preset { preset_id, .. } => {
+            (Some(preset_id.clone()), "preset".to_owned())
+        }
+        ActiveLanguageSession::Override { .. } => (None, "override".to_owned()),
     };
+    let translation_mode = session.resolve(&global).translation.mode;
     let prev = previous_world_name.or_else(|| {
         state
             .integrations
@@ -121,16 +152,56 @@ pub(crate) fn live_context(
             .expect("automation last world lock")
             .clone()
     });
+    let world_duration_seconds = if trigger_type == TriggerType::VrchatWorldLeft {
+        *state
+            .integrations
+            .automation
+            .last_world_duration_secs
+            .lock()
+            .expect("automation duration lock")
+    } else {
+        state
+            .integrations
+            .automation
+            .world_entered_at
+            .lock()
+            .expect("automation entered lock")
+            .map(|t| t.elapsed().as_secs())
+            .unwrap_or(0)
+    };
+    let last_detected_language = state
+        .integrations
+        .automation
+        .last_detected_language
+        .lock()
+        .expect("automation last language lock")
+        .clone();
+    let active_member_count = room.members.iter().filter(|m| m.active).count();
+    let member_names = room.member_names(128);
+    let now = chrono::Local::now();
     AutomationContext {
         trigger_type,
         world_name: room.world_name,
         previous_world_name: prev,
+        world_region: log.world_region,
+        instance_access: log.instance_access,
+        member_names,
         muted: mute.muted,
         member_count: room.members.len(),
+        active_member_count,
+        world_duration_seconds,
+        vrchat_running: log.process.is_some(),
         capture_running,
         osc_enabled,
+        unitext_enabled,
+        vr_overlay_headset_visible: vr_overlay.headset.enabled,
+        vr_overlay_wrist_visible: vr_overlay.wrist.enabled,
         active_preset_id,
-        current_hour: chrono::Local::now().hour(),
+        language_session_kind,
+        translation_mode,
+        last_detected_language,
+        current_hour: now.hour(),
+        day_of_week: weekday_key(now.weekday()).to_owned(),
     }
 }
 
@@ -668,6 +739,30 @@ pub(crate) async fn execute_rule(
     rule: &AutomationRule,
     ctx: AutomationContext,
     dry_run: bool,
+    match_all_flows: bool,
+    stale_rx: Option<watch::Receiver<u64>>,
+    expected_gen: u64,
+) -> (AutomationRunRecord, bool) {
+    execute_rule_scoped(
+        state,
+        rule,
+        ctx,
+        dry_run,
+        match_all_flows,
+        None,
+        stale_rx,
+        expected_gen,
+    )
+    .await
+}
+
+async fn execute_rule_scoped(
+    state: &CaptureContext,
+    rule: &AutomationRule,
+    ctx: AutomationContext,
+    dry_run: bool,
+    match_all_flows: bool,
+    only_flow_id: Option<&str>,
     stale_rx: Option<watch::Receiver<u64>>,
     expected_gen: u64,
 ) -> (AutomationRunRecord, bool) {
@@ -677,6 +772,8 @@ pub(crate) async fn execute_rule(
         &rule.definition,
         &ctx,
         dry_run,
+        match_all_flows,
+        only_flow_id,
         &executor,
         stale_rx,
         expected_gen,
@@ -884,10 +981,19 @@ async fn dispatch_trigger(
     let ctx = live_context(state, trigger_type, previous_world_name);
 
     for rule in rules {
+        let cooldown_ms = rule
+            .definition
+            .effective_flows()
+            .into_iter()
+            .filter(|flow| !flow.disabled && flow.trigger.trigger_type == trigger_type)
+            .map(|flow| flow.trigger.cooldown_ms)
+            .min()
+            .unwrap_or(rule.definition.trigger.cooldown_ms);
+        let cooldown_key = format!("{}:{}", rule.id, trigger_type.as_str());
         if !state
             .integrations
             .automation
-            .check_and_record_cooldown(&rule.id, rule.definition.trigger.cooldown_ms)
+            .check_and_record_cooldown(&cooldown_key, cooldown_ms)
         {
             continue;
         }
@@ -896,6 +1002,112 @@ async fn dispatch_trigger(
             &rule,
             ctx.clone(),
             false,
+            false,
+            Some(stale_rx.clone()),
+            generation,
+        )
+        .await;
+        if stop_matching {
+            break;
+        }
+    }
+}
+
+async fn evaluate_condition_triggers(state: &CaptureContext, fire_edges: bool) {
+    if state.integrations.automation.is_paused() {
+        return;
+    }
+    let enabled = state
+        .config
+        .config
+        .read()
+        .expect("config lock")
+        .features
+        .automation;
+    if !enabled {
+        return;
+    }
+    let trigger_key = TriggerType::ConditionMatched.as_str().to_owned();
+    let rules = match state
+        .content
+        .db_read_call(move |db| db.list_enabled_automations_by_trigger(&trigger_key))
+        .await
+    {
+        Ok(rules) => rules,
+        Err(err) => {
+            tracing::warn!(%err, "Failed to load condition-triggered automations");
+            return;
+        }
+    };
+    if rules.is_empty() {
+        state
+            .integrations
+            .automation
+            .condition_states
+            .lock()
+            .expect("automation condition states lock")
+            .clear();
+        return;
+    }
+
+    let ctx = live_context(state, TriggerType::ConditionMatched, None);
+    let mut live_keys = std::collections::HashSet::new();
+    let mut to_fire: Vec<(AutomationRule, String, u64)> = Vec::new();
+
+    {
+        let mut states = state
+            .integrations
+            .automation
+            .condition_states
+            .lock()
+            .expect("automation condition states lock");
+
+        for rule in &rules {
+            for flow in rule.definition.effective_flows() {
+                if flow.disabled
+                    || flow.trigger.trigger_type != TriggerType::ConditionMatched
+                    || flow.trigger.conditions.is_empty()
+                {
+                    continue;
+                }
+                let key = format!("{}:{}", rule.id, flow.id);
+                live_keys.insert(key.clone());
+                let matched = evaluate_conditions(
+                    flow.trigger.combinator,
+                    &flow.trigger.conditions,
+                    &ctx,
+                )
+                .unwrap_or(false);
+                let prev = states.insert(key, matched);
+                if fire_edges && prev == Some(false) && matched {
+                    to_fire.push((rule.clone(), flow.id, flow.trigger.cooldown_ms));
+                }
+            }
+        }
+        states.retain(|k, _| live_keys.contains(k));
+    }
+
+    if to_fire.is_empty() {
+        return;
+    }
+
+    let (generation, stale_rx) = state.integrations.automation.bump_trigger_generation();
+    for (rule, flow_id, cooldown_ms) in to_fire {
+        let cooldown_key = format!("{}:{flow_id}", rule.id);
+        if !state
+            .integrations
+            .automation
+            .check_and_record_cooldown(&cooldown_key, cooldown_ms)
+        {
+            continue;
+        }
+        let (_record, stop_matching) = execute_rule_scoped(
+            state,
+            &rule,
+            ctx.clone(),
+            false,
+            false,
+            Some(&flow_id),
             Some(stale_rx.clone()),
             generation,
         )
@@ -912,13 +1124,33 @@ pub(crate) fn spawn_automation_engine(
 ) -> JoinHandle<()> {
     let capture = CaptureContext::from_app(&state);
     let mut room_rx = state.content.room_context.subscribe();
+    let mut log_rx = state.capture.vrchat_log.subscribe();
     let mut mute_rx = state.integrations.vrchat_mute_sync.subscribe();
+    let mut capture_rx = state.capture.subscribe_capture_requested();
+    let mut overlay_rx = state.integrations.vr_overlay_config_tx.subscribe();
+    let mut domain_rx = state.integrations.domain_events.subscribe_ui();
 
     tokio::spawn(async move {
         let initial_room = room_rx.borrow_and_update().clone();
+        let _ = log_rx.borrow_and_update();
+        let _ = capture_rx.borrow_and_update();
+        let _ = overlay_rx.borrow_and_update();
         let mut last_scope_id = initial_room.scope_id;
         let mut last_world_name = initial_room.world_name;
         let mut last_muted = mute_rx.borrow_and_update().muted;
+        if last_scope_id.is_some() {
+            *capture
+                .integrations
+                .automation
+                .world_entered_at
+                .lock()
+                .expect("automation entered lock") = Some(Instant::now());
+        }
+        evaluate_condition_triggers(&capture, false).await;
+
+        let mut tick = tokio::time::interval(Duration::from_secs(5));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        tick.tick().await;
 
         loop {
             tokio::select! {
@@ -939,6 +1171,21 @@ pub(crate) fn spawn_automation_engine(
 
                     if scope_changed && next.scope_id.is_none() && last_scope_id.is_some() {
                         let prev_world = last_world_name.clone();
+                        let elapsed = capture
+                            .integrations
+                            .automation
+                            .world_entered_at
+                            .lock()
+                            .expect("automation entered lock")
+                            .take()
+                            .map(|t| t.elapsed().as_secs())
+                            .unwrap_or(0);
+                        *capture
+                            .integrations
+                            .automation
+                            .last_world_duration_secs
+                            .lock()
+                            .expect("automation duration lock") = elapsed;
                         *capture
                             .integrations
                             .automation
@@ -955,6 +1202,18 @@ pub(crate) fn spawn_automation_engine(
                         *capture
                             .integrations
                             .automation
+                            .world_entered_at
+                            .lock()
+                            .expect("automation entered lock") = Some(Instant::now());
+                        *capture
+                            .integrations
+                            .automation
+                            .last_world_duration_secs
+                            .lock()
+                            .expect("automation duration lock") = 0;
+                        *capture
+                            .integrations
+                            .automation
                             .last_world_name
                             .lock()
                             .expect("automation last world lock") = prev_world.clone();
@@ -966,6 +1225,13 @@ pub(crate) fn spawn_automation_engine(
                         if next.world_name.is_some() {
                             last_world_name = next.world_name;
                         }
+                    }
+                    evaluate_condition_triggers(&capture, true).await;
+                }
+                changed = log_rx.changed() => {
+                    if changed.is_ok() {
+                        let _ = log_rx.borrow_and_update();
+                        evaluate_condition_triggers(&capture, true).await;
                     }
                 }
                 changed = mute_rx.changed() => {
@@ -981,6 +1247,42 @@ pub(crate) fn spawn_automation_engine(
                     } else if next_muted.is_some() {
                         last_muted = next_muted;
                     }
+                    evaluate_condition_triggers(&capture, true).await;
+                }
+                changed = capture_rx.changed() => {
+                    if changed.is_ok() {
+                        let _ = capture_rx.borrow_and_update();
+                        evaluate_condition_triggers(&capture, true).await;
+                    }
+                }
+                changed = overlay_rx.changed() => {
+                    if changed.is_ok() {
+                        let _ = overlay_rx.borrow_and_update();
+                        evaluate_condition_triggers(&capture, true).await;
+                    }
+                }
+                event = domain_rx.recv() => {
+                    match event {
+                        Ok(ev) if ev.event_type == "asr.final" => {
+                            if let Some(lang) = ev.payload.get("language").and_then(|v| v.as_str()) {
+                                let trimmed = lang.trim();
+                                if !trimmed.is_empty() {
+                                    *capture
+                                        .integrations
+                                        .automation
+                                        .last_detected_language
+                                        .lock()
+                                        .expect("automation last language lock") = Some(trimmed.to_owned());
+                                    evaluate_condition_triggers(&capture, true).await;
+                                }
+                            }
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                        _ => {}
+                    }
+                }
+                _ = tick.tick() => {
+                    evaluate_condition_triggers(&capture, true).await;
                 }
             }
         }

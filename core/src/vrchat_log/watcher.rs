@@ -24,12 +24,15 @@ pub(super) struct WorldWatcher {
     offset: u64,
     search_end: Option<u64>,
     name_search_end: Option<u64>,
+    meta_search_end: Option<u64>,
     partial: Vec<u8>,
     ready: bool,
     caught_up: bool,
     identity_stamp: Option<(u64, u64)>,
     world_stamp: Option<(u64, u64)>,
     world_name: Option<String>,
+    world_region: Option<String>,
+    instance_access: Option<String>,
     application_quit: bool,
     quit_emitted: bool,
 }
@@ -73,12 +76,15 @@ impl WorldWatcher {
             offset: 0,
             search_end: None,
             name_search_end: None,
+            meta_search_end: None,
             partial: Vec::new(),
             ready: false,
             caught_up: false,
             identity_stamp: None,
             world_stamp: None,
             world_name: None,
+            world_region: None,
+            instance_access: None,
             application_quit: false,
             quit_emitted: false,
         }
@@ -104,6 +110,14 @@ impl WorldWatcher {
 
     pub fn world_name(&self) -> Option<&str> {
         self.world_name.as_deref()
+    }
+
+    pub fn world_region(&self) -> Option<&str> {
+        self.world_region.as_deref()
+    }
+
+    pub fn instance_access(&self) -> Option<&str> {
+        self.instance_access.as_deref()
     }
 
     pub fn take_application_quit(&mut self) -> bool {
@@ -202,7 +216,10 @@ impl WorldWatcher {
                 self.identity_stamp = None;
                 self.world_stamp = None;
                 self.world_name = None;
+                self.world_region = None;
+                self.instance_access = None;
                 self.name_search_end = None;
+                self.meta_search_end = None;
                 self.application_quit = false;
                 self.quit_emitted = false;
                 return Ok(());
@@ -231,9 +248,12 @@ impl WorldWatcher {
             self.offset = length;
             self.search_end = Some(length);
             self.name_search_end = Some(length);
+            self.meta_search_end = Some(length);
             self.partial.clear();
             self.ready = false;
             self.world_name = None;
+            self.world_region = None;
+            self.instance_access = None;
             self.application_quit = false;
             self.quit_emitted = false;
         }
@@ -252,6 +272,7 @@ impl WorldWatcher {
                         world: true,
                         ready: true,
                         name: true,
+                        meta: true,
                     },
                 );
                 if scan.application_quit {
@@ -267,6 +288,10 @@ impl WorldWatcher {
                     self.world_name = update.into_name();
                     self.name_search_end = None;
                 }
+                if let Some(update) = scan.meta_update {
+                    apply_meta_update(&mut self.world_region, &mut self.instance_access, update);
+                    self.meta_search_end = None;
+                }
                 self.partial.drain(..=end);
             }
             if self.partial.len() > LINE_LIMIT {
@@ -274,17 +299,22 @@ impl WorldWatcher {
             }
         }
         for _ in 0..MAX_STARTUP_BACKWARD_CHUNKS {
-            if self.search_end.is_none() && self.name_search_end.is_none() {
+            if self.search_end.is_none()
+                && self.name_search_end.is_none()
+                && self.meta_search_end.is_none()
+            {
                 break;
             }
             let mut reused_chunk: Option<(u64, Vec<u8>)> = None;
             let mut scanned_name_for_end = false;
+            let mut scanned_meta_for_end = false;
             if let Some(end) = self.search_end {
                 let begin = end.saturating_sub(READ_CHUNK);
                 // Overlap covers a marker line split across backwards read blocks.
                 let overlap = begin.saturating_sub(LINE_LIMIT as u64);
                 let bytes = read_range(file, overlap, end - overlap)?;
                 let want_name = self.name_search_end == Some(end);
+                let want_meta = self.meta_search_end == Some(end);
                 let scan = scan_chunk(
                     &bytes,
                     overlap,
@@ -294,6 +324,7 @@ impl WorldWatcher {
                         world: true,
                         ready: true,
                         name: want_name,
+                        meta: want_meta,
                     },
                 );
                 if scan.application_quit {
@@ -314,6 +345,15 @@ impl WorldWatcher {
                         self.name_search_end = None;
                     } else {
                         self.name_search_end = (begin > 0).then_some(begin);
+                    }
+                }
+                if want_meta {
+                    scanned_meta_for_end = true;
+                    if let Some(update) = scan.meta_update {
+                        apply_meta_update(&mut self.world_region, &mut self.instance_access, update);
+                        self.meta_search_end = None;
+                    } else {
+                        self.meta_search_end = (begin > 0).then_some(begin);
                     }
                 }
                 if end == length && self.partial.is_empty() {
@@ -346,10 +386,45 @@ impl WorldWatcher {
                     self.name_search_end = (begin > 0).then_some(begin);
                 }
             }
+            if !scanned_meta_for_end && let Some(end) = self.meta_search_end {
+                let begin = end.saturating_sub(READ_CHUNK);
+                let fetched;
+                let bytes = match &reused_chunk {
+                    Some((cached_end, bytes)) if *cached_end == end => bytes.as_slice(),
+                    _ => {
+                        let overlap = begin.saturating_sub(LINE_LIMIT as u64);
+                        fetched = read_range(file, overlap, end - overlap)?;
+                        fetched.as_slice()
+                    }
+                };
+                if let Some(update) = latest_meta_update(bytes) {
+                    apply_meta_update(&mut self.world_region, &mut self.instance_access, update);
+                    self.meta_search_end = None;
+                } else {
+                    self.meta_search_end = (begin > 0).then_some(begin);
+                }
+            }
         }
         // Catch up to the log's current end before treating an older marker as ready.
         self.caught_up = self.offset >= length;
         Ok(())
+    }
+}
+
+fn apply_meta_update(
+    world_region: &mut Option<String>,
+    instance_access: &mut Option<String>,
+    update: InstanceMetaUpdate,
+) {
+    match update {
+        InstanceMetaUpdate::Meta { region, access } => {
+            *world_region = region;
+            *instance_access = access;
+        }
+        InstanceMetaUpdate::Clear => {
+            *world_region = None;
+            *instance_access = None;
+        }
     }
 }
 
@@ -683,6 +758,64 @@ impl NameUpdate {
     }
 }
 
+enum InstanceMetaUpdate {
+    Meta {
+        region: Option<String>,
+        access: Option<String>,
+    },
+    Clear,
+}
+
+fn parse_instance_meta(line: &LogLine<'_>, event: Option<&LogEvent>) -> Option<InstanceMetaUpdate> {
+    if matches!(event, Some(LogEvent::InstanceLeft)) {
+        return Some(InstanceMetaUpdate::Clear);
+    }
+    if line.tag != Some("Behaviour") {
+        return None;
+    }
+    let rest = line.message.strip_prefix("Joining wrld_")?;
+    let token = rest.split_whitespace().next()?;
+    let (_, descriptor) = token.split_once(':')?;
+    let mut region: Option<String> = None;
+    let mut access = "public";
+    let mut is_private = false;
+    let mut can_request_invite = false;
+    for part in descriptor.split('~').skip(1) {
+        if let Some(raw_region) = part.strip_prefix("region(").and_then(|s| s.strip_suffix(')')) {
+            let clean: String = raw_region
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .take(16)
+                .collect::<String>()
+                .to_ascii_lowercase();
+            if !clean.is_empty() {
+                region = Some(clean);
+            }
+        } else if part.starts_with("hidden(") {
+            access = "friends_plus";
+        } else if part.starts_with("friends(") {
+            access = "friends";
+        } else if part.starts_with("private(") {
+            is_private = true;
+        } else if part == "canRequestInvite" {
+            can_request_invite = true;
+        } else if part.starts_with("group(") {
+            access = "group";
+        }
+    }
+    if is_private {
+        access = if can_request_invite {
+            "invite_plus"
+        } else {
+            "invite"
+        };
+    }
+    Some(InstanceMetaUpdate::Meta {
+        region,
+        access: Some(access.to_owned()),
+    })
+}
+
 fn parse_line(line: &[u8]) -> Option<LogLine<'_>> {
     if line.len() > LINE_LIMIT {
         return None;
@@ -697,6 +830,7 @@ struct ScanNeed {
     world: bool,
     ready: bool,
     name: bool,
+    meta: bool,
 }
 
 struct ScanResult {
@@ -705,6 +839,7 @@ struct ScanResult {
     world_stamp: Option<(u64, u64)>,
     ready: Option<bool>,
     name_update: Option<NameUpdate>,
+    meta_update: Option<InstanceMetaUpdate>,
 }
 
 fn line_stamp(offset: u64, line: &[u8]) -> (u64, u64) {
@@ -720,6 +855,7 @@ fn scan_chunk(bytes: &[u8], base: u64, mut need: ScanNeed) -> ScanResult {
         world_stamp: None,
         ready: None,
         name_update: None,
+        meta_update: None,
     };
     let Some(end) = bytes.iter().rposition(|byte| *byte == b'\n') else {
         return result;
@@ -742,7 +878,7 @@ fn scan_chunk(bytes: &[u8], base: u64, mut need: ScanNeed) -> ScanResult {
                     result.world_stamp = Some(line_stamp(offset, line));
                     need.world = false;
                 }
-            } else if (need.quit || need.identity || need.world || need.ready || need.name)
+            } else if (need.quit || need.identity || need.world || need.ready || need.name || need.meta)
                 && let Some(event) = recognize(&parsed)
             {
                 if need.quit && matches!(event, LogEvent::ApplicationQuit) {
@@ -771,14 +907,31 @@ fn scan_chunk(bytes: &[u8], base: u64, mut need: ScanNeed) -> ScanResult {
                     result.identity_stamp = Some(line_stamp(offset, line));
                     need.identity = false;
                 }
+                if need.meta
+                    && let Some(update) = parse_instance_meta(&parsed, Some(&event))
+                {
+                    result.meta_update = Some(update);
+                    need.meta = false;
+                }
                 if need.name
                     && let Some(update) = name_update(event)
                 {
                     result.name_update = Some(update);
                     need.name = false;
                 }
+            } else if need.meta
+                && let Some(update) = parse_instance_meta(&parsed, None)
+            {
+                result.meta_update = Some(update);
+                need.meta = false;
             }
-            if !need.quit && !need.identity && !need.world && !need.ready && !need.name {
+            if !need.quit
+                && !need.identity
+                && !need.world
+                && !need.ready
+                && !need.name
+                && !need.meta
+            {
                 break;
             }
         }
@@ -823,6 +976,15 @@ fn latest_name_update(bytes: &[u8]) -> Option<NameUpdate> {
     })
 }
 
+fn latest_meta_update(bytes: &[u8]) -> Option<InstanceMetaUpdate> {
+    let end = bytes.iter().rposition(|byte| *byte == b'\n')?;
+    bytes[..end].rsplit(|byte| *byte == b'\n').find_map(|line| {
+        let parsed = parse_line(line)?;
+        let event = recognize(&parsed);
+        parse_instance_meta(&parsed, event.as_ref())
+    })
+}
+
 fn keep_latest_stamp(current: &mut Option<(u64, u64)>, next: Option<(u64, u64)>) {
     if next.is_some_and(|next| current.is_none_or(|current| next.0 > current.0)) {
         *current = next;
@@ -844,6 +1006,7 @@ mod tests {
                 world: false,
                 ready: true,
                 name: false,
+                meta: false,
             },
         )
         .ready
@@ -859,6 +1022,7 @@ mod tests {
                 world: !include_membership,
                 ready: false,
                 name: false,
+                meta: false,
             },
         );
         if include_membership {
@@ -1052,11 +1216,17 @@ mod tests {
         let mut watcher = WorldWatcher::new(directory.path().into(), SystemTime::UNIX_EPOCH);
         assert!(watcher.poll());
         assert_eq!(watcher.world_name(), Some("Static\u{2024}"));
+        assert_eq!(watcher.world_region(), Some("eu"));
+        assert_eq!(watcher.instance_access(), Some("public"));
         let mut file = OpenOptions::new().append(true).open(&path).unwrap();
-        file.write_all(line("[Behaviour] Joining wrld_test:5678~region(eu)").as_bytes())
-            .unwrap();
+        file.write_all(
+            line("[Behaviour] Joining wrld_test:5678~hidden(usr_abc)~region(jp)").as_bytes(),
+        )
+        .unwrap();
         assert!(!watcher.poll());
         assert_eq!(watcher.world_name(), Some("Static\u{2024}"));
+        assert_eq!(watcher.world_region(), Some("jp"));
+        assert_eq!(watcher.instance_access(), Some("friends_plus"));
         file.write_all(line("[Behaviour] Finished entering world.").as_bytes())
             .unwrap();
         assert!(watcher.poll());
@@ -1065,6 +1235,8 @@ mod tests {
             .unwrap();
         assert!(!watcher.poll());
         assert_eq!(watcher.world_name(), None);
+        assert_eq!(watcher.world_region(), None);
+        assert_eq!(watcher.instance_access(), None);
         file.write_all(
             line("[Behaviour] Entering Room: Apt\u{2024} 404\u{FF3B}CN\u{2044}test\u{FF3D} - cafe")
                 .as_bytes(),
