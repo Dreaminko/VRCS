@@ -1706,6 +1706,10 @@
               "title": "建立學習項目與匯出 Anki",
               "description": "允許 MCP 用戶端儲存學習項目並將卡片匯出至 Anki。"
             },
+            "allow_automation_write": {
+              "title": "建立與修改自動化規則",
+              "description": "允許外部 AI 透過 MCP 產生、更新、啟停或刪除自動化規則。"
+            },
             "allow_chatbox_send": {
               "title": "傳送 OSC Chatbox 與 UniText 訊息",
               "description": "允許 MCP 用戶端向 VRChat 傳送訊息（仍受靜音同步與字數上限限制）。"
@@ -3629,7 +3633,6 @@
     },
     "automation": {
       "title": "自動化",
-      "subtitle": "像 Apple 捷徑一樣拖曳條件與動作積木，依世界名稱或狀態自動切換執行階段工作階段設定。",
       "defaults": {
         "newName": "新增自動化"
       },
@@ -3906,8 +3909,21 @@
         "globe": "世界",
         "languages": "語言",
         "mic": "麥克風",
-        "sparkles": "星光",
+        "zap": "閃電",
+        "layers": "浮窗",
         "bell": "通知"
+      },
+      "ai": {
+        "button": "AI 助手",
+        "title": "自動化 AI 助手",
+        "welcome": "用自然語言描述你想建立或最佳化的自動化，我會直接產生可套用到畫布的流程。",
+        "placeholder": "描述你想建立或調整的自動化…",
+        "send": "傳送",
+        "reset": "清空對話",
+        "thinking": "正在思考並產生流程…",
+        "applyDraft": "套用到畫布",
+        "applied": "已套用",
+        "undoApply": "復原"
       },
       "status": {
         "succeeded": "成功",
@@ -3929,29 +3945,29 @@
       },
       "templates": {
         "worldJapanese": {
-          "title": "日文世界自動切換日語翻譯",
-          "description": "世界名稱包含 JP / 日本 / 雑談 時自動切換日語辨識與翻譯。",
-          "notify": "偵測到世界「{{world_name}}」，已切換至日語翻譯模式"
+          "title": "日語房間自動翻譯",
+          "description": "進入日本區域或日語世界時切至日語互譯，離開後恢復預設。",
+          "notify": "已進入「{{world_name}}」，切換為日語互譯"
         },
         "worldPreset": {
-          "title": "依世界名稱切換語言預設集",
-          "description": "進入符合的世界時自動套用已儲存的語言預設集。"
+          "title": "依世界切換語言預設",
+          "description": "世界名稱命中關鍵字時，自動套用指定的語言預設。"
         },
         "leaveReset": {
-          "title": "離開世界時恢復全域預設",
-          "description": "離開目前世界後自動恢復全域預設語言工作階段。"
+          "title": "離開世界恢復預設語言",
+          "description": "離開目前世界後，清除臨時語言覆寫並恢復全域設定。"
         },
         "muteOsc": {
-          "title": "靜音時關閉 OSC 輸出",
-          "description": "在 VRChat 中靜音時暫時關閉執行階段 OSC 輸出。"
+          "title": "靜音時暫停 OSC 輸出",
+          "description": "VRChat 靜音時自動關閉 OSC 輸出，取消靜音後重新開啟。"
         },
         "worldConversation": {
-          "title": "切換世界自動建立新對話",
-          "description": "每次進入新 VRChat 世界時自動建立對話並以世界名稱命名。"
+          "title": "依世界自動建立對話",
+          "description": "每次進入新世界時開啟獨立對話，並以世界名稱自動命名。"
         },
         "cinemaOverlay": {
-          "title": "觀影世界自動隱藏 VR 字幕",
-          "description": "進入電影／影院世界時隱藏頭顯字幕並清除 UniText，離開後自動恢復。"
+          "title": "觀影世界隱藏頭顯字幕",
+          "description": "進入觀影類世界時隱藏頭顯字幕並清除 UniText，切換到其他世界後恢復顯示。"
         }
       },
       "oscTypes": {

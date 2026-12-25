@@ -1706,6 +1706,10 @@
               "title": "学習項目の作成と Anki エクスポート",
               "description": "学習項目の保存および Anki カードの追加を許可します。"
             },
+            "allow_automation_write": {
+              "title": "自動化ルールの作成と編集",
+              "description": "外部 AI が MCP 経由で自動化ルールを生成・更新・有効化・削除することを許可します。"
+            },
             "allow_chatbox_send": {
               "title": "OSC Chatbox と UniText メッセージの送信",
               "description": "VRChat へのメッセージ送信を許可します（ミュート同期と文字数制限は引き続き適用されます）。"
@@ -3629,7 +3633,6 @@
     },
     "automation": {
       "title": "オートメーション",
-      "subtitle": "Apple ショートカットのように条件とアクションブロックをドラッグして、ワールド名や状態に応じて実行時セッションを自動切替します。",
       "defaults": {
         "newName": "新しいオートメーション"
       },
@@ -3906,8 +3909,21 @@
         "globe": "ワールド",
         "languages": "言語",
         "mic": "マイク",
-        "sparkles": "スパークル",
+        "zap": "トリガー",
+        "layers": "オーバーレイ",
         "bell": "通知"
+      },
+      "ai": {
+        "button": "AI アシスタント",
+        "title": "自動化 AI",
+        "welcome": "作成・改善したい自動化を自然言語で伝えると、キャンバスに適用できるフローを生成します。",
+        "placeholder": "作成・調整したい自動化を入力…",
+        "send": "送信",
+        "reset": "会話をクリア",
+        "thinking": "フローを生成しています…",
+        "applyDraft": "キャンバスに適用",
+        "applied": "適用済み",
+        "undoApply": "元に戻す"
       },
       "status": {
         "succeeded": "成功",
@@ -3929,29 +3945,29 @@
       },
       "templates": {
         "worldJapanese": {
-          "title": "日本語ワールド自動翻訳切替",
-          "description": "ワールド名に JP / 日本 / 雑談 が含まれるとき日本語認識・翻訳に切替えます。",
-          "notify": "「{{world_name}}」を検出：日本語翻訳モードに切替えました"
+          "title": "日本語ワールド自動翻訳",
+          "description": "JP リージョンや日本語ワールド入室時に日本語翻訳へ切替え、退出時に戻します。",
+          "notify": "「{{world_name}}」に入室：日本語翻訳へ切替えました"
         },
         "worldPreset": {
-          "title": "ワールド名で言語プリセット切替",
-          "description": "一致するワールドに入室したとき保存済みプリセットを適用します。"
+          "title": "ワールド別プリセット切替",
+          "description": "ワールド名がキーワードに一致したとき、指定の言語プリセットを適用します。"
         },
         "leaveReset": {
-          "title": "ワールド退出時に既定言語へ戻す",
-          "description": "ワールドから退出したときにグローバル既定の言語へ戻します。"
+          "title": "退出時に既定言語へ戻す",
+          "description": "ワールド退出時に一時的な言語切替を解除し、既定設定へ戻します。"
         },
         "muteOsc": {
-          "title": "ミュート時に OSC 出力を停止",
-          "description": "VRChat でミュート中は実行時 OSC 出力を一時無効化します。"
+          "title": "ミュート中は OSC 出力を停止",
+          "description": "VRChat でミュート中は OSC 出力をオフにし、解除時に再びオンにします。"
         },
         "worldConversation": {
-          "title": "ワールド移動ごとに新しい会話を作成",
-          "description": "VRChat ワールドに入るたびにワールド名で新しい会話を自動作成します。"
+          "title": "ワールドごとに新規会話を作成",
+          "description": "新しいワールドへ入るたびに、ワールド名の独立した会話を自動作成します。"
         },
         "cinemaOverlay": {
-          "title": "映画ワールドで VR 字幕を非表示",
-          "description": "映画ワールドに入るとヘッドセット字幕を非表示＆UniText をクリアし、退出後に戻します。"
+          "title": "映画ワールドで字幕を非表示",
+          "description": "映画系ワールド入室時にヘッドセット字幕を非表示・UniText をクリアし、別のワールドで再表示します。"
         }
       },
       "oscTypes": {

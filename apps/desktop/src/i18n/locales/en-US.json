@@ -1706,6 +1706,10 @@
               "title": "Create learning items & export to Anki",
               "description": "Allow MCP clients to save study items and add Anki flashcards."
             },
+            "allow_automation_write": {
+              "title": "Create & modify automation rules",
+              "description": "Allow external AI via MCP to generate, edit, toggle, or delete automation rules."
+            },
             "allow_chatbox_send": {
               "title": "Send OSC Chatbox & UniText messages",
               "description": "Allow MCP clients to send messages into VRChat (still subject to mute sync and length limits)."
@@ -3629,7 +3633,6 @@
     },
     "automation": {
       "title": "Automation",
-      "subtitle": "Build Shortcuts-style rules to switch runtime languages and outputs automatically.",
       "defaults": {
         "newName": "New Automation"
       },
@@ -3906,8 +3909,21 @@
         "globe": "World",
         "languages": "Languages",
         "mic": "Microphone",
-        "sparkles": "Sparkles",
+        "zap": "Trigger",
+        "layers": "Overlay",
         "bell": "Notification"
+      },
+      "ai": {
+        "button": "AI Assistant",
+        "title": "Automation AI",
+        "welcome": "Describe the automation you want to create or refine in plain language, and I will generate flows ready to apply to the canvas.",
+        "placeholder": "Describe the automation to create or refine…",
+        "send": "Send",
+        "reset": "Clear chat",
+        "thinking": "Generating automation flows…",
+        "applyDraft": "Apply to canvas",
+        "applied": "Applied",
+        "undoApply": "Undo"
       },
       "status": {
         "succeeded": "Succeeded",
@@ -3929,29 +3945,29 @@
       },
       "templates": {
         "worldJapanese": {
-          "title": "Japanese World Auto-Translate",
-          "description": "Switch to Japanese recognition & translation when world name contains JP / 雑談.",
-          "notify": "Detected {{world_name}} — switched to Japanese mode"
+          "title": "Japanese Room Auto-Translate",
+          "description": "Switch to Japanese translation in JP regions or worlds, then reset on leave.",
+          "notify": "Entered {{world_name}} — switched to Japanese translation"
         },
         "worldPreset": {
-          "title": "World Name → Language Preset",
-          "description": "Apply a saved language preset when entering matching worlds."
+          "title": "Switch Preset by World",
+          "description": "Apply a chosen language preset when the world name matches keywords."
         },
         "leaveReset": {
           "title": "Reset Language on Leave",
-          "description": "Restore global default language settings after leaving a world."
+          "description": "Clear temporary language overrides and restore global defaults on leave."
         },
         "muteOsc": {
-          "title": "Pause OSC When Muted",
-          "description": "Disable runtime OSC output while muted in VRChat."
+          "title": "Pause OSC While Muted",
+          "description": "Turn off OSC output while muted in VRChat and re-enable it on unmute."
         },
         "worldConversation": {
           "title": "New Conversation per World",
-          "description": "Start a separate conversation named after each VRChat world you enter."
+          "description": "Start a dedicated conversation named after each world you enter."
         },
         "cinemaOverlay": {
-          "title": "Cinema World: Hide VR Overlay",
-          "description": "Hide headset subtitles and clear UniText in movie worlds, then restore elsewhere."
+          "title": "Hide Subtitles in Cinema Worlds",
+          "description": "Hide headset subtitles and clear UniText in movie worlds, restoring them elsewhere."
         }
       },
       "oscTypes": {
