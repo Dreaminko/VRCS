@@ -8,10 +8,10 @@ use axum::routing::{delete, get, patch, post, put};
 use crate::yomitan;
 
 use super::{
-    AppState, anki, automations, capabilities, capture, chatbox, cloud, conversations, dictionary,
-    external, glossaries, health, lan, learning, local_llama, local_translation, mcp, ocr, osc,
-    provider_diagnostics, qwen_models, search, settings, storage, translation, update_ui_language,
-    vision, vrcx, ws,
+    AppState, anki, automations, capabilities, capture, chatbox, cloud, command_ai, conversations,
+    dictionary, external, glossaries, health, lan, learning, local_llama, local_translation, mcp,
+    ocr, osc, provider_diagnostics, qwen_models, search, settings, storage, translation,
+    update_ui_language, vision, vrcx, ws,
 };
 
 pub(super) fn core_routes() -> Router<Arc<AppState>> {
@@ -70,6 +70,8 @@ pub(super) fn conversations_and_search_routes() -> Router<Arc<AppState>> {
         )
         .route("/api/subtitles/search", get(search::subtitles))
         .route("/api/subtitles/search/facets", get(search::facets))
+        .route("/api/search/ai/plan", post(command_ai::plan_command))
+        .route("/api/search/ai/execute", post(command_ai::execute_command))
         .route(
             "/api/conversations",
             get(conversations::catalog).post(conversations::create),

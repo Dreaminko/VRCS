@@ -6,6 +6,7 @@ mod asr;
 mod audio;
 mod automation;
 mod chatbox;
+mod command_ai;
 mod config;
 mod conversation_catalog;
 mod conversation_titles;

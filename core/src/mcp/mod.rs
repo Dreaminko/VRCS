@@ -24,7 +24,7 @@ use crate::runtime::McpRuntimeStatus;
 
 mod protocol;
 mod resources;
-mod settings_patch;
+pub(crate) mod settings_patch;
 pub(crate) mod stdio;
 mod tools;
 

@@ -7,6 +7,7 @@ pub(crate) mod capabilities;
 pub(crate) mod capture;
 mod chatbox;
 mod cloud;
+mod command_ai;
 mod conversations;
 mod dictionary;
 mod external;
