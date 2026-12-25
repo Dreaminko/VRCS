@@ -310,6 +310,15 @@ export interface UniTextSettings {
   clear_after_seconds: number;
 }
 
+export function isUnitextEffectivelyEnabled(
+  settings: {
+    features?: Partial<Pick<FeatureSettings, "unitext">> | null;
+    unitext?: Partial<Pick<UniTextSettings, "enabled">> | null;
+  } | null | undefined,
+): boolean {
+  return Boolean(settings?.features?.unitext !== false && settings?.unitext?.enabled);
+}
+
 export interface RecognitionServiceSettings {
   model: string;
   context: string;

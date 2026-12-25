@@ -1,6 +1,7 @@
 import type { SettingsCategory } from "./settings-types";
 import type { FeatureSettings, Settings } from "./types";
 import type { CoreCapabilities } from "../core-client/capabilities";
+export { isUnitextEffectivelyEnabled } from "../shared/protocol/settings.ts";
 
 export const DEFAULT_FEATURE_SETTINGS: FeatureSettings = {
   glossary: true, learning: true, automation: true, anki: true,

@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { build } from "esbuild";
 
 import { createCaptureController } from "../src/capture/capture-control.ts";
 import { createSettingsAutosave } from "../src/settings/settings-autosave.ts";
 import { applyControlAction, createControlExecutor, photoGestureControlState } from "../src/vr-controls/actions.ts";
+import type { ControlSnapshot } from "../src/vr-controls/protocol.ts";
 import { DEFAULT_OCR_SETTINGS, DEFAULT_VR_OVERLAY_SETTINGS } from "../src/settings/vr-overlay-settings.ts";
 import type { Settings } from "../src/settings/types.ts";
 
@@ -305,4 +308,274 @@ test("expanded wrist quick-action controls toggle UniText, mute sync, translatio
     features: { ...conflict.features, osc_inbound: false },
   } as unknown as Settings;
   assert.equal(applyControlAction(conflictInboundFeatureDisabled, { set_unitext_enabled: true }).unitext.enabled, true);
+});
+
+function createVrBridgeHookHarness() {
+  const states: unknown[] = [];
+  const refs: Array<{ current: unknown }> = [];
+  const memos: Array<{ deps?: unknown[]; value: unknown }> = [];
+  const effects: Array<{ deps?: unknown[]; cleanup?: () => void }> = [];
+  let stateIndex = 0;
+  let refIndex = 0;
+  let memoIndex = 0;
+  let effectIndex = 0;
+  let pendingEffects: Array<{ index: number; callback: () => void | (() => void); deps?: unknown[] }> = [];
+
+  const depsChanged = (prev?: unknown[], next?: unknown[]) =>
+    !prev || !next || prev.length !== next.length || next.some((dep, i) => !Object.is(dep, prev[i]));
+
+  const hooks = {
+    useState<T>(initial: T | (() => T)) {
+      const idx = stateIndex++;
+      if (!(idx in states)) {
+        states[idx] = typeof initial === "function" ? (initial as () => T)() : initial;
+      }
+      const setState = (next: T | ((previous: T) => T)) => {
+        states[idx] = typeof next === "function"
+          ? (next as (previous: T) => T)(states[idx] as T)
+          : next;
+      };
+      return [states[idx] as T, setState] as const;
+    },
+    useRef<T>(initial: T) {
+      const idx = refIndex++;
+      if (!(idx in refs)) refs[idx] = { current: initial };
+      return refs[idx] as { current: T };
+    },
+    useMemo<T>(factory: () => T, deps?: unknown[]) {
+      const idx = memoIndex++;
+      const previous = memos[idx];
+      if (!previous || depsChanged(previous.deps, deps)) {
+        const value = factory();
+        memos[idx] = { deps, value };
+        return value;
+      }
+      return previous.value as T;
+    },
+    useEffect(callback: () => void | (() => void), deps?: unknown[]) {
+      const idx = effectIndex++;
+      pendingEffects.push({ index: idx, callback, deps });
+    },
+    useEffectEvent<T extends (...args: never[]) => unknown>(fn: T): T {
+      const ref = hooks.useRef(fn);
+      ref.current = fn;
+      return ((...args: never[]) => ref.current(...args)) as T;
+    },
+  };
+
+  return Object.assign(hooks, {
+    render<T>(fn: () => T): T {
+      stateIndex = 0;
+      refIndex = 0;
+      memoIndex = 0;
+      effectIndex = 0;
+      pendingEffects = [];
+      const result = fn();
+      for (const pending of pendingEffects) {
+        const previous = effects[pending.index];
+        if (!previous || depsChanged(previous.deps, pending.deps)) {
+          previous?.cleanup?.();
+          const cleanup = pending.callback();
+          effects[pending.index] = {
+            deps: pending.deps,
+            cleanup: typeof cleanup === "function" ? cleanup : undefined,
+          };
+        }
+      }
+      return result;
+    },
+    unmount() {
+      for (const effect of effects) {
+        effect?.cleanup?.();
+      }
+      effects.length = 0;
+    },
+  });
+}
+
+test("useVrControlBridge republishes the UniText wrist item when only features.unitext toggles", async (t) => {
+  const key = `vrControlBridgeTest${Math.random().toString(36).slice(2)}`;
+  const harness = createVrBridgeHookHarness();
+  const publishedSnapshots: Array<{ command: string; view: ControlSnapshot }> = [];
+  const translate = (translationKey: string) => translationKey;
+  let revisionCounter = 0;
+
+  const previousDocument = globalThis.document;
+  const previousWindow = globalThis.window;
+  const previousMutationObserver = globalThis.MutationObserver;
+
+  class StubMutationObserver {
+    observe() {}
+    disconnect() {}
+  }
+
+  Object.assign(globalThis, {
+    document: { documentElement: { dataset: { theme: "dark" } } },
+    window: {
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+      setInterval: globalThis.setInterval.bind(globalThis),
+      clearInterval: globalThis.clearInterval.bind(globalThis),
+    },
+    MutationObserver: StubMutationObserver,
+    [key]: {
+      react: harness,
+      t: translate,
+      isTauri: () => true,
+      listen: async () => () => {},
+      invoke: async (command: string, payload?: { view?: ControlSnapshot }) => {
+        if (command === "vr_overlay_control_ready" && payload?.view) {
+          revisionCounter += 1;
+          publishedSnapshots.push({ command, view: payload.view });
+          return { ...payload.view, owner_epoch: 1, revision: revisionCounter };
+        }
+        if (command === "vr_overlay_control_update" && payload?.view) {
+          revisionCounter += 1;
+          publishedSnapshots.push({ command, view: payload.view });
+          return { ...payload.view, revision: revisionCounter };
+        }
+        return undefined;
+      },
+    },
+  });
+
+  t.after(() => {
+    harness.unmount();
+    Reflect.deleteProperty(globalThis, key);
+    if (previousDocument === undefined) Reflect.deleteProperty(globalThis, "document");
+    else Object.assign(globalThis, { document: previousDocument });
+    if (previousWindow === undefined) Reflect.deleteProperty(globalThis, "window");
+    else Object.assign(globalThis, { window: previousWindow });
+    if (previousMutationObserver === undefined) Reflect.deleteProperty(globalThis, "MutationObserver");
+    else Object.assign(globalThis, { MutationObserver: previousMutationObserver });
+  });
+
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL("../src/vr-controls/useVrControlBridge.ts", import.meta.url))],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+    define: { "import.meta.env.VITE_VRCS_SESSION_TOKEN": '""' },
+    plugins: [{
+      name: "vr-control-bridge-test-stubs",
+      setup(pluginBuild) {
+        pluginBuild.onResolve({ filter: /^(react|react-i18next|@tauri-apps\/api\/core|@tauri-apps\/api\/event)$/ }, (args) => ({
+          path: args.path,
+          namespace: "stub",
+        }));
+        pluginBuild.onLoad({ filter: /.*/, namespace: "stub" }, (args) => {
+          if (args.path === "react") {
+            return {
+              contents: `export const { useEffect, useEffectEvent, useMemo, useRef, useState } = globalThis.${key}.react; export const useCallback = (fn) => fn; export const useSyncExternalStore = (_sub, getSnapshot) => getSnapshot();`,
+            };
+          }
+          if (args.path === "react-i18next") {
+            return { contents: `export const useTranslation = () => ({ t: globalThis.${key}.t });` };
+          }
+          if (args.path === "@tauri-apps/api/core") {
+            return { contents: `export const invoke = (...args) => globalThis.${key}.invoke(...args); export const isTauri = () => globalThis.${key}.isTauri();` };
+          }
+          return { contents: `export const listen = (...args) => globalThis.${key}.listen(...args);` };
+        });
+      },
+    }],
+  });
+
+  const code = bundle.outputFiles[0]?.text ?? "";
+  const mod = await import(`data:text/javascript;base64,${Buffer.from(code, "utf8").toString("base64")}`) as {
+    useVrControlBridge: (options: Record<string, unknown>) => number;
+  };
+
+  let currentSettings = {
+    ...settings(),
+    features: {
+      vr_overlay: true,
+      ocr: true,
+      visual_question_answering: false,
+      osc_inbound: false,
+      unitext: true,
+      automation: false,
+    },
+    audio: { output: { mode: "system", player_audio: { enabled: false } }, microphone: { mode: "default" } },
+    vrchat_chatbox: { enabled: false },
+    osc: { enabled: false, port: 9001, mute_sync_enabled: false, inbound: { enabled: false, port: 9002 } },
+    unitext: { enabled: true, port: 9000 },
+    translation: { mode: "disabled" },
+    vision: { enabled: false, vr_enabled: false },
+  } as unknown as Settings;
+
+  const playerAudioStart = { notice: null, preparation: null, decide: () => {} };
+  const renderBridge = () => harness.render(() => mod.useVrControlBridge({
+    settings: currentSettings,
+    getSettings: () => currentSettings,
+    update: async (apply: (s: Settings) => Settings) => {
+      currentSettings = apply(currentSettings);
+      return currentSettings;
+    },
+    available: true,
+    sceneCapture: false,
+    requested: false,
+    getRequested: () => false,
+    running: false,
+    busy: false,
+    setCaptureRunning: async () => true,
+    playerAudioStart,
+  }));
+
+  renderBridge();
+  // Wait for async mount registration (listen + vr_overlay_control_ready + setEpoch).
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.equal(renderBridge(), 1);
+  assert.equal(publishedSnapshots.length, 1);
+  assert.equal(publishedSnapshots[0].command, "vr_overlay_control_ready");
+  assert.deepEqual(publishedSnapshots[0].view.items[6], {
+    requested: true,
+    effective: true,
+    available: true,
+    busy: false,
+    label: "settings.unitext.title",
+    reason: null,
+    hidden: false,
+  });
+
+  // Toggle ONLY settings.features.unitext to false while keeping unitext.enabled = true.
+  currentSettings = {
+    ...currentSettings,
+    features: { ...currentSettings.features, unitext: false },
+  } as unknown as Settings;
+  renderBridge();
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+
+  assert.equal(publishedSnapshots.length, 2);
+  assert.equal(publishedSnapshots[1].command, "vr_overlay_control_update");
+  assert.deepEqual(publishedSnapshots[1].view.items[6], {
+    requested: true,
+    effective: false,
+    available: false,
+    busy: false,
+    label: "settings.unitext.title",
+    reason: "settings.vrOverlay.wristMenuFeatureDisabled",
+    hidden: true,
+  });
+
+  // Toggle ONLY settings.features.unitext back to true.
+  currentSettings = {
+    ...currentSettings,
+    features: { ...currentSettings.features, unitext: true },
+  } as unknown as Settings;
+  renderBridge();
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+
+  assert.equal(publishedSnapshots.length, 3);
+  assert.equal(publishedSnapshots[2].command, "vr_overlay_control_update");
+  assert.deepEqual(publishedSnapshots[2].view.items[6], {
+    requested: true,
+    effective: true,
+    available: true,
+    busy: false,
+    label: "settings.unitext.title",
+    reason: null,
+    hidden: false,
+  });
 });

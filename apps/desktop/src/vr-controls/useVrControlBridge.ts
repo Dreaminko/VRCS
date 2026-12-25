@@ -3,6 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
 import {
+  isUnitextEffectivelyEnabled,
   parseAutomationWristMenuItemId,
   type Settings,
 } from "../shared/protocol/settings";
@@ -118,7 +119,7 @@ function buildControlView(
       item(settings?.ocr.hand_gesture_enabled ?? false, settings?.ocr.hand_gesture_enabled ?? false,
         options.available && options.sceneCapture && gesture.available, t("settings.vrDashboard.gesture"), false, null, gesture.hidden),
       item(networkRequested, options.networkRunning ?? false, options.available && networkVisible, t(networkRequested ? "capture.networkStop" : "capture.networkStart"), options.networkBusy ?? false, null, !networkVisible),
-      item(settings?.unitext.enabled ?? false, settings?.unitext.enabled ?? false, unitextAvailable && (!unitextConflict || Boolean(settings?.unitext.enabled)), t("settings.unitext.title"), false, !settings?.features.unitext ? t("settings.vrOverlay.wristMenuFeatureDisabled") : unitextConflict ? t("settings.vrOverlay.wristMenuPortConflict") : null, !settings?.features.unitext),
+      item(settings?.unitext.enabled ?? false, isUnitextEffectivelyEnabled(settings), unitextAvailable && (!unitextConflict || Boolean(settings?.unitext.enabled)), t("settings.unitext.title"), false, !settings?.features.unitext ? t("settings.vrOverlay.wristMenuFeatureDisabled") : unitextConflict ? t("settings.vrOverlay.wristMenuPortConflict") : null, !settings?.features.unitext),
       item(settings?.osc.mute_sync_enabled ?? false, settings?.osc.mute_sync_enabled ?? false, options.available && Boolean(settings), t("settings.vrOverlay.wristMenuItemOscMuteSync")),
       item(settings?.translation.mode === "automatic", settings?.translation.mode === "automatic", options.available && Boolean(settings), t("settings.vrOverlay.wristMenuItemTranslation")),
       item(settings?.ocr.enabled ?? false, settings?.ocr.enabled ?? false, ocrAvailable, t("settings.vrDashboard.ocr"), false, ocrAvailable ? null : t("settings.vrOverlay.wristMenuFeatureDisabled"), !settings?.features.ocr),
@@ -346,6 +347,7 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
   const { hidden: ocrGestureHidden, available: ocrGestureAvailable } = photoGestureControlState(settings);
   const captureRequested = options.getRequested();
   const networkVisible = options.networkVisible ?? networkCaptureFeatureEnabled(settings);
+  const unitextFeature = Boolean(settings?.features.unitext);
   const unitextEnabled = Boolean(settings?.unitext.enabled);
   const unitextPort = settings?.unitext.port ?? 0;
   const oscInboundEnabled = Boolean(settings?.osc.inbound?.enabled);
@@ -419,6 +421,7 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
     captureRequested,
     networkVisible,
     networkRequested,
+    unitextFeature,
     unitextEnabled,
     unitextPort,
     oscInboundEnabled,

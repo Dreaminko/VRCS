@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type TransitionEvent } from "react";
 import { ChatboxComposer } from "../chatbox/ChatboxComposer";
+import { isUnitextEffectivelyEnabled } from "../settings/feature-availability";
 import { ErrorBanner } from "./components/ErrorBanner";
 import { CompactView } from "../shell/CompactView";
 import { compactFontMetrics, COMPACT_LAYOUT } from "../shell/compact-layout";
@@ -467,7 +468,7 @@ export function CompactEntry({
                 onExpandedChange={handleExpandedChange}
                 onClose={closeChatbox}
                 oscEnabled={settings.value?.osc.enabled ?? false}
-                unitextEnabled={settings.value?.unitext?.enabled ?? false}
+                unitextEnabled={isUnitextEffectivelyEnabled(settings.value)}
                 languageCodes={providers.translationLanguageCodes}
                 allowCustomLanguage={providers.allowCustomTranslationLanguage}
                 onDraftChange={chatbox.setDraft}
