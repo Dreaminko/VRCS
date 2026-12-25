@@ -12,6 +12,7 @@ use rusqlite::{Connection, params};
 
 use crate::error::AppResult;
 
+mod automations;
 mod chatbox;
 pub(crate) mod conversations;
 mod dictionary;

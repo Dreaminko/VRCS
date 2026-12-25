@@ -346,6 +346,7 @@ pub(crate) struct IntegrationRuntime {
     pub(crate) shutdown: watch::Receiver<bool>,
     pub(crate) vrchat_mute_sync: crate::vrchat_mute_sync::VrchatMuteSync,
     pub(crate) vrcx: crate::vrcx::VrcxIntegration,
+    pub(crate) automation: Arc<crate::automation::AutomationRuntime>,
 }
 
 pub(crate) struct IntegrationRuntimeInput {
@@ -387,6 +388,7 @@ impl IntegrationRuntime {
             shutdown: input.shutdown,
             vrchat_mute_sync: input.vrchat_mute_sync,
             vrcx: input.vrcx,
+            automation: Arc::new(crate::automation::AutomationRuntime::default()),
         }
     }
 

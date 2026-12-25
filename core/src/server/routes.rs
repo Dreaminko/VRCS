@@ -8,8 +8,8 @@ use axum::routing::{delete, get, patch, post, put};
 use crate::yomitan;
 
 use super::{
-    AppState, anki, capabilities, capture, chatbox, cloud, conversations, dictionary, external,
-    glossaries, health, lan, learning, local_llama, local_translation, mcp, ocr, osc,
+    AppState, anki, automations, capabilities, capture, chatbox, cloud, conversations, dictionary,
+    external, glossaries, health, lan, learning, local_llama, local_translation, mcp, ocr, osc,
     provider_diagnostics, qwen_models, search, settings, storage, translation, update_ui_language,
     vision, vrcx, ws,
 };
@@ -306,6 +306,28 @@ pub(super) fn dictionary_and_learning_routes() -> Router<Arc<AppState>> {
             "/api/learning/items/{id}/export",
             post(learning::learning_item_export),
         )
+}
+
+pub(super) fn automation_routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route(
+            "/api/automations",
+            get(automations::list).post(automations::create),
+        )
+        .route("/api/automations/reorder", patch(automations::reorder))
+        .route("/api/automations/paused", put(automations::set_paused))
+        .route("/api/automations/undo", post(automations::undo))
+        .route(
+            "/api/automations/{id}",
+            put(automations::update).delete(automations::delete),
+        )
+        .route(
+            "/api/automations/{id}/enabled",
+            patch(automations::set_enabled),
+        )
+        .route("/api/automations/{id}/run", post(automations::run_now))
+        .route("/api/automations/{id}/test", post(automations::test_rule))
+        .route("/api/automations/{id}/runs", get(automations::runs))
 }
 
 pub(super) fn integrations_routes() -> Router<Arc<AppState>> {

@@ -881,7 +881,7 @@ fn version_18_migrates_v17_database_idempotently_and_preserves_rows_and_facets()
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
     assert_eq!(version, LATEST_SCHEMA_VERSION);
-    assert_eq!(version, 18);
+    assert_eq!(version, 19);
 
     for index_name in [
         "idx_subtitles_language_nocase",
@@ -918,7 +918,7 @@ fn version_18_migrates_v17_database_idempotently_and_preserves_rows_and_facets()
         .conn
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version_reopened, 18);
+    assert_eq!(version_reopened, LATEST_SCHEMA_VERSION);
     assert_eq!(
         reopened.subtitle_search_facets(None).unwrap().speakers,
         facets_before.speakers

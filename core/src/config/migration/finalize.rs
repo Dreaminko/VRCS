@@ -23,7 +23,7 @@ pub(in crate::config) fn finalize_migrated_config(
         version if version == SCHEMA_VERSION as u64 => {
             serde_json::from_value(raw.clone()).map_err(|error| error.to_string())?
         }
-        1..=53 => {
+        1..=54 => {
             let mut config: AppConfig =
                 serde_json::from_value(raw.clone()).map_err(|error| error.to_string())?;
             if matches!(version, 2) {

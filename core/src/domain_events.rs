@@ -297,6 +297,23 @@ impl DomainEventHub {
         });
     }
 
+    pub fn language_session_updated(&self, session: &crate::language_session::ActiveLanguageSession) {
+        self.publish_ui(|| {
+            DomainEvent::new(
+                "language_session.updated",
+                "language_session",
+                "automation",
+                json!(session),
+            )
+        });
+    }
+
+    pub fn automation_executed(&self, payload: Value) {
+        self.publish_ui(|| {
+            DomainEvent::new("automation.executed", "automation", "automation", payload)
+        });
+    }
+
     fn publish_external(&self, build: impl FnOnce() -> DomainEvent) {
         if self.sender.receiver_count() > 0 {
             let _ = self.sender.send(build());

@@ -7,6 +7,7 @@ use super::{AppConfig, GlossarySource};
 pub struct FeatureConfig {
     pub glossary: bool,
     pub learning: bool,
+    pub automation: bool,
     pub anki: bool,
     pub vrcx: bool,
     pub ocr: bool,
@@ -24,6 +25,7 @@ impl Default for FeatureConfig {
         Self {
             glossary: true,
             learning: true,
+            automation: true,
             anki: true,
             vrcx: true,
             ocr: true,
@@ -42,6 +44,7 @@ impl Default for FeatureConfig {
 pub enum FeatureKey {
     Glossary,
     Learning,
+    Automation,
     Anki,
     Vrcx,
     Ocr,
@@ -59,6 +62,7 @@ impl FeatureKey {
         match self {
             Self::Glossary => "glossary",
             Self::Learning => "learning",
+            Self::Automation => "automation",
             Self::Anki => "anki",
             Self::Vrcx => "vrcx",
             Self::Ocr => "ocr",
@@ -76,6 +80,7 @@ impl FeatureKey {
         match self {
             Self::Glossary => features.glossary,
             Self::Learning => features.learning,
+            Self::Automation => features.automation,
             Self::Anki => features.anki,
             Self::Vrcx => features.vrcx,
             Self::Ocr => features.ocr,

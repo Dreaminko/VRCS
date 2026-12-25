@@ -1,0 +1,988 @@
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use chrono::Timelike;
+use serde_json::json;
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
+
+use crate::app_ops::AppOpResult;
+use crate::app_ops::language_session::{
+    set_runtime_osc_enabled, set_runtime_unitext_enabled, switch_active_language_session,
+};
+use crate::config::{GlossaryConfig, GlossarySource, TranslationTargetConfig, VrOverlayConfig};
+use crate::conversation_catalog::publish_catalog;
+use crate::db::db_call;
+use crate::language_session::ActiveLanguageSession;
+use crate::models::now_iso8601;
+use crate::runtime::{AppState, CaptureContext, ServiceContext};
+
+use super::eval::{ActionExecutor, ActionOutcome, render_template, run_definition};
+use super::types::{
+    AutomationContext, AutomationRule, AutomationRunRecord, AutomationUndoInfo,
+    AutomationUndoSnapshot, Block, RunStatus, TriggerType, UnitextAction, VrOverlayTarget,
+    parse_osc_value,
+};
+
+pub(crate) struct AutomationRuntime {
+    paused: AtomicBool,
+    cooldowns: Mutex<HashMap<String, Instant>>,
+    last_undo: Mutex<Option<AutomationUndoSnapshot>>,
+    trigger_gen: watch::Sender<u64>,
+    last_world_name: Mutex<Option<String>>,
+}
+
+impl Default for AutomationRuntime {
+    fn default() -> Self {
+        let (trigger_gen, _) = watch::channel(0);
+        Self {
+            paused: AtomicBool::new(false),
+            cooldowns: Mutex::new(HashMap::new()),
+            last_undo: Mutex::new(None),
+            trigger_gen,
+            last_world_name: Mutex::new(None),
+        }
+    }
+}
+
+impl AutomationRuntime {
+    pub(crate) fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
+    }
+
+    pub(crate) fn undo_info(&self) -> Option<AutomationUndoInfo> {
+        self.last_undo
+            .lock()
+            .expect("automation undo lock")
+            .as_ref()
+            .map(|snap| AutomationUndoInfo {
+                automation_name: snap.automation_name.clone(),
+                created_at: snap.created_at.clone(),
+            })
+    }
+
+    pub(crate) fn bump_trigger_generation(&self) -> (u64, watch::Receiver<u64>) {
+        let mut next = 0;
+        self.trigger_gen.send_modify(|value| {
+            *value = value.wrapping_add(1);
+            next = *value;
+        });
+        (next, self.trigger_gen.subscribe())
+    }
+
+    fn check_and_record_cooldown(&self, rule_id: &str, cooldown_ms: u64) -> bool {
+        if cooldown_ms == 0 {
+            return true;
+        }
+        let now = Instant::now();
+        let mut guard = self.cooldowns.lock().expect("automation cooldown lock");
+        if let Some(last) = guard.get(rule_id)
+            && now.saturating_duration_since(*last) < Duration::from_millis(cooldown_ms)
+        {
+            return false;
+        }
+        guard.insert(rule_id.to_owned(), now);
+        true
+    }
+}
+
+pub(crate) fn live_context(
+    state: &CaptureContext,
+    trigger_type: TriggerType,
+    previous_world_name: Option<String>,
+) -> AutomationContext {
+    let room = state.content.room_context.snapshot();
+    let mute = state.integrations.vrchat_mute_sync.status();
+    let capture_running = state.capture.capture_requested.load(Ordering::SeqCst);
+    let osc_enabled = state.integrations.osc.is_enabled();
+    let active_preset_id = match &*state
+        .config
+        .language_session
+        .read()
+        .expect("language session lock")
+    {
+        ActiveLanguageSession::Preset { preset_id, .. } => Some(preset_id.clone()),
+        _ => None,
+    };
+    let prev = previous_world_name.or_else(|| {
+        state
+            .integrations
+            .automation
+            .last_world_name
+            .lock()
+            .expect("automation last world lock")
+            .clone()
+    });
+    AutomationContext {
+        trigger_type,
+        world_name: room.world_name,
+        previous_world_name: prev,
+        muted: mute.muted,
+        member_count: room.members.len(),
+        capture_running,
+        osc_enabled,
+        active_preset_id,
+        current_hour: chrono::Local::now().hour(),
+    }
+}
+
+struct LiveExecutor {
+    state: CaptureContext,
+    dry_run: bool,
+    undo_language: Mutex<Option<ActiveLanguageSession>>,
+    undo_osc: Mutex<Option<bool>>,
+    undo_unitext: Mutex<Option<bool>>,
+    undo_capture: Mutex<Option<bool>>,
+    undo_glossary: Mutex<Option<GlossaryConfig>>,
+    undo_vr_overlay: Mutex<Option<VrOverlayConfig>>,
+}
+
+impl LiveExecutor {
+    fn new(state: CaptureContext, dry_run: bool) -> Self {
+        Self {
+            state,
+            dry_run,
+            undo_language: Mutex::new(None),
+            undo_osc: Mutex::new(None),
+            undo_unitext: Mutex::new(None),
+            undo_capture: Mutex::new(None),
+            undo_glossary: Mutex::new(None),
+            undo_vr_overlay: Mutex::new(None),
+        }
+    }
+
+    fn take_undo(&self, automation_name: String) -> Option<AutomationUndoSnapshot> {
+        let previous_language_session = self.undo_language.lock().unwrap().take();
+        let previous_osc_enabled = self.undo_osc.lock().unwrap().take();
+        let previous_unitext_enabled = self.undo_unitext.lock().unwrap().take();
+        let previous_capture_running = self.undo_capture.lock().unwrap().take();
+        let previous_glossary_config = self.undo_glossary.lock().unwrap().take();
+        let previous_vr_overlay = self.undo_vr_overlay.lock().unwrap().take();
+        if previous_language_session.is_none()
+            && previous_osc_enabled.is_none()
+            && previous_unitext_enabled.is_none()
+            && previous_capture_running.is_none()
+            && previous_glossary_config.is_none()
+            && previous_vr_overlay.is_none()
+        {
+            return None;
+        }
+        Some(AutomationUndoSnapshot {
+            automation_name,
+            previous_language_session,
+            previous_osc_enabled,
+            previous_unitext_enabled,
+            previous_capture_running,
+            previous_glossary_config,
+            previous_vr_overlay,
+            created_at: now_iso8601(),
+        })
+    }
+}
+
+impl ActionExecutor for LiveExecutor {
+    fn execute<'a>(
+        &'a self,
+        block: &'a Block,
+        ctx: &'a AutomationContext,
+    ) -> Pin<Box<dyn Future<Output = Result<ActionOutcome, String>> + Send + 'a>> {
+        Box::pin(async move {
+            match block {
+                Block::ApplyLanguagePreset { preset_id, .. } => {
+                    let global = self.state.config.config.read().expect("config lock").clone();
+                    let preset = global
+                        .language_presets
+                        .iter()
+                        .find(|p| p.id == *preset_id)
+                        .ok_or_else(|| format!("Language preset `{preset_id}` not found"))?;
+                    let preset_name = preset.name.clone();
+                    if self.dry_run {
+                        return Ok(ActionOutcome {
+                            detail: format!("Apply language preset: {preset_name}"),
+                            mutated_runtime: true,
+                            notification: None,
+                        });
+                    }
+                    let next = crate::language_session::select_session(
+                        crate::language_session::CaptureStartInput {
+                            language_preset_id: Some(preset_id.clone()),
+                            language_override: None,
+                        },
+                        &global,
+                    )?;
+                    let previous = switch_active_language_session(&self.state, next)
+                        .await
+                        .map_err(|err| err.detail)?;
+                    let mut undo = self.undo_language.lock().unwrap();
+                    if undo.is_none() {
+                        *undo = Some(previous);
+                    }
+                    Ok(ActionOutcome {
+                        detail: format!("Applied language preset: {preset_name}"),
+                        mutated_runtime: true,
+                        notification: None,
+                    })
+                }
+                Block::SetLanguageOverride {
+                    speaker_recognition_languages,
+                    microphone_recognition_languages,
+                    translation_mode,
+                    speaker_target_language,
+                    microphone_target_language,
+                    osc_translation_strategy,
+                    ..
+                } => {
+                    let global = self.state.config.config.read().expect("config lock").clone();
+                    let current = self
+                        .state
+                        .config
+                        .language_session
+                        .read()
+                        .expect("language session lock")
+                        .resolve(&global);
+                    let mut runtime = current;
+                    if let Some(langs) = speaker_recognition_languages {
+                        runtime.speaker_recognition_languages = langs.clone();
+                    }
+                    if let Some(langs) = microphone_recognition_languages {
+                        runtime.microphone_recognition_languages = langs.clone();
+                    }
+                    if let Some(mode) = translation_mode {
+                        runtime.translation.mode = mode.clone();
+                    }
+                    if let Some(target) = speaker_target_language {
+                        if let Some(first) = runtime.translation.speaker_targets.first_mut() {
+                            first.target_language = target.clone();
+                        } else {
+                            runtime
+                                .translation
+                                .speaker_targets
+                                .push(TranslationTargetConfig::new(target.clone()));
+                        }
+                    }
+                    if let Some(target) = microphone_target_language {
+                        if let Some(first) = runtime.translation.microphone_targets.first_mut() {
+                            first.target_language = target.clone();
+                        } else {
+                            runtime
+                                .translation
+                                .microphone_targets
+                                .push(TranslationTargetConfig::new(target.clone()));
+                        }
+                    }
+                    if let Some(strategy) = osc_translation_strategy {
+                        runtime.osc_translation_strategy = strategy.clone();
+                    }
+
+                    let summary = format!(
+                        "mode={}, speaker_target={}, mic_target={}",
+                        runtime.translation.mode,
+                        runtime
+                            .translation
+                            .speaker_targets
+                            .first()
+                            .map(|t| t.target_language.as_str())
+                            .unwrap_or("-"),
+                        runtime
+                            .translation
+                            .microphone_targets
+                            .first()
+                            .map(|t| t.target_language.as_str())
+                            .unwrap_or("-")
+                    );
+                    if self.dry_run {
+                        return Ok(ActionOutcome {
+                            detail: format!("Override language session ({summary})"),
+                            mutated_runtime: true,
+                            notification: None,
+                        });
+                    }
+                    let next = ActiveLanguageSession::Override { snapshot: runtime };
+                    let previous = switch_active_language_session(&self.state, next)
+                        .await
+                        .map_err(|err| err.detail)?;
+                    let mut undo = self.undo_language.lock().unwrap();
+                    if undo.is_none() {
+                        *undo = Some(previous);
+                    }
+                    Ok(ActionOutcome {
+                        detail: format!("Updated language session ({summary})"),
+                        mutated_runtime: true,
+                        notification: None,
+                    })
+                }
+                Block::ResetLanguageGlobal { .. } => {
+                    if self.dry_run {
+                        return Ok(ActionOutcome {
+                            detail: "Reset language session to global defaults".into(),
+                            mutated_runtime: true,
+                            notification: None,
+                        });
+                    }
+                    let previous =
+                        switch_active_language_session(&self.state, ActiveLanguageSession::Global)
+                            .await
+                            .map_err(|err| err.detail)?;
+                    let mut undo = self.undo_language.lock().unwrap();
+                    if undo.is_none() {
+                        *undo = Some(previous);
+                    }
+                    Ok(ActionOutcome {
+                        detail: "Reset language session to global defaults".into(),
+                        mutated_runtime: true,
+                        notification: None,
+                    })
+                }
+                Block::SetOscEnabled { enabled, .. } => {
+                    if self.dry_run {
+                        return Ok(ActionOutcome {
+                            detail: format!("Set OSC output enabled = {enabled}"),
+                            mutated_runtime: true,
+                            notification: None,
+                        });
+                    }
+                    let previous = set_runtime_osc_enabled(&self.state, *enabled);
+                    let mut undo = self.undo_osc.lock().unwrap();
+                    if undo.is_none() {
+                        *undo = Some(previous);
+                    }
+                    Ok(ActionOutcome {
+                        detail: format!("Set OSC output enabled = {enabled}"),
+                        mutated_runtime: true,
+                        notification: None,
+                    })
+                }
+                Block::SendChatbox { text, .. } => {
+                    let rendered = crate::chatbox::compact_text(&render_template(text, ctx));
+                    if rendered.is_empty() {
+                        return Ok(ActionOutcome {
+                            detail: "Skipped empty Chatbox message".into(),
+                            mutated_runtime: false,
+                            notification: None,
+                        });
+                    }
+                    let chunk: String = rendered.chars().take(144).collect();
+                    if self.dry_run {
+                        return Ok(ActionOutcome {
+                            detail: format!("Send Chatbox: {chunk}"),
+                            mutated_runtime: false,
+                            notification: None,
+                        });
+                    }
+                    self.state
+                        .integrations
+                        .osc
+                        .send_manual(vec![chunk.clone()])
+                        .await
+                        .map_err(|err| err.detail)?;
+                    Ok(ActionOutcome {
+                        detail: format!("Sent Chatbox: {chunk}"),
+                        mutated_runtime: false,
+                        notification: None,
+                    })
+                }
+                Block::SetCaptureRunning { running, .. } => {
+                    if self.dry_run {
+                        return Ok(ActionOutcome {
+                            detail: if *running {
+                                "Start live capture".into()
+                            } else {
+                                "Stop live capture".into()
+                            },
+                            mutated_runtime: true,
+                            notification: None,
+                        });
+                    }
+                    let previous = self.state.capture.capture_requested.load(Ordering::SeqCst);
+                    if previous != *running {
+                        if *running {
+                            let input = capture_input_from_active_session(&self.state);
+                            crate::app_ops::capture::start_capture(&self.state, input)
+                                .await
+                                .map_err(|err| err.detail)?;
+                        } else {
+                            crate::app_ops::capture::stop_capture(&self.state).await;
+                        }
+                        let mut undo = self.undo_capture.lock().unwrap();
+                        if undo.is_none() {
+                            *undo = Some(previous);
+                        }
+                    }
+                    Ok(ActionOutcome {
+                        detail: if *running {
+                            "Started live capture".into()
+                        } else {
+                            "Stopped live capture".into()
+                        },
+                        mutated_runtime: previous != *running,
+                        notification: None,
+                    })
+                }
+                Block::CreateConversation { title_template, .. } => {
+                    let title = render_template(title_template, ctx).trim().to_owned();
+                    if self.dry_run {
+                        return Ok(ActionOutcome {
+                            detail: if title.is_empty() {
+                                "Create new conversation".into()
+                            } else {
+                                format!("Create new conversation: {title}")
+                            },
+                            mutated_runtime: false,
+                            notification: None,
+                        });
+                    }
+                    let service_ctx = ServiceContext {
+                        config: Arc::clone(&self.state.config),
+                        content: Arc::clone(&self.state.content),
+                        integrations: Arc::clone(&self.state.integrations),
+                    };
+                    let catalog =
+                        crate::app_ops::conversations::archive_active_conversation(service_ctx)
+                            .await
+                            .map_err(|err| err.to_string())?;
+                    if !title.is_empty()
+                        && let Some(active) = catalog.conversations.iter().find(|c| c.active)
+                    {
+                        let active_id = active.id.clone();
+                        let title_for_db = title.clone();
+                        let sender = self.state.content.conversation_catalog_tx.clone();
+                        db_call(Arc::clone(&self.state.content.db), move |db| {
+                            if let Some(updated) =
+                                db.update_conversation(&active_id, Some(Some(&title_for_db)), None)?
+                            {
+                                publish_catalog(&sender, &updated);
+                            }
+                            Ok(())
+                        })
+                        .await
+                        .map_err(|err| err.to_string())?;
+                    }
+                    Ok(ActionOutcome {
+                        detail: if title.is_empty() {
+                            "Created new conversation".into()
+                        } else {
+                            format!("Created conversation: {title}")
+                        },
+                        mutated_runtime: false,
+                        notification: None,
+                    })
+                }
+                Block::SetUnitext { action, .. } => {
+                    let label = match action {
+                        UnitextAction::Enable => "Enable UniText",
+                        UnitextAction::Disable => "Disable UniText",
+                        UnitextAction::Clear => "Clear UniText display",
+                    };
+                    if self.dry_run {
+                        return Ok(ActionOutcome {
+                            detail: label.into(),
+                            mutated_runtime: !matches!(action, UnitextAction::Clear),
+                            notification: None,
+                        });
+                    }
+                    match action {
+                        UnitextAction::Clear => {
+                            self.state
+                                .integrations
+                                .unitext
+                                .clear()
+                                .map_err(|code| format!("Failed to clear UniText ({code})"))?;
+                            Ok(ActionOutcome {
+                                detail: "Cleared UniText display".into(),
+                                mutated_runtime: false,
+                                notification: None,
+                            })
+                        }
+                        UnitextAction::Enable | UnitextAction::Disable => {
+                            let enabled = matches!(action, UnitextAction::Enable);
+                            let previous = set_runtime_unitext_enabled(&self.state, enabled);
+                            let mut undo = self.undo_unitext.lock().unwrap();
+                            if undo.is_none() {
+                                *undo = Some(previous);
+                            }
+                            Ok(ActionOutcome {
+                                detail: format!("Set UniText enabled = {enabled}"),
+                                mutated_runtime: true,
+                                notification: None,
+                            })
+                        }
+                    }
+                }
+                Block::SetGlossarySourceEnabled {
+                    source_id, enabled, ..
+                } => {
+                    let mut next_cfg = current_runtime_glossary_config(&self.state);
+                    let mut matched_name = None;
+                    for source in &mut next_cfg.sources {
+                        match source {
+                            GlossarySource::Local {
+                                id,
+                                name,
+                                enabled: flag,
+                            } => {
+                                if id == source_id {
+                                    matched_name = Some(name.clone());
+                                    *flag = *enabled;
+                                }
+                            }
+                            GlossarySource::Subscription {
+                                id,
+                                url,
+                                display_name,
+                                enabled: flag,
+                            } => {
+                                if id == source_id {
+                                    matched_name = Some(
+                                        display_name
+                                            .clone()
+                                            .filter(|s| !s.trim().is_empty())
+                                            .unwrap_or_else(|| url.clone()),
+                                    );
+                                    *flag = *enabled;
+                                }
+                            }
+                        }
+                    }
+                    let Some(name) = matched_name else {
+                        return Err(format!("Glossary source `{source_id}` not found"));
+                    };
+                    if self.dry_run {
+                        return Ok(ActionOutcome {
+                            detail: format!("Set glossary `{name}` enabled = {enabled}"),
+                            mutated_runtime: true,
+                            notification: None,
+                        });
+                    }
+                    let previous_cfg = current_runtime_glossary_config(&self.state);
+                    self.state.content.glossary.set_config_async(next_cfg).await;
+                    let mut undo = self.undo_glossary.lock().unwrap();
+                    if undo.is_none() {
+                        *undo = Some(previous_cfg);
+                    }
+                    Ok(ActionOutcome {
+                        detail: format!("Set glossary `{name}` enabled = {enabled}"),
+                        mutated_runtime: true,
+                        notification: None,
+                    })
+                }
+                Block::SendOscParameter {
+                    parameter,
+                    value_type,
+                    value,
+                    ..
+                } => {
+                    let trimmed = parameter.trim();
+                    let addr = if trimmed.starts_with('/') {
+                        trimmed.to_owned()
+                    } else {
+                        format!("/avatar/parameters/{trimmed}")
+                    };
+                    let arg = parse_osc_value(*value_type, value)?;
+                    if self.dry_run {
+                        return Ok(ActionOutcome {
+                            detail: format!("Send OSC {addr} = {value}"),
+                            mutated_runtime: false,
+                            notification: None,
+                        });
+                    }
+                    let port = self.state.config.config.read().expect("config lock").osc.port;
+                    crate::osc::send_osc_value(port, addr.clone(), arg).await?;
+                    Ok(ActionOutcome {
+                        detail: format!("Sent OSC {addr} = {value}"),
+                        mutated_runtime: false,
+                        notification: None,
+                    })
+                }
+                Block::SetVrOverlayVisible {
+                    target, visible, ..
+                } => {
+                    let target_name = match target {
+                        VrOverlayTarget::Headset => "headset",
+                        VrOverlayTarget::Wrist => "wrist",
+                        VrOverlayTarget::Both => "headset & wrist",
+                    };
+                    if self.dry_run {
+                        return Ok(ActionOutcome {
+                            detail: format!("Set VR overlay ({target_name}) visible = {visible}"),
+                            mutated_runtime: true,
+                            notification: None,
+                        });
+                    }
+                    let (current_overlay, ocr_cfg) = self
+                        .state
+                        .integrations
+                        .vr_overlay_config_tx
+                        .borrow()
+                        .clone();
+                    let mut next_overlay = current_overlay.clone();
+                    match target {
+                        VrOverlayTarget::Headset => next_overlay.headset.enabled = *visible,
+                        VrOverlayTarget::Wrist => next_overlay.wrist.enabled = *visible,
+                        VrOverlayTarget::Both => {
+                            next_overlay.headset.enabled = *visible;
+                            next_overlay.wrist.enabled = *visible;
+                        }
+                    }
+                    self.state
+                        .integrations
+                        .vr_overlay_config_tx
+                        .send_replace((next_overlay, ocr_cfg));
+                    let mut undo = self.undo_vr_overlay.lock().unwrap();
+                    if undo.is_none() {
+                        *undo = Some(current_overlay);
+                    }
+                    Ok(ActionOutcome {
+                        detail: format!("Set VR overlay ({target_name}) visible = {visible}"),
+                        mutated_runtime: true,
+                        notification: None,
+                    })
+                }
+                Block::Notify { message, tone, .. } => {
+                    let rendered = render_template(message, ctx);
+                    Ok(ActionOutcome {
+                        detail: rendered.clone(),
+                        mutated_runtime: false,
+                        notification: Some((rendered, *tone)),
+                    })
+                }
+                _ => Ok(ActionOutcome {
+                    detail: String::new(),
+                    mutated_runtime: false,
+                    notification: None,
+                }),
+            }
+        })
+    }
+}
+
+pub(crate) async fn execute_rule(
+    state: &CaptureContext,
+    rule: &AutomationRule,
+    ctx: AutomationContext,
+    dry_run: bool,
+    stale_rx: Option<watch::Receiver<u64>>,
+    expected_gen: u64,
+) -> (AutomationRunRecord, bool) {
+    let started_at = now_iso8601();
+    let executor = LiveExecutor::new(state.clone(), dry_run);
+    let outcome = run_definition(
+        &rule.definition,
+        &ctx,
+        dry_run,
+        &executor,
+        stale_rx,
+        expected_gen,
+    )
+    .await;
+    let finished_at = now_iso8601();
+
+    let undo_available = if !dry_run {
+        if let Some(undo) = executor.take_undo(rule.name.clone()) {
+            *state
+                .integrations
+                .automation
+                .last_undo
+                .lock()
+                .expect("automation undo lock") = Some(undo);
+            true
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+
+    let record = AutomationRunRecord {
+        id: uuid::Uuid::new_v4().to_string(),
+        automation_id: rule.id.clone(),
+        trigger_type: ctx.trigger_type,
+        status: outcome.status,
+        dry_run,
+        context: ctx,
+        trace: outcome.trace,
+        error: outcome.error,
+        started_at,
+        finished_at,
+    };
+
+    if !dry_run {
+        let record_for_db = record.clone();
+        if let Err(err) = db_call(Arc::clone(&state.content.db), move |db| {
+            db.record_automation_run(&record_for_db)
+        })
+        .await
+        {
+            tracing::warn!(%err, automation_id = %rule.id, "Failed to persist automation run");
+        }
+
+        if outcome.mutated_runtime
+            || !outcome.notifications.is_empty()
+            || record.status == RunStatus::Failed
+        {
+            let notifications: Vec<_> = outcome
+                .notifications
+                .into_iter()
+                .map(|(message, tone)| json!({ "message": message, "tone": tone }))
+                .collect();
+            state.integrations.domain_events.automation_executed(json!({
+                "automation_id": rule.id,
+                "automation_name": rule.name,
+                "status": record.status,
+                "trigger_type": record.trigger_type,
+                "undo_available": undo_available,
+                "notifications": notifications,
+                "error": record.error,
+                "finished_at": record.finished_at,
+            }));
+        }
+    }
+
+    (record, outcome.stop_matching)
+}
+
+pub(crate) async fn undo_last(state: &CaptureContext) -> AppOpResult<Option<String>> {
+    let snapshot = state
+        .integrations
+        .automation
+        .last_undo
+        .lock()
+        .expect("automation undo lock")
+        .take();
+    let Some(snapshot) = snapshot else {
+        return Ok(None);
+    };
+    if let Some(previous_session) = snapshot.previous_language_session {
+        switch_active_language_session(state, previous_session).await?;
+    }
+    if let Some(previous_osc) = snapshot.previous_osc_enabled {
+        set_runtime_osc_enabled(state, previous_osc);
+    }
+    if let Some(previous_unitext) = snapshot.previous_unitext_enabled {
+        set_runtime_unitext_enabled(state, previous_unitext);
+    }
+    if let Some(previous_capture) = snapshot.previous_capture_running {
+        if previous_capture {
+            let input = capture_input_from_active_session(state);
+            let _ = crate::app_ops::capture::start_capture(state, input).await;
+        } else {
+            crate::app_ops::capture::stop_capture(state).await;
+        }
+    }
+    if let Some(previous_glossary) = snapshot.previous_glossary_config {
+        state.content.glossary.set_config_async(previous_glossary).await;
+    }
+    if let Some(previous_overlay) = snapshot.previous_vr_overlay {
+        let (_, ocr_cfg) = state.integrations.vr_overlay_config_tx.borrow().clone();
+        state
+            .integrations
+            .vr_overlay_config_tx
+            .send_replace((previous_overlay, ocr_cfg));
+    }
+    Ok(Some(snapshot.automation_name))
+}
+
+fn capture_input_from_active_session(
+    state: &CaptureContext,
+) -> crate::language_session::CaptureStartInput {
+    match &*state
+        .config
+        .language_session
+        .read()
+        .expect("language session lock")
+    {
+        ActiveLanguageSession::Global => crate::language_session::CaptureStartInput::default(),
+        ActiveLanguageSession::Preset { preset_id, .. } => {
+            crate::language_session::CaptureStartInput {
+                language_preset_id: Some(preset_id.clone()),
+                language_override: None,
+            }
+        }
+        ActiveLanguageSession::Override { snapshot } => {
+            crate::language_session::CaptureStartInput {
+                language_preset_id: None,
+                language_override: Some(crate::language_session::LanguageOverrideInput {
+                    speaker_recognition_languages: snapshot.speaker_recognition_languages.clone(),
+                    microphone_recognition_languages: snapshot
+                        .microphone_recognition_languages
+                        .clone(),
+                    translation_mode: snapshot.translation.mode.clone(),
+                    speaker_targets: snapshot.translation.speaker_targets.clone(),
+                    microphone_targets: snapshot.translation.microphone_targets.clone(),
+                    osc_translation_strategy: snapshot.osc_translation_strategy.clone(),
+                }),
+            }
+        }
+    }
+}
+
+fn current_runtime_glossary_config(state: &CaptureContext) -> GlossaryConfig {
+    let global = state.config.config.read().expect("config lock").clone();
+    let mut cfg = crate::config::apply_feature_gates(&global).glossary;
+    let live_enabled: HashMap<String, bool> = state
+        .content
+        .glossary
+        .statuses()
+        .into_iter()
+        .map(|s| (s.id, s.enabled))
+        .collect();
+    for source in &mut cfg.sources {
+        match source {
+            GlossarySource::Local { id, enabled, .. }
+            | GlossarySource::Subscription { id, enabled, .. } => {
+                if let Some(&is_enabled) = live_enabled.get(id) {
+                    *enabled = is_enabled;
+                }
+            }
+        }
+    }
+    cfg
+}
+
+async fn dispatch_trigger(
+    state: &CaptureContext,
+    trigger_type: TriggerType,
+    previous_world_name: Option<String>,
+) {
+    if state.integrations.automation.is_paused() {
+        return;
+    }
+    let enabled = state
+        .config
+        .config
+        .read()
+        .expect("config lock")
+        .features
+        .automation;
+    if !enabled {
+        return;
+    }
+    let trigger_key = trigger_type.as_str().to_owned();
+    let rules = match state
+        .content
+        .db_read_call(move |db| db.list_enabled_automations_by_trigger(&trigger_key))
+        .await
+    {
+        Ok(rules) => rules,
+        Err(err) => {
+            tracing::warn!(%err, "Failed to load automation rules for trigger");
+            return;
+        }
+    };
+    if rules.is_empty() {
+        return;
+    }
+
+    let (generation, stale_rx) = state.integrations.automation.bump_trigger_generation();
+    let ctx = live_context(state, trigger_type, previous_world_name);
+
+    for rule in rules {
+        if !state
+            .integrations
+            .automation
+            .check_and_record_cooldown(&rule.id, rule.definition.trigger.cooldown_ms)
+        {
+            continue;
+        }
+        let (_record, stop_matching) = execute_rule(
+            state,
+            &rule,
+            ctx.clone(),
+            false,
+            Some(stale_rx.clone()),
+            generation,
+        )
+        .await;
+        if stop_matching {
+            break;
+        }
+    }
+}
+
+pub(crate) fn spawn_automation_engine(
+    state: Arc<AppState>,
+    mut shutdown: watch::Receiver<bool>,
+) -> JoinHandle<()> {
+    let capture = CaptureContext::from_app(&state);
+    let mut room_rx = state.content.room_context.subscribe();
+    let mut mute_rx = state.integrations.vrchat_mute_sync.subscribe();
+
+    tokio::spawn(async move {
+        let initial_room = room_rx.borrow_and_update().clone();
+        let mut last_scope_id = initial_room.scope_id;
+        let mut last_world_name = initial_room.world_name;
+        let mut last_muted = mute_rx.borrow_and_update().muted;
+
+        loop {
+            tokio::select! {
+                _ = shutdown.changed() => {
+                    if *shutdown.borrow() {
+                        break;
+                    }
+                }
+                changed = room_rx.changed() => {
+                    if changed.is_err() {
+                        break;
+                    }
+                    let next = room_rx.borrow_and_update().clone();
+                    let scope_changed = next.scope_id != last_scope_id;
+                    let name_appeared = next.scope_id.is_some()
+                        && next.world_name.is_some()
+                        && next.world_name != last_world_name;
+
+                    if scope_changed && next.scope_id.is_none() && last_scope_id.is_some() {
+                        let prev_world = last_world_name.clone();
+                        *capture
+                            .integrations
+                            .automation
+                            .last_world_name
+                            .lock()
+                            .expect("automation last world lock") = prev_world.clone();
+                        last_scope_id = None;
+                        last_world_name = None;
+                        dispatch_trigger(&capture, TriggerType::VrchatWorldLeft, prev_world).await;
+                    } else if (scope_changed && next.scope_id.is_some() && next.world_name.is_some())
+                        || name_appeared
+                    {
+                        let prev_world = last_world_name.clone();
+                        *capture
+                            .integrations
+                            .automation
+                            .last_world_name
+                            .lock()
+                            .expect("automation last world lock") = prev_world.clone();
+                        last_scope_id = next.scope_id;
+                        last_world_name = next.world_name;
+                        dispatch_trigger(&capture, TriggerType::VrchatWorldEntered, prev_world).await;
+                    } else {
+                        last_scope_id = next.scope_id;
+                        if next.world_name.is_some() {
+                            last_world_name = next.world_name;
+                        }
+                    }
+                }
+                changed = mute_rx.changed() => {
+                    if changed.is_err() {
+                        break;
+                    }
+                    let next_muted = mute_rx.borrow_and_update().muted;
+                    if let (Some(prev), Some(curr)) = (last_muted, next_muted)
+                        && prev != curr
+                    {
+                        last_muted = next_muted;
+                        dispatch_trigger(&capture, TriggerType::VrchatMuteChanged, None).await;
+                    } else if next_muted.is_some() {
+                        last_muted = next_muted;
+                    }
+                }
+            }
+        }
+    })
+}

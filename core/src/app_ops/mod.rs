@@ -4,6 +4,7 @@ pub(crate) mod capture;
 pub(crate) mod chatbox;
 pub(crate) mod conversations;
 pub(crate) mod health;
+pub(crate) mod language_session;
 pub(crate) mod osc;
 pub(crate) mod search;
 pub(crate) mod settings;

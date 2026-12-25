@@ -409,6 +409,14 @@ fn recognition_payload(event: DomainEvent) -> Option<Value> {
             "status": event.payload.get("status")?,
             "reason": event.payload.get("reason")?,
         })),
+        "language_session.updated" => Some(json!({
+            "type": "language_session_updated",
+            "language_session": event.payload,
+        })),
+        "automation.executed" => Some(json!({
+            "type": "automation_executed",
+            "event": event.payload,
+        })),
         "lan_server.active_requests_updated" => Some(json!({
             "type": "lan_active_requests_updated",
             "active_requests": event.payload.get("active_requests")?,

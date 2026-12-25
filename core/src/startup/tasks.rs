@@ -25,6 +25,8 @@ impl RuntimeTasks {
         let mute_coordinator = spawn_mute_coordinator(capture, shutdown.clone());
         let room_context_sync = spawn_room_context_sync(Arc::clone(&state), shutdown.clone());
         let room_markers = spawn_room_marker_recorder(Arc::clone(&state), shutdown.clone());
+        let automation_engine =
+            crate::automation::spawn_automation_engine(Arc::clone(&state), shutdown.clone());
         let listener = match tokio::net::TcpListener::bind(requested_address).await {
             Ok(listener) => listener,
             Err(error) => {
@@ -32,6 +34,7 @@ impl RuntimeTasks {
                 mute_coordinator.abort();
                 room_context_sync.abort();
                 room_markers.abort();
+                automation_engine.abort();
                 return Err(format!("Failed to listen on {requested_address}: {error}"));
             }
         };
@@ -42,6 +45,7 @@ impl RuntimeTasks {
                 mute_coordinator.abort();
                 room_context_sync.abort();
                 room_markers.abort();
+                automation_engine.abort();
                 return Err(format!("Failed to read the listen address: {error}"));
             }
         };
@@ -56,6 +60,7 @@ impl RuntimeTasks {
                 mute_coordinator,
                 room_context_sync,
                 room_markers,
+                automation_engine,
             ],
         })
     }

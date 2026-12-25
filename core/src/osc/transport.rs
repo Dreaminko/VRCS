@@ -52,3 +52,19 @@ pub(crate) fn send_typing_sync(port: u16, typing: bool) -> Result<(), String> {
 pub(crate) async fn send_typing(port: u16, typing: bool) -> Result<(), String> {
     send_typing_sync(port, typing)
 }
+
+pub(crate) async fn send_osc_value(port: u16, addr: String, arg: OscType) -> Result<(), String> {
+    let packet = OscPacket::Message(OscMessage {
+        addr,
+        args: vec![arg],
+    });
+    let bytes = encoder::encode(&packet).map_err(|error| error.to_string())?;
+    let socket = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))
+        .await
+        .map_err(|error| error.to_string())?;
+    socket
+        .send_to(&bytes, SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))
+        .await
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}

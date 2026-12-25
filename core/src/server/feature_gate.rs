@@ -36,6 +36,9 @@ fn required_features(path: &str, method: &Method) -> &'static [FeatureKey] {
     {
         return &[Learning];
     }
+    if path == "/api/automations" || path.starts_with("/api/automations/") {
+        return &[Automation];
+    }
     if path.starts_with("/api/anki/") {
         return &[Anki];
     }

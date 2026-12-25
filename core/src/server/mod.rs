@@ -2,6 +2,7 @@
 //! Exposes data-plane, audio recognition pipeline, and management endpoints.
 
 mod anki;
+mod automations;
 pub(crate) mod capabilities;
 pub(crate) mod capture;
 mod chatbox;
@@ -197,6 +198,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(routes::translation_and_glossary_routes())
         .merge(routes::cloud_and_models_routes())
         .merge(routes::dictionary_and_learning_routes())
+        .merge(routes::automation_routes())
         .merge(routes::integrations_routes())
         .layer(middleware::from_fn_with_state(
             state.clone(),

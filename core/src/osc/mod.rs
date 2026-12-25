@@ -24,7 +24,7 @@ mod tests;
 
 pub use inbound::OscInboundRuntimeStatus;
 pub(crate) use inbound::{InboundChatboxCallback, OscInboundServer};
-pub(crate) use transport::{send_typing, send_typing_sync};
+pub(crate) use transport::{send_osc_value, send_typing, send_typing_sync};
 
 use echo::RecentSentTracker;
 use reducer::{OscConfigState, OscEvent, SendGate};

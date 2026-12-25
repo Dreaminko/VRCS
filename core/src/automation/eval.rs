@@ -1,0 +1,431 @@
+use std::future::Future;
+use std::pin::Pin;
+use std::time::Duration;
+
+use regex::RegexBuilder;
+use tokio::sync::watch;
+
+use super::types::{
+    AutomationContext, AutomationDefinition, Block, BlockTrace, Condition, ConditionCombinator,
+    ConditionField, ConditionOperator, ConditionValue, NotifyTone, RunStatus, TraceStatus,
+};
+
+pub struct ActionOutcome {
+    pub detail: String,
+    pub mutated_runtime: bool,
+    pub notification: Option<(String, NotifyTone)>,
+}
+
+pub trait ActionExecutor: Send + Sync {
+    fn execute<'a>(
+        &'a self,
+        block: &'a Block,
+        ctx: &'a AutomationContext,
+    ) -> Pin<Box<dyn Future<Output = Result<ActionOutcome, String>> + Send + 'a>>;
+}
+
+pub struct EvalOutcome {
+    pub status: RunStatus,
+    pub trace: Vec<BlockTrace>,
+    pub error: Option<String>,
+    pub stop_matching: bool,
+    pub mutated_runtime: bool,
+    pub notifications: Vec<(String, NotifyTone)>,
+}
+
+pub fn render_template(template: &str, ctx: &AutomationContext) -> String {
+    let world = ctx.world_name.as_deref().unwrap_or("");
+    let prev_world = ctx.previous_world_name.as_deref().unwrap_or("");
+    let muted = match ctx.muted {
+        Some(true) => "true",
+        Some(false) => "false",
+        None => "unknown",
+    };
+    template
+        .replace("{{world_name}}", world)
+        .replace("{{previous_world_name}}", prev_world)
+        .replace("{{member_count}}", &ctx.member_count.to_string())
+        .replace("{{muted}}", muted)
+}
+
+pub fn evaluate_conditions(
+    combinator: ConditionCombinator,
+    conditions: &[Condition],
+    ctx: &AutomationContext,
+) -> Result<bool, String> {
+    if conditions.is_empty() {
+        return Ok(true);
+    }
+    match combinator {
+        ConditionCombinator::All => {
+            for condition in conditions {
+                if !evaluate_condition(condition, ctx)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        ConditionCombinator::Any => {
+            for condition in conditions {
+                if evaluate_condition(condition, ctx)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+    }
+}
+
+pub fn evaluate_condition(cond: &Condition, ctx: &AutomationContext) -> Result<bool, String> {
+    let text_field = || -> Option<&str> {
+        match cond.field {
+            ConditionField::WorldName => ctx.world_name.as_deref(),
+            ConditionField::PreviousWorldName => ctx.previous_world_name.as_deref(),
+            ConditionField::ActivePresetId => ctx.active_preset_id.as_deref(),
+            _ => None,
+        }
+    };
+    let bool_field = || -> Option<bool> {
+        match cond.field {
+            ConditionField::Muted => ctx.muted,
+            ConditionField::CaptureRunning => Some(ctx.capture_running),
+            ConditionField::OscEnabled => Some(ctx.osc_enabled),
+            _ => None,
+        }
+    };
+    let num_field = || -> Option<f64> {
+        match cond.field {
+            ConditionField::MemberCount => Some(ctx.member_count as f64),
+            ConditionField::CurrentHour => Some(ctx.current_hour as f64),
+            _ => None,
+        }
+    };
+
+    match cond.operator {
+        ConditionOperator::IsTrue => Ok(bool_field() == Some(true)),
+        ConditionOperator::IsFalse => Ok(bool_field() == Some(false)),
+        ConditionOperator::IsEmpty => Ok(text_field().is_none_or(|s| s.trim().is_empty())),
+        ConditionOperator::Contains
+        | ConditionOperator::NotContains
+        | ConditionOperator::StartsWith
+        | ConditionOperator::EndsWith
+        | ConditionOperator::Equals
+        | ConditionOperator::NotEquals => {
+            if let Some(lhs) = num_field()
+                && let Some(rhs) = value_as_number(&cond.value)
+            {
+                let eq = (lhs - rhs).abs() < f64::EPSILON;
+                return Ok(match cond.operator {
+                    ConditionOperator::Equals => eq,
+                    ConditionOperator::NotEquals => !eq,
+                    _ => false,
+                });
+            }
+            let lhs = text_field().unwrap_or("");
+            let rhs = value_as_text(&cond.value);
+            let (a, b) = if cond.case_sensitive {
+                (lhs.to_owned(), rhs)
+            } else {
+                (lhs.to_lowercase(), rhs.to_lowercase())
+            };
+            Ok(match cond.operator {
+                ConditionOperator::Contains => !b.is_empty() && a.contains(&b),
+                ConditionOperator::NotContains => b.is_empty() || !a.contains(&b),
+                ConditionOperator::StartsWith => !b.is_empty() && a.starts_with(&b),
+                ConditionOperator::EndsWith => !b.is_empty() && a.ends_with(&b),
+                ConditionOperator::Equals => a == b,
+                ConditionOperator::NotEquals => a != b,
+                _ => false,
+            })
+        }
+        ConditionOperator::ContainsAny => {
+            let lhs = text_field().unwrap_or("");
+            let hay = if cond.case_sensitive {
+                lhs.to_owned()
+            } else {
+                lhs.to_lowercase()
+            };
+            let needles = value_as_list(&cond.value);
+            Ok(needles.into_iter().any(|needle| {
+                let n = needle.trim();
+                if n.is_empty() {
+                    return false;
+                }
+                if cond.case_sensitive {
+                    hay.contains(n)
+                } else {
+                    hay.contains(&n.to_lowercase())
+                }
+            }))
+        }
+        ConditionOperator::MatchesRegex => {
+            let lhs = text_field().unwrap_or("");
+            let pattern = value_as_text(&cond.value);
+            let regex = RegexBuilder::new(&pattern)
+                .case_insensitive(!cond.case_sensitive)
+                .build()
+                .map_err(|err| format!("Invalid regex pattern: {err}"))?;
+            Ok(regex.is_match(lhs))
+        }
+        ConditionOperator::Gt
+        | ConditionOperator::Gte
+        | ConditionOperator::Lt
+        | ConditionOperator::Lte => {
+            let Some(lhs) = num_field() else {
+                return Ok(false);
+            };
+            let Some(rhs) = value_as_number(&cond.value) else {
+                return Ok(false);
+            };
+            Ok(match cond.operator {
+                ConditionOperator::Gt => lhs > rhs,
+                ConditionOperator::Gte => lhs >= rhs,
+                ConditionOperator::Lt => lhs < rhs,
+                ConditionOperator::Lte => lhs <= rhs,
+                _ => false,
+            })
+        }
+    }
+}
+
+fn value_as_text(value: &ConditionValue) -> String {
+    match value {
+        ConditionValue::Text(s) => s.clone(),
+        ConditionValue::Number(n) => n.to_string(),
+        ConditionValue::Bool(b) => b.to_string(),
+        ConditionValue::List(items) => items.join(","),
+        ConditionValue::Empty => String::new(),
+    }
+}
+
+fn value_as_list(value: &ConditionValue) -> Vec<String> {
+    match value {
+        ConditionValue::List(items) => items.clone(),
+        ConditionValue::Text(s) => s
+            .split([',', '，', '\n'])
+            .map(|part| part.trim().to_owned())
+            .filter(|part| !part.is_empty())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn value_as_number(value: &ConditionValue) -> Option<f64> {
+    match value {
+        ConditionValue::Number(n) => Some(*n),
+        ConditionValue::Text(s) => s.trim().parse::<f64>().ok(),
+        _ => None,
+    }
+}
+
+enum ControlFlow {
+    Continue,
+    Stop { stop_matching: bool },
+    Cancelled,
+}
+
+pub async fn run_definition(
+    definition: &AutomationDefinition,
+    ctx: &AutomationContext,
+    dry_run: bool,
+    executor: &dyn ActionExecutor,
+    mut stale_rx: Option<watch::Receiver<u64>>,
+    expected_gen: u64,
+) -> EvalOutcome {
+    let mut state = RunState {
+        trace: Vec::new(),
+        mutated_runtime: false,
+        notifications: Vec::new(),
+        executed_any: false,
+    };
+
+    match run_blocks(
+        &definition.blocks,
+        ctx,
+        dry_run,
+        executor,
+        &mut stale_rx,
+        expected_gen,
+        &mut state,
+    )
+    .await
+    {
+        Ok(ControlFlow::Continue) => EvalOutcome {
+            status: if state.executed_any || !state.trace.is_empty() {
+                RunStatus::Succeeded
+            } else {
+                RunStatus::Skipped
+            },
+            trace: state.trace,
+            error: None,
+            stop_matching: definition.trigger.stop_propagation_on_match && state.executed_any,
+            mutated_runtime: state.mutated_runtime,
+            notifications: state.notifications,
+        },
+        Ok(ControlFlow::Stop { stop_matching }) => EvalOutcome {
+            status: RunStatus::Succeeded,
+            trace: state.trace,
+            error: None,
+            stop_matching: stop_matching
+                || (definition.trigger.stop_propagation_on_match && state.executed_any),
+            mutated_runtime: state.mutated_runtime,
+            notifications: state.notifications,
+        },
+        Ok(ControlFlow::Cancelled) => EvalOutcome {
+            status: RunStatus::Cancelled,
+            trace: state.trace,
+            error: Some("Cancelled by a newer trigger event".into()),
+            stop_matching: false,
+            mutated_runtime: state.mutated_runtime,
+            notifications: state.notifications,
+        },
+        Err(error) => EvalOutcome {
+            status: RunStatus::Failed,
+            trace: state.trace,
+            error: Some(error),
+            stop_matching: false,
+            mutated_runtime: state.mutated_runtime,
+            notifications: state.notifications,
+        },
+    }
+}
+
+struct RunState {
+    trace: Vec<BlockTrace>,
+    mutated_runtime: bool,
+    notifications: Vec<(String, NotifyTone)>,
+    executed_any: bool,
+}
+
+fn run_blocks<'a>(
+    blocks: &'a [Block],
+    ctx: &'a AutomationContext,
+    dry_run: bool,
+    executor: &'a dyn ActionExecutor,
+    stale_rx: &'a mut Option<watch::Receiver<u64>>,
+    expected_gen: u64,
+    state: &'a mut RunState,
+) -> Pin<Box<dyn Future<Output = Result<ControlFlow, String>> + Send + 'a>> {
+    Box::pin(async move {
+        for block in blocks {
+            if let Some(rx) = stale_rx.as_ref()
+                && *rx.borrow() != expected_gen
+            {
+                return Ok(ControlFlow::Cancelled);
+            }
+
+            if block.disabled() {
+                state.trace.push(BlockTrace {
+                    block_id: block.id().into(),
+                    block_type: block.block_type().into(),
+                    status: TraceStatus::Disabled,
+                    detail: None,
+                });
+                continue;
+            }
+
+            match block {
+                Block::IfElse {
+                    id,
+                    combinator,
+                    conditions,
+                    then_blocks,
+                    else_blocks,
+                    ..
+                } => {
+                    let matched = evaluate_conditions(*combinator, conditions, ctx)?;
+                    state.trace.push(BlockTrace {
+                        block_id: id.clone(),
+                        block_type: "if_else".into(),
+                        status: if matched {
+                            TraceStatus::Matched
+                        } else {
+                            TraceStatus::Skipped
+                        },
+                        detail: Some(if matched { "then".into() } else { "else".into() }),
+                    });
+                    let branch = if matched { then_blocks } else { else_blocks };
+                    let flow =
+                        run_blocks(branch, ctx, dry_run, executor, stale_rx, expected_gen, state)
+                            .await?;
+                    if !matches!(flow, ControlFlow::Continue) {
+                        return Ok(flow);
+                    }
+                }
+                Block::Wait { id, seconds, .. } => {
+                    if dry_run {
+                        state.trace.push(BlockTrace {
+                            block_id: id.clone(),
+                            block_type: "wait".into(),
+                            status: TraceStatus::Executed,
+                            detail: Some(format!("Simulated wait {seconds:.1}s")),
+                        });
+                    } else {
+                        let duration = Duration::from_secs_f64(*seconds);
+                        if let Some(rx) = stale_rx.as_mut() {
+                            let cancelled = tokio::select! {
+                                _ = tokio::time::sleep(duration) => *rx.borrow() != expected_gen,
+                                _ = rx.changed() => *rx.borrow() != expected_gen,
+                            };
+                            if cancelled {
+                                state.trace.push(BlockTrace {
+                                    block_id: id.clone(),
+                                    block_type: "wait".into(),
+                                    status: TraceStatus::Stopped,
+                                    detail: Some("Cancelled during wait".into()),
+                                });
+                                return Ok(ControlFlow::Cancelled);
+                            }
+                        } else {
+                            tokio::time::sleep(duration).await;
+                        }
+                        state.trace.push(BlockTrace {
+                            block_id: id.clone(),
+                            block_type: "wait".into(),
+                            status: TraceStatus::Executed,
+                            detail: Some(format!("Waited {seconds:.1}s")),
+                        });
+                    }
+                }
+                Block::Stop {
+                    id, stop_matching, ..
+                } => {
+                    state.trace.push(BlockTrace {
+                        block_id: id.clone(),
+                        block_type: "stop".into(),
+                        status: TraceStatus::Stopped,
+                        detail: None,
+                    });
+                    return Ok(ControlFlow::Stop {
+                        stop_matching: *stop_matching,
+                    });
+                }
+                action => match executor.execute(action, ctx).await {
+                    Ok(outcome) => {
+                        state.executed_any = true;
+                        state.mutated_runtime |= outcome.mutated_runtime;
+                        if let Some(notification) = outcome.notification {
+                            state.notifications.push(notification);
+                        }
+                        state.trace.push(BlockTrace {
+                            block_id: action.id().into(),
+                            block_type: action.block_type().into(),
+                            status: TraceStatus::Executed,
+                            detail: Some(outcome.detail),
+                        });
+                    }
+                    Err(err) => {
+                        state.trace.push(BlockTrace {
+                            block_id: action.id().into(),
+                            block_type: action.block_type().into(),
+                            status: TraceStatus::Failed,
+                            detail: Some(err.clone()),
+                        });
+                        return Err(err);
+                    }
+                },
+            }
+        }
+        Ok(ControlFlow::Continue)
+    })
+}

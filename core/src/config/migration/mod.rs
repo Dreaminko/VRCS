@@ -54,7 +54,7 @@ pub(in crate::config) fn migrate_config_value(
             normalized = serde_json::to_value(config).map_err(|error| error.to_string())?;
             legacy_v11_v25::normalize_v24(&mut normalized)?;
         }
-        26..=54 => {}
+        26..=55 => {}
         other => return Err(format!("Unsupported configuration schema v{other}")),
     }
     Ok((version, normalized))

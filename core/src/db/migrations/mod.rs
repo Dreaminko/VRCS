@@ -6,13 +6,14 @@ use crate::error::{AppError, AppResult};
 
 mod schema_v13_v17;
 mod schema_v18;
+mod schema_v19;
 mod schema_v1_v3;
 mod schema_v4_v12;
 
 #[cfg(test)]
 pub(super) use schema_v1_v3::MIGRATION_1_SCHEMA;
 
-pub(super) const LATEST_SCHEMA_VERSION: u32 = 18;
+pub(super) const LATEST_SCHEMA_VERSION: u32 = 19;
 
 /// Applies pending schema migrations in order and returns the pre-v11 version
 /// snapshot used by startup recovery to decide whether learning storage needs
@@ -81,6 +82,9 @@ pub(super) fn run(conn: &mut Connection) -> AppResult<u32> {
     }
     if version < 18 {
         schema_v18::migrate_to_version_18(conn)?;
+    }
+    if version < 19 {
+        schema_v19::migrate_to_version_19(conn)?;
     }
 
     Ok(initial_version)

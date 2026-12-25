@@ -2,15 +2,15 @@
 
 This document is the primary reference for configuring VRCS Core (`vrcs-core`) and the VRCS desktop application (`vrcs-desktop`), including `config.json` settings, environment variable overrides, credential precedence, and command-line modes.
 
-- **Current `config.json` schema version**: `54`
-- **Automatic migration**: VRCS Core automatically migrates older `config.json` files (v1 → v54) on load.
+- **Current `config.json` schema version**: `55`
+- **Automatic migration**: VRCS Core automatically migrates older `config.json` files (v1 → v55) on load.
 - **Credential security**: API keys and integration tokens are never stored in `config.json`. They are resolved from environment variables first, then from the operating system keyring (Windows Credential Manager, Linux Secret Service, or macOS Keychain).
 
 ---
 
 ## Table of Contents
 
-1. [`config.json` Reference (Schema v54)](#configjson-reference-schema-v54)
+1. [`config.json` Reference (Schema v55)](#configjson-reference-schema-v55)
    - [Top-Level Sections Summary](#top-level-sections-summary)
    - [Detailed Section Reference](#detailed-section-reference)
 2. [`custom-local-models.json` Sidecar Reference](#custom-local-modelsjson-sidecar-reference)
@@ -31,7 +31,7 @@ This document is the primary reference for configuring VRCS Core (`vrcs-core`) a
 
 ---
 
-## `config.json` Reference (Schema v54)
+## `config.json` Reference (Schema v55)
 
 By default, standalone `vrcs-core` reads and writes `config.json` in the current working directory (override with `VRCS_CONFIG`). The desktop application stores `config.json` in its platform application data directory.
 
@@ -39,12 +39,12 @@ Relative paths inside `config.json` (such as `storage.database_path` and `storag
 
 ### Top-Level Sections Summary
 
-Schema version: `54` defines 29 top-level keys in `AppConfig`:
+Schema version: `55` defines 29 top-level keys in `AppConfig`:
 
 | Key | Type | Default / Summary |
 |---|---|---|
-| `schema_version` | integer | `54` — configuration schema version used for automatic migrations. |
-| `features` | object | Top-level module enable/disable gates (`glossary`, `learning`, `anki`, `vrcx`, `ocr`, `vr_overlay`, `osc_inbound`, `unitext`, `external_api`, `mcp`, `lan_server` default `true`; `visual_question_answering` defaults `false`). |
+| `schema_version` | integer | `55` — configuration schema version used for automatic migrations. |
+| `features` | object | Top-level module enable/disable gates (`glossary`, `learning`, `automation`, `anki`, `vrcx`, `ocr`, `vr_overlay`, `osc_inbound`, `unitext`, `external_api`, `mcp`, `lan_server` default `true`; `visual_question_answering` defaults `false`). |
 | `model_defaults` | object | Shared default model bindings for `text`, `translation`, and `vision` tasks. |
 | `learning_ai` | object | Model and reasoning settings for Ask AI, word breakdown, and sentence analysis. |
 | `server` | object | Core HTTP/WebSocket bind address (`127.0.0.1:8766`). |
@@ -78,11 +78,11 @@ Schema version: `54` defines 29 top-level keys in `AppConfig`:
 ### Detailed Section Reference
 
 #### `schema_version`
-- **Default**: `54`
-- Integer version marker for `config.json`. When loading an older file, Core applies sequential migrations up to `54`.
+- **Default**: `55`
+- Integer version marker for `config.json`. When loading an older file, Core applies sequential migrations up to `55`.
 
 #### `features`
-- **Defaults**: `glossary: true`, `learning: true`, `anki: true`, `vrcx: true`, `ocr: true`, `visual_question_answering: false`, `vr_overlay: true`, `osc_inbound: true`, `unitext: true`, `external_api: true`, `mcp: true`, `lan_server: true`.
+- **Defaults**: `glossary: true`, `learning: true`, `automation: true`, `anki: true`, `vrcx: true`, `ocr: true`, `visual_question_answering: false`, `vr_overlay: true`, `osc_inbound: true`, `unitext: true`, `external_api: true`, `mcp: true`, `lan_server: true`.
 - Acts as master module availability switches. Disabling a feature gates its effective runtime behavior without deleting or overwriting your saved nested preferences (for example, disabling `features.vr_overlay` also gates VR OCR and VR Vision at runtime while preserving their stored settings).
 
 #### `model_defaults`

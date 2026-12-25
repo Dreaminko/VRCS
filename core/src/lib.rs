@@ -4,6 +4,7 @@ mod anki;
 mod app_ops;
 mod asr;
 mod audio;
+mod automation;
 mod chatbox;
 mod config;
 mod conversation_catalog;
