@@ -42,6 +42,7 @@ import { useTranslation } from "react-i18next";
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
 import { useAnimatedPresence } from "../../shared/hooks/use-animated-presence";
 import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
+import { useScrollEdges } from "../../shared/hooks/use-scroll-edges";
 import { TRANSLATION_LANGUAGE_CODES } from "../../shared/lib/language-catalog";
 import type { GlossarySource, LanguagePreset } from "../../shared/protocol/settings";
 import { DropdownField, type DropdownOption } from "../../shared/ui/DropdownField";
@@ -146,6 +147,7 @@ function renderTriggerIcon(triggerType: TriggerType, size = 15): ReactNode {
 
 const MIN_ZOOM = 0.55;
 const MAX_ZOOM = 1.4;
+const DEFAULT_CANVAS_PAN = { x: 0, y: 92 };
 const clampZoom = (z: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(z * 100) / 100));
 
 export function renderAutomationIcon(icon: string, size = 16): ReactNode {
@@ -313,7 +315,7 @@ export function AutomationEditor({
   const [activeConditionTargetId, setActiveConditionTargetId] = useState<string | null>(() =>
     findDefaultConditionTargetInFlows(normalizeFlows(rule.definition)),
   );
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [pan, setPan] = useState(DEFAULT_CANVAS_PAN);
   const [zoom, setZoom] = useState(1);
   const [isPanning, setIsPanning] = useState(false);
   const [isSettling, setIsSettling] = useState(false);
@@ -340,9 +342,16 @@ export function AutomationEditor({
   const [conditionDropTarget, setConditionDropTarget] = useState<ConditionDropSlot | null>(null);
   const appearancePresence = useAnimatedPresence(appearanceOpen, 140);
   const historyPresence = useAnimatedPresence(historyOpen, 180);
-  const libraryPresence = useAnimatedPresence(libraryOpen, 180);
   const appearanceRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const libraryRef = useRef<HTMLElement | null>(null);
+  const libraryScrollRef = useRef<HTMLDivElement | null>(null);
+  const libraryFadesRef = useRef<HTMLDivElement | null>(null);
+  const libraryScrollEdges = useScrollEdges(
+    libraryScrollRef,
+    `${libraryOpen ? 1 : 0}:${libraryTab}`,
+    { targetRef: libraryFadesRef },
+  );
   const settleTimerRef = useRef<number | null>(null);
   const panRef = useRef(pan);
   const zoomRef = useRef(zoom);
@@ -409,16 +418,35 @@ export function AutomationEditor({
     };
   }, []);
 
-  const isInsideViewport = useCallback((clientX: number, clientY: number) => {
-    const rect = viewportRef.current?.getBoundingClientRect();
-    if (!rect) return false;
-    return (
-      clientX >= rect.left
-      && clientX <= rect.right
-      && clientY >= rect.top
-      && clientY <= rect.bottom
-    );
+  const isOverFloatingChrome = useCallback((clientX: number, clientY: number) => {
+    const libRect = libraryRef.current?.getBoundingClientRect();
+    if (
+      libRect
+      && clientX >= libRect.left
+      && clientX <= libRect.right
+      && clientY >= libRect.top
+      && clientY <= libRect.bottom
+    ) {
+      return true;
+    }
+    const hitEl = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+    return Boolean(hitEl?.closest("[data-automation-chrome]"));
   }, []);
+
+  const isInsideViewport = useCallback(
+    (clientX: number, clientY: number) => {
+      if (isOverFloatingChrome(clientX, clientY)) return false;
+      const rect = viewportRef.current?.getBoundingClientRect();
+      if (!rect) return false;
+      return (
+        clientX >= rect.left
+        && clientX <= rect.right
+        && clientY >= rect.top
+        && clientY <= rect.bottom
+      );
+    },
+    [isOverFloatingChrome],
+  );
 
   const cancelCanvasSettle = useCallback(() => {
     if (settleTimerRef.current !== null) {
@@ -539,7 +567,7 @@ export function AutomationEditor({
   const startCanvasPan = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.button !== 1) return;
     const target = event.target as HTMLElement | null;
-    if (target?.closest(".automation-flow-stack, .automation-canvas-hud, .automation-canvas-top-tools")) return;
+    if (target?.closest(".automation-flow-stack, .automation-canvas-hud")) return;
     event.preventDefault();
     cancelCanvasSettle();
     panSessionRef.current = {
@@ -603,7 +631,7 @@ export function AutomationEditor({
   const handleAutoArrange = useCallback(() => {
     triggerCanvasSettle(380);
     mutateFlows((current) => autoArrangeFlows(current));
-    setPan({ x: 0, y: 0 });
+    setPan(DEFAULT_CANVAS_PAN);
     setZoom(1);
   }, [mutateFlows, triggerCanvasSettle]);
 
@@ -617,7 +645,7 @@ export function AutomationEditor({
 
   const handleResetView = useCallback(() => {
     triggerCanvasSettle(320);
-    setPan({ x: 0, y: 0 });
+    setPan(DEFAULT_CANVAS_PAN);
     setZoom(1);
   }, [triggerCanvasSettle]);
 
@@ -716,6 +744,15 @@ export function AutomationEditor({
       setDrag({ ...current, x: event.clientX, y: event.clientY, active });
       if (!active) return;
 
+      const overChrome = isOverFloatingChrome(event.clientX, event.clientY);
+      if (overChrome) {
+        setEventDropFlowId(null);
+        setConditionDropTarget(null);
+        setDropTarget(null);
+        setCanvasDropHover(false);
+        return;
+      }
+
       const overCanvas = isInsideViewport(event.clientX, event.clientY);
 
       if (current.kind === "library_trigger") {
@@ -761,6 +798,15 @@ export function AutomationEditor({
       const target = dropTargetRef.current;
       const condTarget = conditionDropTargetRef.current;
       const headerFlowId = eventDropFlowIdRef.current;
+      const overChrome = isOverFloatingChrome(event.clientX, event.clientY);
+      if (overChrome) {
+        setEventDropFlowId(null);
+        setConditionDropTarget(null);
+        setDropTarget(null);
+        setCanvasDropHover(false);
+        return;
+      }
+
       const overCanvas = isInsideViewport(event.clientX, event.clientY);
 
       if (current?.active) {
@@ -832,7 +878,7 @@ export function AutomationEditor({
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
     };
-  }, [defaultGlossaryId, defaultPresetId, drag !== null, handleAddFlow, isInsideViewport, mutateFlows, screenToCanvas]);
+  }, [defaultGlossaryId, defaultPresetId, drag !== null, handleAddFlow, isInsideViewport, isOverFloatingChrome, mutateFlows, screenToCanvas]);
 
   const startLibraryTriggerDrag = (triggerType: TriggerType, event: ReactPointerEvent) => {
     if (event.button !== 0) return;
@@ -1067,9 +1113,16 @@ export function AutomationEditor({
   const draggedBlockId = drag?.active && drag.kind === "existing_block" ? drag.blockId : undefined;
 
   return (
-    <div className={`automation-editor-shell automation-view-enter ${drag?.active ? "is-dragging" : ""}`}>
+    <div
+      className={[
+        "automation-editor-shell",
+        "automation-view-enter",
+        drag?.active ? "is-dragging" : "",
+        libraryOpen ? "" : "is-library-collapsed",
+      ].filter(Boolean).join(" ")}
+    >
       <header className="automation-editor-header">
-        <div className="automation-editor-header-left">
+        <div className="automation-editor-header-left" data-automation-chrome="true">
           <button
             type="button"
             className="secondary-button automation-icon-button"
@@ -1139,7 +1192,7 @@ export function AutomationEditor({
           </div>
         </div>
 
-        <div className="automation-editor-header-actions">
+        <div className="automation-editor-header-actions" data-automation-chrome="true">
           <div className="automation-card-toggle">
             <PreferenceToggle
               title={t("automation.editor.enabled")}
@@ -1191,6 +1244,7 @@ export function AutomationEditor({
         </div>
       </header>
 
+      <div className="automation-floating-top-stack">
       {saveError && (
         <InlineAlert
           tone="error"
@@ -1202,9 +1256,9 @@ export function AutomationEditor({
         </InlineAlert>
       )}
 
-      <div className={`motion-reveal ${simOpen ? "open" : ""}`} aria-hidden={!simOpen}>
+      <div className={`motion-reveal automation-sim-reveal ${simOpen ? "open" : ""}`} aria-hidden={!simOpen}>
         <div className="motion-reveal-clip">
-          <section className="automation-sim-bar" aria-label={t("automation.simulator.title")}>
+          <section className="automation-sim-bar" data-automation-chrome="true" aria-label={t("automation.simulator.title")}>
             <div className="automation-sim-fields">
               <div className="field">
                 <span>{t("automation.simulator.triggerScope")}</span>
@@ -1327,8 +1381,9 @@ export function AutomationEditor({
           </section>
         </div>
       </div>
+      </div>
 
-      <div className={`automation-editor-split ${libraryPresence.mounted ? "" : "is-library-collapsed"}`}>
+      <div className={`automation-editor-split ${libraryOpen ? "" : "is-library-collapsed"}`}>
         <div
           ref={viewportRef}
           className={[
@@ -1344,25 +1399,13 @@ export function AutomationEditor({
           onPointerDown={startCanvasPan}
           onDoubleClick={(event) => {
             const target = event.target as HTMLElement | null;
-            if (target?.closest(".automation-flow-stack, .automation-canvas-hud, .automation-canvas-top-tools")) {
+            if (target?.closest(".automation-flow-stack, .automation-canvas-hud")) {
               return;
             }
             const pos = screenToCanvas(event.clientX, event.clientY);
             handleAddFlow("condition.matched", { x: pos.x - 180, y: pos.y - 24 });
           }}
         >
-          <div className="automation-canvas-top-tools">
-            <button
-              type="button"
-              className="secondary-button automation-hud-btn"
-              data-tooltip={t(libraryOpen ? "automation.canvas.hideLibrary" : "automation.canvas.showLibrary")}
-              onClick={() => setLibraryOpen((open) => !open)}
-            >
-              {libraryOpen ? <PanelRightClose size={14} aria-hidden="true" /> : <PanelRightOpen size={14} aria-hidden="true" />}
-              <span>{t(libraryOpen ? "automation.canvas.hideLibrary" : "automation.canvas.showLibrary")}</span>
-            </button>
-          </div>
-
           {flows.length === 0 && (
             <div className="automation-canvas-empty-state">
               <Workflow size={22} aria-hidden="true" />
@@ -1678,7 +1721,7 @@ export function AutomationEditor({
             })}
           </div>
 
-          <div className="automation-canvas-hud" role="toolbar" aria-label={t("automation.canvas.controls")}>
+          <div className="automation-canvas-hud" data-automation-chrome="true" role="toolbar" aria-label={t("automation.canvas.controls")}>
             <button
               type="button"
               className="secondary-button automation-hud-btn is-accent"
@@ -1730,151 +1773,221 @@ export function AutomationEditor({
           </div>
         </div>
 
-        {libraryPresence.mounted && (
-          <aside
-            className={`automation-library ${libraryPresence.closing ? "closing" : ""}`}
-            aria-label={t("automation.library.title")}
-          >
-            <div className="theme-toggle-group automation-library-tabs" role="tablist">
+        <aside
+          ref={libraryRef}
+          className={`automation-library ${libraryOpen ? "" : "is-collapsed"}`}
+          data-automation-chrome="true"
+          aria-label={t("automation.library.title")}
+        >
+          {!libraryOpen ? (
+            <div className="automation-library-collapsed-content">
               <button
                 type="button"
-                role="tab"
-                aria-selected={libraryTab === "actions"}
-                className={libraryTab === "actions" ? "active" : ""}
-                onClick={() => setLibraryTab("actions")}
+                className="automation-library-icon-btn"
+                data-tooltip={t("automation.canvas.showLibrary")}
+                aria-label={t("automation.canvas.showLibrary")}
+                aria-expanded="false"
+                onClick={() => setLibraryOpen(true)}
               >
-                {t("automation.library.tabs.actions")}
+                <PanelRightOpen size={19} aria-hidden="true" />
               </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={libraryTab === "conditions"}
-                className={libraryTab === "conditions" ? "active" : ""}
-                onClick={() => setLibraryTab("conditions")}
-              >
-                {t("automation.library.tabs.conditions")}
-              </button>
+              <span className="automation-library-rail-divider" aria-hidden="true" />
+              <div className="automation-library-rail-actions">
+                <button
+                  type="button"
+                  className={`automation-library-icon-btn ${libraryTab === "actions" ? "is-active" : ""}`}
+                  data-tooltip={t("automation.library.tabs.actions")}
+                  aria-label={t("automation.library.tabs.actions")}
+                  onClick={() => {
+                    setLibraryTab("actions");
+                    setLibraryOpen(true);
+                  }}
+                >
+                  <Layers3 size={18} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={`automation-library-icon-btn ${libraryTab === "conditions" ? "is-active" : ""}`}
+                  data-tooltip={t("automation.library.tabs.conditions")}
+                  aria-label={t("automation.library.tabs.conditions")}
+                  onClick={() => {
+                    setLibraryTab("conditions");
+                    setLibraryOpen(true);
+                  }}
+                >
+                  <Sparkles size={18} aria-hidden="true" />
+                </button>
+              </div>
             </div>
+          ) : (
+            <>
+              <div className="automation-library-header">
+                <span>{t("automation.library.title")}</span>
+                <button
+                  type="button"
+                  className="automation-library-icon-btn"
+                  data-tooltip={t("automation.canvas.hideLibrary")}
+                  aria-label={t("automation.canvas.hideLibrary")}
+                  aria-expanded="true"
+                  onClick={() => setLibraryOpen(false)}
+                >
+                  <PanelRightClose size={19} aria-hidden="true" />
+                </button>
+              </div>
 
-            <div key={libraryTab} className="automation-library-tab-pane">
-            {libraryTab === "actions" && (["logic", "language", "output"] as const).map((group) => {
-              const items = LIBRARY_ITEMS.filter((item) => item.group === group);
-              if (items.length === 0) return null;
-              return (
-                <div key={group} className="automation-library-group">
-                  <h4>{t(`automation.library.groups.${group}`)}</h4>
-                  <div className="automation-library-list">
-                    {items.map((item) => {
-                      const desc = t(`automation.blocks.${item.type}.description`);
+              <div className="theme-toggle-group automation-library-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={libraryTab === "actions"}
+                  className={libraryTab === "actions" ? "active" : ""}
+                  onClick={() => setLibraryTab("actions")}
+                >
+                  {t("automation.library.tabs.actions")}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={libraryTab === "conditions"}
+                  className={libraryTab === "conditions" ? "active" : ""}
+                  onClick={() => setLibraryTab("conditions")}
+                >
+                  {t("automation.library.tabs.conditions")}
+                </button>
+              </div>
+
+              <div className="automation-library-scroll-viewport">
+                <div
+                  ref={libraryScrollRef}
+                  className="automation-library-scroll"
+                  onScroll={libraryScrollEdges.update}
+                >
+                  <div key={libraryTab} className="automation-library-tab-pane">
+                    {libraryTab === "actions" && (["logic", "language", "output"] as const).map((group) => {
+                      const items = LIBRARY_ITEMS.filter((item) => item.group === group);
+                      if (items.length === 0) return null;
                       return (
-                        <div
-                          key={item.type}
-                          className="automation-library-item is-compact"
-                          data-tooltip={desc}
-                          data-tooltip-prose=""
-                          onPointerDown={(event) => startLibraryDrag(item, event)}
-                        >
-                          <span className={`automation-block-icon automation-accent-${item.accent}`}>
-                            {item.icon}
-                          </span>
-                          <div className="automation-library-item-text">
-                            <strong>{t(`automation.blocks.${item.type}.title`)}</strong>
+                        <div key={group} className="automation-library-group">
+                          <h4>{t(`automation.library.groups.${group}`)}</h4>
+                          <div className="automation-library-list">
+                            {items.map((item) => {
+                              const desc = t(`automation.blocks.${item.type}.description`);
+                              return (
+                                <div
+                                  key={item.type}
+                                  className="automation-library-item is-compact"
+                                  data-tooltip={desc}
+                                  data-tooltip-prose=""
+                                  onPointerDown={(event) => startLibraryDrag(item, event)}
+                                >
+                                  <span className={`automation-block-icon automation-accent-${item.accent}`}>
+                                    {item.icon}
+                                  </span>
+                                  <div className="automation-library-item-text">
+                                    <strong>{t(`automation.blocks.${item.type}.title`)}</strong>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className="automation-library-add-btn"
+                                    aria-label={t("automation.actions.addBlock")}
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onClick={() => quickAddActionBlock(item.type)}
+                                  >
+                                    <Plus size={13} aria-hidden="true" />
+                                  </button>
+                                </div>
+                              );
+                            })}
                           </div>
-                          <button
-                            type="button"
-                            className="automation-library-add-btn"
-                            aria-label={t("automation.actions.addBlock")}
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={() => quickAddActionBlock(item.type)}
-                          >
-                            <Plus size={13} aria-hidden="true" />
-                          </button>
+                        </div>
+                      );
+                    })}
+
+                    {libraryTab === "conditions" && (
+                      <div className="automation-library-group">
+                        <h4>{t("automation.library.groups.triggers")}</h4>
+                        <div className="automation-library-chip-grid">
+                          {EVENT_TRIGGER_TYPES.map((triggerType) => {
+                            const accent = TRIGGER_ACCENT[triggerType];
+                            return (
+                              <div
+                                key={triggerType}
+                                className="automation-library-cond-chip"
+                                data-tooltip={t("automation.library.triggerHatHint")}
+                                data-tooltip-prose=""
+                                onPointerDown={(event) => startLibraryTriggerDrag(triggerType, event)}
+                              >
+                                <span className={`automation-library-cond-icon automation-accent-${accent}`}>
+                                  {renderTriggerIcon(triggerType, 13)}
+                                </span>
+                                <span className="automation-library-cond-label">
+                                  {t(`automation.triggers.${triggerType}`)}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="automation-library-cond-add"
+                                  aria-label={t("automation.canvas.addFlow")}
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={() => quickAddEventBlock(triggerType)}
+                                >
+                                  <Plus size={12} aria-hidden="true" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {libraryTab === "conditions" && (["world", "language", "system"] as const).map((group) => {
+                      const items = CONDITION_CATALOG.filter((item) => item.group === group);
+                      if (items.length === 0) return null;
+                      return (
+                        <div key={`cond-${group}`} className="automation-library-group">
+                          <h4>{t(`automation.library.conditionGroups.${group}`)}</h4>
+                          <div className="automation-library-chip-grid">
+                            {items.map((item) => {
+                              const desc = t(`automation.fieldDescriptions.${item.field}`);
+                              return (
+                                <div
+                                  key={item.field}
+                                  className="automation-library-cond-chip"
+                                  data-tooltip={desc}
+                                  data-tooltip-prose=""
+                                  onPointerDown={(event) => startLibraryConditionDrag(item, event)}
+                                >
+                                  <span className={`automation-library-cond-icon automation-accent-${item.accent}`}>
+                                    {renderConditionFieldIcon(item.field, 13)}
+                                  </span>
+                                  <span className="automation-library-cond-label">
+                                    {t(`automation.fields.${item.field}`)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="automation-library-cond-add"
+                                    aria-label={t("automation.conditions.add")}
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onClick={() => quickAddConditionBlock(item.field)}
+                                  >
+                                    <Plus size={12} aria-hidden="true" />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
                       );
                     })}
                   </div>
                 </div>
-              );
-            })}
-
-            {libraryTab === "conditions" && (
-              <div className="automation-library-group">
-                <h4>{t("automation.library.groups.triggers")}</h4>
-                <div className="automation-library-chip-grid">
-                  {EVENT_TRIGGER_TYPES.map((triggerType) => {
-                    const accent = TRIGGER_ACCENT[triggerType];
-                    return (
-                      <div
-                        key={triggerType}
-                        className="automation-library-cond-chip"
-                        data-tooltip={t("automation.library.triggerHatHint")}
-                        data-tooltip-prose=""
-                        onPointerDown={(event) => startLibraryTriggerDrag(triggerType, event)}
-                      >
-                        <span className={`automation-library-cond-icon automation-accent-${accent}`}>
-                          {renderTriggerIcon(triggerType, 13)}
-                        </span>
-                        <span className="automation-library-cond-label">
-                          {t(`automation.triggers.${triggerType}`)}
-                        </span>
-                        <button
-                          type="button"
-                          className="automation-library-cond-add"
-                          aria-label={t("automation.canvas.addFlow")}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={() => quickAddEventBlock(triggerType)}
-                        >
-                          <Plus size={12} aria-hidden="true" />
-                        </button>
-                      </div>
-                    );
-                  })}
+                <div ref={libraryFadesRef} className="automation-library-scroll-fades" aria-hidden="true">
+                  <div className="automation-library-scroll-fade automation-library-scroll-fade-top" data-visible={libraryScrollEdges.top} />
+                  <div className="automation-library-scroll-fade automation-library-scroll-fade-bottom" data-visible={libraryScrollEdges.bottom} />
                 </div>
               </div>
-            )}
-
-            {libraryTab === "conditions" && (["world", "language", "system"] as const).map((group) => {
-              const items = CONDITION_CATALOG.filter((item) => item.group === group);
-              if (items.length === 0) return null;
-              return (
-                <div key={`cond-${group}`} className="automation-library-group">
-                  <h4>{t(`automation.library.conditionGroups.${group}`)}</h4>
-                  <div className="automation-library-chip-grid">
-                    {items.map((item) => {
-                      const desc = t(`automation.fieldDescriptions.${item.field}`);
-                      return (
-                        <div
-                          key={item.field}
-                          className="automation-library-cond-chip"
-                          data-tooltip={desc}
-                          data-tooltip-prose=""
-                          onPointerDown={(event) => startLibraryConditionDrag(item, event)}
-                        >
-                          <span className={`automation-library-cond-icon automation-accent-${item.accent}`}>
-                            {renderConditionFieldIcon(item.field, 13)}
-                          </span>
-                          <span className="automation-library-cond-label">
-                            {t(`automation.fields.${item.field}`)}
-                          </span>
-                          <button
-                            type="button"
-                            className="automation-library-cond-add"
-                            aria-label={t("automation.conditions.add")}
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={() => quickAddConditionBlock(item.field)}
-                          >
-                            <Plus size={12} aria-hidden="true" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-            </div>
-          </aside>
-        )}
+            </>
+          )}
+        </aside>
 
         {historyPresence.mounted && (
           <>
