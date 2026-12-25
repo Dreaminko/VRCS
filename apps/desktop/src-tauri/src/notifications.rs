@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use tauri::Manager;
 
+#[cfg(any(windows, target_os = "linux"))]
 const APP_USER_MODEL_ID: &str = "app.vrcs.desktop";
 const APP_DISPLAY_NAME: &str = "VRCS";
 const MAX_TITLE_CHARS: usize = 160;
@@ -343,7 +344,7 @@ mod linux_impl {
     use std::collections::HashMap;
     use std::path::Path;
 
-    use ashpd::zbus::zvariant::Value;
+    use ashpd::zbus::Variant;
 
     use super::{APP_DISPLAY_NAME, APP_USER_MODEL_ID, NotificationTone, SanitizedNotification};
 
@@ -367,15 +368,15 @@ mod linux_impl {
             .and_then(|path| path.to_str())
             .unwrap_or(APP_USER_MODEL_ID);
         let actions: Vec<&str> = Vec::new();
-        let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
+        let mut hints: HashMap<&str, Variant<'_>> = HashMap::new();
         let urgency: u8 = match notification.tone {
             NotificationTone::Warning | NotificationTone::Error => 2,
             NotificationTone::Info | NotificationTone::Success => 1,
         };
-        hints.insert("urgency", Value::U8(urgency));
-        hints.insert("desktop-entry", Value::from(APP_USER_MODEL_ID));
+        hints.insert("urgency", Variant::U8(urgency));
+        hints.insert("desktop-entry", Variant::from(APP_USER_MODEL_ID));
         if notification.silent {
-            hints.insert("suppress-sound", Value::Bool(true));
+            hints.insert("suppress-sound", Variant::Bool(true));
         }
 
         let _id: u32 = proxy
