@@ -221,15 +221,21 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
 }
 
 .app-scroll-region-settings,
-.app-scroll-region-automation,
-.app-scroll-region:has(> .workspace-settings),
-.app-scroll-region:has(> .workspace-automation) {
+.app-scroll-region:has(> .workspace-settings) {
   scrollbar-gutter: auto;
   scrollbar-width: none;
 }
 .app-scroll-region-settings::-webkit-scrollbar,
+.app-scroll-region:has(> .workspace-settings)::-webkit-scrollbar {
+  display: none;
+}
+
+.app-scroll-region-automation,
+.app-scroll-region:has(> .workspace-automation) {
+  scrollbar-gutter: auto;
+  scrollbar-width: none;
+}
 .app-scroll-region-automation::-webkit-scrollbar,
-.app-scroll-region:has(> .workspace-settings)::-webkit-scrollbar,
 .app-scroll-region:has(> .workspace-automation)::-webkit-scrollbar {
   display: none;
 }
