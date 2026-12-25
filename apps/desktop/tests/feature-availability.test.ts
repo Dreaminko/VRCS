@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { captureUnavailableReason, DEFAULT_FEATURE_SETTINGS, resolveSettingsCategory, visibleSettingsCategories } from "../src/settings/feature-availability.ts";
+import { captureUnavailableReason, DEFAULT_FEATURE_SETTINGS, isUnitextEffectivelyEnabled, resolveSettingsCategory, visibleSettingsCategories } from "../src/settings/feature-availability.ts";
 import type { CoreCapabilities } from "../src/core-client/capabilities";
 import type { Settings } from "../src/settings/types";
 
@@ -68,4 +68,16 @@ test("a disabled network master leaves ordinary capture available with saved net
     settings.audio.output.player_audio!.enabled = false;
     assert.equal(captureUnavailableReason(settings, capabilities), null);
   }
+});
+
+test("isUnitextEffectivelyEnabled gates unitext.enabled on features.unitext safely", () => {
+  assert.equal(isUnitextEffectivelyEnabled(null), false);
+  assert.equal(isUnitextEffectivelyEnabled(undefined), false);
+  assert.equal(isUnitextEffectivelyEnabled({}), false);
+  assert.equal(isUnitextEffectivelyEnabled({ features: { unitext: false }, unitext: { enabled: true } }), false);
+  assert.equal(isUnitextEffectivelyEnabled({ features: { unitext: false }, unitext: { enabled: false } }), false);
+  assert.equal(isUnitextEffectivelyEnabled({ features: { unitext: true }, unitext: { enabled: false } }), false);
+  assert.equal(isUnitextEffectivelyEnabled({ features: { unitext: true }, unitext: { enabled: true } }), true);
+  assert.equal(isUnitextEffectivelyEnabled({ unitext: { enabled: true } }), true);
+  assert.equal(isUnitextEffectivelyEnabled({ unitext: { enabled: false } }), false);
 });

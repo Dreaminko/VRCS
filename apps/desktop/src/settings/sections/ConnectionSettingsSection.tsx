@@ -21,6 +21,7 @@ import {
   type ConnectionFeatureId,
 } from "../connections-collapse";
 import type { OrderableFeatureItem } from "../feature-order";
+import { isUnitextEffectivelyEnabled } from "../feature-availability";
 import { useDynamicFeatureOrder } from "../hooks/useDynamicFeatureOrder";
 import { ExternalApiSettingsCard } from "../system/ExternalApiSettingsCard";
 import { DEFAULT_LAN_SERVER_SETTINGS, LanServerSettingsCard } from "../system/LanServerSettingsCard";
@@ -219,7 +220,7 @@ export function ConnectionSettingsSection({
   };
 
   const oscInboundEnabled = Boolean(features.osc_inbound && draft.osc.inbound?.enabled);
-  const unitextEnabled = Boolean(features.unitext && draft.unitext?.enabled);
+  const unitextEnabled = isUnitextEffectivelyEnabled({ features, unitext: draft.unitext });
   const ankiEnabled = Boolean(draft.anki?.enabled);
   const vrcxEnabled = Boolean(draft.vrcx?.enabled);
   const externalApiEnabled = Boolean(draft.external_api?.enabled);

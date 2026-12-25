@@ -17,6 +17,7 @@ import { useConversationTransition } from "../conversations/useConversationTrans
 import { useLiveConversationScroll } from "../conversations/useLiveConversationScroll";
 
 import type { SettingsCategory } from "../settings/settings-types";
+import { isUnitextEffectivelyEnabled } from "../settings/feature-availability";
 import type { SettingsNavigationTarget } from "./useNativeMenuBridge";
 import {
   errorRequiresApiProfileSettings,
@@ -278,7 +279,7 @@ export function DesktopShell({
             <Suspense fallback={<ChatboxLoadingFallback />}>
               <ChatboxComposer
                 oscEnabled={settings.value?.osc.enabled ?? false}
-                unitextEnabled={settings.value?.unitext?.enabled ?? false}
+                unitextEnabled={isUnitextEffectivelyEnabled(settings.value)}
                 languageCodes={providers.translationLanguageCodes}
                 allowCustomLanguage={providers.allowCustomTranslationLanguage}
                 closing={chatboxPresence.closing}

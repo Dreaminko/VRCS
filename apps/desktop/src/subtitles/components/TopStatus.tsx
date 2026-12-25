@@ -12,7 +12,7 @@ import type {
   ApiProfileView,
   ProviderDefinition,
 } from "../../providers/types";
-import type { Settings } from "../../shared/protocol/settings";
+import { isUnitextEffectivelyEnabled, type Settings } from "../../shared/protocol/settings";
 import { useTopStatusMotion } from "./useTopStatusMotion";
 
 const STATUS_EXPANDED_KEY = "vrcs.status-expanded";
@@ -82,13 +82,13 @@ function transcriptionStatusLabel(health: Health | null, t: (key: string) => str
   return t("status.transcribing");
 }
 
-function vrchatSendStatus(
+export function vrchatSendStatus(
   health: Health | null,
   settings: Settings | null,
   t: (key: string) => string,
 ): { label: string; tone: "" | "muted" | "error" } {
   const oscEnabled = Boolean(settings?.osc?.enabled);
-  const unitextEnabled = Boolean(settings?.unitext?.enabled);
+  const unitextEnabled = isUnitextEffectivelyEnabled(settings);
   if (!oscEnabled && !unitextEnabled) {
     return { label: t("status.vrchatSendDisabled"), tone: "muted" };
   }

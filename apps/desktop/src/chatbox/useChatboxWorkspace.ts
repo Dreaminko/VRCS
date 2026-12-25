@@ -28,7 +28,7 @@ import { LatestWriteQueue } from "../shared/lib/latest-write-queue";
 import type { ChatboxPreferences } from "./chatbox";
 import type { ActiveLanguageSession } from "../core-client/types";
 import type { ChatboxComposeInput } from "./types";
-import type { Settings } from "../shared/protocol/settings";
+import { isUnitextEffectivelyEnabled, type Settings } from "../shared/protocol/settings";
 
 function samePreferences(a: ChatboxPreferences, b: ChatboxPreferences): boolean {
   return a.follow_translation_settings === b.follow_translation_settings
@@ -77,7 +77,7 @@ export function useChatboxWorkspace(
     : settings?.translation;
   const preferredTarget = effectiveTranslation?.microphone_targets[0]?.target_language ?? "ja";
   const oscEnabled = Boolean(settings?.osc?.enabled);
-  const unitextEnabled = Boolean(settings?.features?.unitext !== false && settings?.unitext?.enabled);
+  const unitextEnabled = isUnitextEffectivelyEnabled(settings);
   const oscMessageFormat = settings?.osc?.message_format ?? "original_newline_translation";
   const oscCustomFormat = settings?.osc?.custom_format ?? null;
   const oscOverflowPolicy = settings?.osc?.overflow_policy ?? "split";
