@@ -1,7 +1,7 @@
 //! Platform-neutral link-layer framing, BPF filter selection, and backend
 //! selection helpers for the opt-in Windows Npcap read-only capture backend.
 use std::ffi::CStr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub(super) const DLT_NULL: i32 = 0;
 pub(super) const DLT_EN10MB: i32 = 1;
@@ -121,21 +121,21 @@ pub(super) fn bpf_filter(is_loopback: bool) -> &'static CStr {
     }
 }
 
-/// Returns ordered candidate paths for dynamically loading `wpcap.dll`.
+/// Returns ordered absolute candidate paths for dynamically loading `wpcap.dll`
+/// strictly from the Windows `System32` directory tree.
 ///
-/// Npcap installs `wpcap.dll` and `Packet.dll` into `%SystemRoot%\System32\Npcap\`
-/// even when WinPcap API-compatible mode is disabled, so check that path first
-/// before falling back to standard system search paths (`wpcap.dll`).
-pub(super) fn wpcap_candidate_paths(system_root: Option<&str>) -> Vec<PathBuf> {
-    let root = system_root
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(r"C:\Windows");
-    let mut npcap_path = PathBuf::from(root);
-    npcap_path.push("System32");
+/// Npcap installs `wpcap.dll` and `Packet.dll` into `<System32>\Npcap\` even
+/// when WinPcap API-compatible mode is disabled, and WinPcap-compatible
+/// installations place `wpcap.dll` directly in `<System32>\`.
+pub(super) fn wpcap_candidate_paths(system32_dir: &Path) -> Vec<PathBuf> {
+    let mut npcap_path = system32_dir.to_path_buf();
     npcap_path.push("Npcap");
     npcap_path.push("wpcap.dll");
-    vec![npcap_path, PathBuf::from("wpcap.dll")]
+
+    let mut system32_path = system32_dir.to_path_buf();
+    system32_path.push("wpcap.dll");
+
+    vec![npcap_path, system32_path]
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -387,11 +387,30 @@ mod tests {
         assert!(is_loopback_adapter(0, r"\Device\NPF_Loopback"));
         assert!(!is_loopback_adapter(0, r"\Device\NPF_{1234}"));
 
-        let paths = wpcap_candidate_paths(Some(r"D:\Windows"));
+        let system32 = Path::new(r"D:\Windows\System32");
+        let paths = wpcap_candidate_paths(system32);
         assert_eq!(paths.len(), 2);
-        assert!(paths[0].to_string_lossy().contains("Npcap"));
-        assert!(paths[0].to_string_lossy().ends_with("wpcap.dll"));
-        assert_eq!(paths[1], PathBuf::from("wpcap.dll"));
+        assert_eq!(paths[0], system32.join("Npcap").join("wpcap.dll"));
+        assert_eq!(paths[1], system32.join("wpcap.dll"));
+        for path in &paths {
+            assert_ne!(path, Path::new("wpcap.dll"));
+            assert!(path.starts_with(system32));
+            assert!(path.to_string_lossy().ends_with("wpcap.dll"));
+            #[cfg(windows)]
+            assert!(path.is_absolute());
+        }
+
+        #[cfg(not(windows))]
+        {
+            let unix_system32 = Path::new("/Windows/System32");
+            let unix_paths = wpcap_candidate_paths(unix_system32);
+            assert!(unix_paths.iter().all(|path| path.is_absolute()));
+            assert!(
+                unix_paths
+                    .iter()
+                    .all(|path| path.starts_with(unix_system32))
+            );
+        }
     }
 
     #[test]
