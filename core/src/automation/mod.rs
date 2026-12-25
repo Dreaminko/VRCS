@@ -1,7 +1,10 @@
+pub(crate) mod ai;
+pub(crate) mod catalog;
 pub(crate) mod engine;
 pub(crate) mod eval;
 pub(crate) mod types;
 
+pub(crate) use catalog::{build_automation_catalog, normalize_automation_input};
 pub(crate) use engine::{
     AutomationRuntime, execute_rule, live_context, spawn_automation_engine, undo_last,
 };

@@ -429,7 +429,7 @@ pub struct AutomationRule {
     pub updated_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AutomationInput {
     pub name: String,

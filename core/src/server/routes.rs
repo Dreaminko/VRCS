@@ -317,6 +317,7 @@ pub(super) fn automation_routes() -> Router<Arc<AppState>> {
         .route("/api/automations/reorder", patch(automations::reorder))
         .route("/api/automations/paused", put(automations::set_paused))
         .route("/api/automations/undo", post(automations::undo))
+        .route("/api/automations/ai/chat", post(automations::ai_chat))
         .route(
             "/api/automations/{id}",
             put(automations::update).delete(automations::delete),

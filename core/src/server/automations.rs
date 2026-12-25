@@ -6,6 +6,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::automation::ai::{AutomationAiChatRequest, chat as run_ai_chat};
 use crate::automation::{
     AutomationContext, AutomationInput, TriggerType, execute_rule, live_context, undo_last,
     validate_input,
@@ -310,4 +311,19 @@ pub(super) async fn runs(
         .await
         .map_err(|err| api_domain_error(err, "automation.runs_failed"))?;
     Ok(Json(json!({ "runs": runs })))
+}
+
+pub(super) async fn ai_chat(
+    State(state): State<CaptureContext>,
+    Json(input): Json<AutomationAiChatRequest>,
+) -> ApiResult<Json<Value>> {
+    let response = run_ai_chat(&state, input).await.map_err(|err| {
+        let status = if err.not_configured {
+            StatusCode::UNPROCESSABLE_ENTITY
+        } else {
+            StatusCode::BAD_GATEWAY
+        };
+        api_error(status, err.code, err.detail)
+    })?;
+    Ok(Json(json!(response)))
 }
