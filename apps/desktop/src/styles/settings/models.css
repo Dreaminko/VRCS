@@ -91,7 +91,7 @@
 .model-row-body > code {
   overflow: hidden;
   color: var(--text-quiet);
-  font: 10px/1.5 var(--font-mono);
+  font: var(--type-xs)/1.5 var(--font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
   user-select: text;
@@ -99,7 +99,7 @@
 .model-progress-wrap,
 .dictionary-import-progress { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: center; gap: 8px; margin-top: 5px; }
 .model-progress-wrap > span,
-.dictionary-import-progress > span { color: var(--primary-ink); font: 10px/1 var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
+.dictionary-import-progress > span { color: var(--primary-ink); font: var(--type-xs)/1 var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
 .model-progress-track,
 .dictionary-progress-track { height: 5px; overflow: hidden; border-radius: var(--radius-pill); background: var(--primary-soft); }
 .model-progress-track > span,

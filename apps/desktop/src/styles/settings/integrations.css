@@ -338,7 +338,7 @@
 .anki-connection > code,
 .osc-connection > code {
   color: var(--text-quiet);
-  font: 10px/1.5 var(--font-mono);
+  font: var(--type-xs)/1.5 var(--font-mono);
   white-space: nowrap;
   user-select: text;
 }

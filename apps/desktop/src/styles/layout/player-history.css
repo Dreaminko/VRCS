@@ -214,12 +214,12 @@
 .player-history-groups button:hover, .player-history-source-mode button:hover { color: var(--text); }
 .player-history-groups button:active, .player-history-source-mode button:active { transform: scale(0.97); }
 .player-history-groups button:disabled, .player-history-source-mode button:disabled { color: var(--text-quiet); cursor: not-allowed; }
-.player-history-groups button.is-active, .player-history-source-mode button.is-active { color: var(--primary-ink); background: var(--surface-selected); box-shadow: var(--control-shadow); font-weight: 650; }
+.player-history-groups button.is-active, .player-history-source-mode button.is-active { color: var(--primary-ink); background: var(--surface-selected); box-shadow: var(--control-shadow); font-weight: 600; }
 :is(.player-history-groups, .player-history-source-mode).has-indicator button.is-active {
   background: transparent;
   box-shadow: none;
 }
-.player-history-groups button small { min-width: 17px; padding: 0 4px; border-radius: 999px; color: var(--text-quiet); background: var(--surface); font-size: 10px; font-variant-numeric: tabular-nums; text-align: center; transition: color 160ms var(--motion-ease-standard), background-color 160ms var(--motion-ease-standard); }
+.player-history-groups button small { min-width: 17px; padding: 0 4px; border-radius: 999px; color: var(--text-quiet); background: var(--surface); font-size: var(--type-xs); font-variant-numeric: tabular-nums; text-align: center; transition: color 160ms var(--motion-ease-standard), background-color 160ms var(--motion-ease-standard); }
 .player-history-groups button.is-active small { color: var(--primary-ink); background: var(--primary-soft); }
 .player-history-body .secondary-button { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 5px 9px; font-size: 11px; }
 .player-history-list-toolbar > .secondary-button { flex: 0 0 auto; }
@@ -381,7 +381,7 @@
   border-radius: 999px;
   background: var(--warning-soft);
   color: var(--warning);
-  font-size: 10px;
+  font-size: var(--type-xs);
   line-height: 1.5;
 }
 .player-history-controls :focus-visible { outline: 2px solid var(--primary-ink); outline-offset: 2px; }

@@ -1,8 +1,9 @@
 .vision-answer-markdown { min-width: 0; white-space: normal; overflow-wrap: anywhere; user-select: text; }
 .vision-answer-raw { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .vision-answer-markdown :is(p, ul, ol, blockquote, pre, .vision-answer-table, .vision-answer-table-cards) { margin: 0 0 1em; }
+.vision-answer-markdown :is(p, li) { max-width: var(--measure-prose); text-wrap: pretty; }
 .vision-answer-markdown > :last-child { margin-bottom: 0; }
-.vision-answer-markdown :is(h1, h2, h3, h4, h5, h6) { margin: 1.2em 0 0.6em; color: var(--text); font-size: 1.1em; font-weight: 650; line-height: 1.4; }
+.vision-answer-markdown :is(h1, h2, h3, h4, h5, h6) { margin: 1.6em 0 0.45em; color: var(--text); font-size: 1.1em; font-weight: 600; line-height: 1.4; text-wrap: balance; }
 .vision-answer-markdown > :first-child { margin-top: 0; }
 .vision-answer-markdown h1 { font-size: 1.4em; }
 .vision-answer-markdown h2 { font-size: 1.25em; }

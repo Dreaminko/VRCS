@@ -18,7 +18,7 @@
 .about-description,
 .about-contributor-status,
 .about-feedback { color: var(--text-quiet); font-size: var(--settings-text-body); line-height: var(--settings-leading-copy); }
-.about-description { margin: 0 0 16px; }
+.about-description { max-width: var(--measure-copy); margin: 0 auto 16px; text-wrap: pretty; }
 .about-avatars { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .about-avatar {
   position: relative;

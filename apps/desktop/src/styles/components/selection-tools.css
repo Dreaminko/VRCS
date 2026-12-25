@@ -40,7 +40,7 @@
   margin: 2px 0 0;
   overflow: hidden;
   color: var(--text-quiet);
-  font-size: 10px;
+  font-size: var(--type-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -72,8 +72,8 @@
 .selection-ai-context span {
   display: block;
   color: var(--primary-ink);
-  font-size: 10px;
-  font-weight: 650;
+  font-size: var(--type-xs);
+  font-weight: 600;
 }
 .selection-ai-context q { user-select: text; }
 .selection-ai-learning-button {
@@ -87,7 +87,7 @@
   color: var(--text-secondary);
   background: var(--surface);
   cursor: pointer;
-  font-size: 10px;
+  font-size: var(--type-xs);
   font-weight: 600;
   transition: color 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
 }
@@ -107,7 +107,7 @@
   margin-left: auto;
   overflow: hidden;
   color: var(--text-quiet);
-  font: 9px/1.4 var(--font-mono);
+  font: var(--type-xs)/1.4 var(--font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -140,7 +140,7 @@
   color: var(--text-secondary);
   background: var(--surface);
   cursor: pointer;
-  font-size: 10px;
+  font-size: var(--type-xs);
   font-weight: 600;
   transition: color 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
 }

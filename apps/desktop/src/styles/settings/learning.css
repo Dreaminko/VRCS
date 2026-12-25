@@ -1,5 +1,5 @@
 .learning-field { display: grid; min-width: 0; gap: 6px; }
-.learning-field > span { color: var(--text-secondary); font-size: 10px; font-weight: 650; }
+.learning-field > span { color: var(--text-secondary); font-size: var(--type-xs); font-weight: 600; }
 .learning-field input, .learning-field textarea {
   width: 100%;
   min-width: 0;
@@ -137,7 +137,7 @@
 }
 
 .learning-inline-hint { margin: 0; color: var(--text-quiet); font-size: 11px; line-height: 1.5; }
-.learning-card-preview-pill { justify-self: start; padding: 2px 8px; border-radius: var(--radius-pill); color: var(--primary-ink); background: var(--primary-soft); font-size: 10px; font-weight: 650; }
+.learning-card-preview-pill { justify-self: start; padding: 2px 8px; border-radius: var(--radius-pill); color: var(--primary-ink); background: var(--primary-soft); font-size: var(--type-xs); font-weight: 600; }
 
 .card-template-editor { display: grid; gap: 12px; }
 .card-template-stage { display: grid; gap: 12px; }
@@ -150,7 +150,7 @@
   min-height: 30px; padding: 0 11px;
   border: 1px solid var(--border); border-radius: var(--radius-pill);
   color: var(--text-secondary); background: var(--surface);
-  cursor: pointer; font-size: 12px; font-weight: 550;
+  cursor: pointer; font-size: 12px; font-weight: 500;
   transition: color 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
 }
 .card-template-tabs button:hover:not(:disabled) { border-color: var(--border-strong); color: var(--text); }
@@ -179,7 +179,7 @@
 .card-template-chip {
   display: inline-flex; align-items: center; gap: 5px;
   padding: 5px 9px; border: 1px solid var(--border); border-radius: var(--radius-pill);
-  background: var(--surface-elevated); color: var(--text); font-size: 11px; font-weight: 550;
+  background: var(--surface-elevated); color: var(--text); font-size: 11px; font-weight: 500;
   cursor: grab; user-select: none; touch-action: none;
   animation: card-template-item-in 140ms var(--motion-ease-enter);
   transition: color 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out, opacity 110ms ease-out;
@@ -200,7 +200,7 @@
   min-height: 28px; padding: 0 10px;
   border: 1px dashed var(--border); border-radius: var(--radius-pill);
   background: transparent; color: var(--text-secondary);
-  font-size: 11px; font-weight: 550; cursor: pointer;
+  font-size: 11px; font-weight: 500; cursor: pointer;
   transition: color 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
 }
 .card-template-new-block-btn:hover:not(:disabled) { border-color: var(--primary); color: var(--primary-ink); background: var(--primary-softer); }
@@ -222,8 +222,8 @@
   display: grid; gap: 4px; padding: 10px 12px;
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-elevated);
 }
-.card-template-prompt-label { display: flex; align-items: center; gap: 5px; color: var(--text-quiet); font-size: 10px; font-weight: 600; }
-.card-template-prompt-lock p { margin: 0; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+.card-template-prompt-label { display: flex; align-items: center; gap: 5px; color: var(--text-quiet); font-size: var(--type-xs); font-weight: 600; }
+.card-template-prompt-lock p { margin: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .card-template-block-list { display: grid; gap: 8px; }
 .card-template-block {
   display: grid; gap: 6px; padding: 9px 10px;

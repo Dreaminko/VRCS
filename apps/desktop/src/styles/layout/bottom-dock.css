@@ -232,7 +232,7 @@
   background: transparent;
   cursor: pointer;
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
   text-align: left;
   transition: color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
 }

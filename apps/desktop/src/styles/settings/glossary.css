@@ -1,6 +1,5 @@
-.glossary-usage-toggles { margin-bottom: 20px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
-.glossary-usage-toggles .settings-toggle-row { padding: 8px var(--settings-card-padding); }
-.glossary-usage-toggles .settings-toggle-row + .settings-toggle-row { border-top: 1px solid var(--border); }
+.glossary-usage-toggles { display: grid; gap: 8px; margin-bottom: 20px; padding: 10px var(--settings-card-padding); overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.glossary-usage-toggles .settings-toggle-row { min-height: 44px; padding: 4px 0; }
 .glossary-dialog input:focus { outline: none; border-color: var(--primary); box-shadow: var(--control-focus-shadow); }
 .glossary-heading .secondary-button,
 .glossary-card-actions .secondary-button { display: inline-flex; align-items: center; gap: 6px; }
@@ -232,7 +231,7 @@
 .glossary-entry-table tbody .dropdown-trigger { height: var(--settings-control-compact-height); border-color: transparent; background: transparent; box-shadow: none; font-size: var(--settings-text-caption); }
 .glossary-entry-table tbody .dropdown-trigger:focus-visible { border-color: var(--primary); background: var(--surface); box-shadow: var(--control-focus-shadow); }
 .glossary-entry-select-cell { width: 46px; padding: 0 !important; text-align: center !important; }
-.glossary-entry-position-cell { width: 48px; color: var(--text-quiet); font: 10px var(--font-mono); font-variant-numeric: tabular-nums; text-align: right !important; }
+.glossary-entry-position-cell { width: 48px; color: var(--text-quiet); font: var(--type-xs) var(--font-mono); font-variant-numeric: tabular-nums; text-align: right !important; }
 .glossary-entry-position-cell > button { justify-content: flex-end !important; }
 .glossary-entry-category-cell { width: 138px; }
 .glossary-entry-toggle-cell { width: 98px; text-align: center !important; }

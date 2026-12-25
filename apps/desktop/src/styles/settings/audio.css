@@ -7,7 +7,7 @@
 .device-group-title h3 { margin: 0; font-size: var(--settings-text-group-title); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-tight); }
 .audio-section .device-group-title h3 { color: var(--text); }
 .device-group-title > div > span { display: block; margin-top: 2px; color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
-.device-group-title-heading { min-width: 0; line-height: 20px; }
+.device-group-title-heading { min-width: 0; line-height: var(--settings-leading-label); }
 .device-group-title-heading h3 { line-height: inherit; }
 .device-group-title-tail { white-space: nowrap; }
 .device-group-title-heading .settings-help-trigger { margin-inline-start: 4px; vertical-align: top; }

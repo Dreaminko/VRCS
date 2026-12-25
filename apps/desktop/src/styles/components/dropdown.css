@@ -295,7 +295,7 @@
   box-shadow: var(--control-shadow);
   font: inherit;
   font-size: var(--settings-text-label);
-  line-height: 18px;
+  line-height: var(--settings-leading-label);
 }
 .dropdown-search::placeholder { color: var(--text-quiet); }
 .dropdown-search:focus {

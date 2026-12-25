@@ -115,11 +115,10 @@
 .message-group.source-microphone,
 .message-group.source-chatbox { align-self: flex-end; align-items: flex-end; }
 .message-meta { display: flex; align-items: center; gap: 7px; margin: 0 8px 5px; color: var(--text-secondary); font-size: 11px; }
-.message-meta time { color: var(--text-quiet); }
+.message-meta time { flex-shrink: 0; color: var(--text-quiet); font-variant-numeric: tabular-nums; }
 .message-meta svg { flex: 0 0 auto; }
 .message-meta .message-source-icon { display: block; width: 14px; height: 14px; stroke-width: 2; }
 .message-meta .speaker-name { min-width: 0; overflow-wrap: anywhere; }
-.message-meta time { flex-shrink: 0; }
 .bubble {
   position: relative;
   max-width: 100%;
@@ -286,9 +285,9 @@
   font-size: 12px;
   line-height: 1.4;
 }
-.subtitle-word-tooltip-term strong { font-weight: 650; }
-.subtitle-word-tooltip-reading { color: var(--primary-ink); font-size: 11px; font-weight: 550; }
-.subtitle-word-tooltip-role { color: var(--text-secondary); font-size: 10px; }
+.subtitle-word-tooltip-term strong { font-weight: 600; }
+.subtitle-word-tooltip-reading { color: var(--primary-ink); font-size: 11px; font-weight: 500; }
+.subtitle-word-tooltip-role { color: var(--text-secondary); font-size: var(--type-xs); }
 .subtitle-word-tooltip-entry p {
   margin: 0;
   color: var(--text-secondary);
@@ -474,7 +473,7 @@
   color: var(--text-quiet);
   text-align: center;
 }
-.empty-state p { margin: 0; font-size: 13px; }
+.empty-state p { max-width: 44ch; margin: 0; font-size: 13px; text-wrap: pretty; }
 .empty-state-icon { display: inline-flex; align-items: center; justify-content: center; }
 .empty-state-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 4px; }
 .workspace-live > .conversation > .empty-state,

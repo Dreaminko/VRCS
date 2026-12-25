@@ -102,6 +102,7 @@
 }
 .vr-overlay-toggle-group {
   display: grid;
+  gap: 6px;
   align-content: start;
   min-width: 0;
   margin: 0;
@@ -117,8 +118,7 @@
   font-weight: var(--settings-weight-heading);
   line-height: var(--settings-leading-label);
 }
-.vr-overlay-toggle-group .settings-toggle-row { min-height: 42px; padding-block: 5px; }
-.vr-overlay-toggle-group .settings-toggle-row + .settings-toggle-row { border-top: 1px solid var(--border); }
+.vr-overlay-toggle-group .settings-toggle-row { min-height: 40px; padding-block: 4px; }
 .vr-overlay-anchor-panel {
   display: grid;
   gap: 10px;
@@ -451,8 +451,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-quiet);
-  font-size: 10px;
-  line-height: 1.1;
+  font-size: var(--type-xs);
+  line-height: 1.2;
   text-align: center;
 }
 .wrist-menu-pool {

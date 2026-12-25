@@ -3,8 +3,8 @@
 .vr-preview-actions { flex-wrap: wrap; }
 .vr-preview-actions .secondary-button { flex: 1; }
 .vr-preview-header { justify-content: space-between; margin-bottom: 20px; }
-.vr-preview-header h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.vr-preview-options h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; }
+.vr-preview-header h1 { margin: 0; font-size: 20px; font-weight: 600; text-wrap: balance; }
+.vr-preview-options h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; text-wrap: balance; }
 .vr-preview-title p, .vr-preview-hint, .vr-preview-options p, .vr-preview-options small { color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
 .vr-preview-options small { display: block; }
 .vr-preview-title p { margin: 4px 0 0; }
@@ -35,7 +35,7 @@
 .vr-preview-options input[type="range"] { display: block; width: 100%; accent-color: var(--primary-ink); }
 .vr-preview-options .vr-preview-check { display: flex; align-items: center; gap: 8px; }
 .vr-preview-check input { accent-color: var(--primary-ink); }
-.vr-preview-pose { display: block; white-space: pre; font: 10px/1.6 var(--font-mono); color: var(--text-secondary); user-select: text; }
+.vr-preview-pose { display: block; white-space: pre; font: var(--type-xs)/1.6 var(--font-mono); color: var(--text-secondary); user-select: text; }
 .vr-preview-presets, .vr-preview-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .vr-preview-presets .secondary-button { min-height: 28px; padding: 0 10px; font-size: 11px; }
 .vr-preview-chip { display: inline-flex; align-items: center; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface-elevated); color: var(--text-secondary); font: inherit; font-size: 11px; cursor: pointer; }

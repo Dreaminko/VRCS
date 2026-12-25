@@ -53,7 +53,7 @@
 
 .vision-window-empty { min-height: 220px; flex: 1; gap: 14px; padding: 28px 20px; }
 .vision-window-empty-icon { display: grid; width: 72px; height: 72px; place-items: center; border-radius: var(--radius-lg); color: var(--primary-ink); background: var(--primary-soft); }
-.vision-window-empty h2 { margin: 2px 0 0; color: var(--text); font-size: 18px; font-weight: 650; }
+.vision-window-empty h2 { margin: 2px 0 0; color: var(--text); font-size: 18px; font-weight: 600; line-height: 1.3; text-wrap: balance; }
 .vision-window-empty p { max-width: 38ch; color: var(--text-secondary); line-height: 1.8; text-wrap: pretty; }
 .vision-window-empty kbd { display: inline-block; margin-inline: 2px; padding: 2px 8px; white-space: nowrap; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-secondary); background: var(--surface); box-shadow: var(--control-shadow); font: 11px var(--font-mono); }
 
@@ -69,7 +69,7 @@
 .vision-window-question-card { display: grid; min-width: 0; gap: 12px; padding: 16px; }
 .vision-window-question { gap: 10px; }
 .vision-window-question-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.vision-window-question-count { flex: none; color: var(--text-quiet); font: 10px var(--font-mono); font-weight: 400; }
+.vision-window-question-count { flex: none; color: var(--text-quiet); font: var(--type-xs) var(--font-mono); font-weight: 400; font-variant-numeric: tabular-nums; }
 .vision-window-question:has([aria-invalid="true"]) .vision-window-question-count,
 .vision-window-question #vision-question-limit { color: var(--error); }
 .vision-window .vision-window-question textarea { width: 100%; min-height: 96px; resize: none; font-size: 13px; line-height: 1.7; transition: border-color 140ms ease-out, box-shadow 140ms ease-out; }

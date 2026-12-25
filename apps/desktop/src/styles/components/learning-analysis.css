@@ -8,8 +8,8 @@
   background: var(--surface-elevated);
 }
 .learning-analysis-summary, .learning-analysis-block { display: grid; min-width: 0; gap: 8px; }
-.learning-analysis-summary h4, .learning-analysis-block h4 { margin: 0; color: var(--text-secondary); font-size: 12px; font-weight: 650; }
-.learning-analysis-summary p, .learning-analysis-block p { margin: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; white-space: pre-line; user-select: text; }
+.learning-analysis-summary h4, .learning-analysis-block h4 { margin: 0; color: var(--text-secondary); font-size: 12px; font-weight: 600; }
+.learning-analysis-summary p, .learning-analysis-block p { max-width: var(--measure-prose); margin: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; text-wrap: pretty; white-space: pre-line; user-select: text; }
 .learning-analysis-meaning { padding: 14px; border-radius: var(--radius-sm); background: var(--primary-softer); }
 .learning-analysis-meaning p { color: var(--primary-ink); font-size: 15px; }
 .learning-analysis-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
@@ -18,10 +18,10 @@
 .learning-analysis-facts dd { margin: 4px 0 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; user-select: text; }
 .learning-analysis-block { padding-top: 16px; border-top: 1px solid var(--border); }
 .learning-analysis-block ul, .learning-analysis-block ol { display: grid; gap: 14px; margin: 0; padding-left: 20px; }
-.learning-analysis-block li { min-width: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; white-space: pre-line; user-select: text; }
+.learning-analysis-block li { max-width: var(--measure-prose); min-width: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; text-wrap: pretty; white-space: pre-line; user-select: text; }
 .learning-analysis-segments li::marker { color: var(--text-quiet); font-size: 11px; }
 .learning-analysis-term { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 4px; }
-.learning-analysis-term strong, .learning-analysis-entries strong { font-weight: 650; }
+.learning-analysis-term strong, .learning-analysis-entries strong { font-weight: 600; }
 .learning-analysis-term > span { color: var(--text-secondary); font-size: 11px; }
 .learning-analysis-term > .learning-analysis-reading { color: var(--primary-ink); font-size: 11px; font-weight: 500; }
 .learning-analysis-block .learning-analysis-entries { padding: 0; list-style: none; }
@@ -30,7 +30,7 @@
 .learning-analysis-examples li { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface); }
 .learning-analysis-tip p { color: var(--primary-ink); }
 .learning-analysis-caveats li { color: var(--text-secondary); font-size: 12px; }
-.learning-analysis-meta { margin: 0; overflow-wrap: anywhere; color: var(--text-quiet); font: 10px/1.5 var(--font-mono); user-select: text; }
+.learning-analysis-meta { margin: 0; overflow-wrap: anywhere; color: var(--text-quiet); font: var(--type-xs)/1.5 var(--font-mono); user-select: text; }
 
 .learning-disclosure { min-width: 0; grid-column: 1 / -1; overflow: hidden; border-radius: 9px; background: var(--surface); }
 .learning-disclosure > summary {
@@ -41,8 +41,8 @@
   padding: 0 12px;
   color: var(--text-secondary);
   cursor: pointer;
-  font-size: 10px;
-  font-weight: 650;
+  font-size: var(--type-xs);
+  font-weight: 600;
   list-style: none;
   transition: color 120ms ease-out, background-color 120ms ease-out;
 }

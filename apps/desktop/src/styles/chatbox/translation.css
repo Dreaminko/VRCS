@@ -11,12 +11,12 @@
   gap: 8px;
   color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .chatbox-text-field > span small {
   color: var(--warning);
-  font-size: 10px;
+  font-size: var(--type-xs);
   font-weight: 500;
 }
 

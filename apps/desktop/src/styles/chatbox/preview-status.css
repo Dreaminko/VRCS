@@ -17,8 +17,8 @@
 .chatbox-preview-heading {
   justify-content: space-between;
   color: var(--text-secondary);
-  font-size: 10px;
-  font-weight: 650;
+  font-size: var(--type-xs);
+  font-weight: 600;
 }
 
 .chatbox-preview-heading output {
@@ -83,7 +83,7 @@
   justify-self: end;
   color: var(--text-quiet);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--type-xs);
   font-variant-numeric: tabular-nums;
 }
 

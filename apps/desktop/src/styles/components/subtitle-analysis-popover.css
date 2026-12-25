@@ -41,7 +41,7 @@
   margin: 3px 0 0;
   overflow: hidden;
   color: var(--text-quiet);
-  font-size: 10px;
+  font-size: var(--type-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

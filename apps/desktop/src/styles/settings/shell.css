@@ -135,7 +135,7 @@
 .section-heading > div { display: flex; min-width: 0; align-items: center; gap: 9px; }
 .section-heading > div > svg { flex: 0 0 auto; color: var(--primary-ink); }
 .section-heading h2,
-.section-heading h3 { min-width: 0; margin: 0; color: var(--text); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-tight); }
+.section-heading h3 { min-width: 0; margin: 0; color: var(--text); font-weight: var(--settings-weight-heading); line-height: var(--settings-leading-tight); text-wrap: balance; }
 .settings-section > .section-heading h2 { font-size: var(--settings-text-page-title); }
 .section-heading h3 { font-size: var(--settings-text-section-title); }
 .section-heading > div > span:not(.status-chip) { color: var(--text-quiet); font-size: var(--settings-text-caption); line-height: var(--settings-leading-copy); }
