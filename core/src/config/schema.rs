@@ -400,6 +400,7 @@ mod tests {
         assert_keys(
             &value["mcp"]["permissions"],
             [
+                "allow_automation_write",
                 "allow_chatbox_send",
                 "allow_learning_write",
                 "allow_read",

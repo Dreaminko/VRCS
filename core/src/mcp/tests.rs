@@ -930,7 +930,7 @@ async fn dynamic_allow_read_toggle_updates_discovery_and_stops_sse_resource_upda
     .await;
     assert_eq!(
         prompt_list["result"]["prompts"].as_array().unwrap().len(),
-        4
+        5
     );
 
     // Subscribe to settings and room resources while allow_read = true
@@ -1255,6 +1255,230 @@ async fn stop_cancels_tool_calls_waiting_for_locks_held_by_the_caller() {
             .load(Ordering::SeqCst),
         "a tool call ran after its server had stopped"
     );
+
+    handle.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn automation_mcp_tools_resources_prompt_and_permissions() {
+    let dir = tempfile::tempdir().unwrap();
+    let permissions = McpPermissionsConfig {
+        allow_read: true,
+        allow_automation_write: false,
+        ..Default::default()
+    };
+    let (handle, url) = test_handle_with_mcp(&dir, None, permissions).await;
+
+    // 1. Catalog & dry-run test work with allow_read = true, while create is denied.
+    let (_, _, catalog) = mcp_post(
+        &url,
+        None,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": { "name": "vrcs_get_automation_catalog", "arguments": {} }
+        }),
+    )
+    .await;
+    assert_eq!(catalog["result"]["isError"], false);
+    assert_eq!(
+        catalog["result"]["structuredContent"]["condition_fields"]
+            .as_array()
+            .unwrap()
+            .len(),
+        21
+    );
+    assert_eq!(
+        catalog["result"]["structuredContent"]["block_types"]
+            .as_array()
+            .unwrap()
+            .len(),
+        15
+    );
+
+    let draft = json!({
+        "name": "JP World Auto Switch",
+        "icon": "languages",
+        "color": "blue",
+        "enabled": true,
+        "definition": {
+            "flows": [
+                {
+                    "trigger": {
+                        "type": "vrchat.world_entered",
+                        "combinator": "any",
+                        "conditions": [
+                            { "field": "world_region", "operator": "equals", "value": "jp" }
+                        ]
+                    },
+                    "blocks": [
+                        { "type": "notify", "message": "Entered {{world_name}}", "tone": "info" }
+                    ]
+                },
+                {
+                    "trigger": { "type": "vrchat.world_left" },
+                    "blocks": [{ "type": "reset_language_global" }]
+                }
+            ]
+        }
+    });
+
+    let (_, _, dry) = mcp_post(
+        &url,
+        None,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "vrcs_test_automation",
+                "arguments": {
+                    "draft": draft,
+                    "trigger_type": "vrchat.world_entered",
+                    "world_name": "JP Tutorial",
+                    "world_region": "jp"
+                }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(dry["result"]["isError"], false, "dry={dry}");
+    assert_eq!(
+        dry["result"]["structuredContent"]["run"]["status"],
+        "succeeded"
+    );
+    assert_eq!(
+        dry["result"]["structuredContent"]["run"]["dry_run"],
+        true
+    );
+
+    let (_, _, denied) = mcp_post(
+        &url,
+        None,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": { "name": "vrcs_create_automation", "arguments": draft }
+        }),
+    )
+    .await;
+    assert_eq!(denied["result"]["isError"], true);
+    assert!(
+        denied["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("mcp.permission_denied")
+    );
+
+    // 2. Enable allow_automation_write and verify create -> list -> toggle -> delete.
+    handle
+        .state
+        .config
+        .config
+        .write()
+        .expect("config lock")
+        .mcp
+        .permissions
+        .allow_automation_write = true;
+
+    let (_, _, created) = mcp_post(
+        &url,
+        None,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": { "name": "vrcs_create_automation", "arguments": draft }
+        }),
+    )
+    .await;
+    assert_eq!(created["result"]["isError"], false, "created={created}");
+    let rule = &created["result"]["structuredContent"]["automation"];
+    let rule_id = rule["id"].as_str().unwrap().to_owned();
+    let flows = rule["definition"]["flows"].as_array().unwrap();
+    assert_eq!(flows.len(), 2);
+    assert!(!flows[0]["id"].as_str().unwrap().is_empty());
+    assert!(!flows[0]["blocks"][0]["id"].as_str().unwrap().is_empty());
+    assert!(flows[1]["x"].as_f64().unwrap() > flows[0]["x"].as_f64().unwrap());
+
+    let (_, _, toggled) = mcp_post(
+        &url,
+        None,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {
+                "name": "vrcs_set_automation_enabled",
+                "arguments": { "id": rule_id, "enabled": false }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(toggled["result"]["isError"], false);
+    assert_eq!(toggled["result"]["structuredContent"]["enabled"], false);
+
+    let (_, _, res) = mcp_post(
+        &url,
+        None,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 6,
+            "method": "resources/read",
+            "params": { "uri": "vrcs://automations/list" }
+        }),
+    )
+    .await;
+    let list_json: Value =
+        serde_json::from_str(res["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(list_json["automations"].as_array().unwrap().len(), 1);
+
+    let (_, _, prompt) = mcp_post(
+        &url,
+        None,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "prompts/get",
+            "params": {
+                "name": "vrcs_create_automation_assistant",
+                "arguments": { "goal": "Switch to Japanese preset in JP worlds" }
+            }
+        }),
+    )
+    .await;
+    assert!(
+        prompt["result"]["messages"][0]["content"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("vrcs_test_automation")
+    );
+
+    let (_, _, deleted) = mcp_post(
+        &url,
+        None,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 8,
+            "method": "tools/call",
+            "params": {
+                "name": "vrcs_delete_automation",
+                "arguments": { "id": rule_id }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(deleted["result"]["isError"], false);
 
     handle.shutdown().await.unwrap();
 }

@@ -61,6 +61,7 @@ pub struct ExternalApiConfig {
 pub struct McpPermissionsConfig {
     pub allow_read: bool,
     pub allow_learning_write: bool,
+    pub allow_automation_write: bool,
     pub allow_chatbox_send: bool,
     pub allow_runtime_control: bool,
     pub allow_settings_write: bool,
@@ -71,6 +72,7 @@ impl Default for McpPermissionsConfig {
         Self {
             allow_read: true,
             allow_learning_write: true,
+            allow_automation_write: false,
             allow_chatbox_send: false,
             allow_runtime_control: false,
             allow_settings_write: false,

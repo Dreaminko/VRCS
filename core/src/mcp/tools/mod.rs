@@ -1,3 +1,4 @@
+mod automations;
 mod chatbox;
 mod conversations;
 mod learning;
@@ -14,6 +15,7 @@ use crate::runtime::AppState;
 
 use super::settings_patch::McpToolError;
 
+pub(crate) use automations::{automation_catalog_payload, list_automations_payload};
 pub(crate) use status::room_context_payload;
 
 #[derive(Clone, Copy)]
@@ -32,6 +34,7 @@ pub(super) struct ToolSpec {
 pub(super) enum PermissionGroup {
     Read,
     LearningWrite,
+    AutomationWrite,
     ChatboxSend,
     RuntimeControl,
     SettingsDryRunOrWrite,
@@ -42,6 +45,7 @@ impl PermissionGroup {
         match self {
             Self::Read => p.allow_read,
             Self::LearningWrite => p.allow_learning_write,
+            Self::AutomationWrite => p.allow_automation_write,
             Self::ChatboxSend => p.allow_chatbox_send,
             Self::RuntimeControl => p.allow_runtime_control,
             Self::SettingsDryRunOrWrite => p.allow_read || p.allow_settings_write,
@@ -50,11 +54,12 @@ impl PermissionGroup {
 }
 
 static ALL_TOOL_SPECS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
-    let mut specs = Vec::with_capacity(22);
+    let mut specs = Vec::with_capacity(32);
     specs.extend_from_slice(status::SPECS);
     specs.extend_from_slice(settings::SPECS);
     specs.extend_from_slice(conversations::SPECS);
     specs.extend_from_slice(learning::SPECS);
+    specs.extend_from_slice(automations::SPECS);
     specs.extend_from_slice(chatbox::SPECS);
     specs.extend_from_slice(runtime::SPECS);
     specs
@@ -169,6 +174,8 @@ pub(crate) async fn call_tool(
         conversations::call(state, name, args).await
     } else if learning::handles(name) {
         learning::call(state, name, args).await
+    } else if automations::handles(name) {
+        automations::call(state, name, args).await
     } else if chatbox::handles(name) {
         chatbox::call(state, name, args).await
     } else if runtime::handles(name) {

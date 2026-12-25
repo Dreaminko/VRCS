@@ -50,6 +50,20 @@ pub(crate) fn resource_definitions(features: &FeatureConfig) -> Vec<Value> {
             "mimeType": "application/json"
         }));
     }
+    if features.automation {
+        list.push(json!({
+            "uri": "vrcs://automations/list",
+            "name": "Automations List",
+            "description": "Saved VRCS runtime automations, pause status, and current live automation context.",
+            "mimeType": "application/json"
+        }));
+        list.push(json!({
+            "uri": "vrcs://automations/catalog",
+            "name": "Automation Authoring Catalog",
+            "description": "Valid triggers, condition fields, operators, block types, and user preset/glossary IDs for generating automations.",
+            "mimeType": "application/json"
+        }));
+    }
     list
 }
 
@@ -95,6 +109,26 @@ pub(crate) async fn read_resource(state: &Arc<AppState>, uri: &str) -> Result<Va
         }
         "vrcs://conversations/active/subtitles" => {
             let payload = active_conversation_subtitles(state, 50).await?;
+            resource_text(uri, payload)
+        }
+        "vrcs://automations/list" => {
+            if !features.automation {
+                return Err(McpToolError::new(
+                    "feature.disabled",
+                    "Automation feature is disabled in VRCS settings",
+                ));
+            }
+            let payload = super::tools::list_automations_payload(state).await?;
+            resource_text(uri, payload)
+        }
+        "vrcs://automations/catalog" => {
+            if !features.automation {
+                return Err(McpToolError::new(
+                    "feature.disabled",
+                    "Automation feature is disabled in VRCS settings",
+                ));
+            }
+            let payload = super::tools::automation_catalog_payload(state);
             resource_text(uri, payload)
         }
         uri if uri == "vrcs://glossaries/active"
@@ -222,12 +256,15 @@ async fn active_conversation_subtitles(
 pub(crate) fn prompt_requires_read(name: &str) -> bool {
     matches!(
         name,
-        "vrcs_session_review" | "vrcs_study_extraction" | "vrcs_chatbox_reply_draft"
+        "vrcs_session_review"
+            | "vrcs_study_extraction"
+            | "vrcs_chatbox_reply_draft"
+            | "vrcs_create_automation_assistant"
     )
 }
 
-pub(crate) fn prompt_definitions(allow_read: bool) -> Vec<Value> {
-    let all = vec![
+pub(crate) fn prompt_definitions(allow_read: bool, features: &FeatureConfig) -> Vec<Value> {
+    let mut all = vec![
         json!({
             "name": "vrcs_configure_assistant",
             "description": "Safely inspect, preview (dry_run), and apply VRCS settings using natural language.",
@@ -260,6 +297,15 @@ pub(crate) fn prompt_definitions(allow_read: bool) -> Vec<Value> {
             ]
         }),
     ];
+    if features.automation {
+        all.push(json!({
+            "name": "vrcs_create_automation_assistant",
+            "description": "Design, dry-run verify, and save a VRCS runtime automation rule from natural language.",
+            "arguments": [
+                { "name": "goal", "description": "What the user wants VRCS to automate (e.g. switch language in JP worlds, hide VR overlay in cinema worlds).", "required": true }
+            ]
+        }));
+    }
     if allow_read {
         all
     } else {
@@ -390,6 +436,47 @@ pub(crate) async fn get_prompt(
                              Room context:\n{}\n\nRecent subtitles:\n{}",
                             serde_json::to_string_pretty(&room).unwrap_or_default(),
                             serde_json::to_string_pretty(&subs).unwrap_or_default(),
+                        )
+                    }
+                }]
+            }))
+        }
+        "vrcs_create_automation_assistant" => {
+            let features = state
+                .config
+                .config
+                .read()
+                .expect("config lock")
+                .features
+                .clone();
+            if !features.automation {
+                return Err(McpToolError::new(
+                    "feature.disabled",
+                    "Automation feature is disabled in VRCS settings",
+                ));
+            }
+            let goal = str_arg("goal").ok_or_else(|| {
+                McpToolError::new(
+                    "mcp.invalid_arguments",
+                    "Prompt argument 'goal' is required",
+                )
+            })?;
+            let catalog = super::tools::automation_catalog_payload(state);
+            Ok(json!({
+                "description": "VRCS Automation Authoring Assistant",
+                "messages": [{
+                    "role": "user",
+                    "content": {
+                        "type": "text",
+                        "text": format!(
+                            "Design and build a VRCS runtime automation for this goal: {goal}\n\n\
+                             Follow these steps strictly:\n\
+                             1. Review the Automation Authoring Catalog below (especially `user_resources.language_presets` and `user_resources.glossary_sources`) and call `vrcs_list_automations` to avoid duplicating existing rules.\n\
+                             2. Construct a clean multi-flow `AutomationInput` using valid triggers (`condition.matched`, `vrchat.world_entered`, `vrchat.world_left`, `vrchat.mute_changed`, `manual`), condition fields, operators, and block types. Automations only affect the runtime session layer and never overwrite persisted settings.json.\n\
+                             3. Verify the draft with `vrcs_test_automation` (passing `draft` and realistic simulated context values) and confirm the block-by-block trace behaves as intended.\n\
+                             4. Save via `vrcs_create_automation` (or `vrcs_update_automation` if updating an existing rule). If `allow_automation_write` is disabled, ask the user to enable it in VRCS MCP settings.\n\n\
+                             Automation Authoring Catalog JSON:\n{}",
+                            serde_json::to_string_pretty(&catalog).unwrap_or_default()
                         )
                     }
                 }]
