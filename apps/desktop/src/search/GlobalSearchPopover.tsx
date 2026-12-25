@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
   BookOpen,
+  Bot,
   GraduationCap,
   MessageSquare,
   Search,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 
 import type { Page } from "../shared/protocol/lookup";
+import { isImeComposingEvent } from "../shared/lib/ime";
 import { useTimeFormat } from "../shared/useTimeFormat";
 import type { ConversationSummary } from "../conversations/conversations";
 import { useConversationSummaries } from "../conversations/conversation-store";
@@ -23,12 +25,14 @@ import type { ApiSettingsTab } from "../settings/sections/ApiSettingsSection";
 import type { FeatureSettings } from "../settings/types";
 import { useDropdownMenuMotion } from "../shared/hooks/use-dropdown-menu-motion";
 import type { SubtitleSearchHit } from "../subtitles/types";
+import { GlobalSearchAiPanel } from "./GlobalSearchAiPanel";
 import { GlobalSearchFilters } from "./GlobalSearchFilters";
 import { GlobalSearchHomeView, type DiscoverEntry } from "./GlobalSearchHomeView";
 import { GlobalSearchResults } from "./GlobalSearchResults";
 import type { RecentSearchItem } from "./recent-items";
 import { isAsyncDomainBusy, isEmptyAsyncDomainLoading } from "./useAsyncSearchDomain";
 import { useGlobalSearch } from "./useGlobalSearch";
+import { useGlobalSearchAi } from "./useGlobalSearchAi";
 import { useGlobalSearchBodyMotion } from "./useGlobalSearchBodyMotion";
 import { useGlobalSearchNavigation } from "./useGlobalSearchNavigation";
 import { useGlobalSearchRecents } from "./useGlobalSearchRecents";
@@ -51,6 +55,7 @@ export function GlobalSearchPopover({
   onSelectConversation,
   onSelectSubtitle,
   onSelectLearningItem,
+  onSelectPage,
   onSelectSettings,
   onQuickAction,
   onCollectDictionaryEntry,
@@ -67,6 +72,7 @@ export function GlobalSearchPopover({
   onSelectConversation: (conversationId: string) => void;
   onSelectSubtitle: (conversationId: string, subtitleId: number) => void;
   onSelectLearningItem: (itemId: number) => void;
+  onSelectPage?: (page: Page) => void;
   onSelectSettings: (category: SettingsCategory, apiTab?: ApiSettingsTab, highlightText?: string) => void;
   onQuickAction: (action: QuickActionId) => void;
   onCollectDictionaryEntry?: (entry: DictionaryEntry) => Promise<void>;
@@ -126,6 +132,33 @@ export function GlobalSearchPopover({
 
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
   const shortcutLabel = isMac ? "⌘K" : "Ctrl K";
+  const aiShortcutLabel = isMac ? "⌘↵" : "Ctrl+↵";
+
+  const handleSelectPage = useCallback((targetPage: Page) => {
+    onSelectPage?.(targetPage);
+  }, [onSelectPage]);
+
+  const ai = useGlobalSearchAi({
+    open: search.open,
+    coreReady,
+    page,
+    locale,
+    onSelectPage: handleSelectPage,
+    onSelectSettings,
+    onQuickAction,
+    onCloseSearch: search.closeSearch,
+  });
+
+  const handleAskAi = useCallback(() => {
+    if (!coreReady || !search.query.trim()) return;
+    if (!search.open) search.openSearch();
+    void ai.submit(search.query);
+  }, [ai, coreReady, search]);
+
+  const handleOpenModelAssignments = useCallback(() => {
+    onSelectSettings("api", "models");
+    search.closeSearch(true);
+  }, [onSelectSettings, search]);
 
   // Dismiss popover when clicking outside the search bar, popover, and floating dropdown menus.
   useEffect(() => {
@@ -397,7 +430,11 @@ export function GlobalSearchPopover({
     activeActionId: navigation.activeActionId,
     hasAnyAsyncPending,
     hasAnyResults,
+    aiShortcutLabel,
+    aiActive: ai.active,
   }), [
+    ai.active,
+    aiShortcutLabel,
     conversationMap,
     hasAnyAsyncPending,
     hasAnyResults,
@@ -455,17 +492,35 @@ export function GlobalSearchPopover({
     onActivateSetting: activateSetting,
     onActivateQuickAction: handleActivateQuickAction,
     onCollectDictionaryEntry,
+    onAskAi: coreReady ? handleAskAi : undefined,
   }), [
     activateConversation,
     activateLearning,
     activateSetting,
     activateSubtitle,
+    coreReady,
     handleActivateQuickAction,
+    handleAskAi,
     onCollectDictionaryEntry,
     search.loadMoreSubtitles,
     search.retryDomain,
     search.setTab,
   ]);
+
+  const handleSearchKeyDown = useCallback((event: KeyboardEvent) => {
+    if (event.defaultPrevented || isImeComposingEvent(event)) return;
+    if (event.key === "Escape" && ai.active) {
+      event.preventDefault();
+      ai.reset();
+      return;
+    }
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key === "Enter" && coreReady && search.hasQuery) {
+      event.preventDefault();
+      handleAskAi();
+      return;
+    }
+    navigation.handleKeyDown(event);
+  }, [ai, coreReady, handleAskAi, navigation, search.hasQuery]);
 
   const bodyContentSignature = useMemo(() => {
     const visibleIds = showHomeView
@@ -487,9 +542,13 @@ export function GlobalSearchPopover({
       emptySubtitleLoading ? "sub-load" : "",
       emptyLearningLoading ? "learn-load" : "",
       emptyDictionaryLoading ? "dict-load" : "",
+      ai.state.status,
+      ai.state.plan?.action?.kind ?? "",
       visibleIds,
     ].join("|");
   }, [
+    ai.state.plan?.action?.kind,
+    ai.state.status,
     discoverEntries,
     emptyDictionaryLoading,
     emptyLearningLoading,
@@ -514,7 +573,7 @@ export function GlobalSearchPopover({
       <div
         ref={barRef}
         className={`global-search-bar${search.open ? " is-open" : ""}${search.hasQuery || search.activeFilterCount > 0 ? " has-state" : ""}`}
-        onKeyDown={navigation.handleKeyDown}
+        onKeyDown={handleSearchKeyDown}
       >
         <Search className="global-search-bar-icon" size={14} aria-hidden="true" />
         <input
@@ -524,7 +583,9 @@ export function GlobalSearchPopover({
           aria-label={t("globalSearch.openLabel", { shortcut: shortcutLabel })}
           aria-expanded={search.open}
           aria-controls={mounted ? "global-search-popover" : undefined}
-          placeholder={t("globalSearch.triggerPlaceholder")}
+          placeholder={search.open
+            ? t("globalSearch.inputPlaceholder", { shortcut: aiShortcutLabel })
+            : t("globalSearch.triggerPlaceholder")}
           onFocus={() => {
             if (!search.open) search.openSearch();
           }}
@@ -542,11 +603,25 @@ export function GlobalSearchPopover({
             className="global-search-bar-clear"
             aria-label={t("conversations.clearSearch")}
             onClick={() => {
+              ai.reset();
               search.setQuery("");
               search.inputRef.current?.focus();
             }}
           >
             <X size={13} />
+          </button>
+        )}
+        {coreReady && search.hasQuery && (
+          <button
+            type="button"
+            className={`global-search-ai-trigger${ai.active ? " is-active" : ""}`}
+            aria-label={t("globalSearch.ai.triggerTooltip", { shortcut: aiShortcutLabel })}
+            title={t("globalSearch.ai.triggerTooltip", { shortcut: aiShortcutLabel })}
+            disabled={ai.state.status === "planning" || ai.state.status === "executing"}
+            onClick={handleAskAi}
+          >
+            <Bot size={13} aria-hidden="true" />
+            <span>{t("globalSearch.ai.triggerLabel")}</span>
           </button>
         )}
         {(search.open || search.activeFilterCount > 0) && (
@@ -591,7 +666,7 @@ export function GlobalSearchPopover({
             aria-hidden={!search.open}
             inert={!search.open}
             className="global-search-popover"
-            onKeyDown={navigation.handleKeyDown}
+            onKeyDown={handleSearchKeyDown}
           >
             <div
               ref={navigation.tabsRef}
@@ -643,6 +718,14 @@ export function GlobalSearchPopover({
             )}
 
             <div className="global-search-body" ref={navigation.listRef}>
+              {ai.active && (
+                <GlobalSearchAiPanel
+                  state={ai.state}
+                  onConfirm={() => void ai.confirm()}
+                  onCancel={ai.reset}
+                  onOpenModelAssignments={handleOpenModelAssignments}
+                />
+              )}
               <div key={`${search.tab}:${showHomeView ? "home" : "results"}`} className="global-search-stage" data-direction={navigation.tabDirection}>
                 {showHomeView ? (
                   <GlobalSearchHomeView

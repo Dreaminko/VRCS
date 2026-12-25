@@ -229,6 +229,7 @@ export function DesktopShell({
               onSelectConversation={actions.handleGlobalOpenConversation}
               onSelectSubtitle={actions.handleGlobalOpenSubtitle}
               onSelectLearningItem={actions.handleGlobalOpenLearning}
+              onSelectPage={setPage}
               onSelectSettings={actions.handleGlobalOpenSettings}
               onQuickAction={actions.handleGlobalQuickAction}
               onCollectDictionaryEntry={features?.learning ? actions.handleCollectDictionaryEntry : undefined}

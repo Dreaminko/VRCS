@@ -4,6 +4,7 @@ import {
   AudioLines,
   BookOpen,
   BookOpenText,
+  Bot,
   Check,
   Copy,
   GraduationCap,
@@ -80,6 +81,8 @@ export type GlobalSearchResultsViewContext = {
   activeActionId: string | null;
   hasAnyAsyncPending: boolean;
   hasAnyResults: boolean;
+  aiShortcutLabel?: string;
+  aiActive?: boolean;
 };
 
 export type GlobalSearchResultsVisibility = {
@@ -133,6 +136,7 @@ export type GlobalSearchResultsActions = {
   onActivateSetting: (setting: SettingsSearchTarget) => void;
   onActivateQuickAction: (actionId: QuickActionId) => void;
   onCollectDictionaryEntry?: (entry: DictionaryEntry) => Promise<void>;
+  onAskAi?: () => void;
 };
 
 export type GlobalSearchResultsProps = {
@@ -161,6 +165,8 @@ export function GlobalSearchResults({
     activeActionId,
     hasAnyAsyncPending,
     hasAnyResults,
+    aiShortcutLabel,
+    aiActive,
   } = viewContext;
   const {
     subtitles: showSubtitles,
@@ -659,10 +665,23 @@ export function GlobalSearchResults({
 
       {!hasAnyAsyncPending && !hasAnyResults && !hasVisibleAsyncFailure && (
         hasTabSearchInput ? (
-          <p key="no-results" className="global-search-empty">
-            <SearchX size={16} aria-hidden="true" />
-            <span>{t("conversations.searchEmpty")}</span>
-          </p>
+          <div key="no-results" className="global-search-empty-stack">
+            <p className="global-search-empty">
+              <SearchX size={16} aria-hidden="true" />
+              <span>{t("conversations.searchEmpty")}</span>
+            </p>
+            {actions.onAskAi && !aiActive && (
+              <button
+                type="button"
+                className="global-search-empty-ai-btn"
+                onClick={actions.onAskAi}
+              >
+                <Bot size={13} aria-hidden="true" />
+                <span>{t("globalSearch.ai.askOnEmpty")}</span>
+                {aiShortcutLabel && <kbd>{aiShortcutLabel}</kbd>}
+              </button>
+            )}
+          </div>
         ) : (
           <p key="prompt" className="global-search-empty">
             <Search size={15} aria-hidden="true" />

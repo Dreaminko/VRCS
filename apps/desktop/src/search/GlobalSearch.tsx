@@ -25,6 +25,7 @@ export interface GlobalSearchProps {
   onSelectConversation: (conversationId: string) => void;
   onSelectSubtitle: (conversationId: string, subtitleId: number) => void;
   onSelectLearningItem: (itemId: number) => void;
+  onSelectPage?: (page: Page) => void;
   onSelectSettings: (category: SettingsCategory, apiTab?: ApiSettingsTab, highlightText?: string) => void;
   onQuickAction: (action: QuickActionId) => void;
   onCollectDictionaryEntry?: (entry: DictionaryEntry) => Promise<void>;
