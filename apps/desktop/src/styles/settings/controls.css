@@ -103,6 +103,7 @@
 .system-select-setting .field { min-width: 0; }
 .theme-toggle-group,
 .time-format-toggle-group {
+  position: relative;
   display: inline-flex;
   justify-self: end;
   gap: 2px;
@@ -110,9 +111,35 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface-subtle);
+  isolation: isolate;
+}
+.theme-toggle-group.has-slider::before,
+.time-format-toggle-group.has-slider::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  left: 0;
+  width: var(--seg-w, 0px);
+  height: var(--seg-h, 0px);
+  transform: translate3d(var(--seg-x, 0px), var(--seg-y, 0px), 0);
+  border-radius: calc(var(--radius-sm) - 3px);
+  background: var(--surface-selected);
+  box-shadow: var(--control-shadow);
+  pointer-events: none;
+  will-change: transform, width;
+}
+.theme-toggle-group.has-slider.is-sliding::before,
+.time-format-toggle-group.has-slider.is-sliding::before {
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .theme-toggle-group button,
 .time-format-toggle-group button {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   min-height: var(--settings-control-compact-height);
   flex: 1 1 auto;
@@ -128,7 +155,7 @@
   font-weight: var(--settings-weight-label);
   line-height: var(--settings-leading-label);
   white-space: nowrap;
-  transition: background-color 140ms ease-out, color 140ms ease-out, transform 120ms ease-out;
+  transition: color 160ms ease-out, transform 120ms ease-out;
 }
 .theme-toggle-group button:hover:not(:disabled),
 .time-format-toggle-group button:hover:not(:disabled) { color: var(--text); }
@@ -140,6 +167,12 @@
 .time-format-toggle-group button:disabled { opacity: 0.48; cursor: not-allowed; }
 .theme-toggle-group button.active,
 .time-format-toggle-group button.active { color: var(--primary-ink); background: var(--surface-selected); box-shadow: var(--control-shadow); }
+.theme-toggle-group.has-slider button.active,
+.time-format-toggle-group.has-slider button.active { background: transparent; box-shadow: none; }
+@media (prefers-reduced-motion: reduce) {
+  .theme-toggle-group.has-slider.is-sliding::before,
+  .time-format-toggle-group.has-slider.is-sliding::before { transition: none; }
+}
 .system-scale-input {
   display: grid;
   width: 128px;
