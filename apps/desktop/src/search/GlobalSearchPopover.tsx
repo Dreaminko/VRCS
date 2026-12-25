@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
+  ArrowLeft,
+  ArrowUp,
   BookOpen,
   Bot,
   GraduationCap,
+  LoaderCircle,
   MessageSquare,
+  RotateCcw,
   Search,
   Settings as SettingsIcon,
   SlidersHorizontal,
@@ -24,8 +28,9 @@ import type { SettingsCategory } from "../settings/settings-types";
 import type { ApiSettingsTab } from "../settings/sections/ApiSettingsSection";
 import type { FeatureSettings } from "../settings/types";
 import { useDropdownMenuMotion } from "../shared/hooks/use-dropdown-menu-motion";
+import { createLazyModuleLoader } from "../shared/lazy-module";
 import type { SubtitleSearchHit } from "../subtitles/types";
-import { GlobalSearchAiPanel } from "./GlobalSearchAiPanel";
+import type { GlobalSearchAiPanelProps } from "./GlobalSearchAiPanel";
 import { GlobalSearchFilters } from "./GlobalSearchFilters";
 import { GlobalSearchHomeView, type DiscoverEntry } from "./GlobalSearchHomeView";
 import { GlobalSearchResults } from "./GlobalSearchResults";
@@ -42,6 +47,8 @@ import type {
   QuickActionId,
   SettingsSearchTarget,
 } from "./types";
+
+const loadGlobalSearchAiPanel = createLazyModuleLoader(() => import("./GlobalSearchAiPanel"));
 
 export function GlobalSearchPopover({
   enabled,
@@ -128,6 +135,25 @@ export function GlobalSearchPopover({
   }, [menuRef]);
 
   const [expandedDictKey, setExpandedDictKey] = useState<string | null>(null);
+  const [LoadedAiPanel, setLoadedAiPanel] = useState<ComponentType<GlobalSearchAiPanelProps> | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const preloadAiPanel = useCallback(() => {
+    if (LoadedAiPanel) return;
+    void loadGlobalSearchAiPanel()
+      .then(({ GlobalSearchAiPanel }) => {
+        if (!mountedRef.current) return;
+        setLoadedAiPanel(() => GlobalSearchAiPanel);
+      })
+      .catch(() => {
+        // Loader clears cached promise so subsequent activation retries cleanly.
+      });
+  }, [LoadedAiPanel]);
   const { recentItems, clearingRecents, pushRecent, clearRecents } = useGlobalSearchRecents(search.open);
 
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -143,17 +169,62 @@ export function GlobalSearchPopover({
     coreReady,
     page,
     locale,
+    selectedConversationId,
+    onSelectConversation,
+    onSelectSubtitle,
+    onSelectLearningItem,
     onSelectPage: handleSelectPage,
     onSelectSettings,
     onQuickAction,
     onCloseSearch: search.closeSearch,
   });
 
+  useEffect(() => {
+    if (ai.active) {
+      preloadAiPanel();
+    }
+  }, [ai.active, preloadAiPanel]);
+
+  const focusSearchInput = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      search.inputRef.current?.focus();
+    });
+  }, [search.inputRef]);
+
   const handleAskAi = useCallback(() => {
-    if (!coreReady || !search.query.trim()) return;
+    if (!coreReady) return;
     if (!search.open) search.openSearch();
-    void ai.submit(search.query);
-  }, [ai, coreReady, search]);
+    if (ai.active) {
+      if (ai.state.draft.trim() && !ai.state.planning) {
+        void ai.submit(ai.state.draft);
+        focusSearchInput();
+      }
+      return;
+    }
+    const queryToSend = search.query.trim();
+    if (queryToSend) {
+      void ai.submit(queryToSend);
+    } else {
+      ai.enter();
+    }
+    focusSearchInput();
+  }, [ai, coreReady, focusSearchInput, search]);
+
+  const handleExitAiMode = useCallback(() => {
+    ai.reset();
+    focusSearchInput();
+  }, [ai, focusSearchInput]);
+
+  const handleClearAiConversation = useCallback(() => {
+    ai.clearConversation();
+    focusSearchInput();
+  }, [ai, focusSearchInput]);
+
+  const handleSubmitAiPrompt = useCallback((prompt: string) => {
+    if (!coreReady || !prompt.trim()) return;
+    void ai.submit(prompt);
+    focusSearchInput();
+  }, [ai, coreReady, focusSearchInput]);
 
   const handleOpenModelAssignments = useCallback(() => {
     onSelectSettings("api", "models");
@@ -323,6 +394,7 @@ export function GlobalSearchPopover({
   const navigation = useGlobalSearchNavigation({
     search,
     mounted,
+    tabsHidden: ai.active,
     learningAvailable,
     showHomeView,
     showSubtitles,
@@ -509,9 +581,23 @@ export function GlobalSearchPopover({
 
   const handleSearchKeyDown = useCallback((event: KeyboardEvent) => {
     if (event.defaultPrevented || isImeComposingEvent(event)) return;
-    if (event.key === "Escape" && ai.active) {
-      event.preventDefault();
-      ai.reset();
+    if (ai.active) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        handleExitAiMode();
+        return;
+      }
+      if (event.key === "Enter" && !event.shiftKey && !event.altKey) {
+        const target = event.target as HTMLElement | null;
+        if (target && target !== search.inputRef.current && target.closest("button, a")) {
+          return;
+        }
+        event.preventDefault();
+        if (ai.state.draft.trim() && !ai.state.planning) {
+          void ai.submit(ai.state.draft);
+          focusSearchInput();
+        }
+      }
       return;
     }
     if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key === "Enter" && coreReady && search.hasQuery) {
@@ -520,7 +606,7 @@ export function GlobalSearchPopover({
       return;
     }
     navigation.handleKeyDown(event);
-  }, [ai, coreReady, handleAskAi, navigation, search.hasQuery]);
+  }, [ai, coreReady, focusSearchInput, handleAskAi, handleExitAiMode, navigation, search.hasQuery, search.inputRef]);
 
   const bodyContentSignature = useMemo(() => {
     const visibleIds = showHomeView
@@ -542,13 +628,21 @@ export function GlobalSearchPopover({
       emptySubtitleLoading ? "sub-load" : "",
       emptyLearningLoading ? "learn-load" : "",
       emptyDictionaryLoading ? "dict-load" : "",
-      ai.state.status,
-      ai.state.plan?.action?.kind ?? "",
+      ai.active ? "ai" : "search",
+      ai.state.planning ? "ai-plan" : "",
+      ai.state.liveTools.length,
+      ai.state.streamingReply ? "ai-stream" : "",
+      ai.state.turns.length,
+      ai.state.error ? "ai-err" : "",
       visibleIds,
     ].join("|");
   }, [
-    ai.state.plan?.action?.kind,
-    ai.state.status,
+    ai.active,
+    ai.state.error,
+    ai.state.liveTools.length,
+    ai.state.planning,
+    Boolean(ai.state.streamingReply),
+    ai.state.turns.length,
     discoverEntries,
     emptyDictionaryLoading,
     emptyLearningLoading,
@@ -568,24 +662,47 @@ export function GlobalSearchPopover({
 
   useGlobalSearchBodyMotion(navigation.listRef, mounted && search.open, bodyContentSignature);
 
+  const inputValue = ai.active ? ai.state.draft : search.query;
+  const inputPlaceholder = ai.active
+    ? t(ai.state.turns.length > 0
+      ? "globalSearch.ai.followUpPlaceholder"
+      : "globalSearch.ai.askPlaceholder")
+    : (search.open
+      ? t("globalSearch.inputPlaceholder", { shortcut: aiShortcutLabel })
+      : t("globalSearch.triggerPlaceholder"));
+
   return (
     <>
       <div
         ref={barRef}
-        className={`global-search-bar${search.open ? " is-open" : ""}${search.hasQuery || search.activeFilterCount > 0 ? " has-state" : ""}`}
+        className={`global-search-bar${search.open ? " is-open" : ""}${ai.active ? " is-ai-mode" : ""}${search.hasQuery || search.activeFilterCount > 0 || ai.active ? " has-state" : ""}`}
         onKeyDown={handleSearchKeyDown}
       >
-        <Search className="global-search-bar-icon" size={14} aria-hidden="true" />
+        {ai.active ? (
+          <button
+            type="button"
+            className="global-search-ai-mode-chip"
+            aria-label={t("globalSearch.ai.exitMode")}
+            title={t("globalSearch.ai.exitMode")}
+            onClick={handleExitAiMode}
+          >
+            <Bot size={13} aria-hidden="true" />
+            <span>{t("globalSearch.ai.triggerLabel")}</span>
+            <X size={11} aria-hidden="true" />
+          </button>
+        ) : (
+          <Search className="global-search-bar-icon" size={14} aria-hidden="true" />
+        )}
         <input
           ref={search.inputRef}
           type="search"
-          value={search.query}
-          aria-label={t("globalSearch.openLabel", { shortcut: shortcutLabel })}
+          value={inputValue}
+          aria-label={ai.active
+            ? t("globalSearch.ai.followUpLabel")
+            : t("globalSearch.openLabel", { shortcut: shortcutLabel })}
           aria-expanded={search.open}
           aria-controls={mounted ? "global-search-popover" : undefined}
-          placeholder={search.open
-            ? t("globalSearch.inputPlaceholder", { shortcut: aiShortcutLabel })
-            : t("globalSearch.triggerPlaceholder")}
+          placeholder={inputPlaceholder}
           onFocus={() => {
             if (!search.open) search.openSearch();
           }}
@@ -594,37 +711,65 @@ export function GlobalSearchPopover({
           }}
           onChange={(event) => {
             if (!search.open) search.openSearch();
-            search.setQuery(event.target.value);
+            if (ai.active) {
+              ai.setDraft(event.target.value);
+            } else {
+              search.setQuery(event.target.value);
+            }
           }}
         />
-        {search.query && (
+        {inputValue && (
           <button
             type="button"
             className="global-search-bar-clear"
             aria-label={t("conversations.clearSearch")}
             onClick={() => {
-              ai.reset();
-              search.setQuery("");
+              if (ai.active) {
+                ai.setDraft("");
+              } else {
+                search.setQuery("");
+              }
               search.inputRef.current?.focus();
             }}
           >
             <X size={13} />
           </button>
         )}
-        {coreReady && search.hasQuery && (
+        {ai.active ? (
           <button
             type="button"
-            className={`global-search-ai-trigger${ai.active ? " is-active" : ""}`}
-            aria-label={t("globalSearch.ai.triggerTooltip", { shortcut: aiShortcutLabel })}
-            title={t("globalSearch.ai.triggerTooltip", { shortcut: aiShortcutLabel })}
-            disabled={ai.state.status === "planning" || ai.state.status === "executing"}
+            className="global-search-ai-send-btn"
+            aria-label={t("globalSearch.ai.sendFollowUp")}
+            title={t("globalSearch.ai.sendFollowUp")}
+            disabled={ai.state.planning || !ai.state.draft.trim()}
             onClick={handleAskAi}
           >
-            <Bot size={13} aria-hidden="true" />
-            <span>{t("globalSearch.ai.triggerLabel")}</span>
+            {ai.state.planning ? (
+              <LoaderCircle size={13} className="spinning" aria-hidden="true" />
+            ) : (
+              <ArrowUp size={14} aria-hidden="true" />
+            )}
           </button>
+        ) : (
+          coreReady && (search.open || search.hasQuery) && (
+            <button
+              type="button"
+              className="global-search-ai-trigger"
+              aria-label={search.hasQuery
+                ? t("globalSearch.ai.triggerTooltip", { shortcut: aiShortcutLabel })
+                : t("globalSearch.ai.openModeTooltip")}
+              title={search.hasQuery
+                ? t("globalSearch.ai.triggerTooltip", { shortcut: aiShortcutLabel })
+                : t("globalSearch.ai.openModeTooltip")}
+              onPointerEnter={preloadAiPanel}
+              onClick={handleAskAi}
+            >
+              <Bot size={13} aria-hidden="true" />
+              <span>{t("globalSearch.ai.triggerLabel")}</span>
+            </button>
+          )
         )}
-        {(search.open || search.activeFilterCount > 0) && (
+        {!ai.active && (search.open || search.activeFilterCount > 0) && (
           <button
             type="button"
             className={`global-search-filter-btn${(canFilterSubtitles && search.filtersOpen) || search.activeFilterCount > 0 ? " is-active" : ""}`}
@@ -651,7 +796,7 @@ export function GlobalSearchPopover({
             )}
           </button>
         )}
-        {!search.open && !search.query && search.activeFilterCount === 0 && (
+        {!ai.active && !search.open && !search.query && search.activeFilterCount === 0 && (
           <kbd className="global-search-trigger-kbd" aria-hidden="true">{shortcutLabel}</kbd>
         )}
       </div>
@@ -665,89 +810,139 @@ export function GlobalSearchPopover({
             aria-label={t("globalSearch.title")}
             aria-hidden={!search.open}
             inert={!search.open}
-            className="global-search-popover"
+            className={`global-search-popover${ai.active ? " is-ai-mode" : ""}`}
             onKeyDown={handleSearchKeyDown}
           >
-            <div
-              ref={navigation.tabsRef}
-              className={`global-search-tabs${navigation.indicator ? " has-indicator" : ""}`}
-              role="tablist"
-              aria-label={t("globalSearch.tabsLabel")}
-            >
-              {navigation.indicator && (
-                <span
-                  className={`global-search-tab-indicator${navigation.indicator.animated ? " is-animated" : ""}`}
-                  aria-hidden="true"
-                  style={{
-                    width: `${navigation.indicator.width}px`,
-                    transform: `translateX(${navigation.indicator.left}px)`,
-                  }}
-                />
-              )}
-              {navigation.tabs.map((tabId, index) => {
-                const countLabel = navigation.tabCountLabels[index];
-                const active = search.tab === tabId;
-                return (
+            {ai.active ? (
+              <div className="global-search-ai-bar">
+                <div className="global-search-ai-bar-left">
                   <button
-                    key={tabId}
-                    ref={(node) => { navigation.tabButtonRefs.current[tabId] = node; }}
                     type="button"
-                    role="tab"
-                    aria-selected={active}
-                    className={`global-search-tab${active ? " is-active" : ""}`}
-                    onClick={() => search.setTab(tabId)}
+                    className="global-search-ai-back-btn"
+                    onClick={handleExitAiMode}
                   >
-                    <span>{t(`globalSearch.tabs.${tabId}`)}</span>
-                    {countLabel && <small>{countLabel}</small>}
+                    <ArrowLeft size={13} aria-hidden="true" />
+                    <span>{t("globalSearch.ai.backToSearch")}</span>
                   </button>
-                );
-              })}
-            </div>
+                  {ai.state.activeModel && (
+                    <span className="global-search-ai-model" title={ai.state.activeModel}>
+                      {ai.state.activeModel}
+                    </span>
+                  )}
+                </div>
+                {(ai.state.turns.length > 0 || ai.state.error) && (
+                  <button
+                    type="button"
+                    className="global-search-ai-reset-btn"
+                    onClick={handleClearAiConversation}
+                  >
+                    <RotateCcw size={12} aria-hidden="true" />
+                    <span>{t("globalSearch.ai.newThread")}</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                <div
+                  ref={navigation.tabsRef}
+                  className={`global-search-tabs${navigation.indicator ? " has-indicator" : ""}`}
+                  role="tablist"
+                  aria-label={t("globalSearch.tabsLabel")}
+                >
+                  {navigation.indicator && (
+                    <span
+                      className={`global-search-tab-indicator${navigation.indicator.animated ? " is-animated" : ""}`}
+                      aria-hidden="true"
+                      style={{
+                        width: `${navigation.indicator.width}px`,
+                        transform: `translateX(${navigation.indicator.left}px)`,
+                      }}
+                    />
+                  )}
+                  {navigation.tabs.map((tabId, index) => {
+                    const countLabel = navigation.tabCountLabels[index];
+                    const active = search.tab === tabId;
+                    return (
+                      <button
+                        key={tabId}
+                        ref={(node) => { navigation.tabButtonRefs.current[tabId] = node; }}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={`global-search-tab${active ? " is-active" : ""}`}
+                        onClick={() => search.setTab(tabId)}
+                      >
+                        <span>{t(`globalSearch.tabs.${tabId}`)}</span>
+                        {countLabel && <small>{countLabel}</small>}
+                      </button>
+                    );
+                  })}
+                </div>
 
-            {(canFilterSubtitles || search.activeFilterCount > 0) && (
-              <GlobalSearchFilters
-                filters={search.filters}
-                facets={search.facets}
-                visible={canFilterSubtitles}
-                expanded={canFilterSubtitles && search.filtersOpen}
-                hasSelectedConversation={Boolean(selectedConversationId)}
-                activeFilterCount={search.activeFilterCount}
-                onChange={search.setFilters}
-                onReset={search.resetFilters}
-              />
+                {(canFilterSubtitles || search.activeFilterCount > 0) && (
+                  <GlobalSearchFilters
+                    filters={search.filters}
+                    facets={search.facets}
+                    visible={canFilterSubtitles}
+                    expanded={canFilterSubtitles && search.filtersOpen}
+                    hasSelectedConversation={Boolean(selectedConversationId)}
+                    activeFilterCount={search.activeFilterCount}
+                    onChange={search.setFilters}
+                    onReset={search.resetFilters}
+                  />
+                )}
+              </>
             )}
 
             <div className="global-search-body" ref={navigation.listRef}>
-              {ai.active && (
-                <GlobalSearchAiPanel
-                  state={ai.state}
-                  onConfirm={() => void ai.confirm()}
-                  onCancel={ai.reset}
-                  onOpenModelAssignments={handleOpenModelAssignments}
-                />
-              )}
-              <div key={`${search.tab}:${showHomeView ? "home" : "results"}`} className="global-search-stage" data-direction={navigation.tabDirection}>
-                {showHomeView ? (
-                  <GlobalSearchHomeView
-                    visibleRecents={visibleRecents}
-                    clearingRecents={clearingRecents}
-                    conversationMap={conversationMap}
-                    discoverEntries={discoverEntries}
-                    activeActionId={navigation.activeActionId}
-                    onClearRecents={clearRecents}
-                    onActivateRecent={activateRecent}
-                    onSelectDiscoverTab={handleSelectDiscoverTab}
+              {ai.active ? (
+                LoadedAiPanel ? (
+                  <LoadedAiPanel
+                    state={ai.state}
+                    scrollContainerRef={navigation.listRef}
+                    onConfirmAction={(turnId) => void ai.confirmAction(turnId)}
+                    onDismissAction={ai.dismissAction}
+                    onCancelPlanning={ai.cancelPlanning}
+                    onDismissError={ai.dismissError}
+                    onRetry={handleSubmitAiPrompt}
+                    onSubmitPrompt={handleSubmitAiPrompt}
+                    onOpenModelAssignments={handleOpenModelAssignments}
+                    onActivateReference={ai.activateReference}
                   />
                 ) : (
-                  <GlobalSearchResults
-                    viewContext={resultsViewContext}
-                    visibility={resultsVisibility}
-                    domains={resultsDomains}
-                    dictionaryUi={resultsDictionaryUi}
-                    actions={resultsActions}
-                  />
-                )}
-              </div>
+                  <section className="global-search-ai-card is-loading" aria-live="polite">
+                    <div className="global-search-ai-head">
+                      <span className="global-search-ai-title">
+                        <LoaderCircle size={14} className="spinning" aria-hidden="true" />
+                        <strong>{t("globalSearch.ai.planning")}</strong>
+                      </span>
+                    </div>
+                  </section>
+                )
+              ) : (
+                <div key={`${search.tab}:${showHomeView ? "home" : "results"}`} className="global-search-stage" data-direction={navigation.tabDirection}>
+                  {showHomeView ? (
+                    <GlobalSearchHomeView
+                      visibleRecents={visibleRecents}
+                      clearingRecents={clearingRecents}
+                      conversationMap={conversationMap}
+                      discoverEntries={discoverEntries}
+                      activeActionId={navigation.activeActionId}
+                      onClearRecents={clearRecents}
+                      onActivateRecent={activateRecent}
+                      onSelectDiscoverTab={handleSelectDiscoverTab}
+                    />
+                  ) : (
+                    <GlobalSearchResults
+                      viewContext={resultsViewContext}
+                      visibility={resultsVisibility}
+                      domains={resultsDomains}
+                      dictionaryUi={resultsDictionaryUi}
+                      actions={resultsActions}
+                    />
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>,

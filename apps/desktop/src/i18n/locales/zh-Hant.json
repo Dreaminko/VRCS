@@ -2706,6 +2706,20 @@
           "discrete": "獨立顯示卡",
           "other": "GPU"
         }
+      },
+      "notifications": {
+        "title": "系統通知",
+        "enable": "啟用系統通知",
+        "automationSuccess": "自動化執行成功時彈出系統通知",
+        "silent": "靜音通知",
+        "test": "測試系統通知",
+        "testAction": "傳送測試",
+        "testing": "傳送中…",
+        "testTitle": "VRCS 通知測試",
+        "testBody": "系統通知已正常接入並可彈出。",
+        "testSent": "測試通知已傳送。",
+        "testFailed": "無法彈出系統通知，請檢查系統通知權限設定。",
+        "testFailedDetail": "傳送系統通知失敗：{{detail}}"
       }
     },
     "onboarding": {
@@ -3400,17 +3414,62 @@
       "ai": {
         "triggerLabel": "AI",
         "triggerTooltip": "讓 AI 理解並執行指令（{{shortcut}}）",
+        "openModeTooltip": "進入 AI 對話與指令模式",
+        "exitMode": "離開 AI 模式，返回一般搜尋（Esc）",
+        "followUpLabel": "向 AI 提問或繼續追問",
+        "askPlaceholder": "輸入想讓 AI 查詢或執行的內容…（Enter 送出）",
+        "followUpPlaceholder": "繼續向 AI 追問…（Enter 送出 · Esc 返回搜尋）",
+        "sendFollowUp": "送出給 AI（Enter）",
+        "backToSearch": "返回搜尋",
+        "newThread": "新對話",
+        "welcomeTitle": "AI 搜尋與指令助手",
+        "welcomeDescription": "可讀取並摘要過往聊天記錄、查看房間與執行狀態、查詞翻譯，或預覽後安全執行設定與操作。",
+        "starters": {
+          "summarizeChat": "摘要一下剛才的聊天記錄",
+          "roomContext": "目前房間裡有哪些人？我們在哪個世界？",
+          "runtimeStatus": "檢查一下目前的音訊擷取和翻譯狀態"
+        },
+        "followUpHint": "可直接在頂部搜尋框繼續追問（Enter 送出 · Esc 返回搜尋）",
         "askOnEmpty": "讓 AI 協助處理",
         "title": "AI 指令助手",
-        "planning": "正在理解指令…",
+        "planning": "正在思考…",
+        "callingTool": "正在呼叫：{{tool}}…",
+        "streamingReply": "正在產生回覆…",
+        "validatingAction": "正在產生操作預覽…",
         "confirmRequired": "需確認執行",
         "confirm": "確認執行",
         "executing": "正在執行…",
         "executed": "已完成",
+        "cancelled": "已取消",
         "changesLabel": "即將變更的設定項目",
         "moreChanges": "另外還有 {{count}} 項變更",
         "captureStart": "開始音訊擷取",
         "captureStop": "停止音訊擷取",
+        "clearUnitext": "清空 UniText 顯示",
+        "automationEnable": "啟用",
+        "automationDisable": "停用",
+        "sourcesConsulted": "已參考的資料來源",
+        "referencesLabel": "相關跳轉",
+        "chatboxTargets": {
+          "osc": "OSC Chatbox",
+          "unitext": "UniText",
+          "both": "OSC + UniText"
+        },
+        "tools": {
+          "get_status": "執行狀態",
+          "get_room_context": "房間資訊",
+          "list_conversations": "對話清單",
+          "get_subtitles": "聊天記錄",
+          "search_subtitles": "搜尋記錄",
+          "get_subtitle_context": "上下文記錄",
+          "translate_text": "文字翻譯",
+          "list_glossaries": "術語表",
+          "lookup_dictionary": "詞典查詢",
+          "list_learning_items": "學習項目",
+          "list_automations": "自動化清單",
+          "get_automation_runs": "執行日誌",
+          "get_settings_catalog": "裝置與模型目錄"
+        },
         "openModelSettings": "前往模型指派",
         "diffLabels": {
           "translationMode": "翻譯模式",
@@ -3598,7 +3657,8 @@
         "conn-anki-deck": "牌組, 筆記類型",
         "conn-vrcx": "成員, 世界, 房間, 整合",
         "conn-mcp": "伺服器, 權杖, 服務",
-        "conn-external-api": "外部介面, 權杖"
+        "conn-external-api": "外部介面, 權杖",
+        "sys-notifications": "通知, 系統通知, 桌面通知, 彈窗, 提醒, 自動化通知, 靜音"
       },
       "quickActionKeywords": {
         "newConversation": "新增, 建立, 對話, 工作階段",
@@ -3769,7 +3829,9 @@
         "cooldownMs": "冷卻時間",
         "stopPropagation": "命中後停止比對後續規則",
         "emptyCanvas": "從右側積木庫拖曳積木到此處，或點擊 + 快速加入。",
-        "emptyBranch": "拖曳積木到此分支內。"
+        "emptyBranch": "拖曳積木到此分支內。",
+        "notifyOnSuccessEnabled": "已開啟：執行成功時彈出系統通知（點擊關閉）",
+        "notifyOnSuccessDisabled": "執行成功時彈出系統通知"
       },
       "simulator": {
         "title": "模擬測試",
@@ -3915,9 +3977,13 @@
           "prefix": "執行階段 OSC 輸出："
         },
         "notify": {
-          "title": "顯示應用程式內通知",
-          "description": "顯示輕量提示列（支援 {{world_name}} 變數）。",
-          "placeholder": "例如：已進入「{{world_name}}」，自動切換為日語翻譯"
+          "title": "傳送通知",
+          "description": "傳送應用程式內提示或系統層級通知（支援 {{world_name}}、{{member_count}}、{{time}} 變數）。",
+          "placeholder": "例如：已進入「{{world_name}}」，自動切換為日語翻譯",
+          "channelLabel": "通知方式",
+          "titleLabel": "通知標題",
+          "titlePlaceholder": "通知標題（選填，留空預設使用自動化名稱）",
+          "messageLabel": "通知內容"
         },
         "send_chatbox": {
           "title": "傳送 Chatbox 訊息",
@@ -4142,6 +4208,14 @@
         "hideLibrary": "收合積木庫",
         "showLibrary": "展開積木庫",
         "emptyHint": "從右側拖入觸發事件或條件積木，或雙擊畫布空白處開始編排。"
+      },
+      "notifyChannels": {
+        "in_app": "僅應用程式內提示",
+        "system": "僅系統通知",
+        "both": "應用程式內 + 系統通知"
+      },
+      "systemNotify": {
+        "succeededTitle": "自動化執行成功"
       }
     }
   }

@@ -2,44 +2,74 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ApiSettingsTab } from "../settings/sections/ApiSettingsSection";
 import type { SettingsCategory } from "../settings/settings-types";
+import { createPreviewBatcher } from "../shared/hooks/streaming-preview";
 import type { Page } from "../shared/protocol/lookup";
 import {
+  applyLiveToolDone,
+  applyLiveToolStart,
+  buildCommandHistory,
   commandAiApi,
   extractCommandAiError,
   readNavigatePageParams,
   readNavigateSettingsParams,
-  type CommandPlanResponse,
+  readOpenConversationParams,
+  readOpenLearningItemParams,
+  readOpenSubtitleParams,
+  type CommandPlanStreamStage,
+  type CommandReference,
+  type LiveToolActivity,
   type PlannedCommandAction,
+  type SearchAiTurn,
 } from "./command-ai-api";
 import type { QuickActionId } from "./types";
 
-export type SearchAiStatus =
-  | "idle"
-  | "planning"
-  | "ready"
-  | "executing"
-  | "executed"
-  | "error";
+export interface SearchAiErrorState {
+  message: string;
+  code?: string;
+  retryQuery?: string;
+}
 
 export interface SearchAiState {
-  status: SearchAiStatus;
-  query: string;
-  plan: CommandPlanResponse | null;
-  error: { message: string; code?: string } | null;
+  active: boolean;
+  draft: string;
+  turns: SearchAiTurn[];
+  planning: boolean;
+  pendingQuery: string | null;
+  streamStage: CommandPlanStreamStage | null;
+  streamingReply: string;
+  liveTools: LiveToolActivity[];
+  activeModel: string | null;
+  error: SearchAiErrorState | null;
 }
 
 const INITIAL_STATE: SearchAiState = {
-  status: "idle",
-  query: "",
-  plan: null,
+  active: false,
+  draft: "",
+  turns: [],
+  planning: false,
+  pendingQuery: null,
+  streamStage: null,
+  streamingReply: "",
+  liveTools: [],
+  activeModel: null,
   error: null,
 };
+
+let nextTurnCounter = 0;
+function createTurnId(prefix: "u" | "a"): string {
+  nextTurnCounter += 1;
+  return `${prefix}_${Date.now()}_${nextTurnCounter}`;
+}
 
 export function useGlobalSearchAi({
   open,
   coreReady,
   page,
   locale,
+  selectedConversationId,
+  onSelectConversation,
+  onSelectSubtitle,
+  onSelectLearningItem,
   onSelectPage,
   onSelectSettings,
   onQuickAction,
@@ -49,25 +79,47 @@ export function useGlobalSearchAi({
   coreReady: boolean;
   page: Page;
   locale: string;
+  selectedConversationId?: string;
+  onSelectConversation: (conversationId: string) => void;
+  onSelectSubtitle: (conversationId: string, subtitleId: number) => void;
+  onSelectLearningItem: (itemId: number) => void;
   onSelectPage: (page: Page) => void;
   onSelectSettings: (category: SettingsCategory, apiTab?: ApiSettingsTab, highlightText?: string) => void;
   onQuickAction: (action: QuickActionId) => void;
   onCloseSearch: (blurInput?: boolean) => void;
 }) {
   const [state, setState] = useState<SearchAiState>(INITIAL_STATE);
-  const controllerRef = useRef<AbortController | null>(null);
-  const requestSeqRef = useRef(0);
+  const turnsRef = useRef<SearchAiTurn[]>([]);
+  const planControllerRef = useRef<AbortController | null>(null);
+  const executeControllerRef = useRef<AbortController | null>(null);
+  const planSeqRef = useRef(0);
+  const executeSeqRef = useRef(0);
+  const replyBatcherRef = useRef<ReturnType<typeof createPreviewBatcher<string>> | null>(null);
 
-  const abortInFlight = useCallback(() => {
-    controllerRef.current?.abort();
-    controllerRef.current = null;
+  const cancelReplyBatcher = useCallback(() => {
+    replyBatcherRef.current?.cancel();
+    replyBatcherRef.current = null;
+  }, []);
+
+  const abortPlan = useCallback(() => {
+    cancelReplyBatcher();
+    planControllerRef.current?.abort();
+    planControllerRef.current = null;
+  }, [cancelReplyBatcher]);
+
+  const abortExecute = useCallback(() => {
+    executeControllerRef.current?.abort();
+    executeControllerRef.current = null;
   }, []);
 
   const reset = useCallback(() => {
-    requestSeqRef.current += 1;
-    abortInFlight();
+    planSeqRef.current += 1;
+    executeSeqRef.current += 1;
+    abortPlan();
+    abortExecute();
+    turnsRef.current = [];
     setState(INITIAL_STATE);
-  }, [abortInFlight]);
+  }, [abortExecute, abortPlan]);
 
   useEffect(() => {
     if (!open) {
@@ -75,7 +127,55 @@ export function useGlobalSearchAi({
     }
   }, [open, reset]);
 
-  useEffect(() => () => abortInFlight(), [abortInFlight]);
+  useEffect(() => () => {
+    abortPlan();
+    abortExecute();
+  }, [abortExecute, abortPlan]);
+
+  const enter = useCallback(() => {
+    if (!coreReady) return;
+    setState((current) => (current.active ? current : { ...current, active: true }));
+  }, [coreReady]);
+
+  const setDraft = useCallback((value: string) => {
+    setState((current) => (current.draft === value ? current : { ...current, draft: value }));
+  }, []);
+
+  const clearConversation = useCallback(() => {
+    planSeqRef.current += 1;
+    executeSeqRef.current += 1;
+    abortPlan();
+    abortExecute();
+    turnsRef.current = [];
+    setState({
+      ...INITIAL_STATE,
+      active: true,
+    });
+  }, [abortExecute, abortPlan]);
+
+  const cancelPlanning = useCallback(() => {
+    planSeqRef.current += 1;
+    abortPlan();
+    setState((current) => {
+      if (!current.planning) return current;
+      const restoredDraft = current.draft.trim()
+        ? current.draft
+        : (current.pendingQuery ?? "");
+      return {
+        ...current,
+        planning: false,
+        pendingQuery: null,
+        streamStage: null,
+        streamingReply: "",
+        liveTools: [],
+        draft: restoredDraft,
+      };
+    });
+  }, [abortPlan]);
+
+  const dismissError = useCallback(() => {
+    setState((current) => (current.error ? { ...current, error: null } : current));
+  }, []);
 
   const executeImmediateUiAction = useCallback((action: PlannedCommandAction): boolean => {
     switch (action.kind) {
@@ -101,80 +201,224 @@ export function useGlobalSearchAi({
         onCloseSearch(true);
         onQuickAction("enterCompact");
         return true;
+      case "open_conversation": {
+        const conversationId = readOpenConversationParams(action.params);
+        if (!conversationId) return false;
+        onSelectConversation(conversationId);
+        onCloseSearch(true);
+        return true;
+      }
+      case "open_subtitle": {
+        const target = readOpenSubtitleParams(action.params);
+        if (!target) return false;
+        onSelectSubtitle(target.conversationId, target.subtitleId);
+        onCloseSearch(true);
+        return true;
+      }
+      case "open_learning_item": {
+        const itemId = readOpenLearningItemParams(action.params);
+        if (!itemId) return false;
+        onSelectLearningItem(itemId);
+        onCloseSearch(true);
+        return true;
+      }
       default:
         return false;
     }
-  }, [onCloseSearch, onQuickAction, onSelectPage, onSelectSettings]);
+  }, [
+    onCloseSearch,
+    onQuickAction,
+    onSelectConversation,
+    onSelectLearningItem,
+    onSelectPage,
+    onSelectSettings,
+    onSelectSubtitle,
+  ]);
+
+  const activateReference = useCallback((reference: CommandReference) => {
+    switch (reference.kind) {
+      case "conversation":
+        onSelectConversation(reference.conversation_id);
+        break;
+      case "subtitle":
+        onSelectSubtitle(reference.conversation_id, reference.subtitle_id);
+        break;
+      case "learning_item":
+        onSelectLearningItem(reference.item_id);
+        break;
+    }
+    onCloseSearch(true);
+  }, [onCloseSearch, onSelectConversation, onSelectLearningItem, onSelectSubtitle]);
 
   const submit = useCallback(async (rawQuery: string) => {
     const trimmed = rawQuery.trim();
     if (!trimmed || !coreReady) return;
 
-    const seq = requestSeqRef.current + 1;
-    requestSeqRef.current = seq;
-    abortInFlight();
+    const seq = planSeqRef.current + 1;
+    planSeqRef.current = seq;
+    abortPlan();
     const controller = new AbortController();
-    controllerRef.current = controller;
+    planControllerRef.current = controller;
 
-    setState({
-      status: "planning",
-      query: trimmed,
-      plan: null,
-      error: null,
+    const priorTurns = turnsRef.current;
+    const history = buildCommandHistory(priorTurns);
+
+    let receivedFirstPartial = false;
+    const batcher = createPreviewBatcher<string>((reply) => {
+      if (planSeqRef.current !== seq) return;
+      setState((current) => (
+        current.planning && current.streamingReply !== reply
+          ? { ...current, streamingReply: reply }
+          : current
+      ));
     });
+    replyBatcherRef.current = batcher;
+
+    setState((current) => ({
+      ...current,
+      active: true,
+      draft: "",
+      planning: true,
+      pendingQuery: trimmed,
+      streamStage: "thinking",
+      streamingReply: "",
+      liveTools: [],
+      error: null,
+    }));
 
     try {
-      const response = await commandAiApi.plan(
+      const response = await commandAiApi.planStream(
         {
           query: trimmed,
           locale,
           current_page: page,
+          selected_conversation_id: selectedConversationId || undefined,
+          history: history.length > 0 ? history : undefined,
+        },
+        {
+          onStage: (stage) => {
+            if (planSeqRef.current !== seq) return;
+            setState((current) => (
+              current.planning && current.streamStage !== stage
+                ? { ...current, streamStage: stage }
+                : current
+            ));
+          },
+          onToolStart: (event) => {
+            if (planSeqRef.current !== seq) return;
+            setState((current) => (
+              current.planning
+                ? { ...current, liveTools: applyLiveToolStart(current.liveTools, event) }
+                : current
+            ));
+          },
+          onToolDone: (event) => {
+            if (planSeqRef.current !== seq) return;
+            setState((current) => (
+              current.planning
+                ? { ...current, liveTools: applyLiveToolDone(current.liveTools, event) }
+                : current
+            ));
+          },
+          onPartialReply: (reply) => {
+            if (planSeqRef.current !== seq) return;
+            if (!receivedFirstPartial) {
+              receivedFirstPartial = true;
+              setState((current) => (
+                current.planning ? { ...current, streamingReply: reply } : current
+              ));
+              return;
+            }
+            batcher.push(reply, String(seq));
+          },
         },
         controller.signal,
       );
-      if (requestSeqRef.current !== seq) return;
-      controllerRef.current = null;
+      if (planSeqRef.current !== seq) return;
+      cancelReplyBatcher();
+      planControllerRef.current = null;
 
       if (response.action && !response.action.requires_confirmation) {
         if (executeImmediateUiAction(response.action)) {
+          turnsRef.current = [];
           setState(INITIAL_STATE);
           return;
         }
       }
 
-      setState({
-        status: "ready",
-        query: trimmed,
-        plan: response,
+      const userTurn: SearchAiTurn = {
+        id: createTurnId("u"),
+        role: "user",
+        content: trimmed,
+      };
+      const assistantTurn: SearchAiTurn = {
+        id: createTurnId("a"),
+        role: "assistant",
+        content: response.reply,
+        model: response.model,
+        toolTraces: response.tool_traces ?? [],
+        references: response.references ?? [],
+        action: response.action ?? null,
+        actionStatus: response.action ? "pending" : undefined,
+        actionError: null,
+      };
+      const nextTurns = [...turnsRef.current, userTurn, assistantTurn];
+      turnsRef.current = nextTurns;
+
+      setState((current) => ({
+        ...current,
+        active: true,
+        turns: nextTurns,
+        planning: false,
+        pendingQuery: null,
+        streamStage: null,
+        streamingReply: "",
+        liveTools: [],
+        activeModel: response.model || current.activeModel,
         error: null,
-      });
+      }));
     } catch (reason) {
-      if (requestSeqRef.current !== seq || controller.signal.aborted) return;
-      controllerRef.current = null;
-      setState({
-        status: "error",
-        query: trimmed,
-        plan: null,
-        error: extractCommandAiError(reason),
-      });
+      if (planSeqRef.current !== seq || controller.signal.aborted) return;
+      cancelReplyBatcher();
+      planControllerRef.current = null;
+      const err = extractCommandAiError(reason);
+      setState((current) => ({
+        ...current,
+        active: true,
+        planning: false,
+        pendingQuery: null,
+        streamStage: null,
+        streamingReply: "",
+        liveTools: [],
+        error: {
+          ...err,
+          retryQuery: trimmed,
+        },
+      }));
     }
-  }, [abortInFlight, coreReady, executeImmediateUiAction, locale, page]);
+  }, [abortPlan, cancelReplyBatcher, coreReady, executeImmediateUiAction, locale, page, selectedConversationId]);
 
-  const confirm = useCallback(async () => {
-    const action = state.plan?.action;
-    if (!action || !action.requires_confirmation || state.status !== "ready") return;
+  const confirmAction = useCallback(async (turnId: string) => {
+    const target = turnsRef.current.find((turn) => turn.id === turnId);
+    const action = target?.action;
+    if (!target || !action || !action.requires_confirmation) return;
+    if (target.actionStatus !== "pending" && target.actionStatus !== "error") return;
 
-    const seq = requestSeqRef.current + 1;
-    requestSeqRef.current = seq;
-    abortInFlight();
+    const seq = executeSeqRef.current + 1;
+    executeSeqRef.current = seq;
+    abortExecute();
     const controller = new AbortController();
-    controllerRef.current = controller;
+    executeControllerRef.current = controller;
 
-    setState((current) => ({
-      ...current,
-      status: "executing",
-      error: null,
-    }));
+    const markTurn = (patch: Partial<SearchAiTurn>) => {
+      const nextTurns = turnsRef.current.map((turn) => (
+        turn.id === turnId ? { ...turn, ...patch } : turn
+      ));
+      turnsRef.current = nextTurns;
+      setState((current) => ({ ...current, turns: nextTurns }));
+    };
+
+    markTurn({ actionStatus: "executing", actionError: null });
 
     try {
       await commandAiApi.execute(
@@ -184,29 +428,39 @@ export function useGlobalSearchAi({
         },
         controller.signal,
       );
-      if (requestSeqRef.current !== seq) return;
-      controllerRef.current = null;
-      setState((current) => ({
-        ...current,
-        status: "executed",
-        error: null,
-      }));
+      if (executeSeqRef.current !== seq) return;
+      executeControllerRef.current = null;
+      markTurn({ actionStatus: "executed", actionError: null });
     } catch (reason) {
-      if (requestSeqRef.current !== seq || controller.signal.aborted) return;
-      controllerRef.current = null;
-      setState((current) => ({
-        ...current,
-        status: "error",
-        error: extractCommandAiError(reason),
-      }));
+      if (executeSeqRef.current !== seq || controller.signal.aborted) return;
+      executeControllerRef.current = null;
+      const err = extractCommandAiError(reason);
+      markTurn({ actionStatus: "error", actionError: err.message });
     }
-  }, [abortInFlight, state.plan?.action, state.status]);
+  }, [abortExecute]);
+
+  const dismissAction = useCallback((turnId: string) => {
+    const nextTurns = turnsRef.current.map((turn) => (
+      turn.id === turnId && (turn.actionStatus === "pending" || turn.actionStatus === "error")
+        ? { ...turn, actionStatus: "dismissed" as const, actionError: null }
+        : turn
+    ));
+    turnsRef.current = nextTurns;
+    setState((current) => ({ ...current, turns: nextTurns }));
+  }, []);
 
   return {
     state,
-    active: state.status !== "idle",
+    active: state.active,
+    enter,
+    setDraft,
     submit,
-    confirm,
+    cancelPlanning,
+    confirmAction,
+    dismissAction,
+    dismissError,
+    clearConversation,
     reset,
+    activateReference,
   };
 }

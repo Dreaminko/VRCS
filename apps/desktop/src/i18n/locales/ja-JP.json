@@ -2706,6 +2706,20 @@
           "discrete": "専用 GPU",
           "other": "GPU"
         }
+      },
+      "notifications": {
+        "title": "システム通知",
+        "enable": "システム通知を有効にする",
+        "automationSuccess": "オートメーション成功時にシステム通知を表示",
+        "silent": "サイレント通知",
+        "test": "システム通知をテスト",
+        "testAction": "テスト送信",
+        "testing": "送信中…",
+        "testTitle": "VRCS 通知テスト",
+        "testBody": "システム通知は正常に動作しています。",
+        "testSent": "テスト通知を送信しました。",
+        "testFailed": "システム通知を表示できませんでした。OS の通知権限を確認してください。",
+        "testFailedDetail": "システム通知の送信に失敗しました: {{detail}}"
       }
     },
     "onboarding": {
@@ -3400,17 +3414,62 @@
       "ai": {
         "triggerLabel": "AI",
         "triggerTooltip": "AI にこの指示を実行させる（{{shortcut}}）",
+        "openModeTooltip": "AI チャット・コマンドモードを開く",
+        "exitMode": "AI モードを終了して検索に戻る（Esc）",
+        "followUpLabel": "AI に質問・続けて質問する",
+        "askPlaceholder": "履歴の要約や操作を AI に依頼…（Enter で送信）",
+        "followUpPlaceholder": "続けて AI に質問…（Enter で送信 · Esc で検索に戻る）",
+        "sendFollowUp": "AI に送信（Enter）",
+        "backToSearch": "検索に戻る",
+        "newThread": "新しい会話",
+        "welcomeTitle": "AI 検索・コマンドアシスタント",
+        "welcomeDescription": "過去のチャット履歴の要約、ルームや実行状態の確認、辞書検索、設定変更や各種操作のプレビュー実行ができます。",
+        "starters": {
+          "summarizeChat": "さっきのチャット履歴を要約して",
+          "roomContext": "今ルームに誰がいて、どのワールドにいる？",
+          "runtimeStatus": "現在の音声キャプチャと翻訳の状態を確認して"
+        },
+        "followUpHint": "上部の検索ボックスからそのまま続けて質問できます（Enter 送信 · Esc 戻る）",
         "askOnEmpty": "AI に依頼する",
         "title": "AI コマンド",
-        "planning": "指示を解析しています…",
+        "planning": "考えています…",
+        "callingTool": "{{tool}} を参照中…",
+        "streamingReply": "回答を生成中…",
+        "validatingAction": "操作プレビューを作成中…",
         "confirmRequired": "実行前の確認",
         "confirm": "確認して実行",
         "executing": "実行中…",
         "executed": "完了",
+        "cancelled": "キャンセル済み",
         "changesLabel": "変更される設定項目",
         "moreChanges": "他 {{count}} 件の変更",
         "captureStart": "音声キャプチャを開始",
         "captureStop": "音声キャプチャを停止",
+        "clearUnitext": "UniText 表示をクリア",
+        "automationEnable": "有効化",
+        "automationDisable": "無効化",
+        "sourcesConsulted": "参照したデータ",
+        "referencesLabel": "関連項目",
+        "chatboxTargets": {
+          "osc": "OSC Chatbox",
+          "unitext": "UniText",
+          "both": "OSC + UniText"
+        },
+        "tools": {
+          "get_status": "実行状態",
+          "get_room_context": "ルーム情報",
+          "list_conversations": "会話一覧",
+          "get_subtitles": "チャット履歴",
+          "search_subtitles": "履歴検索",
+          "get_subtitle_context": "前後の履歴",
+          "translate_text": "テキスト翻訳",
+          "list_glossaries": "用語集",
+          "lookup_dictionary": "辞書検索",
+          "list_learning_items": "学習項目",
+          "list_automations": "オートメーション",
+          "get_automation_runs": "実行ログ",
+          "get_settings_catalog": "機器・モデル一覧"
+        },
         "openModelSettings": "モデル割り当て",
         "diffLabels": {
           "translationMode": "翻訳モード",
@@ -3598,7 +3657,8 @@
         "conn-anki-deck": "デッキ, ノートタイプ",
         "conn-vrcx": "ワールド, インスタンス, メンバー, 連携",
         "conn-mcp": "サーバー, トークン, 連携",
-        "conn-external-api": "外部, トークン, 連携"
+        "conn-external-api": "外部, トークン, 連携",
+        "sys-notifications": "通知, システム通知, デスクトップ通知, トースト, アラート, オートメーション通知, サイレント"
       },
       "quickActionKeywords": {
         "newConversation": "新規, 新しい会話, セッション",
@@ -3769,7 +3829,9 @@
         "cooldownMs": "クールダウン",
         "stopPropagation": "一致時に後続ルールを停止",
         "emptyCanvas": "右のライブラリからブロックをドラッグするか、+ をクリックして追加します。",
-        "emptyBranch": "この分岐にブロックをドラッグしてください。"
+        "emptyBranch": "この分岐にブロックをドラッグしてください。",
+        "notifyOnSuccessEnabled": "成功時のシステム通知が有効（クリックで無効化）",
+        "notifyOnSuccessDisabled": "このオートメーションが成功したときにシステム通知を表示"
       },
       "simulator": {
         "title": "ドライランシミュレーション",
@@ -3915,9 +3977,13 @@
           "prefix": "実行時 OSC 出力："
         },
         "notify": {
-          "title": "アプリ内通知を表示",
-          "description": "アプリ内トースト通知を表示します（{{world_name}} を使用可）。",
-          "placeholder": "例：「{{world_name}}」を検出して日本語モードに切替"
+          "title": "通知を送信",
+          "description": "アプリ内トーストまたはシステム通知を送信します（{{world_name}}・{{member_count}}・{{time}} 変数対応）。",
+          "placeholder": "例：「{{world_name}}」を検出して日本語モードに切替",
+          "channelLabel": "通知先",
+          "titleLabel": "通知タイトル",
+          "titlePlaceholder": "タイトル（任意・空欄の場合はオートメーション名を使用）",
+          "messageLabel": "通知メッセージ"
         },
         "send_chatbox": {
           "title": "Chatbox メッセージを送信",
@@ -4142,6 +4208,14 @@
         "hideLibrary": "ライブラリを隠す",
         "showLibrary": "ブロック庫",
         "emptyHint": "右側からトリガーや条件ブロックをドラッグするか、キャンバスをダブルクリックして開始します。"
+      },
+      "notifyChannels": {
+        "in_app": "アプリ内のみ",
+        "system": "システム通知のみ",
+        "both": "アプリ内 + システム通知"
+      },
+      "systemNotify": {
+        "succeededTitle": "オートメーションを実行しました"
       }
     }
   }

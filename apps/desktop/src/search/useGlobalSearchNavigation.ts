@@ -60,6 +60,7 @@ export function tabCountLabel(tab: GlobalSearchTab, search: TabCountSearchSlice)
 export function useGlobalSearchNavigation({
   search,
   mounted,
+  tabsHidden = false,
   learningAvailable,
   showHomeView,
   showSubtitles,
@@ -86,6 +87,7 @@ export function useGlobalSearchNavigation({
 }: {
   search: GlobalSearchController;
   mounted: boolean;
+  tabsHidden?: boolean;
   learningAvailable: boolean;
   showHomeView: boolean;
   showSubtitles: boolean;
@@ -174,8 +176,11 @@ export function useGlobalSearchNavigation({
   }, [search.tab]);
 
   useLayoutEffect(() => {
-    if (!mounted || !search.open) {
+    if (!mounted || !search.open || tabsHidden) {
       hadIndicatorMeasurementRef.current = false;
+      if (!mounted || tabsHidden) {
+        setIndicator((current) => (current === null ? current : null));
+      }
       return;
     }
     const measure = () => {
@@ -197,13 +202,27 @@ export function useGlobalSearchNavigation({
           : { left: nextLeft, width: nextWidth, animated }
       ));
     };
-    measure();
+    let rafId: number | null = null;
+    if (hadIndicatorMeasurementRef.current) {
+      measure();
+    } else {
+      // On initial open, `.global-search-tab.is-active` already paints the pill background;
+      // defer measuring until after the first frame paints so open does not force sync reflow.
+      rafId = window.requestAnimationFrame(measure);
+    }
     const container = tabsRef.current;
-    if (!container || typeof ResizeObserver === "undefined") return;
+    if (!container || typeof ResizeObserver === "undefined") {
+      return () => {
+        if (rafId !== null) window.cancelAnimationFrame(rafId);
+      };
+    }
     const observer = new ResizeObserver(measure);
     observer.observe(container);
-    return () => observer.disconnect();
-  }, [countSignature, mounted, search.open, search.tab]);
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [countSignature, mounted, search.open, search.tab, tabsHidden]);
 
   useEffect(() => {
     keyboardNavRef.current = false;

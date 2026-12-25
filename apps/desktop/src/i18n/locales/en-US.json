@@ -2706,6 +2706,20 @@
           "discrete": "Discrete GPU",
           "other": "GPU"
         }
+      },
+      "notifications": {
+        "title": "System Notifications",
+        "enable": "Enable system notifications",
+        "automationSuccess": "Notify when an automation succeeds",
+        "silent": "Silent notifications",
+        "test": "Test system notification",
+        "testAction": "Send test",
+        "testing": "Sending…",
+        "testTitle": "VRCS Notification Test",
+        "testBody": "System notifications are working properly.",
+        "testSent": "Test notification sent.",
+        "testFailed": "Could not display system notification. Check your OS notification permissions.",
+        "testFailedDetail": "Failed to send system notification: {{detail}}"
       }
     },
     "onboarding": {
@@ -3400,17 +3414,62 @@
       "ai": {
         "triggerLabel": "AI",
         "triggerTooltip": "Ask AI to run this command ({{shortcut}})",
+        "openModeTooltip": "Open AI chat & command mode",
+        "exitMode": "Exit AI mode and return to search (Esc)",
+        "followUpLabel": "Ask AI or send a follow-up",
+        "askPlaceholder": "Ask AI about history, status, or commands… (Enter)",
+        "followUpPlaceholder": "Ask a follow-up… (Enter to send · Esc to return)",
+        "sendFollowUp": "Send to AI (Enter)",
+        "backToSearch": "Back to search",
+        "newThread": "New chat",
+        "welcomeTitle": "AI Search & Command Assistant",
+        "welcomeDescription": "Summarize past chats, inspect room and runtime status, look up words, or preview and apply settings and actions.",
+        "starters": {
+          "summarizeChat": "Summarize our recent conversation",
+          "roomContext": "Who is in the room right now and what world are we in?",
+          "runtimeStatus": "Check current audio capture and translation status"
+        },
+        "followUpHint": "Keep typing in the search bar to follow up · Enter to send · Esc to return",
         "askOnEmpty": "Ask AI to handle this",
         "title": "AI Assistant",
-        "planning": "Understanding your request…",
+        "planning": "Thinking…",
+        "callingTool": "Calling {{tool}}…",
+        "streamingReply": "Generating reply…",
+        "validatingAction": "Preparing action preview…",
         "confirmRequired": "Confirmation required",
         "confirm": "Confirm & apply",
         "executing": "Applying…",
         "executed": "Done",
+        "cancelled": "Cancelled",
         "changesLabel": "Planned setting changes",
         "moreChanges": "+{{count}} more changes",
         "captureStart": "Start audio capture",
         "captureStop": "Stop audio capture",
+        "clearUnitext": "Clear UniText display",
+        "automationEnable": "Enable",
+        "automationDisable": "Disable",
+        "sourcesConsulted": "Data consulted",
+        "referencesLabel": "Related items",
+        "chatboxTargets": {
+          "osc": "OSC Chatbox",
+          "unitext": "UniText",
+          "both": "OSC + UniText"
+        },
+        "tools": {
+          "get_status": "Runtime status",
+          "get_room_context": "Room context",
+          "list_conversations": "Conversations",
+          "get_subtitles": "Chat history",
+          "search_subtitles": "Subtitle search",
+          "get_subtitle_context": "Context lines",
+          "translate_text": "Translation",
+          "list_glossaries": "Glossaries",
+          "lookup_dictionary": "Dictionary",
+          "list_learning_items": "Learning items",
+          "list_automations": "Automations",
+          "get_automation_runs": "Run history",
+          "get_settings_catalog": "Device & model catalog"
+        },
         "openModelSettings": "Model Assignments",
         "diffLabels": {
           "translationMode": "Translation mode",
@@ -3598,7 +3657,8 @@
         "conn-anki-deck": "deck, note type",
         "conn-vrcx": "world, room",
         "conn-mcp": "server, token",
-        "conn-external-api": "external, token"
+        "conn-external-api": "external, token",
+        "sys-notifications": "notifications, system notification, toast, alert, desktop notification, automation notify"
       },
       "quickActionKeywords": {
         "newConversation": "new, conversation, session",
@@ -3769,7 +3829,9 @@
         "cooldownMs": "Cooldown",
         "stopPropagation": "Stop matching lower rules",
         "emptyCanvas": "Drag blocks here from the library or click + to add.",
-        "emptyBranch": "Drag blocks into this branch."
+        "emptyBranch": "Drag blocks into this branch.",
+        "notifyOnSuccessEnabled": "System notification on success enabled (click to disable)",
+        "notifyOnSuccessDisabled": "Notify with system notification when this automation succeeds"
       },
       "simulator": {
         "title": "Dry-run simulator",
@@ -3915,9 +3977,13 @@
           "prefix": "Runtime OSC output:"
         },
         "notify": {
-          "title": "Show Notification",
-          "description": "Display an in-app toast (supports {{world_name}}).",
-          "placeholder": "e.g. Entered {{world_name}}, switched to Japanese"
+          "title": "Send Notification",
+          "description": "Send an in-app toast or native system notification (supports {{world_name}}, {{member_count}}, {{time}}).",
+          "placeholder": "e.g. Entered {{world_name}}, switched to Japanese",
+          "channelLabel": "Delivery channel",
+          "titleLabel": "Notification title",
+          "titlePlaceholder": "Title (optional; defaults to automation name)",
+          "messageLabel": "Notification message"
         },
         "send_chatbox": {
           "title": "Send Chatbox Message",
@@ -4142,6 +4208,14 @@
         "hideLibrary": "Hide library",
         "showLibrary": "Block library",
         "emptyHint": "Drag any trigger or condition block onto the canvas, or double-click anywhere to start."
+      },
+      "notifyChannels": {
+        "in_app": "In-app toast",
+        "system": "System notification",
+        "both": "In-app + System"
+      },
+      "systemNotify": {
+        "succeededTitle": "Automation succeeded"
       }
     }
   }
