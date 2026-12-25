@@ -126,7 +126,8 @@
       "settings": "设置",
       "compact": "悬浮字幕",
       "chatbox": "Chatbox 消息",
-      "more": "更多操作"
+      "more": "更多操作",
+      "automation": "自动化"
     },
     "chatbox": {
       "title": "Chatbox 发送",
@@ -262,7 +263,8 @@
         "discord": "Discord 社区",
         "qq": "QQ 群",
         "vrchat": "VRChat 群组",
-        "restartOnboarding": "重新运行设置引导"
+        "restartOnboarding": "重新运行设置引导",
+        "automation": "自动化"
       }
     },
     "window": {
@@ -1147,7 +1149,8 @@
         "unitext": "UniText",
         "external_api": "外部 API",
         "mcp": "MCP 服务",
-        "lan_server": "局域网推理服务"
+        "lan_server": "局域网推理服务",
+        "automation": "自动化"
       },
       "vrDashboard": {
         "resetPosition": "恢复默认位置与旋转",
@@ -3622,6 +3625,297 @@
         "title": "模拟执行",
         "failSave": "模拟保存失败",
         "reset": "重置模拟"
+      }
+    },
+    "automation": {
+      "title": "自动化",
+      "subtitle": "像 Apple 快捷指令一样拖拽条件与动作积木，按世界名或状态自动切换运行时会话设置。",
+      "defaults": {
+        "newName": "新建自动化"
+      },
+      "actions": {
+        "new": "新建自动化",
+        "back": "返回自动化列表",
+        "simulate": "模拟测试",
+        "runNow": "立即运行",
+        "history": "运行日志",
+        "pauseAll": "暂停全部",
+        "resumeAll": "恢复全部",
+        "undo": "撤销",
+        "undoLast": "撤销：{{name}}",
+        "addBlock": "添加积木",
+        "dragBlock": "拖拽排序",
+        "moveUp": "上移",
+        "moveDown": "下移",
+        "toggleBlock": "启用或停用此积木",
+        "duplicate": "复制",
+        "copySuffix": "副本"
+      },
+      "context": {
+        "title": "实时上下文",
+        "none": "未在世界内",
+        "unknown": "未知",
+        "languageSession": "当前语言会话",
+        "sessionGlobal": "全局默认",
+        "sessionPreset": "预设：{{name}}",
+        "sessionOverride": "运行时覆盖"
+      },
+      "gallery": {
+        "myAutomations": "我的自动化",
+        "templates": "快速模板",
+        "empty": "还没有自动化规则。点击上方新建，或直接从下方模板开始。",
+        "blockCount": "{{count}} 个积木"
+      },
+      "editor": {
+        "namePlaceholder": "自动化名称",
+        "appearance": "卡片配色与图标",
+        "icon": "图标",
+        "enabled": "已启用",
+        "saved": "已保存",
+        "saving": "保存中…",
+        "when": "当",
+        "cooldownMs": "冷却时间",
+        "stopPropagation": "命中后停止匹配后续规则",
+        "emptyCanvas": "从右侧积木库拖拽积木到此处，或点击 + 快速添加。",
+        "emptyBranch": "拖拽积木到此分支内。"
+      },
+      "simulator": {
+        "title": "模拟测试",
+        "run": "开始模拟",
+        "clear": "清除高亮"
+      },
+      "history": {
+        "empty": "暂无执行记录。"
+      },
+      "library": {
+        "title": "积木库",
+        "searchPlaceholder": "搜索积木…",
+        "dragHint": "将任意积木拖入画布或「如果 / 否则」分支内部。",
+        "groups": {
+          "logic": "逻辑与判定",
+          "language": "语言与词库",
+          "output": "输出与会话"
+        }
+      },
+      "triggers": {
+        "vrchat.world_entered": "进入 VRChat 世界时",
+        "vrchat.world_left": "离开 VRChat 世界时",
+        "vrchat.mute_changed": "VRChat 静音状态变化时",
+        "manual": "手动触发"
+      },
+      "fields": {
+        "world_name": "当前世界名",
+        "previous_world_name": "上一个世界名",
+        "muted": "VRChat 静音状态",
+        "member_count": "房间人数",
+        "capture_running": "字幕采集运行中",
+        "osc_enabled": "OSC 输出已开启",
+        "active_preset_id": "当前语言预设",
+        "current_hour": "当前小时 (0–23)"
+      },
+      "operators": {
+        "contains_any": "包含任一关键词",
+        "contains": "包含",
+        "not_contains": "不包含",
+        "equals": "等于",
+        "not_equals": "不等于",
+        "starts_with": "开头是",
+        "ends_with": "结尾是",
+        "matches_regex": "匹配正则",
+        "is_empty": "为空",
+        "gt": "大于",
+        "gte": "大于等于",
+        "lt": "小于",
+        "lte": "小于等于",
+        "is_true": "为真",
+        "is_false": "为假"
+      },
+      "conditions": {
+        "matchPrefix": "如果",
+        "all": "满足全部条件",
+        "any": "满足任一条件",
+        "add": "添加条件",
+        "thenLabel": "则执行",
+        "elseLabel": "否则",
+        "listPlaceholder": "多个关键词用逗号分隔（如 JP, Japan, 雑談）",
+        "valuePlaceholder": "输入匹配值",
+        "caseSensitive": "区分大小写"
+      },
+      "blocks": {
+        "if_else": {
+          "title": "如果 / 否则",
+          "description": "根据世界名、静音状态或房间上下文进行条件分支。"
+        },
+        "wait": {
+          "title": "等待",
+          "description": "延迟执行后续积木；若触发了新事件会自动取消。",
+          "prefix": "等待",
+          "unit": "秒"
+        },
+        "stop": {
+          "title": "停止自动化",
+          "description": "立即结束当前自动化剩余步骤。",
+          "stopMatching": "同时停止匹配优先级更低的自动化"
+        },
+        "apply_language_preset": {
+          "title": "切换语言预设",
+          "description": "在运行时会话层应用已保存的语言预设。",
+          "prefix": "应用预设",
+          "selectPlaceholder": "选择语言预设…",
+          "noPresets": "请先在「设置 → 翻译」中创建语言预设。"
+        },
+        "set_language_override": {
+          "title": "覆写翻译 / 识别语言",
+          "description": "临时调整当前会话的识别或翻译目标语言，不修改全局设置。"
+        },
+        "reset_language_global": {
+          "title": "恢复全局默认语言",
+          "description": "将运行时语言会话恢复为全局设置默认值。",
+          "hint": "将当前运行时会话切回你在全局设置中配置的默认语言。"
+        },
+        "set_osc_enabled": {
+          "title": "切换 OSC 输出",
+          "description": "仅在当前运行时会话层开启或关闭 OSC Chatbox 输出。",
+          "prefix": "运行时 OSC 输出："
+        },
+        "notify": {
+          "title": "显示应用内提示",
+          "description": "弹出轻量通知条（支持 {{world_name}} 变量）。",
+          "placeholder": "例如：已进入「{{world_name}}」，自动切换为日语翻译"
+        },
+        "send_chatbox": {
+          "title": "发送 Chatbox 消息",
+          "description": "向 VRChat Chatbox 发送一条文本（支持 {{world_name}} 变量）。",
+          "placeholder": "例如：你好！正在使用实时翻译"
+        },
+        "set_capture_running": {
+          "title": "启停字幕采集",
+          "description": "在当前会话自动开始或停止实时语音转写。",
+          "prefix": "实时采集：",
+          "start": "开始",
+          "stop": "停止"
+        },
+        "create_conversation": {
+          "title": "新建对话会话",
+          "description": "切分一条新对话，可选按当前世界名自动命名。",
+          "prefix": "标题",
+          "placeholder": "可选（例如 {{world_name}}）"
+        },
+        "set_unitext": {
+          "title": "控制 UniText",
+          "description": "运行时开启、关闭或一键清空 UniText 道具字幕。",
+          "prefix": "UniText：",
+          "actions": {
+            "enable": "开启",
+            "disable": "关闭",
+            "clear": "清屏"
+          }
+        },
+        "set_glossary_source_enabled": {
+          "title": "切换词库源",
+          "description": "仅在当前运行时会话层临时启用或停用指定词库。",
+          "selectPlaceholder": "选择词库…",
+          "noSources": "请先在「设置 → 词库」中添加词库源。"
+        },
+        "send_osc_parameter": {
+          "title": "发送 Avatar OSC 参数",
+          "description": "向 /avatar/parameters/<参数名> 发送布尔、整数或浮点值。",
+          "paramPlaceholder": "参数名（如 TranslatorActive）",
+          "typeLabel": "值类型"
+        },
+        "set_vr_overlay_visible": {
+          "title": "控制 VR 悬浮字幕显隐",
+          "description": "仅在运行时临时显示或隐藏头显 / 手腕字幕叠加层。"
+        }
+      },
+      "override": {
+        "translationMode": "翻译模式",
+        "speakerTarget": "他人语音 → 目标语言",
+        "micTarget": "我的麦克风 → 目标语言",
+        "speakerAsr": "他人语音识别语言",
+        "asrPlaceholder": "如 ja, en（留空则保持不变）",
+        "keepUnchanged": "保持不变",
+        "modes": {
+          "automatic": "自动翻译",
+          "manual": "手动翻译",
+          "disabled": "关闭翻译"
+        }
+      },
+      "values": {
+        "true": "是",
+        "false": "否",
+        "enable": "开启",
+        "disable": "关闭",
+        "show": "显示",
+        "hide": "隐藏"
+      },
+      "tones": {
+        "info": "提示",
+        "success": "成功",
+        "warning": "警告"
+      },
+      "icons": {
+        "workflow": "流程",
+        "globe": "世界",
+        "languages": "语言",
+        "mic": "麦克风",
+        "sparkles": "星光",
+        "bell": "通知"
+      },
+      "status": {
+        "succeeded": "成功",
+        "skipped": "跳过",
+        "cancelled": "已取消",
+        "failed": "失败"
+      },
+      "trace": {
+        "matched": "命中",
+        "executed": "已执行",
+        "skipped": "跳过",
+        "disabled": "已停用",
+        "stopped": "已停止",
+        "failed": "失败"
+      },
+      "toast": {
+        "executed": "已执行自动化：{{name}}",
+        "failed": "自动化执行失败：{{name}}"
+      },
+      "templates": {
+        "worldJapanese": {
+          "title": "日文世界自动切换日语翻译",
+          "description": "世界名包含 JP / 日本 / 雑談 时自动切换日语识别与翻译，离开或不匹配时恢复默认。",
+          "notify": "检测到世界「{{world_name}}」，已切换至日语翻译模式"
+        },
+        "worldPreset": {
+          "title": "按世界名切换语言预设",
+          "description": "进入匹配的世界时自动应用已保存的语言预设。"
+        },
+        "leaveReset": {
+          "title": "离开世界时恢复全局默认",
+          "description": "离开当前世界后自动恢复全局默认语言会话。"
+        },
+        "muteOsc": {
+          "title": "静音时关闭 OSC 输出",
+          "description": "在 VRChat 中静音时临时关闭运行时 OSC 输出，取消静音后恢复。"
+        },
+        "worldConversation": {
+          "title": "切换世界自动新建对话",
+          "description": "每次进入新 VRChat 世界时自动新建对话并以世界名命名。"
+        },
+        "cinemaOverlay": {
+          "title": "观影世界自动隐藏 VR 字幕",
+          "description": "进入电影/影院世界时隐藏头显字幕并清空 UniText，切回其他世界自动恢复。"
+        }
+      },
+      "oscTypes": {
+        "bool": "布尔",
+        "int": "整数",
+        "float": "浮点"
+      },
+      "vrOverlayTargets": {
+        "headset": "头显字幕",
+        "wrist": "手腕字幕",
+        "both": "头显与手腕"
       }
     }
   }

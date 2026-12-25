@@ -11,6 +11,7 @@ import type { Subtitle } from "../subtitles/types";
 import type { Page } from "../shared/protocol/lookup";
 
 let learningWorkspaceModule: Promise<typeof import("../learning/components/LearningWorkspace")> | undefined;
+let automationWorkspaceModule: Promise<typeof import("../automation/components/AutomationWorkspace")> | undefined;
 let settingsPanelModule: Promise<typeof import("../settings/SettingsPanel")> | undefined;
 
 function loadLearningWorkspace() {
@@ -19,6 +20,14 @@ function loadLearningWorkspace() {
     throw error;
   });
   return learningWorkspaceModule;
+}
+
+function loadAutomationWorkspace() {
+  automationWorkspaceModule ??= import("../automation/components/AutomationWorkspace").catch((error) => {
+    automationWorkspaceModule = undefined;
+    throw error;
+  });
+  return automationWorkspaceModule;
 }
 
 function loadSettingsPanel() {
@@ -32,6 +41,9 @@ function loadSettingsPanel() {
 const LearningWorkspace = lazy(() => loadLearningWorkspace().then(
   ({ LearningWorkspace }) => ({ default: LearningWorkspace }),
 ));
+export const AutomationWorkspace = lazy(() => loadAutomationWorkspace().then(
+  ({ AutomationWorkspace }) => ({ default: AutomationWorkspace }),
+));
 const SettingsPanel = lazy(() => loadSettingsPanel().then(
   ({ SettingsPanel }) => ({ default: SettingsPanel }),
 ));
@@ -44,6 +56,7 @@ export const UpdateDetailsDialog = lazy(() => import("../updates/UpdateDetailsDi
 
 export function preloadPage(page: Page) {
   if (page === "learning") void loadLearningWorkspace().catch(() => undefined);
+  if (page === "automation") void loadAutomationWorkspace().catch(() => undefined);
   if (page === "settings") void loadSettingsPanel().catch(() => undefined);
 }
 

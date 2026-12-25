@@ -126,7 +126,8 @@
       "settings": "設定",
       "compact": "懸浮字幕",
       "chatbox": "Chatbox 訊息",
-      "more": "更多操作"
+      "more": "更多操作",
+      "automation": "自動化"
     },
     "chatbox": {
       "title": "傳送至 Chatbox",
@@ -262,7 +263,8 @@
         "discord": "Discord 社群",
         "qq": "QQ 群組",
         "vrchat": "VRChat 群組",
-        "restartOnboarding": "重新執行設定引導"
+        "restartOnboarding": "重新執行設定引導",
+        "automation": "自動化"
       }
     },
     "window": {
@@ -1147,7 +1149,8 @@
         "unitext": "UniText",
         "external_api": "外部 API",
         "mcp": "MCP 服務",
-        "lan_server": "區域網路推理服務"
+        "lan_server": "區域網路推理服務",
+        "automation": "自動化"
       },
       "vrDashboard": {
         "resetPosition": "還原預設位置與旋轉",
@@ -3622,6 +3625,297 @@
         "title": "模擬執行",
         "failSave": "模擬儲存失敗",
         "reset": "重設模擬"
+      }
+    },
+    "automation": {
+      "title": "自動化",
+      "subtitle": "像 Apple 捷徑一樣拖曳條件與動作積木，依世界名稱或狀態自動切換執行階段工作階段設定。",
+      "defaults": {
+        "newName": "新增自動化"
+      },
+      "actions": {
+        "new": "新增自動化",
+        "back": "返回自動化清單",
+        "simulate": "模擬測試",
+        "runNow": "立即執行",
+        "history": "執行紀錄",
+        "pauseAll": "全部暫停",
+        "resumeAll": "全部恢復",
+        "undo": "復原",
+        "undoLast": "復原：{{name}}",
+        "addBlock": "新增積木",
+        "dragBlock": "拖曳排序",
+        "moveUp": "上移",
+        "moveDown": "下移",
+        "toggleBlock": "啟用或停用此積木",
+        "duplicate": "複製",
+        "copySuffix": "複本"
+      },
+      "context": {
+        "title": "即時上下文",
+        "none": "未在世界內",
+        "unknown": "未知",
+        "languageSession": "目前語言工作階段",
+        "sessionGlobal": "全域預設",
+        "sessionPreset": "預設集：{{name}}",
+        "sessionOverride": "執行階段覆寫"
+      },
+      "gallery": {
+        "myAutomations": "我的自動化",
+        "templates": "快速範本",
+        "empty": "尚無自動化規則。點擊上方新增，或從下方範本開始。",
+        "blockCount": "{{count}} 個積木"
+      },
+      "editor": {
+        "namePlaceholder": "自動化名稱",
+        "appearance": "卡片配色與圖示",
+        "icon": "圖示",
+        "enabled": "已啟用",
+        "saved": "已儲存",
+        "saving": "儲存中…",
+        "when": "當",
+        "cooldownMs": "冷卻時間",
+        "stopPropagation": "命中後停止比對後續規則",
+        "emptyCanvas": "從右側積木庫拖曳積木到此處，或點擊 + 快速加入。",
+        "emptyBranch": "拖曳積木到此分支內。"
+      },
+      "simulator": {
+        "title": "模擬測試",
+        "run": "開始模擬",
+        "clear": "清除高亮"
+      },
+      "history": {
+        "empty": "尚無執行紀錄。"
+      },
+      "library": {
+        "title": "積木庫",
+        "searchPlaceholder": "搜尋積木…",
+        "dragHint": "將任意積木拖入畫布或「如果 / 否則」分支內部。",
+        "groups": {
+          "logic": "邏輯與判定",
+          "language": "語言與詞庫",
+          "output": "輸出與工作階段"
+        }
+      },
+      "triggers": {
+        "vrchat.world_entered": "進入 VRChat 世界時",
+        "vrchat.world_left": "離開 VRChat 世界時",
+        "vrchat.mute_changed": "VRChat 靜音狀態變更時",
+        "manual": "手動觸發"
+      },
+      "fields": {
+        "world_name": "目前世界名稱",
+        "previous_world_name": "上一個世界名稱",
+        "muted": "VRChat 靜音狀態",
+        "member_count": "房間人數",
+        "capture_running": "字幕擷取執行中",
+        "osc_enabled": "OSC 輸出已開啟",
+        "active_preset_id": "目前語言預設集",
+        "current_hour": "目前小時 (0–23)"
+      },
+      "operators": {
+        "contains_any": "包含任一關鍵字",
+        "contains": "包含",
+        "not_contains": "不包含",
+        "equals": "等於",
+        "not_equals": "不等於",
+        "starts_with": "開頭為",
+        "ends_with": "結尾為",
+        "matches_regex": "符合正規表達式",
+        "is_empty": "為空",
+        "gt": "大於",
+        "gte": "大於等於",
+        "lt": "小於",
+        "lte": "小於等於",
+        "is_true": "為真",
+        "is_false": "為假"
+      },
+      "conditions": {
+        "matchPrefix": "如果",
+        "all": "符合全部條件",
+        "any": "符合任一條件",
+        "add": "新增條件",
+        "thenLabel": "則執行",
+        "elseLabel": "否則",
+        "listPlaceholder": "多個關鍵字以逗號分隔（如 JP, Japan, 雑談）",
+        "valuePlaceholder": "輸入比對值",
+        "caseSensitive": "區分大小寫"
+      },
+      "blocks": {
+        "if_else": {
+          "title": "如果 / 否則",
+          "description": "依世界名稱、靜音狀態或房間上下文進行條件分支。"
+        },
+        "wait": {
+          "title": "等待",
+          "description": "延遲執行後續積木；若有新事件觸發會自動取消。",
+          "prefix": "等待",
+          "unit": "秒"
+        },
+        "stop": {
+          "title": "停止自動化",
+          "description": "立即結束此自動化的剩餘步驟。",
+          "stopMatching": "同時停止比對優先權較低的自動化"
+        },
+        "apply_language_preset": {
+          "title": "切換語言預設集",
+          "description": "在執行階段工作階段套用已儲存的語言預設集。",
+          "prefix": "套用預設集",
+          "selectPlaceholder": "選擇語言預設集…",
+          "noPresets": "請先在「設定 → 翻譯」中建立語言預設集。"
+        },
+        "set_language_override": {
+          "title": "覆寫翻譯 / 辨識語言",
+          "description": "暫時調整目前工作階段的辨識或翻譯目標語言，不修改全域設定。"
+        },
+        "reset_language_global": {
+          "title": "恢復全域預設語言",
+          "description": "將執行階段語言工作階段恢復為全域設定預設值。",
+          "hint": "將目前執行階段工作階段切回全域設定中的預設語言。"
+        },
+        "set_osc_enabled": {
+          "title": "切換 OSC 輸出",
+          "description": "僅於目前執行階段工作階段開啟或關閉 OSC Chatbox 輸出。",
+          "prefix": "執行階段 OSC 輸出："
+        },
+        "notify": {
+          "title": "顯示應用程式內通知",
+          "description": "顯示輕量提示列（支援 {{world_name}} 變數）。",
+          "placeholder": "例如：已進入「{{world_name}}」，自動切換為日語翻譯"
+        },
+        "send_chatbox": {
+          "title": "傳送 Chatbox 訊息",
+          "description": "向 VRChat Chatbox 傳送一段文字（支援 {{world_name}} 變數）。",
+          "placeholder": "例如：你好！正在使用即時翻譯"
+        },
+        "set_capture_running": {
+          "title": "啟停字幕擷取",
+          "description": "在目前工作階段自動開始或停止即時語音轉錄。",
+          "prefix": "即時擷取：",
+          "start": "開始",
+          "stop": "停止"
+        },
+        "create_conversation": {
+          "title": "建立新對話",
+          "description": "切分一則新對話，可選以目前世界名稱自動命名。",
+          "prefix": "標題",
+          "placeholder": "可選（例如 {{world_name}}）"
+        },
+        "set_unitext": {
+          "title": "控制 UniText",
+          "description": "於執行階段開啟、關閉或一鍵清除 UniText 道具字幕。",
+          "prefix": "UniText：",
+          "actions": {
+            "enable": "開啟",
+            "disable": "關閉",
+            "clear": "清屏"
+          }
+        },
+        "set_glossary_source_enabled": {
+          "title": "切換詞庫來源",
+          "description": "僅於目前執行階段工作階段暫時啟用或停用指定詞庫。",
+          "selectPlaceholder": "選擇詞庫…",
+          "noSources": "請先在「設定 → 詞庫」中新增詞庫來源。"
+        },
+        "send_osc_parameter": {
+          "title": "傳送 Avatar OSC 參數",
+          "description": "向 /avatar/parameters/<參數名> 傳送布林、整數或浮點值。",
+          "paramPlaceholder": "參數名（如 TranslatorActive）",
+          "typeLabel": "值類型"
+        },
+        "set_vr_overlay_visible": {
+          "title": "控制 VR 懸浮字幕顯示",
+          "description": "僅於執行階段暫時顯示或隱藏頭顯 / 手腕字幕疊加層。"
+        }
+      },
+      "override": {
+        "translationMode": "翻譯模式",
+        "speakerTarget": "他人語音 → 目標語言",
+        "micTarget": "我的麥克風 → 目標語言",
+        "speakerAsr": "他人語音辨識語言",
+        "asrPlaceholder": "如 ja, en（留空則保持不變）",
+        "keepUnchanged": "保持不變",
+        "modes": {
+          "automatic": "自動翻譯",
+          "manual": "手動翻譯",
+          "disabled": "關閉翻譯"
+        }
+      },
+      "values": {
+        "true": "是",
+        "false": "否",
+        "enable": "開啟",
+        "disable": "關閉",
+        "show": "顯示",
+        "hide": "隱藏"
+      },
+      "tones": {
+        "info": "提示",
+        "success": "成功",
+        "warning": "警告"
+      },
+      "icons": {
+        "workflow": "流程",
+        "globe": "世界",
+        "languages": "語言",
+        "mic": "麥克風",
+        "sparkles": "星光",
+        "bell": "通知"
+      },
+      "status": {
+        "succeeded": "成功",
+        "skipped": "略過",
+        "cancelled": "已取消",
+        "failed": "失敗"
+      },
+      "trace": {
+        "matched": "命中",
+        "executed": "已執行",
+        "skipped": "略過",
+        "disabled": "已停用",
+        "stopped": "已停止",
+        "failed": "失敗"
+      },
+      "toast": {
+        "executed": "已執行自動化：{{name}}",
+        "failed": "自動化執行失敗：{{name}}"
+      },
+      "templates": {
+        "worldJapanese": {
+          "title": "日文世界自動切換日語翻譯",
+          "description": "世界名稱包含 JP / 日本 / 雑談 時自動切換日語辨識與翻譯。",
+          "notify": "偵測到世界「{{world_name}}」，已切換至日語翻譯模式"
+        },
+        "worldPreset": {
+          "title": "依世界名稱切換語言預設集",
+          "description": "進入符合的世界時自動套用已儲存的語言預設集。"
+        },
+        "leaveReset": {
+          "title": "離開世界時恢復全域預設",
+          "description": "離開目前世界後自動恢復全域預設語言工作階段。"
+        },
+        "muteOsc": {
+          "title": "靜音時關閉 OSC 輸出",
+          "description": "在 VRChat 中靜音時暫時關閉執行階段 OSC 輸出。"
+        },
+        "worldConversation": {
+          "title": "切換世界自動建立新對話",
+          "description": "每次進入新 VRChat 世界時自動建立對話並以世界名稱命名。"
+        },
+        "cinemaOverlay": {
+          "title": "觀影世界自動隱藏 VR 字幕",
+          "description": "進入電影／影院世界時隱藏頭顯字幕並清除 UniText，離開後自動恢復。"
+        }
+      },
+      "oscTypes": {
+        "bool": "布林",
+        "int": "整數",
+        "float": "浮點"
+      },
+      "vrOverlayTargets": {
+        "headset": "頭顯字幕",
+        "wrist": "手腕字幕",
+        "both": "頭顯與手腕"
       }
     }
   }

@@ -47,9 +47,11 @@ export function useAppWorkspace({
   }, [onboardingFlow.status, runtime.clearError]);
   const playerDisplay = usePlayerHistoryPreferences(settings.value?.translation, runtime.health?.language_session);
   const learningAvailable = settings.value?.features.learning ?? false;
+  const automationAvailable = settings.value?.features.automation ?? false;
   useEffect(() => {
     if (settings.value && !learningAvailable && page === "learning") setPage("live");
-  }, [learningAvailable, page, setPage, settings.value]);
+    if (settings.value && !automationAvailable && page === "automation") setPage("live");
+  }, [automationAvailable, learningAvailable, page, setPage, settings.value]);
   const compactWindow = useCompactWindow({
     alwaysOnTopAvailable: runtime.capabilities.desktop?.always_on_top.available,
     desktopOs: runtime.capabilities.desktop?.os,

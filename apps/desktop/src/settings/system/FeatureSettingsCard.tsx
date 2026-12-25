@@ -11,6 +11,7 @@ import {
   ScanText,
   Server,
   Webhook,
+  Workflow,
   X,
 } from "lucide-react";
 import { useMemo, useState, type ComponentType } from "react";
@@ -40,6 +41,7 @@ type FeatureIconComponent = ComponentType<{
 const FEATURE_ICONS: Record<FeatureKey, FeatureIconComponent> = {
   glossary: BookOpenText,
   learning: GraduationCap,
+  automation: Workflow,
   anki: PlusCircle,
   ocr: ScanText,
   visual_question_answering: Eye,

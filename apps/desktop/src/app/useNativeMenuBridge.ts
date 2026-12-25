@@ -30,6 +30,7 @@ type NativeMenuState = {
   ocrAvailable: boolean;
   visionAvailable: boolean;
   learningAvailable: boolean;
+  automationAvailable: boolean;
   chatboxAvailable: boolean;
   chatboxOpen: boolean;
   sidebarOpen: boolean;
@@ -63,6 +64,7 @@ export function useNativeMenuBridge({
   const compactLocked = workspace.compact.locked;
   const captureRunning = workspace.runtime.health?.capture_requested ?? false;
   const learningAvailable = Boolean(settingsValue?.features.learning);
+  const automationAvailable = Boolean(settingsValue?.features.automation);
   const chatboxAvailable = settingsValue !== null;
   const ocrAvailable = Boolean(
     settingsValue?.features.ocr
@@ -86,6 +88,7 @@ export function useNativeMenuBridge({
     ocrAvailable,
     visionAvailable,
     learningAvailable,
+    automationAvailable,
     chatboxAvailable,
     chatboxOpen: workspace.chatbox.open,
     sidebarOpen: workspace.conversations.sidebarOpen,
@@ -113,6 +116,7 @@ export function useNativeMenuBridge({
     statePayload.ocrAvailable,
     statePayload.visionAvailable,
     statePayload.learningAvailable,
+    statePayload.automationAvailable,
     statePayload.chatboxAvailable,
     statePayload.chatboxOpen,
     statePayload.sidebarOpen,
@@ -135,6 +139,7 @@ export function useNativeMenuBridge({
     compactLocked,
     captureRunning,
     learningAvailable,
+    automationAvailable,
     chatboxAvailable,
   });
   contextRef.current = {
@@ -150,6 +155,7 @@ export function useNativeMenuBridge({
     compactLocked,
     captureRunning,
     learningAvailable,
+    automationAvailable,
     chatboxAvailable,
   };
 
@@ -251,6 +257,12 @@ export function useNativeMenuBridge({
           if (ctx.learningAvailable && (await ensureFullWindow())) {
             ws.selection.clear();
             ctx.setPage("learning");
+          }
+          return;
+        case "page_automation":
+          if (ctx.automationAvailable && (await ensureFullWindow())) {
+            ws.selection.clear();
+            ctx.setPage("automation");
           }
           return;
         case "toggle_sidebar":

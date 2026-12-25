@@ -7,7 +7,11 @@ import { resetLearningStore } from "../learning/learning-store";
 import { useCaptureRuntime } from "../capture/useCaptureRuntime";
 import { useDictionaryRuntime } from "../dictionary/useDictionaryRuntime";
 import { useSettingsRuntime } from "../settings/hooks/useSettingsRuntime";
-import { subscribeCoreSettingsUpdated, subscribeCoreStreamResync } from "../core-client/useCoreEventStream";
+import {
+  subscribeCoreLanguageSessionUpdated,
+  subscribeCoreSettingsUpdated,
+  subscribeCoreStreamResync,
+} from "../core-client/useCoreEventStream";
 import { isCurrentSettingsRevision, resetSettingsRevision } from "../settings/api";
 import { registerCoreResetCallback } from "../core-client/startup-api";
 import { useCoreRuntime } from "../core-client/useCoreRuntime";
@@ -76,6 +80,9 @@ export function useCoreSession(resourcesActive: boolean) {
   });
   useEffect(() => subscribeCoreStreamResync(() => onStreamResync()), []);
   useEffect(() => subscribeCoreSettingsUpdated((revision) => onSettingsUpdated(revision)), []);
+  useEffect(() => subscribeCoreLanguageSessionUpdated(() => {
+    void runtime.health.refreshQuietly();
+  }), []);
 
   const connection = runtime.startupFailed ? "disconnected" as const : subtitles.connection;
   const vrchatMuteStatus = subtitles.vrchatMuteStatus

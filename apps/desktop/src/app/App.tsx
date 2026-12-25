@@ -16,6 +16,7 @@ import { PlatformCapabilitiesContext } from "../core-client/capabilities";
 import { createLazyModuleLoader } from "../shared/lazy-module";
 import { SectionErrorBoundary } from "../shared/ui/AppErrorBoundary";
 import { UndoToastProvider } from "../shared/ui/UndoToast";
+import { AutomationToastBridge } from "../automation/AutomationToastBridge";
 import { CompactLoadingFallback } from "./LazyFallbacks";
 import { shouldMountVrBridges, shouldMountVrPlayerDisplayBridge } from "./vr-bridge-gating";
 
@@ -107,6 +108,9 @@ function App() {
   return (
     <PlatformCapabilitiesContext.Provider value={workspace.runtime.capabilities}>
       <UndoToastProvider>
+        <AutomationToastBridge
+          enabled={workspace.runtime.ready && Boolean(workspace.settings.value?.features.automation)}
+        />
         {vrBridgesEnabled && (
           <SectionErrorBoundary section="vr_bridges" fallback={null}>
             <Suspense fallback={null}>

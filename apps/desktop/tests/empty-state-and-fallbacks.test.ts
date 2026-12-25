@@ -607,6 +607,7 @@ test("DesktopShell renders loading and retryable error EmptyStates on Learning a
               "export const ChatboxComposer = () => null;",
               "export const ChatboxLoadingFallback = () => null;",
               "export const DialogLoadingFallback = () => null;",
+              "export const AutomationWorkspace = () => null;",
               "export const LiveLearningWorkspace = () => null;",
               "export const LiveSettingsPanel = () => null;",
               "export const PageLoading = () => null;",

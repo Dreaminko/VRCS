@@ -25,6 +25,7 @@ test("translation_only keeps glossary, osc_inbound, and unitext enabled, disable
   assert.deepEqual(appliedOn, {
     glossary: true,
     learning: false,
+    automation: false,
     anki: false,
     vrcx: false,
     ocr: false,
@@ -52,6 +53,7 @@ test("full preset enables every feature switch including vr_overlay", () => {
   const starting: FeatureSettings = {
     glossary: false,
     learning: false,
+    automation: false,
     anki: false,
     vrcx: false,
     ocr: false,

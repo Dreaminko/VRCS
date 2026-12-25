@@ -44,6 +44,8 @@ const MENU_VIEW_LIVE_ID: &str = "menu.view.live";
 #[cfg(any(target_os = "macos", test))]
 const MENU_VIEW_LEARNING_ID: &str = "menu.view.learning";
 #[cfg(any(target_os = "macos", test))]
+const MENU_VIEW_AUTOMATION_ID: &str = "menu.view.automation";
+#[cfg(any(target_os = "macos", test))]
 const MENU_VIEW_TOGGLE_SIDEBAR_ID: &str = "menu.view.toggle_sidebar";
 #[cfg(any(target_os = "macos", test))]
 const MENU_VIEW_TOGGLE_CHATBOX_ID: &str = "menu.view.toggle_chatbox";
@@ -131,6 +133,8 @@ pub(crate) struct MacosMenuLabels {
     global_search: String,
     live: String,
     learning: String,
+    #[serde(default = "default_automation_label")]
+    automation: String,
     toggle_sidebar: String,
     toggle_chatbox: String,
     compact_mode: String,
@@ -146,6 +150,10 @@ pub(crate) struct MacosMenuLabels {
     qq: String,
     vrchat: String,
     restart_onboarding: String,
+}
+
+fn default_automation_label() -> String {
+    "Automation".into()
 }
 
 impl Default for MacosMenuLabels {
@@ -182,6 +190,7 @@ impl Default for MacosMenuLabels {
             global_search: "Global Search…".into(),
             live: "Live Subtitles".into(),
             learning: "Learning".into(),
+            automation: default_automation_label(),
             toggle_sidebar: "Show Conversation Sidebar".into(),
             toggle_chatbox: "Chatbox".into(),
             compact_mode: "Floating Subtitles".into(),
@@ -221,6 +230,8 @@ pub(crate) struct NativeMenuState {
     ocr_available: bool,
     vision_available: bool,
     learning_available: bool,
+    #[serde(default)]
+    automation_available: bool,
     chatbox_available: bool,
     chatbox_open: bool,
     sidebar_open: bool,
@@ -240,6 +251,7 @@ impl Default for NativeMenuState {
             ocr_available: false,
             vision_available: false,
             learning_available: false,
+            automation_available: false,
             chatbox_available: false,
             chatbox_open: false,
             sidebar_open: false,
@@ -273,6 +285,7 @@ struct MacosMenuItems {
     global_search: MenuItem<Wry>,
     live: MenuItem<Wry>,
     learning: MenuItem<Wry>,
+    automation: MenuItem<Wry>,
     toggle_sidebar: CheckMenuItem<Wry>,
     toggle_chatbox: CheckMenuItem<Wry>,
     compact_mode: CheckMenuItem<Wry>,
@@ -424,6 +437,10 @@ fn apply_macos_state(
     items
         .learning
         .set_enabled(ready_full && state.core_ready && state.learning_available)
+        .map_err(|error| error.to_string())?;
+    items
+        .automation
+        .set_enabled(ready_full && state.core_ready && state.automation_available)
         .map_err(|error| error.to_string())?;
     items
         .toggle_sidebar
@@ -681,6 +698,13 @@ fn build_macos_menu(
         false,
         Some("CmdOrCtrl+2"),
     )?;
+    let automation = MenuItem::with_id(
+        app,
+        MENU_VIEW_AUTOMATION_ID,
+        &labels.automation,
+        false,
+        Some("CmdOrCtrl+3"),
+    )?;
     let toggle_sidebar = CheckMenuItem::with_id(
         app,
         MENU_VIEW_TOGGLE_SIDEBAR_ID,
@@ -729,6 +753,7 @@ fn build_macos_menu(
     let view_submenu = SubmenuBuilder::new(app, &labels.view)
         .item(&live)
         .item(&learning)
+        .item(&automation)
         .separator()
         .item(&toggle_sidebar)
         .item(&toggle_chatbox)
@@ -806,6 +831,7 @@ fn build_macos_menu(
         global_search,
         live,
         learning,
+        automation,
         toggle_sidebar,
         toggle_chatbox,
         compact_mode,
@@ -920,6 +946,7 @@ pub(crate) fn handle_app_menu_event(app: &AppHandle, id: &str) {
                 MENU_EDIT_GLOBAL_SEARCH_ID => "global_search",
                 MENU_VIEW_LIVE_ID => "page_live",
                 MENU_VIEW_LEARNING_ID => "page_learning",
+                MENU_VIEW_AUTOMATION_ID => "page_automation",
                 MENU_VIEW_TOGGLE_SIDEBAR_ID => "toggle_sidebar",
                 MENU_VIEW_TOGGLE_CHATBOX_ID => "toggle_chatbox",
                 MENU_VIEW_ZOOM_IN_ID => "zoom_in",

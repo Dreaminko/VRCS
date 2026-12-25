@@ -126,7 +126,8 @@
       "settings": "設定",
       "compact": "フローティング字幕",
       "chatbox": "Chatbox メッセージ",
-      "more": "その他の操作"
+      "more": "その他の操作",
+      "automation": "オートメーション"
     },
     "chatbox": {
       "title": "Chatbox に送信",
@@ -262,7 +263,8 @@
         "discord": "Discord コミュニティ",
         "qq": "QQ グループ",
         "vrchat": "VRChat グループ",
-        "restartOnboarding": "セットアップガイドを再実行"
+        "restartOnboarding": "セットアップガイドを再実行",
+        "automation": "オートメーション"
       }
     },
     "window": {
@@ -1147,7 +1149,8 @@
         "unitext": "UniText",
         "external_api": "外部 API",
         "mcp": "MCP サーバー",
-        "lan_server": "LAN 推論サーバー"
+        "lan_server": "LAN 推論サーバー",
+        "automation": "オートメーション"
       },
       "vrDashboard": {
         "resetPosition": "位置と回転をリセット",
@@ -3622,6 +3625,297 @@
         "title": "シミュレーション",
         "failSave": "保存失敗をシミュレート",
         "reset": "シミュレーションをリセット"
+      }
+    },
+    "automation": {
+      "title": "オートメーション",
+      "subtitle": "Apple ショートカットのように条件とアクションブロックをドラッグして、ワールド名や状態に応じて実行時セッションを自動切替します。",
+      "defaults": {
+        "newName": "新しいオートメーション"
+      },
+      "actions": {
+        "new": "新規作成",
+        "back": "一覧に戻る",
+        "simulate": "テスト実行",
+        "runNow": "今すぐ実行",
+        "history": "実行履歴",
+        "pauseAll": "すべて一時停止",
+        "resumeAll": "すべて再開",
+        "undo": "元に戻す",
+        "undoLast": "元に戻す：{{name}}",
+        "addBlock": "ブロックを追加",
+        "dragBlock": "ドラッグして並べ替え",
+        "moveUp": "上へ移動",
+        "moveDown": "下へ移動",
+        "toggleBlock": "ブロックの有効 / 無効を切替",
+        "duplicate": "複製",
+        "copySuffix": "コピー"
+      },
+      "context": {
+        "title": "現在のコンテキスト",
+        "none": "ワールド外",
+        "unknown": "不明",
+        "languageSession": "言語セッション",
+        "sessionGlobal": "グローバル既定",
+        "sessionPreset": "プリセット：{{name}}",
+        "sessionOverride": "実行時上書き"
+      },
+      "gallery": {
+        "myAutomations": "マイオートメーション",
+        "templates": "クイックテンプレート",
+        "empty": "オートメーションはまだありません。新規作成するか、下のテンプレートから始めましょう。",
+        "blockCount": "{{count}} ブロック"
+      },
+      "editor": {
+        "namePlaceholder": "オートメーション名",
+        "appearance": "カードの色とアイコン",
+        "icon": "アイコン",
+        "enabled": "有効",
+        "saved": "保存済み",
+        "saving": "保存中…",
+        "when": "トリガー：",
+        "cooldownMs": "クールダウン",
+        "stopPropagation": "一致時に後続ルールを停止",
+        "emptyCanvas": "右のライブラリからブロックをドラッグするか、+ をクリックして追加します。",
+        "emptyBranch": "この分岐にブロックをドラッグしてください。"
+      },
+      "simulator": {
+        "title": "ドライランシミュレーション",
+        "run": "シミュレーション実行",
+        "clear": "ハイライトをクリア"
+      },
+      "history": {
+        "empty": "実行履歴はまだありません。"
+      },
+      "library": {
+        "title": "ブロックライブラリ",
+        "searchPlaceholder": "ブロックを検索…",
+        "dragHint": "キャンバスや「もし / それ以外」分岐にドラッグ＆ドロップできます。",
+        "groups": {
+          "logic": "ロジックと制御",
+          "language": "言語と用語集",
+          "output": "出力とセッション"
+        }
+      },
+      "triggers": {
+        "vrchat.world_entered": "VRChat ワールドに入ったとき",
+        "vrchat.world_left": "VRChat ワールドを出たとき",
+        "vrchat.mute_changed": "VRChat ミュート状態が変わったとき",
+        "manual": "手動実行"
+      },
+      "fields": {
+        "world_name": "現在のワールド名",
+        "previous_world_name": "前のワールド名",
+        "muted": "VRChat ミュート状態",
+        "member_count": "ルーム人数",
+        "capture_running": "字幕キャプチャ実行中",
+        "osc_enabled": "OSC 出力が有効",
+        "active_preset_id": "現在の言語プリセット",
+        "current_hour": "現在時刻（時 0–23）"
+      },
+      "operators": {
+        "contains_any": "いずれかを含む",
+        "contains": "を含む",
+        "not_contains": "を含まない",
+        "equals": "と一致する",
+        "not_equals": "と一致しない",
+        "starts_with": "で始まる",
+        "ends_with": "で終わる",
+        "matches_regex": "正規表現に一致",
+        "is_empty": "が空である",
+        "gt": "より大きい",
+        "gte": "以上",
+        "lt": "より小さい",
+        "lte": "以下",
+        "is_true": "が真",
+        "is_false": "が偽"
+      },
+      "conditions": {
+        "matchPrefix": "もし",
+        "all": "すべての条件に一致",
+        "any": "いずれかの条件に一致",
+        "add": "条件を追加",
+        "thenLabel": "実行する処理",
+        "elseLabel": "それ以外",
+        "listPlaceholder": "カンマ区切りのキーワード（例：JP, Japan, 雑談）",
+        "valuePlaceholder": "値を入力",
+        "caseSensitive": "大文字・小文字を区別"
+      },
+      "blocks": {
+        "if_else": {
+          "title": "もし / それ以外",
+          "description": "ワールド名やミュート状態、人数に応じて処理を分岐します。"
+        },
+        "wait": {
+          "title": "待機",
+          "description": "指定秒数だけ待機します（新しいイベントで自動キャンセル）。",
+          "prefix": "待機",
+          "unit": "秒"
+        },
+        "stop": {
+          "title": "オートメーションを停止",
+          "description": "このオートメーションの残りの処理を停止します。",
+          "stopMatching": "優先度の低い後続ルールも停止する"
+        },
+        "apply_language_preset": {
+          "title": "言語プリセットを切替",
+          "description": "保存済みの言語プリセットを実行時セッションに適用します。",
+          "prefix": "プリセットを適用",
+          "selectPlaceholder": "プリセットを選択…",
+          "noPresets": "先に「設定 → 翻訳」で言語プリセットを作成してください。"
+        },
+        "set_language_override": {
+          "title": "翻訳・認識言語を上書き",
+          "description": "グローバル設定を変更せず、このセッションの言語設定を一時上書きします。"
+        },
+        "reset_language_global": {
+          "title": "グローバル既定言語に戻す",
+          "description": "実行時言語セッションをグローバル設定の既定値に戻します。",
+          "hint": "実行時セッションを設定画面のグローバル既定値に戻します。"
+        },
+        "set_osc_enabled": {
+          "title": "OSC 出力を切替",
+          "description": "このセッションの OSC Chatbox 出力を有効／無効にします。",
+          "prefix": "実行時 OSC 出力："
+        },
+        "notify": {
+          "title": "アプリ内通知を表示",
+          "description": "アプリ内トースト通知を表示します（{{world_name}} を使用可）。",
+          "placeholder": "例：「{{world_name}}」を検出して日本語モードに切替"
+        },
+        "send_chatbox": {
+          "title": "Chatbox メッセージを送信",
+          "description": "VRChat Chatbox にメッセージを送信します（{{world_name}} 使用可）。",
+          "placeholder": "例：こんにちは！リアルタイム翻訳を使用しています"
+        },
+        "set_capture_running": {
+          "title": "字幕キャプチャを開始 / 停止",
+          "description": "このセッションのリアルタイム文字起こしを開始または停止します。",
+          "prefix": "キャプチャ：",
+          "start": "開始",
+          "stop": "停止"
+        },
+        "create_conversation": {
+          "title": "新しい会話を作成",
+          "description": "新しい会話を開始し、必要に応じてワールド名をタイトルに設定します。",
+          "prefix": "タイトル",
+          "placeholder": "任意（例：{{world_name}}）"
+        },
+        "set_unitext": {
+          "title": "UniText を制御",
+          "description": "実行時セッションの UniText 出力を有効・無効化、または画面をクリアします。",
+          "prefix": "UniText：",
+          "actions": {
+            "enable": "有効化",
+            "disable": "無効化",
+            "clear": "クリア"
+          }
+        },
+        "set_glossary_source_enabled": {
+          "title": "用語集ソースを切替",
+          "description": "このセッションのみ指定の用語集を一時的に有効または無効にします。",
+          "selectPlaceholder": "用語集を選択…",
+          "noSources": "先に「設定 → 用語集」で用語集を作成してください。"
+        },
+        "send_osc_parameter": {
+          "title": "Avatar OSC パラメータを送信",
+          "description": "/avatar/parameters/<名前> に Bool / Int / Float を送信します。",
+          "paramPlaceholder": "パラメータ名（例：TranslatorActive）",
+          "typeLabel": "値の型"
+        },
+        "set_vr_overlay_visible": {
+          "title": "VR オーバーレイ表示を切替",
+          "description": "ヘッドセットまたは手首の字幕オーバーレイを一時的に表示／非表示にします。"
+        }
+      },
+      "override": {
+        "translationMode": "翻訳モード",
+        "speakerTarget": "相手の音声 → 翻訳先言語",
+        "micTarget": "マイク → 翻訳先言語",
+        "speakerAsr": "相手の認識言語",
+        "asrPlaceholder": "例：ja, en（空欄で変更なし）",
+        "keepUnchanged": "変更しない",
+        "modes": {
+          "automatic": "自動翻訳",
+          "manual": "手動翻訳",
+          "disabled": "無効"
+        }
+      },
+      "values": {
+        "true": "はい",
+        "false": "いいえ",
+        "enable": "有効化",
+        "disable": "無効化",
+        "show": "表示",
+        "hide": "非表示"
+      },
+      "tones": {
+        "info": "情報",
+        "success": "成功",
+        "warning": "警告"
+      },
+      "icons": {
+        "workflow": "ワークフロー",
+        "globe": "ワールド",
+        "languages": "言語",
+        "mic": "マイク",
+        "sparkles": "スパークル",
+        "bell": "通知"
+      },
+      "status": {
+        "succeeded": "成功",
+        "skipped": "スキップ",
+        "cancelled": "キャンセル",
+        "failed": "失敗"
+      },
+      "trace": {
+        "matched": "一致",
+        "executed": "実行済み",
+        "skipped": "スキップ",
+        "disabled": "無効",
+        "stopped": "停止",
+        "failed": "失敗"
+      },
+      "toast": {
+        "executed": "オートメーション実行：{{name}}",
+        "failed": "オートメーション失敗：{{name}}"
+      },
+      "templates": {
+        "worldJapanese": {
+          "title": "日本語ワールド自動翻訳切替",
+          "description": "ワールド名に JP / 日本 / 雑談 が含まれるとき日本語認識・翻訳に切替えます。",
+          "notify": "「{{world_name}}」を検出：日本語翻訳モードに切替えました"
+        },
+        "worldPreset": {
+          "title": "ワールド名で言語プリセット切替",
+          "description": "一致するワールドに入室したとき保存済みプリセットを適用します。"
+        },
+        "leaveReset": {
+          "title": "ワールド退出時に既定言語へ戻す",
+          "description": "ワールドから退出したときにグローバル既定の言語へ戻します。"
+        },
+        "muteOsc": {
+          "title": "ミュート時に OSC 出力を停止",
+          "description": "VRChat でミュート中は実行時 OSC 出力を一時無効化します。"
+        },
+        "worldConversation": {
+          "title": "ワールド移動ごとに新しい会話を作成",
+          "description": "VRChat ワールドに入るたびにワールド名で新しい会話を自動作成します。"
+        },
+        "cinemaOverlay": {
+          "title": "映画ワールドで VR 字幕を非表示",
+          "description": "映画ワールドに入るとヘッドセット字幕を非表示＆UniText をクリアし、退出後に戻します。"
+        }
+      },
+      "oscTypes": {
+        "bool": "真偽値",
+        "int": "整数",
+        "float": "小数"
+      },
+      "vrOverlayTargets": {
+        "headset": "ヘッドセット字幕",
+        "wrist": "手首字幕",
+        "both": "ヘッドセットと手首"
       }
     }
   }

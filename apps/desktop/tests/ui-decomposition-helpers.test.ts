@@ -31,7 +31,7 @@ async function loadTsxModule<T>(relativePath: string): Promise<T> {
           path: args.path,
           namespace: "stub-asset",
         }));
-        builder.onResolve({ filter: /\/(LearningWorkspace|SettingsPanel|ChatboxComposer|UpdateDetailsDialog)$/ }, (args) => ({
+        builder.onResolve({ filter: /\/(LearningWorkspace|AutomationWorkspace|SettingsPanel|ChatboxComposer|UpdateDetailsDialog)$/ }, (args) => ({
           path: args.path,
           namespace: "stub-lazy",
         }));
@@ -53,7 +53,7 @@ async function loadTsxModule<T>(relativePath: string): Promise<T> {
           contents: "export default '';",
         }));
         builder.onLoad({ filter: /.*/, namespace: "stub-lazy" }, () => ({
-          contents: "export const LearningWorkspace = () => null; export const SettingsPanel = () => null; export const ChatboxComposer = () => null; export const UpdateDetailsDialog = () => null;",
+          contents: "export const LearningWorkspace = () => null; export const AutomationWorkspace = () => null; export const SettingsPanel = () => null; export const ChatboxComposer = () => null; export const UpdateDetailsDialog = () => null;",
         }));
       },
     }],

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { Eye, GraduationCap, MessageSquare, MessageSquarePlus, Mic, MoreHorizontal, Radar, Shrink, SlidersHorizontal, Square } from "lucide-react";
+import { Eye, GraduationCap, MessageSquare, MessageSquarePlus, Mic, MoreHorizontal, Radar, Shrink, SlidersHorizontal, Square, Workflow } from "lucide-react";
 
 import type { Page } from "../shared/protocol/lookup";
 
-const COMPACT_DOCK_QUERY = "(max-width: 480px)";
+const COMPACT_DOCK_QUERY = "(max-width: 520px)";
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
   if (!ref) return;
@@ -37,6 +37,7 @@ function useCompactDock(): boolean {
 
 export function BottomDock({
   learningAvailable,
+  automationAvailable,
   chatboxAvailable,
   page,
   running,
@@ -59,6 +60,7 @@ export function BottomDock({
   updateAvailable = false,
 }: {
   learningAvailable: boolean;
+  automationAvailable: boolean;
   chatboxAvailable: boolean;
   page: Page;
   running: boolean;
@@ -193,6 +195,7 @@ export function BottomDock({
     >
       <DockButton label={t("navigation.live")} active={page === "live"} onClick={() => onPageChange("live")}><MessageSquare /></DockButton>
       {learningAvailable && <DockButton label={t("navigation.learning")} active={page === "learning"} onIntent={() => onPageIntent?.("learning")} onClick={() => onPageChange("learning")}><GraduationCap /></DockButton>}
+      {automationAvailable && <DockButton label={t("navigation.automation")} active={page === "automation"} onIntent={() => onPageIntent?.("automation")} onClick={() => onPageChange("automation")}><Workflow /></DockButton>}
       <DockButton label={t("navigation.settings")} active={page === "settings"} badge={updateAvailable} onIntent={() => onPageIntent?.("settings")} onClick={() => onPageChange("settings")}><SlidersHorizontal /></DockButton>
       <i className="dock-divider" aria-hidden="true" />
       {isCompact ? (

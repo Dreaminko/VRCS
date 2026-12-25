@@ -78,6 +78,7 @@ async function syncNativeLabels(): Promise<void> {
         globalSearch: i18n.t("native.menu.globalSearch"),
         live: i18n.t("native.menu.live"),
         learning: i18n.t("native.menu.learning"),
+        automation: i18n.t("native.menu.automation"),
         toggleSidebar: i18n.t("native.menu.toggleSidebar"),
         toggleChatbox: i18n.t("native.menu.toggleChatbox"),
         compactMode: i18n.t("native.menu.compactMode"),

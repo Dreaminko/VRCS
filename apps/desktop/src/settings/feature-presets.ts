@@ -6,6 +6,7 @@ export type FeaturePresetMode = FeaturePresetId | "custom";
 export const FEATURE_KEYS: readonly FeatureKey[] = [
   "glossary",
   "learning",
+  "automation",
   "anki",
   "ocr",
   "visual_question_answering",
@@ -29,6 +30,7 @@ type TranslationOnlyManagedKey = Exclude<FeatureKey, "vr_overlay">;
 const TRANSLATION_ONLY_VALUES: Record<TranslationOnlyManagedKey, boolean> = {
   glossary: true,
   learning: false,
+  automation: false,
   anki: false,
   vrcx: false,
   ocr: false,
@@ -45,6 +47,7 @@ const TRANSLATION_ONLY_KEYS = Object.keys(TRANSLATION_ONLY_VALUES) as Translatio
 const FULL_FEATURE_VALUES: FeatureSettings = {
   glossary: true,
   learning: true,
+  automation: true,
   anki: true,
   vrcx: true,
   ocr: true,

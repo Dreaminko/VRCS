@@ -35,6 +35,7 @@ import type { AppWorkspace } from "./useAppWorkspace";
 import { PlayerHistoryControls } from "../subtitles/components/PlayerHistoryControls";
 import { sourceMode } from "../subtitles/player-controls";
 import {
+  AutomationWorkspace,
   ChatboxComposer,
   LiveLearningWorkspace,
   LiveSettingsPanel,
@@ -442,6 +443,23 @@ export function DesktopShell({
             ) : null
           )}
 
+          {page === "automation" && (
+            features?.automation ? (
+              <SectionErrorBoundary section="automation" resetKey={page}>
+                <Suspense fallback={<PageLoading />}>
+                  <AutomationWorkspace
+                    active={!hidden && runtime.ready}
+                    presets={settings.value?.language_presets ?? []}
+                    glossarySources={settings.value?.glossary.sources ?? []}
+                    health={runtime.health}
+                  />
+                </Suspense>
+              </SectionErrorBoundary>
+            ) : settings.value === null ? (
+              nullSettingsFallback
+            ) : null
+          )}
+
           {page === "settings" && (
             settings.value ? (
               <SectionErrorBoundary section="settings" resetKey={page}>
@@ -493,6 +511,7 @@ export function DesktopShell({
 
       <BottomDock
         learningAvailable={features?.learning ?? false}
+        automationAvailable={features?.automation ?? false}
         chatboxAvailable={settings.value !== null}
         onVision={features?.visual_question_answering && settings.value?.vision.enabled && settings.value.vision.desktop_enabled ? actions.openVision : undefined}
         visionDisabled={!runtime.ready || !runtime.capabilities.desktop?.screenshot.available}

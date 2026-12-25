@@ -126,7 +126,8 @@
       "settings": "Settings",
       "compact": "Floating subtitles",
       "chatbox": "Chatbox message",
-      "more": "More actions"
+      "more": "More actions",
+      "automation": "Automation"
     },
     "chatbox": {
       "title": "Send to Chatbox",
@@ -262,7 +263,8 @@
         "discord": "Discord Community",
         "qq": "QQ Group",
         "vrchat": "VRChat Group",
-        "restartOnboarding": "Rerun Setup Guide"
+        "restartOnboarding": "Rerun Setup Guide",
+        "automation": "Automation"
       }
     },
     "window": {
@@ -1147,7 +1149,8 @@
         "unitext": "UniText",
         "external_api": "External API",
         "mcp": "MCP server",
-        "lan_server": "LAN inference server"
+        "lan_server": "LAN inference server",
+        "automation": "Automation"
       },
       "vrDashboard": {
         "resetPosition": "Reset position and rotation",
@@ -3622,6 +3625,297 @@
         "title": "Simulation",
         "failSave": "Simulate save failure",
         "reset": "Reset simulation"
+      }
+    },
+    "automation": {
+      "title": "Automation",
+      "subtitle": "Build Shortcuts-style rules to switch runtime languages and outputs automatically.",
+      "defaults": {
+        "newName": "New Automation"
+      },
+      "actions": {
+        "new": "New automation",
+        "back": "Back to automations",
+        "simulate": "Simulate",
+        "runNow": "Run",
+        "history": "History",
+        "pauseAll": "Pause all",
+        "resumeAll": "Resume all",
+        "undo": "Undo",
+        "undoLast": "Undo: {{name}}",
+        "addBlock": "Add block",
+        "dragBlock": "Drag to reorder",
+        "moveUp": "Move up",
+        "moveDown": "Move down",
+        "toggleBlock": "Enable or disable block",
+        "duplicate": "Duplicate",
+        "copySuffix": "Copy"
+      },
+      "context": {
+        "title": "Live context",
+        "none": "Not in a world",
+        "unknown": "Unknown",
+        "languageSession": "Language session",
+        "sessionGlobal": "Global default",
+        "sessionPreset": "Preset: {{name}}",
+        "sessionOverride": "Runtime override"
+      },
+      "gallery": {
+        "myAutomations": "My automations",
+        "templates": "Quick-start templates",
+        "empty": "No automations yet. Create one from scratch or pick a template below.",
+        "blockCount": "{{count}} blocks"
+      },
+      "editor": {
+        "namePlaceholder": "Automation name",
+        "appearance": "Card color and icon",
+        "icon": "Icon",
+        "enabled": "Enabled",
+        "saved": "Saved",
+        "saving": "Saving…",
+        "when": "When",
+        "cooldownMs": "Cooldown",
+        "stopPropagation": "Stop matching lower rules",
+        "emptyCanvas": "Drag blocks here from the library or click + to add.",
+        "emptyBranch": "Drag blocks into this branch."
+      },
+      "simulator": {
+        "title": "Dry-run simulator",
+        "run": "Test rule",
+        "clear": "Clear trace"
+      },
+      "history": {
+        "empty": "No execution records yet."
+      },
+      "library": {
+        "title": "Block library",
+        "searchPlaceholder": "Search blocks…",
+        "dragHint": "Drag any block onto the canvas or into an If / Otherwise branch.",
+        "groups": {
+          "logic": "Logic & Control",
+          "language": "Language & Glossary",
+          "output": "Outputs & Session"
+        }
+      },
+      "triggers": {
+        "vrchat.world_entered": "Entering a VRChat world",
+        "vrchat.world_left": "Leaving a VRChat world",
+        "vrchat.mute_changed": "VRChat mute state changes",
+        "manual": "Run manually"
+      },
+      "fields": {
+        "world_name": "World name",
+        "previous_world_name": "Previous world name",
+        "muted": "VRChat muted",
+        "member_count": "Room members",
+        "capture_running": "Capture running",
+        "osc_enabled": "OSC output enabled",
+        "active_preset_id": "Active language preset",
+        "current_hour": "Local hour (0–23)"
+      },
+      "operators": {
+        "contains_any": "contains any of",
+        "contains": "contains",
+        "not_contains": "does not contain",
+        "equals": "equals",
+        "not_equals": "does not equal",
+        "starts_with": "starts with",
+        "ends_with": "ends with",
+        "matches_regex": "matches regex",
+        "is_empty": "is empty",
+        "gt": "is greater than",
+        "gte": "is at least",
+        "lt": "is less than",
+        "lte": "is at most",
+        "is_true": "is true",
+        "is_false": "is false"
+      },
+      "conditions": {
+        "matchPrefix": "If",
+        "all": "all conditions match",
+        "any": "any condition matches",
+        "add": "Add condition",
+        "thenLabel": "Then",
+        "elseLabel": "Otherwise",
+        "listPlaceholder": "Comma-separated keywords (e.g. JP, Japan, 雑談)",
+        "valuePlaceholder": "Value",
+        "caseSensitive": "Case sensitive"
+      },
+      "blocks": {
+        "if_else": {
+          "title": "If / Otherwise",
+          "description": "Branch based on world name, mute state, or room context."
+        },
+        "wait": {
+          "title": "Wait",
+          "description": "Pause before continuing; cancels if a newer event arrives.",
+          "prefix": "Wait",
+          "unit": "seconds"
+        },
+        "stop": {
+          "title": "Stop Automation",
+          "description": "Stop executing the rest of this automation.",
+          "stopMatching": "Also stop evaluating lower-priority automations"
+        },
+        "apply_language_preset": {
+          "title": "Switch Language Preset",
+          "description": "Apply a saved language preset to the runtime session.",
+          "prefix": "Use preset",
+          "selectPlaceholder": "Select a preset…",
+          "noPresets": "Create language presets in Settings → Translation first."
+        },
+        "set_language_override": {
+          "title": "Override Translation Languages",
+          "description": "Temporarily override recognition or translation targets for this session."
+        },
+        "reset_language_global": {
+          "title": "Reset to Global Language",
+          "description": "Restore the runtime session back to your global language defaults.",
+          "hint": "Restores the active runtime session to your global Settings defaults."
+        },
+        "set_osc_enabled": {
+          "title": "Toggle OSC Output",
+          "description": "Enable or disable OSC Chatbox output for this session.",
+          "prefix": "Runtime OSC output:"
+        },
+        "notify": {
+          "title": "Show Notification",
+          "description": "Display an in-app toast (supports {{world_name}}).",
+          "placeholder": "e.g. Entered {{world_name}}, switched to Japanese"
+        },
+        "send_chatbox": {
+          "title": "Send Chatbox Message",
+          "description": "Send a VRChat Chatbox message (supports {{world_name}}).",
+          "placeholder": "e.g. Hi! Using live translator"
+        },
+        "set_capture_running": {
+          "title": "Start / Stop Capture",
+          "description": "Start or stop live transcription for this session.",
+          "prefix": "Live transcription:",
+          "start": "Start",
+          "stop": "Stop"
+        },
+        "create_conversation": {
+          "title": "New Conversation",
+          "description": "Start a fresh conversation, optionally named after the world.",
+          "prefix": "Title",
+          "placeholder": "Optional (e.g. {{world_name}})"
+        },
+        "set_unitext": {
+          "title": "Control UniText",
+          "description": "Enable, disable, or clear UniText output for this session.",
+          "prefix": "UniText:",
+          "actions": {
+            "enable": "Enable",
+            "disable": "Disable",
+            "clear": "Clear"
+          }
+        },
+        "set_glossary_source_enabled": {
+          "title": "Toggle Glossary Source",
+          "description": "Temporarily enable or disable a glossary for this session.",
+          "selectPlaceholder": "Select glossary…",
+          "noSources": "Create a glossary in Settings → Glossary first."
+        },
+        "send_osc_parameter": {
+          "title": "Send Avatar OSC Parameter",
+          "description": "Send a bool, int, or float to /avatar/parameters/<name>.",
+          "paramPlaceholder": "Parameter name (e.g. TranslatorActive)",
+          "typeLabel": "Value type"
+        },
+        "set_vr_overlay_visible": {
+          "title": "VR Overlay Visibility",
+          "description": "Temporarily show or hide headset or wrist subtitle overlays."
+        }
+      },
+      "override": {
+        "translationMode": "Translation mode",
+        "speakerTarget": "Others → target language",
+        "micTarget": "Microphone → target language",
+        "speakerAsr": "Others ASR languages",
+        "asrPlaceholder": "e.g. ja, en (empty = keep)",
+        "keepUnchanged": "Keep unchanged",
+        "modes": {
+          "automatic": "Automatic",
+          "manual": "Manual",
+          "disabled": "Disabled"
+        }
+      },
+      "values": {
+        "true": "True",
+        "false": "False",
+        "enable": "Enable",
+        "disable": "Disable",
+        "show": "Show",
+        "hide": "Hide"
+      },
+      "tones": {
+        "info": "Info",
+        "success": "Success",
+        "warning": "Warning"
+      },
+      "icons": {
+        "workflow": "Workflow",
+        "globe": "World",
+        "languages": "Languages",
+        "mic": "Microphone",
+        "sparkles": "Sparkles",
+        "bell": "Notification"
+      },
+      "status": {
+        "succeeded": "Succeeded",
+        "skipped": "Skipped",
+        "cancelled": "Cancelled",
+        "failed": "Failed"
+      },
+      "trace": {
+        "matched": "Matched",
+        "executed": "Executed",
+        "skipped": "Skipped",
+        "disabled": "Disabled",
+        "stopped": "Stopped",
+        "failed": "Failed"
+      },
+      "toast": {
+        "executed": "Automation ran: {{name}}",
+        "failed": "Automation failed: {{name}}"
+      },
+      "templates": {
+        "worldJapanese": {
+          "title": "Japanese World Auto-Translate",
+          "description": "Switch to Japanese recognition & translation when world name contains JP / 雑談.",
+          "notify": "Detected {{world_name}} — switched to Japanese mode"
+        },
+        "worldPreset": {
+          "title": "World Name → Language Preset",
+          "description": "Apply a saved language preset when entering matching worlds."
+        },
+        "leaveReset": {
+          "title": "Reset Language on Leave",
+          "description": "Restore global default language settings after leaving a world."
+        },
+        "muteOsc": {
+          "title": "Pause OSC When Muted",
+          "description": "Disable runtime OSC output while muted in VRChat."
+        },
+        "worldConversation": {
+          "title": "New Conversation per World",
+          "description": "Start a separate conversation named after each VRChat world you enter."
+        },
+        "cinemaOverlay": {
+          "title": "Cinema World: Hide VR Overlay",
+          "description": "Hide headset subtitles and clear UniText in movie worlds, then restore elsewhere."
+        }
+      },
+      "oscTypes": {
+        "bool": "Bool",
+        "int": "Int",
+        "float": "Float"
+      },
+      "vrOverlayTargets": {
+        "headset": "Headset overlay",
+        "wrist": "Wrist overlay",
+        "both": "Headset & wrist"
       }
     }
   }

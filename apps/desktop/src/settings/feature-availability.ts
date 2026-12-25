@@ -3,7 +3,7 @@ import type { FeatureSettings, Settings } from "./types";
 import type { CoreCapabilities } from "../core-client/capabilities";
 
 export const DEFAULT_FEATURE_SETTINGS: FeatureSettings = {
-  glossary: true, learning: true, anki: true,
+  glossary: true, learning: true, automation: true, anki: true,
   vrcx: true, ocr: true, vr_overlay: true, osc_inbound: true, unitext: true,
   external_api: true, mcp: true, lan_server: true, visual_question_answering: false,
 };
