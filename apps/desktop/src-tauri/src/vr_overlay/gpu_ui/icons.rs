@@ -6,6 +6,7 @@ pub enum IconId {
     ArrowUp,
     #[cfg(windows)]
     AudioLines,
+    Bell,
     Bookmark,
     #[cfg(windows)]
     Camera,
@@ -18,12 +19,14 @@ pub enum IconId {
     FlaskConical,
     #[cfg(windows)]
     Gamepad2,
+    Globe,
     GripHorizontal,
     Hand,
     Info,
     #[cfg(windows)]
     KeyRound,
     Languages,
+    Layers,
     Level,
     Maximize2,
     MessageSquare,
@@ -52,7 +55,9 @@ pub enum IconId {
     UsersRound,
     Volume2,
     VolumeX,
+    Workflow,
     X,
+    Zap,
 }
 
 impl IconId {
@@ -63,6 +68,9 @@ impl IconId {
             #[cfg(windows)]
             Self::AudioLines => {
                 r#"<path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/>"#
+            }
+            Self::Bell => {
+                r#"<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>"#
             }
             Self::Bookmark => {
                 r#"<path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/>"#
@@ -90,6 +98,9 @@ impl IconId {
             Self::Gamepad2 => {
                 r#"<line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/>"#
             }
+            Self::Globe => {
+                r#"<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>"#
+            }
             Self::GripHorizontal => {
                 r#"<circle cx="12" cy="9" r="1"/><circle cx="19" cy="9" r="1"/><circle cx="5" cy="9" r="1"/><circle cx="12" cy="15" r="1"/><circle cx="19" cy="15" r="1"/><circle cx="5" cy="15" r="1"/>"#
             }
@@ -105,6 +116,9 @@ impl IconId {
             }
             Self::Languages => {
                 r#"<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>"#
+            }
+            Self::Layers => {
+                r#"<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/>"#
             }
             Self::Level => {
                 r#"<rect width="20" height="8" x="2" y="8" rx="3"/><path d="M9 8v8"/><path d="M15 8v8"/><circle cx="12" cy="12" r="1"/>"#
@@ -178,7 +192,25 @@ impl IconId {
             Self::VolumeX => {
                 r#"<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/>"#
             }
+            Self::Workflow => {
+                r#"<rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/>"#
+            }
             Self::X => r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#,
+            Self::Zap => {
+                r#"<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>"#
+            }
+        }
+    }
+
+    pub fn from_automation_icon(icon: &str) -> Self {
+        match icon {
+            "globe" => Self::Globe,
+            "languages" => Self::Languages,
+            "mic" => Self::Mic,
+            "zap" | "sparkles" => Self::Zap,
+            "layers" => Self::Layers,
+            "bell" => Self::Bell,
+            _ => Self::Workflow,
         }
     }
 

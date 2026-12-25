@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use super::shared::{
     WristGeometry, WristGeometrySpec, WristHandError, validate_range, validate_wrist_geometry,
 };
-use crate::config::{MAX_WRIST_MENU_ITEMS, VrOverlayConfig};
+use crate::config::{MAX_WRIST_MENU_ITEMS, VrOverlayConfig, WristMenuItemId};
 
 pub(super) fn validate_vr_overlay(config: &VrOverlayConfig) -> Result<(), String> {
     if !["auto", "openvr", "openxr"].contains(&config.backend.as_str()) {
@@ -52,13 +52,15 @@ pub(super) fn validate_vr_overlay(config: &VrOverlayConfig) -> Result<(), String
         ));
     }
     let mut seen_items = HashSet::with_capacity(config.wrist_menu.items.len());
-    if config
-        .wrist_menu
-        .items
-        .iter()
-        .any(|item| !seen_items.insert(*item))
-    {
-        return Err("VR Overlay wrist_menu items must not contain duplicates".into());
+    for item in &config.wrist_menu.items {
+        if let WristMenuItemId::Automation(id) = item
+            && !WristMenuItemId::is_valid_automation_id(id)
+        {
+            return Err("VR Overlay wrist_menu automation item ID is invalid".into());
+        }
+        if !seen_items.insert(item) {
+            return Err("VR Overlay wrist_menu items must not contain duplicates".into());
+        }
     }
     if !["wrist", "world"].contains(&config.wrist.anchor_mode.as_str()) {
         return Err("VR Overlay wrist anchor_mode must be wrist or world".into());

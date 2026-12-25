@@ -146,7 +146,10 @@ export type VrOverlayBackend = "auto" | "openvr" | "openxr";
 export type VrOverlayActiveBackend = Exclude<VrOverlayBackend, "auto">;
 export type VrOverlayHand = "left" | "right" | "dominant";
 export type VrOverlayControllerHand = "left" | "right";
-export type VrOverlayWristMenuItemId =
+export const AUTOMATION_WRIST_MENU_PREFIX = "automation:" as const;
+export type AutomationWristMenuItemId = `${typeof AUTOMATION_WRIST_MENU_PREFIX}${string}`;
+
+export type BuiltinVrOverlayWristMenuItemId =
   | "wrist"
   | "headset"
   | "osc"
@@ -161,6 +164,26 @@ export type VrOverlayWristMenuItemId =
   | "ocr"
   | "vision"
   | "layout_edit";
+
+export type VrOverlayWristMenuItemId =
+  | BuiltinVrOverlayWristMenuItemId
+  | AutomationWristMenuItemId;
+
+const AUTOMATION_WRIST_ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
+
+export function isValidAutomationWristMenuId(id: string): boolean {
+  return AUTOMATION_WRIST_ID_PATTERN.test(id);
+}
+
+export function makeAutomationWristMenuItemId(automationId: string): AutomationWristMenuItemId {
+  return `${AUTOMATION_WRIST_MENU_PREFIX}${automationId}`;
+}
+
+export function parseAutomationWristMenuItemId(itemId: string): string | null {
+  if (!itemId.startsWith(AUTOMATION_WRIST_MENU_PREFIX)) return null;
+  const raw = itemId.slice(AUTOMATION_WRIST_MENU_PREFIX.length);
+  return isValidAutomationWristMenuId(raw) ? raw : null;
+}
 
 export interface VrOverlayHeadsetSettings {
   enabled: boolean;

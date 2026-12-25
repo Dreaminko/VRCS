@@ -46,7 +46,6 @@ pub fn render_menu(
     };
     let visible: Vec<WristMenuItemId> = source_items
         .iter()
-        .copied()
         .filter(|id| match id {
             WristMenuItemId::Wrist => !controls.items[0].hidden,
             WristMenuItemId::Headset => !controls.items[1].hidden,
@@ -61,7 +60,12 @@ pub fn render_menu(
             WristMenuItemId::Vision => !controls.items[10].hidden,
             WristMenuItemId::Players | WristMenuItemId::LayoutEdit => true,
             WristMenuItemId::Settings => controls.labels.contains_key("settings_available"),
+            WristMenuItemId::Automation(auto_id) => controls
+                .automations
+                .iter()
+                .any(|item| item.id == *auto_id && !item.hidden),
         })
+        .cloned()
         .collect();
 
     let (btn_size, icon_size) = (160.0_f32, 80.0_f32);
@@ -149,7 +153,125 @@ pub fn render_menu(
         IconId::ScanEye,
     ];
 
+    let mut automation_slot: u8 = 0;
+
     for item_id in visible {
+        if let WristMenuItemId::Automation(auto_id) = item_id {
+            let Some(item) = controls
+                .automations
+                .iter()
+                .find(|entry| entry.id == auto_id)
+            else {
+                continue;
+            };
+            let region_id = 64u8.saturating_add(automation_slot);
+            automation_slot = automation_slot.saturating_add(1);
+            let disabled = !item.available || item.busy;
+            let hovered = !disabled && state.hovered == Some(region_id);
+            let pressed = !disabled && state.pressed == Some(region_id);
+            let status = if item.busy {
+                "busy"
+            } else if item.reason.is_some() || !item.available {
+                "unavailable"
+            } else {
+                "idle"
+            };
+            let detail = if status == "busy" {
+                Some(
+                    controls
+                        .labels
+                        .get("controlBusy")
+                        .filter(|s| !s.is_empty())
+                        .map(String::as_str)
+                        .unwrap_or("Working"),
+                )
+            } else {
+                item.reason.as_deref()
+            };
+            let bg = if hovered {
+                theme.primary_softer
+            } else {
+                Color::TRANSPARENT
+            };
+            let fg = if hovered {
+                theme.primary_ink
+            } else {
+                theme.text_secondary
+            };
+            let mut paint = BoxPaint::new().bg(bg).radius(btn_size * 0.5);
+            if disabled {
+                paint.opacity = 0.5;
+            }
+            if status == "busy" {
+                paint = paint.outline(3.0, 5.0, fg, Instance::FLAG_DOTTED);
+            }
+            let btn = ui.add_box(
+                capsule,
+                Style {
+                    size: Size {
+                        width: length(btn_size),
+                        height: length(btn_size),
+                    },
+                    flex_shrink: 0.0,
+                    align_items: AlignItems::CENTER,
+                    justify_content: JustifyContent::CENTER,
+                    ..Default::default()
+                },
+                paint,
+            );
+            if !disabled && edit_mode.is_none() {
+                ui.set_region(
+                    btn,
+                    RegionPayload::Menu(
+                        region_id,
+                        true,
+                        Command::Control(ControlAction::RunAutomation(auto_id)),
+                    ),
+                );
+            }
+            if hovered {
+                let tip = match detail {
+                    Some(d) => format!("{} · {d}", item.label),
+                    None => item.label.clone(),
+                };
+                ui.set_tooltip(btn, tip, false);
+            }
+            let ic = ui.add_icon(
+                btn,
+                IconId::from_automation_icon(&item.icon),
+                icon_size,
+                1.8,
+                fg,
+            );
+            if pressed && let Some(meta) = ui.tree.get_node_context_mut(ic) {
+                meta.paint.scale = 0.95;
+            }
+            if status == "unavailable" {
+                ui.add_box(
+                    btn,
+                    Style {
+                        position: Position::Absolute,
+                        inset: Rect {
+                            top: length(4.0),
+                            right: length(4.0),
+                            left: auto(),
+                            bottom: auto(),
+                        },
+                        size: Size {
+                            width: length(12.0),
+                            height: length(12.0),
+                        },
+                        ..Default::default()
+                    },
+                    BoxPaint::new()
+                        .bg(theme.error)
+                        .border(2.0, theme.surface)
+                        .radius(6.0),
+                );
+            }
+            continue;
+        }
+
         if item_id == WristMenuItemId::Players {
             let active = *players_open;
             let hovered = state.hovered == Some(4);
@@ -295,7 +417,10 @@ pub fn render_menu(
             WristMenuItemId::Translation => (58, 8),
             WristMenuItemId::Ocr => (59, 9),
             WristMenuItemId::Vision => (61, 10),
-            WristMenuItemId::Players | WristMenuItemId::Settings | WristMenuItemId::LayoutEdit => {
+            WristMenuItemId::Players
+            | WristMenuItemId::Settings
+            | WristMenuItemId::LayoutEdit
+            | WristMenuItemId::Automation(_) => {
                 unreachable!()
             }
         };
@@ -385,7 +510,7 @@ pub fn render_menu(
         if !disabled && edit_mode.is_none() {
             ui.set_region(
                 btn,
-                RegionPayload::Menu(id, true, Command::Control(actions[index])),
+                RegionPayload::Menu(id, true, Command::Control(actions[index].clone())),
             );
         }
         if hovered {

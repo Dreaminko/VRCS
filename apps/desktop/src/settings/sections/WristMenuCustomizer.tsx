@@ -8,9 +8,12 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
+  Bell,
   Captions,
   Crop,
+  Globe,
   Languages,
+  Layers3,
   Maximize2,
   MessageSquare,
   Mic,
@@ -22,13 +25,21 @@ import {
   Settings2,
   UsersRound,
   VolumeX,
+  Workflow,
+  Zap,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { automationApi, subscribeAutomationsChanged } from "../../automation/api";
+import type { AutomationRule } from "../../automation/types";
 import { prefersReducedMotion } from "../../shared/app-motion";
 import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { networkCaptureFeatureEnabled } from "../../capture/vrchat-network";
-import type { VrOverlayWristMenuItemId } from "../../integrations/types";
+import {
+  makeAutomationWristMenuItemId,
+  parseAutomationWristMenuItemId,
+  type VrOverlayWristMenuItemId,
+} from "../../shared/protocol/settings";
 import { UniTextIcon } from "../../shared/ui/UniTextIcon";
 import { hasUniTextPortConflict } from "../../shared/protocol/vr-dashboard";
 import type { Settings } from "../types";
@@ -70,6 +81,28 @@ const ITEM_META_MAP = new Map<VrOverlayWristMenuItemId, WristMenuItemMeta>(
   ITEM_CATALOG.map((item) => [item.id, item]),
 );
 
+function automationIconComponent(
+  icon: string,
+): ComponentType<{ size?: number; strokeWidth?: number; "aria-hidden"?: boolean | "true" | "false" }> {
+  switch (icon) {
+    case "globe":
+      return Globe;
+    case "languages":
+      return Languages;
+    case "mic":
+      return Mic;
+    case "zap":
+    case "sparkles":
+      return Zap;
+    case "layers":
+      return Layers3;
+    case "bell":
+      return Bell;
+    default:
+      return Workflow;
+  }
+}
+
 const DRAG_THRESHOLD_PX = 6;
 const FLIP_DURATION_MS = 220;
 const FLIP_EASING = "cubic-bezier(0.16, 1, 0.3, 1)";
@@ -109,6 +142,59 @@ export function WristMenuCustomizer({
 }) {
   const { t } = useTranslation();
   const confirmAction = useConfirmAction();
+  const [automations, setAutomations] = useState<AutomationRule[]>([]);
+  const [automationsLoaded, setAutomationsLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!draft.features.automation) {
+      setAutomations([]);
+      setAutomationsLoaded(false);
+      return;
+    }
+    let cancelled = false;
+    const load = () => {
+      void automationApi
+        .list()
+        .then((res) => {
+          if (!cancelled) {
+            setAutomations(res.automations);
+            setAutomationsLoaded(true);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setAutomationsLoaded(true);
+        });
+    };
+    load();
+    return subscribeAutomationsChanged(load);
+  }, [draft.features.automation]);
+
+  const automationsById = new Map<string, AutomationRule>(
+    automations.map((rule) => [rule.id, rule]),
+  );
+
+  function resolveItem(id: VrOverlayWristMenuItemId): {
+    icon: ComponentType<{ size?: number; strokeWidth?: number; "aria-hidden"?: boolean | "true" | "false" }>;
+    label: string;
+    primary?: boolean;
+  } | null {
+    const builtin = ITEM_META_MAP.get(id);
+    if (builtin) {
+      return {
+        icon: builtin.icon,
+        label: t(builtin.labelKey),
+        primary: builtin.primary,
+      };
+    }
+    const autoId = parseAutomationWristMenuItemId(id);
+    if (!autoId) return null;
+    const rule = automationsById.get(autoId);
+    return {
+      icon: automationIconComponent(rule?.icon ?? "workflow"),
+      label: rule?.name ?? t("automation.title"),
+    };
+  }
+
   const supportsSettingsItem = os === "linux";
   const defaultItems: VrOverlayWristMenuItemId[] = supportsSettingsItem
     ? [...DEFAULT_WRIST_MENU_ITEMS]
@@ -143,9 +229,15 @@ export function WristMenuCustomizer({
     previewRef.current = committedItems;
   }
 
-  const availableItems = ALL_WRIST_MENU_ITEMS.filter(
-    (id) => (supportsSettingsItem || id !== "settings") && !activeItems.includes(id),
-  );
+  const automationPoolIds: VrOverlayWristMenuItemId[] = draft.features.automation
+    ? automations.map((rule) => makeAutomationWristMenuItemId(rule.id))
+    : [];
+  const availableItems: VrOverlayWristMenuItemId[] = [
+    ...ALL_WRIST_MENU_ITEMS.filter(
+      (id) => (supportsSettingsItem || id !== "settings") && !activeItems.includes(id),
+    ),
+    ...automationPoolIds.filter((id) => !activeItems.includes(id)),
+  ];
   const isDefault = arraysEqual(activeItems, defaultItems);
   const cannotRemove = activeItems.length <= 1;
   const atMax = activeItems.length >= MAX_WRIST_MENU_ITEMS;
@@ -176,6 +268,16 @@ export function WristMenuCustomizer({
   }
 
   function itemHint(id: VrOverlayWristMenuItemId): string | null {
+    const autoId = parseAutomationWristMenuItemId(id);
+    if (autoId) {
+      if (!draft.features.automation) {
+        return t("settings.vrOverlay.wristMenuFeatureDisabled");
+      }
+      if (automationsLoaded && !automationsById.has(autoId)) {
+        return t("settings.vrOverlay.wristMenuAutomationMissing");
+      }
+      return null;
+    }
     if (id === "ocr_gesture" && !draft.features.ocr && !draft.features.visual_question_answering) {
       return t("settings.vrOverlay.wristMenuFeatureDisabled");
     }
@@ -457,7 +559,7 @@ export function WristMenuCustomizer({
     }
   }
 
-  const ghostMeta = dragVisual ? ITEM_META_MAP.get(dragVisual.id) : null;
+  const ghostMeta = dragVisual ? resolveItem(dragVisual.id) : null;
   const ghostHint = dragVisual ? itemHint(dragVisual.id) : null;
   const ghostActive = Boolean(dragVisual && ghostMeta && !ghostMeta.primary && !ghostHint && itemActive(dragVisual.id));
   const capsuleBtnSize = 42;
@@ -504,10 +606,10 @@ export function WristMenuCustomizer({
             aria-label={t("settings.vrOverlay.wristMenuItems")}
           >
             {activeItems.map((id, index) => {
-              const meta = ITEM_META_MAP.get(id);
+              const meta = resolveItem(id);
               if (!meta) return null;
               const Icon = meta.icon;
-              const label = t(meta.labelKey);
+              const label = meta.label;
               const isGhostSource = dragVisual?.id === id;
               const hint = itemHint(id);
               const isActive = !meta.primary && !hint && itemActive(id);
@@ -550,10 +652,10 @@ export function WristMenuCustomizer({
             ) : (
               <div className="wrist-menu-pool-row">
                 {availableItems.map((id) => {
-                  const meta = ITEM_META_MAP.get(id);
+                  const meta = resolveItem(id);
                   if (!meta) return null;
                   const Icon = meta.icon;
-                  const label = t(meta.labelKey);
+                  const label = meta.label;
                   const hint = itemHint(id);
                   const isActive = !meta.primary && !hint && itemActive(id);
                   const isGhostSource = dragVisual?.id === id;

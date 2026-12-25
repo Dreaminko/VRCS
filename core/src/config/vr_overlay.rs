@@ -18,8 +18,9 @@ pub struct VrOverlayConfig {
     pub wrist_menu: VrOverlayWristMenuConfig,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+pub const AUTOMATION_WRIST_MENU_PREFIX: &str = "automation:";
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum WristMenuItemId {
     Wrist,
     Headset,
@@ -35,6 +36,86 @@ pub enum WristMenuItemId {
     Ocr,
     Vision,
     LayoutEdit,
+    Automation(String),
+}
+
+impl WristMenuItemId {
+    pub fn is_valid_automation_id(id: &str) -> bool {
+        !id.is_empty()
+            && id.len() <= 128
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    }
+
+    pub fn automation_id(&self) -> Option<&str> {
+        match self {
+            Self::Automation(id) => Some(id.as_str()),
+            _ => None,
+        }
+    }
+}
+
+impl Serialize for WristMenuItemId {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self {
+            Self::Wrist => serializer.serialize_str("wrist"),
+            Self::Headset => serializer.serialize_str("headset"),
+            Self::Osc => serializer.serialize_str("osc"),
+            Self::OcrGesture => serializer.serialize_str("ocr_gesture"),
+            Self::Players => serializer.serialize_str("players"),
+            Self::NetworkCapture => serializer.serialize_str("network_capture"),
+            Self::Capture => serializer.serialize_str("capture"),
+            Self::Settings => serializer.serialize_str("settings"),
+            Self::Unitext => serializer.serialize_str("unitext"),
+            Self::OscMuteSync => serializer.serialize_str("osc_mute_sync"),
+            Self::Translation => serializer.serialize_str("translation"),
+            Self::Ocr => serializer.serialize_str("ocr"),
+            Self::Vision => serializer.serialize_str("vision"),
+            Self::LayoutEdit => serializer.serialize_str("layout_edit"),
+            Self::Automation(id) => {
+                serializer.serialize_str(&format!("{AUTOMATION_WRIST_MENU_PREFIX}{id}"))
+            }
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for WristMenuItemId {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        match raw.as_str() {
+            "wrist" => Ok(Self::Wrist),
+            "headset" => Ok(Self::Headset),
+            "osc" => Ok(Self::Osc),
+            "ocr_gesture" => Ok(Self::OcrGesture),
+            "players" => Ok(Self::Players),
+            "network_capture" => Ok(Self::NetworkCapture),
+            "capture" => Ok(Self::Capture),
+            "settings" => Ok(Self::Settings),
+            "unitext" => Ok(Self::Unitext),
+            "osc_mute_sync" => Ok(Self::OscMuteSync),
+            "translation" => Ok(Self::Translation),
+            "ocr" => Ok(Self::Ocr),
+            "vision" => Ok(Self::Vision),
+            "layout_edit" => Ok(Self::LayoutEdit),
+            other => {
+                if let Some(id) = other.strip_prefix(AUTOMATION_WRIST_MENU_PREFIX)
+                    && Self::is_valid_automation_id(id)
+                {
+                    return Ok(Self::Automation(id.to_owned()));
+                }
+                Err(serde::de::Error::custom(format!(
+                    "unknown wrist menu item `{other}`"
+                )))
+            }
+        }
+    }
 }
 
 pub const DEFAULT_WRIST_MENU_ITEMS: [WristMenuItemId; 8] = [
@@ -609,6 +690,37 @@ mod tests {
             WristMenuItemId::OscMuteSync,
             WristMenuItemId::LayoutEdit,
         ];
+        assert!(full.validate_settings().is_err());
+
+        // Automation shortcuts serialize as "automation:<id>" and validate IDs.
+        let with_auto: VrOverlayConfig = serde_json::from_value(serde_json::json!({
+            "wrist_menu": { "items": ["capture", "automation:rule_123", "wrist"] }
+        }))
+        .unwrap();
+        assert_eq!(
+            with_auto.wrist_menu.items,
+            vec![
+                WristMenuItemId::Capture,
+                WristMenuItemId::Automation("rule_123".into()),
+                WristMenuItemId::Wrist,
+            ]
+        );
+        let serialized = serde_json::to_value(&with_auto.wrist_menu.items).unwrap();
+        assert_eq!(
+            serialized,
+            serde_json::json!(["capture", "automation:rule_123", "wrist"])
+        );
+        full.vr_overlay.wrist_menu.items = with_auto.wrist_menu.items;
+        assert!(full.validate_settings().is_ok());
+
+        // Invalid or empty automation IDs are rejected.
+        assert!(
+            serde_json::from_value::<VrOverlayConfig>(serde_json::json!({
+                "wrist_menu": { "items": ["automation:"] }
+            }))
+            .is_err()
+        );
+        full.vr_overlay.wrist_menu.items = vec![WristMenuItemId::Automation(String::new())];
         assert!(full.validate_settings().is_err());
     }
 }

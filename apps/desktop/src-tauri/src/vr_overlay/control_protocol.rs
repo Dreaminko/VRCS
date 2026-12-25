@@ -7,12 +7,8 @@ pub const REQUEST_EVENT: &str = "vr-overlay-control-request";
 
 pub const CONTROL_COUNT: usize = 11;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[expect(
-    clippy::enum_variant_names,
-    reason = "Wire actions are explicit, idempotent setters."
-)]
 pub enum ControlAction {
     SetWristEnabled(bool),
     SetHeadsetEnabled(bool),
@@ -25,27 +21,36 @@ pub enum ControlAction {
     SetAutoTranslationEnabled(bool),
     SetOcrEnabled(bool),
     SetVisionEnabled(bool),
+    RunAutomation(String),
 }
 
 impl ControlAction {
-    pub fn index(self) -> usize {
+    pub fn index(&self) -> Option<usize> {
         match self {
-            Self::SetWristEnabled(_) => 0,
-            Self::SetHeadsetEnabled(_) => 1,
-            Self::SetOscEnabled(_) => 2,
-            Self::SetCaptureRunning(_) => 3,
-            Self::SetOcrGestureEnabled(_) => 4,
-            Self::SetNetworkCaptureRunning(_) => 5,
-            Self::SetUniTextEnabled(_) => 6,
-            Self::SetOscMuteSyncEnabled(_) => 7,
-            Self::SetAutoTranslationEnabled(_) => 8,
-            Self::SetOcrEnabled(_) => 9,
-            Self::SetVisionEnabled(_) => 10,
+            Self::SetWristEnabled(_) => Some(0),
+            Self::SetHeadsetEnabled(_) => Some(1),
+            Self::SetOscEnabled(_) => Some(2),
+            Self::SetCaptureRunning(_) => Some(3),
+            Self::SetOcrGestureEnabled(_) => Some(4),
+            Self::SetNetworkCaptureRunning(_) => Some(5),
+            Self::SetUniTextEnabled(_) => Some(6),
+            Self::SetOscMuteSyncEnabled(_) => Some(7),
+            Self::SetAutoTranslationEnabled(_) => Some(8),
+            Self::SetOcrEnabled(_) => Some(9),
+            Self::SetVisionEnabled(_) => Some(10),
+            Self::RunAutomation(_) => None,
+        }
+    }
+
+    pub fn automation_id(&self) -> Option<&str> {
+        match self {
+            Self::RunAutomation(id) => Some(id.as_str()),
+            _ => None,
         }
     }
 
     #[cfg(any(windows, linux_vr, test))]
-    pub fn region_id(self) -> u8 {
+    pub fn region_id(&self) -> u8 {
         match self {
             // Keep personnel navigation and pages at 4 and above; reserve 30+ for auxiliary buttons.
             Self::SetOcrGestureEnabled(_) => 30,
@@ -55,12 +60,13 @@ impl ControlAction {
             Self::SetAutoTranslationEnabled(_) => 58,
             Self::SetOcrEnabled(_) => 59,
             Self::SetVisionEnabled(_) => 61,
-            _ => self.index() as u8,
+            Self::RunAutomation(_) => 64,
+            _ => self.index().unwrap_or(0) as u8,
         }
     }
 
     #[cfg(all(windows, debug_assertions, feature = "vr-preview"))]
-    pub fn target(self) -> bool {
+    pub fn target(&self) -> Option<bool> {
         match self {
             Self::SetWristEnabled(v)
             | Self::SetHeadsetEnabled(v)
@@ -72,7 +78,8 @@ impl ControlAction {
             | Self::SetOscMuteSyncEnabled(v)
             | Self::SetAutoTranslationEnabled(v)
             | Self::SetOcrEnabled(v)
-            | Self::SetVisionEnabled(v) => v,
+            | Self::SetVisionEnabled(v) => Some(*v),
+            Self::RunAutomation(_) => None,
         }
     }
 }
@@ -101,10 +108,27 @@ pub struct ControlItem {
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutomationControlItem {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub icon: String,
+    pub available: bool,
+    #[serde(default)]
+    pub busy: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ControlSnapshot {
     pub owner_epoch: u32,
     pub revision: u32,
     pub items: [ControlItem; CONTROL_COUNT],
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub automations: Vec<AutomationControlItem>,
     pub dark: bool,
     #[serde(default)]
     pub labels: std::collections::BTreeMap<String, String>,
@@ -119,6 +143,8 @@ pub struct ControlHub {
     sequence: u32,
     pending: [Option<ControlRequest>; CONTROL_COUNT],
     failures: [Option<String>; CONTROL_COUNT],
+    automation_pending: BTreeMap<String, ControlRequest>,
+    automation_failures: BTreeMap<String, String>,
     overlay_effective: Option<[bool; 2]>,
     player_audio: super::player_audio_ui::View,
     player_audio_revision: u32,
@@ -307,6 +333,8 @@ impl ControlHub {
         self.snapshot = view;
         self.pending = Default::default();
         self.failures = Default::default();
+        self.automation_pending.clear();
+        self.automation_failures.clear();
         #[cfg(any(windows, linux_vr, test))]
         {
             self.sequence = 0;
@@ -324,7 +352,12 @@ impl ControlHub {
         self.player_audio = Default::default();
         self.reset_player_display();
         self.pending = Default::default();
+        self.automation_pending.clear();
         for item in &mut self.snapshot.items {
+            item.available = false;
+            item.busy = false;
+        }
+        for item in &mut self.snapshot.automations {
             item.available = false;
             item.busy = false;
         }
@@ -350,6 +383,17 @@ impl ControlHub {
                 item.reason = self.failures[index].clone();
             }
         }
+        self.automation_failures.retain(|id, _| {
+            view.automations
+                .iter()
+                .any(|item| item.id == *id && !item.hidden)
+        });
+        for item in &mut view.automations {
+            item.busy |= self.automation_pending.contains_key(&item.id);
+            if item.reason.is_none() {
+                item.reason = self.automation_failures.get(&item.id).cloned();
+            }
+        }
         if self.snapshot != view {
             view.revision = view
                 .revision
@@ -367,8 +411,32 @@ impl ControlHub {
         source: ControlSource,
         action: ControlAction,
     ) -> Option<ControlRequest> {
-        let index = action.index();
-        let item = &mut self.snapshot.items[index];
+        if let Some(index) = action.index() {
+            let item = &mut self.snapshot.items[index];
+            if !self.active || item.hidden || !item.available || item.busy {
+                return None;
+            }
+            self.sequence = self.sequence.checked_add(1)?;
+            let request = ControlRequest {
+                owner_epoch: self.snapshot.owner_epoch,
+                request_id: self.sequence,
+                base_revision: self.snapshot.revision,
+                source,
+                action,
+            };
+            item.busy = true;
+            item.reason = None;
+            self.failures[index] = None;
+            self.pending[index] = Some(request.clone());
+            self.version = self.version.wrapping_add(1);
+            return Some(request);
+        }
+        let auto_id = action.automation_id()?;
+        let item = self
+            .snapshot
+            .automations
+            .iter_mut()
+            .find(|item| item.id == auto_id)?;
         if !self.active || item.hidden || !item.available || item.busy {
             return None;
         }
@@ -382,21 +450,46 @@ impl ControlHub {
         };
         item.busy = true;
         item.reason = None;
-        self.failures[index] = None;
-        self.pending[index] = Some(request.clone());
+        self.automation_failures.remove(&item.id);
+        self.automation_pending
+            .insert(item.id.clone(), request.clone());
         self.version = self.version.wrapping_add(1);
         Some(request)
     }
 
     pub fn finish(&mut self, request: &ControlRequest, error: Option<String>) -> bool {
-        let index = request.action.index();
-        if !self.active || self.pending[index].as_ref() != Some(request) {
+        if let Some(index) = request.action.index() {
+            if !self.active || self.pending[index].as_ref() != Some(request) {
+                return false;
+            }
+            self.pending[index] = None;
+            self.snapshot.items[index].busy = false;
+            self.failures[index] = error.clone();
+            self.snapshot.items[index].reason = error;
+            self.version = self.version.wrapping_add(1);
+            return true;
+        }
+        let Some(auto_id) = request.action.automation_id() else {
+            return false;
+        };
+        if !self.active || self.automation_pending.get(auto_id) != Some(request) {
             return false;
         }
-        self.pending[index] = None;
-        self.snapshot.items[index].busy = false;
-        self.failures[index] = error.clone();
-        self.snapshot.items[index].reason = error;
+        self.automation_pending.remove(auto_id);
+        if let Some(err) = error.clone() {
+            self.automation_failures.insert(auto_id.to_owned(), err);
+        } else {
+            self.automation_failures.remove(auto_id);
+        }
+        if let Some(item) = self
+            .snapshot
+            .automations
+            .iter_mut()
+            .find(|item| item.id == auto_id)
+        {
+            item.busy = false;
+            item.reason = error;
+        }
         self.version = self.version.wrapping_add(1);
         true
     }
@@ -738,7 +831,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            serde_json::to_value(request.action).unwrap(),
+            serde_json::to_value(&request.action).unwrap(),
             serde_json::json!({"set_ocr_gesture_enabled": false})
         );
         let view = hub.snapshot();
@@ -875,6 +968,49 @@ mod tests {
                 .items
                 .iter()
                 .all(|item| !item.available && !item.busy)
+        );
+    }
+
+    #[test]
+    fn automation_control_tracks_pending_busy_and_error_independently() {
+        let mut hub = ready();
+        let epoch = hub.snapshot().owner_epoch;
+        let mut snap = hub.snapshot();
+        snap.automations.push(AutomationControlItem {
+            id: "auto_1".into(),
+            label: "Switch to JP".into(),
+            icon: "globe".into(),
+            available: true,
+            busy: false,
+            reason: None,
+            hidden: false,
+        });
+        hub.update(epoch, snap).unwrap();
+
+        let req = hub
+            .begin(
+                ControlSource::WristMenu,
+                ControlAction::RunAutomation("auto_1".into()),
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(&req.action).unwrap(),
+            serde_json::json!({"run_automation": "auto_1"})
+        );
+        assert!(hub.snapshot().automations[0].busy);
+        assert!(
+            hub.begin(
+                ControlSource::WristMenu,
+                ControlAction::RunAutomation("auto_1".into()),
+            )
+            .is_none()
+        );
+        assert!(hub.finish(&req, Some("Execution failed".into())));
+        let after = hub.snapshot();
+        assert!(!after.automations[0].busy);
+        assert_eq!(
+            after.automations[0].reason.as_deref(),
+            Some("Execution failed")
         );
     }
 }

@@ -9,7 +9,8 @@ export type ControlAction =
   | { set_osc_mute_sync_enabled: boolean }
   | { set_auto_translation_enabled: boolean }
   | { set_ocr_enabled: boolean }
-  | { set_vision_enabled: boolean };
+  | { set_vision_enabled: boolean }
+  | { run_automation: string };
 
 export type ControlSource = "dashboard" | "wrist_menu" | "dev_preview";
 
@@ -31,10 +32,21 @@ export interface ControlItem {
   hidden?: boolean;
 }
 
+export interface AutomationControlItem {
+  id: string;
+  label: string;
+  icon: string;
+  available: boolean;
+  busy: boolean;
+  reason: string | null;
+  hidden?: boolean;
+}
+
 export interface ControlSnapshot {
   owner_epoch: number;
   revision: number;
   items: ControlItem[];
+  automations?: AutomationControlItem[];
   dark: boolean;
   labels: Record<string, string>;
 }

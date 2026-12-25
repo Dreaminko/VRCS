@@ -10,6 +10,20 @@ import type {
   AutomationUndoInfo,
 } from "./types";
 
+type AutomationChangeListener = () => void;
+const automationChangeListeners = new Set<AutomationChangeListener>();
+
+export function subscribeAutomationsChanged(listener: AutomationChangeListener): () => void {
+  automationChangeListeners.add(listener);
+  return () => {
+    automationChangeListeners.delete(listener);
+  };
+}
+
+function notifyAutomationsChanged(): void {
+  automationChangeListeners.forEach((listener) => listener());
+}
+
 export const automationApi = {
   list(): Promise<AutomationListResponse> {
     return request<AutomationListResponse>("/api/automations");
@@ -20,6 +34,7 @@ export const automationApi = {
       method: "POST",
       body: JSON.stringify(input),
     });
+    notifyAutomationsChanged();
     return res.automation;
   },
 
@@ -28,34 +43,46 @@ export const automationApi = {
       method: "PUT",
       body: JSON.stringify(input),
     });
+    notifyAutomationsChanged();
     return res.automation;
   },
 
-  setEnabled(id: string, enabled: boolean): Promise<{ ok: boolean; enabled: boolean }> {
-    return request(`/api/automations/${encodeURIComponent(id)}/enabled`, {
-      method: "PATCH",
-      body: JSON.stringify({ enabled }),
-    });
+  async setEnabled(id: string, enabled: boolean): Promise<{ ok: boolean; enabled: boolean }> {
+    const res = await request<{ ok: boolean; enabled: boolean }>(
+      `/api/automations/${encodeURIComponent(id)}/enabled`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ enabled }),
+      },
+    );
+    notifyAutomationsChanged();
+    return res;
   },
 
-  reorder(ids: string[]): Promise<{ ok: boolean }> {
-    return request("/api/automations/reorder", {
+  async reorder(ids: string[]): Promise<{ ok: boolean }> {
+    const res = await request<{ ok: boolean }>("/api/automations/reorder", {
       method: "PATCH",
       body: JSON.stringify({ ids }),
     });
+    notifyAutomationsChanged();
+    return res;
   },
 
-  delete(id: string): Promise<{ ok: boolean }> {
-    return request(`/api/automations/${encodeURIComponent(id)}`, {
+  async delete(id: string): Promise<{ ok: boolean }> {
+    const res = await request<{ ok: boolean }>(`/api/automations/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
+    notifyAutomationsChanged();
+    return res;
   },
 
-  setPaused(paused: boolean): Promise<{ paused: boolean }> {
-    return request("/api/automations/paused", {
+  async setPaused(paused: boolean): Promise<{ paused: boolean }> {
+    const res = await request<{ paused: boolean }>("/api/automations/paused", {
       method: "PUT",
       body: JSON.stringify({ paused }),
     });
+    notifyAutomationsChanged();
+    return res;
   },
 
   runNow(id: string): Promise<{ run: AutomationRunRecord; undo: AutomationUndoInfo | null }> {

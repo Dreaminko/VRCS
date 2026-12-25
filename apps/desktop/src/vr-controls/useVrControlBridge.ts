@@ -2,9 +2,21 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useTranslation } from "react-i18next";
-import type { Settings } from "../shared/protocol/settings";
+import {
+  parseAutomationWristMenuItemId,
+  type Settings,
+} from "../shared/protocol/settings";
+import { automationApi, subscribeAutomationsChanged } from "../automation/api";
+import type { AutomationRule } from "../automation/types";
+import { subscribeCoreAutomationExecuted } from "../core-client/useCoreEventStream";
 import { createControlExecutor, photoGestureControlState } from "./actions";
-import type { ControlRequest, ControlSnapshot, LayoutEditCommitRequest, PlacementRequest } from "./protocol";
+import type {
+  AutomationControlItem,
+  ControlRequest,
+  ControlSnapshot,
+  LayoutEditCommitRequest,
+  PlacementRequest,
+} from "./protocol";
 import type { PlayerAudioStart } from "../capture/usePlayerAudioStart";
 import type { ChatboxStatus, PlayerAudioStatus } from "../core-client/types";
 import { playerAudioProgress, playerAudioPrompt, type PlayerAudioDecision } from "../capture/player-audio-vr";
@@ -54,6 +66,7 @@ export interface VrControlBridgeOptions {
 
 function buildControlView(
   options: VrControlBridgeOptions,
+  automations: readonly AutomationRule[],
   ownerEpoch: number,
   revision: number,
   t: (key: string) => string,
@@ -70,6 +83,24 @@ function buildControlView(
   const unitextAvailable = Boolean(options.available && settings?.features.unitext);
   const ocrAvailable = Boolean(options.available && settings?.features.ocr && settings.ocr.master_enabled);
   const visionAvailable = Boolean(options.available && settings?.features.visual_question_answering && settings.vision.enabled);
+  const automationFeature = Boolean(settings?.features.automation);
+  const automationsById = new Map(automations.map((rule) => [rule.id, rule]));
+  const automationItems: AutomationControlItem[] = [];
+  for (const menuItem of overlay?.wrist_menu.items ?? []) {
+    const autoId = parseAutomationWristMenuItemId(menuItem);
+    if (!autoId) continue;
+    const rule = automationsById.get(autoId);
+    if (!rule) continue;
+    automationItems.push({
+      id: rule.id,
+      label: rule.name,
+      icon: rule.icon,
+      available: Boolean(options.available && automationFeature),
+      busy: false,
+      reason: null,
+      hidden: !automationFeature,
+    });
+  }
   return {
     owner_epoch: ownerEpoch,
     revision,
@@ -78,6 +109,7 @@ function buildControlView(
       ...Object.fromEntries(CONTROL_LABEL_KEYS.map((key) => [key, t(`settings.vrOverlay.${key}`)])),
       layoutEdit: t("settings.vrDashboard.layoutEdit"),
     },
+    automations: automationItems,
     items: [
       item(overlay?.wrist.enabled ?? false, false, options.available && Boolean(settings?.features.vr_overlay), t("settings.vrDashboard.wrist"), false, overlay?.enabled ? null : t("settings.vrOverlay.masterOff")),
       item(overlay?.headset.enabled ?? false, false, options.available && Boolean(settings?.features.vr_overlay), t("settings.vrDashboard.headset"), false, overlay?.enabled ? null : t("settings.vrOverlay.masterOff")),
@@ -96,17 +128,28 @@ function buildControlView(
 }
 
 function controlKey(view: ControlSnapshot): string {
-  return JSON.stringify({ dark: view.dark, labels: view.labels, items: view.items });
+  return JSON.stringify({
+    dark: view.dark,
+    labels: view.labels,
+    items: view.items,
+    automations: view.automations ?? [],
+  });
 }
 
 function controlStateKey(view: ControlSnapshot): string {
-  return JSON.stringify(view.items.map(({ requested, available, hidden }) => [requested, available, Boolean(hidden)]));
+  return JSON.stringify({
+    items: view.items.map(({ requested, available, hidden }) => [requested, available, Boolean(hidden)]),
+    automations: (view.automations ?? []).map(({ id, available, hidden }) => [id, available, Boolean(hidden)]),
+  });
 }
 
 export function useVrControlBridge(options: VrControlBridgeOptions) {
   const { t } = useTranslation();
   const current = useRef(options);
   current.current = options;
+  const [automations, setAutomations] = useState<AutomationRule[]>([]);
+  const automationsRef = useRef<AutomationRule[]>([]);
+  automationsRef.current = automations;
   const translate = useEffectEvent((key: string) => t(key));
   const translateError = useEffectEvent((reason: unknown) => vrBridgeErrorMessage(reason, t));
   const [epoch, setEpoch] = useState(0);
@@ -128,7 +171,7 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
     const seen = new Map<string, number>();
     const waiting: Array<() => void> = [];
     const publish = async () => {
-      const nextView = buildControlView(current.current, owner, revision.current, translate);
+      const nextView = buildControlView(current.current, automationsRef.current, owner, revision.current, translate);
       lastControlRef.current = controlKey(nextView);
       lastControlStateRef.current = controlStateKey(nextView);
       const next = await invoke<ControlSnapshot>("vr_overlay_control_update", { view: nextView });
@@ -139,6 +182,12 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
       update: (apply) => current.current.update(apply),
       setCaptureRunning: (target) => current.current.setCaptureRunning(target),
       setNetworkCaptureRunning: (target) => current.current.setNetworkCaptureRunning?.(target) ?? Promise.resolve(false),
+      runAutomation: async (id) => {
+        const res = await automationApi.runNow(id);
+        if (res.run.status === "failed") {
+          throw new Error(res.run.error || "Automation execution failed");
+        }
+      },
     });
     void (async () => {
       const receive = (request: ControlRequest) => {
@@ -212,7 +261,7 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
         }
       }));
       if (disposed) { stops.forEach((stop) => stop()); return; }
-      const initialView = buildControlView(current.current, 0, revision.current, translate);
+      const initialView = buildControlView(current.current, automationsRef.current, 0, revision.current, translate);
       lastControlRef.current = controlKey(initialView);
       lastControlStateRef.current = controlStateKey(initialView);
       const ready = await invoke<ControlSnapshot>("vr_overlay_control_ready", { view: initialView });
@@ -309,11 +358,36 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
   const visionFeature = Boolean(settings?.features.visual_question_answering);
   const visionEnabled = Boolean(settings?.vision.enabled);
   const visionVrEnabled = Boolean(settings?.vision.vr_enabled);
+  const automationFeature = Boolean(settings?.features.automation);
+  const wristMenuItemsKey = (settings?.vr_overlay.wrist_menu.items ?? []).join(",");
+
+  useEffect(() => {
+    if (!epoch || !automationFeature || !options.available) {
+      setAutomations([]);
+      return;
+    }
+    let cancelled = false;
+    const load = () => {
+      void automationApi.list()
+        .then((res) => {
+          if (!cancelled) setAutomations(res.automations);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const unsubLocal = subscribeAutomationsChanged(load);
+    const unsubStream = subscribeCoreAutomationExecuted(load);
+    return () => {
+      cancelled = true;
+      unsubLocal();
+      unsubStream();
+    };
+  }, [epoch, automationFeature, options.available, wristMenuItemsKey]);
 
   useEffect(() => {
     if (!epoch) return;
     const publish = () => {
-      const nextView = buildControlView(current.current, epoch, revision.current, t);
+      const nextView = buildControlView(current.current, automationsRef.current, epoch, revision.current, t);
       const serialized = controlKey(nextView);
       if (serialized === lastControlRef.current) return;
       lastControlRef.current = serialized;
@@ -357,6 +431,9 @@ export function useVrControlBridge(options: VrControlBridgeOptions) {
     visionFeature,
     visionEnabled,
     visionVrEnabled,
+    automationFeature,
+    wristMenuItemsKey,
+    automations,
     options.available,
     options.running,
     options.busy,

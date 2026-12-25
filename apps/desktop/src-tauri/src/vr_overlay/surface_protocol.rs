@@ -78,7 +78,8 @@ impl SurfaceId {
     }
     pub(crate) fn region_count(self) -> usize {
         match self {
-            Self::Menu | Self::MenuPanel => 64,
+            Self::Menu => 80,
+            Self::MenuPanel => 64,
             Self::Dialogue => 4,
             Self::Reader => 12,
             Self::PlayerAudio => 4,
@@ -502,6 +503,9 @@ impl SurfaceLayout {
             if let Some(command) = &region.menu {
                 use super::wrist_menu::Command;
                 let valid = match command {
+                    Command::Control(action) if action.automation_id().is_some() => {
+                        (64..80).contains(&region.id)
+                    }
                     Command::Control(action) => region.id == action.region_id(),
                     Command::Slider(slider) => slider.valid() && region.id >= 4,
                     _ => region.id >= 4,
@@ -762,7 +766,7 @@ mod tests {
             bounds: [0.6, 176. / 384., 0.6 + 160. / 1920., 336. / 384.],
             circle: true,
             dashboard: None,
-            menu: Some(Command::Control(network)),
+            menu: Some(Command::Control(network.clone())),
         };
         menu_layout.validate(SurfaceId::Menu).unwrap();
 

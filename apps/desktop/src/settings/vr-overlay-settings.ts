@@ -1,3 +1,7 @@
+import {
+  parseAutomationWristMenuItemId,
+  type VrOverlayWristMenuItemId,
+} from "../shared/protocol/settings.ts";
 import type {
   OcrVisionModelSettings,
   VrOcrModelStatus,
@@ -5,7 +9,6 @@ import type {
   VrOcrWristSettings,
   VrOverlayHeadsetSettings,
   VrOverlaySettings,
-  VrOverlayWristMenuItemId,
   VrOverlayWristMenuSettings,
   VrOverlayWristSettings,
 } from "../integrations/types";
@@ -255,6 +258,10 @@ export const MAX_WRIST_MENU_ITEMS = 10;
 
 const WRIST_MENU_ITEM_SET = new Set<string>(ALL_WRIST_MENU_ITEMS);
 
+export function isValidWristMenuItemId(id: string): id is VrOverlayWristMenuItemId {
+  return WRIST_MENU_ITEM_SET.has(id) || parseAutomationWristMenuItemId(id) !== null;
+}
+
 export const DEFAULT_VR_OVERLAY_WRIST_MENU_SETTINGS: VrOverlayWristMenuSettings = {
   enabled: false,
   hand: "left",
@@ -390,7 +397,7 @@ export function normalizeWristMenuItems(
   const seen = new Set<VrOverlayWristMenuItemId>();
   const result: VrOverlayWristMenuItemId[] = [];
   for (const id of items) {
-    if (WRIST_MENU_ITEM_SET.has(id) && !seen.has(id)) {
+    if (typeof id === "string" && isValidWristMenuItemId(id) && !seen.has(id)) {
       seen.add(id);
       result.push(id);
       if (result.length >= MAX_WRIST_MENU_ITEMS) break;
@@ -413,7 +420,7 @@ export function insertWristMenuItem(
   id: VrOverlayWristMenuItemId,
   index = items.length,
 ): VrOverlayWristMenuItemId[] {
-  if (!WRIST_MENU_ITEM_SET.has(id) || items.includes(id) || items.length >= MAX_WRIST_MENU_ITEMS) {
+  if (!isValidWristMenuItemId(id) || items.includes(id) || items.length >= MAX_WRIST_MENU_ITEMS) {
     return [...items];
   }
   const next = [...items];

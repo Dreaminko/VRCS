@@ -1609,14 +1609,17 @@ impl Preview {
                 self.player_pending = Some((action, Instant::now()));
             }
             Effect::Control(action) => {
-                let index = action.index();
-                let item = &mut self.controls.items[index];
-                if item.hidden || !item.available || item.busy {
-                    return;
+                if let Some(index) = action.index() {
+                    let item = &mut self.controls.items[index];
+                    if item.hidden || !item.available || item.busy {
+                        return;
+                    }
+                    item.busy = true;
+                    item.reason = None;
+                    if let Some(target) = action.target() {
+                        self.pending[index] = Some((target, Instant::now()));
+                    }
                 }
-                item.busy = true;
-                item.reason = None;
-                self.pending[index] = Some((action.target(), Instant::now()));
                 self.last_action = format!("Mock: {action:?}");
             }
             Effect::Placement(request) => {
@@ -1717,9 +1720,9 @@ impl Preview {
 
     fn sync_overlay_config(&mut self, config: &VrOverlayConfig) {
         let mut items = Vec::with_capacity(vrcs_core::MAX_WRIST_MENU_ITEMS);
-        for &id in &config.wrist_menu.items {
-            if !items.contains(&id) {
-                items.push(id);
+        for id in &config.wrist_menu.items {
+            if !items.contains(id) {
+                items.push(id.clone());
                 if items.len() >= vrcs_core::MAX_WRIST_MENU_ITEMS {
                     break;
                 }
