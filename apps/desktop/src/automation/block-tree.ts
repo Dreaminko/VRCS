@@ -1,7 +1,14 @@
-import type { AutomationBlock, AutomationBlockType, Condition } from "./types.ts";
+import type {
+  AutomationBlock,
+  AutomationBlockType,
+  AutomationDefinition,
+  AutomationFlow,
+  Condition,
+  TriggerType,
+} from "./types.ts";
 
 export type DropTarget = {
-  containerId: string; // "root" or `${blockId}:then` or `${blockId}:else`
+  containerId: string; // "root", "flow:${flowId}", "${blockId}:then", or "${blockId}:else"
   index: number;
 };
 
@@ -10,6 +17,130 @@ export function createBlockId(): string {
     return `blk_${crypto.randomUUID().slice(0, 8)}`;
   }
   return `blk_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function createFlowId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `flow_${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `flow_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function createFlow(
+  triggerType: TriggerType = "condition.matched",
+  x = 40,
+  y = 40,
+  blocks: AutomationBlock[] = [],
+  triggerConditions: Condition[] = [],
+): AutomationFlow {
+  return {
+    id: createFlowId(),
+    trigger: {
+      type: triggerType,
+      cooldown_ms: 1500,
+      stop_propagation_on_match: false,
+      combinator: "all",
+      conditions: triggerConditions,
+    },
+    blocks,
+    x: Math.round(x),
+    y: Math.round(y),
+    disabled: false,
+  };
+}
+
+export function normalizeFlows(definition: AutomationDefinition): AutomationFlow[] {
+  if (Array.isArray(definition.flows)) {
+    return definition.flows;
+  }
+  return [
+    {
+      id: "main",
+      trigger: definition.trigger,
+      blocks: definition.blocks ?? [],
+      x: 40,
+      y: 40,
+      disabled: false,
+    },
+  ];
+}
+
+export function syncDefinitionWithFlows(
+  definition: AutomationDefinition,
+  flows: AutomationFlow[],
+): AutomationDefinition {
+  return {
+    ...definition,
+    trigger: flows[0]?.trigger ?? definition.trigger,
+    blocks: [],
+    flows,
+  };
+}
+
+export function cloneFlowWithFreshIds(flow: AutomationFlow): AutomationFlow {
+  return {
+    ...flow,
+    id: createFlowId(),
+    trigger: {
+      ...flow.trigger,
+      conditions: (flow.trigger.conditions ?? []).map((c) => ({
+        ...c,
+        value: Array.isArray(c.value) ? [...c.value] : c.value,
+      })),
+    },
+    blocks: flow.blocks.map(cloneBlockWithFreshIds),
+    x: Math.round(flow.x + 40),
+    y: Math.round(flow.y + 40),
+  };
+}
+
+export function countDefinitionBlocks(definition: AutomationDefinition): number {
+  return normalizeFlows(definition).reduce((sum, flow) => sum + countBlocks(flow.blocks), 0);
+}
+
+export function listDefinitionTriggers(definition: AutomationDefinition): TriggerType[] {
+  const seen = new Set<TriggerType>();
+  const ordered: TriggerType[] = [];
+  for (const flow of normalizeFlows(definition)) {
+    if (!seen.has(flow.trigger.type)) {
+      seen.add(flow.trigger.type);
+      ordered.push(flow.trigger.type);
+    }
+  }
+  return ordered;
+}
+
+export function autoArrangeFlows(flows: AutomationFlow[]): AutomationFlow[] {
+  const colWidth = 468;
+  const startX = 40;
+  const startY = 40;
+  const cols = flows.length >= 3 ? 2 : flows.length || 1;
+  const colHeights = new Array<number>(cols).fill(startY);
+
+  return flows.map((flow) => {
+    let bestCol = 0;
+    for (let c = 1; c < cols; c += 1) {
+      if (colHeights[c] < colHeights[bestCol]) bestCol = c;
+    }
+    const x = startX + bestCol * colWidth;
+    const y = colHeights[bestCol];
+    const condHeight = (flow.trigger.conditions?.length ?? 0) * 44;
+    const estimatedHeight = 148 + condHeight + Math.max(1, countBlocks(flow.blocks)) * 116;
+    colHeights[bestCol] = y + estimatedHeight + 36;
+    return { ...flow, x, y };
+  });
+}
+
+export function nextFlowPosition(flows: AutomationFlow[]): { x: number; y: number } {
+  if (flows.length === 0) return { x: 40, y: 40 };
+  const maxX = flows.reduce((acc, f) => Math.max(acc, f.x), 40);
+  if (flows.length <= 2) {
+    return { x: Math.round(maxX + 468), y: 40 };
+  }
+  const index = flows.length;
+  const col = index % 2;
+  const row = Math.floor(index / 2);
+  return { x: 40 + col * 468, y: 40 + row * 380 };
 }
 
 export function createDefaultCondition(): Condition {
@@ -327,4 +458,93 @@ export function hitTestBlockDrop(
     }
   }
   return { containerId, index };
+}
+
+export function findBlockInFlows(flows: AutomationFlow[], id: string): AutomationBlock | null {
+  for (const flow of flows) {
+    const found = findBlock(flow.blocks, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+export function updateBlockInFlows(
+  flows: AutomationFlow[],
+  id: string,
+  updater: (block: AutomationBlock) => AutomationBlock,
+): AutomationFlow[] {
+  return flows.map((flow) => ({
+    ...flow,
+    blocks: updateBlock(flow.blocks, id, updater),
+  }));
+}
+
+export function removeBlockInFlows(
+  flows: AutomationFlow[],
+  id: string,
+): { flows: AutomationFlow[]; removed: AutomationBlock | null } {
+  let removed: AutomationBlock | null = null;
+  const next = flows.map((flow) => {
+    const res = removeBlock(flow.blocks, id);
+    if (res.removed) removed = res.removed;
+    return { ...flow, blocks: res.blocks };
+  });
+  return { flows: next, removed };
+}
+
+export function insertBlockInFlows(
+  flows: AutomationFlow[],
+  target: DropTarget,
+  blockToInsert: AutomationBlock,
+): AutomationFlow[] {
+  if (target.containerId.startsWith("flow:")) {
+    const flowId = target.containerId.slice("flow:".length);
+    return flows.map((flow) => {
+      if (flow.id !== flowId) return flow;
+      const next = [...flow.blocks];
+      const clamped = Math.max(0, Math.min(target.index, next.length));
+      next.splice(clamped, 0, blockToInsert);
+      return { ...flow, blocks: next };
+    });
+  }
+  return flows.map((flow) => ({
+    ...flow,
+    blocks: insertBlockAt(flow.blocks, target, blockToInsert),
+  }));
+}
+
+export function moveBlockInFlows(
+  flows: AutomationFlow[],
+  blockId: string,
+  target: DropTarget,
+): AutomationFlow[] {
+  const source = findBlockInFlows(flows, blockId);
+  if (!source) return flows;
+  if (!target.containerId.startsWith("flow:") && target.containerId !== "root") {
+    const ownerId = target.containerId.split(":")[0];
+    if (ownerId === blockId || (source.type === "if_else" && containsBlockId([source], ownerId))) {
+      return flows;
+    }
+  }
+  const { flows: stripped, removed } = removeBlockInFlows(flows, blockId);
+  if (!removed) return flows;
+  return insertBlockInFlows(stripped, target, removed);
+}
+
+export function duplicateBlockInFlows(flows: AutomationFlow[], blockId: string): AutomationFlow[] {
+  return flows.map((flow) => ({
+    ...flow,
+    blocks: duplicateBlock(flow.blocks, blockId),
+  }));
+}
+
+export function nudgeBlockInFlows(
+  flows: AutomationFlow[],
+  blockId: string,
+  direction: -1 | 1,
+): AutomationFlow[] {
+  return flows.map((flow) => ({
+    ...flow,
+    blocks: nudgeBlock(flow.blocks, blockId, direction),
+  }));
 }

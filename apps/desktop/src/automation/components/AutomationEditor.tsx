@@ -1,7 +1,5 @@
 import {
-  ArrowDown,
   ArrowLeft,
-  ArrowUp,
   Bell,
   BookOpenText,
   Clock,
@@ -14,17 +12,23 @@ import {
   History,
   Languages,
   Layers3,
+  LayoutGrid,
+  LogOut,
   MessageSquarePlus,
   MessageSquareText,
   Mic,
+  MicOff,
+  Minus,
   OctagonX,
+  PanelRightClose,
+  PanelRightOpen,
   Play,
   Plus,
   Radio,
   RotateCcw,
   Save,
-  Search,
   Sliders,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Workflow,
@@ -47,89 +51,102 @@ import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { LanguagePicker } from "../../shared/ui/LanguagePicker";
 import { UniTextIcon } from "../../shared/ui/UniTextIcon";
 import {
+  autoArrangeFlows,
+  cloneFlowWithFreshIds,
   createDefaultBlock,
-  createDefaultCondition,
-  duplicateBlock,
+  createFlow,
+  duplicateBlockInFlows,
+  findBlockInFlows,
   hitTestBlockDrop,
-  insertBlockAt,
-  moveBlock,
-  nudgeBlock,
-  removeBlock,
-  updateBlock,
+  insertBlockInFlows,
+  moveBlockInFlows,
+  nextFlowPosition,
+  normalizeFlows,
+  removeBlockInFlows,
+  syncDefinitionWithFlows,
+  updateBlockInFlows,
   type DropTarget,
 } from "../block-tree";
+import {
+  CONDITION_CATALOG,
+  createConditionForField,
+  findDefaultConditionTargetInFlows,
+  hitTestConditionDrop,
+  hitTestFlowHeader,
+  insertConditionInFlows,
+  INSTANCE_ACCESS_VALUES,
+  moveConditionInFlows,
+  TRIGGER_CONDITION_PREFIX,
+  triggerConditionContainerId,
+  WORLD_REGION_VALUES,
+  wrapConditionInIfBlock,
+  type ConditionFieldMeta,
+} from "../condition-catalog";
 import type {
   AutomationBlock,
   AutomationBlockType,
   AutomationColor,
   AutomationContext,
+  AutomationFlow,
   AutomationIcon,
   AutomationInput,
   AutomationRule,
   AutomationRunRecord,
+  AutomationTestInput,
   BlockTrace,
   Condition,
   ConditionField,
-  ConditionOperator,
   OscValueType,
   TriggerType,
   UnitextAction,
   VrOverlayTarget,
 } from "../types";
+import { ConditionBlockList, renderConditionFieldIcon } from "./ConditionBlockList";
 
 const COLORS: readonly AutomationColor[] = ["blue", "teal", "green", "amber", "purple", "rose"];
 const ICONS: readonly AutomationIcon[] = ["workflow", "globe", "languages", "mic", "sparkles", "bell"];
 
 const TRIGGER_TYPES: readonly TriggerType[] = [
+  "condition.matched",
   "vrchat.world_entered",
   "vrchat.world_left",
   "vrchat.mute_changed",
   "manual",
 ];
 
-const CONDITION_FIELDS: readonly ConditionField[] = [
-  "world_name",
-  "previous_world_name",
-  "muted",
-  "member_count",
-  "capture_running",
-  "osc_enabled",
-  "active_preset_id",
-  "current_hour",
+const EVENT_TRIGGER_TYPES: readonly Exclude<TriggerType, "condition.matched">[] = [
+  "vrchat.world_entered",
+  "vrchat.world_left",
+  "vrchat.mute_changed",
+  "manual",
 ];
 
-const TEXT_OPERATORS: readonly ConditionOperator[] = [
-  "contains_any",
-  "contains",
-  "not_contains",
-  "equals",
-  "not_equals",
-  "starts_with",
-  "ends_with",
-  "matches_regex",
-  "is_empty",
-];
+const TRIGGER_ACCENT: Record<TriggerType, AutomationColor> = {
+  "condition.matched": "teal",
+  "vrchat.world_entered": "blue",
+  "vrchat.world_left": "teal",
+  "vrchat.mute_changed": "amber",
+  manual: "purple",
+};
 
-const NUMBER_OPERATORS: readonly ConditionOperator[] = [
-  "equals",
-  "not_equals",
-  "gt",
-  "gte",
-  "lt",
-  "lte",
-];
-
-const BOOL_OPERATORS: readonly ConditionOperator[] = ["is_true", "is_false"];
-
-function operatorsForField(field: ConditionField): readonly ConditionOperator[] {
-  if (field === "muted" || field === "capture_running" || field === "osc_enabled") {
-    return BOOL_OPERATORS;
+function renderTriggerIcon(triggerType: TriggerType, size = 15): ReactNode {
+  switch (triggerType) {
+    case "condition.matched":
+      return <Sparkles size={size} aria-hidden="true" />;
+    case "vrchat.world_entered":
+      return <Globe size={size} aria-hidden="true" />;
+    case "vrchat.world_left":
+      return <LogOut size={size} aria-hidden="true" />;
+    case "vrchat.mute_changed":
+      return <MicOff size={size} aria-hidden="true" />;
+    case "manual":
+      return <Zap size={size} aria-hidden="true" />;
   }
-  if (field === "member_count" || field === "current_hour") {
-    return NUMBER_OPERATORS;
-  }
-  return TEXT_OPERATORS;
 }
+
+const MIN_ZOOM = 0.55;
+const MAX_ZOOM = 1.4;
+const clampZoom = (z: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(z * 100) / 100));
 
 export function renderAutomationIcon(icon: string, size = 16): ReactNode {
   switch (icon) {
@@ -173,16 +190,80 @@ const LIBRARY_ITEMS: readonly LibraryItem[] = [
   { type: "notify", group: "output", accent: "amber", icon: <Bell size={15} aria-hidden="true" /> },
 ];
 
-type DragSession = {
-  kind: "library" | "existing";
-  blockType: AutomationBlockType;
-  blockId?: string;
-  label: string;
+type ConditionDropSlot = {
+  blockId: string;
+  index: number;
+};
+
+type DragSession =
+  | {
+      kind: "library_trigger";
+      triggerType: TriggerType;
+      label: string;
+      startX: number;
+      startY: number;
+      x: number;
+      y: number;
+      active: boolean;
+    }
+  | {
+      kind: "library_block";
+      blockType: AutomationBlockType;
+      label: string;
+      startX: number;
+      startY: number;
+      x: number;
+      y: number;
+      active: boolean;
+    }
+  | {
+      kind: "existing_block";
+      blockType: AutomationBlockType;
+      blockId: string;
+      label: string;
+      startX: number;
+      startY: number;
+      x: number;
+      y: number;
+      active: boolean;
+    }
+  | {
+      kind: "library_condition";
+      field: ConditionField;
+      label: string;
+      startX: number;
+      startY: number;
+      x: number;
+      y: number;
+      active: boolean;
+    }
+  | {
+      kind: "existing_condition";
+      field: ConditionField;
+      sourceBlockId: string;
+      sourceIndex: number;
+      label: string;
+      startX: number;
+      startY: number;
+      x: number;
+      y: number;
+      active: boolean;
+    };
+
+type CanvasPanSession = {
   startX: number;
   startY: number;
-  x: number;
-  y: number;
-  active: boolean;
+  originX: number;
+  originY: number;
+};
+
+type FlowMoveSession = {
+  flowId: string;
+  startX: number;
+  startY: number;
+  originX: number;
+  originY: number;
+  moved: boolean;
 };
 
 export function AutomationEditor({
@@ -203,29 +284,51 @@ export function AutomationEditor({
   onBack: () => void;
   onSave: (id: string, input: AutomationInput) => Promise<AutomationRule>;
   onRunNow: (id: string) => Promise<AutomationRunRecord>;
-  onTest: (id: string, input: {
-    world_name?: string;
-    muted?: boolean;
-    member_count?: number;
-    draft?: AutomationInput;
-  }) => Promise<AutomationRunRecord>;
+  onTest: (id: string, input: AutomationTestInput) => Promise<AutomationRunRecord>;
   onLoadRuns: (id: string) => Promise<AutomationRunRecord[]>;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<AutomationInput>(() => ({
-    name: rule.name,
-    icon: rule.icon,
-    color: rule.color,
-    enabled: rule.enabled,
-    definition: structuredClone(rule.definition),
-  }));
+  const [draft, setDraft] = useState<AutomationInput>(() => {
+    const cloned = structuredClone(rule.definition);
+    const flows = normalizeFlows(cloned);
+    return {
+      name: rule.name,
+      icon: rule.icon,
+      color: rule.color,
+      enabled: rule.enabled,
+      definition: syncDefinitionWithFlows(cloned, flows),
+    };
+  });
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
-  const [libraryQuery, setLibraryQuery] = useState("");
+  const [libraryOpen, setLibraryOpen] = useState(true);
+  const flows = useMemo(() => normalizeFlows(draft.definition), [draft.definition]);
+  const [libraryTab, setLibraryTab] = useState<"actions" | "conditions">(() =>
+    normalizeFlows(rule.definition).length === 0 ? "conditions" : "actions",
+  );
+  const [activeFlowId, setActiveFlowId] = useState<string | null>(() => flows[0]?.id ?? null);
+  const [openHatSettingsId, setOpenHatSettingsId] = useState<string | null>(null);
+  const [activeConditionTargetId, setActiveConditionTargetId] = useState<string | null>(() =>
+    findDefaultConditionTargetInFlows(normalizeFlows(rule.definition)),
+  );
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [isPanning, setIsPanning] = useState(false);
+  const [isSettling, setIsSettling] = useState(false);
+  const [movingFlowId, setMovingFlowId] = useState<string | null>(null);
+  const [removingFlowIds, setRemovingFlowIds] = useState<string[]>([]);
+  const [canvasDropHover, setCanvasDropHover] = useState(false);
+  const [eventDropFlowId, setEventDropFlowId] = useState<string | null>(null);
+
   const [simOpen, setSimOpen] = useState(false);
+  const [simMoreOpen, setSimMoreOpen] = useState(false);
+  const [simTrigger, setSimTrigger] = useState<string>("all");
   const [simWorld, setSimWorld] = useState(liveContext?.world_name ?? "JP Tutorial 雑談");
+  const [simRegion, setSimRegion] = useState(liveContext?.world_region ?? "jp");
+  const [simAccess, setSimAccess] = useState(liveContext?.instance_access ?? "public");
+  const [simMemberNames, setSimMemberNames] = useState((liveContext?.member_names ?? []).join(", "));
   const [simMuted, setSimMuted] = useState(liveContext?.muted ?? false);
   const [simMembers, setSimMembers] = useState(liveContext?.member_count ?? 4);
   const [simResult, setSimResult] = useState<AutomationRunRecord | null>(null);
@@ -234,10 +337,20 @@ export function AutomationEditor({
   const [runs, setRuns] = useState<AutomationRunRecord[]>([]);
   const [drag, setDrag] = useState<DragSession | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [conditionDropTarget, setConditionDropTarget] = useState<ConditionDropSlot | null>(null);
   const appearancePresence = useAnimatedPresence(appearanceOpen, 140);
   const historyPresence = useAnimatedPresence(historyOpen, 180);
+  const libraryPresence = useAnimatedPresence(libraryOpen, 180);
   const appearanceRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const settleTimerRef = useRef<number | null>(null);
+  const panRef = useRef(pan);
+  const zoomRef = useRef(zoom);
+  const panSessionRef = useRef<CanvasPanSession | null>(null);
+  const flowMoveRef = useRef<FlowMoveSession | null>(null);
   const dropTargetRef = useRef<DropTarget | null>(null);
+  const conditionDropTargetRef = useRef<ConditionDropSlot | null>(null);
+  const eventDropFlowIdRef = useRef<string | null>(null);
   const dragRef = useRef<DragSession | null>(null);
   const defaultPresetId = presets[0]?.id ?? "";
   const defaultGlossaryId = glossarySources[0]?.id ?? "";
@@ -245,8 +358,24 @@ export function AutomationEditor({
   useDismissibleLayer(appearanceOpen, appearanceRef, () => setAppearanceOpen(false));
 
   useEffect(() => {
+    panRef.current = pan;
+  }, [pan]);
+
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  useEffect(() => {
     dropTargetRef.current = dropTarget;
   }, [dropTarget]);
+
+  useEffect(() => {
+    conditionDropTargetRef.current = conditionDropTarget;
+  }, [conditionDropTarget]);
+
+  useEffect(() => {
+    eventDropFlowIdRef.current = eventDropFlowId;
+  }, [eventDropFlowId]);
 
   useEffect(() => {
     dragRef.current = drag;
@@ -258,15 +387,239 @@ export function AutomationEditor({
     setSaveError(null);
   }, []);
 
-  const mutateBlocks = useCallback((updater: (blocks: AutomationBlock[]) => AutomationBlock[]) => {
-    mutateDraft((prev) => ({
-      ...prev,
-      definition: {
-        ...prev.definition,
-        blocks: updater(prev.definition.blocks),
-      },
-    }));
-  }, [mutateDraft]);
+  const mutateFlows = useCallback(
+    (updater: (currentFlows: AutomationFlow[]) => AutomationFlow[]) => {
+      mutateDraft((prev) => {
+        const nextFlows = updater(normalizeFlows(prev.definition));
+        return {
+          ...prev,
+          definition: syncDefinitionWithFlows(prev.definition, nextFlows),
+        };
+      });
+    },
+    [mutateDraft],
+  );
+
+  const screenToCanvas = useCallback((clientX: number, clientY: number) => {
+    const rect = viewportRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 40, y: 40 };
+    return {
+      x: Math.round((clientX - rect.left - panRef.current.x) / zoomRef.current),
+      y: Math.round((clientY - rect.top - panRef.current.y) / zoomRef.current),
+    };
+  }, []);
+
+  const isInsideViewport = useCallback((clientX: number, clientY: number) => {
+    const rect = viewportRef.current?.getBoundingClientRect();
+    if (!rect) return false;
+    return (
+      clientX >= rect.left
+      && clientX <= rect.right
+      && clientY >= rect.top
+      && clientY <= rect.bottom
+    );
+  }, []);
+
+  const cancelCanvasSettle = useCallback(() => {
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
+    setIsSettling(false);
+  }, []);
+
+  const triggerCanvasSettle = useCallback((durationMs = 360) => {
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+    }
+    setIsSettling(true);
+    settleTimerRef.current = window.setTimeout(() => {
+      settleTimerRef.current = null;
+      setIsSettling(false);
+    }, durationMs);
+  }, []);
+
+  useEffect(() => () => {
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+    }
+  }, []);
+
+  // Wheel pan & Ctrl/Cmd/pinch zoom around pointer
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if ((event.target as HTMLElement | null)?.closest(".dropdown-menu, [role='listbox']")) {
+        return;
+      }
+      event.preventDefault();
+      cancelCanvasSettle();
+      if (event.ctrlKey || event.metaKey) {
+        const rect = el.getBoundingClientRect();
+        const cursorX = event.clientX - rect.left;
+        const cursorY = event.clientY - rect.top;
+        const prevZoom = zoomRef.current;
+        const nextZoom = clampZoom(prevZoom * (1 - event.deltaY * 0.0025));
+        if (nextZoom === prevZoom) return;
+        const ratio = nextZoom / prevZoom;
+        setPan((prev) => ({
+          x: Math.round(cursorX - (cursorX - prev.x) * ratio),
+          y: Math.round(cursorY - (cursorY - prev.y) * ratio),
+        }));
+        setZoom(nextZoom);
+      } else {
+        setPan((prev) => ({
+          x: Math.round(prev.x - event.deltaX),
+          y: Math.round(prev.y - event.deltaY),
+        }));
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [cancelCanvasSettle]);
+
+  // Canvas background panning
+  useEffect(() => {
+    if (!isPanning) return;
+    const onMove = (event: PointerEvent) => {
+      const session = panSessionRef.current;
+      if (!session) return;
+      setPan({
+        x: Math.round(session.originX + (event.clientX - session.startX)),
+        y: Math.round(session.originY + (event.clientY - session.startY)),
+      });
+    };
+    const onUp = () => {
+      panSessionRef.current = null;
+      setIsPanning(false);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, [isPanning]);
+
+  // Freeform flow dragging by its Hat block
+  useEffect(() => {
+    if (!movingFlowId) return;
+    const onMove = (event: PointerEvent) => {
+      const session = flowMoveRef.current;
+      if (!session) return;
+      const dx = (event.clientX - session.startX) / zoomRef.current;
+      const dy = (event.clientY - session.startY) / zoomRef.current;
+      if (!session.moved && Math.hypot(dx, dy) < 3) return;
+      session.moved = true;
+      const nextX = Math.round(session.originX + dx);
+      const nextY = Math.round(session.originY + dy);
+      mutateFlows((current) =>
+        current.map((flow) =>
+          flow.id === session.flowId ? { ...flow, x: nextX, y: nextY } : flow,
+        ),
+      );
+    };
+    const onUp = () => {
+      flowMoveRef.current = null;
+      setMovingFlowId(null);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, [movingFlowId, mutateFlows]);
+
+  const startCanvasPan = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 && event.button !== 1) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest(".automation-flow-stack, .automation-canvas-hud, .automation-canvas-top-tools")) return;
+    event.preventDefault();
+    cancelCanvasSettle();
+    panSessionRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: panRef.current.x,
+      originY: panRef.current.y,
+    };
+    setIsPanning(true);
+  };
+
+  const startFlowMove = (flow: AutomationFlow, event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("button, input, [role='listbox'], .dropdown-field")) return;
+    event.preventDefault();
+    cancelCanvasSettle();
+    setActiveFlowId(flow.id);
+    flowMoveRef.current = {
+      flowId: flow.id,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: flow.x,
+      originY: flow.y,
+      moved: false,
+    };
+    setMovingFlowId(flow.id);
+  };
+
+  const scheduleRemoveFlow = useCallback(
+    (flowId: string) => {
+      setRemovingFlowIds((prev) => (prev.includes(flowId) ? prev : [...prev, flowId]));
+      window.setTimeout(() => {
+        mutateFlows((current) => current.filter((f) => f.id !== flowId));
+        setRemovingFlowIds((prev) => prev.filter((id) => id !== flowId));
+      }, 140);
+    },
+    [mutateFlows],
+  );
+
+  const handleAddFlow = useCallback(
+    (
+      triggerType: TriggerType = "condition.matched",
+      pos?: { x: number; y: number },
+      initialBlocks: AutomationBlock[] = [],
+      triggerConditions: Condition[] = [],
+    ) => {
+      mutateFlows((current) => {
+        const coords = pos ?? nextFlowPosition(current);
+        const created = createFlow(triggerType, coords.x, coords.y, initialBlocks, triggerConditions);
+        setActiveFlowId(created.id);
+        if (triggerType === "condition.matched" || triggerConditions.length > 0) {
+          setActiveConditionTargetId(triggerConditionContainerId(created.id));
+        }
+        return [...current, created];
+      });
+    },
+    [mutateFlows],
+  );
+
+  const handleAutoArrange = useCallback(() => {
+    triggerCanvasSettle(380);
+    mutateFlows((current) => autoArrangeFlows(current));
+    setPan({ x: 0, y: 0 });
+    setZoom(1);
+  }, [mutateFlows, triggerCanvasSettle]);
+
+  const handleStepZoom = useCallback(
+    (delta: number) => {
+      triggerCanvasSettle(240);
+      setZoom((z) => clampZoom(z + delta));
+    },
+    [triggerCanvasSettle],
+  );
+
+  const handleResetView = useCallback(() => {
+    triggerCanvasSettle(320);
+    setPan({ x: 0, y: 0 });
+    setZoom(1);
+  }, [triggerCanvasSettle]);
 
   const handleSave = useCallback(async () => {
     try {
@@ -281,12 +634,38 @@ export function AutomationEditor({
     }
   }, [draft, onSave, rule.id]);
 
+  // Keyboard shortcuts: Cmd/Ctrl+S saves, Escape dismisses open overlays.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        if (dirty && !saving) void handleSave();
+      } else if (event.key === "Escape") {
+        if (appearanceOpen) setAppearanceOpen(false);
+        else if (openHatSettingsId) setOpenHatSettingsId(null);
+        else if (historyOpen) setHistoryOpen(false);
+        else if (simOpen) setSimOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [appearanceOpen, dirty, handleSave, historyOpen, openHatSettingsId, saving, simOpen]);
+
   const handleSimulate = useCallback(async () => {
     try {
       setSimRunning(true);
       setSaveError(null);
+      const memberNames = simMemberNames
+        .split(/[,，]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
       const record = await onTest(rule.id, {
+        trigger_type: simTrigger === "all" ? undefined : (simTrigger as TriggerType),
+        all_flows: simTrigger === "all",
         world_name: simWorld,
+        world_region: simRegion || undefined,
+        instance_access: simAccess || undefined,
+        member_names: memberNames,
         muted: simMuted,
         member_count: simMembers,
         draft,
@@ -297,7 +676,7 @@ export function AutomationEditor({
     } finally {
       setSimRunning(false);
     }
-  }, [draft, onTest, rule.id, simMembers, simMuted, simWorld]);
+  }, [draft, onTest, rule.id, simAccess, simMemberNames, simMembers, simMuted, simRegion, simTrigger, simWorld]);
 
   const handleRunLive = useCallback(async () => {
     try {
@@ -335,24 +714,115 @@ export function AutomationEditor({
       const dy = event.clientY - current.startY;
       const active = current.active || Math.hypot(dx, dy) > 5;
       setDrag({ ...current, x: event.clientX, y: event.clientY, active });
-      if (active) {
-        setDropTarget(hitTestBlockDrop(event.clientX, event.clientY, current.blockId));
+      if (!active) return;
+
+      const overCanvas = isInsideViewport(event.clientX, event.clientY);
+
+      if (current.kind === "library_trigger") {
+        setConditionDropTarget(null);
+        setDropTarget(null);
+        const headerFlowId = hitTestFlowHeader(event.clientX, event.clientY);
+        setEventDropFlowId(headerFlowId);
+        setCanvasDropHover(!headerFlowId && overCanvas);
+      } else if (current.kind === "library_condition" || current.kind === "existing_condition") {
+        setEventDropFlowId(null);
+        const hit = hitTestConditionDrop(
+          event.clientX,
+          event.clientY,
+          current.kind === "library_condition",
+        );
+        if (hit?.kind === "condition") {
+          setConditionDropTarget({ blockId: hit.blockId, index: hit.index });
+          setDropTarget(null);
+          setCanvasDropHover(false);
+        } else if (hit?.kind === "block") {
+          setDropTarget(hit.target);
+          setConditionDropTarget(null);
+          setCanvasDropHover(false);
+        } else {
+          setConditionDropTarget(null);
+          setDropTarget(null);
+          setCanvasDropHover(current.kind === "library_condition" && overCanvas);
+        }
+      } else {
+        setEventDropFlowId(null);
+        setConditionDropTarget(null);
+        const hit = hitTestBlockDrop(
+          event.clientX,
+          event.clientY,
+          current.kind === "existing_block" ? current.blockId : undefined,
+        );
+        setDropTarget(hit);
+        setCanvasDropHover(current.kind === "library_block" && !hit && overCanvas);
       }
     };
-    const onUp = () => {
+    const onUp = (event: PointerEvent) => {
       const current = dragRef.current;
       const target = dropTargetRef.current;
-      if (current?.active && target) {
-        if (current.kind === "library") {
+      const condTarget = conditionDropTargetRef.current;
+      const headerFlowId = eventDropFlowIdRef.current;
+      const overCanvas = isInsideViewport(event.clientX, event.clientY);
+
+      if (current?.active) {
+        if (current.kind === "library_trigger") {
+          if (headerFlowId) {
+            setActiveFlowId(headerFlowId);
+            mutateFlows((currentFlows) =>
+              currentFlows.map((f) =>
+                f.id === headerFlowId
+                  ? { ...f, trigger: { ...f.trigger, type: current.triggerType } }
+                  : f,
+              ),
+            );
+          } else if (overCanvas) {
+            const pos = screenToCanvas(event.clientX, event.clientY);
+            handleAddFlow(current.triggerType, { x: pos.x - 120, y: pos.y - 24 });
+          }
+        } else if (current.kind === "library_block") {
           const created = createDefaultBlock(current.blockType, defaultPresetId, defaultGlossaryId);
-          mutateBlocks((blocks) => insertBlockAt(blocks, target, created));
-        } else if (current.blockId) {
+          if (created.type === "if_else") setActiveConditionTargetId(created.id);
+          if (target) {
+            mutateFlows((currentFlows) => insertBlockInFlows(currentFlows, target, created));
+          } else if (overCanvas) {
+            const pos = screenToCanvas(event.clientX, event.clientY);
+            handleAddFlow("condition.matched", { x: pos.x - 160, y: pos.y - 24 }, [created]);
+          }
+        } else if (current.kind === "existing_block" && target) {
           const movingId = current.blockId;
-          mutateBlocks((blocks) => moveBlock(blocks, movingId, target));
+          mutateFlows((currentFlows) => moveBlockInFlows(currentFlows, movingId, target));
+        } else if (current.kind === "library_condition") {
+          const createdCond = createConditionForField(current.field, defaultPresetId);
+          if (condTarget) {
+            setActiveConditionTargetId(condTarget.blockId);
+            mutateFlows((currentFlows) =>
+              insertConditionInFlows(currentFlows, condTarget.blockId, condTarget.index, createdCond),
+            );
+          } else if (target) {
+            const wrapped = wrapConditionInIfBlock(createdCond);
+            setActiveConditionTargetId(wrapped.id);
+            mutateFlows((currentFlows) => insertBlockInFlows(currentFlows, target, wrapped));
+          } else if (overCanvas) {
+            const pos = screenToCanvas(event.clientX, event.clientY);
+            handleAddFlow("condition.matched", { x: pos.x - 160, y: pos.y - 24 }, [], [createdCond]);
+          }
+        } else if (current.kind === "existing_condition" && condTarget) {
+          setActiveConditionTargetId(condTarget.blockId);
+          mutateFlows((currentFlows) =>
+            moveConditionInFlows(
+              currentFlows,
+              current.sourceBlockId,
+              current.sourceIndex,
+              condTarget.blockId,
+              condTarget.index,
+            ),
+          );
         }
       }
       setDrag(null);
       setDropTarget(null);
+      setConditionDropTarget(null);
+      setEventDropFlowId(null);
+      setCanvasDropHover(false);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -362,12 +832,26 @@ export function AutomationEditor({
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
     };
-  }, [defaultGlossaryId, defaultPresetId, drag !== null, mutateBlocks]);
+  }, [defaultGlossaryId, defaultPresetId, drag !== null, handleAddFlow, isInsideViewport, mutateFlows, screenToCanvas]);
+
+  const startLibraryTriggerDrag = (triggerType: TriggerType, event: ReactPointerEvent) => {
+    if (event.button !== 0) return;
+    setDrag({
+      kind: "library_trigger",
+      triggerType,
+      label: t(`automation.triggers.${triggerType}`),
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      active: false,
+    });
+  };
 
   const startLibraryDrag = (item: LibraryItem, event: ReactPointerEvent) => {
     if (event.button !== 0) return;
     setDrag({
-      kind: "library",
+      kind: "library_block",
       blockType: item.type,
       label: t(`automation.blocks.${item.type}.title`),
       startX: event.clientX,
@@ -382,7 +866,7 @@ export function AutomationEditor({
     if (event.button !== 0) return;
     event.preventDefault();
     setDrag({
-      kind: "existing",
+      kind: "existing_block",
       blockType: block.type,
       blockId: block.id,
       label: t(`automation.blocks.${block.type}.title`),
@@ -394,12 +878,172 @@ export function AutomationEditor({
     });
   };
 
+  const startLibraryConditionDrag = (meta: ConditionFieldMeta, event: ReactPointerEvent) => {
+    if (event.button !== 0) return;
+    setDrag({
+      kind: "library_condition",
+      field: meta.field,
+      label: t(`automation.fields.${meta.field}`),
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      active: false,
+    });
+  };
+
+  const startExistingConditionDrag = (
+    blockId: string,
+    index: number,
+    cond: Condition,
+    event: ReactPointerEvent,
+  ) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    setDrag({
+      kind: "existing_condition",
+      field: cond.field,
+      sourceBlockId: blockId,
+      sourceIndex: index,
+      label: t(`automation.fields.${cond.field}`),
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      active: false,
+    });
+  };
+
+  const quickAddActionBlock = useCallback(
+    (blockType: AutomationBlockType) => {
+      const created = createDefaultBlock(blockType, defaultPresetId, defaultGlossaryId);
+      if (created.type === "if_else") setActiveConditionTargetId(created.id);
+      mutateFlows((currentFlows) => {
+        const targetFlow =
+          currentFlows.find((f) => f.id === activeFlowId) ?? currentFlows[0];
+        if (!targetFlow) {
+          const fresh = createFlow("vrchat.world_entered", 40, 40, [created]);
+          setActiveFlowId(fresh.id);
+          return [fresh];
+        }
+        return currentFlows.map((f) =>
+          f.id === targetFlow.id ? { ...f, blocks: [...f.blocks, created] } : f,
+        );
+      });
+    },
+    [activeFlowId, defaultGlossaryId, defaultPresetId, mutateFlows],
+  );
+
+  const quickAddConditionBlock = useCallback(
+    (field: ConditionField) => {
+      const created = createConditionForField(field, defaultPresetId);
+      mutateFlows((currentFlows) => {
+        if (activeConditionTargetId?.startsWith(TRIGGER_CONDITION_PREFIX)) {
+          const targetFlowId = activeConditionTargetId.slice(TRIGGER_CONDITION_PREFIX.length);
+          const flow = currentFlows.find((f) => f.id === targetFlowId);
+          if (flow) {
+            return insertConditionInFlows(
+              currentFlows,
+              activeConditionTargetId,
+              flow.trigger.conditions?.length ?? 0,
+              created,
+            );
+          }
+        } else if (activeConditionTargetId) {
+          const preferred = findBlockInFlows(currentFlows, activeConditionTargetId);
+          if (preferred && preferred.type === "if_else") {
+            return insertConditionInFlows(currentFlows, preferred.id, preferred.conditions.length, created);
+          }
+        }
+
+        const fallbackTarget = findDefaultConditionTargetInFlows(currentFlows, activeFlowId);
+        if (fallbackTarget) {
+          setActiveConditionTargetId(fallbackTarget);
+          if (fallbackTarget.startsWith(TRIGGER_CONDITION_PREFIX)) {
+            const fid = fallbackTarget.slice(TRIGGER_CONDITION_PREFIX.length);
+            const flow = currentFlows.find((f) => f.id === fid);
+            return insertConditionInFlows(
+              currentFlows,
+              fallbackTarget,
+              flow?.trigger.conditions?.length ?? 0,
+              created,
+            );
+          }
+          const found = findBlockInFlows(currentFlows, fallbackTarget);
+          if (found && found.type === "if_else") {
+            return insertConditionInFlows(currentFlows, found.id, found.conditions.length, created);
+          }
+        }
+
+        const fresh = createFlow("condition.matched", 40, 40, [], [created]);
+        setActiveFlowId(fresh.id);
+        setActiveConditionTargetId(triggerConditionContainerId(fresh.id));
+        return [...currentFlows, fresh];
+      });
+    },
+    [activeConditionTargetId, activeFlowId, defaultPresetId, mutateFlows],
+  );
+
+  const quickAddEventBlock = useCallback(
+    (triggerType: TriggerType) => {
+      mutateFlows((currentFlows) => {
+        const active = activeFlowId ? currentFlows.find((f) => f.id === activeFlowId) : undefined;
+        if (active && active.trigger.type === "condition.matched") {
+          return currentFlows.map((f) =>
+            f.id === active.id ? { ...f, trigger: { ...f.trigger, type: triggerType } } : f,
+          );
+        }
+        const coords = nextFlowPosition(currentFlows);
+        const created = createFlow(triggerType, coords.x, coords.y);
+        setActiveFlowId(created.id);
+        return [...currentFlows, created];
+      });
+    },
+    [activeFlowId, mutateFlows],
+  );
+
+  const openConditionPickerForBlock = useCallback((blockId: string) => {
+    setActiveConditionTargetId(blockId);
+    setLibraryOpen(true);
+    setLibraryTab("conditions");
+  }, []);
+
   const triggerOptions = useMemo<DropdownOption[]>(
     () =>
       TRIGGER_TYPES.map((triggerType) => ({
         value: triggerType,
         label: t(`automation.triggers.${triggerType}`),
       })),
+    [t],
+  );
+
+  const simTriggerOptions = useMemo<DropdownOption[]>(
+    () => [
+      { value: "all", label: t("automation.simulator.allFlows") },
+      ...triggerOptions,
+    ],
+    [t, triggerOptions],
+  );
+
+  const simRegionOptions = useMemo<DropdownOption[]>(
+    () => [
+      { value: "", label: t("automation.simulator.anyValue") },
+      ...WORLD_REGION_VALUES.map((val) => ({
+        value: val,
+        label: t(`automation.fieldValues.world_region.${val}`),
+      })),
+    ],
+    [t],
+  );
+
+  const simAccessOptions = useMemo<DropdownOption[]>(
+    () => [
+      { value: "", label: t("automation.simulator.anyValue") },
+      ...INSTANCE_ACCESS_VALUES.map((val) => ({
+        value: val,
+        label: t(`automation.fieldValues.instance_access.${val}`),
+      })),
+    ],
     [t],
   );
 
@@ -411,15 +1055,16 @@ export function AutomationEditor({
     return map;
   }, [simResult]);
 
-  const filteredLibrary = useMemo(() => {
-    const q = libraryQuery.trim().toLowerCase();
-    if (!q) return LIBRARY_ITEMS;
-    return LIBRARY_ITEMS.filter((item) => {
-      const title = t(`automation.blocks.${item.type}.title`).toLowerCase();
-      const desc = t(`automation.blocks.${item.type}.description`).toLowerCase();
-      return title.includes(q) || desc.includes(q);
-    });
-  }, [libraryQuery, t]);
+  const isDraggingCondition = Boolean(
+    drag?.active && (drag.kind === "library_condition" || drag.kind === "existing_condition"),
+  );
+  const isDraggingBlock = Boolean(
+    drag?.active && (drag.kind === "library_block" || drag.kind === "existing_block"),
+  );
+  const conditionDragOrigin = drag?.active && drag.kind === "existing_condition"
+    ? { blockId: drag.sourceBlockId, index: drag.sourceIndex }
+    : null;
+  const draggedBlockId = drag?.active && drag.kind === "existing_block" ? drag.blockId : undefined;
 
   return (
     <div className={`automation-editor-shell automation-view-enter ${drag?.active ? "is-dragging" : ""}`}>
@@ -474,15 +1119,24 @@ export function AutomationEditor({
             )}
           </div>
 
-          <input
-            type="text"
-            className="automation-title-input"
-            value={draft.name}
-            maxLength={80}
-            aria-label={t("automation.editor.namePlaceholder")}
-            placeholder={t("automation.editor.namePlaceholder")}
-            onChange={(e) => mutateDraft((prev) => ({ ...prev, name: e.target.value }))}
-          />
+          <div className="automation-title-wrap">
+            <input
+              type="text"
+              className="automation-title-input"
+              value={draft.name}
+              maxLength={80}
+              aria-label={t("automation.editor.namePlaceholder")}
+              placeholder={t("automation.editor.namePlaceholder")}
+              onChange={(e) => mutateDraft((prev) => ({ ...prev, name: e.target.value }))}
+            />
+            {dirty && (
+              <span
+                className="automation-dirty-dot"
+                data-tooltip={t("common.save")}
+                aria-hidden="true"
+              />
+            )}
+          </div>
         </div>
 
         <div className="automation-editor-header-actions">
@@ -517,11 +1171,12 @@ export function AutomationEditor({
 
           <button
             type="button"
-            className={`secondary-button automation-compact-button ${historyOpen ? "is-active" : ""}`}
+            className={`secondary-button automation-icon-button ${historyOpen ? "is-active" : ""}`}
+            data-tooltip={t("automation.actions.history")}
+            aria-label={t("automation.actions.history")}
             onClick={() => void openHistory()}
           >
-            <History size={14} aria-hidden="true" />
-            <span>{t("automation.actions.history")}</span>
+            <History size={15} aria-hidden="true" />
           </button>
 
           <button
@@ -551,6 +1206,18 @@ export function AutomationEditor({
         <div className="motion-reveal-clip">
           <section className="automation-sim-bar" aria-label={t("automation.simulator.title")}>
             <div className="automation-sim-fields">
+              <div className="field">
+                <span>{t("automation.simulator.triggerScope")}</span>
+                <DropdownField
+                  label={t("automation.simulator.triggerScope")}
+                  value={simTrigger}
+                  options={simTriggerOptions}
+                  compact
+                  floating
+                  floatingWidth={170}
+                  onChange={setSimTrigger}
+                />
+              </div>
               <label className="field automation-sim-field-wide">
                 <span>{t("automation.fields.world_name")}</span>
                 <input
@@ -561,6 +1228,18 @@ export function AutomationEditor({
                   onChange={(e) => setSimWorld(e.target.value)}
                 />
               </label>
+              <div className="field">
+                <span>{t("automation.fields.world_region")}</span>
+                <DropdownField
+                  label={t("automation.fields.world_region")}
+                  value={simRegion}
+                  options={simRegionOptions}
+                  compact
+                  floating
+                  floatingWidth={136}
+                  onChange={setSimRegion}
+                />
+              </div>
               <div className="field">
                 <span>{t("automation.fields.muted")}</span>
                 <div className="theme-toggle-group automation-segmented-compact" role="group">
@@ -580,19 +1259,52 @@ export function AutomationEditor({
                   </button>
                 </div>
               </div>
-              <div className="field">
-                <span>{t("automation.fields.member_count")}</span>
-                <NumericStepperInput
-                  label={t("automation.fields.member_count")}
-                  value={simMembers}
-                  min={0}
-                  max={200}
-                  step={1}
-                  onChange={setSimMembers}
-                />
-              </div>
+              {simMoreOpen && (
+                <div className="automation-sim-extra">
+                  <div className="field">
+                    <span>{t("automation.fields.instance_access")}</span>
+                    <DropdownField
+                      label={t("automation.fields.instance_access")}
+                      value={simAccess}
+                      options={simAccessOptions}
+                      compact
+                      floating
+                      floatingWidth={150}
+                      onChange={setSimAccess}
+                    />
+                  </div>
+                  <label className="field">
+                    <span>{t("automation.fields.member_names")}</span>
+                    <input
+                      type="text"
+                      className="automation-text-input"
+                      value={simMemberNames}
+                      placeholder="Sakura, Alex"
+                      onChange={(e) => setSimMemberNames(e.target.value)}
+                    />
+                  </label>
+                  <div className="field">
+                    <span>{t("automation.fields.member_count")}</span>
+                    <NumericStepperInput
+                      label={t("automation.fields.member_count")}
+                      value={simMembers}
+                      min={0}
+                      max={200}
+                      step={1}
+                      onChange={setSimMembers}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
             <div className="automation-sim-actions">
+              <button
+                type="button"
+                className={`secondary-button automation-compact-button ${simMoreOpen ? "is-active" : ""}`}
+                onClick={() => setSimMoreOpen((open) => !open)}
+              >
+                <span>{t(simMoreOpen ? "automation.simulator.lessFields" : "automation.simulator.moreFields")}</span>
+              </button>
               <button
                 type="button"
                 className="primary-button automation-compact-button"
@@ -616,167 +1328,553 @@ export function AutomationEditor({
         </div>
       </div>
 
-      <div className="automation-editor-split">
-        <div className="automation-canvas-pane">
-          <div className="automation-canvas">
-            <section className="automation-trigger-card">
-              <div className="automation-trigger-row">
-                <span className="automation-block-icon automation-accent-blue">
-                  <Zap size={15} aria-hidden="true" />
-                </span>
-                <span className="automation-sentence-text">{t("automation.editor.when")}</span>
-                <div className="automation-dropdown-inline automation-dropdown-trigger-select">
-                  <DropdownField
-                    label={t("automation.editor.when")}
-                    value={draft.definition.trigger.type}
-                    options={triggerOptions}
-                    compact
-                    floating
-                    floatingWidth={240}
-                    onChange={(value) =>
-                      mutateDraft((prev) => ({
-                        ...prev,
-                        definition: {
-                          ...prev.definition,
-                          trigger: {
-                            ...prev.definition.trigger,
-                            type: value as TriggerType,
-                          },
-                        },
-                      }))
-                    }
-                  />
-                </div>
-              </div>
-              <div className="automation-trigger-meta">
-                <div className="automation-meta-pill">
-                  <span>{t("automation.editor.cooldownMs")}</span>
-                  <NumericStepperInput
-                    label={t("automation.editor.cooldownMs")}
-                    value={draft.definition.trigger.cooldown_ms}
-                    min={0}
-                    max={300000}
-                    step={500}
-                    unit="ms"
-                    onChange={(cooldown_ms) =>
-                      mutateDraft((prev) => ({
-                        ...prev,
-                        definition: {
-                          ...prev.definition,
-                          trigger: {
-                            ...prev.definition.trigger,
-                            cooldown_ms,
-                          },
-                        },
-                      }))
-                    }
-                  />
-                </div>
-                <div className="automation-meta-pill">
-                  <PreferenceToggle
-                    title={t("automation.editor.stopPropagation")}
-                    hideLabel
-                    checked={draft.definition.trigger.stop_propagation_on_match}
-                    disabled={false}
-                    onChange={(checked) =>
-                      mutateDraft((prev) => ({
-                        ...prev,
-                        definition: {
-                          ...prev.definition,
-                          trigger: {
-                            ...prev.definition.trigger,
-                            stop_propagation_on_match: checked,
-                          },
-                        },
-                      }))
-                    }
-                  />
-                  <span>{t("automation.editor.stopPropagation")}</span>
-                </div>
-              </div>
-            </section>
+      <div className={`automation-editor-split ${libraryPresence.mounted ? "" : "is-library-collapsed"}`}>
+        <div
+          ref={viewportRef}
+          className={[
+            "automation-canvas-viewport",
+            isPanning ? "is-panning" : "",
+            isSettling ? "is-settling" : "",
+            canvasDropHover ? "is-canvas-drop" : "",
+          ].filter(Boolean).join(" ")}
+          style={{
+            backgroundPosition: `${pan.x}px ${pan.y}px`,
+            backgroundSize: `${Math.round(22 * zoom)}px ${Math.round(22 * zoom)}px`,
+          }}
+          onPointerDown={startCanvasPan}
+          onDoubleClick={(event) => {
+            const target = event.target as HTMLElement | null;
+            if (target?.closest(".automation-flow-stack, .automation-canvas-hud, .automation-canvas-top-tools")) {
+              return;
+            }
+            const pos = screenToCanvas(event.clientX, event.clientY);
+            handleAddFlow("condition.matched", { x: pos.x - 180, y: pos.y - 24 });
+          }}
+        >
+          <div className="automation-canvas-top-tools">
+            <button
+              type="button"
+              className="secondary-button automation-hud-btn"
+              data-tooltip={t(libraryOpen ? "automation.canvas.hideLibrary" : "automation.canvas.showLibrary")}
+              onClick={() => setLibraryOpen((open) => !open)}
+            >
+              {libraryOpen ? <PanelRightClose size={14} aria-hidden="true" /> : <PanelRightOpen size={14} aria-hidden="true" />}
+              <span>{t(libraryOpen ? "automation.canvas.hideLibrary" : "automation.canvas.showLibrary")}</span>
+            </button>
+          </div>
 
-            <div className="automation-connector" aria-hidden="true" />
+          {flows.length === 0 && (
+            <div className="automation-canvas-empty-state">
+              <Workflow size={22} aria-hidden="true" />
+              <p>{t("automation.canvas.emptyHint")}</p>
+            </div>
+          )}
+          <div
+            className="automation-canvas-stage"
+            style={{
+              transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+            }}
+          >
+            {flows.map((flow) => {
+              const hasEventTrigger = flow.trigger.type !== "condition.matched";
+              const hatAccent = TRIGGER_ACCENT[flow.trigger.type] ?? "blue";
+              const settingsOpen = openHatSettingsId === flow.id;
+              const removing = removingFlowIds.includes(flow.id);
+              const triggerCondId = triggerConditionContainerId(flow.id);
+              const triggerConds = flow.trigger.conditions ?? [];
+              const triggerCombinator = flow.trigger.combinator ?? "all";
+              const triggerTrace = traceByBlockId.get(triggerCondId);
+              const isEventDropTarget = eventDropFlowId === flow.id;
+              const isConditionDropOnHat = conditionDropTarget?.blockId === triggerCondId;
+              const showHatConditions =
+                triggerConds.length > 0
+                || isDraggingCondition
+                || isConditionDropOnHat;
+              return (
+                <section
+                  key={flow.id}
+                  className={[
+                    "automation-flow-stack",
+                    flow.disabled ? "is-disabled" : "",
+                    activeFlowId === flow.id ? "is-active" : "",
+                    movingFlowId === flow.id ? "is-moving" : "",
+                    removing ? "is-removing" : "",
+                  ].filter(Boolean).join(" ")}
+                  style={{ transform: `translate3d(${flow.x}px, ${flow.y}px, 0)` }}
+                  onPointerDown={() => setActiveFlowId(flow.id)}
+                >
+                  <div className="automation-flow-card-inner">
+                  <div
+                    className={[
+                      "automation-flow-hat",
+                      isEventDropTarget || isConditionDropOnHat ? "is-hat-drop-active" : "",
+                    ].filter(Boolean).join(" ")}
+                    data-flow-header={flow.id}
+                    onPointerDown={(event) => startFlowMove(flow, event)}
+                  >
+                    <div className="automation-flow-hat-main">
+                      <span className="automation-flow-hat-grip" aria-hidden="true">
+                        <GripVertical size={14} />
+                      </span>
+                      <span className="automation-sentence-text">{t("automation.editor.when")}</span>
 
-            <BlockStack
-              containerId="root"
-              blocks={draft.definition.blocks}
-              presets={presets}
-              glossarySources={glossarySources}
-              dropTarget={dropTarget}
-              draggedBlockId={drag?.active ? drag.blockId : undefined}
-              traceByBlockId={traceByBlockId}
-              onStartDrag={startExistingDrag}
-              onUpdateBlock={(id, updater) => mutateBlocks((blocks) => updateBlock(blocks, id, updater))}
-              onDeleteBlock={(id) => mutateBlocks((blocks) => removeBlock(blocks, id).blocks)}
-              onDuplicateBlock={(id) => mutateBlocks((blocks) => duplicateBlock(blocks, id))}
-              onNudgeBlock={(id, dir) => mutateBlocks((blocks) => nudgeBlock(blocks, id, dir))}
-              onQuickAdd={(containerId, blockType) =>
-                mutateBlocks((blocks) =>
-                  insertBlockAt(
-                    blocks,
-                    { containerId, index: 999 },
-                    createDefaultBlock(blockType, defaultPresetId, defaultGlossaryId),
-                  ),
-                )
-              }
-            />
+                      {hasEventTrigger ? (
+                        <span className={`automation-trigger-event-pill automation-accent-${hatAccent}`}>
+                          {renderTriggerIcon(flow.trigger.type, 13)}
+                          <span>{t(`automation.triggers.${flow.trigger.type}`)}</span>
+                          <button
+                            type="button"
+                            className="automation-trigger-event-remove"
+                            aria-label={t("common.delete")}
+                            onClick={() =>
+                              mutateFlows((current) =>
+                                current.map((f) =>
+                                  f.id === flow.id
+                                    ? { ...f, trigger: { ...f.trigger, type: "condition.matched" } }
+                                    : f,
+                                ),
+                              )
+                            }
+                          >
+                            <X size={11} aria-hidden="true" />
+                          </button>
+                        </span>
+                      ) : triggerConds.length === 0 ? (
+                        <button
+                          type="button"
+                          className={`automation-trigger-slot-empty ${activeConditionTargetId === triggerCondId ? "is-active" : ""}`}
+                          onClick={() => openConditionPickerForBlock(triggerCondId)}
+                        >
+                          {t("automation.conditions.triggerSlotHint")}
+                        </button>
+                      ) : null}
+
+                      {triggerTrace && (
+                        <span className={`automation-trace-badge trace-${triggerTrace.status}`}>
+                          {t(`automation.trace.${triggerTrace.status}`)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="automation-flow-hat-tools">
+                      <button
+                        type="button"
+                        className={`automation-block-tool ${activeConditionTargetId === triggerCondId ? "active" : ""}`}
+                        data-tooltip={t("automation.conditions.addTriggerCondition")}
+                        aria-label={t("automation.conditions.addTriggerCondition")}
+                        onClick={() => openConditionPickerForBlock(triggerCondId)}
+                      >
+                        <Plus size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className={`automation-block-tool ${settingsOpen ? "active" : ""}`}
+                        data-tooltip={t("automation.canvas.flowSettings")}
+                        aria-label={t("automation.canvas.flowSettings")}
+                        onClick={() =>
+                          setOpenHatSettingsId((prev) => (prev === flow.id ? null : flow.id))
+                        }
+                      >
+                        <SlidersHorizontal size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className={`automation-block-tool ${flow.disabled ? "active" : ""}`}
+                        data-tooltip={t("automation.actions.toggleBlock")}
+                        aria-label={t("automation.actions.toggleBlock")}
+                        onClick={() =>
+                          mutateFlows((current) =>
+                            current.map((f) =>
+                              f.id === flow.id ? { ...f, disabled: !f.disabled } : f,
+                            ),
+                          )
+                        }
+                      >
+                        <EyeOff size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="automation-block-tool"
+                        data-tooltip={t("automation.actions.duplicate")}
+                        aria-label={t("automation.actions.duplicate")}
+                        onClick={() =>
+                          mutateFlows((current) => {
+                            const cloned = cloneFlowWithFreshIds(flow);
+                            setActiveFlowId(cloned.id);
+                            return [...current, cloned];
+                          })
+                        }
+                      >
+                        <Copy size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="automation-block-tool danger"
+                        data-tooltip={t("common.delete")}
+                        aria-label={t("common.delete")}
+                        disabled={removing}
+                        onClick={() => scheduleRemoveFlow(flow.id)}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className={`motion-reveal ${settingsOpen ? "open" : ""}`} aria-hidden={!settingsOpen}>
+                    <div className="motion-reveal-clip">
+                      <div className="automation-flow-hat-settings">
+                        <div className="automation-meta-pill">
+                          <span>{t("automation.editor.cooldownMs")}</span>
+                          <NumericStepperInput
+                            label={t("automation.editor.cooldownMs")}
+                            value={flow.trigger.cooldown_ms}
+                            min={0}
+                            max={300000}
+                            step={500}
+                            unit="ms"
+                            onChange={(cooldown_ms) =>
+                              mutateFlows((current) =>
+                                current.map((f) =>
+                                  f.id === flow.id
+                                    ? { ...f, trigger: { ...f.trigger, cooldown_ms } }
+                                    : f,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                        <div className="automation-meta-pill">
+                          <PreferenceToggle
+                            title={t("automation.editor.stopPropagation")}
+                            hideLabel
+                            checked={flow.trigger.stop_propagation_on_match}
+                            disabled={false}
+                            onChange={(checked) =>
+                              mutateFlows((current) =>
+                                current.map((f) =>
+                                  f.id === flow.id
+                                    ? {
+                                        ...f,
+                                        trigger: { ...f.trigger, stop_propagation_on_match: checked },
+                                      }
+                                    : f,
+                                ),
+                              )
+                            }
+                          />
+                          <span>{t("automation.editor.stopPropagation")}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {showHatConditions && (
+                    <div className="automation-flow-hat-conditions">
+                      {triggerConds.length > 1 && (
+                        <div className="automation-hat-combinator">
+                          <div className="theme-toggle-group automation-segmented-compact" role="group">
+                            <button
+                              type="button"
+                              className={triggerCombinator === "all" ? "active" : ""}
+                              onClick={() =>
+                                mutateFlows((current) =>
+                                  current.map((f) =>
+                                    f.id === flow.id
+                                      ? { ...f, trigger: { ...f.trigger, combinator: "all" } }
+                                      : f,
+                                  ),
+                                )
+                              }
+                            >
+                              {t("automation.conditions.all")}
+                            </button>
+                            <button
+                              type="button"
+                              className={triggerCombinator === "any" ? "active" : ""}
+                              onClick={() =>
+                                mutateFlows((current) =>
+                                  current.map((f) =>
+                                    f.id === flow.id
+                                      ? { ...f, trigger: { ...f.trigger, combinator: "any" } }
+                                      : f,
+                                  ),
+                                )
+                              }
+                            >
+                              {t("automation.conditions.any")}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      <ConditionBlockList
+                        blockId={triggerCondId}
+                        conditions={triggerConds}
+                        presets={presets}
+                        conditionDropTarget={conditionDropTarget}
+                        isDraggingCondition={isDraggingCondition}
+                        dragOrigin={conditionDragOrigin}
+                        isActiveTarget={activeConditionTargetId === triggerCondId}
+                        onFocusTarget={() => openConditionPickerForBlock(triggerCondId)}
+                        onStartConditionDrag={startExistingConditionDrag}
+                        onUpdateCondition={(index, nextCond) =>
+                          mutateFlows((current) =>
+                            current.map((f) => {
+                              if (f.id !== flow.id) return f;
+                              const nextList = [...(f.trigger.conditions ?? [])];
+                              nextList[index] = nextCond;
+                              return { ...f, trigger: { ...f.trigger, conditions: nextList } };
+                            }),
+                          )
+                        }
+                        onRemoveCondition={(index) =>
+                          mutateFlows((current) =>
+                            current.map((f) => {
+                              if (f.id !== flow.id) return f;
+                              return {
+                                ...f,
+                                trigger: {
+                                  ...f.trigger,
+                                  conditions: (f.trigger.conditions ?? []).filter((_, i) => i !== index),
+                                },
+                              };
+                            }),
+                          )
+                        }
+                      />
+                    </div>
+                  )}
+
+                  <div className="automation-flow-body">
+                    <BlockStack
+                      containerId={`flow:${flow.id}`}
+                      blocks={flow.blocks}
+                      presets={presets}
+                      glossarySources={glossarySources}
+                      dropTarget={dropTarget}
+                      conditionDropTarget={conditionDropTarget}
+                      isDraggingBlock={isDraggingBlock}
+                      isDraggingCondition={isDraggingCondition}
+                      conditionDragOrigin={conditionDragOrigin}
+                      activeConditionTargetId={activeConditionTargetId}
+                      draggedBlockId={draggedBlockId}
+                      traceByBlockId={traceByBlockId}
+                      onStartDrag={startExistingDrag}
+                      onStartConditionDrag={startExistingConditionDrag}
+                      onFocusConditionTarget={openConditionPickerForBlock}
+                      onUpdateBlock={(id, updater) =>
+                        mutateFlows((current) => updateBlockInFlows(current, id, updater))
+                      }
+                      onDeleteBlock={(id) =>
+                        mutateFlows((current) => removeBlockInFlows(current, id).flows)
+                      }
+                      onDuplicateBlock={(id) =>
+                        mutateFlows((current) => duplicateBlockInFlows(current, id))
+                      }
+                    />
+                  </div>
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+
+          <div className="automation-canvas-hud" role="toolbar" aria-label={t("automation.canvas.controls")}>
+            <button
+              type="button"
+              className="secondary-button automation-hud-btn is-accent"
+              onClick={() => handleAddFlow("condition.matched")}
+            >
+              <Plus size={13} aria-hidden="true" />
+              <span>{t("automation.canvas.addFlow")}</span>
+            </button>
+            <button
+              type="button"
+              className={`secondary-button automation-hud-btn ${isSettling ? "is-settling-btn" : ""}`}
+              data-tooltip={t("automation.canvas.cleanUp")}
+              onClick={handleAutoArrange}
+            >
+              <LayoutGrid size={13} aria-hidden="true" />
+              <span>{t("automation.canvas.cleanUp")}</span>
+            </button>
+            <div className="automation-hud-zoom">
+              <button
+                type="button"
+                className="automation-hud-icon"
+                data-tooltip={t("automation.canvas.zoomOut")}
+                aria-label={t("automation.canvas.zoomOut")}
+                onClick={() => handleStepZoom(-0.1)}
+              >
+                <Minus size={13} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="automation-hud-zoom-label"
+                data-tooltip={t("automation.canvas.resetView")}
+                onClick={handleResetView}
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                className="automation-hud-icon"
+                data-tooltip={t("automation.canvas.zoomIn")}
+                aria-label={t("automation.canvas.zoomIn")}
+                onClick={() => handleStepZoom(0.1)}
+              >
+                <Plus size={13} aria-hidden="true" />
+              </button>
+            </div>
+            <span className="status-chip automation-hud-count">
+              {t("automation.gallery.flowCount", { count: flows.length })}
+            </span>
           </div>
         </div>
 
-        <aside className="automation-library" aria-label={t("automation.library.title")}>
-          <div className="automation-library-search">
-            <Search size={14} aria-hidden="true" />
-            <input
-              type="text"
-              value={libraryQuery}
-              placeholder={t("automation.library.searchPlaceholder")}
-              onChange={(e) => setLibraryQuery(e.target.value)}
-            />
-          </div>
-          <p className="automation-library-hint">{t("automation.library.dragHint")}</p>
+        {libraryPresence.mounted && (
+          <aside
+            className={`automation-library ${libraryPresence.closing ? "closing" : ""}`}
+            aria-label={t("automation.library.title")}
+          >
+            <div className="theme-toggle-group automation-library-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={libraryTab === "actions"}
+                className={libraryTab === "actions" ? "active" : ""}
+                onClick={() => setLibraryTab("actions")}
+              >
+                {t("automation.library.tabs.actions")}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={libraryTab === "conditions"}
+                className={libraryTab === "conditions" ? "active" : ""}
+                onClick={() => setLibraryTab("conditions")}
+              >
+                {t("automation.library.tabs.conditions")}
+              </button>
+            </div>
 
-          {(["logic", "language", "output"] as const).map((group) => {
-            const items = filteredLibrary.filter((item) => item.group === group);
-            if (items.length === 0) return null;
-            return (
-              <div key={group} className="automation-library-group">
-                <h4>{t(`automation.library.groups.${group}`)}</h4>
-                <div className="automation-library-list">
-                  {items.map((item) => (
-                    <div
-                      key={item.type}
-                      className="automation-library-item"
-                      onPointerDown={(event) => startLibraryDrag(item, event)}
-                    >
-                      <span className={`automation-block-icon automation-accent-${item.accent}`}>
-                        {item.icon}
-                      </span>
-                      <div className="automation-library-item-text">
-                        <strong>{t(`automation.blocks.${item.type}.title`)}</strong>
-                        <span>{t(`automation.blocks.${item.type}.description`)}</span>
-                      </div>
-                      <button
-                        type="button"
-                        className="automation-library-add-btn"
-                        aria-label={t("automation.actions.addBlock")}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() =>
-                          mutateBlocks((blocks) => [
-                            ...blocks,
-                            createDefaultBlock(item.type, defaultPresetId, defaultGlossaryId),
-                          ])
-                        }
+            <div key={libraryTab} className="automation-library-tab-pane">
+            {libraryTab === "actions" && (["logic", "language", "output"] as const).map((group) => {
+              const items = LIBRARY_ITEMS.filter((item) => item.group === group);
+              if (items.length === 0) return null;
+              return (
+                <div key={group} className="automation-library-group">
+                  <h4>{t(`automation.library.groups.${group}`)}</h4>
+                  <div className="automation-library-list">
+                    {items.map((item) => {
+                      const desc = t(`automation.blocks.${item.type}.description`);
+                      return (
+                        <div
+                          key={item.type}
+                          className="automation-library-item is-compact"
+                          data-tooltip={desc}
+                          data-tooltip-prose=""
+                          onPointerDown={(event) => startLibraryDrag(item, event)}
+                        >
+                          <span className={`automation-block-icon automation-accent-${item.accent}`}>
+                            {item.icon}
+                          </span>
+                          <div className="automation-library-item-text">
+                            <strong>{t(`automation.blocks.${item.type}.title`)}</strong>
+                          </div>
+                          <button
+                            type="button"
+                            className="automation-library-add-btn"
+                            aria-label={t("automation.actions.addBlock")}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={() => quickAddActionBlock(item.type)}
+                          >
+                            <Plus size={13} aria-hidden="true" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+
+            {libraryTab === "conditions" && (
+              <div className="automation-library-group">
+                <h4>{t("automation.library.groups.triggers")}</h4>
+                <div className="automation-library-chip-grid">
+                  {EVENT_TRIGGER_TYPES.map((triggerType) => {
+                    const accent = TRIGGER_ACCENT[triggerType];
+                    return (
+                      <div
+                        key={triggerType}
+                        className="automation-library-cond-chip"
+                        data-tooltip={t("automation.library.triggerHatHint")}
+                        data-tooltip-prose=""
+                        onPointerDown={(event) => startLibraryTriggerDrag(triggerType, event)}
                       >
-                        <Plus size={14} aria-hidden="true" />
-                      </button>
-                    </div>
-                  ))}
+                        <span className={`automation-library-cond-icon automation-accent-${accent}`}>
+                          {renderTriggerIcon(triggerType, 13)}
+                        </span>
+                        <span className="automation-library-cond-label">
+                          {t(`automation.triggers.${triggerType}`)}
+                        </span>
+                        <button
+                          type="button"
+                          className="automation-library-cond-add"
+                          aria-label={t("automation.canvas.addFlow")}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => quickAddEventBlock(triggerType)}
+                        >
+                          <Plus size={12} aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
-            );
-          })}
-        </aside>
+            )}
+
+            {libraryTab === "conditions" && (["world", "language", "system"] as const).map((group) => {
+              const items = CONDITION_CATALOG.filter((item) => item.group === group);
+              if (items.length === 0) return null;
+              return (
+                <div key={`cond-${group}`} className="automation-library-group">
+                  <h4>{t(`automation.library.conditionGroups.${group}`)}</h4>
+                  <div className="automation-library-chip-grid">
+                    {items.map((item) => {
+                      const desc = t(`automation.fieldDescriptions.${item.field}`);
+                      return (
+                        <div
+                          key={item.field}
+                          className="automation-library-cond-chip"
+                          data-tooltip={desc}
+                          data-tooltip-prose=""
+                          onPointerDown={(event) => startLibraryConditionDrag(item, event)}
+                        >
+                          <span className={`automation-library-cond-icon automation-accent-${item.accent}`}>
+                            {renderConditionFieldIcon(item.field, 13)}
+                          </span>
+                          <span className="automation-library-cond-label">
+                            {t(`automation.fields.${item.field}`)}
+                          </span>
+                          <button
+                            type="button"
+                            className="automation-library-cond-add"
+                            aria-label={t("automation.conditions.add")}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={() => quickAddConditionBlock(item.field)}
+                          >
+                            <Plus size={12} aria-hidden="true" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+            </div>
+          </aside>
+        )}
 
         {historyPresence.mounted && (
           <>
@@ -829,12 +1927,15 @@ export function AutomationEditor({
 
       {drag?.active && (
         <div
-          className="automation-drag-ghost"
+          className={`automation-drag-ghost ${canvasDropHover ? "is-new-flow" : ""}`}
           style={{ left: drag.x + 12, top: drag.y + 12 }}
           aria-hidden="true"
         >
           <GripVertical size={14} />
           <span>{drag.label}</span>
+          {canvasDropHover && (
+            <em className="automation-drag-ghost-hint">{t("automation.canvas.dropNewFlow")}</em>
+          )}
         </div>
       )}
     </div>
@@ -847,28 +1948,43 @@ function BlockStack({
   presets,
   glossarySources,
   dropTarget,
+  conditionDropTarget,
+  isDraggingBlock,
+  isDraggingCondition,
+  conditionDragOrigin,
+  activeConditionTargetId,
   draggedBlockId,
   traceByBlockId,
   onStartDrag,
+  onStartConditionDrag,
+  onFocusConditionTarget,
   onUpdateBlock,
   onDeleteBlock,
   onDuplicateBlock,
-  onNudgeBlock,
-  onQuickAdd,
 }: {
   containerId: string;
   blocks: AutomationBlock[];
   presets: LanguagePreset[];
   glossarySources: GlossarySource[];
   dropTarget: DropTarget | null;
+  conditionDropTarget: ConditionDropSlot | null;
+  isDraggingBlock: boolean;
+  isDraggingCondition: boolean;
+  conditionDragOrigin: { blockId: string; index: number } | null;
+  activeConditionTargetId: string | null;
   draggedBlockId?: string;
   traceByBlockId: Map<string, BlockTrace>;
   onStartDrag: (block: AutomationBlock, event: ReactPointerEvent) => void;
+  onStartConditionDrag: (
+    blockId: string,
+    index: number,
+    cond: Condition,
+    event: ReactPointerEvent,
+  ) => void;
+  onFocusConditionTarget: (blockId: string) => void;
   onUpdateBlock: (id: string, updater: (block: AutomationBlock) => AutomationBlock) => void;
   onDeleteBlock: (id: string) => void;
   onDuplicateBlock: (id: string) => void;
-  onNudgeBlock: (id: string, dir: -1 | 1) => void;
-  onQuickAdd: (containerId: string, type: AutomationBlockType) => void;
 }) {
   const { t } = useTranslation();
   const isTargetContainer = dropTarget?.containerId === containerId;
@@ -876,25 +1992,17 @@ function BlockStack({
   const blockIds = useMemo(() => blocks.map((b) => b.id), [blocks]);
   const listMotion = useAnimatedList(blockIds, true);
 
+  const isFlowRoot = containerId === "root" || containerId.startsWith("flow:");
+
   return (
     <div
       ref={listMotion.bindContainerRef}
-      className={`automation-block-stack ${containerId !== "root" ? "nested" : ""} ${isTargetContainer ? "is-drop-active" : ""}`}
+      className={`automation-block-stack ${!isFlowRoot ? "nested" : ""} ${isTargetContainer ? "is-drop-active" : ""}`}
       data-drop-container={containerId}
     >
       {visibleBlocks.length === 0 && (
         <div className="automation-drop-empty">
-          <span>{t(containerId === "root" ? "automation.editor.emptyCanvas" : "automation.editor.emptyBranch")}</span>
-          {containerId !== "root" && (
-            <button
-              type="button"
-              className="automation-inline-add-btn"
-              onClick={() => onQuickAdd(containerId, "set_language_override")}
-            >
-              <Plus size={12} />
-              <span>{t("automation.blocks.set_language_override.title")}</span>
-            </button>
-          )}
+          <span>{t(isFlowRoot ? "automation.editor.emptyCanvas" : "automation.editor.emptyBranch")}</span>
         </div>
       )}
       {blocks.map((block) => {
@@ -919,15 +2027,20 @@ function BlockStack({
               presets={presets}
               glossarySources={glossarySources}
               dropTarget={dropTarget}
+              conditionDropTarget={conditionDropTarget}
+              isDraggingBlock={isDraggingBlock}
+              isDraggingCondition={isDraggingCondition}
+              conditionDragOrigin={conditionDragOrigin}
+              activeConditionTargetId={activeConditionTargetId}
               draggedBlockId={draggedBlockId}
               trace={trace}
               traceByBlockId={traceByBlockId}
               onStartDrag={onStartDrag}
+              onStartConditionDrag={onStartConditionDrag}
+              onFocusConditionTarget={onFocusConditionTarget}
               onUpdateBlock={onUpdateBlock}
               onDeleteBlock={(id) => listMotion.scheduleRemove(id, () => onDeleteBlock(id))}
               onDuplicateBlock={onDuplicateBlock}
-              onNudgeBlock={onNudgeBlock}
-              onQuickAdd={onQuickAdd}
             />
           </div>
         );
@@ -944,29 +2057,44 @@ function BlockCard({
   presets,
   glossarySources,
   dropTarget,
+  conditionDropTarget,
+  isDraggingBlock,
+  isDraggingCondition,
+  conditionDragOrigin,
+  activeConditionTargetId,
   draggedBlockId,
   trace,
   traceByBlockId,
   onStartDrag,
+  onStartConditionDrag,
+  onFocusConditionTarget,
   onUpdateBlock,
   onDeleteBlock,
   onDuplicateBlock,
-  onNudgeBlock,
-  onQuickAdd,
 }: {
   block: AutomationBlock;
   presets: LanguagePreset[];
   glossarySources: GlossarySource[];
   dropTarget: DropTarget | null;
+  conditionDropTarget: ConditionDropSlot | null;
+  isDraggingBlock: boolean;
+  isDraggingCondition: boolean;
+  conditionDragOrigin: { blockId: string; index: number } | null;
+  activeConditionTargetId: string | null;
   draggedBlockId?: string;
   trace?: BlockTrace;
   traceByBlockId: Map<string, BlockTrace>;
   onStartDrag: (block: AutomationBlock, event: ReactPointerEvent) => void;
+  onStartConditionDrag: (
+    blockId: string,
+    index: number,
+    cond: Condition,
+    event: ReactPointerEvent,
+  ) => void;
+  onFocusConditionTarget: (blockId: string) => void;
   onUpdateBlock: (id: string, updater: (block: AutomationBlock) => AutomationBlock) => void;
   onDeleteBlock: (id: string) => void;
   onDuplicateBlock: (id: string) => void;
-  onNudgeBlock: (id: string, dir: -1 | 1) => void;
-  onQuickAdd: (containerId: string, type: AutomationBlockType) => void;
 }) {
   const { t } = useTranslation();
   const meta = LIBRARY_ITEMS.find((item) => item.type === block.type);
@@ -1053,31 +2181,19 @@ function BlockCard({
         </strong>
         <div className="automation-block-actions">
           {trace && (
-            <span className={`automation-trace-badge trace-${trace.status}`} title={trace.detail}>
+            <span
+              className={`automation-trace-badge trace-${trace.status}`}
+              data-tooltip={trace.detail || undefined}
+            >
               {t(`automation.trace.${trace.status}`)}
             </span>
           )}
           <div className="automation-block-hover-tools">
             <button
               type="button"
-              className="automation-block-tool"
-              title={t("automation.actions.moveUp")}
-              onClick={() => onNudgeBlock(block.id, -1)}
-            >
-              <ArrowUp size={13} />
-            </button>
-            <button
-              type="button"
-              className="automation-block-tool"
-              title={t("automation.actions.moveDown")}
-              onClick={() => onNudgeBlock(block.id, 1)}
-            >
-              <ArrowDown size={13} />
-            </button>
-            <button
-              type="button"
               className={`automation-block-tool ${block.disabled ? "active" : ""}`}
-              title={t("automation.actions.toggleBlock")}
+              data-tooltip={t("automation.actions.toggleBlock")}
+              aria-label={t("automation.actions.toggleBlock")}
               onClick={() => onUpdateBlock(block.id, (b) => ({ ...b, disabled: !b.disabled }))}
             >
               <EyeOff size={13} />
@@ -1085,7 +2201,8 @@ function BlockCard({
             <button
               type="button"
               className="automation-block-tool"
-              title={t("automation.actions.duplicate")}
+              data-tooltip={t("automation.actions.duplicate")}
+              aria-label={t("automation.actions.duplicate")}
               onClick={() => onDuplicateBlock(block.id)}
             >
               <Copy size={13} />
@@ -1093,7 +2210,8 @@ function BlockCard({
             <button
               type="button"
               className="automation-block-tool danger"
-              title={t("common.delete")}
+              data-tooltip={t("common.delete")}
+              aria-label={t("common.delete")}
               onClick={() => onDeleteBlock(block.id)}
             >
               <Trash2 size={13} />
@@ -1109,14 +2227,19 @@ function BlockCard({
             presets={presets}
             glossarySources={glossarySources}
             dropTarget={dropTarget}
+            conditionDropTarget={conditionDropTarget}
+            isDraggingBlock={isDraggingBlock}
+            isDraggingCondition={isDraggingCondition}
+            conditionDragOrigin={conditionDragOrigin}
+            activeConditionTargetId={activeConditionTargetId}
             draggedBlockId={draggedBlockId}
             traceByBlockId={traceByBlockId}
             onStartDrag={onStartDrag}
+            onStartConditionDrag={onStartConditionDrag}
+            onFocusConditionTarget={onFocusConditionTarget}
             onUpdateBlock={onUpdateBlock}
             onDeleteBlock={onDeleteBlock}
             onDuplicateBlock={onDuplicateBlock}
-            onNudgeBlock={onNudgeBlock}
-            onQuickAdd={onQuickAdd}
           />
         )}
 
@@ -1599,29 +2722,46 @@ function IfElseBlockBody({
   presets,
   glossarySources,
   dropTarget,
+  conditionDropTarget,
+  isDraggingBlock,
+  isDraggingCondition,
+  conditionDragOrigin,
+  activeConditionTargetId,
   draggedBlockId,
   traceByBlockId,
   onStartDrag,
+  onStartConditionDrag,
+  onFocusConditionTarget,
   onUpdateBlock,
   onDeleteBlock,
   onDuplicateBlock,
-  onNudgeBlock,
-  onQuickAdd,
 }: {
   block: Extract<AutomationBlock, { type: "if_else" }>;
   presets: LanguagePreset[];
   glossarySources: GlossarySource[];
   dropTarget: DropTarget | null;
+  conditionDropTarget: ConditionDropSlot | null;
+  isDraggingBlock: boolean;
+  isDraggingCondition: boolean;
+  conditionDragOrigin: { blockId: string; index: number } | null;
+  activeConditionTargetId: string | null;
   draggedBlockId?: string;
   traceByBlockId: Map<string, BlockTrace>;
   onStartDrag: (block: AutomationBlock, event: ReactPointerEvent) => void;
+  onStartConditionDrag: (
+    blockId: string,
+    index: number,
+    cond: Condition,
+    event: ReactPointerEvent,
+  ) => void;
+  onFocusConditionTarget: (blockId: string) => void;
   onUpdateBlock: (id: string, updater: (block: AutomationBlock) => AutomationBlock) => void;
   onDeleteBlock: (id: string) => void;
   onDuplicateBlock: (id: string) => void;
-  onNudgeBlock: (id: string, dir: -1 | 1) => void;
-  onQuickAdd: (containerId: string, type: AutomationBlockType) => void;
 }) {
   const { t } = useTranslation();
+  const [elseExpanded, setElseExpanded] = useState(false);
+  const showElseBranch = block.else_blocks.length > 0 || elseExpanded || isDraggingBlock;
 
   const combinatorOptions = useMemo<DropdownOption[]>(
     () => [
@@ -1629,16 +2769,6 @@ function IfElseBlockBody({
       { value: "all", label: t("automation.conditions.all") },
     ],
     [t],
-  );
-
-  const fieldOptions = useMemo<DropdownOption[]>(
-    () => CONDITION_FIELDS.map((field) => ({ value: field, label: t(`automation.fields.${field}`) })),
-    [t],
-  );
-
-  const presetOptions = useMemo<DropdownOption[]>(
-    () => presets.map((preset) => ({ value: preset.id, label: preset.name })),
-    [presets],
   );
 
   const updateCondition = (index: number, next: Condition) => {
@@ -1680,142 +2810,27 @@ function IfElseBlockBody({
         </div>
         <button
           type="button"
-          className="automation-inline-add-btn"
-          onClick={() =>
-            onUpdateBlock(block.id, (b) =>
-              b.type === "if_else"
-                ? { ...b, conditions: [...b.conditions, createDefaultCondition()] }
-                : b,
-            )
-          }
+          className={`automation-inline-add-btn ${activeConditionTargetId === block.id ? "is-active" : ""}`}
+          onClick={() => onFocusConditionTarget(block.id)}
         >
           <Plus size={12} aria-hidden="true" />
-          <span>{t("automation.conditions.add")}</span>
+          <span>{t("automation.conditions.addFromSidebar")}</span>
         </button>
       </div>
 
-      <div className="automation-condition-list">
-        {block.conditions.map((cond, index) => {
-          const ops = operatorsForField(cond.field);
-          const opOptions: DropdownOption[] = ops.map((op) => ({
-            value: op,
-            label: t(`automation.operators.${op}`),
-          }));
-          const needsValue = cond.operator !== "is_empty"
-            && cond.operator !== "is_true"
-            && cond.operator !== "is_false";
-          const isNumeric = cond.field === "member_count" || cond.field === "current_hour";
-          const isPreset = cond.field === "active_preset_id";
-          const rawText = Array.isArray(cond.value)
-            ? cond.value.join(", ")
-            : cond.value === null || cond.value === undefined
-              ? ""
-              : String(cond.value);
-
-          return (
-            <div key={index} className="automation-condition-row">
-              <div className="automation-dropdown-inline">
-                <DropdownField
-                  label={t("automation.fields.world_name")}
-                  value={cond.field}
-                  options={fieldOptions}
-                  compact
-                  floating
-                  floatingWidth={180}
-                  onChange={(value) => {
-                    const field = value as ConditionField;
-                    const nextOps = operatorsForField(field);
-                    const operator = nextOps.includes(cond.operator) ? cond.operator : nextOps[0];
-                    updateCondition(index, { ...cond, field, operator });
-                  }}
-                />
-              </div>
-
-              <div className="automation-dropdown-inline">
-                <DropdownField
-                  label={t("automation.conditions.matchPrefix")}
-                  value={cond.operator}
-                  options={opOptions}
-                  compact
-                  floating
-                  floatingWidth={170}
-                  onChange={(value) =>
-                    updateCondition(index, { ...cond, operator: value as ConditionOperator })
-                  }
-                />
-              </div>
-
-              {needsValue && (
-                isPreset ? (
-                  <div className="automation-dropdown-inline">
-                    <DropdownField
-                      label={t("automation.fields.active_preset_id")}
-                      value={rawText}
-                      placeholder={t("automation.blocks.apply_language_preset.selectPlaceholder")}
-                      options={presetOptions}
-                      compact
-                      floating
-                      floatingWidth={200}
-                      onChange={(value) => updateCondition(index, { ...cond, value })}
-                    />
-                  </div>
-                ) : isNumeric ? (
-                  <NumericStepperInput
-                    label={t(`automation.fields.${cond.field}`)}
-                    value={Number(rawText) || 0}
-                    min={0}
-                    max={cond.field === "current_hour" ? 23 : 200}
-                    step={1}
-                    onChange={(value) => updateCondition(index, { ...cond, value })}
-                  />
-                ) : (
-                  <input
-                    type="text"
-                    className="automation-text-input wide"
-                    placeholder={
-                      cond.operator === "contains_any"
-                        ? t("automation.conditions.listPlaceholder")
-                        : t("automation.conditions.valuePlaceholder")
-                    }
-                    value={rawText}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      updateCondition(index, {
-                        ...cond,
-                        value: cond.operator === "contains_any"
-                          ? val.split(/[,，]/).map((part) => part.trim()).filter(Boolean)
-                          : val,
-                      });
-                    }}
-                  />
-                )
-              )}
-
-              {needsValue && !isNumeric && !isPreset && (
-                <button
-                  type="button"
-                  className={`automation-case-btn ${cond.case_sensitive ? "active" : ""}`}
-                  title={t("automation.conditions.caseSensitive")}
-                  onClick={() => updateCondition(index, { ...cond, case_sensitive: !cond.case_sensitive })}
-                >
-                  Aa
-                </button>
-              )}
-
-              {block.conditions.length > 1 && (
-                <button
-                  type="button"
-                  className="automation-block-tool danger"
-                  aria-label={t("common.delete")}
-                  onClick={() => removeCondition(index)}
-                >
-                  <X size={13} />
-                </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      <ConditionBlockList
+        blockId={block.id}
+        conditions={block.conditions}
+        presets={presets}
+        conditionDropTarget={conditionDropTarget}
+        isDraggingCondition={isDraggingCondition}
+        dragOrigin={conditionDragOrigin}
+        isActiveTarget={activeConditionTargetId === block.id}
+        onFocusTarget={() => onFocusConditionTarget(block.id)}
+        onStartConditionDrag={onStartConditionDrag}
+        onUpdateCondition={updateCondition}
+        onRemoveCondition={removeCondition}
+      />
 
       <div className="automation-branch-section">
         <div className="automation-branch-label">{t("automation.conditions.thenLabel")}</div>
@@ -1825,35 +2840,56 @@ function IfElseBlockBody({
           presets={presets}
           glossarySources={glossarySources}
           dropTarget={dropTarget}
+          conditionDropTarget={conditionDropTarget}
+          isDraggingBlock={isDraggingBlock}
+          isDraggingCondition={isDraggingCondition}
+          conditionDragOrigin={conditionDragOrigin}
+          activeConditionTargetId={activeConditionTargetId}
           draggedBlockId={draggedBlockId}
           traceByBlockId={traceByBlockId}
           onStartDrag={onStartDrag}
+          onStartConditionDrag={onStartConditionDrag}
+          onFocusConditionTarget={onFocusConditionTarget}
           onUpdateBlock={onUpdateBlock}
           onDeleteBlock={onDeleteBlock}
           onDuplicateBlock={onDuplicateBlock}
-          onNudgeBlock={onNudgeBlock}
-          onQuickAdd={onQuickAdd}
         />
       </div>
 
-      <div className="automation-branch-section else-branch">
-        <div className="automation-branch-label">{t("automation.conditions.elseLabel")}</div>
-        <BlockStack
-          containerId={`${block.id}:else`}
-          blocks={block.else_blocks}
-          presets={presets}
-          glossarySources={glossarySources}
-          dropTarget={dropTarget}
-          draggedBlockId={draggedBlockId}
-          traceByBlockId={traceByBlockId}
-          onStartDrag={onStartDrag}
-          onUpdateBlock={onUpdateBlock}
-          onDeleteBlock={onDeleteBlock}
-          onDuplicateBlock={onDuplicateBlock}
-          onNudgeBlock={onNudgeBlock}
-          onQuickAdd={onQuickAdd}
-        />
-      </div>
+      {showElseBranch ? (
+        <div className="automation-branch-section else-branch">
+          <div className="automation-branch-label">{t("automation.conditions.elseLabel")}</div>
+          <BlockStack
+            containerId={`${block.id}:else`}
+            blocks={block.else_blocks}
+            presets={presets}
+            glossarySources={glossarySources}
+            dropTarget={dropTarget}
+            conditionDropTarget={conditionDropTarget}
+            isDraggingBlock={isDraggingBlock}
+            isDraggingCondition={isDraggingCondition}
+            conditionDragOrigin={conditionDragOrigin}
+            activeConditionTargetId={activeConditionTargetId}
+            draggedBlockId={draggedBlockId}
+            traceByBlockId={traceByBlockId}
+            onStartDrag={onStartDrag}
+            onStartConditionDrag={onStartConditionDrag}
+            onFocusConditionTarget={onFocusConditionTarget}
+            onUpdateBlock={onUpdateBlock}
+            onDeleteBlock={onDeleteBlock}
+            onDuplicateBlock={onDuplicateBlock}
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="automation-add-else-btn"
+          onClick={() => setElseExpanded(true)}
+        >
+          <Plus size={12} aria-hidden="true" />
+          <span>{t("automation.conditions.addElseBranch")}</span>
+        </button>
+      )}
     </div>
   );
 }

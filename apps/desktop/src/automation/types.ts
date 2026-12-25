@@ -1,4 +1,5 @@
 export type TriggerType =
+  | "condition.matched"
   | "vrchat.world_entered"
   | "vrchat.world_left"
   | "vrchat.mute_changed"
@@ -8,6 +9,8 @@ export interface TriggerConfig {
   type: TriggerType;
   cooldown_ms: number;
   stop_propagation_on_match: boolean;
+  combinator?: ConditionCombinator;
+  conditions?: Condition[];
 }
 
 export type ConditionCombinator = "all" | "any";
@@ -15,31 +18,49 @@ export type ConditionCombinator = "all" | "any";
 export type ConditionField =
   | "world_name"
   | "previous_world_name"
-  | "muted"
+  | "world_region"
+  | "instance_access"
+  | "member_names"
   | "member_count"
+  | "active_member_count"
+  | "world_duration_seconds"
+  | "muted"
+  | "vrchat_running"
   | "capture_running"
   | "osc_enabled"
+  | "unitext_enabled"
+  | "vr_overlay_headset_visible"
+  | "vr_overlay_wrist_visible"
   | "active_preset_id"
-  | "current_hour";
+  | "language_session_kind"
+  | "translation_mode"
+  | "last_detected_language"
+  | "current_hour"
+  | "day_of_week";
 
 export type ConditionOperator =
   | "contains"
   | "not_contains"
   | "contains_any"
+  | "not_contains_any"
   | "equals"
   | "not_equals"
   | "starts_with"
   | "ends_with"
   | "matches_regex"
   | "is_empty"
+  | "is_not_empty"
+  | "in_list"
+  | "not_in_list"
   | "gt"
   | "gte"
   | "lt"
   | "lte"
+  | "between"
   | "is_true"
   | "is_false";
 
-export type ConditionValue = string | string[] | number | boolean | null;
+export type ConditionValue = string | string[] | number | [number, number] | boolean | null;
 
 export interface Condition {
   field: ConditionField;
@@ -162,10 +183,20 @@ export type AutomationBlockType = AutomationBlock["type"];
 export type AutomationColor = "blue" | "teal" | "green" | "amber" | "purple" | "rose";
 export type AutomationIcon = "workflow" | "globe" | "languages" | "mic" | "sparkles" | "bell";
 
+export interface AutomationFlow {
+  id: string;
+  trigger: TriggerConfig;
+  blocks: AutomationBlock[];
+  x: number;
+  y: number;
+  disabled?: boolean;
+}
+
 export interface AutomationDefinition {
   format_version: number;
   trigger: TriggerConfig;
   blocks: AutomationBlock[];
+  flows?: AutomationFlow[];
 }
 
 export interface AutomationRule {
@@ -192,12 +223,25 @@ export interface AutomationContext {
   trigger_type: TriggerType;
   world_name: string | null;
   previous_world_name: string | null;
+  world_region: string | null;
+  instance_access: string | null;
+  member_names: string[];
   muted: boolean | null;
   member_count: number;
+  active_member_count: number;
+  world_duration_seconds: number;
+  vrchat_running: boolean;
   capture_running: boolean;
   osc_enabled: boolean;
+  unitext_enabled: boolean;
+  vr_overlay_headset_visible: boolean;
+  vr_overlay_wrist_visible: boolean;
   active_preset_id: string | null;
+  language_session_kind: string;
+  translation_mode: string;
+  last_detected_language: string | null;
   current_hour: number;
+  day_of_week: string;
 }
 
 export type TraceStatus =
@@ -244,11 +288,25 @@ export interface AutomationTestInput {
   trigger_type?: TriggerType;
   world_name?: string;
   previous_world_name?: string;
+  world_region?: string;
+  instance_access?: string;
+  member_names?: string[];
   muted?: boolean;
   member_count?: number;
+  active_member_count?: number;
+  world_duration_seconds?: number;
+  vrchat_running?: boolean;
   capture_running?: boolean;
   osc_enabled?: boolean;
+  unitext_enabled?: boolean;
+  vr_overlay_headset_visible?: boolean;
+  vr_overlay_wrist_visible?: boolean;
   active_preset_id?: string | null;
+  language_session_kind?: string;
+  translation_mode?: string;
+  last_detected_language?: string;
   current_hour?: number;
+  day_of_week?: string;
+  all_flows?: boolean;
   draft?: AutomationInput;
 }

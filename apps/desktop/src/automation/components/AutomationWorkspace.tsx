@@ -22,7 +22,10 @@ import type { GlossarySource, LanguagePreset } from "../../shared/protocol/setti
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { PreferenceToggle } from "../../shared/ui/FormControls";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
-import { countBlocks, createDefaultBlock } from "../block-tree";
+import {
+  countDefinitionBlocks,
+  normalizeFlows,
+} from "../block-tree";
 import { AUTOMATION_TEMPLATES, type AutomationTemplate } from "../templates";
 import type { AutomationRule } from "../types";
 import { useAutomationWorkspace } from "../useAutomationWorkspace";
@@ -57,11 +60,14 @@ export function AutomationWorkspace({
       definition: {
         format_version: 1,
         trigger: {
-          type: "vrchat.world_entered",
+          type: "condition.matched",
           cooldown_ms: 1500,
           stop_propagation_on_match: false,
+          combinator: "all",
+          conditions: [],
         },
-        blocks: [createDefaultBlock("if_else", presets[0]?.id ?? "")],
+        blocks: [],
+        flows: [],
       },
     });
     setEditingId(created.id);
@@ -109,6 +115,7 @@ export function AutomationWorkspace({
   }
 
   const worldName = health?.room_context?.world_name ?? ws.context?.world_name;
+  const worldRegion = ws.context?.world_region;
   const muted = health?.vrchat_mute_sync?.muted ?? ws.context?.muted;
   const session = health?.language_session;
   const sessionLabel = !session || session.kind === "global"
@@ -168,6 +175,7 @@ export function AutomationWorkspace({
             <Globe size={13} aria-hidden="true" />
             <span className="automation-context-label">{t("automation.fields.world_name")}</span>
             <strong>{worldName || t("automation.context.none")}</strong>
+            {worldRegion && <span className="automation-region-tag">{worldRegion.toUpperCase()}</span>}
           </div>
           <div className="automation-context-chip">
             <Mic size={13} aria-hidden="true" />
@@ -243,10 +251,42 @@ export function AutomationWorkspace({
                       </span>
                       <div className="automation-shortcut-card-info">
                         <strong>{rule.name}</strong>
-                        <span>
-                          {t(`automation.triggers.${rule.definition.trigger.type}`)} ·{" "}
-                          {t("automation.gallery.blockCount", { count: countBlocks(rule.definition.blocks) })}
-                        </span>
+                        <div className="automation-card-meta-row">
+                          {(() => {
+                            const ruleFlows = normalizeFlows(rule.definition);
+                            if (ruleFlows.length === 0) {
+                              return (
+                                <span className="automation-card-count">
+                                  {t("automation.gallery.emptyCanvas")}
+                                </span>
+                              );
+                            }
+                            const labels = new Set<string>();
+                            for (const f of ruleFlows) {
+                              if (f.trigger.type !== "condition.matched") {
+                                labels.add(t(`automation.triggers.${f.trigger.type}`));
+                              } else if (f.trigger.conditions && f.trigger.conditions.length > 0) {
+                                labels.add(t(`automation.fields.${f.trigger.conditions[0].field}`));
+                              } else {
+                                labels.add(t("automation.triggers.condition.matched"));
+                              }
+                            }
+                            return (
+                              <>
+                                {Array.from(labels).map((label) => (
+                                  <span key={label} className="automation-card-trigger-pill">
+                                    {label}
+                                  </span>
+                                ))}
+                                <span className="automation-card-count">
+                                  {ruleFlows.length > 1
+                                    ? `${t("automation.gallery.flowCount", { count: ruleFlows.length })} · ${t("automation.gallery.blockCount", { count: countDefinitionBlocks(rule.definition) })}`
+                                    : t("automation.gallery.blockCount", { count: countDefinitionBlocks(rule.definition) })}
+                                </span>
+                              </>
+                            );
+                          })()}
+                        </div>
                       </div>
                     </button>
 
@@ -283,7 +323,8 @@ export function AutomationWorkspace({
                         type="button"
                         className="automation-block-tool"
                         disabled={index === 0}
-                        title={t("automation.actions.moveUp")}
+                        data-tooltip={t("automation.actions.moveUp")}
+                        aria-label={t("automation.actions.moveUp")}
                         onClick={() => void handleReorder(index, -1)}
                       >
                         <ArrowUp size={13} />
@@ -292,7 +333,8 @@ export function AutomationWorkspace({
                         type="button"
                         className="automation-block-tool"
                         disabled={index === ws.rules.length - 1}
-                        title={t("automation.actions.moveDown")}
+                        data-tooltip={t("automation.actions.moveDown")}
+                        aria-label={t("automation.actions.moveDown")}
                         onClick={() => void handleReorder(index, 1)}
                       >
                         <ArrowDown size={13} />
@@ -300,7 +342,8 @@ export function AutomationWorkspace({
                       <button
                         type="button"
                         className="automation-block-tool"
-                        title={t("automation.actions.duplicate")}
+                        data-tooltip={t("automation.actions.duplicate")}
+                        aria-label={t("automation.actions.duplicate")}
                         onClick={() => void handleDuplicate(rule)}
                       >
                         <Copy size={13} />
@@ -308,7 +351,8 @@ export function AutomationWorkspace({
                       <button
                         type="button"
                         className="automation-block-tool danger"
-                        title={t("common.delete")}
+                        data-tooltip={t("common.delete")}
+                        aria-label={t("common.delete")}
                         disabled={removing}
                         onClick={() => ruleListMotion.scheduleRemove(rule.id, () => void ws.deleteRule(rule.id))}
                       >

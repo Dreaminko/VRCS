@@ -1,5 +1,5 @@
 import type { LanguagePreset } from "../shared/protocol/settings";
-import { createBlockId } from "./block-tree";
+import { createBlockId, createFlowId } from "./block-tree";
 import type { AutomationInput } from "./types";
 
 export interface AutomationTemplate {
@@ -26,25 +26,53 @@ export const AUTOMATION_TEMPLATES: readonly AutomationTemplate[] = [
       definition: {
         format_version: 1,
         trigger: {
-          type: "vrchat.world_entered",
+          type: "condition.matched",
           cooldown_ms: 1500,
           stop_propagation_on_match: false,
+          combinator: "any",
+          conditions: [
+            {
+              field: "world_region",
+              operator: "equals",
+              value: "jp",
+              case_sensitive: false,
+            },
+            {
+              field: "world_name",
+              operator: "contains_any",
+              value: ["JP", "Japan", "日本", "雑談", "日本語"],
+              case_sensitive: false,
+            },
+          ],
         },
-        blocks: [
+        blocks: [],
+        flows: [
           {
-            id: createBlockId(),
-            type: "if_else",
+            id: createFlowId(),
+            trigger: {
+              type: "condition.matched",
+              cooldown_ms: 1500,
+              stop_propagation_on_match: false,
+              combinator: "any",
+              conditions: [
+                {
+                  field: "world_region",
+                  operator: "equals",
+                  value: "jp",
+                  case_sensitive: false,
+                },
+                {
+                  field: "world_name",
+                  operator: "contains_any",
+                  value: ["JP", "Japan", "日本", "雑談", "日本語"],
+                  case_sensitive: false,
+                },
+              ],
+            },
+            x: 40,
+            y: 40,
             disabled: false,
-            combinator: "any",
-            conditions: [
-              {
-                field: "world_name",
-                operator: "contains_any",
-                value: ["JP", "Japan", "日本", "雑談", "日本語"],
-                case_sensitive: false,
-              },
-            ],
-            then_blocks: [
+            blocks: [
               {
                 id: createBlockId(),
                 type: "set_language_override",
@@ -62,7 +90,27 @@ export const AUTOMATION_TEMPLATES: readonly AutomationTemplate[] = [
                 tone: "info",
               },
             ],
-            else_blocks: [
+          },
+          {
+            id: createFlowId(),
+            trigger: {
+              type: "vrchat.world_left",
+              cooldown_ms: 1000,
+              stop_propagation_on_match: false,
+              combinator: "all",
+              conditions: [
+                {
+                  field: "world_duration_seconds",
+                  operator: "gte",
+                  value: 30,
+                  case_sensitive: false,
+                },
+              ],
+            },
+            x: 508,
+            y: 40,
+            disabled: false,
+            blocks: [
               {
                 id: createBlockId(),
                 type: "reset_language_global",
