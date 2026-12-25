@@ -434,6 +434,7 @@ fn check_protected_patch(
         &["audio", "output", "player_audio", "opus_library_path"],
         &["audio", "output", "player_audio", "pagefile_drive"],
         &["audio", "output", "player_audio", "enabled"],
+        &["audio", "output", "player_audio", "enhanced_capture_mode"],
         &["asr", "api_profiles"],
     ];
 
@@ -499,6 +500,13 @@ fn check_protected_app_config(
     }
     if candidate.audio.output.player_audio.enabled != current.audio.output.player_audio.enabled {
         return Err(protected_field_error("audio.output.player_audio.enabled"));
+    }
+    if candidate.audio.output.player_audio.enhanced_capture_mode
+        != current.audio.output.player_audio.enhanced_capture_mode
+    {
+        return Err(protected_field_error(
+            "audio.output.player_audio.enhanced_capture_mode",
+        ));
     }
     if candidate.asr.api_profiles != current.asr.api_profiles {
         return Err(protected_field_error("asr.api_profiles"));
@@ -591,6 +599,7 @@ mod tests {
     fn build_candidate_config_allows_non_protected_audio_siblings_and_preserves_protected_fields() {
         let mut current = AppConfig::default();
         current.audio.output.player_audio.enabled = true;
+        current.audio.output.player_audio.enhanced_capture_mode = true;
         current.audio.output.player_audio.opus_library_path = "/opt/vrcs/custom/libopus.so".into();
         current.audio.output.player_audio.pagefile_drive = "D:".into();
 
@@ -615,11 +624,37 @@ mod tests {
         assert!(candidate.audio.output.player_audio.proximity.enabled);
         assert_eq!(candidate.audio.output.player_audio.proximity.radius_m, 15.0);
         assert!(candidate.audio.output.player_audio.enabled);
+        assert!(candidate.audio.output.player_audio.enhanced_capture_mode);
         assert_eq!(
             candidate.audio.output.player_audio.opus_library_path,
             "/opt/vrcs/custom/libopus.so"
         );
         assert_eq!(candidate.audio.output.player_audio.pagefile_drive, "D:");
+    }
+
+    #[test]
+    fn build_candidate_config_rejects_enhanced_capture_mode_patch() {
+        let current = AppConfig::default();
+        let err = build_candidate_config(
+            &current,
+            &json!({
+                "audio": {
+                    "output": {
+                        "player_audio": {
+                            "enhanced_capture_mode": true
+                        }
+                    }
+                }
+            }),
+        )
+        .expect_err("enhanced_capture_mode patch should be rejected");
+        assert_eq!(err.code, "mcp.settings_field_protected");
+        assert!(
+            err.detail
+                .contains("audio.output.player_audio.enhanced_capture_mode"),
+            "unexpected error detail: {}",
+            err.detail
+        );
     }
 
     #[test]
@@ -653,6 +688,9 @@ mod tests {
             }),
             ("audio.output.player_audio.enabled", |c| {
                 c.audio.output.player_audio.enabled = false
+            }),
+            ("audio.output.player_audio.enhanced_capture_mode", |c| {
+                c.audio.output.player_audio.enhanced_capture_mode = true
             }),
             ("asr.api_profiles", |c| {
                 c.asr.api_profiles.push(Default::default())

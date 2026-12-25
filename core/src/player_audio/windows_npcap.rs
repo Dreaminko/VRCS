@@ -1,22 +1,22 @@
 //! Dynamically loaded, strictly read-only Windows Npcap capture backend.
 //!
-//! Loads `wpcap.dll` at runtime via Win32 `LoadLibraryExW`/`LoadLibraryW` and
+//! Loads `wpcap.dll` at runtime via Win32 `LoadLibraryExW` and
 //! `GetProcAddress` (zero static link dependency) only when Enhanced Capture
 //! Mode is enabled. Packets are strictly sniffed read-only (`promisc = 0`, no
 //! injection, modification, or drop) for Easy Anti-Cheat compatibility.
 use std::collections::HashSet;
-use std::ffi::{CStr, CString, c_char, c_int, c_long, c_void};
+use std::ffi::{CStr, CString, OsString, c_char, c_int, c_long, c_void};
 use std::net::Ipv4Addr;
-use std::os::windows::ffi::OsStrExt;
-use std::path::Path;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{FreeLibrary, HANDLE, HMODULE};
 use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR, SOCKADDR_IN};
 use windows::Win32::System::LibraryLoader::{
-    GetProcAddress, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
-    LoadLibraryExW, LoadLibraryW,
+    GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
+use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::System::Threading::WaitForMultipleObjects;
 use windows::core::{PCSTR, PCWSTR};
 
@@ -134,27 +134,41 @@ fn to_wide_null(path: &Path) -> Vec<u16> {
         .collect()
 }
 
+fn windows_system32_dir() -> Result<PathBuf, String> {
+    const MAX_SYSTEM_DIR_LEN: usize = 32_768;
+    let mut buf = vec![0u16; 260];
+    for _ in 0..2 {
+        let len = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
+        if len == 0 || len > MAX_SYSTEM_DIR_LEN {
+            return Err("Windows System32 directory is unavailable".into());
+        }
+        if len < buf.len() {
+            let path = PathBuf::from(OsString::from_wide(&buf[..len]));
+            if !path.is_absolute() {
+                return Err("Windows System32 directory path is not absolute".into());
+            }
+            return Ok(path);
+        }
+        // Buffer was too small; `len` includes the terminating NUL.
+        buf.resize(len, 0);
+    }
+    Err("Windows System32 directory is unavailable".into())
+}
+
 fn load_wpcap_module() -> Result<HMODULE, String> {
-    let system_root = std::env::var("SystemRoot")
-        .ok()
-        .or_else(|| std::env::var("WINDIR").ok());
-    let candidates = wpcap_candidate_paths(system_root.as_deref());
+    let system32_dir = windows_system32_dir()?;
+    let candidates = wpcap_candidate_paths(&system32_dir);
     let mut last_error = None;
     for candidate in candidates {
         let wide = to_wide_null(&candidate);
-        let loaded = if candidate.is_absolute() {
+        let flags = if candidate.parent() == Some(system32_dir.as_path()) {
+            LOAD_LIBRARY_SEARCH_SYSTEM32
+        } else {
             // Include the DLL's own directory so Npcap's sibling `Packet.dll`
             // resolves even when WinPcap API-compatible mode is disabled.
-            unsafe {
-                LoadLibraryExW(
-                    PCWSTR(wide.as_ptr()),
-                    None,
-                    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
-                )
-            }
-        } else {
-            unsafe { LoadLibraryW(PCWSTR(wide.as_ptr())) }
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32
         };
+        let loaded = unsafe { LoadLibraryExW(PCWSTR(wide.as_ptr()), None, flags) };
         match loaded {
             Ok(module) if !module.is_invalid() => return Ok(module),
             Ok(_) => last_error = Some("wpcap.dll returned an invalid module handle".into()),
