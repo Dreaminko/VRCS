@@ -13,7 +13,9 @@ use crate::automation::{
 };
 use crate::db::db_call;
 
-use super::{ApiResult, CaptureContext, api_domain_error, api_error, map_app_op_error};
+use super::{
+    ApiResult, CaptureContext, api_domain_error, api_error, map_app_op_error, map_text_ai_error,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -316,13 +318,8 @@ pub(super) async fn ai_chat(
     State(state): State<CaptureContext>,
     Json(input): Json<AutomationAiChatRequest>,
 ) -> ApiResult<Json<Value>> {
-    let response = run_ai_chat(&state, input).await.map_err(|err| {
-        let status = if err.not_configured {
-            StatusCode::UNPROCESSABLE_ENTITY
-        } else {
-            StatusCode::BAD_GATEWAY
-        };
-        api_error(status, err.code, err.detail)
-    })?;
+    let response = run_ai_chat(&state, input)
+        .await
+        .map_err(map_text_ai_error)?;
     Ok(Json(json!(response)))
 }

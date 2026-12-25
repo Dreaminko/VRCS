@@ -23,6 +23,12 @@ mod openai_compatible;
 pub(crate) use openai_compatible::SamplingOverrides;
 pub mod openrouter;
 mod reasoning;
+pub(crate) mod structured;
+pub(crate) mod text_ai;
+
+pub(crate) use text_ai::{
+    TextAiError, TextAiErrorKind, TextAiRequest, TextAiResolveOptions, TextAiService,
+};
 
 #[derive(Debug, Clone)]
 pub struct LlmRequest<'a> {

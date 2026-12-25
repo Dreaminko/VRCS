@@ -101,6 +101,25 @@ fn map_app_op_error(error: crate::app_ops::AppOpError) -> (StatusCode, Json<Valu
     api_error_with_params(status, error.code, error.params, error.detail)
 }
 
+fn map_text_ai_error(error: crate::llm::TextAiError) -> (StatusCode, Json<Value>) {
+    let status = match error.kind {
+        crate::llm::TextAiErrorKind::InvalidInput | crate::llm::TextAiErrorKind::NotConfigured => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
+        crate::llm::TextAiErrorKind::AuthenticationFailed => StatusCode::UNAUTHORIZED,
+        crate::llm::TextAiErrorKind::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+        crate::llm::TextAiErrorKind::Timeout => StatusCode::GATEWAY_TIMEOUT,
+        crate::llm::TextAiErrorKind::ProviderUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+        crate::llm::TextAiErrorKind::UpstreamFailed => StatusCode::BAD_GATEWAY,
+    };
+    api_error_with_params(
+        status,
+        error.code,
+        json!({ "retryable": error.retryable }),
+        error.detail,
+    )
+}
+
 fn api_domain_error(error: AppError, code: &'static str) -> (StatusCode, Json<Value>) {
     api_domain_error_with_params(error, code, json!({}))
 }

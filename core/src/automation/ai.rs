@@ -1,12 +1,11 @@
-use std::sync::Arc;
-
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::config::{ApiProfile, AppConfig, ReasoningSetting};
-use crate::credentials;
-use crate::llm::{LlmClient, LlmRequest};
-use crate::providers::{CAPABILITY_TEXT_GENERATION, find_profile, resolve_profile_capability};
+use crate::llm::structured::{
+    ChatTurn, TranscriptOptions, extract_json_object, format_conversation_transcript,
+    strip_think_tags,
+};
+use crate::llm::{TextAiError, TextAiRequest, TextAiResolveOptions};
 use crate::runtime::CaptureContext;
 
 use super::catalog::{build_automation_catalog, normalize_automation_input};
@@ -15,6 +14,13 @@ use super::types::{AutomationInput, TriggerType};
 
 const MAX_HISTORY_MESSAGES: usize = 16;
 const MAX_MESSAGE_CHARS: usize = 4000;
+const MAX_OUTPUT_TOKENS: u32 = 3072;
+
+const RESOLVE_OPTIONS: TextAiResolveOptions = TextAiResolveOptions {
+    not_configured_code: "automation.ai_not_configured",
+    not_configured_detail: "No Text AI model is configured. Configure a default Text AI model in Settings -> Model Assignments.",
+    missing_key_detail: "Configure an API key for the Text AI profile before using Automation AI chat",
+};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,116 +47,6 @@ pub(crate) struct AutomationAiChatResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub draft: Option<AutomationInput>,
     pub model: String,
-}
-
-#[derive(Debug)]
-pub(crate) struct AutomationAiError {
-    pub code: &'static str,
-    pub detail: String,
-    pub not_configured: bool,
-}
-
-impl AutomationAiError {
-    fn not_configured(detail: impl Into<String>) -> Self {
-        Self {
-            code: "automation.ai_not_configured",
-            detail: detail.into(),
-            not_configured: true,
-        }
-    }
-
-    fn failed(code: &'static str, detail: impl Into<String>) -> Self {
-        Self {
-            code,
-            detail: detail.into(),
-            not_configured: false,
-        }
-    }
-}
-
-struct ResolvedTextAi {
-    profile: ApiProfile,
-    model: String,
-    thinking_enabled: bool,
-    reasoning_control: Option<ReasoningSetting>,
-}
-
-fn try_resolve_binding(
-    config: &AppConfig,
-    profile_id: Option<&str>,
-    model: &str,
-    thinking_enabled: bool,
-    reasoning_control: Option<ReasoningSetting>,
-) -> Option<ResolvedTextAi> {
-    let model = model.trim();
-    if model.is_empty() || model.len() > 256 || model.chars().any(char::is_control) {
-        return None;
-    }
-    let profile = profile_id
-        .and_then(|id| find_profile(&config.asr.api_profiles, id))
-        .filter(|profile| {
-            resolve_profile_capability(profile.as_ref(), CAPABILITY_TEXT_GENERATION).is_ok()
-        })?;
-    Some(ResolvedTextAi {
-        profile: profile.into_owned(),
-        model: model.to_owned(),
-        thinking_enabled,
-        reasoning_control,
-    })
-}
-
-fn resolve_text_ai(config: &AppConfig) -> Option<ResolvedTextAi> {
-    let mut effective = config.clone();
-    effective.resolve_model_assignments();
-
-    try_resolve_binding(
-        &effective,
-        effective.model_defaults.text.profile_id.as_deref(),
-        &effective.model_defaults.text.model,
-        false,
-        None,
-    )
-    .or_else(|| {
-        try_resolve_binding(
-            &effective,
-            effective.learning_ai.profile_id.as_deref(),
-            &effective.learning_ai.model,
-            effective.learning_ai.thinking_enabled,
-            effective.learning_ai.reasoning_control.clone(),
-        )
-    })
-    .or_else(|| {
-        try_resolve_binding(
-            &effective,
-            effective.conversation_titles.profile_id.as_deref(),
-            &effective.conversation_titles.model,
-            false,
-            None,
-        )
-    })
-    .or_else(|| {
-        try_resolve_binding(
-            &effective,
-            effective.model_defaults.translation.profile_id.as_deref(),
-            &effective.model_defaults.translation.model,
-            false,
-            None,
-        )
-    })
-}
-
-async fn read_profile_api_key(profile: &ApiProfile) -> Result<String, AutomationAiError> {
-    if !profile.requires_api_key() {
-        return Ok(String::new());
-    }
-    credentials::read_credential_for_use_async(&profile.id, &profile.provider)
-        .await
-        .map_err(|err| AutomationAiError::failed("profile.credential_failed", err.to_string()))?
-        .ok_or_else(|| {
-            AutomationAiError::not_configured(
-                "Configure an API key for the Text AI profile before using Automation AI chat",
-            )
-        })
 }
 
 fn build_instructions(catalog: &Value, locale: Option<&str>) -> String {
@@ -183,76 +79,22 @@ fn build_conversation_input(
         let draft_json = serde_json::to_string_pretty(draft).unwrap_or_else(|_| "{}".into());
         parts.push(format!("Current editor automation draft:\n{draft_json}"));
     }
-    let start = messages.len().saturating_sub(MAX_HISTORY_MESSAGES);
-    let mut transcript = String::from("Conversation:\n");
-    for msg in &messages[start..] {
-        let role = if msg.role.eq_ignore_ascii_case("assistant") {
-            "Assistant"
-        } else {
-            "User"
-        };
-        let content: String = msg.content.trim().chars().take(MAX_MESSAGE_CHARS).collect();
-        if content.is_empty() {
-            continue;
-        }
-        transcript.push_str(role);
-        transcript.push_str(": ");
-        transcript.push_str(&content);
-        transcript.push('\n');
-    }
-    parts.push(transcript);
+    let turns: Vec<ChatTurn<'_>> = messages
+        .iter()
+        .map(|msg| ChatTurn {
+            role: msg.role.as_str(),
+            content: msg.content.as_str(),
+        })
+        .collect();
+    parts.push(format_conversation_transcript(
+        &turns,
+        TranscriptOptions {
+            max_messages: MAX_HISTORY_MESSAGES,
+            max_message_chars: MAX_MESSAGE_CHARS,
+            header: Some("Conversation:"),
+        },
+    ));
     parts.join("\n\n")
-}
-
-fn strip_think_tags(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut rest = raw;
-    while let Some(start) = rest.find("<think>") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + "<think>".len()..];
-        if let Some(end) = after.find("</think>") {
-            rest = &after[end + "</think>".len()..];
-        } else {
-            rest = "";
-            break;
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-fn extract_json_object(raw: &str) -> Option<Value> {
-    let cleaned = strip_think_tags(raw);
-    let trimmed = cleaned.trim();
-    if let Ok(val) = serde_json::from_str::<Value>(trimmed)
-        && val.is_object()
-    {
-        return Some(val);
-    }
-    // Strip markdown ```json ... ``` fences if present.
-    if let Some(fence_start) = trimmed.find("```") {
-        let after_fence = &trimmed[fence_start + 3..];
-        let after_lang = after_fence
-            .find('\n')
-            .map(|idx| &after_fence[idx + 1..])
-            .unwrap_or(after_fence);
-        if let Some(fence_end) = after_lang.rfind("```")
-            && let Ok(val) = serde_json::from_str::<Value>(after_lang[..fence_end].trim())
-            && val.is_object()
-        {
-            return Some(val);
-        }
-    }
-    // Fallback: slice from first `{` to last `}`.
-    let start = trimmed.find('{')?;
-    let end = trimmed.rfind('}')?;
-    if end > start
-        && let Ok(val) = serde_json::from_str::<Value>(&trimmed[start..=end])
-        && val.is_object()
-    {
-        return Some(val);
-    }
-    None
 }
 
 struct ParsedAiOutput {
@@ -305,49 +147,37 @@ fn parse_ai_output(raw: &str) -> ParsedAiOutput {
 pub(crate) async fn chat(
     state: &CaptureContext,
     req: AutomationAiChatRequest,
-) -> Result<AutomationAiChatResponse, AutomationAiError> {
+) -> Result<AutomationAiChatResponse, TextAiError> {
     if !req.messages.iter().any(|m| !m.content.trim().is_empty()) {
-        return Err(AutomationAiError::failed(
+        return Err(TextAiError::invalid_input(
             "automation.ai_invalid_input",
             "Message cannot be empty",
         ));
     }
 
     let config = state.config.config.read().expect("config lock").clone();
-    let target = resolve_text_ai(&config).ok_or_else(|| {
-        AutomationAiError::not_configured(
-            "No Text AI model is configured. Configure a default Text AI model in Settings -> Model Assignments.",
-        )
-    })?;
-    let api_key = read_profile_api_key(&target.profile).await?;
+    let authorized = state
+        .content
+        .text_ai
+        .resolve_and_authorize(&config, RESOLVE_OPTIONS)
+        .await?;
+
     let ctx = live_context(state, TriggerType::Manual, None);
     let catalog = build_automation_catalog(&config, &ctx);
     let instructions = build_instructions(&catalog, req.locale.as_deref());
     let input = build_conversation_input(&req.messages, req.current_draft.as_ref());
 
-    let client = LlmClient::with_local_llama(
-        crate::http_client().clone(),
-        Arc::clone(&state.content.local_llama_runtime),
-    );
-
-    let raw_output = client
-        .generate(
-            &target.profile,
-            &api_key,
-            LlmRequest {
-                model: &target.model,
-                instructions: &instructions,
-                input: &input,
-                max_output_tokens: Some(3072),
-                thinking_enabled: target.thinking_enabled,
-                reasoning_control: target.reasoning_control.clone(),
-            },
+    let response = state
+        .content
+        .text_ai
+        .generate_with_target(
+            &authorized,
+            TextAiRequest::new(&instructions, &input).with_max_output_tokens(MAX_OUTPUT_TOKENS),
             None,
         )
-        .await
-        .map_err(|err| AutomationAiError::failed(err.code, err.detail))?;
+        .await?;
 
-    let mut parsed = parse_ai_output(&raw_output);
+    let mut parsed = parse_ai_output(&response.text);
     let mut validated_draft: Option<AutomationInput> = None;
 
     if let Some(draft_val) = parsed.draft_raw.take() {
@@ -360,23 +190,19 @@ pub(crate) async fn chat(
                      Previous draft:\n{}\n\nFix the draft and return the valid JSON object `{{\"reply\":...,\"summary\":...,\"draft\":...}}`.",
                     serde_json::to_string(&draft_val).unwrap_or_default()
                 );
-                if let Ok(repaired_raw) = client
-                    .generate(
-                        &target.profile,
-                        &api_key,
-                        LlmRequest {
-                            model: &target.model,
-                            instructions: &instructions,
-                            input: &repair_input,
-                            max_output_tokens: Some(3072),
-                            thinking_enabled: false,
-                            reasoning_control: None,
-                        },
+                if let Ok(repaired_response) = state
+                    .content
+                    .text_ai
+                    .generate_with_target(
+                        &authorized,
+                        TextAiRequest::new(&instructions, &repair_input)
+                            .with_max_output_tokens(MAX_OUTPUT_TOKENS)
+                            .without_thinking(),
                         None,
                     )
                     .await
                 {
-                    let repaired = parse_ai_output(&repaired_raw);
+                    let repaired = parse_ai_output(&repaired_response.text);
                     if !repaired.reply.is_empty() {
                         parsed.reply = repaired.reply;
                     }
@@ -403,7 +229,7 @@ pub(crate) async fn chat(
         } else if validated_draft.is_some() {
             "OK".into()
         } else {
-            json!(raw_output).to_string()
+            json!(response.text).to_string()
         }
     } else {
         parsed.reply
@@ -413,7 +239,7 @@ pub(crate) async fn chat(
         reply,
         summary: parsed.summary,
         draft: validated_draft,
-        model: target.model,
+        model: response.model,
     })
 }
 
