@@ -16,6 +16,7 @@ use crate::runtime::AppState;
 use super::settings_patch::McpToolError;
 
 pub(crate) use automations::{automation_catalog_payload, list_automations_payload};
+pub(crate) use chatbox::{compose_and_preview_chatbox, send_chatbox_with_source};
 pub(crate) use status::room_context_payload;
 
 #[derive(Clone, Copy)]
@@ -166,6 +167,45 @@ pub(crate) async fn call_tool(
         }
     }
 
+    dispatch_tool(state, name, args).await
+}
+
+/// Internal in-app tool dispatcher (e.g. for Search AI) that enforces feature gates and
+/// argument validation while bypassing external MCP client permission switches.
+pub(crate) async fn call_tool_internal(
+    state: &Arc<AppState>,
+    name: &str,
+    args: Value,
+) -> Result<Value, McpToolError> {
+    let args = if args.is_null() { json!({}) } else { args };
+    let spec = tool_specs()
+        .iter()
+        .find(|spec| spec.name == name)
+        .ok_or_else(|| McpToolError::new("mcp.tool_not_found", format!("Unknown tool: {name}")))?;
+
+    {
+        let config = state.config.config.read().expect("config lock");
+        if let Some(feature) = spec.feature
+            && !feature.enabled(&config.features)
+        {
+            return Err(McpToolError::new(
+                "feature.disabled",
+                format!(
+                    "Feature '{}' is disabled in system settings",
+                    feature.name()
+                ),
+            ));
+        }
+    }
+
+    dispatch_tool(state, name, args).await
+}
+
+async fn dispatch_tool(
+    state: &Arc<AppState>,
+    name: &str,
+    args: Value,
+) -> Result<Value, McpToolError> {
     if status::handles(name) {
         status::call(state, name, args).await
     } else if settings::handles(name) {

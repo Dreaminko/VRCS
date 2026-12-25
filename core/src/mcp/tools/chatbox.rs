@@ -8,7 +8,7 @@ use crate::app_ops::osc::clear_unitext;
 use crate::app_ops::translation::translate_chatbox_text;
 use crate::chatbox::{
     ChatboxComposeInput, ChatboxMessageFormat, ChatboxOutputTarget, ChatboxOverflowPolicy,
-    ChatboxSendMode, ChatboxTranslationOrigin, preview_chatbox_with_limit,
+    ChatboxPreview, ChatboxSendMode, ChatboxTranslationOrigin, preview_chatbox_with_limit,
 };
 use crate::config::FeatureKey;
 use crate::runtime::{AppState, IntegrationState, OutputContext, ServiceContext};
@@ -68,52 +68,69 @@ pub(super) fn handles(name: &str) -> bool {
     SPECS.iter().any(|spec| spec.name == name)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChatboxToolArgs {
+    text: String,
+    #[serde(default)]
+    translate: bool,
+    target_language: Option<String>,
+    #[serde(default)]
+    output_target: ChatboxOutputTarget,
+    overflow_policy: Option<ChatboxOverflowPolicy>,
+}
+
+pub(crate) async fn compose_and_preview_chatbox(
+    state: &Arc<AppState>,
+    args: Value,
+) -> Result<(ChatboxComposeInput, ChatboxPreview), McpToolError> {
+    let input: ChatboxToolArgs = parse_args(args)?;
+    let compose = build_chatbox_compose(
+        state,
+        &input.text,
+        input.translate,
+        input.target_language.as_deref(),
+        input.output_target,
+        input.overflow_policy,
+    )
+    .await?;
+    let send_osc = state.integrations.osc.is_enabled()
+        && !matches!(input.output_target, ChatboxOutputTarget::Unitext);
+    let send_unitext = state.integrations.unitext.is_enabled()
+        && !matches!(input.output_target, ChatboxOutputTarget::Osc);
+    let enforce_limit = send_osc || !send_unitext;
+    let preview = preview_chatbox_with_limit(&compose, enforce_limit)
+        .map_err(|e| McpToolError::new(e.code, e.detail))?;
+    Ok((compose, preview))
+}
+
+pub(crate) async fn send_chatbox_with_source(
+    state: &Arc<AppState>,
+    compose: ChatboxComposeInput,
+    source: &str,
+) -> Result<Value, McpToolError> {
+    let out_ctx = OutputContext {
+        content: Arc::clone(&state.content),
+        integrations: Arc::clone(&state.integrations),
+    };
+    send_chatbox_input(&out_ctx, compose, source)
+        .await
+        .map_err(McpToolError::from_op)
+}
+
 pub(super) async fn call(
     state: &Arc<AppState>,
     name: &str,
     args: Value,
 ) -> Result<Value, McpToolError> {
     match name {
-        "vrcs_preview_chatbox" | "vrcs_send_chatbox" => {
-            #[derive(Deserialize)]
-            #[serde(deny_unknown_fields)]
-            struct Args {
-                text: String,
-                #[serde(default)]
-                translate: bool,
-                target_language: Option<String>,
-                #[serde(default)]
-                output_target: ChatboxOutputTarget,
-                overflow_policy: Option<ChatboxOverflowPolicy>,
-            }
-            let input: Args = parse_args(args)?;
-            let compose = build_chatbox_compose(
-                state,
-                &input.text,
-                input.translate,
-                input.target_language.as_deref(),
-                input.output_target,
-                input.overflow_policy,
-            )
-            .await?;
-            if name == "vrcs_preview_chatbox" {
-                let send_osc = state.integrations.osc.is_enabled()
-                    && !matches!(input.output_target, ChatboxOutputTarget::Unitext);
-                let send_unitext = state.integrations.unitext.is_enabled()
-                    && !matches!(input.output_target, ChatboxOutputTarget::Osc);
-                let enforce_limit = send_osc || !send_unitext;
-                let preview = preview_chatbox_with_limit(&compose, enforce_limit)
-                    .map_err(|e| McpToolError::new(e.code, e.detail))?;
-                Ok(json!(preview))
-            } else {
-                let out_ctx = OutputContext {
-                    content: Arc::clone(&state.content),
-                    integrations: Arc::clone(&state.integrations),
-                };
-                send_chatbox_input(&out_ctx, compose, "mcp")
-                    .await
-                    .map_err(McpToolError::from_op)
-            }
+        "vrcs_preview_chatbox" => {
+            let (_, preview) = compose_and_preview_chatbox(state, args).await?;
+            Ok(json!(preview))
+        }
+        "vrcs_send_chatbox" => {
+            let (compose, _) = compose_and_preview_chatbox(state, args).await?;
+            send_chatbox_with_source(state, compose, "mcp").await
         }
         "vrcs_clear_unitext" => {
             let int_state = IntegrationState(Arc::clone(&state.integrations));

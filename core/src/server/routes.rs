@@ -71,6 +71,10 @@ pub(super) fn conversations_and_search_routes() -> Router<Arc<AppState>> {
         .route("/api/subtitles/search", get(search::subtitles))
         .route("/api/subtitles/search/facets", get(search::facets))
         .route("/api/search/ai/plan", post(command_ai::plan_command))
+        .route(
+            "/api/search/ai/plan/stream",
+            post(command_ai::plan_command_stream),
+        )
         .route("/api/search/ai/execute", post(command_ai::execute_command))
         .route(
             "/api/conversations",

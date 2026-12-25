@@ -26,7 +26,7 @@ mod protocol;
 mod resources;
 pub(crate) mod settings_patch;
 pub(crate) mod stdio;
-mod tools;
+pub(crate) mod tools;
 
 #[cfg(test)]
 pub(crate) use settings_patch::get_settings_payload;
