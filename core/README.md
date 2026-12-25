@@ -102,7 +102,7 @@ API 管理使用 `/api/profile`。旧路径 `/api/asr/profiles` 已移除，调�
 | GET | `/api/profile/{profile_id}/services/{service_id}/models` | 获取服务模型列表 |
 | PUT | `/api/asr/active` | 设置默认语音识别配置 |
 
-更新时，省略的字段保持原值，`region`、`workspace_id`、`base_url` 和 `tls_cert_sha256` 可用 `null` 清空。更新请求可包含 `api_key`，配置与密钥在同一次操作中保存，失败时回滚。列表中的 `usages` 列出关联功能；翻译关联包含 `scope`、`index` 和 `target_language`，语言预设还包含 `preset_id` 和 `preset_name`。单个配置不可用时只标记该项，不影响其他配置加载。
+更新时，省略的字段保持原值，`region`、`workspace_id`、`base_url`、`tls_cert_sha256` 和 `thinking_mode` 可用 `null` 清空。更新请求可包含 `api_key`，配置与密钥在同一次操作中保存，失败时回滚。列表中的 `usages` 列出关联功能；翻译关联包含 `scope`、`index` 和 `target_language`，语言预设还包含 `preset_id` 和 `preset_name`。单个配置不可用时只标记该项，不影响其他配置加载。
 
 更新和删除支持 `?dry_run=true`，仅校验并返回 `side_effects`，不修改配置、凭据或运行管线。正式提交会重新计算影响。诊断请求断开时，上游请求随处理任务释放。
 

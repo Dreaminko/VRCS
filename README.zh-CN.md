@@ -68,7 +68,7 @@
 <summary>实验性网络采集的系统要求与注意事项</summary>
 
 - 以上两项功能共用实验性的 **VRChat 网络采集** 后端。
-- **Windows**：需以管理员权限运行 VRCS、选择实际分页文件所在磁盘，并关闭系统内存压缩（修改后需重启电脑）。
+- **Windows**：需以管理员权限运行 VRCS、选择实际分页文件所在磁盘，并关闭系统内存压缩（修改后需重启电脑）。针对进程模式游戏加速器，可选启用**增强捕获模式**，在已安装 Npcap 时动态加载严格只读的 `wpcap.dll`。
 - **Linux（`x86_64`）**：需通过系统包安装（`.deb`、`.rpm` 或 AUR `vrcs-bin`，提供 `/usr/bin/vrcs-desktop` 与 polkit 策略），确保图形会话中运行着 polkit 认证代理，并安装系统 Opus 库（`libopus0` / `opus`）。AppImage 不包含系统二进制与策略文件，请改用系统包或参考 [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation) 手动配置。
 - **macOS（`aarch64`）**：启动网络采集时会通过 `/usr/bin/osascript` 弹出管理员授权提示，以拉起会话级特权助手。
 - 开启前请仔细阅读应用内的服务条款、隐私与账号风险提示。

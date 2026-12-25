@@ -241,6 +241,7 @@ Run the checks relevant to your change from the repository root before opening a
 ```powershell
 npm run check:i18n
 npm run check:boundaries
+node --test scripts/check-frontend-boundaries.test.mjs
 npm run check:styles
 node --test scripts/test-check-styles.mjs
 npm --workspace apps/desktop test
@@ -361,7 +362,7 @@ cargo test --manifest-path core/Cargo.toml benchmark_parallel_pagefile_8455_mib 
 
 The scan-crate benchmark measures search and authentication; the Core benchmark adds parallel synthetic-volume reads and buffer cleanup. Neither measures physical disk I/O or Windows paging, so timings do not reflect end-to-end key acquisition in a live game.
 
-At runtime, `/health` exposes `player_audio` counters (`authenticated packets`, `PCM blocks`, `dropped frames`, `decode errors`) and a `key_scan` object (`stage`, `elapsed_ms`, `scan_elapsed_ms`, `scanned bytes`, `candidate count`, `worker count`):
+At runtime, `/health` exposes `player_audio` counters (`authenticated packets`, directional packet counters `captured_inbound_packets` / `captured_outbound_packets` / `decrypted_inbound_packets` / `decrypted_outbound_packets`, `PCM blocks`, `dropped frames`, `decode errors`), optional Windows capture backend fields (`capture_backend`, `capture_backend_note`), and a `key_scan` object (`stage`, `elapsed_ms`, `scan_elapsed_ms`, `scanned bytes`, `candidate count`, `worker count`):
 
 - `elapsed_ms` covers key acquisition or cached-key authentication; `scan_elapsed_ms` covers the scan pass itself (waiting for the game, world, or network samples is excluded).
 - The `streaming` stage indicates the key is authenticated and capture is ready; verify PCM and subtitle output separately.
@@ -372,7 +373,7 @@ At runtime, `/health` exposes `player_audio` counters (`authenticated packets`, 
 
 - **`changes`**: Classifies changed paths via `scripts/ci-changes.mjs` (including `packaging/linux/`, `packaging/macos/`, and release scripts) to select required jobs.
 - **`ci-scripts`**: Always runs CI/release script tests and verifies manifest version consistency.
-- **`frontend`**: Runs `npm run check:i18n`, `npm run check:boundaries`, `npm run check:styles`, `node --test scripts/test-check-styles.mjs`, desktop tests, `scripts/dev-vr.test.mjs`, and `npm run build:frontend`.
+- **`frontend`**: Runs `npm run check:i18n`, `npm run check:boundaries`, `node --test scripts/check-frontend-boundaries.test.mjs`, `npm run check:styles`, `node --test scripts/test-check-styles.mjs`, desktop tests, `scripts/dev-vr.test.mjs`, and `npm run build:frontend`.
 - **`rustfmt`**: Checks Rust formatting on Linux.
 - **`rust`**: Runs `test-check-rust.ps1`, Clippy, and tests on Windows for both CPU and Vulkan builds.
 - **`linux (x86_64)`**: Runs on `ubuntu-24.04` (`glibc 2.39`), checking CPU/Vulkan Clippy, workspace and Vulkan runtime tests, and preview package verification.
