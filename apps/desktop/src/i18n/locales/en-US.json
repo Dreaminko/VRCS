@@ -3649,7 +3649,8 @@
         "moveDown": "Move down",
         "toggleBlock": "Enable or disable block",
         "duplicate": "Duplicate",
-        "copySuffix": "Copy"
+        "copySuffix": "Copy",
+        "dragCondition": "Drag condition to reorder or move"
       },
       "context": {
         "title": "Live context",
@@ -3664,7 +3665,9 @@
         "myAutomations": "My automations",
         "templates": "Quick-start templates",
         "empty": "No automations yet. Create one from scratch or pick a template below.",
-        "blockCount": "{{count}} blocks"
+        "blockCount": "{{count}} blocks",
+        "flowCount": "{{count}} flows",
+        "emptyCanvas": "Empty canvas"
       },
       "editor": {
         "namePlaceholder": "Automation name",
@@ -3682,7 +3685,12 @@
       "simulator": {
         "title": "Dry-run simulator",
         "run": "Test rule",
-        "clear": "Clear trace"
+        "clear": "Clear trace",
+        "anyValue": "Any",
+        "triggerScope": "Simulated trigger",
+        "allFlows": "All flows",
+        "moreFields": "More",
+        "lessFields": "Less"
       },
       "history": {
         "empty": "No execution records yet."
@@ -3690,18 +3698,31 @@
       "library": {
         "title": "Block library",
         "searchPlaceholder": "Search blocks…",
-        "dragHint": "Drag any block onto the canvas or into an If / Otherwise branch.",
+        "dragHint": "Drag triggers or blocks onto the freeform canvas, or snap them into any flow.",
         "groups": {
           "logic": "Logic & Control",
           "language": "Language & Glossary",
-          "output": "Outputs & Session"
-        }
+          "output": "Outputs & Session",
+          "triggers": "Events"
+        },
+        "tabs": {
+          "actions": "Actions",
+          "conditions": "Conditions"
+        },
+        "conditionDragHint": "Drag any condition block into an If block, or drop onto the canvas to create one.",
+        "conditionGroups": {
+          "world": "VRChat World & Room",
+          "language": "Language & Session",
+          "system": "System & Time"
+        },
+        "triggerHatHint": "Drag onto a flow header or empty canvas"
       },
       "triggers": {
         "vrchat.world_entered": "Entering a VRChat world",
         "vrchat.world_left": "Leaving a VRChat world",
         "vrchat.mute_changed": "VRChat mute state changes",
-        "manual": "Run manually"
+        "manual": "Run manually",
+        "condition.matched": "Conditions match"
       },
       "fields": {
         "world_name": "World name",
@@ -3711,7 +3732,20 @@
         "capture_running": "Capture running",
         "osc_enabled": "OSC output enabled",
         "active_preset_id": "Active language preset",
-        "current_hour": "Local hour (0–23)"
+        "current_hour": "Local hour (0–23)",
+        "world_region": "World region",
+        "instance_access": "Instance access",
+        "member_names": "Room player names",
+        "active_member_count": "Active speakers",
+        "world_duration_seconds": "Time in world",
+        "vrchat_running": "VRChat running",
+        "unitext_enabled": "UniText enabled",
+        "vr_overlay_headset_visible": "Headset overlay visible",
+        "vr_overlay_wrist_visible": "Wrist overlay visible",
+        "language_session_kind": "Language session mode",
+        "translation_mode": "Translation mode",
+        "last_detected_language": "Last detected language",
+        "day_of_week": "Day of week"
       },
       "operators": {
         "contains_any": "contains any of",
@@ -3728,7 +3762,12 @@
         "lt": "is less than",
         "lte": "is at most",
         "is_true": "is true",
-        "is_false": "is false"
+        "is_false": "is false",
+        "not_contains_any": "contains none of",
+        "is_not_empty": "is not empty",
+        "in_list": "is in list",
+        "not_in_list": "is not in list",
+        "between": "is between"
       },
       "conditions": {
         "matchPrefix": "If",
@@ -3739,7 +3778,15 @@
         "elseLabel": "Otherwise",
         "listPlaceholder": "Comma-separated keywords (e.g. JP, Japan, 雑談)",
         "valuePlaceholder": "Value",
-        "caseSensitive": "Case sensitive"
+        "caseSensitive": "Case sensitive",
+        "addFromSidebar": "Pick from sidebar",
+        "dropHint": "Drag condition blocks here from the Conditions tab on the right",
+        "rangeFrom": "From",
+        "rangeTo": "To",
+        "overnight": "Overnight",
+        "addElseBranch": "Add Otherwise branch",
+        "addTriggerCondition": "Add trigger condition",
+        "triggerSlotHint": "Drop event or condition block"
       },
       "blocks": {
         "if_else": {
@@ -3916,6 +3963,78 @@
         "headset": "Headset overlay",
         "wrist": "Wrist overlay",
         "both": "Headset & wrist"
+      },
+      "fieldDescriptions": {
+        "world_name": "Current VRChat world name",
+        "previous_world_name": "World you were in previously",
+        "world_region": "Instance server region (JP, US, EU…)",
+        "instance_access": "Public, Friends+, Friends, Invite, or Group",
+        "member_names": "Display names of players in the current room",
+        "member_count": "Total detected members in the room",
+        "active_member_count": "Members currently speaking or active",
+        "world_duration_seconds": "Seconds spent in the current or last world",
+        "muted": "Whether VRChat microphone is muted",
+        "vrchat_running": "Whether the VRChat process is running",
+        "capture_running": "Whether VRCS audio capture is running",
+        "osc_enabled": "Whether OSC chatbox output is enabled",
+        "unitext_enabled": "Whether UniText output is enabled",
+        "vr_overlay_headset_visible": "Whether the VR headset subtitle overlay is visible",
+        "vr_overlay_wrist_visible": "Whether the VR wrist overlay is visible",
+        "active_preset_id": "Currently active runtime language preset",
+        "language_session_kind": "Global default, preset, or temporary override",
+        "translation_mode": "Current runtime translation mode",
+        "last_detected_language": "Language detected from the latest finalized speech",
+        "current_hour": "Local clock hour (0–23), supports overnight range",
+        "day_of_week": "Local day of the week (Mon–Sun)"
+      },
+      "fieldValues": {
+        "world_region": {
+          "jp": "JP (Japan)",
+          "us": "US",
+          "use": "US East",
+          "usw": "US West",
+          "eu": "EU (Europe)"
+        },
+        "instance_access": {
+          "public": "Public",
+          "friends_plus": "Friends+",
+          "friends": "Friends",
+          "invite_plus": "Invite+",
+          "invite": "Invite",
+          "group": "Group"
+        },
+        "language_session_kind": {
+          "global": "Global default",
+          "preset": "Language preset",
+          "override": "Temporary override"
+        },
+        "translation_mode": {
+          "disabled": "Off",
+          "manual": "Manual",
+          "automatic": "Automatic"
+        },
+        "day_of_week": {
+          "mon": "Mon",
+          "tue": "Tue",
+          "wed": "Wed",
+          "thu": "Thu",
+          "fri": "Fri",
+          "sat": "Sat",
+          "sun": "Sun"
+        }
+      },
+      "canvas": {
+        "controls": "Canvas controls",
+        "addFlow": "Add flow",
+        "cleanUp": "Clean up",
+        "zoomIn": "Zoom in",
+        "zoomOut": "Zoom out",
+        "resetView": "Reset view",
+        "flowSettings": "Trigger settings",
+        "dropNewFlow": "Drop to create flow",
+        "hideLibrary": "Hide library",
+        "showLibrary": "Block library",
+        "emptyHint": "Drag any trigger or condition block onto the canvas, or double-click anywhere to start."
       }
     }
   }

@@ -3649,7 +3649,8 @@
         "moveDown": "下へ移動",
         "toggleBlock": "ブロックの有効 / 無効を切替",
         "duplicate": "複製",
-        "copySuffix": "コピー"
+        "copySuffix": "コピー",
+        "dragCondition": "条件をドラッグして並べ替え・移動"
       },
       "context": {
         "title": "現在のコンテキスト",
@@ -3664,7 +3665,9 @@
         "myAutomations": "マイオートメーション",
         "templates": "クイックテンプレート",
         "empty": "オートメーションはまだありません。新規作成するか、下のテンプレートから始めましょう。",
-        "blockCount": "{{count}} ブロック"
+        "blockCount": "{{count}} ブロック",
+        "flowCount": "{{count}} フロー",
+        "emptyCanvas": "空のキャンバス"
       },
       "editor": {
         "namePlaceholder": "オートメーション名",
@@ -3682,7 +3685,12 @@
       "simulator": {
         "title": "ドライランシミュレーション",
         "run": "シミュレーション実行",
-        "clear": "ハイライトをクリア"
+        "clear": "ハイライトをクリア",
+        "anyValue": "指定なし",
+        "triggerScope": "テスト対象トリガー",
+        "allFlows": "すべてのフロー",
+        "moreFields": "詳細条件",
+        "lessFields": "閉じる"
       },
       "history": {
         "empty": "実行履歴はまだありません。"
@@ -3690,18 +3698,31 @@
       "library": {
         "title": "ブロックライブラリ",
         "searchPlaceholder": "ブロックを検索…",
-        "dragHint": "キャンバスや「もし / それ以外」分岐にドラッグ＆ドロップできます。",
+        "dragHint": "トリガーやブロックを自由キャンバスへドラッグ、または任意のフローに接続します。",
         "groups": {
           "logic": "ロジックと制御",
           "language": "言語と用語集",
-          "output": "出力とセッション"
-        }
+          "output": "出力とセッション",
+          "triggers": "トリガーイベント"
+        },
+        "tabs": {
+          "actions": "アクション",
+          "conditions": "条件ブロック"
+        },
+        "conditionDragHint": "条件ブロックを「もし」ブロックへドラッグするか、キャンバスへドロップして新規作成します。",
+        "conditionGroups": {
+          "world": "VRChat ワールド・ルーム",
+          "language": "言語・セッション状態",
+          "system": "システム・出力・時間"
+        },
+        "triggerHatHint": "フロー上部またはキャンバスへドラッグ"
       },
       "triggers": {
         "vrchat.world_entered": "VRChat ワールドに入ったとき",
         "vrchat.world_left": "VRChat ワールドを出たとき",
         "vrchat.mute_changed": "VRChat ミュート状態が変わったとき",
-        "manual": "手動実行"
+        "manual": "手動実行",
+        "condition.matched": "条件を満たしたとき"
       },
       "fields": {
         "world_name": "現在のワールド名",
@@ -3711,7 +3732,20 @@
         "capture_running": "字幕キャプチャ実行中",
         "osc_enabled": "OSC 出力が有効",
         "active_preset_id": "現在の言語プリセット",
-        "current_hour": "現在時刻（時 0–23）"
+        "current_hour": "現在時刻（時 0–23）",
+        "world_region": "インスタンス地域",
+        "instance_access": "インスタンス公開種別",
+        "member_names": "ルーム内のプレイヤー名",
+        "active_member_count": "発話・アクティブ人数",
+        "world_duration_seconds": "ワールド滞在時間",
+        "vrchat_running": "VRChat 起動中",
+        "unitext_enabled": "UniText 有効",
+        "vr_overlay_headset_visible": "HMD オーバーレイ表示中",
+        "vr_overlay_wrist_visible": "リストオーバーレイ表示中",
+        "language_session_kind": "言語セッション種別",
+        "translation_mode": "翻訳モード",
+        "last_detected_language": "直前の認識言語",
+        "day_of_week": "曜日"
       },
       "operators": {
         "contains_any": "いずれかを含む",
@@ -3728,7 +3762,12 @@
         "lt": "より小さい",
         "lte": "以下",
         "is_true": "が真",
-        "is_false": "が偽"
+        "is_false": "が偽",
+        "not_contains_any": "いずれも含まない",
+        "is_not_empty": "空ではない",
+        "in_list": "リストに含まれる",
+        "not_in_list": "リストに含まれない",
+        "between": "範囲内"
       },
       "conditions": {
         "matchPrefix": "もし",
@@ -3739,7 +3778,15 @@
         "elseLabel": "それ以外",
         "listPlaceholder": "カンマ区切りのキーワード（例：JP, Japan, 雑談）",
         "valuePlaceholder": "値を入力",
-        "caseSensitive": "大文字・小文字を区別"
+        "caseSensitive": "大文字・小文字を区別",
+        "addFromSidebar": "右側から追加",
+        "dropHint": "右側の「条件ブロック」から判定条件をここへドラッグしてください",
+        "rangeFrom": "開始",
+        "rangeTo": "終了",
+        "overnight": "日付またぎ",
+        "addElseBranch": "「それ以外」分岐を追加",
+        "addTriggerCondition": "トリガー条件を追加",
+        "triggerSlotHint": "イベントまたは条件ブロックをドロップ"
       },
       "blocks": {
         "if_else": {
@@ -3916,6 +3963,78 @@
         "headset": "ヘッドセット字幕",
         "wrist": "手首字幕",
         "both": "ヘッドセットと手首"
+      },
+      "fieldDescriptions": {
+        "world_name": "現在いる VRChat ワールド名",
+        "previous_world_name": "直前にいたワールド名",
+        "world_region": "インスタンスのリージョン（JP / US / EU など）",
+        "instance_access": "Public / Friends+ / Friends / Invite / Group",
+        "member_names": "現在のルーム内で検出されたプレイヤー表示名",
+        "member_count": "現在のルーム内メンバー総数",
+        "active_member_count": "現在発話中またはアクティブな人数",
+        "world_duration_seconds": "現在（または退出直前）のワールド滞在秒数",
+        "muted": "VRChat のマイクがミュートかどうか",
+        "vrchat_running": "VRChat プロセスが起動中かどうか",
+        "capture_running": "VRCS の音声キャプチャが動作中かどうか",
+        "osc_enabled": "OSC チャットボックス出力が有効かどうか",
+        "unitext_enabled": "UniText 出力が有効かどうか",
+        "vr_overlay_headset_visible": "VR ヘッドセット字幕オーバーレイが表示中か",
+        "vr_overlay_wrist_visible": "VR リストオーバーレイが表示中か",
+        "active_preset_id": "現在のランタイム言語プリセット",
+        "language_session_kind": "グローバル既定・プリセット・一時上書きの区別",
+        "translation_mode": "現在有効なランタイム翻訳モード",
+        "last_detected_language": "最後に確定した発話の認識言語",
+        "current_hour": "ローカル時刻の時（0–23）、22–6 等の深夜またぎ対応",
+        "day_of_week": "ローカル曜日（月〜日）"
+      },
+      "fieldValues": {
+        "world_region": {
+          "jp": "JP（日本）",
+          "us": "US",
+          "use": "US East",
+          "usw": "US West",
+          "eu": "EU（欧州）"
+        },
+        "instance_access": {
+          "public": "Public",
+          "friends_plus": "Friends+",
+          "friends": "Friends",
+          "invite_plus": "Invite+",
+          "invite": "Invite",
+          "group": "Group"
+        },
+        "language_session_kind": {
+          "global": "グローバル既定",
+          "preset": "言語プリセット",
+          "override": "一時上書き"
+        },
+        "translation_mode": {
+          "disabled": "オフ",
+          "manual": "手動翻訳",
+          "automatic": "自動翻訳"
+        },
+        "day_of_week": {
+          "mon": "月",
+          "tue": "火",
+          "wed": "水",
+          "thu": "木",
+          "fri": "金",
+          "sat": "土",
+          "sun": "日"
+        }
+      },
+      "canvas": {
+        "controls": "キャンバス操作",
+        "addFlow": "フロー追加",
+        "cleanUp": "自動整列",
+        "zoomIn": "拡大",
+        "zoomOut": "縮小",
+        "resetView": "表示リセット",
+        "flowSettings": "トリガー設定",
+        "dropNewFlow": "離して新規フロー作成",
+        "hideLibrary": "ライブラリを隠す",
+        "showLibrary": "ブロック庫",
+        "emptyHint": "右側からトリガーや条件ブロックをドラッグするか、キャンバスをダブルクリックして開始します。"
       }
     }
   }

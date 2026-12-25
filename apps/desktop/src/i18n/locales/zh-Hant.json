@@ -3649,7 +3649,8 @@
         "moveDown": "下移",
         "toggleBlock": "啟用或停用此積木",
         "duplicate": "複製",
-        "copySuffix": "複本"
+        "copySuffix": "複本",
+        "dragCondition": "拖曳調整條件順序或移動到其他條件區塊"
       },
       "context": {
         "title": "即時上下文",
@@ -3664,7 +3665,9 @@
         "myAutomations": "我的自動化",
         "templates": "快速範本",
         "empty": "尚無自動化規則。點擊上方新增，或從下方範本開始。",
-        "blockCount": "{{count}} 個積木"
+        "blockCount": "{{count}} 個積木",
+        "flowCount": "{{count}} 條流程",
+        "emptyCanvas": "空白畫布"
       },
       "editor": {
         "namePlaceholder": "自動化名稱",
@@ -3682,7 +3685,12 @@
       "simulator": {
         "title": "模擬測試",
         "run": "開始模擬",
-        "clear": "清除高亮"
+        "clear": "清除高亮",
+        "anyValue": "不限",
+        "triggerScope": "模擬觸發事件",
+        "allFlows": "全部流程",
+        "moreFields": "更多參數",
+        "lessFields": "收合參數"
       },
       "history": {
         "empty": "尚無執行紀錄。"
@@ -3690,18 +3698,31 @@
       "library": {
         "title": "積木庫",
         "searchPlaceholder": "搜尋積木…",
-        "dragHint": "將任意積木拖入畫布或「如果 / 否則」分支內部。",
+        "dragHint": "將觸發帽塊或積木拖到自由畫布，或直接吸附進任意流程中。",
         "groups": {
           "logic": "邏輯與判定",
           "language": "語言與詞庫",
-          "output": "輸出與工作階段"
-        }
+          "output": "輸出與工作階段",
+          "triggers": "觸發事件"
+        },
+        "tabs": {
+          "actions": "動作積木",
+          "conditions": "條件積木"
+        },
+        "conditionDragHint": "將任意條件積木拖入「如果」區塊，或直接拖到畫布自動建立條件區塊。",
+        "conditionGroups": {
+          "world": "VRChat 世界與房間",
+          "language": "語言與工作階段狀態",
+          "system": "系統、輸出與時間"
+        },
+        "triggerHatHint": "拖入流程頂部或畫布空白處"
       },
       "triggers": {
         "vrchat.world_entered": "進入 VRChat 世界時",
         "vrchat.world_left": "離開 VRChat 世界時",
         "vrchat.mute_changed": "VRChat 靜音狀態變更時",
-        "manual": "手動觸發"
+        "manual": "手動觸發",
+        "condition.matched": "符合條件時"
       },
       "fields": {
         "world_name": "目前世界名稱",
@@ -3711,7 +3732,20 @@
         "capture_running": "字幕擷取執行中",
         "osc_enabled": "OSC 輸出已開啟",
         "active_preset_id": "目前語言預設集",
-        "current_hour": "目前小時 (0–23)"
+        "current_hour": "目前小時 (0–23)",
+        "world_region": "執行個體區域",
+        "instance_access": "房間權限類型",
+        "member_names": "房間內玩家名稱",
+        "active_member_count": "活躍說話人數",
+        "world_duration_seconds": "世界停留時長",
+        "vrchat_running": "VRChat 執行中",
+        "unitext_enabled": "UniText 已開啟",
+        "vr_overlay_headset_visible": "頭顯字幕已顯示",
+        "vr_overlay_wrist_visible": "手腕面板已顯示",
+        "language_session_kind": "目前語言工作階段類型",
+        "translation_mode": "目前翻譯模式",
+        "last_detected_language": "最近辨識語種",
+        "day_of_week": "星期幾"
       },
       "operators": {
         "contains_any": "包含任一關鍵字",
@@ -3728,7 +3762,12 @@
         "lt": "小於",
         "lte": "小於等於",
         "is_true": "為真",
-        "is_false": "為假"
+        "is_false": "為假",
+        "not_contains_any": "不包含任意",
+        "is_not_empty": "非空",
+        "in_list": "屬於清單",
+        "not_in_list": "不屬於清單",
+        "between": "介於"
       },
       "conditions": {
         "matchPrefix": "如果",
@@ -3739,7 +3778,15 @@
         "elseLabel": "否則",
         "listPlaceholder": "多個關鍵字以逗號分隔（如 JP, Japan, 雑談）",
         "valuePlaceholder": "輸入比對值",
-        "caseSensitive": "區分大小寫"
+        "caseSensitive": "區分大小寫",
+        "addFromSidebar": "從右側加入",
+        "dropHint": "從右側「條件積木」拖入判定條件到此處",
+        "rangeFrom": "起始",
+        "rangeTo": "結束",
+        "overnight": "跨午夜",
+        "addElseBranch": "加入「否則」分支",
+        "addTriggerCondition": "加入觸發條件",
+        "triggerSlotHint": "拖入事件或條件積木"
       },
       "blocks": {
         "if_else": {
@@ -3916,6 +3963,78 @@
         "headset": "頭顯字幕",
         "wrist": "手腕字幕",
         "both": "頭顯與手腕"
+      },
+      "fieldDescriptions": {
+        "world_name": "目前所在的 VRChat 世界名稱",
+        "previous_world_name": "切換前所在的上一個世界名稱",
+        "world_region": "執行個體伺服器區域（JP / US / EU 等）",
+        "instance_access": "公開房、好友+、好友、邀請或群組執行個體",
+        "member_names": "目前房間內偵測到的玩家名稱名單",
+        "member_count": "目前房間內的成員總數",
+        "active_member_count": "目前處於活躍或說話狀態的玩家數",
+        "world_duration_seconds": "在目前（或剛離開）世界停留的秒數",
+        "muted": "VRChat 麥克風目前是否處於靜音狀態",
+        "vrchat_running": "VRChat 用戶端程式是否正在執行",
+        "capture_running": "VRCS 語音擷取是否正在執行",
+        "osc_enabled": "OSC Chatbox 輸出目前是否開啟",
+        "unitext_enabled": "UniText 字幕輸出目前是否開啟",
+        "vr_overlay_headset_visible": "VR 頭顯懸浮字幕目前是否顯示",
+        "vr_overlay_wrist_visible": "VR 手腕資訊面板目前是否顯示",
+        "active_preset_id": "目前執行期生效的語言預設",
+        "language_session_kind": "區分全域預設、預設集或暫時覆寫，避免誤覆蓋",
+        "translation_mode": "目前執行期生效的翻譯模式",
+        "last_detected_language": "最近一條完成辨識的語音語種",
+        "current_hour": "本地小時（0–23），支援 22–6 跨午夜區間",
+        "day_of_week": "本地星期（週一至週日）"
+      },
+      "fieldValues": {
+        "world_region": {
+          "jp": "JP（日本）",
+          "us": "US（美區）",
+          "use": "US East（美東）",
+          "usw": "US West（美西）",
+          "eu": "EU（歐洲）"
+        },
+        "instance_access": {
+          "public": "公開房",
+          "friends_plus": "好友+",
+          "friends": "僅好友",
+          "invite_plus": "邀請+",
+          "invite": "僅邀請",
+          "group": "群組房"
+        },
+        "language_session_kind": {
+          "global": "全域預設",
+          "preset": "語言預設",
+          "override": "暫時覆寫"
+        },
+        "translation_mode": {
+          "disabled": "關閉",
+          "manual": "手動翻譯",
+          "automatic": "自動翻譯"
+        },
+        "day_of_week": {
+          "mon": "週一",
+          "tue": "週二",
+          "wed": "週三",
+          "thu": "週四",
+          "fri": "週五",
+          "sat": "週六",
+          "sun": "週日"
+        }
+      },
+      "canvas": {
+        "controls": "畫布控制",
+        "addFlow": "新建觸發流",
+        "cleanUp": "自動整理",
+        "zoomIn": "放大",
+        "zoomOut": "縮小",
+        "resetView": "重設檢視",
+        "flowSettings": "觸發器設定",
+        "dropNewFlow": "放開新建流程",
+        "hideLibrary": "收合積木庫",
+        "showLibrary": "展開積木庫",
+        "emptyHint": "從右側拖入觸發事件或條件積木，或雙擊畫布空白處開始編排。"
       }
     }
   }
