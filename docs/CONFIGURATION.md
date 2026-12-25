@@ -430,6 +430,7 @@ VRCS supports outbound HTTP, HTTPS, and SOCKS proxies configured via standard en
   - **AnkiConnect** (`core/src/anki/client.rs`)
   - **UniText** OSCQuery discovery (`core/src/unitext/mod.rs`)
   - **VRChat OSCQuery mute sync** (`core/src/vrchat_mute_sync.rs`)
+  - **VRChat OSCQuery port-probe fallback** (`core/src/osc/oscquery_fallback.rs`, where `probe_candidate_ports` bypasses proxies when probing local `127.0.0.1` ports)
 
 ---
 

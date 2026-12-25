@@ -445,3 +445,72 @@ fn configuration_doc_covers_proxy_env_vars() {
         missing.join(", ")
     );
 }
+
+#[test]
+fn configuration_doc_covers_explicit_no_proxy_exemptions() {
+    let doc = read_configuration_doc();
+    let exemptions_start = doc
+        .find("Explicit `.no_proxy()` exemptions")
+        .expect("docs/CONFIGURATION.md must contain the Explicit `.no_proxy()` exemptions list");
+    let rest = &doc[exemptions_start..];
+    let section_end = rest.find("\n---").unwrap_or(rest.len());
+    let section = &rest[..section_end];
+
+    let required_clients = [
+        "core/src/anki/client.rs",
+        "core/src/unitext/mod.rs",
+        "core/src/vrchat_mute_sync.rs",
+        "core/src/osc/oscquery_fallback.rs",
+    ];
+
+    let missing: Vec<&str> = required_clients
+        .into_iter()
+        .filter(|path| !section.contains(&format!("`{path}`")))
+        .collect();
+
+    assert!(
+        missing.is_empty(),
+        "docs/CONFIGURATION.md is missing explicit `.no_proxy()` exemption entries for: {}",
+        missing.join(", ")
+    );
+}
+
+#[test]
+fn core_readme_covers_nullable_profile_update_fields() {
+    let readme = read_core_readme();
+    let api_section_start = readme
+        .find("## API Profile")
+        .expect("core/README.md must contain the `## API Profile` section");
+    let rest = &readme[api_section_start..];
+    let section_end = rest[1..]
+        .find("\n## ")
+        .map(|offset| offset + 1)
+        .unwrap_or(rest.len());
+    let section = &rest[..section_end];
+
+    let nullable_fields = [
+        "region",
+        "workspace_id",
+        "base_url",
+        "tls_cert_sha256",
+        "thinking_mode",
+    ];
+
+    let nullable_paragraph = section
+        .split("\n\n")
+        .find(|paragraph| paragraph.contains("`null`") && paragraph.contains("`region`"))
+        .expect(
+            "core/README.md `## API Profile` section must document which fields can be cleared with `null`",
+        );
+
+    let missing: Vec<&str> = nullable_fields
+        .into_iter()
+        .filter(|field| !nullable_paragraph.contains(&format!("`{field}`")))
+        .collect();
+
+    assert!(
+        missing.is_empty(),
+        "core/README.md is missing nullable PUT /api/profile/{{profile_id}} field documentation for: {}",
+        missing.join(", ")
+    );
+}

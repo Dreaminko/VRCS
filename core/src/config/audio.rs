@@ -19,8 +19,10 @@ pub struct OutputConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct PlayerAudioConfig {
     pub enabled: bool,
-    /// Opt-in Windows driverless loopback + challenge-matched outbound fallback
-    /// for process-mode game accelerators.
+    /// Opt-in Windows enhanced capture for process-mode game accelerators: uses
+    /// the dynamically loaded, strictly read-only Npcap (`wpcap.dll`) backend
+    /// when available, alongside driverless loopback and challenge-matched
+    /// outbound fallback.
     #[serde(default)]
     pub enhanced_capture_mode: bool,
     pub pagefile_drive: String,
