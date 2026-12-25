@@ -8,6 +8,47 @@
 
 # Changelog
 
+## [0.7.0] - 2026-12-26
+
+#### Features & Improvements
+
+- **Automation**: Added a Shortcuts-style Automation workspace and runtime engine, with AI authoring assistance, MCP support, and VR wrist menu pinning.
+- **Global Search AI**: Added natural-language AI commands and follow-up chat to Global Search, and improved popover opening responsiveness.
+- **System notifications**: Added native cross-platform system notifications and notification controls for automations.
+- **Desktop UI**: Refined scrollbars, segmented control animations, and typography consistency.
+
+#### Bug Fixes & Reliability
+
+- **Security & consistency**: Hardened Windows `wpcap.dll` loading for Enhanced Capture Mode and unified UniText status selection across desktop views.
+
+---
+
+#### 新功能与体验优化
+
+- **自动化**：新增快捷指令风格的自动化工作区与运行引擎，支持 AI 辅助编排、MCP 集成及 VR 腕部快捷菜单固定。
+- **全局搜索 AI**：全局搜索新增自然语言 AI 指令与多轮对话能力，并优化弹窗打开流畅度。
+- **系统通知**：新增跨平台原生系统通知支持及自动化通知设置。
+- **桌面界面优化**：优化滚动条、分段切换动画与全局字体层级。
+
+#### 问题修复与稳定性
+
+- **安全与一致性**：加固增强捕获模式下 Windows `wpcap.dll` 的加载安全，并统一桌面端各视图的 UniText 状态判断。
+
+---
+
+#### 新機能と改善
+
+- **オートメーション**: ショートカット風のオートメーションワークスペースと実行エンジンを追加し、AI 作成支援、MCP 連携、VR リストメニューへのピン留めに対応しました。
+- **グローバル検索 AI**: グローバル検索に自然言語の AI コマンド実行とフォローアップチャットを追加し、ポップオーバーの表示レスポンスを改善しました。
+- **システム通知**: クロスプラットフォームのネイティブシステム通知と、オートメーション向けの通知設定を追加しました。
+- **デスクトップ UI**: スクロールバー、セグメント切替アニメーション、タイポグラフィの統一感を改善しました。
+
+#### 不具合修正と安定性
+
+- **セキュリティと一貫性**: 拡張キャプチャモードにおける Windows の `wpcap.dll` 読み込みを強化し、デスクトップ各画面での UniText 状態判定を統一しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.6.5...0.7.0](https://github.com/Dreaminko/VRCS/compare/0.6.5...0.7.0)
+
 ## [0.6.5] - 2026-12-24
 
 #### Features & Improvements
