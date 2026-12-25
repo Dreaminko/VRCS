@@ -181,7 +181,14 @@ export type AutomationBlock =
 export type AutomationBlockType = AutomationBlock["type"];
 
 export type AutomationColor = "blue" | "teal" | "green" | "amber" | "purple" | "rose";
-export type AutomationIcon = "workflow" | "globe" | "languages" | "mic" | "sparkles" | "bell";
+export type AutomationIcon =
+  | "workflow"
+  | "globe"
+  | "languages"
+  | "mic"
+  | "zap"
+  | "layers"
+  | "bell";
 
 export interface AutomationFlow {
   id: string;
@@ -309,4 +316,22 @@ export interface AutomationTestInput {
   day_of_week?: string;
   all_flows?: boolean;
   draft?: AutomationInput;
+}
+
+export interface AutomationAiChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface AutomationAiChatRequest {
+  messages: AutomationAiChatMessage[];
+  current_draft?: AutomationInput;
+  locale?: string;
+}
+
+export interface AutomationAiChatResponse {
+  reply: string;
+  summary?: string | null;
+  draft?: AutomationInput | null;
+  model: string;
 }

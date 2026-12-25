@@ -172,11 +172,11 @@ export const AUTOMATION_TEMPLATES: readonly AutomationTemplate[] = [
     id: "leave_world_reset",
     titleKey: "automation.templates.leaveReset.title",
     descriptionKey: "automation.templates.leaveReset.description",
-    icon: "sparkles",
+    icon: "zap",
     color: "teal",
     build: (_presets, t) => ({
       name: t("automation.templates.leaveReset.title"),
-      icon: "sparkles",
+      icon: "zap",
       color: "teal",
       enabled: true,
       definition: {
@@ -282,11 +282,11 @@ export const AUTOMATION_TEMPLATES: readonly AutomationTemplate[] = [
     id: "cinema_hide_overlay",
     titleKey: "automation.templates.cinemaOverlay.title",
     descriptionKey: "automation.templates.cinemaOverlay.description",
-    icon: "sparkles",
+    icon: "layers",
     color: "rose",
     build: (_presets, t) => ({
       name: t("automation.templates.cinemaOverlay.title"),
-      icon: "sparkles",
+      icon: "layers",
       color: "rose",
       enabled: true,
       definition: {

@@ -24,6 +24,7 @@ export const DEFAULT_MCP_SETTINGS: McpSettings = {
   permissions: {
     allow_read: true,
     allow_learning_write: true,
+    allow_automation_write: false,
     allow_chatbox_send: false,
     allow_runtime_control: false,
     allow_settings_write: false,
@@ -59,6 +60,7 @@ function buildClientSnippets(config: McpSettings, token: string): { http: string
 const PERMISSION_KEYS: readonly (keyof McpPermissionsSettings)[] = [
   "allow_read",
   "allow_learning_write",
+  "allow_automation_write",
   "allow_chatbox_send",
   "allow_runtime_control",
   "allow_settings_write",
@@ -195,7 +197,10 @@ export function McpSettingsCard({
     : effective.host;
   const runtimeAddress = runtimeStatus?.address || `${fallbackHost}:${effective.port}`;
 
-  const writeRiskEnabled = effective.permissions.allow_chatbox_send || effective.permissions.allow_settings_write;
+  const writeRiskEnabled =
+    effective.permissions.allow_automation_write
+    || effective.permissions.allow_chatbox_send
+    || effective.permissions.allow_settings_write;
 
   const showRuntimeStatus = effective.enabled || !token.tokenMessageError;
   const expanded = effective.enabled && !collapsed;
@@ -298,7 +303,7 @@ export function McpSettingsCard({
                 key={key}
                 title={t(`settings.system.mcp.permissions.${key}.title`)}
                 description={t(`settings.system.mcp.permissions.${key}.description`)}
-                checked={effective.permissions[key]}
+                checked={Boolean(effective.permissions[key])}
                 disabled={false}
                 onChange={(value) => onChange({
                   permissions: { ...effective.permissions, [key]: value },

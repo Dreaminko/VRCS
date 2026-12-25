@@ -1,5 +1,7 @@
 import {
   Activity,
+  ArrowLeftRight,
+  AudioLines,
   Calendar,
   Clock,
   Globe,
@@ -14,7 +16,6 @@ import {
   Radio,
   Shield,
   Sliders,
-  Sparkles,
   Timer,
   Users,
   X,
@@ -75,8 +76,9 @@ export function renderConditionFieldIcon(field: ConditionField, size = 14): Reac
     case "language_session_kind":
       return <Sliders size={size} aria-hidden="true" />;
     case "translation_mode":
+      return <ArrowLeftRight size={size} aria-hidden="true" />;
     case "last_detected_language":
-      return <Sparkles size={size} aria-hidden="true" />;
+      return <AudioLines size={size} aria-hidden="true" />;
     case "current_hour":
       return <Clock size={size} aria-hidden="true" />;
     case "day_of_week":

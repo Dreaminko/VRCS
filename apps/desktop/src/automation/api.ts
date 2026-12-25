@@ -1,5 +1,7 @@
 import { request } from "../core-client/transport";
 import type {
+  AutomationAiChatRequest,
+  AutomationAiChatResponse,
   AutomationInput,
   AutomationListResponse,
   AutomationRule,
@@ -84,5 +86,12 @@ export const automationApi = {
       `/api/automations/${encodeURIComponent(id)}/runs?limit=${limit}`,
     );
     return res.runs;
+  },
+
+  aiChat(input: AutomationAiChatRequest): Promise<AutomationAiChatResponse> {
+    return request<AutomationAiChatResponse>("/api/automations/ai/chat", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
   },
 };

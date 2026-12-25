@@ -104,6 +104,7 @@ export interface ExternalApiSettings {
 export interface McpPermissionsSettings {
   allow_read: boolean;
   allow_learning_write: boolean;
+  allow_automation_write?: boolean;
   allow_chatbox_send: boolean;
   allow_runtime_control: boolean;
   allow_settings_write: boolean;

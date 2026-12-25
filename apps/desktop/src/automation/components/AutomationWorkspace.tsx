@@ -3,12 +3,12 @@ import {
   ArrowUp,
   Copy,
   Globe,
+  Languages,
   Mic,
   Pause,
   Play,
   Plus,
   RefreshCw,
-  Sparkles,
   Trash2,
   Undo2,
   Workflow,
@@ -132,10 +132,7 @@ export function AutomationWorkspace({
           <span className="automation-heading-icon" aria-hidden="true">
             <Workflow size={18} />
           </span>
-          <div>
-            <h2 className="automation-page-title">{t("automation.title")}</h2>
-            <p className="automation-page-subtitle">{t("automation.subtitle")}</p>
-          </div>
+          <h2 className="automation-page-title">{t("automation.title")}</h2>
         </div>
 
         <div className="automation-header-actions">
@@ -187,7 +184,7 @@ export function AutomationWorkspace({
             </strong>
           </div>
           <div className={`automation-context-chip ${sessionOverridden ? "is-accent" : ""}`}>
-            <Sparkles size={13} aria-hidden="true" />
+            <Languages size={13} aria-hidden="true" />
             <span className="automation-context-label">{t("automation.context.languageSession")}</span>
             <strong>{sessionLabel}</strong>
           </div>

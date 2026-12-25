@@ -1,7 +1,9 @@
 import {
   ArrowLeft,
   Bell,
+  Blocks,
   BookOpenText,
+  Bot,
   Clock,
   Copy,
   EyeOff,
@@ -13,6 +15,7 @@ import {
   Languages,
   Layers3,
   LayoutGrid,
+  ListFilter,
   LogOut,
   MessageSquarePlus,
   MessageSquareText,
@@ -25,11 +28,11 @@ import {
   Play,
   Plus,
   Radio,
+  RefreshCw,
   RotateCcw,
   Save,
   Sliders,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   Workflow,
   X,
@@ -43,10 +46,10 @@ import { useAnimatedList } from "../../shared/hooks/use-animated-list";
 import { useAnimatedPresence } from "../../shared/hooks/use-animated-presence";
 import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
 import { useScrollEdges } from "../../shared/hooks/use-scroll-edges";
+import { isImeComposingEvent } from "../../shared/lib/ime";
 import { TRANSLATION_LANGUAGE_CODES } from "../../shared/lib/language-catalog";
 import type { GlossarySource, LanguagePreset } from "../../shared/protocol/settings";
 import { DropdownField, type DropdownOption } from "../../shared/ui/DropdownField";
-import { EmptyState } from "../../shared/ui/EmptyState";
 import { NumericStepperInput, PreferenceToggle } from "../../shared/ui/FormControls";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { LanguagePicker } from "../../shared/ui/LanguagePicker";
@@ -102,10 +105,11 @@ import type {
   UnitextAction,
   VrOverlayTarget,
 } from "../types";
+import { AutomationAiChat } from "./AutomationAiChat";
 import { ConditionBlockList, renderConditionFieldIcon } from "./ConditionBlockList";
 
 const COLORS: readonly AutomationColor[] = ["blue", "teal", "green", "amber", "purple", "rose"];
-const ICONS: readonly AutomationIcon[] = ["workflow", "globe", "languages", "mic", "sparkles", "bell"];
+const ICONS: readonly AutomationIcon[] = ["workflow", "globe", "languages", "mic", "zap", "layers", "bell"];
 
 const TRIGGER_TYPES: readonly TriggerType[] = [
   "condition.matched",
@@ -133,7 +137,7 @@ const TRIGGER_ACCENT: Record<TriggerType, AutomationColor> = {
 function renderTriggerIcon(triggerType: TriggerType, size = 15): ReactNode {
   switch (triggerType) {
     case "condition.matched":
-      return <Sparkles size={size} aria-hidden="true" />;
+      return <ListFilter size={size} aria-hidden="true" />;
     case "vrchat.world_entered":
       return <Globe size={size} aria-hidden="true" />;
     case "vrchat.world_left":
@@ -158,8 +162,11 @@ export function renderAutomationIcon(icon: string, size = 16): ReactNode {
       return <Languages size={size} aria-hidden="true" />;
     case "mic":
       return <Mic size={size} aria-hidden="true" />;
+    case "layers":
+      return <Layers3 size={size} aria-hidden="true" />;
+    case "zap":
     case "sparkles":
-      return <Sparkles size={size} aria-hidden="true" />;
+      return <Zap size={size} aria-hidden="true" />;
     case "bell":
       return <Bell size={size} aria-hidden="true" />;
     default:
@@ -336,12 +343,15 @@ export function AutomationEditor({
   const [simResult, setSimResult] = useState<AutomationRunRecord | null>(null);
   const [simRunning, setSimRunning] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [runsLoading, setRunsLoading] = useState(false);
   const [runs, setRuns] = useState<AutomationRunRecord[]>([]);
   const [drag, setDrag] = useState<DragSession | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
   const [conditionDropTarget, setConditionDropTarget] = useState<ConditionDropSlot | null>(null);
   const appearancePresence = useAnimatedPresence(appearanceOpen, 140);
   const historyPresence = useAnimatedPresence(historyOpen, 180);
+  const aiPresence = useAnimatedPresence(aiOpen, 180);
   const appearanceRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const libraryRef = useRef<HTMLElement | null>(null);
@@ -351,6 +361,13 @@ export function AutomationEditor({
     libraryScrollRef,
     `${libraryOpen ? 1 : 0}:${libraryTab}`,
     { targetRef: libraryFadesRef },
+  );
+  const historyScrollRef = useRef<HTMLDivElement | null>(null);
+  const historyFadesRef = useRef<HTMLDivElement | null>(null);
+  const historyScrollEdges = useScrollEdges(
+    historyScrollRef,
+    `${historyPresence.mounted ? 1 : 0}:${runs.length}`,
+    { targetRef: historyFadesRef },
   );
   const settleTimerRef = useRef<number | null>(null);
   const panRef = useRef(pan);
@@ -666,19 +683,21 @@ export function AutomationEditor({
   // Keyboard shortcuts: Cmd/Ctrl+S saves, Escape dismisses open overlays.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isImeComposingEvent(event)) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         if (dirty && !saving) void handleSave();
       } else if (event.key === "Escape") {
         if (appearanceOpen) setAppearanceOpen(false);
         else if (openHatSettingsId) setOpenHatSettingsId(null);
+        else if (aiOpen) setAiOpen(false);
         else if (historyOpen) setHistoryOpen(false);
         else if (simOpen) setSimOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [appearanceOpen, dirty, handleSave, historyOpen, openHatSettingsId, saving, simOpen]);
+  }, [aiOpen, appearanceOpen, dirty, handleSave, historyOpen, openHatSettingsId, saving, simOpen]);
 
   const handleSimulate = useCallback(async () => {
     try {
@@ -724,15 +743,50 @@ export function AutomationEditor({
     }
   }, [dirty, draft, onRunNow, onSave, rule.id]);
 
-  const openHistory = useCallback(async () => {
-    setHistoryOpen((open) => !open);
+  const refreshHistory = useCallback(async () => {
     try {
+      setRunsLoading(true);
       const list = await onLoadRuns(rule.id);
       setRuns(list);
     } catch {
       // Ignore transient load error in drawer
+    } finally {
+      setRunsLoading(false);
     }
   }, [onLoadRuns, rule.id]);
+
+  const openHistory = useCallback(async () => {
+    const nextOpen = !historyOpen;
+    if (nextOpen) setAiOpen(false);
+    setHistoryOpen(nextOpen);
+    if (nextOpen) {
+      await refreshHistory();
+    }
+  }, [historyOpen, refreshHistory]);
+
+  const toggleAiChat = useCallback(() => {
+    setAiOpen((prev) => {
+      const next = !prev;
+      if (next) setHistoryOpen(false);
+      return next;
+    });
+  }, []);
+
+  const handleApplyAiDraft = useCallback(
+    (nextDraft: AutomationInput) => {
+      triggerCanvasSettle(340);
+      const nextFlows = normalizeFlows(nextDraft.definition);
+      setDraft({
+        ...nextDraft,
+        definition: syncDefinitionWithFlows(nextDraft.definition, nextFlows),
+      });
+      setActiveFlowId(nextFlows[0]?.id ?? null);
+      setActiveConditionTargetId(findDefaultConditionTargetInFlows(nextFlows));
+      setDirty(true);
+      setSaveError(null);
+    },
+    [triggerCanvasSettle],
+  );
 
   useEffect(() => {
     if (!drag) return;
@@ -1118,6 +1172,8 @@ export function AutomationEditor({
         "automation-view-enter",
         drag?.active ? "is-dragging" : "",
         libraryOpen ? "" : "is-library-collapsed",
+        historyOpen ? "is-history-open" : "",
+        aiOpen ? "is-ai-open" : "",
       ].filter(Boolean).join(" ")}
     >
       <header className="automation-editor-header">
@@ -1189,9 +1245,7 @@ export function AutomationEditor({
               />
             )}
           </div>
-        </div>
 
-        <div className="automation-editor-header-actions" data-automation-chrome="true">
           <div className="automation-card-toggle">
             <PreferenceToggle
               title={t("automation.editor.enabled")}
@@ -1201,6 +1255,17 @@ export function AutomationEditor({
               onChange={(checked) => mutateDraft((prev) => ({ ...prev, enabled: checked }))}
             />
           </div>
+        </div>
+
+        <div className="automation-editor-header-actions" data-automation-chrome="true">
+          <button
+            type="button"
+            className={`secondary-button automation-compact-button ${aiOpen ? "is-active" : ""}`}
+            onClick={toggleAiChat}
+          >
+            <Bot size={14} aria-hidden="true" />
+            <span>{t("automation.ai.button")}</span>
+          </button>
 
           <button
             type="button"
@@ -1258,20 +1323,72 @@ export function AutomationEditor({
       <div className={`motion-reveal automation-sim-reveal ${simOpen ? "open" : ""}`} aria-hidden={!simOpen}>
         <div className="motion-reveal-clip">
           <section className="automation-sim-bar" data-automation-chrome="true" aria-label={t("automation.simulator.title")}>
-            <div className="automation-sim-fields">
-              <div className="field">
-                <span>{t("automation.simulator.triggerScope")}</span>
-                <DropdownField
-                  label={t("automation.simulator.triggerScope")}
-                  value={simTrigger}
-                  options={simTriggerOptions}
-                  compact
-                  floating
-                  floatingWidth={170}
-                  onChange={setSimTrigger}
-                />
+            <div className="automation-sim-header">
+              <div className="automation-sim-title">
+                <span className="automation-sim-icon" aria-hidden="true">
+                  <FlaskConical size={13} />
+                </span>
+                <strong>{t("automation.simulator.title")}</strong>
+                {simResult && (
+                  <span className={`automation-status-pill status-${simResult.status}`}>
+                    {t(`automation.status.${simResult.status}`)}
+                  </span>
+                )}
               </div>
-              <label className="field automation-sim-field-wide">
+              <div className="automation-sim-actions">
+                <button
+                  type="button"
+                  className={`automation-sim-btn ${simMoreOpen ? "is-active" : ""}`}
+                  onClick={() => setSimMoreOpen((open) => !open)}
+                >
+                  <span>{t(simMoreOpen ? "automation.simulator.lessFields" : "automation.simulator.moreFields")}</span>
+                </button>
+                {simResult && (
+                  <button
+                    type="button"
+                    className="automation-sim-btn"
+                    onClick={() => setSimResult(null)}
+                  >
+                    {t("automation.simulator.clear")}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="automation-sim-btn is-primary"
+                  disabled={simRunning}
+                  onClick={() => void handleSimulate()}
+                >
+                  <Play size={12} aria-hidden="true" />
+                  <span>{t("automation.simulator.run")}</span>
+                </button>
+                <button
+                  type="button"
+                  className="automation-sim-close"
+                  data-tooltip={t("common.close")}
+                  aria-label={t("common.close")}
+                  onClick={() => setSimOpen(false)}
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div className="automation-sim-fields">
+              <div className="automation-sim-field">
+                <span>{t("automation.simulator.triggerScope")}</span>
+                <div className="automation-dropdown-inline">
+                  <DropdownField
+                    label={t("automation.simulator.triggerScope")}
+                    value={simTrigger}
+                    options={simTriggerOptions}
+                    compact
+                    floating
+                    floatingWidth={170}
+                    onChange={setSimTrigger}
+                  />
+                </div>
+              </div>
+              <label className="automation-sim-field automation-sim-field-wide">
                 <span>{t("automation.fields.world_name")}</span>
                 <input
                   type="text"
@@ -1281,19 +1398,21 @@ export function AutomationEditor({
                   onChange={(e) => setSimWorld(e.target.value)}
                 />
               </label>
-              <div className="field">
+              <div className="automation-sim-field">
                 <span>{t("automation.fields.world_region")}</span>
-                <DropdownField
-                  label={t("automation.fields.world_region")}
-                  value={simRegion}
-                  options={simRegionOptions}
-                  compact
-                  floating
-                  floatingWidth={136}
-                  onChange={setSimRegion}
-                />
+                <div className="automation-dropdown-inline">
+                  <DropdownField
+                    label={t("automation.fields.world_region")}
+                    value={simRegion}
+                    options={simRegionOptions}
+                    compact
+                    floating
+                    floatingWidth={136}
+                    onChange={setSimRegion}
+                  />
+                </div>
               </div>
-              <div className="field">
+              <div className="automation-sim-field">
                 <span>{t("automation.fields.muted")}</span>
                 <div className="theme-toggle-group automation-segmented-compact" role="group">
                   <button
@@ -1312,21 +1431,26 @@ export function AutomationEditor({
                   </button>
                 </div>
               </div>
-              {simMoreOpen && (
+            </div>
+
+            <div className={`motion-reveal automation-sim-extra-reveal ${simMoreOpen ? "open" : ""}`} aria-hidden={!simMoreOpen}>
+              <div className="motion-reveal-clip">
                 <div className="automation-sim-extra">
-                  <div className="field">
+                  <div className="automation-sim-field">
                     <span>{t("automation.fields.instance_access")}</span>
-                    <DropdownField
-                      label={t("automation.fields.instance_access")}
-                      value={simAccess}
-                      options={simAccessOptions}
-                      compact
-                      floating
-                      floatingWidth={150}
-                      onChange={setSimAccess}
-                    />
+                    <div className="automation-dropdown-inline">
+                      <DropdownField
+                        label={t("automation.fields.instance_access")}
+                        value={simAccess}
+                        options={simAccessOptions}
+                        compact
+                        floating
+                        floatingWidth={150}
+                        onChange={setSimAccess}
+                      />
+                    </div>
                   </div>
-                  <label className="field">
+                  <label className="automation-sim-field automation-sim-field-wide">
                     <span>{t("automation.fields.member_names")}</span>
                     <input
                       type="text"
@@ -1336,7 +1460,7 @@ export function AutomationEditor({
                       onChange={(e) => setSimMemberNames(e.target.value)}
                     />
                   </label>
-                  <div className="field">
+                  <div className="automation-sim-field">
                     <span>{t("automation.fields.member_count")}</span>
                     <NumericStepperInput
                       label={t("automation.fields.member_count")}
@@ -1348,34 +1472,7 @@ export function AutomationEditor({
                     />
                   </div>
                 </div>
-              )}
-            </div>
-            <div className="automation-sim-actions">
-              <button
-                type="button"
-                className={`secondary-button automation-compact-button ${simMoreOpen ? "is-active" : ""}`}
-                onClick={() => setSimMoreOpen((open) => !open)}
-              >
-                <span>{t(simMoreOpen ? "automation.simulator.lessFields" : "automation.simulator.moreFields")}</span>
-              </button>
-              <button
-                type="button"
-                className="primary-button automation-compact-button"
-                disabled={simRunning}
-                onClick={() => void handleSimulate()}
-              >
-                <Play size={14} aria-hidden="true" />
-                <span>{t("automation.simulator.run")}</span>
-              </button>
-              {simResult && (
-                <button
-                  type="button"
-                  className="secondary-button automation-compact-button"
-                  onClick={() => setSimResult(null)}
-                >
-                  {t("automation.simulator.clear")}
-                </button>
-              )}
+              </div>
             </div>
           </section>
         </div>
@@ -1802,7 +1899,7 @@ export function AutomationEditor({
                     setLibraryOpen(true);
                   }}
                 >
-                  <Layers3 size={18} aria-hidden="true" />
+                  <Blocks size={18} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -1814,7 +1911,7 @@ export function AutomationEditor({
                     setLibraryOpen(true);
                   }}
                 >
-                  <Sparkles size={18} aria-hidden="true" />
+                  <ListFilter size={18} aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -1985,52 +2082,121 @@ export function AutomationEditor({
           )}
         </aside>
 
+        {aiPresence.mounted && (
+          <AutomationAiChat
+            closing={aiPresence.closing}
+            currentDraft={draft}
+            onApplyDraft={handleApplyAiDraft}
+            onClose={() => setAiOpen(false)}
+          />
+        )}
+
         {historyPresence.mounted && (
-          <>
-            <button
-              type="button"
-              className={`automation-drawer-scrim ${historyPresence.closing ? "closing" : ""}`}
-              aria-label={t("common.close")}
-              onClick={() => setHistoryOpen(false)}
-            />
-            <aside
-              className={`automation-history-drawer ${historyPresence.closing ? "closing" : ""}`}
-              aria-label={t("automation.actions.history")}
-            >
-              <div className="automation-history-header">
-                <h4>{t("automation.actions.history")}</h4>
+          <aside
+            className={`automation-history-drawer ${historyPresence.closing ? "closing" : ""}`}
+            data-automation-chrome="true"
+            aria-label={t("automation.actions.history")}
+          >
+            <div className="automation-history-header">
+              <div className="automation-history-title">
+                <span>{t("automation.actions.history")}</span>
+                {runs.length > 0 && (
+                  <span className="automation-history-count">{runs.length}</span>
+                )}
+              </div>
+              <div className="automation-history-header-tools">
                 <button
                   type="button"
-                  className="secondary-button automation-icon-button"
+                  className="automation-library-icon-btn automation-history-tool-btn"
+                  data-tooltip={t("common.refresh")}
+                  aria-label={t("common.refresh")}
+                  disabled={runsLoading}
+                  onClick={() => void refreshHistory()}
+                >
+                  <RefreshCw size={15} className={runsLoading ? "spinning" : ""} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="automation-library-icon-btn automation-history-tool-btn"
+                  data-tooltip={t("common.close")}
                   aria-label={t("common.close")}
                   onClick={() => setHistoryOpen(false)}
                 >
-                  <X size={15} />
+                  <X size={17} aria-hidden="true" />
                 </button>
               </div>
-              {runs.length === 0 ? (
-                <EmptyState message={t("automation.history.empty")} />
-              ) : (
-                <ul className="automation-history-list">
-                  {runs.map((run) => (
-                    <li key={run.id} className="automation-history-item">
-                      <div className="automation-history-item-head">
-                        <span className={`automation-status-pill status-${run.status}`}>
-                          {t(`automation.status.${run.status}`)}
-                        </span>
-                        <time>{new Date(run.started_at).toLocaleTimeString()}</time>
-                      </div>
-                      <div className="automation-history-item-meta">
-                        <span>{t(`automation.triggers.${run.trigger_type}`)}</span>
-                        {run.context.world_name && <span>· {run.context.world_name}</span>}
-                      </div>
-                      {run.error && <p className="automation-history-error">{run.error}</p>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </aside>
-          </>
+            </div>
+
+            <div className="automation-library-scroll-viewport">
+              <div
+                ref={historyScrollRef}
+                className="automation-library-scroll"
+                onScroll={historyScrollEdges.update}
+              >
+                {runs.length === 0 ? (
+                  <div className="automation-history-empty">
+                    <History size={20} aria-hidden="true" />
+                    <p>{t("automation.history.empty")}</p>
+                  </div>
+                ) : (
+                  <ul className="automation-history-list">
+                    {runs.map((run) => {
+                      const durationMs = Math.max(
+                        0,
+                        Date.parse(run.finished_at) - Date.parse(run.started_at),
+                      );
+                      return (
+                        <li key={run.id} className="automation-history-item">
+                          <div className="automation-history-item-head">
+                            <div className="automation-history-badges">
+                              <span className={`automation-status-pill status-${run.status}`}>
+                                <i className="automation-status-pill-dot" aria-hidden="true" />
+                                {t(`automation.status.${run.status}`)}
+                              </span>
+                              {run.dry_run && (
+                                <span className="automation-dryrun-pill">
+                                  <FlaskConical size={10} aria-hidden="true" />
+                                  {t("automation.actions.simulate")}
+                                </span>
+                              )}
+                            </div>
+                            <div className="automation-history-time">
+                              <time>{new Date(run.started_at).toLocaleTimeString()}</time>
+                              {Number.isFinite(durationMs) && durationMs > 0 && (
+                                <span>{durationMs}ms</span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="automation-history-item-meta">
+                            <span className="automation-history-chip">
+                              {renderTriggerIcon(run.trigger_type, 11)}
+                              <span>{t(`automation.triggers.${run.trigger_type}`)}</span>
+                            </span>
+                            {run.context.world_name && (
+                              <span className="automation-history-chip">
+                                <Globe size={11} aria-hidden="true" />
+                                <span className="automation-history-chip-text">{run.context.world_name}</span>
+                                {run.context.world_region && (
+                                  <em className="automation-history-region">
+                                    {run.context.world_region.toUpperCase()}
+                                  </em>
+                                )}
+                              </span>
+                            )}
+                          </div>
+                          {run.error && <p className="automation-history-error">{run.error}</p>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+              <div ref={historyFadesRef} className="automation-library-scroll-fades" aria-hidden="true">
+                <div className="automation-library-scroll-fade automation-library-scroll-fade-top" data-visible={historyScrollEdges.top} />
+                <div className="automation-library-scroll-fade automation-library-scroll-fade-bottom" data-visible={historyScrollEdges.bottom} />
+              </div>
+            </div>
+          </aside>
         )}
       </div>
 

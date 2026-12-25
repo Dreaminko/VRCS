@@ -92,6 +92,8 @@ test("all guarded text-input and overlay handlers use isImeComposingEvent", () =
     { path: "chatbox/ChatboxComposer.tsx", minCalls: 2 },
     { path: "vision/status.ts", minCalls: 1 },
     { path: "vision/VisionWindow.tsx", minCalls: 1 },
+    { path: "automation/components/AutomationAiChat.tsx", minCalls: 1 },
+    { path: "automation/components/AutomationEditor.tsx", minCalls: 1 },
   ];
 
   for (const { path, minCalls } of guardedFiles) {
