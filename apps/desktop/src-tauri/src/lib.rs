@@ -10,6 +10,7 @@ mod display_session;
 mod external_commands;
 mod memory_compression;
 mod native_menu;
+mod notifications;
 pub mod platform_capabilities;
 mod player_audio_elevation;
 mod tray;
@@ -181,7 +182,8 @@ pub fn run() {
             desktop_vision::desktop_vision_cancel,
             desktop_vision::desktop_vision_close,
             custom_font::list_system_fonts,
-            custom_font::set_custom_font
+            custom_font::set_custom_font,
+            notifications::send_system_notification
         ])
         .setup(move |app| {
             #[cfg(any(windows, target_os = "macos"))]
@@ -200,6 +202,7 @@ pub fn run() {
                 .build()?;
 
             tray::setup_tray(app, show_main_window)?;
+            notifications::init(app.handle());
 
             let data_dir = app.path().local_data_dir()?.join(".vrcs");
             #[cfg(unix)]

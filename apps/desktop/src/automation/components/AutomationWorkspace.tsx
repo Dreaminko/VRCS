@@ -1,6 +1,7 @@
 import {
   ArrowDown,
   ArrowUp,
+  BellRing,
   Copy,
   Globe,
   Hand,
@@ -29,7 +30,6 @@ import { EmptyState } from "../../shared/ui/EmptyState";
 import { PreferenceToggle } from "../../shared/ui/FormControls";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
 import {
-  countDefinitionBlocks,
   normalizeFlows,
 } from "../block-tree";
 import { AUTOMATION_TEMPLATES, type AutomationTemplate } from "../templates";
@@ -341,11 +341,15 @@ export function AutomationWorkspace({
                                     {label}
                                   </span>
                                 ))}
-                                <span className="automation-card-count">
-                                  {ruleFlows.length > 1
-                                    ? `${t("automation.gallery.flowCount", { count: ruleFlows.length })} · ${t("automation.gallery.blockCount", { count: countDefinitionBlocks(rule.definition) })}`
-                                    : t("automation.gallery.blockCount", { count: countDefinitionBlocks(rule.definition) })}
-                                </span>
+                                {rule.definition.notify_on_success && (
+                                  <span
+                                    className="automation-card-notify-pill"
+                                    data-tooltip={t("automation.editor.notifyOnSuccessEnabled")}
+                                    aria-label={t("automation.editor.notifyOnSuccessEnabled")}
+                                  >
+                                    <BellRing size={11} aria-hidden="true" />
+                                  </span>
+                                )}
                               </>
                             );
                           })()}

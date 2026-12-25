@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-send-system-notification"
+description = "Enables the send_system_notification command without any pre-configured scope."
+commands.allow = ["send_system_notification"]
+
+[[permission]]
+identifier = "deny-send-system-notification"
+description = "Denies the send_system_notification command without any pre-configured scope."
+commands.deny = ["send_system_notification"]

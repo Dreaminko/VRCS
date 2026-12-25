@@ -66,6 +66,15 @@ export const SYSTEM_SETTINGS_TARGETS: SettingsSearchTarget[] = [
     keywords: [],
   },
   {
+    id: "sys-notifications",
+    category: "system",
+    titleKey: "settings.notifications.title",
+    pathKeys: ["settings.categories.system", "settings.notifications.title"],
+    detail: true,
+    keywordsKey: "globalSearch.settingsKeywords.sys-notifications",
+    keywords: ["toast", "notification", "alert"],
+  },
+  {
     id: "sys-start-behavior",
     category: "system",
     titleKey: "settings.system.transcriptionStartBehavior",

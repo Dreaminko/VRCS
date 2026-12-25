@@ -70,6 +70,7 @@ export interface Condition {
 }
 
 export type NotifyTone = "info" | "success" | "warning";
+export type NotifyChannel = "in_app" | "system" | "both";
 export type UnitextAction = "enable" | "disable" | "clear";
 export type OscValueType = "bool" | "int" | "float";
 export type VrOverlayTarget = "headset" | "wrist" | "both";
@@ -174,8 +175,10 @@ export type AutomationBlock =
       id: string;
       type: "notify";
       disabled?: boolean;
+      title?: string;
       message: string;
       tone: NotifyTone;
+      channel?: NotifyChannel;
     };
 
 export type AutomationBlockType = AutomationBlock["type"];
@@ -204,6 +207,7 @@ export interface AutomationDefinition {
   trigger: TriggerConfig;
   blocks: AutomationBlock[];
   flows?: AutomationFlow[];
+  notify_on_success?: boolean;
 }
 
 export interface AutomationRule {

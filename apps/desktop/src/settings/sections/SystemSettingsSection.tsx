@@ -27,6 +27,7 @@ import { isImeComposingEvent } from "../../shared/lib/ime";
 import { FeatureSettingsCard } from "../system/FeatureSettingsCard";
 import { DownloadSourceSettings } from "../system/DownloadSourceSettings";
 import { FontSettings } from "../system/FontSettings";
+import { NotificationSettingsCard } from "../system/NotificationSettingsCard";
 import { ThemeSettings } from "../system/ThemeSettings";
 import { TimeFormatSettings } from "../system/TimeFormatSettings";
 import { SoftwareUpdateSettings } from "../../updates/SoftwareUpdateSettings";
@@ -333,6 +334,7 @@ export function SystemSettingsSection({
             </button>
           </div>
         </section>
+        <NotificationSettingsCard automationEnabled={draft.features.automation} />
         <ConversationTitleSettingsSection config={draft.conversation_titles} profiles={profiles}
           onChange={(patch) => applySettings((current) => ({
             ...current, conversation_titles: { ...current.conversation_titles, ...patch },

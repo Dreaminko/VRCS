@@ -207,8 +207,10 @@ export function createDefaultBlock(
         id,
         type: "notify",
         disabled: false,
+        title: "",
         message: "{{world_name}}",
         tone: "info",
+        channel: "both",
       };
   }
 }

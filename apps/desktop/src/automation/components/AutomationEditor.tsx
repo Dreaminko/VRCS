@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   Bell,
+  BellRing,
   Blocks,
   BookOpenText,
   Bot,
@@ -101,6 +102,7 @@ import type {
   BlockTrace,
   Condition,
   ConditionField,
+  NotifyChannel,
   OscValueType,
   TriggerType,
   UnitextAction,
@@ -1388,6 +1390,37 @@ export function AutomationEditor({
             <span>{t("automation.actions.runNow")}</span>
           </button>
 
+          <button
+            type="button"
+            className={`secondary-button automation-icon-button ${draft.definition.notify_on_success ? "is-active" : ""}`}
+            data-tooltip={t(
+              draft.definition.notify_on_success
+                ? "automation.editor.notifyOnSuccessEnabled"
+                : "automation.editor.notifyOnSuccessDisabled",
+            )}
+            aria-label={t(
+              draft.definition.notify_on_success
+                ? "automation.editor.notifyOnSuccessEnabled"
+                : "automation.editor.notifyOnSuccessDisabled",
+            )}
+            aria-pressed={Boolean(draft.definition.notify_on_success)}
+            onClick={() =>
+              mutateDraft((prev) => ({
+                ...prev,
+                definition: {
+                  ...prev.definition,
+                  notify_on_success: !prev.definition.notify_on_success,
+                },
+              }))
+            }
+          >
+            {draft.definition.notify_on_success ? (
+              <BellRing size={15} aria-hidden="true" />
+            ) : (
+              <Bell size={15} aria-hidden="true" />
+            )}
+          </button>
+
           {vrOverlayEnabled && onToggleWristMenu && (() => {
             const disabled = wristMenuBusy || (pinnedToWristMenu ? !canUnpinWristMenu : wristMenuFull);
             const tooltip = pinnedToWristMenu
@@ -2575,6 +2608,15 @@ function BlockCard({
     [t],
   );
 
+  const notifyChannelOptions = useMemo<DropdownOption[]>(
+    () => [
+      { value: "both", label: t("automation.notifyChannels.both") },
+      { value: "system", label: t("automation.notifyChannels.system") },
+      { value: "in_app", label: t("automation.notifyChannels.in_app") },
+    ],
+    [t],
+  );
+
   return (
     <div
       className={[
@@ -3095,39 +3137,78 @@ function BlockCard({
           </div>
         )}
 
-        {block.type === "notify" && (
-          <div className="automation-pill-sentence">
-            <div className="automation-dropdown-inline">
-              <DropdownField
-                label={t("automation.blocks.notify.title")}
-                value={block.tone}
-                options={toneOptions}
-                compact
-                floating
-                floatingWidth={130}
-                onChange={(value) =>
+        {block.type === "notify" && (() => {
+          const channel: NotifyChannel = block.channel ?? "in_app";
+          const showsSystemTitle = channel === "system" || channel === "both";
+          return (
+            <div className="automation-notify-body">
+              <div className="automation-pill-sentence">
+                <div className="automation-dropdown-inline">
+                  <DropdownField
+                    label={t("automation.blocks.notify.channelLabel")}
+                    value={channel}
+                    options={notifyChannelOptions}
+                    compact
+                    floating
+                    floatingWidth={172}
+                    onChange={(value) =>
+                      onUpdateBlock(block.id, (b) =>
+                        b.type === "notify"
+                          ? { ...b, channel: value as NotifyChannel }
+                          : b,
+                      )
+                    }
+                  />
+                </div>
+                <div className="automation-dropdown-inline">
+                  <DropdownField
+                    label={t("automation.blocks.notify.title")}
+                    value={block.tone}
+                    options={toneOptions}
+                    compact
+                    floating
+                    floatingWidth={130}
+                    onChange={(value) =>
+                      onUpdateBlock(block.id, (b) =>
+                        b.type === "notify"
+                          ? { ...b, tone: value as "info" | "success" | "warning" }
+                          : b,
+                      )
+                    }
+                  />
+                </div>
+              </div>
+              {showsSystemTitle && (
+                <input
+                  type="text"
+                  className="automation-text-input wide"
+                  maxLength={120}
+                  value={block.title ?? ""}
+                  aria-label={t("automation.blocks.notify.titleLabel")}
+                  placeholder={t("automation.blocks.notify.titlePlaceholder")}
+                  onChange={(e) =>
+                    onUpdateBlock(block.id, (b) =>
+                      b.type === "notify" ? { ...b, title: e.target.value } : b,
+                    )
+                  }
+                />
+              )}
+              <input
+                type="text"
+                className="automation-text-input wide"
+                maxLength={280}
+                value={block.message}
+                aria-label={t("automation.blocks.notify.messageLabel")}
+                placeholder={t("automation.blocks.notify.placeholder")}
+                onChange={(e) =>
                   onUpdateBlock(block.id, (b) =>
-                    b.type === "notify"
-                      ? { ...b, tone: value as "info" | "success" | "warning" }
-                      : b,
+                    b.type === "notify" ? { ...b, message: e.target.value } : b,
                   )
                 }
               />
             </div>
-            <input
-              type="text"
-              className="automation-text-input wide"
-              maxLength={280}
-              value={block.message}
-              placeholder={t("automation.blocks.notify.placeholder")}
-              onChange={(e) =>
-                onUpdateBlock(block.id, (b) =>
-                  b.type === "notify" ? { ...b, message: e.target.value } : b,
-                )
-              }
-            />
-          </div>
-        )}
+          );
+        })()}
 
         {trace?.detail && (
           <p className="automation-trace-detail">{trace.detail}</p>

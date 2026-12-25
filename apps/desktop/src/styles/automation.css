@@ -538,6 +538,18 @@
   font-weight: var(--settings-weight-label);
 }
 
+.automation-card-notify-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--primary-border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--primary-softer);
+  color: var(--primary-ink);
+}
+
 .automation-card-count {
   font-size: var(--settings-text-caption);
   color: var(--text-quiet);
@@ -1704,6 +1716,17 @@
   gap: 8px;
   font-size: var(--settings-text-body);
   color: var(--text-secondary);
+}
+
+.automation-notify-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.automation-notify-body .automation-text-input.wide {
+  flex: none;
+  width: 100%;
 }
 
 .automation-inline-note {

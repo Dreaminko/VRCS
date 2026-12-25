@@ -1086,6 +1086,7 @@ mod tests {
             MENU_EDIT_GLOBAL_SEARCH_ID,
             MENU_VIEW_LIVE_ID,
             MENU_VIEW_LEARNING_ID,
+            MENU_VIEW_AUTOMATION_ID,
             MENU_VIEW_TOGGLE_SIDEBAR_ID,
             MENU_VIEW_TOGGLE_CHATBOX_ID,
             MENU_VIEW_COMPACT_MODE_ID,

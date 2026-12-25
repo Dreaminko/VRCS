@@ -60,6 +60,7 @@ const COMMANDS: &[&str] = &[
     "desktop_vision_close",
     "list_system_fonts",
     "set_custom_font",
+    "send_system_notification",
     #[cfg(all(windows, debug_assertions, feature = "vr-preview"))]
     "vr_preview_open",
     #[cfg(all(windows, debug_assertions, feature = "vr-preview"))]

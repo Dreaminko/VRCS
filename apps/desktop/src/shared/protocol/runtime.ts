@@ -166,9 +166,13 @@ export interface LanPairingPinEvent {
   reason: LanPairingPinEventReason;
 }
 
+export type AutomationNotifyChannel = "in_app" | "system" | "both";
+
 export interface AutomationExecutedNotification {
+  title?: string | null;
   message: string;
   tone: "info" | "success" | "warning";
+  channel?: AutomationNotifyChannel;
 }
 
 export interface AutomationExecutedEvent {
@@ -177,6 +181,9 @@ export interface AutomationExecutedEvent {
   status: "succeeded" | "skipped" | "cancelled" | "failed";
   trigger_type: string;
   undo_available: boolean;
+  mutated_runtime?: boolean;
+  executed_any?: boolean;
+  notify_on_success?: boolean;
   notifications: AutomationExecutedNotification[];
   error?: string | null;
   finished_at: string;

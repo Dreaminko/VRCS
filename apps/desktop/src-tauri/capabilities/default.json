@@ -85,6 +85,7 @@
     "allow-desktop-vision-cancel",
     "allow-desktop-vision-close",
     "allow-list-system-fonts",
-    "allow-set-custom-font"
+    "allow-set-custom-font",
+    "allow-send-system-notification"
   ]
 }
