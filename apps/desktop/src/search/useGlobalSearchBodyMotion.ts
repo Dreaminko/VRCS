@@ -44,6 +44,15 @@ export function useGlobalSearchBodyMotion(
       return;
     }
 
+    const signatureChanged = lastSignatureRef.current !== null
+      && lastSignatureRef.current !== contentSignature;
+    lastSignatureRef.current = contentSignature;
+    if (!signatureChanged) {
+      // Let ResizeObserver record the initial baseline height after paint instead of forcing
+      // synchronous layout during the popover's opening frame.
+      return;
+    }
+
     const activeHeight = heightAnimRef.current ? measureHeight(body) : null;
     if (heightAnimRef.current) {
       heightAnimRef.current.cancel();
@@ -52,13 +61,9 @@ export function useGlobalSearchBodyMotion(
 
     const nextHeight = measureHeight(body);
     const prevHeight = activeHeight ?? prevHeightRef.current;
-    const signatureChanged = lastSignatureRef.current !== null
-      && lastSignatureRef.current !== contentSignature;
-    lastSignatureRef.current = contentSignature;
 
     if (
-      signatureChanged
-      && !prefersReducedMotion()
+      !prefersReducedMotion()
       && prevHeight !== null
       && nextHeight !== null
       && Math.abs(nextHeight - prevHeight) >= MIN_HEIGHT_DELTA_PX

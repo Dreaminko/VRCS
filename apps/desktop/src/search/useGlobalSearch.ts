@@ -422,13 +422,14 @@ export function useGlobalSearch({
     () => (open && hasQuery ? matchingConversationTitles(conversations, query) : EMPTY_CONVERSATIONS),
     [conversations, hasQuery, open, query],
   );
+  const needSettingsMatch = open && (hasQuery || effectiveTab === "settings");
   const settingsResults = useMemo(
-    () => (open ? matchSettingsTargets(query, features, t) : EMPTY_SETTINGS_TARGETS),
-    [features, open, query, t],
+    () => (needSettingsMatch ? matchSettingsTargets(query, features, t) : EMPTY_SETTINGS_TARGETS),
+    [features, needSettingsMatch, query, t],
   );
   const quickActionResults = useMemo(
-    () => (open ? matchQuickActions(query, t) : EMPTY_QUICK_ACTIONS),
-    [open, query, t],
+    () => (needSettingsMatch ? matchQuickActions(query, t) : EMPTY_QUICK_ACTIONS),
+    [needSettingsMatch, query, t],
   );
 
   return {

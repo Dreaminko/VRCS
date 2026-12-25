@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { prefersReducedMotion } from "../app-motion";
 
 export function useDropdownMenuMotion(open: boolean, ready = true) {
@@ -6,6 +6,14 @@ export function useDropdownMenuMotion(open: boolean, ready = true) {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const animationRef = useRef<Animation | null>(null);
   const mounted = open || retained;
+
+  // Arm exit retention after the opening frame paints so opening does not trigger an extra
+  // synchronous re-render inside useLayoutEffect.
+  useEffect(() => {
+    if (!open || !ready) return;
+    if (prefersReducedMotion()) return;
+    setRetained(true);
+  }, [open, ready]);
 
   useLayoutEffect(() => {
     const menu = menuRef.current;
@@ -16,11 +24,11 @@ export function useDropdownMenuMotion(open: boolean, ready = true) {
     animationRef.current = null;
     if (!menu || !ready) return;
 
-    setRetained(open);
-    if (!menu.animate || prefersReducedMotion()) return;
+    if (!menu.animate || prefersReducedMotion()) {
+      if (!open) setRetained(false);
+      return;
+    }
 
-    // Keep the surface mounted until its exit finishes, without delaying dismissal.
-    setRetained(true);
     const collapsed = {
       opacity: 0,
       transform: `translateY(${menu.dataset.side === "above" ? 6 : -6}px) scale(0.97)`,

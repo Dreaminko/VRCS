@@ -61,6 +61,34 @@ export function GlobalSearch(props: GlobalSearchProps) {
     };
   }, []);
 
+  // Warm the popover chunk while idle (or on hover) and mount it closed before the user clicks,
+  // avoiding a mid-transition DOM swap when the search bar expands.
+  const preloadPopover = useCallback(() => {
+    if (LoadedPopover) return;
+    void loadGlobalSearchPopover()
+      .then(({ GlobalSearchPopover }) => {
+        if (!mountedRef.current) return;
+        setLoadedPopover(() => GlobalSearchPopover);
+      })
+      .catch(() => {
+        // Loader clears cached promise so later activation retries cleanly.
+      });
+  }, [LoadedPopover]);
+
+  useEffect(() => {
+    if (!enabled || LoadedPopover) return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      const id = win.requestIdleCallback(() => preloadPopover(), { timeout: 1200 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => preloadPopover(), 400);
+    return () => window.clearTimeout(timer);
+  }, [LoadedPopover, enabled, preloadPopover]);
+
   const activateSearch = useCallback((options?: GlobalSearchOpenOptions) => {
     cancelledRef.current = false;
     pendingOptionsRef.current = mergePendingGlobalSearchOptions(
@@ -123,6 +151,7 @@ export function GlobalSearch(props: GlobalSearchProps) {
   return (
     <div
       className={`global-search-bar${draftQuery.trim().length > 0 ? " has-state" : ""}`}
+      onPointerEnter={preloadPopover}
       onKeyDown={(event) => {
         if (event.defaultPrevented || isImeComposingEvent(event)) return;
         if (event.key === "Escape") {
