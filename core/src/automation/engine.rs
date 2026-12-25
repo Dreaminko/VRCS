@@ -22,7 +22,8 @@ use crate::models::now_iso8601;
 use crate::runtime::{AppState, CaptureContext, ServiceContext};
 
 use super::eval::{
-    ActionExecutor, ActionOutcome, evaluate_conditions, render_template, run_definition,
+    ActionExecutor, ActionOutcome, EmittedNotification, evaluate_conditions, render_template,
+    run_definition,
 };
 use super::types::{
     AutomationContext, AutomationRule, AutomationRunRecord, AutomationUndoInfo,
@@ -735,12 +736,33 @@ impl ActionExecutor for LiveExecutor {
                         notification: None,
                     })
                 }
-                Block::Notify { message, tone, .. } => {
-                    let rendered = render_template(message, ctx);
+                Block::Notify {
+                    title,
+                    message,
+                    tone,
+                    channel,
+                    ..
+                } => {
+                    let rendered_title = render_template(title, ctx);
+                    let trimmed_title = rendered_title.trim();
+                    let title_opt = (!trimmed_title.is_empty()).then(|| trimmed_title.to_owned());
+                    let rendered_message = render_template(message, ctx);
+                    let detail = match &title_opt {
+                        Some(t) if !rendered_message.trim().is_empty() => {
+                            format!("{t}: {rendered_message}")
+                        }
+                        Some(t) => t.clone(),
+                        None => rendered_message.clone(),
+                    };
                     Ok(ActionOutcome {
-                        detail: rendered.clone(),
+                        detail,
                         mutated_runtime: false,
-                        notification: Some((rendered, *tone)),
+                        notification: Some(EmittedNotification {
+                            title: title_opt,
+                            message: rendered_message,
+                            tone: *tone,
+                            channel: *channel,
+                        }),
                     })
                 }
                 _ => Ok(ActionOutcome {
@@ -843,11 +865,19 @@ async fn execute_rule_scoped(
         if outcome.mutated_runtime
             || !outcome.notifications.is_empty()
             || record.status == RunStatus::Failed
+            || (outcome.executed_any && record.status == RunStatus::Succeeded)
         {
             let notifications: Vec<_> = outcome
                 .notifications
                 .into_iter()
-                .map(|(message, tone)| json!({ "message": message, "tone": tone }))
+                .map(|item| {
+                    json!({
+                        "title": item.title,
+                        "message": item.message,
+                        "tone": item.tone,
+                        "channel": item.channel,
+                    })
+                })
                 .collect();
             state.integrations.domain_events.automation_executed(json!({
                 "automation_id": rule.id,
@@ -855,6 +885,9 @@ async fn execute_rule_scoped(
                 "status": record.status,
                 "trigger_type": record.trigger_type,
                 "undo_available": undo_available,
+                "mutated_runtime": outcome.mutated_runtime,
+                "executed_any": outcome.executed_any,
+                "notify_on_success": rule.definition.notify_on_success,
                 "notifications": notifications,
                 "error": record.error,
                 "finished_at": record.finished_at,

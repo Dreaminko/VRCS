@@ -1,10 +1,10 @@
 use rusqlite::{OptionalExtension, params};
 
-use crate::automation::{
-    AutomationDefinition, AutomationInput, AutomationRule, AutomationRunRecord, TriggerType,
-    types::RunStatus,
-};
 use crate::error::{AppError, AppResult};
+use crate::models::automation::{
+    AutomationDefinition, AutomationInput, AutomationRule, AutomationRunRecord, RunStatus,
+    TriggerType,
+};
 use crate::models::now_iso8601;
 
 use super::Database;

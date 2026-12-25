@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod automation;
 pub mod learning;
 pub use learning::{
     CreateLearningItem, FillBlankCardData, LearningAnalysis, LearningCardDraft, LearningCardType,

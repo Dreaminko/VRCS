@@ -9,8 +9,7 @@ pub(crate) use engine::{
     AutomationRuntime, execute_rule, live_context, spawn_automation_engine, undo_last,
 };
 pub(crate) use types::{
-    AutomationContext, AutomationDefinition, AutomationInput, AutomationRule, AutomationRunRecord,
-    TriggerType, validate_input,
+    AutomationContext, AutomationInput, AutomationRule, TriggerType, validate_input,
 };
 
 #[cfg(test)]
@@ -97,6 +96,7 @@ mod tests {
                 }],
             }],
             flows: None,
+            notify_on_success: false,
         };
         assert!(validate_definition(&def).is_ok());
 
@@ -157,6 +157,7 @@ mod tests {
                 else_blocks: vec![],
             }],
             flows: None,
+            notify_on_success: false,
         };
         assert!(validate_definition(&bad_regex).is_err());
 
@@ -276,8 +277,10 @@ mod tests {
                     blocks: vec![Block::Notify {
                         id: "b_enter".into(),
                         disabled: false,
+                        title: String::new(),
                         message: "entered".into(),
                         tone: NotifyTone::Info,
+                        channel: NotifyChannel::InApp,
                     }],
                     x: 40.0,
                     y: 40.0,
@@ -317,14 +320,17 @@ mod tests {
                     blocks: vec![Block::Notify {
                         id: "b_cond".into(),
                         disabled: false,
+                        title: "Region Alert".into(),
                         message: "jp!".into(),
                         tone: NotifyTone::Success,
+                        channel: NotifyChannel::System,
                     }],
                     x: 40.0,
                     y: 360.0,
                     disabled: false,
                 },
             ]),
+            notify_on_success: false,
         };
         assert!(validate_definition(&def).is_ok());
         assert!(def.has_enabled_trigger(TriggerType::VrchatWorldEntered));
@@ -396,6 +402,7 @@ mod tests {
             },
             blocks: vec![],
             flows: Some(vec![]),
+            notify_on_success: false,
         };
         let round_trip: AutomationDefinition =
             serde_json::from_str(&serde_json::to_string(&empty).unwrap()).unwrap();
@@ -414,5 +421,58 @@ mod tests {
         .await;
         assert_eq!(empty_run.status, RunStatus::Skipped);
         assert!(empty_run.trace.is_empty());
+        assert!(!empty_run.executed_any);
+    }
+
+    #[test]
+    fn deserializes_legacy_and_system_notify_definitions() {
+        let legacy_json = serde_json::json!({
+            "format_version": 1,
+            "trigger": { "type": "manual" },
+            "blocks": [
+                { "id": "b1", "type": "notify", "message": "hello", "tone": "info" }
+            ]
+        });
+        let legacy: AutomationDefinition = serde_json::from_value(legacy_json).unwrap();
+        assert!(!legacy.notify_on_success);
+        match &legacy.blocks[0] {
+            Block::Notify {
+                title,
+                message,
+                channel,
+                ..
+            } => {
+                assert!(title.is_empty());
+                assert_eq!(message, "hello");
+                assert_eq!(*channel, NotifyChannel::InApp);
+            }
+            _ => panic!("expected notify block"),
+        }
+
+        let system_json = serde_json::json!({
+            "format_version": 1,
+            "notify_on_success": true,
+            "trigger": { "type": "vrchat.world_entered" },
+            "blocks": [
+                {
+                    "id": "b2",
+                    "type": "notify",
+                    "title": "World {{world_name}}",
+                    "message": "Members: {{member_count}}",
+                    "tone": "success",
+                    "channel": "both"
+                }
+            ]
+        });
+        let modern: AutomationDefinition = serde_json::from_value(system_json).unwrap();
+        assert!(modern.notify_on_success);
+        assert!(validate_definition(&modern).is_ok());
+        match &modern.blocks[0] {
+            Block::Notify { title, channel, .. } => {
+                assert_eq!(title, "World {{world_name}}");
+                assert_eq!(*channel, NotifyChannel::Both);
+            }
+            _ => panic!("expected notify block"),
+        }
     }
 }

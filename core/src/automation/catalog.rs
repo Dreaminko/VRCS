@@ -121,8 +121,11 @@ pub(crate) fn build_automation_catalog(config: &AppConfig, context: &AutomationC
             { "type": "set_vr_overlay_visible", "fields": { "target": "headset|wrist|both", "visible": "boolean" } },
             { "type": "set_capture_running", "fields": { "running": "boolean" } },
             { "type": "create_conversation", "fields": { "title_template": "string (supports {{world_name}}, {{time}})" } },
-            { "type": "notify", "fields": { "message": "string", "tone": "info|success|warning" } }
+            { "type": "notify", "fields": { "title": "string (optional, max 120 chars; used for system notifications; supports {{world_name}}, {{time}})", "message": "string (max 280 chars; supports {{world_name}}, {{member_count}}, {{time}})", "tone": "info|success|warning", "channel": "in_app|system|both (defaults to in_app)" } }
         ],
+        "definition_options": {
+            "notify_on_success": "boolean (optional; when true, pops up a system-level notification whenever this automation runs successfully)"
+        },
         "user_resources": {
             "language_presets": presets,
             "glossary_sources": glossaries,
@@ -148,7 +151,7 @@ pub(crate) fn build_automation_catalog(config: &AppConfig, context: &AutomationC
                         },
                         "blocks": [
                             { "type": "set_language_override", "translation_mode": "automatic", "speaker_target_language": "zh-CN", "microphone_target_language": "ja" },
-                            { "type": "notify", "message": "Switched to JP session in {{world_name}}", "tone": "info" }
+                            { "type": "notify", "title": "JP Session", "message": "Switched to JP session in {{world_name}}", "tone": "info", "channel": "both" }
                         ]
                     },
                     {

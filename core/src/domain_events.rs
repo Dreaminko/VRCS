@@ -297,10 +297,7 @@ impl DomainEventHub {
         });
     }
 
-    pub fn language_session_updated(
-        &self,
-        session: &crate::language_session::ActiveLanguageSession,
-    ) {
+    pub fn language_session_updated(&self, session: &impl serde::Serialize) {
         self.publish_ui(|| {
             DomainEvent::new(
                 "language_session.updated",

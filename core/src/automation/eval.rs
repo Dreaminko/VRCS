@@ -7,13 +7,22 @@ use tokio::sync::watch;
 
 use super::types::{
     AutomationContext, AutomationDefinition, Block, BlockTrace, Condition, ConditionCombinator,
-    ConditionField, ConditionOperator, ConditionValue, NotifyTone, RunStatus, TraceStatus,
+    ConditionField, ConditionOperator, ConditionValue, NotifyChannel, NotifyTone, RunStatus,
+    TraceStatus,
 };
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmittedNotification {
+    pub title: Option<String>,
+    pub message: String,
+    pub tone: NotifyTone,
+    pub channel: NotifyChannel,
+}
 
 pub struct ActionOutcome {
     pub detail: String,
     pub mutated_runtime: bool,
-    pub notification: Option<(String, NotifyTone)>,
+    pub notification: Option<EmittedNotification>,
 }
 
 pub trait ActionExecutor: Send + Sync {
@@ -30,7 +39,8 @@ pub struct EvalOutcome {
     pub error: Option<String>,
     pub stop_matching: bool,
     pub mutated_runtime: bool,
-    pub notifications: Vec<(String, NotifyTone)>,
+    pub executed_any: bool,
+    pub notifications: Vec<EmittedNotification>,
 }
 
 pub fn render_template(template: &str, ctx: &AutomationContext) -> String {
@@ -44,6 +54,7 @@ pub fn render_template(template: &str, ctx: &AutomationContext) -> String {
         Some(false) => "false",
         None => "unknown",
     };
+    let current_time = chrono::Local::now().format("%H:%M").to_string();
     template
         .replace("{{world_name}}", world)
         .replace("{{previous_world_name}}", prev_world)
@@ -60,6 +71,7 @@ pub fn render_template(template: &str, ctx: &AutomationContext) -> String {
         )
         .replace("{{last_detected_language}}", last_lang)
         .replace("{{muted}}", muted)
+        .replace("{{time}}", &current_time)
 }
 
 pub fn evaluate_conditions(
@@ -457,6 +469,7 @@ pub async fn run_definition(
                             error: Some(error),
                             stop_matching: false,
                             mutated_runtime: state.mutated_runtime,
+                            executed_any: state.executed_any,
                             notifications: state.notifications,
                         };
                     }
@@ -508,6 +521,7 @@ pub async fn run_definition(
                     error: Some("Cancelled by a newer trigger event".into()),
                     stop_matching: false,
                     mutated_runtime: state.mutated_runtime,
+                    executed_any: state.executed_any,
                     notifications: state.notifications,
                 };
             }
@@ -518,6 +532,7 @@ pub async fn run_definition(
                     error: Some(error),
                     stop_matching: false,
                     mutated_runtime: state.mutated_runtime,
+                    executed_any: state.executed_any,
                     notifications: state.notifications,
                 };
             }
@@ -534,6 +549,7 @@ pub async fn run_definition(
         error: None,
         stop_matching: stop_matching_any,
         mutated_runtime: state.mutated_runtime,
+        executed_any: state.executed_any,
         notifications: state.notifications,
     }
 }
@@ -541,7 +557,7 @@ pub async fn run_definition(
 struct RunState {
     trace: Vec<BlockTrace>,
     mutated_runtime: bool,
-    notifications: Vec<(String, NotifyTone)>,
+    notifications: Vec<EmittedNotification>,
     executed_any: bool,
 }
 
