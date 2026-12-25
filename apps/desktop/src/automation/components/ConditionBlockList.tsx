@@ -20,9 +20,10 @@ import {
   X,
 } from "lucide-react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import { useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useAnimatedList } from "../../shared/hooks/use-animated-list";
 import { TRANSLATION_LANGUAGE_CODES } from "../../shared/lib/language-catalog";
 import type { LanguagePreset } from "../../shared/protocol/settings";
 import { DropdownField, type DropdownOption } from "../../shared/ui/DropdownField";
@@ -115,6 +116,53 @@ export function ConditionBlockList({
 }) {
   const { t } = useTranslation();
   const isTargetZone = conditionDropTarget?.blockId === blockId;
+  const keyMapRef = useRef<WeakMap<Condition, string>>(new WeakMap());
+  const keySeqRef = useRef(0);
+  const conditionsRef = useRef(conditions);
+  conditionsRef.current = conditions;
+
+  const getConditionKey = useCallback((cond: Condition): string => {
+    const existing = keyMapRef.current.get(cond);
+    if (existing) return existing;
+    keySeqRef.current += 1;
+    const next = `cond-${keySeqRef.current}`;
+    keyMapRef.current.set(cond, next);
+    return next;
+  }, []);
+
+  const conditionKeys = conditions.map(getConditionKey);
+  const listMotion = useAnimatedList(conditionKeys, true, {
+    exitMs: 130,
+    motionMs: 250,
+    easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+  });
+
+  const handleUpdate = useCallback(
+    (index: number, nextCond: Condition) => {
+      const current = conditionsRef.current[index];
+      if (current) {
+        const stableKey = getConditionKey(current);
+        keyMapRef.current.set(nextCond, stableKey);
+      }
+      onUpdateCondition(index, nextCond);
+    },
+    [getConditionKey, onUpdateCondition],
+  );
+
+  const handleRemove = useCallback(
+    (cond: Condition) => {
+      const key = getConditionKey(cond);
+      listMotion.scheduleRemove(key, () => {
+        const currentIndex = conditionsRef.current.findIndex(
+          (item) => keyMapRef.current.get(item) === key,
+        );
+        if (currentIndex >= 0) {
+          onRemoveCondition(currentIndex);
+        }
+      });
+    },
+    [getConditionKey, listMotion, onRemoveCondition],
+  );
 
   const presetOptions = useMemo<DropdownOption[]>(
     () => presets.map((preset) => ({ value: preset.id, label: preset.name })),
@@ -123,6 +171,7 @@ export function ConditionBlockList({
 
   return (
     <div
+      ref={listMotion.bindContainerRef}
       className={[
         "automation-condition-list",
         isDraggingCondition ? "is-cond-drag-ready" : "",
@@ -139,6 +188,8 @@ export function ConditionBlockList({
       )}
 
       {conditions.map((cond, index) => {
+        const condKey = conditionKeys[index];
+        const removing = listMotion.isRemoving(condKey);
         const meta = getConditionFieldMeta(cond.field);
         const ops = operatorsForConditionField(cond.field);
         const opOptions: DropdownOption[] = ops.map((op) => ({
@@ -162,9 +213,14 @@ export function ConditionBlockList({
 
         return (
           <div
-            key={`${cond.field}-${index}`}
+            key={condKey}
+            ref={listMotion.bindItemRef(condKey)}
             data-condition-index={index}
-            className={`automation-condition-item ${isOrigin ? "is-drag-origin" : ""}`}
+            className={[
+              "automation-condition-item",
+              isOrigin ? "is-drag-origin" : "",
+              removing ? "is-removing" : "",
+            ].filter(Boolean).join(" ")}
           >
             {showBefore && <div className="automation-drop-indicator" />}
             <div className="automation-condition-card">
@@ -192,7 +248,7 @@ export function ConditionBlockList({
                     type="button"
                     className={cond.operator === "is_true" ? "active" : ""}
                     onClick={() =>
-                      onUpdateCondition(index, { ...cond, operator: "is_true", value: true })
+                      handleUpdate(index, { ...cond, operator: "is_true", value: true })
                     }
                   >
                     {t("automation.operators.is_true")}
@@ -201,14 +257,14 @@ export function ConditionBlockList({
                     type="button"
                     className={cond.operator === "is_false" ? "active" : ""}
                     onClick={() =>
-                      onUpdateCondition(index, { ...cond, operator: "is_false", value: false })
+                      handleUpdate(index, { ...cond, operator: "is_false", value: false })
                     }
                   >
                     {t("automation.operators.is_false")}
                   </button>
                 </div>
               ) : (
-                <div className="automation-dropdown-inline">
+                <div className="automation-dropdown-inline automation-dropdown-operator">
                   <DropdownField
                     label={t(`automation.fields.${cond.field}`)}
                     value={cond.operator}
@@ -218,7 +274,7 @@ export function ConditionBlockList({
                     floatingWidth={165}
                     onChange={(value) => {
                       const nextOp = value as ConditionOperator;
-                      onUpdateCondition(index, {
+                      handleUpdate(index, {
                         ...cond,
                         operator: nextOp,
                         value: coerceConditionValue(cond.field, nextOp, cond.value),
@@ -245,7 +301,7 @@ export function ConditionBlockList({
                       step={1}
                       unit={meta.unit}
                       onChange={(nextLow) =>
-                        onUpdateCondition(index, { ...cond, value: [nextLow, high] })
+                        handleUpdate(index, { ...cond, value: [nextLow, high] })
                       }
                     />
                     <span className="automation-range-sep" aria-hidden="true">–</span>
@@ -257,7 +313,7 @@ export function ConditionBlockList({
                       step={1}
                       unit={meta.unit}
                       onChange={(nextHigh) =>
-                        onUpdateCondition(index, { ...cond, value: [low, nextHigh] })
+                        handleUpdate(index, { ...cond, value: [low, nextHigh] })
                       }
                     />
                     {overnight && (
@@ -277,7 +333,7 @@ export function ConditionBlockList({
                   max={meta.max ?? 9999}
                   step={1}
                   unit={meta.unit}
-                  onChange={(value) => onUpdateCondition(index, { ...cond, value })}
+                  onChange={(value) => handleUpdate(index, { ...cond, value })}
                 />
               )}
 
@@ -295,7 +351,7 @@ export function ConditionBlockList({
                             const next = active
                               ? selectedList.filter((item) => item !== val)
                               : [...selectedList, val];
-                            onUpdateCondition(index, { ...cond, value: next });
+                            handleUpdate(index, { ...cond, value: next });
                           }}
                         >
                           {t(`automation.fieldValues.${cond.field}.${val}`)}
@@ -304,7 +360,7 @@ export function ConditionBlockList({
                     })}
                   </div>
                 ) : (
-                  <div className="automation-dropdown-inline">
+                  <div className="automation-dropdown-inline automation-dropdown-value">
                     <DropdownField
                       label={t(`automation.fields.${cond.field}`)}
                       value={rawText || meta.enumValues[0]}
@@ -315,7 +371,7 @@ export function ConditionBlockList({
                       compact
                       floating
                       floatingWidth={170}
-                      onChange={(value) => onUpdateCondition(index, { ...cond, value })}
+                      onChange={(value) => handleUpdate(index, { ...cond, value })}
                     />
                   </div>
                 )
@@ -340,7 +396,7 @@ export function ConditionBlockList({
                               const next = active
                                 ? selectedList.filter((item) => item !== preset.id)
                                 : [...selectedList, preset.id];
-                              onUpdateCondition(index, { ...cond, value: next });
+                              handleUpdate(index, { ...cond, value: next });
                             }}
                           >
                             {preset.name}
@@ -350,7 +406,7 @@ export function ConditionBlockList({
                     )}
                   </div>
                 ) : (
-                  <div className="automation-dropdown-inline">
+                  <div className="automation-dropdown-inline automation-dropdown-value">
                     <DropdownField
                       label={t("automation.fields.active_preset_id")}
                       value={rawText}
@@ -359,7 +415,7 @@ export function ConditionBlockList({
                       compact
                       floating
                       floatingWidth={200}
-                      onChange={(value) => onUpdateCondition(index, { ...cond, value })}
+                      onChange={(value) => handleUpdate(index, { ...cond, value })}
                     />
                   </div>
                 )
@@ -373,21 +429,21 @@ export function ConditionBlockList({
                     placeholder="ja, en, ko"
                     value={rawText}
                     onChange={(e) =>
-                      onUpdateCondition(index, {
+                      handleUpdate(index, {
                         ...cond,
                         value: e.target.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
                       })
                     }
                   />
                 ) : (
-                  <div className="automation-dropdown-inline">
+                  <div className="automation-dropdown-inline automation-dropdown-value">
                     <LanguagePicker
                       label={t("automation.fields.last_detected_language")}
                       value={rawText}
                       languageCodes={TRANSLATION_LANGUAGE_CODES}
                       compact
                       floating
-                      onChange={(value) => onUpdateCondition(index, { ...cond, value })}
+                      onChange={(value) => handleUpdate(index, { ...cond, value })}
                     />
                   </div>
                 )
@@ -406,7 +462,7 @@ export function ConditionBlockList({
                     value={rawText}
                     onChange={(e) => {
                       const val = e.target.value;
-                      onUpdateCondition(index, {
+                      handleUpdate(index, {
                         ...cond,
                         value: listOp
                           ? val.split(/[,，]/).map((part) => part.trim()).filter(Boolean)
@@ -421,7 +477,7 @@ export function ConditionBlockList({
                     aria-label={t("automation.conditions.caseSensitive")}
                     aria-pressed={cond.case_sensitive}
                     onClick={() =>
-                      onUpdateCondition(index, { ...cond, case_sensitive: !cond.case_sensitive })
+                      handleUpdate(index, { ...cond, case_sensitive: !cond.case_sensitive })
                     }
                   >
                     Aa
@@ -434,7 +490,8 @@ export function ConditionBlockList({
                 className="automation-block-tool danger automation-cond-remove"
                 data-tooltip={t("common.delete")}
                 aria-label={t("common.delete")}
-                onClick={() => onRemoveCondition(index)}
+                disabled={removing}
+                onClick={() => handleRemove(cond)}
               >
                 <X size={13} />
               </button>

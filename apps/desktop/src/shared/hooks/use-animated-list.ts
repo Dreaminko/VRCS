@@ -67,8 +67,21 @@ function cancelItemAnimations(anims: Map<string, ActiveItemAnimation>) {
   anims.clear();
 }
 
+export interface UseAnimatedListOptions {
+  exitMs?: number;
+  motionMs?: number;
+  easing?: string;
+}
+
 /** Animates container height changes, item FLIP reordering, and delayed item exits. */
-export function useAnimatedList(keys: readonly string[], enabled = true) {
+export function useAnimatedList(
+  keys: readonly string[],
+  enabled = true,
+  options?: UseAnimatedListOptions,
+) {
+  const exitMs = options?.exitMs ?? EXIT_MS;
+  const motionMs = options?.motionMs ?? MOTION_MS;
+  const easing = options?.easing ?? MOTION_EASING;
   const [removingKeys, setRemovingKeys] = useState<string[]>([]);
   const timersRef = useRef<Map<string, number>>(new Map());
   const containerRef = useRef<HTMLElement | null>(null);
@@ -155,7 +168,7 @@ export function useAnimatedList(keys: readonly string[], enabled = true) {
         container.style.overflow = "hidden";
         const anim = container.animate?.(
           [{ height: `${prevHeight}px` }, { height: `${nextHeight}px` }],
-          { duration: MOTION_MS, easing: MOTION_EASING },
+          { duration: motionMs, easing },
         );
         if (anim) {
           heightAnimRef.current = anim;
@@ -188,7 +201,7 @@ export function useAnimatedList(keys: readonly string[], enabled = true) {
             { transform: `translate(${dx}px, ${dy}px)` },
             { transform: "translate(0, 0)" },
           ],
-          { duration: MOTION_MS, easing: MOTION_EASING },
+          { duration: motionMs, easing },
         );
         if (anim) {
           const entry: ActiveItemAnimation = { anim, fromX: dx, fromY: dy };
@@ -204,7 +217,7 @@ export function useAnimatedList(keys: readonly string[], enabled = true) {
       }
     }
     prevPositionsRef.current = nextPositions;
-  }, [layoutKey, enabled]);
+  }, [layoutKey, enabled, motionMs, easing]);
 
   const bindContainerRef = (element: HTMLElement | null) => {
     containerRef.current = element;
@@ -228,7 +241,7 @@ export function useAnimatedList(keys: readonly string[], enabled = true) {
       timersRef.current.delete(key);
       setRemovingKeys((current) => current.filter((item) => item !== key));
       commit();
-    }, EXIT_MS);
+    }, exitMs);
     timersRef.current.set(key, timer);
   };
 
