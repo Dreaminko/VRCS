@@ -1472,6 +1472,7 @@
         "wristMenuPoolEmpty": "已新增全部可用快速操作",
         "wristMenuOpenXrOnly": "僅 OpenXR 後端顯示",
         "wristMenuFeatureDisabled": "對應功能未開啟",
+        "wristMenuAutomationMissing": "對應自動化已刪除",
         "wristMenuPortConflict": "與 OSC 入站連接埠衝突",
         "wristMenuItemOsc": "OSC",
         "wristMenuItemOscMuteSync": "靜音同步",
@@ -3924,6 +3925,11 @@
         "applyDraft": "套用到畫布",
         "applied": "已套用",
         "undoApply": "復原"
+      },
+      "vrMenu": {
+        "addTooltip": "加入 VR 手腕快速選單",
+        "removeTooltip": "已加入手腕快速選單（點擊移除）",
+        "fullTooltip": "手腕快速選單已滿（最多 {{max}} 項）"
       },
       "status": {
         "succeeded": "成功",

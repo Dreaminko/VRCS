@@ -452,6 +452,19 @@ export function DesktopShell({
                     presets={settings.value?.language_presets ?? []}
                     glossarySources={settings.value?.glossary.sources ?? []}
                     health={runtime.health}
+                    vrOverlayEnabled={Boolean(features?.vr_overlay)}
+                    wristMenuItems={settings.value?.vr_overlay.wrist_menu.items}
+                    onUpdateWristMenuItems={(items) =>
+                      settings.update((current) => ({
+                        ...current,
+                        vr_overlay: {
+                          ...current.vr_overlay,
+                          wrist_menu: {
+                            ...current.vr_overlay.wrist_menu,
+                            items,
+                          },
+                        },
+                      })).then(() => undefined)}
                   />
                 </Suspense>
               </SectionErrorBoundary>

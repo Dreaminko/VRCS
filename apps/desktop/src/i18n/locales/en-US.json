@@ -1472,6 +1472,7 @@
         "wristMenuPoolEmpty": "All quick actions are in the menu",
         "wristMenuOpenXrOnly": "OpenXR only",
         "wristMenuFeatureDisabled": "Feature off",
+        "wristMenuAutomationMissing": "Automation deleted",
         "wristMenuPortConflict": "Port conflict",
         "wristMenuItemOsc": "OSC",
         "wristMenuItemOscMuteSync": "Mute sync",
@@ -3924,6 +3925,11 @@
         "applyDraft": "Apply to canvas",
         "applied": "Applied",
         "undoApply": "Undo"
+      },
+      "vrMenu": {
+        "addTooltip": "Pin to VR wrist quick menu",
+        "removeTooltip": "Pinned to VR wrist menu (click to remove)",
+        "fullTooltip": "VR wrist menu is full (max {{max}} items)"
       },
       "status": {
         "succeeded": "Succeeded",

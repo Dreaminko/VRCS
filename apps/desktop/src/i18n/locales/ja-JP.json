@@ -1472,6 +1472,7 @@
         "wristMenuPoolEmpty": "利用可能な操作はすべて追加されています",
         "wristMenuOpenXrOnly": "OpenXR バックエンドのみ表示",
         "wristMenuFeatureDisabled": "対応機能が無効です",
+        "wristMenuAutomationMissing": "自動化が削除されています",
         "wristMenuPortConflict": "OSC 受信ポートと競合しています",
         "wristMenuItemOsc": "OSC",
         "wristMenuItemOscMuteSync": "ミュート同期",
@@ -3924,6 +3925,11 @@
         "applyDraft": "キャンバスに適用",
         "applied": "適用済み",
         "undoApply": "元に戻す"
+      },
+      "vrMenu": {
+        "addTooltip": "VR 手首クイックメニューに追加",
+        "removeTooltip": "手首クイックメニューに追加済み（クリックで解除）",
+        "fullTooltip": "手首クイックメニューが上限です（最大 {{max}} 件）"
       },
       "status": {
         "succeeded": "成功",

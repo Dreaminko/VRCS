@@ -3,6 +3,7 @@ import {
   ArrowUp,
   Copy,
   Globe,
+  Hand,
   Languages,
   Mic,
   Pause,
@@ -18,7 +19,12 @@ import { useTranslation } from "react-i18next";
 
 import type { Health } from "../../core-client/types";
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
-import type { GlossarySource, LanguagePreset } from "../../shared/protocol/settings";
+import {
+  makeAutomationWristMenuItemId,
+  type GlossarySource,
+  type LanguagePreset,
+  type VrOverlayWristMenuItemId,
+} from "../../shared/protocol/settings";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { PreferenceToggle } from "../../shared/ui/FormControls";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
@@ -31,21 +37,74 @@ import type { AutomationRule } from "../types";
 import { useAutomationWorkspace } from "../useAutomationWorkspace";
 import { AutomationEditor, renderAutomationIcon } from "./AutomationEditor";
 
+const MAX_WRIST_MENU_ITEMS = 10;
+const FALLBACK_WRIST_MENU_ITEMS: readonly VrOverlayWristMenuItemId[] = [
+  "wrist",
+  "headset",
+  "osc",
+  "ocr_gesture",
+  "players",
+  "network_capture",
+  "capture",
+  "settings",
+];
+
 export function AutomationWorkspace({
   active,
   presets,
   glossarySources = [],
   health,
+  vrOverlayEnabled = false,
+  wristMenuItems,
+  onUpdateWristMenuItems,
 }: {
   active: boolean;
   presets: LanguagePreset[];
   glossarySources?: GlossarySource[];
   health: Health | null;
+  vrOverlayEnabled?: boolean;
+  wristMenuItems?: readonly VrOverlayWristMenuItemId[];
+  onUpdateWristMenuItems?: (items: VrOverlayWristMenuItemId[]) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const ws = useAutomationWorkspace(active);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [wristBusyId, setWristBusyId] = useState<string | null>(null);
+
+  const effectiveWristItems = useMemo<VrOverlayWristMenuItemId[]>(
+    () => (wristMenuItems && wristMenuItems.length > 0 ? [...wristMenuItems] : [...FALLBACK_WRIST_MENU_ITEMS]),
+    [wristMenuItems],
+  );
+  const wristMenuFull = effectiveWristItems.length >= MAX_WRIST_MENU_ITEMS;
+
+  const isPinnedToWristMenu = (ruleId: string) =>
+    effectiveWristItems.includes(makeAutomationWristMenuItemId(ruleId));
+
+  const handleToggleWristMenu = async (ruleId: string) => {
+    if (!onUpdateWristMenuItems) return;
+    const itemId = makeAutomationWristMenuItemId(ruleId);
+    const pinned = effectiveWristItems.includes(itemId);
+    if (pinned && effectiveWristItems.length <= 1) return;
+    if (!pinned && effectiveWristItems.length >= MAX_WRIST_MENU_ITEMS) return;
+    const next = pinned
+      ? effectiveWristItems.filter((item) => item !== itemId)
+      : [...effectiveWristItems, itemId];
+    setWristBusyId(ruleId);
+    try {
+      await onUpdateWristMenuItems(next);
+    } finally {
+      setWristBusyId(null);
+    }
+  };
+
+  const handleDeleteRule = async (ruleId: string) => {
+    await ws.deleteRule(ruleId);
+    const itemId = makeAutomationWristMenuItemId(ruleId);
+    if (onUpdateWristMenuItems && effectiveWristItems.includes(itemId) && effectiveWristItems.length > 1) {
+      await onUpdateWristMenuItems(effectiveWristItems.filter((item) => item !== itemId)).catch(() => undefined);
+    }
+  };
 
   const editingRule = editingId ? ws.rules.find((r) => r.id === editingId) ?? null : null;
   const ruleIds = useMemo(() => ws.rules.map((r) => r.id), [ws.rules]);
@@ -98,6 +157,7 @@ export function AutomationWorkspace({
   };
 
   if (editingRule) {
+    const pinned = isPinnedToWristMenu(editingRule.id);
     return (
       <AutomationEditor
         key={editingRule.id}
@@ -105,6 +165,12 @@ export function AutomationWorkspace({
         presets={presets}
         glossarySources={glossarySources}
         liveContext={ws.context}
+        vrOverlayEnabled={vrOverlayEnabled && Boolean(onUpdateWristMenuItems)}
+        pinnedToWristMenu={pinned}
+        wristMenuFull={wristMenuFull}
+        wristMenuBusy={wristBusyId === editingRule.id}
+        canUnpinWristMenu={effectiveWristItems.length > 1}
+        onToggleWristMenu={() => void handleToggleWristMenu(editingRule.id)}
         onBack={() => setEditingId(null)}
         onSave={ws.updateRule}
         onRunNow={ws.runRuleNow}
@@ -316,6 +382,30 @@ export function AutomationWorkspace({
                       <span>{t("automation.actions.runNow")}</span>
                     </button>
                     <div className="automation-card-tools">
+                      {vrOverlayEnabled && onUpdateWristMenuItems && (() => {
+                        const pinned = isPinnedToWristMenu(rule.id);
+                        const disabled =
+                          wristBusyId === rule.id
+                          || (pinned ? effectiveWristItems.length <= 1 : wristMenuFull);
+                        const tooltip = pinned
+                          ? t("automation.vrMenu.removeTooltip")
+                          : wristMenuFull
+                            ? t("automation.vrMenu.fullTooltip", { max: MAX_WRIST_MENU_ITEMS })
+                            : t("automation.vrMenu.addTooltip");
+                        return (
+                          <button
+                            type="button"
+                            className={`automation-block-tool ${pinned ? "active" : ""}`}
+                            disabled={disabled}
+                            data-tooltip={tooltip}
+                            aria-label={tooltip}
+                            aria-pressed={pinned}
+                            onClick={() => void handleToggleWristMenu(rule.id)}
+                          >
+                            <Hand size={13} />
+                          </button>
+                        );
+                      })()}
                       <button
                         type="button"
                         className="automation-block-tool"
@@ -351,7 +441,7 @@ export function AutomationWorkspace({
                         data-tooltip={t("common.delete")}
                         aria-label={t("common.delete")}
                         disabled={removing}
-                        onClick={() => ruleListMotion.scheduleRemove(rule.id, () => void ws.deleteRule(rule.id))}
+                        onClick={() => ruleListMotion.scheduleRemove(rule.id, () => void handleDeleteRule(rule.id))}
                       >
                         <Trash2 size={13} />
                       </button>

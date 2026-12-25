@@ -11,6 +11,7 @@ import {
   GitBranch,
   Globe,
   GripVertical,
+  Hand,
   History,
   Languages,
   Layers3,
@@ -38,7 +39,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -280,6 +281,12 @@ export function AutomationEditor({
   presets,
   glossarySources = [],
   liveContext,
+  vrOverlayEnabled = false,
+  pinnedToWristMenu = false,
+  wristMenuFull = false,
+  wristMenuBusy = false,
+  canUnpinWristMenu = true,
+  onToggleWristMenu,
   onBack,
   onSave,
   onRunNow,
@@ -290,6 +297,12 @@ export function AutomationEditor({
   presets: LanguagePreset[];
   glossarySources?: GlossarySource[];
   liveContext: AutomationContext | null;
+  vrOverlayEnabled?: boolean;
+  pinnedToWristMenu?: boolean;
+  wristMenuFull?: boolean;
+  wristMenuBusy?: boolean;
+  canUnpinWristMenu?: boolean;
+  onToggleWristMenu?: () => void;
   onBack: () => void;
   onSave: (id: string, input: AutomationInput) => Promise<AutomationRule>;
   onRunNow: (id: string) => Promise<AutomationRunRecord>;
@@ -317,6 +330,7 @@ export function AutomationEditor({
   const [libraryTab, setLibraryTab] = useState<"actions" | "conditions">(() =>
     normalizeFlows(rule.definition).length === 0 ? "conditions" : "actions",
   );
+  const [libraryTabSlide, setLibraryTabSlide] = useState<"none" | "from-left" | "from-right">("none");
   const [activeFlowId, setActiveFlowId] = useState<string | null>(() => flows[0]?.id ?? null);
   const [openHatSettingsId, setOpenHatSettingsId] = useState<string | null>(null);
   const [activeConditionTargetId, setActiveConditionTargetId] = useState<string | null>(() =>
@@ -354,7 +368,10 @@ export function AutomationEditor({
   const aiPresence = useAnimatedPresence(aiOpen, 180);
   const appearanceRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const hudRef = useRef<HTMLDivElement | null>(null);
   const libraryRef = useRef<HTMLElement | null>(null);
+  const [hudAboveDock, setHudAboveDock] = useState(false);
+  const [rightClearsDock, setRightClearsDock] = useState(false);
   const libraryScrollRef = useRef<HTMLDivElement | null>(null);
   const libraryFadesRef = useRef<HTMLDivElement | null>(null);
   const libraryScrollEdges = useScrollEdges(
@@ -679,6 +696,78 @@ export function AutomationEditor({
       setSaving(false);
     }
   }, [draft, onSave, rule.id]);
+
+  // Dynamically detect real horizontal overlap with the centered bottom dock
+  // so floating canvas HUD and right sidebars never collide at any window width,
+  // locale length, font size, or dock button count.
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const hud = hudRef.current;
+    if (!viewport || !hud) return;
+
+    const DOCK_GAP_ENTER = 16;
+    const DOCK_GAP_EXIT = 24;
+
+    const measure = () => {
+      const dock = document.querySelector<HTMLElement>(".bottom-dock");
+      if (!dock) {
+        setHudAboveDock(false);
+        setRightClearsDock(false);
+        return;
+      }
+      const dockRect = dock.getBoundingClientRect();
+      if (dockRect.width <= 0 || dockRect.height <= 0) {
+        setHudAboveDock(false);
+        setRightClearsDock(false);
+        return;
+      }
+
+      const hudRect = hud.getBoundingClientRect();
+      setHudAboveDock((prev) => {
+        const gap = prev ? DOCK_GAP_EXIT : DOCK_GAP_ENTER;
+        return hudRect.right + gap > dockRect.left;
+      });
+
+      const viewportRect = viewport.getBoundingClientRect();
+      const rightPanelWidth = aiPresence.mounted
+        ? 340
+        : historyPresence.mounted
+          ? 312
+          : libraryOpen
+            ? 288
+            : 0;
+      if (rightPanelWidth <= 0) {
+        setRightClearsDock(false);
+      } else {
+        const rightPanelLeft =
+          viewportRect.right - 16 - Math.min(rightPanelWidth, Math.max(0, viewportRect.width - 32));
+        setRightClearsDock((prev) => {
+          const gap = prev ? DOCK_GAP_EXIT : DOCK_GAP_ENTER;
+          return dockRect.right + gap > rightPanelLeft;
+        });
+      }
+    };
+
+    measure();
+
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    ro?.observe(viewport);
+    ro?.observe(hud);
+    const dock = document.querySelector<HTMLElement>(".bottom-dock");
+    if (dock) ro?.observe(dock);
+
+    window.addEventListener("resize", measure);
+    let cancelled = false;
+    void document.fonts?.ready.then(() => {
+      if (!cancelled) measure();
+    });
+
+    return () => {
+      cancelled = true;
+      ro?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [aiPresence.mounted, flows.length, historyPresence.mounted, libraryOpen]);
 
   // Keyboard shortcuts: Cmd/Ctrl+S saves, Escape dismisses open overlays.
   useEffect(() => {
@@ -1101,11 +1190,24 @@ export function AutomationEditor({
     [activeFlowId, mutateFlows],
   );
 
-  const openConditionPickerForBlock = useCallback((blockId: string) => {
-    setActiveConditionTargetId(blockId);
-    setLibraryOpen(true);
-    setLibraryTab("conditions");
-  }, []);
+  const switchLibraryTab = useCallback(
+    (next: "actions" | "conditions", animate = true) => {
+      if (next === libraryTab) return;
+      setLibraryTabSlide(animate ? (next === "conditions" ? "from-right" : "from-left") : "none");
+      setLibraryTab(next);
+      libraryScrollRef.current?.scrollTo({ top: 0 });
+    },
+    [libraryTab],
+  );
+
+  const openConditionPickerForBlock = useCallback(
+    (blockId: string) => {
+      setActiveConditionTargetId(blockId);
+      switchLibraryTab("conditions", libraryOpen);
+      setLibraryOpen(true);
+    },
+    [libraryOpen, switchLibraryTab],
+  );
 
   const triggerOptions = useMemo<DropdownOption[]>(
     () =>
@@ -1285,6 +1387,28 @@ export function AutomationEditor({
             <Play size={14} aria-hidden="true" />
             <span>{t("automation.actions.runNow")}</span>
           </button>
+
+          {vrOverlayEnabled && onToggleWristMenu && (() => {
+            const disabled = wristMenuBusy || (pinnedToWristMenu ? !canUnpinWristMenu : wristMenuFull);
+            const tooltip = pinnedToWristMenu
+              ? t("automation.vrMenu.removeTooltip")
+              : wristMenuFull
+                ? t("automation.vrMenu.fullTooltip", { max: 10 })
+                : t("automation.vrMenu.addTooltip");
+            return (
+              <button
+                type="button"
+                className={`secondary-button automation-icon-button ${pinnedToWristMenu ? "is-active" : ""}`}
+                disabled={disabled}
+                data-tooltip={tooltip}
+                aria-label={tooltip}
+                aria-pressed={pinnedToWristMenu}
+                onClick={onToggleWristMenu}
+              >
+                <Hand size={15} aria-hidden="true" />
+              </button>
+            );
+          })()}
 
           <button
             type="button"
@@ -1479,7 +1603,10 @@ export function AutomationEditor({
       </div>
       </div>
 
-      <div className={`automation-editor-split ${libraryOpen ? "" : "is-library-collapsed"}`}>
+      <div
+        className={`automation-editor-split ${libraryOpen ? "" : "is-library-collapsed"}`}
+        data-right-clears-dock={rightClearsDock ? "true" : undefined}
+      >
         <div
           ref={viewportRef}
           className={[
@@ -1817,7 +1944,14 @@ export function AutomationEditor({
             })}
           </div>
 
-          <div className="automation-canvas-hud" data-automation-chrome="true" role="toolbar" aria-label={t("automation.canvas.controls")}>
+          <div
+            ref={hudRef}
+            className="automation-canvas-hud"
+            data-above-dock={hudAboveDock ? "true" : undefined}
+            data-automation-chrome="true"
+            role="toolbar"
+            aria-label={t("automation.canvas.controls")}
+          >
             <button
               type="button"
               className="secondary-button automation-hud-btn is-accent"
@@ -1895,7 +2029,7 @@ export function AutomationEditor({
                   data-tooltip={t("automation.library.tabs.actions")}
                   aria-label={t("automation.library.tabs.actions")}
                   onClick={() => {
-                    setLibraryTab("actions");
+                    switchLibraryTab("actions", false);
                     setLibraryOpen(true);
                   }}
                 >
@@ -1907,7 +2041,7 @@ export function AutomationEditor({
                   data-tooltip={t("automation.library.tabs.conditions")}
                   aria-label={t("automation.library.tabs.conditions")}
                   onClick={() => {
-                    setLibraryTab("conditions");
+                    switchLibraryTab("conditions", false);
                     setLibraryOpen(true);
                   }}
                 >
@@ -1937,7 +2071,7 @@ export function AutomationEditor({
                   role="tab"
                   aria-selected={libraryTab === "actions"}
                   className={libraryTab === "actions" ? "active" : ""}
-                  onClick={() => setLibraryTab("actions")}
+                  onClick={() => switchLibraryTab("actions")}
                 >
                   {t("automation.library.tabs.actions")}
                 </button>
@@ -1946,7 +2080,7 @@ export function AutomationEditor({
                   role="tab"
                   aria-selected={libraryTab === "conditions"}
                   className={libraryTab === "conditions" ? "active" : ""}
-                  onClick={() => setLibraryTab("conditions")}
+                  onClick={() => switchLibraryTab("conditions")}
                 >
                   {t("automation.library.tabs.conditions")}
                 </button>
@@ -1958,7 +2092,11 @@ export function AutomationEditor({
                   className="automation-library-scroll"
                   onScroll={libraryScrollEdges.update}
                 >
-                  <div key={libraryTab} className="automation-library-tab-pane">
+                  <div
+                    key={libraryTab}
+                    className="automation-library-tab-pane"
+                    data-slide={libraryTabSlide}
+                  >
                     {libraryTab === "actions" && (["logic", "language", "output"] as const).map((group) => {
                       const items = LIBRARY_ITEMS.filter((item) => item.group === group);
                       if (items.length === 0) return null;
