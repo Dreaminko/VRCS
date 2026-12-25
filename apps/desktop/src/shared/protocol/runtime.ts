@@ -166,9 +166,27 @@ export interface LanPairingPinEvent {
   reason: LanPairingPinEventReason;
 }
 
+export interface AutomationExecutedNotification {
+  message: string;
+  tone: "info" | "success" | "warning";
+}
+
+export interface AutomationExecutedEvent {
+  automation_id: string;
+  automation_name: string;
+  status: "succeeded" | "skipped" | "cancelled" | "failed";
+  trigger_type: string;
+  undo_available: boolean;
+  notifications: AutomationExecutedNotification[];
+  error?: string | null;
+  finished_at: string;
+}
+
 export type SubtitleStreamMessage =
   | { type: "resync_required" }
   | { type: "settings_updated"; revision: string }
+  | { type: "language_session_updated"; language_session: unknown }
+  | { type: "automation_executed"; event: AutomationExecutedEvent }
   | { type: "glossary_status_updated"; statuses: GlossarySourceStatus[] }
   | { type: "lan_pairing_pin_updated"; status: LanPairingPinStatus; reason: LanPairingPinEventReason }
   | { type: "lan_active_requests_updated"; active_requests: number }

@@ -1,0 +1,355 @@
+import {
+  ArrowDown,
+  ArrowUp,
+  Copy,
+  Globe,
+  Mic,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  Undo2,
+  Workflow,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import type { Health } from "../../core-client/types";
+import { useAnimatedList } from "../../shared/hooks/use-animated-list";
+import type { GlossarySource, LanguagePreset } from "../../shared/protocol/settings";
+import { EmptyState } from "../../shared/ui/EmptyState";
+import { PreferenceToggle } from "../../shared/ui/FormControls";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { countBlocks, createDefaultBlock } from "../block-tree";
+import { AUTOMATION_TEMPLATES, type AutomationTemplate } from "../templates";
+import type { AutomationRule } from "../types";
+import { useAutomationWorkspace } from "../useAutomationWorkspace";
+import { AutomationEditor, renderAutomationIcon } from "./AutomationEditor";
+
+export function AutomationWorkspace({
+  active,
+  presets,
+  glossarySources = [],
+  health,
+}: {
+  active: boolean;
+  presets: LanguagePreset[];
+  glossarySources?: GlossarySource[];
+  health: Health | null;
+}) {
+  const { t } = useTranslation();
+  const ws = useAutomationWorkspace(active);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const editingRule = editingId ? ws.rules.find((r) => r.id === editingId) ?? null : null;
+  const ruleIds = useMemo(() => ws.rules.map((r) => r.id), [ws.rules]);
+  const ruleListMotion = useAnimatedList(ruleIds, !editingRule);
+
+  const handleCreateBlank = async () => {
+    const created = await ws.createRule({
+      name: t("automation.defaults.newName"),
+      icon: "workflow",
+      color: "blue",
+      enabled: true,
+      definition: {
+        format_version: 1,
+        trigger: {
+          type: "vrchat.world_entered",
+          cooldown_ms: 1500,
+          stop_propagation_on_match: false,
+        },
+        blocks: [createDefaultBlock("if_else", presets[0]?.id ?? "")],
+      },
+    });
+    setEditingId(created.id);
+  };
+
+  const handleCreateFromTemplate = async (template: AutomationTemplate) => {
+    const created = await ws.createRule(template.build(presets, t));
+    setEditingId(created.id);
+  };
+
+  const handleDuplicate = async (rule: AutomationRule) => {
+    await ws.createRule({
+      name: `${rule.name} (${t("automation.actions.copySuffix")})`,
+      icon: rule.icon,
+      color: rule.color,
+      enabled: false,
+      definition: structuredClone(rule.definition),
+    });
+  };
+
+  const handleReorder = async (index: number, delta: -1 | 1) => {
+    const nextIndex = index + delta;
+    if (nextIndex < 0 || nextIndex >= ws.rules.length) return;
+    const ids = ws.rules.map((r) => r.id);
+    const [moved] = ids.splice(index, 1);
+    ids.splice(nextIndex, 0, moved);
+    await ws.reorderRules(ids);
+  };
+
+  if (editingRule) {
+    return (
+      <AutomationEditor
+        key={editingRule.id}
+        rule={editingRule}
+        presets={presets}
+        glossarySources={glossarySources}
+        liveContext={ws.context}
+        onBack={() => setEditingId(null)}
+        onSave={ws.updateRule}
+        onRunNow={ws.runRuleNow}
+        onTest={ws.testRule}
+        onLoadRuns={ws.loadRuns}
+      />
+    );
+  }
+
+  const worldName = health?.room_context?.world_name ?? ws.context?.world_name;
+  const muted = health?.vrchat_mute_sync?.muted ?? ws.context?.muted;
+  const session = health?.language_session;
+  const sessionLabel = !session || session.kind === "global"
+    ? t("automation.context.sessionGlobal")
+    : session.kind === "preset"
+      ? t("automation.context.sessionPreset", { name: session.preset_name })
+      : t("automation.context.sessionOverride");
+  const sessionOverridden = Boolean(session && session.kind !== "global");
+
+  return (
+    <div className="automation-surface automation-view-enter">
+      <header className="automation-surface-header">
+        <div className="automation-surface-heading">
+          <span className="automation-heading-icon" aria-hidden="true">
+            <Workflow size={18} />
+          </span>
+          <div>
+            <h2 className="automation-page-title">{t("automation.title")}</h2>
+            <p className="automation-page-subtitle">{t("automation.subtitle")}</p>
+          </div>
+        </div>
+
+        <div className="automation-header-actions">
+          {ws.undo && (
+            <button
+              type="button"
+              className="secondary-button automation-compact-button"
+              onClick={() => void ws.undoLast()}
+            >
+              <Undo2 size={14} aria-hidden="true" />
+              <span>{t("automation.actions.undoLast", { name: ws.undo.automation_name })}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className={`secondary-button automation-compact-button ${ws.paused ? "is-warning" : ""}`}
+            onClick={() => void ws.togglePaused(!ws.paused)}
+          >
+            {ws.paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
+            <span>{t(ws.paused ? "automation.actions.resumeAll" : "automation.actions.pauseAll")}</span>
+          </button>
+          <button
+            type="button"
+            className="primary-button automation-compact-button"
+            onClick={() => void handleCreateBlank()}
+          >
+            <Plus size={15} aria-hidden="true" />
+            <span>{t("automation.actions.new")}</span>
+          </button>
+        </div>
+      </header>
+
+      <section className="automation-context-bar" aria-label={t("automation.context.title")}>
+        <div className="automation-context-items">
+          <div className="automation-context-chip">
+            <span className={`automation-status-dot ${worldName ? "is-live" : ""}`} aria-hidden="true" />
+            <Globe size={13} aria-hidden="true" />
+            <span className="automation-context-label">{t("automation.fields.world_name")}</span>
+            <strong>{worldName || t("automation.context.none")}</strong>
+          </div>
+          <div className="automation-context-chip">
+            <Mic size={13} aria-hidden="true" />
+            <span className="automation-context-label">{t("automation.fields.muted")}</span>
+            <strong>
+              {muted === null || muted === undefined
+                ? t("automation.context.unknown")
+                : t(muted ? "automation.values.true" : "automation.values.false")}
+            </strong>
+          </div>
+          <div className={`automation-context-chip ${sessionOverridden ? "is-accent" : ""}`}>
+            <Sparkles size={13} aria-hidden="true" />
+            <span className="automation-context-label">{t("automation.context.languageSession")}</span>
+            <strong>{sessionLabel}</strong>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="secondary-button automation-icon-button"
+          aria-label={t("common.refresh")}
+          onClick={() => void ws.refresh()}
+        >
+          <RefreshCw size={14} className={ws.loading ? "spinning" : ""} aria-hidden="true" />
+        </button>
+      </section>
+
+      <div className="automation-surface-body">
+        {ws.error && (
+          <InlineAlert tone="error" compact>
+            {ws.error}
+          </InlineAlert>
+        )}
+
+        <section className="automation-section">
+          <div className="automation-section-head">
+            <h3>{t("automation.gallery.myAutomations")}</h3>
+            <span className="status-chip">{ws.rules.length}</span>
+          </div>
+
+          {ws.rules.length === 0 ? (
+            <EmptyState
+              className="automation-empty-state"
+              icon={<Workflow size={22} />}
+              message={t("automation.gallery.empty")}
+              primaryAction={{
+                label: t("automation.actions.new"),
+                icon: <Plus size={14} aria-hidden="true" />,
+                onClick: () => void handleCreateBlank(),
+              }}
+            />
+          ) : (
+            <div className="automation-card-grid" ref={ruleListMotion.bindContainerRef}>
+              {ws.rules.map((rule, index) => {
+                const removing = ruleListMotion.isRemoving(rule.id);
+                return (
+                <article
+                  key={rule.id}
+                  ref={ruleListMotion.bindItemRef(rule.id)}
+                  className={[
+                    "automation-shortcut-card",
+                    rule.enabled ? "" : "is-off",
+                    removing ? "is-removing" : "",
+                  ].filter(Boolean).join(" ")}
+                >
+                  <div className="automation-shortcut-card-top">
+                    <button
+                      type="button"
+                      className="automation-shortcut-card-main"
+                      onClick={() => setEditingId(rule.id)}
+                    >
+                      <span className={`automation-badge automation-accent-${rule.color}`}>
+                        {renderAutomationIcon(rule.icon, 17)}
+                      </span>
+                      <div className="automation-shortcut-card-info">
+                        <strong>{rule.name}</strong>
+                        <span>
+                          {t(`automation.triggers.${rule.definition.trigger.type}`)} ·{" "}
+                          {t("automation.gallery.blockCount", { count: countBlocks(rule.definition.blocks) })}
+                        </span>
+                      </div>
+                    </button>
+
+                    <div className="automation-card-toggle">
+                      <PreferenceToggle
+                        title={t("automation.editor.enabled")}
+                        hideLabel
+                        checked={rule.enabled}
+                        disabled={false}
+                        onChange={(checked) => void ws.toggleRule(rule.id, checked)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="automation-shortcut-card-footer">
+                    <button
+                      type="button"
+                      className="secondary-button automation-card-run-btn"
+                      disabled={busyId === rule.id}
+                      onClick={async () => {
+                        setBusyId(rule.id);
+                        try {
+                          await ws.runRuleNow(rule.id);
+                        } finally {
+                          setBusyId(null);
+                        }
+                      }}
+                    >
+                      <Play size={12} aria-hidden="true" />
+                      <span>{t("automation.actions.runNow")}</span>
+                    </button>
+                    <div className="automation-card-tools">
+                      <button
+                        type="button"
+                        className="automation-block-tool"
+                        disabled={index === 0}
+                        title={t("automation.actions.moveUp")}
+                        onClick={() => void handleReorder(index, -1)}
+                      >
+                        <ArrowUp size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="automation-block-tool"
+                        disabled={index === ws.rules.length - 1}
+                        title={t("automation.actions.moveDown")}
+                        onClick={() => void handleReorder(index, 1)}
+                      >
+                        <ArrowDown size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="automation-block-tool"
+                        title={t("automation.actions.duplicate")}
+                        onClick={() => void handleDuplicate(rule)}
+                      >
+                        <Copy size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="automation-block-tool danger"
+                        title={t("common.delete")}
+                        disabled={removing}
+                        onClick={() => ruleListMotion.scheduleRemove(rule.id, () => void ws.deleteRule(rule.id))}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <section className="automation-section">
+          <div className="automation-section-head">
+            <h3>{t("automation.gallery.templates")}</h3>
+          </div>
+          <div className="automation-template-grid">
+            {AUTOMATION_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                className="automation-template-card"
+                onClick={() => void handleCreateFromTemplate(tpl)}
+              >
+                <span className={`automation-badge automation-accent-${tpl.color}`}>
+                  {renderAutomationIcon(tpl.icon, 16)}
+                </span>
+                <div className="automation-template-text">
+                  <strong>{t(tpl.titleKey)}</strong>
+                  <span>{t(tpl.descriptionKey)}</span>
+                </div>
+                <span className="automation-template-plus" aria-hidden="true">
+                  <Plus size={14} />
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

@@ -1,4 +1,5 @@
 import type {
+  AutomationExecutedEvent,
   ConversationCatalog,
   CoreConversation,
   LanPairingPinEventReason,
@@ -215,6 +216,14 @@ export function parseSubtitleStreamMessage(
       return { type: "resync_required" };
     case "settings_updated":
       return isText(value.revision) ? { type: "settings_updated", revision: value.revision } : null;
+    case "language_session_updated":
+      return isObject(value.language_session)
+        ? { type: "language_session_updated", language_session: value.language_session }
+        : null;
+    case "automation_executed":
+      return isObject(value.event) && isText(value.event.automation_id) && isText(value.event.automation_name)
+        ? { type: "automation_executed", event: value.event as unknown as AutomationExecutedEvent }
+        : null;
     case "glossary_status_updated":
       return Array.isArray(value.statuses) && value.statuses.every(isGlossarySourceStatus)
         ? { type: "glossary_status_updated", statuses: value.statuses }

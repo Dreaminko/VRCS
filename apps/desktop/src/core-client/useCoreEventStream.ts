@@ -18,6 +18,7 @@ import {
 import type { ConnectionState } from "./types";
 import type { GlossarySourceStatus } from "../shared/protocol/models";
 import type {
+  AutomationExecutedEvent,
   ConversationCatalogEvent,
   LanPairingPinEvent,
   SpeakerIdentity,
@@ -48,6 +49,8 @@ type EventHandlers = {
 
 const resyncListeners = new Set<() => void>();
 const settingsUpdatedListeners = new Set<(revision: string) => void>();
+const languageSessionUpdatedListeners = new Set<() => void>();
+const automationExecutedListeners = new Set<(event: AutomationExecutedEvent) => void>();
 const glossaryStatusesUpdatedListeners = new Set<(statuses: GlossarySourceStatus[]) => void>();
 const lanPairingPinUpdatedListeners = new Set<(event: LanPairingPinEvent) => void>();
 const lanActiveRequestsUpdatedListeners = new Set<(activeRequests: number) => void>();
@@ -78,6 +81,22 @@ export function subscribeCoreSettingsUpdated(listener: (revision: string) => voi
   settingsUpdatedListeners.add(listener);
   return () => {
     settingsUpdatedListeners.delete(listener);
+  };
+}
+
+export function subscribeCoreLanguageSessionUpdated(listener: () => void): () => void {
+  languageSessionUpdatedListeners.add(listener);
+  return () => {
+    languageSessionUpdatedListeners.delete(listener);
+  };
+}
+
+export function subscribeCoreAutomationExecuted(
+  listener: (event: AutomationExecutedEvent) => void,
+): () => void {
+  automationExecutedListeners.add(listener);
+  return () => {
+    automationExecutedListeners.delete(listener);
   };
 }
 
@@ -114,6 +133,14 @@ function notifyCoreStreamResync(): void {
 
 function notifyCoreSettingsUpdated(revision: string): void {
   settingsUpdatedListeners.forEach((listener) => listener(revision));
+}
+
+function notifyLanguageSessionUpdated(): void {
+  languageSessionUpdatedListeners.forEach((listener) => listener());
+}
+
+function notifyAutomationExecuted(event: AutomationExecutedEvent): void {
+  automationExecutedListeners.forEach((listener) => listener(event));
 }
 
 function notifyGlossaryStatusesUpdated(statuses: GlossarySourceStatus[]): void {
@@ -248,6 +275,12 @@ export function useCoreEventStream({
             break;
           case "settings_updated":
             notifyCoreSettingsUpdated(message.revision);
+            break;
+          case "language_session_updated":
+            notifyLanguageSessionUpdated();
+            break;
+          case "automation_executed":
+            notifyAutomationExecuted(message.event);
             break;
           case "glossary_status_updated":
             notifyGlossaryStatusesUpdated(message.statuses);

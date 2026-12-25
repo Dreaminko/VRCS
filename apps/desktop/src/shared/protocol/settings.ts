@@ -308,7 +308,7 @@ export interface AsrSettings {
 export type ModelDownloadSource = "auto" | "official" | "mirror";
 
 export interface Settings {
-  schema_version: 54;
+  schema_version: 55;
   model_defaults: ModelDefaults;
   learning_ai: LearningAiSettings;
   vrchat_chatbox: VrchatChatboxConfig;
@@ -392,6 +392,7 @@ export interface ConversationTitleSettings {
 export interface FeatureSettings {
   glossary: boolean;
   learning: boolean;
+  automation: boolean;
   anki: boolean;
   vrcx: boolean;
   ocr: boolean;

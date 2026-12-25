@@ -9,7 +9,7 @@ export interface DictionaryEntry {
   dictionary?: string | null;
 }
 
-export type Page = "live" | "learning" | "settings";
+export type Page = "live" | "learning" | "automation" | "settings";
 
 export type LookupOrigin = {
   id: number | null;

@@ -221,12 +221,16 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
 }
 
 .app-scroll-region-settings,
-.app-scroll-region:has(> .workspace-settings) {
+.app-scroll-region-automation,
+.app-scroll-region:has(> .workspace-settings),
+.app-scroll-region:has(> .workspace-automation) {
   scrollbar-gutter: auto;
   scrollbar-width: none;
 }
 .app-scroll-region-settings::-webkit-scrollbar,
-.app-scroll-region:has(> .workspace-settings)::-webkit-scrollbar {
+.app-scroll-region-automation::-webkit-scrollbar,
+.app-scroll-region:has(> .workspace-settings)::-webkit-scrollbar,
+.app-scroll-region:has(> .workspace-automation)::-webkit-scrollbar {
   display: none;
 }
 
@@ -293,5 +297,8 @@ body:has(.app-shell:not([hidden])):has(.window-chrome[data-maximized="true"]) > 
 }
 .app-shell:has(.window-chrome-has-center) .workspace-learning {
   padding-top: calc(var(--window-chrome-height, 54px) + 14px);
+}
+.app-shell:has(.window-chrome-has-center) .workspace-automation {
+  padding-top: calc(var(--window-chrome-height, 54px) + 24px);
 }
 

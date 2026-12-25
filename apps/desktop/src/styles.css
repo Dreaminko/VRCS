@@ -9,4 +9,5 @@
 @import "./styles/layout/live-view.css";
 @import "./styles/components/control-tooltip.css";
 @import "./styles/components/undo-toast.css";
+@import "./styles/automation.css";
 @import "./styles/responsive/reduced-motion.css";
