@@ -607,7 +607,9 @@ pub fn validate_definition(definition: &AutomationDefinition) -> Result<(), Stri
     }
     let flows = definition.effective_flows();
     if flows.len() > MAX_FLOWS {
-        return Err(format!("Automation cannot contain more than {MAX_FLOWS} flows"));
+        return Err(format!(
+            "Automation cannot contain more than {MAX_FLOWS} flows"
+        ));
     }
     let mut seen_flow_ids = std::collections::HashSet::new();
     let mut total = 0usize;
@@ -639,12 +641,9 @@ fn validate_conditions(conditions: &[Condition]) -> Result<(), String> {
                 _ => return Err("Regex condition requires a string pattern".into()),
             };
             if pattern.len() > MAX_REGEX_LEN {
-                return Err(format!(
-                    "Regex pattern cannot exceed {MAX_REGEX_LEN} bytes"
-                ));
+                return Err(format!("Regex pattern cannot exceed {MAX_REGEX_LEN} bytes"));
             }
-            regex::Regex::new(pattern)
-                .map_err(|err| format!("Invalid regex pattern: {err}"))?;
+            regex::Regex::new(pattern).map_err(|err| format!("Invalid regex pattern: {err}"))?;
         } else if cond.operator == ConditionOperator::Between
             && let ConditionValue::Range([a, b]) = cond.value
             && (!a.is_finite() || !b.is_finite())
@@ -664,7 +663,9 @@ fn validate_blocks(blocks: &[Block], depth: usize, total: &mut usize) -> Result<
     for block in blocks {
         *total += 1;
         if *total > MAX_BLOCKS {
-            return Err(format!("Automation cannot contain more than {MAX_BLOCKS} blocks"));
+            return Err(format!(
+                "Automation cannot contain more than {MAX_BLOCKS} blocks"
+            ));
         }
         if block.id().trim().is_empty() {
             return Err("Every block must have a non-empty id".into());

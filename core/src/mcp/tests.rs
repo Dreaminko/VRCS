@@ -1350,10 +1350,7 @@ async fn automation_mcp_tools_resources_prompt_and_permissions() {
         dry["result"]["structuredContent"]["run"]["status"],
         "succeeded"
     );
-    assert_eq!(
-        dry["result"]["structuredContent"]["run"]["dry_run"],
-        true
-    );
+    assert_eq!(dry["result"]["structuredContent"]["run"]["dry_run"], true);
 
     let (_, _, denied) = mcp_post(
         &url,

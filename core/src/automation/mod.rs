@@ -100,13 +100,33 @@ mod tests {
         };
         assert!(validate_definition(&def).is_ok());
 
-        let hit = run_definition(&def, &sample_ctx(Some("jp tutorial")), true, false, None, &MockExecutor, None, 0).await;
+        let hit = run_definition(
+            &def,
+            &sample_ctx(Some("jp tutorial")),
+            true,
+            false,
+            None,
+            &MockExecutor,
+            None,
+            0,
+        )
+        .await;
         assert_eq!(hit.status, RunStatus::Succeeded);
         assert_eq!(hit.trace.len(), 2);
         assert_eq!(hit.trace[0].status, TraceStatus::Matched);
         assert_eq!(hit.trace[1].block_id, "b2");
 
-        let miss = run_definition(&def, &sample_ctx(Some("Black Cat")), true, false, None, &MockExecutor, None, 0).await;
+        let miss = run_definition(
+            &def,
+            &sample_ctx(Some("Black Cat")),
+            true,
+            false,
+            None,
+            &MockExecutor,
+            None,
+            0,
+        )
+        .await;
         assert_eq!(miss.status, RunStatus::Succeeded);
         assert_eq!(miss.trace[0].status, TraceStatus::Skipped);
         assert_eq!(miss.trace[1].block_id, "b3");
@@ -313,7 +333,17 @@ mod tests {
         assert!(!def.has_enabled_trigger(TriggerType::VrchatMuteChanged));
 
         // WorldEntered runs only flow_enter
-        let entered = run_definition(&def, &sample_ctx(Some("JP")), true, false, None, &MockExecutor, None, 0).await;
+        let entered = run_definition(
+            &def,
+            &sample_ctx(Some("JP")),
+            true,
+            false,
+            None,
+            &MockExecutor,
+            None,
+            0,
+        )
+        .await;
         assert_eq!(entered.trace.len(), 1);
         assert_eq!(entered.trace[0].block_id, "b_enter");
 
@@ -327,19 +357,31 @@ mod tests {
         // ConditionMatched evaluates Hat conditions and runs flow_cond
         let mut cond_ctx = sample_ctx(Some("JP"));
         cond_ctx.trigger_type = TriggerType::ConditionMatched;
-        let cond_hit = run_definition(&def, &cond_ctx, true, false, None, &MockExecutor, None, 0).await;
+        let cond_hit =
+            run_definition(&def, &cond_ctx, true, false, None, &MockExecutor, None, 0).await;
         assert_eq!(cond_hit.trace.len(), 2);
         assert_eq!(cond_hit.trace[0].block_id, "trigger:flow_cond");
         assert_eq!(cond_hit.trace[0].status, TraceStatus::Matched);
         assert_eq!(cond_hit.trace[1].block_id, "b_cond");
 
         cond_ctx.world_region = Some("us".into());
-        let cond_miss = run_definition(&def, &cond_ctx, true, false, None, &MockExecutor, None, 0).await;
+        let cond_miss =
+            run_definition(&def, &cond_ctx, true, false, None, &MockExecutor, None, 0).await;
         assert_eq!(cond_miss.trace.len(), 1);
         assert_eq!(cond_miss.trace[0].status, TraceStatus::Skipped);
 
         // match_all_flows runs all 3 flows
-        let all = run_definition(&def, &sample_ctx(Some("JP")), true, true, None, &MockExecutor, None, 0).await;
+        let all = run_definition(
+            &def,
+            &sample_ctx(Some("JP")),
+            true,
+            true,
+            None,
+            &MockExecutor,
+            None,
+            0,
+        )
+        .await;
         assert_eq!(all.trace.len(), 4);
 
         // Explicit empty canvas (`flows: Some(vec![])`) stays empty and skips cleanly.
@@ -359,7 +401,17 @@ mod tests {
             serde_json::from_str(&serde_json::to_string(&empty).unwrap()).unwrap();
         assert!(validate_definition(&round_trip).is_ok());
         assert!(round_trip.effective_flows().is_empty());
-        let empty_run = run_definition(&round_trip, &sample_ctx(None), true, true, None, &MockExecutor, None, 0).await;
+        let empty_run = run_definition(
+            &round_trip,
+            &sample_ctx(None),
+            true,
+            true,
+            None,
+            &MockExecutor,
+            None,
+            0,
+        )
+        .await;
         assert_eq!(empty_run.status, RunStatus::Skipped);
         assert!(empty_run.trace.is_empty());
     }

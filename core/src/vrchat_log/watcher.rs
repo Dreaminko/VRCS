@@ -350,7 +350,11 @@ impl WorldWatcher {
                 if want_meta {
                     scanned_meta_for_end = true;
                     if let Some(update) = scan.meta_update {
-                        apply_meta_update(&mut self.world_region, &mut self.instance_access, update);
+                        apply_meta_update(
+                            &mut self.world_region,
+                            &mut self.instance_access,
+                            update,
+                        );
                         self.meta_search_end = None;
                     } else {
                         self.meta_search_end = (begin > 0).then_some(begin);
@@ -781,7 +785,10 @@ fn parse_instance_meta(line: &LogLine<'_>, event: Option<&LogEvent>) -> Option<I
     let mut is_private = false;
     let mut can_request_invite = false;
     for part in descriptor.split('~').skip(1) {
-        if let Some(raw_region) = part.strip_prefix("region(").and_then(|s| s.strip_suffix(')')) {
+        if let Some(raw_region) = part
+            .strip_prefix("region(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
             let clean: String = raw_region
                 .chars()
                 .filter(|c| c.is_ascii_alphanumeric())
@@ -878,7 +885,12 @@ fn scan_chunk(bytes: &[u8], base: u64, mut need: ScanNeed) -> ScanResult {
                     result.world_stamp = Some(line_stamp(offset, line));
                     need.world = false;
                 }
-            } else if (need.quit || need.identity || need.world || need.ready || need.name || need.meta)
+            } else if (need.quit
+                || need.identity
+                || need.world
+                || need.ready
+                || need.name
+                || need.meta)
                 && let Some(event) = recognize(&parsed)
             {
                 if need.quit && matches!(event, LogEvent::ApplicationQuit) {

@@ -409,7 +409,10 @@ pub(super) async fn call(
                 .and_then(|v| v.as_str().map(str::trim).map(str::to_owned))
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| {
-                    McpToolError::new("mcp.invalid_arguments", "id is required and cannot be empty")
+                    McpToolError::new(
+                        "mcp.invalid_arguments",
+                        "id is required and cannot be empty",
+                    )
                 })?;
             let input = normalize_automation_input_value(Value::Object(obj))?;
             let updated = db_call(Arc::clone(&state.content.db), move |db| {
@@ -495,9 +498,7 @@ pub(super) async fn call(
                 .db_read_call(move |db| db.get_automation(&id))
                 .await
                 .map_err(|error| McpToolError::new("automation.load_failed", error.to_string()))?
-                .ok_or_else(|| {
-                    McpToolError::new("automation.not_found", "Automation not found")
-                })?;
+                .ok_or_else(|| McpToolError::new("automation.not_found", "Automation not found"))?;
             let cap_ctx = CaptureContext::from_app(state);
             let ctx = live_context(&cap_ctx, TriggerType::Manual, None);
             let (record, _) = execute_rule(&cap_ctx, &rule, ctx, false, false, None, 0).await;

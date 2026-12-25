@@ -213,8 +213,9 @@ pub(super) async fn test_rule(
 ) -> ApiResult<Json<Value>> {
     let input = input.map(|Json(v)| v).unwrap_or_default();
     let rule = if let Some(draft) = input.draft {
-        validate_input(&draft)
-            .map_err(|err| api_error(StatusCode::UNPROCESSABLE_ENTITY, "automation.invalid", err))?;
+        validate_input(&draft).map_err(|err| {
+            api_error(StatusCode::UNPROCESSABLE_ENTITY, "automation.invalid", err)
+        })?;
         crate::automation::AutomationRule {
             id,
             name: draft.name,
@@ -281,9 +282,7 @@ pub(super) async fn test_rule(
             .language_session_kind
             .unwrap_or(base.language_session_kind),
         translation_mode: input.translation_mode.unwrap_or(base.translation_mode),
-        last_detected_language: input
-            .last_detected_language
-            .or(base.last_detected_language),
+        last_detected_language: input.last_detected_language.or(base.last_detected_language),
         current_hour: input.current_hour.unwrap_or(base.current_hour),
         day_of_week: input.day_of_week.unwrap_or(base.day_of_week),
     };

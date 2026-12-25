@@ -306,11 +306,7 @@ pub(crate) async fn chat(
     state: &CaptureContext,
     req: AutomationAiChatRequest,
 ) -> Result<AutomationAiChatResponse, AutomationAiError> {
-    if !req
-        .messages
-        .iter()
-        .any(|m| !m.content.trim().is_empty())
-    {
+    if !req.messages.iter().any(|m| !m.content.trim().is_empty()) {
         return Err(AutomationAiError::failed(
             "automation.ai_invalid_input",
             "Message cannot be empty",

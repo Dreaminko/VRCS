@@ -50,8 +50,14 @@ pub fn render_template(template: &str, ctx: &AutomationContext) -> String {
         .replace("{{world_region}}", region)
         .replace("{{instance_access}}", access)
         .replace("{{member_count}}", &ctx.member_count.to_string())
-        .replace("{{active_member_count}}", &ctx.active_member_count.to_string())
-        .replace("{{world_duration_seconds}}", &ctx.world_duration_seconds.to_string())
+        .replace(
+            "{{active_member_count}}",
+            &ctx.active_member_count.to_string(),
+        )
+        .replace(
+            "{{world_duration_seconds}}",
+            &ctx.world_duration_seconds.to_string(),
+        )
         .replace("{{last_detected_language}}", last_lang)
         .replace("{{muted}}", muted)
 }
@@ -286,7 +292,7 @@ fn evaluate_list_field(values: &[String], cond: &Condition) -> Result<bool, Stri
                 .collect();
             let hit = values.iter().any(|item| {
                 let hay = normalize_one(item.trim(), cond.case_sensitive);
-                needles.iter().any(|n| hay == *n)
+                needles.contains(&hay)
             });
             Ok(if cond.operator == ConditionOperator::InList {
                 hit
@@ -385,6 +391,7 @@ enum ControlFlow {
     Cancelled,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn run_definition(
     definition: &AutomationDefinition,
     ctx: &AutomationContext,
@@ -404,9 +411,9 @@ pub async fn run_definition(
 
     let all_flows = definition.effective_flows();
     let has_explicit_manual = ctx.trigger_type == super::types::TriggerType::Manual
-        && all_flows
-            .iter()
-            .any(|flow| !flow.disabled && flow.trigger.trigger_type == super::types::TriggerType::Manual);
+        && all_flows.iter().any(|flow| {
+            !flow.disabled && flow.trigger.trigger_type == super::types::TriggerType::Manual
+        });
 
     let mut stop_matching_any = false;
 
@@ -583,12 +590,23 @@ fn run_blocks<'a>(
                         } else {
                             TraceStatus::Skipped
                         },
-                        detail: Some(if matched { "then".into() } else { "else".into() }),
+                        detail: Some(if matched {
+                            "then".into()
+                        } else {
+                            "else".into()
+                        }),
                     });
                     let branch = if matched { then_blocks } else { else_blocks };
-                    let flow =
-                        run_blocks(branch, ctx, dry_run, executor, stale_rx, expected_gen, state)
-                            .await?;
+                    let flow = run_blocks(
+                        branch,
+                        ctx,
+                        dry_run,
+                        executor,
+                        stale_rx,
+                        expected_gen,
+                        state,
+                    )
+                    .await?;
                     if !matches!(flow, ControlFlow::Continue) {
                         return Ok(flow);
                     }

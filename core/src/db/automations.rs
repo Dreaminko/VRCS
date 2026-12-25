@@ -276,9 +276,10 @@ impl Database {
 
 fn map_rule_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AutomationRule> {
     let definition_json: String = row.get(6)?;
-    let definition: AutomationDefinition = serde_json::from_str(&definition_json).map_err(|err| {
-        rusqlite::Error::FromSqlConversionFailure(6, rusqlite::types::Type::Text, Box::new(err))
-    })?;
+    let definition: AutomationDefinition =
+        serde_json::from_str(&definition_json).map_err(|err| {
+            rusqlite::Error::FromSqlConversionFailure(6, rusqlite::types::Type::Text, Box::new(err))
+        })?;
     Ok(AutomationRule {
         id: row.get(0)?,
         name: row.get(1)?,

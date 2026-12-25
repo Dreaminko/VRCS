@@ -268,7 +268,13 @@ impl ActionExecutor for LiveExecutor {
         Box::pin(async move {
             match block {
                 Block::ApplyLanguagePreset { preset_id, .. } => {
-                    let global = self.state.config.config.read().expect("config lock").clone();
+                    let global = self
+                        .state
+                        .config
+                        .config
+                        .read()
+                        .expect("config lock")
+                        .clone();
                     let preset = global
                         .language_presets
                         .iter()
@@ -311,7 +317,13 @@ impl ActionExecutor for LiveExecutor {
                     osc_translation_strategy,
                     ..
                 } => {
-                    let global = self.state.config.config.read().expect("config lock").clone();
+                    let global = self
+                        .state
+                        .config
+                        .config
+                        .read()
+                        .expect("config lock")
+                        .clone();
                     let current = self
                         .state
                         .config
@@ -664,7 +676,14 @@ impl ActionExecutor for LiveExecutor {
                             notification: None,
                         });
                     }
-                    let port = self.state.config.config.read().expect("config lock").osc.port;
+                    let port = self
+                        .state
+                        .config
+                        .config
+                        .read()
+                        .expect("config lock")
+                        .osc
+                        .port;
                     crate::osc::send_osc_value(port, addr.clone(), arg).await?;
                     Ok(ActionOutcome {
                         detail: format!("Sent OSC {addr} = {value}"),
@@ -756,6 +775,7 @@ pub(crate) async fn execute_rule(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn execute_rule_scoped(
     state: &CaptureContext,
     rule: &AutomationRule,
@@ -874,7 +894,11 @@ pub(crate) async fn undo_last(state: &CaptureContext) -> AppOpResult<Option<Stri
         }
     }
     if let Some(previous_glossary) = snapshot.previous_glossary_config {
-        state.content.glossary.set_config_async(previous_glossary).await;
+        state
+            .content
+            .glossary
+            .set_config_async(previous_glossary)
+            .await;
     }
     if let Some(previous_overlay) = snapshot.previous_vr_overlay {
         let (_, ocr_cfg) = state.integrations.vr_overlay_config_tx.borrow().clone();
@@ -1072,12 +1096,9 @@ async fn evaluate_condition_triggers(state: &CaptureContext, fire_edges: bool) {
                 }
                 let key = format!("{}:{}", rule.id, flow.id);
                 live_keys.insert(key.clone());
-                let matched = evaluate_conditions(
-                    flow.trigger.combinator,
-                    &flow.trigger.conditions,
-                    &ctx,
-                )
-                .unwrap_or(false);
+                let matched =
+                    evaluate_conditions(flow.trigger.combinator, &flow.trigger.conditions, &ctx)
+                        .unwrap_or(false);
                 let prev = states.insert(key, matched);
                 if fire_edges && prev == Some(false) && matched {
                     to_fire.push((rule.clone(), flow.id, flow.trigger.cooldown_ms));
