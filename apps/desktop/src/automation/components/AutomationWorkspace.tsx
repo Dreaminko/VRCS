@@ -15,11 +15,12 @@ import {
   Undo2,
   Workflow,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Health } from "../../core-client/types";
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
+import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import {
   makeAutomationWristMenuItemId,
   type GlossarySource,
@@ -57,6 +58,7 @@ export function AutomationWorkspace({
   vrOverlayEnabled = false,
   wristMenuItems,
   onUpdateWristMenuItems,
+  onDirtyChange,
 }: {
   active: boolean;
   presets: LanguagePreset[];
@@ -65,9 +67,11 @@ export function AutomationWorkspace({
   vrOverlayEnabled?: boolean;
   wristMenuItems?: readonly VrOverlayWristMenuItemId[];
   onUpdateWristMenuItems?: (items: VrOverlayWristMenuItemId[]) => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useTranslation();
   const ws = useAutomationWorkspace(active);
+  const confirmAction = useConfirmAction();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [wristBusyId, setWristBusyId] = useState<string | null>(null);
@@ -109,6 +113,16 @@ export function AutomationWorkspace({
   const editingRule = editingId ? ws.rules.find((r) => r.id === editingId) ?? null : null;
   const ruleIds = useMemo(() => ws.rules.map((r) => r.id), [ws.rules]);
   const ruleListMotion = useAnimatedList(ruleIds, !editingRule);
+
+  useEffect(() => {
+    if (!editingRule) {
+      onDirtyChange?.(false);
+    }
+  }, [editingRule, onDirtyChange]);
+
+  useEffect(() => () => {
+    onDirtyChange?.(false);
+  }, [onDirtyChange]);
 
   const handleCreateBlank = async () => {
     const created = await ws.createRule({
@@ -171,6 +185,7 @@ export function AutomationWorkspace({
         wristMenuBusy={wristBusyId === editingRule.id}
         canUnpinWristMenu={effectiveWristItems.length > 1}
         onToggleWristMenu={() => void handleToggleWristMenu(editingRule.id)}
+        onDirtyChange={onDirtyChange}
         onBack={() => setEditingId(null)}
         onSave={ws.updateRule}
         onRunNow={ws.runRuleNow}
@@ -446,7 +461,23 @@ export function AutomationWorkspace({
                         data-tooltip={t("common.delete")}
                         aria-label={t("common.delete")}
                         disabled={removing}
-                        onClick={() => ruleListMotion.scheduleRemove(rule.id, () => void handleDeleteRule(rule.id))}
+                        onClick={() => {
+                          const pinned = isPinnedToWristMenu(rule.id);
+                          confirmAction.confirm({
+                            title: t("automation.confirm.deleteRuleTitle"),
+                            message: t(
+                              pinned
+                                ? "automation.confirm.deletePinnedRuleMessage"
+                                : "automation.confirm.deleteRuleMessage",
+                              { name: rule.name },
+                            ),
+                            confirmLabel: t("common.delete"),
+                            icon: <Trash2 size={15} aria-hidden="true" />,
+                            onConfirm: () => {
+                              ruleListMotion.scheduleRemove(rule.id, () => void handleDeleteRule(rule.id));
+                            },
+                          });
+                        }}
                       >
                         <Trash2 size={13} />
                       </button>
@@ -486,6 +517,7 @@ export function AutomationWorkspace({
           </div>
         </section>
       </div>
+      {confirmAction.dialog}
     </div>
   );
 }

@@ -3809,6 +3809,7 @@
         "pauseAll": "すべて一時停止",
         "resumeAll": "すべて再開",
         "undo": "元に戻す",
+        "redo": "やり直し",
         "undoLast": "元に戻す：{{name}}",
         "addBlock": "ブロックを追加",
         "dragBlock": "ドラッグして並べ替え",
@@ -4233,6 +4234,13 @@
       },
       "systemNotify": {
         "succeededTitle": "オートメーションを実行しました"
+      },
+      "confirm": {
+        "deleteRuleTitle": "オートメーションを削除",
+        "deleteRuleMessage": "「{{name}}」を削除しますか？この操作は元に戻せません。",
+        "deletePinnedRuleMessage": "「{{name}}」を削除しますか？VR リストメニューへのピン留めも解除されます。この操作は元に戻せません。",
+        "deleteFlowTitle": "フローを削除",
+        "deleteFlowMessage": "このフローと含まれるブロックを削除しますか？エディター内で元に戻すことができます。"
       }
     }
   }

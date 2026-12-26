@@ -3809,6 +3809,7 @@
         "pauseAll": "暂停全部",
         "resumeAll": "恢复全部",
         "undo": "撤销",
+        "redo": "重做",
         "undoLast": "撤销：{{name}}",
         "addBlock": "添加积木",
         "dragBlock": "拖拽排序",
@@ -4233,6 +4234,13 @@
       },
       "systemNotify": {
         "succeededTitle": "自动化运行成功"
+      },
+      "confirm": {
+        "deleteRuleTitle": "删除自动化",
+        "deleteRuleMessage": "确定删除「{{name}}」吗？此操作无法撤销。",
+        "deletePinnedRuleMessage": "确定删除「{{name}}」吗？同时会将其从 VR 手腕菜单中取消固定。此操作无法撤销。",
+        "deleteFlowTitle": "删除流程",
+        "deleteFlowMessage": "确定移除此流程及其积木吗？你仍可在编辑器中撤销此操作。"
       }
     }
   }

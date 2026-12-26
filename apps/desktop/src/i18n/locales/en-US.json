@@ -3809,6 +3809,7 @@
         "pauseAll": "Pause all",
         "resumeAll": "Resume all",
         "undo": "Undo",
+        "redo": "Redo",
         "undoLast": "Undo: {{name}}",
         "addBlock": "Add block",
         "dragBlock": "Drag to reorder",
@@ -4233,6 +4234,13 @@
       },
       "systemNotify": {
         "succeededTitle": "Automation succeeded"
+      },
+      "confirm": {
+        "deleteRuleTitle": "Delete automation",
+        "deleteRuleMessage": "Delete \"{{name}}\"? This cannot be undone.",
+        "deletePinnedRuleMessage": "Delete \"{{name}}\"? It will also be unpinned from the VR wrist menu. This cannot be undone.",
+        "deleteFlowTitle": "Delete flow",
+        "deleteFlowMessage": "Remove this flow and its blocks? You can still undo this in the editor."
       }
     }
   }

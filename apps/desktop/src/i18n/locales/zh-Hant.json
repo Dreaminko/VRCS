@@ -3809,6 +3809,7 @@
         "pauseAll": "全部暫停",
         "resumeAll": "全部恢復",
         "undo": "復原",
+        "redo": "重做",
         "undoLast": "復原：{{name}}",
         "addBlock": "新增積木",
         "dragBlock": "拖曳排序",
@@ -4233,6 +4234,13 @@
       },
       "systemNotify": {
         "succeededTitle": "自動化執行成功"
+      },
+      "confirm": {
+        "deleteRuleTitle": "刪除自動化",
+        "deleteRuleMessage": "確定要刪除「{{name}}」嗎？此操作無法復原。",
+        "deletePinnedRuleMessage": "確定要刪除「{{name}}」嗎？同時會將其從 VR 手腕選單中取消釘選。此操作無法復原。",
+        "deleteFlowTitle": "刪除流程",
+        "deleteFlowMessage": "確定要移除此流程及其積木嗎？你仍可在編輯器中復原此操作。"
       }
     }
   }
