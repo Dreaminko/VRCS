@@ -1105,11 +1105,6 @@
         "answerLanguage": "Answer language",
         "systemPrompt": "System prompt",
         "limits": "Capture, timeout and image limits",
-        "imageTest": "Image input test",
-        "testDescription": "Sends a built-in test image using your saved settings instead of your screen. Standard API charges may apply.",
-        "testButton": "Test image input",
-        "testing": "Testing…",
-        "testFailed": "Image input test failed.",
         "wristTitle": "VR mode",
         "wristDescription": "This layout is independent of the OCR wrist panel.",
         "vrUnavailable": "Enable the VR Overlay feature to use VR mode. Desktop mode remains available.",
@@ -2948,7 +2943,6 @@
         "invalid_response": "The translation service returned an invalid response.",
         "request_failed": "The translation request failed.",
         "local_download_failed": "Could not download the local PLaMo model. Check your connection or try another download source in Settings → System.",
-        "local_verify_failed": "Local PLaMo model verification failed. Try downloading again or switch the download source in Settings → System.",
         "local_delete_failed": "The local PLaMo model could not be deleted.",
         "local_storage_failed": "The local PLaMo model files could not be accessed.",
         "storage_failed": "The translation was generated but could not be saved.",
@@ -3809,6 +3803,7 @@
         "pauseAll": "Pause all",
         "resumeAll": "Resume all",
         "undo": "Undo",
+        "redo": "Redo",
         "undoLast": "Undo: {{name}}",
         "addBlock": "Add block",
         "dragBlock": "Drag to reorder",
@@ -4115,7 +4110,9 @@
       },
       "toast": {
         "executed": "Automation ran: {{name}}",
-        "failed": "Automation failed: {{name}}"
+        "failed": "Automation failed: {{name}}",
+        "ruleDeleted": "Deleted automation “{{name}}”.",
+        "flowDeleted": "Deleted flow."
       },
       "templates": {
         "worldJapanese": {

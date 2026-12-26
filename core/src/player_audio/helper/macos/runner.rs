@@ -1,14 +1,14 @@
 //! CLI parsing, privilege validation, and command loop for the macOS network helper.
 
 use std::io;
-use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
-use super::super::{Command, Event, ScanProgress, ScanResult, VERSION, read_command, write_event};
+use super::super::Event;
+use super::super::unix_runner::{self, HelperChannels, ScanBackend, ScanOutcome};
 use super::auth::{
     monotonic_us, read_and_remove_token, validate_target, verify_peer_uid, verify_private_parent,
 };
@@ -23,17 +23,36 @@ struct HelperArgs {
     token_file: PathBuf,
 }
 
-struct ActiveScan {
-    request: u64,
-    stop: Arc<AtomicBool>,
-    thread: std::thread::JoinHandle<()>,
+struct MacosScanBackend {
+    owner: ProcessIdentity,
+    expected_uid: u32,
+    task: Arc<MachTask>,
 }
 
-impl ActiveScan {
-    fn cancel(&self, request: u64) {
-        if self.request == request {
-            self.stop.store(true, Ordering::Relaxed);
-        }
+impl ScanBackend for MacosScanBackend {
+    fn validate_target(&self) -> Result<(), String> {
+        validate_target(self.owner, self.expected_uid)
+    }
+
+    fn target_is_alive(&self) -> bool {
+        vrchat_process::is_alive(self.owner)
+    }
+
+    fn scan(
+        &self,
+        packets: &[Vec<u8>],
+        stop: &AtomicBool,
+        deadline: Instant,
+        progress: impl FnMut(u64, u64, u64) + Send,
+    ) -> io::Result<ScanOutcome> {
+        scan_memory(
+            self.task.port(),
+            self.owner,
+            packets,
+            stop,
+            deadline,
+            progress,
+        )
     }
 }
 
@@ -96,228 +115,12 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<HelperArgs, Stri
     })
 }
 
-fn spawn_capture_thread(
-    owner: ProcessIdentity,
-    capture_stop: &Arc<AtomicBool>,
-    writer: &Arc<Mutex<UnixStream>>,
-    shutdown: &Arc<UnixStream>,
-) -> Result<std::thread::JoinHandle<()>, String> {
-    let packet_stop = Arc::clone(capture_stop);
-    let packet_writer = Arc::clone(writer);
-    let packet_shutdown = Arc::clone(shutdown);
-    std::thread::Builder::new()
-        .name("vrcs-macos-bpf".into())
-        .spawn(move || {
-            let result = capture_loop(owner, &packet_stop, &packet_writer);
-            packet_stop.store(true, Ordering::Relaxed);
-            if let Err(detail) = result {
-                let _ = send(
-                    &packet_writer,
-                    Event::Status {
-                        fatal: true,
-                        detail,
-                    },
-                );
-            }
-            let _ = packet_shutdown.shutdown(Shutdown::Both);
-        })
-        .map_err(|error| error.to_string())
-}
-
-fn spawn_scan_thread(
-    request: u64,
-    packets: Vec<Vec<u8>>,
-    owner: ProcessIdentity,
-    task: &Arc<MachTask>,
-    writer: &Arc<Mutex<UnixStream>>,
-    shutdown: &Arc<UnixStream>,
-    capture_stop: &Arc<AtomicBool>,
-) -> ActiveScan {
-    let stop = Arc::new(AtomicBool::new(false));
-    let thread_stop = Arc::clone(&stop);
-    let thread_writer = Arc::clone(writer);
-    let thread_shutdown = Arc::clone(shutdown);
-    let session_stop = Arc::clone(capture_stop);
-    let scan_task = Arc::clone(task);
-    let thread = std::thread::spawn(move || {
-        let started = Instant::now();
-        let outcome = scan_memory(
-            scan_task.port(),
-            owner,
-            &packets,
-            &thread_stop,
-            started + Duration::from_secs(40),
-            |scanned, total, candidates| {
-                if send(
-                    &thread_writer,
-                    Event::ScanProgress(ScanProgress {
-                        request,
-                        scanned,
-                        total,
-                        candidates,
-                        elapsed_ms: started.elapsed().as_millis() as u64,
-                    }),
-                )
-                .is_err()
-                {
-                    thread_stop.store(true, Ordering::Relaxed);
-                }
-            },
-        );
-        let event = match outcome {
-            Ok(res) => Event::ScanResult(ScanResult {
-                request,
-                key: res.key,
-                scanned: res.scanned,
-                candidates: res.candidates,
-                elapsed_ms: res.elapsed_ms,
-                error: None,
-            }),
-            Err(err)
-                if matches!(
-                    err.kind(),
-                    io::ErrorKind::Interrupted | io::ErrorKind::TimedOut
-                ) =>
-            {
-                Event::ScanResult(ScanResult {
-                    request,
-                    key: None,
-                    scanned: 0,
-                    candidates: 0,
-                    elapsed_ms: started.elapsed().as_millis() as u64,
-                    error: Some(err.to_string()),
-                })
-            }
-            Err(err) => {
-                session_stop.store(true, Ordering::Relaxed);
-                if vrchat_process::is_alive(owner) {
-                    let _ = send(
-                        &thread_writer,
-                        Event::Status {
-                            fatal: true,
-                            detail: err.to_string(),
-                        },
-                    );
-                }
-                let _ = thread_shutdown.shutdown(Shutdown::Both);
-                return;
-            }
-        };
-        if send(&thread_writer, event).is_err() {
-            session_stop.store(true, Ordering::Relaxed);
-            let _ = thread_shutdown.shutdown(Shutdown::Both);
-        }
-    });
-    ActiveScan {
-        request,
-        stop,
-        thread,
-    }
-}
-
-fn command_loop(
-    mut commands: UnixStream,
-    owner: ProcessIdentity,
-    expected_uid: u32,
-    task: &Arc<MachTask>,
-    writer: &Arc<Mutex<UnixStream>>,
-    shutdown: &Arc<UnixStream>,
-    capture_stop: &Arc<AtomicBool>,
-) -> (Result<(), String>, Option<ActiveScan>) {
-    let mut active: Option<ActiveScan> = None;
-    let result = loop {
-        let command = match read_command(&mut commands) {
-            Ok(Some(command)) => command,
-            Ok(None) => break Ok(()),
-            Err(error) => {
-                let detail = format!("helper command channel failed: {error}");
-                let _ = send(
-                    writer,
-                    Event::Status {
-                        fatal: true,
-                        detail: detail.clone(),
-                    },
-                );
-                break Err(detail);
-            }
-        };
-        if capture_stop.load(Ordering::Relaxed) {
-            break Ok(());
-        }
-        match command {
-            Command::Shutdown => break Ok(()),
-            Command::Cancel { request } => {
-                if let Some(scan) = &active {
-                    scan.cancel(request);
-                }
-            }
-            Command::Scan { request, packets } => {
-                if active
-                    .as_ref()
-                    .is_some_and(|scan| !scan.thread.is_finished())
-                {
-                    if let Err(error) = send(
-                        writer,
-                        Event::ScanResult(ScanResult {
-                            request,
-                            key: None,
-                            scanned: 0,
-                            candidates: 0,
-                            elapsed_ms: 0,
-                            error: Some("a key scan is already running".into()),
-                        }),
-                    ) {
-                        break Err(error);
-                    }
-                    continue;
-                }
-                if let Err(error) = validate_target(owner, expected_uid) {
-                    if !vrchat_process::is_alive(owner) {
-                        break Ok(());
-                    }
-                    let _ = send(
-                        writer,
-                        Event::Status {
-                            fatal: true,
-                            detail: error.clone(),
-                        },
-                    );
-                    break Err(error);
-                }
-                active = Some(spawn_scan_thread(
-                    request,
-                    packets,
-                    owner,
-                    task,
-                    writer,
-                    shutdown,
-                    capture_stop,
-                ));
-            }
-        }
-    };
-    (result, active)
-}
-
 pub(crate) fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let mut args = args.into_iter().peekable();
-    if args.peek().map(String::as_str) == Some("--version") {
-        println!(
-            "vrcs-network-helper {} (protocol {VERSION})",
-            env!("CARGO_PKG_VERSION")
-        );
+    if unix_runner::maybe_print_version(&mut args) {
         return Ok(());
     }
-    let zero_core = libc::rlimit {
-        rlim_cur: 0,
-        rlim_max: 0,
-    };
-    if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &zero_core) } != 0 {
-        return Err(format!(
-            "cannot clear core limit: {}",
-            io::Error::last_os_error()
-        ));
-    }
+    unix_runner::disable_core_dumps()?;
     if unsafe { libc::geteuid() } != 0 {
         return Err("must run with administrator privileges".into());
     }
@@ -329,20 +132,14 @@ pub(crate) fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> 
     let stream = UnixStream::connect(&parsed.socket)
         .map_err(|error| format!("cannot connect to VRCS: {error}"))?;
     verify_peer_uid(&stream, parsed.expected_uid)?;
-    stream
-        .set_write_timeout(Some(Duration::from_millis(500)))
-        .map_err(|error| error.to_string())?;
-    let shutdown = Arc::new(stream.try_clone().map_err(|error| error.to_string())?);
-    let writer = Arc::new(Mutex::new(
-        stream.try_clone().map_err(|error| error.to_string())?,
-    ));
+    let channels = HelperChannels::from_stream(stream)?;
 
     validate_target(parsed.owner, parsed.expected_uid)?;
     let task = match MachTask::for_pid(parsed.owner.pid) {
         Ok(task) => Arc::new(task),
         Err(detail) => {
-            let _ = send(
-                &writer,
+            let _ = unix_runner::send(
+                &channels.writer,
                 Event::Status {
                     fatal: true,
                     detail: detail.clone(),
@@ -352,40 +149,31 @@ pub(crate) fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> 
         }
     };
 
-    send(
-        &writer,
-        Event::Hello {
-            version: VERSION,
-            token,
-            pid: parsed.owner.pid,
-            starttime: parsed.owner.created,
-            monotonic_us: monotonic_us(),
-        },
+    channels.send_hello(
+        token,
+        parsed.owner.pid,
+        parsed.owner.created,
+        monotonic_us(),
     )?;
 
     let capture_stop = Arc::new(AtomicBool::new(false));
-    let _packet_thread = spawn_capture_thread(parsed.owner, &capture_stop, &writer, &shutdown)?;
-    let (result, active) = command_loop(
-        stream,
-        parsed.owner,
-        parsed.expected_uid,
-        &task,
-        &writer,
-        &shutdown,
+    let owner = parsed.owner;
+    let _packet_thread = unix_runner::spawn_capture_thread(
+        Some("vrcs-macos-bpf"),
         &capture_stop,
-    );
-
-    capture_stop.store(true, Ordering::Relaxed);
-    if let Some(scan) = active {
-        scan.stop.store(true, Ordering::Relaxed);
-    }
-    let _ = shutdown.shutdown(Shutdown::Both);
-    result
-}
-
-fn send(writer: &Mutex<UnixStream>, event: Event) -> Result<(), String> {
-    writer
-        .lock()
-        .map_err(|_| "helper writer lock failed".to_string())
-        .and_then(|mut writer| write_event(&mut *writer, &event).map_err(|e| e.to_string()))
+        &channels.writer,
+        &channels.shutdown,
+        move |stop, writer| capture_loop(owner, stop, writer),
+    )?;
+    unix_runner::run_command_loop(
+        channels.commands,
+        &channels.writer,
+        &channels.shutdown,
+        &capture_stop,
+        Arc::new(MacosScanBackend {
+            owner: parsed.owner,
+            expected_uid: parsed.expected_uid,
+            task,
+        }),
+    )
 }

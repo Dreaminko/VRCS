@@ -4,12 +4,12 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::automation::ai::{AutomationAiChatRequest, chat as run_ai_chat};
 use crate::automation::{
-    AutomationContext, AutomationInput, TriggerType, execute_rule, live_context, undo_last,
-    validate_input,
+    AutomationContextOverrides, AutomationInput, AutomationRule, TriggerType, dry_run_rule,
+    execute_rule, list_automations_snapshot, live_context, undo_last, validate_input,
 };
 use crate::db::db_call;
 
@@ -45,50 +45,11 @@ fn default_runs_limit() -> usize {
     20
 }
 
-#[derive(Default, Deserialize)]
-pub(super) struct TestContextInput {
-    pub trigger_type: Option<TriggerType>,
-    pub world_name: Option<String>,
-    pub previous_world_name: Option<String>,
-    pub world_region: Option<String>,
-    pub instance_access: Option<String>,
-    pub member_names: Option<Vec<String>>,
-    pub muted: Option<bool>,
-    pub member_count: Option<usize>,
-    pub active_member_count: Option<usize>,
-    pub world_duration_seconds: Option<u64>,
-    pub vrchat_running: Option<bool>,
-    pub capture_running: Option<bool>,
-    pub osc_enabled: Option<bool>,
-    pub unitext_enabled: Option<bool>,
-    pub vr_overlay_headset_visible: Option<bool>,
-    pub vr_overlay_wrist_visible: Option<bool>,
-    pub active_preset_id: Option<String>,
-    pub language_session_kind: Option<String>,
-    pub translation_mode: Option<String>,
-    pub last_detected_language: Option<String>,
-    pub current_hour: Option<u32>,
-    pub day_of_week: Option<String>,
-    pub all_flows: Option<bool>,
-    /// Optional unsaved draft definition to test before saving.
-    pub draft: Option<AutomationInput>,
-}
-
 pub(super) async fn list(State(state): State<CaptureContext>) -> ApiResult<Json<Value>> {
-    let rules = state
-        .content
-        .db_read_call(|db| db.list_automations())
+    let snapshot = list_automations_snapshot(&state)
         .await
         .map_err(|err| api_domain_error(err, "automation.list_failed"))?;
-    let context = live_context(&state, TriggerType::Manual, None);
-    let paused = state.integrations.automation.is_paused();
-    let undo = state.integrations.automation.undo_info();
-    Ok(Json(json!({
-        "automations": rules,
-        "paused": paused,
-        "undo": undo,
-        "context": context,
-    })))
+    Ok(Json(json!(snapshot)))
 }
 
 pub(super) async fn create(
@@ -211,24 +172,34 @@ pub(super) async fn run_now(
 pub(super) async fn test_rule(
     State(state): State<CaptureContext>,
     Path(id): Path<String>,
-    input: Option<Json<TestContextInput>>,
+    input: Option<Json<Map<String, Value>>>,
 ) -> ApiResult<Json<Value>> {
-    let input = input.map(|Json(v)| v).unwrap_or_default();
-    let rule = if let Some(draft) = input.draft {
+    let mut obj = input.map(|Json(v)| v).unwrap_or_default();
+    let draft = match obj.remove("draft") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(
+            serde_json::from_value::<AutomationInput>(value).map_err(|err| {
+                api_error(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "automation.invalid",
+                    err.to_string(),
+                )
+            })?,
+        ),
+    };
+    let overrides: AutomationContextOverrides = serde_json::from_value(Value::Object(obj))
+        .map_err(|err| {
+            api_error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "automation.invalid",
+                err.to_string(),
+            )
+        })?;
+    let rule = if let Some(draft) = draft {
         validate_input(&draft).map_err(|err| {
             api_error(StatusCode::UNPROCESSABLE_ENTITY, "automation.invalid", err)
         })?;
-        crate::automation::AutomationRule {
-            id,
-            name: draft.name,
-            icon: draft.icon,
-            color: draft.color,
-            enabled: draft.enabled,
-            sort_order: 0,
-            definition: draft.definition,
-            created_at: String::new(),
-            updated_at: String::new(),
-        }
+        AutomationRule::from_draft(id, draft)
     } else {
         state
             .content
@@ -244,51 +215,7 @@ pub(super) async fn test_rule(
             })?
     };
 
-    let match_all_flows = input.all_flows.unwrap_or(input.trigger_type.is_none());
-    let base = live_context(
-        &state,
-        input
-            .trigger_type
-            .unwrap_or_else(|| rule.definition.primary_trigger_type()),
-        input.previous_world_name.clone(),
-    );
-    let ctx = AutomationContext {
-        trigger_type: input
-            .trigger_type
-            .unwrap_or_else(|| rule.definition.primary_trigger_type()),
-        world_name: input.world_name.or(base.world_name),
-        previous_world_name: input.previous_world_name.or(base.previous_world_name),
-        world_region: input.world_region.or(base.world_region),
-        instance_access: input.instance_access.or(base.instance_access),
-        member_names: input.member_names.unwrap_or(base.member_names),
-        muted: input.muted.or(base.muted),
-        member_count: input.member_count.unwrap_or(base.member_count),
-        active_member_count: input
-            .active_member_count
-            .unwrap_or(base.active_member_count),
-        world_duration_seconds: input
-            .world_duration_seconds
-            .unwrap_or(base.world_duration_seconds),
-        vrchat_running: input.vrchat_running.unwrap_or(base.vrchat_running),
-        capture_running: input.capture_running.unwrap_or(base.capture_running),
-        osc_enabled: input.osc_enabled.unwrap_or(base.osc_enabled),
-        unitext_enabled: input.unitext_enabled.unwrap_or(base.unitext_enabled),
-        vr_overlay_headset_visible: input
-            .vr_overlay_headset_visible
-            .unwrap_or(base.vr_overlay_headset_visible),
-        vr_overlay_wrist_visible: input
-            .vr_overlay_wrist_visible
-            .unwrap_or(base.vr_overlay_wrist_visible),
-        active_preset_id: input.active_preset_id.or(base.active_preset_id),
-        language_session_kind: input
-            .language_session_kind
-            .unwrap_or(base.language_session_kind),
-        translation_mode: input.translation_mode.unwrap_or(base.translation_mode),
-        last_detected_language: input.last_detected_language.or(base.last_detected_language),
-        current_hour: input.current_hour.unwrap_or(base.current_hour),
-        day_of_week: input.day_of_week.unwrap_or(base.day_of_week),
-    };
-    let (record, _) = execute_rule(&state, &rule, ctx, true, match_all_flows, None, 0).await;
+    let record = dry_run_rule(&state, &rule, overrides).await;
     Ok(Json(json!({ "run": record })))
 }
 
@@ -322,4 +249,165 @@ pub(super) async fn ai_chat(
         .await
         .map_err(map_text_ai_error)?;
     Ok(Json(json!(response)))
+}
+
+#[cfg(test)]
+mod tests {
+    use reqwest::StatusCode;
+    use serde_json::{Value, json};
+
+    async fn start_test_server() -> (tempfile::TempDir, crate::CoreHandle, String, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let token = "automation-http-test-token".to_owned();
+        let handle = crate::start(crate::CoreOptions {
+            config_path: dir.path().join("config.json"),
+            host: Some("127.0.0.1".into()),
+            port: Some(0),
+            session_token: Some(token.clone()),
+            vad_model_path: Some(dir.path().join("missing.onnx")),
+            asr_model_dir: None,
+        })
+        .await
+        .unwrap();
+        handle
+            .state
+            .config
+            .config
+            .write()
+            .expect("config lock")
+            .features
+            .automation = true;
+        let base_url = format!("http://{}", handle.address);
+        (dir, handle, base_url, token)
+    }
+
+    #[tokio::test]
+    async fn http_test_rule_validates_draft_handles_empty_body_and_returns_dry_run_trace() {
+        let (_dir, handle, base_url, token) = start_test_server().await;
+        let client = reqwest::Client::new();
+
+        // 1. Invalid draft fails validate_input with 422 automation.invalid.
+        let invalid_draft = json!({
+            "draft": {
+                "name": "   ",
+                "definition": {
+                    "format_version": 1,
+                    "trigger": { "type": "manual" },
+                    "blocks": []
+                }
+            }
+        });
+        let resp = client
+            .post(format!("{base_url}/api/automations/draft/test"))
+            .bearer_auth(&token)
+            .json(&invalid_draft)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let body: Value = resp.json().await.unwrap();
+        assert_eq!(body["code"], "automation.invalid");
+
+        // 2. Unknown override field is rejected with 422 automation.invalid.
+        let resp = client
+            .post(format!("{base_url}/api/automations/draft/test"))
+            .bearer_auth(&token)
+            .json(&json!({ "unknown_override": true }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let body: Value = resp.json().await.unwrap();
+        assert_eq!(body["code"], "automation.invalid");
+
+        // 3. Valid draft with context overrides returns dry-run trace.
+        let draft = json!({
+            "name": "JP World Notify",
+            "icon": "languages",
+            "color": "blue",
+            "enabled": true,
+            "definition": {
+                "format_version": 1,
+                "trigger": { "type": "vrchat.world_entered" },
+                "blocks": [],
+                "flows": [
+                    {
+                        "id": "flow_jp",
+                        "trigger": {
+                            "type": "vrchat.world_entered",
+                            "combinator": "all",
+                            "conditions": [
+                                { "field": "world_region", "operator": "equals", "value": "jp" }
+                            ]
+                        },
+                        "blocks": [
+                            { "id": "b1", "type": "notify", "message": "Entered {{world_name}}", "tone": "info" }
+                        ],
+                        "x": 40.0,
+                        "y": 40.0
+                    }
+                ]
+            }
+        });
+        let resp = client
+            .post(format!("{base_url}/api/automations/draft/test"))
+            .bearer_auth(&token)
+            .json(&json!({
+                "draft": draft,
+                "trigger_type": "vrchat.world_entered",
+                "world_name": "JP Tutorial",
+                "world_region": "jp"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let dry: Value = resp.json().await.unwrap();
+        assert_eq!(dry["run"]["status"], "succeeded");
+        assert_eq!(dry["run"]["dry_run"], true);
+        let trace = dry["run"]["trace"].as_array().unwrap();
+        assert_eq!(trace.len(), 2);
+        assert_eq!(trace[0]["block_id"], "trigger:flow_jp");
+        assert_eq!(trace[0]["status"], "matched");
+        assert_eq!(trace[1]["block_id"], "b1");
+        assert_eq!(trace[1]["status"], "executed");
+
+        // 4. Create saved rule, verify list snapshot shape, and test with empty request body.
+        let created_resp = client
+            .post(format!("{base_url}/api/automations"))
+            .bearer_auth(&token)
+            .json(&draft)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(created_resp.status(), StatusCode::CREATED);
+        let created: Value = created_resp.json().await.unwrap();
+        let rule_id = created["automation"]["id"].as_str().unwrap().to_owned();
+
+        let list_resp = client
+            .get(format!("{base_url}/api/automations"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(list_resp.status(), StatusCode::OK);
+        let list_body: Value = list_resp.json().await.unwrap();
+        assert_eq!(list_body["automations"].as_array().unwrap().len(), 1);
+        assert_eq!(list_body["paused"], false);
+        assert!(list_body["undo"].is_null());
+        assert_eq!(list_body["context"]["trigger_type"], "manual");
+
+        let empty_resp = client
+            .post(format!("{base_url}/api/automations/{rule_id}/test"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(empty_resp.status(), StatusCode::OK);
+        let empty_dry: Value = empty_resp.json().await.unwrap();
+        assert_eq!(empty_dry["run"]["dry_run"], true);
+        assert_eq!(empty_dry["run"]["automation_id"], rule_id);
+
+        handle.shutdown().await.unwrap();
+    }
 }

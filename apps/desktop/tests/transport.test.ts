@@ -19,7 +19,16 @@ const bundle = await build({
   platform: "node",
   define: { "import.meta.env.VITE_VRCS_SESSION_TOKEN": '""' },
 });
-const { AI_REQUEST_TIMEOUT_MS, learningApi, request, streamCoreSse, timedCoreFetch } = await import(
+const {
+  AI_REQUEST_TIMEOUT_MS,
+  learningApi,
+  parseSseJson,
+  parseStreamError,
+  request,
+  streamCoreSse,
+  streamCoreSseResult,
+  timedCoreFetch,
+} = await import(
   `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString("base64")}`
 ) as typeof import("../src/core-client/transport.ts") & typeof import("../src/learning/api.ts");
 
@@ -219,4 +228,108 @@ test("streamCoreSse parses split UTF-8 frames and cleans up timers and abort lis
     { event: "delta", data: "{\"text\":\"你好世界\"}" },
     { event: "done", data: "{\"ok\":true}" },
   ]);
+});
+
+test("parseSseJson parses valid payloads and throws HTTP 502 ApiError on malformed JSON", () => {
+  assert.deepEqual(parseSseJson<{ ok: boolean }>('{"ok":true}'), { ok: true });
+  assert.throws(
+    () => parseSseJson("{invalid"),
+    {
+      name: "ApiError",
+      code: "http.unexpected_response",
+      status: 502,
+    },
+  );
+});
+
+test("parseStreamError maps structured error payloads and applies fallbacks", () => {
+  const structured = parseStreamError(JSON.stringify({
+    code: "llm.rate_limited",
+    message: "Too many requests",
+    params: { retryable: true },
+  }));
+  assert.equal(structured.name, "ApiError");
+  assert.equal(structured.code, "llm.rate_limited");
+  assert.equal(structured.detail, "Too many requests");
+  assert.deepEqual(structured.params, { retryable: true });
+  assert.equal(structured.status, 502);
+
+  const fallback = parseStreamError("{}");
+  assert.equal(fallback.code, "http.unexpected_response");
+  assert.equal(fallback.detail, "Streaming request failed");
+  assert.equal(fallback.status, 502);
+
+  assert.throws(
+    () => parseStreamError("not-json"),
+    {
+      name: "ApiError",
+      code: "http.unexpected_response",
+      status: 502,
+    },
+  );
+});
+
+test("streamCoreSseResult forwards intermediate events and resolves done payload", { timeout: 5000 }, async (t) => {
+  const response = await stalledResponse(t);
+  t.mock.method(globalThis, "fetch", async () => new Response(
+    'event: stage\ndata: {"stage":"planning"}\n\nevent: done\ndata: {"reply":"ok"}\n\n',
+    { status: 200, headers: { "Content-Type": "text/event-stream" } },
+  ));
+  const seen: Array<{ event: string; data: string }> = [];
+  const result = await streamCoreSseResult<{ reply: string }>(
+    "/stream-result",
+    { method: "POST", signal: response.caller.signal },
+    {
+      missingResultDetail: "Missing result",
+      onEvent: (event) => seen.push(event),
+    },
+  );
+  response.assertCleanup();
+  assert.deepEqual(seen, [{ event: "stage", data: '{"stage":"planning"}' }]);
+  assert.deepEqual(result, { reply: "ok" });
+});
+
+test("streamCoreSseResult throws mapped ApiError on error event", { timeout: 5000 }, async (t) => {
+  const response = await stalledResponse(t);
+  t.mock.method(globalThis, "fetch", async () => new Response(
+    'event: error\ndata: {"code":"command_ai.failed","message":"Provider error","params":{"retryable":true}}\n\n',
+    { status: 200, headers: { "Content-Type": "text/event-stream" } },
+  ));
+  await assert.rejects(
+    streamCoreSseResult(
+      "/stream-error",
+      { method: "POST", signal: response.caller.signal },
+      { missingResultDetail: "Missing result" },
+    ),
+    {
+      name: "ApiError",
+      code: "command_ai.failed",
+      detail: "Provider error",
+      params: { retryable: true },
+      status: 502,
+    },
+  );
+  response.assertCleanup();
+});
+
+test("streamCoreSseResult throws HTTP 502 ApiError when stream ends without done", { timeout: 5000 }, async (t) => {
+  const response = await stalledResponse(t);
+  t.mock.method(globalThis, "fetch", async () => new Response(
+    'event: delta\ndata: {"text":"partial"}\n\n',
+    { status: 200, headers: { "Content-Type": "text/event-stream" } },
+  ));
+  await assert.rejects(
+    streamCoreSseResult(
+      "/stream-incomplete",
+      { method: "POST", signal: response.caller.signal },
+      { missingResultDetail: "Custom stream ended without a completed result" },
+    ),
+    {
+      name: "ApiError",
+      code: "http.unexpected_response",
+      detail: "Custom stream ended without a completed result",
+      status: 502,
+    },
+  );
+  response.assertCleanup();
 });

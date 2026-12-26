@@ -38,7 +38,6 @@
   overflow-wrap: anywhere;
 }
 .vision-settings-card .field { min-width: 0; }
-.vision-settings-card .translation-model-input-row { grid-template-columns: minmax(0, 1fr) auto auto; }
 
 @media (prefers-reduced-motion: reduce) {
   .vision-settings-details > summary > svg { transition: none; }

@@ -23,6 +23,8 @@ use pipewire as platform;
 mod macos;
 #[cfg(target_os = "macos")]
 use macos as platform;
+#[cfg(unix)]
+mod recovery;
 mod tap;
 pub(crate) use tap::{AudioReader, AudioWindow, MicrophoneTap};
 

@@ -33,11 +33,17 @@ interface ChatTurn {
 }
 
 export function AutomationAiChat({
+  open = true,
+  hidden = false,
+  inert = false,
   closing,
   currentDraft,
   onApplyDraft,
   onClose,
 }: {
+  open?: boolean;
+  hidden?: boolean;
+  inert?: boolean;
   closing: boolean;
   currentDraft: AutomationInput;
   onApplyDraft: (nextDraft: AutomationInput) => void;
@@ -45,6 +51,8 @@ export function AutomationAiChat({
 }) {
   const { t, i18n } = useTranslation();
   const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const turnsRef = useRef<ChatTurn[]>(turns);
+  turnsRef.current = turns;
   const [inputText, setInputText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,16 +64,17 @@ export function AutomationAiChat({
   const lastCompositionEndAtRef = useRef(0);
   const scrollEdges = useScrollEdges(
     scrollRef,
-    `${turns.length}:${sending ? 1 : 0}`,
+    `${open ? 1 : 0}:${turns.length}:${sending ? 1 : 0}`,
     { targetRef: fadesRef },
   );
 
   useEffect(() => {
+    if (!open || hidden) return;
     const el = scrollRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
     scrollEdges.update();
-  }, [turns.length, sending, scrollEdges]);
+  }, [open, hidden, turns.length, sending, scrollEdges]);
 
   const sendMessage = useCallback(
     async (rawText?: string) => {
@@ -128,29 +137,33 @@ export function AutomationAiChat({
 
   const handleApply = useCallback(
     (turnId: string, proposed: AutomationInput) => {
+      const target = turnsRef.current.find((turn) => turn.id === turnId);
+      if (!target || target.applied) return;
       const snapshot = structuredClone(currentDraft);
-      onApplyDraft(structuredClone(proposed));
-      setTurns((prev) =>
-        prev.map((turn) =>
-          turn.id === turnId
-            ? { ...turn, applied: true, previousDraft: snapshot }
-            : turn,
-        ),
+      const nextTurns = turnsRef.current.map((turn) =>
+        turn.id === turnId && !turn.applied
+          ? { ...turn, applied: true, previousDraft: snapshot }
+          : turn,
       );
+      turnsRef.current = nextTurns;
+      onApplyDraft(structuredClone(proposed));
+      setTurns(nextTurns);
     },
     [currentDraft, onApplyDraft],
   );
 
   const handleUndoApply = useCallback(
     (turnId: string, previous: AutomationInput) => {
-      onApplyDraft(structuredClone(previous));
-      setTurns((prev) =>
-        prev.map((turn) =>
-          turn.id === turnId
-            ? { ...turn, applied: false, previousDraft: null }
-            : turn,
-        ),
+      const target = turnsRef.current.find((turn) => turn.id === turnId);
+      if (!target || !target.applied || !target.previousDraft) return;
+      const nextTurns = turnsRef.current.map((turn) =>
+        turn.id === turnId
+          ? { ...turn, applied: false, previousDraft: null }
+          : turn,
       );
+      turnsRef.current = nextTurns;
+      onApplyDraft(structuredClone(previous));
+      setTurns(nextTurns);
     },
     [onApplyDraft],
   );
@@ -160,6 +173,9 @@ export function AutomationAiChat({
       className={`automation-ai-drawer ${closing ? "closing" : ""}`}
       data-automation-chrome="true"
       aria-label={t("automation.ai.title")}
+      hidden={hidden}
+      inert={inert || undefined}
+      aria-hidden={hidden || inert ? "true" : undefined}
     >
       <div className="automation-history-header">
         <div className="automation-history-title">
@@ -254,6 +270,7 @@ export function AutomationAiChat({
                             <button
                               type="button"
                               className={`automation-sim-btn ${turn.applied ? "is-active" : "is-primary"}`}
+                              disabled={Boolean(turn.applied)}
                               onClick={() => handleApply(turn.id, turn.draft!)}
                             >
                               {turn.applied && <Check size={12} aria-hidden="true" />}

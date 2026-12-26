@@ -186,17 +186,12 @@ impl<'a> TextAiRequest<'a> {
 pub(crate) struct TextAiResponse {
     pub text: String,
     pub model: String,
-    pub provider: String,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub(crate) struct StructuredJsonOutcome<T> {
     pub value: T,
-    pub raw_text: String,
     pub model: String,
-    pub provider: String,
-    pub repaired: bool,
 }
 
 fn try_resolve_binding(
@@ -370,27 +365,11 @@ impl TextAiService {
         Ok(TextAiResponse {
             text,
             model: target.model.clone(),
-            provider: target.profile.provider.clone(),
         })
-    }
-
-    /// Convenience helper that resolves the default Text AI target and generates text.
-    #[allow(dead_code)]
-    pub(crate) async fn generate(
-        &self,
-        config: &AppConfig,
-        options: TextAiResolveOptions,
-        request: TextAiRequest<'_>,
-        on_progress: Option<&LlmProgress>,
-    ) -> Result<TextAiResponse, TextAiError> {
-        let authorized = self.resolve_and_authorize(config, options).await?;
-        self.generate_with_target(&authorized, request, on_progress)
-            .await
     }
 
     /// Generates a strict JSON object response validated by `parse_and_validate`,
     /// automatically running a single thinking-disabled repair pass on failure.
-    #[allow(dead_code)]
     pub(crate) async fn generate_json_with_repair<T, P, R>(
         &self,
         authorized: &AuthorizedTextAi,
@@ -410,10 +389,7 @@ impl TextAiService {
         match parse_and_validate(extract_json_object(&first.text), &first.text) {
             Ok(value) => Ok(StructuredJsonOutcome {
                 value,
-                raw_text: first.text,
                 model: first.model,
-                provider: first.provider,
-                repaired: false,
             }),
             Err(first_err) => {
                 let repair_input = build_repair_input(&first.text, &first_err);
@@ -427,10 +403,7 @@ impl TextAiService {
                     .map_err(|err| TextAiError::invalid_response(invalid_response_code, err))?;
                 Ok(StructuredJsonOutcome {
                     value,
-                    raw_text: second.text,
                     model: second.model,
-                    provider: second.provider,
-                    repaired: true,
                 })
             }
         }
@@ -581,10 +554,7 @@ mod tests {
 
         server.abort();
         assert_eq!(calls.load(Ordering::SeqCst), 2);
-        assert!(outcome.repaired);
         assert_eq!(outcome.value, "toggle_capture");
         assert_eq!(outcome.model, "test-model");
-        assert_eq!(outcome.provider, OPENAI_COMPATIBLE_PROVIDER);
-        assert!(outcome.raw_text.contains("toggle_capture"));
     }
 }

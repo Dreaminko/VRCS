@@ -33,7 +33,7 @@ pub(crate) use qwen_local_asr::transcribe_managed_qwen;
 pub(crate) use qwen_models::is_supported as is_supported_qwen_package;
 pub(crate) use qwen_models::{
     AssetSpec as ModelAssetSpec, download_file_from_sources as download_model_file_from_sources,
-    verify_file as verify_model_file, verify_file_forced as verify_model_file_forced,
+    verify_file as verify_model_file,
 };
 pub(crate) use qwen_runtime::QwenRuntime;
 pub(crate) use runtime_context::AsrContextSource;

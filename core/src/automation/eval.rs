@@ -43,6 +43,10 @@ pub struct EvalOutcome {
     pub notifications: Vec<EmittedNotification>,
 }
 
+fn format_hh_mm(time: jiff::civil::Time) -> String {
+    format!("{:02}:{:02}", time.hour(), time.minute())
+}
+
 pub fn render_template(template: &str, ctx: &AutomationContext) -> String {
     let world = ctx.world_name.as_deref().unwrap_or("");
     let prev_world = ctx.previous_world_name.as_deref().unwrap_or("");
@@ -54,7 +58,7 @@ pub fn render_template(template: &str, ctx: &AutomationContext) -> String {
         Some(false) => "false",
         None => "unknown",
     };
-    let current_time = chrono::Local::now().format("%H:%M").to_string();
+    let current_time = format_hh_mm(jiff::ZonedDateTime::now().time());
     template
         .replace("{{world_name}}", world)
         .replace("{{previous_world_name}}", prev_world)
@@ -703,4 +707,53 @@ fn run_blocks<'a>(
         }
         Ok(ControlFlow::Continue)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::automation::types::TriggerType;
+
+    #[test]
+    fn format_hh_mm_zero_pads_hours_and_minutes() {
+        assert_eq!(format_hh_mm(jiff::civil::time(0, 5, 59, 0)), "00:05");
+        assert_eq!(format_hh_mm(jiff::civil::time(9, 30, 0, 0)), "09:30");
+        assert_eq!(format_hh_mm(jiff::civil::time(23, 59, 0, 0)), "23:59");
+    }
+
+    #[test]
+    fn render_template_formats_time_placeholder_as_hh_mm() {
+        let ctx = AutomationContext {
+            trigger_type: TriggerType::Manual,
+            world_name: Some("Test World".into()),
+            previous_world_name: None,
+            world_region: None,
+            instance_access: None,
+            member_names: Vec::new(),
+            muted: Some(false),
+            member_count: 1,
+            active_member_count: 1,
+            world_duration_seconds: 0,
+            vrchat_running: true,
+            capture_running: false,
+            osc_enabled: false,
+            unitext_enabled: false,
+            vr_overlay_headset_visible: false,
+            vr_overlay_wrist_visible: false,
+            active_preset_id: None,
+            language_session_kind: "global".into(),
+            translation_mode: "disabled".into(),
+            last_detected_language: None,
+            current_hour: 12,
+            day_of_week: "mon".into(),
+        };
+        let rendered = render_template("World={{world_name}} Time={{time}}", &ctx);
+        let time = rendered
+            .strip_prefix("World=Test World Time=")
+            .expect("prefix matches");
+        assert_eq!(time.len(), 5, "expected HH:MM, got {time}");
+        let (hh, mm) = time.split_once(':').expect("HH:MM separator");
+        assert!(hh.parse::<u8>().is_ok_and(|h| h < 24));
+        assert!(mm.parse::<u8>().is_ok_and(|m| m < 60));
+    }
 }

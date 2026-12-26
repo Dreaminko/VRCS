@@ -1,28 +1,42 @@
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
-use serde::Deserialize;
 
+use crate::config::AppConfig;
 use crate::credentials;
 
-use super::{ApiResult, SettingsContext, api_error};
+use super::token_handlers::{self, ReloadFuture, RollbackTokenSpec, TokenInput};
+use super::{ApiResult, SettingsContext};
 
-#[derive(Deserialize)]
-pub(super) struct TokenInput {
+pub(super) const TOKEN_SPEC: RollbackTokenSpec = RollbackTokenSpec {
+    status: credentials::mcp_token_status,
+    read_stored_for_use: credentials::read_stored_mcp_token_for_use,
+    write: credentials::write_mcp_token,
+    delete: credentials::delete_mcp_token,
+    error_prefix: "mcp",
+    env_var: "VRCS_MCP_TOKEN",
+    lock_capture_control: true,
+    delete_requires_token: |config| {
+        config.features.mcp && config.mcp.enabled && config.mcp.require_token
+    },
+    delete_blocked_detail: "Disable token authentication or the MCP server before deleting its token",
+    reload_if_active: reload_mcp_if_active,
+};
+
+fn reload_mcp_if_active<'a>(
+    state: &'a SettingsContext,
+    config: &'a AppConfig,
     token: String,
+) -> ReloadFuture<'a> {
+    Box::pin(async move {
+        if config.mcp.enabled && config.mcp.require_token {
+            super::settings::reload_mcp_runtime(state, &config.mcp, Some(token)).await?;
+        }
+        Ok(())
+    })
 }
 
 pub(super) async fn token_status() -> ApiResult<Json<credentials::CredentialStatus>> {
-    credentials::blocking(credentials::mcp_token_status)
-        .await
-        .map(Json)
-        .map_err(|error| {
-            api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                credentials::error_reason_code(&error).unwrap_or("mcp.token_status_failed"),
-                error,
-            )
-        })
+    token_handlers::token_status(TOKEN_SPEC).await
 }
 
 pub(super) async fn runtime_status(
@@ -50,137 +64,11 @@ pub(super) async fn token_write(
     State(state): State<SettingsContext>,
     Json(input): Json<TokenInput>,
 ) -> ApiResult<Json<credentials::CredentialStatus>> {
-    credentials::finish_mutation(async move {
-        let _config_control = state.config.config_control.lock().await;
-        // Restarting the MCP server cancels its running tool calls; wait out a capture change.
-        let _capture_control = state.capture.capture_control.lock().await;
-        let current = credentials::blocking(credentials::mcp_token_status)
-            .await
-            .map_err(|error| {
-                api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    credentials::error_reason_code(&error).unwrap_or("mcp.token_status_failed"),
-                    error,
-                )
-            })?;
-        if current.environment_override {
-            return Err(api_error(
-                StatusCode::CONFLICT,
-                "mcp.token_environment_override",
-                "VRCS_MCP_TOKEN overrides stored credentials",
-            ));
-        }
-        let previous = credentials::blocking(credentials::read_stored_mcp_token_for_use)
-            .await
-            .map_err(|error| {
-                api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    credentials::error_reason_code(&error).unwrap_or("mcp.token_status_failed"),
-                    error,
-                )
-            })?;
-        let token = input.token.trim().to_string();
-        let stored_token = token.clone();
-        credentials::blocking(move || credentials::write_mcp_token(&stored_token))
-            .await
-            .map_err(|error| {
-                api_error(
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    credentials::error_reason_code(&error).unwrap_or("mcp.token_invalid"),
-                    error,
-                )
-            })?;
-
-        let config =
-            crate::config::apply_feature_gates(&state.config.config.read().expect("config lock"))
-                .mcp;
-        if config.enabled
-            && config.require_token
-            && let Err(error) =
-                super::settings::reload_mcp_runtime(&state, &config, Some(token)).await
-        {
-            if let Err(recovery) = restore_token(previous).await {
-                return Err(api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "settings.rollback_failed",
-                    format!("{error}; token rollback failed: {recovery}"),
-                ));
-            }
-            return Err(api_error(
-                StatusCode::CONFLICT,
-                "mcp.token_reload_failed",
-                error,
-            ));
-        }
-        token_status().await
-    })
-    .await
-    .map_err(|error| {
-        api_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "credentials.task_failed",
-            error,
-        )
-    })?
+    token_handlers::token_write(TOKEN_SPEC, state, input).await
 }
 
 pub(super) async fn token_delete(
     State(state): State<SettingsContext>,
 ) -> ApiResult<Json<credentials::CredentialStatus>> {
-    credentials::finish_mutation(async move {
-        let _config_control = state.config.config_control.lock().await;
-        let token_required = {
-            let config = state.config.config.read().expect("config lock");
-            config.features.mcp && config.mcp.enabled && config.mcp.require_token
-        };
-        if token_required {
-            return Err(api_error(
-                StatusCode::CONFLICT,
-                "mcp.token_required",
-                "Disable token authentication or the MCP server before deleting its token",
-            ));
-        }
-        let current = credentials::blocking(credentials::mcp_token_status)
-            .await
-            .map_err(|error| {
-                api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    credentials::error_reason_code(&error).unwrap_or("mcp.token_status_failed"),
-                    error,
-                )
-            })?;
-        if current.environment_override {
-            return Err(api_error(
-                StatusCode::CONFLICT,
-                "mcp.token_environment_override",
-                "VRCS_MCP_TOKEN overrides stored credentials",
-            ));
-        }
-        credentials::blocking(credentials::delete_mcp_token)
-            .await
-            .map_err(|error| {
-                api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    credentials::error_reason_code(&error).unwrap_or("mcp.token_delete_failed"),
-                    error,
-                )
-            })?;
-        token_status().await
-    })
-    .await
-    .map_err(|error| {
-        api_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "credentials.task_failed",
-            error,
-        )
-    })?
-}
-
-async fn restore_token(previous: Option<String>) -> Result<(), String> {
-    credentials::blocking(move || match previous {
-        Some(token) => credentials::write_mcp_token(&token),
-        None => credentials::delete_mcp_token(),
-    })
-    .await
+    token_handlers::token_delete(TOKEN_SPEC, state).await
 }

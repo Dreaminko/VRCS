@@ -1,4 +1,4 @@
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use crate::config::{ApiAuthMode, ApiProfile, RecognitionServiceSettings};
@@ -8,8 +8,7 @@ use super::openai_audio_transcriptions::request_transcription;
 use super::transcription::Transcription;
 
 pub(crate) fn http_client() -> &'static reqwest::Client {
-    static LOCAL_QWEN_HTTP: OnceLock<reqwest::Client> = OnceLock::new();
-    LOCAL_QWEN_HTTP.get_or_init(|| {
+    static LOCAL_QWEN_HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
         crate::http_client_builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -17,7 +16,8 @@ pub(crate) fn http_client() -> &'static reqwest::Client {
             .timeout(Duration::from_secs(120))
             .build()
             .expect("static local HTTP client options are valid")
-    })
+    });
+    &LOCAL_QWEN_HTTP
 }
 
 pub(crate) async fn transcribe_managed_qwen(

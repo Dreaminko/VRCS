@@ -2609,6 +2609,10 @@
   animation: automation-drawer-out 170ms var(--motion-ease-exit) forwards;
 }
 
+.automation-ai-drawer[hidden] {
+  display: none;
+}
+
 .automation-editor-split[data-right-clears-dock="true"] .automation-history-drawer,
 .automation-editor-split[data-right-clears-dock="true"] .automation-ai-drawer {
   height: calc(100% - var(--automation-floating-top) - var(--automation-floating-toolbar-offset) - var(--bottom-dock-clearance));

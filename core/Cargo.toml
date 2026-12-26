@@ -32,7 +32,7 @@ tower = { version = "0.5", default-features = false, features = ["util"] }
 if-addrs = "0.16"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 regex = "1"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+jiff = "1"
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"

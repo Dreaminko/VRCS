@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use serde::Deserialize;
 
@@ -13,26 +13,26 @@ struct Lut12Table {
     cp_to_idx: HashMap<u16, u16>,
 }
 
-static TABLE: OnceLock<Lut12Table> = OnceLock::new();
+static TABLE: LazyLock<Lut12Table> = LazyLock::new(|| {
+    let doc: Lut12Doc = serde_json::from_str(include_str!("lut12.json"))
+        .expect("embedded lut12.json must be valid");
+    assert_eq!(
+        doc.codepoints.len(),
+        4096,
+        "lut12 codebook must have 4096 entries"
+    );
+    let mut cp_to_idx = HashMap::with_capacity(doc.codepoints.len());
+    for (idx, &cp) in doc.codepoints.iter().enumerate() {
+        cp_to_idx.entry(cp).or_insert(idx as u16);
+    }
+    Lut12Table {
+        idx_to_cp: doc.codepoints,
+        cp_to_idx,
+    }
+});
 
 fn table() -> &'static Lut12Table {
-    TABLE.get_or_init(|| {
-        let doc: Lut12Doc = serde_json::from_str(include_str!("lut12.json"))
-            .expect("embedded lut12.json must be valid");
-        assert_eq!(
-            doc.codepoints.len(),
-            4096,
-            "lut12 codebook must have 4096 entries"
-        );
-        let mut cp_to_idx = HashMap::with_capacity(doc.codepoints.len());
-        for (idx, &cp) in doc.codepoints.iter().enumerate() {
-            cp_to_idx.entry(cp).or_insert(idx as u16);
-        }
-        Lut12Table {
-            idx_to_cp: doc.codepoints,
-            cp_to_idx,
-        }
-    })
+    &TABLE
 }
 
 pub(crate) fn cp_to_lut_idx(cp: u16) -> Option<u16> {

@@ -1,0 +1,19 @@
+# Dependency advisory policy enforced in CI via `cargo-deny check advisories`.
+# Only transitive advisories with no upstream release fixing them are allowlisted
+# below; remove each entry once its upstream crate updates.
+
+[advisories]
+version = 2
+unmaintained = "all"
+ignore = [
+    # `chrono@0.4.46` — transitive via `vrchat-output-log` (`core/Cargo.toml`).
+    { id = "RUSTSEC-2026-0543", reason = "Transitive via vrchat-output-log; remove once upstream drops chrono" },
+    # `zvariant@5.15.1` — transitive via `tauri-plugin-single-instance` (`apps/desktop/src-tauri/Cargo.toml`) -> `zbus@5`.
+    { id = "RUSTSEC-2026-0370", reason = "Transitive via tauri-plugin-single-instance -> zbus 5; remove once upstream upgrades zbus" },
+    # `zbus_names@4.3.5` — transitive via `tauri-plugin-single-instance` (`apps/desktop/src-tauri/Cargo.toml`) -> `zbus@5`.
+    { id = "RUSTSEC-2026-0371", reason = "Transitive via tauri-plugin-single-instance -> zbus 5; remove once upstream upgrades zbus" },
+    # `zvariant_derive@5.15.1` — transitive via `tauri-plugin-single-instance` (`apps/desktop/src-tauri/Cargo.toml`) -> `zbus@5`.
+    { id = "RUSTSEC-2026-0372", reason = "Transitive via tauri-plugin-single-instance -> zbus 5; remove once upstream upgrades zbus" },
+    # `ttf-parser@0.25.1` — transitive via `cosmic-text` (`apps/desktop/src-tauri/Cargo.toml`) -> `fontdb`.
+    { id = "RUSTSEC-2026-0192", reason = "Transitive via cosmic-text -> fontdb; remove once upstream drops ttf-parser" },
+]

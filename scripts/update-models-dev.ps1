@@ -26,12 +26,33 @@ foreach ($providerId in $providerIds) {
 }
 $timestamp = [DateTimeOffset]::UtcNow
 $snapshot = @{ updated_at = $timestamp.ToUnixTimeSeconds(); providers = $providers } | ConvertTo-Json -Depth 30 -Compress
+$lsRemote = (& git ls-remote https://github.com/anomalyco/models.dev.git 'refs/heads/dev' 2>&1)
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($lsRemote)) {
+    throw 'Could not resolve commit SHA for anomalyco/models.dev dev branch'
+}
+$licenseCommit = ($lsRemote -split '\s+')[0].Trim()
+if ($licenseCommit -notmatch '^[0-9a-f]{40}$') {
+    throw "Unexpected commit SHA for anomalyco/models.dev dev branch: $licenseCommit"
+}
+$licenseUrl = "https://raw.githubusercontent.com/anomalyco/models.dev/$licenseCommit/LICENSE"
+$license = (Invoke-WebRequest -Uri $licenseUrl -TimeoutSec 30).Content
+$licenseBytes = [Text.Encoding]::UTF8.GetBytes($license)
 $sha = [Security.Cryptography.SHA256]::Create()
-try { $digest = ([BitConverter]::ToString($sha.ComputeHash($rawBytes))).Replace('-', '').ToLowerInvariant() }
+try {
+    $digest = ([BitConverter]::ToString($sha.ComputeHash($rawBytes))).Replace('-', '').ToLowerInvariant()
+    $licenseDigest = ([BitConverter]::ToString($sha.ComputeHash($licenseBytes))).Replace('-', '').ToLowerInvariant()
+}
 finally { $sha.Dispose() }
-$provenance = [ordered]@{ source = $sourceUrl; fetched_at = $timestamp.ToString('o'); etag = [string]$response.Headers['ETag']; sha256 = $digest } | ConvertTo-Json
-$license = (Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/anomalyco/models.dev/dev/LICENSE' -TimeoutSec 30).Content
-$target = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\core\assets\models-dev'))
+$provenance = [ordered]@{
+    source         = $sourceUrl
+    fetched_at     = $timestamp.ToString('o')
+    etag           = [string]$response.Headers['ETag']
+    sha256         = $digest
+    license_commit = $licenseCommit
+    license_url    = $licenseUrl
+    license_sha256 = $licenseDigest
+} | ConvertTo-Json
+$target = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, '..', 'core', 'assets', 'models-dev'))
 [IO.Directory]::CreateDirectory($target) | Out-Null
 $encoding = [Text.UTF8Encoding]::new($false)
 [IO.File]::WriteAllText((Join-Path $target 'catalog.json'), $snapshot + [Environment]::NewLine, $encoding)

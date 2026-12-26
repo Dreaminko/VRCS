@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use serde::Deserialize;
 
@@ -82,50 +82,49 @@ struct LoadedManifest {
     assets: Vec<RuntimeAsset>,
 }
 
-static MANIFEST: OnceLock<LoadedManifest> = OnceLock::new();
+static MANIFEST: LazyLock<LoadedManifest> = LazyLock::new(|| {
+    let raw: RawManifest = serde_json::from_str(include_str!("../../assets/llama-runtime.json"))
+        .expect("valid bundled llama-runtime.json");
+    let base_license = OwnedAssetSpec {
+        name: raw.license.name,
+        bytes: raw.license.bytes,
+        sha256: raw.license.sha256,
+    };
+    let assets = raw
+        .assets
+        .into_iter()
+        .map(|entry| {
+            let mut licenses = Vec::with_capacity(1 + entry.extra_licenses.len());
+            licenses.push(base_license.clone());
+            licenses.extend(entry.extra_licenses);
+            RuntimeAsset {
+                os: entry.os,
+                arch: entry.arch,
+                backend: entry.backend,
+                version: raw.version.clone(),
+                url: entry.url,
+                format: entry.format,
+                archive: OwnedAssetSpec {
+                    name: entry.archive_name,
+                    bytes: entry.bytes,
+                    sha256: entry.sha256,
+                },
+                archive_root: entry.archive_root,
+                executable: entry.executable,
+                required_files: entry.required_files,
+                licenses,
+            }
+        })
+        .collect();
+    LoadedManifest {
+        license: base_license,
+        license_url: raw.license.url,
+        assets,
+    }
+});
 
 fn manifest() -> &'static LoadedManifest {
-    MANIFEST.get_or_init(|| {
-        let raw: RawManifest =
-            serde_json::from_str(include_str!("../../assets/llama-runtime.json"))
-                .expect("valid bundled llama-runtime.json");
-        let base_license = OwnedAssetSpec {
-            name: raw.license.name,
-            bytes: raw.license.bytes,
-            sha256: raw.license.sha256,
-        };
-        let assets = raw
-            .assets
-            .into_iter()
-            .map(|entry| {
-                let mut licenses = Vec::with_capacity(1 + entry.extra_licenses.len());
-                licenses.push(base_license.clone());
-                licenses.extend(entry.extra_licenses);
-                RuntimeAsset {
-                    os: entry.os,
-                    arch: entry.arch,
-                    backend: entry.backend,
-                    version: raw.version.clone(),
-                    url: entry.url,
-                    format: entry.format,
-                    archive: OwnedAssetSpec {
-                        name: entry.archive_name,
-                        bytes: entry.bytes,
-                        sha256: entry.sha256,
-                    },
-                    archive_root: entry.archive_root,
-                    executable: entry.executable,
-                    required_files: entry.required_files,
-                    licenses,
-                }
-            })
-            .collect();
-        LoadedManifest {
-            license: base_license,
-            license_url: raw.license.url,
-            assets,
-        }
-    })
+    &MANIFEST
 }
 
 #[cfg(test)]

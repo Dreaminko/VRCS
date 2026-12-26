@@ -1,7 +1,7 @@
 //! Admission control applies to connections, never to audio on an open socket.
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, LazyLock, Mutex},
     time::Duration,
 };
 use tokio::time::Instant;
@@ -47,13 +47,13 @@ fn quota_key(config: &AsrConfig, profile: &ApiProfile) -> Option<QuotaKey> {
 }
 
 pub(super) fn gate(config: &AsrConfig, profile: &ApiProfile) -> Option<Arc<ConnectionGate>> {
-    static GATES: OnceLock<Mutex<HashMap<QuotaKey, Arc<ConnectionGate>>>> = OnceLock::new();
+    static GATES: LazyLock<Mutex<HashMap<QuotaKey, Arc<ConnectionGate>>>> =
+        LazyLock::new(Default::default);
     // Account identity is unavailable locally. Share across keys/workspaces on
     // the same service/model rather than accidentally granting each player RPM.
     let key = quota_key(config, profile)?;
     Some(
         GATES
-            .get_or_init(Default::default)
             .lock()
             .expect("connection gates")
             .entry(key)

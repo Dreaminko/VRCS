@@ -3,9 +3,10 @@ param([string]$Tag)
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
-$manifestPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\core\assets\llama-runtime.json"))
+$manifestPath = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, "..", "core", "assets", "llama-runtime.json"))
 $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $oldVersion = $manifest.version
+$curlBin = if (Get-Command curl.exe -ErrorAction SilentlyContinue) { "curl.exe" } else { "curl" }
 
 function Get-Sha256Hex {
     param([Parameter(Mandatory)][byte[]]$Bytes)
@@ -20,20 +21,20 @@ function Invoke-CurlDownload {
         [Parameter(Mandatory)][string]$OutFile,
         [int]$TimeoutSec = 300
     )
-    & curl.exe -fsSL --max-time $TimeoutSec -o $OutFile $Uri
+    & $curlBin -fsSL --max-time $TimeoutSec -o $OutFile $Uri
     if ($LASTEXITCODE -ne 0) {
         throw "curl failed ($LASTEXITCODE) downloading $Uri"
     }
 }
 
 if ([string]::IsNullOrWhiteSpace($Tag)) {
-    $version = (& curl.exe -fsSL --max-time 30 "https://github.com/ggml-org/llama.cpp/releases/latest/download/nightly-tag.txt").Trim()
+    $version = (& $curlBin -fsSL --max-time 30 "https://github.com/ggml-org/llama.cpp/releases/latest/download/nightly-tag.txt").Trim()
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($version)) {
         throw "Could not resolve latest stable llama.cpp nightly-tag.txt"
     }
 }
 elseif ($Tag -match '^v\d') {
-    $version = (& curl.exe -fsSL --max-time 30 "https://github.com/ggml-org/llama.cpp/releases/download/$Tag/nightly-tag.txt").Trim()
+    $version = (& $curlBin -fsSL --max-time 30 "https://github.com/ggml-org/llama.cpp/releases/download/$Tag/nightly-tag.txt").Trim()
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($version)) {
         throw "Could not resolve nightly-tag.txt for $Tag"
     }
@@ -57,6 +58,7 @@ $suffixes = @{
     "linux/aarch64/cpu"     = "-bin-ubuntu-arm64.tar.gz"
     "linux/x86_64/vulkan"   = "-bin-ubuntu-vulkan-x64.tar.gz"
     "linux/aarch64/vulkan"  = "-bin-ubuntu-vulkan-arm64.tar.gz"
+    "macos/aarch64/metal"   = "-bin-macos-arm64.tar.gz"
 }
 
 $tempDir = Join-Path ([IO.Path]::GetTempPath()) ("vrcs-llama-update-" + [Guid]::NewGuid().ToString("N"))
@@ -137,6 +139,17 @@ try {
                     $prefix = "$archiveRoot/$stem.so."
                     $match = $members | Where-Object {
                         $_.StartsWith($prefix) -and $_.Substring($prefix.Length) -match '^\d+$'
+                    } | Select-Object -First 1
+                    if (-not $match) {
+                        throw "Archive $assetName is missing required library: $archiveRoot/$req"
+                    }
+                    $requiredFiles += $match.Substring($archiveRoot.Length + 1)
+                }
+                elseif ($req -match '^(lib[a-z0-9-]+)\.\d+\.dylib$') {
+                    $stem = $Matches[1]
+                    $prefix = "$archiveRoot/$stem."
+                    $match = $members | Where-Object {
+                        $_.StartsWith($prefix) -and $_.Substring($prefix.Length) -match '^\d+\.dylib$'
                     } | Select-Object -First 1
                     if (-not $match) {
                         throw "Archive $assetName is missing required library: $archiveRoot/$req"

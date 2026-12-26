@@ -441,6 +441,22 @@ pub struct AutomationRule {
     pub updated_at: String,
 }
 
+impl AutomationRule {
+    pub fn from_draft(id: String, draft: AutomationInput) -> Self {
+        Self {
+            id,
+            name: draft.name,
+            icon: draft.icon,
+            color: draft.color,
+            enabled: draft.enabled,
+            sort_order: 0,
+            definition: draft.definition,
+            created_at: String::new(),
+            updated_at: String::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AutomationInput {

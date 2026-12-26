@@ -4,9 +4,11 @@ param()
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 # Node can pass module paths from a different PowerShell version.
-$env:PSModulePath = "$PSHOME\Modules;$env:PSModulePath"
+if ($env:OS -eq "Windows_NT") {
+    $env:PSModulePath = "$PSHOME\Modules;$env:PSModulePath"
+}
 
-$manifestPath = Join-Path $PSScriptRoot "..\core\assets\llama-runtime.json"
+$manifestPath = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, "..", "core", "assets", "llama-runtime.json"))
 $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $asset = $manifest.assets | Where-Object { $_.os -eq "windows" -and $_.arch -eq "x86_64" -and $_.backend -eq "vulkan" } | Select-Object -First 1
 if (-not $asset) { throw "Missing windows/x86_64/vulkan entry in $manifestPath" }
@@ -14,7 +16,7 @@ if (-not $asset) { throw "Missing windows/x86_64/vulkan entry in $manifestPath" 
 $release = $manifest.version
 $checksum = $asset.sha256
 $archive = Join-Path ([System.IO.Path]::GetTempPath()) "vrcs-llama-$release-vulkan.zip"
-$destination = Join-Path $PSScriptRoot "..\apps\desktop\src-tauri\resources\qwen-runtime"
+$destination = [IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot, "..", "apps", "desktop", "src-tauri", "resources", "qwen-runtime"))
 $marker = Join-Path $destination "version.txt"
 $required = @($asset.required_files)
 if ((Test-Path -LiteralPath $marker) -and (Get-Content -LiteralPath $marker -Raw).Trim() -eq $checksum) {
@@ -66,6 +68,14 @@ try {
 }
 finally { $zip.Dispose() }
 $licensePath = Join-Path $destination "LICENSE"
+$licenseChecksum = if ($manifest.license -and $manifest.license.sha256) { $manifest.license.sha256.ToLowerInvariant() } else { "" }
+if ([string]::IsNullOrWhiteSpace($licenseChecksum)) {
+    throw "Missing license.sha256 in $manifestPath"
+}
 Invoke-DownloadWithRetry -Uri $manifest.license.url -OutFile $licensePath
+if ((Get-FileHash -LiteralPath $licensePath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $licenseChecksum) {
+    Remove-Item -LiteralPath $licensePath -Force -ErrorAction SilentlyContinue
+    throw "Qwen ASR runtime LICENSE failed SHA256 verification"
+}
 Set-Content -LiteralPath $marker -Value $checksum -Encoding ascii
 Write-Host "Qwen ASR runtime ready: $release"

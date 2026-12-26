@@ -555,7 +555,7 @@ test("DesktopShell renders loading and retryable error EmptyStates on Learning a
       name: "desktop-shell-stubs",
       setup(builder) {
         builder.onResolve({
-          filter: /^(react|react\/jsx-runtime|react-i18next)$|\/EmptyState$|\/AppErrorBoundary$|\/AlibabaQuotaHelp$|\/use-animated-presence$|\/ErrorBanner$|\/LiveConversationStage$|\/WorkspaceFrame$|\/ConversationSidebar$|\/useConversationTransition$|\/useLiveConversationScroll$|\/translation-readiness$|\/BottomDock$|\/WindowChrome$|\/GlobalSearch$|\/SubtitleViews$|\/RuntimeUpdateNotice$|\/UpdateNotice$|\/LanPairPinNotice$|\/SelectionToolOverlays$|\/PlayerHistoryControls$|\/player-controls$|\/desktop-shell-pages$|\/LazyFallbacks$|\/useDesktopShellActions$/,
+          filter: /^(react|react\/jsx-runtime|react-i18next)$|\/EmptyState$|\/AppErrorBoundary$|\/AlibabaQuotaHelp$|\/use-animated-presence$|\/use-confirm-action$|\/ErrorBanner$|\/LiveConversationStage$|\/WorkspaceFrame$|\/ConversationSidebar$|\/useConversationTransition$|\/useLiveConversationScroll$|\/translation-readiness$|\/BottomDock$|\/WindowChrome$|\/GlobalSearch$|\/SubtitleViews$|\/RuntimeUpdateNotice$|\/UpdateNotice$|\/LanPairPinNotice$|\/SelectionToolOverlays$|\/PlayerHistoryControls$|\/player-controls$|\/desktop-shell-pages$|\/LazyFallbacks$|\/useDesktopShellActions$/,
         }, (args) => ({ path: args.path, namespace: "test" }));
         builder.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
           if (args.path === "react") {
@@ -572,6 +572,9 @@ test("DesktopShell renders loading and retryable error EmptyStates on Learning a
           }
           if (args.path.endsWith("use-animated-presence")) {
             return { contents: "export const useAnimatedPresence = () => ({ mounted: false, closing: false });" };
+          }
+          if (args.path.endsWith("use-confirm-action")) {
+            return { contents: "export const useConfirmAction = () => ({ open: false, busy: false, confirm: () => {}, close: () => {}, dialog: null });" };
           }
           if (args.path.endsWith("useConversationTransition")) {
             return { contents: 'export const useConversationTransition = ({ data }) => ({ phase: "idle", direction: "none", displayedKey: null, displayedData: data });' };

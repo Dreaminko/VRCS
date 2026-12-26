@@ -1351,6 +1351,73 @@ async fn automation_mcp_tools_resources_prompt_and_permissions() {
         "succeeded"
     );
     assert_eq!(dry["result"]["structuredContent"]["run"]["dry_run"], true);
+    let dry_trace = dry["result"]["structuredContent"]["run"]["trace"]
+        .as_array()
+        .unwrap();
+    assert_eq!(dry_trace.len(), 2);
+    assert_eq!(dry_trace[0]["status"], "matched");
+    assert_eq!(dry_trace[1]["status"], "executed");
+    assert!(
+        dry_trace[1]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("Entered JP Tutorial")
+    );
+
+    // Non-matching context override skips the trigger flow.
+    let (_, _, dry_miss) = mcp_post(
+        &url,
+        None,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 21,
+            "method": "tools/call",
+            "params": {
+                "name": "vrcs_test_automation",
+                "arguments": {
+                    "draft": draft,
+                    "trigger_type": "vrchat.world_entered",
+                    "world_name": "Black Cat",
+                    "world_region": "us"
+                }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(dry_miss["result"]["isError"], false, "dry_miss={dry_miss}");
+    let dry_miss_trace = dry_miss["result"]["structuredContent"]["run"]["trace"]
+        .as_array()
+        .unwrap();
+    assert_eq!(dry_miss_trace.len(), 1);
+    assert_eq!(dry_miss_trace[0]["status"], "skipped");
+
+    // Unknown argument key is rejected with mcp.invalid_arguments.
+    let (_, _, unknown_arg) = mcp_post(
+        &url,
+        None,
+        None,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 22,
+            "method": "tools/call",
+            "params": {
+                "name": "vrcs_test_automation",
+                "arguments": {
+                    "draft": draft,
+                    "unexpected_field": true
+                }
+            }
+        }),
+    )
+    .await;
+    assert_eq!(unknown_arg["result"]["isError"], true);
+    assert!(
+        unknown_arg["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("mcp.invalid_arguments")
+    );
 
     let (_, _, denied) = mcp_post(
         &url,
@@ -1437,6 +1504,9 @@ async fn automation_mcp_tools_resources_prompt_and_permissions() {
     let list_json: Value =
         serde_json::from_str(res["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(list_json["automations"].as_array().unwrap().len(), 1);
+    assert_eq!(list_json["paused"], false);
+    assert!(list_json["undo"].is_null());
+    assert_eq!(list_json["context"]["trigger_type"], "manual");
 
     let (_, _, prompt) = mcp_post(
         &url,
