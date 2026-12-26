@@ -7,7 +7,7 @@ use webview2_com::{
     TrySuspendCompletedHandler,
 };
 #[cfg(windows)]
-use windows::core::Interface;
+use windows_core::Interface;
 
 #[cfg(windows)]
 pub fn set_webview_memory_low(webview: &ICoreWebView2, low: bool) {

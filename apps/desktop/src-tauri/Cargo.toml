@@ -96,6 +96,8 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "=0.39.1"
+# Matches `webview2-com = "=0.39.1"` for `Interface::cast` on `ICoreWebView2`.
+windows-core = "0.62"
 windows = { workspace = true, features = [
     "Data_Xml_Dom",
     "UI_Notifications",
@@ -115,10 +117,9 @@ windows = { workspace = true, features = [
 ] }
 openvr = "0.9.0"
 openvr_sys = "2.1.4"
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Globalization",
-    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_System_Com",
@@ -131,5 +132,4 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_HiDpi",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
-    "Wdk_System_SystemServices",
 ] }
