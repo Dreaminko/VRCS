@@ -1,6 +1,9 @@
 {
   "source": "https://models.dev/api.json",
-  "fetched_at": "2026-10-13T04:17:35.8429597+00:00",
-  "etag": "W/\"7ba1168059a6933b6a7bf3761e687b87\"",
-  "sha256": "7ba1168059a6933b6a7bf3761e687b872c02f88afecfa383419bceb93d9298fd"
+  "fetched_at": "2026-12-26T08:08:28.6252368+00:00",
+  "etag": "W/\"91f89ce477d53dfd51344838be22d57b\"",
+  "sha256": "91f89ce477d53dfd51344838be22d57b0afc7003384b286ce42c6d90dbea086b",
+  "license_commit": "032735927ed9a60280fca09a37d4671b66cbcf4f",
+  "license_url": "https://raw.githubusercontent.com/anomalyco/models.dev/032735927ed9a60280fca09a37d4671b66cbcf4f/LICENSE",
+  "license_sha256": "dc2dc41c9fea2fd3c41c21c6f484844cab367800b88ff24781f980ad3a9d160a"
 }
