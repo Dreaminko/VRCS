@@ -8,6 +8,35 @@
 
 # Changelog
 
+## [0.7.1] - 2026-12-26
+
+#### Bug Fixes & Reliability
+
+- **Anki setup & localized defaults**: Changed default Anki deck, note type, and field mappings to empty values so fresh or non-English Anki installations report `unconfigured` instead of missing `Basic`/`VRCS` errors; added field placeholders, inline warning tooltips, invalid states, and automatic prefilling of localized note fields.
+- **Fill-in-the-blank language accuracy**: Prevented learning/native language inversion by ignoring stale `source_language` after edits or unambiguous script mismatches, upgraded fill-blank prompting to `fill-blank-v3`, and rejected native-language or wrong-script distractors and glosses (with trailing-gloss cleanup on repair).
+- **Global Search AI**: Normalized `update_settings` patch variants (lifted top-level `patch`, unwrapped settings keys, alias wrappers, and stringified JSON) and treated explicit empty `patch: {}` responses with an explanatory reply as safe no-ops.
+- **Automation editor layout**: Improved header auto-sizing and narrow-viewport wrapping, two-row condition cards, control alignment in override/OSC/glossary blocks, truncation with tooltips for long titles and live context pills, drawer header single-line layout, and inert hiding of the library sidebar behind open drawers.
+
+---
+
+#### 问题修复与稳定性
+
+- **Anki 配置引导与本地化默认字段**：将 Anki 默认牌组、笔记类型及正背面字段改为空值，避免新装或非英文 Anki 环境误报缺少 `Basic`/`VRCS` 而改为返回未配置状态；新增字段占位提示、内联警告气泡、错误态校验，并在连接后自动预填本地化字段。
+- **填空卡片语言准确性**：在编辑原文或文字体系明显不匹配时忽略过期的 `source_language` 以防止学习语言与母语颠倒；将填空提示词升级至 `fill-blank-v3`，拦截母语/错误文字体系干扰项及释义附注（并在修复重试时清理残留尾注）。
+- **全局搜索 AI**：兼容并归一化多种 `update_settings` 补丁格式（顶层 `patch`、未包裹的配置键、常见别名字段及字符串化 JSON），并将附带说明回复的空 `patch: {}` 安全降级为纯回复操作。
+- **自动化编辑器布局**：优化标题自适应宽度与窄屏换行、条件卡片双行排版、语言覆盖/OSC/术语表积木控件对齐、长标题/撤销按钮/实时状态胶囊的截断提示，保证抽屉标题与模型徽标单行显示，并在打开 AI 或历史抽屉时隐藏并禁用底层积木库。
+
+---
+
+#### 不具合修正と安定性
+
+- **Anki 設定ガイドとローカライズ済みフィールド**: Anki の既定デッキ・ノートタイプ・表面／裏面フィールドを空値に変更し、新規環境や非英語の Anki で `Basic`/`VRCS` が見つからないと誤報する代わりに未設定状態を返すようにしました。あわせてプレースホルダー、インライン警告ツールチップ、無効状態表示、およびローカライズ済みフィールドの自動入力を追加しました。
+- **穴埋めカードの言語精度**: 原文編集後や文字体系が明確に一致しない場合に古い `source_language` を無視して学習言語と母語の反転を防止し、穴埋めプロンプトを `fill-blank-v3` に更新するとともに、母語・異文字体系の誤答候補や注釈付き候補を拒否（再試行時の末尾注釈除去を含む）するようにしました。
+- **グローバル検索 AI**: `update_settings` の多様なパッチ形式（トップレベルの `patch`、ラップなしのキー、別名ラッパー、文字列化された JSON）を正規化し、説明付きの空 `patch: {}` を安全な返信のみとして処理するようにしました。
+- **オートメーションエディターのレイアウト**: タイトル入力欄の自動幅調整と狭い画面での折り返し、条件カードの 2 行構成、言語上書き／OSC／用語集ブロックの整列、長いタイトルやライブコンテキストチップの省略表示とツールチップ、ドロワー見出しの 1 行維持、およびドロワー表示時の背面ライブラリの非表示・無効化を改善しました。
+
+**Full Changelog / 完整变更 / 変更履歴** · [0.7.0...0.7.1](https://github.com/Dreaminko/VRCS/compare/0.7.0...0.7.1)
+
 ## [0.7.0] - 2026-12-26
 
 #### Features & Improvements
