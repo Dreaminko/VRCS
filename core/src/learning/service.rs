@@ -9,9 +9,10 @@ use crate::providers;
 
 use super::cards::LearningCardDraft;
 use super::fill_blank::{
-    apply_blank_spans, build_fill_blank_draft_from_output, build_fill_blank_prepare_response,
-    fill_blank_generate_prompt, fill_blank_generate_repair_prompt, fill_blank_prepare_prompt,
-    fill_blank_prepare_repair_prompt, parse_fill_blank_prepare_response,
+    FillBlankBuildContext, apply_blank_spans, build_fill_blank_draft_from_output,
+    build_fill_blank_prepare_response, fill_blank_generate_prompt,
+    fill_blank_generate_repair_prompt, fill_blank_prepare_prompt, fill_blank_prepare_repair_prompt,
+    parse_fill_blank_prepare_response, resolve_fill_blank_learning_language,
 };
 use super::models::{
     AnalyzeLearningItemRequest, FillBlankGenerateRequest, FillBlankPrepareRequest,
@@ -252,10 +253,12 @@ impl LearningService {
             .map_err(|detail| learning_error("learning.invalid_request", detail, false))?;
         let (profile, api_key) = resolve_generation_profile(profiles, &request.profile_id).await?;
         let deadline = self.request_deadline(profile.as_ref(), &request.model);
-        let effective_speaking = request
-            .speaking_language
-            .as_deref()
-            .or(item.source_language.as_deref());
+        let effective_speaking_owned = resolve_fill_blank_learning_language(
+            item,
+            request.speaking_language.as_deref(),
+            &request.explanation_language,
+        );
+        let effective_speaking = effective_speaking_owned.as_deref();
         let known_native = non_empty(request.native_text.as_deref())
             .or_else(|| {
                 item.current_analysis()
@@ -340,10 +343,12 @@ impl LearningService {
         let (profile, api_key) = resolve_generation_profile(profiles, &request.profile_id).await?;
         let deadline = self.request_deadline(profile.as_ref(), &request.model);
         let learning_sentence = item.working_text.trim();
-        let effective_speaking = request
-            .speaking_language
-            .as_deref()
-            .or(item.source_language.as_deref());
+        let effective_speaking_owned = resolve_fill_blank_learning_language(
+            item,
+            request.speaking_language.as_deref(),
+            &request.explanation_language,
+        );
+        let effective_speaking = effective_speaking_owned.as_deref();
         let known_native = non_empty(request.native_sentence.as_deref())
             .or_else(|| {
                 item.current_analysis()
@@ -389,14 +394,15 @@ impl LearningService {
         let raw_seed = uuid::Uuid::new_v4().as_u128();
         let seed = (raw_seed as u64) ^ ((raw_seed >> 64) as u64);
 
-        match build_fill_blank_draft_from_output(
+        let build_ctx = FillBlankBuildContext {
             item,
             request,
+            speaking_language: effective_speaking,
             known_native,
-            preset_blanks.as_deref(),
-            &output,
-            seed,
-        ) {
+            preset_blanks: preset_blanks.as_deref(),
+        };
+
+        match build_fill_blank_draft_from_output(&build_ctx, &output, seed, false) {
             Ok(draft) => Ok(draft),
             Err(first_error) => {
                 tracing::warn!(
@@ -408,6 +414,7 @@ impl LearningService {
                 );
                 let (repair_instructions, repair_input) = fill_blank_generate_repair_prompt(
                     &output,
+                    &first_error,
                     item,
                     request,
                     effective_speaking,
@@ -429,15 +436,8 @@ impl LearningService {
                         None,
                     )
                     .await?;
-                build_fill_blank_draft_from_output(
-                    item,
-                    request,
-                    known_native,
-                    preset_blanks.as_deref(),
-                    &repaired,
-                    seed,
-                )
-                .map_err(|detail| learning_error("learning.invalid_response", detail, false))
+                build_fill_blank_draft_from_output(&build_ctx, &repaired, seed, true)
+                    .map_err(|detail| learning_error("learning.invalid_response", detail, false))
             }
         }
     }
