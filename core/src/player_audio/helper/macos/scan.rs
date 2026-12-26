@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 use super::super::packet;
+use super::super::unix_runner::ScanOutcome;
 use crate::vrchat_process::{self, ProcessIdentity};
 
 type KernReturnT = c_int;
@@ -111,13 +112,6 @@ const SCAN_OVERLAP: usize = 40;
 const MAX_REGION_SLICE: u64 = 16 * 1024 * 1024;
 const SMALL_ANON_LIMIT: u64 = 64 * 1024 * 1024;
 const MAX_WORKERS: usize = 8;
-
-pub(super) struct ScanOutcome {
-    pub(super) key: Option<Zeroizing<[u8; 32]>>,
-    pub(super) scanned: u64,
-    pub(super) candidates: u64,
-    pub(super) elapsed_ms: u64,
-}
 
 #[derive(Clone, Copy)]
 struct ScanSlice {

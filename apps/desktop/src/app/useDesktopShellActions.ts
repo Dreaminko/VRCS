@@ -20,6 +20,7 @@ export function useDesktopShellActions({
   page,
   workspace,
   setPage,
+  guardPageLeave,
   setSettingsInitialCategory,
   setSettingsNavigation,
   openGlobalSearchRef,
@@ -28,11 +29,22 @@ export function useDesktopShellActions({
   page: Page;
   workspace: AppWorkspace;
   setPage: (page: Page) => void;
+  guardPageLeave?: (nextPage: Page, onProceed: () => void) => void;
   setSettingsInitialCategory: (category: SettingsCategory) => void;
   setSettingsNavigation: Dispatch<SetStateAction<SettingsNavigationTarget | null>>;
   openGlobalSearchRef: RefObject<((options?: GlobalSearchOpenOptions) => void) | null>;
   chatboxButtonRef: RefObject<HTMLButtonElement | null>;
 }) {
+  const runPageTransition = useCallback(
+    (nextPage: Page, onProceed: () => void) => {
+      if (guardPageLeave) {
+        guardPageLeave(nextPage, onProceed);
+        return;
+      }
+      onProceed();
+    },
+    [guardPageLeave],
+  );
   const {
     runtime,
     compact,
@@ -52,53 +64,63 @@ export function useDesktopShellActions({
   }, []);
 
   const openTitleSettings = useCallback(() => {
-    setSettingsNavigation(null);
-    setSettingsInitialCategory("api");
-    setPage("settings");
-  }, [setPage, setSettingsInitialCategory, setSettingsNavigation]);
+    runPageTransition("settings", () => {
+      setSettingsNavigation(null);
+      setSettingsInitialCategory("api");
+      setPage("settings");
+    });
+  }, [runPageTransition, setPage, setSettingsInitialCategory, setSettingsNavigation]);
 
   const openModelAssignments = useCallback(() => {
-    selection.clear();
-    runtime.clearErrorFrom("settings");
-    setSettingsInitialCategory("api");
-    setSettingsNavigation((current) => ({
-      category: "api",
-      apiTab: "models",
-      token: (current?.token ?? 0) + 1,
-    }));
-    setPage("settings");
-  }, [runtime.clearErrorFrom, selection.clear, setPage, setSettingsInitialCategory, setSettingsNavigation]);
+    runPageTransition("settings", () => {
+      selection.clear();
+      runtime.clearErrorFrom("settings");
+      setSettingsInitialCategory("api");
+      setSettingsNavigation((current) => ({
+        category: "api",
+        apiTab: "models",
+        token: (current?.token ?? 0) + 1,
+      }));
+      setPage("settings");
+    });
+  }, [runPageTransition, runtime.clearErrorFrom, selection.clear, setPage, setSettingsInitialCategory, setSettingsNavigation]);
 
   const openApiProfiles = useCallback(() => {
-    selection.clear();
-    runtime.clearErrorFrom("settings");
-    setSettingsInitialCategory("api");
-    setSettingsNavigation((current) => ({
-      category: "api",
-      apiTab: "profiles",
-      token: (current?.token ?? 0) + 1,
-    }));
-    setPage("settings");
-  }, [runtime.clearErrorFrom, selection.clear, setPage, setSettingsInitialCategory, setSettingsNavigation]);
+    runPageTransition("settings", () => {
+      selection.clear();
+      runtime.clearErrorFrom("settings");
+      setSettingsInitialCategory("api");
+      setSettingsNavigation((current) => ({
+        category: "api",
+        apiTab: "profiles",
+        token: (current?.token ?? 0) + 1,
+      }));
+      setPage("settings");
+    });
+  }, [runPageTransition, runtime.clearErrorFrom, selection.clear, setPage, setSettingsInitialCategory, setSettingsNavigation]);
 
   const openLocalModels = useCallback(() => {
-    selection.clear();
-    runtime.clearErrorFrom("settings");
-    setSettingsInitialCategory("api");
-    setSettingsNavigation((current) => ({
-      category: "api",
-      apiTab: "local",
-      token: (current?.token ?? 0) + 1,
-    }));
-    setPage("settings");
-  }, [runtime.clearErrorFrom, selection.clear, setPage, setSettingsInitialCategory, setSettingsNavigation]);
+    runPageTransition("settings", () => {
+      selection.clear();
+      runtime.clearErrorFrom("settings");
+      setSettingsInitialCategory("api");
+      setSettingsNavigation((current) => ({
+        category: "api",
+        apiTab: "local",
+        token: (current?.token ?? 0) + 1,
+      }));
+      setPage("settings");
+    });
+  }, [runPageTransition, runtime.clearErrorFrom, selection.clear, setPage, setSettingsInitialCategory, setSettingsNavigation]);
 
   const openRecognition = useCallback(() => {
-    selection.clear();
-    setSettingsInitialCategory("recognition");
-    setSettingsNavigation((current) => ({ category: "recognition", token: (current?.token ?? 0) + 1 }));
-    setPage("settings");
-  }, [selection.clear, setPage, setSettingsInitialCategory, setSettingsNavigation]);
+    runPageTransition("settings", () => {
+      selection.clear();
+      setSettingsInitialCategory("recognition");
+      setSettingsNavigation((current) => ({ category: "recognition", token: (current?.token ?? 0) + 1 }));
+      setPage("settings");
+    });
+  }, [runPageTransition, selection.clear, setPage, setSettingsInitialCategory, setSettingsNavigation]);
 
   const handlePlayerSource = useCallback(
     (action: Parameters<typeof applyPlayerSourceAction>[1], speaker: Parameters<typeof applyPlayerSourceAction>[2]) =>
@@ -166,58 +188,72 @@ export function useDesktopShellActions({
   }, [chatbox.close, chatboxButtonRef]);
 
   const handleGlobalOpenConversation = useCallback((conversationId: string) => {
-    setPage("live");
-    selectConversation(conversationId);
-  }, [selectConversation, setPage]);
+    runPageTransition("live", () => {
+      setPage("live");
+      selectConversation(conversationId);
+    });
+  }, [runPageTransition, selectConversation, setPage]);
 
   const handleSelectHoverPlayer = useCallback((conversationId: string, speakerId: string) => {
-    setPage("live");
-    selectConversation(conversationId);
-    openGlobalSearchRef.current?.({
-      tab: "subtitles",
-      currentConversationOnly: true,
-      speakerId,
-      filtersOpen: true,
-      query: "",
+    runPageTransition("live", () => {
+      setPage("live");
+      selectConversation(conversationId);
+      openGlobalSearchRef.current?.({
+        tab: "subtitles",
+        currentConversationOnly: true,
+        speakerId,
+        filtersOpen: true,
+        query: "",
+      });
     });
-  }, [openGlobalSearchRef, selectConversation, setPage]);
+  }, [openGlobalSearchRef, runPageTransition, selectConversation, setPage]);
 
   const handleGlobalOpenSubtitle = useCallback((conversationId: string, subtitleId: number) => {
-    setPage("live");
-    selectConversationAt(conversationId, subtitleId);
-  }, [selectConversationAt, setPage]);
+    runPageTransition("live", () => {
+      setPage("live");
+      selectConversationAt(conversationId, subtitleId);
+    });
+  }, [runPageTransition, selectConversationAt, setPage]);
 
   const handleGlobalOpenLearning = useCallback((itemId: number) => {
-    selection.clear();
-    learning.actions.openLearningItem(itemId);
-  }, [learning.actions, selection]);
+    runPageTransition("learning", () => {
+      selection.clear();
+      learning.actions.openLearningItem(itemId);
+    });
+  }, [learning.actions, runPageTransition, selection]);
 
   const handleGlobalOpenSettings = useCallback((
     category: SettingsCategory,
     apiTab?: ApiSettingsTab,
     highlightText?: string,
   ) => {
-    selection.clear();
-    setSettingsInitialCategory(category);
-    setSettingsNavigation((current) => ({
-      category,
-      apiTab,
-      highlightText,
-      token: (current?.token ?? 0) + 1,
-    }));
-    setPage("settings");
-  }, [selection, setPage, setSettingsInitialCategory, setSettingsNavigation]);
+    runPageTransition("settings", () => {
+      selection.clear();
+      setSettingsInitialCategory(category);
+      setSettingsNavigation((current) => ({
+        category,
+        apiTab,
+        highlightText,
+        token: (current?.token ?? 0) + 1,
+      }));
+      setPage("settings");
+    });
+  }, [runPageTransition, selection, setPage, setSettingsInitialCategory, setSettingsNavigation]);
 
   const handleGlobalQuickAction = useCallback((action: QuickActionId) => {
     if (action === "newConversation") {
-      setPage("live");
-      void createConversation();
+      runPageTransition("live", () => {
+        setPage("live");
+        void createConversation();
+      });
       return;
     }
     if (action === "toggleChatbox") {
       if (page !== "live") {
-        setPage("live");
-        openChatbox();
+        runPageTransition("live", () => {
+          setPage("live");
+          openChatbox();
+        });
       } else if (chatbox.open) {
         closeChatbox();
       } else {
@@ -228,7 +264,7 @@ export function useDesktopShellActions({
     if (action === "enterCompact") {
       void compact.enterCompact();
     }
-  }, [chatbox.open, closeChatbox, compact, createConversation, openChatbox, page, setPage]);
+  }, [chatbox.open, closeChatbox, compact, createConversation, openChatbox, page, runPageTransition, setPage]);
 
   const handleCollectDictionaryEntry = useCallback(async (entry: DictionaryEntry) => {
     const item = await learningApi.createLearningItem({

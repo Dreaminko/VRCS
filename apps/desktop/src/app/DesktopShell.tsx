@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { ALIBABA_FREE_TIER_ERROR, AlibabaQuotaHelp } from "../providers/AlibabaQuotaHelp";
 import type { Page } from "../shared/protocol/lookup";
 import { useAnimatedPresence } from "../shared/hooks/use-animated-presence";
+import { useConfirmAction } from "../shared/hooks/use-confirm-action";
 import { SectionErrorBoundary } from "../shared/ui/AppErrorBoundary";
 import { EmptyState } from "../shared/ui/EmptyState";
 import { ErrorBanner } from "./components/ErrorBanner";
@@ -144,6 +145,38 @@ export function DesktopShell({
 
   const chatboxButtonRef = useRef<HTMLButtonElement | null>(null);
   const shellRef = useRef<HTMLDivElement>(null);
+  const automationDirtyRef = useRef(false);
+  const confirmAction = useConfirmAction();
+
+  useEffect(() => {
+    if (page !== "automation") {
+      automationDirtyRef.current = false;
+    }
+  }, [page]);
+
+  const handleAutomationDirtyChange = useCallback((dirty: boolean) => {
+    automationDirtyRef.current = dirty;
+  }, []);
+
+  const guardPageLeave = useCallback(
+    (nextPage: Page, onProceed: () => void) => {
+      if (page === "automation" && nextPage !== "automation" && automationDirtyRef.current) {
+        confirmAction.confirm({
+          title: t("common.discardChanges"),
+          message: t("common.confirmDiscardChanges"),
+          confirmLabel: t("common.discardChanges"),
+          onConfirm: () => {
+            automationDirtyRef.current = false;
+            onProceed();
+          },
+        });
+        return;
+      }
+      onProceed();
+    },
+    [confirmAction, page, t],
+  );
+
   const previewSidebarWidth = useCallback((width: number) => {
     shellRef.current?.style.setProperty("--conversation-sidebar-width", `${width}px`);
   }, []);
@@ -152,6 +185,7 @@ export function DesktopShell({
     page,
     workspace,
     setPage,
+    guardPageLeave,
     setSettingsInitialCategory,
     setSettingsNavigation,
     openGlobalSearchRef,
@@ -230,7 +264,10 @@ export function DesktopShell({
               onSelectConversation={actions.handleGlobalOpenConversation}
               onSelectSubtitle={actions.handleGlobalOpenSubtitle}
               onSelectLearningItem={actions.handleGlobalOpenLearning}
-              onSelectPage={setPage}
+              onSelectPage={(next) => {
+                if (next === page) return;
+                guardPageLeave(next, () => setPage(next));
+              }}
               onSelectSettings={actions.handleGlobalOpenSettings}
               onQuickAction={actions.handleGlobalQuickAction}
               onCollectDictionaryEntry={features?.learning ? actions.handleCollectDictionaryEntry : undefined}
@@ -456,6 +493,7 @@ export function DesktopShell({
                     health={runtime.health}
                     vrOverlayEnabled={Boolean(features?.vr_overlay)}
                     wristMenuItems={settings.value?.vr_overlay.wrist_menu.items}
+                    onDirtyChange={handleAutomationDirtyChange}
                     onUpdateWristMenuItems={(items) =>
                       settings.update((current) => ({
                         ...current,
@@ -541,20 +579,25 @@ export function DesktopShell({
         chatboxDisabled={!runtime.ready || settings.value === null}
         chatboxButtonRef={chatboxButtonRef}
         onPageChange={(next) => {
-          selection.clear();
-          if (next === "settings") {
-            setSettingsNavigation(null);
-            setSettingsInitialCategory("system");
-          }
-          setPage(next);
+          if (next === page) return;
+          guardPageLeave(next, () => {
+            selection.clear();
+            if (next === "settings") {
+              setSettingsNavigation(null);
+              setSettingsInitialCategory("system");
+            }
+            setPage(next);
+          });
         }}
         onPageIntent={preloadPage}
         updateAvailable={integrations.updater.hasUnreadUpdate}
         onCompact={() => void compact.enterCompact()}
         onChatbox={() => {
           if (page !== "live") {
-            setPage("live");
-            actions.openChatbox();
+            guardPageLeave("live", () => {
+              setPage("live");
+              actions.openChatbox();
+            });
             return;
           }
           if (chatbox.open) actions.closeChatbox();
@@ -596,6 +639,7 @@ export function DesktopShell({
           )}
         </>
       )}
+      {confirmAction.dialog}
     </div>
   );
 }

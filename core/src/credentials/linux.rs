@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::{OnceLock, mpsc};
+use std::sync::{LazyLock, mpsc};
 use std::time::Duration;
 
 use secret_service::blocking::{Item, SecretService};
@@ -481,8 +481,7 @@ fn unlock_default_if_locked(service: &SecretService<'_>, authorize: bool) -> Res
 }
 
 fn worker_sender() -> &'static mpsc::Sender<Request> {
-    static SENDER: OnceLock<mpsc::Sender<Request>> = OnceLock::new();
-    SENDER.get_or_init(|| {
+    static SENDER: LazyLock<mpsc::Sender<Request>> = LazyLock::new(|| {
         let (tx, rx) = mpsc::channel::<Request>();
         std::thread::Builder::new()
             .name("vrcs-keyring".into())
@@ -524,7 +523,8 @@ fn worker_sender() -> &'static mpsc::Sender<Request> {
             })
             .expect("spawn vrcs-keyring thread");
         tx
-    })
+    });
+    &SENDER
 }
 
 #[derive(Clone, Copy)]

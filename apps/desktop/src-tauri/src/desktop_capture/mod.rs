@@ -228,10 +228,11 @@ pub(crate) fn collect_concurrent_results<T>(
 #[cfg(any(windows, target_os = "macos"))]
 pub fn selection_hint(app: &tauri::AppHandle, window: &str) -> String {
     use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::{LazyLock, Mutex};
     use tauri_plugin_store::StoreExt;
 
-    static CACHE: OnceLock<Mutex<HashMap<(&'static str, String), String>>> = OnceLock::new();
+    static CACHE: LazyLock<Mutex<HashMap<(&'static str, String), String>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
 
     let locale = app
         .store("preferences.json")
@@ -261,28 +262,26 @@ pub fn selection_hint(app: &tauri::AppHandle, window: &str) -> String {
         "ja-JP" => "ja-JP",
         _ => "en-US",
     };
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(cached) = cache
+    if let Some(cached) = CACHE
         .lock()
         .expect("selection hint cache lock")
         .get(&(locale_key, window.to_owned()))
     {
         return cached.clone();
     }
-    static HINTS: OnceLock<serde_json::Value> = OnceLock::new();
-    let hints = HINTS.get_or_init(|| {
+    static HINTS: LazyLock<serde_json::Value> = LazyLock::new(|| {
         serde_json::from_str(include_str!(concat!(
             env!("OUT_DIR"),
             "/selection_hints.json"
         )))
         .expect("embedded selection hints JSON is valid")
     });
-    let hint = hints
+    let hint = HINTS
         .pointer(&format!("/{locale_key}/{window}"))
         .and_then(|text| text.as_str())
         .map(str::to_owned)
         .unwrap_or_else(|| "Drag to select an area. Esc / right-click to cancel.".into());
-    cache
+    CACHE
         .lock()
         .expect("selection hint cache lock")
         .insert((locale_key, window.to_owned()), hint.clone());

@@ -346,7 +346,7 @@ pub(super) async fn service_models(
                 )
             })?;
         let mut catalog = json!(catalog_data);
-        catalog["updated_at"] = json!(chrono::Utc::now().timestamp());
+        catalog["updated_at"] = json!(jiff::Timestamp::now().as_second());
         return Ok(Json(catalog));
     }
     let api_key = if profile.requires_api_key()
@@ -385,7 +385,7 @@ pub(super) async fn service_models(
         ));
     }
     let mut catalog = fetch_service_models(state, profile, service, &api_key).await?;
-    catalog.0["updated_at"] = json!(chrono::Utc::now().timestamp());
+    catalog.0["updated_at"] = json!(jiff::Timestamp::now().as_second());
     state
         .integrations
         .model_catalogs

@@ -30,12 +30,14 @@ import {
   Play,
   Plus,
   Radio,
+  Redo2,
   RefreshCw,
   RotateCcw,
   Save,
   Sliders,
   SlidersHorizontal,
   Trash2,
+  Undo2,
   Workflow,
   X,
   Zap,
@@ -46,9 +48,11 @@ import { useTranslation } from "react-i18next";
 
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
 import { useAnimatedPresence } from "../../shared/hooks/use-animated-presence";
+import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
 import { useScrollEdges } from "../../shared/hooks/use-scroll-edges";
 import { isImeComposingEvent } from "../../shared/lib/ime";
+import { useUndoToast } from "../../shared/ui/UndoToast";
 import { TRANSLATION_LANGUAGE_CODES } from "../../shared/lib/language-catalog";
 import type { GlossarySource, LanguagePreset } from "../../shared/protocol/settings";
 import { DropdownField, type DropdownOption } from "../../shared/ui/DropdownField";
@@ -108,6 +112,15 @@ import type {
   UnitextAction,
   VrOverlayTarget,
 } from "../types";
+import {
+  commitDraftHistoryBoundary,
+  createDraftHistory,
+  isEditableKeyboardTarget,
+  pushDraftHistory,
+  redoDraftHistory,
+  undoDraftHistory,
+  type PushDraftHistoryOptions,
+} from "../draft-history";
 import { AutomationAiChat } from "./AutomationAiChat";
 import { ConditionBlockList, renderConditionFieldIcon } from "./ConditionBlockList";
 
@@ -289,6 +302,7 @@ export function AutomationEditor({
   wristMenuBusy = false,
   canUnpinWristMenu = true,
   onToggleWristMenu,
+  onDirtyChange,
   onBack,
   onSave,
   onRunNow,
@@ -305,6 +319,7 @@ export function AutomationEditor({
   wristMenuBusy?: boolean;
   canUnpinWristMenu?: boolean;
   onToggleWristMenu?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onBack: () => void;
   onSave: (id: string, input: AutomationInput) => Promise<AutomationRule>;
   onRunNow: (id: string) => Promise<AutomationRunRecord>;
@@ -312,18 +327,26 @@ export function AutomationEditor({
   onLoadRuns: (id: string) => Promise<AutomationRunRecord[]>;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<AutomationInput>(() => {
+  const [history, setHistory] = useState(() => {
     const cloned = structuredClone(rule.definition);
-    const flows = normalizeFlows(cloned);
-    return {
+    const initialFlows = normalizeFlows(cloned);
+    return createDraftHistory<AutomationInput>({
       name: rule.name,
       icon: rule.icon,
       color: rule.color,
       enabled: rule.enabled,
-      definition: syncDefinitionWithFlows(cloned, flows),
-    };
+      definition: syncDefinitionWithFlows(cloned, initialFlows),
+    });
   });
-  const [dirty, setDirty] = useState(false);
+  const draft = history.present;
+  const [savedSnapshot, setSavedSnapshot] = useState(() => JSON.stringify(history.present));
+  const dirty = useMemo(() => JSON.stringify(draft) !== savedSnapshot, [draft, savedSnapshot]);
+  const canUndo = history.past.length > 0;
+  const canRedo = history.future.length > 0;
+  const confirmAction = useConfirmAction();
+  const { showUndoToast, dismissUndoToast } = useUndoToast();
+  const mountedRef = useRef(true);
+  const flowDeleteToastActiveRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
@@ -360,6 +383,7 @@ export function AutomationEditor({
   const [simRunning, setSimRunning] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [aiInitialized, setAiInitialized] = useState(false);
   const [runsLoading, setRunsLoading] = useState(false);
   const [runs, setRuns] = useState<AutomationRunRecord[]>([]);
   const [drag, setDrag] = useState<DragSession | null>(null);
@@ -427,21 +451,72 @@ export function AutomationEditor({
     dragRef.current = drag;
   }, [drag]);
 
-  const mutateDraft = useCallback((updater: (prev: AutomationInput) => AutomationInput) => {
-    setDraft((prev) => updater(prev));
-    setDirty(true);
-    setSaveError(null);
+  useEffect(() => {
+    if (aiOpen) setAiInitialized(true);
+  }, [aiOpen]);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  const clearFlowDeleteToast = useCallback(() => {
+    if (!flowDeleteToastActiveRef.current) return;
+    flowDeleteToastActiveRef.current = false;
+    dismissUndoToast();
+  }, [dismissUndoToast]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearFlowDeleteToast();
+      onDirtyChange?.(false);
+    };
+  }, [clearFlowDeleteToast, onDirtyChange]);
+
+  useEffect(() => {
+    if (activeFlowId && !flows.some((f) => f.id === activeFlowId)) {
+      setActiveFlowId(flows[0]?.id ?? null);
+    }
+  }, [activeFlowId, flows]);
+
+  const mutateDraft = useCallback(
+    (updater: (prev: AutomationInput) => AutomationInput, options?: PushDraftHistoryOptions) => {
+      clearFlowDeleteToast();
+      setHistory((prev) => pushDraftHistory(prev, updater(prev.present), options));
+      setSaveError(null);
+    },
+    [clearFlowDeleteToast],
+  );
+
+  const commitHistoryBoundary = useCallback(() => {
+    setHistory((prev) => commitDraftHistoryBoundary(prev));
   }, []);
 
+  const handleUndo = useCallback(() => {
+    clearFlowDeleteToast();
+    setHistory((prev) => undoDraftHistory(prev));
+    setSaveError(null);
+  }, [clearFlowDeleteToast]);
+
+  const handleRedo = useCallback(() => {
+    clearFlowDeleteToast();
+    setHistory((prev) => redoDraftHistory(prev));
+    setSaveError(null);
+  }, [clearFlowDeleteToast]);
+
   const mutateFlows = useCallback(
-    (updater: (currentFlows: AutomationFlow[]) => AutomationFlow[]) => {
+    (
+      updater: (currentFlows: AutomationFlow[]) => AutomationFlow[],
+      options?: PushDraftHistoryOptions,
+    ) => {
       mutateDraft((prev) => {
         const nextFlows = updater(normalizeFlows(prev.definition));
         return {
           ...prev,
           definition: syncDefinitionWithFlows(prev.definition, nextFlows),
         };
-      });
+      }, options);
     },
     [mutateDraft],
   );
@@ -581,13 +656,21 @@ export function AutomationEditor({
       session.moved = true;
       const nextX = Math.round(session.originX + dx);
       const nextY = Math.round(session.originY + dy);
-      mutateFlows((current) =>
-        current.map((flow) =>
-          flow.id === session.flowId ? { ...flow, x: nextX, y: nextY } : flow,
-        ),
+      mutateFlows(
+        (current) =>
+          current.map((flow) =>
+            flow.id === session.flowId ? { ...flow, x: nextX, y: nextY } : flow,
+          ),
+        {
+          coalesceKey: `flow:move:${session.flowId}`,
+          coalesceWindowMs: Number.POSITIVE_INFINITY,
+        },
       );
     };
     const onUp = () => {
+      if (flowMoveRef.current?.moved) {
+        commitHistoryBoundary();
+      }
       flowMoveRef.current = null;
       setMovingFlowId(null);
     };
@@ -599,7 +682,7 @@ export function AutomationEditor({
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
     };
-  }, [movingFlowId, mutateFlows]);
+  }, [commitHistoryBoundary, movingFlowId, mutateFlows]);
 
   const startCanvasPan = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.button !== 1) return;
@@ -638,12 +721,44 @@ export function AutomationEditor({
     (flowId: string) => {
       setRemovingFlowIds((prev) => (prev.includes(flowId) ? prev : [...prev, flowId]));
       window.setTimeout(() => {
+        if (!mountedRef.current) return;
         mutateFlows((current) => current.filter((f) => f.id !== flowId));
         setRemovingFlowIds((prev) => prev.filter((id) => id !== flowId));
+        flowDeleteToastActiveRef.current = true;
+        showUndoToast({
+          message: t("automation.toast.flowDeleted"),
+          onUndo: () => {
+            flowDeleteToastActiveRef.current = false;
+            handleUndo();
+          },
+        });
       }, 140);
     },
-    [mutateFlows],
+    [handleUndo, mutateFlows, showUndoToast, t],
   );
+
+  const requestRemoveFlow = useCallback(
+    (flow: AutomationFlow) => {
+      scheduleRemoveFlow(flow.id);
+    },
+    [scheduleRemoveFlow],
+  );
+
+  const handleRequestBack = useCallback(() => {
+    if (saving) return;
+    if (dirty) {
+      confirmAction.confirm({
+        title: t("common.discardChanges"),
+        message: t("common.confirmDiscardChanges"),
+        confirmLabel: t("common.discardChanges"),
+        onConfirm: () => {
+          onBack();
+        },
+      });
+      return;
+    }
+    onBack();
+  }, [confirmAction, dirty, onBack, saving, t]);
 
   const handleAddFlow = useCallback(
     (
@@ -691,7 +806,7 @@ export function AutomationEditor({
       setSaving(true);
       setSaveError(null);
       await onSave(rule.id, draft);
-      setDirty(false);
+      setSavedSnapshot(JSON.stringify(draft));
     } catch (reason) {
       setSaveError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -771,13 +886,32 @@ export function AutomationEditor({
     };
   }, [aiPresence.mounted, flows.length, historyPresence.mounted, libraryOpen]);
 
-  // Keyboard shortcuts: Cmd/Ctrl+S saves, Escape dismisses open overlays.
+  // Keyboard shortcuts: Cmd/Ctrl+S saves, Cmd/Ctrl+Z & Cmd/Ctrl+Shift+Z (or Ctrl+Y on Win/Linux) undo/redo, Escape dismisses open overlays.
   useEffect(() => {
+    const isMac = typeof navigator !== "undefined"
+      && /mac/i.test(navigator.platform || navigator.userAgent);
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isImeComposingEvent(event)) return;
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+      if (isImeComposingEvent(event) || confirmAction.open) return;
+      const mod = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
+      if (mod && key === "s") {
         event.preventDefault();
         if (dirty && !saving) void handleSave();
+      } else if (!isEditableKeyboardTarget(event.target) && !event.altKey && mod && key === "z") {
+        event.preventDefault();
+        if (event.shiftKey) handleRedo();
+        else handleUndo();
+      } else if (
+        !isMac
+        && !isEditableKeyboardTarget(event.target)
+        && !event.altKey
+        && event.ctrlKey
+        && !event.metaKey
+        && !event.shiftKey
+        && key === "y"
+      ) {
+        event.preventDefault();
+        handleRedo();
       } else if (event.key === "Escape") {
         if (appearanceOpen) setAppearanceOpen(false);
         else if (openHatSettingsId) setOpenHatSettingsId(null);
@@ -788,7 +922,19 @@ export function AutomationEditor({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [aiOpen, appearanceOpen, dirty, handleSave, historyOpen, openHatSettingsId, saving, simOpen]);
+  }, [
+    aiOpen,
+    appearanceOpen,
+    confirmAction.open,
+    dirty,
+    handleRedo,
+    handleSave,
+    handleUndo,
+    historyOpen,
+    openHatSettingsId,
+    saving,
+    simOpen,
+  ]);
 
   const handleSimulate = useCallback(async () => {
     try {
@@ -823,7 +969,7 @@ export function AutomationEditor({
       setSaveError(null);
       if (dirty) {
         await onSave(rule.id, draft);
-        setDirty(false);
+        setSavedSnapshot(JSON.stringify(draft));
       }
       const record = await onRunNow(rule.id);
       setSimResult(record);
@@ -867,16 +1013,14 @@ export function AutomationEditor({
     (nextDraft: AutomationInput) => {
       triggerCanvasSettle(340);
       const nextFlows = normalizeFlows(nextDraft.definition);
-      setDraft({
+      mutateDraft(() => ({
         ...nextDraft,
         definition: syncDefinitionWithFlows(nextDraft.definition, nextFlows),
-      });
+      }));
       setActiveFlowId(nextFlows[0]?.id ?? null);
       setActiveConditionTargetId(findDefaultConditionTargetInFlows(nextFlows));
-      setDirty(true);
-      setSaveError(null);
     },
-    [triggerCanvasSettle],
+    [mutateDraft, triggerCanvasSettle],
   );
 
   useEffect(() => {
@@ -1286,7 +1430,7 @@ export function AutomationEditor({
             type="button"
             className="secondary-button automation-icon-button"
             aria-label={t("automation.actions.back")}
-            onClick={onBack}
+            onClick={handleRequestBack}
           >
             <ArrowLeft size={16} aria-hidden="true" />
           </button>
@@ -1344,7 +1488,12 @@ export function AutomationEditor({
                 maxLength={80}
                 aria-label={t("automation.editor.namePlaceholder")}
                 placeholder={t("automation.editor.namePlaceholder")}
-                onChange={(e) => mutateDraft((prev) => ({ ...prev, name: e.target.value }))}
+                onChange={(e) =>
+                  mutateDraft((prev) => ({ ...prev, name: e.target.value }), {
+                    coalesceKey: "draft:name",
+                  })
+                }
+                onBlur={commitHistoryBoundary}
               />
             </div>
             {dirty && (
@@ -1448,6 +1597,28 @@ export function AutomationEditor({
               </button>
             );
           })()}
+
+          <button
+            type="button"
+            className="secondary-button automation-icon-button"
+            disabled={!canUndo}
+            data-tooltip={t("automation.actions.undo")}
+            aria-label={t("automation.actions.undo")}
+            onClick={handleUndo}
+          >
+            <Undo2 size={15} aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            className="secondary-button automation-icon-button"
+            disabled={!canRedo}
+            data-tooltip={t("automation.actions.redo")}
+            aria-label={t("automation.actions.redo")}
+            onClick={handleRedo}
+          >
+            <Redo2 size={15} aria-hidden="true" />
+          </button>
 
           <button
             type="button"
@@ -1823,7 +1994,7 @@ export function AutomationEditor({
                         data-tooltip={t("common.delete")}
                         aria-label={t("common.delete")}
                         disabled={removing}
-                        onClick={() => scheduleRemoveFlow(flow.id)}
+                        onClick={() => requestRemoveFlow(flow)}
                       >
                         <Trash2 size={13} />
                       </button>
@@ -1843,12 +2014,14 @@ export function AutomationEditor({
                             step={500}
                             unit="ms"
                             onChange={(cooldown_ms) =>
-                              mutateFlows((current) =>
-                                current.map((f) =>
-                                  f.id === flow.id
-                                    ? { ...f, trigger: { ...f.trigger, cooldown_ms } }
-                                    : f,
-                                ),
+                              mutateFlows(
+                                (current) =>
+                                  current.map((f) =>
+                                    f.id === flow.id
+                                      ? { ...f, trigger: { ...f.trigger, cooldown_ms } }
+                                      : f,
+                                  ),
+                                { coalesceKey: `flow:cooldown:${flow.id}` },
                               )
                             }
                           />
@@ -1927,13 +2100,15 @@ export function AutomationEditor({
                         onFocusTarget={() => openConditionPickerForBlock(triggerCondId)}
                         onStartConditionDrag={startExistingConditionDrag}
                         onUpdateCondition={(index, nextCond) =>
-                          mutateFlows((current) =>
-                            current.map((f) => {
-                              if (f.id !== flow.id) return f;
-                              const nextList = [...(f.trigger.conditions ?? [])];
-                              nextList[index] = nextCond;
-                              return { ...f, trigger: { ...f.trigger, conditions: nextList } };
-                            }),
+                          mutateFlows(
+                            (current) =>
+                              current.map((f) => {
+                                if (f.id !== flow.id) return f;
+                                const nextList = [...(f.trigger.conditions ?? [])];
+                                nextList[index] = nextCond;
+                                return { ...f, trigger: { ...f.trigger, conditions: nextList } };
+                              }),
+                            { coalesceKey: `cond:${flow.id}:${index}` },
                           )
                         }
                         onRemoveCondition={(index) =>
@@ -1972,7 +2147,10 @@ export function AutomationEditor({
                       onStartConditionDrag={startExistingConditionDrag}
                       onFocusConditionTarget={openConditionPickerForBlock}
                       onUpdateBlock={(id, updater) =>
-                        mutateFlows((current) => updateBlockInFlows(current, id, updater))
+                        mutateFlows(
+                          (current) => updateBlockInFlows(current, id, updater),
+                          { coalesceKey: `block:${id}` },
+                        )
                       }
                       onDeleteBlock={(id) =>
                         mutateFlows((current) => removeBlockInFlows(current, id).flows)
@@ -2270,8 +2448,11 @@ export function AutomationEditor({
           )}
         </aside>
 
-        {aiPresence.mounted && (
+        {aiInitialized && (
           <AutomationAiChat
+            open={aiOpen}
+            hidden={!aiPresence.mounted}
+            inert={!aiOpen || aiPresence.closing}
             closing={aiPresence.closing}
             currentDraft={draft}
             onApplyDraft={handleApplyAiDraft}
@@ -2401,6 +2582,8 @@ export function AutomationEditor({
           )}
         </div>
       )}
+
+      {confirmAction.dialog}
     </div>
   );
 }

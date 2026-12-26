@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use ring::rand::SystemRandom;
@@ -337,12 +337,12 @@ pub(crate) fn pinned_http_client(
     cert_sha256: &str,
     timeout: Duration,
 ) -> Result<reqwest::Client, String> {
-    static CACHE: OnceLock<Mutex<HashMap<(String, u64), reqwest::Client>>> = OnceLock::new();
+    static CACHE: LazyLock<Mutex<HashMap<(String, u64), reqwest::Client>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
     let fp_hex = normalize_fingerprint(cert_sha256)?;
     let timeout_ms = timeout.as_millis() as u64;
     let key = (fp_hex.clone(), timeout_ms);
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(client) = cache.lock().expect("lan client cache lock").get(&key) {
+    if let Some(client) = CACHE.lock().expect("lan client cache lock").get(&key) {
         return Ok(client.clone());
     }
 
@@ -368,7 +368,7 @@ pub(crate) fn pinned_http_client(
         .build()
         .map_err(|e| format!("Failed to build pinned LAN HTTP client: {e}"))?;
 
-    let mut guard = cache.lock().expect("lan client cache lock");
+    let mut guard = CACHE.lock().expect("lan client cache lock");
     if guard.len() >= MAX_CACHED_CLIENTS {
         guard.clear();
     }

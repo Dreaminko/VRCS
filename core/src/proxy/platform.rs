@@ -1,5 +1,5 @@
 #[cfg(any(windows, target_os = "macos"))]
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 #[cfg(any(windows, target_os = "macos"))]
 use std::time::{Duration, Instant};
 
@@ -59,10 +59,9 @@ impl SystemProxySnapshot {
 
 #[cfg(any(windows, target_os = "macos"))]
 fn cached_snapshot() -> SystemProxySnapshot {
-    static CACHE: OnceLock<Mutex<Option<(Instant, SystemProxySnapshot)>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    static CACHE: Mutex<Option<(Instant, SystemProxySnapshot)>> = Mutex::new(None);
     let now = Instant::now();
-    if let Ok(guard) = cache.lock()
+    if let Ok(guard) = CACHE.lock()
         && let Some((captured_at, snapshot)) = guard.as_ref()
         && now.saturating_duration_since(*captured_at) < SYSTEM_PROXY_CACHE_TTL
     {
@@ -70,7 +69,7 @@ fn cached_snapshot() -> SystemProxySnapshot {
     }
 
     let fresh = read_platform_snapshot();
-    if let Ok(mut guard) = cache.lock() {
+    if let Ok(mut guard) = CACHE.lock() {
         *guard = Some((now, fresh.clone()));
     }
     fresh

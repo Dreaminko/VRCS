@@ -135,22 +135,11 @@ for (const width of [1200, 380]) {
               check(rect(toggle).left >= rect(label).right && rect(toggle).right <= rect(heading).right + 1, 'Mode switch stays on the right of its title');
             }
           }
-          const modelRow = document.querySelector('.vision-settings-card .translation-model-input-row');
-          const model = modelRow.querySelector('input[role=combobox]');
-          const refresh = modelRow.querySelector('button.secondary-button');
-          const imageTest = refresh.nextElementSibling;
-          sameTop(model, refresh, 'Vision model selector and refresh button stay on one row');
-          sameTop(refresh, imageTest, 'Vision image test stays on the model row');
-          check(rect(model).right <= rect(refresh).left, 'Model controls do not overlap');
-          check(rect(refresh).right <= rect(imageTest).left, 'Vision image test stays to the right of refresh');
-          check(imageTest.textContent.trim() === '' && imageTest.getAttribute('aria-label') && imageTest.dataset.tooltip, 'Vision image test has only an icon with an accessible label and tooltip');
           const visionGrid = document.querySelector('.vision-settings-card .vr-overlay-field-grid');
           const answerLanguage = visionGrid.querySelector('.language-picker-field .dropdown-trigger');
           if (getComputedStyle(visionGrid).gridTemplateColumns.split(' ').length === 2) {
             sameTop(visionGrid.querySelector('.dropdown-trigger'), answerLanguage, 'Vision profile and answer language remain aligned during catalog errors');
           }
-          check(rect(model).top > rect(answerLanguage).bottom, 'Vision model settings stay below the answer language');
-          check(Math.abs(rect(modelRow).width - rect(visionGrid.firstElementChild).width) <= 1, 'Vision model controls keep a single field width');
           check(document.documentElement.scrollWidth <= innerWidth + 1, 'Settings do not overflow horizontally');
           root.unmount();
           document.getElementById('result').textContent = 'PASS';

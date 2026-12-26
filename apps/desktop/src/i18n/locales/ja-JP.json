@@ -1105,11 +1105,6 @@
         "answerLanguage": "回答言語",
         "systemPrompt": "システムプロンプト",
         "limits": "音声入力・タイムアウト・画像の制限",
-        "imageTest": "画像入力テスト",
-        "testDescription": "現在の画面ではなくアプリ内蔵のテスト画像を保存済み設定で送信します。API 料金が発生する場合があります。",
-        "testButton": "画像入力をテスト",
-        "testing": "テスト中…",
-        "testFailed": "画像入力テストに失敗しました。",
         "wristTitle": "VR モード",
         "wristDescription": "OCR の手首パネルとは独立した配置です。",
         "vrUnavailable": "VR モードには VR Overlay 機能を有効にしてください。デスクトップモードには影響しません。",
@@ -2948,7 +2943,6 @@
         "invalid_response": "翻訳サービスから無効な応答が返されました。",
         "request_failed": "翻訳リクエストに失敗しました。",
         "local_download_failed": "ローカル PLaMo モデルをダウンロードできませんでした。接続を確認するか、「設定 → システム」でダウンロード元を変更してください。",
-        "local_verify_failed": "ローカル PLaMo モデルの検証に失敗しました。再ダウンロードするか、「設定 → システム」でダウンロード元を変更してください。",
         "local_delete_failed": "ローカル PLaMo モデルを削除できませんでした。",
         "local_storage_failed": "ローカル PLaMo モデルのファイルにアクセスできませんでした。",
         "storage_failed": "翻訳は生成されましたが保存できませんでした。",
@@ -3809,6 +3803,7 @@
         "pauseAll": "すべて一時停止",
         "resumeAll": "すべて再開",
         "undo": "元に戻す",
+        "redo": "やり直し",
         "undoLast": "元に戻す：{{name}}",
         "addBlock": "ブロックを追加",
         "dragBlock": "ドラッグして並べ替え",
@@ -4115,7 +4110,9 @@
       },
       "toast": {
         "executed": "オートメーション実行：{{name}}",
-        "failed": "オートメーション失敗：{{name}}"
+        "failed": "オートメーション失敗：{{name}}",
+        "ruleDeleted": "オートメーション「{{name}}」を削除しました。",
+        "flowDeleted": "フローを削除しました。"
       },
       "templates": {
         "worldJapanese": {

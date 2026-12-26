@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(windows)]
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex};
 
 use serde::Serialize;
 
@@ -610,8 +610,9 @@ fn wide(value: &str) -> Vec<u16> {
 
 #[cfg(windows)]
 fn stored_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
-    static STORED_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
-    STORED_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+    static STORED_CACHE: LazyLock<Mutex<HashMap<String, Option<String>>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
+    &STORED_CACHE
 }
 
 #[cfg(windows)]

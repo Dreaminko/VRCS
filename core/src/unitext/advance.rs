@@ -1,4 +1,4 @@
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use serde::Deserialize;
 
@@ -11,30 +11,30 @@ struct AdvanceDoc {
     ranges: Vec<[u32; 3]>,
 }
 
-static ADVANCES: OnceLock<[u8; 65536]> = OnceLock::new();
+static ADVANCES: LazyLock<[u8; 65536]> = LazyLock::new(|| {
+    let doc: AdvanceDoc = serde_json::from_str(include_str!("glyph-advance.json"))
+        .expect("embedded glyph-advance.json must be valid");
+    let mut table = [u8::MAX; 65536];
+    for [start, end, adv] in doc.ranges {
+        assert!(start <= end && end <= 0xFFFF, "invalid glyph advance range");
+        assert!(
+            adv <= MAX_ADVANCE as u32,
+            "glyph advance exceeds MAX_ADVANCE"
+        );
+        for cp in start..=end {
+            table[cp as usize] = adv as u8;
+        }
+    }
+    assert!(
+        table.iter().all(|&a| a <= MAX_ADVANCE),
+        "glyph-advance.json must cover every BMP codepoint"
+    );
+    assert_eq!(table[0], 0, "U+0000 advance must be 0");
+    table
+});
 
 fn advances_table() -> &'static [u8; 65536] {
-    ADVANCES.get_or_init(|| {
-        let doc: AdvanceDoc = serde_json::from_str(include_str!("glyph-advance.json"))
-            .expect("embedded glyph-advance.json must be valid");
-        let mut table = [u8::MAX; 65536];
-        for [start, end, adv] in doc.ranges {
-            assert!(start <= end && end <= 0xFFFF, "invalid glyph advance range");
-            assert!(
-                adv <= MAX_ADVANCE as u32,
-                "glyph advance exceeds MAX_ADVANCE"
-            );
-            for cp in start..=end {
-                table[cp as usize] = adv as u8;
-            }
-        }
-        assert!(
-            table.iter().all(|&a| a <= MAX_ADVANCE),
-            "glyph-advance.json must cover every BMP codepoint"
-        );
-        assert_eq!(table[0], 0, "U+0000 advance must be 0");
-        table
-    })
+    &ADVANCES
 }
 
 pub(crate) fn glyph_advance(cp: u16) -> u8 {

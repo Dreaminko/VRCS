@@ -1,5 +1,5 @@
 use std::{
-    sync::{Arc, Condvar, Mutex, OnceLock},
+    sync::{Arc, Condvar, LazyLock, Mutex},
     time::{Duration, Instant},
 };
 
@@ -270,13 +270,12 @@ fn desktop_bounds(monitors: &[(HMONITOR, RECT)]) -> windows::core::Result<RECT> 
 fn capture_desktop_inner(excluded_windows: &[isize]) -> windows::core::Result<DesktopCapture> {
     // WinRT caches factories across calls. Keep the MTA alive for the process lifetime,
     // including when blocking workers retire, so those factories remain valid.
-    static MTA: OnceLock<Result<(), HRESULT>> = OnceLock::new();
-    MTA.get_or_init(|| unsafe {
+    static MTA: LazyLock<Result<(), HRESULT>> = LazyLock::new(|| unsafe {
         CoIncrementMTAUsage()
             .map(|_| ())
             .map_err(|error| error.code())
-    })
-    .map_err(Error::from)?;
+    });
+    (*MTA).map_err(Error::from)?;
     unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
     let _apartment = Apartment;
     let previous =
@@ -446,12 +445,12 @@ fn finish_monitor_capture(
 fn disable_capture_border(session: &GraphicsCaptureSession) -> windows::core::Result<()> {
     // Check support before requesting access on older Windows versions.
     session.cast::<IGraphicsCaptureSession3>()?;
-    static BORDERLESS_ALLOWED: OnceLock<bool> = OnceLock::new();
-    let allowed = *BORDERLESS_ALLOWED.get_or_init(|| {
+    static BORDERLESS_ALLOWED: LazyLock<bool> = LazyLock::new(|| {
         GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless)
             .and_then(|op| op.join())
             .is_ok_and(|access| access == AppCapabilityAccessStatus::Allowed)
     });
+    let allowed = *BORDERLESS_ALLOWED;
     if !allowed {
         return Err(Error::new(
             E_ACCESSDENIED,

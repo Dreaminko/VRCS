@@ -7,6 +7,7 @@ for (const [file, rust, frontend] of [
   ["docs/CONFIGURATION.md", true, false],
   ["Cargo.toml", true, false],
   ["Cargo.lock", true, false],
+  ["deny.toml", true, false],
   [".cargo/config.toml", true, false],
   ["core/src/lib.rs", true, false],
   ["crates/player-audio-scan/src/lib.rs", true, false],

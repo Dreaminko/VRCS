@@ -58,32 +58,6 @@ pub(super) async fn cancel(State(state): State<ServiceContext>) -> ApiResult<Jso
     Ok(Json(status_value(&state).await?))
 }
 
-pub(super) async fn verify(State(state): State<ServiceContext>) -> ApiResult<Json<Value>> {
-    let models = Arc::clone(&state.content.local_translation_models);
-    let lifecycle = models.lock_shared().await;
-    tokio::task::spawn_blocking(move || models.verify_locked(&lifecycle))
-        .await
-        .map_err(|error| storage_error(error.to_string()))?
-        .map_err(|detail| {
-            api_error(
-                StatusCode::CONFLICT,
-                "translation.local_verify_failed",
-                detail,
-            )
-        })?;
-    Ok(Json(status_value(&state).await?))
-}
-
-pub(super) async fn unload(State(state): State<ServiceContext>) -> ApiResult<Json<Value>> {
-    state
-        .content
-        .plamo_runtime
-        .stop()
-        .await
-        .map_err(storage_error)?;
-    Ok(Json(status_value(&state).await?))
-}
-
 pub(super) async fn delete(
     State(state): State<ServiceContext>,
     Path(id): Path<String>,

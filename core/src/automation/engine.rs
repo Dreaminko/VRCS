@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use chrono::{Datelike, Timelike, Weekday};
+use jiff::civil::Weekday;
 use serde_json::json;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -17,6 +17,7 @@ use crate::app_ops::language_session::{
 use crate::config::{GlossaryConfig, GlossarySource, TranslationTargetConfig, VrOverlayConfig};
 use crate::conversation_catalog::publish_catalog;
 use crate::db::db_call;
+use crate::error::AppResult;
 use crate::language_session::ActiveLanguageSession;
 use crate::models::now_iso8601;
 use crate::runtime::{AppState, CaptureContext, ServiceContext};
@@ -26,9 +27,9 @@ use super::eval::{
     run_definition,
 };
 use super::types::{
-    AutomationContext, AutomationRule, AutomationRunRecord, AutomationUndoInfo,
-    AutomationUndoSnapshot, Block, RunStatus, TriggerType, UnitextAction, VrOverlayTarget,
-    parse_osc_value,
+    AutomationContext, AutomationContextOverrides, AutomationListSnapshot, AutomationRule,
+    AutomationRunRecord, AutomationUndoInfo, AutomationUndoSnapshot, Block, RunStatus, TriggerType,
+    UnitextAction, VrOverlayTarget, parse_osc_value,
 };
 
 pub(crate) struct AutomationRuntime {
@@ -107,13 +108,13 @@ impl AutomationRuntime {
 
 fn weekday_key(day: Weekday) -> &'static str {
     match day {
-        Weekday::Mon => "mon",
-        Weekday::Tue => "tue",
-        Weekday::Wed => "wed",
-        Weekday::Thu => "thu",
-        Weekday::Fri => "fri",
-        Weekday::Sat => "sat",
-        Weekday::Sun => "sun",
+        Weekday::Monday => "mon",
+        Weekday::Tuesday => "tue",
+        Weekday::Wednesday => "wed",
+        Weekday::Thursday => "thu",
+        Weekday::Friday => "fri",
+        Weekday::Saturday => "sat",
+        Weekday::Sunday => "sun",
     }
 }
 
@@ -179,7 +180,7 @@ pub(crate) fn live_context(
         .clone();
     let active_member_count = room.members.iter().filter(|m| m.active).count();
     let member_names = room.member_names(128);
-    let now = chrono::Local::now();
+    let now = jiff::ZonedDateTime::now();
     AutomationContext {
         trigger_type,
         world_name: room.world_name,
@@ -201,7 +202,7 @@ pub(crate) fn live_context(
         language_session_kind,
         translation_mode,
         last_detected_language,
-        current_hour: now.hour(),
+        current_hour: u32::from(now.hour().cast_unsigned()),
         day_of_week: weekday_key(now.weekday()).to_owned(),
     }
 }
@@ -797,6 +798,45 @@ pub(crate) async fn execute_rule(
     .await
 }
 
+pub(crate) async fn dry_run_rule(
+    state: &CaptureContext,
+    rule: &AutomationRule,
+    overrides: AutomationContextOverrides,
+) -> AutomationRunRecord {
+    let match_all_flows = overrides
+        .all_flows
+        .unwrap_or(overrides.trigger_type.is_none());
+    let effective_trigger = overrides
+        .trigger_type
+        .unwrap_or_else(|| rule.definition.primary_trigger_type());
+    let base = live_context(
+        state,
+        effective_trigger,
+        overrides.previous_world_name.clone(),
+    );
+    let ctx = overrides.apply_to(base, effective_trigger);
+    let (record, _) = execute_rule(state, rule, ctx, true, match_all_flows, None, 0).await;
+    record
+}
+
+pub(crate) async fn list_automations_snapshot(
+    state: &CaptureContext,
+) -> AppResult<AutomationListSnapshot> {
+    let automations = state
+        .content
+        .db_read_call(|db| db.list_automations())
+        .await?;
+    let context = live_context(state, TriggerType::Manual, None);
+    let paused = state.integrations.automation.is_paused();
+    let undo = state.integrations.automation.undo_info();
+    Ok(AutomationListSnapshot {
+        automations,
+        paused,
+        undo,
+        context,
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn execute_rule_scoped(
     state: &CaptureContext,
@@ -1341,4 +1381,20 @@ pub(crate) fn spawn_automation_engine(
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weekday_key_maps_all_seven_days() {
+        assert_eq!(weekday_key(Weekday::Monday), "mon");
+        assert_eq!(weekday_key(Weekday::Tuesday), "tue");
+        assert_eq!(weekday_key(Weekday::Wednesday), "wed");
+        assert_eq!(weekday_key(Weekday::Thursday), "thu");
+        assert_eq!(weekday_key(Weekday::Friday), "fri");
+        assert_eq!(weekday_key(Weekday::Saturday), "sat");
+        assert_eq!(weekday_key(Weekday::Sunday), "sun");
+    }
 }

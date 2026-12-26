@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::path::Path;
-use std::sync::Mutex;
 #[cfg(target_os = "macos")]
-use std::sync::OnceLock;
+use std::sync::LazyLock;
+use std::sync::Mutex;
 
 use serde::Deserialize;
 use tokio::process::{Child, Command};
@@ -19,11 +19,12 @@ struct OrphanWatchdog {
 }
 
 #[cfg(target_os = "macos")]
-static ORPHAN_GUARDS: OnceLock<Mutex<HashMap<u32, OrphanWatchdog>>> = OnceLock::new();
+static ORPHAN_GUARDS: LazyLock<Mutex<HashMap<u32, OrphanWatchdog>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 #[cfg(target_os = "macos")]
 fn orphan_guards() -> &'static Mutex<HashMap<u32, OrphanWatchdog>> {
-    ORPHAN_GUARDS.get_or_init(|| Mutex::new(HashMap::new()))
+    &ORPHAN_GUARDS
 }
 
 #[cfg(target_os = "macos")]
