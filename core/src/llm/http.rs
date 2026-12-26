@@ -115,7 +115,7 @@ pub(super) async fn response_status_error_for_provider(
         .headers()
         .get(reqwest::header::RETRY_AFTER)
         .and_then(|value| value.to_str().ok())
-        .and_then(|value| parse_retry_after(value, chrono::Utc::now()));
+        .and_then(|value| parse_retry_after(value, jiff::Timestamp::now()));
     tracing::warn!(
         http_status = status.as_u16(),
         retry_after_ms = retry_after.map(|delay| delay.as_millis() as u64),
@@ -143,21 +143,15 @@ pub(super) async fn response_status_error_for_provider(
     error
 }
 
-fn parse_retry_after(
-    value: &str,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Option<std::time::Duration> {
+fn parse_retry_after(value: &str, now: jiff::Timestamp) -> Option<std::time::Duration> {
     let value = value.trim();
     if let Ok(seconds) = value.parse::<u64>() {
         return Some(std::time::Duration::from_secs(seconds));
     }
-    chrono::DateTime::parse_from_rfc2822(value)
+    jiff::fmt::rfc2822::DateTimeParser::new()
+        .parse_timestamp(value)
         .ok()
-        .map(|date| {
-            (date.with_timezone(&chrono::Utc) - now)
-                .to_std()
-                .unwrap_or_default()
-        })
+        .map(|date| std::time::Duration::try_from(date.duration_since(now)).unwrap_or_default())
 }
 
 pub(super) fn status_error(status: StatusCode, value: &Value) -> LlmError {
@@ -398,9 +392,9 @@ mod tests {
             );
             assert_eq!((error.code, error.retryable), (code, retryable));
         }
-        let now = chrono::DateTime::parse_from_rfc2822("Wed, 21 Oct 2015 07:28:00 GMT")
-            .unwrap()
-            .with_timezone(&chrono::Utc);
+        let now = jiff::fmt::rfc2822::DateTimeParser::new()
+            .parse_timestamp("Wed, 21 Oct 2015 07:28:00 GMT")
+            .unwrap();
         assert_eq!(
             parse_retry_after("2", now),
             Some(std::time::Duration::from_secs(2))

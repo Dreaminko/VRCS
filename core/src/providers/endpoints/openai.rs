@@ -120,8 +120,7 @@ fn builtin_reasoning_options(model: &str) -> Option<ReasoningOptions> {
                     .strip_prefix(*family)
                     .and_then(|suffix| suffix.strip_prefix('-'))
                     .is_some_and(|date| {
-                        date.len() == 10
-                            && chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+                        date.len() == 10 && jiff::civil::Date::strptime("%Y-%m-%d", date).is_ok()
                     })
         })
     };
@@ -181,5 +180,21 @@ pub fn openai_asr_wire_language(language: &str) -> &str {
     match language {
         "yue" => "zh",
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_reasoning_options_validates_yyyy_mm_dd_model_suffixes() {
+        assert!(builtin_reasoning_options("gpt-5").is_some());
+        assert!(builtin_reasoning_options("gpt-5-2025-08-07").is_some());
+        assert!(builtin_reasoning_options("gpt-5.2-2024-02-29").is_some());
+        assert!(builtin_reasoning_options("gpt-5.2-2025-02-29").is_none());
+        assert!(builtin_reasoning_options("gpt-5-2025-13-01").is_none());
+        assert!(builtin_reasoning_options("gpt-5-2025-8-07").is_none());
+        assert!(builtin_reasoning_options("gpt-5-latest").is_none());
     }
 }

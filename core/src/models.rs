@@ -288,8 +288,14 @@ pub struct LiveTranslationPreview {
     pub translation: String,
 }
 
+fn format_iso8601(ts: jiff::Timestamp) -> String {
+    jiff::fmt::temporal::DateTimePrinter::new()
+        .precision(Some(6))
+        .timestamp_to_string(&ts)
+}
+
 pub fn now_iso8601() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
+    format_iso8601(jiff::Timestamp::now())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -418,5 +424,24 @@ mod tests {
         let mut card = card();
         card.definition = "x".repeat(20_001);
         assert!(card.validate().is_err());
+    }
+
+    #[test]
+    fn now_iso8601_preserves_six_digit_microseconds_and_trailing_z() {
+        let formatted = now_iso8601();
+        assert_eq!(formatted.len(), 27, "expected YYYY-MM-DDTHH:MM:SS.ffffffZ");
+        assert!(formatted.ends_with('Z'));
+        let (date_time, frac_z) = formatted.split_once('.').expect("fractional seconds");
+        assert_eq!(date_time.len(), 19);
+        let frac = frac_z.strip_suffix('Z').expect("trailing Z");
+        assert_eq!(frac.len(), 6);
+        assert!(frac.bytes().all(|b| b.is_ascii_digit()));
+        assert!(formatted.parse::<jiff::Timestamp>().is_ok());
+
+        let exact = jiff::Timestamp::new(1_735_689_600, 0).unwrap();
+        let sub_micro = jiff::Timestamp::new(1_735_689_600, 12_345_678).unwrap();
+        assert_eq!(format_iso8601(exact), "2025-01-01T00:00:00.000000Z");
+        assert_eq!(format_iso8601(sub_micro), "2025-01-01T00:00:00.012345Z");
+        assert!(format_iso8601(exact) < format_iso8601(sub_micro));
     }
 }
