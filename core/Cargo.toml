@@ -29,7 +29,7 @@ percent-encoding = "2"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio", "http1", "server"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
-if-addrs = "0.15"
+if-addrs = "0.16"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 regex = "1"
 jiff = "1"
@@ -50,9 +50,9 @@ serde_ignored = "0.1"
 uuid = { workspace = true, features = ["v4"] }
 thiserror = "2"
 rosc = "0.11"
-mdns-sd = "=0.22.1"
+mdns-sd = "0.23"
 flate2 = "=1.1.11"
-tar = { version = "=0.4.46", default-features = false }
+tar = { version = "0.4.47", default-features = false }
 whatlang = "0.18"
 ferrous-opencc = { version = "0.4", default-features = false, features = ["s2t-conversion"] }
 png.workspace = true
