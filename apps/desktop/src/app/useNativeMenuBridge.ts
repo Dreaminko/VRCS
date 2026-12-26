@@ -1,4 +1,4 @@
-import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -53,8 +53,8 @@ export function useNativeMenuBridge({
   setPage: (page: Page) => void;
   setSettingsInitialCategory: (category: SettingsCategory) => void;
   setSettingsNavigation: Dispatch<SetStateAction<SettingsNavigationTarget | null>>;
-  openGlobalSearchRef: MutableRefObject<((options?: GlobalSearchOpenOptions) => void) | null>;
-  pendingSearchRef: MutableRefObject<GlobalSearchOpenOptions | null>;
+  openGlobalSearchRef: RefObject<((options?: GlobalSearchOpenOptions) => void) | null>;
+  pendingSearchRef: RefObject<GlobalSearchOpenOptions | null>;
   workspace: AppWorkspace;
 }): void {
   const onboardingComplete = workspace.onboarding.status === "complete";

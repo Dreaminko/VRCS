@@ -69,10 +69,10 @@ export function UndoToastProvider({ children }: { children: ReactNode }) {
   }), [showUndoToast, dismissUndoToast]);
 
   return (
-    <UndoToastContext.Provider value={contextValue}>
+    <UndoToastContext value={contextValue}>
       {children}
       <UndoToast toast={toast} onDismiss={dismissUndoToast} />
-    </UndoToastContext.Provider>
+    </UndoToastContext>
   );
 }
 

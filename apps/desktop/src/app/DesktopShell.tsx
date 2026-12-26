@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import type { CSSProperties, Dispatch, MutableRefObject, SetStateAction } from "react";
+import type { CSSProperties, Dispatch, RefObject, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ALIBABA_FREE_TIER_ERROR, AlibabaQuotaHelp } from "../providers/AlibabaQuotaHelp";
@@ -64,8 +64,8 @@ export function DesktopShell({
   settingsInitialCategory: SettingsCategory;
   settingsNavigation: SettingsNavigationTarget | null;
   setSettingsNavigation: Dispatch<SetStateAction<SettingsNavigationTarget | null>>;
-  openGlobalSearchRef: MutableRefObject<((options?: GlobalSearchOpenOptions) => void) | null>;
-  pendingSearchRef: MutableRefObject<GlobalSearchOpenOptions | null>;
+  openGlobalSearchRef: RefObject<((options?: GlobalSearchOpenOptions) => void) | null>;
+  pendingSearchRef: RefObject<GlobalSearchOpenOptions | null>;
   setPage: (page: Page) => void;
   setSettingsInitialCategory: (category: SettingsCategory) => void;
   workspace: AppWorkspace;

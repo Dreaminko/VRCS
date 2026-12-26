@@ -1,4 +1,4 @@
-import { useCallback, useState, type Dispatch, type MutableRefObject, type RefObject, type SetStateAction } from "react";
+import { useCallback, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 
 import type { DictionaryEntry } from "../dictionary/types";
 import { learningApi } from "../learning/api";
@@ -30,7 +30,7 @@ export function useDesktopShellActions({
   setPage: (page: Page) => void;
   setSettingsInitialCategory: (category: SettingsCategory) => void;
   setSettingsNavigation: Dispatch<SetStateAction<SettingsNavigationTarget | null>>;
-  openGlobalSearchRef: MutableRefObject<((options?: GlobalSearchOpenOptions) => void) | null>;
+  openGlobalSearchRef: RefObject<((options?: GlobalSearchOpenOptions) => void) | null>;
   chatboxButtonRef: RefObject<HTMLButtonElement | null>;
 }) {
   const {

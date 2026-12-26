@@ -106,7 +106,7 @@ function App() {
   );
 
   return (
-    <PlatformCapabilitiesContext.Provider value={workspace.runtime.capabilities}>
+    <PlatformCapabilitiesContext value={workspace.runtime.capabilities}>
       <UndoToastProvider>
         <AutomationToastBridge
           enabled={workspace.runtime.ready && Boolean(workspace.settings.value?.features.automation)}
@@ -205,7 +205,7 @@ function App() {
           onCloseVrchatWarning={workspace.capture.closeVrchatWarning}
         />
       </UndoToastProvider>
-    </PlatformCapabilitiesContext.Provider>
+    </PlatformCapabilitiesContext>
   );
 }
 
