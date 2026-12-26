@@ -28,6 +28,7 @@ mod runtime;
 pub(crate) mod search;
 mod settings;
 mod storage;
+mod token_handlers;
 mod translation;
 mod vision;
 mod vrcx;
