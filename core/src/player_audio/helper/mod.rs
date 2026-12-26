@@ -24,6 +24,9 @@ mod macos;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::run;
 
+#[cfg(any(target_os = "linux", target_os = "macos", all(unix, test)))]
+mod unix_runner;
+
 #[cfg(any(target_os = "linux", target_os = "macos", test))]
 mod wire {
     use std::io::{self, Read, Write};
@@ -477,8 +480,8 @@ mod wire {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+use wire::encode_packet_into;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use wire::{
     Command, Event, ScanResult, VERSION, read_event, read_event_with_buf, write_command,
 };
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use wire::{ScanProgress, encode_packet_into, read_command, write_event};
