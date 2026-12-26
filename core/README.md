@@ -37,10 +37,12 @@ schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升�
 | 能力 | 状态 |
 |---|---|
 | 配置读写、schema v1→v55 迁移 | 已实现（`src/config/`，完整配置与环境变量参考见 [CONFIGURATION.md](../docs/CONFIGURATION.md)） |
-| 字幕历史存储与裁剪（SQLite） | 已实现（`src/db/`） |
+| 字幕历史存储与裁剪（SQLite） | 已实现（`src/db/`，schema v19，含 `automations` 与 `automation_runs` 表） |
 | 词典查询、Yomitan 词典包导入/删除 | 已实现（`src/db/dictionary.rs`、`src/yomitan.rs`） |
 | AnkiConnect 状态探测与制卡 | 已实现（`src/anki/`） |
-| HTTP API、WebSocket 字幕推送、Bearer 鉴权、CORS | 已实现（`src/server/`） |
+| HTTP API、WebSocket 字幕推送、Bearer 鉴权、CORS | 已实现（`src/server/`，含 `language_session_updated` 与 `automation_executed` WebSocket 事件） |
+| 全局搜索 AI | 已实现自然语言指令规划与执行，提供 3 个 `/api/search/ai/*` 路由（`/api/search/ai/plan`、`/api/search/ai/plan/stream`、`/api/search/ai/execute`）（`src/server/command_ai.rs`） |
+| 自动化引擎 | 已实现快捷指令风格的自动化规则存储、条件求值、运行历史与 AI 辅助编排，提供 10 个 `/api/automations*` 路由并推送 `language_session_updated`、`automation_executed` WebSocket 事件（`src/automation/`、`src/server/automations.rs`） |
 | 音频设备枚举（回环+麦克风）与设置校验 | 已实现（`src/audio/`、`/api/audio/devices`） |
 | 音频采集（系统回环/进程回环/麦克风，`AudioCapture`） | 已实现并接入管线（`src/audio/`） |
 | VAD | 已实现 Silero ONNX、能量检测回退与流式语音分段（`src/vad.rs`） |
@@ -48,11 +50,11 @@ schema 43 在此基础上迁移为按账号控制语音／Chatbox 来源；升�
 | 识别管线与 `/api/capture/start` `/api/capture/stop` | 已实现双音源采集、VAD 上传门控、增量事件、最终结果 SQLite 写入与 WebSocket 发布（`src/pipeline/`） |
 | 本地推理与自定义 GGUF | 已实现本地 PLaMo 翻译、自定义本地 GGUF 文本/视觉模型（`llama-server`，含 PLaMo 3 / TranslateGemma / Index-Translate / HY-MT 专用翻译协议）、内置免密钥 Index-Translate 翻译提供方及统一 GPU 发现与设备选择（`src/gpu.rs`、`src/llm/`、`src/translation/`、`src/providers/endpoints/index_translate.rs`） |
 | 本地 OCR 与视觉问答 | 已实现 PP-OCRv6（CPU / DirectML）、视觉模型 OCR 及多模态视觉问答 SSE 流式输出（`src/ocr/`、`src/vision/`） |
-| 内置 MCP 服务 | 已实现 Streamable HTTP/SSE 与 `--mcp-stdio` 传输，提供上下文、字幕、词典/翻译工具及受保护设置修改（`src/mcp/`、`src/server/mcp.rs`） |
+| 内置 MCP 服务 | 已实现 Streamable HTTP/SSE 与 `--mcp-stdio` 传输，提供上下文、字幕、词典/翻译工具、9 个自动化工具 + 2 个自动化资源（`vrcs://automations/list`、`vrcs://automations/catalog`）+ 1 个自动化提示词（`vrcs_create_automation_assistant`）及受保护设置修改（`src/mcp/`、`src/server/mcp.rs`） |
 | 局域网推理服务 | 已实现 TLS 证书固定 HTTPS 局域网推理共享、mDNS 自动发现与 6 位 PIN 配对，提供 `/api/lan-server/*`、`/api/lan-client/*` 控制路由及 `lan_pairing_pin_updated`、`lan_active_requests_updated` WebSocket 事件（`src/lan_server/`、`src/server/lan.rs`） |
 | OSC Chatbox / UniText / Mute Sync | 已实现麦克风字幕与译文的本机 UDP 输出、限长、限速、静音发送门、UniText 道具输出（`src/unitext/`）、OSC 输入接管中继（`src/osc/inbound.rs`），以及通过 OSCQuery 发现并同步 VRChat 麦克风静音状态（`src/osc/`、`src/vrchat_mute_sync.rs`） |
 
-SQLite DDL 与 Python 版完全一致，可直接打开已有的 `vrcs.db`。配置文件格式、环境变量（`VRCS_CONFIG` / `VRCS_HOST` / `VRCS_PORT` / `VRCS_SESSION_TOKEN`）与 Python 版一致，另支持 `VRCS_LOG_DIR` 覆盖默认的日志目录。回环监听未设置 token 时会自动生成临时 token；监听非回环地址时必须显式设置非空的 `VRCS_SESSION_TOKEN`。Yomitan 压缩包上限为 128 MiB，并额外限制解压大小、压缩比、单文件大小和词条文本总量。
+SQLite 数据库已演进至 schema v19（兼容已有 `vrcs.db` 自动迁移，v19 新增 `automations` 与 `automation_runs` 表）。配置文件格式、环境变量（`VRCS_CONFIG` / `VRCS_HOST` / `VRCS_PORT` / `VRCS_SESSION_TOKEN`）与原版一致，另支持 `VRCS_LOG_DIR` 覆盖默认的日志目录。回环监听未设置 token 时会自动生成临时 token；监听非回环地址时必须显式设置非空的 `VRCS_SESSION_TOKEN`。Yomitan 压缩包上限为 128 MiB，并额外限制解压大小、压缩比、单文件大小和词条文本总量。
 
 Core 首次启动时会从 Silero 官方仓库下载固定的 v6.2.1 模型到配置文件同目录的 `models/`。下载文件仅在大小为 2,327,524 字节且 SHA-256 为 `1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3` 时安装；已有文件也会在启动和加载时校验。`VRCS_SILERO_MODEL` 可将同一固定版本放在自行管理的位置，此路径不会触发自动下载。模型下载、校验、初始化或推理失败时自动回退到能量检测，`/health` 的 `vad_backend` 和 `vad_model_version` 会报告实际状态。
 

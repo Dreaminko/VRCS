@@ -51,9 +51,14 @@
 - **Anki export**: Customize card templates and analysis blocks, create vocabulary, sentence-pattern, word-breakdown, or interactive fill-in-the-blank cards, and export them straight to Anki via AnkiConnect.
 - **Conversation history**: Search past sessions locally and optionally generate AI summary titles.
 
+### Automation & Global Search AI
+
+- **Automation workspace & wrist menu pinning**: Build Shortcuts-style automation workflows with triggers, conditions, and actions, get AI authoring assistance, send native cross-platform system notifications, and pin favorite automations directly to the VR wrist menu.
+- **Global Search AI**: Run natural-language AI commands and multi-turn follow-up chat directly from Global Search to query status, navigate views, or update settings safely.
+
 ### MCP Server
 
-- **Built-in MCP server**: Connect external AI clients over Streamable HTTP/SSE or `--mcp-stdio` to read room context, subtitles, and dictionary/translation tools, or apply permission-scoped settings updates.
+- **Built-in MCP server**: Connect external AI clients over Streamable HTTP/SSE or `--mcp-stdio` to read room context, subtitles, and dictionary/translation tools, manage and dry-run automations via MCP tools, resources, and prompts, or apply permission-scoped settings updates.
 
 ### LAN Inference Sharing
 
@@ -68,7 +73,7 @@
 <summary>System requirements & notices for experimental network capture</summary>
 
 - Both features share the experimental **VRChat network capture** backend.
-- **Windows**: Requires administrator privileges, selecting the active pagefile drive, and disabling Windows Memory Compression (requires a PC restart). For process-mode game accelerators, optional **Enhanced Capture Mode** dynamically loads strictly read-only Npcap (`wpcap.dll`) when installed.
+- **Windows**: Requires administrator privileges, selecting the active pagefile drive, and disabling Windows Memory Compression (requires a PC restart). For process-mode game accelerators, optional **Enhanced Capture Mode** dynamically loads strictly read-only Npcap (`wpcap.dll`) exclusively from Windows `System32` (`<System32>\Npcap\wpcap.dll` or `<System32>\wpcap.dll`) when installed.
 - **Linux (`x86_64`)**: Requires a system package installation (`.deb`, `.rpm`, or AUR `vrcs-bin`, which provides `/usr/bin/vrcs-desktop` and its polkit policy), a running polkit authentication agent in your graphical session, and system Opus (`libopus0` / `opus`) for per-player audio. AppImage does not include the system binary or polkit policy; use a system package or follow [CONTRIBUTING.md](docs/CONTRIBUTING.md#linux-development-initial-adaptation).
 - **macOS (`aarch64`)**: Launches a session-scoped privileged helper via `/usr/bin/osascript` and prompts for administrator authentication when starting network capture.
 - Please review the in-app terms, privacy, and account-risk notice before enabling.
