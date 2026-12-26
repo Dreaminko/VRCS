@@ -3803,6 +3803,7 @@
         "pauseAll": "暂停全部",
         "resumeAll": "恢复全部",
         "undo": "撤销",
+        "redo": "重做",
         "undoLast": "撤销：{{name}}",
         "addBlock": "添加积木",
         "dragBlock": "拖拽排序",
@@ -4109,7 +4110,9 @@
       },
       "toast": {
         "executed": "已执行自动化：{{name}}",
-        "failed": "自动化执行失败：{{name}}"
+        "failed": "自动化执行失败：{{name}}",
+        "ruleDeleted": "已删除自动化“{{name}}”。",
+        "flowDeleted": "已删除流程。"
       },
       "templates": {
         "worldJapanese": {

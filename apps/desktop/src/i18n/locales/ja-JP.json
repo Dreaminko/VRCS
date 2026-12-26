@@ -3803,6 +3803,7 @@
         "pauseAll": "すべて一時停止",
         "resumeAll": "すべて再開",
         "undo": "元に戻す",
+        "redo": "やり直し",
         "undoLast": "元に戻す：{{name}}",
         "addBlock": "ブロックを追加",
         "dragBlock": "ドラッグして並べ替え",
@@ -4109,7 +4110,9 @@
       },
       "toast": {
         "executed": "オートメーション実行：{{name}}",
-        "failed": "オートメーション失敗：{{name}}"
+        "failed": "オートメーション失敗：{{name}}",
+        "ruleDeleted": "オートメーション「{{name}}」を削除しました。",
+        "flowDeleted": "フローを削除しました。"
       },
       "templates": {
         "worldJapanese": {

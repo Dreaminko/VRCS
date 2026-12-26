@@ -15,7 +15,7 @@ import {
   Undo2,
   Workflow,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Health } from "../../core-client/types";
@@ -29,6 +29,8 @@ import {
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { PreferenceToggle } from "../../shared/ui/FormControls";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { restoreListItemAtIndex } from "../../shared/ui/undo-list";
+import { useUndoToast } from "../../shared/ui/UndoToast";
 import {
   normalizeFlows,
 } from "../block-tree";
@@ -57,6 +59,7 @@ export function AutomationWorkspace({
   vrOverlayEnabled = false,
   wristMenuItems,
   onUpdateWristMenuItems,
+  onDirtyChange,
 }: {
   active: boolean;
   presets: LanguagePreset[];
@@ -65,9 +68,11 @@ export function AutomationWorkspace({
   vrOverlayEnabled?: boolean;
   wristMenuItems?: readonly VrOverlayWristMenuItemId[];
   onUpdateWristMenuItems?: (items: VrOverlayWristMenuItemId[]) => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useTranslation();
   const ws = useAutomationWorkspace(active);
+  const { showUndoToast } = useUndoToast();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [wristBusyId, setWristBusyId] = useState<string | null>(null);
@@ -76,6 +81,12 @@ export function AutomationWorkspace({
     () => (wristMenuItems && wristMenuItems.length > 0 ? [...wristMenuItems] : [...FALLBACK_WRIST_MENU_ITEMS]),
     [wristMenuItems],
   );
+  const rulesRef = useRef(ws.rules);
+  rulesRef.current = ws.rules;
+  const effectiveWristItemsRef = useRef(effectiveWristItems);
+  effectiveWristItemsRef.current = effectiveWristItems;
+  const onUpdateWristMenuItemsRef = useRef(onUpdateWristMenuItems);
+  onUpdateWristMenuItemsRef.current = onUpdateWristMenuItems;
   const wristMenuFull = effectiveWristItems.length >= MAX_WRIST_MENU_ITEMS;
 
   const isPinnedToWristMenu = (ruleId: string) =>
@@ -99,16 +110,70 @@ export function AutomationWorkspace({
   };
 
   const handleDeleteRule = async (ruleId: string) => {
-    await ws.deleteRule(ruleId);
+    const latestRules = rulesRef.current;
+    const removedIndex = latestRules.findIndex((item) => item.id === ruleId);
+    if (removedIndex === -1) return;
+    const removedRule = structuredClone(latestRules[removedIndex]);
     const itemId = makeAutomationWristMenuItemId(ruleId);
-    if (onUpdateWristMenuItems && effectiveWristItems.includes(itemId) && effectiveWristItems.length > 1) {
-      await onUpdateWristMenuItems(effectiveWristItems.filter((item) => item !== itemId)).catch(() => undefined);
+    const latestWristItems = effectiveWristItemsRef.current;
+    const removedWristIndex = latestWristItems.indexOf(itemId);
+    const wasPinned = removedWristIndex !== -1;
+
+    await ws.deleteRule(ruleId);
+    const updateWrist = onUpdateWristMenuItemsRef.current;
+    if (wasPinned && updateWrist && latestWristItems.length > 1) {
+      await updateWrist(latestWristItems.filter((item) => item !== itemId)).catch(() => undefined);
     }
+
+    showUndoToast({
+      message: t("automation.toast.ruleDeleted", { name: removedRule.name }),
+      onUndo: async () => {
+        const restored = await ws.createRule({
+          name: removedRule.name,
+          icon: removedRule.icon,
+          color: removedRule.color,
+          enabled: removedRule.enabled,
+          definition: structuredClone(removedRule.definition),
+        });
+        const currentIds = rulesRef.current
+          .map((item) => item.id)
+          .filter((id) => id !== restored.id);
+        const insertAt = Math.min(Math.max(0, removedIndex), currentIds.length);
+        currentIds.splice(insertAt, 0, restored.id);
+        if (currentIds.length > 1) {
+          await ws.reorderRules(currentIds).catch(() => undefined);
+        }
+        const latestUpdateWrist = onUpdateWristMenuItemsRef.current;
+        if (wasPinned && latestUpdateWrist) {
+          const restoredItemId = makeAutomationWristMenuItemId(restored.id);
+          const nextWristItems = restoreListItemAtIndex(
+            effectiveWristItemsRef.current,
+            restoredItemId,
+            removedWristIndex,
+            (item) => item === restoredItemId,
+            MAX_WRIST_MENU_ITEMS,
+          );
+          if (nextWristItems !== effectiveWristItemsRef.current) {
+            await latestUpdateWrist(nextWristItems).catch(() => undefined);
+          }
+        }
+      },
+    });
   };
 
   const editingRule = editingId ? ws.rules.find((r) => r.id === editingId) ?? null : null;
   const ruleIds = useMemo(() => ws.rules.map((r) => r.id), [ws.rules]);
   const ruleListMotion = useAnimatedList(ruleIds, !editingRule);
+
+  useEffect(() => {
+    if (!editingRule) {
+      onDirtyChange?.(false);
+    }
+  }, [editingRule, onDirtyChange]);
+
+  useEffect(() => () => {
+    onDirtyChange?.(false);
+  }, [onDirtyChange]);
 
   const handleCreateBlank = async () => {
     const created = await ws.createRule({
@@ -171,6 +236,7 @@ export function AutomationWorkspace({
         wristMenuBusy={wristBusyId === editingRule.id}
         canUnpinWristMenu={effectiveWristItems.length > 1}
         onToggleWristMenu={() => void handleToggleWristMenu(editingRule.id)}
+        onDirtyChange={onDirtyChange}
         onBack={() => setEditingId(null)}
         onSave={ws.updateRule}
         onRunNow={ws.runRuleNow}
