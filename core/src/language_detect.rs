@@ -199,12 +199,11 @@ pub fn should_convert_asr_to_traditional(language: Option<&str>, text: &str) -> 
 }
 
 pub fn to_traditional_chinese_s2t(text: &str) -> String {
-    static S2T: std::sync::OnceLock<ferrous_opencc::OpenCC> = std::sync::OnceLock::new();
-    let converter = S2T.get_or_init(|| {
+    static S2T: std::sync::LazyLock<ferrous_opencc::OpenCC> = std::sync::LazyLock::new(|| {
         ferrous_opencc::OpenCC::from_config(ferrous_opencc::config::BuiltinConfig::S2t)
             .expect("embedded OpenCC s2t config must load")
     });
-    converter.convert(text)
+    S2T.convert(text)
 }
 
 #[cfg(test)]

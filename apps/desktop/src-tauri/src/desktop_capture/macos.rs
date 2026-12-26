@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, Weak, mpsc};
+use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
@@ -518,13 +518,10 @@ impl OverlaySession {
 
 type ActivePickerSlot = Option<(usize, Weak<OverlaySession>)>;
 
-fn active_picker() -> &'static Mutex<ActivePickerSlot> {
-    static ACTIVE: OnceLock<Mutex<ActivePickerSlot>> = OnceLock::new();
-    ACTIVE.get_or_init(|| Mutex::new(None))
-}
+static ACTIVE_PICKER: Mutex<ActivePickerSlot> = Mutex::new(None);
 
 fn clear_active_picker_if_matches(session: &OverlaySession) {
-    let mut active = active_picker().lock().unwrap_or_else(|e| e.into_inner());
+    let mut active = ACTIVE_PICKER.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, weak)) = active.as_ref()
         && let Some(current) = weak.upgrade()
         && std::ptr::eq(current.as_ref(), session)
@@ -562,7 +559,7 @@ fn close_overlay_windows(app: &AppHandle, windows: Vec<usize>) {
 pub fn cancel_active(cancelled: &AtomicBool) {
     let owner = std::ptr::from_ref(cancelled) as usize;
     let session = {
-        let mut active = active_picker().lock().unwrap_or_else(|e| e.into_inner());
+        let mut active = ACTIVE_PICKER.lock().unwrap_or_else(|e| e.into_inner());
         match active.as_ref() {
             Some((active_owner, weak)) if *active_owner == owner => {
                 let upgraded = weak.upgrade();
@@ -915,7 +912,7 @@ pub async fn capture_and_select(
         }),
     });
     let owner = std::ptr::from_ref(cancelled.as_ref()) as usize;
-    *active_picker().lock().unwrap_or_else(|e| e.into_inner()) =
+    *ACTIVE_PICKER.lock().unwrap_or_else(|e| e.into_inner()) =
         Some((owner, Arc::downgrade(&session)));
     let _cleanup = SessionCleanupGuard(session.clone());
 

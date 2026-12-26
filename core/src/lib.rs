@@ -474,14 +474,14 @@ pub fn configure_http_proxy(builder: reqwest::ClientBuilder) -> reqwest::ClientB
 }
 
 pub(crate) fn tls_crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
-    static PROVIDER: std::sync::OnceLock<Arc<rustls::crypto::CryptoProvider>> =
-        std::sync::OnceLock::new();
-    Arc::clone(PROVIDER.get_or_init(|| {
-        // Keep ring as the TLS crypto provider to avoid CMake/NASM build toolchain requirements.
-        #[allow(deprecated)]
-        let provider = rustls::crypto::ring::default_provider();
-        Arc::new(provider)
-    }))
+    static PROVIDER: std::sync::LazyLock<Arc<rustls::crypto::CryptoProvider>> =
+        std::sync::LazyLock::new(|| {
+            // Keep ring as the TLS crypto provider to avoid CMake/NASM build toolchain requirements.
+            #[allow(deprecated)]
+            let provider = rustls::crypto::ring::default_provider();
+            Arc::new(provider)
+        });
+    Arc::clone(&PROVIDER)
 }
 
 pub(crate) fn ensure_tls_crypto_provider() {
@@ -497,14 +497,12 @@ pub(crate) fn http_client_builder() -> reqwest::ClientBuilder {
 }
 
 pub(crate) fn http_client() -> reqwest::Client {
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            http_client_builder()
-                .build()
-                .expect("default reqwest client")
-        })
-        .clone()
+    static CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+        http_client_builder()
+            .build()
+            .expect("default reqwest client")
+    });
+    CLIENT.clone()
 }
 
 pub(crate) fn ort_environment() -> ort::Result<ort::environment::Environment> {
@@ -527,9 +525,11 @@ pub(crate) fn hex_lower(bytes: impl AsRef<[u8]>) -> String {
     all(target_arch = "aarch64", target_feature = "neon")
 ))]
 pub(crate) fn base64_standard() -> &'static base64::engine::simd::Simd {
-    static ENGINE: std::sync::OnceLock<base64::engine::simd::Simd> = std::sync::OnceLock::new();
-    ENGINE
-        .get_or_init(|| base64::engine::simd::Simd::standard(base64::engine::general_purpose::PAD))
+    static ENGINE: std::sync::LazyLock<base64::engine::simd::Simd> =
+        std::sync::LazyLock::new(|| {
+            base64::engine::simd::Simd::standard(base64::engine::general_purpose::PAD)
+        });
+    &ENGINE
 }
 
 #[cfg(not(any(

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::ffi::c_void;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex};
 
 use core_foundation::base::TCFType;
 use core_foundation::boolean::CFBoolean;
@@ -46,10 +46,11 @@ unsafe extern "C" {
     fn SecKeychainGetStatus(keychain: SecKeychainRef, keychainStatus: *mut u32) -> OSStatus;
 }
 
-static CACHE: OnceLock<Mutex<HashMap<String, Zeroizing<String>>>> = OnceLock::new();
+static CACHE: LazyLock<Mutex<HashMap<String, Zeroizing<String>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn cache() -> &'static Mutex<HashMap<String, Zeroizing<String>>> {
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+    &CACHE
 }
 
 struct CfReleaseGuard(CFTypeRef);

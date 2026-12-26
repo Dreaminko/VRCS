@@ -1,6 +1,6 @@
 use std::backtrace::Backtrace;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -86,22 +86,22 @@ fn clean_identifier(value: &str) -> String {
     }
 }
 
-static REDACTED_SECRETS: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+static REDACTED_SECRETS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 pub(crate) fn register_redacted_secret(secret: &str) {
     if secret.is_empty() {
         return;
     }
-    let secrets = REDACTED_SECRETS.get_or_init(|| Mutex::new(Vec::new()));
-    let mut guard = secrets.lock().unwrap_or_else(|error| error.into_inner());
+    let mut guard = REDACTED_SECRETS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     if !guard.iter().any(|existing| existing == secret) {
         guard.push(secret.to_owned());
     }
 }
 
 fn redaction_prefixes() -> &'static [(String, &'static str)] {
-    static PREFIXES: OnceLock<Vec<(String, &'static str)>> = OnceLock::new();
-    PREFIXES.get_or_init(|| {
+    static PREFIXES: LazyLock<Vec<(String, &'static str)>> = LazyLock::new(|| {
         let mut prefixes = Vec::new();
         for (variable, replacement) in [
             ("LOCALAPPDATA", "%LOCALAPPDATA%"),
@@ -122,7 +122,8 @@ fn redaction_prefixes() -> &'static [(String, &'static str)] {
         }
         prefixes.sort_by_key(|left| std::cmp::Reverse(left.0.len()));
         prefixes
-    })
+    });
+    &PREFIXES
 }
 
 #[cfg(windows)]
@@ -153,8 +154,10 @@ fn replace_path_prefix(text: &str, prefix: &str, replacement: &str) -> String {
 }
 
 fn contains_sensitive_text(value: &str) -> bool {
-    if let Some(secrets) = REDACTED_SECRETS.get() {
-        let guard = secrets.lock().unwrap_or_else(|error| error.into_inner());
+    {
+        let guard = REDACTED_SECRETS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         if guard.iter().any(|secret| value.contains(secret.as_str())) {
             return true;
         }

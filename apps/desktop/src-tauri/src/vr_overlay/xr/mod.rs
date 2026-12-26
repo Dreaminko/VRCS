@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::ffi::{CString, OsStr};
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex};
 
 use ash::vk::{self, Handle as _};
 use openxr as xr;
@@ -349,11 +349,11 @@ fn manifest_requires_daemon(
 
 fn load_direct_runtime_entry(manifest_path: &Path) -> Result<xr::Entry, String> {
     // Keep loaded runtime shared objects open for the lifetime of cached Entry handles.
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, xr::Entry>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    static CACHE: LazyLock<Mutex<HashMap<PathBuf, xr::Entry>>> =
+        LazyLock::new(|| Mutex::new(HashMap::new()));
     let cache_key =
         std::fs::canonicalize(manifest_path).unwrap_or_else(|_| manifest_path.to_path_buf());
-    if let Some(entry) = cache
+    if let Some(entry) = CACHE
         .lock()
         .map_err(|_| "OpenXR manifest cache poisoned".to_string())?
         .get(&cache_key)
@@ -432,7 +432,7 @@ fn load_direct_runtime_entry(manifest_path: &Path) -> Result<xr::Entry, String> 
         }
     };
 
-    let mut guard = cache
+    let mut guard = CACHE
         .lock()
         .map_err(|_| "OpenXR manifest cache poisoned".to_string())?;
     if let Some(existing) = guard.get(&cache_key).cloned() {

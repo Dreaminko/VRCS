@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
@@ -27,7 +27,19 @@ const PROVIDERS: &[&str] = &[
     "alibaba-cn",
     "alibaba-token-plan-cn",
 ];
-static STORE: OnceLock<Arc<Store>> = OnceLock::new();
+static STORE: LazyLock<Arc<Store>> = LazyLock::new(|| {
+    let value: Value = serde_json::from_str(include_str!("../../assets/models-dev/catalog.json"))
+        .expect("Invalid bundled models.dev snapshot");
+    let timestamp = value.get("updated_at").and_then(Value::as_i64).unwrap_or(0);
+    let snapshot =
+        Snapshot::parse(&value, timestamp, None).expect("Empty bundled models.dev snapshot");
+    Arc::new(Store {
+        snapshot: RwLock::new(snapshot),
+        direct: RwLock::new(BTreeMap::new()),
+        runtime: Mutex::new(None),
+        refresh: Mutex::new(RefreshState::default()),
+    })
+});
 
 fn now() -> i64 {
     chrono::Utc::now().timestamp()
@@ -196,20 +208,7 @@ struct RefreshState {
 }
 
 fn shared() -> &'static Arc<Store> {
-    STORE.get_or_init(|| {
-        let value: Value =
-            serde_json::from_str(include_str!("../../assets/models-dev/catalog.json"))
-                .expect("Invalid bundled models.dev snapshot");
-        let timestamp = value.get("updated_at").and_then(Value::as_i64).unwrap_or(0);
-        let snapshot =
-            Snapshot::parse(&value, timestamp, None).expect("Empty bundled models.dev snapshot");
-        Arc::new(Store {
-            snapshot: RwLock::new(snapshot),
-            direct: RwLock::new(BTreeMap::new()),
-            runtime: Mutex::new(None),
-            refresh: Mutex::new(RefreshState::default()),
-        })
-    })
+    &STORE
 }
 
 pub fn initialize(config_path: &Path, profiles: &[ApiProfile], shutdown: watch::Receiver<bool>) {

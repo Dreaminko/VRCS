@@ -6,7 +6,7 @@
 use std::ffi::{c_int, c_uint, c_void};
 use std::ptr;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -154,14 +154,13 @@ unsafe fn sym<T: Copy>(handle: *mut c_void, name: &std::ffi::CStr) -> Option<T> 
 
 impl XcbApi {
     fn load() -> Option<&'static Self> {
-        static API: OnceLock<Option<XcbApi>> = OnceLock::new();
-        API.get_or_init(|| unsafe {
+        static API: LazyLock<Option<XcbApi>> = LazyLock::new(|| unsafe {
             let handle = libc::dlopen(c"libxcb.so.1".as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL);
             if handle.is_null() {
                 return None;
             }
-            let api = (|| -> Option<Self> {
-                Some(Self {
+            let api = (|| -> Option<XcbApi> {
+                Some(XcbApi {
                     _handle: handle as usize,
                     connect: sym(handle, c"xcb_connect")?,
                     connection_has_error: sym(handle, c"xcb_connection_has_error")?,
@@ -187,8 +186,8 @@ impl XcbApi {
                 libc::dlclose(handle);
             }
             api
-        })
-        .as_ref()
+        });
+        API.as_ref()
     }
 }
 
