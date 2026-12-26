@@ -607,12 +607,18 @@ fn select_test_model(
             {
                 return None;
             }
-            // Name heuristics are a fallback only when capability metadata is missing.
             let normalized = model.to_ascii_lowercase();
+            // Public catalogs like models.dev list embedding/reranking models with
+            // text output modalities, so exclude them even when metadata is present.
+            if ["embed", "rerank"]
+                .iter()
+                .any(|kind| normalized.contains(kind))
+            {
+                return None;
+            }
+            // Name heuristics are a fallback only when capability metadata is missing.
             if !known_input
                 && [
-                    "embed",
-                    "rerank",
                     "whisper",
                     "transcri",
                     "asr",
@@ -1108,6 +1114,14 @@ mod tests {
         );
         assert_eq!(
             select_listed_model(GEMINI_PROVIDER, vec!["text-embedding-004".into()]),
+            None
+        );
+        assert_eq!(
+            select_listed_model(GEMINI_PROVIDER, vec!["gemini-embedding-001".into()]),
+            None
+        );
+        assert_eq!(
+            select_listed_model(OPENAI_PROVIDER, vec!["text-embedding-3-small".into()]),
             None
         );
         assert_eq!(
