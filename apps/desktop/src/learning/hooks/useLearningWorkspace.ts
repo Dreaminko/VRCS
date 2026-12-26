@@ -143,11 +143,11 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     if (!ai.preferences.profileId || !ai.preferences.model.trim()) {
       return null;
     }
-    const speakingLanguage = options.speakingLanguage ?? (
-      ai.preferences.defaultSpeakingLanguage !== "auto"
+    const speakingLanguage = "speakingLanguage" in options
+      ? options.speakingLanguage ?? null
+      : ai.preferences.defaultSpeakingLanguage !== "auto"
         ? ai.preferences.defaultSpeakingLanguage
-        : null
-    );
+        : null;
     const explanationLanguage = options.explanationLanguage || ai.preferences.explanationLanguage;
     const nativeText = options.nativeText?.trim() || "";
     const cacheKey = [
@@ -203,11 +203,11 @@ export function useLearningWorkspace(active: boolean, ready = active, settings?:
     if (!ai.preferences.profileId || !ai.preferences.model.trim()) {
       return Promise.resolve(null);
     }
-    const speakingLanguage = options.speakingLanguage ?? (
-      ai.preferences.defaultSpeakingLanguage !== "auto"
+    const speakingLanguage = "speakingLanguage" in options
+      ? options.speakingLanguage ?? null
+      : ai.preferences.defaultSpeakingLanguage !== "auto"
         ? ai.preferences.defaultSpeakingLanguage
-        : null
-    );
+        : null;
     const custom = options.templateId
       ? ai.customCardTemplates.find((entry) => entry.id === options.templateId)
       : undefined;

@@ -300,3 +300,38 @@ test("defaults showOriginalSource to true and persists toggle updates", (t) => {
   updateLearningPreferences((current) => ({ ...current, showOriginalSource: true }));
   assert.equal(readLearningPreferences(learningPreferencesSnapshot()).showOriginalSource, true);
 });
+
+test("ignores stale itemSourceLanguage after editing workingText or when script mismatches", () => {
+  const enFrPrefs = readLearningPreferences(JSON.stringify({
+    speakingLanguages: ["en"],
+    defaultSpeakingLanguage: "en",
+    explainInLanguages: ["fr"],
+    explanationLanguage: "fr",
+  }));
+
+  const editedEn = resolveLearningLanguages({
+    itemSourceLanguage: "fr",
+    sourceText: "Le chat dort.",
+    workingText: "The cat sleeps.",
+    preferences: enFrPrefs,
+    uiLocale: "fr-FR",
+  });
+  assert.equal(editedEn.speakingValue, "en");
+  assert.equal(editedEn.effectiveSpeakingLanguage, "en");
+  assert.equal(editedEn.explainInLanguage, "fr");
+
+  const koPrefs = readLearningPreferences(JSON.stringify({
+    speakingLanguages: ["ko"],
+    defaultSpeakingLanguage: "ko",
+    explainInLanguages: ["en"],
+    explanationLanguage: "en",
+  }));
+  const scriptRecovered = resolveLearningLanguages({
+    itemSourceLanguage: "en",
+    sourceText: "고양이는 우주선 안에 넣어진 후 우주로 갔다.",
+    workingText: "고양이는 우주선 안에 넣어진 후 우주로 갔다.",
+    preferences: koPrefs,
+    uiLocale: "en-US",
+  });
+  assert.equal(scriptRecovered.effectiveSpeakingLanguage, "ko");
+});

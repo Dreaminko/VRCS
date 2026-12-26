@@ -57,10 +57,12 @@ export function LearningItemDetail({
   const locale = i18n.resolvedLanguage ?? workspace.locale ?? "en-US";
   const languages = useMemo(() => resolveLearningLanguages({
     itemSourceLanguage: item.source_language,
+    workingText,
+    sourceText: item.source_text,
     preferences: workspace.preferences,
     itemOverride: itemEdit,
     uiLocale: locale,
-  }), [item.source_language, itemEdit, locale, workspace.preferences]);
+  }), [item.source_language, item.source_text, itemEdit, locale, workingText, workspace.preferences]);
   const explainInOptions = useMemo(() => buildLanguageDropdownOptions(
     workspace.preferences.explainInLanguages ?? [],
     languages.explainInLanguage,

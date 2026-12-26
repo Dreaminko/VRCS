@@ -18,13 +18,43 @@ export {
   normalizeLearningLanguage,
 };
 
+function hasUnambiguousScriptMismatch(text: string, languageTag: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  const base = (normalizeLearningLanguage(languageTag) ?? "").toLowerCase().split("-")[0] ?? "";
+  let hasLatin = false;
+  let hasHangul = false;
+  let hasKanaOrHan = false;
+  for (const ch of trimmed) {
+    const code = ch.codePointAt(0) ?? 0;
+    if ((code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a) || (code >= 0xc0 && code <= 0x24f)) {
+      hasLatin = true;
+    } else if ((code >= 0xac00 && code <= 0xd7af) || (code >= 0x1100 && code <= 0x11ff) || (code >= 0x3130 && code <= 0x318f)) {
+      hasHangul = true;
+    } else if ((code >= 0x3040 && code <= 0x30ff) || (code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf)) {
+      hasKanaOrHan = true;
+    }
+  }
+  if (!hasLatin && !hasHangul && !hasKanaOrHan) return false;
+  if (base === "ko") return !hasHangul;
+  if (base === "ja" || base === "zh" || base === "yue") return !hasKanaOrHan;
+  if (["en", "fr", "de", "es", "pt", "it", "nl", "pl", "sv", "da", "nb", "no", "fi", "cs", "ro", "hu", "tr", "vi", "id", "fil"].includes(base)) {
+    return !hasLatin && (hasHangul || hasKanaOrHan);
+  }
+  return false;
+}
+
 export function resolveLearningLanguages({
   itemSourceLanguage,
+  workingText,
+  sourceText,
   preferences,
   itemOverride,
   uiLocale,
 }: {
   itemSourceLanguage: string | null | undefined;
+  workingText?: string;
+  sourceText?: string;
   preferences: Pick<LearningPreferences, "defaultSpeakingLanguage" | "explanationLanguage">;
   itemOverride?: Pick<LearningItemEdits, "speakingLanguage" | "explanationLanguage">;
   uiLocale?: string;
@@ -38,7 +68,24 @@ export function resolveLearningLanguages({
   const configuredSpeaking = rawSpeaking === "auto"
     ? "auto"
     : normalizeLearningLanguage(rawSpeaking) ?? "auto";
-  const detectedSourceLanguage = normalizeLearningLanguage(itemSourceLanguage);
+  const rawDetectedSource = normalizeLearningLanguage(itemSourceLanguage);
+  const textEdited = workingText !== undefined
+    && sourceText !== undefined
+    && workingText.trim() !== ""
+    && workingText.trim() !== sourceText.trim();
+  const sourceLanguageStale = Boolean(
+    rawDetectedSource
+    && (
+      (workingText && hasUnambiguousScriptMismatch(workingText, rawDetectedSource))
+      || (
+        textEdited
+        && configuredSpeaking !== "auto"
+        && !isSameBaseLanguage(rawDetectedSource, configuredSpeaking)
+        && isSameBaseLanguage(rawDetectedSource, explainInLanguage)
+      )
+    ),
+  );
+  const detectedSourceLanguage = sourceLanguageStale ? null : rawDetectedSource;
   let speakingValue = configuredSpeaking;
   let effectiveSpeakingLanguage = configuredSpeaking === "auto"
     ? detectedSourceLanguage
