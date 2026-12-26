@@ -24,25 +24,22 @@ pub(super) fn err(error: ::wasapi::WasapiError) -> AudioError {
             AudioError::with_code("audio.unsupported_format", detail)
         }
         ::wasapi::WasapiError::Windows(error) => {
-            let code = error.code();
-            if code == windows::core::HRESULT::from_win32(ERROR_OUTOFMEMORY.0) {
+            let code = error.code().0;
+            if code == ERROR_OUTOFMEMORY.to_hresult().0 {
                 AudioError::retryable_with_code("audio.resource_exhausted", detail)
-            } else if code == windows::core::HRESULT::from_win32(ERROR_ACCESS_DENIED.0) {
+            } else if code == ERROR_ACCESS_DENIED.to_hresult().0 {
                 AudioError::with_code("audio.permission_denied", detail)
-            } else if code == windows::core::HRESULT::from_win32(ERROR_FILE_NOT_FOUND.0)
-                || matches!(
-                    code,
-                    AUDCLNT_E_DEVICE_INVALIDATED
-                        | AUDCLNT_E_ENDPOINT_CREATE_FAILED
-                        | AUDCLNT_E_RESOURCES_INVALIDATED
-                )
+            } else if code == ERROR_FILE_NOT_FOUND.to_hresult().0
+                || code == AUDCLNT_E_DEVICE_INVALIDATED.0
+                || code == AUDCLNT_E_ENDPOINT_CREATE_FAILED.0
+                || code == AUDCLNT_E_RESOURCES_INVALIDATED.0
             {
                 AudioError::retryable_with_code("audio.device_unavailable", detail)
-            } else if code == AUDCLNT_E_DEVICE_IN_USE {
+            } else if code == AUDCLNT_E_DEVICE_IN_USE.0 {
                 AudioError::retryable_with_code("audio.device_in_use", detail)
-            } else if code == AUDCLNT_E_SERVICE_NOT_RUNNING {
+            } else if code == AUDCLNT_E_SERVICE_NOT_RUNNING.0 {
                 AudioError::retryable_with_code("audio.service_not_running", detail)
-            } else if code == AUDCLNT_E_UNSUPPORTED_FORMAT {
+            } else if code == AUDCLNT_E_UNSUPPORTED_FORMAT.0 {
                 AudioError::with_code("audio.unsupported_format", detail)
             } else {
                 AudioError::new(detail)
@@ -302,10 +299,8 @@ pub(super) fn is_endpoint_invalidation(error: &::wasapi::WasapiError) -> bool {
     matches!(
         error,
         ::wasapi::WasapiError::Windows(error)
-            if matches!(
-                error.code(),
-                AUDCLNT_E_DEVICE_INVALIDATED | AUDCLNT_E_RESOURCES_INVALIDATED
-            )
+            if error.code().0 == AUDCLNT_E_DEVICE_INVALIDATED.0
+                || error.code().0 == AUDCLNT_E_RESOURCES_INVALIDATED.0
     )
 }
 
@@ -336,8 +331,8 @@ mod tests {
                 // SAFETY: Balances the `initialize_mta()` call above; no WASAPI objects exist on this thread.
                 unsafe { ::wasapi::deinitialize() };
             }
-            let balanced = second == windows::core::HRESULT(0);
-            if second == windows::core::HRESULT(1) {
+            let balanced = second.0 == 0;
+            if second.0 == 1 {
                 // SAFETY: Balances `S_FALSE` from `initialize_mta()` if COM remained initialized.
                 unsafe { ::wasapi::deinitialize() };
             }
@@ -349,8 +344,8 @@ mod tests {
 
     #[test]
     fn file_not_found_is_retryable_during_audio_startup() {
-        let windows_error = windows::core::Error::from_hresult(windows::core::HRESULT::from_win32(
-            ERROR_FILE_NOT_FOUND.0,
+        let windows_error = windows_core::Error::from_hresult(windows_core::HRESULT(
+            ERROR_FILE_NOT_FOUND.to_hresult().0,
         ));
         let error = err(::wasapi::WasapiError::Windows(windows_error));
 
@@ -362,12 +357,12 @@ mod tests {
     fn classifies_common_windows_audio_failures() {
         for (hresult, expected_code, retryable) in [
             (
-                windows::core::HRESULT::from_win32(ERROR_OUTOFMEMORY.0),
+                ERROR_OUTOFMEMORY.to_hresult(),
                 "audio.resource_exhausted",
                 true,
             ),
             (
-                windows::core::HRESULT::from_win32(ERROR_ACCESS_DENIED.0),
+                ERROR_ACCESS_DENIED.to_hresult(),
                 "audio.permission_denied",
                 false,
             ),
@@ -383,7 +378,7 @@ mod tests {
                 false,
             ),
         ] {
-            let windows_error = windows::core::Error::from_hresult(hresult);
+            let windows_error = windows_core::Error::from_hresult(windows_core::HRESULT(hresult.0));
             let error = err(::wasapi::WasapiError::Windows(windows_error));
             assert_eq!(error.code(), expected_code);
             assert_eq!(error.is_retryable(), retryable);
@@ -402,12 +397,14 @@ mod tests {
             AUDCLNT_E_DEVICE_INVALIDATED,
             AUDCLNT_E_RESOURCES_INVALIDATED,
         ] {
-            let error = ::wasapi::WasapiError::Windows(windows::core::Error::from_hresult(hresult));
+            let error = ::wasapi::WasapiError::Windows(windows_core::Error::from_hresult(
+                windows_core::HRESULT(hresult.0),
+            ));
             assert!(is_endpoint_invalidation(&error));
         }
 
-        let other = ::wasapi::WasapiError::Windows(windows::core::Error::from_hresult(
-            AUDCLNT_E_DEVICE_IN_USE,
+        let other = ::wasapi::WasapiError::Windows(windows_core::Error::from_hresult(
+            windows_core::HRESULT(AUDCLNT_E_DEVICE_IN_USE.0),
         ));
         assert!(!is_endpoint_invalidation(&other));
     }
