@@ -249,7 +249,7 @@ node --test scripts/dev-vr.test.mjs
 npm run build:frontend
 ```
 
-Desktop stylesheets under `apps/desktop/src/` are validated by `scripts/check-styles.mjs`: define semantic color and shadow/ring tokens in `:root` / `:root[data-theme="dark"]` blocks inside `apps/desktop/src/styles/base.css` instead of raw color literals or literal-color `box-shadow` values elsewhere (outside the tightly scoped theme-invariant allowlist), and use `--z-*` tokens from `base.css` or local stacking integers (`-1` to `6`) for `z-index`. Open [`apps/desktop/style-review.html`](../apps/desktop/style-review.html) to inspect live desktop stylesheets in the interactive style review handbook.
+Desktop stylesheets under `apps/desktop/src/` are validated by `scripts/check-styles.mjs`: define semantic color and shadow/ring tokens in `:root` / `:root[data-theme="dark"]` blocks inside `apps/desktop/src/styles/base.css` instead of raw color literals or literal-color `box-shadow` values elsewhere (outside the tightly scoped theme-invariant allowlist), use the canonical typography scale tokens (`--type-*`, `--weight-*`, `--leading-*`, and `--measure-*`) from `apps/desktop/src/styles/base.css` for font sizes, weights, line heights, and line measures, and use `--z-*` tokens from `base.css` or local stacking integers (`-1` to `6`) for `z-index`. Open [`apps/desktop/style-review.html`](../apps/desktop/style-review.html) to inspect live desktop stylesheets in the interactive style review handbook.
 
 ### Rust (Windows)
 

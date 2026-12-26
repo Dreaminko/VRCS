@@ -212,7 +212,7 @@
         color: var(--primary-ink);
         background: var(--primary-soft);
         font-size: 11px;
-        font-weight: 650;
+        font-weight: var(--weight-semibold);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
       }
@@ -269,7 +269,7 @@
       .review-toc a.is-active {
         color: var(--primary-ink);
         background: var(--primary-softer);
-        font-weight: 650;
+        font-weight: var(--weight-semibold);
       }
       .review-toc a .review-toc-count {
         flex: none;
@@ -356,7 +356,7 @@
       .review-card-head h3 {
         margin: 0;
         font-size: 13.5px;
-        font-weight: 650;
+        font-weight: var(--weight-semibold);
         color: var(--text);
       }
       .review-card-head p {
@@ -885,24 +885,25 @@
               </div>
             </article>
 
-            <article class="review-card" data-title="字号层级与滚动条 Typography & Scrollbar" data-keywords="font typography settings-text scrollbar mono">
+            <article class="review-card" data-title="字号层级与滚动条 Typography & Scrollbar" data-keywords="font typography --type- --weight- --leading- --measure- settings-text scrollbar mono">
               <div class="review-card-head">
                 <div>
                   <h3>字号层级与滚动条</h3>
-                  <p>设置页字号阶梯与自定义细滚动条表现</p>
+                  <p>统一字号 / 字重 / 行高 / 行宽阶梯、设置页别名与自定义细滚动条表现</p>
                 </div>
                 <span class="review-source-badge">styles/base.css</span>
               </div>
               <div class="review-stage is-column">
                 <div>
-                  <div class="review-type-row"><span style="font-size: var(--settings-text-page-title); font-weight: var(--settings-weight-heading)">页面标题 Page Title</span><code>18px / 650</code></div>
-                  <div class="review-type-row"><span style="font-size: var(--settings-text-dialog-title); font-weight: var(--settings-weight-heading)">弹窗标题 Dialog Title</span><code>16px / 650</code></div>
-                  <div class="review-type-row"><span style="font-size: var(--settings-text-section-title); font-weight: var(--settings-weight-heading)">分区标题 Section Title</span><code>15px / 650</code></div>
-                  <div class="review-type-row"><span style="font-size: var(--settings-text-group-title); font-weight: var(--settings-weight-heading)">分组标题 Group Title</span><code>14px / 650</code></div>
+                  <div class="review-type-row"><span style="font-size: var(--type-display); font-weight: var(--weight-semibold); line-height: var(--leading-tight)">展示标题 Display Title</span><code>22px / 600 · --type-display</code></div>
+                  <div class="review-type-row"><span style="font-size: var(--settings-text-page-title); font-weight: var(--settings-weight-heading)">页面标题 Page Title</span><code>18px / 600</code></div>
+                  <div class="review-type-row"><span style="font-size: var(--settings-text-dialog-title); font-weight: var(--settings-weight-heading)">弹窗标题 Dialog Title</span><code>16px / 600</code></div>
+                  <div class="review-type-row"><span style="font-size: var(--settings-text-section-title); font-weight: var(--settings-weight-heading)">分区标题 Section Title</span><code>15px / 600</code></div>
+                  <div class="review-type-row"><span style="font-size: var(--settings-text-group-title); font-weight: var(--settings-weight-heading)">分组标题 Group Title</span><code>14px / 600</code></div>
                   <div class="review-type-row"><span style="font-size: var(--settings-text-label); font-weight: var(--settings-weight-label)">控件标签 Control Label</span><code>13px / 600</code></div>
                   <div class="review-type-row"><span style="font-size: var(--settings-text-body)">正文说明 Body Text</span><code>12px / 400</code></div>
                   <div class="review-type-row"><span style="font-size: var(--settings-text-caption); color: var(--text-secondary)">辅助说明 Caption Text</span><code>11px / 400</code></div>
-                  <div class="review-type-row"><span style="font-size: var(--settings-text-micro); color: var(--text-quiet)">微标文字 Micro Text · 12345</span><code>10px / 400</code></div>
+                  <div class="review-type-row"><span style="font-size: var(--settings-text-micro); color: var(--text-quiet)">微标文字 Micro Text · 12345</span><code>11px / 400</code></div>
                 </div>
                 <div class="review-scroll-demo">
                   滚动条预览：VRCS 使用自定义 8px 圆角主题色滚动条。<br />
@@ -914,6 +915,24 @@
                 </div>
               </div>
               <div class="review-card-foot">
+                <button type="button" class="review-class-tag" data-copy="--type-display">--type-display</button>
+                <button type="button" class="review-class-tag" data-copy="--type-2xl">--type-2xl</button>
+                <button type="button" class="review-class-tag" data-copy="--type-xl">--type-xl</button>
+                <button type="button" class="review-class-tag" data-copy="--type-lg">--type-lg</button>
+                <button type="button" class="review-class-tag" data-copy="--type-base">--type-base</button>
+                <button type="button" class="review-class-tag" data-copy="--type-md">--type-md</button>
+                <button type="button" class="review-class-tag" data-copy="--type-sm">--type-sm</button>
+                <button type="button" class="review-class-tag" data-copy="--type-xs">--type-xs</button>
+                <button type="button" class="review-class-tag" data-copy="--weight-regular">--weight-regular</button>
+                <button type="button" class="review-class-tag" data-copy="--weight-medium">--weight-medium</button>
+                <button type="button" class="review-class-tag" data-copy="--weight-semibold">--weight-semibold</button>
+                <button type="button" class="review-class-tag" data-copy="--weight-bold">--weight-bold</button>
+                <button type="button" class="review-class-tag" data-copy="--leading-tight">--leading-tight</button>
+                <button type="button" class="review-class-tag" data-copy="--leading-label">--leading-label</button>
+                <button type="button" class="review-class-tag" data-copy="--leading-copy">--leading-copy</button>
+                <button type="button" class="review-class-tag" data-copy="--leading-reading">--leading-reading</button>
+                <button type="button" class="review-class-tag" data-copy="--measure-prose">--measure-prose</button>
+                <button type="button" class="review-class-tag" data-copy="--measure-copy">--measure-copy</button>
                 <button type="button" class="review-class-tag" data-copy="--settings-text-label">--settings-text-label</button>
                 <button type="button" class="review-class-tag" data-copy="--font-mono">--font-mono</button>
                 <button type="button" class="review-class-tag" data-copy="--scrollbar-thumb">--scrollbar-thumb</button>
