@@ -151,34 +151,34 @@ fn silero_shard_count() -> usize {
 }
 
 fn vad_workers() -> &'static [std::sync::mpsc::Sender<VadJob>] {
-    static WORKERS: std::sync::OnceLock<Vec<std::sync::mpsc::Sender<VadJob>>> =
-        std::sync::OnceLock::new();
-    WORKERS.get_or_init(|| {
-        let count = silero_shard_count();
-        (0..count)
-            .map(|shard| {
-                let (tx, rx) = std::sync::mpsc::channel::<VadJob>();
-                std::thread::Builder::new()
-                    .name(format!("vrcs-vad-{shard}"))
-                    .spawn(move || {
-                        crate::work_priority::lower_current_thread_priority();
-                        while let Ok(job) = rx.recv() {
-                            let result = job
-                                .detector
-                                .lock()
-                                .map_err(|_| "VAD detector lock is poisoned".to_string())
-                                .map(|mut detector| {
-                                    let speech = detector.is_speech(&job.chunk);
-                                    (job.chunk, speech)
-                                });
-                            let _ = job.reply.send(result);
-                        }
-                    })
-                    .expect("spawn VAD worker thread");
-                tx
-            })
-            .collect()
-    })
+    static WORKERS: std::sync::LazyLock<Vec<std::sync::mpsc::Sender<VadJob>>> =
+        std::sync::LazyLock::new(|| {
+            let count = silero_shard_count();
+            (0..count)
+                .map(|shard| {
+                    let (tx, rx) = std::sync::mpsc::channel::<VadJob>();
+                    std::thread::Builder::new()
+                        .name(format!("vrcs-vad-{shard}"))
+                        .spawn(move || {
+                            crate::work_priority::lower_current_thread_priority();
+                            while let Ok(job) = rx.recv() {
+                                let result = job
+                                    .detector
+                                    .lock()
+                                    .map_err(|_| "VAD detector lock is poisoned".to_string())
+                                    .map(|mut detector| {
+                                        let speech = detector.is_speech(&job.chunk);
+                                        (job.chunk, speech)
+                                    });
+                                let _ = job.reply.send(result);
+                            }
+                        })
+                        .expect("spawn VAD worker thread");
+                    tx
+                })
+                .collect()
+        });
+    &WORKERS
 }
 
 pub(crate) async fn infer_silero(

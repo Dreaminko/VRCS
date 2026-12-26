@@ -1,7 +1,7 @@
 //! System font enumeration and VR overlay font synchronization.
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use cosmic_text::fontdb::{self, Language};
 use serde::{Deserialize, Serialize};
@@ -104,42 +104,42 @@ struct CachedFontEntry {
     localized: Vec<(String, Language)>,
 }
 
-static SYSTEM_FONTS_CACHE: OnceLock<Vec<CachedFontEntry>> = OnceLock::new();
+static SYSTEM_FONTS_CACHE: LazyLock<Vec<CachedFontEntry>> = LazyLock::new(|| {
+    let mut db = fontdb::Database::new();
+    db.load_system_fonts();
+    let mut by_key: HashMap<String, CachedFontEntry> = HashMap::new();
 
-fn cached_system_fonts() -> &'static [CachedFontEntry] {
-    SYSTEM_FONTS_CACHE.get_or_init(|| {
-        let mut db = fontdb::Database::new();
-        db.load_system_fonts();
-        let mut by_key: HashMap<String, CachedFontEntry> = HashMap::new();
-
-        for face in db.faces() {
-            let Some(canonical) = pick_canonical_family(&face.families) else {
+    for face in db.faces() {
+        let Some(canonical) = pick_canonical_family(&face.families) else {
+            continue;
+        };
+        let key = canonical.to_ascii_lowercase();
+        let entry = by_key.entry(key).or_insert_with(|| CachedFontEntry {
+            canonical,
+            localized: Vec::new(),
+        });
+        for (name, lang) in &face.families {
+            if !usable_family_name(name) {
                 continue;
-            };
-            let key = canonical.to_ascii_lowercase();
-            let entry = by_key.entry(key).or_insert_with(|| CachedFontEntry {
-                canonical,
-                localized: Vec::new(),
-            });
-            for (name, lang) in &face.families {
-                if !usable_family_name(name) {
-                    continue;
-                }
-                let trimmed = name.trim();
-                if !entry
-                    .localized
-                    .iter()
-                    .any(|(existing_name, existing_lang)| {
-                        existing_lang == lang && existing_name == trimmed
-                    })
-                {
-                    entry.localized.push((trimmed.to_owned(), *lang));
-                }
+            }
+            let trimmed = name.trim();
+            if !entry
+                .localized
+                .iter()
+                .any(|(existing_name, existing_lang)| {
+                    existing_lang == lang && existing_name == trimmed
+                })
+            {
+                entry.localized.push((trimmed.to_owned(), *lang));
             }
         }
+    }
 
-        by_key.into_values().collect()
-    })
+    by_key.into_values().collect()
+});
+
+fn cached_system_fonts() -> &'static [CachedFontEntry] {
+    &SYSTEM_FONTS_CACHE
 }
 
 pub fn enumerate_system_fonts(locale: Option<&str>) -> Vec<SystemFontInfo> {
