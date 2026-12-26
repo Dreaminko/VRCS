@@ -6,10 +6,11 @@ pub(crate) mod types;
 
 pub(crate) use catalog::{build_automation_catalog, normalize_automation_input};
 pub(crate) use engine::{
-    AutomationRuntime, execute_rule, live_context, spawn_automation_engine, undo_last,
+    AutomationRuntime, dry_run_rule, execute_rule, list_automations_snapshot, live_context,
+    spawn_automation_engine, undo_last,
 };
 pub(crate) use types::{
-    AutomationContext, AutomationInput, AutomationRule, TriggerType, validate_input,
+    AutomationContextOverrides, AutomationInput, AutomationRule, TriggerType, validate_input,
 };
 
 #[cfg(test)]
@@ -474,5 +475,114 @@ mod tests {
             }
             _ => panic!("expected notify block"),
         }
+    }
+
+    #[test]
+    fn context_overrides_merge_all_fields_and_reject_unknown_keys() {
+        let base = sample_ctx(Some("Base World"));
+
+        // Default overrides preserve all base fields while updating trigger_type.
+        let preserved =
+            AutomationContextOverrides::default().apply_to(base.clone(), TriggerType::Manual);
+        assert_eq!(preserved.trigger_type, TriggerType::Manual);
+        assert_eq!(preserved.world_name, base.world_name);
+        assert_eq!(preserved.member_names, base.member_names);
+        assert_eq!(preserved.current_hour, base.current_hour);
+        assert_eq!(preserved.day_of_week, base.day_of_week);
+
+        // Deserializing all 21 override fields overrides every base field.
+        let overrides: AutomationContextOverrides = serde_json::from_value(serde_json::json!({
+            "trigger_type": "vrchat.world_left",
+            "all_flows": false,
+            "world_name": "Override World",
+            "previous_world_name": "Prev World",
+            "world_region": "eu",
+            "instance_access": "invite",
+            "member_names": ["Alice"],
+            "muted": true,
+            "member_count": 12,
+            "active_member_count": 4,
+            "world_duration_seconds": 900,
+            "vrchat_running": false,
+            "capture_running": false,
+            "osc_enabled": false,
+            "unitext_enabled": false,
+            "vr_overlay_headset_visible": false,
+            "vr_overlay_wrist_visible": true,
+            "active_preset_id": "preset-1",
+            "language_session_kind": "preset",
+            "translation_mode": "manual",
+            "last_detected_language": "en",
+            "current_hour": 8,
+            "day_of_week": "mon"
+        }))
+        .unwrap();
+        assert_eq!(overrides.trigger_type, Some(TriggerType::VrchatWorldLeft));
+        assert_eq!(overrides.all_flows, Some(false));
+
+        let merged = overrides.apply_to(base, TriggerType::VrchatWorldLeft);
+        assert_eq!(merged.trigger_type, TriggerType::VrchatWorldLeft);
+        assert_eq!(merged.world_name.as_deref(), Some("Override World"));
+        assert_eq!(merged.previous_world_name.as_deref(), Some("Prev World"));
+        assert_eq!(merged.world_region.as_deref(), Some("eu"));
+        assert_eq!(merged.instance_access.as_deref(), Some("invite"));
+        assert_eq!(merged.member_names, vec!["Alice".to_owned()]);
+        assert_eq!(merged.muted, Some(true));
+        assert_eq!(merged.member_count, 12);
+        assert_eq!(merged.active_member_count, 4);
+        assert_eq!(merged.world_duration_seconds, 900);
+        assert!(!merged.vrchat_running);
+        assert!(!merged.capture_running);
+        assert!(!merged.osc_enabled);
+        assert!(!merged.unitext_enabled);
+        assert!(!merged.vr_overlay_headset_visible);
+        assert!(merged.vr_overlay_wrist_visible);
+        assert_eq!(merged.active_preset_id.as_deref(), Some("preset-1"));
+        assert_eq!(merged.language_session_kind, "preset");
+        assert_eq!(merged.translation_mode, "manual");
+        assert_eq!(merged.last_detected_language.as_deref(), Some("en"));
+        assert_eq!(merged.current_hour, 8);
+        assert_eq!(merged.day_of_week, "mon");
+
+        // Unknown keys must be rejected by deny_unknown_fields.
+        let err = serde_json::from_value::<AutomationContextOverrides>(serde_json::json!({
+            "world_name": "JP",
+            "bogus_override": true
+        }))
+        .unwrap_err();
+        assert!(err.to_string().contains("unknown field"));
+    }
+
+    #[test]
+    fn from_draft_builds_transient_rule() {
+        let draft = AutomationInput {
+            name: "Draft Rule".into(),
+            icon: "globe".into(),
+            color: "teal".into(),
+            enabled: false,
+            definition: AutomationDefinition {
+                format_version: AUTOMATION_FORMAT_VERSION,
+                trigger: TriggerConfig {
+                    trigger_type: TriggerType::Manual,
+                    cooldown_ms: 0,
+                    stop_propagation_on_match: false,
+                    combinator: ConditionCombinator::All,
+                    conditions: vec![],
+                },
+                blocks: vec![],
+                flows: None,
+                notify_on_success: false,
+            },
+        };
+        let rule = AutomationRule::from_draft("draft-1".into(), draft.clone());
+        assert_eq!(rule.id, "draft-1");
+        assert_eq!(rule.name, draft.name);
+        assert_eq!(rule.icon, draft.icon);
+        assert_eq!(rule.color, draft.color);
+        assert_eq!(rule.enabled, draft.enabled);
+        assert_eq!(rule.sort_order, 0);
+        assert_eq!(rule.definition, draft.definition);
+        assert!(rule.created_at.is_empty());
+        assert!(rule.updated_at.is_empty());
     }
 }
