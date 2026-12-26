@@ -10,9 +10,6 @@ pub(crate) use download::download_file_from_sources;
 pub(crate) fn verify_file(path: &std::path::Path, spec: AssetSpec) -> Result<bool, String> {
     package::verify_asset(path, spec, false)
 }
-pub(crate) fn verify_file_forced(path: &std::path::Path, spec: AssetSpec) -> Result<bool, String> {
-    package::verify_asset(path, spec, true)
-}
 
 pub(crate) use manifest::AssetSpec;
 pub(super) use manifest::PackageSpec;

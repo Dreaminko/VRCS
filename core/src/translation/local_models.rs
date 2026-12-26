@@ -6,7 +6,6 @@ use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, watch};
 
 use crate::asr::{
     ModelAssetSpec, download_model_file_from_sources, paths_equivalent, verify_model_file,
-    verify_model_file_forced,
 };
 
 use super::plamo::{
@@ -317,17 +316,6 @@ impl LocalTranslationModels {
         }
     }
 
-    pub(crate) fn verify_locked(
-        &self,
-        _lifecycle: &OwnedRwLockReadGuard<()>,
-    ) -> Result<LocalTranslationModelStatus, String> {
-        self.clear_verified_cache();
-        if !verify_assets_forced(&package_dir(&self.root()), &[MODEL, LICENSE])? {
-            return Err("The local PLaMo model is missing or failed verification".into());
-        }
-        Ok(self.status())
-    }
-
     pub(crate) fn delete_locked(
         &self,
         _lifecycle: &OwnedRwLockWriteGuard<()>,
@@ -576,18 +564,6 @@ fn verify_assets(directory: &Path, assets: &[ModelAssetSpec]) -> Result<bool, St
     Ok(true)
 }
 
-fn verify_assets_forced(directory: &Path, assets: &[ModelAssetSpec]) -> Result<bool, String> {
-    if !assets_have_expected_size(directory, assets) {
-        return Ok(false);
-    }
-    for asset in assets {
-        if !verify_model_file_forced(&directory.join(asset.name), *asset)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
 fn assets_have_expected_size(directory: &Path, assets: &[ModelAssetSpec]) -> bool {
     assets.iter().all(|asset| {
         let path = directory.join(asset.name);
@@ -804,34 +780,6 @@ mod tests {
 
         assert!(remove_managed_package(&package, false).unwrap());
         assert!(!package.exists());
-    }
-
-    #[test]
-    fn explicit_verification_rehashes_cached_assets() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join(FIXTURE.name);
-        std::fs::write(&path, b"abd").unwrap();
-        let modified_nanos = path
-            .metadata()
-            .unwrap()
-            .modified()
-            .unwrap()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos() as u64;
-        let verification = path.with_file_name(format!("{}.vrcs-verified.json", FIXTURE.name));
-        std::fs::write(
-            verification,
-            serde_json::to_vec(&serde_json::json!({
-                "bytes": FIXTURE.bytes,
-                "modified_nanos": modified_nanos,
-                "sha256": FIXTURE.sha256,
-            }))
-            .unwrap(),
-        )
-        .unwrap();
-
-        assert!(!verify_assets_forced(directory.path(), &[FIXTURE]).unwrap());
     }
 
     #[test]

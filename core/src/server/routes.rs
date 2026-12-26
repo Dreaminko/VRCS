@@ -132,14 +132,6 @@ pub(super) fn translation_and_glossary_routes() -> Router<Arc<AppState>> {
             post(local_translation::cancel),
         )
         .route(
-            "/api/local-translation/verify",
-            post(local_translation::verify),
-        )
-        .route(
-            "/api/local-translation/unload",
-            post(local_translation::unload),
-        )
-        .route(
             "/api/local-translation/models/{id}",
             delete(local_translation::delete),
         )

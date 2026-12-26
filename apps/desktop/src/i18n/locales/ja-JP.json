@@ -2948,7 +2948,6 @@
         "invalid_response": "翻訳サービスから無効な応答が返されました。",
         "request_failed": "翻訳リクエストに失敗しました。",
         "local_download_failed": "ローカル PLaMo モデルをダウンロードできませんでした。接続を確認するか、「設定 → システム」でダウンロード元を変更してください。",
-        "local_verify_failed": "ローカル PLaMo モデルの検証に失敗しました。再ダウンロードするか、「設定 → システム」でダウンロード元を変更してください。",
         "local_delete_failed": "ローカル PLaMo モデルを削除できませんでした。",
         "local_storage_failed": "ローカル PLaMo モデルのファイルにアクセスできませんでした。",
         "storage_failed": "翻訳は生成されましたが保存できませんでした。",

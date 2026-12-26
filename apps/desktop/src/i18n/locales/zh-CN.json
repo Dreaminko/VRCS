@@ -2948,7 +2948,6 @@
         "invalid_response": "翻译服务返回了无效响应。",
         "request_failed": "翻译请求失败。",
         "local_download_failed": "无法下载本地 PLaMo 模型，请检查网络连接或在「设置 → 系统」切换下载源后重试。",
-        "local_verify_failed": "本地 PLaMo 模型校验失败，请重新下载或在「设置 → 系统」切换下载源。",
         "local_delete_failed": "无法删除本地 PLaMo 模型。",
         "local_storage_failed": "无法访问本地 PLaMo 模型文件。",
         "storage_failed": "翻译已生成，但无法保存。",
