@@ -1,12 +1,9 @@
 use std::convert::Infallible;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll};
-use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::sse::{Event, Sse};
 use futures_util::Stream;
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -15,58 +12,19 @@ use crate::learning::{
     AnalysisStreamEvent, AnalyzeLearningItemRequest, LearningError, SelectionQueryRequest,
 };
 
+use super::super::sse::{sse_error_event, sse_event, sse_response};
 use super::super::{ApiResult, ServiceContext};
 use super::analysis::learning_ai_config;
 use super::helpers::{
     learning_db_call, learning_validation_error, load_editable_item, validate_id,
 };
 
-struct AbortOnDrop(tokio::task::JoinHandle<()>);
-
-impl Drop for AbortOnDrop {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
-struct SseTaskStream {
-    rx: mpsc::Receiver<Result<Event, Infallible>>,
-    _task: AbortOnDrop,
-}
-
-impl Stream for SseTaskStream {
-    type Item = Result<Event, Infallible>;
-
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        self.rx.poll_recv(cx)
-    }
-}
-
-fn sse_event(name: &str, value: &impl serde::Serialize) -> Result<Event, Infallible> {
-    let data = serde_json::to_string(value).unwrap_or_else(|_| "{}".to_owned());
-    Ok(Event::default().event(name).data(data))
-}
-
 fn sse_learning_error(error: &LearningError) -> Result<Event, Infallible> {
-    sse_event(
-        "error",
-        &json!({
-            "code": error.code,
-            "message": error.detail,
-            "params": { "retryable": error.retryable },
-        }),
+    sse_error_event(
+        error.code,
+        &error.detail,
+        json!({ "retryable": error.retryable }),
     )
-}
-
-fn sse_response(
-    rx: mpsc::Receiver<Result<Event, Infallible>>,
-    handle: tokio::task::JoinHandle<()>,
-) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-    Sse::new(SseTaskStream {
-        rx,
-        _task: AbortOnDrop(handle),
-    })
-    .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
 }
 
 pub(in crate::server) async fn learning_item_analysis_stream(
@@ -104,21 +62,15 @@ pub(in crate::server) async fn learning_item_analysis_stream(
                     .await
                 {
                     Ok(Some(saved)) => sse_event("done", &saved),
-                    Ok(None) => sse_event(
-                        "error",
-                        &json!({
-                            "code": "learning.not_found",
-                            "message": "Learning item does not exist",
-                            "params": { "id": id },
-                        }),
+                    Ok(None) => sse_error_event(
+                        "learning.not_found",
+                        "Learning item does not exist",
+                        json!({ "id": id }),
                     ),
-                    Err(error) => sse_event(
-                        "error",
-                        &json!({
-                            "code": "learning.storage_failed",
-                            "message": error.to_string(),
-                            "params": { "retryable": false },
-                        }),
+                    Err(error) => sse_error_event(
+                        "learning.storage_failed",
+                        &error.to_string(),
+                        json!({ "retryable": false }),
                     ),
                 }
             }

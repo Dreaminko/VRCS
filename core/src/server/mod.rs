@@ -27,6 +27,7 @@ mod routes;
 mod runtime;
 pub(crate) mod search;
 mod settings;
+mod sse;
 mod storage;
 mod translation;
 mod vrcx;
