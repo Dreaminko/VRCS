@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 use super::super::MicrophoneTap;
+use super::super::recovery::{RecoveryPolicy, RecoveryTarget, WAKE_INTERVAL, run_capture_loop};
 use super::super::tap::{TAP_RATE, TapResampler};
 use super::super::{AudioError, CHUNK_FRAMES};
 use super::devices::{
@@ -22,12 +23,6 @@ use super::{CaptureTarget, DeviceDirection};
 use crate::models::AudioDevice;
 
 const RING_CAPACITY_SAMPLES: usize = 131_072; // 2^17 samples (~2.7s @ 48 kHz)
-const WAKE_INTERVAL: Duration = Duration::from_millis(50);
-const RECOVERY_DELAY: Duration = Duration::from_millis(150);
-const MAX_RECOVERY_DELAY: Duration = Duration::from_secs(5);
-const EXPLICIT_RECONNECT_WINDOW: Duration = Duration::from_millis(1800);
-const EXPLICIT_RETRY_DELAY: Duration = Duration::from_millis(250);
-const HEALTHY_RESET_AGE: Duration = Duration::from_secs(5);
 const PROCESS_LIVENESS_INTERVAL: Duration = Duration::from_secs(3);
 const MAX_TIMING_GAP: Duration = Duration::from_millis(250);
 const DEFAULT_MAX_CALLBACK_FRAMES: usize = 8192;
@@ -1441,6 +1436,15 @@ fn run(
     }
 }
 
+const CORE_AUDIO_RECOVERY_POLICY: RecoveryPolicy = RecoveryPolicy {
+    stopped_message: "Core Audio microphone capture stopped",
+    rebuild_message: "rebuilding Core Audio capture",
+    interrupted_message: "Core Audio microphone capture interrupted",
+    fatal_message: "Core Audio capture stopped",
+    is_transient: |failure| failure.is_retryable() || failure.code() == "audio.device_unavailable",
+    is_process_alive: |pid| crate::vrchat_process::identity(pid).is_ok(),
+};
+
 pub(crate) fn capture_main(
     target: CaptureTarget,
     output_rate: u32,
@@ -1449,100 +1453,34 @@ pub(crate) fn capture_main(
     ready: std::sync::mpsc::Sender<Result<AudioDevice, AudioError>>,
     microphone_tap: Option<MicrophoneTap>,
 ) {
-    let _lifetime = std::mem::DropGuard::new(microphone_tap.as_ref(), |tap| {
-        if let Some(tap) = tap {
-            tap.stopped("Core Audio microphone capture stopped");
-        }
-    });
-    let follows_default = matches!(
-        &target,
+    let recovery_target = match &target {
+        CaptureTarget::Process(pid) => RecoveryTarget::Process(*pid),
         CaptureTarget::Device {
-            backend_id: None,
+            backend_id: None, ..
+        } => RecoveryTarget::DefaultDevice,
+        CaptureTarget::Device {
+            backend_id: Some(_),
             ..
-        }
-    );
-    let process_pid = match target {
-        CaptureTarget::Process(pid) => Some(pid),
-        CaptureTarget::Device { .. } => None,
+        } => RecoveryTarget::ExplicitDevice,
     };
-    let mut first_ready = false;
-    let mut backoff = RECOVERY_DELAY;
-    let mut explicit_reconnect_started: Option<Instant> = None;
-
-    loop {
-        let attempt_started = Instant::now();
-        let failure = match run(
-            &target,
-            output_rate,
-            &stop,
-            &tx,
-            &ready,
-            microphone_tap.as_ref(),
-            &mut first_ready,
-        ) {
-            Ok(()) => return,
-            Err(failure) => failure,
-        };
-        if stop.load(Ordering::Relaxed) {
-            return;
-        }
-        if attempt_started.elapsed() >= HEALTHY_RESET_AGE {
-            backoff = RECOVERY_DELAY;
-            explicit_reconnect_started = None;
-        }
-        let is_transient = failure.is_retryable() || failure.code() == "audio.device_unavailable";
-        let delay = if let Some(pid) = process_pid {
-            if first_ready && is_transient && crate::vrchat_process::identity(pid).is_ok() {
-                let d = backoff;
-                backoff = (backoff * 2).min(MAX_RECOVERY_DELAY);
-                Some(d)
-            } else {
-                None
-            }
-        } else if follows_default && first_ready && is_transient {
-            let d = backoff;
-            backoff = (backoff * 2).min(MAX_RECOVERY_DELAY);
-            Some(d)
-        } else if !follows_default && first_ready && is_transient {
-            let window_start = *explicit_reconnect_started.get_or_insert_with(Instant::now);
-            if window_start.elapsed() < EXPLICIT_RECONNECT_WINDOW {
-                Some(EXPLICIT_RETRY_DELAY)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
-        if let Some(delay) = delay {
-            tracing::debug!(
-                code = failure.code(),
-                detail = %failure,
-                retry_ms = delay.as_millis(),
-                "rebuilding Core Audio capture"
-            );
-            if let Some(tap) = &microphone_tap {
-                tap.stopped("Core Audio microphone capture interrupted");
-            }
-            let retry_at = Instant::now() + delay;
-            while Instant::now() < retry_at {
-                if stop.load(Ordering::Relaxed) {
-                    return;
-                }
-                std::thread::sleep(
-                    WAKE_INTERVAL.min(retry_at.saturating_duration_since(Instant::now())),
-                );
-            }
-            continue;
-        }
-
-        tracing::error!(code = failure.code(), detail = %failure, "Core Audio capture stopped");
-        if let Some(tap) = &microphone_tap {
-            tap.failed(&failure.to_string());
-        }
-        let _ = ready.send(Err(failure));
-        return;
-    }
+    run_capture_loop(
+        recovery_target,
+        &stop,
+        &ready,
+        microphone_tap.as_ref(),
+        &CORE_AUDIO_RECOVERY_POLICY,
+        |first_ready| {
+            run(
+                &target,
+                output_rate,
+                &stop,
+                &tx,
+                &ready,
+                microphone_tap.as_ref(),
+                first_ready,
+            )
+        },
+    );
 }
 
 #[cfg(test)]
