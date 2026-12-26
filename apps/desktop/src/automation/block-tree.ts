@@ -98,18 +98,6 @@ export function countDefinitionBlocks(definition: AutomationDefinition): number 
   return normalizeFlows(definition).reduce((sum, flow) => sum + countBlocks(flow.blocks), 0);
 }
 
-export function listDefinitionTriggers(definition: AutomationDefinition): TriggerType[] {
-  const seen = new Set<TriggerType>();
-  const ordered: TriggerType[] = [];
-  for (const flow of normalizeFlows(definition)) {
-    if (!seen.has(flow.trigger.type)) {
-      seen.add(flow.trigger.type);
-      ordered.push(flow.trigger.type);
-    }
-  }
-  return ordered;
-}
-
 export function autoArrangeFlows(flows: AutomationFlow[]): AutomationFlow[] {
   const colWidth = 468;
   const startX = 40;
@@ -346,24 +334,6 @@ export function insertBlockAt(
   });
 }
 
-export function moveBlock(
-  blocks: AutomationBlock[],
-  blockId: string,
-  target: DropTarget,
-): AutomationBlock[] {
-  const source = findBlock(blocks, blockId);
-  if (!source) return blocks;
-  if (target.containerId !== "root") {
-    const ownerId = target.containerId.split(":")[0];
-    if (ownerId === blockId || (source.type === "if_else" && containsBlockId([source], ownerId))) {
-      return blocks;
-    }
-  }
-  const { blocks: stripped, removed } = removeBlock(blocks, blockId);
-  if (!removed) return blocks;
-  return insertBlockAt(stripped, target, removed);
-}
-
 export function duplicateBlock(blocks: AutomationBlock[], blockId: string): AutomationBlock[] {
   const result: AutomationBlock[] = [];
   for (const block of blocks) {
@@ -380,30 +350,6 @@ export function duplicateBlock(blocks: AutomationBlock[], blockId: string): Auto
     }
   }
   return result;
-}
-
-export function nudgeBlock(
-  blocks: AutomationBlock[],
-  blockId: string,
-  direction: -1 | 1,
-): AutomationBlock[] {
-  const index = blocks.findIndex((b) => b.id === blockId);
-  if (index !== -1) {
-    const nextIndex = index + direction;
-    if (nextIndex < 0 || nextIndex >= blocks.length) return blocks;
-    const copy = [...blocks];
-    const [item] = copy.splice(index, 1);
-    copy.splice(nextIndex, 0, item);
-    return copy;
-  }
-  return blocks.map((block) => {
-    if (block.type !== "if_else") return block;
-    return {
-      ...block,
-      then_blocks: nudgeBlock(block.then_blocks, blockId, direction),
-      else_blocks: nudgeBlock(block.else_blocks, blockId, direction),
-    };
-  });
 }
 
 export interface DropBlockRectLike {
@@ -537,16 +483,5 @@ export function duplicateBlockInFlows(flows: AutomationFlow[], blockId: string):
   return flows.map((flow) => ({
     ...flow,
     blocks: duplicateBlock(flow.blocks, blockId),
-  }));
-}
-
-export function nudgeBlockInFlows(
-  flows: AutomationFlow[],
-  blockId: string,
-  direction: -1 | 1,
-): AutomationFlow[] {
-  return flows.map((flow) => ({
-    ...flow,
-    blocks: nudgeBlock(flow.blocks, blockId, direction),
   }));
 }

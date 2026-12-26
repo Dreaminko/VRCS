@@ -8,7 +8,6 @@ import {
   duplicateBlock,
   hitTestBlockDrop,
   insertBlockAt,
-  moveBlock,
   moveBlockInFlows,
   normalizeFlows,
   syncDefinitionWithFlows,
@@ -18,9 +17,7 @@ import {
   createConditionForField,
   hitTestConditionDrop,
   hitTestFlowHeader,
-  insertConditionAt,
   insertConditionInFlows,
-  moveCondition,
   moveConditionInFlows,
   triggerConditionContainerId,
   wrapConditionInIfBlock,
@@ -38,18 +35,21 @@ test("block-tree supports nested insertion, safe moves, and duplication", () => 
   assert.equal(blocks[0].then_blocks.length, 1);
   assert.equal(blocks[0].then_blocks[0].id, resetBlock.id);
 
+  const flows = [createFlow("condition.matched", 40, 40, blocks)];
+
   // Moving an if_else block inside its own branch must be a no-op.
-  const guarded = moveBlock(blocks, ifBlock.id, { containerId: `${ifBlock.id}:else`, index: 0 });
-  assert.deepEqual(guarded, blocks);
+  const guarded = moveBlockInFlows(flows, ifBlock.id, { containerId: `${ifBlock.id}:else`, index: 0 });
+  assert.deepEqual(guarded, flows);
 
   // Moving child from then_blocks to else_blocks succeeds.
-  const moved = moveBlock(blocks, resetBlock.id, { containerId: `${ifBlock.id}:else`, index: 0 });
-  if (moved[0].type !== "if_else") throw new Error("expected if_else");
-  assert.equal(moved[0].then_blocks.length, 0);
-  assert.equal(moved[0].else_blocks.length, 1);
+  const moved = moveBlockInFlows(flows, resetBlock.id, { containerId: `${ifBlock.id}:else`, index: 0 });
+  const movedBlocks = moved[0].blocks;
+  if (movedBlocks[0].type !== "if_else") throw new Error("expected if_else");
+  assert.equal(movedBlocks[0].then_blocks.length, 0);
+  assert.equal(movedBlocks[0].else_blocks.length, 1);
 
   // Duplicating produces a distinct ID.
-  const duplicated = duplicateBlock(moved, resetBlock.id);
+  const duplicated = duplicateBlock(movedBlocks, resetBlock.id);
   if (duplicated[0].type !== "if_else") throw new Error("expected if_else");
   assert.equal(duplicated[0].else_blocks.length, 2);
   assert.notEqual(duplicated[0].else_blocks[0].id, duplicated[0].else_blocks[1].id);
@@ -98,18 +98,18 @@ test("condition-catalog supports inserting, moving, wrapping, and hit-testing co
 
   const ifA = wrapConditionInIfBlock(regionCond);
   const ifB = createDefaultBlock("if_else");
-  let blocks = [ifA, ifB];
-  blocks = insertConditionAt(blocks, ifA.id, 1, hourCond);
-  if (blocks[0].type !== "if_else") throw new Error("expected if_else");
-  assert.equal(blocks[0].conditions.length, 2);
+  let flows = [createFlow("condition.matched", 40, 40, [ifA, ifB])];
+  flows = insertConditionInFlows(flows, ifA.id, 1, hourCond);
+  if (flows[0].blocks[0].type !== "if_else") throw new Error("expected if_else");
+  assert.equal(flows[0].blocks[0].conditions.length, 2);
 
   // Move hourCond from ifA[1] to ifB[0].
-  blocks = moveCondition(blocks, ifA.id, 1, ifB.id, 0);
-  if (blocks[0].type !== "if_else" || blocks[1].type !== "if_else") {
+  flows = moveConditionInFlows(flows, ifA.id, 1, ifB.id, 0);
+  if (flows[0].blocks[0].type !== "if_else" || flows[0].blocks[1].type !== "if_else") {
     throw new Error("expected if_else");
   }
-  assert.equal(blocks[0].conditions.length, 1);
-  assert.equal(blocks[1].conditions[0].field, "current_hour");
+  assert.equal(flows[0].blocks[0].conditions.length, 1);
+  assert.equal(flows[0].blocks[1].conditions[0].field, "current_hour");
 
   const doc = {
     elementsFromPoint: () => [

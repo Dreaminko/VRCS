@@ -1,7 +1,6 @@
 import {
   createBlockId,
   hitTestBlockDrop,
-  updateBlock,
   updateBlockInFlows,
   type DropTarget,
   type HitTestDocLike,
@@ -289,55 +288,6 @@ export function coerceConditionValue(
     return prevValue || (meta.enumValues?.[0] ?? "");
   }
   return meta.enumValues?.[0] ?? "";
-}
-
-export function insertConditionAt(
-  blocks: AutomationBlock[],
-  blockId: string,
-  index: number,
-  condition: Condition,
-): AutomationBlock[] {
-  return updateBlock(blocks, blockId, (block) => {
-    if (block.type !== "if_else") return block;
-    const next = [...block.conditions];
-    const clamped = Math.max(0, Math.min(index, next.length));
-    next.splice(clamped, 0, condition);
-    return { ...block, conditions: next };
-  });
-}
-
-export function moveCondition(
-  blocks: AutomationBlock[],
-  fromBlockId: string,
-  fromIndex: number,
-  toBlockId: string,
-  toIndex: number,
-): AutomationBlock[] {
-  if (fromBlockId === toBlockId) {
-    return updateBlock(blocks, fromBlockId, (block) => {
-      if (block.type !== "if_else") return block;
-      if (fromIndex < 0 || fromIndex >= block.conditions.length) return block;
-      const next = [...block.conditions];
-      const [item] = next.splice(fromIndex, 1);
-      const adjusted = fromIndex < toIndex ? toIndex - 1 : toIndex;
-      const clamped = Math.max(0, Math.min(adjusted, next.length));
-      next.splice(clamped, 0, item);
-      return { ...block, conditions: next };
-    });
-  }
-
-  let extracted: Condition | null = null;
-  const stripped = updateBlock(blocks, fromBlockId, (block) => {
-    if (block.type !== "if_else") return block;
-    if (fromIndex < 0 || fromIndex >= block.conditions.length) return block;
-    extracted = block.conditions[fromIndex];
-    return {
-      ...block,
-      conditions: block.conditions.filter((_, idx) => idx !== fromIndex),
-    };
-  });
-  if (!extracted) return blocks;
-  return insertConditionAt(stripped, toBlockId, toIndex, extracted);
 }
 
 export function wrapConditionInIfBlock(condition: Condition): AutomationBlock {
