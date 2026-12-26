@@ -3948,7 +3948,6 @@
         "listPlaceholder": "カンマ区切りのキーワード（例：JP, Japan, 雑談）",
         "valuePlaceholder": "値を入力",
         "caseSensitive": "大文字・小文字を区別",
-        "addFromSidebar": "右側から追加",
         "dropHint": "右側の「条件ブロック」から判定条件をここへドラッグしてください",
         "rangeFrom": "開始",
         "rangeTo": "終了",

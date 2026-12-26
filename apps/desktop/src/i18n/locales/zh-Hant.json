@@ -3948,7 +3948,6 @@
         "listPlaceholder": "多個關鍵字以逗號分隔（如 JP, Japan, 雑談）",
         "valuePlaceholder": "輸入比對值",
         "caseSensitive": "區分大小寫",
-        "addFromSidebar": "從右側加入",
         "dropHint": "從右側「條件積木」拖入判定條件到此處",
         "rangeFrom": "起始",
         "rangeTo": "結束",

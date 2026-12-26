@@ -124,7 +124,7 @@ export function autoArrangeFlows(flows: AutomationFlow[]): AutomationFlow[] {
     }
     const x = startX + bestCol * colWidth;
     const y = colHeights[bestCol];
-    const condHeight = (flow.trigger.conditions?.length ?? 0) * 44;
+    const condHeight = (flow.trigger.conditions?.length ?? 0) * 68;
     const estimatedHeight = 148 + condHeight + Math.max(1, countBlocks(flow.blocks)) * 116;
     colHeights[bestCol] = y + estimatedHeight + 36;
     return { ...flow, x, y };

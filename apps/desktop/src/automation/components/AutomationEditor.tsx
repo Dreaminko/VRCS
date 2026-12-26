@@ -1332,15 +1332,21 @@ export function AutomationEditor({
           </div>
 
           <div className="automation-title-wrap">
-            <input
-              type="text"
-              className="automation-title-input"
-              value={draft.name}
-              maxLength={80}
-              aria-label={t("automation.editor.namePlaceholder")}
-              placeholder={t("automation.editor.namePlaceholder")}
-              onChange={(e) => mutateDraft((prev) => ({ ...prev, name: e.target.value }))}
-            />
+            <div
+              className="automation-title-sizer"
+              data-value={draft.name || t("automation.editor.namePlaceholder")}
+            >
+              <input
+                type="text"
+                className="automation-title-input"
+                value={draft.name}
+                title={draft.name || undefined}
+                maxLength={80}
+                aria-label={t("automation.editor.namePlaceholder")}
+                placeholder={t("automation.editor.namePlaceholder")}
+                onChange={(e) => mutateDraft((prev) => ({ ...prev, name: e.target.value }))}
+              />
+            </div>
             {dirty && (
               <span
                 className="automation-dirty-dot"
@@ -1488,6 +1494,7 @@ export function AutomationEditor({
                 <strong>{t("automation.simulator.title")}</strong>
                 {simResult && (
                   <span className={`automation-status-pill status-${simResult.status}`}>
+                    <i className="automation-status-pill-dot" aria-hidden="true" />
                     {t(`automation.status.${simResult.status}`)}
                   </span>
                 )}
@@ -1718,7 +1725,10 @@ export function AutomationEditor({
                       <span className="automation-sentence-text">{t("automation.editor.when")}</span>
 
                       {hasEventTrigger ? (
-                        <span className={`automation-trigger-event-pill automation-accent-${hatAccent}`}>
+                        <span
+                          className={`automation-trigger-event-pill automation-accent-${hatAccent}`}
+                          data-tooltip={t(`automation.triggers.${flow.trigger.type}`)}
+                        >
                           {renderTriggerIcon(flow.trigger.type, 13)}
                           <span>{t(`automation.triggers.${flow.trigger.type}`)}</span>
                           <button
@@ -1742,9 +1752,10 @@ export function AutomationEditor({
                         <button
                           type="button"
                           className={`automation-trigger-slot-empty ${activeConditionTargetId === triggerCondId ? "is-active" : ""}`}
+                          data-tooltip={t("automation.conditions.triggerSlotHint")}
                           onClick={() => openConditionPickerForBlock(triggerCondId)}
                         >
-                          {t("automation.conditions.triggerSlotHint")}
+                          <span>{t("automation.conditions.triggerSlotHint")}</span>
                         </button>
                       ) : null}
 
@@ -2038,9 +2049,15 @@ export function AutomationEditor({
 
         <aside
           ref={libraryRef}
-          className={`automation-library ${libraryOpen ? "" : "is-collapsed"}`}
+          className={[
+            "automation-library",
+            libraryOpen ? "" : "is-collapsed",
+            aiOpen || historyOpen ? "is-covered" : "",
+          ].filter(Boolean).join(" ")}
           data-automation-chrome="true"
           aria-label={t("automation.library.title")}
+          aria-hidden={aiOpen || historyOpen ? "true" : undefined}
+          inert={aiOpen || historyOpen ? true : undefined}
         >
           {!libraryOpen ? (
             <div className="automation-library-collapsed-content">
@@ -2270,7 +2287,7 @@ export function AutomationEditor({
           >
             <div className="automation-history-header">
               <div className="automation-history-title">
-                <span>{t("automation.actions.history")}</span>
+                <span className="automation-drawer-title-text">{t("automation.actions.history")}</span>
                 {runs.length > 0 && (
                   <span className="automation-history-count">{runs.length}</span>
                 )}
@@ -2740,26 +2757,28 @@ function BlockCard({
         )}
 
         {block.type === "apply_language_preset" && (
-          <div className="automation-pill-sentence">
-            <span>{t("automation.blocks.apply_language_preset.prefix")}</span>
-            <div className="automation-dropdown-inline">
-              <DropdownField
-                label={t("automation.blocks.apply_language_preset.title")}
-                value={block.preset_id}
-                placeholder={t("automation.blocks.apply_language_preset.selectPlaceholder")}
-                options={presetOptions}
-                compact
-                floating
-                floatingWidth={220}
-                onChange={(preset_id) =>
-                  onUpdateBlock(block.id, (b) =>
-                    b.type === "apply_language_preset" ? { ...b, preset_id } : b,
-                  )
-                }
-              />
+          <div className="automation-stack-body">
+            <div className="automation-pill-sentence automation-pill-sentence-nowrap">
+              <span>{t("automation.blocks.apply_language_preset.prefix")}</span>
+              <div className="automation-dropdown-inline">
+                <DropdownField
+                  label={t("automation.blocks.apply_language_preset.title")}
+                  value={block.preset_id}
+                  placeholder={t("automation.blocks.apply_language_preset.selectPlaceholder")}
+                  options={presetOptions}
+                  compact
+                  floating
+                  floatingWidth={220}
+                  onChange={(preset_id) =>
+                    onUpdateBlock(block.id, (b) =>
+                      b.type === "apply_language_preset" ? { ...b, preset_id } : b,
+                    )
+                  }
+                />
+              </div>
             </div>
             {presets.length === 0 && (
-              <span className="automation-inline-note">{t("automation.blocks.apply_language_preset.noPresets")}</span>
+              <p className="automation-inline-note">{t("automation.blocks.apply_language_preset.noPresets")}</p>
             )}
           </div>
         )}
@@ -2767,7 +2786,9 @@ function BlockCard({
         {block.type === "set_language_override" && (
           <div className="automation-override-grid">
             <div className="field">
-              <span>{t("automation.override.translationMode")}</span>
+              <span title={t("automation.override.translationMode")}>
+                {t("automation.override.translationMode")}
+              </span>
               <DropdownField
                 label={t("automation.override.translationMode")}
                 value={block.translation_mode ?? ""}
@@ -2788,7 +2809,9 @@ function BlockCard({
             </div>
 
             <div className="field">
-              <span>{t("automation.override.speakerTarget")}</span>
+              <span title={t("automation.override.speakerTarget")}>
+                {t("automation.override.speakerTarget")}
+              </span>
               <LanguagePicker
                 label={t("automation.override.speakerTarget")}
                 value={block.speaker_target_language ?? ""}
@@ -2807,7 +2830,9 @@ function BlockCard({
             </div>
 
             <div className="field">
-              <span>{t("automation.override.micTarget")}</span>
+              <span title={t("automation.override.micTarget")}>
+                {t("automation.override.micTarget")}
+              </span>
               <LanguagePicker
                 label={t("automation.override.micTarget")}
                 value={block.microphone_target_language ?? ""}
@@ -2826,7 +2851,9 @@ function BlockCard({
             </div>
 
             <label className="field">
-              <span>{t("automation.override.speakerAsr")}</span>
+              <span title={t("automation.override.speakerAsr")}>
+                {t("automation.override.speakerAsr")}
+              </span>
               <input
                 type="text"
                 className="automation-text-input"
@@ -2970,57 +2997,59 @@ function BlockCard({
         )}
 
         {block.type === "set_glossary_source_enabled" && (
-          <div className="automation-pill-sentence">
-            <div className="automation-dropdown-inline">
-              <DropdownField
-                label={t("automation.blocks.set_glossary_source_enabled.title")}
-                value={block.source_id}
-                placeholder={t("automation.blocks.set_glossary_source_enabled.selectPlaceholder")}
-                options={glossaryOptions}
-                compact
-                floating
-                floatingWidth={220}
-                onChange={(source_id) =>
-                  onUpdateBlock(block.id, (b) =>
-                    b.type === "set_glossary_source_enabled" ? { ...b, source_id } : b,
-                  )
-                }
-              />
-            </div>
-            <div className="theme-toggle-group automation-segmented-compact" role="group">
-              <button
-                type="button"
-                className={block.enabled ? "active" : ""}
-                onClick={() =>
-                  onUpdateBlock(block.id, (b) =>
-                    b.type === "set_glossary_source_enabled" ? { ...b, enabled: true } : b,
-                  )
-                }
-              >
-                {t("automation.values.enable")}
-              </button>
-              <button
-                type="button"
-                className={!block.enabled ? "active" : ""}
-                onClick={() =>
-                  onUpdateBlock(block.id, (b) =>
-                    b.type === "set_glossary_source_enabled" ? { ...b, enabled: false } : b,
-                  )
-                }
-              >
-                {t("automation.values.disable")}
-              </button>
+          <div className="automation-stack-body">
+            <div className="automation-pill-sentence automation-pill-sentence-nowrap">
+              <div className="automation-dropdown-inline">
+                <DropdownField
+                  label={t("automation.blocks.set_glossary_source_enabled.title")}
+                  value={block.source_id}
+                  placeholder={t("automation.blocks.set_glossary_source_enabled.selectPlaceholder")}
+                  options={glossaryOptions}
+                  compact
+                  floating
+                  floatingWidth={220}
+                  onChange={(source_id) =>
+                    onUpdateBlock(block.id, (b) =>
+                      b.type === "set_glossary_source_enabled" ? { ...b, source_id } : b,
+                    )
+                  }
+                />
+              </div>
+              <div className="theme-toggle-group automation-segmented-compact" role="group">
+                <button
+                  type="button"
+                  className={block.enabled ? "active" : ""}
+                  onClick={() =>
+                    onUpdateBlock(block.id, (b) =>
+                      b.type === "set_glossary_source_enabled" ? { ...b, enabled: true } : b,
+                    )
+                  }
+                >
+                  {t("automation.values.enable")}
+                </button>
+                <button
+                  type="button"
+                  className={!block.enabled ? "active" : ""}
+                  onClick={() =>
+                    onUpdateBlock(block.id, (b) =>
+                      b.type === "set_glossary_source_enabled" ? { ...b, enabled: false } : b,
+                    )
+                  }
+                >
+                  {t("automation.values.disable")}
+                </button>
+              </div>
             </div>
             {glossarySources.length === 0 && (
-              <span className="automation-inline-note">
+              <p className="automation-inline-note">
                 {t("automation.blocks.set_glossary_source_enabled.noSources")}
-              </span>
+              </p>
             )}
           </div>
         )}
 
         {block.type === "send_osc_parameter" && (
-          <div className="automation-pill-sentence">
+          <div className="automation-osc-param-body">
             <input
               type="text"
               className="automation-text-input wide"
@@ -3033,61 +3062,64 @@ function BlockCard({
                 )
               }
             />
-            <div className="automation-dropdown-inline">
-              <DropdownField
-                label={t("automation.blocks.send_osc_parameter.typeLabel")}
-                value={block.value_type}
-                options={oscTypeOptions}
-                compact
-                floating
-                floatingWidth={110}
-                onChange={(value) => {
-                  const value_type = value as OscValueType;
-                  const fallback = value_type === "bool" ? "true" : value_type === "int" ? "1" : "1.0";
-                  onUpdateBlock(block.id, (b) =>
-                    b.type === "send_osc_parameter" ? { ...b, value_type, value: fallback } : b,
-                  );
-                }}
-              />
-            </div>
-            {block.value_type === "bool" ? (
-              <div className="theme-toggle-group automation-segmented-compact" role="group">
-                <button
-                  type="button"
-                  className={block.value === "true" ? "active" : ""}
-                  onClick={() =>
+            <div className="automation-pill-sentence">
+              <span>{t("automation.blocks.send_osc_parameter.typeLabel")}</span>
+              <div className="automation-dropdown-inline">
+                <DropdownField
+                  label={t("automation.blocks.send_osc_parameter.typeLabel")}
+                  value={block.value_type}
+                  options={oscTypeOptions}
+                  compact
+                  floating
+                  floatingWidth={110}
+                  onChange={(value) => {
+                    const value_type = value as OscValueType;
+                    const fallback = value_type === "bool" ? "true" : value_type === "int" ? "1" : "1.0";
                     onUpdateBlock(block.id, (b) =>
-                      b.type === "send_osc_parameter" ? { ...b, value: "true" } : b,
-                    )
-                  }
-                >
-                  {t("automation.values.true")}
-                </button>
-                <button
-                  type="button"
-                  className={block.value !== "true" ? "active" : ""}
-                  onClick={() =>
-                    onUpdateBlock(block.id, (b) =>
-                      b.type === "send_osc_parameter" ? { ...b, value: "false" } : b,
-                    )
-                  }
-                >
-                  {t("automation.values.false")}
-                </button>
+                      b.type === "send_osc_parameter" ? { ...b, value_type, value: fallback } : b,
+                    );
+                  }}
+                />
               </div>
-            ) : (
-              <input
-                type="text"
-                className="automation-text-input automation-osc-val-input"
-                value={block.value}
-                placeholder={block.value_type === "int" ? "1" : "0.5"}
-                onChange={(e) =>
-                  onUpdateBlock(block.id, (b) =>
-                    b.type === "send_osc_parameter" ? { ...b, value: e.target.value } : b,
-                  )
-                }
-              />
-            )}
+              {block.value_type === "bool" ? (
+                <div className="theme-toggle-group automation-segmented-compact" role="group">
+                  <button
+                    type="button"
+                    className={block.value === "true" ? "active" : ""}
+                    onClick={() =>
+                      onUpdateBlock(block.id, (b) =>
+                        b.type === "send_osc_parameter" ? { ...b, value: "true" } : b,
+                      )
+                    }
+                  >
+                    {t("automation.values.true")}
+                  </button>
+                  <button
+                    type="button"
+                    className={block.value !== "true" ? "active" : ""}
+                    onClick={() =>
+                      onUpdateBlock(block.id, (b) =>
+                        b.type === "send_osc_parameter" ? { ...b, value: "false" } : b,
+                      )
+                    }
+                  >
+                    {t("automation.values.false")}
+                  </button>
+                </div>
+              ) : (
+                <input
+                  type="text"
+                  className="automation-text-input automation-osc-val-input"
+                  value={block.value}
+                  placeholder={block.value_type === "int" ? "1" : "0.5"}
+                  onChange={(e) =>
+                    onUpdateBlock(block.id, (b) =>
+                      b.type === "send_osc_parameter" ? { ...b, value: e.target.value } : b,
+                    )
+                  }
+                />
+              )}
+            </div>
           </div>
         )}
 
@@ -3309,14 +3341,6 @@ function IfElseBlockBody({
             }
           />
         </div>
-        <button
-          type="button"
-          className={`automation-inline-add-btn ${activeConditionTargetId === block.id ? "is-active" : ""}`}
-          onClick={() => onFocusConditionTarget(block.id)}
-        >
-          <Plus size={12} aria-hidden="true" />
-          <span>{t("automation.conditions.addFromSidebar")}</span>
-        </button>
       </div>
 
       <ConditionBlockList

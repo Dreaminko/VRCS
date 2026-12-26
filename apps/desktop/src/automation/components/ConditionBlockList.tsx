@@ -213,6 +213,10 @@ export function ConditionBlockList({
             ? rawText.split(/[,，]/).map((s) => s.trim()).filter(Boolean)
             : [];
 
+        const hasInlineNumberValue =
+          needsValue && meta.kind === "number" && cond.operator !== "between";
+        const hasValueRow = needsValue && !hasInlineNumberValue;
+
         return (
           <div
             key={condKey}
@@ -225,278 +229,284 @@ export function ConditionBlockList({
             ].filter(Boolean).join(" ")}
           >
             {showBefore && <div className="automation-drop-indicator" />}
-            <div className="automation-condition-card">
-              <button
-                type="button"
-                className="automation-drag-handle"
-                aria-label={t("automation.actions.dragCondition")}
-                onPointerDown={(event) => onStartConditionDrag(blockId, index, cond, event)}
-              >
-                <GripVertical size={13} aria-hidden="true" />
-              </button>
+            <div className={`automation-condition-card ${hasValueRow ? "has-value-row" : ""}`}>
+              <div className="automation-condition-head">
+                <button
+                  type="button"
+                  className="automation-drag-handle"
+                  aria-label={t("automation.actions.dragCondition")}
+                  onPointerDown={(event) => onStartConditionDrag(blockId, index, cond, event)}
+                >
+                  <GripVertical size={13} aria-hidden="true" />
+                </button>
 
-              <span
-                className={`automation-cond-field-pill automation-accent-${meta.accent}`}
-                data-tooltip={t(`automation.fieldDescriptions.${cond.field}`)}
-                data-tooltip-prose=""
-              >
-                {renderConditionFieldIcon(cond.field, 13)}
-                <span>{t(`automation.fields.${cond.field}`)}</span>
-              </span>
+                <span
+                  className={`automation-cond-field-pill automation-accent-${meta.accent}`}
+                  data-tooltip={t(`automation.fieldDescriptions.${cond.field}`)}
+                  data-tooltip-prose=""
+                >
+                  {renderConditionFieldIcon(cond.field, 13)}
+                  <span>{t(`automation.fields.${cond.field}`)}</span>
+                </span>
 
-              {meta.kind === "bool" ? (
-                <div className="theme-toggle-group automation-segmented-compact" role="group">
-                  <button
-                    type="button"
-                    className={cond.operator === "is_true" ? "active" : ""}
-                    onClick={() =>
-                      handleUpdate(index, { ...cond, operator: "is_true", value: true })
-                    }
-                  >
-                    {t("automation.operators.is_true")}
-                  </button>
-                  <button
-                    type="button"
-                    className={cond.operator === "is_false" ? "active" : ""}
-                    onClick={() =>
-                      handleUpdate(index, { ...cond, operator: "is_false", value: false })
-                    }
-                  >
-                    {t("automation.operators.is_false")}
-                  </button>
-                </div>
-              ) : (
-                <div className="automation-dropdown-inline automation-dropdown-operator">
-                  <DropdownField
-                    label={t(`automation.fields.${cond.field}`)}
-                    value={cond.operator}
-                    options={opOptions}
-                    compact
-                    floating
-                    floatingWidth={165}
-                    onChange={(value) => {
-                      const nextOp = value as ConditionOperator;
-                      handleUpdate(index, {
-                        ...cond,
-                        operator: nextOp,
-                        value: coerceConditionValue(cond.field, nextOp, cond.value),
-                      });
-                    }}
-                  />
-                </div>
-              )}
-
-              {needsValue && meta.kind === "number" && cond.operator === "between" && (() => {
-                const [low, high] = parseRangeValue(
-                  cond.value,
-                  cond.field === "current_hour" ? 22 : 0,
-                  cond.field === "current_hour" ? 6 : 10,
-                );
-                const overnight = cond.field === "current_hour" && low > high;
-                return (
-                  <div className="automation-between-inputs">
-                    <NumericStepperInput
-                      label={t("automation.conditions.rangeFrom")}
-                      value={low}
-                      min={meta.min ?? 0}
-                      max={meta.max ?? 9999}
-                      step={1}
-                      unit={meta.unit}
-                      onChange={(nextLow) =>
-                        handleUpdate(index, { ...cond, value: [nextLow, high] })
+                {meta.kind === "bool" ? (
+                  <div className="theme-toggle-group automation-segmented-compact" role="group">
+                    <button
+                      type="button"
+                      className={cond.operator === "is_true" ? "active" : ""}
+                      onClick={() =>
+                        handleUpdate(index, { ...cond, operator: "is_true", value: true })
                       }
-                    />
-                    <span className="automation-range-sep" aria-hidden="true">–</span>
-                    <NumericStepperInput
-                      label={t("automation.conditions.rangeTo")}
-                      value={high}
-                      min={meta.min ?? 0}
-                      max={meta.max ?? 9999}
-                      step={1}
-                      unit={meta.unit}
-                      onChange={(nextHigh) =>
-                        handleUpdate(index, { ...cond, value: [low, nextHigh] })
+                    >
+                      {t("automation.operators.is_true")}
+                    </button>
+                    <button
+                      type="button"
+                      className={cond.operator === "is_false" ? "active" : ""}
+                      onClick={() =>
+                        handleUpdate(index, { ...cond, operator: "is_false", value: false })
                       }
-                    />
-                    {overnight && (
-                      <span className="automation-overnight-tag">
-                        {t("automation.conditions.overnight")}
-                      </span>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {needsValue && meta.kind === "number" && cond.operator !== "between" && (
-                <NumericStepperInput
-                  label={t(`automation.fields.${cond.field}`)}
-                  value={Number(cond.value) || 0}
-                  min={meta.min ?? 0}
-                  max={meta.max ?? 9999}
-                  step={1}
-                  unit={meta.unit}
-                  onChange={(value) => handleUpdate(index, { ...cond, value })}
-                />
-              )}
-
-              {needsValue && meta.kind === "enum" && meta.enumValues && (
-                listOp ? (
-                  <div className="automation-enum-chips" role="group">
-                    {meta.enumValues.map((val) => {
-                      const active = selectedList.includes(val);
-                      return (
-                        <button
-                          key={val}
-                          type="button"
-                          className={`automation-enum-chip ${active ? "active" : ""}`}
-                          onClick={() => {
-                            const next = active
-                              ? selectedList.filter((item) => item !== val)
-                              : [...selectedList, val];
-                            handleUpdate(index, { ...cond, value: next });
-                          }}
-                        >
-                          {t(`automation.fieldValues.${cond.field}.${val}`)}
-                        </button>
-                      );
-                    })}
+                    >
+                      {t("automation.operators.is_false")}
+                    </button>
                   </div>
                 ) : (
-                  <div className="automation-dropdown-inline automation-dropdown-value">
+                  <div className="automation-dropdown-inline automation-dropdown-operator">
                     <DropdownField
                       label={t(`automation.fields.${cond.field}`)}
-                      value={rawText || meta.enumValues[0]}
-                      options={meta.enumValues.map((val) => ({
-                        value: val,
-                        label: t(`automation.fieldValues.${cond.field}.${val}`),
-                      }))}
+                      value={cond.operator}
+                      options={opOptions}
                       compact
                       floating
-                      floatingWidth={170}
-                      onChange={(value) => handleUpdate(index, { ...cond, value })}
+                      floatingWidth={165}
+                      onChange={(value) => {
+                        const nextOp = value as ConditionOperator;
+                        handleUpdate(index, {
+                          ...cond,
+                          operator: nextOp,
+                          value: coerceConditionValue(cond.field, nextOp, cond.value),
+                        });
+                      }}
                     />
                   </div>
-                )
-              )}
+                )}
 
-              {needsValue && meta.kind === "preset" && (
-                listOp ? (
-                  <div className="automation-enum-chips" role="group">
-                    {presets.length === 0 ? (
-                      <span className="automation-inline-note">
-                        {t("automation.blocks.apply_language_preset.noPresets")}
-                      </span>
+                {hasInlineNumberValue && (
+                  <NumericStepperInput
+                    label={t(`automation.fields.${cond.field}`)}
+                    value={Number(cond.value) || 0}
+                    min={meta.min ?? 0}
+                    max={meta.max ?? 9999}
+                    step={1}
+                    unit={meta.unit}
+                    onChange={(value) => handleUpdate(index, { ...cond, value })}
+                  />
+                )}
+
+                <button
+                  type="button"
+                  className="automation-block-tool danger automation-cond-remove"
+                  data-tooltip={t("common.delete")}
+                  aria-label={t("common.delete")}
+                  disabled={removing}
+                  onClick={() => handleRemove(cond)}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+
+              {hasValueRow && (
+                <div className="automation-condition-value-row">
+                  {meta.kind === "number" && cond.operator === "between" && (() => {
+                    const [low, high] = parseRangeValue(
+                      cond.value,
+                      cond.field === "current_hour" ? 22 : 0,
+                      cond.field === "current_hour" ? 6 : 10,
+                    );
+                    const overnight = cond.field === "current_hour" && low > high;
+                    return (
+                      <div className="automation-between-inputs">
+                        <NumericStepperInput
+                          label={t("automation.conditions.rangeFrom")}
+                          value={low}
+                          min={meta.min ?? 0}
+                          max={meta.max ?? 9999}
+                          step={1}
+                          unit={meta.unit}
+                          onChange={(nextLow) =>
+                            handleUpdate(index, { ...cond, value: [nextLow, high] })
+                          }
+                        />
+                        <span className="automation-range-sep" aria-hidden="true">–</span>
+                        <NumericStepperInput
+                          label={t("automation.conditions.rangeTo")}
+                          value={high}
+                          min={meta.min ?? 0}
+                          max={meta.max ?? 9999}
+                          step={1}
+                          unit={meta.unit}
+                          onChange={(nextHigh) =>
+                            handleUpdate(index, { ...cond, value: [low, nextHigh] })
+                          }
+                        />
+                        {overnight && (
+                          <span className="automation-overnight-tag">
+                            {t("automation.conditions.overnight")}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {meta.kind === "enum" && meta.enumValues && (
+                    listOp ? (
+                      <div className="automation-enum-chips" role="group">
+                        {meta.enumValues.map((val) => {
+                          const active = selectedList.includes(val);
+                          return (
+                            <button
+                              key={val}
+                              type="button"
+                              className={`automation-enum-chip ${active ? "active" : ""}`}
+                              onClick={() => {
+                                const next = active
+                                  ? selectedList.filter((item) => item !== val)
+                                  : [...selectedList, val];
+                                handleUpdate(index, { ...cond, value: next });
+                              }}
+                            >
+                              {t(`automation.fieldValues.${cond.field}.${val}`)}
+                            </button>
+                          );
+                        })}
+                      </div>
                     ) : (
-                      presets.map((preset) => {
-                        const active = selectedList.includes(preset.id);
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            className={`automation-enum-chip ${active ? "active" : ""}`}
-                            onClick={() => {
-                              const next = active
-                                ? selectedList.filter((item) => item !== preset.id)
-                                : [...selectedList, preset.id];
-                              handleUpdate(index, { ...cond, value: next });
-                            }}
-                          >
-                            {preset.name}
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                ) : (
-                  <div className="automation-dropdown-inline automation-dropdown-value">
-                    <DropdownField
-                      label={t("automation.fields.active_preset_id")}
-                      value={rawText}
-                      placeholder={t("automation.blocks.apply_language_preset.selectPlaceholder")}
-                      options={presetOptions}
-                      compact
-                      floating
-                      floatingWidth={200}
-                      onChange={(value) => handleUpdate(index, { ...cond, value })}
-                    />
-                  </div>
-                )
-              )}
+                      <div className="automation-dropdown-inline automation-dropdown-value">
+                        <DropdownField
+                          label={t(`automation.fields.${cond.field}`)}
+                          value={rawText || meta.enumValues[0]}
+                          options={meta.enumValues.map((val) => ({
+                            value: val,
+                            label: t(`automation.fieldValues.${cond.field}.${val}`),
+                          }))}
+                          compact
+                          floating
+                          floatingWidth={190}
+                          onChange={(value) => handleUpdate(index, { ...cond, value })}
+                        />
+                      </div>
+                    )
+                  )}
 
-              {needsValue && meta.kind === "language" && (
-                listOp ? (
-                  <input
-                    type="text"
-                    className="automation-text-input wide"
-                    placeholder="ja, en, ko"
-                    value={rawText}
-                    onChange={(e) =>
-                      handleUpdate(index, {
-                        ...cond,
-                        value: e.target.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
-                      })
-                    }
-                  />
-                ) : (
-                  <div className="automation-dropdown-inline automation-dropdown-value">
-                    <LanguagePicker
-                      label={t("automation.fields.last_detected_language")}
-                      value={rawText}
-                      languageCodes={TRANSLATION_LANGUAGE_CODES}
-                      compact
-                      floating
-                      onChange={(value) => handleUpdate(index, { ...cond, value })}
-                    />
-                  </div>
-                )
-              )}
+                  {meta.kind === "preset" && (
+                    listOp ? (
+                      <div className="automation-enum-chips" role="group">
+                        {presets.length === 0 ? (
+                          <span className="automation-inline-note">
+                            {t("automation.blocks.apply_language_preset.noPresets")}
+                          </span>
+                        ) : (
+                          presets.map((preset) => {
+                            const active = selectedList.includes(preset.id);
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                className={`automation-enum-chip ${active ? "active" : ""}`}
+                                onClick={() => {
+                                  const next = active
+                                    ? selectedList.filter((item) => item !== preset.id)
+                                    : [...selectedList, preset.id];
+                                  handleUpdate(index, { ...cond, value: next });
+                                }}
+                              >
+                                {preset.name}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    ) : (
+                      <div className="automation-dropdown-inline automation-dropdown-value">
+                        <DropdownField
+                          label={t("automation.fields.active_preset_id")}
+                          value={rawText}
+                          placeholder={t("automation.blocks.apply_language_preset.selectPlaceholder")}
+                          options={presetOptions}
+                          compact
+                          floating
+                          floatingWidth={220}
+                          onChange={(value) => handleUpdate(index, { ...cond, value })}
+                        />
+                      </div>
+                    )
+                  )}
 
-              {needsValue && (meta.kind === "text" || meta.kind === "list") && (
-                <>
-                  <input
-                    type="text"
-                    className="automation-text-input wide"
-                    placeholder={
-                      listOp
-                        ? t("automation.conditions.listPlaceholder")
-                        : t("automation.conditions.valuePlaceholder")
-                    }
-                    value={rawText}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      handleUpdate(index, {
-                        ...cond,
-                        value: listOp
-                          ? val.split(/[,，]/).map((part) => part.trim()).filter(Boolean)
-                          : val,
-                      });
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className={`automation-case-btn ${cond.case_sensitive ? "active" : ""}`}
-                    data-tooltip={t("automation.conditions.caseSensitive")}
-                    aria-label={t("automation.conditions.caseSensitive")}
-                    aria-pressed={cond.case_sensitive}
-                    onClick={() =>
-                      handleUpdate(index, { ...cond, case_sensitive: !cond.case_sensitive })
-                    }
-                  >
-                    Aa
-                  </button>
-                </>
-              )}
+                  {meta.kind === "language" && (
+                    listOp ? (
+                      <input
+                        type="text"
+                        className="automation-text-input wide"
+                        placeholder="ja, en, ko"
+                        value={rawText}
+                        onChange={(e) =>
+                          handleUpdate(index, {
+                            ...cond,
+                            value: e.target.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
+                          })
+                        }
+                      />
+                    ) : (
+                      <div className="automation-dropdown-inline automation-dropdown-value">
+                        <LanguagePicker
+                          label={t("automation.fields.last_detected_language")}
+                          value={rawText}
+                          languageCodes={TRANSLATION_LANGUAGE_CODES}
+                          compact
+                          floating
+                          onChange={(value) => handleUpdate(index, { ...cond, value })}
+                        />
+                      </div>
+                    )
+                  )}
 
-              <button
-                type="button"
-                className="automation-block-tool danger automation-cond-remove"
-                data-tooltip={t("common.delete")}
-                aria-label={t("common.delete")}
-                disabled={removing}
-                onClick={() => handleRemove(cond)}
-              >
-                <X size={13} />
-              </button>
+                  {(meta.kind === "text" || meta.kind === "list") && (
+                    <>
+                      <input
+                        type="text"
+                        className="automation-text-input wide"
+                        placeholder={
+                          listOp
+                            ? t("automation.conditions.listPlaceholder")
+                            : t("automation.conditions.valuePlaceholder")
+                        }
+                        value={rawText}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          handleUpdate(index, {
+                            ...cond,
+                            value: listOp
+                              ? val.split(/[,，]/).map((part) => part.trim()).filter(Boolean)
+                              : val,
+                          });
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className={`automation-case-btn ${cond.case_sensitive ? "active" : ""}`}
+                        data-tooltip={t("automation.conditions.caseSensitive")}
+                        aria-label={t("automation.conditions.caseSensitive")}
+                        aria-pressed={cond.case_sensitive}
+                        onClick={() =>
+                          handleUpdate(index, { ...cond, case_sensitive: !cond.case_sensitive })
+                        }
+                      >
+                        Aa
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         );

@@ -205,7 +205,8 @@ export function AutomationWorkspace({
           {ws.undo && (
             <button
               type="button"
-              className="secondary-button automation-compact-button"
+              className="secondary-button automation-compact-button automation-undo-btn"
+              data-tooltip={t("automation.actions.undoLast", { name: ws.undo.automation_name })}
               onClick={() => void ws.undoLast()}
             >
               <Undo2 size={14} aria-hidden="true" />
@@ -237,7 +238,7 @@ export function AutomationWorkspace({
             <span className={`automation-status-dot ${worldName ? "is-live" : ""}`} aria-hidden="true" />
             <Globe size={13} aria-hidden="true" />
             <span className="automation-context-label">{t("automation.fields.world_name")}</span>
-            <strong>{worldName || t("automation.context.none")}</strong>
+            <strong title={worldName || undefined}>{worldName || t("automation.context.none")}</strong>
             {worldRegion && <span className="automation-region-tag">{worldRegion.toUpperCase()}</span>}
           </div>
           <div className="automation-context-chip">
@@ -252,7 +253,7 @@ export function AutomationWorkspace({
           <div className={`automation-context-chip ${sessionOverridden ? "is-accent" : ""}`}>
             <Languages size={13} aria-hidden="true" />
             <span className="automation-context-label">{t("automation.context.languageSession")}</span>
-            <strong>{sessionLabel}</strong>
+            <strong title={sessionLabel}>{sessionLabel}</strong>
           </div>
         </div>
         <button
@@ -337,7 +338,7 @@ export function AutomationWorkspace({
                             return (
                               <>
                                 {Array.from(labels).map((label) => (
-                                  <span key={label} className="automation-card-trigger-pill">
+                                  <span key={label} className="automation-card-trigger-pill" title={label}>
                                     {label}
                                   </span>
                                 ))}

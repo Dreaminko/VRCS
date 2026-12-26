@@ -3948,7 +3948,6 @@
         "listPlaceholder": "多个关键词用逗号分隔（如 JP, Japan, 雑談）",
         "valuePlaceholder": "输入匹配值",
         "caseSensitive": "区分大小写",
-        "addFromSidebar": "从右侧添加",
         "dropHint": "从右侧「条件积木」拖入判定条件到此处",
         "rangeFrom": "起始",
         "rangeTo": "结束",

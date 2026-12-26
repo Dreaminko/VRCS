@@ -164,7 +164,7 @@ export function AutomationAiChat({
       <div className="automation-history-header">
         <div className="automation-history-title">
           <Bot size={16} aria-hidden="true" />
-          <span>{t("automation.ai.title")}</span>
+          <span className="automation-drawer-title-text">{t("automation.ai.title")}</span>
           {activeModel && (
             <span className="automation-ai-model-pill" data-tooltip={activeModel}>
               {activeModel}

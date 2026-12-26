@@ -3948,7 +3948,6 @@
         "listPlaceholder": "Comma-separated keywords (e.g. JP, Japan, 雑談)",
         "valuePlaceholder": "Value",
         "caseSensitive": "Case sensitive",
-        "addFromSidebar": "Pick from sidebar",
         "dropHint": "Drag condition blocks here from the Conditions tab on the right",
         "rangeFrom": "From",
         "rangeTo": "To",
