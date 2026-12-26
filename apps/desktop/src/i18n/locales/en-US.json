@@ -2948,7 +2948,6 @@
         "invalid_response": "The translation service returned an invalid response.",
         "request_failed": "The translation request failed.",
         "local_download_failed": "Could not download the local PLaMo model. Check your connection or try another download source in Settings → System.",
-        "local_verify_failed": "Local PLaMo model verification failed. Try downloading again or switch the download source in Settings → System.",
         "local_delete_failed": "The local PLaMo model could not be deleted.",
         "local_storage_failed": "The local PLaMo model files could not be accessed.",
         "storage_failed": "The translation was generated but could not be saved.",
