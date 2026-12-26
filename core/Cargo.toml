@@ -52,7 +52,7 @@ thiserror = "2"
 rosc = "0.11"
 mdns-sd = "=0.22.1"
 flate2 = "=1.1.11"
-tar = { version = "=0.4.46", default-features = false }
+tar = { version = "0.4.47", default-features = false }
 whatlang = "0.18"
 ferrous-opencc = { version = "0.4", default-features = false, features = ["s2t-conversion"] }
 png.workspace = true
