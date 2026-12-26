@@ -17,6 +17,7 @@ use crate::app_ops::language_session::{
 use crate::config::{GlossaryConfig, GlossarySource, TranslationTargetConfig, VrOverlayConfig};
 use crate::conversation_catalog::publish_catalog;
 use crate::db::db_call;
+use crate::error::AppResult;
 use crate::language_session::ActiveLanguageSession;
 use crate::models::now_iso8601;
 use crate::runtime::{AppState, CaptureContext, ServiceContext};
@@ -26,9 +27,9 @@ use super::eval::{
     run_definition,
 };
 use super::types::{
-    AutomationContext, AutomationRule, AutomationRunRecord, AutomationUndoInfo,
-    AutomationUndoSnapshot, Block, RunStatus, TriggerType, UnitextAction, VrOverlayTarget,
-    parse_osc_value,
+    AutomationContext, AutomationContextOverrides, AutomationListSnapshot, AutomationRule,
+    AutomationRunRecord, AutomationUndoInfo, AutomationUndoSnapshot, Block, RunStatus, TriggerType,
+    UnitextAction, VrOverlayTarget, parse_osc_value,
 };
 
 pub(crate) struct AutomationRuntime {
@@ -795,6 +796,45 @@ pub(crate) async fn execute_rule(
         expected_gen,
     )
     .await
+}
+
+pub(crate) async fn dry_run_rule(
+    state: &CaptureContext,
+    rule: &AutomationRule,
+    overrides: AutomationContextOverrides,
+) -> AutomationRunRecord {
+    let match_all_flows = overrides
+        .all_flows
+        .unwrap_or(overrides.trigger_type.is_none());
+    let effective_trigger = overrides
+        .trigger_type
+        .unwrap_or_else(|| rule.definition.primary_trigger_type());
+    let base = live_context(
+        state,
+        effective_trigger,
+        overrides.previous_world_name.clone(),
+    );
+    let ctx = overrides.apply_to(base, effective_trigger);
+    let (record, _) = execute_rule(state, rule, ctx, true, match_all_flows, None, 0).await;
+    record
+}
+
+pub(crate) async fn list_automations_snapshot(
+    state: &CaptureContext,
+) -> AppResult<AutomationListSnapshot> {
+    let automations = state
+        .content
+        .db_read_call(|db| db.list_automations())
+        .await?;
+    let context = live_context(state, TriggerType::Manual, None);
+    let paused = state.integrations.automation.is_paused();
+    let undo = state.integrations.automation.undo_info();
+    Ok(AutomationListSnapshot {
+        automations,
+        paused,
+        undo,
+        context,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
