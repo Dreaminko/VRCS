@@ -113,7 +113,7 @@ Schema version: `55` defines 29 top-level keys in `AppConfig`:
 - Platform audio devices may also persist a stable `device_key` (used on Linux PipeWire).
 - `audio.output.player_audio` configures experimental VRChat network per-player capture:
   - `enabled`: `false` (master gate for both `vrchat_players` audio mode and `vrchat_chatbox`)
-  - `enhanced_capture_mode`: `false` (opt-in Windows enhanced capture for process-mode game accelerators; when enabled, dynamically loads Npcap's `wpcap.dll` in strictly read-only sniff mode — EAC-safe — to capture loopback and pre-proxy UDP traffic, and automatically falls back to driverless `SIO_RCVALL` + challenge-matched outbound fallback if Npcap is unavailable)
+  - `enhanced_capture_mode`: `false` (opt-in Windows enhanced capture for process-mode game accelerators; when enabled, dynamically loads Npcap's `wpcap.dll` strictly from Windows `System32` — `<System32>\Npcap\wpcap.dll` or `<System32>\wpcap.dll` — in strictly read-only sniff mode, EAC-safe, to capture loopback and pre-proxy UDP traffic, and automatically falls back to driverless `SIO_RCVALL` + challenge-matched outbound fallback if Npcap is unavailable; protected from MCP settings patches)
   - `pagefile_drive`: `"C:"` (Windows), `opus_library_path`: `""`, `max_players`: `0` (unlimited), `max_visible_players`: `4`
   - `source_mode`: `"allowlist"` (`"allowlist"` or `"everyone"`) and `source_overrides`: map keyed by VRChat `usr_...` IDs (`chatbox_disabled`, `voice_disabled`)
   - `proximity`: `{ "enabled": false, "radius_m": 10.0 }`
@@ -193,7 +193,7 @@ Regional providers derive their HTTP/WebSocket endpoints from `region` (and `wor
   - `enabled`: `false`
   - `host`: `"127.0.0.1"`, `port`: `8768`
   - `require_token`: `true` (token resolved from `VRCS_MCP_TOKEN` or OS keyring)
-  - `permissions`: `allow_read: true`, `allow_learning_write: true`, `allow_chatbox_send: false`, `allow_runtime_control: false`, `allow_settings_write: false`.
+  - `permissions`: `allow_read: true`, `allow_learning_write: true`, `allow_automation_write: false` (gates MCP automation write tools for creating, updating, enabling/disabling, and deleting automation rules), `allow_chatbox_send: false`, `allow_runtime_control: false`, `allow_settings_write: false`.
 - Exposes the built-in Streamable HTTP/SSE MCP server used by external AI clients and the `--mcp-stdio` bridge.
 
 #### `lan_server`
@@ -242,7 +242,7 @@ Regional providers derive their HTTP/WebSocket endpoints from `region` (and `wor
 - Contains three nested layout/behavior blocks:
   - `headset`: enabled by default when `vr_overlay.enabled` is true; configures distance (`distance_m: 1.2`), offsets, angles, opacity, `display_seconds`, `fade_seconds`, `font_size_px`, `lines_per_language`, partials, and `vr_drag_edit_enabled`.
   - `wrist`: wrist-attached subtitle panel (`anchor_mode`, `hand`, `dominant_hand`, `follow_view`, `max_entries: 5`, `idle_hide_seconds`, offsets/angles, opacity).
-  - `wrist_menu`: quick-toggle wrist menu (`enabled: false`, `hand`, pose/size/opacity, and up to 10 `items` from `WristMenuItemId`).
+  - `wrist_menu`: quick-toggle wrist menu (`enabled: false`, `hand`, pose/size/opacity, and up to 10 `items` from `WristMenuItemId`, including pinned automations using `"automation:<id>"` where `<id>` is 1–128 ASCII characters from `a-z`, `A-Z`, `0-9`, `-`, `_`, or `.`).
 
 #### `ocr`
 - **Defaults**: `master_enabled: true`, `enabled: false`, `desktop_enabled: false`, `shortcut: "Ctrl+Alt+O"`, `device: "cpu"` (`"cpu"` or `"directml"` on Windows), `display_mode: "stereo"` (`"stereo"` or `"wrist"`), `timeout_seconds: 30`, `minimum_confidence: 0.6`, `region_fraction: 0.6`, `targets: [zh-Hans]`, `model_selection` (inherits default translation model), `use_vision_model: false`, `vision_model` (inherits default vision model), `hand_gesture_enabled: true`, `display_seconds: 15.0`, `background_opacity: 1.0`, `wrist` (defaults to `VrOcrWristConfig` in `AppConfig::default()`).

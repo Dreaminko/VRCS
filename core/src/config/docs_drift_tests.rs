@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use super::vr_overlay::AUTOMATION_WRIST_MENU_PREFIX;
 use crate::config::{
-    ApiProfile, AppConfig, LanServerConfig, LanServerExportsConfig, SCHEMA_VERSION,
-    default_service_settings,
+    ApiProfile, AppConfig, LanServerConfig, LanServerExportsConfig, McpPermissionsConfig,
+    SCHEMA_VERSION, WristMenuItemId, default_service_settings,
 };
 use crate::llm::local_models::{LocalLlamaOptions, LocalTranslationProtocolSetting};
 use crate::providers::endpoints::alibaba::{
@@ -512,5 +513,88 @@ fn core_readme_covers_nullable_profile_update_fields() {
         missing.is_empty(),
         "core/README.md is missing nullable PUT /api/profile/{{profile_id}} field documentation for: {}",
         missing.join(", ")
+    );
+}
+
+fn configuration_doc_section<'a>(doc: &'a str, heading: &str) -> &'a str {
+    let start = doc
+        .find(heading)
+        .unwrap_or_else(|| panic!("docs/CONFIGURATION.md must contain section `{heading}`"));
+    let rest = &doc[start..];
+    let end = rest[heading.len()..]
+        .find("\n#### ")
+        .or_else(|| rest[heading.len()..].find("\n---"))
+        .map(|offset| heading.len() + offset)
+        .unwrap_or(rest.len());
+    &rest[..end]
+}
+
+#[test]
+fn configuration_doc_covers_mcp_permissions_keys() {
+    let doc = read_configuration_doc();
+    let mcp_section = configuration_doc_section(&doc, "#### `mcp`");
+    let serialized = serde_json::to_value(McpPermissionsConfig::default())
+        .expect("McpPermissionsConfig::default() must serialize to JSON");
+    let object = serialized
+        .as_object()
+        .expect("McpPermissionsConfig must serialize as a JSON object");
+
+    let missing: Vec<&str> = object
+        .keys()
+        .map(String::as_str)
+        .filter(|key| {
+            !mcp_section.contains(&format!("`{key}`")) && !mcp_section.contains(&format!("`{key}:"))
+        })
+        .collect();
+
+    assert!(
+        missing.is_empty(),
+        "docs/CONFIGURATION.md `#### `mcp`` section is missing McpPermissionsConfig field documentation for: {}",
+        missing.join(", ")
+    );
+}
+
+#[test]
+fn configuration_doc_covers_automation_wrist_menu_syntax() {
+    let doc = read_configuration_doc();
+    let vr_overlay_section = configuration_doc_section(&doc, "#### `vr_overlay`");
+    let serialized = serde_json::to_value(WristMenuItemId::Automation("sample".into()))
+        .expect("WristMenuItemId::Automation must serialize to JSON");
+    let wire_value = serialized
+        .as_str()
+        .expect("WristMenuItemId::Automation must serialize as a JSON string");
+    assert!(
+        wire_value.starts_with(AUTOMATION_WRIST_MENU_PREFIX),
+        "expected serialized automation wrist menu item `{wire_value}` to start with `{AUTOMATION_WRIST_MENU_PREFIX}`"
+    );
+
+    assert!(
+        vr_overlay_section.contains(AUTOMATION_WRIST_MENU_PREFIX),
+        "docs/CONFIGURATION.md `#### `vr_overlay`` section must document `{AUTOMATION_WRIST_MENU_PREFIX}` wrist menu syntax"
+    );
+    assert!(
+        vr_overlay_section.contains("128"),
+        "docs/CONFIGURATION.md `#### `vr_overlay`` section must document the 1–128 character ASCII ID rule for pinned automations"
+    );
+}
+
+#[test]
+fn configuration_doc_covers_enhanced_capture_mode_security_and_mcp_protection() {
+    let doc = read_configuration_doc();
+    let audio_section = configuration_doc_section(&doc, "#### `audio`");
+    let enhanced_line = audio_section
+        .lines()
+        .find(|line| line.contains("`enhanced_capture_mode`"))
+        .expect(
+            "docs/CONFIGURATION.md `#### `audio`` section must document `enhanced_capture_mode`",
+        );
+
+    assert!(
+        enhanced_line.contains("System32") && enhanced_line.contains("wpcap.dll"),
+        "docs/CONFIGURATION.md `enhanced_capture_mode` documentation must note System32-only `wpcap.dll` loading"
+    );
+    assert!(
+        enhanced_line.contains("MCP") && enhanced_line.to_ascii_lowercase().contains("protected"),
+        "docs/CONFIGURATION.md `enhanced_capture_mode` documentation must note that it is protected from MCP settings patches"
     );
 }

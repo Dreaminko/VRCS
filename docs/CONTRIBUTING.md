@@ -22,7 +22,7 @@ By contributing, you agree that your contributions are licensed under the
 
 | Path | Responsibility |
 | --- | --- |
-| `core/` | Rust backend (`vrcs-core`): audio capture, VAD, local/cloud ASR, translation, OCR/VQA, SQLite history, dictionaries, AnkiConnect, OSC, MCP, LAN inference server, and HTTP/WebSocket API. |
+| `core/` | Rust backend (`vrcs-core`): audio capture, VAD, local/cloud ASR, translation, OCR/VQA, Automation engine, Global Search AI, SQLite history, dictionaries, AnkiConnect, OSC, MCP, LAN inference server, and HTTP/WebSocket API. |
 | `apps/desktop/` | React + TypeScript + Vite desktop frontend, localization files (`src/i18n/locales/`), and unit/browser tests (`tests/`). |
 | `apps/desktop/src-tauri/` | Tauri shell (`vrcs-desktop`), native desktop/VR integration, embedded Core lifecycle, and Linux/macOS `--network-helper` entry point. |
 | `crates/player-audio-scan/` | Rust crate for experimental VRChat network-capture key scanning and packet authentication. |
