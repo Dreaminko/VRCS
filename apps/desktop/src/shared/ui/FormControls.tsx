@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
 
 import { DropdownField } from "./DropdownField";
 import type { DropdownOption } from "./DropdownField";
@@ -37,13 +37,15 @@ export function PreferenceToggle({ title, description, tooltip, hideLabel = fals
   );
 }
 
-export function Select({ label, helper, value, values = [], options, disabled = false, floating, hideLabel = false, placeholder, onChange }: {
+export function Select({ label, helper, value, values = [], options, disabled = false, invalid = false, warningTooltip, floating, hideLabel = false, placeholder, onChange }: {
   label: string;
   helper?: string;
   value: string;
   values?: readonly string[];
   options?: DropdownOption[];
   disabled?: boolean;
+  invalid?: boolean;
+  warningTooltip?: string;
   floating?: "page" | "dialog";
   hideLabel?: boolean;
   placeholder?: string;
@@ -51,12 +53,29 @@ export function Select({ label, helper, value, values = [], options, disabled = 
 }) {
   return (
     <div className="field">
-      {!hideLabel && <span>{label}</span>}
+      {!hideLabel && (
+        <span className={warningTooltip ? "field-label-with-status" : undefined}>
+          <span>{label}</span>
+          {warningTooltip && (
+            <button
+              type="button"
+              className="field-warning-indicator"
+              aria-label={`${label}: ${warningTooltip}`}
+              aria-description={warningTooltip}
+              data-tooltip={warningTooltip}
+              data-tooltip-prose=""
+            >
+              <TriangleAlert size={14} strokeWidth={2.1} aria-hidden="true" />
+            </button>
+          )}
+        </span>
+      )}
       <DropdownField
         label={label}
         value={value}
         options={options ?? values.map((item) => ({ value: item, label: item }))}
         disabled={disabled}
+        invalid={invalid}
         floating={Boolean(floating)}
         floatingLayer={floating}
         placeholder={placeholder}

@@ -4,6 +4,7 @@ import { PlusCircle, RefreshCw } from "lucide-react";
 import type { AnkiStatus } from "../../anki/types";
 import type { Settings } from "../types";
 import type { SettingOption } from "../settings-types";
+import { deriveAnkiFieldIssues, type AnkiFieldIssue } from "../settings-derived";
 import { DeckTreeSelect, PreferenceToggle, Select } from "../SettingsControls";
 import { FeatureCollapseButton } from "../components/FeatureCollapseButton";
 import { SettingsDisclosure } from "../components/SettingsDisclosure";
@@ -58,6 +59,20 @@ export function AnkiSettingsSection({
   const setAnkiPortText = onSetPortText;
   const commitAnkiPort = onCommitPort;
   const updateAnki = onUpdate;
+  const fieldIssues = deriveAnkiFieldIssues(ankiStatus, draft.anki);
+  const formatIssueTooltip = (
+    fieldKey: "deck" | "noteType" | "frontField" | "backField",
+    issue: AnkiFieldIssue | null,
+  ): string | undefined => {
+    if (!issue) return undefined;
+    if (issue.kind === "unselected") {
+      return t(`settings.anki.warnings.${fieldKey}Unselected`);
+    }
+    if (issue.kind === "duplicate") {
+      return t("settings.anki.warnings.duplicateField");
+    }
+    return t(`settings.anki.warnings.${fieldKey}Missing`, { value: issue.value });
+  };
   const canCollapse = draft.anki.enabled && Boolean(onToggleCollapse);
   const expanded = draft.anki.enabled && !collapsed;
   return (
@@ -142,6 +157,9 @@ export function AnkiSettingsSection({
             <DeckTreeSelect
               label={t("settings.anki.deck")}
               helper={ankiStatus?.connected ? undefined : t("settings.anki.deckOffline")}
+              placeholder={t("settings.anki.deckPlaceholder")}
+              warningTooltip={formatIssueTooltip("deck", fieldIssues.deck)}
+              invalid={Boolean(fieldIssues.deck)}
               value={draft.anki.deck}
               decks={ankiDeckNames}
               disabled={!ankiStatus?.connected || ankiBusy}
@@ -150,6 +168,9 @@ export function AnkiSettingsSection({
             <Select
               label={t("settings.anki.noteType")}
               helper={ankiStatus?.connected ? undefined : t("settings.anki.noteTypeOffline")}
+              placeholder={t("settings.anki.noteTypePlaceholder")}
+              warningTooltip={formatIssueTooltip("noteType", fieldIssues.model)}
+              invalid={Boolean(fieldIssues.model)}
               value={draft.anki.model}
               options={ankiModelOptions}
               disabled={!ankiStatus?.connected || ankiBusy}
@@ -157,6 +178,9 @@ export function AnkiSettingsSection({
             />
             <Select
               label={t("settings.anki.frontField")}
+              placeholder={t("settings.anki.frontFieldPlaceholder")}
+              warningTooltip={formatIssueTooltip("frontField", fieldIssues.front_field)}
+              invalid={Boolean(fieldIssues.front_field)}
               value={draft.anki.front_field}
               options={ankiFieldOptions}
               disabled={!ankiStatus?.connected || !ankiStatus.fields.length || ankiBusy}
@@ -164,6 +188,9 @@ export function AnkiSettingsSection({
             />
             <Select
               label={t("settings.anki.backField")}
+              placeholder={t("settings.anki.backFieldPlaceholder")}
+              warningTooltip={formatIssueTooltip("backField", fieldIssues.back_field)}
+              invalid={Boolean(fieldIssues.back_field)}
               value={draft.anki.back_field}
               options={ankiBackFieldOptions}
               disabled={!ankiStatus?.connected || !ankiStatus.fields.length || ankiBusy}

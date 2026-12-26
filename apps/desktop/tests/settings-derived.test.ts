@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import {
   createAnkiOptions,
   createRecognitionSourceOptions,
+  deriveAnkiFieldIssues,
   recognitionSourceValue,
+  resolveAutoPrefilledAnkiFields,
   selectRecognitionSource,
 } from "../src/settings/settings-derived.ts";
 import { DEFAULT_OCR_SETTINGS, DEFAULT_VR_OVERLAY_SETTINGS } from "../src/settings/vr-overlay-settings.ts";
@@ -262,6 +264,70 @@ test("Anki options retain current values and prevent duplicate field mapping", (
   assert.deepEqual(options.models.map((option) => option.value), ["Basic", "Japanese"]);
   assert.deepEqual(options.frontFields.map((option) => option.value), ["Front", "Reading"]);
   assert.deepEqual(options.backFields.map((option) => option.value), ["Back", "Reading"]);
+});
+
+test("Anki options omit empty or nonexistent values when connected, flag issues, and auto-prefill localized fields", () => {
+  const frenchStatus: AnkiStatus = {
+    connected: true,
+    version: 6,
+    decks: ["Par défaut"],
+    models: ["Basique", "Texte à trous"],
+    fields: [],
+    configuration_valid: false,
+    error_code: "unconfigured",
+    status_code: "anki.unconfigured",
+    params: {},
+    detail: "",
+    message: "",
+  };
+
+  // Fresh unconfigured defaults produce clean option lists without empty strings and flag unselected issues.
+  const emptyAnki = { enabled: true, port: 8765, deck: "", model: "", front_field: "", back_field: "" };
+  const emptyOptions = createAnkiOptions(frenchStatus, emptyAnki);
+  assert.deepEqual(emptyOptions.decks, ["Par défaut"]);
+  assert.deepEqual(emptyOptions.models.map((o) => o.value), ["Basique", "Texte à trous"]);
+  assert.deepEqual(emptyOptions.frontFields, []);
+  assert.deepEqual(emptyOptions.backFields, []);
+  assert.deepEqual(deriveAnkiFieldIssues(frenchStatus, emptyAnki), {
+    deck: { kind: "unselected" },
+    model: { kind: "unselected" },
+    front_field: { kind: "unselected" },
+    back_field: { kind: "unselected" },
+  });
+
+  // Legacy English "VRCS" / "Basic" values on a French Anki system are omitted from dropdown options and flagged as missing.
+  const legacyOptions = createAnkiOptions(frenchStatus, settings.anki);
+  assert.deepEqual(legacyOptions.decks, ["Par défaut"]);
+  assert.deepEqual(legacyOptions.models.map((o) => o.value), ["Basique", "Texte à trous"]);
+  assert.deepEqual(legacyOptions.frontFields, []);
+  assert.deepEqual(legacyOptions.backFields, []);
+  assert.deepEqual(deriveAnkiFieldIssues(frenchStatus, settings.anki), {
+    deck: { kind: "missing", value: "VRCS" },
+    model: { kind: "missing", value: "Basic" },
+    front_field: { kind: "unselected" },
+    back_field: { kind: "unselected" },
+  });
+
+  // Selecting "Basique" loads ["Recto", "Verso"] and auto-prefills the first two fields cleanly.
+  const frenchBasiqueStatus: AnkiStatus = {
+    ...frenchStatus,
+    fields: ["Recto", "Verso"],
+  };
+  const prefilled = resolveAutoPrefilledAnkiFields(
+    { ...emptyAnki, deck: "Par défaut", model: "Basique" },
+    frenchBasiqueStatus,
+  );
+  assert.deepEqual(prefilled, { front_field: "Recto", back_field: "Verso" });
+
+  // Once prefilled, no further auto-prefill is triggered and all field issues clear.
+  const readyAnki = { ...emptyAnki, deck: "Par défaut", model: "Basique", ...prefilled! };
+  assert.equal(resolveAutoPrefilledAnkiFields(readyAnki, frenchBasiqueStatus), null);
+  assert.deepEqual(deriveAnkiFieldIssues(frenchBasiqueStatus, readyAnki), {
+    deck: null,
+    model: null,
+    front_field: null,
+    back_field: null,
+  });
 });
 
 test("createRecognitionSourceOptions aligns profile display and unavailable fallback", () => {

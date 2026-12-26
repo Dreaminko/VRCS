@@ -44,6 +44,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.dropdown-value.is-placeholder { color: var(--text-quiet); }
 .dropdown-chevron {
   flex: 0 0 auto;
   color: var(--text-secondary);

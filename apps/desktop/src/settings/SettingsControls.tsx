@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, ChevronRight, Info, LoaderCircle } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Info, LoaderCircle, TriangleAlert } from "lucide-react";
 
 import {
   ankiDeckAncestors,
@@ -22,12 +22,15 @@ export {
   Select,
 } from "../shared/ui/FormControls";
 
-export function DeckTreeSelect({ label, helper, value, decks, disabled, onChange }: {
+export function DeckTreeSelect({ label, helper, value, decks, disabled, invalid = false, placeholder, warningTooltip, onChange }: {
   label: string;
   helper?: string;
   value: string;
   decks: string[];
   disabled: boolean;
+  invalid?: boolean;
+  placeholder?: string;
+  warningTooltip?: string;
   onChange: (value: string) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -47,6 +50,8 @@ export function DeckTreeSelect({ label, helper, value, decks, disabled, onChange
     [tree, expandedNames],
   );
 
+  const matched = Boolean(value.trim()) && decks.includes(value);
+
   const closeAndFocusTrigger = () => {
     setOpen(false);
     requestAnimationFrame(() => triggerRef.current?.focus());
@@ -55,9 +60,9 @@ export function DeckTreeSelect({ label, helper, value, decks, disabled, onChange
   const openTree = () => {
     setExpandedNames((current) => new Set([
       ...current,
-      ...ankiDeckAncestors(value),
+      ...(matched ? ankiDeckAncestors(value) : []),
     ]));
-    setActiveName(value || tree[0]?.name || "");
+    setActiveName(matched ? value : (tree[0]?.name ?? ""));
     setOpen(true);
   };
 
@@ -88,10 +93,33 @@ export function DeckTreeSelect({ label, helper, value, decks, disabled, onChange
     return () => cancelAnimationFrame(frame);
   }, [activeName, open]);
 
+  const displayValue = matched
+    ? ankiDeckDisplayName(value)
+    : (placeholder ?? ankiDeckDisplayName(value));
+  const isPlaceholder = !matched && Boolean(placeholder);
+
   return (
     <div className="field">
-      <span>{label}</span>
-      <div className={`deck-tree-field ${open ? "open" : ""} ${menuMounted ? "menu-visible" : ""}`} ref={rootRef}>
+      <span className={warningTooltip ? "field-label-with-status" : undefined}>
+        <span>{label}</span>
+        {warningTooltip && (
+          <button
+            type="button"
+            className="field-warning-indicator"
+            aria-label={`${label}: ${warningTooltip}`}
+            aria-description={warningTooltip}
+            data-tooltip={warningTooltip}
+            data-tooltip-prose=""
+          >
+            <TriangleAlert size={14} strokeWidth={2.1} aria-hidden="true" />
+          </button>
+        )}
+      </span>
+      <div
+        className={`deck-tree-field ${open ? "open" : ""} ${menuMounted ? "menu-visible" : ""}`}
+        ref={rootRef}
+        aria-invalid={invalid && !disabled ? "true" : undefined}
+      >
         <button
           className="dropdown-trigger deck-tree-trigger"
           type="button"
@@ -111,7 +139,7 @@ export function DeckTreeSelect({ label, helper, value, decks, disabled, onChange
             }
           }}
         >
-          <span className="dropdown-value">{ankiDeckDisplayName(value)}</span>
+          <span className={`dropdown-value${isPlaceholder ? " is-placeholder" : ""}`}>{displayValue}</span>
           <ChevronDown className="dropdown-chevron" size={16} />
         </button>
         {menuMounted && (

@@ -93,6 +93,18 @@ export function managedQwenReady(
     && models.some((model) => model.id === selected.package_id && model.status === "installed");
 }
 
+export type AnkiFieldIssue =
+  | { kind: "unselected" }
+  | { kind: "missing"; value: string }
+  | { kind: "duplicate" };
+
+export interface AnkiFieldIssues {
+  deck: AnkiFieldIssue | null;
+  model: AnkiFieldIssue | null;
+  front_field: AnkiFieldIssue | null;
+  back_field: AnkiFieldIssue | null;
+}
+
 export function createAnkiOptions(
   status: AnkiStatus | null,
   settings: Settings["anki"],
@@ -102,20 +114,127 @@ export function createAnkiOptions(
   frontFields: SettingOption[];
   backFields: SettingOption[];
 } {
-  const options = (values: string[], current: string) =>
-    Array.from(new Set([current, ...values])).map((value) => ({ value, label: value }));
+  const connected = Boolean(status?.connected);
+  const mergeValid = (values: string[], current: string): string[] => {
+    const trimmed = current.trim();
+    const keepCurrent = Boolean(trimmed) && (!connected || values.includes(current));
+    return Array.from(new Set(keepCurrent ? [current, ...values] : values));
+  };
+  const toOptions = (values: string[], current: string): SettingOption[] =>
+    mergeValid(values, current).map((value) => ({ value, label: value }));
+
+  const availableFields = status?.fields ?? [];
+  const keepFrontCurrent = Boolean(settings.front_field.trim())
+    && (!connected || availableFields.includes(settings.front_field));
+  const keepBackCurrent = Boolean(settings.back_field.trim())
+    && (!connected || availableFields.includes(settings.back_field));
 
   return {
-    decks: Array.from(new Set([settings.deck, ...(status?.decks ?? [])])),
-    models: options(status?.models ?? [], settings.model),
-    frontFields: options(
-      (status?.fields ?? []).filter((field) => field !== settings.back_field),
-      settings.front_field,
-    ),
-    backFields: options(
-      (status?.fields ?? []).filter((field) => field !== settings.front_field),
-      settings.back_field,
-    ),
+    decks: mergeValid(status?.decks ?? [], settings.deck),
+    models: toOptions(status?.models ?? [], settings.model),
+    frontFields: Array.from(
+      new Set([
+        ...(keepFrontCurrent ? [settings.front_field] : []),
+        ...availableFields.filter((field) => field !== settings.back_field),
+      ]),
+    ).map((value) => ({ value, label: value })),
+    backFields: Array.from(
+      new Set([
+        ...(keepBackCurrent ? [settings.back_field] : []),
+        ...availableFields.filter((field) => field !== settings.front_field),
+      ]),
+    ).map((value) => ({ value, label: value })),
+  };
+}
+
+export function deriveAnkiFieldIssues(
+  status: AnkiStatus | null,
+  settings: Settings["anki"],
+): AnkiFieldIssues {
+  const connected = Boolean(status?.connected);
+  const deckTrimmed = settings.deck.trim();
+  const modelTrimmed = settings.model.trim();
+  const frontTrimmed = settings.front_field.trim();
+  const backTrimmed = settings.back_field.trim();
+
+  const deck: AnkiFieldIssue | null = !deckTrimmed
+    ? { kind: "unselected" }
+    : connected && !(status?.decks ?? []).includes(settings.deck)
+      ? { kind: "missing", value: settings.deck }
+      : null;
+
+  const modelExists = Boolean(modelTrimmed) && (!connected || (status?.models ?? []).includes(settings.model));
+  const model: AnkiFieldIssue | null = !modelTrimmed
+    ? { kind: "unselected" }
+    : connected && !modelExists
+      ? { kind: "missing", value: settings.model }
+      : null;
+
+  const fieldsLoaded = connected && modelExists;
+  const availableFields = status?.fields ?? [];
+  const duplicateFields = Boolean(frontTrimmed)
+    && Boolean(backTrimmed)
+    && settings.front_field === settings.back_field;
+
+  const resolveFieldIssue = (raw: string, trimmed: string): AnkiFieldIssue | null => {
+    if (!trimmed) return { kind: "unselected" };
+    if (connected && !modelExists) return { kind: "unselected" };
+    if (fieldsLoaded && !availableFields.includes(raw)) {
+      return { kind: "missing", value: raw };
+    }
+    if (duplicateFields) return { kind: "duplicate" };
+    return null;
+  };
+
+  return {
+    deck,
+    model,
+    front_field: resolveFieldIssue(settings.front_field, frontTrimmed),
+    back_field: resolveFieldIssue(settings.back_field, backTrimmed),
+  };
+}
+
+export function resolveAutoPrefilledAnkiFields(
+  anki: Settings["anki"],
+  status: AnkiStatus | null,
+): Pick<Settings["anki"], "front_field" | "back_field"> | null {
+  if (!status?.connected || !anki.model.trim() || !status.models.includes(anki.model)) {
+    return null;
+  }
+  const fields = status.fields;
+  if (fields.length === 0) {
+    return null;
+  }
+  if (fields.length === 1) {
+    const onlyField = fields[0]!;
+    const frontValid = Boolean(anki.front_field.trim()) && fields.includes(anki.front_field);
+    if (frontValid && !anki.back_field.trim()) {
+      return null;
+    }
+    const next = { front_field: onlyField, back_field: "" };
+    return next.front_field === anki.front_field && next.back_field === anki.back_field
+      ? null
+      : next;
+  }
+  const frontValid = Boolean(anki.front_field.trim()) && fields.includes(anki.front_field);
+  const backValid = Boolean(anki.back_field.trim())
+    && fields.includes(anki.back_field)
+    && (!frontValid || anki.back_field !== anki.front_field);
+  if (frontValid && backValid) {
+    return null;
+  }
+  const nextFront = frontValid
+    ? anki.front_field
+    : (fields.find((field) => !backValid || field !== anki.back_field) ?? fields[0]!);
+  const nextBack = backValid && anki.back_field !== nextFront
+    ? anki.back_field
+    : (fields.find((field) => field !== nextFront) ?? "");
+  if (nextFront === anki.front_field && nextBack === anki.back_field) {
+    return null;
+  }
+  return {
+    front_field: nextFront,
+    back_field: nextBack,
   };
 }
 

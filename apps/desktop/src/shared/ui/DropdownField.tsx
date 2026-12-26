@@ -25,11 +25,12 @@ const DROPDOWN_VIRTUALIZE_THRESHOLD = 40;
 const DROPDOWN_VIRTUAL_OVERSCAN = 6;
 const DROPDOWN_DEFAULT_VIEWPORT_HEIGHT = 280;
 
-export function DropdownField({ label, value, options, disabled = false, compact = false, floating = false, floatingLayer = "page", floatingWidth, floatingAlign = "start", menuClassName, searchable = false, searchPlaceholder, emptyLabel, createOption, icon, iconOnly = false, placeholder, onOpenChange, onChange }: {
+export function DropdownField({ label, value, options, disabled = false, invalid = false, compact = false, floating = false, floatingLayer = "page", floatingWidth, floatingAlign = "start", menuClassName, searchable = false, searchPlaceholder, emptyLabel, createOption, icon, iconOnly = false, placeholder, onOpenChange, onChange }: {
   label: string;
   value: string;
   options: DropdownOption[];
   disabled?: boolean;
+  invalid?: boolean;
   compact?: boolean;
   floating?: boolean;
   floatingLayer?: "page" | "dialog";
@@ -74,6 +75,7 @@ export function DropdownField({ label, value, options, disabled = false, compact
     ? emptyLabel
     : t("common.dropdownEmpty");
   const selected = placeholder ? matched : matched ?? options[0];
+  const isPlaceholder = !selected && Boolean(placeholder);
   const triggerIcon = icon ?? selected?.icon;
   const shouldRenderMenu = menuMounted && (!floating || floatingPosition !== null);
   const normalizedOptions = useMemo(
@@ -400,6 +402,7 @@ export function DropdownField({ label, value, options, disabled = false, compact
     <div
       className={`dropdown-field ${compact ? "dropdown-field-compact" : ""} ${iconOnly ? "dropdown-field-icon-only" : ""} ${open ? "open" : ""} ${menuMounted ? "menu-visible" : ""}`}
       ref={rootRef}
+      aria-invalid={invalid && !disabled ? "true" : undefined}
       onBlurCapture={(event) => {
         const next = event.relatedTarget as Node | null;
         if (next && !event.currentTarget.contains(next) && !menuRef.current?.contains(next)) {
@@ -438,7 +441,7 @@ export function DropdownField({ label, value, options, disabled = false, compact
       >
         {iconOnly ? (triggerIcon && <span className="dropdown-icon" aria-hidden="true">{triggerIcon}</span>) : <>
           {triggerIcon && <span className="dropdown-icon" aria-hidden="true">{triggerIcon}</span>}
-          <span className="dropdown-value" style={selected?.labelStyle}>{selected?.label ?? placeholder ?? value}</span>
+          <span className={`dropdown-value${isPlaceholder ? " is-placeholder" : ""}`} style={selected?.labelStyle}>{selected?.label ?? placeholder ?? value}</span>
           <ChevronDown className="dropdown-chevron" size={16} />
         </>}
       </button>

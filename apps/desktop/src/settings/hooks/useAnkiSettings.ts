@@ -5,7 +5,7 @@ import { ankiApi } from "../../anki/api";
 import { localizedError } from "../../shared/app-utils";
 import type { AnkiStatus } from "../../anki/types";
 import type { Settings } from "../types";
-import { createAnkiOptions } from "../settings-derived";
+import { createAnkiOptions, resolveAutoPrefilledAnkiFields } from "../settings-derived";
 import type { SettingsDraftController } from "./useSettingsDraft";
 
 export function useAnkiSettings({
@@ -31,22 +31,39 @@ export function useAnkiSettings({
   const getCurrent = draftController.getCurrent;
 
   const loadStatus = useCallback(async () => {
-    if ((!getCurrent().features.anki || !getCurrent().anki.enabled)) {
+    const initial = getCurrent();
+    if ((!initial.features.anki || !initial.anki.enabled)) {
       setStatus(null);
       setMessage("");
       setBusy(false);
       return;
     }
+    const requestedModel = initial.anki.model;
     setBusy(true);
     setMessage("");
     try {
       const next = await ankiApi.ankiStatus();
-      if ((!getCurrent().features.anki || !getCurrent().anki.enabled)) return;
+      const latest = getCurrent();
+      if ((!latest.features.anki || !latest.anki.enabled)) return;
       setStatus(next);
       setMessage(t(`apiStatus.${next.status_code}`, {
         ...next.params,
         defaultValue: next.detail,
       }));
+      if (latest.anki.model === requestedModel) {
+        const autoFields = resolveAutoPrefilledAnkiFields(latest.anki, next);
+        if (autoFields) {
+          draftController.applySettings(
+            (current) => ({
+              ...current,
+              anki: { ...current.anki, ...autoFields },
+            }),
+            () => {
+              if (getCurrent().features.anki && getCurrent().anki.enabled) void loadStatus();
+            },
+          );
+        }
+      }
     } catch (reason) {
       if ((!getCurrent().features.anki || !getCurrent().anki.enabled)) return;
       setStatus(null);
@@ -54,7 +71,7 @@ export function useAnkiSettings({
     } finally {
       setBusy(false);
     }
-  }, [getCurrent, t]);
+  }, [draftController, getCurrent, t]);
 
   useEffect(() => {
     if (active && draftController.draft.features.anki && draftController.draft.anki.enabled) void loadStatus();
@@ -71,7 +88,17 @@ export function useAnkiSettings({
     value: Settings["anki"][K],
   ) => {
     draftController.applySettings(
-      (current) => ({ ...current, anki: { ...current.anki, [key]: value } }),
+      (current) => {
+        const resetFields = key === "model" && value !== current.anki.model;
+        return {
+          ...current,
+          anki: {
+            ...current.anki,
+            [key]: value,
+            ...(resetFields ? { front_field: "", back_field: "" } : {}),
+          },
+        };
+      },
       () => {
         if (getCurrent().features.anki && getCurrent().anki.enabled) void loadStatus();
         else {
