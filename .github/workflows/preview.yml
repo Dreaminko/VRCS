@@ -29,11 +29,11 @@ jobs:
       CMAKE_GENERATOR: Visual Studio 17 2022
       CARGO_TARGET_DIR: ${{ github.workspace }}/.build
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
           cache: npm
@@ -106,7 +106,7 @@ jobs:
             Remove-Item -LiteralPath $selfTestStdout, $selfTestStderr -Force -ErrorAction SilentlyContinue
           }
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: VRCS-preview-windows-x64-${{ github.sha }}
           path: preview-artifacts/*
@@ -129,10 +129,10 @@ jobs:
       CARGO_BUILD_TARGET: ${{ matrix.arch }}-unknown-linux-gnu
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
           cache: npm
@@ -148,7 +148,7 @@ jobs:
       - run: npm ci
       - name: Collect native runtime and load ONNX session
         run: node scripts/build-linux-release.mjs --preview --max-glibc 2.39
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: VRCS-preview-linux-${{ matrix.arch }}-${{ github.sha }}
           path: preview-artifacts/*
@@ -170,10 +170,10 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/.build
       CARGO_BUILD_TARGET: ${{ matrix.arch }}-apple-darwin
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
           cache: npm
@@ -189,7 +189,7 @@ jobs:
         run: sudo mdutil -a -i off || true
       - name: Build ad-hoc preview DMG and run self-test
         run: node scripts/build-macos-release.mjs --preview
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: VRCS-preview-macos-arm64-${{ github.sha }}
           path: preview-artifacts/*
