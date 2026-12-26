@@ -531,6 +531,101 @@ fn extract_partial_reply_streams_markdown_and_ignores_tool_calls_or_thinking() {
     );
 }
 
+#[test]
+fn parse_model_step_normalizes_update_settings_patch_variants_and_empty_noop() {
+    let config = AppConfig::default();
+
+    // 1. Direct settings keys inside params (missing `patch` wrapper).
+    let ModelStep::Final(unwrapped) = parse_model_step(
+        Some(json!({
+            "reply": "将开启自动翻译",
+            "action": {
+                "kind": "update_settings",
+                "title": "开启自动翻译",
+                "params": {
+                    "translation": { "mode": "automatic" }
+                }
+            }
+        })),
+        "",
+        &config,
+        true,
+    )
+    .unwrap() else {
+        panic!("expected final");
+    };
+    assert_eq!(
+        unwrapped.action.unwrap().params,
+        json!({ "patch": { "translation": { "mode": "automatic" } } })
+    );
+
+    // 2. `patch` lifted from top level of `action` (missing `params` wrapper).
+    let ModelStep::Final(lifted) = parse_model_step(
+        Some(json!({
+            "reply": "将启用 OSC",
+            "action": {
+                "kind": "update_settings",
+                "title": "启用 OSC",
+                "patch": { "osc": { "enabled": true } }
+            }
+        })),
+        "",
+        &config,
+        true,
+    )
+    .unwrap() else {
+        panic!("expected final");
+    };
+    assert_eq!(
+        lifted.action.unwrap().params,
+        json!({ "patch": { "osc": { "enabled": true } } })
+    );
+
+    // 3. Stringified JSON inside `params.patch`.
+    let ModelStep::Final(stringified) = parse_model_step(
+        Some(json!({
+            "reply": "将关闭自动翻译",
+            "action": {
+                "kind": "update_settings",
+                "title": "关闭自动翻译",
+                "params": {
+                    "patch": "{\"translation\":{\"mode\":\"disabled\"}}"
+                }
+            }
+        })),
+        "",
+        &config,
+        true,
+    )
+    .unwrap() else {
+        panic!("expected final");
+    };
+    assert_eq!(
+        stringified.action.unwrap().params,
+        json!({ "patch": { "translation": { "mode": "disabled" } } })
+    );
+
+    // 4. Explicit empty `patch: {}` with a reply cleanly degrades to a reply-only no-op.
+    let ModelStep::Final(noop) = parse_model_step(
+        Some(json!({
+            "reply": "当前已是自动翻译模式，无需修改。",
+            "action": {
+                "kind": "update_settings",
+                "title": "更新设置",
+                "params": { "patch": {} }
+            }
+        })),
+        "",
+        &config,
+        true,
+    )
+    .unwrap() else {
+        panic!("expected final");
+    };
+    assert!(noop.action.is_none());
+    assert_eq!(noop.reply, "当前已是自动翻译模式，无需修改。");
+}
+
 #[tokio::test]
 async fn plan_with_events_emits_tool_lifecycle_and_streaming_reply_partials() {
     let dir = tempfile::tempdir().unwrap();

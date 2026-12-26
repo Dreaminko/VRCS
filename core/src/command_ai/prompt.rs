@@ -150,8 +150,8 @@ pub(super) fn build_instructions(catalog: &Value, locale: Option<&str>) -> Strin
            8. `set_capture`: {{\"action\":\"start\"|\"stop\"}}\n\
            9. `new_conversation`: {{}}\n\
            10. `apply_language_preset`: {{\"preset_id\":\"<exact id from language_presets>\"}}\n\
-           11. `update_settings`: {{\"patch\":<minimal RFC 7396 JSON Merge Patch matching `current_settings`>}}\n\
-               - Include ONLY changed fields (preserve untouched array object properties).\n\
+           11. `update_settings`: {{\"patch\":<minimal non-empty RFC 7396 JSON Merge Patch matching `current_settings`, e.g. {{\"patch\":{{\"translation\":{{\"mode\":\"automatic\"}}}}}}>}}\n\
+               - Include ONLY changed fields (preserve untouched array object properties). If no setting needs to change (already at the desired value), set `action` to `null` (NEVER emit an empty `patch: {{}}`).\n\
                - NEVER modify protected fields: `schema_version`, `mcp`, `features.mcp`, `external_api`, `features.external_api`, `server`, `storage.database_path`, `storage.model_directory`, `asr.api_profiles`, or `audio.output.player_audio.(enabled|opus_library_path|pagefile_drive)`.\n\
                - If the user asks to view/open a settings page rather than change a value, use `navigate_settings`.\n\
            12. `send_chatbox`: {{\"text\":\"message\",\"translate\":false|true,\"target_language\"?:\"lang\",\"output_target\"?:\"both\"|\"osc\"|\"unitext\",\"overflow_policy\"?:\"block\"|\"smart_truncate\"|\"split\"}}\n\
@@ -502,10 +502,43 @@ pub(super) fn parse_and_validate_final_plan(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
-    let raw_params = action_obj
-        .get("params")
-        .cloned()
-        .unwrap_or_else(|| json!({}));
+    let raw_params = match action_obj.get("params") {
+        Some(v) if v.as_object().is_some_and(|m| !m.is_empty()) => v.clone(),
+        other => {
+            // Gracefully recover when a model puts action fields (e.g. `patch`, `category`,
+            // `preset_id`) directly on `action` instead of nesting inside `action.params`.
+            let mut lifted = serde_json::Map::new();
+            for (k, v) in action_obj {
+                if !matches!(
+                    k.as_str(),
+                    "kind" | "title" | "summary" | "params" | "requires_confirmation" | "preview"
+                ) {
+                    lifted.insert(k.clone(), v.clone());
+                }
+            }
+            if !lifted.is_empty() {
+                Value::Object(lifted)
+            } else {
+                other.cloned().unwrap_or_else(|| json!({}))
+            }
+        }
+    };
+
+    // If the model emitted an explicit no-op `update_settings` with an empty `patch: {}`
+    // alongside an explanatory reply, treat it as a reply-only response rather than a hard error.
+    if kind == CommandActionKind::UpdateSettings
+        && !reply.is_empty()
+        && raw_params
+            .get("patch")
+            .and_then(Value::as_object)
+            .is_some_and(|map| map.is_empty())
+    {
+        return Ok(ParsedPlan {
+            reply,
+            action: None,
+            references,
+        });
+    }
 
     let (params, preview) = validate_action_params(kind, raw_params, config)?;
 

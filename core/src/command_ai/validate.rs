@@ -223,13 +223,10 @@ pub(super) fn validate_action_params(
             ))
         }
         CommandActionKind::UpdateSettings => {
-            let patch = params
-                .get("patch")
-                .filter(|v| v.as_object().is_some_and(|map| !map.is_empty()))
-                .cloned()
-                .ok_or_else(|| {
-                    "update_settings.patch must be a non-empty JSON object".to_owned()
-                })?;
+            let patch = extract_settings_patch(&params).ok_or_else(|| {
+                "update_settings requires `params.patch` to be a non-empty JSON object matching `current_settings` (for example `{\"patch\":{\"translation\":{\"mode\":\"automatic\"}}}`). If no setting needs to change, set `action` to null."
+                    .to_owned()
+            })?;
             Ok((json!({ "patch": patch }), None))
         }
         CommandActionKind::SendChatbox => {
@@ -862,6 +859,46 @@ async fn verify_open_learning_item(
     } else {
         Err(format!("Learning item {item_id} was not found"))
     }
+}
+
+fn extract_settings_patch(params: &Value) -> Option<Value> {
+    let parse_obj = |val: &Value| -> Option<Value> {
+        if val.as_object().is_some_and(|map| !map.is_empty()) {
+            return Some(val.clone());
+        }
+        if let Some(raw_str) = val.as_str()
+            && let Ok(parsed) = serde_json::from_str::<Value>(raw_str)
+            && parsed.as_object().is_some_and(|map| !map.is_empty())
+        {
+            return Some(parsed);
+        }
+        None
+    };
+
+    // 1. Canonical `params.patch` (or stringified JSON in `params.patch`).
+    if let Some(patch_val) = params.get("patch") {
+        return parse_obj(patch_val);
+    }
+    // 2. Common LLM alias wrappers (`settings`, `changes`, `updates`).
+    for alias in ["settings", "changes", "updates"] {
+        if let Some(candidate) = params.get(alias).and_then(parse_obj) {
+            return Some(candidate);
+        }
+    }
+    // 3. Unwrapped settings object placed directly inside `params` (e.g. `{"translation":{"mode":"automatic"}}`).
+    if let Some(map) = params.as_object() {
+        let mut unwrapped = serde_json::Map::new();
+        for (key, value) in map {
+            if matches!(key.as_str(), "expected_revision" | "dry_run") {
+                continue;
+            }
+            unwrapped.insert(key.clone(), value.clone());
+        }
+        if !unwrapped.is_empty() {
+            return Some(Value::Object(unwrapped));
+        }
+    }
+    None
 }
 
 fn opt_trimmed(params: &Value, key: &str) -> Option<String> {
