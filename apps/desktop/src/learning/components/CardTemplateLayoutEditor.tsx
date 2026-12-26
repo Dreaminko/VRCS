@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  type SubmitEvent as ReactSubmitEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { GripVertical, Lock, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react";
 
@@ -642,7 +649,7 @@ export function CustomBlockEditorDialog({
   const dirty = name !== (block?.name ?? "") || prompt !== (block?.prompt ?? "");
   const canSave = Boolean(name.trim() && prompt.trim());
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = (event: ReactSubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmedName = name.trim().slice(0, MAX_CUSTOM_BLOCK_NAME_LENGTH);
     const trimmedPrompt = prompt.trim().slice(0, MAX_CUSTOM_BLOCK_PROMPT_LENGTH);

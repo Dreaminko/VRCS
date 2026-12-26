@@ -89,9 +89,9 @@ export function SettingsDialog({
         autoFocus={autoFocus}
         onClose={requestClose}
       >
-        <SettingsDialogCloseContext.Provider value={requestClose}>
+        <SettingsDialogCloseContext value={requestClose}>
           {content}
-        </SettingsDialogCloseContext.Provider>
+        </SettingsDialogCloseContext>
       </ModalDialog>
       <ConfirmDialog
         open={open && confirmDiscard}

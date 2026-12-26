@@ -24,5 +24,5 @@ export function WindowsCapabilities({ children, networkSupported = true, network
       vr: { subtitles: available, controller_input: available, scene_capture: available },
     },
   };
-  return <PlatformCapabilitiesContext.Provider value={value}>{children}</PlatformCapabilitiesContext.Provider>;
+  return <PlatformCapabilitiesContext value={value}>{children}</PlatformCapabilitiesContext>;
 }

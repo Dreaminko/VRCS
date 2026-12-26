@@ -1,6 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type SubmitEvent as ReactSubmitEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { localizedError } from "../../shared/app-utils";
@@ -291,7 +291,7 @@ export function useCustomLocalModelForm({
     });
   };
 
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: ReactSubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saving || inspecting) return;
     const trimmedModel = modelPath.trim();
