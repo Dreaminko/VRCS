@@ -1416,7 +1416,7 @@ fn fade_opacity(now: Instant, expires_at: Instant, fade_seconds: f32) -> Option<
         return None;
     }
     let elapsed = now.saturating_duration_since(expires_at).as_secs_f32();
-    (elapsed < fade_seconds).then(|| 1.0 - elapsed / fade_seconds)
+    (elapsed < fade_seconds).then_some(1.0 - elapsed / fade_seconds)
 }
 
 #[cfg(any(windows, linux_vr, test))]
