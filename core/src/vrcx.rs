@@ -150,7 +150,7 @@ impl VrcxIntegration {
         (!text.is_empty()).then(|| TranslationContextEntry {
             source: "vrcx_room".into(),
             text,
-            created_at: chrono::Utc::now().to_rfc3339(),
+            created_at: jiff::Timestamp::now().to_string(),
             speaker: None,
         })
     }
@@ -457,7 +457,7 @@ fn status_from_room(
             .map(|room| room.world_name.clone())
             .filter(|name| !name.is_empty()),
         member_count: room.as_ref().map_or(0, |room| room.members.len()),
-        last_updated_at: Some(chrono::Utc::now().to_rfc3339()),
+        last_updated_at: Some(jiff::Timestamp::now().to_string()),
         error: None,
     }
 }

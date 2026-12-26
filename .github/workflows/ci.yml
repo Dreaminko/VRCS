@@ -131,6 +131,22 @@ jobs:
         shell: pwsh
         run: ./scripts/check-rust.ps1 -Check format
 
+  cargo-deny:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.target-sha }}
+          persist-credentials: false
+
+      - name: Check dependency advisories
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories
+
   rust:
     needs: [changes]
     if: needs.changes.outputs.rust == 'true'
@@ -272,7 +288,7 @@ jobs:
           retention-days: 7
 
   gate:
-    needs: [changes, ci-scripts, frontend, rustfmt, rust, linux, macos]
+    needs: [changes, ci-scripts, frontend, rustfmt, cargo-deny, rust, linux, macos]
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -283,7 +299,7 @@ jobs:
               needs.ci-scripts.result != 'success' ||
               contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||
               (needs.changes.outputs.rust == 'true' &&
-                (needs.rustfmt.result != 'success' || needs.rust.result != 'success' || needs.linux.result != 'success' || needs.macos.result != 'success')) ||
+                (needs.rustfmt.result != 'success' || needs.cargo-deny.result != 'success' || needs.rust.result != 'success' || needs.linux.result != 'success' || needs.macos.result != 'success')) ||
               (((github.event_name == 'push' && needs.changes.outputs.rust == 'true') || needs.changes.outputs.frontend == 'true') &&
                 needs.frontend.result != 'success') }}
         run: exit 1

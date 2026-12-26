@@ -68,8 +68,10 @@ pub(super) fn build_context_catalog(
             })
         })
         .collect();
-    let now_utc = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    let now_local = chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
+    let now = jiff::ZonedDateTime::now();
+    let printer = jiff::fmt::temporal::DateTimePrinter::new().precision(Some(0));
+    let now_utc = printer.timestamp_to_string(&now.timestamp());
+    let now_local = printer.timestamp_with_offset_to_string(&now.timestamp(), now.offset());
 
     json!({
         "runtime": {

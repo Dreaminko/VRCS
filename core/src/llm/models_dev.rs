@@ -30,7 +30,7 @@ const PROVIDERS: &[&str] = &[
 static STORE: OnceLock<Arc<Store>> = OnceLock::new();
 
 fn now() -> i64 {
-    chrono::Utc::now().timestamp()
+    jiff::Timestamp::now().as_second()
 }
 
 pub fn provider_id(profile: &ApiProfile) -> Option<&'static str> {

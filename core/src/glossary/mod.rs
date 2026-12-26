@@ -393,7 +393,7 @@ fn build_snapshot(state: &StoreState, previous: Option<&GlossarySnapshot>) -> Gl
 }
 
 fn now() -> String {
-    chrono::Utc::now().to_rfc3339()
+    jiff::Timestamp::now().to_string()
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use chrono::{Datelike, Timelike, Weekday};
+use jiff::civil::Weekday;
 use serde_json::json;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -107,13 +107,13 @@ impl AutomationRuntime {
 
 fn weekday_key(day: Weekday) -> &'static str {
     match day {
-        Weekday::Mon => "mon",
-        Weekday::Tue => "tue",
-        Weekday::Wed => "wed",
-        Weekday::Thu => "thu",
-        Weekday::Fri => "fri",
-        Weekday::Sat => "sat",
-        Weekday::Sun => "sun",
+        Weekday::Monday => "mon",
+        Weekday::Tuesday => "tue",
+        Weekday::Wednesday => "wed",
+        Weekday::Thursday => "thu",
+        Weekday::Friday => "fri",
+        Weekday::Saturday => "sat",
+        Weekday::Sunday => "sun",
     }
 }
 
@@ -179,7 +179,7 @@ pub(crate) fn live_context(
         .clone();
     let active_member_count = room.members.iter().filter(|m| m.active).count();
     let member_names = room.member_names(128);
-    let now = chrono::Local::now();
+    let now = jiff::ZonedDateTime::now();
     AutomationContext {
         trigger_type,
         world_name: room.world_name,
@@ -201,7 +201,7 @@ pub(crate) fn live_context(
         language_session_kind,
         translation_mode,
         last_detected_language,
-        current_hour: now.hour(),
+        current_hour: u32::from(now.hour().cast_unsigned()),
         day_of_week: weekday_key(now.weekday()).to_owned(),
     }
 }
@@ -1341,4 +1341,20 @@ pub(crate) fn spawn_automation_engine(
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weekday_key_maps_all_seven_days() {
+        assert_eq!(weekday_key(Weekday::Monday), "mon");
+        assert_eq!(weekday_key(Weekday::Tuesday), "tue");
+        assert_eq!(weekday_key(Weekday::Wednesday), "wed");
+        assert_eq!(weekday_key(Weekday::Thursday), "thu");
+        assert_eq!(weekday_key(Weekday::Friday), "fri");
+        assert_eq!(weekday_key(Weekday::Saturday), "sat");
+        assert_eq!(weekday_key(Weekday::Sunday), "sun");
+    }
 }
