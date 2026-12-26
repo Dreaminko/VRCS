@@ -4116,7 +4116,9 @@
       },
       "toast": {
         "executed": "Automation ran: {{name}}",
-        "failed": "Automation failed: {{name}}"
+        "failed": "Automation failed: {{name}}",
+        "ruleDeleted": "Deleted automation “{{name}}”.",
+        "flowDeleted": "Deleted flow."
       },
       "templates": {
         "worldJapanese": {
@@ -4234,13 +4236,6 @@
       },
       "systemNotify": {
         "succeededTitle": "Automation succeeded"
-      },
-      "confirm": {
-        "deleteRuleTitle": "Delete automation",
-        "deleteRuleMessage": "Delete \"{{name}}\"? This cannot be undone.",
-        "deletePinnedRuleMessage": "Delete \"{{name}}\"? It will also be unpinned from the VR wrist menu. This cannot be undone.",
-        "deleteFlowTitle": "Delete flow",
-        "deleteFlowMessage": "Remove this flow and its blocks? You can still undo this in the editor."
       }
     }
   }

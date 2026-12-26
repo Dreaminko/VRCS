@@ -15,12 +15,11 @@ import {
   Undo2,
   Workflow,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Health } from "../../core-client/types";
 import { useAnimatedList } from "../../shared/hooks/use-animated-list";
-import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import {
   makeAutomationWristMenuItemId,
   type GlossarySource,
@@ -30,6 +29,8 @@ import {
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { PreferenceToggle } from "../../shared/ui/FormControls";
 import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { restoreListItemAtIndex } from "../../shared/ui/undo-list";
+import { useUndoToast } from "../../shared/ui/UndoToast";
 import {
   normalizeFlows,
 } from "../block-tree";
@@ -71,7 +72,7 @@ export function AutomationWorkspace({
 }) {
   const { t } = useTranslation();
   const ws = useAutomationWorkspace(active);
-  const confirmAction = useConfirmAction();
+  const { showUndoToast } = useUndoToast();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [wristBusyId, setWristBusyId] = useState<string | null>(null);
@@ -80,6 +81,12 @@ export function AutomationWorkspace({
     () => (wristMenuItems && wristMenuItems.length > 0 ? [...wristMenuItems] : [...FALLBACK_WRIST_MENU_ITEMS]),
     [wristMenuItems],
   );
+  const rulesRef = useRef(ws.rules);
+  rulesRef.current = ws.rules;
+  const effectiveWristItemsRef = useRef(effectiveWristItems);
+  effectiveWristItemsRef.current = effectiveWristItems;
+  const onUpdateWristMenuItemsRef = useRef(onUpdateWristMenuItems);
+  onUpdateWristMenuItemsRef.current = onUpdateWristMenuItems;
   const wristMenuFull = effectiveWristItems.length >= MAX_WRIST_MENU_ITEMS;
 
   const isPinnedToWristMenu = (ruleId: string) =>
@@ -103,11 +110,55 @@ export function AutomationWorkspace({
   };
 
   const handleDeleteRule = async (ruleId: string) => {
-    await ws.deleteRule(ruleId);
+    const latestRules = rulesRef.current;
+    const removedIndex = latestRules.findIndex((item) => item.id === ruleId);
+    if (removedIndex === -1) return;
+    const removedRule = structuredClone(latestRules[removedIndex]);
     const itemId = makeAutomationWristMenuItemId(ruleId);
-    if (onUpdateWristMenuItems && effectiveWristItems.includes(itemId) && effectiveWristItems.length > 1) {
-      await onUpdateWristMenuItems(effectiveWristItems.filter((item) => item !== itemId)).catch(() => undefined);
+    const latestWristItems = effectiveWristItemsRef.current;
+    const removedWristIndex = latestWristItems.indexOf(itemId);
+    const wasPinned = removedWristIndex !== -1;
+
+    await ws.deleteRule(ruleId);
+    const updateWrist = onUpdateWristMenuItemsRef.current;
+    if (wasPinned && updateWrist && latestWristItems.length > 1) {
+      await updateWrist(latestWristItems.filter((item) => item !== itemId)).catch(() => undefined);
     }
+
+    showUndoToast({
+      message: t("automation.toast.ruleDeleted", { name: removedRule.name }),
+      onUndo: async () => {
+        const restored = await ws.createRule({
+          name: removedRule.name,
+          icon: removedRule.icon,
+          color: removedRule.color,
+          enabled: removedRule.enabled,
+          definition: structuredClone(removedRule.definition),
+        });
+        const currentIds = rulesRef.current
+          .map((item) => item.id)
+          .filter((id) => id !== restored.id);
+        const insertAt = Math.min(Math.max(0, removedIndex), currentIds.length);
+        currentIds.splice(insertAt, 0, restored.id);
+        if (currentIds.length > 1) {
+          await ws.reorderRules(currentIds).catch(() => undefined);
+        }
+        const latestUpdateWrist = onUpdateWristMenuItemsRef.current;
+        if (wasPinned && latestUpdateWrist) {
+          const restoredItemId = makeAutomationWristMenuItemId(restored.id);
+          const nextWristItems = restoreListItemAtIndex(
+            effectiveWristItemsRef.current,
+            restoredItemId,
+            removedWristIndex,
+            (item) => item === restoredItemId,
+            MAX_WRIST_MENU_ITEMS,
+          );
+          if (nextWristItems !== effectiveWristItemsRef.current) {
+            await latestUpdateWrist(nextWristItems).catch(() => undefined);
+          }
+        }
+      },
+    });
   };
 
   const editingRule = editingId ? ws.rules.find((r) => r.id === editingId) ?? null : null;
@@ -461,23 +512,7 @@ export function AutomationWorkspace({
                         data-tooltip={t("common.delete")}
                         aria-label={t("common.delete")}
                         disabled={removing}
-                        onClick={() => {
-                          const pinned = isPinnedToWristMenu(rule.id);
-                          confirmAction.confirm({
-                            title: t("automation.confirm.deleteRuleTitle"),
-                            message: t(
-                              pinned
-                                ? "automation.confirm.deletePinnedRuleMessage"
-                                : "automation.confirm.deleteRuleMessage",
-                              { name: rule.name },
-                            ),
-                            confirmLabel: t("common.delete"),
-                            icon: <Trash2 size={15} aria-hidden="true" />,
-                            onConfirm: () => {
-                              ruleListMotion.scheduleRemove(rule.id, () => void handleDeleteRule(rule.id));
-                            },
-                          });
-                        }}
+                        onClick={() => ruleListMotion.scheduleRemove(rule.id, () => void handleDeleteRule(rule.id))}
                       >
                         <Trash2 size={13} />
                       </button>
@@ -517,7 +552,6 @@ export function AutomationWorkspace({
           </div>
         </section>
       </div>
-      {confirmAction.dialog}
     </div>
   );
 }

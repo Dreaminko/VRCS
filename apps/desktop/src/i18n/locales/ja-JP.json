@@ -4116,7 +4116,9 @@
       },
       "toast": {
         "executed": "オートメーション実行：{{name}}",
-        "failed": "オートメーション失敗：{{name}}"
+        "failed": "オートメーション失敗：{{name}}",
+        "ruleDeleted": "オートメーション「{{name}}」を削除しました。",
+        "flowDeleted": "フローを削除しました。"
       },
       "templates": {
         "worldJapanese": {
@@ -4234,13 +4236,6 @@
       },
       "systemNotify": {
         "succeededTitle": "オートメーションを実行しました"
-      },
-      "confirm": {
-        "deleteRuleTitle": "オートメーションを削除",
-        "deleteRuleMessage": "「{{name}}」を削除しますか？この操作は元に戻せません。",
-        "deletePinnedRuleMessage": "「{{name}}」を削除しますか？VR リストメニューへのピン留めも解除されます。この操作は元に戻せません。",
-        "deleteFlowTitle": "フローを削除",
-        "deleteFlowMessage": "このフローと含まれるブロックを削除しますか？エディター内で元に戻すことができます。"
       }
     }
   }

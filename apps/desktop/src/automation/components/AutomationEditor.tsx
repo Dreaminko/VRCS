@@ -52,6 +52,7 @@ import { useConfirmAction } from "../../shared/hooks/use-confirm-action";
 import { useDismissibleLayer } from "../../shared/hooks/use-dismissible-layer";
 import { useScrollEdges } from "../../shared/hooks/use-scroll-edges";
 import { isImeComposingEvent } from "../../shared/lib/ime";
+import { useUndoToast } from "../../shared/ui/UndoToast";
 import { TRANSLATION_LANGUAGE_CODES } from "../../shared/lib/language-catalog";
 import type { GlossarySource, LanguagePreset } from "../../shared/protocol/settings";
 import { DropdownField, type DropdownOption } from "../../shared/ui/DropdownField";
@@ -115,7 +116,6 @@ import {
   commitDraftHistoryBoundary,
   createDraftHistory,
   isEditableKeyboardTarget,
-  isFlowNonEmpty,
   pushDraftHistory,
   redoDraftHistory,
   undoDraftHistory,
@@ -344,6 +344,9 @@ export function AutomationEditor({
   const canUndo = history.past.length > 0;
   const canRedo = history.future.length > 0;
   const confirmAction = useConfirmAction();
+  const { showUndoToast, dismissUndoToast } = useUndoToast();
+  const mountedRef = useRef(true);
+  const flowDeleteToastActiveRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
@@ -456,9 +459,20 @@ export function AutomationEditor({
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
-  useEffect(() => () => {
-    onDirtyChange?.(false);
-  }, [onDirtyChange]);
+  const clearFlowDeleteToast = useCallback(() => {
+    if (!flowDeleteToastActiveRef.current) return;
+    flowDeleteToastActiveRef.current = false;
+    dismissUndoToast();
+  }, [dismissUndoToast]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearFlowDeleteToast();
+      onDirtyChange?.(false);
+    };
+  }, [clearFlowDeleteToast, onDirtyChange]);
 
   useEffect(() => {
     if (activeFlowId && !flows.some((f) => f.id === activeFlowId)) {
@@ -468,10 +482,11 @@ export function AutomationEditor({
 
   const mutateDraft = useCallback(
     (updater: (prev: AutomationInput) => AutomationInput, options?: PushDraftHistoryOptions) => {
+      clearFlowDeleteToast();
       setHistory((prev) => pushDraftHistory(prev, updater(prev.present), options));
       setSaveError(null);
     },
-    [],
+    [clearFlowDeleteToast],
   );
 
   const commitHistoryBoundary = useCallback(() => {
@@ -479,14 +494,16 @@ export function AutomationEditor({
   }, []);
 
   const handleUndo = useCallback(() => {
+    clearFlowDeleteToast();
     setHistory((prev) => undoDraftHistory(prev));
     setSaveError(null);
-  }, []);
+  }, [clearFlowDeleteToast]);
 
   const handleRedo = useCallback(() => {
+    clearFlowDeleteToast();
     setHistory((prev) => redoDraftHistory(prev));
     setSaveError(null);
-  }, []);
+  }, [clearFlowDeleteToast]);
 
   const mutateFlows = useCallback(
     (
@@ -704,30 +721,27 @@ export function AutomationEditor({
     (flowId: string) => {
       setRemovingFlowIds((prev) => (prev.includes(flowId) ? prev : [...prev, flowId]));
       window.setTimeout(() => {
+        if (!mountedRef.current) return;
         mutateFlows((current) => current.filter((f) => f.id !== flowId));
         setRemovingFlowIds((prev) => prev.filter((id) => id !== flowId));
+        flowDeleteToastActiveRef.current = true;
+        showUndoToast({
+          message: t("automation.toast.flowDeleted"),
+          onUndo: () => {
+            flowDeleteToastActiveRef.current = false;
+            handleUndo();
+          },
+        });
       }, 140);
     },
-    [mutateFlows],
+    [handleUndo, mutateFlows, showUndoToast, t],
   );
 
   const requestRemoveFlow = useCallback(
     (flow: AutomationFlow) => {
-      if (!isFlowNonEmpty(flow)) {
-        scheduleRemoveFlow(flow.id);
-        return;
-      }
-      confirmAction.confirm({
-        title: t("automation.confirm.deleteFlowTitle"),
-        message: t("automation.confirm.deleteFlowMessage"),
-        confirmLabel: t("common.delete"),
-        icon: <Trash2 size={15} aria-hidden="true" />,
-        onConfirm: () => {
-          scheduleRemoveFlow(flow.id);
-        },
-      });
+      scheduleRemoveFlow(flow.id);
     },
-    [confirmAction, scheduleRemoveFlow, t],
+    [scheduleRemoveFlow],
   );
 
   const handleRequestBack = useCallback(() => {
