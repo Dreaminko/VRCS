@@ -82,13 +82,16 @@ pub(super) fn validate_anki(anki: &AnkiConfig) -> Result<(), String> {
         ("front field", &anki.front_field),
         ("back field", &anki.back_field),
     ] {
-        if value.is_empty() || value.chars().count() > 100 {
+        if value.chars().count() > 100 || value.chars().any(char::is_control) {
             return Err(format!(
-                "Anki {label} name must contain 1 to 100 characters"
+                "Anki {label} name cannot exceed 100 characters or contain control characters"
             ));
         }
     }
-    if anki.front_field == anki.back_field {
+    if !anki.front_field.trim().is_empty()
+        && !anki.back_field.trim().is_empty()
+        && anki.front_field == anki.back_field
+    {
         return Err("Anki front and back fields cannot map to the same field".into());
     }
     Ok(())

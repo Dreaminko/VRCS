@@ -693,6 +693,16 @@ pub(super) fn build_note(card: &CardRequest, config: &AnkiConfig) -> Value {
 mod tests {
     use super::*;
 
+    fn sample_anki_config() -> AnkiConfig {
+        AnkiConfig {
+            deck: "VRCS".into(),
+            model: "Basic".into(),
+            front_field: "Front".into(),
+            back_field: "Back".into(),
+            ..AnkiConfig::default()
+        }
+    }
+
     #[test]
     fn escapes_like_python_html_escape() {
         assert_eq!(
@@ -735,7 +745,7 @@ mod tests {
             }),
             fill_blank: None,
         };
-        let config = AnkiConfig::default();
+        let config = sample_anki_config();
         let note = build_note(&card, &config);
         let fields = &note["fields"];
         let front = fields["Front"].as_str().unwrap();
@@ -768,7 +778,7 @@ mod tests {
             labels: None,
             fill_blank: None,
         };
-        let config = AnkiConfig::default();
+        let config = sample_anki_config();
         let note = build_note(&card, &config);
         let front = note["fields"]["Front"].as_str().unwrap();
         let back = note["fields"]["Back"].as_str().unwrap();
@@ -796,7 +806,7 @@ mod tests {
             labels: None,
             fill_blank: None,
         };
-        let config = AnkiConfig::default();
+        let config = sample_anki_config();
         let note = build_note(&card, &config);
         let front = note["fields"]["Front"].as_str().unwrap();
         let back = note["fields"]["Back"].as_str().unwrap();
@@ -854,7 +864,7 @@ mod tests {
                 grammar_notes: Vec::new(),
             }),
         };
-        let config = AnkiConfig::default();
+        let config = sample_anki_config();
         let note = build_note(&card, &config);
         let front = note["fields"]["Front"].as_str().unwrap();
         assert_eq!(front.matches(r#"class="vrcs-blank""#).count(), 2);

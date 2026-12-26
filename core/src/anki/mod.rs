@@ -197,6 +197,13 @@ pub async fn update_card(
     if !config.enabled {
         return Err(AnkiError::disabled());
     }
+    if config.front_field.trim().is_empty() || config.back_field.trim().is_empty() {
+        return Err(AnkiError::configuration(
+            "unconfigured",
+            json!({}),
+            "Select front and back Anki fields before updating cards".into(),
+        ));
+    }
     if config.front_field == config.back_field {
         return Err(AnkiError::configuration(
             "duplicate_field_mapping",
@@ -309,7 +316,10 @@ mod tests {
             let config = AnkiConfig {
                 enabled: true,
                 port: listener.local_addr().unwrap().port(),
-                ..AnkiConfig::default()
+                deck: "VRCS".into(),
+                model: "Basic".into(),
+                front_field: "Front".into(),
+                back_field: "Back".into(),
             };
             let handler_config = config.clone();
             let handler_reached = reached.clone();
@@ -393,7 +403,10 @@ mod tests {
         let config = AnkiConfig {
             enabled: true,
             port: listener.local_addr().unwrap().port(),
-            ..AnkiConfig::default()
+            deck: "VRCS".into(),
+            model: "Basic".into(),
+            front_field: "Front".into(),
+            back_field: "Back".into(),
         };
         let updates = Arc::new(Mutex::new(Vec::<Value>::new()));
         let handler_updates = updates.clone();
@@ -473,6 +486,42 @@ mod tests {
         assert_eq!(updates.len(), 1);
         assert_eq!(updates[0]["id"], 7);
         assert_eq!(updates[0]["fields"], build_note(&card, &config)["fields"]);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn empty_default_anki_config_reports_unconfigured_without_missing_basic_error() {
+        use axum::{Json, Router, routing::post};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = AnkiConfig {
+            enabled: true,
+            port: listener.local_addr().unwrap().port(),
+            ..AnkiConfig::default()
+        };
+        let router = Router::new().route(
+            "/",
+            post(move |Json(body): Json<Value>| async move {
+                let result = match body["action"].as_str().unwrap() {
+                    "version" => json!(6),
+                    "multi" => json!([["Par défaut"], ["Basique", "Texte à trous"]]),
+                    action => panic!("Unexpected Anki action for unconfigured defaults: {action}"),
+                };
+                Json(json!({ "result": result, "error": null }))
+            }),
+        );
+        let server = tokio::spawn(async move {
+            axum::serve(listener, router).await.unwrap();
+        });
+
+        let state = status(&client(), &config).await;
+        assert_eq!(state["connected"], true);
+        assert_eq!(state["configuration_valid"], false);
+        assert_eq!(state["error_code"], "unconfigured");
+        assert_eq!(state["status_code"], "anki.unconfigured");
+        assert_eq!(state["decks"], json!(["Par défaut"]));
+        assert_eq!(state["models"], json!(["Basique", "Texte à trous"]));
+        assert_eq!(state["fields"], json!([]));
         server.abort();
     }
 }

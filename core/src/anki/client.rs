@@ -131,7 +131,11 @@ pub(super) async fn discover(
     }
     let decks = string_list(&entries[0], "deck list")?;
     let models = string_list(&entries[1], "note type list")?;
-    let fields = if models.contains(&config.model) {
+    let deck_trimmed = config.deck.trim();
+    let model_trimmed = config.model.trim();
+    let front_trimmed = config.front_field.trim();
+    let back_trimmed = config.back_field.trim();
+    let fields = if !model_trimmed.is_empty() && models.contains(&config.model) {
         string_list(
             &invoke(
                 client,
@@ -156,7 +160,7 @@ pub(super) async fn discover(
         params,
         message,
     };
-    if !decks.contains(&config.deck) {
+    if !deck_trimmed.is_empty() && !decks.contains(&config.deck) {
         return Ok(invalid(
             "missing_deck",
             json!({ "deck": config.deck }),
@@ -166,30 +170,39 @@ pub(super) async fn discover(
             ),
         ));
     }
-    if !models.contains(&config.model) {
+    if !model_trimmed.is_empty() && !models.contains(&config.model) {
         return Ok(invalid(
             "missing_model",
             json!({ "model": config.model }),
             format!("Note type '{}' was not found", config.model),
         ));
     }
-    let missing: Vec<&str> = [&config.front_field, &config.back_field]
-        .into_iter()
-        .filter(|name| !fields.contains(name))
-        .map(String::as_str)
-        .collect();
-    if !missing.is_empty() {
-        return Ok(invalid(
-            "missing_field",
-            json!({ "model": config.model, "fields": missing }),
-            format!(
-                "Note type '{}' is missing fields: {}",
-                config.model,
-                missing.join(", ")
-            ),
-        ));
+    if !model_trimmed.is_empty() {
+        let missing: Vec<&str> = [&config.front_field, &config.back_field]
+            .into_iter()
+            .filter(|name| !name.trim().is_empty() && !fields.contains(name))
+            .map(String::as_str)
+            .collect();
+        if !missing.is_empty() {
+            return Ok(invalid(
+                "missing_field",
+                json!({
+                    "model": config.model,
+                    "fields": missing,
+                    "fields_list": missing.join(", "),
+                }),
+                format!(
+                    "Note type '{}' is missing fields: {}",
+                    config.model,
+                    missing.join(", ")
+                ),
+            ));
+        }
     }
-    if config.front_field == config.back_field {
+    if !front_trimmed.is_empty()
+        && !back_trimmed.is_empty()
+        && config.front_field == config.back_field
+    {
         return Ok(invalid(
             "duplicate_field_mapping",
             json!({
@@ -197,6 +210,17 @@ pub(super) async fn discover(
                 "back_field": config.back_field,
             }),
             "Front and back cannot map to the same field".into(),
+        ));
+    }
+    if deck_trimmed.is_empty()
+        || model_trimmed.is_empty()
+        || front_trimmed.is_empty()
+        || back_trimmed.is_empty()
+    {
+        return Ok(invalid(
+            "unconfigured",
+            json!({}),
+            "Select an existing Anki deck, note type, and front/back fields to finish setup".into(),
         ));
     }
     Ok(Discovery {

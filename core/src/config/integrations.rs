@@ -166,19 +166,19 @@ fn default_anki_port() -> u16 {
 }
 
 fn default_anki_deck() -> String {
-    "VRCS".into()
+    String::new()
 }
 
 fn default_anki_model() -> String {
-    "Basic".into()
+    String::new()
 }
 
 fn default_front_field() -> String {
-    "Front".into()
+    String::new()
 }
 
 fn default_back_field() -> String {
-    "Back".into()
+    String::new()
 }
 
 impl Default for AnkiConfig {

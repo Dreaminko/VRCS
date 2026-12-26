@@ -226,7 +226,7 @@ Regional providers derive their HTTP/WebSocket endpoints from `region` (and `wor
 - Sends captions to an avatar-mounted UniText prop over local OSC (gated by `features.unitext`).
 
 #### `anki`
-- **Defaults**: `enabled: true`, `port: 8765`, `deck: "VRCS"`, `model: "Basic"`, `front_field: "Front"`, `back_field: "Back"`.
+- **Defaults**: `enabled: true`, `port: 8765`, `deck: ""`, `model: ""`, `front_field: ""`, `back_field: ""`.
 - Configures AnkiConnect export (gated by `features.anki`).
 
 #### `external_api`

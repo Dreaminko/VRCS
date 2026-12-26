@@ -10,10 +10,23 @@ fn rejects_zero_osc_port() {
 #[test]
 fn anki_name_limits_count_unicode_characters() {
     let mut config = AppConfig::default();
+    assert_eq!(config.anki.deck, "");
+    assert_eq!(config.anki.model, "");
+    assert_eq!(config.anki.front_field, "");
+    assert_eq!(config.anki.back_field, "");
+    assert!(config.validate_settings().is_ok());
+
     config.anki.deck = "学".repeat(100);
     assert!(config.validate_settings().is_ok());
     config.anki.deck.push('ぶ');
     assert!(config.validate_settings().is_err());
+
+    config.anki.deck = "Par défaut".into();
+    config.anki.front_field = "Recto".into();
+    config.anki.back_field = "Recto".into();
+    assert!(config.validate_settings().is_err());
+    config.anki.back_field = "Verso".into();
+    assert!(config.validate_settings().is_ok());
 }
 
 #[test]
