@@ -11,7 +11,7 @@ use super::{
     AppState, anki, automations, capabilities, capture, chatbox, cloud, command_ai, conversations,
     dictionary, external, glossaries, health, lan, learning, local_llama, local_translation, mcp,
     ocr, osc, provider_diagnostics, qwen_models, search, settings, storage, translation,
-    update_ui_language, vision, vrcx, ws,
+    update_ui_language, vrcx, ws,
 };
 
 pub(super) fn core_routes() -> Router<Arc<AppState>> {
@@ -176,7 +176,6 @@ pub(super) fn cloud_and_models_routes() -> Router<Arc<AppState>> {
         )
         .route("/api/ocr/models/download", post(ocr::model_download))
         .route("/api/ocr/runtime", get(ocr::runtime_status))
-        .route("/api/vision/test", post(vision::test_image))
         .route("/api/providers", get(cloud::provider_list))
         .route(
             "/api/profile",
