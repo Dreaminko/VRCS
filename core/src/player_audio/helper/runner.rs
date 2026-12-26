@@ -1,15 +1,12 @@
 use std::io::{self, Read};
-use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
-use super::{
-    Command, Event, ScanProgress, ScanResult, VERSION, capture, procfs, read_command, scan,
-    write_event,
-};
+use super::unix_runner::{self, HelperChannels, ScanBackend, ScanOutcome};
+use super::{Event, capture, procfs, scan};
 
 struct FsUidGuard;
 impl Drop for FsUidGuard {
@@ -18,17 +15,38 @@ impl Drop for FsUidGuard {
     }
 }
 
-struct ActiveScan {
-    request: u64,
-    stop: Arc<AtomicBool>,
-    thread: std::thread::JoinHandle<()>,
+struct LinuxScanBackend {
+    pid: u32,
+    starttime: u64,
+    expected_uid: u32,
 }
 
-impl ActiveScan {
-    fn cancel(&self, request: u64) {
-        if self.request == request {
-            self.stop.store(true, Ordering::Relaxed);
-        }
+impl ScanBackend for LinuxScanBackend {
+    fn validate_target(&self) -> Result<(), String> {
+        procfs::validate_target(self.pid, self.starttime, self.expected_uid)
+            .map_err(|error| error.to_string())
+    }
+
+    fn target_is_alive(&self) -> bool {
+        !procfs::exited(self.pid, self.starttime)
+    }
+
+    fn scan(
+        &self,
+        packets: &[Vec<u8>],
+        stop: &AtomicBool,
+        deadline: Instant,
+        progress: impl FnMut(u64, u64, u64) + Send,
+    ) -> io::Result<ScanOutcome> {
+        scan::scan(
+            self.pid,
+            self.starttime,
+            self.expected_uid,
+            packets,
+            stop,
+            deadline,
+            progress,
+        )
     }
 }
 
@@ -119,11 +137,7 @@ fn drop_to_user_with_caps(uid: u32, gid: u32, caps_mask: u32) -> Result<(), Stri
 
 pub(crate) fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let mut args = args.into_iter().peekable();
-    if args.peek().map(String::as_str) == Some("--version") {
-        println!(
-            "vrcs-network-helper {} (protocol {VERSION})",
-            env!("CARGO_PKG_VERSION")
-        );
+    if unix_runner::maybe_print_version(&mut args) {
         return Ok(());
     }
     if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
@@ -132,16 +146,7 @@ pub(crate) fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> 
             io::Error::last_os_error()
         ));
     }
-    let zero_core = libc::rlimit {
-        rlim_cur: 0,
-        rlim_max: 0,
-    };
-    if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &zero_core) } != 0 {
-        return Err(format!(
-            "cannot clear core limit: {}",
-            io::Error::last_os_error()
-        ));
-    }
+    unix_runner::disable_core_dumps()?;
     if unsafe { libc::geteuid() } != 0 {
         return Err("must run as root through pkexec".into());
     }
@@ -221,23 +226,8 @@ pub(crate) fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> 
     if unsafe { libc::getppid() } != parent {
         return Err("VRCS exited before helper startup".into());
     }
-    stream
-        .set_write_timeout(Some(Duration::from_millis(500)))
-        .map_err(|error| error.to_string())?;
-    let shutdown = Arc::new(stream.try_clone().map_err(|error| error.to_string())?);
-    let writer = Arc::new(Mutex::new(
-        stream.try_clone().map_err(|error| error.to_string())?,
-    ));
-    send(
-        &writer,
-        Event::Hello {
-            version: VERSION,
-            token,
-            pid,
-            starttime,
-            monotonic_us: procfs::monotonic_us(),
-        },
-    )?;
+    let channels = HelperChannels::from_stream(stream)?;
+    channels.send_hello(token, pid, starttime, procfs::monotonic_us())?;
     let capture = procfs::validate_target(pid, starttime, expected_uid)
         .map_err(|error| error.to_string())
         .and_then(|()| capture::Capture::open(pid, starttime));
@@ -250,8 +240,8 @@ pub(crate) fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> 
         Err(_) if procfs::exited(pid, starttime) => return Ok(()),
         Err(error) => {
             let _ = apply_capabilities(RUNTIME_CAPS);
-            let _ = send(
-                &writer,
+            let _ = unix_runner::send(
+                &channels.writer,
                 Event::Status {
                     fatal: true,
                     detail: error.clone(),
@@ -261,186 +251,24 @@ pub(crate) fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> 
         }
     };
     let capture_stop = capture.stop_flag();
-    let packet_stop = Arc::clone(&capture_stop);
-    let packet_writer = Arc::clone(&writer);
-    let packet_shutdown = Arc::clone(&shutdown);
-    let _packet_thread = std::thread::spawn(move || {
-        let result = capture.run(&packet_writer);
-        packet_stop.store(true, Ordering::Relaxed);
-        if let Err(error) = result {
-            let _ = send(
-                &packet_writer,
-                Event::Status {
-                    fatal: true,
-                    detail: error,
-                },
-            );
-        }
-        let _ = packet_shutdown.shutdown(Shutdown::Both);
-    });
-
-    let mut commands = stream;
-    let mut active: Option<ActiveScan> = None;
-    let result = loop {
-        let command = match read_command(&mut commands) {
-            Ok(Some(command)) => command,
-            Ok(None) => break Ok(()),
-            Err(error) => {
-                let detail = format!("helper command channel failed: {error}");
-                let _ = send(
-                    &writer,
-                    Event::Status {
-                        fatal: true,
-                        detail: detail.clone(),
-                    },
-                );
-                break Err(detail);
-            }
-        };
-        if capture_stop.load(Ordering::Relaxed) {
-            break Ok(());
-        }
-        match command {
-            Command::Shutdown => break Ok(()),
-            Command::Cancel { request } => {
-                if let Some(scan) = &active {
-                    scan.cancel(request);
-                }
-            }
-            Command::Scan { request, packets } => {
-                if active
-                    .as_ref()
-                    .is_some_and(|scan| !scan.thread.is_finished())
-                {
-                    if let Err(error) = send(
-                        &writer,
-                        Event::ScanResult(ScanResult {
-                            request,
-                            key: None,
-                            scanned: 0,
-                            candidates: 0,
-                            elapsed_ms: 0,
-                            error: Some("a key scan is already running".into()),
-                        }),
-                    ) {
-                        break Err(error);
-                    }
-                    continue;
-                }
-                // Revalidate the full target constraints at each scan startup.
-                if let Err(error) = procfs::validate_target(pid, starttime, expected_uid) {
-                    if procfs::exited(pid, starttime) {
-                        break Ok(());
-                    }
-                    let detail = error.to_string();
-                    let _ = send(
-                        &writer,
-                        Event::Status {
-                            fatal: true,
-                            detail: detail.clone(),
-                        },
-                    );
-                    break Err(detail);
-                }
-                let stop = Arc::new(AtomicBool::new(false));
-                let thread_stop = Arc::clone(&stop);
-                let thread_writer = Arc::clone(&writer);
-                let thread_shutdown = Arc::clone(&shutdown);
-                let session_stop = Arc::clone(&capture_stop);
-                let thread = std::thread::spawn(move || {
-                    let started = Instant::now();
-                    let outcome = scan::scan(
-                        pid,
-                        starttime,
-                        expected_uid,
-                        &packets,
-                        &thread_stop,
-                        started + Duration::from_secs(40),
-                        |scanned, total, candidates| {
-                            if send(
-                                &thread_writer,
-                                Event::ScanProgress(ScanProgress {
-                                    request,
-                                    scanned,
-                                    total,
-                                    candidates,
-                                    elapsed_ms: started.elapsed().as_millis() as u64,
-                                }),
-                            )
-                            .is_err()
-                            {
-                                thread_stop.store(true, Ordering::Relaxed);
-                            }
-                        },
-                    );
-                    let event = match outcome {
-                        Ok(outcome) => Event::ScanResult(ScanResult {
-                            request,
-                            key: outcome.key,
-                            scanned: outcome.scanned,
-                            candidates: outcome.candidates,
-                            elapsed_ms: outcome.elapsed_ms,
-                            error: None,
-                        }),
-                        Err(error)
-                            if matches!(
-                                error.kind(),
-                                io::ErrorKind::Interrupted | io::ErrorKind::TimedOut
-                            ) =>
-                        {
-                            Event::ScanResult(ScanResult {
-                                request,
-                                key: None,
-                                scanned: 0,
-                                candidates: 0,
-                                elapsed_ms: started.elapsed().as_millis() as u64,
-                                error: Some(error.to_string()),
-                            })
-                        }
-                        Err(error) => {
-                            session_stop.store(true, Ordering::Relaxed);
-                            if procfs::exited(pid, starttime) {
-                                let _ = thread_shutdown.shutdown(Shutdown::Both);
-                                return;
-                            }
-                            let _ = send(
-                                &thread_writer,
-                                Event::Status {
-                                    fatal: true,
-                                    detail: error.to_string(),
-                                },
-                            );
-                            let _ = thread_shutdown.shutdown(Shutdown::Both);
-                            return;
-                        }
-                    };
-                    if send(&thread_writer, event).is_err() {
-                        session_stop.store(true, Ordering::Relaxed);
-                        let _ = thread_shutdown.shutdown(Shutdown::Both);
-                    }
-                });
-                active = Some(ActiveScan {
-                    request,
-                    stop,
-                    thread,
-                });
-            }
-        }
-    };
-    // Wake IPC writers first; do not wait for a thread inside a kernel memory read.
-    capture_stop.store(true, Ordering::Relaxed);
-    if let Some(scan) = active {
-        scan.stop.store(true, Ordering::Relaxed);
-    }
-    let _ = shutdown.shutdown(Shutdown::Both);
-    result
-}
-
-fn send(writer: &Mutex<UnixStream>, event: Event) -> Result<(), String> {
-    writer
-        .lock()
-        .map_err(|_| "helper writer lock failed".to_string())
-        .and_then(|mut writer| write_event(&mut *writer, &event).map_err(|error| error.to_string()))
+    let _packet_thread = unix_runner::spawn_capture_thread(
+        None,
+        &capture_stop,
+        &channels.writer,
+        &channels.shutdown,
+        move |_stop, writer| capture.run(writer),
+    )?;
+    unix_runner::run_command_loop(
+        channels.commands,
+        &channels.writer,
+        &channels.shutdown,
+        &capture_stop,
+        Arc::new(LinuxScanBackend {
+            pid,
+            starttime,
+            expected_uid,
+        }),
+    )
 }
 
 fn verify_peer(stream: &UnixStream, expected_uid: u32) -> Result<u32, String> {
@@ -455,19 +283,6 @@ fn verify_peer(stream: &UnixStream, expected_uid: u32) -> Result<u32, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn cancellation_only_stops_the_matching_request() {
-        let scan = ActiveScan {
-            request: 7,
-            stop: Arc::new(AtomicBool::new(false)),
-            thread: std::thread::spawn(|| {}),
-        };
-        scan.cancel(8);
-        assert!(!scan.stop.load(Ordering::Relaxed));
-        scan.cancel(7);
-        assert!(scan.stop.load(Ordering::Relaxed));
-    }
 
     #[test]
     fn verify_peer_requires_matching_caller_uid() {

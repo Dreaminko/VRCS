@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 use super::procfs;
+use super::unix_runner::ScanOutcome;
 
 const CHUNK: usize = 4 * 1024 * 1024;
 const OVERLAP: usize = 32 + 8;
@@ -21,13 +22,6 @@ struct Region {
     start: usize,
     end: usize,
     anonymous: bool,
-}
-
-pub(super) struct ScanOutcome {
-    pub key: Option<Zeroizing<[u8; 32]>>,
-    pub scanned: u64,
-    pub candidates: u64,
-    pub elapsed_ms: u64,
 }
 
 pub(super) fn scan(
