@@ -29,7 +29,6 @@ pub(crate) mod search;
 mod settings;
 mod storage;
 mod translation;
-mod vision;
 mod vrcx;
 mod ws;
 

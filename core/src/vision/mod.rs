@@ -421,24 +421,6 @@ impl VisionService {
         .map_err(|_| "Visual question request timed out".to_owned())?
         .map_err(|error| format!("{}: {}", error.code, error.detail))
     }
-
-    /// Test image input without accessing the microphone or a user capture.
-    pub(crate) async fn test_image(&self) -> Result<String, String> {
-        let snapshot = self.snapshot();
-        if !snapshot.features.visual_question_answering {
-            return Err("The visual question feature is unavailable".into());
-        }
-        let profile = vision_profile(&snapshot)?;
-        let api_key = credential_async(profile.as_ref()).await?;
-        self.generate(
-            &snapshot,
-            &api_key,
-            "Describe the color of this small test image. This is an image-input connection test.",
-            &test_png(),
-            None,
-        )
-        .await
-    }
 }
 
 impl VisionSession {
@@ -997,21 +979,6 @@ mod tests {
         assert!(stale.answer(test_png(), |_| {}).await.is_err());
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         tap.stopped("test ended");
-        handle.state.config.config.write().unwrap().vision.enabled = false;
-        let client = crate::http_client();
-        let url = format!("http://{}/api/vision/test", handle.address());
-        let response = client
-            .post(&url)
-            .bearer_auth("vision-test")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(response.status(), reqwest::StatusCode::OK);
-        assert_eq!(
-            response.json::<Value>().await.unwrap()["answer"],
-            "It opens the menu."
-        );
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
         let mut snapshot = service.snapshot();
         snapshot.vision.request_timeout_seconds = 1;
         snapshot.asr.api_profiles[0].timeout_ms = 1;
@@ -1030,23 +997,7 @@ mod tests {
             handle.state.config.config.read().unwrap().asr.api_profiles[0].timeout_ms,
             8000
         );
-        assert_eq!(calls.load(Ordering::SeqCst), 3);
-        handle
-            .state
-            .config
-            .config
-            .write()
-            .unwrap()
-            .features
-            .visual_question_answering = false;
-        let response = client
-            .post(&url)
-            .bearer_auth("vision-test")
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(response.status(), reqwest::StatusCode::CONFLICT);
-        assert_eq!(calls.load(Ordering::SeqCst), 3);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
         handle.shutdown().await.unwrap();
         server.abort();
     }
