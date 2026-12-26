@@ -1,6 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
-import { apiErrorFromResponse } from "./api-error";
+import { ApiError, apiErrorFromResponse } from "./api-error";
 
 interface CoreConnection {
   httpUrl: string;
@@ -80,6 +80,28 @@ export interface CoreSseEvent {
   data: string;
 }
 
+export function parseSseJson<T>(data: string): T {
+  try {
+    return JSON.parse(data) as T;
+  } catch (error) {
+    throw new ApiError({
+      code: "http.unexpected_response",
+      detail: error instanceof Error ? error.message : "Malformed streaming payload",
+      status: 502,
+    });
+  }
+}
+
+export function parseStreamError(data: string): ApiError {
+  const payload = parseSseJson<{ code?: string; message?: string; params?: Record<string, unknown> }>(data);
+  return new ApiError({
+    code: payload.code || "http.unexpected_response",
+    detail: payload.message || "Streaming request failed",
+    params: payload.params,
+    status: 502,
+  });
+}
+
 export async function streamCoreSse(
   path: string,
   init: CoreRequestInit | undefined,
@@ -154,6 +176,36 @@ export async function streamCoreSse(
     window.clearTimeout(timer);
     fetchInit.signal?.removeEventListener("abort", abortFromCaller);
   }
+}
+
+export interface StreamCoreSseResultOptions {
+  onEvent?: (event: CoreSseEvent) => void;
+  missingResultDetail: string;
+}
+
+export async function streamCoreSseResult<T>(
+  path: string,
+  init: CoreRequestInit | undefined,
+  options: StreamCoreSseResultOptions,
+): Promise<T> {
+  let doneResult: T | null = null;
+  await streamCoreSse(path, init, (sseEvent) => {
+    if (sseEvent.event === "done") {
+      doneResult = parseSseJson<T>(sseEvent.data);
+    } else if (sseEvent.event === "error") {
+      throw parseStreamError(sseEvent.data);
+    } else {
+      options.onEvent?.(sseEvent);
+    }
+  });
+  if (doneResult === null) {
+    throw new ApiError({
+      code: "http.unexpected_response",
+      detail: options.missingResultDetail,
+      status: 502,
+    });
+  }
+  return doneResult;
 }
 
 export function coreWebSocketUrl(): string {
