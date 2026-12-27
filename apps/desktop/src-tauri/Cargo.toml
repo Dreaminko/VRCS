@@ -41,7 +41,9 @@ serde_json.workspace = true
 tracing.workspace = true
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
-tauri-plugin-single-instance = "2"
+# 2.5.5 still requires zbus 5 (RUSTSEC-2026-0724). Return to crates.io once
+# the zbus 6 port in https://github.com/tauri-apps/plugins-workspace/pull/3759 ships.
+tauri-plugin-single-instance = { git = "https://github.com/tauri-apps/plugins-workspace", rev = "f88a7fdae2e6467803a5ac7fd5cc58f066b4eb58" }
 tauri-plugin-store = "2"
 tauri-plugin-updater = "2"
 tokio = { workspace = true, features = ["macros", "sync"] }
