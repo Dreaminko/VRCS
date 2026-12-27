@@ -1,13 +1,13 @@
 {
-  "version": "0.7.2-nightly.20261226",
-  "notes": "VRCS 0.7.2-nightly.20261226 Nightly (2026-12-26, `fe64e3b`)\n\n### Features\n- **core**: add runtime automation engine, session actions, and SQLite v19 (`5b029e2`)\n- **desktop**: add Shortcuts-style Automation workspace, motion, and tests (`1ac7fb7`)\n- **desktop**: integrate Automation into bottom dock, settings, native menu, and locales (`f222cc8`)\n- **core**: add extended conditions, multi-flow execution, and condition triggers (`242ff6c`)\n- **desktop**: upgrade Automation to freeform multi-flow canvas with draggable condition blocks (`cde7688`)\n- **desktop**: convert Automation editor to full-bleed canvas with floating library sidebar (`b515301`)\n- **desktop**: add sliding indicator motion for all segmented toggle controls (`d966c48`)\n- **desktop**: add delete-reflow animations and click-to-add capsules in Automation (`7b2c6c4`)\n- **core**: add Automation authoring catalog and Text AI chat endpoint (`b145d6e`)\n- **core**: expose Automation tools, resources, and prompt via MCP server (`e62da22`)\n- **desktop**: add Automation AI chat assistant, MCP toggle, and editor UX polish (`22a0161`)\n- **desktop**: add global auto-hiding scrollbars and fix shell scrollbar rule (`2264edd`)\n- **vr**: support pinning and triggering automations from wrist quick menu (`9a3ffd0`)\n- **desktop**: add Automation wrist menu pinning, directional tab slide, and dynamic dock avoidance (`0a1e40c`)\n- **core**: add natural-language search command planner and executor endpoints (`af90315`)\n- **desktop**: add AI command execution, diff preview, and four locales to GlobalSearch (`2580273`)\n- **core**: add automation notification channels and isolate automation models (`0b27a86`)\n- **desktop**: add native system notifications and automation notification controls (`7a00841`)\n- **core**: expand Search AI with MCP read tools, actions, and SSE streaming (`067530f`)\n- **desktop**: add GlobalSearch AI follow-up chat, SSE streaming, and four locales (`cb19488`)\n\n- ...and 20 more changes.\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/476271d95b1c35d9046f76a7aa71f2d29efd83fb...fe64e3b58c64bff421209f9627520beab2754ec2)",
-  "pub_date": "2026-12-26T20:21:43.1465103Z",
+  "version": "0.7.2-nightly.20261227",
+  "notes": "VRCS 0.7.2-nightly.20261227 Nightly (2026-12-27, `4b74202`)\n\n### Changes\n- **deps**: upgrade windows and windows-sys to 0.101 (`e12368f`)\n\n[Full Changelog](https://github.com/Dreaminko/VRCS/compare/fe64e3b58c64bff421209f9627520beab2754ec2...4b74202e598af94ba6b436b782c17885952329b9)",
+  "pub_date": "2026-12-27T20:54:12.5181084Z",
   "platforms": {
     "windows-x86_64-standard": {
-      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261226/VRCS-0.7.2-nightly.20261226-windows-x64.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL1FFQ0VUUnpqeHpJdHZCWnpHU3lobDFPZXE1bFNJRk9ZZE9FSThJczZWYlZ1M2graS91TnZwMTUzWE03dUFqYU5ZQXJsU3MzSTBHa0JGQ3BCV2xYZ0FrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MzE2NDk5CWZpbGU6VlJDU18wLjcuMi1uaWdodGx5LjIwMjYxMjI2X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjcuMi1uaWdodGx5LjIwMjYxMjI2Cmg2WWl2QWR0Wjl0aFdDSUs4SDV1Y3RaazlHbGxSdFZmZkR0R2JjK0ZpUWpFZGdVM1QxWC9hN3V6emFFQmNnTGNXQnoyQnZOUnJlRWdpRUpQRUluMEFRPT0K"
+      "url": "https://github.com/Dreaminko/VRCS/releases/download/nightly-20261227/VRCS-0.7.2-nightly.20261227-windows-x64.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTbTR3cjNlaEpZL1k0RW9FQUxka24rZnJBUzhXVFZIc0VrOHF6V0xUSVVvNDJFL29hQmZXWkVic1phRng2ZE1BMVVVVW4xUTJROURnTWR1TURJR1NLaWY3QlUydnlmWndBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDA0ODQ5CWZpbGU6VlJDU18wLjcuMi1uaWdodGx5LjIwMjYxMjI3X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjcuMi1uaWdodGx5LjIwMjYxMjI3CjBiQUtkTHFWbFpPRlloS21aK3NPZDlFdlp2ak15NFJ4RXpHSnpmaE5zbTUya0JmbDg0NExKNHdkTHJnbjZXVnAxZE1ybmhSZmxyUkhWMDlRNEpNRURnPT0K"
     }
   },
-  "build_date": "2026-12-26",
-  "source_sha": "fe64e3b58c64bff421209f9627520beab2754ec2"
+  "build_date": "2026-12-27",
+  "source_sha": "4b74202e598af94ba6b436b782c17885952329b9"
 }
