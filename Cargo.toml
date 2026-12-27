@@ -21,7 +21,7 @@ futures-util = "0.3"
 libc = "0.2"
 ring = "0.17"
 zeroize = "1"
-windows = "0.62"
+windows = "0.101"
 png = "0.18"
 
 [workspace.lints.cargo]

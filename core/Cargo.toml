@@ -91,7 +91,6 @@ windows = { workspace = true, features = [
   "Win32_Networking_WinSock",
   "Win32_NetworkManagement_IpHelper",
   "Win32_NetworkManagement_Ndis",
-  "Win32_Storage_FileSystem",
   "Win32_Security",
   "Win32_Security_Credentials",
   "Win32_System_Com",
@@ -112,3 +111,7 @@ windows = { workspace = true, features = [
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = "3"
 hound = "3.5"
+
+[target.'cfg(windows)'.dev-dependencies]
+# Matches `wasapi = "0.28"` for constructing `WasapiError::Windows` in unit tests.
+windows-core = "0.62"

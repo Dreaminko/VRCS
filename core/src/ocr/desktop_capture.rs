@@ -67,7 +67,7 @@ pub fn capture_desktop(excluded_windows: &[isize]) -> Result<DesktopCapture, Str
         tracing::warn!(%error, "Desktop capture failed");
         let code = match error.code() {
             E_HANDLE | E_NOINTERFACE | E_NOTIMPL | REGDB_E_CLASSNOTREG => "desktop_ocr.unavailable",
-            code if code == HRESULT::from_win32(ERROR_TIMEOUT.0) => "desktop_ocr.capture_timeout",
+            code if code == ERROR_TIMEOUT.to_hresult() => "desktop_ocr.capture_timeout",
             _ => "desktop_ocr.capture_failed",
         };
         code.into()
@@ -508,7 +508,7 @@ fn wait_for_frame_signal(
         let now = Instant::now();
         if now >= deadline {
             return Err(Error::new(
-                HRESULT::from_win32(ERROR_TIMEOUT.0),
+                ERROR_TIMEOUT.to_hresult(),
                 "Timed out waiting for a desktop frame",
             ));
         }
@@ -540,7 +540,7 @@ fn read_pixels_into(
     }
     if Instant::now() >= deadline {
         return Err(Error::new(
-            HRESULT::from_win32(ERROR_TIMEOUT.0),
+            ERROR_TIMEOUT.to_hresult(),
             "Timed out waiting for a desktop frame",
         ));
     }
@@ -759,7 +759,7 @@ mod tests {
     #[test]
     fn null_capture_frame_waits_without_masking_capture_failures() {
         let frame: windows::core::Result<windows::Graphics::Capture::Direct3D11CaptureFrame> =
-            unsafe { windows::core::Type::from_abi(std::ptr::null_mut()) };
+            unsafe { windows::core::imp::from_abi(std::ptr::null_mut()) };
         let error = frame.expect_err("The binding rejects a null frame");
         assert_eq!(error.code(), HRESULT(0));
         assert!(is_pending_frame(&error));
