@@ -176,6 +176,8 @@ export interface ConnectionDiagnosticCheck {
 
 export interface ConnectionDiagnostic {
   ok: boolean;
+  tested_model?: string;
+  model_source?: "requested" | "configured" | "automatic";
   latency_ms?: number;
   checks?: ConnectionDiagnosticCheck[];
 }

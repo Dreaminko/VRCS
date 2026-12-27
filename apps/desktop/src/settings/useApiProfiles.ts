@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { providersApi } from "../providers/api";
+import { connectionTestOutcome } from "../providers/connection-diagnostic";
 import { localizedError } from "../shared/app-utils";
 import { ApiError } from "../core-client/api-error";
 import { formatLocalizedList } from "../i18n/format-list";
@@ -261,22 +262,32 @@ export function useApiProfiles(onRefreshSettings: () => Promise<void>) {
           false,
         );
         if (!result || controller.signal.aborted || profileVersions.current.get(profileId) !== version) return null;
-        if (result.ok) {
-          setRowFeedback((current) => ({ ...current, [profileId]: { message: t("settings.apiManagement.connectionSucceeded") } }));
-        } else {
-          const failure = result.checks?.find((check) => check.status === "failed" && check.code);
-          const message = failure?.code
+        const outcome = connectionTestOutcome(result, capability, model);
+        const failure = result.checks?.find((check) => check.status === "failed" && check.code);
+        const tested = result.tested_model?.trim();
+        const target = tested && result.model_source === "automatic"
+          ? t("settings.apiManagement.automaticTestModel", { model: tested })
+          : tested;
+        let summary = tested
+          ? t("settings.apiManagement.connectionSucceeded")
+          : t("settings.apiManagement.connectionServiceOnly");
+        if (outcome === "unverified") {
+          summary = t("settings.apiManagement.connectionUnverified");
+        } else if (outcome === "failed") {
+          summary = failure?.code
             ? localizedError(new ApiError({
               code: failure.code,
               detail: failure.detail ?? "",
               status: 502,
             }), t, "settings.apiManagement.connectionFailed")
             : t("settings.apiManagement.connectionFailed");
-          setRowFeedback((current) => ({ ...current, [profileId]: {
-            message, failed: true, code: failure?.code, detail: failure?.detail,
-          } }));
         }
-        return result;
+        const message = [t(`settings.apiManagement.capabilities.${capability}`), target, summary]
+          .filter(Boolean).join(" · ");
+        setRowFeedback((current) => ({ ...current, [profileId]: {
+          message, failed: outcome !== "passed", code: failure?.code, detail: failure?.detail,
+        } }));
+        return { ...result, ok: outcome === "passed" };
       } finally {
         testControllers.current.delete(profileId);
         setTesting(new Set(testControllers.current.keys()));
