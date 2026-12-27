@@ -7,6 +7,7 @@ mod external_api;
 mod lan_server;
 mod mcp;
 mod model_directory;
+mod model_switch;
 mod osc_inbound;
 mod persisted_config;
 mod post_commit;
@@ -63,6 +64,11 @@ impl SettingsChangePlan {
                 "settings.invalid",
                 format!("Unsupported recognition backend: {}", candidate.asr.backend),
             ));
+        }
+        // A versioned edit is an explicit selection. Do not let the compatibility
+        // guard for old snapshots silently replace a rejected switch with the old model.
+        if has_current_revision {
+            model_switch::validate(&current, &candidate)?;
         }
         super::protect_profile_owned_settings(&mut candidate, &current, has_current_revision);
         validation::validate_candidate(state, &mut candidate, &current).await?;

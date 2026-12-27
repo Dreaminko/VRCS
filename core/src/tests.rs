@@ -3108,6 +3108,56 @@ async fn stale_settings_cannot_restore_a_deleted_api_profile() {
     assert_eq!(deleted.status(), reqwest::StatusCode::OK);
 
     stale_settings["osc"]["port"] = serde_json::json!(9001);
+    // A queued edit rebased after a 409 can have a fresh revision but still
+    // refer to the deleted profile. Reject the entire edit, including OSC.
+    let read = || {
+        client
+            .get(format!("{base_url}/api/settings"))
+            .bearer_auth("test-token")
+    };
+    let latest = read().send().await.unwrap();
+    let revision = latest.headers()["x-vrcs-config-revision"].clone();
+    let original: serde_json::Value = latest.json().await.unwrap();
+    let persisted = std::fs::read(directory.path().join("config.json")).unwrap();
+    for (body, code) in [
+        (
+            stale_settings.clone(),
+            "settings.recognition_profile_unavailable",
+        ),
+        (
+            {
+                let mut body = original.clone();
+                body["model_defaults"]["translation"] = serde_json::json!({
+                    "backend": "api", "profile_id": profile_id, "model": "test-model"
+                });
+                body
+            },
+            "settings.translation_profile_unavailable",
+        ),
+    ] {
+        let rejected = client
+            .put(format!("{base_url}/api/settings"))
+            .bearer_auth("test-token")
+            .header("x-vrcs-config-revision", revision.clone())
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rejected.status(), reqwest::StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            rejected.json::<serde_json::Value>().await.unwrap()["code"],
+            code
+        );
+        let after = read().send().await.unwrap();
+        assert_eq!(after.headers()["x-vrcs-config-revision"], revision);
+        assert_eq!(after.json::<serde_json::Value>().await.unwrap(), original);
+        assert_eq!(
+            std::fs::read(directory.path().join("config.json")).unwrap(),
+            persisted
+        );
+    }
+
+    // Legacy clients without a revision still keep the protected selection.
     let saved: serde_json::Value = client
         .put(format!("{base_url}/api/settings"))
         .bearer_auth("test-token")
