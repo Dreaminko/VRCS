@@ -41,11 +41,16 @@ export function OscInboundSettingsCard({
   const inbound = config ?? DEFAULT_INBOUND;
   const [portText, setPortText] = useState(String(inbound.port));
   const [portError, setPortError] = useState("");
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
 
   useEffect(() => {
     setPortText(String(inbound.port));
     setPortError("");
   }, [inbound.port, oscPort, unitextEnabled, unitextPort]);
+
+  useEffect(() => {
+    if (inbound.enabled) setRecoveryOpen(false);
+  }, [inbound.enabled]);
 
   const validatePort = (value: number): string => {
     if (!Number.isInteger(value) || value < 1 || value > 65_535) {
@@ -95,16 +100,26 @@ export function OscInboundSettingsCard({
         ? t("settings.oscInbound.statusHint", { port: oscPort })
         : null);
 
-  const showRuntimeStatus = inbound.enabled || !portError;
-  const canCollapse = inbound.enabled && Boolean(onToggleCollapse);
+  const isRecoveryExpanded = !inbound.enabled && recoveryOpen;
+  const showRuntimeStatus = inbound.enabled || (!portError && !recoveryOpen);
+  const canCollapse = (inbound.enabled && Boolean(onToggleCollapse)) || isRecoveryExpanded;
   const expanded = inbound.enabled && !collapsed;
+  const disclosureOpen = expanded || isRecoveryExpanded;
+  const handleToggleCollapse = () => {
+    if (isRecoveryExpanded) {
+      setRecoveryOpen(false);
+      setPortError("");
+      return;
+    }
+    onToggleCollapse?.();
+  };
 
   return (
     <section className="connections-settings-group osc-section" aria-labelledby="connections-osc-inbound-title">
       <div
         className={`section-heading connections-feature-heading${canCollapse ? " is-collapsible" : ""}`}
         onClick={canCollapse ? (event) => {
-          if (shouldToggleHeadingCollapse(event.target)) onToggleCollapse?.();
+          if (shouldToggleHeadingCollapse(event.target)) handleToggleCollapse();
         } : undefined}
       >
         <div>
@@ -112,11 +127,11 @@ export function OscInboundSettingsCard({
           <h3 id="connections-osc-inbound-title">{t("settings.oscInbound.title")}</h3>
         </div>
         <div className="connections-heading-actions">
-          {canCollapse && onToggleCollapse && (
+          {canCollapse && (
             <FeatureCollapseButton
               name={t("settings.oscInbound.title")}
-              expanded={expanded}
-              onToggle={onToggleCollapse}
+              expanded={disclosureOpen}
+              onToggle={handleToggleCollapse}
             />
           )}
           <PreferenceToggle
@@ -129,19 +144,19 @@ export function OscInboundSettingsCard({
                 const error = validatePort(inbound.port);
                 if (error) {
                   setPortError(error);
+                  setRecoveryOpen(true);
                   return;
                 }
               }
               setPortError("");
+              setRecoveryOpen(false);
               onChange({ enabled });
             }}
           />
         </div>
       </div>
 
-      {!inbound.enabled && portError && <small className="error">{portError}</small>}
-
-      <SettingsDisclosure open={expanded || Boolean(portError)}>
+      <SettingsDisclosure open={disclosureOpen}>
         {showRuntimeStatus && (
           <div className={`osc-connection ${state}`} aria-live="polite">
             <span className="osc-connection-dot" aria-hidden="true" />

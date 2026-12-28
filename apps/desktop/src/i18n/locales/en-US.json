@@ -1723,6 +1723,7 @@
           "copyHttpSnippet": "Copy HTTP config",
           "copyStdioSnippet": "Copy Stdio config",
           "snippetCopied": "Client configuration copied to clipboard.",
+          "snippetCopyFailed": "Could not copy the client configuration to the clipboard.",
           "deleteTokenConfirm": "Delete the stored MCP token? Connected MCP clients using this token will lose access immediately.",
           "regenerateTokenTitle": "Regenerate token",
           "regenerateTokenConfirm": "Replace the current MCP token with a new one? Connected MCP clients using the old token will stop working until updated.",

@@ -1723,6 +1723,7 @@
           "copyHttpSnippet": "HTTP 設定をコピー",
           "copyStdioSnippet": "Stdio 設定をコピー",
           "snippetCopied": "クライアント設定をクリップボードにコピーしました。",
+          "snippetCopyFailed": "クライアント設定をクリップボードにコピーできませんでした。",
           "deleteTokenConfirm": "保存されている MCP トークンを削除しますか？このトークンを使用している接続中の MCP クライアントはすぐにアクセスできなくなります。",
           "regenerateTokenTitle": "トークンを再生成",
           "regenerateTokenConfirm": "現在の MCP トークンを新しいトークンに置き換えますか？古いトークンを使用している接続中の MCP クライアントは更新するまで動作しなくなります。",

@@ -38,6 +38,7 @@ export function UniTextSettingsCard({
   const { t } = useTranslation();
   const [portText, setPortText] = useState(String(config.port));
   const [portError, setPortError] = useState("");
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [intervalText, setIntervalText] = useState(String(config.interval_ms));
   const [intervalError, setIntervalError] = useState("");
   const [clearAfterText, setClearAfterText] = useState(String(config.clear_after_seconds));
@@ -49,21 +50,33 @@ export function UniTextSettingsCard({
     setPortText(String(config.port));
     setPortError("");
   }, [config.port, oscInboundEnabled, oscInboundPort]);
+  useEffect(() => {
+    if (config.enabled) setRecoveryOpen(false);
+  }, [config.enabled]);
   useEffect(() => setIntervalText(String(config.interval_ms)), [config.interval_ms]);
   useEffect(() => setClearAfterText(String(config.clear_after_seconds)), [config.clear_after_seconds]);
 
+  const validatePort = (port: number): string => {
+    if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+      return t("settings.unitext.invalidPort");
+    }
+    if (oscInboundEnabled && (port === oscInboundPort || oscInboundPort === 9001)) {
+      return t("settings.oscInbound.portConflictUniText");
+    }
+    return "";
+  };
+
   const commitPort = () => {
     const port = Number(portText);
-    if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-      setPortError(t("settings.unitext.invalidPort"));
-      return;
-    }
-    if (oscInboundEnabled && port === oscInboundPort) {
-      setPortError(t("settings.oscInbound.portConflictUniText"));
+    const error = validatePort(port);
+    if (error) {
+      setPortError(error);
       return;
     }
     setPortError("");
-    onChange({ port });
+    if (port !== config.port) {
+      onChange({ port });
+    }
   };
 
   const commitInterval = () => {
@@ -136,16 +149,26 @@ export function UniTextSettingsCard({
     || activeSummary
     || t("settings.unitext.statusHint");
 
-  const showRuntimeStatus = config.enabled || !portError;
-  const canCollapse = config.enabled && Boolean(onToggleCollapse);
+  const isRecoveryExpanded = !config.enabled && recoveryOpen;
+  const showRuntimeStatus = config.enabled || (!portError && !recoveryOpen);
+  const canCollapse = (config.enabled && Boolean(onToggleCollapse)) || isRecoveryExpanded;
   const expanded = config.enabled && !collapsed;
+  const disclosureOpen = expanded || isRecoveryExpanded;
+  const handleToggleCollapse = () => {
+    if (isRecoveryExpanded) {
+      setRecoveryOpen(false);
+      setPortError("");
+      return;
+    }
+    onToggleCollapse?.();
+  };
 
   return (
     <section className="connections-settings-group osc-section" aria-labelledby="connections-unitext-title">
       <div
         className={`section-heading connections-feature-heading${canCollapse ? " is-collapsible" : ""}`}
         onClick={canCollapse ? (event) => {
-          if (shouldToggleHeadingCollapse(event.target)) onToggleCollapse?.();
+          if (shouldToggleHeadingCollapse(event.target)) handleToggleCollapse();
         } : undefined}
       >
         <div>
@@ -188,11 +211,11 @@ export function UniTextSettingsCard({
               </button>
             </>
           )}
-          {canCollapse && onToggleCollapse && (
+          {canCollapse && (
             <FeatureCollapseButton
               name={t("settings.unitext.title")}
-              expanded={expanded}
-              onToggle={onToggleCollapse}
+              expanded={disclosureOpen}
+              onToggle={handleToggleCollapse}
             />
           )}
           <PreferenceToggle
@@ -201,20 +224,23 @@ export function UniTextSettingsCard({
             checked={config.enabled}
             disabled={false}
             onChange={(enabled) => {
-              if (enabled && oscInboundEnabled && (config.port === oscInboundPort || oscInboundPort === 9001)) {
-                setPortError(t("settings.oscInbound.portConflictUniText"));
-                return;
+              if (enabled) {
+                const error = validatePort(config.port);
+                if (error) {
+                  setPortError(error);
+                  setRecoveryOpen(true);
+                  return;
+                }
               }
               setPortError("");
+              setRecoveryOpen(false);
               onChange({ enabled });
             }}
           />
         </div>
       </div>
 
-      {!config.enabled && portError && <small className="error">{portError}</small>}
-
-      <SettingsDisclosure open={expanded || Boolean(portError)}>
+      <SettingsDisclosure open={disclosureOpen}>
         {showRuntimeStatus && (
           <div className={`osc-connection ${statusClass}`} aria-live="polite">
             <span className="osc-connection-dot" aria-hidden="true" />
@@ -298,7 +324,10 @@ export function UniTextSettingsCard({
                 value={portText}
                 aria-invalid={Boolean(portError)}
                 aria-describedby={portError ? "unitext-port-help" : undefined}
-                onChange={(event) => setPortText(event.target.value.replace(/\D/g, "").slice(0, 5))}
+                onChange={(event) => {
+                  setPortText(event.target.value.replace(/\D/g, "").slice(0, 5));
+                  if (portError) setPortError("");
+                }}
                 onBlur={commitPort}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {

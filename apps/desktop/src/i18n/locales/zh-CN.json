@@ -1723,6 +1723,7 @@
           "copyHttpSnippet": "复制 HTTP 配置",
           "copyStdioSnippet": "复制 Stdio 配置",
           "snippetCopied": "客户端配置已复制到剪贴板。",
+          "snippetCopyFailed": "无法将客户端配置复制到剪贴板。",
           "deleteTokenConfirm": "删除已保存的 MCP 令牌？使用此令牌的已连接 MCP 客户端将立即失去访问权限。",
           "regenerateTokenTitle": "重新生成令牌",
           "regenerateTokenConfirm": "使用新令牌替换当前的 MCP 令牌？使用旧令牌的已连接 MCP 客户端在更新前将无法继续连接。",

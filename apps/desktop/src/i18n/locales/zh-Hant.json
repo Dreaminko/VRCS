@@ -1723,6 +1723,7 @@
           "copyHttpSnippet": "複製 HTTP 設定",
           "copyStdioSnippet": "複製 Stdio 設定",
           "snippetCopied": "用戶端設定已複製到剪貼簿。",
+          "snippetCopyFailed": "無法將用戶端設定複製到剪貼簿。",
           "deleteTokenConfirm": "刪除已儲存的 MCP 權杖？使用此權杖的已連線 MCP 用戶端將立即失去存取權限。",
           "regenerateTokenTitle": "重新產生權杖",
           "regenerateTokenConfirm": "以新權杖取代目前的 MCP 權杖？使用舊權杖的已連線 MCP 用戶端在更新前將無法繼續連線。",
