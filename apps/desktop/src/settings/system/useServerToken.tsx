@@ -13,6 +13,7 @@ export interface UseServerTokenOptions {
   translationPrefix: string;
   confirmAction: Pick<ConfirmActionController, "confirm">;
   onTokenSaved?: () => void;
+  onTokenDeleted?: () => void;
 }
 
 export interface ServerTokenController {
@@ -41,6 +42,7 @@ export function useServerToken({
   translationPrefix,
   confirmAction,
   onTokenSaved,
+  onTokenDeleted,
 }: UseServerTokenOptions): ServerTokenController {
   const { t } = useTranslation();
   const [tokenStatus, setTokenStatus] = useState<CredentialStatus | null>(null);
@@ -118,6 +120,7 @@ export function useServerToken({
     setTokenMessageError(false);
     try {
       setTokenStatus(await deleteTokenApi());
+      onTokenDeleted?.();
       setGeneratedToken("");
       setTokenMessage(t(`${translationPrefix}.tokenDeleted`));
     } catch {

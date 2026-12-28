@@ -92,7 +92,19 @@ export function McpSettingsCard({
   const [runtimeStatusError, setRuntimeStatusError] = useState(false);
   const [hostError, setHostError] = useState("");
   const [portError, setPortError] = useState("");
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [snippetFeedback, setSnippetFeedback] = useState("");
+  const [snippetFeedbackError, setSnippetFeedbackError] = useState(false);
+
+  const refreshRuntimeStatus = () => {
+    void integrationsApi.mcpRuntimeStatus().then(
+      (status) => {
+        setRuntimeStatus(status);
+        setRuntimeStatusError(false);
+      },
+      () => setRuntimeStatusError(true),
+    );
+  };
 
   const token = useServerToken({
     loadStatus: integrationsApi.mcpTokenStatus,
@@ -100,16 +112,13 @@ export function McpSettingsCard({
     deleteToken: integrationsApi.deleteMcpToken,
     translationPrefix: "settings.system.mcp",
     confirmAction,
-    onTokenSaved: () => {
-      void integrationsApi.mcpRuntimeStatus().then(
-        (status) => {
-          setRuntimeStatus(status);
-          setRuntimeStatusError(false);
-        },
-        () => setRuntimeStatusError(true),
-      );
-    },
+    onTokenSaved: refreshRuntimeStatus,
+    onTokenDeleted: refreshRuntimeStatus,
   });
+
+  useEffect(() => {
+    if (effective.enabled) setRecoveryOpen(false);
+  }, [effective.enabled]);
 
   useEffect(() => {
     setHostError("");
@@ -146,8 +155,10 @@ export function McpSettingsCard({
 
   const handleEnabledChange = async (enabled: boolean) => {
     if (enabled && effective.require_token && !(await token.ensureTokenConfigured())) {
+      setRecoveryOpen(true);
       return;
     }
+    setRecoveryOpen(false);
     onChange({ enabled });
   };
 
@@ -162,9 +173,11 @@ export function McpSettingsCard({
     const snippets = buildClientSnippets(effective, token.generatedToken);
     try {
       await navigator.clipboard.writeText(snippets[kind]);
+      setSnippetFeedbackError(false);
       setSnippetFeedback(t("settings.system.mcp.snippetCopied"));
     } catch {
-      setSnippetFeedback("");
+      setSnippetFeedbackError(true);
+      setSnippetFeedback(t("settings.system.mcp.snippetCopyFailed"));
     }
   };
 
@@ -202,7 +215,13 @@ export function McpSettingsCard({
     || effective.permissions.allow_chatbox_send
     || effective.permissions.allow_settings_write;
 
-  const showRuntimeStatus = effective.enabled || !token.tokenMessageError;
+  const isRecoveryOpen = !effective.enabled && (
+    recoveryOpen
+    || token.tokenMessageError
+    || Boolean(token.generatedToken)
+    || Boolean(token.tokenMessage)
+  );
+  const showRuntimeStatus = effective.enabled || !isRecoveryOpen;
   const expanded = effective.enabled && !collapsed;
 
   return (
@@ -218,7 +237,7 @@ export function McpSettingsCard({
         onToggleCollapse={onToggleCollapse}
         onEnabledChange={(enabled) => void handleEnabledChange(enabled)}
       />
-      <SettingsDisclosure open={expanded || token.tokenMessageError}>
+      <SettingsDisclosure open={expanded || isRecoveryOpen}>
         {showRuntimeStatus && (
           <div className={`osc-connection ${connectionState}`} role="status" aria-live="polite">
             <span className="osc-connection-dot" aria-hidden="true" />
@@ -327,7 +346,13 @@ export function McpSettingsCard({
             </button>
           </div>
           {snippetFeedback && (
-            <p className="external-api-feedback" role="status" aria-live="polite">{snippetFeedback}</p>
+            snippetFeedbackError ? (
+              <InlineAlert tone="error" compact className="external-api-feedback is-error">
+                {snippetFeedback}
+              </InlineAlert>
+            ) : (
+              <p className="external-api-feedback" role="status" aria-live="polite">{snippetFeedback}</p>
+            )
           )}
         </div>
       </SettingsDisclosure>

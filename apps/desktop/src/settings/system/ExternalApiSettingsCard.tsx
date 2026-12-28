@@ -30,21 +30,24 @@ export function ExternalApiSettingsCard({ config, saveState, collapsed = false, 
   const [hostError, setHostError] = useState("");
   const [portError, setPortError] = useState("");
 
+  const refreshRuntimeStatus = () => {
+    void integrationsApi.externalApiRuntimeStatus().then(
+      (status) => {
+        setRuntimeStatus(status);
+        setRuntimeStatusError(false);
+      },
+      () => setRuntimeStatusError(true),
+    );
+  };
+
   const token = useServerToken({
     loadStatus: integrationsApi.externalApiTokenStatus,
     saveToken: integrationsApi.saveExternalApiToken,
     deleteToken: integrationsApi.deleteExternalApiToken,
     translationPrefix: "settings.system.externalApi",
     confirmAction,
-    onTokenSaved: () => {
-      void integrationsApi.externalApiRuntimeStatus().then(
-        (status) => {
-          setRuntimeStatus(status);
-          setRuntimeStatusError(false);
-        },
-        () => setRuntimeStatusError(true),
-      );
-    },
+    onTokenSaved: refreshRuntimeStatus,
+    onTokenDeleted: refreshRuntimeStatus,
   });
 
   useEffect(() => {
