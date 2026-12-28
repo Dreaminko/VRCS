@@ -288,7 +288,7 @@ mod tests {
     use super::*;
     use crate::config::{ApiAuthMode, ApiProfile, OscConfig, TranslationTargetConfig};
     use crate::models::now_iso8601;
-    use crate::subtitle_output::TranslationEvent;
+    use crate::subtitle_output::SubtitleLifecycleEvent;
     use std::time::Duration;
 
     struct Fixture {
@@ -303,11 +303,9 @@ mod tests {
             Database::open(&directory.path().join("chatbox.db")).unwrap(),
         ));
         let (catalog, _) = broadcast::channel(16);
-        let output = SubtitleLifecyclePublisher::new(
-            broadcast::channel(16).0,
-            broadcast::channel(16).0,
-            crate::osc::OscChatboxDispatcher::new(OscConfig::default()),
-        );
+        let output = SubtitleLifecyclePublisher::new(crate::osc::OscChatboxDispatcher::new(
+            OscConfig::default(),
+        ));
         let dispatcher = TranslationDispatcher::new(
             Arc::new(crate::translation::TranslationService::new().unwrap()),
             Arc::clone(&database),
@@ -346,39 +344,56 @@ mod tests {
         }
     }
 
-    async fn receive(receiver: &mut broadcast::Receiver<TranslationEvent>) -> TranslationEvent {
-        tokio::time::timeout(Duration::from_secs(3), receiver.recv())
-            .await
-            .unwrap()
-            .unwrap()
+    async fn receive_translation(
+        receiver: &mut broadcast::Receiver<Arc<SubtitleLifecycleEvent>>,
+    ) -> Arc<SubtitleLifecycleEvent> {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let event = receiver.recv().await.unwrap();
+                if matches!(
+                    event.as_ref(),
+                    SubtitleLifecycleEvent::TranslationStarted { .. }
+                        | SubtitleLifecycleEvent::TranslationPartial { .. }
+                        | SubtitleLifecycleEvent::TranslationCompleted { .. }
+                        | SubtitleLifecycleEvent::TranslationsReplaced { .. }
+                        | SubtitleLifecycleEvent::TranslationFailed { .. }
+                ) {
+                    return event;
+                }
+            }
+        })
+        .await
+        .unwrap()
     }
 
     #[tokio::test]
     async fn original_is_preserved_in_all_modes_and_missing_service_reports_failure() {
         for mode in ["disabled", "manual", "automatic"] {
             let fixture = fixture(mode);
-            let mut subtitles = fixture.consumer.output.subscribe_subtitles();
-            let mut translations = fixture.consumer.output.subscribe_translations();
+            let mut events = fixture.consumer.output.subscribe();
             let original = message(TaskValidity::new());
             let text = original.text.clone();
             let speaker = original.speaker.clone();
             fixture.consumer.record(original).await.unwrap();
-            let subtitle = subtitles.recv().await.unwrap();
+            let subtitle = match events.recv().await.unwrap().as_ref() {
+                SubtitleLifecycleEvent::Final { subtitle, .. } => subtitle.clone(),
+                other => panic!("expected Final lifecycle event, got {other:?}"),
+            };
             assert_eq!(subtitle.text, text);
             assert_eq!(subtitle.speaker, Some(speaker));
             assert_eq!(subtitle.source, "vrchat_chatbox");
             assert_eq!(subtitle.language, None);
             if mode == "automatic" {
                 assert!(matches!(
-                    receive(&mut translations).await,
-                    TranslationEvent::TranslationStarted { .. }
+                    receive_translation(&mut events).await.as_ref(),
+                    SubtitleLifecycleEvent::TranslationStarted { .. }
                 ));
                 assert!(
-                    matches!(receive(&mut translations).await, TranslationEvent::TranslationFailed { code, .. }
+                    matches!(receive_translation(&mut events).await.as_ref(), SubtitleLifecycleEvent::TranslationFailed { code, .. }
                     if code == "translation.not_configured")
                 );
             } else {
-                assert!(translations.try_recv().is_err());
+                assert!(events.try_recv().is_err());
             }
             let history = fixture
                 .database
@@ -404,7 +419,7 @@ mod tests {
     #[tokio::test]
     async fn invalidated_queued_text_cannot_store_or_publish_and_names_can_be_repaired() {
         let fixture = fixture("disabled");
-        let mut subtitles = fixture.consumer.output.subscribe_subtitles();
+        let mut subtitles = fixture.consumer.output.subscribe();
         let validity = TaskValidity::new();
         validity.invalidate();
         fixture
@@ -482,7 +497,7 @@ mod tests {
         let url = format!("http://{}/v1", listener.local_addr().unwrap());
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let fixture = fixture("disabled");
-        let mut translations = fixture.consumer.output.subscribe_translations();
+        let mut translations = fixture.consumer.output.subscribe();
         {
             let mut config = fixture.consumer.config.write().unwrap();
             config.asr.api_profiles = vec![ApiProfile {
@@ -522,11 +537,11 @@ mod tests {
             .unwrap();
         let mut completed = Vec::new();
         while completed.len() < 2 {
-            match receive(&mut translations).await {
-                TranslationEvent::TranslationCompleted { translation, .. } => {
-                    completed.push(translation.target_language)
+            match receive_translation(&mut translations).await.as_ref() {
+                SubtitleLifecycleEvent::TranslationCompleted { translation, .. } => {
+                    completed.push(translation.target_language.clone())
                 }
-                TranslationEvent::TranslationFailed { code, detail, .. } => {
+                SubtitleLifecycleEvent::TranslationFailed { code, detail, .. } => {
                     panic!("{code}: {detail}")
                 }
                 _ => {}
@@ -591,7 +606,7 @@ mod tests {
             config.translation.speaker_targets[0].use_default_model = false;
             config.translation.speaker_targets[0].profile_id = Some("delayed".into());
         }
-        let mut translations = fixture.consumer.output.subscribe_translations();
+        let mut translations = fixture.consumer.output.subscribe();
         let validity = TaskValidity::new();
         fixture
             .consumer
@@ -602,8 +617,8 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            receive(&mut translations).await,
-            TranslationEvent::TranslationStarted { .. }
+            receive_translation(&mut translations).await.as_ref(),
+            SubtitleLifecycleEvent::TranslationStarted { .. }
         ));
         validity.invalidate();
         release.notify_one();
@@ -667,11 +682,7 @@ mod tests {
             mute_sync_enabled: false,
             ..Default::default()
         });
-        let output = SubtitleLifecyclePublisher::new(
-            broadcast::channel(16).0,
-            broadcast::channel(16).0,
-            osc,
-        );
+        let output = SubtitleLifecyclePublisher::new(osc);
         let dispatcher = TranslationDispatcher::new(
             Arc::new(crate::translation::TranslationService::new().unwrap()),
             Arc::clone(&database),
@@ -709,26 +720,28 @@ mod tests {
             Arc::new(RwLock::new(config)),
             Arc::new(RwLock::new(ActiveLanguageSession::Global)),
         );
-        let mut subtitles = consumer.output.subscribe_subtitles();
-        let mut translations = consumer.output.subscribe_translations();
+        let mut events = consumer.output.subscribe();
 
         let mut own = message(TaskValidity::new());
         own.text = "自分チャットボックスの行".into();
         own.is_self = true;
         consumer.record(own).await.unwrap();
 
-        let subtitle = subtitles.recv().await.unwrap();
+        let subtitle = match events.recv().await.unwrap().as_ref() {
+            SubtitleLifecycleEvent::Final { subtitle, .. } => subtitle.clone(),
+            other => panic!("expected Final lifecycle event, got {other:?}"),
+        };
         assert_eq!(subtitle.source, "chatbox");
         assert_eq!(subtitle.speaker, None);
         assert_eq!(subtitle.text, "自分チャットボックスの行");
 
         let mut completed = Vec::new();
         while completed.is_empty() {
-            match receive(&mut translations).await {
-                TranslationEvent::TranslationCompleted { translation, .. } => {
-                    completed.push(translation.target_language);
+            match receive_translation(&mut events).await.as_ref() {
+                SubtitleLifecycleEvent::TranslationCompleted { translation, .. } => {
+                    completed.push(translation.target_language.clone());
                 }
-                TranslationEvent::TranslationFailed { code, detail, .. } => {
+                SubtitleLifecycleEvent::TranslationFailed { code, detail, .. } => {
                     panic!("{code}: {detail}")
                 }
                 _ => {}
@@ -764,8 +777,12 @@ mod tests {
         same_language.text = "This is already written in English".into();
         same_language.is_self = true;
         consumer.record(same_language).await.unwrap();
+        assert!(matches!(
+            events.recv().await.unwrap().as_ref(),
+            SubtitleLifecycleEvent::Final { .. }
+        ));
         assert!(
-            tokio::time::timeout(Duration::from_millis(100), translations.recv())
+            tokio::time::timeout(Duration::from_millis(100), events.recv())
                 .await
                 .is_err()
         );
@@ -788,11 +805,7 @@ mod tests {
             mute_sync_enabled: false,
             ..Default::default()
         });
-        let output = SubtitleLifecyclePublisher::new(
-            broadcast::channel(16).0,
-            broadcast::channel(16).0,
-            osc.clone(),
-        );
+        let output = SubtitleLifecyclePublisher::new(osc.clone());
         let dispatcher = TranslationDispatcher::new(
             Arc::new(crate::translation::TranslationService::new().unwrap()),
             Arc::clone(&database),
@@ -810,7 +823,7 @@ mod tests {
             Arc::new(RwLock::new(config)),
             Arc::new(RwLock::new(ActiveLanguageSession::Global)),
         );
-        let mut subtitles = consumer.output.subscribe_subtitles();
+        let mut subtitles = consumer.output.subscribe();
 
         osc.send_manual(vec!["Hello from VRCS\nこんにちは".into()])
             .await
@@ -840,7 +853,10 @@ mod tests {
         external_self.is_self = true;
         consumer.record(external_self).await.unwrap();
 
-        let recorded = subtitles.recv().await.unwrap();
+        let recorded = match subtitles.recv().await.unwrap().as_ref() {
+            SubtitleLifecycleEvent::Final { subtitle, .. } => subtitle.clone(),
+            other => panic!("expected Final lifecycle event, got {other:?}"),
+        };
         assert_eq!(recorded.source, "chatbox");
         assert_eq!(recorded.text, "Typed directly in VRChat");
     }

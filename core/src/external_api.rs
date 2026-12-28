@@ -566,8 +566,24 @@ mod tests {
             ])
         );
 
-        hub.translation_started("utterance-1", "speaker", 1, "zh-Hans");
-        hub.asr_partial("utterance-1", "speaker", "hello", Some("en"));
+        hub.publish_lifecycle(
+            &crate::domain_events::SubtitleLifecycleEvent::TranslationStarted {
+                message_id: "utterance-1".into(),
+                source: "speaker".into(),
+                subtitle_id: 1,
+                target_language: "zh-Hans".into(),
+                preferred: true,
+            },
+        );
+        hub.publish_lifecycle(
+            &crate::domain_events::SubtitleLifecycleEvent::RecognitionPartial {
+                utterance_id: "utterance-1".into(),
+                source: "speaker".into(),
+                text: "hello".into(),
+                language: Some("en".into()),
+                speaker: None,
+            },
+        );
         let event: Value = serde_json::from_str(
             tokio::time::timeout(Duration::from_secs(1), socket.next())
                 .await

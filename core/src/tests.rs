@@ -1700,7 +1700,7 @@ async fn chatbox_send_is_stored_and_broadcast_as_conversation_message() {
     );
     handle.state.integrations.osc.update_mute_status(Some(true));
 
-    let mut subtitles = handle.state.content.subtitle_output.subscribe_subtitles();
+    let mut subtitles = handle.state.content.subtitle_output.subscribe();
     let target_language = "sl-Latn-SI-rozaj-biske-1994";
     let sent = client
         .post(format!("{base_url}/api/chatbox/messages"))
@@ -1741,10 +1741,15 @@ async fn chatbox_send_is_stored_and_broadcast_as_conversation_message() {
         rosc::OscType::String("hello\nŽivjo".into())
     );
 
-    let streamed = tokio::time::timeout(std::time::Duration::from_secs(1), subtitles.recv())
+    let streamed = match tokio::time::timeout(std::time::Duration::from_secs(1), subtitles.recv())
         .await
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .as_ref()
+    {
+        crate::subtitle_output::SubtitleLifecycleEvent::Final { subtitle, .. } => subtitle.clone(),
+        other => panic!("expected Final lifecycle event, got {other:?}"),
+    };
     assert_eq!(streamed.source, "chatbox");
     assert_eq!(streamed.text, "hello");
     assert_eq!(streamed.translations[0].text, "Živjo");

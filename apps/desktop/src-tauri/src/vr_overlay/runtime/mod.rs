@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{broadcast, watch};
-use vrcs_core::{PresentationEvent, VrOcrConfig, VrOverlayConfig};
+use vrcs_core::{PresentationEvent, PresentationEventReceiver, VrOcrConfig, VrOverlayConfig};
 
 use super::backend::BackendKind;
 use super::control_protocol::ControlHub;
@@ -252,7 +252,7 @@ impl Manager {
 
     pub fn start(
         &self,
-        mut events: broadcast::Receiver<PresentationEvent>,
+        mut events: PresentationEventReceiver,
         mut config: watch::Receiver<(VrOverlayConfig, VrOcrConfig)>,
         features: watch::Receiver<vrcs_core::FeatureConfig>,
         ocr_service: Option<vrcs_core::ocr::VrOcrService>,

@@ -1724,7 +1724,7 @@ mod tests {
             ..AppConfig::default()
         };
         let domain_events = DomainEventHub::new();
-        let mut ui_rx = domain_events.subscribe_ui();
+        let mut ui_rx = domain_events.subscribe_ui_status();
         let mut external_rx = domain_events.subscribe();
         let deps = LanServerDeps {
             config_path,
@@ -1769,12 +1769,16 @@ mod tests {
         assert_eq!(req1.api_version, API_VERSION);
         assert!(req1.expires_in_seconds > 0);
         let ev1 = ui_rx.try_recv().unwrap();
-        assert_eq!(ev1.event_type, "lan_server.pairing_pin_updated");
-        assert_eq!(ev1.payload["reason"], "requested");
-        assert_eq!(ev1.payload["status"]["source"], "remote");
-        assert_eq!(ev1.payload["status"]["requester_name"], "VR Laptop");
-        assert_eq!(ev1.payload["status"]["requester_addr"], "127.0.0.1");
-        let pin1 = ev1.payload["status"]["pin"].as_str().unwrap().to_owned();
+        let crate::domain_events::UiStatusEvent::LanPairingPinUpdated { status, reason } =
+            ev1.as_ref()
+        else {
+            panic!("expected LanPairingPinUpdated, got {ev1:?}");
+        };
+        assert_eq!(reason, "requested");
+        assert_eq!(status["source"], "remote");
+        assert_eq!(status["requester_name"], "VR Laptop");
+        assert_eq!(status["requester_addr"], "127.0.0.1");
+        let pin1 = status["pin"].as_str().unwrap().to_owned();
         assert_eq!(pin1.len(), 6);
         assert!(external_rx.try_recv().is_err());
 
@@ -1783,9 +1787,14 @@ mod tests {
             .await
             .unwrap();
         let ev2 = ui_rx.try_recv().unwrap();
-        assert_eq!(ev2.payload["reason"], "requested");
-        assert_eq!(ev2.payload["status"]["pin"], pin1);
-        assert_eq!(ev2.payload["status"]["requester_name"], "Deck");
+        let crate::domain_events::UiStatusEvent::LanPairingPinUpdated { status, reason } =
+            ev2.as_ref()
+        else {
+            panic!("expected LanPairingPinUpdated, got {ev2:?}");
+        };
+        assert_eq!(reason, "requested");
+        assert_eq!(status["pin"], pin1);
+        assert_eq!(status["requester_name"], "Deck");
 
         // Claim clears PIN and emits "claimed".
         let claimed = client::claim_pairing_pin(&origin, &server.cert_fingerprint, &pin1)
@@ -1793,20 +1802,35 @@ mod tests {
             .unwrap();
         assert_eq!(claimed.token, "secret-token");
         let ev_claimed = ui_rx.try_recv().unwrap();
-        assert_eq!(ev_claimed.payload["reason"], "claimed");
-        assert_eq!(ev_claimed.payload["status"]["active"], false);
+        let crate::domain_events::UiStatusEvent::LanPairingPinUpdated { status, reason } =
+            ev_claimed.as_ref()
+        else {
+            panic!("expected LanPairingPinUpdated, got {ev_claimed:?}");
+        };
+        assert_eq!(reason, "claimed");
+        assert_eq!(status["active"], false);
 
         // Local create & cancel emit "created" and "cancelled".
         let local_pin = server.create_pairing_pin().unwrap();
         assert_eq!(local_pin.source, Some(LanPairingPinSource::Local));
         let ev_created = ui_rx.try_recv().unwrap();
-        assert_eq!(ev_created.payload["reason"], "created");
-        assert_eq!(ev_created.payload["status"]["source"], "local");
+        let crate::domain_events::UiStatusEvent::LanPairingPinUpdated { status, reason } =
+            ev_created.as_ref()
+        else {
+            panic!("expected LanPairingPinUpdated, got {ev_created:?}");
+        };
+        assert_eq!(reason, "created");
+        assert_eq!(status["source"], "local");
 
         server.cancel_pairing_pin();
         let ev_cancelled = ui_rx.try_recv().unwrap();
-        assert_eq!(ev_cancelled.payload["reason"], "cancelled");
-        assert_eq!(ev_cancelled.payload["status"]["active"], false);
+        let crate::domain_events::UiStatusEvent::LanPairingPinUpdated { status, reason } =
+            ev_cancelled.as_ref()
+        else {
+            panic!("expected LanPairingPinUpdated, got {ev_cancelled:?}");
+        };
+        assert_eq!(reason, "cancelled");
+        assert_eq!(status["active"], false);
 
         // Rate limit after PAIR_REQUEST_MAX_PER_WINDOW requests within window (2 already sent).
         for _ in 2..PAIR_REQUEST_MAX_PER_WINDOW {
@@ -1852,7 +1876,7 @@ mod tests {
     #[test]
     fn active_request_tracker_emits_ordered_ui_only_events() {
         let events = DomainEventHub::new();
-        let mut ui_rx = events.subscribe_ui();
+        let mut ui_rx = events.subscribe_ui_status();
         let mut external_rx = events.subscribe();
         let tracker = ActiveRequestTracker::new(events);
 
@@ -1867,8 +1891,12 @@ mod tests {
 
         let mut received = Vec::new();
         while let Ok(event) = ui_rx.try_recv() {
-            assert_eq!(event.event_type, "lan_server.active_requests_updated");
-            received.push(event.payload["active_requests"].as_u64().unwrap());
+            let crate::domain_events::UiStatusEvent::LanActiveRequestsUpdated { active_requests } =
+                event.as_ref()
+            else {
+                panic!("expected LanActiveRequestsUpdated, got {event:?}");
+            };
+            received.push(*active_requests);
         }
         assert_eq!(received, vec![1, 2, 1, 0]);
         assert!(external_rx.try_recv().is_err());
@@ -1877,14 +1905,20 @@ mod tests {
     #[test]
     fn active_request_tracker_stop_emits_zero_and_suppresses_late_drops() {
         let events = DomainEventHub::new();
-        let mut ui_rx = events.subscribe_ui();
+        let mut ui_rx = events.subscribe_ui_status();
         let tracker = ActiveRequestTracker::new(events);
 
         let guard = tracker.enter();
-        assert_eq!(ui_rx.try_recv().unwrap().payload["active_requests"], 1);
+        assert_eq!(
+            ui_rx.try_recv().unwrap().as_ref(),
+            &crate::domain_events::UiStatusEvent::LanActiveRequestsUpdated { active_requests: 1 }
+        );
 
         tracker.stop();
-        assert_eq!(ui_rx.try_recv().unwrap().payload["active_requests"], 0);
+        assert_eq!(
+            ui_rx.try_recv().unwrap().as_ref(),
+            &crate::domain_events::UiStatusEvent::LanActiveRequestsUpdated { active_requests: 0 }
+        );
 
         // Calling stop again does not emit duplicate 0 events.
         tracker.stop();
