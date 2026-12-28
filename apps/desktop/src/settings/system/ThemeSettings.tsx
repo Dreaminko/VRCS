@@ -1,6 +1,7 @@
 import { SunMoon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { SegmentedToggleGroup } from "../../shared/ui/SegmentedToggleGroup";
 import { useAppTheme } from "../../shared/useAppTheme";
 
 /** Theme preference selector shared between system settings and onboarding. */
@@ -15,7 +16,7 @@ export function ThemeSettings({
   const { themePreference, setThemePreference } = useAppTheme();
 
   const toggleGroup = (
-    <div className="theme-toggle-group" role="group" aria-label={t("settings.system.theme")}>
+    <SegmentedToggleGroup aria-label={t("settings.system.theme")}>
       {([
         ["system", t("settings.system.followSystem")],
         ["light", t("settings.system.themeLight")],
@@ -32,7 +33,7 @@ export function ThemeSettings({
           {label}
         </button>
       ))}
-    </div>
+    </SegmentedToggleGroup>
   );
 
   if (variant === "onboarding") {

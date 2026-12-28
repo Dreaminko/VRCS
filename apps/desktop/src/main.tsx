@@ -11,8 +11,6 @@ import {
 import { initializeI18n } from "./i18n";
 import { initializeCustomFont } from "./shared/custom-font";
 import { initializeMotionPreference } from "./shared/app-motion";
-import { installAutoHideScrollbars } from "./shared/auto-hide-scrollbars";
-import { installSegmentedToggleMotion } from "./shared/segmented-toggle-motion";
 import { installTouchWindowDrag } from "./shell/touch-window-drag";
 import "./styles.css";
 
@@ -55,8 +53,6 @@ async function render() {
 
 installGlobalErrorReporting();
 installTouchWindowDrag();
-installSegmentedToggleMotion();
-installAutoHideScrollbars();
 void render().catch(async (reason) => {
   const error = normalizeFrontendError(reason);
   const reportId = await reportFrontendError({

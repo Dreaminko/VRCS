@@ -6,10 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { shouldMountVrBridges, shouldMountVrPlayerDisplayBridge } from "../src/app/vr-bridge-gating.ts";
 import type { Capability, DesktopCapabilities, PlatformState } from "../src/core-client/capabilities.tsx";
-import {
-  mergePendingGlobalSearchOptions,
-  resolveGlobalSearchShortcut,
-} from "../src/search/global-search-activation.ts";
+import { resolveGlobalSearchShortcut } from "../src/search/useGlobalSearchShortcuts.ts";
 import { observeAndHighlightSetting } from "../src/settings/settings-highlight.ts";
 import type { Settings } from "../src/settings/types.ts";
 import { createLazyModuleLoader } from "../src/shared/lazy-module.ts";
@@ -124,37 +121,6 @@ test("resolveGlobalSearchShortcut maps Ctrl/Cmd+K and Ctrl/Cmd+F without matchin
   );
 });
 
-test("mergePendingGlobalSearchOptions preserves typed draft query and player filter handoff options", () => {
-  const fromPlayerClick = mergePendingGlobalSearchOptions(null, {
-    tab: "subtitles",
-    currentConversationOnly: true,
-    speakerId: "usr_123",
-    filtersOpen: true,
-    query: "",
-  });
-  assert.deepEqual(fromPlayerClick, {
-    tab: "subtitles",
-    currentConversationOnly: true,
-    speakerId: "usr_123",
-    filtersOpen: true,
-    query: "",
-  });
-
-  const typedWhileLoading = mergePendingGlobalSearchOptions(
-    { tab: "all" },
-    { query: "translation" },
-    "trans",
-  );
-  assert.deepEqual(typedWhileLoading, { tab: "all", query: "translation" });
-
-  const preservesDraftWhenNextOmitsQuery = mergePendingGlobalSearchOptions(
-    null,
-    { tab: "settings" },
-    "osc",
-  );
-  assert.deepEqual(preservesDraftWhenNextOmitsQuery, { tab: "settings", query: "osc" });
-});
-
 test("observeAndHighlightSetting waits for async lazy settings panel mount before scrolling and highlighting", () => {
   let mountedPanel: HTMLElement | null = null;
   const observerState: { callback: (() => void) | null; disconnected: boolean } = {
@@ -265,12 +231,16 @@ test("settings sections are statically imported while global search popover and 
   assert.doesNotMatch(settingsPanel, /section-loaders/);
 
   const desktopShell = readFileSync(join(desktopSrc, "app/DesktopShell.tsx"), "utf8");
-  const globalSearch = readFileSync(join(desktopSrc, "search/GlobalSearch.tsx"), "utf8");
-  for (const source of [desktopShell, globalSearch]) {
-    assert.doesNotMatch(source, /^import\s+(?!type\b).*settings-index/m);
-    assert.doesNotMatch(source, /^import\s+(?!type\b).*useGlobalSearch/m);
-    assert.doesNotMatch(source, /^import\s+(?!type\b).*GlobalSearchPopover/m);
-  }
+  assert.doesNotMatch(desktopShell, /^import\s+(?!type\b).*settings-index/m);
+  assert.doesNotMatch(desktopShell, /^import\s+(?!type\b).*useGlobalSearch/m);
+  assert.doesNotMatch(desktopShell, /^import\s+(?!type\b).*GlobalSearchPopover/m);
+
+  const globalSearchPopover = readFileSync(join(desktopSrc, "search/GlobalSearchPopover.tsx"), "utf8");
+  assert.doesNotMatch(
+    globalSearchPopover,
+    /^import\s+(?!type\b).*\bGlobalSearchAiPanel\b/m,
+    "GlobalSearchPopover.tsx must keep GlobalSearchAiPanel lazy-loaded",
+  );
 
   const appSource = readFileSync(join(desktopSrc, "app/App.tsx"), "utf8");
   for (const bridge of ["useVrDashboardBridge", "useVrControlBridge", "useVrPlayerDisplayBridge"]) {

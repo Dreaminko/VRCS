@@ -1053,11 +1053,54 @@ mod tests {
         server.abort();
     }
 
+    fn is_translation_event(event: &crate::subtitle_output::SubtitleLifecycleEvent) -> bool {
+        matches!(
+            event,
+            crate::subtitle_output::SubtitleLifecycleEvent::TranslationStarted { .. }
+                | crate::subtitle_output::SubtitleLifecycleEvent::TranslationPartial { .. }
+                | crate::subtitle_output::SubtitleLifecycleEvent::TranslationCompleted { .. }
+                | crate::subtitle_output::SubtitleLifecycleEvent::TranslationsReplaced { .. }
+                | crate::subtitle_output::SubtitleLifecycleEvent::TranslationFailed { .. }
+        )
+    }
+
+    fn try_recv_translation(
+        events: &mut tokio::sync::broadcast::Receiver<
+            std::sync::Arc<crate::subtitle_output::SubtitleLifecycleEvent>,
+        >,
+    ) -> Result<
+        std::sync::Arc<crate::subtitle_output::SubtitleLifecycleEvent>,
+        tokio::sync::broadcast::error::TryRecvError,
+    > {
+        loop {
+            let event = events.try_recv()?;
+            if is_translation_event(&event) {
+                return Ok(event);
+            }
+        }
+    }
+
+    async fn recv_translation(
+        events: &mut tokio::sync::broadcast::Receiver<
+            std::sync::Arc<crate::subtitle_output::SubtitleLifecycleEvent>,
+        >,
+    ) -> Result<
+        std::sync::Arc<crate::subtitle_output::SubtitleLifecycleEvent>,
+        tokio::sync::broadcast::error::RecvError,
+    > {
+        loop {
+            let event = events.recv().await?;
+            if is_translation_event(&event) {
+                return Ok(event);
+            }
+        }
+    }
+
     #[tokio::test]
     async fn native_sentences_stream_and_complete_on_their_original_rows_without_llm_jobs() {
         let dependencies =
             super::super::tests::test_dependencies(crate::domain_events::DomainEventHub::new());
-        let mut events = dependencies.output.subscribe_translations();
+        let mut events = dependencies.output.subscribe();
         {
             let mut config = dependencies.config.write().unwrap();
             config.translation.mode = "automatic".into();
@@ -1074,8 +1117,8 @@ mod tests {
                 .await
                 .unwrap();
             assert!(matches!(
-                events.try_recv().unwrap(),
-                crate::subtitle_output::TranslationEvent::TranslationStarted { .. }
+                try_recv_translation(&mut events).unwrap().as_ref(),
+                crate::subtitle_output::SubtitleLifecycleEvent::TranslationStarted { .. }
             ));
         }
         let before = dependencies
@@ -1094,7 +1137,7 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            matches!(events.try_recv().unwrap(), crate::subtitle_output::TranslationEvent::TranslationPartial { text, .. } if text == "你")
+            matches!(try_recv_translation(&mut events).unwrap().as_ref(), crate::subtitle_output::SubtitleLifecycleEvent::TranslationPartial { text, .. } if text == "你")
         );
         partial.transcript.translation.clear();
         dependencies
@@ -1102,8 +1145,8 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            events.try_recv().unwrap(),
-            crate::subtitle_output::TranslationEvent::TranslationStarted { .. }
+            try_recv_translation(&mut events).unwrap().as_ref(),
+            crate::subtitle_output::SubtitleLifecycleEvent::TranslationStarted { .. }
         ));
         assert!(
             dependencies
@@ -1125,13 +1168,13 @@ mod tests {
                 .await
                 .unwrap();
             assert!(
-                matches!(events.try_recv().unwrap(), crate::subtitle_output::TranslationEvent::TranslationCompleted { translation, .. } if translation.text == text && translation.source_group.is_none())
+                matches!(try_recv_translation(&mut events).unwrap().as_ref(), crate::subtitle_output::SubtitleLifecycleEvent::TranslationCompleted { translation, .. } if translation.text == text && translation.source_group.is_none())
             );
             dependencies
                 .publish_native_translation_update("microphone", result)
                 .await
                 .unwrap();
-            assert!(events.try_recv().is_err());
+            assert!(try_recv_translation(&mut events).is_err());
         }
         let after = dependencies
             .store
@@ -1174,8 +1217,8 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            events.try_recv().unwrap(),
-            crate::subtitle_output::TranslationEvent::TranslationCompleted { .. }
+            try_recv_translation(&mut events).unwrap().as_ref(),
+            crate::subtitle_output::SubtitleLifecycleEvent::TranslationCompleted { .. }
         ));
         let continued = dependencies
             .store
@@ -1197,9 +1240,12 @@ mod tests {
         dependencies.reset_recognition("microphone");
         assert_eq!(dependencies.native_translation.pending_len(), 0);
         assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(50), events.recv())
-                .await
-                .is_err()
+            tokio::time::timeout(
+                std::time::Duration::from_millis(50),
+                recv_translation(&mut events)
+            )
+            .await
+            .is_err()
         );
     }
 
@@ -1207,7 +1253,7 @@ mod tests {
     async fn native_group_is_saved_and_completed_for_every_source_row() {
         let dependencies =
             super::super::tests::test_dependencies(crate::domain_events::DomainEventHub::new());
-        let mut events = dependencies.output.subscribe_translations();
+        let mut events = dependencies.output.subscribe();
         for (id, text) in [("first", "First."), ("second", "Second.")] {
             let mut result = native_result();
             result.pending = true;
@@ -1219,7 +1265,7 @@ mod tests {
                 .publish_native_translation("microphone", result)
                 .await
                 .unwrap();
-            events.try_recv().unwrap();
+            try_recv_translation(&mut events).unwrap();
         }
 
         let mut result = native_result();
@@ -1250,18 +1296,21 @@ mod tests {
             })
             .collect::<Vec<_>>();
         for expected_id in &expected_ids {
-            let event = events.try_recv().unwrap();
-            let crate::subtitle_output::TranslationEvent::TranslationCompleted {
+            let event = try_recv_translation(&mut events).unwrap();
+            let crate::subtitle_output::SubtitleLifecycleEvent::TranslationCompleted {
                 subtitle_id,
                 translation,
                 ..
-            } = event
+            } = event.as_ref()
             else {
                 panic!()
             };
-            assert_eq!(subtitle_id, *expected_id);
+            assert_eq!(*subtitle_id, *expected_id);
             assert_eq!(translation.text, "第一句。 第二句。");
-            assert_eq!(translation.source_group.unwrap().subtitle_ids, expected_ids);
+            assert_eq!(
+                translation.source_group.as_ref().unwrap().subtitle_ids,
+                expected_ids
+            );
         }
         assert_eq!(dependencies.native_translation.pending_len(), 0);
         assert!(history.iter().all(|row| {
@@ -1277,7 +1326,7 @@ mod tests {
     async fn native_group_uses_individual_translation_jobs_when_a_profile_is_available() {
         let dependencies =
             super::super::tests::test_dependencies(crate::domain_events::DomainEventHub::new());
-        let mut events = dependencies.output.subscribe_translations();
+        let mut events = dependencies.output.subscribe();
         {
             let mut config = dependencies.config.write().unwrap();
             let mut target = TranslationTargetConfig::new("zh-Hans");
@@ -1307,7 +1356,7 @@ mod tests {
                 .publish_native_translation("microphone", result)
                 .await
                 .unwrap();
-            events.try_recv().unwrap();
+            try_recv_translation(&mut events).unwrap();
         }
 
         let mut result = native_result();
@@ -1321,13 +1370,16 @@ mod tests {
 
         let mut started = 0;
         while started < 2 {
-            let event = tokio::time::timeout(std::time::Duration::from_secs(1), events.recv())
-                .await
-                .unwrap()
-                .unwrap();
+            let event = tokio::time::timeout(
+                std::time::Duration::from_secs(1),
+                recv_translation(&mut events),
+            )
+            .await
+            .unwrap()
+            .unwrap();
             if matches!(
-                event,
-                crate::subtitle_output::TranslationEvent::TranslationStarted { .. }
+                event.as_ref(),
+                crate::subtitle_output::SubtitleLifecycleEvent::TranslationStarted { .. }
             ) {
                 started += 1;
             }
@@ -1350,7 +1402,7 @@ mod tests {
     async fn native_group_preserves_translation_when_a_text_profile_is_available() {
         let dependencies =
             super::super::tests::test_dependencies(crate::domain_events::DomainEventHub::new());
-        let mut events = dependencies.output.subscribe_translations();
+        let mut events = dependencies.output.subscribe();
         {
             let mut config = dependencies.config.write().unwrap();
             let mut target = TranslationTargetConfig::new("zh-Hans");
@@ -1380,7 +1432,7 @@ mod tests {
                 .publish_native_translation("microphone", result)
                 .await
                 .unwrap();
-            events.try_recv().unwrap();
+            try_recv_translation(&mut events).unwrap();
         }
 
         let mut result = native_result();
@@ -1395,11 +1447,11 @@ mod tests {
 
         for _ in 0..2 {
             assert!(matches!(
-                events.try_recv().unwrap(),
-                crate::subtitle_output::TranslationEvent::TranslationCompleted { .. }
+                try_recv_translation(&mut events).unwrap().as_ref(),
+                crate::subtitle_output::SubtitleLifecycleEvent::TranslationCompleted { .. }
             ));
         }
-        assert!(events.try_recv().is_err());
+        assert!(try_recv_translation(&mut events).is_err());
         assert_eq!(dependencies.native_translation.pending_len(), 0);
         assert!(
             dependencies
@@ -1419,7 +1471,7 @@ mod tests {
     async fn reset_fails_only_its_pending_sources_and_rejects_late_updates() {
         let dependencies =
             super::super::tests::test_dependencies(crate::domain_events::DomainEventHub::new());
-        let mut events = dependencies.output.subscribe_translations();
+        let mut events = dependencies.output.subscribe();
         for source in ["microphone", "speaker"] {
             let mut result = native_result();
             result.pending = true;
@@ -1429,12 +1481,12 @@ mod tests {
                 .publish_native_translation(source, result)
                 .await
                 .unwrap();
-            events.try_recv().unwrap();
+            try_recv_translation(&mut events).unwrap();
         }
         dependencies.reset_recognition("microphone");
         assert!(matches!(
-            events.try_recv().unwrap(),
-            crate::subtitle_output::TranslationEvent::TranslationFailed { .. }
+            try_recv_translation(&mut events).unwrap().as_ref(),
+            crate::subtitle_output::SubtitleLifecycleEvent::TranslationFailed { .. }
         ));
         assert_eq!(dependencies.native_translation.pending_len(), 1);
         dependencies
@@ -1454,7 +1506,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(events.try_recv().is_err());
+        assert!(try_recv_translation(&mut events).is_err());
         assert!(
             dependencies
                 .store
@@ -1477,7 +1529,7 @@ mod tests {
             let events = crate::domain_events::DomainEventHub::new();
             let dependencies = super::super::tests::test_dependencies(events);
             let mut presentation = dependencies.output.subscribe_presentation_events();
-            let mut translation_events = dependencies.output.subscribe_translations();
+            let mut translation_events = dependencies.output.subscribe();
             {
                 let mut config = dependencies.config.write().unwrap();
                 config.translation.mode = "automatic".into();
@@ -1515,19 +1567,24 @@ mod tests {
             crate::subtitle_output::PresentationEvent::Final { subtitle, .. }
                 if subtitle.translations.len() == 1));
             assert!(matches!(
-                translation_events.recv().await.unwrap(),
-                crate::subtitle_output::TranslationEvent::TranslationCompleted {
+                recv_translation(&mut translation_events)
+                    .await
+                    .unwrap()
+                    .as_ref(),
+                crate::subtitle_output::SubtitleLifecycleEvent::TranslationCompleted {
                     preferred: true,
                     ..
                 }
             ));
-            let event =
-                tokio::time::timeout(std::time::Duration::from_secs(2), translation_events.recv())
-                    .await
-                    .unwrap()
-                    .unwrap();
-            assert!(matches!(event,
-            crate::subtitle_output::TranslationEvent::TranslationStarted { target_language, preferred: false, .. }
+            let event = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                recv_translation(&mut translation_events),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert!(matches!(event.as_ref(),
+            crate::subtitle_output::SubtitleLifecycleEvent::TranslationStarted { target_language, preferred: false, .. }
                 if target_language == "ja"));
         }
     }
@@ -1541,7 +1598,7 @@ mod tests {
         *dependencies.store.database().lock().unwrap() = crate::db::Database::open(&path).unwrap();
         let connection = rusqlite::Connection::open(&path).unwrap();
         connection.execute_batch("CREATE TRIGGER fail_translation BEFORE INSERT ON subtitle_translations BEGIN SELECT RAISE(FAIL, 'test storage failure'); END;").unwrap();
-        let mut translations = dependencies.output.subscribe_translations();
+        let mut translations = dependencies.output.subscribe();
         dependencies
             .publish_native_translation("speaker", native_result())
             .await
@@ -1555,17 +1612,19 @@ mod tests {
             .unwrap();
         assert_eq!(history[0].text, "Hello.");
         assert!(history[0].translations.is_empty());
-        assert!(matches!(translations.try_recv().unwrap(),
-            crate::subtitle_output::TranslationEvent::TranslationFailed { code, .. }
-                if code == "translation.storage_failed"));
-        assert!(translations.try_recv().is_err());
+        assert!(
+            matches!(try_recv_translation(&mut translations).unwrap().as_ref(),
+            crate::subtitle_output::SubtitleLifecycleEvent::TranslationFailed { code, .. }
+                if code == "translation.storage_failed")
+        );
+        assert!(try_recv_translation(&mut translations).is_err());
     }
 
     #[tokio::test]
     async fn native_only_does_not_enqueue_llm_and_missing_translation_keeps_source() {
         let events = crate::domain_events::DomainEventHub::new();
         let dependencies = super::super::tests::test_dependencies(events);
-        let mut translations = dependencies.output.subscribe_translations();
+        let mut translations = dependencies.output.subscribe();
         {
             let mut config = dependencies.config.write().unwrap();
             config.translation.mode = "automatic".into();
@@ -1576,13 +1635,16 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            translations.try_recv().unwrap(),
-            crate::subtitle_output::TranslationEvent::TranslationCompleted { .. }
+            try_recv_translation(&mut translations).unwrap().as_ref(),
+            crate::subtitle_output::SubtitleLifecycleEvent::TranslationCompleted { .. }
         ));
         assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(50), translations.recv())
-                .await
-                .is_err()
+            tokio::time::timeout(
+                std::time::Duration::from_millis(50),
+                recv_translation(&mut translations)
+            )
+            .await
+            .is_err()
         );
         let mut missing = native_result();
         missing.transcript.utterance_id = "native-2".into();
@@ -1602,9 +1664,11 @@ mod tests {
         assert_eq!(history[0].source, "microphone");
         assert_eq!(history[0].text, "Hello.");
         assert!(history[0].translations.is_empty());
-        assert!(matches!(translations.try_recv().unwrap(),
-            crate::subtitle_output::TranslationEvent::TranslationFailed { code, .. }
-                if code == "translation.live_incomplete"));
+        assert!(
+            matches!(try_recv_translation(&mut translations).unwrap().as_ref(),
+            crate::subtitle_output::SubtitleLifecycleEvent::TranslationFailed { code, .. }
+                if code == "translation.live_incomplete")
+        );
     }
 
     #[tokio::test]
@@ -1612,7 +1676,7 @@ mod tests {
         let dependencies =
             super::super::tests::test_dependencies(crate::domain_events::DomainEventHub::new());
         let mut presentations = dependencies.output.subscribe_presentation_events();
-        let mut translations = dependencies.output.subscribe_translations();
+        let mut translations = dependencies.output.subscribe();
         let mut result = native_result();
         result.transcript.language = Some("zh".into());
         result.transcript.target_language = "zh-Hant".into();
@@ -1634,7 +1698,7 @@ mod tests {
         assert!(
             matches!(presentations.try_recv().unwrap(),crate::subtitle_output::PresentationEvent::Final{subtitle,..} if subtitle.text=="你好。")
         );
-        assert!(translations.try_recv().is_err());
+        assert!(try_recv_translation(&mut translations).is_err());
     }
 
     #[tokio::test]
@@ -1702,7 +1766,7 @@ mod tests {
             config.translation.mode = "automatic".into();
             config.translation.speaker_targets = vec![TranslationTargetConfig::new("zh-Hans")];
         }
-        let mut translations = dependencies.output.subscribe_translations();
+        let mut translations = dependencies.output.subscribe();
 
         dependencies
             .publish_text(
@@ -1735,14 +1799,17 @@ mod tests {
         assert_eq!(history[0].text, "漢字テスト");
         assert_eq!(history[0].language.as_deref(), Some("ja"));
 
-        let event = tokio::time::timeout(std::time::Duration::from_secs(2), translations.recv())
-            .await
-            .unwrap()
-            .unwrap();
+        let event = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            recv_translation(&mut translations),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert!(matches!(
-            event,
-            crate::subtitle_output::TranslationEvent::TranslationStarted { subtitle_id, .. }
-                if subtitle_id == history[0].id.unwrap()
+            event.as_ref(),
+            crate::subtitle_output::SubtitleLifecycleEvent::TranslationStarted { subtitle_id, .. }
+                if *subtitle_id == history[0].id.unwrap()
         ));
     }
 }

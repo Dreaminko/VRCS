@@ -3,6 +3,34 @@ import { useEffect } from "react";
 import type { Page } from "../shared/protocol/lookup";
 import type { GlobalSearchOpenOptions } from "./types";
 
+export function resolveGlobalSearchShortcut(
+  event: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey" | "key">,
+  context: {
+    page: Page;
+    learningAvailable: boolean;
+    selectedConversationId?: string;
+  },
+): GlobalSearchOpenOptions | null {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return null;
+  const key = event.key.toLocaleLowerCase();
+  if (key === "k") {
+    return { tab: "all" };
+  }
+  if (key === "f") {
+    if (context.page === "learning" && context.learningAvailable) {
+      return { tab: "learning" };
+    }
+    if (context.page === "settings") {
+      return { tab: "settings" };
+    }
+    return {
+      tab: "subtitles",
+      currentConversationOnly: Boolean(context.selectedConversationId),
+    };
+  }
+  return null;
+}
+
 export function useGlobalSearchShortcuts({
   enabled,
   open,
@@ -24,27 +52,18 @@ export function useGlobalSearchShortcuts({
   useEffect(() => {
     if (!enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      const key = event.key.toLocaleLowerCase();
-      if (key === "k") {
-        event.preventDefault();
-        if (open) closeSearch(true);
-        else openSearch({ tab: "all" });
+      const options = resolveGlobalSearchShortcut(event, {
+        page,
+        learningAvailable,
+        selectedConversationId,
+      });
+      if (!options) return;
+      event.preventDefault();
+      if (event.key.toLocaleLowerCase() === "k" && open) {
+        closeSearch(true);
         return;
       }
-      if (key === "f") {
-        event.preventDefault();
-        if (page === "learning" && learningAvailable) {
-          openSearch({ tab: "learning" });
-        } else if (page === "settings") {
-          openSearch({ tab: "settings" });
-        } else {
-          openSearch({
-            tab: "subtitles",
-            currentConversationOnly: Boolean(selectedConversationId),
-          });
-        }
-      }
+      openSearch(options);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

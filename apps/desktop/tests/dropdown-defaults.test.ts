@@ -462,7 +462,7 @@ test("RecognitionSettingsSection, ModelSelectionField, and GlobalSearchFilters p
           }, (args) => ({ path: args.path, namespace: "test" }));
           builder.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
             if (args.path === "react") {
-              return { contents: `export const {useEffect, useMemo, useRef, useState} = globalThis.${key}.hooks;` };
+              return { contents: `export const {useEffect, useMemo, useRef, useState} = globalThis.${key}.hooks; export const useLayoutEffect = useEffect;` };
             }
             if (args.path === "react/jsx-runtime") {
               return { contents: `export const jsx = globalThis.${key}.jsx; export const jsxs = globalThis.${key}.jsx; export const Fragment = Symbol("Fragment");` };

@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 use super::backend::{Backend, OverlayKind};
-use super::gpu_ui::{GpuUiEngine, SurfaceRuntimeState};
+use super::gpu_ui::SurfaceRuntimeState;
 use super::surface_frame as frame;
 use super::surface_protocol::{SurfaceId, SurfaceKey, SurfaceLayout, SurfaceState, SurfaceView};
+use super::ui_driver;
 
 #[cfg(windows)]
 thread_local! {
@@ -30,7 +31,7 @@ pub(super) fn release_gpu(surfaces: &mut SurfaceStore) {
     D3D11_PAINTER.with(|cell| {
         *cell.borrow_mut() = None;
     });
-    surfaces.engine = None;
+    surfaces.driver = None;
 }
 
 #[cfg(all(linux_vr, target_arch = "x86_64"))]
@@ -38,12 +39,12 @@ pub(super) fn release_gpu(surfaces: &mut SurfaceStore) {
     VULKAN_PAINTER.with(|cell| {
         *cell.borrow_mut() = None;
     });
-    surfaces.engine = None;
+    surfaces.driver = None;
 }
 
 #[cfg(not(any(windows, all(linux_vr, target_arch = "x86_64"))))]
 pub(super) fn release_gpu(surfaces: &mut SurfaceStore) {
-    surfaces.engine = None;
+    surfaces.driver = None;
 }
 
 #[derive(Default)]
@@ -81,50 +82,12 @@ impl Entry {
         hovered: Option<u8>,
         pressed: Option<u8>,
     ) -> SurfaceKey {
-        let content_changed = self
-            .state
-            .as_ref()
-            .is_none_or(|state| !state.view.same_layout(&view));
-        let feedback_changed = self.state.as_ref().is_some_and(|state| {
-            state.hovered != hovered
-                || state.pressed != pressed
-                || menu_progress_changed(&state.view, &view)
-        });
-
-        if content_changed {
-            let revision = self
-                .state
-                .as_ref()
-                .map_or(1, |state| state.key.revision.wrapping_add(1).max(1));
-            let key = SurfaceKey {
-                generation: 1,
-                revision,
-            };
-            let scroll_key = self
-                .state
-                .as_ref()
-                .filter(|state| state.view.same_scroll_view(&view))
-                .map_or(key, |state| state.scroll_key);
-            self.state = Some(SurfaceState {
-                key,
-                scroll_key,
-                view,
-                hovered,
-                pressed,
-                pointer: self.state.as_ref().and_then(|s| s.pointer),
-            });
+        let (key, dirty) =
+            ui_driver::update_surface_state(&mut self.state, 1, view, hovered, pressed);
+        if dirty {
             self.dirty = true;
-            key
-        } else {
-            let state = self.state.as_mut().expect("state exists");
-            state.view = view;
-            state.hovered = hovered;
-            state.pressed = pressed;
-            if feedback_changed {
-                self.dirty = true;
-            }
-            state.key
         }
+        key
     }
 
     #[cfg(windows)]
@@ -151,23 +114,9 @@ impl Entry {
     }
 }
 
-fn menu_progress_changed(a: &SurfaceView, b: &SurfaceView) -> bool {
-    match (a, b) {
-        (
-            SurfaceView::Menu {
-                hold_progress: pa, ..
-            },
-            SurfaceView::Menu {
-                hold_progress: pb, ..
-            },
-        ) => pa != pb,
-        _ => false,
-    }
-}
-
 pub(crate) struct SurfaceStore {
     entries: [Entry; 12],
-    engine: Option<GpuUiEngine>,
+    driver: Option<ui_driver::VrUiDriver>,
     locale: String,
     custom_font: Option<String>,
 }
@@ -176,7 +125,7 @@ impl Default for SurfaceStore {
     fn default() -> Self {
         Self {
             entries: std::array::from_fn(|_| Entry::default()),
-            engine: None,
+            driver: None,
             locale: String::new(),
             custom_font: None,
         }
@@ -184,24 +133,24 @@ impl Default for SurfaceStore {
 }
 
 #[cfg(any(windows, linux_vr))]
-fn init_engine(locale: &str, custom_font: Option<&str>) -> GpuUiEngine {
-    let mut engine = GpuUiEngine::new();
+fn init_driver(locale: &str, custom_font: Option<&str>) -> ui_driver::VrUiDriver {
+    let mut driver = ui_driver::VrUiDriver::new();
     if !locale.is_empty() {
-        let _ = engine.text.set_locale(locale);
+        let _ = driver.set_locale(locale);
     }
     if let Some(font) = custom_font {
-        let _ = engine.text.set_custom_font(Some(font));
+        let _ = driver.set_custom_font(Some(font));
     }
-    engine
+    driver
 }
 
 impl SurfaceStore {
     #[cfg(windows)]
-    fn engine_mut(&mut self) -> &mut GpuUiEngine {
+    fn driver_mut(&mut self) -> &mut ui_driver::VrUiDriver {
         let locale = &self.locale;
         let custom_font = self.custom_font.as_deref();
-        self.engine
-            .get_or_insert_with(|| init_engine(locale, custom_font))
+        self.driver
+            .get_or_insert_with(|| init_driver(locale, custom_font))
     }
 
     pub(super) fn needs_fast_tick(&self) -> bool {
@@ -218,9 +167,8 @@ impl SurfaceStore {
 
     pub fn point(&mut self, surface: SurfaceId, point: Option<[f32; 2]>) {
         let entry = &mut self.entries[surface.index()];
-        let point = point.filter(|p| {
-            entry.layout.is_some() && p.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v))
-        });
+        let point =
+            point.filter(|p| entry.layout.is_some() && ui_driver::is_valid_pointer_point(*p, true));
         if let Some(state) = &mut entry.state {
             state.pointer = point;
         }
@@ -235,7 +183,7 @@ impl SurfaceStore {
             return;
         }
         let entry = &mut self.entries[surface.index()];
-        if GpuUiEngine::apply_scroll(
+        if ui_driver::apply_scroll(
             surface,
             delta,
             entry.state.as_ref().map(|s| &s.view),
@@ -251,8 +199,8 @@ impl SurfaceStore {
             return;
         }
         self.locale = trimmed.to_owned();
-        if let Some(engine) = self.engine.as_mut()
-            && engine.text.set_locale(trimmed)
+        if let Some(driver) = self.driver.as_mut()
+            && driver.set_locale(trimmed)
         {
             for entry in &mut self.entries {
                 if entry.active {
@@ -267,8 +215,8 @@ impl SurfaceStore {
             return;
         }
         self.custom_font = custom_font;
-        if let Some(engine) = self.engine.as_mut()
-            && engine.text.set_custom_font(self.custom_font.as_deref())
+        if let Some(driver) = self.driver.as_mut()
+            && driver.set_custom_font(self.custom_font.as_deref())
         {
             for entry in &mut self.entries {
                 if entry.active {
@@ -306,30 +254,21 @@ impl SurfaceStore {
     ) -> Result<Option<(SurfaceKey, super::gpu_ui::draw::DrawList)>, String> {
         let locale = &self.locale;
         let custom_font = self.custom_font.as_deref();
-        let engine = self
-            .engine
-            .get_or_insert_with(|| init_engine(locale, custom_font));
+        let driver = self
+            .driver
+            .get_or_insert_with(|| init_driver(locale, custom_font));
         let entry = &mut self.entries[surface.index()];
         let Some(state) = entry.state.as_ref() else {
             return Ok(None);
         };
         let key = state.key;
-        let (layout, draw) = engine.render_surface(state, &mut entry.runtime, now);
-        #[cfg(any(debug_assertions, test))]
-        {
-            let geometry_unchanged = entry.layout.as_ref().is_some_and(|prev| {
-                prev.key == layout.key
-                    && prev.regions == layout.regions
-                    && prev.panels == layout.panels
-                    && prev.menu_bounds == layout.menu_bounds
-                    && prev.unplaced == layout.unplaced
-                    && prev.page_count == layout.page_count
-                    && prev.capture_bounds == layout.capture_bounds
-            });
-            if !geometry_unchanged {
-                layout.validate(surface)?;
-            }
-        }
+        let (layout, draw) = driver.render_surface(
+            surface,
+            state,
+            &mut entry.runtime,
+            entry.layout.as_deref(),
+            now,
+        )?;
         entry.layout = Some(Arc::new(layout));
         entry.dirty = false;
         #[cfg(windows)]
@@ -519,9 +458,10 @@ impl SurfaceRenderer {
             return Ok(false);
         };
         let atlas = &surfaces
-            .engine
+            .driver
             .as_ref()
-            .expect("engine initialized")
+            .expect("driver initialized")
+            .engine()
             .text
             .atlas;
 
@@ -627,7 +567,7 @@ pub(crate) fn render_ocr_result_direct(
     dark: bool,
     scene: &crate::vr_overlay::ocr_plane::OcrScene,
 ) -> Result<(SurfaceLayout, frame::Captured), String> {
-    let engine = surfaces.engine_mut();
+    let engine = surfaces.driver_mut().engine_mut();
     let (layout, draw) = crate::vr_overlay::gpu_ui::views::passive::render_ocr_result(
         &mut engine.text,
         key,
@@ -660,7 +600,7 @@ pub(crate) fn smoke(app: AppHandle, views: Vec<(SurfaceId, SurfaceView)>) {
         let _ = std::fs::create_dir_all(dir);
     }
 
-    let mut engine = GpuUiEngine::new();
+    let mut driver = ui_driver::VrUiDriver::new();
     let mut painter = match D3d11Painter::new(0) {
         Ok(p) => p,
         Err(err) => {
@@ -687,14 +627,18 @@ pub(crate) fn smoke(app: AppHandle, views: Vec<(SurfaceId, SurfaceView)>) {
             pointer: None,
         };
         let mut rt = SurfaceRuntimeState::default();
-        let (layout, draw) = engine.render_surface(&state, &mut rt, Instant::now());
-        if let Err(err) = layout.validate(surface) {
-            tracing::error!(surface = surface.name(), "Smoke layout invalid: {err}");
-            app.exit(1);
-            return;
-        }
+        let (_layout, draw) =
+            match driver.render_surface(surface, &state, &mut rt, None, Instant::now()) {
+                Ok(res) => res,
+                Err(err) => {
+                    tracing::error!(surface = surface.name(), "Smoke layout invalid: {err}");
+                    app.exit(1);
+                    return;
+                }
+            };
         let mut target = D3d11SurfaceTarget::new(w, h);
-        let (handle, bounds) = match painter.render(&mut target, &engine.text.atlas, &draw) {
+        let (handle, bounds) = match painter.render(&mut target, &driver.engine().text.atlas, &draw)
+        {
             Ok(res) => res,
             Err(err) => {
                 tracing::error!(surface = surface.name(), "Smoke D3D11 render failed: {err}");

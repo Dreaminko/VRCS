@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 
 import {
   SETTINGS_TARGETS,
@@ -23,11 +25,11 @@ import {
   SYSTEM_SETTINGS_TARGETS,
 } from "../src/search/settings-catalog/system-connections.ts";
 import {
-  createAsyncSearchDomainController,
   isAsyncDomainBusy,
   isAsyncDomainPending,
   isEmptyAsyncDomainLoading,
-  type AsyncSearchDomainTimers,
+  type UseAsyncSearchDomainOptions,
+  type UseAsyncSearchDomainResult,
 } from "../src/search/useAsyncSearchDomain.ts";
 import { DEFAULT_FEATURE_SETTINGS } from "../src/settings/feature-availability.ts";
 
@@ -50,20 +52,22 @@ function createDeferred<T>(): Deferred<T> {
 function createManualTimers() {
   let nextId = 1;
   const scheduled = new Map<number, { callback: () => void; ms: number }>();
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
 
-  const timers: AsyncSearchDomainTimers = {
-    setTimeout(callback, ms) {
-      const id = nextId++;
-      scheduled.set(id, { callback, ms });
-      return id as unknown as ReturnType<typeof globalThis.setTimeout>;
-    },
-    clearTimeout(handle) {
+  globalThis.setTimeout = ((callback: (...args: unknown[]) => void, ms?: number) => {
+    const id = nextId++;
+    scheduled.set(id, { callback: () => callback(), ms: ms ?? 0 });
+    return id as unknown as ReturnType<typeof globalThis.setTimeout>;
+  }) as typeof globalThis.setTimeout;
+
+  globalThis.clearTimeout = ((handle?: ReturnType<typeof globalThis.setTimeout>) => {
+    if (handle !== undefined) {
       scheduled.delete(handle as unknown as number);
-    },
-  };
+    }
+  }) as typeof globalThis.clearTimeout;
 
   return {
-    timers,
     pendingCount: () => scheduled.size,
     flushAll() {
       const entries = [...scheduled.entries()];
@@ -71,6 +75,10 @@ function createManualTimers() {
       for (const [, entry] of entries) {
         entry.callback();
       }
+    },
+    restore() {
+      globalThis.setTimeout = originalSetTimeout;
+      globalThis.clearTimeout = originalClearTimeout;
     },
   };
 }
@@ -81,202 +89,346 @@ async function flushMicrotasks(): Promise<void> {
   await Promise.resolve();
 }
 
-test("useAsyncSearchDomain controller debounces, preserves stale items while refreshing, and settles cleanly", async () => {
+function depsChanged(prev: unknown[] | undefined, next: unknown[] | undefined): boolean {
+  if (!prev || !next || prev.length !== next.length) return true;
+  for (let i = 0; i < prev.length; i += 1) {
+    if (!Object.is(prev[i], next[i])) return true;
+  }
+  return false;
+}
+
+async function createAsyncDomainHarness<TItem, TResult = TItem[]>() {
+  const key = `__asyncDomainTest_${Math.random().toString(36).slice(2)}`;
+  const states: unknown[] = [];
+  const refs: Array<{ current: unknown }> = [];
+  const callbacks: Array<{ fn: unknown; deps?: unknown[] }> = [];
+  const effects: Array<{ fn: () => void | (() => void); deps?: unknown[]; cleanup?: () => void; pending: boolean }> = [];
+  let stateCursor = 0;
+  let refCursor = 0;
+  let callbackCursor = 0;
+  let effectCursor = 0;
+  let lastOptions: UseAsyncSearchDomainOptions<TItem, TResult> | null = null;
+  let lastResult!: UseAsyncSearchDomainResult<TItem>;
+  let rerenderScheduled = false;
+
+  const hooks = {
+    useState<T>(initial: T | (() => T)) {
+      const index = stateCursor++;
+      if (!(index in states)) {
+        states[index] = typeof initial === "function" ? (initial as () => T)() : initial;
+      }
+      const setState = (next: T | ((current: T) => T)) => {
+        const prev = states[index] as T;
+        const resolved = typeof next === "function" ? (next as (current: T) => T)(prev) : next;
+        if (!Object.is(prev, resolved)) {
+          states[index] = resolved;
+          if (!rerenderScheduled && lastOptions) {
+            rerenderScheduled = true;
+            render(lastOptions);
+          }
+        }
+      };
+      return [states[index] as T, setState] as const;
+    },
+    useRef<T>(initial: T) {
+      const index = refCursor++;
+      if (!(index in refs)) refs[index] = { current: initial };
+      return refs[index] as { current: T };
+    },
+    useCallback<T>(fn: T, deps?: unknown[]) {
+      const index = callbackCursor++;
+      const prev = callbacks[index];
+      if (!prev || depsChanged(prev.deps, deps)) {
+        callbacks[index] = { fn, deps };
+      }
+      return callbacks[index].fn as T;
+    },
+    useEffect(fn: () => void | (() => void), deps?: unknown[]) {
+      const index = effectCursor++;
+      const prev = effects[index];
+      if (!prev) {
+        effects[index] = { fn, deps, pending: true };
+      } else if (depsChanged(prev.deps, deps)) {
+        prev.fn = fn;
+        prev.deps = deps;
+        prev.pending = true;
+      }
+    },
+  };
+
+  Object.assign(globalThis, { [key]: { hooks } });
+
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL("../src/search/useAsyncSearchDomain.ts", import.meta.url))],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+    plugins: [{
+      name: "async-search-domain-react-stub",
+      setup(builder) {
+        builder.onResolve({ filter: /^react$/ }, (args) => ({ path: args.path, namespace: "test-react" }));
+        builder.onLoad({ filter: /.*/, namespace: "test-react" }, () => ({
+          contents: `export const { useState, useRef, useCallback, useEffect } = globalThis.${key}.hooks;`,
+        }));
+      },
+    }],
+  });
+
+  const mod = await import(
+    `data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0]!.text).toString("base64")}`
+  ) as typeof import("../src/search/useAsyncSearchDomain.ts");
+
+  const runPendingEffects = () => {
+    for (const effect of effects) {
+      if (!effect.pending) continue;
+      effect.pending = false;
+      effect.cleanup?.();
+      effect.cleanup = effect.fn() || undefined;
+    }
+  };
+
+  const render = (options: UseAsyncSearchDomainOptions<TItem, TResult>) => {
+    lastOptions = options;
+    rerenderScheduled = true;
+    try {
+      stateCursor = 0;
+      refCursor = 0;
+      callbackCursor = 0;
+      effectCursor = 0;
+      lastResult = mod.useAsyncSearchDomain(options);
+    } finally {
+      rerenderScheduled = false;
+    }
+    runPendingEffects();
+    return lastResult;
+  };
+
+  const unmount = () => {
+    for (const effect of effects) {
+      effect.cleanup?.();
+      effect.cleanup = undefined;
+    }
+    delete (globalThis as Record<string, unknown>)[key];
+  };
+
+  return {
+    render,
+    current: () => lastResult,
+    unmount,
+  };
+}
+
+test("useAsyncSearchDomain debounces, preserves stale items while refreshing, and settles cleanly", async () => {
   const emptyItems: string[] = [];
   const manual = createManualTimers();
   const requests: Array<{ scope: string; signal: AbortSignal; deferred: Deferred<string[]> }> = [];
+  const harness = await createAsyncDomainHarness<string>();
 
-  const controller = createAsyncSearchDomainController<string>({
-    emptyItems,
-    timers: manual.timers,
-  });
+  try {
+    const syncScope = (scopeKey: string | null, enabled = scopeKey !== null, active = true) => {
+      harness.render({
+        enabled,
+        active,
+        scopeKey,
+        emptyItems,
+        delayMs: 200,
+        fetcher: (signal) => {
+          const deferred = createDeferred<string[]>();
+          requests.push({ scope: scopeKey ?? "", signal, deferred });
+          return deferred.promise;
+        },
+      });
+    };
 
-  const syncScope = (scopeKey: string | null, enabled = scopeKey !== null, active = true) => {
-    controller.sync({
-      enabled,
-      active,
-      scopeKey,
-      delayMs: 200,
-      fetcher: (signal) => {
-        const deferred = createDeferred<string[]>();
-        requests.push({ scope: scopeKey ?? "", signal, deferred });
-        return deferred.promise;
-      },
-    });
-  };
+    // Rapid typing coalesces debounce timers so only the latest scope fetches.
+    syncScope("a");
+    assert.equal(manual.pendingCount(), 1);
+    assert.equal(harness.current().loading, false);
+    assert.equal(harness.current().pending, true);
 
-  // Rapid typing coalesces debounce timers so only the latest scope fetches.
-  syncScope("a");
-  assert.equal(manual.pendingCount(), 1);
-  assert.equal(controller.getState().loading, false);
-  assert.equal(isAsyncDomainPending(true, true, "a", controller.getState().settledKey), true);
+    syncScope("ab");
+    assert.equal(manual.pendingCount(), 1);
+    assert.equal(requests.length, 0);
 
-  syncScope("ab");
-  assert.equal(manual.pendingCount(), 1);
-  assert.equal(requests.length, 0);
+    manual.flushAll();
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0]?.scope, "ab");
+    assert.equal(harness.current().loading, true);
 
-  manual.flushAll();
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0]?.scope, "ab");
-  assert.equal(controller.getState().loading, true);
+    requests[0]!.deferred.resolve(["hit-1", "hit-2"]);
+    await flushMicrotasks();
 
-  requests[0]!.deferred.resolve(["hit-1", "hit-2"]);
-  await flushMicrotasks();
+    assert.deepEqual(harness.current().items, ["hit-1", "hit-2"]);
+    assert.equal(harness.current().loading, false);
+    assert.equal(harness.current().failed, false);
+    assert.equal(harness.current().settledKey, "ab");
+    assert.equal(harness.current().pending, false);
 
-  assert.deepEqual(controller.getState().items, ["hit-1", "hit-2"]);
-  assert.equal(controller.getState().loading, false);
-  assert.equal(controller.getState().failed, false);
-  assert.equal(controller.getState().settledKey, "ab");
-  assert.equal(controller.getFetchKey(), "ab");
-  assert.equal(isAsyncDomainPending(true, true, "ab", controller.getState().settledKey), false);
+    // Switching to another query keeps old items mounted (stale-while-revalidate).
+    syncScope("abc");
+    assert.deepEqual(harness.current().items, ["hit-1", "hit-2"]);
+    assert.equal(harness.current().loading, false);
+    assert.equal(harness.current().pending, true);
 
-  // Switching to another query keeps old items mounted (stale-while-revalidate).
-  syncScope("abc");
-  assert.deepEqual(controller.getState().items, ["hit-1", "hit-2"]);
-  assert.equal(controller.getState().loading, false);
-  assert.equal(isAsyncDomainPending(true, true, "abc", controller.getState().settledKey), true);
-
-  // Disabling resets items back to stable emptyItems reference.
-  syncScope(null, false, true);
-  assert.equal(controller.getState().items, emptyItems);
-  assert.equal(controller.getState().settledKey, null);
-  assert.equal(controller.getState().loading, false);
-  assert.equal(controller.getState().failed, false);
+    // Disabling resets items back to stable emptyItems reference.
+    syncScope(null, false, true);
+    assert.equal(harness.current().items, emptyItems);
+    assert.equal(harness.current().settledKey, null);
+    assert.equal(harness.current().loading, false);
+    assert.equal(harness.current().failed, false);
+  } finally {
+    harness.unmount();
+    manual.restore();
+  }
 });
 
-test("useAsyncSearchDomain controller aborts and ignores stale responses and rejections", async () => {
+test("useAsyncSearchDomain aborts and ignores stale responses and rejections", async () => {
   const manual = createManualTimers();
   const requests: Array<{ scope: string; signal: AbortSignal; deferred: Deferred<string[]> }> = [];
+  const harness = await createAsyncDomainHarness<string>();
 
-  const controller = createAsyncSearchDomainController<string>({
-    emptyItems: [],
-    timers: manual.timers,
-  });
+  try {
+    const syncScope = (scopeKey: string) => {
+      harness.render({
+        enabled: true,
+        active: true,
+        scopeKey,
+        emptyItems: [],
+        fetcher: (signal) => {
+          const deferred = createDeferred<string[]>();
+          requests.push({ scope: scopeKey, signal, deferred });
+          return deferred.promise;
+        },
+      });
+    };
 
-  const syncScope = (scopeKey: string) => {
-    controller.sync({
-      enabled: true,
-      active: true,
-      scopeKey,
-      fetcher: (signal) => {
-        const deferred = createDeferred<string[]>();
-        requests.push({ scope: scopeKey, signal, deferred });
-        return deferred.promise;
-      },
-    });
-  };
+    syncScope("first");
+    manual.flushAll();
+    assert.equal(requests.length, 1);
 
-  syncScope("first");
-  manual.flushAll();
-  assert.equal(requests.length, 1);
+    // Supersede with a second request before the first resolves.
+    syncScope("second");
+    assert.equal(requests[0]!.signal.aborted, true);
+    manual.flushAll();
+    assert.equal(requests.length, 2);
 
-  // Supersede with a second request before the first resolves.
-  syncScope("second");
-  assert.equal(requests[0]!.signal.aborted, true);
-  manual.flushAll();
-  assert.equal(requests.length, 2);
+    // Resolve the second request first.
+    requests[1]!.deferred.resolve(["fresh"]);
+    await flushMicrotasks();
+    assert.deepEqual(harness.current().items, ["fresh"]);
+    assert.equal(harness.current().settledKey, "second");
 
-  // Resolve the second request first.
-  requests[1]!.deferred.resolve(["fresh"]);
-  await flushMicrotasks();
-  assert.deepEqual(controller.getState().items, ["fresh"]);
-  assert.equal(controller.getState().settledKey, "second");
+    // Late resolution of the aborted first request must not clobber state.
+    requests[0]!.deferred.resolve(["stale"]);
+    await flushMicrotasks();
+    assert.deepEqual(harness.current().items, ["fresh"]);
+    assert.equal(harness.current().settledKey, "second");
+    assert.equal(harness.current().failed, false);
 
-  // Late resolution of the aborted first request must not clobber state.
-  requests[0]!.deferred.resolve(["stale"]);
-  await flushMicrotasks();
-  assert.deepEqual(controller.getState().items, ["fresh"]);
-  assert.equal(controller.getState().settledKey, "second");
-  assert.equal(controller.getState().failed, false);
-
-  // Start a third request, cancel it, then reject it — failure must be ignored.
-  syncScope("third");
-  manual.flushAll();
-  assert.equal(requests.length, 3);
-  controller.cancel();
-  assert.equal(requests[2]!.signal.aborted, true);
-  requests[2]!.deferred.reject(new Error("network down"));
-  await flushMicrotasks();
-  assert.equal(controller.getState().failed, false);
-  assert.deepEqual(controller.getState().items, ["fresh"]);
+    // Start a third request, cancel it, then reject it — failure must be ignored.
+    syncScope("third");
+    manual.flushAll();
+    assert.equal(requests.length, 3);
+    harness.current().cancel();
+    assert.equal(requests[2]!.signal.aborted, true);
+    requests[2]!.deferred.reject(new Error("network down"));
+    await flushMicrotasks();
+    assert.equal(harness.current().failed, false);
+    assert.deepEqual(harness.current().items, ["fresh"]);
+  } finally {
+    harness.unmount();
+    manual.restore();
+  }
 });
 
-test("useAsyncSearchDomain controller skips fetch while inactive, deduplicates settled scopes, and retries immediately", async () => {
+test("useAsyncSearchDomain skips fetch while inactive, deduplicates settled scopes, and retries immediately", async () => {
   const manual = createManualTimers();
   let fetchCount = 0;
   let shouldFail = true;
+  const harness = await createAsyncDomainHarness<string>();
 
-  const controller = createAsyncSearchDomainController<string>({
-    emptyItems: [],
-    timers: manual.timers,
-  });
+  try {
+    const makeParams = (active: boolean): UseAsyncSearchDomainOptions<string> => ({
+      enabled: true,
+      active,
+      scopeKey: "sakura",
+      emptyItems: [],
+      fetcher: async () => {
+        fetchCount += 1;
+        if (shouldFail) throw new Error("boom");
+        return ["sakura-hit"];
+      },
+    });
 
-  const makeParams = (active: boolean) => ({
-    enabled: true,
-    active,
-    scopeKey: "sakura",
-    fetcher: async () => {
-      fetchCount += 1;
-      if (shouldFail) throw new Error("boom");
-      return ["sakura-hit"];
-    },
-  });
+    // Inactive tab does not schedule a fetch.
+    harness.render(makeParams(false));
+    assert.equal(manual.pendingCount(), 0);
+    assert.equal(fetchCount, 0);
 
-  // Inactive tab does not schedule a fetch.
-  controller.sync(makeParams(false));
-  assert.equal(manual.pendingCount(), 0);
-  assert.equal(fetchCount, 0);
+    // Activating tab schedules debounced fetch, which fails and marks settledKey.
+    harness.render(makeParams(true));
+    assert.equal(manual.pendingCount(), 1);
+    manual.flushAll();
+    await flushMicrotasks();
 
-  // Activating tab schedules debounced fetch, which fails and marks settledKey.
-  controller.sync(makeParams(true));
-  assert.equal(manual.pendingCount(), 1);
-  manual.flushAll();
-  await flushMicrotasks();
+    assert.equal(fetchCount, 1);
+    assert.equal(harness.current().failed, true);
+    assert.equal(harness.current().loading, false);
+    assert.equal(harness.current().settledKey, "sakura");
 
-  assert.equal(fetchCount, 1);
-  assert.equal(controller.getState().failed, true);
-  assert.equal(controller.getState().loading, false);
-  assert.equal(controller.getState().settledKey, "sakura");
-  assert.equal(controller.getFetchKey(), null);
+    // Retry runs immediately (no debounce) and clears failure on success.
+    shouldFail = false;
+    harness.current().retry();
+    assert.equal(manual.pendingCount(), 0);
+    await flushMicrotasks();
 
-  // Retry runs immediately (no debounce) and clears failure on success.
-  shouldFail = false;
-  controller.retry(makeParams(true));
-  assert.equal(manual.pendingCount(), 0);
-  await flushMicrotasks();
+    assert.equal(fetchCount, 2);
+    assert.equal(harness.current().failed, false);
+    assert.deepEqual(harness.current().items, ["sakura-hit"]);
 
-  assert.equal(fetchCount, 2);
-  assert.equal(controller.getState().failed, false);
-  assert.deepEqual(controller.getState().items, ["sakura-hit"]);
-  assert.equal(controller.getFetchKey(), "sakura");
-
-  // Switching tab away and back does not re-fetch an already settled scope.
-  controller.sync(makeParams(false));
-  controller.sync(makeParams(true));
-  assert.equal(manual.pendingCount(), 0);
-  assert.equal(fetchCount, 2);
+    // Switching tab away and back does not re-fetch an already settled scope.
+    harness.render(makeParams(false));
+    harness.render(makeParams(true));
+    assert.equal(manual.pendingCount(), 0);
+    assert.equal(fetchCount, 2);
+  } finally {
+    harness.unmount();
+    manual.restore();
+  }
 });
 
-test("beginExternalRequest aborts and invalidates pagination when domain scope changes", () => {
+test("beginExternalRequest aborts and invalidates pagination when domain scope changes", async () => {
   const manual = createManualTimers();
-  const controller = createAsyncSearchDomainController<string>({
-    emptyItems: [],
-    timers: manual.timers,
-  });
+  const harness = await createAsyncDomainHarness<string>();
 
-  const req = controller.beginExternalRequest();
-  assert.equal(req.signal.aborted, false);
-  assert.equal(req.isCurrent(), true);
+  try {
+    harness.render({
+      enabled: true,
+      active: true,
+      scopeKey: "initial-query",
+      emptyItems: [],
+      fetcher: async () => [],
+    });
 
-  controller.sync({
-    enabled: true,
-    active: true,
-    scopeKey: "new-query",
-    fetcher: async () => [],
-  });
+    const req = harness.current().beginExternalRequest();
+    assert.equal(req.signal.aborted, false);
+    assert.equal(req.isCurrent(), true);
 
-  assert.equal(req.signal.aborted, true);
-  assert.equal(req.isCurrent(), false);
+    harness.render({
+      enabled: true,
+      active: true,
+      scopeKey: "new-query",
+      emptyItems: [],
+      fetcher: async () => [],
+    });
+
+    assert.equal(req.signal.aborted, true);
+    assert.equal(req.isCurrent(), false);
+  } finally {
+    harness.unmount();
+    manual.restore();
+  }
 });
 
 test("shared async domain loading helpers compute busy and empty-loading flags consistently", () => {
@@ -288,6 +440,8 @@ test("shared async domain loading helpers compute busy and empty-loading flags c
   assert.equal(isEmptyAsyncDomainLoading(true, 0, { pending: false, loading: true }), true);
   assert.equal(isEmptyAsyncDomainLoading(true, 2, { pending: false, loading: true }), false);
   assert.equal(isEmptyAsyncDomainLoading(false, 0, { pending: true, loading: true }), false);
+  assert.equal(isAsyncDomainPending(true, true, "a", null), true);
+  assert.equal(isAsyncDomainPending(true, true, "a", "a"), false);
 });
 
 test("grouped settings catalog aggregates all 90 targets across 11 categories with unique IDs", () => {

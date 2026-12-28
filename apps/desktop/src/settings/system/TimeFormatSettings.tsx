@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 
+import { SegmentedToggleGroup } from "../../shared/ui/SegmentedToggleGroup";
 import { useTimeFormat } from "../../shared/useTimeFormat";
 
 /** Time format preference selector in system settings. */
@@ -16,7 +17,7 @@ export function TimeFormatSettings({
       <div>
         <strong>{t("settings.system.timeFormat")}</strong>
       </div>
-      <div className="time-format-toggle-group" role="group" aria-label={t("settings.system.timeFormat")}>
+      <SegmentedToggleGroup variant="time-format" aria-label={t("settings.system.timeFormat")}>
         {([
           ["system", t("settings.system.followSystem")],
           ["12h", t("settings.system.timeFormat12h")],
@@ -33,7 +34,7 @@ export function TimeFormatSettings({
             {label}
           </button>
         ))}
-      </div>
+      </SegmentedToggleGroup>
     </div>
   );
 }

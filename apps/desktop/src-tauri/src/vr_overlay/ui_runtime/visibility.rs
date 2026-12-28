@@ -14,6 +14,7 @@ use crate::vr_overlay::player_display;
 use crate::vr_overlay::pose::{DeviceId, SpaceId};
 use crate::vr_overlay::surface::SurfaceStore;
 use crate::vr_overlay::surface_protocol::SurfaceView;
+use crate::vr_overlay::ui_driver;
 use crate::vr_overlay::wrist_menu;
 
 pub(super) struct TickContext {
@@ -280,10 +281,8 @@ impl UiRuntime {
                 } else {
                     None
                 }
-                .unwrap_or_else(|| SurfaceView::MenuPanel {
-                    dark: view.dark,
-                    players: players.clone(),
-                    ui: self.menu.ui.clone(),
+                .unwrap_or_else(|| {
+                    ui_driver::build_menu_panel_view(view.dark, players, &self.menu.ui)
                 });
                 backend.ensure_wrist_menu_panel(active_menu_cfg)?;
                 let ready = self.menu.panel_surface.present(

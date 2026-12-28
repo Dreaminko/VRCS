@@ -15,7 +15,7 @@ use crate::osc::ManualSendError;
 use crate::osc::oscquery::{
     OscQueryAdvertisement, OscQueryConsumer, OscQueryDiscovery, connect_ws_and_listen,
 };
-use crate::subtitle_output::PresentationEvent;
+use crate::subtitle_output::{PresentationEvent, PresentationEventReceiver};
 
 use layout::{UniTextLayout, build_test_screen};
 use protocol::{
@@ -87,7 +87,7 @@ impl UniTextDispatcher {
     pub(crate) fn new_with_discovery(
         config: UniTextConfig,
         self_player_id: String,
-        presentation_rx: broadcast::Receiver<PresentationEvent>,
+        presentation_rx: PresentationEventReceiver,
         shutdown: watch::Receiver<bool>,
         discovery: OscQueryDiscovery,
     ) -> Self {
@@ -615,7 +615,7 @@ async fn run_worker(
     mut cmd_rx: mpsc::Receiver<UniTextCommand>,
     mut config_rx: watch::Receiver<(UniTextConfig, String)>,
     mut muted_rx: watch::Receiver<Option<bool>>,
-    mut presentation_rx: broadcast::Receiver<PresentationEvent>,
+    mut presentation_rx: PresentationEventReceiver,
     mut live_osc_rx: mpsc::Receiver<LiveOscParamEvent>,
     probe_enable_tx: watch::Sender<bool>,
     mut probe_rx: watch::Receiver<ProbeState>,
